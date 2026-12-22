@@ -26,10 +26,27 @@ describe("what a held opencode server is started with", () => {
     expect(env).toMatchObject({ HOME: "/own/home", XDG_CONFIG_HOME: "/own/config", XDG_STATE_HOME: "/own/state", XDG_DATA_HOME: "/real/data", XDG_CACHE_HOME: "/real/cache", PATH: "/bin" });
   });
 
-  it("loses the user's other ways of giving opencode configuration, and keeps the gateway's own staged file", () => {
-    const env = heldServerEnvironment({ OPENCODE_CONFIG: "/staged.json", OPENCODE_CONFIG_DIR: "/users", OPENCODE_CONFIG_CONTENT: "{}", OPENCODE_PERMISSION: "{}" }, own, real);
-    expect(env).toMatchObject({ OPENCODE_CONFIG: "/staged.json" });
-    for (const name of ["OPENCODE_CONFIG_DIR", "OPENCODE_CONFIG_CONTENT", "OPENCODE_PERMISSION"]) expect(env).not.toHaveProperty(name);
+  it("loses the user's other ways of giving opencode configuration, and is given the gateway's own staged file", () => {
+    const inherited = {
+      OPENCODE_CONFIG: "/users.json",
+      OPENCODE_CONFIG_DIR: "/users",
+      OPENCODE_CONFIG_CONTENT: "{}",
+      OPENCODE_CLI_CONFIG_CONTENT: "{}",
+      OPENCODE_PERMISSION: "{}",
+      OPENCODE_DISABLE_CLAUDE_CODE_SKILLS: "0",
+    };
+    const env = heldServerEnvironment(inherited, own, real);
+    for (const name of Object.keys(inherited)) expect(env).not.toHaveProperty(name);
+    expect(heldServerEnvironment(inherited, own, real, "/staged.json")).toMatchObject({ OPENCODE_CONFIG: "/staged.json" });
+  });
+
+  it("keeps its own home over an inherited OPENCODE_TEST_HOME", () => {
+    expect(heldServerEnvironment({ OPENCODE_TEST_HOME: "/users" }, own, real)).toMatchObject({ OPENCODE_TEST_HOME: own.home });
+  });
+
+  it.each(["0", "", "false"])("switches project configuration off over an inherited OPENCODE_CONFIG_PROJECT_DISABLE of %j", (value) => {
+    const env = heldServerEnvironment({ OPENCODE_CONFIG_PROJECT_DISABLE: value }, own, real);
+    expect(env).toMatchObject({ OPENCODE_CONFIG_PROJECT_DISABLE: "1", OPENCODE_DISABLE_PROJECT_CONFIG: "1" });
   });
 });
 

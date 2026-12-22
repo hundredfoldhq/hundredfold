@@ -38,6 +38,7 @@ import { FROM_ANOTHER_SESSION, SYNC_TRANSCRIPT_MESSAGES, TRANSCRIPT_MAX_BYTES, T
 import { clipToBytes } from "./clip-to-bytes.js";
 import { LOST_CONVERSATION_META_KEY, LOST_CONVERSATION_NOTICE_KIND, SYNC_MODE_META_KEY, withoutCatchUpMarkers } from "../sync-markers.js";
 import { historyPointerPrompt } from "./history-pointer.js";
+import { ACCOUNT_SWAP_INTRO, ENGINE_SWAP_INTRO, ENGINE_SWITCH_INTRO, LOST_CONVERSATION_INTRO } from "./catch-up-framing.js";
 
 /**
  * Marks a session whose conversation on this engine was found gone: its next
@@ -360,11 +361,7 @@ export function resolveSyncPrompt(
   }
 
   const recentMessages = getMessages(session.id).filter((message) => message.timestamp >= sync.sinceMs);
-  const intro = sync.engineSwitch
-    ? "We switched engines in this Hundredfold session. Sync your context with this transcript (most recent last), then respond to the current message."
-    : sync.accountSwap
-      ? "We temporarily ran this session on another Claude account due to a usage limit. Sync your context with this transcript (most recent last), then respond to the current message."
-      : "We temporarily ran this session on another engine due to a Claude usage limit. Sync your context with this transcript (most recent last), then respond to the current message.";
+  const intro = sync.engineSwitch ? ENGINE_SWITCH_INTRO : sync.accountSwap ? ACCOUNT_SWAP_INTRO : ENGINE_SWAP_INTRO;
 
   return { promptToRun: syncTranscriptPrompt({ sessionId: session.id, recentMessages, prompt, intro }), syncRequested: true };
 }
@@ -393,8 +390,7 @@ export function resolveLostConversationPrompt(
   const lines = transcriptLines(getMessages(session.id).filter((message) => !isOpenTurnMessage(message, pending)), unseen);
   const carriedInterruptedPrompts = unseen.length > 0;
   if (lines.length === 0) return { promptToRun: withInterruptedPrompts(prompt, unseen), carriedInterruptedPrompts };
-  const intro = "The conversation this Hundredfold session was running could not be resumed, so this is a new one. "
-    + "Sync your context with this transcript of the session (most recent last), then respond to the current message.";
+  const intro = LOST_CONVERSATION_INTRO;
   const current = carriedInterruptedPrompts ? withInterruptedPrompts(prompt, unseen) : prompt.trim() ? `CURRENT MESSAGE:\n${prompt}` : "";
   return { promptToRun: [intro, lines.join("\n\n"), current].filter(Boolean).join("\n\n"), carriedInterruptedPrompts };
 }

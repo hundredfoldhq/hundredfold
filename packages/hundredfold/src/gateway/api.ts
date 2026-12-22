@@ -121,7 +121,10 @@ import { ptySnapshotStore } from "../engines/pty-snapshot.js";
 import { configDocumentForApi, deepMerge } from "./config-payload.js";
 export { isSensitiveConfigKey, sanitizeConfigForApi } from "./config-payload.js";
 import {
-  CONFIG_CONFLICT_BODY,
+  CONFIG_UNLOADABLE_BODY,
+  configConflictBody,
+  configRevisionOf,
+  readConfigSnapshot,
   setConfigRevisionHeaders,
   currentConfigRevision,
   isStaleConfigRevision,
@@ -4141,7 +4144,7 @@ export async function handleApiRequest(
       // A named engine with no model resolves that engine's default, so the
       // previous engine's model is not carried across.
       const todoDispatch = typeof body.workItemId === "string" && isTodoId(body.workItemId.trim())
-        ? resolveTodoDispatch(body.workItemId.trim(), employeeName ?? null, delegatorSession)
+        ? resolveTodoDispatch(body.workItemId.trim(), context.getConfig(), employeeName ?? null, delegatorSession)
         // A new Todo carries nothing yet, but the delegator's own private content may be in the brief (FR-077).
         : { ok: true as const, preamble: { prefix: privateNoticePrefix(initDb(), { speaking: delegatorSession ? [delegatorSession.id] : [] }), engine: null, model: null } };
       if (!todoDispatch.ok) return json(res, { error: todoDispatch.error }, 409);
@@ -5270,10 +5273,11 @@ export async function handleApiRequest(
 
     // GET /api/config
     if (method === "GET" && pathname === "/api/config") {
-      // The revision comes off the FILE, not off this in-memory config: the file is
-      // what a PUT deep-merges into, so the file is what a conflict is about.
-      setConfigRevisionHeaders(res, currentConfigRevision());
-      return json(res, configDocumentForApi(context.getConfig(), CONFIG_TOP_LEVEL_KEYS));
+      // Body and revision come off the FILE: it is what a PUT deep-merges into, so it
+      // is what a conflict is about, and the in-memory config can be behind it.
+      const { config, revision } = readConfigSnapshot(context.getConfig);
+      setConfigRevisionHeaders(res, revision);
+      return json(res, configDocumentForApi(config, CONFIG_TOP_LEVEL_KEYS));
     }
 
     // PUT /api/config
@@ -5294,7 +5298,7 @@ export async function handleApiRequest(
       // the file is about to overwrite an edit it never saw. A caller that sends no
       // revision is untouched — see isStaleConfigRevision for why that is deliberate.
       if (isStaleConfigRevision(req.headers, currentConfigRevision())) {
-        return json(res, { ...CONFIG_CONFLICT_BODY }, 409);
+        return json(res, configConflictBody(req.headers), 409);
       }
       // GET /api/config serves the EFFECTIVE binding, so the Settings page echoes
       // HUNDREDFOLD_HOST/HUNDREDFOLD_PORT back with every unrelated edit; saveConfigAtomic drops those.
@@ -5328,11 +5332,12 @@ export async function handleApiRequest(
       // A value the shape validator would reject must not reach the file: loadConfig() then throws and the gateway cannot restart.
       const problems = validateConfigShape(merged, { tolerateDuplicates: unchangedDuplicates(existing) });
       if (problems.length > 0) return badRequest(res, `Invalid config: ${problems.join("; ")}`);
-      saveConfigAtomic(merged);
+      // Of what was written, not of a re-read: an edit landing since is one this page never saw.
+      const revision = configRevisionOf(saveConfigAtomic(merged));
       context.reloadConfig?.(); // refresh in-memory config now (don't wait on the watcher)
       invalidateModelRegistry(); // models/engines may have changed — rebuild on next read
       logger.info("Config updated via API");
-      setConfigRevisionHeaders(res, currentConfigRevision());
+      setConfigRevisionHeaders(res, revision);
       return json(res, { status: "ok" });
     }
 
@@ -5416,7 +5421,8 @@ export async function handleApiRequest(
         fs.readdirSync(ORG_DIR, { recursive: true }).some(
           (f) => String(f).endsWith(".yaml") && !String(f).endsWith("department.yaml")
         );
-      const config = context.getConfig();
+      // Off the file: Settings fills its inputs from this and writes them back.
+      const { config } = readConfigSnapshot(context.getConfig);
       let todoPrefix: string | null;
       try {
         todoPrefix = resolveTodoIdPrefix(
@@ -5453,7 +5459,9 @@ export async function handleApiRequest(
       if (!_parsed.ok) return;
       const body = _parsed.body as any;
       const { companyName, companyPrefix, portalName, operatorName, operatorEmoji, language, engine, model, effortLevel } = body;
-      const config = context.getConfig();
+      // The whole document is written back, so it starts from the file: the in-memory one can be behind a hand edit.
+      const { config, loads } = readConfigSnapshot(context.getConfig);
+      if (!loads) return json(res, CONFIG_UNLOADABLE_BODY, 409);
       // Todos v2: prefixes are per-namespace and never freeze — a changed company
       // prefix mints future Todos under its own sequence. Only validity is checked.
       if (companyPrefix !== undefined && companyPrefix !== null) {
@@ -5474,7 +5482,7 @@ export async function handleApiRequest(
         }
       }
 
-      // Read current config and merge engine choice + portal settings
+      // Merge engine choice + portal settings
       const updated = {
         ...applyEngineChoice(config, { engine, model, effortLevel }),
         portal: {

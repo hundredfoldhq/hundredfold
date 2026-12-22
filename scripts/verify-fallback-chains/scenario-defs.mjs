@@ -146,6 +146,40 @@ async function contextAcrossHops(h) {
   expectEqual("the model hop resumes the same thread", sonnet.sessionId, thread);
 }
 
+/** The other profile's parked conversation was deleted since: the hop back to it starts a new one instead of failing the turn. */
+async function hopToADeletedThread(h) {
+  const { claudeB, profileDirs } = h.links();
+  await h.putConfig({ engines: { claude: { accounts: { A: { fallback: [claudeB] } } } } });
+  h.writeScenario({ claude: { "profile-a|opus": [limitedFor(3600), "ok", limitedFor(3600)], "profile-b|*": "ok" } });
+  const tag = h.newTag();
+  const mark = `fc-mark-${tag.slice(-6)}`;
+  const id = await h.startSession({ employee: h.layout.employees.onA, tag, mark });
+  await h.settled(id);
+  const parked = h.rowsFor(tag).find((row) => row.profile === "profile-b")?.sessionId;
+  expectTrue("the first turn made a conversation on B", parked, walkOf(h.rowsFor(tag)));
+  cliClear(h, keyOfA(h));
+  await h.sendMessage(id, tag);
+  await h.settled(id);
+  // What Claude Code's transcript clean-up does to a conversation left idle.
+  const projects = path.join(profileDirs.B, "projects");
+  const transcripts = fs.readdirSync(projects, { recursive: true }).filter((file) => path.basename(String(file)) === `${parked}.jsonl`);
+  expectEqual("B holds the conversation's transcript", transcripts.length, 1);
+  fs.rmSync(path.join(projects, String(transcripts[0])));
+
+  // Every launch, the refused one included: `rowsFor` keeps only those that took the prompt.
+  const launches = () => h.ledger().filter((row) => row.tag === tag);
+  const before = launches().length;
+  await h.sendMessage(id, tag);
+  const after = await h.settled(id);
+  const rows = launches().slice(before);
+  expectEqual("the limited turn, the refused resume, then a fresh run on B", rows.map((row) => [row.profile, row.resume, row.outcome]).slice(1), [
+    ["profile-b", parked, "resume-not-found"],
+    ["profile-b", null, "ok"],
+  ]);
+  expectTrue("the conversation travels to the fresh run", rows.at(-1).marks.includes(mark), JSON.stringify(rows.at(-1).marks));
+  expectEqual("session status", after.status, "idle");
+}
+
 async function opencodeProviderHop(h) {
   const { opencodeY } = h.links();
   const own = h.layout.opencodeModels.own;
@@ -391,4 +425,5 @@ export const SCENARIOS = [
   { id: "m", title: "a message from another session that a limit interrupts reaches the account the session moves to", run: relayedMessageAcrossHop },
   { id: "n", title: "a Monitor held when a limit moves the session is named in the stand-in's first prompt", run: monitorNamedAfterHop },
   { id: "o", title: "a Monitor the stand-in held is named in the prompt of the turn that goes back to the own account", run: monitorNamedAfterReturn },
+  { id: "w", title: "a hop to another profile whose conversation was deleted starts a new one", run: hopToADeletedThread },
 ];

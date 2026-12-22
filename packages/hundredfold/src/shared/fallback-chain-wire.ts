@@ -87,7 +87,7 @@ export interface AccountPick {
 export type FallbackSkipReason =
   | "tried" // already tried in this run (the loop guard)
   | "not-installed"
-  | "scoped" // a department-scoped session runs on Claude accounts only
+  | "scoped" // a department-scoped session runs only on Claude accounts and opencode (in server mode)
   | "remote" // the engine or profile cannot run on the session's host
   | "exhausted" // health says it is at its limit; tried only if nothing else is left
   | "signed-out" // an opencode provider whose key it rejected: never tried until the key changes

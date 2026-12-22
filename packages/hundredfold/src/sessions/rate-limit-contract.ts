@@ -56,6 +56,12 @@ export interface RateLimitHandlerHooks {
   onFallbackStart?: (info: { resumeAt: Date | null; until: Date; substitute: EngineName; model?: string; hop?: FallbackHop }) => void | Promise<void>;
 
   /**
+   * Called when a link could not resume its thread and is about to run again in a new conversation.
+   * `otherAccount`: the engine refused it as another account's, rather than no longer having it.
+   */
+  onFallbackThreadLost?: (info: { engine: EngineName; otherAccount: boolean }) => void | Promise<void>;
+
+  /**
    * Optional stream callback for the fallback engine's run (web emits deltas here).
    */
   onFallbackStream?: (delta: StreamDelta) => void;

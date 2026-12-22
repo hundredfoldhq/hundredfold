@@ -9,7 +9,7 @@ import type { SessionReroute } from "./engine-override-window.js";
 import { logger } from "../shared/logger.js";
 import { resolveEmployeeClaudeProfile } from "../shared/claude-profile.js";
 import { orgRegistry } from "../gateway/org-registry.js";
-import { runsOnlyOnClaude, scopedEngineRefusal } from "./scoped-engine.js";
+import { isDepartmentScopedEmployee, scopedEngineRefusal } from "./scoped-engine.js";
 import { startsOnPreferredEngine } from "./session-fallback.js";
 import type { SessionFallbackMode } from "../shared/session-fallback-config.js";
 import type { AccountPick } from "../shared/fallback-chain-wire.js";
@@ -114,7 +114,7 @@ export function validateNewSessionSelection(
   if (!registry[engine]) return { ok: false, error: `unknown engine "${engine}"` };
   // Refused here, before anything is created: a scoped session's first turn on
   // another engine would fail, and the failed attempt would strand its Todo.
-  const scopedRefusal = scopedEngineRefusal(defaults.employee, engine);
+  const scopedRefusal = scopedEngineRefusal(defaults.employee, engine, config);
   if (scopedRefusal) return { ok: false, error: scopedRefusal };
 
   // Nothing named this engine outright — it came from the config default or an
@@ -131,7 +131,7 @@ export function validateNewSessionSelection(
     if (boost.moved) [defaultModel, defaultEffortLevel] = [boost.model, undefined];
   }
   // A local named Claude profile is its own account (FR-056): never reordered off the default account's health.
-  // Nor is a department-scoped employee, which runs only on claude.
+  // Nor is a department-scoped employee, which runs only on claude or opencode.
   const ownAccount = engine === "claude" && Boolean(defaults.employee)
     && resolveEmployeeClaudeProfile(orgRegistry().get(defaults.employee!)) !== null;
   // A Claude session whose chain opens with a group holding its own login runs on the account the balancer picks, which
@@ -144,7 +144,7 @@ export function validateNewSessionSelection(
   // Nor is a session whose fallback mode is `auto-resume` (`defaults.fallbackMode`, else the config's):
   // it starts where it prefers and waits out a spent allowance.
   if (!boost && body.engine === undefined && body.model === undefined && isKnownEngine(engine) && (!ownAccount || pin.accountPick !== undefined)
-    && !runsOnlyOnClaude(defaults.employee) && !startsOnPreferredEngine(config, defaults.fallbackMode)) {
+    && !isDepartmentScopedEmployee(defaults.employee) && !startsOnPreferredEngine(config, defaults.fallbackMode)) {
     // NOT scoped by host, unlike the other two engine-choosing paths: `defaults`
     // carries the employee's NAME, not its record, so this cannot tell whether
     // the session runs here or on another machine. Until the Employee is

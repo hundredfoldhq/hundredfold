@@ -5,9 +5,9 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { useSearchOverlay } from "@/components/search-overlay-context"
 import type { Employee } from "@/lib/api"
 import { activeFilterCount, dateOf, fieldOf, withDate, withField, type DateName, type TodoFilters } from "@/lib/todo-filters"
-import type { FilterField } from "@/lib/todo-filter-params"
+import type { FieldFilter, FilterField } from "@/lib/todo-filter-params"
 import { DUE_CHOICES, START_CHOICES, UPDATED_CHOICES } from "./filter-options"
-import { DATE_FIELD_LABEL, dateChipText, dateValueText, fieldChipName, fieldChipText, fieldValueText, useFilterFields, type FieldSpec } from "./filter-fields"
+import { DATE_FIELD_LABEL, dateChipText, dateValueText, fieldChipName, fieldChipText, fieldValueText, useFilterFields, type BoardDepartment, type FieldSpec } from "./filter-fields"
 import { LazyDatePanel, LazyFieldPanel, preloadFilterPanels } from "./filter-panels-lazy"
 import { SearchLauncher } from "./search-launcher"
 import { ShowSubTodosToggle } from "./board/show-sub-todos"
@@ -15,8 +15,7 @@ import { BoardActiveChip, FilterChip } from "./filter-chips"
 
 const DATE_CHOICES = { start: START_CHOICES, due: DUE_CHOICES, updated: UPDATED_CHOICES } as const
 
-function FieldChip({ spec, filters, onChange, onManage }: { spec: FieldSpec; filters: TodoFilters; onChange: (next: TodoFilters) => void; onManage?: () => void }) {
-  const entry = fieldOf(filters, spec.field)
+function FieldChip({ spec, value: entry, onPick, onManage }: { spec: FieldSpec; value: FieldFilter | undefined; onPick: (next: FieldFilter | undefined) => void; onManage?: () => void }) {
   return (
     <FilterChip
       label={spec.label}
@@ -29,7 +28,7 @@ function FieldChip({ spec, filters, onChange, onManage }: { spec: FieldSpec; fil
         <LazyFieldPanel
           spec={spec}
           value={entry}
-          onChange={(next) => onChange(withField(filters, spec.field, next))}
+          onChange={onPick}
           onManage={onManage && (() => { close(); onManage() })}
           autoFocus
           onFailed={close}
@@ -65,18 +64,16 @@ function DateChip({ name, filters, onChange }: { name: DateName; filters: TodoFi
   )
 }
 
-const MORE_FIELDS: readonly (FilterField | "updated")[] = ["priority", "source", "updated", "department"]
+const MORE_FIELDS: readonly (FilterField | "updated")[] = ["priority", "source", "updated"]
 
 /** ⋯: the fields the row has no chip for until one is set. Choosing one opens its panel in place, with a way back. */
-function MoreFilters({ specs, filters, onChange, hideDepartment }: {
+function MoreFilters({ specs, filters, onChange }: {
   specs: Record<FilterField, FieldSpec>
   filters: TodoFilters
   onChange: (next: TodoFilters) => void
-  hideDepartment?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const [view, setView] = useState<FilterField | "updated" | null>(null)
-  const rows = MORE_FIELDS.filter((field) => !(hideDepartment && field === "department"))
   const summary = (field: FilterField | "updated"): string | undefined => {
     if (field === "updated") return filters.date ? dateValueText("updated", filters.date) : undefined
     const entry = fieldOf(filters, field)
@@ -100,7 +97,7 @@ function MoreFilters({ specs, filters, onChange, hideDepartment }: {
       <PopoverContent aria-label="More filters" align="start" sideOffset={6} className="flex max-h-[min(480px,calc(100vh-96px))] w-[min(320px,calc(100vw-16px))] flex-col rounded-[var(--radius-xl)]">
         {view === null ? (
           <div className="flex flex-col p-1.5">
-            {rows.map((field) => (
+            {MORE_FIELDS.map((field) => (
               <button
                 key={field}
                 type="button"
@@ -151,7 +148,7 @@ export function FilterBar({
   departments,
   departmentRows,
   byName,
-  hideDepartment,
+  boardDepartment,
   personBoard,
   onManageSprints,
   showSubTodos,
@@ -164,8 +161,8 @@ export function FilterBar({
   /** The department rows, for the display names the department filter shows; a slug without a row shows its slug read as words. */
   departmentRows?: DepartmentRowWire[]
   byName: Map<string, Employee>
-  /** A department board IS its department (and a sub-board's Todos are its root's), so it has no Department filter. */
-  hideDepartment?: boolean
+  /** Set on a department board; anywhere else the Department chip is a filter like the others. */
+  boardDepartment?: BoardDepartment
   /** The department whose people the Person filter offers; none (Everything) offers every active person. */
   personBoard?: string | null
   /** Opens the sprint planner; the Sprint panel's last row. */
@@ -192,22 +189,33 @@ export function FilterBar({
     return () => window.removeEventListener("keydown", handleKeyDown)
   }, [openTodoSearch])
 
-  const active = activeFilterCount(filters, { hideDepartment })
+  // A department board does not apply a held department filter, so it neither counts it nor shows it.
+  const active = activeFilterCount(filters, { hideDepartment: !!boardDepartment })
   // A field that lives behind ⋯ shows as a chip of its own once it is set.
-  const extra = (["priority", "source", "department"] as const).filter((field) => fieldOf(filters, field) && !(hideDepartment && field === "department"))
+  const extra = (["priority", "source"] as const).filter((field) => fieldOf(filters, field))
+  const field = (name: FilterField) => ({
+    spec: specs[name],
+    value: fieldOf(filters, name),
+    onPick: (next: FieldFilter | undefined) => onChange(withField(filters, name, next)),
+  })
+  const department = boardDepartment
+    ? { spec: specs.department, value: { values: [boardDepartment.slug] }, onPick: boardDepartment.onPick }
+    : field("department")
 
   return (
     <div className="flex flex-wrap items-center gap-2" data-testid="todos-filters">
-      <FieldChip spec={specs.person} filters={filters} onChange={onChange} />
-      <FieldChip spec={specs.agent} filters={filters} onChange={onChange} />
-      <FieldChip spec={specs.label} filters={filters} onChange={onChange} />
-      <FieldChip spec={specs.sprint} filters={filters} onChange={onChange} onManage={onManageSprints} />
+      {/* First, as it is the board's scope; it stays mounted across a board change so its open panel does too. */}
+      <FieldChip {...department} />
+      <FieldChip {...field("person")} />
+      <FieldChip {...field("agent")} />
+      <FieldChip {...field("label")} />
+      <FieldChip {...field("sprint")} onManage={onManageSprints} />
       <DateChip name="start" filters={filters} onChange={onChange} />
       <DateChip name="due" filters={filters} onChange={onChange} />
-      {extra.map((field) => <FieldChip key={field} spec={specs[field]} filters={filters} onChange={onChange} />)}
+      {extra.map((name) => <FieldChip key={name} {...field(name)} />)}
       {filters.date && <DateChip name="updated" filters={filters} onChange={onChange} />}
 
-      <MoreFilters specs={specs} filters={filters} onChange={onChange} hideDepartment={hideDepartment} />
+      <MoreFilters specs={specs} filters={filters} onChange={onChange} />
 
       {active > 0 && (
         <button
@@ -227,7 +235,7 @@ export function FilterBar({
       {filters.q && <BoardActiveChip label={`Matching "${filters.q}"`} onRemove={() => onChange({ ...filters, q: undefined })} />}
 
       <SearchLauncher
-        className="ml-auto flex h-[30px] w-[190px] flex-none items-center gap-[7px] rounded-[15px] bg-[var(--fill-tertiary)] px-3"
+        className="ml-auto flex h-[30px] max-w-[190px] flex-[1_1_7rem] items-center gap-[7px] rounded-[15px] bg-[var(--fill-tertiary)] px-3"
         iconSize={13}
         labelClassName="min-w-0 flex-1 truncate text-left text-[13px] text-[var(--text-quaternary)]"
         onOpen={openTodoSearch}
