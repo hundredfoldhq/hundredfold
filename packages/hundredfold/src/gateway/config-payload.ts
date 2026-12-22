@@ -141,13 +141,38 @@ function pairingOf(entries: Entry[], target: unknown): Pairing {
   };
 }
 
-function unpaired(item: Record<string, unknown>): ConfigRefusal {
+function refusal(item: Record<string, unknown>, why: string): ConfigRefusal {
   const id = typeof item.id === "string" ? item.id : undefined;
-  return new ConfigRefusal(
-    "CONFIG_SECRET_UNPAIRED",
-    `Nothing was saved: it is not certain which stored secret belongs to ${id ? `"${id}"` : "an entry with no id"}. Enter its token again.`,
-    id,
-  );
+  return new ConfigRefusal("CONFIG_SECRET_UNPAIRED", `Nothing was saved: ${why}`, id);
+}
+
+function unpaired(item: Record<string, unknown>): ConfigRefusal {
+  const whose = typeof item.id === "string" && item.id ? `"${item.id}"` : "an entry with no id";
+  return refusal(item, `it is not certain which stored secret belongs to ${whose}. Enter its token again.`);
+}
+
+/** The entry as its caller read it: under the id it claims. */
+function asRead(entry: Entry): unknown {
+  return typeof entry.claim === "string" && isMapping(entry.value) ? { ...entry.value, id: entry.claim } : entry.value;
+}
+
+/**
+ * An entry claiming an id the file holds more than once. It is merged over a stored
+ * one only where which is which is plain: it is still as that one was served (and,
+ * of several served alike, all are still here, in their order). Otherwise it takes
+ * nothing from either but a secret that both hold, so no secret changes hands.
+ */
+function mergeDuplicate(entry: Entry, item: Record<string, unknown>, matches: Record<string, unknown>[], entries: Entry[]): unknown {
+  const read = asRead(entry);
+  const twins = matches.filter((match) => isDeepStrictEqual(sanitizeConfigForApi(match), read));
+  const peers = entries.filter((other) => other.claim === entry.claim && isDeepStrictEqual(asRead(other), read));
+  if (twins.length > 0 && (twins.length === peers.length || twins.every((twin) => isDeepStrictEqual(twin, twins[0])))) {
+    return deepMerge(twins[peers.indexOf(entry)] ?? twins[0]!, item);
+  }
+  if (!holdsMask(item)) return deepMerge({}, item);
+  const [secrets, ...others] = matches.map((match) => maskedSecretsFrom(match, item));
+  if (secrets && others.every((other) => isDeepStrictEqual(other, secrets))) return deepMerge(secrets, item);
+  throw refusal(item, `two entries are called "${String(entry.claim)}" and hold different secrets, so it is not certain which is which. Remove both and add it again.`);
 }
 
 /**
@@ -166,16 +191,14 @@ function certainSource(entry: Entry, item: Record<string, unknown>, { stored, un
   return maskedSecretsFrom(unclaimed[0]!, item);
 }
 
-function mergeEntry(entry: Entry, pairing: Pairing): unknown {
+function mergeEntry(entry: Entry, pairing: Pairing, entries: Entry[]): unknown {
   const item = entry.value;
   if (!isMapping(item)) return item;
   const matches = entry.claim === undefined || entry.claim === null ? [] : pairing.stored.filter((other) => other.id === entry.claim);
   if (matches.length === 1) return deepMerge(matches[0]!, item);
-  if (!holdsMask(item)) {
-    if (matches.length > 1) return deepMerge(matches[0]!, item);
-    return item.id === undefined ? item : deepMerge({}, item);
-  }
-  const source = matches.length === 0 ? certainSource(entry, item, pairing) : null;
+  if (matches.length > 1) return mergeDuplicate(entry, item, matches, entries);
+  if (!holdsMask(item)) return item.id === undefined ? item : deepMerge({}, item);
+  const source = certainSource(entry, item, pairing);
   if (!source) throw unpaired(item);
   return deepMerge(source, item);
 }
@@ -189,27 +212,37 @@ function mergeEntry(entry: Entry, pairing: Pairing): unknown {
 function mergeArrayItems(source: unknown[], target: unknown): unknown[] {
   const entries = source.map(readEntry);
   const pairing = pairingOf(entries, target);
-  return entries.map((entry) => mergeEntry(entry, pairing));
+  return entries.map((entry) => mergeEntry(entry, pairing, entries));
 }
 
-/** Two connectors under one id would be merged into one stored entry, secrets and all. */
-function refuseDuplicateConnectorIds(update: Record<string, unknown>): void {
-  const connectors = update.connectors;
-  if (!isMapping(connectors) || !Array.isArray(connectors.instances)) return;
-  const seen = new Set<unknown>();
-  for (const instance of connectors.instances) {
-    if (!isMapping(instance) || instance.id === undefined) continue;
-    if (seen.has(instance.id)) {
-      const id = String(instance.id);
-      throw new ConfigRefusal("CONFIG_DUPLICATE_ID", `Nothing was saved: two connector instances are called "${id}". Give each its own Instance ID.`, id);
+function connectorInstances(document: Record<string, unknown>): Record<string, unknown>[] {
+  const connectors = document.connectors;
+  return isMapping(connectors) && Array.isArray(connectors.instances) ? connectors.instances.filter(isMapping) : [];
+}
+
+/**
+ * Two connectors must not come to share an id. A pair the file already holds is left
+ * alone, so that it does not block every other save: only a list with more of an id
+ * than the file has, or one that moved an entry onto it, is refused.
+ */
+function refuseNewDuplicateIds(existing: Record<string, unknown>, update: Record<string, unknown>): void {
+  const stored = connectorInstances(existing);
+  const sent = connectorInstances(update);
+  for (const { id } of sent) {
+    const sharing = sent.filter((instance) => instance.id === id);
+    if (id === undefined || sharing.length < 2) continue;
+    const grew = sharing.length > stored.filter((instance) => instance.id === id).length;
+    const moved = sharing.some((instance) => instance.storedId !== undefined && instance.storedId !== id);
+    if (grew || moved) {
+      const name = String(id);
+      throw new ConfigRefusal("CONFIG_DUPLICATE_ID", `Nothing was saved: two connector instances are called "${name}". Give each its own Instance ID.`, name);
     }
-    seen.add(instance.id);
   }
 }
 
 /** The file as a PUT of `update` would leave it. Throws `ConfigRefusal`. */
 export function mergeConfigUpdate(existing: Record<string, unknown>, update: Record<string, unknown>): Record<string, unknown> {
-  refuseDuplicateConnectorIds(update);
+  refuseNewDuplicateIds(existing, update);
   return deepMerge(existing, update);
 }
 

@@ -369,4 +369,20 @@ describe('typing into a connector field', () => {
     // Clearing on the way there is a draft too, so nothing at all was written.
     expect(apiMocks.updateConfig).not.toHaveBeenCalled()
   })
+
+  it('says an instance stored without an id is under none, before and after it is named', async () => {
+    apiMocks.getConfig.mockResolvedValue({ config: { connectors: { instances: [{ type: 'discord' }] } }, revision: 'rev-1' })
+    const { user } = await open()
+
+    await user.click(screen.getByRole('switch', { name: 'Ignore old Slack messages on boot' }))
+    expect((await lastSaved()).connectors.instances![0]!.storedId).toBeNull()
+
+    await user.click(screen.getByRole('switch', { name: 'Ignore old Slack messages on boot' }))
+    await waitFor(() => expect(apiMocks.updateConfig).toHaveBeenCalledTimes(2))
+    expect((await lastSaved()).connectors.instances![0]!.storedId).toBeNull()
+
+    await user.type(instanceId(0), 'named{Enter}')
+    await waitFor(() => expect(apiMocks.updateConfig).toHaveBeenCalledTimes(3))
+    expect((await lastSaved()).connectors.instances![0]).toMatchObject({ id: 'named', storedId: null })
+  })
 })

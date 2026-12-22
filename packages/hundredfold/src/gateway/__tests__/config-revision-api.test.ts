@@ -425,4 +425,63 @@ describe("PUT /api/config and connector secrets", () => {
     expect((await save({ discord: { guildId: null }, instances: [] })).status).toBe(200);
     expect(written()).toEqual({ discord: { botToken: "token-top", channelId: "c" }, instances: [] });
   });
+
+  /* A file can already hold two instances under one id: an older Add Instance numbered by
+   * count, and a hand edit can do anything. Those must neither block every save nor move a
+   * secret from one of the two to the other. */
+  describe("when the file already holds two instances with one id", () => {
+    const twin = { id: "twin", type: "discord", botToken: "token-twin" };
+    const served = { ...twin, botToken: "***", storedId: "twin" };
+
+    it("saves what has nothing to do with them, and their removal, rename and edits, while they are alike", async () => {
+      onDisk(twin, twin);
+      expect((await save({ slack: { allowFrom: ["U1"] }, instances: [served, served] })).status).toBe(200);
+      expect(written().instances).toEqual([twin, twin]);
+
+      expect((await save({ instances: [served] })).status).toBe(200);
+      expect(written().instances).toEqual([twin]);
+
+      onDisk(twin, twin);
+      expect((await save({ instances: [served, { ...served, id: "other", guildId: "g" }] })).status).toBe(200);
+      expect(written().instances).toEqual([twin, { ...twin, id: "other", guildId: "g" }]);
+    });
+
+    it.each([0, 1])("never hands the removed one's token or agent to the one that stays (removing %i)", async (removed) => {
+      const full = { ...twin, employee: "e1" };
+      const bare = { id: "twin", type: "discord" };
+      const stored = [full, bare];
+      onDisk(...stored);
+      const staying = stored[1 - removed]!;
+
+      expect((await save({ instances: [{ ...staying, ...("botToken" in staying ? { botToken: "***" } : {}), storedId: "twin" }] })).status).toBe(200);
+      expect(written().instances).toEqual([staying]);
+    });
+
+    it("keeps each its own secret through an unrelated save, and refuses to guess once one is gone", async () => {
+      const second = { ...twin, botToken: "token-second" };
+      onDisk(twin, second);
+
+      expect((await save({ instances: [served, served] })).status).toBe(200);
+      expect(written().instances).toEqual([twin, second]);
+      await expectRefused({ instances: [served] }, "CONFIG_SECRET_UNPAIRED", "twin");
+      // The way out the refusal gives.
+      expect(fs.readFileSync(configPath, "utf-8")).toContain("token-second");
+      expect((await save({ instances: [] })).status).toBe(200);
+      expect(written().instances).toEqual([]);
+    });
+
+    it("still refuses a save that adds another one", async () => {
+      onDisk(twin, twin, beta);
+
+      await expectRefused({ instances: [served, served, { ...held(beta, "twin"), storedId: "beta" }] }, "CONFIG_DUPLICATE_ID", "twin");
+      await expectRefused({ instances: [served, { ...held(beta, "twin"), storedId: "beta" }] }, "CONFIG_DUPLICATE_ID", "twin");
+    });
+  });
+
+  it("does not let an instance stored without an id claim the one whose id it is given", async () => {
+    onDisk({ type: "discord", botToken: "token-anon" }, alpha);
+
+    // The page removes alpha and names the other one after it: it was stored under no id.
+    await expectRefused({ instances: [{ id: "alpha", type: "discord", botToken: "***", storedId: null }] }, "CONFIG_SECRET_UNPAIRED", "alpha");
+  });
 });

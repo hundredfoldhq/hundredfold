@@ -20,6 +20,8 @@ function withInstances(config: Config, instances: ConnectorInstance[]): Config {
 function createIdentity() {
   let next = 0
   const storedIds = new Map<number, string | undefined>()
+  /** Null, never left out, for a card stored under no id: the id it is given must not count as its old one. */
+  const storedIdOf = (pageKey: number) => storedIds.get(pageKey) ?? null
 
   return {
     newKey: () => next++,
@@ -42,7 +44,7 @@ function createIdentity() {
       return {
         document: withInstances(config, sent.map(({ pageKey, instance }) => ({
           ...instance,
-          storedId: storedIds.has(pageKey) ? storedIds.get(pageKey) : null,
+          storedId: storedIdOf(pageKey),
         }))),
         written: () => sent.forEach(({ pageKey, instance }) => storedIds.set(pageKey, instance.id)),
       }
