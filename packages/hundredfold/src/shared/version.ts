@@ -43,20 +43,22 @@ export function compareSemver(a: string, b: string): number {
   return 0;
 }
 
-/** Read the package version from hundredfold's package.json. */
-export function getPackageVersion(): string {
+/** The directory of the installed hundredfold package: what `npm pack` takes to reproduce this build elsewhere. */
+export function getPackageRoot(): string {
   // TEMPLATE_DIR resolves against the built layout; the second candidate finds the same
   // manifest when this module runs straight from src, as it does under the test runner.
   const candidates = [
     path.join(TEMPLATE_DIR, "..", "package.json"),
     path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "package.json"),
   ];
-  for (const pkgPath of candidates) {
-    if (fs.existsSync(pkgPath)) {
-      return JSON.parse(fs.readFileSync(pkgPath, "utf-8")).version;
-    }
-  }
-  throw new Error("hundredfold package.json not found");
+  const manifest = candidates.find((candidate) => fs.existsSync(candidate));
+  if (!manifest) throw new Error("hundredfold package.json not found");
+  return path.dirname(manifest);
+}
+
+/** Read the package version from hundredfold's package.json. */
+export function getPackageVersion(): string {
+  return JSON.parse(fs.readFileSync(path.join(getPackageRoot(), "package.json"), "utf-8")).version;
 }
 
 /** Read the instance version from config.yaml. Returns "0.0.0" if not set. */

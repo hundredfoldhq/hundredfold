@@ -5,7 +5,7 @@ import type { ResolvedFallbackLink } from "../shared/fallback-chain-wire.js";
 import type { ChooseSubstituteInput, SubstituteChoice } from "./rate-limit-substitute.js";
 import { rateLimitAccount } from "./rate-limit-account.js";
 import { accountOverride, ownClaudeAccountOf, ownClaudeProfile, withoutAccountOverride, withStandingRemoteAccount } from "./session-account.js";
-import { fallbackModelMapOf } from "./substitute-filters.js";
+import { ownSwapMap } from "./substitute-filters.js";
 
 /**
  * What it takes to run a chain link: the Claude profile, and for a link that is
@@ -34,7 +34,7 @@ function accountLaunch(input: ChooseSubstituteInput, link: ResolvedFallbackLink)
   const profile = link.account === DEFAULT_CLAUDE_ACCOUNT ? null : declaredAccountByKey(input.config, link.account)?.profile ?? null;
   return {
     claudeProfile: profile,
-    accounts: { original: input.account, substitute: link.account, substituteConfigDir: profile?.dir ?? null, fallbackModelMap: fallbackModelMapOf(input.config, input.account) },
+    accounts: { original: input.account, substitute: link.account, substituteConfigDir: profile?.dir ?? null },
   };
 }
 
@@ -78,8 +78,15 @@ function remoteLaunch(input: ChooseSubstituteInput, link: ResolvedFallbackLink):
   return { claudeProfile: null, accounts: { original: input.account, substitute: link.account, substituteConfigDir: dir } };
 }
 
-export function launchFor(input: ChooseSubstituteInput, accountMode: boolean, link: ResolvedFallbackLink): Launch {
-  if (link.engine !== "claude") return { claudeProfile: null };
+function claudeLaunch(input: ChooseSubstituteInput, accountMode: boolean, link: ResolvedFallbackLink): Launch {
   if (input.remote) return remoteLaunch(input, link);
   return accountMode ? accountLaunch(input, link) : engineLaunch(input, link);
+}
+
+export function launchFor(input: ChooseSubstituteInput, accountMode: boolean, link: ResolvedFallbackLink): Launch {
+  if (link.engine !== "claude") return { claudeProfile: null };
+  const launch = claudeLaunch(input, accountMode, link);
+  if (!launch.accounts) return launch;
+  // Every swap carries the map, whichever way the link was reached.
+  return { ...launch, accounts: { ...launch.accounts, fallbackModelMap: ownSwapMap(input.config, input.session, input.employee) } };
 }

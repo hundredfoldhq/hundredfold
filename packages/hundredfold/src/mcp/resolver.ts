@@ -5,6 +5,7 @@ import type { McpGlobalConfig, McpServerConfig, McpServerStdioConfig, McpServerU
 import { HUNDREDFOLD_HOME } from "../shared/paths.js";
 import { logger } from "../shared/logger.js";
 import { resolveEnvVar } from "../shared/env-ref.js";
+import { MCP_ENV_DIR_PREFIX } from "./env-file.js";
 import { wrapServersWithScrub } from "./env-scrub.js";
 import { decideHundredfoldAttachment } from "./attachment.js";
 import { MCP_TOOLSET_ARG } from "./identity.js";
@@ -271,9 +272,22 @@ export function cleanupMcpConfigFile(sessionId: string): void {
   }
 }
 
+/** The per-turn env directories in a session's temp MCP directory. */
+function turnEnvDirs(sessionDir: string): string[] {
+  try {
+    return fs.readdirSync(sessionDir, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && entry.name.startsWith(MCP_ENV_DIR_PREFIX))
+      .map((entry) => path.join(sessionDir, entry.name));
+  } catch {
+    return [];
+  }
+}
+
 /**
  * Sweep temp MCP config dirs left behind by sessions the gateway no longer knows
  * about. Their lifetime is owned by the PTY, so a hard kill can orphan them.
+ * A known session keeps its config but not a turn's env files (mcp/env-file.ts): at
+ * boot no turn is running, so any there were left by a gateway killed mid-turn.
  * Returns the number of directories removed.
  */
 export function sweepOrphanMcpConfigFiles(liveSessionIds: string[]): number {
@@ -281,14 +295,18 @@ export function sweepOrphanMcpConfigFiles(liveSessionIds: string[]): number {
   if (!fs.existsSync(root)) return 0;
   const keep = new Set(liveSessionIds.map((id) => id.replace(/[^A-Za-z0-9_.-]/g, "_")));
   let removed = 0;
-  for (const entry of fs.readdirSync(root)) {
-    if (keep.has(entry)) continue;
+  const remove = (dir: string) => {
     try {
-      fs.rmSync(path.join(root, entry), { recursive: true, force: true });
+      fs.rmSync(dir, { recursive: true, force: true });
       removed++;
     } catch {
       // Ignore — best effort
     }
+  };
+  for (const entry of fs.readdirSync(root)) {
+    const dir = path.join(root, entry);
+    if (keep.has(entry)) turnEnvDirs(dir).forEach(remove);
+    else remove(dir);
   }
   return removed;
 }
