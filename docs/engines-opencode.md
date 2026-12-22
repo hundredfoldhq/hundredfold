@@ -121,8 +121,10 @@ Hundredfold stops starting work on that provider until it frees up. It doesn't c
 
 ## Command timeout
 
-An agent's shell command is stopped after 30 minutes, so that a stuck one can't hold a chat for ever. The agent is told and
-carries on. Change the limit with `commandTimeoutMs`. Commands that OpenCode 2 runs in the background are not stopped.
+An agent's shell command is stopped after 30 minutes, or after 10 minutes on OpenCode 2.6, which waits no longer for a command it
+runs in the foreground, so that a stuck one can't hold a chat for ever. The agent is told and carries on. Change the limit with
+`commandTimeoutMs`. Commands that OpenCode 2 runs in the background are not stopped. With `commandTimeoutMs: 0` on 2.6, a long
+command moves to the background and its reply does not reach the chat.
 
 ## Command policy
 
@@ -139,7 +141,7 @@ These keys go under `engines.opencode`, beside the [common ones](engines.md#sett
 | `server` | Limits for server mode, as above | |
 | `accounts` | Extra [accounts](accounts.md#add-an-opencode-account) | None |
 | `usageLimits.monthlyUsd` | Monthly allowance by model | None |
-| `commandTimeoutMs` | Longest time for one shell command. `0` turns it off | `1800000` (30 minutes) |
+| `commandTimeoutMs` | Longest time for one shell command, at most 10 minutes on OpenCode 2.6. `0` turns Hundredfold's limit off | `1800000` (30 minutes) |
 | `disableSubagents` | Turns off opencode's own [subagents](native-subagents.md) | `true` |
 | `disableFff` | Turns off opencode's file indexer, which can keep a processor busy in large folders | `true` |
 | `autoCompact` | [Compaction](auto-compaction.md), in server mode only | Off |
@@ -154,6 +156,9 @@ These keys go under `engines.opencode`, beside the [common ones](engines.md#sett
 - Agents in a [scoped department](departments.md) need server mode and OpenCode 2.0.32 or later. The gateway can't run them on
   Windows. They don't get provider keys from the gateway's environment, so declare the provider as an [account](accounts.md) or sign
   in to it with opencode.
+- On OpenCode 2.6, a scoped department's opencode chats are refused while opencode is signed in to an OpenCode Console
+  organisation. Run `opencode auth logout` on that machine and declare their models as [accounts](accounts.md#add-an-opencode-account),
+  or run those agents on Claude Code.
 
 ## Related
 

@@ -133,7 +133,7 @@ More: [opencode](engines-opencode.md).
 | `engines.opencode.server.idleTtlMs` | milliseconds | `900000` | Stop an idle server after this long |
 | `engines.opencode.server.startTimeoutMs` | milliseconds | `30000` | How long a server may take to start |
 | `engines.opencode.server.bootstrapTimeoutMs` | milliseconds | `120000` | How long it may then take to load its plugins |
-| `engines.opencode.commandTimeoutMs` | milliseconds | `1800000` | The longest one command may run. `0` means no limit |
+| `engines.opencode.commandTimeoutMs` | milliseconds | `1800000` | The longest one command may run; at most 10 minutes on OpenCode 2.6. `0` turns Hundredfold's limit off |
 | `engines.opencode.disableSubagents` | true/false | `true` | Keep opencode's own subagents off |
 | `engines.opencode.disableFff` | true/false | `true` | Keep opencode's file indexer off, which can use a lot of CPU in large folders |
 | `engines.opencode.accounts` | mapping | none | Named [accounts](accounts.md) |
