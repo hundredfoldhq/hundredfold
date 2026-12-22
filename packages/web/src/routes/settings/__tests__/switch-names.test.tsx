@@ -55,7 +55,6 @@ describe('Settings control names', () => {
       names.push(...screen.queryAllByRole('switch').map((toggle) => toggle.getAttribute('aria-label') ?? ''))
     })
     for (const name of [
-      'Share Slack session in channel',
       'Ignore old Slack messages on boot',
       'Ignore old Telegram messages on boot',
       'Log to stdout',

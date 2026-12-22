@@ -26,7 +26,6 @@ export interface Config {
     slack?: {
       appToken?: string
       botToken?: string
-      shareSessionInChannel?: boolean
       allowFrom?: string | string[]
       ignoreOldMessagesOnBoot?: boolean
     }
@@ -51,7 +50,7 @@ export interface Config {
       type: "discord" | "slack" | "whatsapp" | "telegram"
       employee?: string
       botToken?: string
-      allowFrom?: string | string[]
+      allowFrom?: string | string[] | number[]
       guildId?: string
       channelId?: string
       appToken?: string
