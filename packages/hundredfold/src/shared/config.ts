@@ -2,7 +2,7 @@ import fs from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import yaml from "js-yaml";
 import { CONFIG_PATH } from "./paths.js";
-import { ConfigDocumentError, rewriteConfigText, writeConfigFile } from "./config-document.js";
+import { ConfigDocumentError, keepToOwner, rewriteConfigText, writeConfigFile } from "./config-document.js";
 import { parseConfigYaml } from "./config-yaml.js";
 import { applyLegacyFallbackMigration, validateEngineFallbackChains, validateEngineFallbackModelMaps } from "./engine-fallback.js";
 import { validateClaudeAccounts } from "./claude-accounts-config.js";
@@ -352,5 +352,6 @@ export function saveConfigAtomic(config: unknown, configPath: string = CONFIG_PA
   const chosen = withoutLoadedDefaults(withoutGatewayEnvValues(config, { file: gatewayFileBinding(configPath) }), onFile?.value);
   const text = onFile ? rewriteConfigText(onFile.raw, chosen) : yaml.dump(chosen, { lineWidth: -1 });
   if (text !== onFile?.raw) writeConfigFile(configPath, text);
+  else keepToOwner(configPath);
   return text;
 }

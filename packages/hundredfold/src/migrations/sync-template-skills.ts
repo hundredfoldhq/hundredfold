@@ -234,7 +234,8 @@ function backupWriter(home: string, packageVersion: string) {
       }
       const copy = path.join(directory, path.relative(home, destination))
       fs.mkdirSync(path.dirname(copy), { recursive: true })
-      fs.writeFileSync(copy, bytes)
+      // config.yaml is among them, and holds tokens.
+      fs.writeFileSync(copy, bytes, { mode: 0o600 })
     },
   }
 }

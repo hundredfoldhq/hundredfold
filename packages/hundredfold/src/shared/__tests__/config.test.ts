@@ -203,6 +203,10 @@ describe("saveConfigAtomic", () => {
     fs.chmodSync(configPath, 0o600);
     saveConfigAtomic({ fresh: 2 });
     expectPosixMode(configPath, 0o600);
+
+    fs.chmodSync(configPath, 0o644);
+    saveConfigAtomic({ fresh: 2 });
+    expectPosixMode(configPath, 0o600);
   });
 });
 

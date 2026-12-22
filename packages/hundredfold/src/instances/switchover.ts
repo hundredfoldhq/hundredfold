@@ -269,6 +269,7 @@ function keepCopies(edits: readonly Edit[], home: string, stamp: string): string
     const target = path.join(copies, inside ? path.relative(home, edit.file) : path.join("profiles", edit.file.replace(/[^a-zA-Z0-9._-]+/g, "_")));
     fs.mkdirSync(path.dirname(target), { recursive: true });
     fs.copyFileSync(edit.file, target);
+    fs.chmodSync(target, fs.statSync(target).mode & 0o700); // config.yaml is among them, and holds tokens
   }
   fs.writeFileSync(path.join(copies, "files.json"), `${JSON.stringify(edits.map((edit) => ({ file: edit.file, what: edit.what })), null, 2)}\n`);
   return copies;

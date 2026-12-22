@@ -34,6 +34,7 @@ export function patchConfigFile(configPath: string, entries: ConfigPatchEntry[])
   }
   const { text, changed } = patchedConfigText(raw, entries, configPath);
   if (changed) writeConfigFile(configPath, text);
+  else keepToOwner(configPath);
   return changed;
 }
 
@@ -83,6 +84,15 @@ function modeOf(file: string): number {
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
     return 0o600;
+  }
+}
+
+/** For a save that had nothing to write: the file is still left to its owner alone. One that belongs to someone else is let be. */
+export function keepToOwner(configPath: string): void {
+  try {
+    if (fs.statSync(configPath).mode & 0o077) fs.chmodSync(configPath, modeOf(configPath));
+  } catch (err) {
+    if (!["EPERM", "EROFS"].includes((err as NodeJS.ErrnoException).code ?? "")) throw err;
   }
 }
 

@@ -69,6 +69,10 @@ describe("patchConfigFile", () => {
     fs.chmodSync(configPath, 0o644);
     patchConfigFile(configPath, [{ path: ["gateway", "port"], value: 8080 }]);
     expectPosixMode(configPath, 0o600);
+
+    fs.chmodSync(configPath, 0o644);
+    expect(patchConfigFile(configPath, [{ path: ["gateway", "port"], value: 8080 }])).toBe(false);
+    expectPosixMode(configPath, 0o600);
   });
 
   it("reports invalid YAML rather than writing over it", () => {
