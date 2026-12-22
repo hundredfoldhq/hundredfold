@@ -28,13 +28,14 @@ function PaneAndPalette() {
   const location = useLocation()
   const current = useRef(location.pathname + location.search)
   current.current = location.pathname + location.search
+  // Left mounted once it closes, as the app leaves it (page-layout.tsx): a pick waits for the dialog's own exit.
   const [palette, setPalette] = useState(false)
   return (
     <>
       <div data-testid="location">{location.pathname + location.search}</div>
       <textarea data-testid="old-pane-composer" onFocus={() => { if (current.current !== OLD_CHAT) void navigate(OLD_CHAT) }} />
       <button type="button" data-testid="open-palette" onClick={() => setPalette(true)}>open</button>
-      {palette && <GlobalSearch initialOpen onClosed={() => setPalette(false)} />}
+      {palette && <GlobalSearch initialOpen />}
     </>
   )
 }
@@ -70,7 +71,10 @@ describe("picking a quick open result when the dialog hands focus back to the ch
     mocks.searchGlobal.mockReset()
     mocks.searchGlobal.mockResolvedValue(searchResponse({ results: rows }))
   })
-  afterEach(() => vi.unstubAllGlobals())
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    Reflect.deleteProperty(Element.prototype, "getAnimations")
+  })
 
   it("ends on the picked chat after Enter, not back on the old one", async () => {
     const composer = await openFromTheComposer()
@@ -102,6 +106,19 @@ describe("picking a quick open result when the dialog hands focus back to the ch
     const composer = await openFromTheComposer()
     vi.stubGlobal("requestAnimationFrame", (draw: FrameRequestCallback) => window.setTimeout(() => draw(performance.now()), 200))
     pick()
+
+    await waitFor(() => expect(document.activeElement).toBe(composer))
+    await new Promise(resolve => setTimeout(resolve, 300))
+    expect(screen.getByTestId("location").textContent).toBe(sessionPath("picked-chat"))
+  })
+
+  /* And a busy page finishes the dialog's exit late. A navigation made while the box is still up is undone by the
+   * focus that comes back after it, so no clock short of a real hang may stand in for the exit. */
+  it("waits for a slow exit", async () => {
+    const composer = await openFromTheComposer()
+    const exit = new Promise<void>(resolve => setTimeout(resolve, 900))
+    Object.defineProperty(Element.prototype, "getAnimations", { configurable: true, value: () => [{ finished: exit, playState: "running" }] })
+    fireEvent.click(screen.getByTestId("search-row-session:picked-chat"))
 
     await waitFor(() => expect(document.activeElement).toBe(composer))
     await new Promise(resolve => setTimeout(resolve, 300))

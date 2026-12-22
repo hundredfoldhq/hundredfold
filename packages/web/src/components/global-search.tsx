@@ -79,6 +79,10 @@ function VerbNote({ verb }: { verb: Verb }) {
  *  regardless. */
 const FOCUS_RETURN_WAIT_MS = 150
 
+/** The longest a run waits for the dialog to report its exit. Only for a report that never comes: the exit and the
+ *  unmount make their own, and a run made while the box is still up is undone by the focus that returns after it. */
+const EXIT_WAIT_MS = 5_000
+
 /** Runs `run` once the dialog's return of focus has happened, if one is coming. React Aria hands focus back to what had
  *  it before, a frame or two after the box is gone (a frame, not a callback, so it cannot be waited on directly), and
  *  only when focus has fallen to the body. So: nothing held focus before the dialog, or focus is already somewhere, is
@@ -229,7 +233,7 @@ export function GlobalSearch({ initialOpen = false, initialMode, initialScope, i
     clearTimeout(pendingTimer.current)
     pendingRun.current = run
     // Closing reports through `onExited`; the timer is for a close that never does.
-    pendingTimer.current = setTimeout(runPending, 600)
+    pendingTimer.current = setTimeout(runPending, EXIT_WAIT_MS)
     changeOpen(false)
   }, [changeOpen, runPending])
 
