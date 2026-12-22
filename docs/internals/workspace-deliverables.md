@@ -1,5 +1,7 @@
 # Todos whose deliverable lands in the workspace
 
+Contributor notes.
+
 ## Why
 
 The build pipeline's verifier reads the repository and nothing else. It does not

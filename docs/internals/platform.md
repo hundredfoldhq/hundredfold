@@ -1,5 +1,7 @@
 # Platform capabilities
 
+Contributor notes.
+
 Hundredfold's product code asks for typed platform intents. It does not read browser or
 native globals directly. The contract lives in
 `packages/web/src/platform/contracts.ts`; adapters live under
