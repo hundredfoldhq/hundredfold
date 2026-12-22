@@ -56,7 +56,7 @@ hundredfold limits
 | Option | What it does |
 |---|---|
 | `-e`, `--engine <name>` | Show one engine: `claude`, `codex`, `opencode` and so on |
-| `--json` | Print the data as JSON. Log lines can come before the first `{` |
+| `--json` | Print the data as JSON. Log lines go to stderr |
 | `--clear <key>` | Forget a recorded limit |
 
 This lists every engine Hundredfold supports, including those you haven't installed.
@@ -72,7 +72,7 @@ hundredfold limits --clear claude
 | Key | Clears |
 |---|---|
 | `claude`, `codex` and so on | The engine's main sign-in |
-| `claude:1a2b3c4d` | An extra Claude account. Copy the key from the account's heading in `hundredfold limits` |
+| `claude:work` | An extra Claude account, by its name under `engines.claude.accounts`. Its key works too |
 | `opencode/opencode-go` | One opencode provider or account |
 | `opencode/opencode-go/glm-5` | One model of that provider |
 

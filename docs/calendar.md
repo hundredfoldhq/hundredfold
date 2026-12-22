@@ -36,8 +36,8 @@ calendar:
   enabled: false
 ```
 
-Nothing is then planned or synced. What is on each calendar is kept for when you turn it back on. There is no button that turns
-off one person's calendar.
+Nothing is then planned or synced. What is on each calendar is kept for when you turn it back on. To turn off your own calendar, press
+**Turn calendar off** in **Settings > Calendar** (a board member: **Calendar settings**). Nothing is deleted.
 
 ## Choose a view
 

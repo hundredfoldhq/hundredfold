@@ -37,6 +37,9 @@ intervals and gives up in the end, and then it shows as failed.
 While the agent is working, the send button becomes a stop button if the message box is empty. Press it, or right-click the
 chat in the sidebar and select **Stop session**.
 
+A waiting chat has **Stop session** in the same menu. Stopping it ends the wait, so it does not try again, and drops the messages
+queued for it.
+
 - The reply is cut short. What the agent had already done stays done.
 - Background commands that the agent started end with it.
 - The chat stays stopped until you send it a message, or the agent that started it does.

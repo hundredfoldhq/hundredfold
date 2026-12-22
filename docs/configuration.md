@@ -12,11 +12,11 @@ ask.
 - **In the file:** edit `~/.hundredfold/config.yaml` and save.
 - **By asking:** tell an agent what you want changed.
 
-You only need to write the keys you want to change. Leave the rest out, and the defaults below apply. Three parts must always be
-there, and `hundredfold setup` writes them: `gateway`, `engines.claude` and `logging`.
+You only need to write the keys you want to change. Leave the rest out, and the defaults below apply. One part must always be
+there, `engines.claude`, and `hundredfold setup` writes it.
 
-> **Saving in Settings removes the comments in the file.** The values are kept. If you write notes in `config.yaml`, change it by
-> hand only.
+Saving in Settings edits only what changed, so your comments and layout stay. A few rare layouts can't be edited this way: the
+save is refused with a message, and the file is left as it was. Every save leaves `config.yaml` readable by your account alone.
 
 If the file changed after you opened **Settings**, the app refuses to save over it. Press **Reload** and make the change again.
 
@@ -57,7 +57,7 @@ Connector tokens have to be written in the file. Only your account can read the 
 |---|---|---|---|
 | `gateway.port` | number | `7777` | The port of the app |
 | `gateway.host` | text | `127.0.0.1` | The address to listen on. `0.0.0.0` opens it to your network. See [Security](security.md) |
-| `gateway.authRequired` | true/false | `false`, but setup writes `true` | Ask for sign-in on this machine too. An address open to the network always asks. See [Sign-in](sign-in.md) |
+| `gateway.authRequired` | true/false | `true` | Ask for sign-in. Only `false` turns it off, and only on `127.0.0.1`: an address open to the network always asks. See [Sign-in](sign-in.md) |
 | `gateway.authDisabled` | true/false | `false` | Turn sign-in off. Refused on an address open to the network |
 | `gateway.insecureAllowUnauthenticatedNetwork` | true/false | `false` | Allow that anyway. Anybody on your network can then run agents |
 | `gateway.trustedProxies` | list | none | Addresses of your own proxies. See [Behind a proxy or tunnel](behind-a-proxy.md) |
@@ -208,7 +208,7 @@ In the file only. More: [Extra tools for agents](mcp-servers.md) and [Company to
 |---|---|---|---|
 | `mcp.gateway.enabled` | true/false | `true` | Give agents the built-in tools for Todos, delegation and the rest |
 | `mcp.gateway.engines` | mapping | all on | Turn those off for one engine: `{ grok: false }` |
-| `mcp.browser.enabled` | true/false | `true` if there is an `mcp` section, otherwise off | A browser that agents can drive |
+| `mcp.browser.enabled` | true/false | off, unless `mcp.browser` is written | A browser that agents can drive |
 | `mcp.browser.provider` | `playwright`, `puppeteer` | `playwright` | Which browser tool |
 | `mcp.search.enabled` | true/false | `false` | Web search with Brave |
 | `mcp.search.apiKey` | text | none | Your Brave key, as `"${BRAVE_API_KEY}"` |

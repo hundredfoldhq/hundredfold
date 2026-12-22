@@ -98,7 +98,8 @@ The person who gets in matters as much:
 
 ## Where secrets live
 
-Everything is in the instance's folder, `~/.hundredfold`. Setup makes it readable by your user account alone. Hundredfold does not encrypt it.
+Everything is in the instance's folder, `~/.hundredfold`. Setup makes it readable by your user account alone, and every save leaves
+`config.yaml` that way. Hundredfold does not encrypt it.
 
 | Where | What is in it |
 |---|---|

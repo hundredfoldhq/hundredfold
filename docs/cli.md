@@ -97,7 +97,7 @@ See [Backups](backups.md).
 
 | Command | What it does |
 |---|---|
-| `backup run` | Save a snapshot of every instance in the list, and delete old ones. Options: `--root`, `--retention-days`, `--max-total-gb`, `--without-calendar-secrets` |
+| `backup run` | Save a snapshot of every instance in the list and of the default instance, and delete old ones. Options: `--root`, `--retention-days`, `--max-total-gb`, `--without-calendar-secrets` |
 | `backup list` | List the snapshots. Takes `--root` |
 | `backup verify <snapshot>` | Check that a snapshot is intact |
 | `backup restore <snapshot> --home <dir>` | Rebuild a home. `--force` replaces what is there |
@@ -168,7 +168,7 @@ For agents that run [on another machine](remote-execution.md).
 ### `hundredfold fallback migrate-opencode`
 
 Turns the settings of opencode's `rate-limit-fallback` plugin into a [fallback chain](fallback-chains.md) and prints it. `--file <path>`
-names the settings file. `--write` adds the chain to `config.yaml`, which removes the comments in that file.
+names the settings file. `--write` adds the chain to `config.yaml`, and keeps the comments in that file.
 
 ## Skills
 

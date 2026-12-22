@@ -19,7 +19,7 @@ holds the link of record: the Todo, the role it had, who detached it and when. I
   forgotten;
 - the claim it held on the Todo is released, and its open run is closed `abandoned` with the error
   text `detached` (the run outcomes are a fixed set, so there is no `detached` outcome);
-- queued wakes that carry only this Todo's work (or a sub-task's) are withdrawn and dead-lettered
+- queued wakes that carry only this Todo's work (or a sub-Todo's) are withdrawn and dead-lettered
   `todo-detached`;
 - the sessions it delegated to on the Todo's work stop reporting to it, and it stops hearing from them
   (a session-to-session detachment per delegate, stamped `todo-detachment:<id>`, which re-attach

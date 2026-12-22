@@ -106,10 +106,10 @@ The [desktop and phone apps](desktop-and-mobile.md) keep their own list, which c
 Each instance needs its own port. Set it with `create --port`, or with `gateway.port` in that instance's
 [`config.yaml`](configuration.md), and then restart.
 
-If a port is taken, the gateway refuses to start and tells you which home owns it:
+If a port is taken, the gateway refuses to start and says whether another instance or another program has it:
 
 ```text
-port 7780 is owned by another hundredfold instance (HUNDREDFOLD_HOME=/home/you/.hundredfold-work); give this instance its own port
+port 7780 is owned by another hundredfold instance "hundredfold-work" (HUNDREDFOLD_HOME=/home/you/.hundredfold-work); ...
 ```
 
 > **`--take-port` stops whatever holds the port.** `start`, `stop` and `restart` accept it. Changing the port is nearly always what

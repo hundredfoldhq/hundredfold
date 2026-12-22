@@ -80,8 +80,7 @@ connectors:
 A connector written directly under `connectors`, such as `connectors.slack`, has its type as its name. You can use both forms
 together.
 
-**Settings > Connectors > Add Instance** does the same for Slack, Discord and WhatsApp. Add a second Telegram bot in
-`config.yaml`.
+**Settings > Connectors > Add Instance** does the same for all four apps.
 
 ## How a conversation maps to a chat
 

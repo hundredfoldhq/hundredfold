@@ -329,7 +329,7 @@ this, its Todos are made on the board itself, as they always were.
 
 - In the editor, the last row under **Details** is the same as a Todo's **Parent** row. Choose a Todo, or **None**. With one chosen
   the repeat is on that Todo's board, and **Board** shows it and cannot be changed.
-- On the parent's page, **Add a repeating sub-Todo** (the repeat icon beside **+** in **Sub-tasks**) opens the editor with the
+- On the parent's page, **Add a repeating sub-Todo** (the repeat icon beside **+** in **Sub-Todos**) opens the editor with the
   parent filled in. The same section lists each repeating Todo under it once, with its rule, and opens it. The Todos it has made are
   listed there like any other sub-Todos, and each one's page still says that it repeats.
 - The parent must be open (not done or cancelled), one you can read and add Todos to, and no deeper than sub-Todos may go (the

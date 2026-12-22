@@ -38,8 +38,8 @@ engines:
 | `profile` | A Claude account, by its name under `engines.claude.accounts`. Without it, the default login |
 | `model` | The model to use there |
 
-Name the model when it matters. Without one, a chat that moves to another account of the same engine keeps its model, and a
-new chat that starts there can get the engine's default model instead. On a different engine, a target without a model uses
+Name the model when it matters. Without one, a chat that moves to, or starts on, another account of
+the same engine keeps its model, unless `fallbackModelMap` maps it. On a different engine, a target without a model uses
 that engine's default.
 
 An opencode account has no `profile` here. Name it through the provider in the model, such as `opencode-go/glm-5`.
@@ -146,7 +146,9 @@ engines:
       opus: gpt-5.5
 ```
 
-The mapping applies only to targets that don't name a model.
+The mapping applies only to targets that don't name a model. On every target, only the map of the chat's own account counts: the
+maps of the accounts it passes through don't stack. On a Claude account, an entry that names another engine's model, or one Claude
+does not have, is passed over, and the chat keeps its model.
 
 ## Migrating a host
 
@@ -155,7 +157,7 @@ models without the gateway knowing, so your chain and the notices in the chat no
 chain:
 
 1. Run `hundredfold fallback migrate-opencode`. It reads the plugin's `rate-limit-fallback.json` and prints the same thing as a
-   chain. Add `--write` to save the default chain to `config.yaml`. That does not keep the comments in the file, and it refuses
+   chain. Add `--write` to save the default chain to `config.yaml`. That keeps the comments in the file, and it refuses
    if opencode already has a chain.
 2. Remove the plugin from opencode's config: the `plugin` entry in `opencode.json`, or `model-fallback.js` in the plugin folder.
    Delete `rate-limit-fallback.json`.

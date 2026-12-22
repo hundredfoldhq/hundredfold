@@ -29,14 +29,48 @@ Work that was running when you restarted carries on by itself. To leave it stopp
 
 ## What an upgrade changes
 
-It updates the [skills that come with Hundredfold](skills.md#skills-that-come-with-hundredfold). If you had edited one, your edit is
-replaced, as it is at every restart, and a copy goes to `.migration-backups` in your home. To change what a shipped skill does, write a
-skill of your own with a different name.
+It updates the [skills that come with Hundredfold](skills.md#skills-that-come-with-hundredfold). They are read-only in the app. If you had
+edited one, your edit is replaced, as it is at every restart, and a copy goes to `.migration-backups` in your home. To change what a shipped skill does,
+open it on the **Skills** page and press **Make a copy**.
 
 It leaves these as they are: skills you wrote, your agents, `CLAUDE.md`, `docs`, `knowledge`, `board-walk.md`, and the settings in
 `config.yaml`.
 
 `hundredfold migrate` does the same update on demand and lists what changed.
+
+## Changes to check
+
+These can affect an instance that ran an earlier version.
+
+**Before you upgrade:**
+
+- **The browser tool is off unless `mcp.browser` is written.** An `mcp:` section used to be enough. If your agents use the browser,
+  [turn it on](mcp-servers.md#give-agents-a-browser).
+
+**After you upgrade:**
+
+- **[Sign-in](sign-in.md) is on unless `config.yaml` turns it off.** On a gateway that only this machine can reach, with no
+  `gateway.authRequired` line, each browser now has to pair once: run `hundredfold pair`. Reload open tabs. Your own scripts that
+  call the API without a token are refused.
+- **[Slack](connector-slack.md)** no longer answers replies in threads it is not part of. Mention it once in a thread.
+- **[Connectors](connectors.md):** instances that share an `id`, or have none, and hold different tokens can't be edited in
+  Settings. Remove them and add them again, each with its own `id`. Clearing an allow list in Settings is now saved, and for Slack,
+  Telegram and Discord an empty list lets anyone message the bot. **Share Session in Channel** is gone. It did nothing.
+- **[Backups](backups.md)** hold more, so they are larger and fewer days may fit under the size limit. `backup run` can now exit
+  with code `3` for a snapshot with files missing.
+- **[Attention](needs-you.md)** now lists blocked Todos that already have an unanswered `@operator` tag.
+- **[Fallback models](fallback-chains.md#carry-a-model-across):** a chat keeps its model on another account of the same engine,
+  and only the map of its own account applies.
+- **[Board members' agents](private-boards.md#let-a-board-member-have-agents)** saved with a short Claude name such as `sonnet` run
+  as a model you ticked, or are refused if none matches.
+- **The app says sub-Todo and auto-dispatch.** API fields, config keys and command-line options keep their names. A script that
+  matches the old message text needs changing.
+- **Todo pages** show [links to other Todos](todo-page.md#link-it-to-other-todos).
+- **Agents** show the `emoji` in their file, unless you picked another in the app.
+- **A [remote host](remote-execution.md)** gets this gateway's own build. The message in the chat gives the commands.
+- **Commands with `--json`** print log lines to stderr.
+- **Settings** keeps the comments in `config.yaml`. **Portal Subtitle** is gone, and `gateway.streaming` is ignored.
+- **An unquoted date in `config.yaml`**, such as `2023-06-01`, is read as the text you wrote.
 
 ## Go back
 
@@ -75,6 +109,7 @@ edits in `.migration-backups`.
 | A gateway is still running there | Stop it, and start again |
 | Both the old and the new folder exist | Nothing is touched. Decide which one holds your data, and move the other one away |
 | The home is a mounted folder | It stays where it is, and works from there |
+| The disk might not have room for the snapshot | Free the space the message asks for, and start again. Until then the home works from where it is |
 
 ### Docker
 

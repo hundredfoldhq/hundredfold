@@ -253,6 +253,11 @@ A chain is resolved to its **effective** chain by expanding each string entry
 in place into the order the old walker visited it, skipping targets already in
 the list. A chain written only in strings therefore runs exactly as before.
 `fallbackModelMap` keeps working as the model rule for links without a model.
+A Claude session's map is read for its links on other engines and on other
+Claude accounts alike, and holds one target per model. An entry naming another
+engine's model applies to that engine only: another Claude account then runs
+the session's own model. A session from another engine that reaches a Claude
+account takes the model its own engine's map gives, else that account's default.
 The Settings editor shows the effective chain; saving an edited legacy chain
 writes it as explicit links.
 
@@ -803,7 +808,7 @@ and `retryPolicy` have no setting of their own: engine health, the
 once-per-run rule (a chain's length bounds the hops) and the return to the
 session's own target at its reset cover them. `hundredfold fallback migrate-opencode`
 lists each such key it finds, with this reason. `--write` merges only the
-engine default, and refuses when `engines.opencode.fallback` is already set. It goes through the atomic config save, so YAML comments in `config.yaml` are not kept, and an `engines.opencode` block is created when there is none.
+engine default, and refuses when `engines.opencode.fallback` is already set. It goes through the config save, which edits only what changed, so comments in `config.yaml` are kept; an `engines.opencode` block is created when there is none.
 
 ## Testing without real providers
 
