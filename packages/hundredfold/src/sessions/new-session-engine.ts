@@ -27,10 +27,9 @@ export interface NewSessionEnginePreference {
 }
 
 /**
- * The model and effort level the session starts with. A reroute moved off the
- * engine the employee's pair was configured for, so on that path only what the
- * caller named survives and the substitute runs on its own configured defaults,
- * the way a mid-turn fallback already does.
+ * The model and effort level the session starts with. On a reroute only what the
+ * caller named survives here: the link's model is the reroute's to give (`rerouteAtCreation`),
+ * which keeps the employee's on the same engine.
  */
 function inheritedDefaults(
   preference: NewSessionEnginePreference,
@@ -160,7 +159,7 @@ function configuredSelection(
   return {
     engine: choice.engine,
     ...inheritedDefaults(preference, true),
-    // The chain's own model for the link, when it names one; the employee's model belongs to the target left.
+    // The link's model: one the chain names, or the employee's own when the link is on the same engine.
     ...(choice.model ? { model: choice.model } : {}),
     transportMeta: reroutedSessionMeta(choice.reroute, meta),
     ...pinnedFields(pin),

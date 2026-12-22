@@ -15,6 +15,8 @@ import { buildEngineChildEnv } from "./child-env.js";
 
 const PROBE_TIMEOUT_MS = 10_000;
 const cache = new Map<string, Promise<string | undefined>>();
+/** The answers of {@link cache} that are in, for a caller that may not wait. */
+const answered = new Map<string, string>();
 
 /** The version in a `--version` line (`opencode v2.0.29`, `1.19.0`). */
 export function parseOpencodeVersion(output: string): string | undefined {
@@ -54,12 +56,22 @@ export function localOpencodeVersion(bin: string): Promise<string | undefined> {
     pending = probe(bin);
     cache.set(key, pending);
     // A failed probe is not remembered: the next turn asks again.
-    void pending.then((version) => { if (!version) cache.delete(key); });
+    void pending.then((version) => {
+      if (version) answered.set(key, version);
+      else cache.delete(key);
+    });
   }
   return pending;
 }
 
+/** The version of the binary at `bin` if it has already been read, without reading it. */
+export function knownOpencodeVersion(bin: string): string | undefined {
+  const key = cacheKey(bin);
+  return key ? answered.get(key) : undefined;
+}
+
 /** Exported for tests. */
 export function clearOpencodeVersionCache(): void {
+  answered.clear();
   cache.clear();
 }

@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LocalSpeech } from "../../voice/providers/local.js";
 import { voicePaths, type InstallStatus } from "../../voice/sidecar/bootstrap.js";
 import { parseNpzNames } from "../../voice/voices-file.js";
-import { handleVoiceApi, voiceConfigResponse, OPENAI_VOICES } from "../voice-api.js";
+import { handleVoiceApi, voiceConfigResponse } from "../voice-api.js";
+import { SPEAKING_RETIRED_REASON } from "../../shared/voice-config.js";
 
 const python = vi.hoisted(() => ({ missing: false }));
 vi.mock("../../voice/sidecar/bootstrap.js", async (original) => {
@@ -180,10 +181,25 @@ describe("GET /api/voice/config", () => {
     const voice = { enabled: true, stt: { provider: "openai", apiKey: "${VOICE_API_TEST_KEY}" }, tts: { provider: "openai", apiKey: "${VOICE_API_TEST_KEY}" } };
     expect(voiceConfigResponse(config(voice), { local, home, env: {} })).toMatchObject({
       available: false, reason: "OpenAI key not set: VOICE_API_TEST_KEY", install: { state: "ready", progress: 1 },
-      tts: { provider: "openai", voice: "marin", voices: OPENAI_VOICES },
+      tts: { provider: "openai", voices: [], off: SPEAKING_RETIRED_REASON },
     });
     const withKey = voiceConfigResponse(config(voice), { local, home, env: { VOICE_API_TEST_KEY: KEY } });
     expect(withKey).toMatchObject({ available: true, reason: null, stt: { provider: "openai", partials: true } });
+  });
+
+  it("stays available with speaking off, saying why, and warns of a listening model that is going", () => {
+    const { local } = stubLocal(READY);
+    const old = { enabled: true, stt: { provider: "openai", model: "whisper-1", apiKey: "${VOICE_API_TEST_KEY}" }, tts: { provider: "openai" } };
+    expect(voiceConfigResponse(config(old), { local, home, env: { VOICE_API_TEST_KEY: KEY } })).toMatchObject({
+      available: true, reason: null,
+      stt: { status: { available: true }, warning: expect.stringContaining("whisper-1 on 26 February 2027") },
+      tts: { off: SPEAKING_RETIRED_REASON, status: { available: false, reason: SPEAKING_RETIRED_REASON } },
+    });
+    const elsewhere = { enabled: true, stt: { provider: "openai-compatible", baseUrl: BASE_URL }, tts: { provider: "openai-compatible", baseUrl: BASE_URL } };
+    const reply = voiceConfigResponse(config(elsewhere), { local, home, env: {} }) as Record<string, any>;
+    expect(reply).toMatchObject({ available: true, tts: { status: { available: true } } });
+    expect(reply.tts).not.toHaveProperty("off");
+    expect(reply.stt).not.toHaveProperty("warning");
   });
 
   it("never carries a key, a base URL or the prompt", () => {

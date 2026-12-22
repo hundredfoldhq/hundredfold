@@ -13,6 +13,7 @@ const apiMocks = vi.hoisted(() => ({
   getConfig: vi.fn(),
   updateConfig: vi.fn(),
   getOrg: vi.fn(),
+  getVoiceConfig: vi.fn(),
 }))
 
 
@@ -59,9 +60,18 @@ beforeEach(() => {
   apiMocks.getConfig.mockResolvedValue({ config: { realtime: STALE_REALTIME }, revision: 'rev-1' })
   apiMocks.updateConfig.mockResolvedValue({ revision: 'rev-1' })
   apiMocks.getOrg.mockResolvedValue({ employees: [] })
+  apiMocks.getVoiceConfig.mockResolvedValue({ enabled: false })
 })
 
 describe('the Voice section', () => {
+  it('says that speaking is off and that the listening model is going, as the gateway reports them', async () => {
+    apiMocks.getVoiceConfig.mockResolvedValue({ enabled: true, available: true, stt: { warning: 'The listening model is going.' }, tts: { off: 'Speaking is off.' } })
+    renderSettings()
+
+    expect(await screen.findByText('Speaking is off.')).not.toBeNull()
+    expect(screen.getByText('The listening model is going.')).not.toBeNull()
+  })
+
   it('shows the voice-mode fields and none of the retired realtime or orb fields', async () => {
     renderSettings()
 

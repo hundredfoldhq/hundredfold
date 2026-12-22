@@ -9,7 +9,7 @@ import { DICTATION_SAMPLE_RATE, MAX_DICTATION_BYTES, dictationUnavailableReason,
 import { BodyTooLargeError, readBodyRaw } from "./http-helpers.js";
 import type { GatewayEmit } from "../shared/gateway-events.js";
 import type { HundredfoldConfig } from "../shared/types.js";
-import { resolveVoiceConfig, voiceOffReason, type ResolvedVoiceConfig } from "../shared/voice-config.js";
+import { listeningWarning, resolveVoiceConfig, voiceOffReason, type ResolvedVoiceConfig } from "../shared/voice-config.js";
 import type { VoiceProviderStatus } from "../voice/provider.js";
 import type { LocalSpeech } from "../voice/providers/local.js";
 import { createSttProvider, createTtsProvider, onVoiceInstallChange, sharedLocalSpeech, type ProviderDeps } from "../voice/providers/registry.js";
@@ -18,9 +18,6 @@ import { readKokoroVoices } from "../voice/voices-file.js";
 import { UNIDENTIFIED_TOOL_CALL_ERROR } from "../mcp/identity.js";
 import { json, serverError, type ParsedRoute } from "./route-helpers.js";
 import type { CallerIdentity } from "./session-comm-guards.js";
-
-/** OpenAI's built-in speech voices (public information about the provider), for a picker. */
-export const OPENAI_VOICES = ["alloy", "ash", "ballad", "coral", "echo", "fable", "onyx", "nova", "sage", "shimmer", "verse", "marin", "cedar"];
 
 export interface VoiceApiDeps extends ProviderDeps {
   /** Broadcast a gateway event (`voice:install`). */
@@ -60,9 +57,8 @@ function installView(resolved: ResolvedVoiceConfig, local: LocalSpeech): Install
   return status.state === "failed" ? { state: "failed", progress: status.progress, reason: status.reason } : { state: status.state, progress: status.progress };
 }
 
-/** The voice names `tts.voice` may take: the Kokoro file's for local, OpenAI's built-ins, else unknown. */
+/** The voice names `tts.voice` may take: the Kokoro file's for local, else unknown. */
 function ttsVoices(resolved: ResolvedVoiceConfig, home?: string): string[] {
-  if (resolved.tts.provider === "openai") return OPENAI_VOICES;
   if (resolved.tts.provider !== "local") return [];
   const models = helloModels(voicePaths(home), resolveDevice(resolved.local.device)).tts as { voices: string };
   return readKokoroVoices(models.voices);
@@ -73,6 +69,11 @@ function ttsStatus(resolved: ResolvedVoiceConfig, base: VoiceProviderStatus, voi
   if (!base.available || resolved.tts.provider !== "local" || voices.length === 0 || voices.includes(resolved.tts.voice)) return base;
   return { available: false, reason: `Voice "${resolved.tts.voice}" is not in the Kokoro voice list` };
 }
+
+const firstReason = (states: VoiceProviderStatus[]): string | null => states.find((state) => !state.available)?.reason ?? null;
+
+/** A key that is only sent when it says something. */
+const said = (key: string, text: string | null | undefined): Record<string, string> => (text ? { [key]: text } : {});
 
 /** The reply to `GET /api/voice/config`. */
 export function voiceConfigResponse(config: { voice?: unknown }, deps: VoiceApiDeps = {}): VoiceConfigResponse {
@@ -88,7 +89,8 @@ export function voiceConfigResponse(config: { voice?: unknown }, deps: VoiceApiD
   const voices = ttsVoices(resolved, deps.home);
   const sttState = withPythonHint(stt.status(), resolved, local);
   const ttsState = ttsStatus(resolved, withPythonHint(tts.status(), resolved, local), voices);
-  const reason = [sttState, ttsState].find((state) => !state.available)?.reason ?? null;
+  // Speaking switched off leaves voice available: it still listens.
+  const reason = firstReason(tts.off ? [sttState] : [sttState, ttsState]);
   const needsRestart = deps.voiceRunning?.() === false;
   return {
     enabled: true,
@@ -96,8 +98,8 @@ export function voiceConfigResponse(config: { voice?: unknown }, deps: VoiceApiD
     reason: needsRestart ? VOICE_RESTART_REASON : reason,
     mode: resolved.mode,
     language: resolved.language,
-    stt: { provider: stt.id, partials: stt.partials, status: sttState },
-    tts: { provider: tts.id, voice: resolved.tts.voice, voices, status: ttsState },
+    stt: { provider: stt.id, partials: stt.partials, status: sttState, ...said("warning", listeningWarning(resolved.stt)) },
+    tts: { provider: tts.id, voice: resolved.tts.voice, voices, status: ttsState, ...said("off", tts.off) },
     onset: { threshold: resolved.bargeIn.onsetThreshold, minSpeechMs: resolved.bargeIn.minSpeechMs },
     bargeIn: { enabled: resolved.bargeIn.enabled },
     cues: { enabled: resolved.cues.enabled, volume: resolved.cues.volume },

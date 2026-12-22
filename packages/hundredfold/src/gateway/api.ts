@@ -377,6 +377,7 @@ import { declaredAccountByKey } from "../shared/claude-accounts-config.js";
 import { claudeAccountKey } from "../shared/engine-account.js";
 import { handleTtsApi } from "./tts-api.js";
 import { handleVoiceApi } from "./voice-api.js";
+import { retiredSpeakingChoice } from "../shared/voice-config.js";
 import { onboardingNeeded, applyEngineChoice, personalizeOperatingManual } from "./onboarding-policy.js";
 import {
   CONTAINER_RESTART_UNSUPPORTED_MESSAGE,
@@ -5368,6 +5369,8 @@ export async function handleApiRequest(
       // A value the shape validator would reject must not reach the file: loadConfig() then throws and the gateway cannot restart.
       const problems = validateConfigShape(merged, { tolerateDuplicates: unchangedDuplicates(existing) });
       if (problems.length > 0) return badRequest(res, `Invalid config: ${problems.join("; ")}`);
+      const retired = retiredSpeakingChoice(existing.voice, merged.voice);
+      if (retired) return badRequest(res, `Invalid config: ${retired}`);
       // Of what was written, not of a re-read: an edit landing since is one this page never saw.
       const revision = configRevisionOf(saveConfigAtomic(merged));
       context.reloadConfig?.(); // refresh in-memory config now (don't wait on the watcher)

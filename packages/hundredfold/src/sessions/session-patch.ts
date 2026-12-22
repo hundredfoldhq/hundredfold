@@ -164,9 +164,8 @@ export function validateNewSessionSelection(
         + `until ${reroute.until.toISOString()}`,
       );
       engine = choice.engine;
-      // The model and effort level came with the engine we just moved off and
-      // mean nothing on this one; the substitute runs on its own configured
-      // defaults (or the model its chain link names), the way a mid-turn fallback already does.
+      // `choice.model` is the model to run there: the chain's, or this one when the link stays on the
+      // engine; none on another engine, which runs its own default. The effort level is left to the turn.
       defaultModel = choice.model;
       defaultEffortLevel = undefined;
     }
