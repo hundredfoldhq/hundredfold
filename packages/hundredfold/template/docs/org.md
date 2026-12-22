@@ -306,6 +306,8 @@ A new instance has three:
 - **Assistant**, a general-purpose agent, at `org/general/assistant.yaml`.
 - **Todo Dispatcher**, a built-in agent in the `system` department that hands out Todos. Its engine, model and effort can be tuned; its persona cannot.
 
+It also has the agents of a starter team, if one was chosen during setup: the Software team, the Product studio or the Research desk. Their files are ordinary ones in `org/`, to be changed or removed like any others, and each team keeps its working notes in `knowledge/<team id>.md`. `hundredfold setup --team <id>` adds a team later without replacing anything that is there.
+
 ### New Todos and the active sprint
 
 A new top-level Todo that names no sprint joins the active sprint, since new work is usually wanted right away and moving it out afterwards is one step. It applies to every way a Todo is made: the web New Todo form (which pre-selects the active sprint in its Sprint chip, where it can be changed or cleared), `create_work_item`, `POST /api/work-items`, and the Todos the gateway makes itself (a cron run, a delegation, an app, a Todo a member files). The Todo's activity shows it was placed by default.

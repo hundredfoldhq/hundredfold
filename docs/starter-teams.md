@@ -26,6 +26,9 @@ default.
 Your assistant then introduces the team in your first chat, offers to fit it to your work, and gives one member a small job so that you can
 watch.
 
+How a team works together, as described below, is written in its agents' instructions, its skills and its note. They are plain text, so you
+can read and change all of it.
+
 Nothing in a team starts by itself. Its scheduled job, if it has one, is switched off, and it creates no Todos.
 
 ## Software team
