@@ -17,8 +17,8 @@ const lifecycle = vi.hoisted(() => ({
   getStatus: vi.fn(() => ({ running: true, pid: 123 })),
   restartDetached: vi.fn(),
   startForeground: vi.fn(),
-  startDaemon: vi.fn(),
-  waitForDashboardReady: vi.fn(async () => true),
+  startDaemon: vi.fn((): { exitCode: number | null; signalCode: null } => ({ exitCode: null, signalCode: null })),
+  waitForDashboardReady: vi.fn(async (_port: number, _host: string, _timeoutMs: number, gaveUp: () => boolean) => !gaveUp()),
 }));
 const restartRequest = vi.hoisted(() => ({
   requestRestartFromGateway: vi.fn(async () => true),
@@ -122,7 +122,7 @@ describe("runStart", () => {
       try {
         await runStart({ daemon: true, port: 21902 });
         expect(lifecycle.startDaemon).toHaveBeenCalledTimes(1);
-        expect(lifecycle.waitForDashboardReady).toHaveBeenCalledWith(21902, "127.0.0.1");
+        expect(lifecycle.waitForDashboardReady).toHaveBeenCalledWith(21902, "127.0.0.1", expect.any(Number), expect.any(Function));
         expect(printed(log)).toContain("http://127.0.0.1:21902");
         expect(printed(log)).toContain("pair");
       } finally {
@@ -140,6 +140,21 @@ describe("runStart", () => {
         expect(lifecycle.waitForDashboardReady).not.toHaveBeenCalled();
       } finally {
         log.mockRestore();
+      }
+    });
+
+    it("says the gateway stopped when it dies instead of starting", async () => {
+      lifecycle.getStatus.mockReturnValueOnce({ running: false, pid: 0 });
+      lifecycle.startDaemon.mockReturnValueOnce({ exitCode: 1, signalCode: null });
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      const exitCode = process.exitCode;
+      try {
+        await runStart({ daemon: true });
+        expect(process.exitCode).toBe(1);
+        expect(printed(error)).toContain("stopped right after it started");
+      } finally {
+        process.exitCode = exitCode;
+        error.mockRestore();
       }
     });
 

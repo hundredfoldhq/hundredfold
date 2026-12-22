@@ -1,4 +1,4 @@
-import { execFileSync, execSync, spawn } from "node:child_process";
+import { execFileSync, execSync, spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
@@ -58,7 +58,7 @@ function resolveEntryScript(name: string): string {
   return candidates.find((candidate) => fs.existsSync(candidate)) ?? candidates[0];
 }
 
-export function startDaemon(config: HundredfoldConfig): void {
+export function startDaemon(config: HundredfoldConfig): ChildProcess {
   const entryScript = resolveEntryScript("daemon-entry.js");
 
   const child = spawn(process.execPath, [entryScript], {
@@ -74,6 +74,7 @@ export function startDaemon(config: HundredfoldConfig): void {
   }
 
   child.unref();
+  return child;
 }
 
 /**
@@ -656,9 +657,10 @@ export async function waitForPortListening(port: number, host = "127.0.0.1", tim
   return false;
 }
 
-export async function waitForDashboardReady(port: number, host = "127.0.0.1", timeoutMs = 20_000): Promise<boolean> {
+/** `gaveUp` ends the wait early: what was to serve the dashboard is no longer running. */
+export async function waitForDashboardReady(port: number, host = "127.0.0.1", timeoutMs = 20_000, gaveUp: () => boolean = () => false): Promise<boolean> {
   const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
+  while (Date.now() < deadline && !gaveUp()) {
     if (await dashboardIsReady(port, host)) return true;
     await new Promise((resolve) => setTimeout(resolve, 250));
   }

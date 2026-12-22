@@ -80,7 +80,7 @@ program
   .command("start")
   .description("Start the gateway daemon")
   .option("--daemon", "Run in background, and return once the dashboard answers")
-  .option("--no-wait", "With --daemon, return without waiting for the dashboard")
+  .option("--no-wait", "With --daemon, return at once: for a service or script that does its own waiting")
   .option("-p, --port <port>", "Override the gateway port from config")
   .option("--take-port", "Take over a port owned by another Hundredfold instance")
   .action(async (opts) => {

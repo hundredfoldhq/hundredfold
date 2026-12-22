@@ -8,7 +8,7 @@ These steps are for macOS and Linux, and for WSL on Windows. For Docker, follow 
 
 ## Rules
 
-- **Tell the user this before you start the gateway:** Hundredfold runs agents with their permission prompts turned off, as the user's own account. They can read, change and delete anything that account can. Docker limits them to the folders it is given.
+- **Get a yes before you start the gateway.** Tell the user: Hundredfold runs agents with their permission prompts turned off, as your own account. They can read, change and delete anything that account can. Docker limits them to the folders it is given. Then ask whether to start it, and wait for the answer. If nobody can answer, stop before step 4 and say what is left to do.
 - Work as the user's normal account. Never run `npm` or `hundredfold` with `sudo`.
 - Ask before you install system packages or change the user's Node version.
 - If `~/.hundredfold` already exists, Hundredfold is already set up here. Do not run `setup --force`, `nuke` or delete that folder: they erase the user's agents and history. Run `hundredfold status`, tell the user what you found, and ask.
@@ -28,7 +28,7 @@ npm view hundredfold version   # decides step 2
 
 - **Node is missing or older than 22:** install Node 24 the way the user already manages Node (nvm, fnm, Homebrew), or ask them.
 - **On Linux,** one dependency is compiled during the install, so `python3`, `make` and `g++` must be there. On Debian and Ubuntu: `sudo apt-get install -y python3 make g++`. On macOS the install needs no compiler.
-- **At least one engine must be installed and signed in:** `claude`, `codex`, `opencode`, `grok`, `hermes`, `muse`, `agy` or `pi`. If you are one of these, you are signed in and this is done.
+- **At least one engine must be installed and signed in:** `claude`, `codex`, `opencode`, `grok`, `hermes`, `muse`, `agy` or `pi`. Being one of them yourself is not proof: Hundredfold does not pass an `ANTHROPIC_API_KEY` from the environment on to Claude Code, for example. Step 3 checks Claude Code and Codex.
 
 ## 2. Install the `hundredfold` command
 
@@ -67,17 +67,17 @@ Check it: `hundredfold --version` prints a version.
 hundredfold setup
 ```
 
-This creates `~/.hundredfold`, lists the engines it found and warns about Claude Code or Codex when it is signed out. It asks questions only in an interactive terminal; the user can choose the names in the dashboard later. If it reports no engine, go back to step 1. If the engine they want is signed out, ask them to run the sign-in command it prints. If it says port 7777 is in use, run `hundredfold setup --port <free port>` and use that port from here on.
+This creates `~/.hundredfold`, lists the engines it found and warns about Claude Code or Codex when it is signed out. It asks questions only in an interactive terminal; the user can choose the names in the dashboard later. If it reports no engine, help the user install one and sign in, then run `hundredfold setup` again: it moves the new home to that engine. If the engine they want is signed out, ask them to run the sign-in command it prints. If it says port 7777 is in use, run `hundredfold setup --port <free port>` and use that port from here on.
 
 ## 4. Start it
 
-Tell the user the first rule above, then:
+Once the user has said yes (the first rule above):
 
 ```bash
 hundredfold start --daemon
 ```
 
-It returns when the dashboard answers and prints its address. It keeps running after you finish, but not after a reboot.
+It returns when the dashboard answers and prints its address. It keeps running after you finish, but not after a reboot. (A service or script that does its own waiting can add `--no-wait`.)
 
 ## 5. Hand over to the user
 

@@ -9,6 +9,8 @@ const spawnPty = vi.hoisted(() => vi.fn(() => { throw new Error("a terminal was 
 vi.mock("node-pty", () => ({ spawn: spawnPty }));
 
 import { HookRegistry } from "../../gateway/hook-registry.js";
+import { isClaudeAuthFailure } from "../../sessions/claude-auth-watch.js";
+import { classifyEngineFailureText } from "../../shared/engine-failure.js";
 import { InteractiveClaudeEngine } from "../claude-interactive.js";
 import { PtyLifecycleManager } from "../pty-lifecycle.js";
 import { assertClaudeSignedIn, claudeSignedOut } from "../claude-sign-in.js";
@@ -19,14 +21,20 @@ afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
 let made = 0;
 /** A stand-in CLI that prints `output` for `auth status` and exits with `code`, as the real one does. */
 function fakeClaude(output: string, code: number): string {
+  return fakeCli(`[ "$1 $2" = "auth status" ] || exit 9\ncat <<'OUT'\n${output}\nOUT\nexit ${code}`);
+}
+
+function fakeCli(script: string): string {
   const bin = path.join(dir, `claude-${++made}`);
-  fs.writeFileSync(bin, `#!/bin/sh\n[ "$1 $2" = "auth status" ] || exit 9\ncat <<'OUT'\n${output}\nOUT\nexit ${code}\n`, { mode: 0o755 });
+  fs.writeFileSync(bin, `#!/bin/sh\n${script}\n`, { mode: 0o755 });
   return bin;
 }
 
+const here = { env: { PATH: process.env.PATH }, cwd: dir };
+
 describe.skipIf(process.platform === "win32")("claudeSignedOut", () => {
   it("is true when the CLI says so, though it also exits non-zero", async () => {
-    expect(await claudeSignedOut(fakeClaude('{"loggedIn":false,"authMethod":"none"}', 1))).toBe(true);
+    expect(await claudeSignedOut(fakeClaude('{"loggedIn":false,"authMethod":"none"}', 1), here)).toBe(true);
   });
 
   it.each([
@@ -35,35 +43,71 @@ describe.skipIf(process.platform === "win32")("claudeSignedOut", () => {
     ["output of another shape", '{"status":"ok"}', 0],
     ["null", "null", 0],
   ])("is false for %s", async (_name, output, code) => {
-    expect(await claudeSignedOut(fakeClaude(output, code))).toBe(false);
+    expect(await claudeSignedOut(fakeClaude(output, code), here)).toBe(false);
   });
 
   it("is false when there is no such binary", async () => {
-    expect(await claudeSignedOut(path.join(dir, "absent"))).toBe(false);
+    expect(await claudeSignedOut(path.join(dir, "absent"), here)).toBe(false);
+  });
+
+  it("asks from the launch's folder, whose own settings can hold the sign-in", async () => {
+    const bin = fakeCli(`if [ -f .claude/settings.json ]; then echo '{"loggedIn":true}'; else echo '{"loggedIn":false}'; fi`);
+    const project = fs.mkdtempSync(path.join(dir, "project-"));
+    fs.mkdirSync(path.join(project, ".claude"));
+    fs.writeFileSync(path.join(project, ".claude", "settings.json"), "{}");
+    expect(await claudeSignedOut(bin, { ...here, cwd: project })).toBe(false);
+    expect(await claudeSignedOut(bin, here)).toBe(true);
+  });
+
+  it("asks with the flags that choose the launch's settings, ahead of the command, and with no others", async () => {
+    const seen = path.join(dir, "seen");
+    const bin = fakeCli(`echo "$@" > '${seen}'; echo '{"loggedIn":true}'`);
+    await claudeSignedOut(bin, { ...here, cliFlags: ["--verbose", "--settings", "own.json", "--setting-sources=user", "--add-dir", "x"] });
+    expect(fs.readFileSync(seen, "utf8").trim()).toBe("--settings own.json --setting-sources=user auth status");
   });
 });
+
+const newEngine = () => new InteractiveClaudeEngine(new PtyLifecycleManager({ maxLivePtys: 4 }), new HookRegistry());
 
 describe.skipIf(process.platform === "win32")("assertClaudeSignedIn", () => {
   const signedOut = '{"loggedIn":false}';
 
-  it("says what to run, and names the account when it is not the default one", async () => {
+  it("gives a command that signs in the account the turn runs on", async () => {
     const bin = fakeClaude(signedOut, 1);
-    await expect(assertClaudeSignedIn(bin, { PATH: process.env.PATH })).rejects.toThrow(/not signed in\. .*claude auth login/);
-    await expect(assertClaudeSignedIn(bin, { PATH: process.env.PATH, CLAUDE_CONFIG_DIR: "/accounts/second" })).rejects.toThrow("/accounts/second");
+    await expect(assertClaudeSignedIn(bin, here)).rejects.toThrow(/not signed in\. .*run `claude auth login`/);
+    await expect(assertClaudeSignedIn(bin, { ...here, env: { ...here.env, CLAUDE_CONFIG_DIR: "/accounts/second" } }))
+      .rejects.toThrow("`CLAUDE_CONFIG_DIR=/accounts/second claude auth login`");
   });
 
   it("lets a signed-in launch through", async () => {
-    await expect(assertClaudeSignedIn(fakeClaude('{"loggedIn":true}', 0), { PATH: process.env.PATH })).resolves.toBeUndefined();
+    await expect(assertClaudeSignedIn(fakeClaude('{"loggedIn":true}', 0), here)).resolves.toBeUndefined();
   });
 
   it("stops a turn before a terminal is opened for it", async () => {
-    const engine = new InteractiveClaudeEngine(new PtyLifecycleManager({ maxLivePtys: 4 }), new HookRegistry());
+    const engine = newEngine();
     const turn = (bin: string) => engine.run({ prompt: "hello", cwd: dir, bin, sessionId: `s-${path.basename(bin)}` });
-    const message = async (bin: string) => turn(bin).then((result) => String(result.error), (err: Error) => err.message);
 
-    expect(await message(fakeClaude(signedOut, 1))).toContain("not signed in");
+    // A result and not a rejection: the login watch and the retry guards read results.
+    const { error } = await turn(fakeClaude(signedOut, 1));
+    expect(isClaudeAuthFailure(error)).toBe(true);
+    expect(classifyEngineFailureText(error).classes).toContain("auth-terminal");
     expect(spawnPty).not.toHaveBeenCalled();
     // The same turn signed in does get that far, so the refusal is what stopped it.
-    expect(await message(fakeClaude('{"loggedIn":true}', 0))).toContain("a terminal was opened");
+    await expect(turn(fakeClaude('{"loggedIn":true}', 0))).rejects.toThrow("a terminal was opened");
+  });
+
+  it("opens nothing for a turn stopped while the CLI was still answering", async () => {
+    spawnPty.mockClear();
+    const asked = path.join(dir, "asked");
+    const answer = path.join(dir, "answer");
+    const bin = fakeCli(`: > '${asked}'; while [ ! -f '${answer}' ]; do sleep 0.05; done; echo '{"loggedIn":true}'`);
+    const engine = newEngine();
+    const turn = engine.run({ prompt: "delete everything", cwd: dir, bin, sessionId: "stopped" });
+    await vi.waitFor(() => expect(fs.existsSync(asked)).toBe(true), { timeout: 10_000 });
+    engine.kill("stopped");
+    fs.writeFileSync(answer, "");
+
+    expect((await turn).error).toMatch(/^Interrupted/);
+    expect(spawnPty).not.toHaveBeenCalled();
   });
 });

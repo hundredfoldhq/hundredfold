@@ -63,6 +63,8 @@ import { RemoteProfileNotReadyError } from "../shared/remote-profile-error.js";
 import { CallsInMessage } from "./claude-calls-in-message.js";
 import { employeeSessionEnv } from "../sessions/employee-env.js";
 import { assertClaudeSignedIn } from "./claude-sign-in.js";
+import { CLAUDE_ALTERNATE_AUTH_ENV } from "../shared/claude-cli-control.js";
+import { ClaudeSignedOutError } from "../shared/login-refusal.js";
 import { applyHeldClaudeEnv, assertHeldClaudeTurn, ensureHeldFolderTrust, heldRequestCheck } from "./claude-held.js";
 import { beginHandover, currentProcessToken, endHandover, TOOLS_NOT_ATTACHED } from "../sessions/held/handover.js";
 import { isHeldSession } from "../sessions/held/held-sessions.js";
@@ -3096,11 +3098,19 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
         }
       } else {
         entry.startedByTurn = true;
-        const handle = await this.spawn(hundredfoldSessionId, opts, settingsPath);
-        this.lifecycle.adopt(hundredfoldSessionId, handle, { turnRunning: true, hostKey: ptyHostKey(opts) });
-        this.lifecycle.turnStarted(hundredfoldSessionId);
-        turnMarkedStarted = true;
-        entry.boundProc = (handle as any)._proc as pty.IPty | undefined;
+        // Undefined when the turn was stopped before the process started, or Claude Code is signed out: it has settled.
+        const handle = await this.spawn(hundredfoldSessionId, opts, settingsPath, () => resolver.isSettled).catch((err: unknown) => {
+          if (!(err instanceof ClaudeSignedOutError)) throw err;
+          // A result, as a refusal from the API is: that is what the login watch reads.
+          resolver.interrupt(err.message);
+          return undefined;
+        });
+        if (handle) {
+          this.lifecycle.adopt(hundredfoldSessionId, handle, { turnRunning: true, hostKey: ptyHostKey(opts) });
+          this.lifecycle.turnStarted(hundredfoldSessionId);
+          turnMarkedStarted = true;
+          entry.boundProc = (handle as any)._proc as pty.IPty | undefined;
+        }
       }
 
       // Watchdog: if the bound PTY dies without the resolver settling (e.g. the
@@ -3442,7 +3452,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       // (gateway launched from inside another hundredfold claude PTY) would point the
       // child at a dead loopback proxy and, worse, fail claude's first-party host
       // check without the assertion below — silently halving its context window.
-      denyExact: ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL"],
+      denyExact: CLAUDE_ALTERNATE_AUTH_ENV,
     });
     // Use claude's main-screen renderer (NOT the alt-screen fullscreen one).
     // xterm.js's `scrollback` ring only applies to the main buffer — the alt
@@ -3703,14 +3713,10 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
    *  node-pty owns here is the LOCAL ssh client, whose stream carries the
    *  remote TUI, so scrollback, resize, kill and the safety-prompt parser all
    *  work against it unchanged. */
-  private async spawnRemote(hundredfoldSessionId: string, opts: EngineRunOpts): Promise<PtyHandle>;
-  private async spawnRemote(hundredfoldSessionId: string, opts: EngineRunOpts, standDown: () => boolean): Promise<PtyHandle | undefined>;
-  private async spawnRemote(hundredfoldSessionId: string, opts: EngineRunOpts, standDown?: () => boolean): Promise<PtyHandle | undefined> {
-    // A turn's own spawn passes no `standDown`: it owns the session by the time
-    // it reaches here and never stands down, so staging always happens. A
-    // redelivery respawn (JIN-3) can outlive its turn — stopped during the
-    // seconds staging takes — and must then write nothing: staging repoints
-    // this session's gateway.json at a tunnel only this spawn would open.
+  private async spawnRemote(hundredfoldSessionId: string, opts: EngineRunOpts, standDown: () => boolean): Promise<PtyHandle | undefined> {
+    // A spawn can outlive its turn — stopped during the seconds staging takes —
+    // and must then write nothing: staging repoints this session's gateway.json
+    // at a tunnel only this spawn would open.
     // Staging repoints this session's hook relay at a fresh tunnel port, so a
     // turn that cannot start is refused before it stages anything. The message
     // and system prompt only grow once quoted into the command line, so if
@@ -3721,7 +3727,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
     if (!prepared) return undefined;
     // Staged, but a stopped turn still must not attach to the session's stream
     // or record its model as the live PTY's.
-    if (standDown?.()) return undefined;
+    if (standDown()) return undefined;
     const { facts, staging, remote } = prepared;
     const claudeConfigDir = resolveRemoteClaudeConfigDir(opts, remote);
 
@@ -3786,16 +3792,14 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
   }
 
   /** node-pty spawn of the genuine claude binary (no -p → cc_entrypoint=cli).
-   *  Allocates a per-PTY SSE forward proxy first and points the child at it. */
-  private async spawn(hundredfoldSessionId: string, opts: EngineRunOpts, settingsPath: string): Promise<PtyHandle>;
-  /** With `standDown`: resolves undefined, having spawned nothing, if it turns
-   *  true before the process starts (see redeliverByRespawn). */
-  private async spawn(hundredfoldSessionId: string, opts: EngineRunOpts, settingsPath: string, standDown: () => boolean): Promise<PtyHandle | undefined>;
-  private async spawn(hundredfoldSessionId: string, opts: EngineRunOpts, settingsPath: string, standDown?: () => boolean): Promise<PtyHandle | undefined> {
+   *  Allocates a per-PTY SSE forward proxy first and points the child at it.
+   *  Resolves undefined, having spawned nothing, if `standDown` turns true
+   *  before the process starts: the turn was stopped meanwhile. */
+  private async spawn(hundredfoldSessionId: string, opts: EngineRunOpts, settingsPath: string, standDown: () => boolean): Promise<PtyHandle | undefined> {
     // A remote employee never spawns claude on the gateway — not even as a
     // fallback. Every path that could quietly relocate the session back here is
     // closed on purpose; this is the last of them.
-    if (isRemoteTarget(opts)) return standDown ? await this.spawnRemote(hundredfoldSessionId, opts, standDown) : await this.spawnRemote(hundredfoldSessionId, opts);
+    if (isRemoteTarget(opts)) return await this.spawnRemote(hundredfoldSessionId, opts, standDown);
     const args = buildInteractiveArgs({
       prompt: spawnPrompt(opts),
       settingsPath,
@@ -3818,7 +3822,8 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
     if (argumentLimitApplies(false)) assertArgumentsFit("Claude Code", args, (index) => describeInteractiveArgument(args, index));
     assertClaudeProfileDirExists(opts.claudeProfile);
     const bin = resolveBin("claude", opts.bin);
-    await assertClaudeSignedIn(bin, this.buildPtyEnv(hundredfoldSessionId, { claudeProfile: opts.claudeProfile, held: !!opts.held }));
+    await assertClaudeSignedIn(bin, { env: this.buildPtyEnv(hundredfoldSessionId, { claudeProfile: opts.claudeProfile, held: !!opts.held }), cwd: opts.cwd || HUNDREDFOLD_HOME, cliFlags: opts.cliFlags });
+    if (standDown()) return undefined;
     const confined = waitsForTools(opts);
     const { proxy, port } = await this.startProxy(hundredfoldSessionId, opts.held, confined);
     // Where the gateway cannot see the requests, a held turn does not start.
@@ -3826,7 +3831,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       proxy.stop();
       throw new Error("held: the gateway cannot see the engine's requests, so the turn does not start");
     }
-    if (standDown?.()) {
+    if (standDown()) {
       proxy.stop();
       return undefined;
     }

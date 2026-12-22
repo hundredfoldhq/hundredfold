@@ -34,11 +34,21 @@ export function classifyNativeDbFailure(message: string): NativeDbFailure {
 }
 
 /**
- * Builds both native modules of a global install. node-pty is named too because whatever left one without
- * its binary left the other without, and that only shows when the first session starts. npm 11 and older
- * ignore `--allow-scripts`; npm 12 reports success and builds nothing without it.
+ * One command per native module, run in the folder this process loads it from, so it repairs any kind of install:
+ * global or not, npm or pnpm, or a source checkout. `npm rebuild` works on whichever tree npm's prefix names, and on
+ * npm 12 skips install scripts and still reports success; a script asked for by name always runs. node-pty is
+ * included because whatever left one without its binary left the other without, which only shows when the first
+ * session starts.
  */
-const REBUILD_NATIVE_MODULES = "npm rebuild -g --allow-scripts=better-sqlite3,node-pty better-sqlite3 node-pty";
+function rebuildCommands(): string[] {
+  return ["better-sqlite3", "node-pty"].flatMap((name) => {
+    try {
+      return [`(cd "${dirname(require.resolve(`${name}/package.json`))}" && npm run install)`];
+    } catch {
+      return []; // not installed at all: only a reinstall helps
+    }
+  });
+}
 
 /** The stderr report shown for a native-database failure. */
 export function nativeDbFailureReport(kind: NativeDbFailure, message: string): string {
@@ -53,7 +63,8 @@ export function nativeDbFailureReport(kind: NativeDbFailure, message: string): s
       "",
       "  Fix:",
       "    • Homebrew:  brew update && brew reinstall hundredfold",
-      `    • Otherwise: ${REBUILD_NATIVE_MODULES}`,
+      "    • Otherwise: run each of these",
+      ...rebuildCommands().map((command) => `        ${command}`),
       "",
       `  Underlying error: ${message}`,
       "",
@@ -69,7 +80,8 @@ export function nativeDbFailureReport(kind: NativeDbFailure, message: string): s
     "",
     "  Fix (either one):",
     "    • Switch to the Node version you installed hundredfold with, e.g.  nvm use 24",
-    `    • Or rebuild the addon for this Node:  ${REBUILD_NATIVE_MODULES}`,
+    "    • Or rebuild the addons for this Node:",
+    ...rebuildCommands().map((command) => `        ${command}`),
     "",
     `  Underlying error: ${message}`,
     "",

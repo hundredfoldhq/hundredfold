@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
 import {
   classifyNativeDbFailure,
   nativeDbFailureReport,
@@ -59,9 +60,12 @@ describe("nativeDbFailureReport", () => {
     const report = nativeDbFailureReport("binding-missing", BINDINGS_MISSING);
     expect(report).toContain("never built");
     expect(report).toContain("brew reinstall hundredfold");
-    // npm 12 skips install scripts unless they are allowed by name, and a rebuild without the flag
-    // reports success and builds nothing. The PTY module is left unbuilt by the same install.
-    expect(report).toContain("npm rebuild -g --allow-scripts=better-sqlite3,node-pty better-sqlite3 node-pty");
+    // In the folder each module is loaded from: `npm rebuild` would work on whichever tree npm's prefix names,
+    // and on npm 12 report success and build nothing. The PTY module is left unbuilt by the same install.
+    for (const name of ["better-sqlite3", "node-pty"]) {
+      const folder = dirname(createRequire(import.meta.url).resolve(`${name}/package.json`));
+      expect(report).toContain(`(cd "${folder}" && npm run install)`);
+    }
     // The old message blamed the Node version, which is wrong here and sent
     // users to `nvm use` for a problem no Node switch can fix.
     expect(report).not.toContain("nvm use");

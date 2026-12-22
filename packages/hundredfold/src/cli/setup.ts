@@ -24,7 +24,7 @@ import {
 } from "../shared/paths.js";
 import { initDb } from "../shared/db.js";
 import { getPackageVersion } from "../shared/version.js";
-import { defaultSetupEngine, engineSignedIn, reportEngines, retargetStockAgent } from "./setup-engines.js";
+import { defaultSetupEngine, engineSignedIn, replaceMissingEngine, reportEngines, retargetStockAgent } from "./setup-engines.js";
 import { deriveTodoIdPrefix } from "../work-items/id.js";
 import {
   deriveTemplateMaterializationInputs,
@@ -541,6 +541,10 @@ export async function runSetup(opts?: { force?: boolean; port?: number }): Promi
     for (const file of seededAgents.filter((f) => f.endsWith(".yaml"))) {
       fs.writeFileSync(file, retargetStockAgent(fs.readFileSync(file, "utf-8"), chosenEngine));
     }
+  } else {
+    const starter = path.join("general", "assistant.yaml");
+    const shippedAgent = fs.readFileSync(path.join(TEMPLATE_DIR, "org", starter), "utf-8");
+    replaceMissingEngine({ configPath: CONFIG_PATH, agentPath: path.join(ORG_DIR, starter), shippedAgent }, engines, { ok, warn, info });
   }
   created.push(...copyTemplateDir(path.join(TEMPLATE_DIR, "scripts"), path.join(HUNDREDFOLD_HOME, "scripts"), templateMaterialization));
   // The board walk's rules file: seeded only when missing, so a re-run of
