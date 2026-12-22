@@ -43,8 +43,8 @@ export interface RestoreResult {
 /** Work folders of the restores this process is running. Another process is known by the number in its work folder. */
 const active = new Set<string>();
 
-/** Refuses before it clears anything away. Returns the folders of a restore that was cut off, which hold what it had replaced. */
-function assertHomeIsWritable(home: string, force: boolean): string[] {
+/** Only looks. Returns the folders earlier restores left: `kept` hold what one that was cut off had replaced, `unpacked` do not. */
+function assertHomeIsWritable(home: string, force: boolean): { kept: string[]; unpacked: Buffer[] } {
   if (fs.existsSync(path.join(home, "gateway.json"))) {
     throw new Error(`${home} looks like a running instance - stop it before restoring into it`);
   }
@@ -57,7 +57,7 @@ function assertHomeIsWritable(home: string, force: boolean): string[] {
     const cutOff = kept.length > 0 ? `; an earlier restore was cut off, and what it had replaced is in ${kept.join(", ")}` : "";
     throw new Error(`${home} is not empty - pass --force to restore over it${cutOff}`);
   }
-  return [...kept, ...dispose(unpacked)];
+  return { kept, unpacked };
 }
 
 const REPLACED = new Set(Object.entries(SAVED).filter(([, rule]) => rule.replacedOnRestore).map(([entry]) => entry));
@@ -203,8 +203,9 @@ export async function restoreSnapshot(given: RestoreOptions): Promise<RestoreRes
     throw new Error(`refusing to restore a snapshot that failed verification - ${problems.join("; ")}`);
   }
   for (const database of manifest.databases ?? []) assertWithin(home, database);
-  const earlier = assertHomeIsWritable(home, options.force === true);
+  const { kept, unpacked: abandoned } = assertHomeIsWritable(home, options.force === true);
   options.onStart?.(manifest);
+  const earlier = [...kept, ...dispose(abandoned)];
 
   const made = fs.mkdirSync(home, { recursive: true, mode: 0o700 });
   // Inside the home, so that moving what was unpacked into place is a rename.

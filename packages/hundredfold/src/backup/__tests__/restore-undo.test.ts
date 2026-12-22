@@ -173,8 +173,11 @@ describe("what an earlier restore left when it was killed", () => {
     const target = path.join(root, "target");
     writeFiles(killedIn(target), { "tree/secrets/key": "unpacked\n" });
 
-    await restoreSnapshot({ snapshot: taken, home: target });
+    let atStart: string[] = [];
+    await restoreSnapshot({ snapshot: taken, home: target, onStart: () => { atStart = leftovers(target); } });
 
+    // Nothing is touched, not even this, before the restore has said what the snapshot lacks.
+    expect(atStart).toHaveLength(1);
     expect(leftovers(target)).toEqual([]);
   });
 

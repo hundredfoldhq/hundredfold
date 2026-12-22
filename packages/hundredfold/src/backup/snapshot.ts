@@ -6,6 +6,7 @@ import { resolveArchiveCodec, type ArchiveCodec } from "./codec.js";
 import { copyDatabases } from "./databases.js";
 import { archiveEntries, type Outcome } from "./entries.js";
 import { describeFile, verifyManifest, writeManifest, type BackupManifest } from "./manifest.js";
+import { reasonOf } from "./names.js";
 import { backupSqliteDatabase } from "./sqlite-backup.js";
 import { surveyHome, type Gap } from "./survey.js";
 import type { BackupTarget } from "./targets.js";
@@ -66,9 +67,18 @@ interface Written {
   report: Omit<SnapshotReport, "name" | "status" | "bytes" | "path" | "error">;
 }
 
-/** Whether there is a registry to copy. One that cannot be looked at is an error, not a home without one. */
-function hasRegistry(registry: string): boolean {
-  return fs.lstatSync(registry, { throwIfNoEntry: false }) !== undefined;
+/** Copies the registry into the snapshot, and returns the names of what that added: none for a home that has no registry. */
+async function copyRegistry(home: string, directory: string): Promise<string[]> {
+  const registry = path.join(home, "sessions", REGISTRY_DB_FILE);
+  try {
+    // One that cannot be looked at is an error, not a home without one.
+    if (!fs.lstatSync(registry, { throwIfNoEntry: false })) return [];
+    fs.accessSync(registry, fs.constants.R_OK);
+    await backupSqliteDatabase(registry, path.join(directory, REGISTRY_DB_FILE));
+    return [REGISTRY_DB_FILE];
+  } catch (error) {
+    throw new Error(`could not save the registry, sessions/${REGISTRY_DB_FILE} (${reasonOf(error)})`, { cause: error });
+  }
 }
 
 const isEssential = (name: string): boolean => name === "config.yaml" || name === "secrets" || name.startsWith("secrets/");
@@ -105,9 +115,7 @@ async function writeSnapshotInto(
   directory: string, target: BackupTarget, createdAt: Date, codec: ArchiveCodec, options: SnapshotOptions,
 ): Promise<Written> {
   // Before the files it names: one added meanwhile is then only extra, where the other way round it would be missing.
-  const registry = path.join(target.home, "sessions", REGISTRY_DB_FILE);
-  const names = hasRegistry(registry) ? [REGISTRY_DB_FILE] : [];
-  if (names.length > 0) await backupSqliteDatabase(registry, path.join(directory, REGISTRY_DB_FILE));
+  const names = await copyRegistry(target.home, directory);
   const { name, sizes, survey, outcome, unreadable, databases } = await archiveHome(directory, target.home, codec, options);
 
   const files = [name, ...names].map((file) => describeFile(directory, file));

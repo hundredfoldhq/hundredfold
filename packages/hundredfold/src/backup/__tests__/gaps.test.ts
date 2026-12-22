@@ -82,7 +82,8 @@ describe.skipIf(!modesBind)("what cannot be read", () => {
     fs.chmodSync(path.join(home, name), mode);
 
     expect(report.status).toBe("failed");
-    expect(report.error).toBeTruthy();
+    expect(report.error).toContain(name);
+    expect(report.error).toContain("permission denied");
     expect(fs.readdirSync(path.join(root, "backups", "alpha"))).toEqual([]);
   });
 
@@ -222,6 +223,10 @@ describe("a database SQLite will not copy", () => {
   });
 });
 
+const REWRITE_IN_PLACE = `
+  const at = fs.openSync(file, "r+"); const size = fs.fstatSync(at).size; let turn = 0;
+  setInterval(() => { turn += 1; for (let to = 0; to < size; to += size / 8) fs.writeSync(at, String(turn).padStart(12, "0"), to); }, 1)`;
+
 describe("files that are written to while they are saved", () => {
   // Past what is read whole, so this is the streamed path, and below it the other.
   it.each([["small", 1024], ["large", 40 * 1024 * 1024]])("saves a %s log that never stops growing", async (_size, bytes) => {
@@ -244,14 +249,23 @@ describe("files that are written to while they are saved", () => {
     // Any name at all: the check used to depend on how `tar` spelt it.
     const name = "app-data/tracker/résumé\\a.bin";
     writeFiles(home, { [name]: "x".repeat(bytes) });
-    await keepWriting(path.join(home, name), `
-      const at = fs.openSync(file, "r+"); const size = fs.fstatSync(at).size; let turn = 0;
-      setInterval(() => { turn += 1; for (let to = 0; to < size; to += size / 8) fs.writeSync(at, String(turn).padStart(12, "0"), to); }, 1)`);
+    await keepWriting(path.join(home, name), REWRITE_IN_PLACE);
 
     const report = await snapshot(home);
 
     expect(report).toMatchObject({ status: "incomplete", maybeDamaged: [name] });
     expect(readManifest(report.path).maybeDamaged).toEqual([name]);
+  });
+
+  it("fails when it is a credential that never holds still", async () => {
+    const home = makeHome(root, "alpha");
+    writeFiles(home, { "secrets/key": "x".repeat(4 * 1024 * 1024) });
+    await keepWriting(path.join(home, "secrets", "key"), REWRITE_IN_PLACE);
+
+    const report = await snapshot(home);
+
+    expect(report).toMatchObject({ status: "failed", error: "could not save secrets/key (it kept changing)" });
+    expect(fs.readdirSync(path.join(root, "backups", "alpha"))).toEqual([]);
   });
 
   it("saves whole versions of a file that is replaced by renaming, and passes over what is gone", async () => {
