@@ -2,13 +2,15 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { scopedSessionEnvShellNames } from "../shared/child-env.js";
 import { logger } from "../shared/logger.js";
 import { FARM_FILTERED_DIRS, REMOTE_STAGE_MARKER } from "../shared/remote-farm.js";
 import { runLocalWakeCommand, sendWakeOnLan } from "./remote-wake.js";
 import { ancestorMemoryExcludes } from "../shared/remote-department.js";
 import { assertRemoteClaudeSkipsAncestors, clearRemoteClaudeCheckCache } from "./remote-claude-check.js";
 import { clearRemoteMountQueue, DEFAULT_MOUNT_WAIT_MS, verifyMount, type MountWait } from "./remote-mount.js";
-import { rebuildScopedHome, remoteDepartmentEnv, remoteDepartmentFileRoots, scopedRemoteDepartment, syncRemoteDepartmentStage } from "./remote-department-stage.js";
+import { buildScopedOpencodeDirsOnHost, rebuildScopedHome, remoteDepartmentEnv, remoteDepartmentFileRoots, scopedRemoteDepartment, scopedRemoteOpencodeConfig, syncRemoteDepartmentStage, type RemoteScopedOpencodeDirs } from "./remote-department-stage.js";
+import { scopedOpencodeVersionProblem, type ScopedOpencodeConfig, type ScopedOpencodeDirs } from "./opencode-scoped.js";
 import { parseVersionOutput } from "../shared/brand.js";
 import { getPackageVersion } from "../shared/version.js";
 import { remoteOperatorSettingsCarry } from "../shared/claude-profile-settings.js";
@@ -1307,6 +1309,19 @@ export interface RemoteOpencodeStaging extends RemoteSessionStagingBase {
    *  Sourced by the remote `run` and `serve` commands alone: the terminal view's `opencode attach` is a client
    *  of that server and holds no key. Not {@link RemoteSessionStagingBase.envFilePath}, which the view sources. */
   accountKeysFilePath?: string;
+  /** A department-scoped session only (opencode-scoped.ts, on the host): where its server is read back from, and
+   *  what it may have loaded. The config is the staged file above, with the host's stage directory's own
+   *  `CLAUDE.md` and skills added by path. */
+  scoped?: {
+    /** The department's stage directory as the host resolves it. */
+    stageDir: string;
+    /** The session's config farm and home on the host, which the server and the terminal view start from. */
+    dirs: ScopedOpencodeDirs;
+    /** The plugin entries the staged config lists. */
+    plugins: string[];
+    /** Every spelling of the paths the server may report its configuration sources by: the staged file, and the session's empty `opencode` config folder. */
+    configSources: string[];
+  };
 }
 
 export interface RemoteMusecodeStaging extends RemoteSessionStagingBase {
@@ -1346,7 +1361,7 @@ export async function prepareRemoteSession(opts: PrepareRemoteSessionOpts): Prom
   const sessionHome = remoteSessionHome(facts, hundredfoldSessionId, engine);
   // Refused here, before anything is written, if it cannot be staged in scope.
   const department = scopedRemoteDepartment(target, remote, facts, engine);
-  if (department) await assertRemoteClaudeSkipsAncestors(destination, facts);
+  if (department) await assertRemoteScopedEngineReady(destination, facts, engine);
   // The caller resolved this set already confined; staging confines it again, so no
   // other server's spec (and the credentials it carries) is written to a scoped stage.
   const resolvedMcp = confineMcpToDepartment(opts.resolvedMcp, department);
@@ -1367,7 +1382,7 @@ export async function prepareRemoteSession(opts: PrepareRemoteSessionOpts): Prom
     },
   );
   const base = { destination, tunnelPort, sessionHome, envFilePath };
-  const batch = await stageBatchEngine(opts, base, resolvedMcp);
+  const batch = await stageBatchEngine(opts, base, resolvedMcp, department && realStageDir ? { department, realStageDir } : undefined);
   if (batch) return batch;
 
   const settingsPath = await stageSettings(destination, facts, sessionHome, hundredfoldSessionId, {
@@ -1381,11 +1396,31 @@ export async function prepareRemoteSession(opts: PrepareRemoteSessionOpts): Prom
   return { ...base, engine: "claude", settingsPath, ...(mcpConfigPath ? { mcpConfigPath } : {}) };
 }
 
+/**
+ * What a department-scoped remote session needs of its host before anything is written, by engine. Claude Code skips the
+ * instructions above the stage directory by setting, which only a release that honours it does. opencode has no such
+ * setting: it is given the stage directory's files by path and started with discovery off (opencode-scoped.ts), which
+ * only a release whose loader that was verified on honours. Either is refused here, before the host is touched.
+ */
+async function assertRemoteScopedEngineReady(destination: string, facts: RemoteFacts, engine: RemoteEngineName): Promise<void> {
+  if (engine !== "opencode") {
+    await assertRemoteClaudeSkipsAncestors(destination, facts);
+    return;
+  }
+  const problem = scopedOpencodeVersionProblem(facts.opencodeVersion);
+  if (problem) {
+    // The facts are cached for the gateway's life; an upgrade of the host's opencode must be seen at the next spawn, not at a restart.
+    forgetRemoteFacts(destination);
+    throw new Error(`Refusing to stage a department-scoped opencode session on ${destination}: ${problem}`);
+  }
+}
+
 /** What a batch engine (pi, opencode, Muse Code) stages beyond the common base; undefined for Claude. */
 async function stageBatchEngine(
   opts: PrepareRemoteSessionOpts,
   base: RemoteSessionStagingBase,
   resolvedMcp: ResolvedMcpConfig | undefined,
+  scope?: { department: string; realStageDir: string },
 ): Promise<RemotePiStaging | RemoteOpencodeStaging | RemoteMusecodeStaging | undefined> {
   const { facts, hundredfoldSessionId, engine } = opts;
   const { destination, sessionHome, tunnelPort } = base;
@@ -1394,20 +1429,54 @@ async function stageBatchEngine(
     const piExtensionPath = await stagePiExtension(destination, facts, sessionHome, hundredfoldSessionId, resolvedMcp);
     return { ...base, engine, piSessionDir, ...(piExtensionPath ? { piExtensionPath } : {}) };
   }
-  if (engine === "opencode") {
-    const opencodeConfigPath = await stageOpencodeConfig(destination, facts, sessionHome, tunnelPort, {
-      resolvedMcp,
-      commandTimeout: opts.opencodeCommandTimeout === true,
-      ...(opts.opencodeAccounts ? { accounts: opts.opencodeAccounts } : {}),
-    });
-    const accountKeysFilePath = opts.opencodeAccounts ? await stageAccountKeysFile(destination, sessionHome, opts.opencodeAccounts.env) : undefined;
-    return { ...base, engine, ...(opencodeConfigPath ? { opencodeConfigPath } : {}), ...(accountKeysFilePath ? { accountKeysFilePath } : {}) };
-  }
+  if (engine === "opencode") return await stageOpencodeBatch(opts, base, resolvedMcp, scope);
   if (engine === "musecode") {
     const remapped = remoteMcpFor(facts, sessionHome, tunnelPort, resolvedMcp);
     return { ...base, engine, ...(remapped ? { resolvedMcp: remapped } : {}) };
   }
   return undefined;
+}
+
+/**
+ * What an opencode session stages beyond the common base: its config (and its keys file), and for a department-scoped session
+ * the session's own config farm and home on the host and the host's stage directory's files named in the config by path.
+ */
+async function stageOpencodeBatch(
+  opts: PrepareRemoteSessionOpts,
+  base: RemoteSessionStagingBase,
+  resolvedMcp: ResolvedMcpConfig | undefined,
+  scope: { department: string; realStageDir: string } | undefined,
+): Promise<RemoteOpencodeStaging> {
+  const { destination, sessionHome, tunnelPort } = base;
+  // A scoped session's folders are made first: a refusal of the host's folders stages nothing after it.
+  const scopedDirs = scope ? await buildScopedOpencodeDirsOnHost(destination, sessionHome) : undefined;
+  const staged = await stageOpencodeConfig(destination, opts.facts, sessionHome, tunnelPort, {
+    resolvedMcp,
+    commandTimeout: opts.opencodeCommandTimeout === true,
+    ...(opts.opencodeAccounts ? { accounts: opts.opencodeAccounts } : {}),
+    ...(scope ? { scoped: scopedRemoteOpencodeConfig(scope.department, scope.realStageDir), departmentFileRoots: remoteDepartmentFileRoots(opts.target) } : {}),
+  });
+  const accountKeysFilePath = opts.opencodeAccounts ? await stageAccountKeysFile(destination, sessionHome, opts.opencodeAccounts.env) : undefined;
+  const scoped = scope ? scopedOpencodeStaging(scope.realStageDir, scopedDirs, sessionHome, staged, destination) : undefined;
+  return {
+    ...base,
+    engine: "opencode",
+    ...(staged ? { opencodeConfigPath: staged.configPath } : {}),
+    ...(accountKeysFilePath ? { accountKeysFilePath } : {}),
+    ...(scoped ? { scoped } : {}),
+  };
+}
+
+/** A scoped session's staging as the pool reads it back against, or a refusal when the config or the folders did not come out: a scoped server is never started without them. */
+function scopedOpencodeStaging(
+  stageDir: string,
+  dirs: RemoteScopedOpencodeDirs | undefined,
+  sessionHome: string,
+  staged: { configPath: string; plugins: string[] } | undefined,
+  destination: string,
+): NonNullable<RemoteOpencodeStaging["scoped"]> {
+  if (!staged || !dirs) throw new Error(`could not stage the department-scoped opencode configuration on ${destination}`);
+  return remoteScopedStaging(stageDir, dirs, sessionHome, staged);
 }
 
 /**
@@ -1625,8 +1694,8 @@ async function stageOpencodeConfig(
   facts: RemoteFacts,
   sessionHome: string,
   tunnelPort: number,
-  staged: { resolvedMcp: ResolvedMcpConfig | undefined; commandTimeout: boolean; accounts?: OpencodeAccountStaging },
-): Promise<string | undefined> {
+  staged: { resolvedMcp: ResolvedMcpConfig | undefined; commandTimeout: boolean; accounts?: OpencodeAccountStaging; scoped?: ScopedOpencodeConfig; departmentFileRoots?: readonly string[] },
+): Promise<{ configPath: string; plugins: string[] } | undefined> {
   const { resolvedMcp } = staged;
   const hasMcp = Boolean(resolvedMcp && Object.keys(resolvedMcp.mcpServers ?? {}).length > 0);
   const remapped = hasMcp
@@ -1635,6 +1704,8 @@ async function stageOpencodeConfig(
       remoteEntryDir: facts.entryDir,
       remoteHome: sessionHome,
       gatewayUrl: `http://127.0.0.1:${tunnelPort}`,
+      // A scoped session's file tools hold paths to its work area and stage directory on the host (FR-065); the gateway's own roots mean nothing there.
+      ...(staged.departmentFileRoots ? { departmentFileRoots: staged.departmentFileRoots } : {}),
     })
     : undefined;
   const api = opencodeApiOf(facts.opencodeVersion);
@@ -1644,11 +1715,30 @@ async function stageOpencodeConfig(
     ...(staged.commandTimeout ? [commandTimeoutPluginEntry(api, assetsDir, path.posix.join)] : []),
     commandPolicyPluginEntry(api, assetsDir, path.posix.join),
   ];
-  const config = buildOpencodeSessionConfigFor(remapped, api, plugins, staged.accounts);
+  const config = buildOpencodeSessionConfigFor(remapped, api, plugins, staged.accounts, staged.scoped);
   if (!config) return undefined;
   const configPath = path.posix.join(sessionHome, "tmp", "opencode.json");
   await stageRemoteFile(destination, configPath, serializeOpencodeSessionConfig(config));
-  return configPath;
+  return { configPath, plugins };
+}
+
+/**
+ * What a scoped opencode session's server is read back against on a host: the staged file and the session's empty `opencode`
+ * config folder, by the spellings the host and the staging use (the session home may be reached through a link), and the plugins staged.
+ */
+function remoteScopedStaging(
+  stageDir: string,
+  dirs: RemoteScopedOpencodeDirs,
+  sessionHome: string,
+  staged: { configPath: string; plugins: string[] },
+): NonNullable<RemoteOpencodeStaging["scoped"]> {
+  const realHome = path.posix.dirname(dirs.realBase);
+  return {
+    stageDir,
+    dirs: { configHome: dirs.configHome, home: dirs.home },
+    plugins: staged.plugins,
+    configSources: [...new Set([staged.configPath, path.posix.join(realHome, "tmp", "opencode.json"), path.posix.join(dirs.configHome, "opencode"), path.posix.join(sessionHome, "scoped-opencode", "config", "opencode")])],
+  };
 }
 
 /**
@@ -1760,27 +1850,34 @@ export interface SshSpawnOpts {
    * gateway's loopback only.
    */
   localForwards?: Array<{ localPort: number; remotePort: number }>;
+  /**
+   * A department-scoped session: the process starts from an empty environment holding only the remote login's variables the
+   * scoped allow-list names ({@link scopedLoginEnvCapture}; the list a scoped session's local environment is cut by), then
+   * sources the 0600 files, which add back the session's own values, an account's key among them. Built allow-list first, so
+   * a provider key, token or configuration variable in the remote user's profile reaches nothing, whatever its name or
+   * attributes (a readonly export, an odd name, an exported shell function); `unsetRemoteEnv` cannot do this, since it runs
+   * after the files and would remove the keys with them.
+   */
+  scopedLoginEnv?: boolean;
 }
 
 /**
- * Build the argv for the interactive `ssh` that carries the session.
- *
- * The flags are all load-bearing:
- *  - `-tt` forces remote PTY allocation. Passing an explicit remote command
- *    makes ssh default to NO pty, which breaks the TUI outright and with it the
- *    viewport parser that answers Claude Code's safety prompts. A batch engine
- *    passes `allocateTty: false` and gets `-T` instead — see that field.
- *  - `BatchMode=yes` keeps this key-only; there is nobody at the keyboard.
- *  - `EscapeChar=none` disables ssh's own `~`-prefixed escapes, which are
- *    otherwise live on the local PTY and could fire on transcript or paste
- *    content. Costs nothing — this is not an interactive human session.
- *  - `ExitOnForwardFailure=yes` is the important one: if the probed port was
- *    taken between probe and spawn, ssh exits immediately instead of running a
- *    session whose hooks and MCP calls can never reach the gateway. That turns
- *    a silent permanent hang — the worst failure for an unattended turn — into
- *    a fast exit the PTY watchdog already knows how to settle.
+ * A POSIX shell fragment, ending in `&&`, that leaves the positional parameters holding `NAME=value` for every exported
+ * variable of the login environment that the scoped allow-list names, and nothing else; the command then runs under
+ * `env -i "$@"`. Names are compared case-insensitively, as `isScopedSessionEnvName` does (by pattern, with no process
+ * started per variable). Only names that are plain shell names are read at all, so a variable the shell cannot hold (a dotted
+ * name, an exported function) is never carried; nothing is unset, so a readonly variable cannot stop it. The shell's own
+ * bookkeeping (`PWD`, `OLDPWD`) is carried too: it holds no secret and the shell resets it.
  */
-export function buildSshSpawnArgs(opts: SshSpawnOpts): string[] {
+export function scopedLoginEnvCapture(): string {
+  const { exact, prefixes } = scopedSessionEnvShellNames();
+  const insensitive = (text: string): string => [...text].map((char) => (/[A-Za-z]/.test(char) ? `[${char.toUpperCase()}${char.toLowerCase()}]` : char)).join("");
+  const keep = [...exact, "PWD", "OLDPWD"].map(insensitive).concat(prefixes.map((prefix) => `${insensitive(prefix)}*`)).join("|");
+  return String.raw`set -- && for v in $(env | sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p'); do case "$v" in ${keep}) eval "if [ -n \"\${$v+x}\" ]; then set -- \"\$@\" \"$v=\${$v}\"; fi" ;; esac; done && `;
+}
+
+/** The command the remote shell runs: into the working directory, the session files sourced, the agent exec'd with its environment. */
+function remoteLaunchCommand(opts: SshSpawnOpts): string {
   const unset = (opts.unsetRemoteEnv ?? []).flatMap((key) => ["-u", key]).map(shq).join(" ");
   // The one env entry that is NOT fully quoted: `"$PATH"` has to be expanded by
   // the remote shell so the prepended directories are added to whatever that
@@ -1805,7 +1902,34 @@ export function buildSshSpawnArgs(opts: SshSpawnOpts): string[] {
     : "";
   // `exec` so the remote shell is replaced by claude: one fewer process between
   // sshd and the TUI, so a dropped connection reaches claude directly.
-  const remoteCommand = `cd ${shq(opts.remoteCwd)} && ${source}${recordPid}exec env ${unset ? `${unset} ` : ""}${pathEntry}${env} ${agent}`;
+  const launch = `${source}${recordPid}exec env ${unset ? `${unset} ` : ""}${pathEntry}${env} ${agent}`;
+  // A scoped session's launch runs in a shell of its own, started from the allow-listed login environment alone.
+  const remoteCommand = opts.scopedLoginEnv
+    ? `cd ${shq(opts.remoteCwd)} && ${scopedLoginEnvCapture()}exec env -i "$@" sh -c ${shq(launch)}`
+    : `cd ${shq(opts.remoteCwd)} && ${launch}`;
+  return remoteCommand;
+}
+
+/**
+ * Build the argv for the interactive `ssh` that carries the session.
+ *
+ * The flags are all load-bearing:
+ *  - `-tt` forces remote PTY allocation. Passing an explicit remote command
+ *    makes ssh default to NO pty, which breaks the TUI outright and with it the
+ *    viewport parser that answers Claude Code's safety prompts. A batch engine
+ *    passes `allocateTty: false` and gets `-T` instead — see that field.
+ *  - `BatchMode=yes` keeps this key-only; there is nobody at the keyboard.
+ *  - `EscapeChar=none` disables ssh's own `~`-prefixed escapes, which are
+ *    otherwise live on the local PTY and could fire on transcript or paste
+ *    content. Costs nothing — this is not an interactive human session.
+ *  - `ExitOnForwardFailure=yes` is the important one: if the probed port was
+ *    taken between probe and spawn, ssh exits immediately instead of running a
+ *    session whose hooks and MCP calls can never reach the gateway. That turns
+ *    a silent permanent hang — the worst failure for an unattended turn — into
+ *    a fast exit the PTY watchdog already knows how to settle.
+ */
+export function buildSshSpawnArgs(opts: SshSpawnOpts): string[] {
+  const remoteCommand = remoteLaunchCommand(opts);
   return [
     opts.allocateTty === false ? "-T" : "-tt",
     "-o", "BatchMode=yes",

@@ -462,7 +462,7 @@ link before.
 | `tried` | already tried in this run (the loop guard) |
 | `not-installed` | its engine is not installed where the session runs: on the gateway, or for a session on a remote host, on that host. For an engine that runs remotely the link also carries `skipDetail` naming the host, e.g. "build-box has no \`muse\` on its non-interactive PATH", and the hop record carries it as `detail` |
 | `remote` | the link cannot run where the session does: for a remote session, an engine other than `claude`, `pi`, `opencode` and `musecode`, a local Claude profile, or a remote account on another `user@host`; for a local session, a remote account. A profile link carries `skipDetail` saying which, e.g. `profile "spare" is on me@build-host, not this session's host other-host`, `profile "x" is a profile on the gateway, not on build-host`, `profile "spare" is on remote host build-host` |
-| `scoped` | the session is department-scoped and the link is not a Claude account |
+| `scoped` | the session is department-scoped and the link is neither a Claude account nor an opencode link (a scoped session runs on `claude` and `opencode` only), or it is an opencode link while `engines.opencode.mode` is not `server`, or one that would run on a Windows gateway itself. Every link that is walked keeps the session's department and stage directory |
 | `exhausted` | its health says it is at its limit; tried only when nothing else is left |
 | `signed-out` | an opencode link whose provider is held as signed out (its key was rejected, `failureClass: auth`): never tried, even when nothing else is left, since every model on that provider would be refused with the same key. The hold lifts when the credential changes. A model held alone (`model-access`) or a spent allowance (`quota`) stays `exhausted` |
 | `model-not-served` | the engine's catalog does not list the link's model |
@@ -631,6 +631,9 @@ boost ends.
   they always did, and the normal fallback applies to a boosted session that later hits a limit.
   An agent confined to a department is boosted like any other, so a boost on a declared account also moves its agent
   off the department's own profile while the boost is on (an unconfined agent with its own profile behaves the same).
+  A confined agent on opencode moves to Claude like any opencode agent, and its session stays confined there. The
+  exception is where its own engine is refused first: on a Windows gateway, or while `engines.opencode.mode` is not
+  `server`, its new session is refused before the boost applies.
 - **Ends** at `endsAt`, by default the account's reset. A boost never writes `config.yaml` or an agent's file: it is a
   file under the instance's `state/` directory, so it survives a restart. Only declared accounts on this machine can
   be boosted; opencode accounts and accounts on another host cannot.

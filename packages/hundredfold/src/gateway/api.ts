@@ -4144,7 +4144,7 @@ export async function handleApiRequest(
       // A named engine with no model resolves that engine's default, so the
       // previous engine's model is not carried across.
       const todoDispatch = typeof body.workItemId === "string" && isTodoId(body.workItemId.trim())
-        ? resolveTodoDispatch(body.workItemId.trim(), employeeName ?? null, delegatorSession)
+        ? resolveTodoDispatch(body.workItemId.trim(), context.getConfig(), employeeName ?? null, delegatorSession)
         // A new Todo carries nothing yet, but the delegator's own private content may be in the brief (FR-077).
         : { ok: true as const, preamble: { prefix: privateNoticePrefix(initDb(), { speaking: delegatorSession ? [delegatorSession.id] : [] }), engine: null, model: null } };
       if (!todoDispatch.ok) return json(res, { error: todoDispatch.error }, 409);

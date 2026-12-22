@@ -1,6 +1,7 @@
 import { readAccountPick } from "../sessions/account-pick-meta.js";
 import { ownClaudeAccountOf, ownClaudeProfile } from "../sessions/session-account.js";
 import { engineAllowedAsSubstitute, sessionSubstituteScope } from "../sessions/substitute-filters.js";
+import { scopedEngineUsable } from "./scoped-engines.js";
 import { declaredAccountByKey, declaredClaudeAccounts, declaredRemoteAccountByName } from "./claude-accounts-config.js";
 import { linkAccount, ownTargetLink } from "./fallback-chain-links.js";
 import { accountForEmployee, claudeAccountKey, DEFAULT_CLAUDE_ACCOUNT, isRemoteClaudeAccount } from "./engine-account.js";
@@ -85,11 +86,12 @@ function profileHostProblem(config: HundredfoldConfig, scope: FallbackChainSpec[
   return remote.destination === scope.host ? undefined : `profile "${link.profile}" is on ${remote.destination}, not this session's host ${scope.host ?? "(unknown)"}`;
 }
 
-/** Why the subject's department or host rules the link out: a scoped session takes Claude only, a remote one an engine that runs on a host and a profile only on its own host, a local one no profile on another. */
+/** Why the subject's department or host rules the link out: a scoped session takes Claude or opencode only; a remote one an engine that runs on a host, and a profile only on its own host; a scoped one on a host both at once; a local one no profile on another host. */
 function scopeSkip(config: HundredfoldConfig, scope: FallbackChainSpec["scope"], link: FallbackLink): "scoped" | "remote" | undefined {
   const engine = link.engine as EngineName;
-  if (!engineAllowedAsSubstitute({ scoped: scope.scoped, remote: false }, engine)) return "scoped";
-  const remoteRefused = !engineAllowedAsSubstitute({ scoped: false, remote: scope.remote }, engine) || profileHostProblem(config, scope, link) !== undefined;
+  if (scope.scoped && !scopedEngineUsable(engine, config, { remote: scope.remote })) return "scoped";
+  // A scoped session on a host is judged as both at once, so an engine only one of the two allows is refused there.
+  const remoteRefused = !engineAllowedAsSubstitute({ scoped: scope.scoped, remote: scope.remote }, engine, config) || profileHostProblem(config, scope, link) !== undefined;
   return remoteRefused ? "remote" : undefined;
 }
 

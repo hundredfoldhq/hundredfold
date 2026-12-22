@@ -13,7 +13,7 @@ import { orgRegistry, refreshOrg } from "../org-registry.js";
 
 /**
  * FR-017, FR-026 and the edges of a scoped employee's validation: the turn runs only on
- * the claude engine, a connector session is refused, cron cannot target a scoped
+ * the claude or opencode engine, a connector session is refused, cron cannot target a scoped
  * employee, the org scan drops one that asks for another engine (a remote host is held only
  * to the remote target rules, FR-061), and a
  * socket upgrade is refused.
@@ -30,11 +30,13 @@ beforeAll(async () => {
 afterEach(() => vi.restoreAllMocks());
 
 describe("a scoped session's turn", () => {
-  it("runs on the claude engine, however it is asked to run", () => {
+  it("runs on the claude or opencode engine, however it is asked to run", () => {
     expect(refuseScopedTurn(self, undefined)).toBeUndefined();
     expect(refuseScopedTurn(self, "claude")).toBeUndefined();
-    expect(refuseScopedTurn(self, "codex")).toBe('A session scoped to department "side-project" runs only on the claude engine, not "codex".');
-    expect(refuseScopedTurn({ ...self, engine: "codex" }, undefined)).toMatch(/runs only on the claude engine, not "codex"/);
+    expect(refuseScopedTurn(self, "opencode")).toBeUndefined();
+    expect(refuseScopedTurn({ ...self, engine: "opencode" }, undefined)).toBeUndefined();
+    expect(refuseScopedTurn(self, "codex")).toBe('A session scoped to department "side-project" runs only on the claude or opencode engine, not "codex".');
+    expect(refuseScopedTurn({ ...self, engine: "codex" }, undefined)).toMatch(/runs only on the claude or opencode engine, not "codex"/);
     expect(refuseScopedTurn({ ...self, engine: "codex" }, "claude")).toBeUndefined();
   });
 
@@ -90,7 +92,16 @@ describe("the org scan", () => {
   it("drops a scoped agent on another engine, and logs why", () => {
     const { error, loaded } = dropped("codex-dev", { engine: "codex", model: "gpt-5.6-sol" });
     expect(loaded).toBe(false);
-    expect(error).toHaveBeenCalledWith(expect.stringMatching(/codex-dev\.yaml: it is in non-open department "side-project", whose agents must use the claude engine .*not "codex"/));
+    expect(error).toHaveBeenCalledWith(expect.stringMatching(/codex-dev\.yaml: it is in non-open department "side-project", whose agents must use the claude or opencode engine .*not "codex"/));
+  });
+
+  it("loads a scoped agent on opencode, and still drops one on codex or pi", () => {
+    expect(dropped("opencode-dev", { engine: "opencode", model: "opencode/some-model" }).loaded).toBe(true);
+    for (const engine of ["codex", "pi"]) {
+      const { error, loaded } = dropped(`${engine}-dev`, { engine, model: "some-model" });
+      expect(loaded).toBe(false);
+      expect(error).toHaveBeenCalledWith(expect.stringMatching(new RegExp(`${engine}-dev\\.yaml: it is in non-open department "side-project", whose agents must use the claude or opencode engine .*not "${engine}"`)));
+    }
   });
 
   it("no longer drops a scoped agent for having a remote host: only the remote target rules apply", () => {
@@ -111,7 +122,7 @@ describe("the org scan", () => {
     const before = fs.readFileSync(file, "utf-8");
     const refused = await call("PATCH", "/api/org/employees/side-dev", { engine: "codex", model: "gpt-5.6-sol" });
     expect(refused.status).toBe(409);
-    expect(refused.body.error).toMatch(/^side-dev cannot be updated: it is in non-open department "side-project", whose agents must use the claude engine/);
+    expect(refused.body.error).toMatch(/^side-dev cannot be updated: it is in non-open department "side-project", whose agents must use the claude or opencode engine/);
     expect(fs.readFileSync(file, "utf-8")).toBe(before);
     expect((await call("PATCH", "/api/org/employees/eng-dev", { engine: "codex", model: "gpt-5.6-sol" })).status).toBe(200);
   });

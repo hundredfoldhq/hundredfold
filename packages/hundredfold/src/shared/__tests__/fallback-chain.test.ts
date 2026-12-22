@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { claudeProfileFromDir } from "../claude-profile.js";
 import { isLinkExhausted, linkAccount, linkHealthKey, resolveLinkModel, sessionFallbackChain } from "../fallback-chain.js";
 import type { FallbackChainEntry, ResolvedFallbackLink } from "../fallback-chain-wire.js";
@@ -20,13 +20,16 @@ const CHAIN: FallbackChainEntry[] = [
   { engine: "opencode", model: "opencode-go/y" },
 ];
 
+const host = vi.hoisted(() => ({ platform: "linux" as NodeJS.Platform }));
+vi.mock("../gateway-platform.js", () => ({ gatewayPlatform: () => host.platform }));
+
 function config(claude: Record<string, unknown> = {}, rest: Record<string, unknown> = {}): HundredfoldConfig {
   return {
     engines: {
       default: "claude",
       claude: { bin: "claude", model: "opus", accounts: { A: { configDir: DIR_A }, B: { configDir: DIR_B } }, fallback: CHAIN, ...claude },
       codex: { bin: "codex", model: "gpt" },
-      opencode: { bin: "opencode", model: "opencode/big-pickle" },
+      opencode: { bin: "opencode", mode: "server", model: "opencode/big-pickle" },
       ...rest,
     },
   } as unknown as HundredfoldConfig;
@@ -235,13 +238,33 @@ describe("links passed over", () => {
     expect(skips(resolve({ registry: r }).links)).toEqual([undefined, undefined, "not-installed", "not-installed"]);
   });
 
-  it("scoped: a department-scoped session takes Claude links only", () => {
-    expect(skips(resolve({ session: { scopeDepartment: "ops" } }).links)).toEqual([undefined, undefined, "scoped", "scoped"]);
+  it("scoped: a department-scoped session takes Claude and opencode links only", () => {
+    expect(skips(resolve({ session: { scopeDepartment: "ops" } }).links)).toEqual([undefined, undefined, undefined, undefined]);
+    const withCodex = config({ fallback: [...CHAIN.slice(0, 3), { engine: "codex" }, { engine: "pi" }] });
+    expect(skips(resolve({ config: withCodex, registry: registry({ pi: entry("pi", ["pi-default"]) }), session: { scopeDepartment: "ops" } }).links)).toEqual([undefined, undefined, undefined, "scoped", "scoped"]);
+  });
+
+  it("scoped on a Windows gateway: a local session's opencode link is passed over, a remote one's is walked", () => {
+    host.platform = "win32";
+    try {
+      const fallback = [{ engine: "opencode", model: "openrouter/x" }, { engine: "claude", model: "sonnet" }];
+      const session = { scopeDepartment: "ops" };
+      expect(skips(resolve({ employee: employee({ fallback }), session }).links)).toEqual(["scoped", undefined]);
+      expect(skips(resolve({ employee: employee({ fallback, remoteHost: "build.example" }), session }).links)).toEqual([undefined, undefined]);
+    } finally {
+      host.platform = "linux";
+    }
   });
 
   it("remote: an engine that cannot run on a host, and a remote session's local profile", () => {
     const remote = employee({ remoteHost: "build.example", fallback: [{ engine: "codex" }, { engine: "claude", profile: "A" }, { engine: "opencode", model: "openrouter/x" }, { engine: "claude", model: "sonnet" }] });
     expect(skips(resolve({ employee: remote }).links)).toEqual(["remote", "remote", undefined, undefined]);
+  });
+
+  it("scoped on a remote host: claude and opencode are walked there, any other engine is passed over as scoped", () => {
+    const remote = employee({ remoteHost: "build.example", fallback: [{ engine: "opencode", model: "openrouter/x" }, { engine: "claude", model: "sonnet" }, { engine: "codex" }] });
+    expect(skips(resolve({ employee: remote, session: { scopeDepartment: "ops" } }).links)).toEqual([undefined, undefined, "scoped"]);
+    expect(skips(resolve({ employee: remote }).links)).toEqual([undefined, undefined, "remote"]);
   });
 
   it("profile-unknown: a profile that is not a declared account, or sits on a non-Claude link", () => {

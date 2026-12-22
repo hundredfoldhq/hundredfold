@@ -648,7 +648,7 @@ An agent in a `scoped` or `dedicated` department (see the instance's
   home with `gateway.json`, `tmp/` and the stage marker only, keeps the reaping,
   the lock and the asset report, and removes any link a farm rebuild left there.
   No `CLAUDE.md` is linked anywhere. `FARM_SCRIPT` itself is unchanged.
-- **Nothing above it is read.** Claude Code loads `CLAUDE.md`, `CLAUDE.local.md`
+- **Nothing above it is read.** For a Claude agent: Claude Code loads `CLAUDE.md`, `CLAUDE.local.md`
   and `.claude/` instructions from every directory above its cwd, and an
   unscoped colleague whose `remoteCwd` is `remote.root` has the company
   `CLAUDE.md` linked there. The scoped session's settings list every such path
@@ -669,6 +669,13 @@ An agent in a `scoped` or `dedicated` department (see the instance's
   directory must also stay clear of the host's own stage directory
   (`~/.hundredfold-remote-stage`), which holds every session's gateway token; if that is
   not known, the spawn is refused.
+- **A scoped opencode agent** gets the same confinement as locally, staged on the host: its `CLAUDE.md` and
+  skills are named by the path the host resolves the stage directory to, its config home and empty opencode home
+  are built in the session's home there, and the server starts from an empty environment (`env -i`) holding only
+  the allow-listed names of the remote login's environment, so a provider key in the host's profile reaches nothing;
+  keys of the declared opencode accounts its session may reach are added back from the session's 0600 files. The
+  folder-trust seed and `claudeMdExcludes` are not used, and the host's opencode must be 2.0.32 or newer, in server
+  mode, or the turn is refused. See [opencode engine](engines-opencode.md#department-scoped-agents).
 - **The scope is the gateway's**, exactly as for a local scoped session. The
   environment file carries `HUNDREDFOLD_DEPARTMENT`, and the hundredfold MCP server on the
   host attaches files only from the work area and the stage directory.
