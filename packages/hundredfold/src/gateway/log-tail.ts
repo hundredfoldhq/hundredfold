@@ -75,20 +75,21 @@ function holds(file: OpenFile, position: Position): boolean {
   return file.ino === position.ino && position.offset <= file.size && signatureAt(file, position.offset) === position.signature;
 }
 
-/** Whole lines from `offset` on; a line still being written waits for its newline. */
+/**
+ * Whole lines from `offset` on; a line still being written waits for its newline. Redaction reads a line at a
+ * time, so a read that would begin inside one, by skipping ahead or from an edited cursor, drops the rest of it.
+ */
 function read(file: OpenFile, offset: number): LogRead {
   const start = Math.max(offset, file.size - MAX_READ_BYTES);
   let bytes = bytesAt(file, start, file.size);
   let from = start;
-  if (start > offset) {
-    // Skipped ahead: the first line is a fragment.
-    const first = bytes.indexOf(10) + 1;
-    bytes = bytes.subarray(first);
-    from += first;
+  if (start > 0 && bytesAt(file, start - 1, start)[0] !== 10) {
+    const newline = bytes.indexOf(10);
+    const dropped = newline < 0 ? bytes.length : newline + 1;
+    bytes = bytes.subarray(dropped);
+    from += dropped;
   }
-  let end = bytes.lastIndexOf(10) + 1;
-  // One line longer than a whole read would otherwise never be passed.
-  if (end === 0 && bytes.length >= MAX_READ_BYTES) end = bytes.length;
+  const end = bytes.lastIndexOf(10) + 1;
   const next = from + end;
   return {
     lines: redactText(bytes.subarray(0, end).toString("utf-8")).split("\n").filter(Boolean),

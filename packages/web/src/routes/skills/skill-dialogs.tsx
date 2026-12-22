@@ -34,7 +34,7 @@ export function CopySkillDialog({ name, onClose }: SkillDialogProps) {
     <Dialog open onOpenChange={(open) => { if (!open) onClose() }}>
       <DialogContent className="sm:max-w-[400px]" showCloseButton={false}>
         <DialogTitle>Make a copy of “{name}”</DialogTitle>
-        <DialogDescription>The copy is yours: you can edit it, and updates leave it alone.</DialogDescription>
+        <DialogDescription>The copy is yours to edit. Updates leave it alone unless a later release ships a skill with the same name.</DialogDescription>
         <form onSubmit={(event) => { event.preventDefault(); if (next && !copy.isPending) copy.mutate(next) }}>
           <label className="mt-3 block text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
             Name

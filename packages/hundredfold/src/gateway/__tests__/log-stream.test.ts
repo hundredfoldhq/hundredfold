@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
@@ -76,6 +77,27 @@ describe("reading the log from where a reader stopped", () => {
     expect(lines.length).toBeLessThan(8000);
     expect(texts(lines).at(-1)).toBe("line 7999");
     expect(texts(lines).every((text) => /^line \d+$/.test(text))).toBe(true);
+  });
+
+  it("never starts part way into a line, even from a cursor edited to point inside one", () => {
+    append("one", "a longer second line");
+    const inside = fs.statSync(file).size - 10;
+    const before = fs.readFileSync(file).subarray(inside - 64, inside);
+    const digest = createHash("sha256").update(before).digest("hex").slice(0, 16);
+    append("three");
+    const { lines } = readLogSince(file, `${fs.statSync(file).ino}.${inside}.${digest}`, 50);
+    expect(texts(lines)).toEqual(["three"]);
+  });
+
+  it("passes over a line too long to send whole, and carries on after it", () => {
+    append("one");
+    const { cursor } = readLogSince(file, null, 50);
+    fs.appendFileSync(file, "x".repeat(300 * 1024));
+    const during = readLogSince(file, cursor, 50);
+    expect(during.lines).toEqual([]);
+    fs.appendFileSync(file, "\n");
+    append("after");
+    expect(texts(readLogSince(file, during.cursor, 50).lines)).toEqual(["after"]);
   });
 
   it("takes a cursor it did not make as none", () => {
