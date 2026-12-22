@@ -3,6 +3,7 @@ import path from "node:path";
 import { createInstance } from "../instances/create.js";
 import { ensureDefaultInstance, loadInstances } from "./instances.js";
 import { isDefaultInstanceName } from "../shared/codename.js";
+import { resolveHundredfoldHome } from "../shared/home.js";
 
 const GREEN = "\x1b[32m";
 const DIM = "\x1b[2m";
@@ -17,7 +18,7 @@ export async function runCreate(name: string, port?: number): Promise<void> {
   try {
     ensureDefaultInstance();
     const instances = loadInstances();
-    const current = instances.find((instance) => instance.home === process.env.HUNDREDFOLD_HOME)
+    const current = instances.find((instance) => instance.home === resolveHundredfoldHome())
       ?? instances.find((instance) => isDefaultInstanceName(instance.name));
     const result = await createInstance({ name, port, currentPort: current?.port ?? 7777 }, {
       cliEntry: process.argv[1],

@@ -57,7 +57,7 @@ describe("the port of a registered instance", () => {
   it("ignores a gateway record copied from another home", () => {
     register();
     configure("gateway:\n  port: 7900\n");
-    recordGateway({ port: 7777, pid: process.pid, home: path.join(root, ".hundredfold") });
+    recordGateway({ port: 7850, pid: process.pid, home: path.join(root, ".hundredfold") });
     expect(loadedPort()).toBe(7900);
   });
 
