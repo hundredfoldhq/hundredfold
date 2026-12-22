@@ -8,7 +8,8 @@ import { boardPath, parseBoardParam, type BoardId } from "./board-route"
  *  (todos-tab-location.tsx), so a board in a pane never writes the address bar. */
 export interface BoardLocation {
   board: BoardId
-  setBoard: (board: BoardId) => void
+  /** Changes board; `search` is the filter query the new board opens with, where a board has one of its own to open. */
+  setBoard: (board: BoardId, search?: URLSearchParams) => void
   searchParams: URLSearchParams
   setSearchParams: (next: URLSearchParams, opts?: { replace?: boolean }) => void
   /** How the board was reached, for putting the reader's scroll position back (use-board-scroll). */
@@ -44,7 +45,10 @@ export function RouteBoardLocationProvider({ children }: { children: ReactNode }
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const board = useMemo(() => parseBoardParam(boardParam), [boardParam])
-  const setBoard = useCallback((next: BoardId) => navigate(boardPath(next)), [navigate])
+  const setBoard = useCallback((next: BoardId, search?: URLSearchParams) => {
+    const query = search?.toString()
+    navigate(query ? `${boardPath(next)}?${query}` : boardPath(next))
+  }, [navigate])
   const openTodo = useCallback(
     (id: string, state?: Record<string, unknown>) => navigate(todoPath(id), { state }),
     [navigate],

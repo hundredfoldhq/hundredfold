@@ -506,11 +506,11 @@ describe("the board surface", () => {
     }
   })
 
-  it("sends a department filter only from the Everything board, never from a department board or a sub-board, even when one is held", () => {
+  it("sends a held department filter from Everything and a sub-board, never from a department board", () => {
     const filters = { status: "open" as const, fields: { department: { values: ["ops"], not: true }, label: { values: ["bug"] } } }
     expect(boardMatch({ kind: "everything" }, filters, undefined).map((entry) => entry.field)).toEqual(["label", "department"])
     expect(boardMatch({ kind: "department", slug: "platform" }, filters, undefined)).toEqual([{ field: "label", values: ["bug"] }])
-    expect(boardMatch({ kind: "subtree", rootId: "TSK-1", depth: "children" }, filters, undefined)).toEqual([{ field: "label", values: ["bug"] }])
+    expect(boardMatch({ kind: "subtree", rootId: "TSK-1", depth: "children" }, filters, undefined).map((entry) => entry.field)).toEqual(["label", "department"])
   })
 
   it("never sends a stored department filter from a department board", async () => {
@@ -521,8 +521,8 @@ describe("the board surface", () => {
       expect(matchOf(params, "department")).toBeUndefined()
       expect((params as ListCall).department).toBe("platform")
     }
-    // The held department filter is not an active filter on this board, so it is not counted or offered as a chip.
-    expect(screen.queryByTestId("filter-chip-department")).toBeNull()
+    // The held department filter is not an active filter on this board: the chip reads the board's own department.
+    expect(screen.getByTestId("filter-chip-department").textContent).toBe("Department: Platform")
   })
 
   it("keys a column by every filter, whatever order the fields or their values were chosen in", () => {
@@ -1020,10 +1020,9 @@ describe("the Todos dash on a phone", () => {
     renderBoard("/todos/b/platform")
     fireEvent.click(await screen.findByTestId("todo-mobile-filters"))
     await waitFor(() => expect(screen.getByTestId("todo-filter-sheet")).toBeTruthy())
-    // Board scoping: the groups own status; a department board owns its
-    // department — neither dimension appears in the sheet.
+    // Board scoping: the groups own status, and Department reads the board's own.
     expect(screen.queryByLabelText("Status")).toBeNull()
-    expect(screen.queryByLabelText("Department")).toBeNull()
+    expect(screen.getByLabelText("Department").textContent).toContain("Platform")
     expect(screen.getByLabelText("Person")).toBeTruthy()
   })
 })

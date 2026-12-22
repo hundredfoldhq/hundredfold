@@ -4,7 +4,7 @@ The Todos board filters like a tracker: a row of chips on a desktop, a **Filter*
 
 ## Fields that take a list
 
-**Person**, **Agent**, **Label**, **Sprint** are always on the row; **Priority**, **Source**, **Updated** and **Department** (the Everything board only) are behind **More filters** (⋯) until one is set, and then show as a chip of their own.
+**Department**, **Person**, **Agent**, **Label**, **Sprint** are always on the row; **Priority**, **Source** and **Updated** are behind **More filters** (⋯) until one is set, and then show as a chip of their own.
 
 Each opens a panel with an **is / is not** switch, a search box, a tick list that stays open while you pick, and **Clear**.
 
@@ -16,6 +16,14 @@ Each opens a panel with an **is / is not** switch, a search box, a tick list tha
 - **Person: Me** is both of the operator's identities on an instance with one owner account, for **is** and **is not** alike.
 
 **Updated** is the date a Todo last changed: today, this week or this month.
+
+## Departments
+
+Tick any number of departments to see only their Todos. As with the other fields, **is not** leaves the ticked ones out, and nothing ticked shows them all.
+
+On a department board the chip reads that board's department, already ticked. A board of one department cannot show another, so ticking a second one (or unticking the first, or choosing **is not**) opens the **Everything** board with that choice and your other filters. The panel stays open, so you can carry on ticking. A choice held from the Everything board is kept while you are on a department board, but not applied there.
+
+A sub-board filters its sub-Todos by department like any other field. Board members have no filter bar, and the gateway ignores a department filter from them (see [Board members](design/board-members.md)).
 
 ## Date fields
 
@@ -35,7 +43,7 @@ Every filter is in the board URL and in the browser (`hundredfold-board-filters`
 | `start`, `due` | `today`, `week`, `month`, `none`, `<from>..<to>`; `start` also `ready`, `later`; `due` also `overdue` |
 | `date` | Updated: `today`, `week`, `month` |
 
-Everything is filtered on the server, so column counts, header totals and paging follow what is shown. A department board is its own department and never sends a Department filter, even if one is stored.
+Everything is filtered on the server, so column counts, header totals and paging follow what is shown. A department board is its own department and never sends a Department filter, even if one is stored or in its link.
 
 ## Keyboard
 
