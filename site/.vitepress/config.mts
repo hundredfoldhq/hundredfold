@@ -29,6 +29,9 @@ function normaliseBase(value: string): string {
  * built; links to them from published pages point at the file on GitHub.
  */
 const EXCLUDED_DOC_DIRS = ['plans', 'qa', 'superpowers', 'design', 'adr', 'research', 'internals']
+const EXCLUDED_DOC_FILES = [
+  'todo-attachments.md', // contributor notes that belong in internals/
+]
 
 function listExcluded(): string[] {
   const excluded: string[] = []
@@ -37,6 +40,7 @@ function listExcluded(): string[] {
     excluded.push(entry.isDirectory() ? `${entry.name}/**` : entry.name)
   }
   for (const dir of EXCLUDED_DOC_DIRS) excluded.push(`docs/${dir}/**`)
+  for (const file of EXCLUDED_DOC_FILES) excluded.push(`docs/${file}`)
   // Everything under site/ except the landing page.
   excluded.push('site/node_modules/**', 'site/public/**', 'site/README.md')
   return excluded
@@ -44,7 +48,7 @@ function listExcluded(): string[] {
 
 const publishedPages = new Set<string>(['site/index.md'])
 for (const file of fs.readdirSync(path.join(repoRoot, 'docs'))) {
-  if (file.endsWith('.md')) publishedPages.add(`docs/${file}`)
+  if (file.endsWith('.md') && !EXCLUDED_DOC_FILES.includes(file)) publishedPages.add(`docs/${file}`)
 }
 
 const srcRoot = repoRoot

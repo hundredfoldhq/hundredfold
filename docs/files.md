@@ -23,10 +23,13 @@ To open a path in a browser tab of its own, Ctrl-click it (⌘-click on a Mac).
 | Markdown | Formatted | Formatted |
 | Code, text, CSV and logs | With syntax highlighting, up to 1 MB | With syntax highlighting, up to 5 MB |
 | Web pages (HTML) | As a page, or as its source | As source |
+| PDFs | Page by page, with zoom | No |
 | Video and audio | Plays in the app | No |
 | Anything else | A card with a button to save it | A note that it can't be previewed |
 
 An HTML preview shows the layout only. Scripts in the file don't run.
+
+A PDF that needs a password can't be opened here. Save it instead.
 
 Large text files are shown without colours, so the page stays quick.
 

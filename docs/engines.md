@@ -91,13 +91,15 @@ engines:
 
 ## Choose the default engine
 
-New chats and agents with no engine of their own use the default. Set it in **Settings > Gateway > Default Engine**, or in
+Your main assistant and the built-in agents use the default engine. Set it in **Settings > Gateway > Default Engine**, or in
 `~/.hundredfold/config.yaml`:
 
 ```yaml
 engines:
   default: claude
 ```
+
+It doesn't change your other agents. An [agent](agents.md) runs on the engine in its own file, or on Claude if the file names none.
 
 The list offers the engines installed on the gateway's machine.
 
@@ -147,8 +149,8 @@ models:
 | Key | What it does | Default |
 |---|---|---|
 | `bin` | Path to the program, when Hundredfold can't find it | Found on your PATH and in the usual install folders |
-| `model` | The model for chats and agents that name none | The engine's own default |
-| `effortLevel` | How hard the model thinks, for engines with effort levels | The engine's own default |
+| `model` | The model for your main assistant, and for agents on this engine that name none. A Claude agent that names none gets `sonnet` | The engine's own default |
+| `effortLevel` | How hard the model thinks, for engines with effort levels | `high`, or the nearest level the model has |
 | `childEffortOverride` | The effort level for chats that another agent started, to save cost. Not for opencode or Hermes | Not set |
 | `fallback` | Where to go when this engine can't serve a turn. See [Fallback chains](fallback-chains.md) | None |
 

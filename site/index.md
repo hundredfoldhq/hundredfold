@@ -18,7 +18,7 @@ hero:
       link: https://github.com/hundredfoldhq/hundredfold
 features:
   - title: Engines and accounts
-    details: Use Claude Code, Codex, Grok, Hermes, opencode and Muse Code side by side, each signed in to one or more accounts. Hundredfold runs them. It adds no AI of its own.
+    details: Use Claude Code, Codex, Grok, Hermes, opencode and Muse Code side by side. Claude Code and opencode can each use several accounts. Hundredfold runs them. It adds no AI of its own.
     link: /engines
     linkText: Supported engines
   - title: Fallback chains

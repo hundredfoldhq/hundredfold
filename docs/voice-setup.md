@@ -24,6 +24,17 @@ Then:
      enabled: true
    ```
 
+   **Without a graphics card, choose the streaming model as well:**
+
+   ```yaml
+   voice:
+     enabled: true
+     stt: { model: parakeet-unified-en-0.6b-streaming }
+   ```
+
+   We tested local speech without a graphics card on one machine, with an older AMD processor. The default model got every test
+   recording wrong there. The streaming model understood them, but took longer than the recording lasted, so expect slow replies.
+
 2. Restart the gateway with `hundredfold restart`.
 3. Open a chat and press the crossed-out voice button beside the send button. This starts the install, and the button shows its
    progress. It takes a few minutes.
@@ -40,9 +51,9 @@ Set `voice.stt.model`:
 
 | Model | Choose it for |
 |---|---|
-| `parakeet-tdt-0.6b-v2` | The default |
+| `parakeet-tdt-0.6b-v2` | The default. Use it with a graphics card |
 | `parakeet-unified-en-0.6b` | A newer model, a little slower on long messages |
-| `parakeet-unified-en-0.6b-streaming` | The quickest replies, because it works while you speak. It may get slightly more words wrong |
+| `parakeet-unified-en-0.6b-streaming` | The quickest replies on a graphics card, because it works while you speak. It may get slightly more words wrong. Use it without a graphics card too |
 
 After a change, press the voice button once to download the new model. Models you already have stay installed.
 
@@ -100,7 +111,7 @@ voices, such as `marin` or `cedar`.
 | Words appear that nobody said, such as "Thank you" | Add them to `filter.phantomPhrases` |
 | A short real answer is ignored | Lower `filter.phantomMaxMs` |
 | It stops itself, because the microphone hears the speaker | Wear headphones, or raise `bargeIn.onsetThreshold` |
-| It hears you but writes nothing, or the wrong word, on a machine without a graphics card | The default model misreads speech on some older processors. Set `stt.model` to `parakeet-unified-en-0.6b-streaming` |
+| It hears you but writes nothing, or the wrong word, on a machine without a graphics card | The default model fails on some processors. Set `stt.model` to `parakeet-unified-en-0.6b-streaming` |
 | "The GPU ran out of memory" | Lower `limits.maxUtteranceSeconds`, or use the streaming model |
 
 These apply to the next voice conversation you start.

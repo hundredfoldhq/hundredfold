@@ -45,7 +45,7 @@ Select the Todo in the **At risk** list, or select one of its blocks. You see ho
 Each one says where it would leave the deadline: **Fits it all**, or how much is still short. Selecting a fix applies it at once and
 plans the calendar again.
 
-Freeing blocked time deletes it, and if it repeats, it deletes every occurrence. A fixed event is never offered.
+Freeing blocked time deletes it. Blocks that repeat, days off and fixed events are never offered.
 
 ## Other things in the At risk list
 

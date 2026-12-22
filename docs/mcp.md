@@ -13,7 +13,7 @@ To give agents other tools, such as a web browser, see [Extra tools for agents](
 |---|---|
 | People and roles | Find an agent for a job, read who reports to whom |
 | Work | Hand a Todo to an agent, start a chat with one, message another chat, stop one |
-| Todos | Create, edit, comment on, label, link, assign and search Todos, and attach files |
+| Todos | Create, edit, comment on, label, link, assign and search Todos, and attach, replace and remove files |
 | Decisions | Ask you a question with options to choose from |
 | Knowledge | Search and read the files in `knowledge/` and `docs/` |
 | Chats | List, read and search chats |

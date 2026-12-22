@@ -92,8 +92,8 @@ The keys under `gateway.remoteMcp`:
 **Settings > Engines** has the program, model and effort of Claude, Codex and Grok, and the fallback chains of every engine.
 **Settings > Gateway** has the default engine. More: [Engines](engines.md).
 
-`engines.default` is the engine for agents that don't name one: `claude`, `codex`, `grok`, `antigravity`, `pi`, `opencode`,
-`musecode` or `hermes`. The default is `claude`.
+`engines.default` is the engine your main assistant and the built-in agents use: `claude`, `codex`, `grok`, `antigravity`, `pi`, `opencode`,
+`musecode` or `hermes`. The default is `claude`. An [agent](agents.md) whose file names no engine always runs on Claude.
 
 ### Every engine
 
@@ -102,8 +102,8 @@ Write these under the engine's name, such as `engines.codex.model`.
 | Key | Type | Default | What it does |
 |---|---|---|---|
 | `bin` | text | found on your `PATH` | The program to run, as a name or a full path |
-| `model` | text | the engine's own | The model for agents that don't name one |
-| `effortLevel` | text | `high` | How hard to think, for agents that don't say. Not for opencode or Hermes |
+| `model` | text | the engine's own | The model for your main assistant, and for agents on this engine that name none. A Claude agent that names none gets `sonnet` |
+| `effortLevel` | text | `high`, or the nearest level the model has | How hard to think, for agents that don't say. Not for opencode or Hermes |
 | `childEffortOverride` | text | not set | Force one effort level on every chat an agent starts, whatever it asks for. Not for opencode or Hermes |
 | `fallback` | list | none | What to use when this engine can't answer. See [Fallback chains](fallback-chains.md) |
 | `fallbackModelMap` | mapping | none | Which model of the fallback engine stands in for which of this one's |

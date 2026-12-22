@@ -37,6 +37,9 @@ including files from comments, and a click opens one.
 
 If you attach a newer file with the same name, the list shows the new one and keeps the older version behind it.
 
+To take a file off, press **Remove** on it and confirm. If there was an older version, that one comes back. An agent can remove or
+replace the files it attached itself.
+
 A file can be up to 25 MB, and one Todo can hold 200 MB.
 
 ## Set its properties

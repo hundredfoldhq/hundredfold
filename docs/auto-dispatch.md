@@ -36,7 +36,8 @@ The rules that come with Hundredfold are careful. In short:
 | You are working | Under 20% of the five-hour limit and 60% of the weekly one is used, and one is about to reset |
 
 It starts at most one Todo in each check on each account, highest priority first, and none while that account is already
-working on something. If it can't read your usage, it starts nothing, apart from an occasional single start on an extra
+working on something. In each five-hour window it starts at most three on an account overnight, two in the daytime, and one while
+you are working. If it can't read your usage, it starts nothing, apart from an occasional single start on an extra
 Claude account that has no reading.
 
 These rules measure Claude's limits. If you don't use Claude, rewrite them, or turn Auto-Dispatch off.
