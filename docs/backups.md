@@ -24,7 +24,7 @@ Each instance gets one of three results:
 | Result | What it means | Exit code |
 |---|---|---|
 | `ok` | The snapshot is saved | `0` |
-| `INCOMPLETE` | The snapshot is saved, but the files it names are missing from it or may be damaged. It can still be restored | `3` |
+| `INCOMPLETE` | The snapshot is saved, but the files it names are missing from it or may be damaged. It can still be restored, though you may be asked to move a file aside first | `3` |
 | `FAILED` | There is no snapshot | `1` |
 
 If one instance fails and another is incomplete, the code is `1`.

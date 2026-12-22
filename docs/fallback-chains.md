@@ -146,9 +146,13 @@ engines:
       opus: gpt-5.5
 ```
 
-The mapping applies only to targets that don't name a model. On every target, only the map of the chat's own account counts: the
-maps of the accounts it passes through don't stack. On a Claude account, an entry that names another engine's model, or one Claude
-does not have, is passed over, and the chat keeps its model.
+The mapping applies only to targets that don't name a model, and the maps of the accounts and engines a chat passes through don't
+stack. Which map counts depends on where the chat goes:
+
+- **Another Claude account:** the map of the chat's own account. An entry that names another engine's model, or one Claude does
+  not have, is passed over, and a Claude chat keeps its model.
+- **Another engine:** the map under `engines.<name>` for the chat's own engine. For a Claude chat that is `engines.claude`, the
+  default login's map, whichever account the chat is on.
 
 ## Migrating a host
 

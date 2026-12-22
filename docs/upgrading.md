@@ -59,8 +59,8 @@ These can affect an instance that ran an earlier version.
 - **[Backups](backups.md)** hold more, so they are larger and fewer days may fit under the size limit. `backup run` can now exit
   with code `3` for a snapshot with files missing.
 - **[Attention](needs-you.md)** now lists blocked Todos that already have an unanswered `@operator` tag.
-- **[Fallback models](fallback-chains.md#carry-a-model-across):** a chat keeps its model on another account of the same engine,
-  and only the map of its own account applies.
+- **[Fallback models](fallback-chains.md#carry-a-model-across):** a Claude chat that moves to another Claude account keeps its
+  model unless the map of its own account changes it. A move to another engine reads `engines.<name>.fallbackModelMap`.
 - **[Board members' agents](private-boards.md#let-a-board-member-have-agents)** saved with a short Claude name such as `sonnet` run
   as a model you ticked, or are refused if none matches.
 - **The app says sub-Todo and auto-dispatch.** API fields, config keys and command-line options keep their names. A script that

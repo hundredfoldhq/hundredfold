@@ -61,6 +61,7 @@ hundredfold start
 
 `port 7777 is owned by another hundredfold instance` means another instance has it, and the message names it.
 `port 7777 is in use by another program` gives the program and its process id.
+Where the gateway can't read what the program is, the message is `port 7777 is in use by pid <n>`.
 
 Give this instance a different port, then start it:
 
