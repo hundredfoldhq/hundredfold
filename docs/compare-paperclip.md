@@ -82,9 +82,10 @@ Both also run agents without permission prompts by default, so read [our securit
   several accounts and can skip one that is near its limit. A task keeps the account it started with. Pools are experimental, off by
   default and need a plugin.
 - **A calendar that plans the work.** Hundredfold [fits Todos into your week](calendar.md) around your meetings, and warns you when a
-  deadline is at risk. It is off until you turn it on, and then runs an hourly job that uses your AI account. Paperclip's built-in
-  [Google Workspace connector](https://docs.paperclip.ing/connectors/google-workspace/), also off by default, lets agents read and change
-  your calendar. We found nothing that plans tasks into one.
+  deadline is at risk. It is off until you turn it on, and then runs an hourly job that uses your AI account. Paperclip can let agents
+  read and change your Google calendar. Its [official connector](https://docs.paperclip.ing/connectors/google-workspace/) is off by default,
+  and [a closed-beta one](https://github.com/paperclipai/paperclip/blob/v2026.1221.0/packages/shared/src/feature-catalog.ts#L187), which
+  uses your own Google sign-in app, is on. We found nothing that plans tasks into a calendar.
 - **The agent's own terminal.** You can open [Claude Code's or Codex's own screen](cli-terminal.md) in a chat and type into it, and keep
   chats, files and [terminals](terminals.md) side by side in [split panes](workspace.md). The nearest thing we found in Paperclip is a
   [terminal in the browser](https://docs.paperclip.ing/guides/projects-workflow/custom-sandbox-images/) for preparing a sandbox image.
