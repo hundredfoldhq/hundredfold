@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { MemoryRouter, useLocation, useNavigate } from "react-router-dom"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import type { BoardRole } from "@/lib/accounts-api"
 
 type Principal = { kind: "member"; user: { id: string; email: string; displayName: string }; boards: { department: string; role: BoardRole }[] }
@@ -67,6 +67,10 @@ beforeEach(() => {
 })
 
 describe("the member app's routes", () => {
+  // The calendar page is a chunk of its own, and the one page here that is not a probe. Fetched by the test that opens it, its
+  // transform takes most of that test's wait on an idle host and all of it on a loaded one.
+  beforeAll(async () => { await import("@/routes/calendar/calendar-page") }, 60_000)
+
   it("lands a member of one board straight on it", async () => {
     listMemberBoards.mockResolvedValue([{ ...grant("platform"), prefix: "PLT" }])
     renderAt("/")
