@@ -7,6 +7,7 @@ import type { EnginesResponse } from "@/lib/api"
 
 const getEngines = vi.fn()
 const completeOnboarding = vi.fn()
+const createSession = vi.fn()
 const setCompanyName = vi.fn()
 const setPortalName = vi.fn()
 const setOperatorName = vi.fn()
@@ -18,7 +19,7 @@ vi.mock("@/lib/api", () => ({
   api: {
     getEngines: (...args: unknown[]) => getEngines(...args),
     completeOnboarding: (...args: unknown[]) => completeOnboarding(...args),
-    createSession: vi.fn(),
+    createSession: (...args: unknown[]) => createSession(...args),
   },
 }))
 
@@ -100,6 +101,8 @@ beforeEach(() => {
   getEngines.mockRejectedValue(new Error("raw engine fetch should not run"))
   completeOnboarding.mockReset()
   completeOnboarding.mockRejectedValue(new Error("stop after recording the choice"))
+  createSession.mockReset()
+  createSession.mockResolvedValue({ id: "first-chat" })
   setCompanyName.mockReset()
   setPortalName.mockReset()
   setOperatorName.mockReset()
@@ -116,7 +119,7 @@ describe("OnboardingWizard model registry", () => {
     fireEvent.change(companyName, { target: { value: "AC-MEDIA" } })
 
     expect(screen.getByText(/"AC-MEDIA" produces ACM-1, ACM-2/)).toBeTruthy()
-    expect(screen.getByText(/cannot be changed after the first Todo/i)).toBeTruthy()
+    expect(screen.getByText(/change it later in Settings/i)).toBeTruthy()
     fireEvent.click(screen.getByRole("button", { name: "Next" }))
     expect(setCompanyName).toHaveBeenCalledWith("AC-MEDIA")
   })
@@ -176,6 +179,17 @@ describe("OnboardingWizard model registry", () => {
 
     await waitFor(() => expect(completeOnboarding).toHaveBeenCalled())
     expect(completeOnboarding.mock.calls[0][0]).toMatchObject({ engine: "codex", model: "gpt-5.5", effortLevel: "high" })
+  })
+
+  it("opens the first chat by asking for the onboarding skill, which nothing else starts", async () => {
+    completeOnboarding.mockResolvedValue({ status: "ok" })
+    renderWizard()
+
+    for (let step = 0; step < 4; step++) fireEvent.click(await screen.findByRole("button", { name: "Next" }))
+    fireEvent.click(await screen.findByRole("button", { name: "Get Started" }))
+
+    await waitFor(() => expect(createSession).toHaveBeenCalledTimes(1))
+    expect(JSON.stringify(createSession.mock.calls[0][0])).toContain("onboarding skill")
   })
 
   it("follows the registry's default until a model is picked, then keeps the pick", async () => {

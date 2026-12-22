@@ -76,7 +76,7 @@ function prefixHint(preview: string | null, { frozen, name, override }: { frozen
   }
   return frozen
     ? `Todo IDs use ${preview}-1, ${preview}-2, ... This prefix was frozen by the first Todo and cannot be changed.`
-    : `"${name}" produces ${preview}-1, ${preview}-2, ... It cannot be changed after the first Todo.`
+    : `"${name}" produces ${preview}-1, ${preview}-2, ... Todos you already have keep their IDs.`
 }
 
 /** The company name and the Todo prefix, which are valid only together: either blur saves whichever of them changed. */
@@ -117,7 +117,7 @@ function CompanyFields(props: StoredFieldProps) {
         type="text"
         maxLength={3}
         className={cn(FIELD_CLASS, "uppercase")}
-        placeholder="Optional, e.g. MRD"
+        placeholder="Optional, e.g. ACM"
         value={prefixShown}
         disabled={frozen}
         onChange={(e) => prefix.set(e.target.value.toUpperCase())}
