@@ -101,7 +101,8 @@ import { isScheduledReplay } from "../sessions/message-events-schema.js";
 import { claimIncomingTurn, IDEMPOTENCY_KEY_WINDOW_MS, isDuplicateSend, lateralSendDedupeKey, lateralSendKeyedDedupeKey } from "../sessions/incoming-turn.js";
 import { sendReceipt, supersedeRequestError, type SupersedeOutcome } from "../sessions/queued-send-supersede.js";
 import { blockFallbackText, validateBlockEnvelope } from "../shared/blocks.js";
-import { USER_MESSAGE_INTERRUPTION_REASON } from "../sessions/interruption-reasons.js";
+import { SESSION_RESET_INTERRUPTION_REASON, USER_MESSAGE_INTERRUPTION_REASON } from "../sessions/interruption-reasons.js";
+import { LOST_CONVERSATION_META_KEY, UNHEARD_CONVERSATION_META_KEY } from "../sessions/sync-markers.js";
 import { endStopOnDeliberateSend, isStoppedByUser, refuseStoppedSession, STOPPED_SESSION_NOT_DELIVERED, stopReply, stopSession } from "./session-stop.js";
 import { LEGACY_PORTAL_NAME, PRODUCT_NAME } from "../shared/brand.js";
 import { interruptSessionTurn, killSessionEngines } from "./session-interrupt.js";
@@ -2579,18 +2580,20 @@ export async function handleApiRequest(
       const session = getSession(params.id);
       if (!session) return notFound(res);
       if (isTerminalSession(session)) return json(res, { error: TERMINAL_HAS_NO_TURN }, 409);
-      killSessionEngines(context, session, "Interrupted: session reset");
+      killSessionEngines(context, session, SESSION_RESET_INTERRUPTION_REASON);
       context.sessionManager.getQueue().clearQueue(session.sessionKey || session.sourceRef || session.id);
       const meta = { ...(session.transportMeta || {}) } as Record<string, unknown>;
       delete meta["engineOverride"];
       delete meta["fallbackRun"]; // off a stand-in, so no run; the hops stay
+      delete meta[LOST_CONVERSATION_META_KEY]; // a clean start is owed nothing of what was said before
+      delete meta[UNHEARD_CONVERSATION_META_KEY];
       clearEngineSessionRefs(params.id);
       ptySnapshotStore.deleteSync(params.id);
       updateSession(params.id, {
         status: "interrupted",
         attemptOutcome: "interrupted",
         lastActivity: new Date().toISOString(),
-        lastError: "Interrupted: session reset",
+        lastError: SESSION_RESET_INTERRUPTION_REASON,
         transportMeta: meta as any,
       });
       logger.info(`Session ${params.id} reset via API (cleared engine session refs, engineOverride, engineSessionId, lastError)`);
@@ -5659,11 +5662,12 @@ export async function handleApiRequest(
       // in the terminal never persisted the id, so the next cold respawn ran `claude`
       // with resume:none → a fresh conversation (the convo-wipe bug). Write-once
       // guarded so it's not chatty.
-      const conversationId = resumableConversationId(hook);
-      if (conversationId) {
+      const proven = resumableConversationId(hook);
+      if (proven) {
+        const conversationId = proven.id;
         const existing = getSession(hundredfoldSessionId);
         const previous = existing ? getEngineSessionRef(existing, "claude").id : undefined;
-        if (existing && previous !== conversationId) {
+        if (existing && previous !== conversationId && (!proven.backup || (!previous && existing.status === "running"))) {
           // Logged because the next turn resumes this id: a conversation that
           // is later missing is traced back to the hook that filed it.
           const source = typeof hook.source === "string" ? ` (${hook.source})` : "";

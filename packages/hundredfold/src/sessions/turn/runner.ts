@@ -1,5 +1,5 @@
 import { logger } from "../../shared/logger.js";
-import { LOST_CONVERSATION_NOTICE_KIND } from "../sync-markers.js";
+import { LOST_CONVERSATION_NOTICE_KIND, UNHEARD_CONVERSATION_META_KEY } from "../sync-markers.js";
 import { lostConversationNotice } from "./lost-conversation-notice.js";
 import { detectRateLimit, isDeadSessionError, wasCharged, type RateLimitDetection } from "../../shared/rateLimit.js";
 import { observeClaudeTurnOutcome } from "../claude-auth-watch.js";
@@ -254,7 +254,7 @@ async function startAfresh(run: TurnRun, why: "gone" | "other-account", reported
   // answers. The messages above stay as they are. Not when the engine has no such
   // conversation and never said anything here: its first turn was ended as it began,
   // so there was nothing to lose, and the messages it never answered are in the prompt below.
-  if (why === "other-account" || engineHasSpoken(sessionId)) {
+  if (why === "other-account" || !nothingHeard(sessionId, run.plan.engineName)) {
     await run.surface.notice(lostConversationNotice(run.plan.engineName, why, reported), { kind: LOST_CONVERSATION_NOTICE_KIND }).catch((err: unknown) => {
       logger.warn(`Session ${sessionId}: could not post the lost-conversation notice: ${err instanceof Error ? err.message : String(err)}`);
     });
@@ -277,9 +277,14 @@ async function startAfresh(run: TurnRun, why: "gone" | "other-account", reported
   };
 }
 
-/** Whether the chat holds anything an engine produced: a reply, its thinking or a tool call. */
-function engineHasSpoken(sessionId: string): boolean {
-  return getMessages(sessionId).some((message) => message.role !== "user" && message.role !== "notification");
+/**
+ * Whether the conversation is known to have given nothing back: every turn on it was cut off before any output, and the
+ * chat holds none either (a turn typed in the terminal leaves its rows). The rows alone cannot say so, since a cut-off
+ * turn's prose is not kept.
+ */
+function nothingHeard(sessionId: string, engineName: string): boolean {
+  if (getSession(sessionId)?.transportMeta?.[UNHEARD_CONVERSATION_META_KEY] !== engineName) return false;
+  return getMessages(sessionId).every((message) => message.role === "user" || message.role === "notification");
 }
 
 /**

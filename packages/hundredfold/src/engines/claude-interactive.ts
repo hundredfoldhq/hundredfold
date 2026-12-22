@@ -3395,7 +3395,8 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
     if (confined && heldViolation) {
       logger.warn(`InteractiveClaudeEngine: ${hundredfoldSessionId}'s turn was stopped: ${heldViolation.reason}`);
       const { rateLimit: _limit, ...kept } = result;
-      // Nothing is wrong with the conversation: the next turn resumes it.
+      // Nothing is wrong with the conversation: the next turn resumes it, or, when this was the first and none was
+      // begun, starts one that is told what was said (sessions/turn/first-turn.ts).
       return { ...kept, result: "", error: TOOLS_NOT_ATTACHED, conversationIntact: true };
     }
     if (rl) result.rateLimit = rl;

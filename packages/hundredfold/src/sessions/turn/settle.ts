@@ -26,6 +26,7 @@ import { rateLimitEngineLabel } from "../../shared/rateLimit.js";
 import { rateLimitAccount, recordAccountRateLimit } from "../rate-limit-account.js";
 import type { EngineResult } from "../../shared/types.js";
 import { recordRefusedBeforeEngine } from "../engine-reach.js";
+import { settleFirstTurn } from "./first-turn.js";
 import { servedFields } from "./served-fields.js";
 import { recordAnsweredCompaction, recordCompactionFailure } from "./compaction-outcome.js";
 import { withLeftBackgroundTasksCleared } from "../left-background-tasks.js";
@@ -179,7 +180,7 @@ export async function settleAnsweredTurn(
   });
 
   holdPromptTheEngineNeverRead(run, verdict);
-  oweStoppedFirstPrompt(run, verdict);
+  settleFirstTurn(run, verdict, result);
   if (!quietPreempted && engineName === "claude") markTranscriptSyncedThrough(sessionId, result.sessionId);
   clearSupersededTurnMeta(sessionId);
   if (settled && displayText) await run.surface.reply(displayText);
@@ -228,20 +229,6 @@ function answeredMessageMeta(run: TurnRun, attempt: EngineAttempt) {
 function holdPromptTheEngineNeverRead(run: TurnRun, verdict: TurnVerdict): void {
   if (!verdict.superseded || verdict.enginePromptRead) return;
   retainUnseenInterruptedPrompt(run.input.session.id, run.input.prompt);
-}
-
-/**
- * A stop can end a chat's first turn before the engine has a conversation to resume. The stopped message is not asked
- * for again (nobody wants it answered now), but the next turn must know it was said: mark the conversation lost, so the
- * fresh one is handed the session so far. A turn cut off by a newer message carries its prompt itself (above).
- */
-function oweStoppedFirstPrompt(run: TurnRun, verdict: TurnVerdict): void {
-  if (!verdict.quietPreempted || verdict.superseded || verdict.enginePromptRead) return;
-  const live = getSession(run.input.session.id);
-  if (!live || live.engine !== run.plan.engineName || run.plan.resumeSessionId || resumesAfter(run, {})) return;
-  updateSession(live.id, {
-    transportMeta: { ...(live.transportMeta || {}), [LOST_CONVERSATION_META_KEY]: run.plan.engineName } as UpdateSessionFields["transportMeta"],
-  });
 }
 
 /** The engine's own account of an interruption, for the session's last error.
@@ -298,7 +285,7 @@ function confirmedCompaction(run: TurnRun, result: EngineResult, quietPreempted:
 /**
  * Whether the session will resume a conversation on this engine after this
  * turn: one the turn files, or one a hook filed while it ran (Claude Code's
- * SessionStart). Until it will, a lost conversation's transcript is still owed.
+ * UserPromptSubmit). Until it will, a lost conversation's transcript is still owed.
  */
 function resumesAfter(run: TurnRun, filed: Pick<SettleTurnInput, "engineSession">): boolean {
   if (filed.engineSession?.nativeId) return true;
