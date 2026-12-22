@@ -25,6 +25,11 @@ afterEach(async () => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+/** Script text: record the pid of the process that serves, which a wrapper's is not. */
+const NOTE_PID = 'fs.writeFileSync(require("node:path").join(__dirname, "pid"), String(process.pid));';
+/** A server that never says it listens. */
+const SILENT = `${NOTE_PID} setInterval(() => {}, 1000);`;
+
 const configFor = (bin: string, pinned?: string) =>
   ({ gateway: {}, engines: { default: "opencode", opencode: { bin, ...(pinned ? { model: pinned } : {}) } }, sessions: {} }) as unknown as HundredfoldConfig;
 
@@ -36,37 +41,47 @@ interface V1Answers {
   config?: object;
   catalogue?: object;
   recent?: object;
+  list?: string[];
   /** What `serve` does instead of serving. */
   serve?: string;
 }
 
-/** A 1.x binary: lists by name, and serves the three routes behind its password. */
+/** A `serve` that answers `routes` behind its password. A route's list is played one answer per read, the last one staying. */
+function serving(routes: Record<string, unknown[]>): string {
+  return `
+    const auth = "Basic " + Buffer.from("opencode:" + process.env.OPENCODE_SERVER_PASSWORD).toString("base64");
+    const routes = ${JSON.stringify(routes)};
+    const server = require("node:http").createServer((req, res) => {
+      if (!process.env.OPENCODE_SERVER_PASSWORD || req.headers.authorization !== auth) return res.writeHead(401).end();
+      const answers = routes[req.url];
+      res.end(JSON.stringify(answers.length > 1 ? answers.shift() : answers[0]));
+    });
+    server.listen(0, "127.0.0.1", () => console.log("server listening on http://127.0.0.1:" + server.address().port));
+    ${NOTE_PID}`;
+}
+
+/** A 1.x binary: lists by name, and serves the three routes its default is read from. */
 function v1Bin(answers: V1Answers = {}): string {
   const state = path.join(dir, "state");
   fs.mkdirSync(state, { recursive: true });
   if (answers.recent) fs.writeFileSync(path.join(state, "model.json"), JSON.stringify(answers.recent));
-  const routes = { "/config": answers.config ?? {}, "/config/providers": answers.catalogue ?? CATALOGUE, "/path": { state } };
-  const serve = `
-    const auth = "Basic " + Buffer.from("opencode:" + process.env.OPENCODE_SERVER_PASSWORD).toString("base64");
-    const server = require("node:http").createServer((req, res) => {
-      if (!process.env.OPENCODE_SERVER_PASSWORD || req.headers.authorization !== auth) return res.writeHead(401).end();
-      res.end(JSON.stringify(${JSON.stringify(routes)}[req.url]));
-    });
-    server.listen(0, "127.0.0.1", () => console.log("opencode server listening on http://127.0.0.1:" + server.address().port));
-    fs.writeFileSync(${JSON.stringify(path.join(dir, "pid"))}, String(process.pid));`;
+  const routes = { "/config": [answers.config ?? {}], "/config/providers": [answers.catalogue ?? CATALOGUE], "/path": [{ state }] };
   return script(`
     if (args === "--version") console.log("1.19.6");
-    else if (args === "models --verbose") console.log(${JSON.stringify(LIST.map((id) => `${id}\n{\n}`).join("\n"))});
-    else if (args.startsWith("serve ")) { ${answers.serve ?? serve} }
+    else if (args === "models --verbose") console.log(${JSON.stringify((answers.list ?? LIST).map((id) => `${id}\n{\n}`).join("\n"))});
+    else if (args.startsWith("serve ")) { ${answers.serve ?? serving(routes)} }
     else process.exit(1);`);
 }
 
-function v2Bin(defaultAnswer: string): string {
+const v2Default = (id: string | null) => ({ data: id && { providerID: "opencode", id } });
+
+/** A 2.x binary, its default answered as the server gets ready. */
+function v2Bin(defaults: Array<string | null>, sources: object[] = []): string {
   const list = { data: LIST.map((id) => ({ providerID: "opencode", id: id.split("/")[1], enabled: true })) };
   return script(`
-    if (args === "--version") console.log("opencode v2.0.32");
+    if (args === "--version") console.log("opencode v2.6.7");
     else if (args === "api model.list --standalone") console.log(${JSON.stringify(JSON.stringify(list))});
-    else if (args === "api model.default --standalone") console.log(${JSON.stringify(defaultAnswer)});
+    else if (args.startsWith("serve ")) { ${serving({ "/api/config": [sources], "/api/model/default": defaults.map(v2Default) })} }
     else process.exit(1);`);
 }
 
@@ -96,7 +111,7 @@ describe.skipIf(process.platform === "win32")("the opencode registry default wit
   });
 
   it("is the model OpenCode 2 names as its default", async () => {
-    const entry = await entryFor(configFor(v2Bin(JSON.stringify({ data: { providerID: "opencode", id: "iceman-free" } }))));
+    const entry = await entryFor(configFor(v2Bin(["iceman-free"])));
     expect(entry.models.map((m) => m.id)).toEqual(LIST);
     expect(entry.defaultModel).toBe("opencode/iceman-free");
   });
@@ -109,12 +124,18 @@ describe.skipIf(process.platform === "win32")("the opencode registry default wit
 
   it("falls back to the list when opencode cannot say", async () => {
     expect((await entryFor(configFor(v1Bin({ serve: "process.exit(3);" })))).defaultModel).toBe(LIST[0]);
-    expect((await entryFor(configFor(v2Bin("not json")))).defaultModel).toBe(LIST[0]);
   });
 
   it("keeps the last answer when a later refresh cannot read one", async () => {
     await entryFor(configFor(v1Bin()));
     expect((await entryFor(configFor(v1Bin({ serve: "process.exit(3);" })))).defaultModel).toBe("opencode/big-pickle");
+  });
+
+  it("drops a remembered model the list has lost when a later refresh cannot read one", async () => {
+    await entryFor(configFor(v1Bin()));
+    const entry = await entryFor(configFor(v1Bin({ list: ["opencode/iceman-free", "opencode/new-free"], serve: "process.exit(3);" })));
+    expect(entry.defaultModel).toBe("opencode/iceman-free");
+    expect(entry.models.map((m) => m.id)).toEqual(["opencode/iceman-free", "opencode/new-free"]);
   });
 
   it("gives way to a pin, and starts no server for one", async () => {
@@ -123,17 +144,52 @@ describe.skipIf(process.platform === "win32")("the opencode registry default wit
   });
 });
 
-describe.skipIf(process.platform === "win32")("readOpencodeDefaultModel", () => {
-  it("leaves no server running, answered or not", async () => {
-    const gone = async () => {
-      const pid = Number(fs.readFileSync(path.join(dir, "pid"), "utf8"));
-      await expect.poll(() => { try { process.kill(pid, 0); return "running"; } catch { return "gone"; } }).toBe("gone");
-    };
-    expect(await readOpencodeDefaultModel(v1Bin())).toBe("opencode/big-pickle");
+describe.skipIf(process.platform === "win32")("OpenCode 2's default, while its server is getting ready", () => {
+  it("is the one it settles on, not null and not the built-in choice it names first", async () => {
+    const answers = [null, null, "beam-free", "beam-free", "beam-free", "iceman-free"];
+    expect(await readOpencodeDefaultModel(v2Bin(answers))).toBe("opencode/iceman-free");
+  });
+
+  it("is the configured model at once, the last source that names one winning", async () => {
+    const sources = [{ info: { model: { providerID: "opencode", model: "beam-free" } } }, { info: { model: { providerID: "opencode", model: "iceman-free" } } }, { type: "directory" }];
+    expect(await readOpencodeDefaultModel(v2Bin([null], sources))).toBe("opencode/iceman-free");
+  });
+});
+
+describe.skipIf(process.platform === "win32")("the private server", () => {
+  const pid = () => Number(fs.readFileSync(path.join(dir, "pid"), "utf8"));
+  const running = () => { try { process.kill(pid(), 0); return true; } catch { return false; } };
+  const gone = () => expect.poll(running, { timeout: 5_000 }).toBe(false);
+
+  /** Put a Node script in front of `bin`, as npm's package did before 1.16: it runs the real one and passes no signal on. */
+  function wrapped(bin: string): string {
+    fs.renameSync(bin, `${bin}-real`);
+    fs.writeFileSync(bin, `#!${process.execPath}
+process.exit(require("node:child_process").spawnSync(${JSON.stringify(`${bin}-real`)}, process.argv.slice(2), { stdio: "inherit" }).status ?? 1);
+`, { mode: 0o755 });
+    return bin;
+  }
+
+  it.each([["a binary", (bin: string) => bin], ["a wrapper script", wrapped]])("is gone once %s has answered, or run out of time", async (_what, as) => {
+    expect(await readOpencodeDefaultModel(as(v1Bin()))).toBe("opencode/big-pickle");
     await gone();
-    const silent = `fs.writeFileSync(${JSON.stringify(path.join(dir, "pid"))}, String(process.pid)); setInterval(() => {}, 1000);`;
-    expect(await readOpencodeDefaultModel(v1Bin({ serve: silent }), undefined, 1_000)).toBeUndefined();
+    expect(await readOpencodeDefaultModel(as(v1Bin({ serve: SILENT })), undefined, 1_000)).toBeUndefined();
     await gone();
+  });
+
+  it("is killed when the process is told to end in the middle of a read", async () => {
+    // Somebody else listens too, as the gateway does, so the signal is not raised again on this process.
+    const other = () => {};
+    process.on("SIGTERM", other);
+    try {
+      const reading = readOpencodeDefaultModel(wrapped(v1Bin({ serve: SILENT })), undefined, 10_000);
+      await expect.poll(() => fs.existsSync(path.join(dir, "pid")) && running(), { timeout: 5_000 }).toBe(true);
+      process.emit("SIGTERM", "SIGTERM");
+      await gone();
+      expect(await reading).toBeUndefined();
+    } finally {
+      process.off("SIGTERM", other);
+    }
   });
 });
 

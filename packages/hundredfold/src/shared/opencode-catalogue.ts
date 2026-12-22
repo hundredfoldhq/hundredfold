@@ -95,14 +95,26 @@ export function opencodeDefaultModel(): string | undefined {
   return defaultModel;
 }
 
-/** Ask opencode for its default, after a list: that run is what brings a fresh home's catalogue up to date. */
-async function refreshDefault(at: Landing): Promise<void> {
+/** Ask opencode for its default. One it states may be missing from `list`; one only remembered is kept while `list` still has it. */
+async function refreshDefault(at: Landing, list: ModelInfo[]): Promise<void> {
   if (!at.readDefault) return;
   const model = await readOpencodeDefaultModel(at.bin, at.env);
-  if (!model || model === defaultModel || at.refresh !== generation) return;
+  if (at.refresh !== generation || model === defaultModel || (!model && listsDefault(list))) return;
   defaultModel = model;
   at.changed();
   announce();
+}
+
+const listsDefault = (list: ModelInfo[]): boolean => list.some((model) => model.id === defaultModel);
+
+/**
+ * Settle the default for `list` before it is served: a reader of the list alone would take its first entry, and the
+ * first-run wizard saves what it finds. Asked after the list, whose run is what brings a fresh home's catalogue up to date.
+ * A known default the list still has is only checked again, behind it, since turns wait for the list.
+ */
+async function settleDefault(at: Landing, list: ModelInfo[]): Promise<void> {
+  const asked = refreshDefault(at, list);
+  if (!listsDefault(list)) await asked;
 }
 
 /** Remember `models` as the priced answer when it states any price. */
@@ -182,10 +194,7 @@ export async function refreshOpencodeCatalogue(
     const discovery = await discoverOpencodeModels(bin, { env: at.env, clones: at.clones });
     logger.info(`opencode model discovery: ${discovery.models.length} model(s)`);
     const { details } = discovery;
-    // With no default known yet the list waits for one: a reader of the list alone would take its first entry, and the
-    // first-run wizard saves what it finds. A known default is only checked again, behind the list, which turns wait for.
-    if (defaultModel === undefined) await refreshDefault(at);
-    else void refreshDefault(at);
+    await settleDefault(at, discovery.models);
     if (!details) {
       land(at, discovery.models, discovery.detailed);
       end();
@@ -265,6 +274,7 @@ async function confirm(at: Landing): Promise<void> {
   const second = newCloneSink(at.clones.providers);
   const again = await discoverOpencodeModels(at.bin, { env: at.env, clones: second });
   const models = again.detailed ? again.models : await again.details;
+  if (models) await settleDefault(at, models);
   confirming = false;
   // A newer refresh's detailed answer outranks this look; one that brought
   // none (a reload whose --verbose failed) does not.
@@ -279,7 +289,6 @@ async function confirm(at: Landing): Promise<void> {
   logger.info(`opencode model discovery: ${models ? `second look found ${models.length} model(s)` : "the second look found nothing; keeping the first answer"}`);
   settle();
   announce();
-  await refreshDefault(at);
 }
 
 function landLate(at: Landing, models: ModelInfo[] | undefined): void {

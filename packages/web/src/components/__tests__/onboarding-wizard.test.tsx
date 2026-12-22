@@ -193,6 +193,18 @@ describe("OnboardingWizard model registry", () => {
     expect(await savedChoice()).toMatchObject({ engine: "opencode", model: "opencode/beam-free" })
   })
 
+  it("keeps a picked engine, but follows its default model until a model is picked", async () => {
+    const codex = REGISTRY.engines.codex!
+    const withCodex = (r: EnginesResponse): EnginesResponse => ({ default: "codex", engines: { codex, ...r.engines } })
+    const client = renderWizard(withCodex(opencodeRegistry("vendor/placeholder", "vendor/placeholder")))
+    for (let step = 0; step < 3; step++) fireEvent.click(await screen.findByRole("button", { name: "Next" }))
+    fireEvent.click(screen.getByRole("button", { name: "opencode" }))
+
+    act(() => { client.setQueryData(queryKeys.engines.all, withCodex(opencodeRegistry("opencode/big-pickle", "opencode/beam-free", "opencode/big-pickle"))) })
+    expect(await screen.findByRole("button", { name: /big-pickle/, pressed: true })).toBeTruthy()
+    expect(await savedChoice()).toMatchObject({ engine: "opencode", model: "opencode/big-pickle" })
+  })
+
   it("offers only installed engines, starting on one when the default is not installed", async () => {
     const codex = REGISTRY.engines.codex!
     renderWizard({ default: "grok", engines: { grok: { ...codex, name: "grok", available: false }, codex } })
