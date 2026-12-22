@@ -59,16 +59,14 @@ hundredfold list
   hundredfold-work 7780     running      ~/.hundredfold-work
 ```
 
+The port is the one a running instance is using, or `gateway.port` for a stopped one.
+
 [`hundredfold backup run`](backups.md) and the switcher in the app use this list too.
 
-## Correct the list by hand
+## Add an instance to the list by hand
 
-You need this in two cases:
-
-- **The instance was made with `hundredfold -i work setup`.** It runs normally but is not on the list, and `create` refuses a name
-  whose home already exists.
-- **A port is wrong.** The list doesn't follow a change to `gateway.port`, and it always starts with the default instance on 7777.
-  The app uses the port in the list to open an instance.
+You need this if the instance was made with `hundredfold -i work setup`. It runs normally but is not on the list, and `create`
+refuses a name whose home already exists.
 
 1. Run `hundredfold list` once, so the file exists.
 2. Open the file:
@@ -78,7 +76,7 @@ You need this in two cases:
    | Linux | `~/.config/hundredfold/instances.json` |
    | macOS | `~/Library/Application Support/Hundredfold/instances.json` |
 
-3. Correct the `port`, or add an entry to `instances` with the full path of the home:
+3. Add an entry to `instances` with the full path of the home:
 
    ```json
    {
