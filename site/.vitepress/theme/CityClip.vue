@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { inject, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
 import { screenshot } from './city'
 
 /** `split` shows the two halves of the clip separately, for narrow screens. */
@@ -47,6 +47,17 @@ function wait() {
 function toggle() {
   held.value = !held.value
   update()
+}
+
+// "Pause the city" pauses the clip too. Playing the city again leaves a clip the reader had paused alone.
+let heldBefore = false
+const resting = inject<Ref<boolean> | undefined>('resting', undefined)
+if (resting) {
+  watch(resting, (now) => {
+    if (now) heldBefore = held.value
+    held.value = now || heldBefore
+    update()
+  })
 }
 
 // The clip is a decoration on top of its still: it plays only while on screen,

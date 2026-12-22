@@ -15,7 +15,7 @@ pnpm site:preview   # serve the build
     gaps in the painting, so a repainted floor needs its numbers checked. `CityPage.vue` puts the floors in order.
   - The paintings are in `site/art`: two widths of each floor for 1100px and up, and a `-phone` strip for anything narrower.
     They were made with an image model. The robots, drones, airship and train are sprites rendered in Blender, and
-    `city.css` moves them. The page's Pause button and the reduced-motion setting both stop everything.
+    `city.css` moves them. "Pause the city" stops all of it and the clip. With the reduced-motion setting nothing moves until the reader plays the clip.
   - The pictures in the windows are real screenshots, from `assets/screenshots`.
 - **Navigation:** the `sidebar` in `.vitepress/config.mts`. A new page in `docs/` is published
   automatically, but only appears in the sidebar once you add it there.

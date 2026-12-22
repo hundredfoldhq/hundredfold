@@ -132,11 +132,12 @@
 .star, .lamp, .shooting, .rail, .train, .airship, .drone, .walker { position: absolute; left: 0; top: 0; }
 .star { left: calc(var(--x) * var(--u)); top: calc(var(--y) * var(--u)); width: calc(var(--s) * var(--u)); height: calc(var(--s) * var(--u)); border-radius: 50%; background: #fff; opacity: 0.55; animation: twinkle 3.6s ease-in-out var(--d) infinite alternate; }
 .lamp { left: calc(var(--x) * var(--u)); top: calc(var(--y) * var(--u)); width: calc(2.6 * var(--u)); height: calc(3.4 * var(--u)); background: #ffe2a1; opacity: 0; animation: lamp 8s steps(1) var(--d) infinite; }
-.shooting { width: calc(190 * var(--u)); height: calc(2.6 * var(--u)); border-radius: 9px; background: linear-gradient(90deg, transparent, rgb(190 226 255 / 0.55) 55%, #fff); opacity: 0; rotate: 24deg; animation: shoot var(--t) linear var(--d) infinite; }
-.shooting-1 { --t: 7s; --d: -3.6s; left: 12%; top: 5%; }
-.shooting-2 { --t: 11s; --d: -4s; left: 66%; top: 4%; }
-.shooting-3 { --t: 13s; --d: -10s; left: 38%; top: 1%; }
-.shooting-4 { --t: 17s; --d: -9s; left: 74%; top: 22%; }
+.shooting { width: calc(110 * var(--u)); height: calc(2.6 * var(--u)); border-radius: 9px; background: linear-gradient(90deg, transparent, rgb(190 226 255 / 0.55) 55%, #fff); opacity: 0; rotate: 24deg; animation: shoot var(--t) linear var(--d) infinite; }
+/* Their paths keep clear of the title and the start command. */
+.shooting-1 { --t: 7s; --d: -3.6s; left: calc(20 * var(--u)); top: calc(70 * var(--u)); }
+.shooting-2 { --t: 11s; --d: -4s; left: calc(1225 * var(--u)); top: calc(40 * var(--u)); }
+.shooting-3 { --t: 13s; --d: -10s; left: calc(650 * var(--u)); top: calc(405 * var(--u)); }
+.shooting-4 { --t: 17s; --d: -9s; left: calc(1010 * var(--u)); top: calc(400 * var(--u)); }
 .rail { top: calc(757 * var(--u)); width: 100%; height: calc(46 * var(--u)); background: linear-gradient(#5a78bd, #34508f) 0 0 / 100% calc(3.5 * var(--u)) no-repeat, repeating-linear-gradient(90deg, #34508f 0 calc(4 * var(--u)), transparent calc(4 * var(--u)) calc(96 * var(--u))); }
 .train { top: calc(733 * var(--u)); width: calc(270 * var(--u)); height: auto; transform: translateX(calc(560 * var(--u))); animation: train 17s cubic-bezier(0.35, 0, 0.65, 1) -4s infinite; }
 .airship { height: auto; }
@@ -160,7 +161,7 @@
 }
 @keyframes twinkle { from { opacity: 0.12; } to { opacity: 0.85; } }
 @keyframes lamp { 0%, 62% { opacity: 0; } 63%, 100% { opacity: 0.95; } }
-@keyframes shoot { 0%, 90% { opacity: 0; translate: calc(-120 * var(--u)) calc(-54 * var(--u)); } 92% { opacity: 1; } 98% { opacity: 0.9; } 100% { opacity: 0; translate: calc(430 * var(--u)) calc(192 * var(--u)); } }
+@keyframes shoot { 0%, 90% { opacity: 0; translate: calc(-20 * var(--u)) calc(-9 * var(--u)); } 92% { opacity: 1; } 98% { opacity: 0.9; } 100% { opacity: 0; translate: calc(130 * var(--u)) calc(58 * var(--u)); } }
 @keyframes train { from { transform: translateX(calc(-300 * var(--u))); } 62%, to { transform: translateX(calc(1480 * var(--u))); } }
 @keyframes drift { from { transform: translateX(calc(-120 * var(--u))); } to { transform: translateX(calc(1480 * var(--u))); } }
 @keyframes drift-back { from { transform: translateX(calc(1480 * var(--u))) scaleX(-1); } to { transform: translateX(calc(-220 * var(--u))) scaleX(-1); } }
@@ -178,10 +179,15 @@
 @media (prefers-reduced-motion: reduce) {
   .city :is(.walker, .walker-strip, .tube i, .glow, .star, .lamp, .shooting, .train, .airship, .drone, .drone i) { animation: none; }
   .city :is(.walker, .drone) { display: none; }
-  .motion-toggle { display: none; }
 }
-.motion-toggle { position: absolute; z-index: 3; right: 20px; bottom: 16px; min-height: 34px; padding: 5px 16px; border-radius: 99px; background: rgb(11 22 64 / 0.88); color: var(--cream); font: 600 14px 'Inter', sans-serif; }
-.motion-toggle:hover { background: var(--ink); }
+.motion-toggle { position: fixed; z-index: 3; right: 20px; bottom: 16px; display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 5px 16px; border-radius: 99px; background: rgb(11 22 64 / 0.92); color: #fff4dd; font: 600 14px 'Inter', sans-serif; box-shadow: 0 0 0 1px rgb(255 244 221 / 0.22), 0 6px 18px rgb(3 8 32 / 0.4); }
+.motion-toggle:hover { background: #0b1640; }
+.motion-toggle:focus-visible { outline: 3px solid #ffcb7d; outline-offset: 3px; }
+@media (max-width: 1099px) {
+  .motion-toggle { right: 12px; bottom: 12px; width: 44px; height: 44px; padding: 0; justify-content: center; }
+  .motion-toggle span { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .motion-toggle { display: none; } }
 
 /* Below the desktop width: a strip of the painting on each floor, then its words, then its picture. */
 @media (max-width: 1099px) {
@@ -219,6 +225,14 @@
   .start-field { flex-direction: column; align-items: stretch; gap: 12px; margin: 12px 0 10px; padding: 14px; border-radius: 12px; background: #050d30; box-shadow: none; }
   .start-field code { white-space: normal; overflow-wrap: anywhere; font-size: 14px; line-height: 1.5; text-align: left; padding: 0; }
   .start-field button { min-height: 46px; border-radius: 10px; font-size: 18px; }
+  /* One line in the opening, so the city shows on the first screen. The last floor has the command in full. */
+  .opening { padding-top: 78px; gap: 18px; }
+  .opening .start { padding: 14px 12px 12px; }
+  .opening .start-title { font-size: 18px; }
+  .opening .start-field { flex-direction: row; align-items: center; gap: 8px; margin: 10px 0 8px; padding: 5px 5px 5px 12px; }
+  .opening .start-field code { white-space: nowrap; -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 2.5em), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 2.5em), transparent); }
+  .opening .start-field button { min-height: 44px; padding: 0 18px; font-size: 17px; }
+  .opening .start-note { font-size: 14px; }
   .deep .start { max-width: none; }
   .start-note { font-size: 15px; color: var(--cream-soft); }
 

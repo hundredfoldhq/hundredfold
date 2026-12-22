@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { withBase } from 'vitepress'
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { onBeforeUnmount, onMounted, provide, ref } from 'vue'
 import CityClip from './CityClip.vue'
 import CityFloor from './CityFloor.vue'
 import CitySky from './CitySky.vue'
@@ -10,6 +10,7 @@ import { board, calendar, decide, directory, engines, night, phones, plaques, ro
 const at = ([x, y, w, h]: Box) => ({ '--x': x, '--y': y, '--w': w, '--h': h })
 // Everything that moves can be paused, and the opening rests once it is scrolled away.
 const resting = ref(false)
+provide('resting', resting)
 const opening = ref<HTMLElement>()
 const near = ref(true)
 let seen: IntersectionObserver | undefined
@@ -22,6 +23,7 @@ const REPO = 'https://github.com/hundredfoldhq/hundredfold'
 </script>
 
 <template>
+  <div class="city-page">
   <div class="city" :class="{ resting }">
     <header class="sky-nav">
       <a class="mark" :href="withBase('/')"><img :src="withBase('/logo.svg')" alt="" width="40" height="40" />Hundredfold</a>
@@ -40,7 +42,6 @@ const REPO = 'https://github.com/hundredfoldhq/hundredfold'
           <p>Named agents, one shared board, and work that carries on without you. Hundredfold runs the agent tools you already use.</p>
           <CityStart />
         </div>
-        <button type="button" class="motion-toggle" @click="resting = !resting">{{ resting ? 'Play the city' : 'Pause the city' }}</button>
       </section>
 
       <CityFloor id="hero" label="apps-title" :height="1001">
@@ -120,5 +121,11 @@ const REPO = 'https://github.com/hundredfoldhq/hundredfold'
         </footer>
       </CityFloor>
     </main>
+  </div>
+  <!-- Outside .city, so that it stays on screen all the way down. -->
+  <button type="button" class="motion-toggle" :aria-label="resting ? 'Play the city' : 'Pause the city'" @click="resting = !resting">
+    <svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true"><path :d="resting ? 'M4 2v12l10-6z' : 'M3 2h4v12H3zM9 2h4v12H9z'" /></svg>
+    <span>{{ resting ? 'Play the city' : 'Pause the city' }}</span>
+  </button>
   </div>
 </template>
