@@ -11,7 +11,7 @@ node e2e/site-shots/publish.mjs shots      # once you have looked at them: into 
 ```
 
 `publish.mjs` needs the whole set. It writes `assets/screenshots/<shot>[-phone]-<light|dark>.webp`, the clips as `.webm`, and
-the five pictures the README and `docs/calendar.md` name (`assets/todos.png` and so on). Look at every picture first: they
+three older names (`assets/todos.png`, `chat.png` and `org-map.png`). Look at every picture first: they
 are public.
 
 | Shot | What it shows |
