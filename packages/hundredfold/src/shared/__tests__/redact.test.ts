@@ -589,3 +589,132 @@ describe("formats still stored in clear", () => {
     }
   });
 });
+
+/** A command as a single-quoted shell argument. */
+function shellQuoted(command: string): string {
+  return `'${command.replaceAll("'", "'\\''")}'`;
+}
+
+describe("more formats still stored in clear", () => {
+  const spliced = "PASSWORD='it'\\''s fixture-leak' keep";
+  const dict = "p({'password': 'a fixture-leak', 'b': 'keep'})";
+  const lines = "a: 1\npassword: two fixture-leak\nb: keep";
+  // Each input with its exact output: the value gone, everything around it as it was.
+  const cases: Record<string, Array<[string, string]>> = {
+    "a list item that is an assignment": [
+      ['{"Env": ["PASSWORD=two fixture-leak"]}', '{"Env": ["PASSWORD=[REDACTED]"]}'],
+      ['{"Env":["PATH=/a b:/c","PASSWORD=two fixture-leak","K=keep"]}', '{"Env":["PATH=/a b:/c","PASSWORD=[REDACTED]","K=keep"]}'],
+      ["['A=b c', 'PASSWORD=two fixture-leak', 'K=keep']", "['A=b c', 'PASSWORD=[REDACTED]', 'K=keep']"],
+      [encoded({ Env: ["A=b", "PASSWORD=two fixture-leak"], k: "keep" }, 1), encoded({ Env: ["A=b", "PASSWORD=[REDACTED]"], k: "keep" }, 1)],
+      ['["run","-e","A_TOKEN=x","-e","B_TOKEN= two fixture-leak","keep"]', '["run","-e","A_TOKEN=[REDACTED]","-e","B_TOKEN= [REDACTED]","keep"]'],
+      // An item after one that is no assignment can be a command's text.
+      ['["sh","-c","TOKEN=fixture-leak ./run --keep"]', '["sh","-c","TOKEN=[REDACTED] ./run --keep"]'],
+    ],
+    "a list line that is an assignment": [
+      ['- "PASSWORD=two fixture-leak"', '- "PASSWORD=[REDACTED]"'],
+      ["env:\n  - 'PASSWORD=two fixture-leak' # keep\n  - A=keep", "env:\n  - 'PASSWORD=[REDACTED]' # keep\n  - A=keep"],
+      [encoded({ out: 'env:\n  - "PASSWORD=two fixture-leak"\nkeep' }, 0), encoded({ out: 'env:\n  - "PASSWORD=[REDACTED]"\nkeep' }, 0)],
+      ['- "TOKEN=fixture-leak ./run" starts it, keep', '- "TOKEN=[REDACTED] ./run" starts it, keep'],
+    ],
+    "a diff or list line": [
+      ["+password: two fixture-leak\n keep: x", "+password: [REDACTED]\n keep: x"],
+      ["+  password: fixture-leak # keep", "+  password: [REDACTED] # keep"],
+      ["- password: fixture-leak", "- password: [REDACTED]"],
+      ["+  - db.token: fixture-leak", "+  - db.token: [REDACTED]"],
+      // A bullet is often prose.
+      ["- author: keep\n- Tokens: keep\n- Authentication: keep\n+max_tokens: 5", "- author: keep\n- Tokens: keep\n- Authentication: keep\n+max_tokens: 5"],
+    ],
+    "a grep line with a column": [
+      ["a.yml:3:5:password: fixture-leak", "a.yml:3:5:password: [REDACTED]"],
+      ["my dir/a.yml:3:5:  password: two fixture-leak # keep", "my dir/a.yml:3:5:  password: [REDACTED] # keep"],
+      ['x "a.yml:3:5:password: keep"', 'x "a.yml:3:5:password: keep"'],
+    ],
+    "an option's value": [
+      ['x --passphrase "two fixture-leak" keep', "x --passphrase [REDACTED] keep"],
+      ["x --access-key fixture-leak keep", "x --access-key [REDACTED] keep"],
+      ["x --secret-access-key=fixture-leak keep", "x --secret-access-key=[REDACTED] keep"],
+      ["x --access-key-id keep", "x --access-key-id keep"],
+      ['x --password "a\\" fixture-leak" keep', "x --password [REDACTED] keep"],
+      ["x --token a\\ fixture-leak keep", "x --token [REDACTED] keep"],
+      [encoded({ cmd: 'x --password "two fixture-leak" keep' }, 0), encoded({ cmd: 'x --password "[REDACTED]" keep' }, 0)],
+      [encoded({ cmd: 'x --passphrase "two fixture-leak" keep' }, 1), encoded({ cmd: 'x --passphrase "[REDACTED]" keep' }, 1)],
+    ],
+    "a key without quotes": [
+      ["{ password: 'two fixture-leak', a: 'keep' }", "{ password: '[REDACTED]', a: 'keep' }"],
+      ["{ a: 1, accessToken: \"it's fixture-leak\", b: 'keep' }", "{ a: 1, accessToken: \"[REDACTED]\", b: 'keep' }"],
+      [encoded({ out: "{ a: 1,\n  password: 'two fixture-leak',\n  b: 'keep' }" }, 0), encoded({ out: "{ a: 1,\n  password: [REDACTED]\n  b: 'keep' }" }, 0)],
+      ["{ author: 'keep', tokens: 'keep' }", "{ author: 'keep', tokens: 'keep' }"],
+    ],
+    "a line inside a JSON string": [
+      ...[0, 1, 2].flatMap((depth) => ["", "  ", "\t", "+", "- ", "a.yml:3:", "a.yml:3:5:", "my dir/a.yml-3-"].map((prefix): [string, string] => {
+        const out = (value: string) => encoded({ out: lines.replace("password", `${prefix}password`).replace("two fixture-leak", value), k: "keep" }, depth);
+        return [out("two fixture-leak"), out("[REDACTED]")];
+      })),
+      [encoded({ out: "password: fixture-leak", k: "keep" }, 0), encoded({ out: "password: [REDACTED]", k: "keep" }, 0)],
+      [encoded({ out: 'a: 1\r\npassword: "a # fixture-leak" # keep\r\nb: keep' }, 0), encoded({ out: "a: 1\r\npassword: [REDACTED] # keep\r\nb: keep" }, 0)],
+      [encoded({ password: "a fixture-leak", out: "my dir/a.yml:3:password: fixture-leak", k: "keep" }, 0), encoded({ password: "[REDACTED]", out: "my dir/a.yml:3:password: [REDACTED]", k: "keep" }, 0)],
+      [encoded({ out: "a: 1\nauthor: keep\ntokens: 5\npasswords are keep" }, 0), encoded({ out: "a: 1\nauthor: keep\ntokens: 5\npasswords are keep" }, 0)],
+    ],
+    "an apostrophe spliced into a shell value inside JSON": [0, 1].map((depth) => [encoded({ cmd: spliced }, depth), encoded({ cmd: "PASSWORD=[REDACTED] keep" }, depth)]),
+    "a dict inside a single-quoted shell string": [
+      [`sh -c ${shellQuoted(dict)} keep`, `sh -c ${shellQuoted(dict.replace("a fixture-leak", "[REDACTED]"))} keep`],
+      [`sh -c '${dict.replaceAll("'", `'"'"'`)}' keep`, `sh -c '${dict.replace("a fixture-leak", "[REDACTED]").replaceAll("'", `'"'"'`)}' keep`],
+      [encoded({ cmd: `sh -c ${shellQuoted(dict)}`, k: "keep" }, 0), encoded({ cmd: `sh -c ${shellQuoted(dict.replace("a fixture-leak", "[REDACTED]"))}`, k: "keep" }, 0)],
+      [`sh -c ${shellQuoted("p({'password': 'it\\'s fixture-leak', 'b': 'keep'})")}`, `sh -c ${shellQuoted("p({'password': '[REDACTED]', 'b': 'keep'})")}`],
+      [`sh -c ${shellQuoted("p({ password: 'a fixture-leak', b: 'keep' })")}`, `sh -c ${shellQuoted("p({ password: '[REDACTED]', b: 'keep' })")}`],
+    ],
+    "an escaped quote in what a dict prints": [
+      [`{'out': '{"password":"ab\\\\" fixture-leak","id":"keep"}'}`, `{'out': '{"password":"[REDACTED]","id":"keep"}'}`],
+      [`{'out': 'run -e "SECRET_KEY=)\\\\"]fixture-leak" keep'}`, `{'out': 'run -e "SECRET_KEY=[REDACTED]" keep'}`],
+      [`{'out': '{"password":"fixture-leak\\\\\\\\", "id":"keep"}'}`, `{'out': '{"password":"[REDACTED]", "id":"keep"}'}`],
+    ],
+  };
+
+  for (const [name, inputs] of Object.entries(cases)) {
+    it(`redacts ${name}`, () => {
+      for (const [input, expected] of inputs) {
+        expect(redactText(input), input).toBe(expected);
+        expect(redactLargeText(input), input).toBe(expected);
+        // A chunk seam redacts its text twice.
+        expect(redactText(expected), `again: ${input}`).toBe(expected);
+      }
+    });
+  }
+
+  it("finds an escaped space's value in a JSON string longer than a cut is looked for", () => {
+    const words = (count: number) => "w ".repeat(count);
+    for (let shift = 0; shift < 24; shift += 1) {
+      const text = JSON.stringify({ cmd: `${"x".repeat(shift)} ${words(147_440)}PASSWORD=my\\ fixture-leak keep ${words(9_000)}` });
+      const out = redactLargeText(text);
+      expect(out, `shift ${shift}`).not.toContain("fixture-leak");
+      expect(out, `shift ${shift}`).toContain("PASSWORD=[REDACTED] keep");
+    }
+  });
+
+  it("finds each inside a long JSON string", () => {
+    const inner = Object.entries(cases).filter(([name]) => /line inside|escaped quote/.test(name)).flatMap(([, inputs]) => inputs.slice(0, 3));
+    for (const [input] of inner) {
+      const text = JSON.stringify({ log: `${"word ".repeat(60_000)}\n${input}\n${"word ".repeat(9_000)}` });
+      expect(redactLargeText(text), input).not.toContain("fixture-leak");
+    }
+  });
+
+  it("stays linear on one long run of each", () => {
+    const units = ['["TOKEN=a b",', '"A=b","TOKEN=a b",', '- "TOKEN=a b"\\n', "+password: a ", "\\npassword: a", '\\npassword: \\"a ', '"a":"password: b",', "a:1:2:", "{ token: 'a ", ",", ", ", "'\\''token'\\'': '\\''a", "'\"'\"'", "--token \\\"a ", "--password ", "\\\\n", "+ ", "- "];
+    for (const unit of units) {
+      for (const text of [unit.repeat(Math.ceil(60_000 / unit.length)), `${unit}\n`.repeat(Math.ceil(60_000 / unit.length))]) {
+        const started = Date.now();
+        redactText(text);
+        redactLargeText(text);
+        expect(Date.now() - started, JSON.stringify(unit)).toBeLessThan(2_000);
+      }
+    }
+  });
+
+  it("reads many spliced pairs on one line in linear time", () => {
+    const started = Date.now();
+    redactText("'\\''token'\\'': '\\''a".repeat(200_000));
+    // A scan to the line's end for each pair grows with the square of the line.
+    expect(Date.now() - started).toBeLessThan(5_000);
+  }, 20_000);
+});
