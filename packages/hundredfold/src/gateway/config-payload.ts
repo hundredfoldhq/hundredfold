@@ -13,9 +13,10 @@ const REDACTED_SECRET = "***";
 
 /**
  * Any run of asterisks is the sentinel, whole or not. A page that lets the mask be edited sends
- * `**` after one Backspace, and no real secret is made of asterisks alone, so none is ever written.
+ * `**` after one Backspace, and no real secret is made of asterisks alone, so none is ever written,
+ * in a list of secrets either.
  */
-const isMask = (value: unknown): boolean => typeof value === "string" && /^\*+$/.test(value);
+const isMask = (value: unknown): boolean => (Array.isArray(value) ? value.some(isMask) : typeof value === "string" && /^\*+$/.test(value));
 
 export function isSensitiveConfigKey(key: string): boolean {
   const normalized = key.toLowerCase().replace(/[^a-z0-9]/g, "");

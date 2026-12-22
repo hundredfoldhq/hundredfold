@@ -21,6 +21,10 @@ export class ConfigDocumentError extends Error {
   }
 }
 
+/** What a change that has no safe place in the file is answered with. */
+const cannotEdit = (label = "config.yaml"): ConfigDocumentError =>
+  new ConfigDocumentError(`${label} was not changed: this change could not be written without disturbing other settings. Edit the file by hand.`);
+
 interface Edit {
   start: number;
   end: number;
@@ -87,6 +91,28 @@ function nextLine(text: string, at: number): number {
   const newline = text.indexOf("\n", at);
   return newline < 0 ? text.length : newline + 1;
 }
+
+/** Whether the line at `at` holds only a comment that is indented deeper than `column`. */
+const isDeeperComment = (text: string, at: number, column: number): boolean => {
+  const indent = /^( *)#/.exec(text.slice(at, nextLine(text, at)))?.[1];
+  return indent !== undefined && indent.length > column;
+};
+
+/**
+ * Just past the last line of what stands at `column` and whose own text stops at `end`. Comments below it that are indented
+ * deeper are inside it (a setting commented out at the end of an entry), so they stay, move and go with it.
+ */
+function lastLine(text: string, end: number, column: number): number {
+  let last = nextLine(text, end);
+  for (let at = last; at < text.length; at = nextLine(text, at)) {
+    if (isDeeperComment(text, at, column)) last = nextLine(text, at);
+    else if (text.slice(at, nextLine(text, at)).trim() !== "") break;
+  }
+  return last;
+}
+
+/** Whether comments below `end` are inside what stands at `column`: a string written there as a block of lines would take them in. */
+const hasCommentsInside = (text: string, end: number, column: number): boolean => lastLine(text, end, column) > nextLine(text, end);
 
 const columnOf = (text: string, at: number): number => at - lineStart(text, at);
 
@@ -179,15 +205,17 @@ const indented = (block: string, column: number): string =>
 /** Whether a string reads best, and unambiguously, as a block of lines: not where blanks at either end would count. */
 const fitsBlock = (value: string): boolean => !/^\s|[^\S\n]\n|\n\s*\n$|[^\S\n]$/.test(value);
 
-/** Whether every string of several lines in `value` can be written as a block, whatever comes to stand below it. */
+/** Whether every string of several lines in `value` can be written as a block, whatever blank lines come to stand below it. */
 function blocksFit(value: unknown): boolean {
   if (typeof value === "string") return !value.includes("\n") || fitsBlock(value);
   return !isGroup(value) || Object.values(value).every(blocksFit);
 }
 
-/** A non-empty collection in block style, every line starting at `column`. */
-function blockText(context: Context, value: unknown, column: number): string {
-  const flowLevel = blocksFit(value) ? -1 : 1;
+const hasLines = (value: unknown): boolean => (typeof value === "string" ? value.includes("\n") : isGroup(value) && Object.values(value).some(hasLines));
+
+/** A non-empty collection in block style, every line starting at `column`. A comment `below` could be read as part of a string of lines. */
+function blockText(context: Context, value: unknown, column: number, below = false): string {
+  const flowLevel = blocksFit(value) && !(below && hasLines(value)) ? -1 : 1;
   const block = jsYaml.dump(value, { ...context.quoting, flowLevel, indent: context.indent, noArrayIndent: !context.indentSequences, noRefs: true, lineWidth: -1 });
   return indented(block.trimEnd(), column);
 }
@@ -290,7 +318,7 @@ function replaceInFlow(context: Context, node: unknown, value: unknown, span: Sp
 function replaceWithScalar(context: Context, node: unknown, value: unknown, span: Span, place: Place): Edit[] {
   const { text } = context;
   const end = pastBlanks(text, span.end);
-  const beside = commentAfter(text, span.end) !== undefined;
+  const beside = commentAfter(text, span.end) !== undefined || hasCommentsInside(text, span.end, place.column);
   // One scalar takes the place of another, on whichever line that is.
   if (span.present && !span.tagged && (span.sameLine || !isCollection(node))) {
     const commented = beside || span.header !== undefined;
@@ -305,13 +333,14 @@ function replaceWithScalar(context: Context, node: unknown, value: unknown, span
 /** A collection with something in it goes on the lines below. */
 function replaceWithBlock(context: Context, value: unknown, span: Span, place: Place): Edit[] {
   const { text } = context;
-  const block = blockText(context, value, place.column + stepOf(context, value, place));
+  const below = hasCommentsInside(text, span.end, place.column);
+  const block = blockText(context, value, place.column + stepOf(context, value, place), below);
   const lineEnd = nextLine(text, span.end) - 1;
   const after = commentAfter(text, span.end);
   // Nothing was written here: the block goes under the introducing line, which keeps its comment as it is.
   const bare = !span.present && !span.tagged;
   if (bare) return [{ start: after ? lineEnd : span.end, end: lineEnd, text: `\n${block}` }];
-  if (startsOnDash(span, place) && !after) return [{ start: span.start, end: pastBlanks(text, span.end), text: blockText(context, value, columnOf(text, span.start)).trimStart() }];
+  if (startsOnDash(span, place) && !after) return [{ start: span.start, end: pastBlanks(text, span.end), text: blockText(context, value, columnOf(text, span.start), below).trimStart() }];
   // A comment that shared the line with the old value moves up beside the key.
   const comment = span.sameLine ? after ?? span.header : span.comment;
   return [{ start: place.after, end: after ? lineEnd : pastBlanks(text, span.end), text: `${span.anchor}${spaced(comment)}\n${block}` }];
@@ -472,12 +501,12 @@ function editFlow(text: string, node: unknown, change: FlowChange, column: numbe
   return [...edits, { start: at, end: at, text: `${spans.length ? `${commaAt(text, at)} ` : ""}${added.join(", ")}` }];
 }
 
-/** Take the lines of removed pairs out of a block mapping, leaving the comments above them. */
+/** Take the lines of removed pairs out of a block mapping, with the comments inside them and not those above them. */
 function removePairs(context: Context, pairs: AnyPair[], removed: Set<AnyPair>): Edit[] {
   const { text } = context;
   return runs(pairs, removed).map(([first, last]) => {
     const start = pairStart(pairs[first]!);
-    const end = nextLine(text, pairEnd(context, pairs[last]!));
+    const end = lastLine(text, pairEnd(context, pairs[last]!), columnOf(text, start));
     if (startsLine(text, start)) return { start: lineStart(text, start), end, text: "" };
     // The first key of a list entry shares its line with the dash: the next key moves up to it, unless a comment is between.
     const next = pairs[last + 1];
@@ -505,7 +534,7 @@ function editBlockMap(context: Context, node: YAMLMap, change: MapChange, after:
   if (braces) edits.push({ start: place.after, end: place.after, text: " {}" });
   if (change.added.length) {
     const column = columnOf(context.text, pairStart(pairs[0]!));
-    const at = nextLine(context.text, pairEnd(context, pairs.at(-1)!));
+    const at = lastLine(context.text, pairEnd(context, pairs.at(-1)!), column);
     const lines = change.added.map(([key, value]) => blockText(context, { [key]: value }, column));
     edits.push({ start: at, end: at, text: `${lines.join("\n")}\n` });
   }
@@ -610,7 +639,7 @@ function applyEdits(text: string, edits: Edit[], from = 0, to = text.length): st
   let result = "";
   let cursor = from;
   for (const edit of ordered) {
-    if (edit.start < cursor) throw new ConfigDocumentError("config.yaml was not changed: this change could not be written without disturbing other settings. Edit the file by hand.");
+    if (edit.start < cursor) throw cannotEdit();
     result += text.slice(cursor, edit.start) + edit.text;
     cursor = edit.end;
   }
@@ -626,7 +655,7 @@ function rebuildSeq(context: Context, node: YAMLSeq, { before, after, matches }:
   // A list that starts beside another dash (`- - a`) shares that line with it.
   const beside = !startsLine(text, first);
   const top = beside ? first : lineStart(text, first);
-  const ends = entries.map((entry) => nextLine(text, contentEnd(context, entry.node, introducedAt(entry.after, entry.tokens))));
+  const ends = entries.map((entry) => lastLine(text, contentEnd(context, entry.node, introducedAt(entry.after, entry.tokens)), column));
   const starts = ends.map((_, at) => (at === 0 ? top : ends[at - 1]!));
 
   entries.forEach((entry, at) => { if (!matches.includes(at)) forget(context, entry.node); });
@@ -656,27 +685,40 @@ function inPlace({ before, after, matches }: ListChange): number[] {
 
 function editFlowSeq(context: Context, node: YAMLSeq, change: ListChange, place: Place): Edit[] {
   const { before, after, matches } = change;
-  const reordered = matches.some((at, i) => at >= 0 && matches.slice(0, i).some((earlier) => earlier > at));
-  const inserted = matches.some((at, i) => at < 0 && matches.slice(i + 1).some((later) => later >= 0));
-  if (reordered || inserted || (node.items.length === 0 && !place.inFlow)) return replaceValue(context, node, after, place);
+  if (node.items.length === 0 && !place.inFlow) return replaceValue(context, node, after, place);
 
   const entries = entriesOf(node);
-  const edits: Edit[] = [];
-  entries.forEach((entry, at) => {
+  const spans = entries.map((entry): [number, number] => [entry.after, contentEnd(context, entry.node, introducedAt(entry.after, entry.tokens))]);
+  const editsOf = (at: number, value: unknown): Edit[] => {
+    const { node: entry, after: start, tokens } = entries[at]!;
+    return editValue(context, entry, before[at], value, { after: start, column: place.column, item: true, inFlow: true, tokens });
+  };
+  if (isShuffled(matches)) {
+    const [start, end] = [spans[0]![0], spans.at(-1)![1]];
+    // An anchor has to stay ahead of its aliases, so a list with either is written out whole.
+    if (/[&*!]/.test(context.text.slice(start, end))) return replaceValue(context, node, after, place);
+    const pieces = after.map((value, i) => (matches[i]! < 0 ? flowEntry(value) : applyEdits(context.text, editsOf(matches[i]!, value), ...spans[matches[i]!]!)));
+    return [{ start, end, text: pieces.join(", ") }];
+  }
+  const edits = entries.flatMap((entry, at) => {
     const i = matches.indexOf(at);
     if (i < 0) forget(context, entry.node);
-    else edits.push(...editValue(context, entry.node, before[at], after[i], { after: entry.after, column: place.column, item: true, inFlow: true, tokens: entry.tokens }));
+    return i < 0 ? [] : editsOf(at, after[i]);
   });
-  const spans = entries.map((entry): [number, number] => [entry.after, contentEnd(context, entry.node, introducedAt(entry.after, entry.tokens))]);
   const removed = node.items.map((_, at) => !matches.includes(at));
   const added = after.filter((_, i) => matches[i]! < 0).map(flowEntry);
   return [...edits, ...editFlow(context.text, node, { spans, removed, added }, place.column)];
 }
 
+/** Whether entries changed order, or a new one came to stand before a kept one. */
+function isShuffled(matches: number[]): boolean {
+  return matches.some((at, i) => (at < 0 ? matches.slice(i + 1).some((later) => later >= 0) : matches.slice(0, i).some((earlier) => earlier > at)));
+}
+
 /** `[]` goes beside the key and the entries' lines go, so the comments above the list stay. */
 function emptySeq(context: Context, node: YAMLSeq, place: Place): Edit[] {
   node.items.forEach((item) => forget(context, item));
-  const end = nextLine(context.text, contentEnd(context, node, rangeOf(node)[0]));
+  const end = lastLine(context.text, contentEnd(context, node, rangeOf(node)[0]), columnOf(context.text, rangeOf(node)[0]));
   return [{ start: place.after, end: place.after, text: " []" }, { start: lineStart(context.text, rangeOf(node)[0]), end, text: "" }];
 }
 
@@ -694,7 +736,11 @@ function editBlockSeq(context: Context, node: YAMLSeq, change: ListChange, place
 }
 
 function editSeq(context: Context, node: YAMLSeq, before: unknown[], after: unknown[], place: Place): Edit[] {
-  if (node.items.length !== before.length) return isDeepStrictEqual(before, after) ? [] : replaceValue(context, node, after, place);
+  if (node.items.length !== before.length) {
+    // The two parsers read this layout differently (a bare `-` at the end of a nested list), so there is no telling what is where.
+    if (isDeepStrictEqual(before, after)) return [];
+    throw cannotEdit();
+  }
   if (before.length === 0 && after.length === 0) return [];
   const change: ListChange = { before, after, matches: matchEntries(before, after) };
   return node.flow ? editFlowSeq(context, node, { before, after, matches: inPlace(change) }, place) : editBlockSeq(context, node, change, place);
@@ -782,7 +828,7 @@ export function rewriteConfigText(raw: string, wanted: unknown, label = "config.
   const { text, apply } = normalised(raw);
   const result = apply(editsFor(text, target, label, quoting));
   if (!says(result, target)) {
-    throw new ConfigDocumentError(`${label} was not changed: this change could not be written without disturbing other settings. Edit the file by hand.`);
+    throw cannotEdit(label);
   }
   return result;
 }

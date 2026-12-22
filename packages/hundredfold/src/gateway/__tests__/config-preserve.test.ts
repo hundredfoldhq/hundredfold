@@ -164,6 +164,13 @@ describe("a Settings save of a commented config.yaml", () => {
     expect(onDisk()).toBe(COMMENTED);
   });
 
+  it("never writes a mask inside a list of secrets", async () => {
+    fs.writeFileSync(file, "engines:\n  default: codex\n  claude: {}\nmcp:\n  custom:\n    api:\n      url: http://127.0.0.1:1\n      tokens: [fake-one, fake-two]\n");
+    const before = onDisk();
+    expect((await call("PUT", "/api/config", { mcp: { custom: { api: { tokens: ["***"] } } } })).status).toBe(200);
+    expect(onDisk()).toBe(before);
+  });
+
   it("writes no mask for a secret the file does not hold", async () => {
     await saveFromPage((document) => { document.connectors.slack = { botToken: "**" }; });
     expect(savedConfig().connectors.slack).toEqual({});

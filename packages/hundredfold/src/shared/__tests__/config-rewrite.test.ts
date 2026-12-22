@@ -231,10 +231,61 @@ describe("rewriteConfigText on layouts a hand-written file can have", () => {
     expect(saved(change, text)).toBe(expected);
   });
 
+  const BOTS = `connectors:
+  instances:
+    - id: support
+      botToken: "111:FAKE"
+      # allowFrom: [111]   (support)
+
+    # The sales bot
+    - id: sales
+      botToken: "222:FAKE"
+      # employee: sam   (sales)
+# end
+`;
+  const SUPPORT = BOTS.slice(BOTS.indexOf("    - id: support"), BOTS.indexOf("\n    # The sales bot"));
+  const SALES = BOTS.slice(BOTS.indexOf("\n    # The sales bot"), BOTS.indexOf("# end"));
+
+  it.each<[string, (bots: any[]) => void, string]>([
+    ["the entry after it is removed", (bots) => { bots.pop(); }, SUPPORT],
+    ["its own entry is removed, and it goes", (bots) => { bots.shift(); }, SALES],
+    ["entries change places", (bots) => { bots.reverse(); }, SALES + SUPPORT],
+    ["one is added", (bots) => { bots.push({ id: "new" }); }, `${SUPPORT}${SALES}    - id: new\n`],
+    ["the entry after it becomes another kind of value", (bots) => { bots[1] = "gone"; }, `${SUPPORT}    - gone\n`],
+    ["a key is added to its entry", (bots) => { bots[0].type = "slack"; }, `${SUPPORT.replace("      # allow", "      type: slack\n      # allow")}${SALES}`],
+  ])("keeps a setting commented out inside an entry with that entry when %s", (_what, change, expected) => {
+    expect(saved((c) => { change(c.connectors.instances); }, BOTS)).toBe(`connectors:\n  instances:\n${expected}# end\n`);
+  });
+
+  it("does the same for the keys of a mapping", () => {
+    const text = "connectors:\n  slack:\n    botToken: FAKE\n    # channel: ops   (slack)\n  telegram:\n    botToken: FAKE\n    # allowFrom: [1]   (telegram)\n# end\n";
+    expect(saved((c) => { delete c.connectors.telegram; }, text)).toBe(edited("  telegram:\n    botToken: FAKE\n    # allowFrom: [1]   (telegram)\n", "", text));
+    expect(saved((c) => { delete c.connectors.slack; }, text)).toBe(edited("  slack:\n    botToken: FAKE\n    # channel: ops   (slack)\n", "", text));
+    expect(saved((c) => { c.connectors.discord = { x: 1 }; }, text)).toBe(edited("(telegram)\n", "(telegram)\n  discord:\n    x: 1\n", text));
+  });
+
+  it("removes a key that follows a block of lines and ends in a commented-out one", () => {
+    const text = "a: |\n  x\nb:\n  c: 1\n  # d: 2\ne: 1\n";
+    expect(saved((c) => { delete c.b; }, text)).toBe("a: |\n  x\ne: 1\n");
+  });
+
+  it("moves the entries of a `[…]` as they are written", () => {
+    const text = "ids: [123456789012345678, 'b', 0x1F]\n";
+    expect(saved((c) => { c.ids.reverse(); }, text)).toBe("ids: [0x1F, 'b', 123456789012345678]\n");
+    expect(saved((c) => { c.ids.unshift("new"); }, text)).toBe("ids: [new, 123456789012345678, 'b', 0x1F]\n");
+  });
+
+  it("refuses a change around a layout that the two parsers read differently", () => {
+    const text = "l:\n  - - a\n    -\n  # about two\n  - x: 1   # note\n";
+    expect(() => saved((c) => { c.l.push("z"); }, text)).toThrow(/was not changed/);
+    expect(saved((c) => { c.m = 1; }, text)).toBe(`${text}m: 1\n`);
+  });
+
   const LAYOUTS = [
     `# top\na: &x   # c1\nb: !!str 12   # c2\nc:   \nd: 2023-06-01   # c3\ne: [ ]\nf: { }\ng: ~\n`,
     `l:   # c1\n- events: [x, y\n      ]   # c2\n  "on": {a: 1,   # c3\n    b: 2023-06-01 }\n# c4\n- [p, # c5\n   q]\n- - r   # c6\n  - s\n-   # c7\n- &n t   # c8\n`,
     `m:\n    n: |   # c1\n        one\n          two\n\n    o: >-\n        three\n    # c2\n    p:\n        - id: a   # c3\n          note:   # c4\n        # c5\n        - { id: b, note: , flag }   # c6\n    ? q\n    : r\nlast: 'it''s'   # c7`,
+    `i:\n  - id: a\n    k: |\n      one\n    # c1\n\n  # c2\n  - id: b\n    m:\n      n: 1\n      # c3\n    # c4\n      # c5\nj:\n  k: 1\n  # c6\n# c7\n`,
   ];
   const NEW_VALUES = [5, "v", "2023-06-01", "a, b", "x\ny", "x\n\n", "", null, true, {}, [], { k: "v", n: [1, "x\ny"] }, [{ id: "z" }, "w"]];
 
