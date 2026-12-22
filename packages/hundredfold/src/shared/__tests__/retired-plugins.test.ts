@@ -25,7 +25,7 @@ plugins:
   enabled:
   - inbox   # listed at the parent's indent
   settings:
-    inbox: { dir: "/srv/in" }
+    inbox: { dir: "/data/in" }
 # disabled: none of them
 
 # The order of the sidebar.

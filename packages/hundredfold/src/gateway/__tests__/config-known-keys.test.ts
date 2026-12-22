@@ -174,11 +174,12 @@ describe("PUT /api/config top-level key allowlist", () => {
     expect(savedConfig().realtime).toEqual({ apiKey: "sk-account-key" });
   });
 
-  it("refuses a plugins block: plugins no longer load", async () => {
-    const response = await call("PUT", "/api/config", { plugins: { enabled: ["inbox"], disabled: [] } });
+  // A Settings page open since before plugins were removed still holds the block, and saves the whole document back.
+  it("drops a plugins block without writing it or refusing the save", async () => {
+    const response = await call("PUT", "/api/config", { plugins: { enabled: ["inbox"], disabled: [] }, budgets: { employees: {} } });
 
-    expect(response.status).toBe(400);
-    expect(response.body.error).toContain("Unknown config keys: plugins");
+    expect(response.status).toBe(200);
+    expect(savedConfig()).not.toHaveProperty("plugins");
   });
 
   it("accepts and persists the budgets block", async () => {

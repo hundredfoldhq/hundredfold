@@ -37,10 +37,11 @@ export function PluginsRemovedNotice() {
   }
   if (!data?.pending) return null
   return (
+    // Above the fade a phone's header lays over the top of the pane, below the header itself.
     <div
       role="status"
       data-plugins-removed-notice
-      className="flex shrink-0 flex-wrap items-center gap-x-[var(--space-3)] gap-y-[var(--space-2)] bg-warning-soft px-[var(--space-4)] py-[var(--space-2)] text-[length:var(--text-footnote)] text-[var(--text-primary)]"
+      className="relative z-[6] flex shrink-0 flex-wrap items-center gap-x-[var(--space-3)] gap-y-[var(--space-2)] bg-warning-soft px-[var(--space-4)] py-[var(--space-2)] text-[length:var(--text-footnote)] text-[var(--text-primary)]"
     >
       <p className="min-w-0 flex-[1_1_240px]">
         Plugins no longer load: custom apps replace them.{" "}

@@ -46,7 +46,7 @@ function holdsAFolder(dir: string): boolean {
 function recordFound(home: string): void {
   if (fs.existsSync(noticeFile(home))) return;
   writeNotice(home, { dismissed: false });
-  logger.warn(`Plugins no longer load: custom apps replace them (${APPS_DOCS_URL}). A plugins/ folder is left on disk.`);
+  logger.warn(`Plugins no longer load: custom apps replace them (${APPS_DOCS_URL}). Any plugins/ folder is left on disk.`);
 }
 
 function writeNotice(home: string, notice: { dismissed: boolean }): void {

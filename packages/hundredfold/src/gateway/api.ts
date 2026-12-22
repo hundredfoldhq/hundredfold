@@ -5287,6 +5287,9 @@ export async function handleApiRequest(
       if (!body || typeof body !== "object" || Array.isArray(body)) {
         return badRequest(res, "Config must be a JSON object");
       }
+      // A Settings page open since before plugins were removed saves back the whole document it was served: dropped, not
+      // refused, so it goes on to hear that config.yaml changed under it.
+      delete body.plugins;
       // On the body, before the merge: a key we would not save back is the caller's mistake to hear about.
       const unknownKeys = Object.keys(body).filter((k) => !CONFIG_TOP_LEVEL_KEYS.includes(k));
       if (unknownKeys.length > 0) {
