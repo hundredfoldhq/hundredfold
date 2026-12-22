@@ -301,7 +301,7 @@ function controlPicker({ target, options, onClose, onMoved }: { target: MenuTarg
     options.onMove(item, to, moveOptions)
     onMoved()
   }
-  return <StatusPopover item={item} sheet={sheet} openChildren={options.openChildrenOf(item.id)} point={point} onClose={onClose} onMove={move} />
+  return <StatusPopover item={item} sheet={sheet} point={point} onClose={onClose} onMove={move} />
 }
 
 /** The menu was opened from a card by the keyboard: focus goes back to that card's title, which a move has by now put in

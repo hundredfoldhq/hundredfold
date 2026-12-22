@@ -9,6 +9,7 @@ import TodoBoardPage from "../board/board-page"
 import { clearBoardScrollCache } from "../board/board-route"
 import { AssignTriggersContext } from "../board/assign-triggers"
 import { BoardCard } from "../board/card"
+import { CascadeCloseHost } from "../cascade-close-host"
 
 /* A board card's status circle opens the Todo page's status picker, so a Todo can be moved (to done, say) without leaving
  * the board. The press is the circle's own: it neither opens the Todo nor lifts the card. */
@@ -30,6 +31,7 @@ const { ApiError } = await import("@/lib/api")
 const listWorkItems = vi.fn()
 const setWorkItemStatus = vi.fn()
 const getWorkItemTrees = vi.fn()
+const getWorkItemTree = vi.fn()
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>()
   return {
@@ -37,6 +39,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
     api: {
       listWorkItems: (...args: unknown[]) => listWorkItems(...args),
       getWorkItemTrees: (...args: unknown[]) => getWorkItemTrees(...args),
+      getWorkItemTree: (...args: unknown[]) => getWorkItemTree(...args),
       getWorkItems: vi.fn().mockResolvedValue({ workItems: [] }),
       getDepartments: vi.fn().mockResolvedValue({ departments: [{ slug: "platform", prefix: "TSK", createdAt: "2026-07-01", todoCount: 1 }] }),
       getOrg: vi.fn().mockResolvedValue({ departments: ["platform"], employees: [] }),
@@ -55,6 +58,11 @@ function todo(status: WorkItemStatusWire): WorkItemCompactWire {
 
 let row = todo("in_review")
 
+/** TSK-1's own tree, as the gateway gives it, with these sub-Todos. */
+function treeWith(...children: Array<{ id: string; status: WorkItemStatusWire }>) {
+  return { tree: { root: { id: "TSK-1", children: children.map((child) => ({ ...child, title: "Write the parser", children: [] })) } } }
+}
+
 function serve(params: { status?: WorkItemStatusWire }): WorkItemListWire {
   const items = [row].filter((item) => !params.status || item.status === params.status)
   return { workItems: items, total: items.length, nextOffset: null }
@@ -70,6 +78,7 @@ function renderBoard() {
           <Route path="/todos/:todoId" element={<div data-testid="task-probe" />} />
         </Routes>
       </MemoryRouter>
+      <CascadeCloseHost />
     </QueryClientProvider>,
   )
 }
@@ -107,6 +116,7 @@ beforeEach(() => {
   row = todo("in_review")
   listWorkItems.mockImplementation((params) => Promise.resolve(serve(params)))
   getWorkItemTrees.mockResolvedValue({ trees: {} })
+  getWorkItemTree.mockResolvedValue(treeWith())
   setWorkItemStatus.mockImplementation((_id: string, status: WorkItemStatusWire) => {
     row = { ...row, status, version: 2 }
     return Promise.resolve({ workItem: row, escalated: false })
@@ -124,9 +134,8 @@ describe("a board card's status circle", () => {
 
     fireEvent.click(trigger)
 
-    const picker = await screen.findByTestId("status-picker")
-    expect(within(picker).getByTestId("status-option-in_review")).toBeTruthy()
-    expect(within(picker).getByTestId("status-option-done")).toBeTruthy()
+    expect(await screen.findByTestId("status-option-done")).toBeTruthy()
+    expect(within(screen.getByTestId("status-picker")).getByTestId("status-option-in_review")).toBeTruthy()
     expect(screen.queryByTestId("task-probe")).toBeNull()
   })
 
@@ -180,29 +189,42 @@ describe("a board card's status circle", () => {
     const trigger = await circle()
 
     fireEvent.click(trigger, { detail: 1 })
-    await screen.findByTestId("status-picker")
+    await screen.findByTestId("status-option-done")
     fireEvent.pointerDown(trigger)
     fireEvent.click(trigger, { detail: 1 })
 
     expect(screen.queryByTestId("status-picker")).toBeNull()
   })
 
-  it("says what else done closes when sub-Todos are still open", async () => {
-    getWorkItemTrees.mockResolvedValue({
-      trees: {
-        "TSK-1": {
-          root: { id: "TSK-1", status: "in_review", children: [{ id: "TSK-2", status: "backlog", children: [] }] },
-          totals: { in_review: 1, backlog: 1 },
-          spendUsd: 0,
-        },
-      },
-    })
-    const trigger = await circle()
-    await screen.findByTestId("board-rollup-TSK-1")
+  // The board holds sub-Todo counts for only its first cards, so this Todo has none here: the picker reads its own tree.
+  it("closes open sub-Todos with it, asking first, on a card the board has no tree for", async () => {
+    getWorkItemTree.mockResolvedValue(treeWith({ id: "TSK-2", status: "backlog" }))
+    fireEvent.click(await circle())
 
-    fireEvent.click(trigger)
+    const done = await screen.findByTestId("status-option-done")
+    expect(done.textContent).toContain("also closes 1 open sub-task")
+    fireEvent.click(done)
 
-    expect((await screen.findByTestId("status-option-done")).textContent).toContain("also closes 1 open sub-task")
+    const confirm = await screen.findByTestId("cascade-close-confirm")
+    expect(setWorkItemStatus).not.toHaveBeenCalled()
+    await waitFor(() => expect(confirm).toHaveProperty("disabled", false))
+    fireEvent.click(confirm)
+
+    await waitFor(() => expect(setWorkItemStatus).toHaveBeenCalledWith("TSK-1", "done", undefined, { cascade: true }))
+  })
+
+  it("offers no moves until the sub-Todos are read, and says when they cannot be", async () => {
+    let fail: (cause: Error) => void = () => {}
+    getWorkItemTree.mockReturnValue(new Promise((_resolve, reject) => { fail = reject }))
+    fireEvent.click(await circle())
+
+    const picker = await screen.findByTestId("status-picker")
+    expect(picker.textContent).toContain("Checking sub-tasks")
+    expect(within(picker).queryByTestId("status-option-done")).toBeNull()
+
+    fail(new Error("offline"))
+    await waitFor(() => expect(screen.getByTestId("status-picker").textContent).toContain("could not be read"))
+    expect(screen.queryByTestId("status-option-done")).toBeNull()
   })
 
   it("leaves the card's title opening the Todo", async () => {
@@ -220,7 +242,7 @@ describe("a board card's status circle", () => {
     fireEvent.click(await circle())
 
     const sheet = await screen.findByRole("dialog", { name: "Status" })
-    expect(within(sheet).getByTestId("status-option-done")).toBeTruthy()
+    expect(await within(sheet).findByTestId("status-option-done")).toBeTruthy()
   })
 
   it("keeps the press to itself, so it does not lift the card", () => {
