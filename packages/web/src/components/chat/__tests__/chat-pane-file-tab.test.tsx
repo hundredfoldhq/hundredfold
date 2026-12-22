@@ -13,7 +13,7 @@ vi.mock('@/hooks/use-features', () => ({ useFeatures: () => stable.features }))
 // Stable objects, as the real hooks return between updates: a fresh one per render re-fires effects.
 const stable = vi.hoisted(() => ({
   org: { data: { employees: [] } },
-  features: { data: { notesEnabled: false, staleChat: { enabled: false, tokenThreshold: 0, staleAfterMinutes: 0 } }, isPending: false },
+  features: { data: { notesEnabled: false }, isPending: false },
   live: {
     messages: [], streamingText: '', loading: false, hydrating: false, error: null, liveContextTokens: null, backgroundActivity: null,
     session: { id: 's1', title: 'Release check', status: 'idle', engine: 'claude', model: 'opus' },

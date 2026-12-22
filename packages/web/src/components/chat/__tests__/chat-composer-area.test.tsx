@@ -15,7 +15,7 @@ import { ChatPane } from '@/components/chat/chat-pane'
 const stable = vi.hoisted(() => ({
   org: { data: { employees: [] } },
   features: {
-    data: { notesEnabled: false, staleChat: { enabled: false, tokenThreshold: 300_000, staleAfterMinutes: 60 } },
+    data: { notesEnabled: false },
     isPending: false,
   },
   liveSession: {
