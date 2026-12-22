@@ -180,6 +180,19 @@ describe("a Todo an app made", () => {
     expect(line.textContent).toBe("Created by the app meal-prep20 Jul")
   })
 
+  it("names the app as the author of its comment and on its lines, not System or its id", async () => {
+    const made = detailOf({ source: "connector", sourceRef: "app:meal-prep:0123456789ab", createdBy: "app:meal-prep" }, [
+      event("wie_2", "comment_added", AT, { actor: "app:meal-prep", detail: { commentId: "wic_elsewhere" } }),
+      event("wie_3", "note", AT, { actor: "app:meal-prep", detail: { note: "prep moved" } }),
+    ])
+    made.comments = { total: 1, comments: [{ id: "wic_app", workItemId: "TSK-12", author: "app:meal-prep", authorKind: "system", body: "Prep is due.", createdAt: AT, updatedAt: AT, parentCommentId: null, editedAt: null, deletedAt: null }] } as never
+    show(made)
+    await waitFor(() => expect(screen.getByTestId("activity-comment-wic_app").textContent).toContain("Meal prep (app)"))
+    expect(screen.getByTestId("activity-comment-wic_app").textContent).not.toContain("System")
+    expect(screen.getByTestId("whisper-wie_3").textContent).toContain("Meal prep (app)")
+    expect(document.body.textContent).not.toContain("app:meal-prep")
+  })
+
   it("tells a board member that an app made it, not which", () => {
     auth.value = MEMBER
     expect(memberLine("connector", "system").textContent).toBe("Created from an outside service20 Jul")
