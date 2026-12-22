@@ -116,7 +116,7 @@ const REPO = 'https://github.com/hundredfoldhq/hundredfold'
         </div>
         <div class="at deep" :style="at([389, 462, 662, 252])"><CityStart /></div>
         <footer class="at" :style="at([240, 1096, 960, 150])">
-          <p class="links"><a :href="withBase('/install')">Install</a><a :href="withBase('/introduction')">Docs</a><a :href="REPO">GitHub</a><a :href="withBase('/security')">Security</a><a :href="withBase('/hundredfold-vs-upstream')">Compared with Jinn</a></p>
+          <p class="links"><a :href="withBase('/install')">Install</a><a :href="withBase('/introduction')">Docs</a><a :href="REPO">GitHub</a><a :href="withBase('/security')">Security</a><a :href="withBase('/compare')">How it compares</a></p>
           <p>Hundredfold is a fork of Jinn, an MIT-licensed project, and most of the code is its authors’. <a :href="`${REPO}/blob/main/NOTICE`">See the credit</a>.</p>
         </footer>
       </CityFloor>

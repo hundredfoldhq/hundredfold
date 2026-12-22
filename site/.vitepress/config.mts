@@ -345,7 +345,14 @@ export default defineConfig({
         items: [
           { text: 'Configuration', link: '/configuration' },
           { text: 'Command line', link: '/cli' },
-          { text: 'Compared with upstream', link: '/hundredfold-vs-upstream' },
+        ],
+      },
+      {
+        text: 'Compared with other tools',
+        collapsed: true,
+        items: [
+          { text: 'How Hundredfold compares', link: '/compare' },
+          { text: 'Paperclip', link: '/compare-paperclip' },
         ],
       },
     ],

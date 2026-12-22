@@ -80,7 +80,8 @@ Hundredfold is in beta. It works today and changes quickly, so read [Upgrade](do
 ## Documentation
 
 Start with [What Hundredfold is](docs/introduction.md). The [docs folder](docs) has a page for every feature, and
-[Configuration](docs/configuration.md) and [Command line](docs/cli.md) are the references.
+[Configuration](docs/configuration.md) and [Command line](docs/cli.md) are the references. If you are choosing between tools, see
+[How Hundredfold compares](docs/compare.md).
 
 ## How it works
 
@@ -120,7 +121,7 @@ tests, linting and pull requests, and [`docs/internals`](docs/internals) explain
 ## Credit and licence
 
 Hundredfold is a fork of [Jinn](https://github.com/hristo2612/jinn) by hristo2612 and contributors, and much of the code is theirs.
-Upstream is no longer maintained. [Compared with upstream](docs/hundredfold-vs-upstream.md) lists what has changed since.
+Upstream is no longer maintained. To move from it, see [Upgrade](docs/upgrading.md#from-the-upstream-project).
 
 [MIT](LICENSE). Copyright (c) 2026 Jinn Contributors, and (c) 2026 Hundredfold contributors for the changes made in this fork. See
 [NOTICE](NOTICE).
