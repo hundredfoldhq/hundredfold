@@ -184,7 +184,7 @@ models:
 | `sessions.fallbackMode` | `fallback`, `fallback-children`, `auto-resume` | `fallback` | What a chat does at a usage limit. See [Fallback mode](session-fallback-mode.md) |
 | `sessions.titles.provider` | `claude`, `openrouter`, `off` | `claude` | Who writes [titles for new chats](chats.md#give-chats-better-names) |
 | `sessions.titles.apiKey` | `${NAME}` | not set | The variable that holds the key for it. A key written here is ignored |
-| `sessions.titles.model` | text | `claude-haiku-5-5`, or `anthropic/claude-haiku-5.5` on OpenRouter | The model that writes them |
+| `sessions.titles.model` | text | `claude-haiku-5-5`, or `anthropic/claude-haiku-5.5` on OpenRouter | The model that writes them. With `claude`, use a Haiku model: Opus, Sonnet and Fable refuse, and the chat keeps its first name |
 | `sessions.titles.timeoutMs` | 1000 to 30000 | `8000` | How long to wait for a title |
 | `sessions.lateralMaxHops` | 1 to 64 | `12` | How many times agents may pass a message on before they must ask someone above them |
 
