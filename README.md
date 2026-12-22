@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-1E7A8C" alt="license: MIT" /></a>
-  <img src="https://img.shields.io/badge/node-%E2%89%A522-1E7A8C" alt="node 22 or newer" />
+  <img src="https://img.shields.io/badge/node-%E2%89%A522.14-1E7A8C" alt="node 22.14 or newer" />
   <img src="https://img.shields.io/badge/Docker-supported-2496ED?logo=docker&logoColor=white" alt="Docker supported" />
   <img src="https://img.shields.io/badge/status-beta-1E7A8C" alt="status: beta" />
 </p>
@@ -61,7 +61,7 @@ The full feature-by-feature table, with what upstream already has, is in [`docs/
 
 ### Native install
 
-> **Prerequisites:** Node.js **22 or newer** (the repository pins **24.13.0** in `.nvmrc`), and at least one agent CLI installed **and signed in**. Hundredfold orchestrates your engines and can't run a session without one.
+> **Prerequisites:** Node.js **22.14 or newer** (the repository pins **24.13.0** in `.nvmrc`), and at least one agent CLI installed **and signed in**. Hundredfold orchestrates your engines and can't run a session without one.
 
 ```bash
 # 1. Install
@@ -371,7 +371,7 @@ machine's cores minus 12, never fewer than 8 — and waits when the pool is empt
 neither applies and the run stays capped as it always has — turbo one task at a time, vitest two
 workers.
 
-> **Prerequisites:** Node.js **22 or newer** (the repository pins **24.13.0** in `.nvmrc`), and at least one agent CLI installed **and signed in**. Hundredfold orchestrates your engines and can't run a session without one.
+> **Prerequisites:** Node.js **22.14 or newer** (the repository pins **24.13.0** in `.nvmrc`), and at least one agent CLI installed **and signed in**. Hundredfold orchestrates your engines and can't run a session without one.
 
 ```bash
 # 1. Install

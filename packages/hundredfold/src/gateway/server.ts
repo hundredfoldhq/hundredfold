@@ -630,7 +630,9 @@ export async function startGateway(
     try {
       // Every lifecycle the gateway made, so an engine's terminal is tracked by being made through createPtyLifecycle.
       const pids = [...ptyLifecycles.flatMap((lifecycle) => lifecycle.livePids()), ...opencodeViewPids()];
-      updateGatewayPtyPids(GATEWAY_INFO_FILE, pids);
+      updateGatewayPtyPids(GATEWAY_INFO_FILE, pids.filter((pid) => pid > 0));
+      // A Windows terminal has no pid until its console connects, which it does or fails to do within 5 seconds.
+      if (pids.includes(0)) setTimeout(refreshPtyPids, 1000).unref();
     } catch { /* best effort */ }
   }
   function enforceGlobalIdleCap(): void {

@@ -303,7 +303,8 @@ export function createPtyHandle(proc: IPty): PtyHandle {
   let exited = false;
   proc.onExit?.(() => { exited = true; });
   const handle = {
-    pid: proc.pid,
+    // Read late: on Windows node-pty reports 0 until its console connects.
+    get pid() { return proc.pid; },
     get killed() { return exited || (proc as any)._exitCode != null; },
     kill: (signal?: string) => { try { proc.kill(signal); } catch { /* already gone */ } },
   } as PtyHandle;

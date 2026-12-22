@@ -20,14 +20,14 @@ If your commands run in a sandbox, you need network access and permission to wri
 ## 1. Check the machine
 
 ```bash
-node --version                 # 22 or newer; 24 is best
+node --version                 # 22.14 or newer; 24 is best
 npm --version
 ls -d ~/.hundredfold           # should not exist yet
 npm view hundredfold version   # decides step 2
 ```
 
-- **Node is missing or older than 22:** install Node 24 the way the user already manages Node (nvm, fnm, Homebrew), or ask them.
-- **On Linux,** one dependency is compiled during the install, so `python3`, `make` and `g++` must be there. On Debian and Ubuntu: `sudo apt-get install -y python3 make g++`. On macOS the install needs no compiler.
+- **Node is missing or older than 22.14:** install Node 24 the way the user already manages Node (nvm, fnm, Homebrew), or ask them.
+- **On Linux,** `ldd --version` should say glibc 2.34 or newer (Debian 12, Ubuntu 22.04, RHEL 9). On an older one, or on Alpine, two modules have to be compiled after the install: `hundredfold setup` stops and prints the command for each.
 - **At least one engine must be installed and signed in:** `claude`, `codex`, `opencode`, `grok`, `hermes`, `muse`, `agy` or `pi`. Being one of them yourself is not proof: Hundredfold does not pass an `ANTHROPIC_API_KEY` from the environment on to Claude Code, for example. Step 3 checks Claude Code and Codex.
 
 ## 2. Install the `hundredfold` command
@@ -35,10 +35,10 @@ npm view hundredfold version   # decides step 2
 **If `npm view hundredfold version` printed `0.34.0` or newer:**
 
 ```bash
-npm install -g --allow-scripts=better-sqlite3,node-pty hundredfold
+npm install -g hundredfold
 ```
 
-Keep the `--allow-scripts` part. npm 12 skips the build step of those two modules without it, and Hundredfold then cannot start. Older npm versions ignore it.
+npm 12 may say it skipped some install scripts. Hundredfold does not need them.
 
 **If it printed `0.0.0`,** that is a placeholder with nothing in it. Build from source, which takes a few minutes:
 
@@ -49,7 +49,7 @@ npx -y pnpm@10.6.4 install
 npx -y pnpm@10.6.4 build
 cd packages/hundredfold
 npm pack
-npm install -g --allow-scripts=better-sqlite3,node-pty ./hundredfold-*.tgz
+npm install -g ./hundredfold-*.tgz
 ```
 
 **If npm fails with `EACCES`,** its global folder belongs to root. Give the user their own instead of using `sudo`, then run the install again:
@@ -97,8 +97,7 @@ If the gateway is on a remote machine, they can reach it from their own with `ss
 
 | What you see | What to do |
 |---|---|
-| `gyp ERR!` during the install | The compiler tools from step 1 are missing. |
-| `better-sqlite3 was never built`, or `Failed to load native module: pty.node` | `npm rebuild -g --allow-scripts=better-sqlite3,node-pty better-sqlite3 node-pty` |
+| `no shipped binary of … works on this system` | Run the command it prints. It needs `python3`, `make` and `g++`. |
 | `hundredfold: command not found` | npm's global `bin` folder is not on `PATH`: add `$(npm prefix -g)/bin`. If it is, you installed the `0.0.0` placeholder: build from source. |
 | Port already in use | `hundredfold setup --port <free port>`, then start again. |
 | The first chat fails or never answers | The engine is signed out, or the chosen model is not available. Have the user sign in, or pick another model in the chat. |

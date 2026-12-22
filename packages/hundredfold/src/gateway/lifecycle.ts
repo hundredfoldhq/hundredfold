@@ -16,6 +16,7 @@ import { buildRestartEntryArgv } from "./restart-entry-options.js";
 import { syncShippedSkills } from "../migrations/sync-on-boot.js";
 import { pidBelongsToAnotherHome, readProcessHundredfoldHome } from "./process-home.js";
 import { withOpencodeAccountKeys } from "../shared/child-env.js";
+import { pidsHoldingSockets, readProcListeners } from "./proc-port-owner.js";
 
 export { resolveLocalGatewayConnection, type LocalGatewayConnection } from "./local-gateway-connection.js";
 export { readProcessHundredfoldHome, type ProcessHundredfoldHomeLookup } from "./process-home.js";
@@ -585,6 +586,8 @@ export function lookupPidOnPort(port: number): PortOwnerLookup {
       }).trim();
       if (!output) return { status: "unknown" }; // netstat always prints a header
       return selectNetstatPortOwnerPid(output, resolveHost(), port);
+    } else if (process.platform === "linux") {
+      return lookupPidInProc(port);
     } else {
       const host = resolveHost();
       const output = execFileSync(
@@ -602,6 +605,14 @@ export function lookupPidOnPort(port: number): PortOwnerLookup {
   }
 }
 
+function lookupPidInProc(port: number): PortOwnerLookup {
+  const host = resolveHost();
+  const listeners = readProcListeners(port).filter((listener) => listenerOverlapsHost(listener.host, host));
+  if (listeners.length === 0) return { status: "none" };
+  const pid = selectPortOwnerPid(pidsHoldingSockets(listeners.map((listener) => listener.inode)));
+  return pid === undefined ? { status: "unknown" } : { status: "found", pid };
+}
+
 function findPidOnPort(port: number): number | null {
   const lookup = lookupPidOnPort(port);
   return lookup.status === "found" ? lookup.pid : null;
@@ -610,7 +621,7 @@ function findPidOnPort(port: number): number | null {
 function pidLooksLikeGateway(pid: number): boolean {
   try {
     if (process.platform === "win32") return false;
-    const output = execSync(`ps -p ${pid} -o command=`, { encoding: "utf-8" }).trim();
+    const output = execSync(`ps -p ${pid} -o command=`, { encoding: "utf-8", stdio: ["ignore", "pipe", "ignore"] }).trim();
     return output.includes("daemon-entry.js");
   } catch {
     return false;
