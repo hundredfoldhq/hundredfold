@@ -55,10 +55,10 @@ beforeEach(() => {
   clearHostBridge()
   resetCommandRegistry()
   vi.restoreAllMocks()
-  // A store whose snapshot is already in, so a command does not wait for a socket.
+  // A store that is already up to date, so a command does not wait for a socket.
   vi.spyOn(sharedStoreModule, 'sharedStoreFor').mockImplementation((id) => {
     const store = new SharedStore(id, { openSocket: () => ({ close() {}, onmessage: null, onclose: null, onopen: null, onerror: null }), post: vi.fn(), schedule: () => () => undefined })
-    vi.spyOn(store, 'ready').mockReturnValue(true)
+    vi.spyOn(store, 'current').mockReturnValue(true)
     return store
   })
   rows = [STEP_ROW]
@@ -126,6 +126,34 @@ describe('app commands in the palette', () => {
     await waitFor(() => expect(commandTitles()).toHaveLength(1))
     await run('app:meal-prep:start-next')
     await waitFor(() => expect(notices).toEqual([{ level: 'error', title: `Meal prep: "Start next step" failed. ${reason}` }]))
+  })
+
+  it('waits for the data as it is now when the app\'s views have been closed since it last arrived', async () => {
+    const sockets: Array<{ onmessage: ((event: { data: string }) => void) | null }> = []
+    const store = new SharedStore('meal-prep', {
+      openSocket: () => {
+        const socket = { close() {}, onmessage: null, onclose: null, onopen: null, onerror: null }
+        sockets.push(socket)
+        return socket
+      },
+      post: vi.fn(),
+      schedule: () => () => undefined,
+    })
+    const snapshot = (version: number, value: string) => act(() => sockets.at(-1)!.onmessage!({ data: JSON.stringify({ type: 'snapshot', version, data: { dish: { kind: 'value', value } } }) }))
+    // A view had the data, and was closed.
+    const closeView = store.acquire()
+    snapshot(1, 'old')
+    closeView()
+    vi.mocked(sharedStoreModule.sharedStoreFor).mockReturnValue(store)
+    const seen: unknown[] = []
+    loads.module = { commands: [{ id: 'start-next', run: () => void seen.push(store.snapshot().dish?.value) }] }
+    mount(<AppPaletteCommands />)
+    await waitFor(() => expect(commandTitles()).toHaveLength(1))
+    await run('app:meal-prep:start-next')
+    expect(sockets).toHaveLength(2)
+    expect(seen).toEqual([])
+    snapshot(3, 'new')
+    await waitFor(() => expect(seen).toEqual(['new']))
   })
 
   it('opens the app\'s view in the installed app, which says to use the browser, and loads nothing', async () => {

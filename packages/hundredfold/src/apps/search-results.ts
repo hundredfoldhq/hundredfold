@@ -40,7 +40,8 @@ export function isAppSubPath(path: string): boolean {
 }
 
 function clip(value: unknown, max: number): string | undefined {
-  return typeof value === "string" && value ? value.slice(0, max) : undefined;
+  // A cut through the middle of a character drops the half that is left.
+  return typeof value === "string" && value ? value.slice(0, max).replace(/[\uD800-\uDBFF]$/, "") : undefined;
 }
 
 function cleanOne(value: unknown): SearchResult | null {

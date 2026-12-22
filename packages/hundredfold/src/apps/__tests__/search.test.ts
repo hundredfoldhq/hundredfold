@@ -232,6 +232,11 @@ export async function search() {
 });
 
 describe("what an app's search returns", () => {
+  it("does not leave half a character where it cuts", () => {
+    const [cut] = cleanResults([{ id: "a", title: "x".repeat(199) + "😀" }]);
+    expect(cut!.title).toBe("x".repeat(199));
+  });
+
   it("keeps ten well-formed results and cuts their text", () => {
     const rows = [
       null,

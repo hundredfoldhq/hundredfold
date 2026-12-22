@@ -5,18 +5,18 @@ import { hostNavigator } from './sdk/host-bridge'
 import { sharedStoreFor, type SharedStore } from './shared-store'
 import { appPath, type AppRow } from './types'
 
-/** How long a command waits for the app's shared data before running without it. */
+/** How long a command waits for the app's shared data, as it is now, before running with what there is. */
 const DATA_WAIT_MS = 5_000
 
 function dataArrived(store: SharedStore): Promise<void> {
-  if (store.ready()) return Promise.resolve()
+  if (store.current()) return Promise.resolve()
   return new Promise((resolve) => {
     const done = () => {
       clearTimeout(timer)
       unsubscribe()
       resolve()
     }
-    const unsubscribe = store.subscribe(() => store.ready() && done())
+    const unsubscribe = store.subscribe(() => store.current() && done())
     const timer = setTimeout(done, DATA_WAIT_MS)
   })
 }
