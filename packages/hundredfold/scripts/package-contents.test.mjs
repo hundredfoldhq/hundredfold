@@ -42,7 +42,7 @@ test("the notices carry the fonts' OFL texts and the bundled UI libraries' licen
   assert.match(notices, /^- workbox-core@/m);
 });
 
-test("npm pack would publish the licence, notice and third-party notices", () => {
+test("npm pack would publish the licence, the notices and the starter teams", () => {
   const result = spawnSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts"], {
     cwd: packageRoot,
     encoding: "utf8",
@@ -54,6 +54,7 @@ test("npm pack would publish the licence, notice and third-party notices", () =>
   const [{ files }] = JSON.parse(result.stdout);
   const packed = new Set(files.map((entry) => entry.path));
   for (const file of [...LEGAL_FILES, "package.json"]) assert.ok(packed.has(file), `npm pack omits ${file}`);
+  for (const team of fs.readdirSync(path.join(packageRoot, "teams"))) assert.ok(packed.has(`teams/${team}/team.json`), `npm pack omits the starter team ${team}`);
 });
 
 test("a copyleft licence is not on the permissive list", () => {

@@ -1,0 +1,10 @@
+[
+  {
+    "id": "research-desk-weekly-watch",
+    "name": "Research desk: weekly watch",
+    "enabled": false,
+    "schedule": "0 9 * * 1",
+    "employee": "research-lead",
+    "prompt": "Look at the subjects under \"What the operator cares about\" in knowledge/research-desk.md. For each, say in one or two lines what is new in the past week and link the source. Leave out a subject with nothing new. If no subjects are listed, say so and stop."
+  }
+]

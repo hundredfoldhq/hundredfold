@@ -1,6 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import { LEGACY_PORTAL_NAME } from "../shared/brand.js";
+import { logger } from "../shared/logger.js";
+import type { HundredfoldConfig } from "../shared/types.js";
+import { installStarterTeam, UnknownStarterTeamError } from "../teams/starter-teams.js";
+import { syncSkillSymlinks } from "./watcher.js";
 
 /**
  * Onboarding gate policy.
@@ -72,5 +76,26 @@ export function personalizeOperatingManual(
   const agentsMdPath = path.join(home, "AGENTS.md");
   if (fs.existsSync(agentsMdPath) && !fs.lstatSync(agentsMdPath).isSymbolicLink()) {
     personalize(agentsMdPath);
+  }
+}
+
+/**
+ * Adds the starter team the wizard sent, if it sent one. Null when there is nothing to report; otherwise the answer to give
+ * instead of saving, so that a team that could not be added leaves the wizard open. `config` is the one about to be saved: the
+ * agents take the engine that was just chosen.
+ */
+export function addChosenTeam(team: unknown, home: string, config: HundredfoldConfig): { status: number; body: { error: string; code: string } } | null {
+  if (team === undefined || team === null) return null;
+  try {
+    const { added, skipped } = installStarterTeam(team as string, { home, config });
+    // The first chat opens straight after this, too soon for the file watcher.
+    syncSkillSymlinks();
+    logger.info(`Onboarding: starter team ${String(team)} added (${added.length} written, ${skipped.length} already there)`);
+    return null;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (error instanceof UnknownStarterTeamError) return { status: 400, body: { error: message, code: "UNKNOWN_TEAM" } };
+    logger.error(`Onboarding: could not add the starter team ${String(team)}: ${message}`);
+    return { status: 500, body: { error: `The team could not be added: ${message}`, code: "TEAM_NOT_ADDED" } };
   }
 }

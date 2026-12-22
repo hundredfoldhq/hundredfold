@@ -1,0 +1,18 @@
+{
+  "id": "software-team",
+  "name": "Software team",
+  "summary": "Builds and maintains software. Small jobs go to a lighter model, hard ones to a stronger one, and every change is reviewed before you see it.",
+  "agents": [
+    { "name": "principal-developer", "does": "Plans large or risky work and hands out the parts" },
+    { "name": "senior-developer", "does": "Takes most features and fixes" },
+    { "name": "junior-developer", "does": "Takes small jobs with exact instructions" },
+    { "name": "code-reviewer", "does": "Reviews the senior and junior developers' work" },
+    { "name": "principal-reviewer", "does": "Reviews the riskiest changes" },
+    { "name": "release-engineer", "does": "Prepares releases and checks what went out" }
+  ],
+  "tryFirst": [
+    "Tell the Principal Developer where your code is and ask for a short tour of it.",
+    "Give the Senior Developer a small bug you have been putting off, and ask for a review before it comes back to you.",
+    "Ask the Release Engineer to write release notes for what changed since your last release."
+  ]
+}

@@ -22,12 +22,17 @@ import { buildNewSessionParams } from "@/components/chat/new-chat-helpers"
 import { resolveTodoIdPrefix } from "@/lib/todo-id"
 import { PRODUCT_NAME } from "@/lib/brand"
 import { BrandMark } from "@/components/brand-mark"
+import { OnboardingTeamStep } from "@/components/onboarding-team-step"
+import { useOnboarding } from "@/hooks/use-onboarding"
 
 /**
  * Opens the first chat. It names the skill because nothing else starts the guided tour: the gateway stops
  * its own onboarding prompt as soon as this wizard is saved, so that no later chat gets the tour again.
  */
-const FIRST_MESSAGE = "Hi! I just finished setup. Use your onboarding skill to help me get started. 👋"
+function firstMessage(teams: string[]): string {
+  const withTeam = teams.length > 0 ? ` with the ${teams.join(" and the ")}` : ""
+  return `Hi! I just finished setup${withTeam}. Use your onboarding skill to help me get started. 👋`
+}
 
 interface EngineChoice {
   engine: string | undefined
@@ -141,7 +146,12 @@ export function OnboardingWizard({ forceOpen, initialVisible, onClose }: Onboard
   // How far the person's own pick goes; the rest follows the registry.
   const [picked, setPicked] = useState<"nothing" | "engine" | "model">("nothing")
 
-  const TOTAL_STEPS = 5
+  const { data: onboarding } = useOnboarding()
+  const starterTeams = onboarding?.starterTeams ?? []
+  const [chosenTeam, setChosenTeam] = useState<string | undefined>(undefined)
+  const seed = firstMessage(starterTeams.filter((team) => team.installed || team.id === chosenTeam).map((team) => team.name))
+
+  const TOTAL_STEPS = 6
   const todoPrefixPreview = resolveTodoIdPrefix(localCompany, localCompanyPrefix || undefined)
 
   // First-run detection — check server-side flag, not just localStorage
@@ -234,13 +244,13 @@ export function OnboardingWizard({ forceOpen, initialVisible, onClose }: Onboard
           engine: engineChoice.engine,
           model: engineChoice.model,
           effortLevel: engineChoice.effortLevel,
+          team: chosenTeam,
         })
         if (!forceOpen) {
           localStorage.setItem("hundredfold-onboarded", "true")
         }
         // Create the COO session, then show the branded loading bridge while
         // the chat route mounts (so there is never a blank screen).
-        const seed = FIRST_MESSAGE
         let launchSessionId: string | undefined
         try {
           const params = buildNewSessionParams({
@@ -279,8 +289,8 @@ export function OnboardingWizard({ forceOpen, initialVisible, onClose }: Onboard
           onClose?.()
           navigate("/")
         }
-      } catch {
-        setSubmitError("Couldn't save your setup. Check that the gateway is running, then try again.")
+      } catch (error) {
+        setSubmitError((error as { code?: string }).code === "TEAM_NOT_ADDED" ? (error as Error).message : "Couldn't save your setup. Check that the gateway is running, then try again.")
       } finally {
         setSubmitting(false)
       }
@@ -299,6 +309,8 @@ export function OnboardingWizard({ forceOpen, initialVisible, onClose }: Onboard
     setLanguage,
     navigate,
     engineChoice,
+    chosenTeam,
+    seed,
   ])
 
   const handleBack = useCallback(() => {
@@ -654,9 +666,12 @@ export function OnboardingWizard({ forceOpen, initialVisible, onClose }: Onboard
             </div>
           )}
 
-          {/* Step 4: Overview */}
-          {step === 4 && (
-            <div key="step-3" className="animate-fade-in">
+          {/* Step 4: Starter team */}
+          {step === 4 && <OnboardingTeamStep teams={starterTeams} chosen={chosenTeam} onChoose={setChosenTeam} />}
+
+          {/* Step 5: Overview */}
+          {step === 5 && (
+            <div key="step-5" className="animate-fade-in">
               <h2 className="text-[length:var(--text-title1)] font-[var(--weight-bold)] tracking-[var(--tracking-tight)] text-[var(--text-primary)] mb-[var(--space-1)]">
                 You&apos;re all set!
               </h2>

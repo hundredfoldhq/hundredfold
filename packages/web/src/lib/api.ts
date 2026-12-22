@@ -708,6 +708,16 @@ export interface ListFieldMatch {
 /** Todo list params that pass straight through as a same-named query param. */
 const TODO_LIST_PARAMS = ["status", "assignee", "humanAssignee", "department", "source", "needsAttentionFor", "since", "until", "q", "createdBy", "order", "offset", "parent", "descendantOf"] as const
 
+/** A ready-made team the setup wizard offers. `installed` when this home already has all of its agents. */
+export interface StarterTeam {
+  id: string
+  name: string
+  summary: string
+  agents: { name: string; displayName: string; emoji?: string; does: string }[]
+  tryFirst: string[]
+  installed: boolean
+}
+
 export const api = {
   listWorkspaces: () => get<WorkspaceInfo[]>('/api/instances'),
   createWorkspace: (input: { name: string }) => post<CreateWorkspaceResult>('/api/instances', input),
@@ -839,8 +849,8 @@ export const api = {
   getLogs: (n?: number) =>
     get<{ lines: string[] }>(`/api/logs${n ? `?n=${n}` : ""}`),
   getOnboarding: () =>
-    get<{ needed: boolean; onboarded: boolean; sessionsCount: number; hasEmployees: boolean; companyName: string | null; companyPrefix: string | null; todoPrefix: string | null; todoPrefixFrozen: boolean; portalName: string | null; operatorName: string | null; operatorEmoji: string | null }>("/api/onboarding"),
-  completeOnboarding: (data: { companyName?: string; companyPrefix?: string | null; portalName?: string; operatorName?: string; operatorEmoji?: string; language?: string; engine?: string; model?: string; effortLevel?: string }) =>
+    get<{ needed: boolean; onboarded: boolean; sessionsCount: number; hasEmployees: boolean; companyName: string | null; companyPrefix: string | null; todoPrefix: string | null; todoPrefixFrozen: boolean; portalName: string | null; operatorName: string | null; operatorEmoji: string | null; starterTeams?: StarterTeam[] }>("/api/onboarding"),
+  completeOnboarding: (data: { companyName?: string; companyPrefix?: string | null; portalName?: string; operatorName?: string; operatorEmoji?: string; language?: string; engine?: string; model?: string; effortLevel?: string; team?: string }) =>
     post<{ status: string; portal: { companyName?: string; companyPrefix?: string; portalName?: string; operatorName?: string; operatorEmoji?: string; language?: string } }>("/api/onboarding", data),
   ...createDictationApi({ authFetch }),
   ...createVoiceApi({ get, post }),
