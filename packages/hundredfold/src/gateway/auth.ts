@@ -280,14 +280,15 @@ export function authRequiredForRequest(method: string | undefined, pathname: str
   return false;
 }
 
+/**
+ * Sign-in is required unless config.yaml turns it off in writing: `authDisabled: true`, or `authRequired: false` on a
+ * loopback host. A missing or empty key means required, because a loopback gateway behind a proxy or tunnel is
+ * reachable from further than its host says.
+ */
 export function shouldRequireGatewayAuth(config: Pick<HundredfoldConfig, "gateway">): boolean {
-  const gateway = config.gateway as HundredfoldConfig["gateway"] & {
-    authRequired?: boolean;
-    authDisabled?: boolean;
-  };
+  const gateway = config.gateway;
   if (gateway.authDisabled === true) return false;
-  if (gateway.authRequired === true) return true;
-  return isNetworkHost(gateway.host);
+  return gateway.authRequired !== false || isNetworkHost(gateway.host);
 }
 
 export function validateGatewayExposure(config: Pick<HundredfoldConfig, "gateway">): { ok: true } | { ok: false; error: string } {
@@ -421,7 +422,7 @@ function pruneStaleAutomatedAuthSessions(
 }
 
 function inferAuthSessionName(req: Pick<IncomingMessage, "headers" | "socket">, kind: AuthSessionKind): string {
-  if (kind === "local") return "This Mac";
+  if (kind === "local") return "This computer";
   const ua = headerValue(req.headers, "user-agent") || "";
   if (/iphone|ipad/i.test(ua)) return "iPhone or iPad browser";
   if (/android/i.test(ua)) return "Android browser";

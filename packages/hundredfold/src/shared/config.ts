@@ -74,10 +74,11 @@ export function validateConfigShape(config: unknown, options: { tolerateDuplicat
       if (c.gateway.allowFileOpen !== undefined && typeof c.gateway.allowFileOpen !== "boolean") {
         problems.push(`gateway.allowFileOpen must be a boolean (got ${typeof c.gateway.allowFileOpen})`);
       }
-      if (c.gateway.authRequired !== undefined && typeof c.gateway.authRequired !== "boolean") {
+      // An empty value (`authRequired:`) reads as a missing key, which leaves sign-in on.
+      if (![undefined, null, "", true, false].includes(c.gateway.authRequired)) {
         problems.push(`gateway.authRequired must be a boolean (got ${typeof c.gateway.authRequired})`);
       }
-      if (c.gateway.authDisabled !== undefined && typeof c.gateway.authDisabled !== "boolean") {
+      if (![undefined, null, "", true, false].includes(c.gateway.authDisabled)) {
         problems.push(`gateway.authDisabled must be a boolean (got ${typeof c.gateway.authDisabled})`);
       }
       if (c.gateway.insecureAllowUnauthenticatedNetwork !== undefined && typeof c.gateway.insecureAllowUnauthenticatedNetwork !== "boolean") {

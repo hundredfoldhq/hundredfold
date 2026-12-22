@@ -65,6 +65,7 @@ import { installBoardHooks, stopBoardHooks } from "../board-hooks/index.js";
 import { HookRegistry } from "./hook-registry.js";
 import { writeGatewayInfo, readGatewayInfo, updateGatewayPtyPids, recordedByAnotherHome, gatewayBaseUrl } from "./gateway-info.js";
 import { authenticateGatewayRequest, authRequiredForRequest, ensureGatewayAuthToken, shouldRequireGatewayAuth, validateGatewayExposure, verifyGatewayAuth } from "./auth.js";
+import { dropSockets, logSignInState, signInTurnedOn } from "./sign-in-state.js";
 import { reconcileWorkItemsOnStartup, startWorkItemReconciler } from "../work-items/reconcile.js";
 import { registerLiveSessionQueue } from "../sessions/owed-turns.js";
 import { setTodoLiveEmitter, setTodoStatusChangeListener } from "../work-items/live-events.js";
@@ -549,7 +550,7 @@ export async function startGateway(
   }
 
   const gatewayAuthToken = ensureGatewayAuthToken(HUNDREDFOLD_HOME);
-  if (shouldRequireGatewayAuth(config)) logger.info("Gateway auth enabled for privileged API and WebSocket routes");
+  logSignInState(config);
 
   // Expose the auth token + base URL to spawned sessions. Every engine builds its
   // child PTY env by spreading `process.env`, so an in-session agent inherits these
@@ -850,6 +851,7 @@ export async function startGateway(
 
   // Mutable config reference for hot-reload
   let currentConfig = config;
+  let dropOpenSockets = (): void => {};
 
   const startTime = Date.now();
   const wsClients = new Set<import("ws").WebSocket>();
@@ -1046,6 +1048,7 @@ export async function startGateway(
       resetCreditsOnGroupChange(previousConfig, currentConfig);
       apiContext.config = currentConfig;
       accounts.onConfigReload(); // closes member sockets (4401) if auth is no longer required
+      if (signInTurnedOn(previousConfig, currentConfig)) dropOpenSockets();
       sessionManager.setConfig(currentConfig);
       applyLateralHopConfig(currentConfig);
       invalidateModelRegistry(); // rebuild the model/capability registry from the new config
@@ -1168,6 +1171,7 @@ export async function startGateway(
   // Board members' sockets: tied to their sessions, outside the general broadcast.
   const memberWss = new WebSocketServer({ noServer: true });
   const stopMemberSocketSweep = startMemberSocketSweep(accounts);
+  dropOpenSockets = () => dropSockets([wss, ptyWss, pluginEvents.wss, ...(voice ? [voice.wss] : [])]);
 
   // Protocol-level ping/pong sweep across both WS servers. Terminates half-open
   // (dead but readyState===OPEN) sockets; terminating a PTY socket fires its
