@@ -45,7 +45,8 @@ tried its task board in a container, with no AI model connected.*
 - **Your ChatGPT or Claude plan.** Hundredfold uses either through [Codex or Claude Code](engines.md). Hermes can use a ChatGPT plan
   [through Codex](https://hermesagent.com/docs/user-guide/features/codex-app-server-runtime), and a Claude plan with
   [a plugin its makers call experimental](https://github.com/NousResearch/hermes-agent/blob/v1.0.8/plugin-catalog/claude-subscription-directsdk.yaml).
-  Without the plugin, a Claude plan [pays only from extra credits you have bought](https://hermesagent.com/docs/integrations/providers).
+  Without the plugin it [needs Claude Max and extra credits you have bought](https://hermesagent.com/docs/integrations/providers), and
+  doesn't use the plan's allowance.
 - **Work on a schedule.** [Hundredfold](cron.md), [Hermes](https://hermesagent.com/docs/user-guide/features/cron)
 - **Hands-free voice**, with free speech models on your own machine if you like. [Hundredfold](voice.md), off by default and for the operator only.
   [Hermes](https://hermesagent.com/docs/user-guide/features/voice-mode)
@@ -53,8 +54,9 @@ tried its task board in a container, with no AI model connected.*
 ## What Hermes Agent has that Hundredfold does not
 
 - **An agent that learns.** Hermes keeps [a memory](https://hermesagent.com/docs/user-guide/features/memory) of you and your work, and
-  [writes and improves its own skills](https://hermesagent.com/docs/user-guide/features/skills). Hundredfold adds no AI of its own. There you write
-  [skills](skills.md) and can turn on [notes](notes.md) that you and your agents share. Each engine has whatever memory it comes with.
+  [writes and improves its own skills](https://hermesagent.com/docs/user-guide/features/skills). Hundredfold adds no AI of its own: you
+  write its [skills](skills.md), and can turn on [notes](notes.md) that you and your agents share. Each engine has whatever memory it comes
+  with.
 - **Many more chat apps.** Hermes also works with
   [Signal, email, SMS, Matrix, Microsoft Teams, iMessage and others](https://hermesagent.com/docs/user-guide/messaging). Hundredfold has
   four.
@@ -105,7 +107,7 @@ Install Hermes and choose a model in it, then pick **Hermes** as the engine for 
 Choose Hermes Agent on its own if any of these is true:
 
 - You want one assistant that gets to know you, more than a group of agents.
-- You want to pick any model, including one on your own machine, and don't use Claude Code or Codex.
+- You want to pick any model, including one on your own machine, without installing another agent tool.
 - You want your agent in Signal, email, Teams or another app that Hundredfold can't connect to.
 - You want commands to run in a sandbox, or to be checked before they run.
 - You want to install it with one command today, on Windows too, or have it hosted for you.

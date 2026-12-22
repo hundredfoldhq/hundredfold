@@ -74,8 +74,8 @@ Agents in both can run commands on your machine. Hundredfold has no sandbox for 
 ## What Hundredfold has that we did not find in OpenClaw
 
 - **An organisation, at any size.** Every agent has [a manager and a department](agents.md), and you see them on a map. OpenClaw has
-  [a ready-made team](https://docs.openclaw.ai/concepts/multi-agent#team-preset) of a coordinator and three specialists, who can't pass
-  work further down.
+  [a ready-made team](https://docs.openclaw.ai/concepts/multi-agent#team-preset) of a coordinator and three specialists, who can't pass work
+  further down. In a team of your own, you set [which agents each one may hand work to](https://docs.openclaw.ai/tools/subagents/thread-bound-sessions#param-agents-entries-subagents-allow-agents).
 - **Work at the centre.** [Todos](todos.md) have owners, sub-tasks, deadlines, sprints and comments that wake an agent, and an
   [hourly check](auto-dispatch.md) can start what is ready. OpenClaw's board is [Workboard](https://docs.openclaw.ai/plugins/workboard), a
   plugin that is off by default. Its docs call it intentionally small.

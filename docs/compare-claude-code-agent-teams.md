@@ -47,8 +47,9 @@ possible causes.
 - **Nothing to set up.** You describe the team in a sentence, in the terminal you already have open. Hundredfold is a separate program to
   [build and run](install.md).
 - **Teammates that pick up work themselves.** A teammate that finishes takes
-  [the next free task](https://code.claude.com/docs/en/agent-teams#assign-and-claim-tasks). In Hundredfold, somebody assigns each Todo, or
-  [Auto-Dispatch](auto-dispatch.md) starts it on its hourly check.
+  [the next free task](https://code.claude.com/docs/en/agent-teams#assign-and-claim-tasks). In Hundredfold agents don't pick for themselves.
+  You or another agent [start a Todo](todos.md#start-an-agent-on-it), or [Auto-Dispatch](auto-dispatch.md) does on its hourly check. If no
+  agent is named, one is chosen for it.
 - **Permission prompts.** Teammates' [questions about permission](https://code.claude.com/docs/en/agent-teams#permissions) come to the lead's session,
   where you answer them. Hundredfold's agents [run without prompts](security.md).
 - **Checks that can refuse.** [A hook](https://code.claude.com/docs/en/agent-teams#enforce-quality-gates-with-hooks) can stop a task from
@@ -65,15 +66,17 @@ possible causes.
   conversation that starts sessions in the cloud.
 - **More than one level.** A manager can hand work to agents who [hand it on again](delegation.md#work-goes-down-the-organisation). Teammates
   [can't start teammates of their own](https://code.claude.com/docs/en/agent-teams#limitations).
-- **A board you can open anywhere.** [Todos](todos.md) have a discussion, sub-tasks, deadlines and a review step, in a browser or on a phone. A
-  team's task list has [three states](https://code.claude.com/docs/en/agent-teams#assign-and-claim-tasks): pending, in progress and completed.
+- **A board in the browser.** [Todos](todos.md) have a discussion, sub-tasks, deadlines and a review step. Only the same machine can open
+  the board until you [set up access from elsewhere](behind-a-proxy.md), such as from your phone. A team's task list has
+  [three states](https://code.claude.com/docs/en/agent-teams#assign-and-claim-tasks): pending, in progress and completed.
 - **Other agent tools.** An agent can run on Codex, opencode or any other [engine](engines.md), beside agents on Claude.
 - **Another account, model or agent tool at a usage limit.** Once you set a [fallback chain](fallback-chains.md), a chat moves to another
   account, model or agent tool, and goes back after the reset. Chats that it starts for other agents wait for the reset instead, unless you
   [change that](session-fallback-mode.md). You can add several [accounts](accounts.md) for Claude and opencode only. Claude Code
   [waits for the reset and then carries on by itself](https://code.claude.com/docs/en/interactive-mode#wait-for-a-usage-limit-to-reset), if
   you signed in with a Claude plan and leave the session open. It doesn't start that wait by itself in a teammate's session, or when the
-  reset is over a day away.
+  reset is over a day away. Its [fallback models](https://code.claude.com/docs/en/model-config#fallback-model-chains) are for a model that
+  is overloaded or unavailable, not for a usage limit.
 - **A monthly spending limit for each agent.** An agent [stops starting new work](spending-caps.md) at its cap. Work with no known cost doesn't
   count towards it. Claude Code's [spending limits](https://code.claude.com/docs/en/costs) are for your account or
   your organisation.
@@ -85,8 +88,9 @@ possible causes.
 
 Claude Code is one of Hundredfold's [engines](engines.md#claude-code), so your agents can already be Claude Code sessions.
 
-Inside a Hundredfold chat, Claude's own helpers are [turned off by default](native-subagents.md), so that all the work shows up as chats and Todos you can
-follow. A setting turns them back on. We haven't tried agent teams inside a Hundredfold chat, so we can't say that they work there.
+Inside a Hundredfold chat, Claude's own helpers are [turned off by default](native-subagents.md), so that all the work shows up as chats
+and Todos you can follow. Agent teams need the same tool, so they can't start there either. A setting turns it back on, but we haven't tried
+agent teams with that setting changed.
 
 You can still use agent teams in your own terminal for a single job, next to Hundredfold. The two don't know about each other, but they share your
 Claude plan's limits.

@@ -74,8 +74,10 @@ Both also run agents without permission prompts and without a sandbox, so read [
 - **A monthly spending limit for each agent.** An agent [stops starting new work](spending-caps.md) at its cap. Work with no known cost doesn't
   count towards it. Multica [reports what each agent and issue cost](https://multica.ai/docs/analytics).
 - **A calendar that plans the work.** Hundredfold [fits Todos into your week](calendar.md) around your meetings, and warns you when a
-  deadline is at risk. It is off until you turn it on, and then runs an hourly job that uses your AI account. Multica's issues have start and due
-  dates, and [wakeups](https://multica.ai/docs/issue-wakeups) that bring an agent back to one at a set time.
+  deadline is at risk. It is off until you turn it on, and then runs an hourly job that uses your AI account. Multica's issues have start
+  and due dates, and [wakeups](https://multica.ai/docs/issue-wakeups) that bring an agent back to one at a set time. Its code lists
+  [Google Calendar](https://github.com/multica-ai/multica/blob/v0.17.1/server/internal/connectedapps/catalog.go#L47) among the apps an agent
+  can connect to, but we did not check whether that works on your own server.
 - **An organisation chart.** [Agents have managers](agents.md#decide-who-reports-to-whom) at every level. The nearest thing in Multica is a
   squad, which has one leader.
 - **The agent's own terminal.** You can open [Claude Code's or Codex's own screen](cli-terminal.md) in a chat and type into it. Multica's docs say

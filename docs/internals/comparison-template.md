@@ -130,7 +130,9 @@ Check each line against the page it names before you use it, and correct it here
 | Status | In beta, changes quickly | Stable, production ready | [Introduction](../introduction.md) |
 | Install | Built from source until the first release is on npm | One command | [Install](../install.md) |
 | Accounts | Several accounts for Claude and opencode | Several accounts for every engine | [Accounts](../accounts.md) |
-| Usage limits | A chat moves to the next account, model or agent tool in a list you set. There is no list until you set one | That it happens by itself from the start | [Fallback chains](../fallback-chains.md) |
+| Usage limits | A chat moves to the next account, model or agent tool in a list you set. There is no list until you set one. Chats that it starts for other agents wait for the reset instead, unless you change that | That it happens by itself from the start, or for every chat | [Fallback chains](../fallback-chains.md), [Fallback for one chat](../session-fallback-mode.md) |
+| Notes | Pages that you and your agents share. Off until you turn them on | That agents remember things by themselves | [Notes](../notes.md) |
+| Access | Only the same machine can connect until you set up a private network or a tunnel | That you can open it anywhere | [Security](../security.md) |
 | Spending | Monthly limits for each agent (set in a file), for each board member's own agents, and for each person's calendar runs. An agent's work with no known cost doesn't count towards its cap | A hard limit, or a budget for the company or a project | [Spending caps](../spending-caps.md) |
 | People | You can share a board, where collaborators add Todos and comment. Only the operator and co-operators start the company's agents, and a co-operator has the operator's full authority. A board member can have agents of their own if an owner allows it | That a team can run the agents together | [People](../people.md) |
 | Review | Finished work goes to you, or to the agent that owns the Todo above it | That an agent's manager reviews it, or that steps are enforced | [What needs you](../needs-you.md) |
