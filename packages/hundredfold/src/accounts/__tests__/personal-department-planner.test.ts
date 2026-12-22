@@ -83,6 +83,18 @@ describe("turning a calendar on", () => {
   });
 });
 
+describe("turning a calendar on again", () => {
+  it("keeps the choice of no agent, and makes none", async () => {
+    const file = fs.readFileSync(calendarFile("@operator"), "utf-8");
+    fs.writeFileSync(calendarFile("@operator"), file.replace("employee: planner", "employee: null"));
+    expect((await op("PATCH", SETTINGS, { enabled: false })).status).toBe(200);
+    const again = await op("PATCH", SETTINGS, { enabled: true });
+    expect([again.status, again.body.plannerMade, again.body.planner.employee]).toEqual([200, undefined, null]);
+    expect(rows()).toBe(1);
+    fs.writeFileSync(calendarFile("@operator"), file);
+  });
+});
+
 describe("another owner turning on their own calendar", () => {
   it("makes theirs, in their own department, and names it in their file", async () => {
     const reply = await sam("PATCH", SETTINGS, { enabled: true });

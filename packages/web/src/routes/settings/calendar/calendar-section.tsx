@@ -51,7 +51,7 @@ export function CalendarSettingsSection({ client, onSaveClient, savedKey, boards
   return (
     <>
       {actionError && <Note>{actionError}</Note>}
-      <YourCalendar enabled={settings.enabled} actions={actions} />
+      <YourCalendar enabled={settings.enabled} actions={actions} error={actionError} />
       <OperatorAccountSection asked={client !== undefined} />
       <ConnectionCard status={status} actions={actions} canSetUpClient={canSetUpClient} />
       {status.connected && (
