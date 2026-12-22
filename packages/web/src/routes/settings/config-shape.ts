@@ -17,11 +17,6 @@ export interface Config {
     archiveOnDone?: boolean
     rateLimitStrategy?: "wait" | "fallback" | null
     fallbackEngine?: string | null
-    staleChat?: {
-      enabled?: boolean
-      tokenThreshold?: number
-      staleAfterMinutes?: number
-    }
   }
   connectors?: {
     slack?: {

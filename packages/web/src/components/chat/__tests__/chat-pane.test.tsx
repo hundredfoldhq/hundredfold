@@ -5,9 +5,8 @@ import { ChatPane } from '../chat-pane'
 import { PaneTabsContext, type PaneTabsBinding } from '../pane-tabs-context'
 import { CHAT_SESSION_DND_MIME } from '@/routes/chat/chat-session-dnd'
 
-let featuresState = {
+const featuresState = {
   notesEnabled: false,
-  staleChat: { enabled: true, tokenThreshold: 300_000, staleAfterMinutes: 60 },
 }
 
 const apiMocks = vi.hoisted(() => ({
@@ -147,10 +146,6 @@ describe('ChatPane', () => {
   beforeEach(() => {
     detachState.parentDetached = null
     liveSessionState = { ...liveSessionDefaults }
-    featuresState = {
-      notesEnabled: false,
-      staleChat: { enabled: true, tokenThreshold: 300_000, staleAfterMinutes: 60 },
-    }
     apiMocks.updateSession.mockClear()
     apiMocks.sendMessage.mockReset()
     apiMocks.sendMessage.mockResolvedValue({})
