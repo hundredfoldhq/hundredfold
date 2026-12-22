@@ -199,6 +199,8 @@ export class ApiError extends Error {
   /** Operator-actionable guidance from the server, when the failure is one the
    *  operator can fix locally (e.g. a missing OS privilege). Shown verbatim. */
   readonly remedy?: string
+  /** The connector instance a refused config save is about. */
+  instanceId?: string
 
   constructor(status: number, message: string, code?: string, currentVersion?: number, remedy?: string) {
     super(message)
@@ -223,6 +225,7 @@ async function responseError(res: Response): Promise<ApiError> {
   let code: string | undefined
   let currentVersion: number | undefined
   let remedy: string | undefined
+  let instanceId: string | undefined
   try {
     const body = await res.json();
     if (body.error) message = String(body.error)
@@ -232,10 +235,11 @@ async function responseError(res: Response): Promise<ApiError> {
       currentVersion = body.currentVersion
     }
     if (typeof body.remedy === "string" && body.remedy.trim()) remedy = body.remedy.trim()
+    if (typeof body.instanceId === "string") instanceId = body.instanceId
   } catch {
     // Response wasn't JSON; status remains the typed UI-safe discriminator.
   }
-  return new ApiError(res.status, message, code, currentVersion, remedy)
+  return Object.assign(new ApiError(res.status, message, code, currentVersion, remedy), { instanceId })
 }
 
 export async function get<T>(path: string, init?: RequestInit): Promise<T> {

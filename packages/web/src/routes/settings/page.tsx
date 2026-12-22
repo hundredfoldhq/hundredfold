@@ -43,10 +43,13 @@ import { instanceLimits } from "./calendar/plan/instance-limits"
 import { PlanSettings } from "./calendar/plan/plan-settings"
 import { useConfigCommit } from "./use-config-commit"
 import { useWhatsAppStates, WhatsAppStatus } from "./whatsapp-state"
+import { DraftInput, EMPTY_ALLOW_LIST, ListInput } from "./draft-input"
+import { useInstanceIdentity } from "./use-instance-identity"
 import { TelegramUserIdsInput } from "./telegram-user-ids-input"
 import {
   FIELD_CLASS,
   FieldBlock,
+  FieldRefusal,
   FieldRow,
   Section,
   SettingsInput,
@@ -104,7 +107,9 @@ export default function SettingsPage() {
   const [configLoading, setConfigLoading] = useState(true)
   const [configError, setConfigError] = useState<string | null>(null)
   const [conflict, setConflict] = useState<{ message: string; remedy?: string } | null>(null)
-  const { saveState, commit, savePortal, adoptRevision } = useConfigCommit({
+  const identity = useInstanceIdentity()
+  const { saveState, commit, savePortal, adoptRevision, settle } = useConfigCommit({
+    outgoing: identity.outgoing,
     blocker: (next) => configSaveBlocker(next.engines, modelRegistry?.engines, loadedEnginesRef.current),
     onSaved: () => { refreshFallbackChains() },
     onConflict: setConflict,
@@ -144,9 +149,9 @@ export default function SettingsPage() {
       .getConfig()
       .then(({ config: loaded, revision }) => {
         const { portal: loadedPortal, ...document } = loaded as Config
-        configRef.current = document
+        configRef.current = identity.adopt(document)
         loadedEnginesRef.current = document.engines
-        setConfig(document)
+        setConfig(configRef.current)
         setPortal(loadedPortal ?? {})
         adoptRevision(revision)
         // Reloading is the way out of a conflict, so it is also what clears it.
@@ -187,6 +192,16 @@ export default function SettingsPage() {
       obj[path[path.length - 1]] = value
       return next
     })
+  }
+
+  /** A change from a field that may be handed over late: it finds its instance by key. */
+  function patchInstance(pageKey: number, patch: { id?: string; allowFrom?: string[] | number[] }) {
+    const instances = [...(configRef.current.connectors?.instances ?? [])]
+    const at = instances.findIndex((instance) => instance.pageKey === pageKey)
+    // Removed while the field was still being typed in.
+    if (at < 0) return
+    instances[at] = { ...instances[at]!, ...patch }
+    updateConfig(["connectors", "instances"], instances)
   }
 
   const claudeRegistryModels = modelRegistry?.engines?.claude?.models ?? []
@@ -677,17 +692,11 @@ export default function SettingsPage() {
                   />
                 </FieldRow>
                 <FieldRow label="Allowed Users">
-                  <SettingsInput
-                    value={Array.isArray(config.connectors?.slack?.allowFrom)
-                      ? config.connectors?.slack?.allowFrom?.join(", ")
-                      : config.connectors?.slack?.allowFrom ?? ""}
-                    onChange={(v) =>
-                      updateConfig(
-                        ["connectors", "slack", "allowFrom"],
-                        v.trim() ? v.split(",").map((entry) => entry.trim()).filter(Boolean) : undefined,
-                      )
-                    }
+                  <ListInput
+                    value={config.connectors?.slack?.allowFrom}
+                    onCommit={(v) => updateConfig(["connectors", "slack", "allowFrom"], v)}
                     placeholder="U123, U456"
+                    emptyNote={EMPTY_ALLOW_LIST.anyone}
                   />
                 </FieldRow>
                 <FieldRow label="Ignore Old Messages on Boot">
@@ -712,24 +721,18 @@ export default function SettingsPage() {
                   />
                 </FieldRow>
                 <FieldRow label="Allow From">
-                  <SettingsInput
-                    value={Array.isArray(config.connectors?.discord?.allowFrom)
-                      ? config.connectors?.discord?.allowFrom?.join(", ")
-                      : config.connectors?.discord?.allowFrom ?? ""}
-                    onChange={(v) =>
-                      updateConfig(
-                        ["connectors", "discord", "allowFrom"],
-                        v.trim() ? v.split(",").map((entry) => entry.trim()).filter(Boolean) : undefined,
-                      )
-                    }
+                  <ListInput
+                    value={config.connectors?.discord?.allowFrom}
+                    onCommit={(v) => updateConfig(["connectors", "discord", "allowFrom"], v)}
                     placeholder="User IDs, comma-separated (optional)"
+                    emptyNote={EMPTY_ALLOW_LIST.discord}
                   />
                 </FieldRow>
                 <FieldRow label="Guild ID">
                   <SettingsInput
                     value={config.connectors?.discord?.guildId ?? ""}
                     onChange={(v) =>
-                      updateConfig(["connectors", "discord", "guildId"], v.trim() || undefined)
+                      updateConfig(["connectors", "discord", "guildId"], v.trim() || null)
                     }
                     placeholder="Server/Guild ID (optional)"
                   />
@@ -738,7 +741,7 @@ export default function SettingsPage() {
                   <SettingsInput
                     value={config.connectors?.discord?.channelId ?? ""}
                     onChange={(v) =>
-                      updateConfig(["connectors", "discord", "channelId"], v.trim() || undefined)
+                      updateConfig(["connectors", "discord", "channelId"], v.trim() || null)
                     }
                     placeholder="Restrict to this channel (right-click → Copy Channel ID)"
                   />
@@ -757,17 +760,9 @@ export default function SettingsPage() {
                   />
                 </FieldRow>
                 <FieldRow label="Allow From (User IDs)">
-                  <SettingsInput
-                    value={Array.isArray(config.connectors?.telegram?.allowFrom)
-                      ? config.connectors?.telegram?.allowFrom?.join(", ")
-                      : ""}
-                    onChange={(v) =>
-                      updateConfig(
-                        ["connectors", "telegram", "allowFrom"],
-                        v.trim() ? v.split(",").map((entry) => Number(entry.trim())).filter((n) => !isNaN(n)) : undefined,
-                      )
-                    }
-                    placeholder="Telegram user IDs, comma-separated (optional)"
+                  <TelegramUserIdsInput
+                    value={config.connectors?.telegram?.allowFrom}
+                    onCommit={(ids) => updateConfig(["connectors", "telegram", "allowFrom"], ids)}
                   />
                 </FieldRow>
                 <FieldRow label="Ignore Old Messages on Boot">
@@ -789,23 +784,17 @@ export default function SettingsPage() {
                   <SettingsInput
                     value={config.connectors?.whatsapp?.authDir ?? ""}
                     onChange={(v) =>
-                      updateConfig(["connectors", "whatsapp", "authDir"], v.trim() || undefined)
+                      updateConfig(["connectors", "whatsapp", "authDir"], v.trim() || null)
                     }
                     placeholder="Default: ~/.hundredfold/.whatsapp-auth"
                   />
                 </FieldRow>
                 <FieldRow label="Allow From">
-                  <SettingsInput
-                    value={Array.isArray(config.connectors?.whatsapp?.allowFrom)
-                      ? config.connectors?.whatsapp?.allowFrom?.join(", ")
-                      : ""}
-                    onChange={(v) =>
-                      updateConfig(
-                        ["connectors", "whatsapp", "allowFrom"],
-                        v.trim() ? v.split(",").map((entry) => entry.trim()).filter(Boolean) : undefined,
-                      )
-                    }
+                  <ListInput
+                    value={config.connectors?.whatsapp?.allowFrom}
+                    onCommit={(v) => updateConfig(["connectors", "whatsapp", "allowFrom"], v)}
                     placeholder="447700900000@s.whatsapp.net, ... (optional)"
+                    emptyNote={EMPTY_ALLOW_LIST.selfOnly}
                   />
                 </FieldRow>
 
@@ -819,6 +808,9 @@ export default function SettingsPage() {
                       variant="ghost"
                       size="xs"
                       onClick={async () => {
+                        // The gateway reloads from config.yaml, so the field being typed in and any waiting write go first.
+                        ;(document.activeElement as HTMLElement | null)?.blur()
+                        if (!(await settle())) return alert("Not reloaded: the last change was not saved")
                         try {
                           const result = await api.reloadConnectors()
                           const parts: string[] = []
@@ -839,8 +831,9 @@ export default function SettingsPage() {
                       size="xs"
                       onClick={() => {
                         const instances = [...(config.connectors?.instances || [])]
-                        const id = `discord-${instances.length + 1}`
-                        instances.push({ id, type: "discord" })
+                        let number = instances.length + 1
+                        while (instances.some((instance) => instance.id === `discord-${number}`)) number++
+                        instances.push({ id: `discord-${number}`, type: "discord", pageKey: identity.newKey() })
                         updateConfig(["connectors", "instances"], instances)
                       }}
                     >
@@ -855,9 +848,11 @@ export default function SettingsPage() {
                 <WellHint>
                   Add multiple connector instances of the same type, each bound to a specific agent.
                 </WellHint>
-                {(config.connectors?.instances || []).map((instance: any, idx: number) => (
+                {(config.connectors?.instances || []).map((instance: any, idx: number) => {
+                  const instanceKey = instance.pageKey as number
+                  return (
                   <div
-                    key={instance.id || idx}
+                    key={instanceKey}
                     className="border-t border-[var(--separator)]"
                   >
                     <div className="flex min-h-[44px] items-center justify-between pt-[var(--space-2)]">
@@ -870,25 +865,25 @@ export default function SettingsPage() {
                         aria-label={`Remove ${instance.id || `instance ${idx + 1}`}`}
                         className="text-[var(--danger-soft-foreground)]"
                         onClick={() => {
-                          const instances = [...(config.connectors?.instances || [])]
+                          const instances = [...(configRef.current.connectors?.instances || [])]
                           instances.splice(idx, 1)
-                          updateConfig(["connectors", "instances"], instances.length > 0 ? instances : undefined)
+                          // An empty list, not no key: a key left out keeps the stored list.
+                          updateConfig(["connectors", "instances"], instances)
                         }}
                       >
                         <Trash2 size={14} />
                       </Button>
                     </div>
                     <FieldRow label="Instance ID">
-                      <SettingsInput
+                      <DraftInput
                         value={instance.id ?? ""}
-                        onChange={(v) => {
-                          const instances = [...(config.connectors?.instances || [])]
-                          instances[idx] = { ...instances[idx], id: v }
-                          updateConfig(["connectors", "instances"], instances)
-                        }}
+                        onCommit={(v) => patchInstance(instanceKey, { id: v })}
                         placeholder="e.g. discord-vox"
                       />
                     </FieldRow>
+                    {saveState.phase === "failed" && saveState.instanceId !== undefined && saveState.instanceId === instance.id && (
+                      <FieldRefusal>{saveState.message}</FieldRefusal>
+                    )}
                     <FieldRow label="Type">
                       <SettingsSelect
                         ariaLabel={`${instance.id || `Instance ${idx + 1}`} type`}
@@ -912,7 +907,7 @@ export default function SettingsPage() {
                         value={instance.employee ?? ""}
                         onChange={(v) => {
                           const instances = [...(config.connectors?.instances || [])]
-                          instances[idx] = { ...instances[idx], employee: v || undefined }
+                          instances[idx] = { ...instances[idx], employee: v || null }
                           updateConfig(["connectors", "instances"], instances)
                         }}
                         options={[
@@ -941,7 +936,7 @@ export default function SettingsPage() {
                             value={instance.guildId ?? ""}
                             onChange={(v) => {
                               const instances = [...(config.connectors?.instances || [])]
-                              instances[idx] = { ...instances[idx], guildId: v.trim() || undefined }
+                              instances[idx] = { ...instances[idx], guildId: v.trim() || null }
                               updateConfig(["connectors", "instances"], instances)
                             }}
                             placeholder="Server/Guild ID"
@@ -952,21 +947,18 @@ export default function SettingsPage() {
                             value={instance.channelId ?? ""}
                             onChange={(v) => {
                               const instances = [...(config.connectors?.instances || [])]
-                              instances[idx] = { ...instances[idx], channelId: v.trim() || undefined }
+                              instances[idx] = { ...instances[idx], channelId: v.trim() || null }
                               updateConfig(["connectors", "instances"], instances)
                             }}
                             placeholder="Restrict to channel (optional)"
                           />
                         </FieldRow>
                         <FieldRow label="Allow From">
-                          <SettingsInput
-                            value={Array.isArray(instance.allowFrom) ? instance.allowFrom.join(", ") : instance.allowFrom ?? ""}
-                            onChange={(v) => {
-                              const instances = [...(config.connectors?.instances || [])]
-                              instances[idx] = { ...instances[idx], allowFrom: v.trim() ? v.split(",").map((s: string) => s.trim()).filter(Boolean) : undefined }
-                              updateConfig(["connectors", "instances"], instances)
-                            }}
+                          <ListInput
+                            value={instance.allowFrom}
+                            onCommit={(v) => patchInstance(instanceKey, { allowFrom: v })}
                             placeholder="User IDs, comma-separated (optional)"
+                            emptyNote={EMPTY_ALLOW_LIST.discord}
                           />
                         </FieldRow>
                       </>
@@ -997,6 +989,14 @@ export default function SettingsPage() {
                             placeholder="xoxb-..."
                           />
                         </FieldRow>
+                        <FieldRow label="Allowed Users">
+                          <ListInput
+                            value={instance.allowFrom}
+                            onCommit={(v) => patchInstance(instanceKey, { allowFrom: v })}
+                            placeholder="U123, U456"
+                            emptyNote={EMPTY_ALLOW_LIST.anyone}
+                          />
+                        </FieldRow>
                       </>
                     )}
                     {instance.type === "telegram" && (
@@ -1015,12 +1015,8 @@ export default function SettingsPage() {
                         </FieldRow>
                         <FieldRow label="Allow From (User IDs)">
                           <TelegramUserIdsInput
-                            value={instance.allowFrom}
-                            onChange={(ids) => {
-                              const instances = [...(config.connectors?.instances || [])]
-                              instances[idx] = { ...instances[idx], allowFrom: ids }
-                              updateConfig(["connectors", "instances"], instances)
-                            }}
+                            value={instance.allowFrom as number[] | undefined}
+                            onCommit={(ids) => patchInstance(instanceKey, { allowFrom: ids })}
                           />
                         </FieldRow>
                       </>
@@ -1032,28 +1028,26 @@ export default function SettingsPage() {
                             value={instance.authDir ?? ""}
                             onChange={(v) => {
                               const instances = [...(config.connectors?.instances || [])]
-                              instances[idx] = { ...instances[idx], authDir: v.trim() || undefined }
+                              instances[idx] = { ...instances[idx], authDir: v.trim() || null }
                               updateConfig(["connectors", "instances"], instances)
                             }}
                             placeholder="Default: ~/.hundredfold/.whatsapp-auth"
                           />
                         </FieldRow>
                         <FieldRow label="Allow From">
-                          <SettingsInput
-                            value={Array.isArray(instance.allowFrom) ? instance.allowFrom.join(", ") : ""}
-                            onChange={(v) => {
-                              const instances = [...(config.connectors?.instances || [])]
-                              instances[idx] = { ...instances[idx], allowFrom: v.trim() ? v.split(",").map((s: string) => s.trim()).filter(Boolean) : undefined }
-                              updateConfig(["connectors", "instances"], instances)
-                            }}
+                          <ListInput
+                            value={instance.allowFrom}
+                            onCommit={(v) => patchInstance(instanceKey, { allowFrom: v })}
                             placeholder="Phone JIDs, comma-separated"
+                            emptyNote={EMPTY_ALLOW_LIST.selfOnly}
                           />
                         </FieldRow>
                         {instance.id && <WhatsAppStatus id={instance.id} state={whatsAppStates[instance.id]} />}
                       </>
                     )}
                   </div>
-                ))}
+                  )
+                })}
 
                 <WellSubheading>Web UI</WellSubheading>
                 <WellHint>

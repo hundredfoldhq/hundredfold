@@ -7,6 +7,8 @@
  * recognises that same sentinel coming back and keeps what is already on disk —
  * split them apart and a PUT writes "***" into config.yaml as a literal token.
  */
+import { isDeepStrictEqual } from "node:util";
+
 const REDACTED_SECRET = "***";
 
 export function isSensitiveConfigKey(key: string): boolean {
@@ -70,20 +72,178 @@ function isMapping(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
+/** A save this merge will not write, because an entry could be given a secret that is not its own. */
+export class ConfigRefusal extends Error {
+  constructor(
+    readonly code: "CONFIG_SECRET_UNPAIRED" | "CONFIG_DUPLICATE_ID",
+    message: string,
+    readonly instanceId?: string,
+  ) {
+    super(message);
+  }
+}
+
+/** Whether a sentinel still stands where a secret belongs, at any depth. */
+function holdsMask(value: unknown): boolean {
+  if (Array.isArray(value)) return value.some(holdsMask);
+  if (!isMapping(value)) return false;
+  return Object.entries(value).some(([key, child]) => (isSensitiveConfigKey(key) && child === REDACTED_SECRET) || holdsMask(child));
+}
+
+/** The secrets of `stored` that the sentinels in `item` stand for, or null if it lacks any of them. */
+function maskedSecretsFrom(stored: Record<string, unknown>, item: Record<string, unknown>): Record<string, unknown> | null {
+  const secrets: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(item)) {
+    if (isSensitiveConfigKey(key) && value === REDACTED_SECRET) {
+      if (stored[key] === undefined) return null;
+      secrets[key] = stored[key];
+    } else if (holdsMask(value)) {
+      const from = stored[key];
+      const nested = isMapping(value) && isMapping(from) ? maskedSecretsFrom(from, value) : null;
+      if (!nested) return null;
+      secrets[key] = nested;
+    }
+  }
+  return secrets;
+}
+
 /**
- * A list replaces what is on disk, except that an item carrying an `id` that matches
- * a stored one is merged into it — that is what lets a connector instance keep the
- * token the UI only ever saw as a sentinel. An item with no `id` (a fallback link) is
- * written as sent: matching `undefined` to `undefined` would merge it into the first
- * stored mapping and write something else than what was sent.
+ * One list entry as sent. `storedId` is for the request only and is never written:
+ * the id the caller read this entry under, or null for one it has just added.
+ * A caller that does not send it is taken to mean the entry's own `id`.
+ */
+function readEntry(sent: unknown) {
+  if (!isMapping(sent)) return { value: sent, claim: undefined, said: false };
+  const { storedId, ...value } = sent;
+  const said = storedId !== undefined;
+  return { value, claim: said ? storedId : value.id, said };
+}
+
+type Entry = ReturnType<typeof readEntry>;
+
+/** The stored entries a list may be merged with, and what in it has to be paired by deduction. */
+interface Pairing {
+  stored: Record<string, unknown>[];
+  /** Stored entries that no sent one claims. */
+  unclaimed: Record<string, unknown>[];
+  /** Sent entries that hold a sentinel and claim nothing stored. */
+  orphans: Entry[];
+}
+
+function pairingOf(entries: Entry[], target: unknown): Pairing {
+  const stored = Array.isArray(target) ? target.filter(isMapping) : [];
+  const claims = new Set<unknown>(entries.map((entry) => entry.claim).filter((claim) => claim !== undefined && claim !== null));
+  const claimed = (id: unknown) => id !== undefined && stored.some((other) => other.id === id);
+  return {
+    stored,
+    unclaimed: stored.filter((entry) => !claims.has(entry.id)),
+    orphans: entries.filter((entry) => holdsMask(entry.value) && !claimed(entry.claim)),
+  };
+}
+
+function refusal(item: Record<string, unknown>, why: string): ConfigRefusal {
+  const id = typeof item.id === "string" ? item.id : undefined;
+  return new ConfigRefusal("CONFIG_SECRET_UNPAIRED", `Nothing was saved: ${why}`, id);
+}
+
+function unpaired(item: Record<string, unknown>): ConfigRefusal {
+  const whose = typeof item.id === "string" && item.id ? `"${item.id}"` : "an entry with no id";
+  return refusal(item, `it is not certain which stored secret belongs to ${whose}. Enter its token again.`);
+}
+
+/** The entry as its caller read it: under the id it claims. */
+function asRead(entry: Entry): unknown {
+  return typeof entry.claim === "string" && isMapping(entry.value) ? { ...entry.value, id: entry.claim } : entry.value;
+}
+
+/**
+ * Entries that share an id, or have none, cannot be told apart by it. They are paired
+ * with the stored ones of that id by position, and only as a whole: as many sent as
+ * stored, each still exactly as the one in its place was served. Judged one at a time,
+ * an edit that made one look like another would take the other's secret. Short of that,
+ * an entry is given only a secret that every one of them holds.
+ */
+function mergeAlike(entry: Entry, item: Record<string, unknown>, stored: Record<string, unknown>[], sent: Entry[]): unknown {
+  const untouched = sent.length === stored.length
+    && sent.every((other, at) => isDeepStrictEqual(asRead(other), sanitizeConfigForApi(stored[at])));
+  if (untouched) return deepMerge(stored[sent.indexOf(entry)]!, item);
+  if (!holdsMask(item)) return item.id === undefined ? item : deepMerge({}, item);
+  const [secrets, ...others] = stored.map((candidate) => maskedSecretsFrom(candidate, item));
+  if (secrets && others.every((other) => isDeepStrictEqual(other, secrets))) return deepMerge(secrets, item);
+  const which = item.id === undefined ? "entries with no id" : `two entries called "${String(entry.claim)}"`;
+  throw refusal(item, `there are ${which} holding different secrets, so it is not certain which is which. Remove them and add them again.`);
+}
+
+/** Whether nothing names this entry: it has no id, and was not stored under one. */
+function isNameless(entry: Entry): boolean {
+  return isMapping(entry.value) && entry.value.id === undefined && (entry.claim === undefined || entry.claim === null);
+}
+
+/**
+ * What an entry that claims nothing stored may still be merged over, when it holds a
+ * sentinel. Only a certain pairing counts: the one such entry there is against the one
+ * unclaimed stored entry of its type, from a caller that did not say which it was.
+ * Anything else would be a guess at whose secret it is.
+ */
+function certainSource(entry: Entry, item: Record<string, unknown>, { unclaimed, orphans }: Pairing): Record<string, unknown> | null {
+  if (entry.said || orphans.length !== 1 || unclaimed.length !== 1 || unclaimed[0]!.type !== item.type) return null;
+  return maskedSecretsFrom(unclaimed[0]!, item);
+}
+
+function mergeEntry(entry: Entry, pairing: Pairing, entries: Entry[]): unknown {
+  const item = entry.value;
+  if (!isMapping(item)) return item;
+  if (isNameless(entry)) return mergeAlike(entry, item, pairing.stored.filter((other) => other.id === undefined), entries.filter(isNameless));
+  const matches = entry.claim === undefined || entry.claim === null ? [] : pairing.stored.filter((other) => other.id === entry.claim);
+  if (matches.length === 1) return deepMerge(matches[0]!, item);
+  if (matches.length > 1) return mergeAlike(entry, item, matches, entries.filter((other) => other.claim === entry.claim));
+  if (!holdsMask(item)) return item.id === undefined ? item : deepMerge({}, item);
+  const source = certainSource(entry, item, pairing);
+  if (!source) throw unpaired(item);
+  return deepMerge(source, item);
+}
+
+/**
+ * A list replaces what is on disk, except that an entry paired with a stored one is
+ * merged into it — that is what lets a connector instance keep the token the UI only
+ * ever saw as a sentinel. The sentinel itself is never written: an entry whose secret
+ * cannot be told for certain refuses the whole save.
  */
 function mergeArrayItems(source: unknown[], target: unknown): unknown[] {
-  if (!Array.isArray(target)) return source;
-  return source.map((item) => {
-    if (!isMapping(item) || item.id === undefined) return item;
-    const match = target.find((t) => t && typeof t === "object" && (t as Record<string, unknown>).id === item.id);
-    return match ? deepMerge(match as Record<string, unknown>, item) : item;
-  });
+  const entries = source.map(readEntry);
+  const pairing = pairingOf(entries, target);
+  return entries.map((entry) => mergeEntry(entry, pairing, entries));
+}
+
+function connectorInstances(document: Record<string, unknown>): Record<string, unknown>[] {
+  const connectors = document.connectors;
+  return isMapping(connectors) && Array.isArray(connectors.instances) ? connectors.instances.filter(isMapping) : [];
+}
+
+/**
+ * Two connectors must not come to share an id. A pair the file already holds is left
+ * alone, so that it does not block every other save: only a list with more of an id
+ * than the file has, or one that moved an entry onto it, is refused.
+ */
+function refuseNewDuplicateIds(existing: Record<string, unknown>, update: Record<string, unknown>): void {
+  const stored = connectorInstances(existing);
+  const sent = connectorInstances(update);
+  for (const { id } of sent) {
+    const sharing = sent.filter((instance) => instance.id === id);
+    if (id === undefined || sharing.length < 2) continue;
+    const grew = sharing.length > stored.filter((instance) => instance.id === id).length;
+    const moved = sharing.some((instance) => instance.storedId !== undefined && instance.storedId !== id);
+    if (grew || moved) {
+      const name = String(id);
+      throw new ConfigRefusal("CONFIG_DUPLICATE_ID", `Nothing was saved: two connector instances are called "${name}". Give each its own Instance ID.`, name);
+    }
+  }
+}
+
+/** The file as a PUT of `update` would leave it. Throws `ConfigRefusal`. */
+export function mergeConfigUpdate(existing: Record<string, unknown>, update: Record<string, unknown>): Record<string, unknown> {
+  refuseNewDuplicateIds(existing, update);
+  return deepMerge(existing, update);
 }
 
 /**
@@ -108,7 +268,8 @@ export function deepMerge(target: Record<string, unknown>, source: Record<string
     if (sv === null) delete result[key];
     else if (REPLACED_NOT_MERGED_KEYS.has(key)) result[key] = sv;
     else if (Array.isArray(sv)) result[key] = mergeArrayItems(sv, tv);
-    else if (isMapping(sv) && isMapping(tv)) result[key] = deepMerge(tv, sv);
+    // A mapping the file does not have yet is merged over nothing, so no sentinel reaches it either.
+    else if (isMapping(sv)) result[key] = deepMerge(isMapping(tv) ? tv : {}, sv);
     else result[key] = sv;
   }
   return result;

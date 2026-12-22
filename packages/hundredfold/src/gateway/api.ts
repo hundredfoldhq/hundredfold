@@ -118,7 +118,7 @@ import { claudeProfileForSession, findTranscriptOfSession } from "./session-clau
 import { parseProfileField, patchSessionTarget } from "./session-target-patch.js";
 import { cleanUpDeletedSession } from "./session-cleanup.js";
 import { ptySnapshotStore } from "../engines/pty-snapshot.js";
-import { configDocumentForApi, deepMerge } from "./config-payload.js";
+import { ConfigRefusal, configDocumentForApi, mergeConfigUpdate } from "./config-payload.js";
 export { isSensitiveConfigKey, sanitizeConfigForApi } from "./config-payload.js";
 import {
   CONFIG_UNLOADABLE_BODY,
@@ -5358,7 +5358,13 @@ export async function handleApiRequest(
         // ENOENT is the one honest "start fresh": any other failure means rewriting a file we could not read.
         if ((err as NodeJS.ErrnoException).code !== "ENOENT") return serverError(res, unreadable);
       }
-      const merged = deepMerge(existing, body);
+      let merged: Record<string, unknown>;
+      try {
+        merged = mergeConfigUpdate(existing, body);
+      } catch (err) {
+        if (!(err instanceof ConfigRefusal)) throw err;
+        return json(res, { error: err.message, code: err.code, instanceId: err.instanceId }, 400);
+      }
       // A value the shape validator would reject must not reach the file: loadConfig() then throws and the gateway cannot restart.
       const problems = validateConfigShape(merged, { tolerateDuplicates: unchangedDuplicates(existing) });
       if (problems.length > 0) return badRequest(res, `Invalid config: ${problems.join("; ")}`);
