@@ -238,6 +238,8 @@ describe("a first turn that ended before Claude Code was heard", () => {
       await t.takePrompt({ lost: true });
       await t.hook({ hook_event_name: "PreToolUse", tool_name: "Bash" });
       t.end("stop");
+      // As the stop route does: the row is no longer running, so the turn's own settle files nothing.
+      reg.updateSession(t.sessionId, { status: "interrupted", attemptOutcome: "interrupted", lastError: STOPPED });
     });
     await c.send("one");
     await c.send("two");
@@ -290,6 +292,17 @@ describe("a chat whose conversation is really gone", () => {
     c.forget();
     await c.send("two");
     expect(c.calls.map((call) => call.resume)).toEqual([undefined, "conversation-1", undefined]);
+    expect(c.notices).toHaveLength(1);
+  });
+
+  it("says so when a later turn was heard, though the first was not", async () => {
+    initDb().exec("DELETE FROM messages; DELETE FROM queue_items; DELETE FROM sessions;");
+    const c = await chat(cutOff("prompted", "message"));
+    await c.send("one");
+    await c.send("two"); // answered
+    initDb().exec("DELETE FROM messages WHERE role = 'assistant'"); // no row left to say so
+    c.forget();
+    await c.send("three");
     expect(c.notices).toHaveLength(1);
   });
 });
