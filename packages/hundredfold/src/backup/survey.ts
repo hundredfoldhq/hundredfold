@@ -128,6 +128,10 @@ function addSessions(surveyor: Surveyor): void {
   for (const session of surveyor.list("sessions") ?? []) {
     if (SESSION_FILES.test(session.name)) continue;
     const folder = below("sessions", session.name);
+    if (session.error) {
+      surveyor.found.gaps.push(gapAt(folder, reasonOf(session.error)));
+      continue;
+    }
     if (!session.isFolder) {
       surveyor.found.unlisted.push(shown(folder));
       continue;

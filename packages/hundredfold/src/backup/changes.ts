@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { below, errorCode, listFolder, onDisk, shown, type HeldPath } from "./names.js";
-import { recordOther, REPLACED_FOLDER, workName } from "./work-folders.js";
+import { RECORDS, recordOther, REPLACED_FOLDER, workName } from "./work-folders.js";
 
 const lstat = (target: Buffer): fs.Stats | undefined => fs.lstatSync(target, { throwIfNoEntry: false });
 const isOtherDisk = (error: unknown): boolean => errorCode(error) === "EXDEV";
@@ -62,8 +62,9 @@ export class Changes {
   #workIn(folder: HeldPath): Buffer {
     const existing = this.#works.get(folder);
     if (existing) return existing;
-    const made = onDisk(this.#home, below(folder, workName()));
-    recordOther(this.#workIn(""), made);
+    const name = below(folder, workName());
+    const made = onDisk(this.#home, name);
+    recordOther(this.#workIn(""), name);
     fs.mkdirSync(made, { mode: 0o700 });
     this.#works.set(folder, made);
     return made;
@@ -166,6 +167,8 @@ function removeWork(work: Buffer): void {
   const locked = (mode & 0o200) === 0;
   if (locked) fs.chmodSync(parent, mode | 0o700);
   try {
+    // Cut off partway, what is left still says whose it is.
+    for (const { name } of listFolder(work)) if (!RECORDS.has(name)) fs.rmSync(onDisk(work, name), { recursive: true, force: true });
     fs.rmSync(work, { recursive: true, force: true });
   } finally {
     if (locked) fs.chmodSync(parent, mode);
@@ -174,7 +177,8 @@ function removeWork(work: Buffer): void {
 
 /** Deletes folders of working files. Returns the ones that could not be, which never changes how the restore went. */
 export function dispose(works: readonly Buffer[]): string[] {
-  for (const work of works) {
+  // The home's own comes first, and names the others: it goes last.
+  for (const work of [...works].reverse()) {
     try {
       removeWork(work);
     } catch { /* named below */ }

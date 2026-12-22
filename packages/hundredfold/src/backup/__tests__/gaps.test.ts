@@ -196,8 +196,24 @@ describe("a database SQLite will not copy", () => {
 
     const report = await snapshot(home);
 
-    expect(report.couldNotSave).toEqual([{ path: "app-data/tracker/store.db", reason: "permission denied" }]);
+    expect(report.couldNotSave).toEqual([
+      { path: "app-data/tracker/store.db", reason: "permission denied" },
+      { path: "app-data/tracker/store.db-wal", reason: "it goes with app-data/tracker/store.db, which could not be saved" },
+    ]);
     expect(fs.readdirSync(path.join(await restoredFrom(report.path), "app-data/tracker"))).toEqual([]);
+  });
+
+  // Both go unsaved, so both have to be known to a restore: moving one aside must not cost the other.
+  it.skipIf(!modesBind).each(["-journal", "-shm"])("does not let a restore delete a %s file that was left out with it", async (suffix) => {
+    const home = makeHome(root, "alpha");
+    writeFiles(home, { "knowledge/notes": "x", [`knowledge/notes${suffix}`]: "a diary\n" });
+    fs.chmodSync(path.join(home, "knowledge/notes"), 0o000);
+    const { path: taken } = await snapshot(home);
+    fs.renameSync(path.join(home, "knowledge/notes"), path.join(root, "aside"));
+
+    await expect(restoreSnapshot({ snapshot: taken, home, force: true })).rejects.toThrow(`would delete knowledge/notes${suffix} in`);
+
+    expect(fs.readFileSync(path.join(home, `knowledge/notes${suffix}`), "utf8")).toBe("a diary\n");
   });
 
   it("is left out, with what is beside it, and named when something holds it", async () => {
@@ -212,7 +228,8 @@ describe("a database SQLite will not copy", () => {
       const { databases } = surveyHome(home);
       const { gaps, saved } = await copyDatabases(home, databases, path.join(root, "staging"), 0);
 
-      expect(gaps).toEqual([{ path: "app-data/browser/history.db", reason: expect.stringMatching(/locked/) as string }]);
+      expect(gaps.map((gap) => gap.path)).toEqual(["app-data/browser/history.db", "app-data/browser/history.db-wal"]);
+      expect(gaps[0]!.reason).toMatch(/locked/);
       expect(saved).toEqual([]);
       expect(databases.flatMap(({ entry, sidecars }) => [entry, ...sidecars]).map((entry) => [entry.path, entry.leftOut])).toEqual([
         ["app-data/browser/history.db", true], ["app-data/browser/history.db-wal", true],
@@ -223,9 +240,27 @@ describe("a database SQLite will not copy", () => {
   });
 });
 
-const REWRITE_IN_PLACE = `
-  const at = fs.openSync(file, "r+"); const size = fs.fstatSync(at).size; let turn = 0;
-  setInterval(() => { turn += 1; for (let to = 0; to < size; to += size / 8) fs.writeSync(at, String(turn).padStart(12, "0"), to); }, 1)`;
+/** Rewrites the start of `file` after every piece of it that is read, so however slow the host is it never holds still. */
+function rewriteAsRead(file: string): void {
+  const { openSync, readSync } = fs;
+  let watched: number | undefined;
+  let turn = 0;
+  vi.spyOn(fs, "openSync").mockImplementation((...args) => {
+    const descriptor = openSync(...args);
+    if (args[0].toString() === file && args[1] !== "r") watched = descriptor;
+    return descriptor;
+  });
+  vi.spyOn(fs, "readSync").mockImplementation(((...args: Parameters<typeof fs.readSync>) => {
+    const read = readSync(...args);
+    if (args[0] !== watched) return read;
+    turn += 1;
+    const writing = openSync(file, "r+");
+    fs.writeSync(writing, String(turn).padStart(12, "0"), 0);
+    fs.closeSync(writing);
+    fs.utimesSync(file, turn, turn);
+    return read;
+  }) as typeof fs.readSync);
+}
 
 describe("files that are written to while they are saved", () => {
   // Past what is read whole, so this is the streamed path, and below it the other.
@@ -249,7 +284,7 @@ describe("files that are written to while they are saved", () => {
     // Any name at all: the check used to depend on how `tar` spelt it.
     const name = "app-data/tracker/résumé\\a.bin";
     writeFiles(home, { [name]: "x".repeat(bytes) });
-    await keepWriting(path.join(home, name), REWRITE_IN_PLACE);
+    rewriteAsRead(path.join(home, name));
 
     const report = await snapshot(home);
 
@@ -257,14 +292,14 @@ describe("files that are written to while they are saved", () => {
     expect(readManifest(report.path).maybeDamaged).toEqual([name]);
   });
 
-  it("fails when it is a credential that never holds still", async () => {
+  it.each(["config.yaml", "secrets/key"])("fails when it is %s that never holds still", async (name) => {
     const home = makeHome(root, "alpha");
-    writeFiles(home, { "secrets/key": "x".repeat(4 * 1024 * 1024) });
-    await keepWriting(path.join(home, "secrets", "key"), REWRITE_IN_PLACE);
+    writeFiles(home, { [name]: "x".repeat(1024) });
+    rewriteAsRead(path.join(home, name));
 
     const report = await snapshot(home);
 
-    expect(report).toMatchObject({ status: "failed", error: "could not save secrets/key (it kept changing)" });
+    expect(report).toMatchObject({ status: "failed", error: `could not save ${name} (it kept changing)` });
     expect(fs.readdirSync(path.join(root, "backups", "alpha"))).toEqual([]);
   });
 

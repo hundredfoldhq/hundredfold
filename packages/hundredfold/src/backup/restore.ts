@@ -10,7 +10,7 @@ import { findConflicts, findUnsaved, place } from "./place.js";
 import { readManifest, verifyManifest, type BackupManifest } from "./manifest.js";
 import { REGISTRY_DB_FILE } from "./snapshot.js";
 import { SQLITE_SIDECARS } from "./survey.js";
-import { findEarlier, makeWork } from "./work-folders.js";
+import { findEarlier, makeWork, UNPACKED_FOLDER } from "./work-folders.js";
 import { legacyHomePath } from "../shared/codename.js";
 
 /**
@@ -116,7 +116,7 @@ interface Unpacked {
 
 /** Everything a restore brings, unpacked and made ready before the home is touched. */
 async function unpack(options: RestoreOptions, manifest: BackupManifest, work: string, signal: AbortSignal): Promise<Unpacked> {
-  const tree = path.join(work, "tree");
+  const tree = path.join(work, UNPACKED_FOLDER);
   fs.mkdirSync(tree, { mode: 0o700 });
   const archive = manifest.files.find((file) => file.path.startsWith("home."))?.path;
   if (!archive) throw new Error("snapshot manifest names no home archive");
@@ -154,7 +154,10 @@ function moveIn(changes: Changes, { home }: RestoreOptions, manifest: BackupMani
   if (registry) changes.bring(Buffer.from(registry), `sessions/${REGISTRY_DB_FILE}`);
 }
 
-/** Ctrl-C, or being told to stop, ends the unpacking and is cleaned up after. A second one is not waited for. */
+/**
+ * Ctrl-C, or being told to stop, ends the unpacking and is cleaned up after; a second one then is not waited for. Moving
+ * files in and deleting what was replaced are each done in one go, so a signal during them waits, and changes nothing.
+ */
 function untilInterrupted(): { signal: AbortSignal; done: () => void } {
   const controller = new AbortController();
   const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
@@ -219,17 +222,16 @@ export async function restoreSnapshot(given: RestoreOptions): Promise<RestoreRes
   active.add(work);
   const changes = new Changes(home, work);
   const { signal, done } = untilInterrupted();
-  let restoredRegistry: boolean;
   try {
     const unpacked = await unpack(options, manifest, work, signal);
     signal.throwIfAborted();
     moveIn(changes, options, manifest, unpacked);
-    restoredRegistry = unpacked.registry !== undefined;
+    const leftBehind = [...earlier, ...dispose(changes.works)];
+    return { home: given.home, manifest, restoredRegistry: unpacked.registry !== undefined, leftBehind };
   } catch (error) {
     throw takenBack(changes, home, made, error);
   } finally {
     done();
     active.delete(work);
   }
-  return { home: given.home, manifest, restoredRegistry, leftBehind: [...earlier, ...dispose(changes.works)] };
 }

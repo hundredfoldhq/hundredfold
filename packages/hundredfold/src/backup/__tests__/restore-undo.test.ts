@@ -194,6 +194,56 @@ describe("what an earlier restore left when it was killed", () => {
     expect(read(work, "replaced/config.yaml")).toBe("the only copy\n");
   });
 
+  it.each(["replaced", "tree"])("is kept and named when it no longer says whose it is, and has a folder called %s", async (folder) => {
+    const taken = await snapshot(makeHome(root, "alpha"));
+    const target = path.join(root, "target");
+    const work = killedIn(target);
+    writeFiles(work, { [`${folder}/secrets/key`]: "the only copy\n" });
+    fs.rmSync(path.join(work, "restore.json"));
+
+    const { leftBehind } = await restoreSnapshot({ snapshot: taken, home: target, force: true });
+
+    expect(leftBehind).toEqual([work]);
+    expect(read(work, folder, "secrets/key")).toBe("the only copy\n");
+  });
+
+  it("says whose it is until the rest of it is deleted", async () => {
+    const taken = await snapshot(makeHome(root, "alpha"));
+    const target = occupied();
+    const removing = vi.spyOn(fs, "rmSync");
+
+    await restoreSnapshot({ snapshot: taken, home: target, force: true });
+
+    const removed = removing.mock.calls.map(([file]) => path.basename(file.toString()));
+    expect(removed).toEqual(expect.arrayContaining(["replaced", "tree"]));
+    // The records go with the folder itself, once there is nothing else in it.
+    expect(removed).not.toContain("restore.json");
+    expect(removed.at(-1)).toMatch(/^\.restore-/);
+  });
+
+  // The list is a file like any other: a snapshot from elsewhere could carry one.
+  it("never leads to a folder that is not a restore's, or outside the home", async () => {
+    const taken = await snapshot(makeHome(root, "alpha"));
+    const target = path.join(root, "target");
+    const name = ".restore-00000000-0000-4000-8000-000000000000";
+    writeFiles(root, { "documents/thesis": "mine\n", [`${name}/thesis`]: "mine\n" });
+    const lines = [path.join(root, "documents"), "../documents", path.join(root, name), `../${name}`, `files/../../${name}`].map((line) => JSON.stringify(line));
+    writeFiles(killedIn(target), { "other-folders": [...lines, '"cut off'].join("\n") });
+
+    await restoreSnapshot({ snapshot: taken, home: target });
+
+    expect([read(root, "documents/thesis"), read(root, name, "thesis")]).toEqual(["mine\n", "mine\n"]);
+  });
+
+  it.skipIf(!modesBind)("is named when it cannot be opened", async () => {
+    const taken = await snapshot(makeHome(root, "alpha"));
+    const target = path.join(root, "target");
+    const work = killedIn(target);
+    fs.chmodSync(work, 0o000);
+
+    await expect(restoreSnapshot({ snapshot: taken, home: target, force: true })).rejects.toThrow(`${work} looks like an earlier restore's and cannot be opened (permission denied): move it aside`);
+  });
+
   it("is told from what someone else put there under a similar name", async () => {
     const taken = await snapshot(makeHome(root, "alpha"));
     const target = path.join(root, "target");

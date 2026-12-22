@@ -24,6 +24,8 @@ export interface Listed {
   name: HeldPath;
   isFolder: boolean;
   isFile: boolean;
+  /** Why it could not be told what it is. */
+  error?: unknown;
 }
 
 /**
@@ -36,8 +38,8 @@ export function listFolder(folder: Buffer): Listed[] {
     try {
       const stats = fs.lstatSync(onDisk(folder, name), { throwIfNoEntry: false });
       return stats ? [{ name, isFolder: stats.isDirectory(), isFile: stats.isFile() }] : [];
-    } catch {
-      return [{ name, isFolder: false, isFile: false }]; // Reported when it comes to be read.
+    } catch (error) {
+      return [{ name, isFolder: false, isFile: false, error }];
     }
   });
 }

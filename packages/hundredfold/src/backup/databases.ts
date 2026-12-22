@@ -27,7 +27,8 @@ function textPath(home: string, relative: HeldPath): string {
 }
 
 /** Where a copy failed: whether the file itself can be taken as it stands, with or without what is beside it. */
-function asPlainFile(home: string, { sidecars }: FoundDatabase, error: unknown): "damaged" | "at rest" | undefined {
+function asPlainFile(home: string, { entry, sidecars }: FoundDatabase, error: unknown): "damaged" | "at rest" | undefined {
+  if (unreadable(home, entry)) return undefined;
   if (DAMAGED.test(errorCode(error))) return "damaged";
   // Nothing beside it is waiting to be written into it, so the file is all of the database.
   if (CANNOT_OPEN.test(errorCode(error)) && sidecars.every((entry) => entry.path.endsWith("-shm") || sizeOf(home, entry) === 0)) return "at rest";
@@ -55,7 +56,7 @@ export async function copyDatabases(
     } catch (error) {
       fs.rmSync(copy, { force: true });
       taken = asPlainFile(home, database, error);
-      if (!taken && !removed(home, entry)) result.gaps.push(gapAt(entry.path, reasonOf(unreadable(home, entry) ?? error)));
+      if (!taken && !removed(home, entry)) result.gaps.push(...gapsOf(home, database, error));
     }
     // What is beside a damaged one may be what repairs it.
     if (taken !== "damaged") leaveOut(sidecars);
@@ -64,6 +65,15 @@ export async function copyDatabases(
     else entry.leftOut = true;
   }
   return result;
+}
+
+/** The database, and each file beside it that has something in it: these go unsaved too, and may not even be SQLite's. */
+function gapsOf(home: string, { entry, sidecars }: FoundDatabase, error: unknown): Gap[] {
+  const reason = `it goes with ${shown(entry.path)}, which could not be saved`;
+  return [
+    gapAt(entry.path, reasonOf(unreadable(home, entry) ?? error)),
+    ...sidecars.filter((sidecar) => sizeOf(home, sidecar) > 0).map((sidecar) => gapAt(sidecar.path, reason)),
+  ];
 }
 
 /** Why the file itself cannot be read, which says more than SQLite does. */
