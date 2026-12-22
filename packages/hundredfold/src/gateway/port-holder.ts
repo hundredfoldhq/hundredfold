@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import fs from "node:fs";
 import path from "node:path";
 import { loadInstances, type Instance } from "../instances/directory.js";
 import { nameAliases } from "../shared/codename.js";
@@ -9,7 +10,9 @@ import type { ProcessHundredfoldHomeLookup } from "./process-home.js";
 /** What holds a port this home may not take: another instance's gateway, or some other program. */
 export type PortHolder =
   | { kind: "instance"; home: string; name?: string }
-  | { kind: "program"; pid: number; command?: string };
+  | { kind: "program"; pid: number; command?: string }
+  /** Neither its command line nor its environment could be read (Windows), so which of the two it is stays unsaid. */
+  | { kind: "unidentified"; pid: number };
 
 export interface ListenerEvidence {
   pid: number;
@@ -36,10 +39,20 @@ function psField(pid: number, field: "command" | "comm"): string {
   }
 }
 
+/** The executable's name. Linux's `comm` is a thread's name, which node sets to `MainThread`; macOS's is the path. */
+export function executableName(pid: number): string {
+  try {
+    return path.basename(fs.readlinkSync(`/proc/${pid}/exe`)).replace(/ \(deleted\)$/, "");
+  } catch {
+    const comm = path.basename(psField(pid, "comm"));
+    return comm === "MainThread" ? "" : comm;
+  }
+}
+
 const HOST_PROBES: HolderProbes = {
   instances: () => loadInstances(),
   commandLine: (pid) => psField(pid, "command"),
-  processName: (pid) => psField(pid, "comm"),
+  processName: executableName,
 };
 
 /** A detached daemon runs `daemon-entry.js`; a foreground gateway is the CLI's own `start`. */
@@ -86,16 +99,21 @@ export function describePortHolder(evidence: ListenerEvidence, probes: HolderPro
   // A foreground gateway carries no home in its environment; its own record still names it.
   const registered = instances.find((instance) => recordsListener(instance.home, evidence));
   if (registered) return { kind: "instance", home: registered.home, name: registered.name };
-  const gateway = isGatewayCommandLine(probes.commandLine(pid));
+  const commandLine = probes.commandLine(pid);
+  const gateway = isGatewayCommandLine(commandLine);
   const home = env.status === "found" ? inheritedHome(env.hundredfoldHome, gateway, evidence) : copiedFrom;
   if (home) return instanceHolder(home, instances);
   if (env.status !== "found" && gateway) return { kind: "instance", home: "unknown" };
+  if (env.status !== "found" && !commandLine) return { kind: "unidentified", pid };
   const command = probes.processName(pid);
   return { kind: "program", pid, ...(command ? { command } : {}) };
 }
 
 export function formatPortHeldError(port: number, holder: PortHolder, configPath: string): string {
   const remedy = `give this instance its own port (hundredfold setup --port <port>, or edit ${configPath})`;
+  if (holder.kind === "unidentified") {
+    return `port ${port} is in use by pid ${holder.pid}, and what that is could not be read on this system; ${remedy}, or stop it. If it is another hundredfold instance, --take-port stops it and takes its port.`;
+  }
   if (holder.kind === "program") {
     const who = [holder.command, `pid ${holder.pid}`].filter(Boolean).join(", ");
     return `port ${port} is in use by another program (${who}), not by a hundredfold instance; ${remedy}, or stop that program.`;

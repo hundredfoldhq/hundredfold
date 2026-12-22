@@ -110,7 +110,11 @@ function rerouteRecord(args: RerouteArgs, found: { own: ResolvedFallbackLink; li
 function startModel(args: RerouteArgs, own: ResolvedFallbackLink, link: ResolvedFallbackLink): string | undefined {
   if (linkModelWritten(link)) return link.model;
   if (link.engine !== args.engine) return undefined;
-  return swapsAccount(own, link) ? accountSwapPin(fallbackModelMapOf(args.config, originalAccountOf(args, own)), link.model) : link.model;
+  if (!swapsAccount(own, link)) return link.model;
+  // A new session is refused a model its engine does not list, so a map naming one is passed over.
+  const mapped = accountSwapPin(fallbackModelMapOf(args.config, originalAccountOf(args, own)), link.model);
+  const listed = args.registry[link.engine]?.models ?? [];
+  return listed.length === 0 || listed.some((model) => model.id === mapped) ? mapped : link.model;
 }
 
 export function rerouteAtCreation(args: RerouteArgs): RerouteChoice | undefined {

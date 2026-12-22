@@ -76,6 +76,11 @@ describe("rerouteAtCreation", () => {
 
     expect(onWork({})).toMatchObject({ engine: "claude", model: "fable", reroute: { model: "fable" } });
     expect(onWork({ fallbackModelMap: { fable: "sonnet" } })).toMatchObject({ engine: "claude", model: "sonnet", reroute: { model: "fable" } });
+    // A mapped model the engine does not list would refuse the session, so the agent's own is kept.
+    const registry = { claude: { available: true, models: [{ id: "fable" }, { id: "sonnet" }] } };
+    expect(rerouteAtCreation(args({
+      config: config({ fallback: ["claude:work"], fallbackModelMap: { fable: "no-such-model" } }), model: "fable", health: { claude: spent() }, registry,
+    }))).toMatchObject({ model: "fable" });
   });
 
   it("starts a new session past a spent subscription provider", () => {

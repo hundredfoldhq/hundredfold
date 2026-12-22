@@ -417,12 +417,14 @@ export function remoteEngineMissingMessage(destination: string, engine: RemoteEn
 }
 
 /**
- * How to put this gateway's build on a host, as one command for the gateway's own machine. It packs the installed
- * package rather than naming a version to fetch: a gateway built from source runs a version no registry holds.
+ * How to put this gateway's build on a host. It packs the installed package rather than naming a version to fetch: a
+ * gateway built from source runs a version no registry holds. The install is typed on the host, logged in: a command
+ * sent over ssh reads no rc file, so it finds no `npm` that nvm or Homebrew put on the PATH.
  */
-export function remoteInstallCommand(destination: string, version: string, packageRoot: string = getPackageRoot()): string {
+export function remoteInstallSteps(destination: string, version: string, packageRoot: string = getPackageRoot()): string {
   const tarball = `hundredfold-${version}.tgz`;
-  return `npm pack ${shq(packageRoot)} && scp ${tarball} ${shq(`${destination}:`)} && ssh ${shq(destination)} 'npm install -g ./${tarball}'`;
+  return `running \`npm pack ${shq(packageRoot)} && scp ${tarball} ${shq(`${destination}:`)}\` on the gateway's machine, `
+    + `then logging in to ${destination} and running \`npm install -g ./${tarball}\``;
 }
 
 /** Check the first line of the remote's `hundredfold --version` against the gateway's
@@ -433,7 +435,7 @@ export function assertRemoteVersion(destination: string, versionLine: string, lo
   if (remote !== local) {
     throw new Error(
       `${destination} runs hundredfold ${remote ?? `(unrecognised \`hundredfold --version\` output: ${JSON.stringify(versionLine)})`} but this gateway is ${local} — `
-      + `install this gateway's build there by running \`${remoteInstallCommand(destination, local)}\` on the gateway's machine`,
+      + `install this gateway's build there by ${remoteInstallSteps(destination, local)}`,
     );
   }
   return remote;
@@ -464,8 +466,8 @@ export async function gatherFacts(destination: string, timeoutMs?: number): Prom
   recordRemoteInternalFallback(destination, remoteFallbackSources(kv));
   if (!kv.hundredfoldversion) {
     throw new Error(
-      `${destination} has no \`hundredfold\` on PATH — install this gateway's build there by running `
-      + `\`${remoteInstallCommand(destination, getPackageVersion())}\` on the gateway's machine `
+      `${destination} has no \`hundredfold\` on PATH — install this gateway's build there by `
+      + `${remoteInstallSteps(destination, getPackageVersion())} `
       + `(the remote install supplies the MCP server entrypoints; the daemon is never started)`,
     );
   }

@@ -27,10 +27,9 @@ export interface NewSessionEnginePreference {
 }
 
 /**
- * The model and effort level the session starts with. A reroute moved off the
- * engine the employee's pair was configured for, so on that path only what the
- * caller named survives and the substitute runs on its own configured defaults,
- * the way a mid-turn fallback already does.
+ * The model and effort level the session starts with. On a reroute only what the
+ * caller named survives here: the link's model is the reroute's to give (`rerouteAtCreation`),
+ * which keeps the employee's on the same engine.
  */
 function inheritedDefaults(
   preference: NewSessionEnginePreference,

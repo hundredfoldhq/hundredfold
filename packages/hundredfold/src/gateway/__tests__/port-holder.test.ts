@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { describePortHolder, formatPortHeldError, isGatewayCommandLine, type HolderProbes, type ListenerEvidence } from "../port-holder.js";
+import { describePortHolder, executableName, formatPortHeldError, isGatewayCommandLine, type HolderProbes, type ListenerEvidence } from "../port-holder.js";
 import type { Instance } from "../../instances/directory.js";
 
 const PID = 4242;
@@ -28,6 +28,19 @@ describe("describePortHolder", () => {
 
   it("calls a listener with no sign of a gateway another program", () => {
     expect(describePortHolder(unknown, probes("python3 -m http.server"))).toEqual({ kind: "program", pid: PID, command: "python3" });
+  });
+
+  it("does not say what it could not read", () => {
+    const holder = describePortHolder(unknown, probes(""));
+    expect(holder).toEqual({ kind: "unidentified", pid: PID });
+    const message = formatPortHeldError(PORT, holder, "/c.yaml");
+    expect(message).toContain("could not be read");
+    expect(message).toContain("--take-port");
+    expect(message).not.toContain("not by a hundredfold instance");
+  });
+
+  it.skipIf(process.platform === "win32")("names a node program by its executable, not by its main thread", () => {
+    expect(executableName(process.pid)).toMatch(/^node/);
   });
 
   it("does not take a program that inherited an instance's environment for its gateway", () => {
