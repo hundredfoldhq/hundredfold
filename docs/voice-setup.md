@@ -33,7 +33,8 @@ Then:
    ```
 
    We tested local speech without a graphics card on one machine, with an older AMD processor. The default model got every test
-   recording wrong there. The streaming model understood them, but took longer than the recording lasted, so expect slow replies.
+   recording wrong there. The streaming model understood them. On that busy machine it took longer than the recordings lasted, so
+   replies may be slow.
 
 2. Restart the gateway with `hundredfold restart`.
 3. Open a chat and press the crossed-out voice button beside the send button. This starts the install, and the button shows its
