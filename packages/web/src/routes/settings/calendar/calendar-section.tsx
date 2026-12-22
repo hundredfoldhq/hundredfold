@@ -7,6 +7,7 @@ import { ClientSettings, type GoogleClient } from "./client-settings"
 import { ConnectionCard } from "./connection-card"
 import { OperatorAccountSection } from "./operator-account"
 import { TodoRules, type BoardOption } from "./todo-rules"
+import { TurnOff } from "./turn-off"
 import { useGoogleCalendar } from "./use-google-calendar"
 
 interface Props {
@@ -52,18 +53,16 @@ export function CalendarSettingsSection({ client, onSaveClient, savedKey, boards
   return (
     <>
       {actionError && <Note>{actionError}</Note>}
-      {!settings.enabled && (
-        <Section title="Your calendar">
-          <FieldBlock>
-            <p className="text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
-              Your calendar is off: nothing is planned on it and Google is not synced.
-            </p>
-            <div>
-              <Button disabled={busy} onClick={() => void run(enableCalendar)}>Turn calendar on</Button>
-            </div>
-          </FieldBlock>
-        </Section>
-      )}
+      <Section title="Your calendar">
+        <FieldBlock>
+          <p className="text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
+            {settings.enabled ? "Your calendar is on." : "Your calendar is off: nothing is planned on it and Google is not synced."}
+          </p>
+          <div>
+            {settings.enabled ? <TurnOff actions={actions} /> : <Button disabled={busy} onClick={() => void run(enableCalendar)}>Turn calendar on</Button>}
+          </div>
+        </FieldBlock>
+      </Section>
       <OperatorAccountSection asked={client !== undefined} />
       <ConnectionCard status={status} actions={actions} canSetUpClient={canSetUpClient} />
       {status.connected && (
