@@ -21,7 +21,7 @@ Each opens a panel with an **is / is not** switch, a search box, a tick list tha
 
 Tick any number of departments to see only their Todos. As with the other fields, **is not** leaves the ticked ones out, and nothing ticked shows them all.
 
-On a department board the chip reads that board's department, already ticked. A board of one department cannot show another, so ticking a second one (or unticking the first, or choosing **is not**) opens the **Everything** board with that choice and your other filters. The panel stays open, so you can carry on ticking. A choice held from the Everything board is kept while you are on a department board, but not applied there.
+On a department board the chip reads that board's department, already ticked. A board of one department cannot show another, so ticking a second one (or unticking the first, or choosing **is not**) opens the **Everything** board with that choice and your other filters. The panel stays open, so you can carry on ticking. A choice held from the Everything board is kept while you are on a department board, but not applied there; **Clear all** there clears it with the rest.
 
 A sub-board filters its sub-Todos by department like any other field. Board members have no filter bar, and the gateway ignores a department filter from them (see [Board members](design/board-members.md)).
 

@@ -68,7 +68,7 @@ export function fieldOf(f: TodoFilters, field: FilterField): FieldFilter | undef
 }
 
 /** How many filter chips are set away from their default. Search is separate. `hideDepartment` is a board that is its own
- *  department (or a sub-board): a department filter held there is not applied, so it is not counted. */
+ *  department: a department filter held there is not applied, so it is not counted. */
 export function activeFilterCount(f: TodoFilters, opts?: { hideDepartment?: boolean }): number {
   let n = 0
   if (f.status !== "open") n++
