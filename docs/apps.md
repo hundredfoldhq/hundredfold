@@ -167,7 +167,7 @@ export const background = {
 Each app that is on gets an icon in the sidebar on a computer and an entry on a phone. Press the icon to open its panel, or its
 page when it has no panel. Drag the icon into the workspace to open the page in a pane.
 
-![A chat beside the meal prep app, which shows two steps with running timers](../assets/docs/apps-beside-chat.png)
+![A chat beside the Meal prep app, which shows three steps, one with a running timer](../assets/screenshots/headline-light.webp)
 
 Agents use apps too. They run the same commands you do, so you can say "start the chicken timer" in a chat and watch the page
 change. `hundredfold app list` shows every app, and `hundredfold app <id> help` explains one.

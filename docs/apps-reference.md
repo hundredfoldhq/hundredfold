@@ -290,11 +290,11 @@ With `--flag value`, the value is a number, a boolean or text: a list or object 
 `check` compiles both halves, type-checks every file in strict TypeScript against `@hundredfold/app`'s types, lints with Hundredfold's app rules, and lists the exports. It does not enable the app or run its code, and exits non-zero on any error. Each problem is one line: file, line and column, the rule or TypeScript code, and what is wrong. Lint problems come first, then type errors, then the exports, one line for each function, shared handle, webhook, command and setting, and the error count. This is a real run on a copy of the example with three mistakes (a timer naming a function that does not exist, a page component importing a `.server` file, and a string where a number goes), the lines after `exports:` trimmed:
 
 ```
-app.tsx:71:33  error  hundredfold-app/timer-function-exists  timer names "stepDon", which is not a server function
-ui/StepRow.tsx:4:1  error  hundredfold-app/no-server-import  imports ../printer.server into browser code
-app.tsx:71:33  error  TS2345  Argument of type '"stepDon"' is not assignable to parameter of type '"addStep" | "finishStep" | "freeze" | "startNext" | "startStep" | "stepDone" | "suggestSwap" | "swapReady"'.
-app.tsx:209:56  error  TS2322  Type 'string' is not assignable to type 'number'.
-exports: default, Panel, server(6), search, commands(1), webhooks(1), background, settings(1), skill, meta, cookSession, freezer, printer, steps
+app.tsx:76:33  error  hundredfold-app/timer-function-exists  timer names "stepDon", which is not a server function
+ui/StepRow.tsx:9:1  error  hundredfold-app/no-server-import  imports ../printer.server into browser code
+app.tsx:76:33  error  TS2345  Argument of type '"stepDon"' is not assignable to parameter of type '"addStep" | "finishStep" | "freeze" | "moveStep" | "startNext" | "startStep" | "stepDone" | "suggestSwap" | "swapReady"'.
+app.tsx:233:60  error  TS2322  Type 'string' is not assignable to type 'number'.
+exports: default, Panel, server(7), search, commands(1), webhooks(1), background, settings(1), skill, meta, cookSession, freezer, printer, steps
 ...
 4 errors
 ```
