@@ -5,6 +5,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resolveArchiveCodec } from "../codec.js";
 import { createHomeArchive } from "../archive.js";
+import { isGnuTar } from "../tar.js";
 import { backupSqliteDatabase } from "../sqlite-backup.js";
 
 let root: string;
@@ -41,6 +42,24 @@ describe("a source that is written to all the time", () => {
     expect(writes).toBeLessThan(100);
   });
 
+  it("waits for a database that is locked when the copy starts, rather than report a copy it never made", async () => {
+    const source = path.join(root, "locked.db");
+    const db = new Database(source);
+    db.exec("CREATE TABLE rows (v TEXT); INSERT INTO rows VALUES ('kept'); BEGIN EXCLUSIVE");
+    setTimeout(() => db.exec("COMMIT"), 1500);
+    try {
+      await backupSqliteDatabase(source, path.join(root, "copy.db"));
+    } finally {
+      db.close();
+    }
+    const copy = new Database(path.join(root, "copy.db"), { readonly: true });
+    try {
+      expect(copy.prepare("SELECT v FROM rows").all()).toEqual([{ v: "kept" }]);
+    } finally {
+      copy.close();
+    }
+  });
+
   /** Real tar, which then reports that `name` changed as it was read, as GNU tar does: a warning and exit 1. */
   function tarReportingChange(name: string): void {
     tarScript = path.join(root, "tar");
@@ -58,6 +77,20 @@ describe("a source that is written to all the time", () => {
     tarReportingChange("./state");
 
     await expect(archive()).resolves.toMatchObject({ uncompressedBytes: expect.any(Number) });
+  });
+
+  // Real GNU tar, with the files removed from inside its own run: it has listed the folder and not yet read them all.
+  it.skipIf(!isGnuTar())("accepts temp files that were gone by the time it came to read them", async () => {
+    const home = path.join(root, "home");
+    const state = path.join(home, "state");
+    fs.mkdirSync(state, { recursive: true });
+    for (let i = 0; i < 20; i += 1) fs.writeFileSync(path.join(state, `live.${i}.tmp`), "x".repeat(64 * 1024));
+    tarScript = path.join(root, "tar");
+    fs.writeFileSync(tarScript, `#!/bin/sh\ncase "$1" in -cf) exec tar --checkpoint=1 --checkpoint-action='exec=rm -f ${state}/*.tmp' "$@";; esac\nexec tar "$@"\n`, { mode: 0o700 });
+
+    await expect(createHomeArchive(home, path.join(root, "home.tar"), resolveArchiveCodec(), { paths: ["state"], excludes: [] }))
+      .resolves.toMatchObject({ uncompressedBytes: expect.any(Number) });
+    expect(fs.readdirSync(state)).toEqual([]);
   });
 
   it.skipIf(process.platform === "win32")("still fails when a file changed while it was read", async () => {

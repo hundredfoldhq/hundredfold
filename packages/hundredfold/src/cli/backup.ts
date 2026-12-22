@@ -5,10 +5,8 @@ import { readManifest, verifyManifest } from "../backup/manifest.js";
 import { restoreSnapshot } from "../backup/restore.js";
 import { runBackupRun, DEFAULT_MAX_TOTAL_BYTES, DEFAULT_RETENTION_DAYS } from "../backup/run.js";
 import { SNAPSHOT_DIR_PATTERN, type SnapshotReport } from "../backup/snapshot.js";
-import type { BackupTarget } from "../backup/targets.js";
 import { backupRootFor, legacyBackupRootFor } from "../instances/backup-rename.js";
-import { NAMES } from "../shared/codename.js";
-import { resolveDefaultHundredfoldHome, resolveHundredfoldHome, resolveHundredfoldInstance } from "../shared/home.js";
+import { resolveDefaultHundredfoldHome, resolveHundredfoldHome } from "../shared/home.js";
 
 type JsonOptions = { json?: boolean };
 
@@ -36,18 +34,13 @@ function fail(error: unknown): void {
 
 const megabytes = (bytes: number): string => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 
-/** The home this command is pointed at, then the default instance's. */
-function alwaysSaved(): BackupTarget[] {
-  const home = resolveHundredfoldHome();
-  return [
-    { name: resolveHundredfoldInstance(home), home },
-    { name: NAMES.codename, home: resolveDefaultHundredfoldHome() },
-  ];
-}
+/** The home this command is pointed at, and the default instance's. */
+const alwaysSaved = (): string[] => [resolveHundredfoldHome(), resolveDefaultHundredfoldHome()];
 
 function reportGaps(target: SnapshotReport): void {
   if (target.notSaved) console.log(`    not in the snapshot: ${target.notSaved.join(", ")}`);
   if (target.linkedOnly) console.log(`    saved as a link only, without what it points at: ${target.linkedOnly.join(", ")}`);
+  if (target.unreadableDatabases) console.log(`    damaged databases, saved as plain files: ${target.unreadableDatabases.join(", ")}`);
 }
 
 function reportRun(result: Awaited<ReturnType<typeof runBackupRun>>): void {

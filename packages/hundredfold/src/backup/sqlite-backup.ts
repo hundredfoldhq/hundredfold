@@ -1,6 +1,7 @@
 import Database from "better-sqlite3";
 import fs from "node:fs";
 import path from "node:path";
+import { setTimeout as pause } from "node:timers/promises";
 import { assertLocalDatabasePath } from "../shared/local-db-guard.js";
 
 /**
@@ -12,6 +13,8 @@ const PAGES_PER_STEP = 10;
 const STALLED_STEPS = 50;
 /** More pages than a database can have, so one step takes them all. */
 const ALL_PAGES = 0x7fffffff;
+/** How long a source may be found locked before any page is copied, before the copy is given up. */
+const LOCKED_LIMIT_MS = 30_000;
 
 /**
  * SQLite starts the copy over whenever another connection writes, so a source that
@@ -28,6 +31,22 @@ function paceCopy(onStep?: () => void) {
     previous = remainingPages;
     return stalled > STALLED_STEPS ? ALL_PAGES : PAGES_PER_STEP;
   };
+}
+
+/**
+ * A first step that finds the source locked has no page count yet, which
+ * better-sqlite3 reads as nothing left: it resolves, and removes the empty copy.
+ * So the copy is done only once the file is there.
+ */
+async function copyWhenUnlocked(db: Database.Database, destination: string, onStep?: () => void): Promise<void> {
+  const deadline = Date.now() + LOCKED_LIMIT_MS;
+  fs.rmSync(destination, { force: true });
+  for (;;) {
+    await db.backup(destination, { progress: paceCopy(onStep) });
+    if (fs.existsSync(destination)) return;
+    if (Date.now() >= deadline) throw new Error("the database stayed locked");
+    await pause(50);
+  }
 }
 
 /**
@@ -49,10 +68,12 @@ export async function backupSqliteDatabase(
   // corrupts it (shared/local-db-guard.ts).
   assertLocalDatabasePath(source);
   fs.mkdirSync(path.dirname(destination), { recursive: true, mode: 0o700 });
-  const db = new Database(source);
+  // Without this, a source removed a moment ago is created again, empty, where it was.
+  const db = new Database(source, { fileMustExist: true });
   try {
-    db.pragma("busy_timeout = 10000");
-    await db.backup(destination, { progress: paceCopy(onStep) });
+    // Short, because waiting here holds up the process: the copy tries again for longer.
+    db.pragma("busy_timeout = 1000");
+    await copyWhenUnlocked(db, destination, onStep);
   } finally {
     db.close();
   }

@@ -1,16 +1,16 @@
 import crypto from "node:crypto";
-import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
-import path from "node:path";
 import { resolveBin } from "../shared/resolve-bin.js";
 import type { ArchiveCodec } from "./codec.js";
 import { BULK_NAMES, SAVED } from "./coverage.js";
 import { SQLITE_SIDECARS } from "./databases.js";
+import { isGnuTar, onlyLiveChanges, tarEnvironment } from "./tar.js";
 
 export interface ArchiveContent {
   /** Paths below the root to archive, relative to it. */
   paths: readonly string[];
-  /** tar exclude patterns, matched against names that start `./`. */
+  /** tar exclude patterns, matched against names that start `./` ({@link homeExcludes}). */
   excludes: readonly string[];
 }
 
@@ -20,21 +20,23 @@ const literal = (name: string): string => name.replace(/[\\*?[\]]/g, "\\$&");
 /**
  * The exclude patterns for a home: the bulk inside authored entries, the paths
  * below an entry that are not saved, and each database with its sidecars, which
- * are copied through SQLite instead. A pattern starts `./`, as every entry is
- * named, so it matches in both bsdtar and GNU tar and only from the top.
+ * are copied through SQLite instead. Each matches from the top only: GNU tar
+ * does that for a pattern starting `./`, as every entry is named, while bsdtar
+ * would match it at any depth without a `^`.
  */
 export function homeExcludes(
-  paths: readonly string[], databases: readonly string[], skipped: ReadonlySet<string>,
+  paths: readonly string[], databases: readonly string[], skipped: ReadonlySet<string>, gnu = isGnuTar(),
 ): string[] {
-  const excludes = [...skipped].map((name) => `./${literal(name)}`);
+  const top = gnu ? "./" : "^./";
+  const excludes = [...skipped].map((name) => `${top}${literal(name)}`);
   for (const entry of paths) {
     const rule = Object.hasOwn(SAVED, entry) ? SAVED[entry] : undefined;
     if (!rule) continue;
-    excludes.push(...(rule.without ?? []).map((name) => `./${entry}/${name}`));
-    if (rule.skipsBulk) excludes.push(...BULK_NAMES.flatMap((name) => [`./${entry}/${name}`, `./${entry}/*/${name}`]));
+    excludes.push(...(rule.without ?? []).map((name) => `${top}${entry}/${name}`));
+    if (rule.skipsBulk) excludes.push(...BULK_NAMES.flatMap((name) => [`${top}${entry}/${name}`, `${top}${entry}/*/${name}`]));
   }
   for (const database of databases) {
-    excludes.push(...["", ...SQLITE_SIDECARS].map((suffix) => `./${literal(database + suffix)}`));
+    excludes.push(...["", ...SQLITE_SIDECARS].map((suffix) => `${top}${literal(database + suffix)}`));
   }
   return excludes;
 }
@@ -52,29 +54,6 @@ function archiveArgv(root: string, content: ArchiveContent): string[] {
     ...content.excludes.map((pattern) => `--exclude=${pattern}`),
     ...content.paths.map((entry) => `./${entry}`),
   ];
-}
-
-/** tar's messages in English, so they can be read, without changing how it reads file names. */
-function tarEnvironment(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
-  const { LC_ALL, ...rest } = env;
-  return { ...rest, ...(LC_ALL ? { LC_CTYPE: LC_ALL } : {}), LC_MESSAGES: "C", LANGUAGE: "" };
-}
-
-/**
- * GNU tar exits 1 when a directory gains or loses a file while it is read, which a
- * running instance does all the time. Every file it listed is still whole, so
- * that alone is not a failed archive. A file that changed while being read is.
- */
-function onlyDirectoriesChanged(root: string, stderr: string): boolean {
-  return stderr.trim().split("\n").every((line) => {
-    const name = /tar: (.+): file changed as we read it$/.exec(line)?.[1];
-    if (name === undefined) return false;
-    try {
-      return fs.statSync(path.resolve(root, name)).isDirectory();
-    } catch {
-      return false;
-    }
-  });
 }
 
 function failed(name: string, code: number | null, stderr: string): Error {
@@ -140,7 +119,7 @@ function wireArchive(parts: ArchivePipeline, settle: Settlement): void {
     child.on("error", (error) => settle.fail(new Error(`${name} could not be started: ${error.message}`)));
   }
   tar.on("close", (code) => {
-    if (code === 0 || (code === 1 && onlyDirectoriesChanged(root, tarErrors))) return settle.finished();
+    if (code === 0 || (code === 1 && onlyLiveChanges(root, tarErrors))) return settle.finished();
     settle.fail(failed("tar", code, tarErrors));
   });
   compressor.on("close", (code) => {
@@ -253,21 +232,12 @@ export async function createHomeArchive(
   return result;
 }
 
-/**
- * `-p` keeps each mode as archived, whatever the umask. GNU tar also needs
- * telling to unpack through a folder the target has moved elsewhere and linked,
- * rather than replace the link.
- */
-function extractArgv(home: string): string[] {
-  const gnu = spawnSync(resolveBin("tar"), ["--version"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).stdout?.includes("GNU tar");
-  return ["-x", "-p", ...(gnu ? ["--keep-directory-symlink"] : []), "-f", "-", "-C", home];
-}
-
 /** Extracts an archive written by {@link createHomeArchive} into `home`. */
 export function extractHomeArchive(archive: string, home: string, codec: ArchiveCodec): Promise<void> {
   return new Promise<void>((resolve, reject) => {
     const decompressor = spawn(codec.command, codec.decompressArgs, { stdio: ["pipe", "pipe", "pipe"] });
-    const tar = spawn(resolveBin("tar"), extractArgv(home), { stdio: ["pipe", "ignore", "pipe"] });
+    // `-p` keeps each mode as archived, whatever the umask.
+    const tar = spawn(resolveBin("tar"), ["-x", "-p", "-f", "-", "-C", home], { stdio: ["pipe", "ignore", "pipe"] });
     let errors = "";
     let settled = false;
     const fail = (error: Error): void => {

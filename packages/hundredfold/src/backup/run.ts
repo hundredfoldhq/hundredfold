@@ -3,7 +3,7 @@ import path from "node:path";
 import { resolveArchiveCodec, type ArchiveCodec, type ArchiveCodecId } from "./codec.js";
 import { pruneSnapshots, type PruneResult } from "./retention.js";
 import { createSnapshot, type SnapshotReport } from "./snapshot.js";
-import { resolveBackupTargets, type BackupTarget } from "./targets.js";
+import { resolveBackupTargets } from "./targets.js";
 
 export const DEFAULT_RETENTION_DAYS = 14;
 /** Roughly a fortnight of every home, with room for one that grows. */
@@ -16,7 +16,7 @@ export interface BackupRunOptions {
   maxTotalBytes?: number;
   registryPath?: string;
   /** Homes saved whether or not they are registered (targets.ts). */
-  always?: readonly BackupTarget[];
+  always?: readonly string[];
   /** Overrides codec resolution. Both branches ship, so both must be drivable. */
   codec?: ArchiveCodec;
   /** Leave the calendar's OAuth tokens out of every home's archive (archive.ts). */
@@ -34,8 +34,8 @@ export interface BackupRunResult {
   error?: string;
 }
 
-function nothingToSave(always: readonly BackupTarget[] = []): string {
-  const looked = [...new Set(always.map((target) => target.home))];
+function nothingToSave(always: readonly string[] = []): string {
+  const looked = [...new Set(always)];
   const where = looked.length > 0 ? ` and there is no config.yaml in ${looked.join(" or ")}` : "";
   return `nothing to back up: no registered instance has a home with a config.yaml${where}`;
 }

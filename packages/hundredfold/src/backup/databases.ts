@@ -52,16 +52,37 @@ export function findDatabases(home: string, paths: readonly string[], skipped: R
   return found;
 }
 
-/** A consistent copy of each database at the same relative path under `staging`, with the source's mode. */
-export async function copyDatabases(home: string, databases: readonly string[], staging: string): Promise<void> {
+/** SQLite's own refusal to read what starts like a database: cut short or damaged, so not one in use. */
+const DAMAGED = /^SQLITE_(NOTADB|CORRUPT)/;
+
+export interface CopiedDatabases {
+  copied: string[];
+  /** Damaged ones, left for tar to take byte for byte. */
+  unreadable: string[];
+}
+
+/**
+ * A consistent copy of each database at the same relative path under `staging`,
+ * with the source's mode. One removed since it was listed is passed over.
+ */
+export async function copyDatabases(home: string, databases: readonly string[], staging: string): Promise<CopiedDatabases> {
+  const result: CopiedDatabases = { copied: [], unreadable: [] };
   for (const relative of databases) {
     const source = path.join(home, relative);
     const copy = path.join(staging, relative);
     try {
       await backupSqliteDatabase(source, copy);
     } catch (error) {
+      fs.rmSync(copy, { force: true });
+      if (!fs.existsSync(source)) continue;
+      if (DAMAGED.test((error as { code?: string }).code ?? "")) {
+        result.unreadable.push(relative);
+        continue;
+      }
       throw new Error(`could not copy the database ${relative}: ${error instanceof Error ? error.message : String(error)}`);
     }
     try { fs.chmodSync(copy, fs.statSync(source).mode & 0o777); } catch { /* Windows has no POSIX modes */ }
+    result.copied.push(relative);
   }
+  return result;
 }

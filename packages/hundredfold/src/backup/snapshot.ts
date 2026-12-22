@@ -30,6 +30,8 @@ export interface SnapshotReport {
   notSaved?: string[];
   /** Saved entries that are links out of the home: the snapshot holds the link alone. */
   linkedOnly?: string[];
+  /** Files that start like a SQLite database but cannot be read as one, saved byte for byte. */
+  unreadableDatabases?: string[];
 }
 
 export function snapshotDateStamp(when: Date): string {
@@ -39,34 +41,34 @@ export function snapshotDateStamp(when: Date): string {
 /** A dated directory name, and nothing else, is a snapshot. */
 export const SNAPSHOT_DIR_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
-/** The home archive, and beside it one of consistent copies of the databases tar was told to pass over. */
+/** The home archive, and beside it one of consistent copies of the databases tar is told to pass over. */
 async function archiveHome(
   directory: string, home: string, content: HomeContent, codec: ArchiveCodec, options: SnapshotOptions,
 ) {
   const skipped = new Set(options.withoutCalendarSecrets ? ["secrets/calendar"] : []);
-  const databases = findDatabases(home, content.paths, skipped);
+  const staging = path.join(directory, "databases");
+  // Copied first, so little time passes between finding a database and reading it.
+  const { copied, unreadable } = await copyDatabases(home, findDatabases(home, content.paths, skipped), staging);
   const names = [`home.${codec.extension}`];
-  const excludes = homeExcludes(content.paths, databases, skipped);
+  const excludes = homeExcludes(content.paths, copied, skipped);
   const sizes = await createHomeArchive(home, path.join(directory, names[0]!), codec, { paths: content.paths, excludes });
 
-  if (databases.length > 0) {
-    const staging = path.join(directory, "databases");
-    await copyDatabases(home, databases, staging);
+  if (copied.length > 0) {
     names.push(`databases.${codec.extension}`);
-    const copied = await createHomeArchive(staging, path.join(directory, names[1]!), codec, { paths: databases, excludes: [] });
-    sizes.uncompressedBytes += copied.uncompressedBytes;
-    sizes.compressedBytes += copied.compressedBytes;
-    fs.rmSync(staging, { recursive: true, force: true });
+    const beside = await createHomeArchive(staging, path.join(directory, names[1]!), codec, { paths: copied, excludes: [] });
+    sizes.uncompressedBytes += beside.uncompressedBytes;
+    sizes.compressedBytes += beside.compressedBytes;
   }
-  return { names, databases, sizes };
+  fs.rmSync(staging, { recursive: true, force: true });
+  return { names, databases: copied, unreadable, sizes };
 }
 
 async function writeSnapshotInto(
   directory: string,
   target: BackupTarget,
   { content, codec, createdAt, options }: { content: HomeContent; codec: ArchiveCodec; createdAt: Date; options: SnapshotOptions },
-): Promise<number> {
-  const { names, databases, sizes } = await archiveHome(directory, target.home, content, codec, options);
+): Promise<{ bytes: number; unreadable: string[] }> {
+  const { names, databases, unreadable, sizes } = await archiveHome(directory, target.home, content, codec, options);
 
   const files = names.map((name) => describeFile(directory, name));
   const registrySource = path.join(target.home, "sessions", REGISTRY_DB_FILE);
@@ -92,7 +94,7 @@ async function writeSnapshotInto(
   // nobody has re-read is a snapshot nobody knows restores.
   const problems = verifyManifest(directory, manifest);
   if (problems.length > 0) throw new Error(`snapshot failed verification - ${problems.join("; ")}`);
-  return files.reduce((total, file) => total + file.bytes, 0);
+  return { bytes: files.reduce((total, file) => total + file.bytes, 0), unreadable };
 }
 
 /**
@@ -118,7 +120,7 @@ export async function createSnapshot(
     fs.mkdirSync(instanceRoot, { recursive: true, mode: 0o700 });
     fs.mkdirSync(temporary, { mode: 0o700 });
     const content = homeContent(target.home);
-    const bytes = await writeSnapshotInto(temporary, target, { content, codec, createdAt, options });
+    const { bytes, unreadable } = await writeSnapshotInto(temporary, target, { content, codec, createdAt, options });
     fs.rmSync(finalPath, { recursive: true, force: true });
     fs.renameSync(temporary, finalPath);
     const { unlisted: notSaved, linkedOnly } = content;
@@ -126,6 +128,7 @@ export async function createSnapshot(
       name: target.name, status: "ok", bytes, path: finalPath,
       ...(notSaved.length > 0 ? { notSaved } : {}),
       ...(linkedOnly.length > 0 ? { linkedOnly } : {}),
+      ...(unreadable.length > 0 ? { unreadableDatabases: unreadable } : {}),
     };
   } catch (error) {
     return {

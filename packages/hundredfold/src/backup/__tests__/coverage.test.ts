@@ -5,6 +5,8 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POSIX_MODES_SUPPORTED } from "../../shared/test-support/posix-mode.js";
 import { SAVED, SKIPPED } from "../coverage.js";
+import { homeExcludes } from "../archive.js";
+import { copyDatabases } from "../databases.js";
 import { readManifest } from "../manifest.js";
 import { restoreSnapshot } from "../restore.js";
 import { createSnapshot } from "../snapshot.js";
@@ -134,6 +136,18 @@ describe("what a snapshot holds", () => {
   });
 });
 
+describe("what tar is told to leave out", () => {
+  // libarchive's matcher takes a pattern at any depth unless it starts `^`, so `./docs/data.db` would also
+  // drop `files/f1/docs/data.db`. GNU tar matches `./` from the top and has no `^`.
+  it("matches from the top only, in the form each tar reads", () => {
+    const patterns = (gnu: boolean) => homeExcludes(["skills", ".claude"], ["docs/data.db"], new Set(["secrets/calendar"]), gnu);
+
+    expect(patterns(false).length).toBeGreaterThan(10);
+    for (const pattern of patterns(false)) expect(pattern.startsWith("^./"), pattern).toBe(true);
+    expect(patterns(true)).toEqual(patterns(false).map((pattern) => pattern.slice(1)));
+  });
+});
+
 describe("databases outside the registry", () => {
   const openInUse = (file: string): Database.Database => {
     fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -167,13 +181,24 @@ describe("databases outside the registry", () => {
     }
   });
 
-  it("fails the target, naming the database, rather than tar one it cannot copy", async () => {
+  it("saves a damaged database byte for byte and says so, and still saves the rest", async () => {
     const home = makeHome(root, "alpha");
-    writeFiles(home, { "app-data/tracker/broken.db": `SQLite format 3\0${"x".repeat(200)}` });
+    const contents = `SQLite format 3\0${"x".repeat(200)}`;
+    writeFiles(home, { "app-data/tracker/broken.db": contents, "CLAUDE.md": "kept\n" });
 
-    const report = await createSnapshot({ name: "alpha", home }, path.join(root, "backups"), AT);
+    const { report, restored } = await roundTrip(home);
 
-    expect(report.status).toBe("failed");
-    expect(report.error).toContain("app-data/tracker/broken.db");
+    expect(report.unreadableDatabases).toEqual(["app-data/tracker/broken.db"]);
+    expect(fs.readFileSync(path.join(restored, "app-data", "tracker", "broken.db"), "utf8")).toBe(contents);
+    expect(fs.existsSync(path.join(restored, "CLAUDE.md"))).toBe(true);
+  });
+
+  it("passes over a database removed since it was listed, without creating it again", async () => {
+    const home = makeHome(root, "alpha");
+
+    const result = await copyDatabases(home, ["app-data/tracker/gone.db"], path.join(root, "staging"));
+
+    expect(result).toEqual({ copied: [], unreadable: [] });
+    expect(fs.existsSync(path.join(home, "app-data"))).toBe(false);
   });
 });

@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runBackup } from "../../cli/backup.js";
 import { INSTANCE_DIRECTORY_SCHEMA_VERSION } from "../../instances/directory.js";
+import { readManifest } from "../manifest.js";
 import { resolveBackupTargets } from "../targets.js";
 import { makeHome } from "./fixture.js";
 
@@ -81,16 +82,36 @@ describe("backup run with nothing registered", () => {
 
     expect(report().targets.map((target) => target.name)).toEqual(["other", "hundredfold"]);
   });
+
+  it("never lets a run pointed at another home replace the default instance's snapshot", async () => {
+    const standard = makeHome(root, ".hundredfold");
+    // A second home whose folder has the default's name.
+    const other = makeHome(path.join(root, "elsewhere"), "hundredfold");
+
+    await run(true);
+    logged = [];
+    vi.stubEnv("HUNDREDFOLD_HOME", other);
+    await run(true);
+
+    const names = report().targets.map((target) => target.name);
+    expect(names).toEqual([expect.stringMatching(/^hundredfold-[0-9a-f]{8}$/), "hundredfold"]);
+    const taken = (name: string) => readManifest(path.join(root, "backups", name, new Date().toISOString().slice(0, 10))).home;
+    expect(taken("hundredfold")).toBe(standard);
+    expect(taken(names[0]!)).toBe(other);
+  });
 });
 
 describe("homes saved whether or not they are registered", () => {
   it("lists a home once, and never gives two homes one snapshot directory", () => {
+    const standard = makeHome(root, ".hundredfold");
     const listed = makeHome(root, "listed");
     const other = makeHome(root, "other");
     register({ hundredfold: listed });
+    const resolve = () => resolveBackupTargets({ always: [listed, other, standard, path.join(root, "gone")] });
 
-    expect(resolveBackupTargets({
-      always: [{ name: "hundredfold", home: listed }, { name: "hundredfold", home: other }, { name: "gone", home: path.join(root, "gone") }],
-    })).toEqual([{ name: "hundredfold", home: listed }, { name: "hundredfold-unregistered", home: other }]);
+    const names = resolve().map((target) => target.name);
+    expect(resolve().map((target) => target.home)).toEqual([listed, other, standard]);
+    expect(names).toEqual(["hundredfold", expect.stringMatching(/^other-[0-9a-f]{8}$/), expect.stringMatching(/^hundredfold-[0-9a-f]{8}$/)]);
+    expect(resolve().map((target) => target.name)).toEqual(names);
   });
 });
