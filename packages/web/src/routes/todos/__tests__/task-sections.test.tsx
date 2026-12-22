@@ -1,4 +1,5 @@
 import "@/test/preload-dialogs"
+import "@/test/preload-menus"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom"
@@ -11,9 +12,9 @@ import type {
   WorkItemTreeNodeWire,
 } from "@/lib/api"
 import { CommentsSection } from "../task-page/activity"
-import { RelationsSection } from "../task-page/relations"
 import TaskPage from "../task-page/task-page"
 import { CascadeCloseHost } from "../cascade-close-host"
+import { ApiError } from "@/lib/api"
 import { answerCascadeClose } from "@/test/cascade-close"
 import { comment, event, openTaskTab } from "./fixtures/task-wire"
 
@@ -21,8 +22,9 @@ import { comment, event, openTaskTab } from "./fixtures/task-wire"
  * popover through the SAME legality module, assign, open, add-row absent at the
  * depth cap), Files through the multipart lane, Comments (comments never
  * collapse, the composer attaches pending files to the comment it sends) and
- * Activity (the history, nothing folded). Relations have left the page; the
- * blocked-by swap is now asserted against the component. */
+ * Activity (the history, nothing folded). Relations: absent from a Todo that has
+ * none until one is added from the More menu; "Blocks" and "Blocked by" are one
+ * stored link read from two ends, so both are asserted each way. */
 
 vi.mock("@/components/page-layout", () => ({ PageLayout: ({ children }: { children: React.ReactNode }) => <>{children}</> }))
 vi.mock("@/routes/settings-provider", () => ({ useSettings: () => ({ settings: { employeeOverrides: {} } }) }))
@@ -137,7 +139,7 @@ const viewerRoute = (url: string, name: string) => `/view?${new URLSearchParams(
 
 function renderTask(path = "/todos/TSK-12") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
-  return render(
+  const view = render(
     <QueryClientProvider client={client}>
       <CascadeCloseHost />
       <MemoryRouter initialEntries={[path]}>
@@ -148,6 +150,7 @@ function renderTask(path = "/todos/TSK-12") {
       </MemoryRouter>
     </QueryClientProvider>,
   )
+  return { ...view, client }
 }
 
 function renderActivity(detail: WorkItemDetailWire, mobile = false) {
@@ -290,37 +293,111 @@ describe("relations", () => {
   const outgoing: WorkItemRelationWire = { kind: "blocks", direction: "out", other: { id: "MKT-7", title: "Store launch campaign", status: "backlog" }, createdBy: "operator", createdAt: "2026-07-21T08:00:00.000Z" }
   const incoming: WorkItemRelationWire = { kind: "blocks", direction: "in", other: { id: "TSK-9", title: "Vendor keys", status: "blocked" }, createdBy: "operator", createdAt: "2026-07-21T08:00:00.000Z" }
 
-  it("reads an outgoing blocks edge as Blocks, an incoming one as Blocked by, and hands the relation back whole on remove", () => {
-    const onRemove = vi.fn()
-    render(<RelationsSection id="TSK-12" relations={[outgoing, incoming]} onAdd={vi.fn()} onRemove={onRemove} />)
+  async function addFromMenu() {
+    await screen.findByTestId("task-title")
+    fireEvent.pointerDown(screen.getByTestId("task-crumb-more"), { button: 0, ctrlKey: false })
+    fireEvent.click(await screen.findByTestId("task-add-relation"))
+  }
 
-    expect(screen.getByTestId("relation-row-MKT-7").textContent).toContain("Blocks")
-    expect(screen.getByTestId("relation-row-TSK-9").textContent).toContain("Blocked by")
-
-    fireEvent.click(screen.getByTestId("relation-remove-TSK-9"))
-    // Which item owns an incoming edge is the caller's call, so the row hands
-    // the relation back whole rather than a pre-swapped pair.
-    expect(onRemove).toHaveBeenCalledWith(incoming)
-  })
-
-  it("adds a relation from search; 'Blocked by' writes the edge on the other item", async () => {
-    searchWorkItems.mockResolvedValue({ workItems: [{ ...full("TSK-9"), status: "backlog" }], total: 1, nextOffset: null })
-    const onAdd = vi.fn()
-    render(<RelationsSection id="TSK-12" relations={[]} onAdd={onAdd} onRemove={vi.fn()} />)
-
-    fireEvent.click(screen.getByTestId("relation-add"))
-    fireEvent.click(screen.getByTestId("relation-kind-blocked-by"))
+  /** Picks `id` in the open add form, under the kind given. */
+  async function pick(kind: "blocks" | "blocked-by", id: string) {
+    fireEvent.click(await screen.findByTestId(`relation-kind-${kind}`))
     fireEvent.change(screen.getByTestId("relation-search"), { target: { value: "vendor" } })
-    fireEvent.click(await screen.findByTestId("relation-result-TSK-9"))
-    await waitFor(() => expect(onAdd).toHaveBeenCalledWith("TSK-9", "blocks", "TSK-12"))
+    fireEvent.click(await screen.findByTestId(`relation-result-${id}`))
+  }
+
+  beforeEach(() => {
+    searchWorkItems.mockResolvedValue({ workItems: [full("TSK-12"), full("TSK-9")], total: 2, nextOffset: null })
+    addWorkItemRelation.mockResolvedValue({ relation: {} })
+    removeWorkItemRelation.mockResolvedValue({ removed: true })
   })
 
-  it("stays out of the task page even for a Todo that has relations", async () => {
-    getWorkItem.mockResolvedValue(detailOf(full("TSK-12"), { relations: [outgoing] }))
+  it("shows nothing for a Todo with no links until one is added from the More menu", async () => {
+    getWorkItem.mockResolvedValue(detailOf(full("TSK-12"), { relations: [] }))
     renderTask()
 
     await screen.findByTestId("task-title")
     expect(screen.queryByTestId("task-relations")).toBeNull()
+    await addFromMenu()
+    await screen.findByTestId("relation-add-form")
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("relation-search")))
+
+    fireEvent.click(screen.getByTestId("relation-add-cancel"))
+    expect(screen.queryByTestId("task-relations")).toBeNull()
+  })
+
+  it.each([
+    ["blocks" as const, ["TSK-12", "blocks", "TSK-9"]],
+    ["blocked-by" as const, ["TSK-9", "blocks", "TSK-12"]],
+  ])("adds a '%s' link on the right end, and shows what the gateway then holds", async (kind, call) => {
+    getWorkItem.mockResolvedValueOnce(detailOf(full("TSK-12"), { relations: [] }))
+    getWorkItem.mockResolvedValue(detailOf(full("TSK-12"), { relations: [kind === "blocks" ? { ...incoming, direction: "out" } : incoming] }))
+    renderTask()
+    await addFromMenu()
+    // The Todo itself is never offered as its own link.
+    fireEvent.change(await screen.findByTestId("relation-search"), { target: { value: "item" } })
+    await screen.findByTestId("relation-result-TSK-9")
+    expect(screen.queryByTestId("relation-result-TSK-12")).toBeNull()
+
+    await pick(kind, "TSK-9")
+
+    await waitFor(() => expect(addWorkItemRelation).toHaveBeenCalledWith(...call))
+    const row = await screen.findByTestId("relation-row-TSK-9")
+    expect(row.textContent).toContain(kind === "blocks" ? "Blocks" : "Blocked by")
+    expect(screen.queryByTestId("relation-add-form")).toBeNull()
+  })
+
+  it.each([
+    ["Blocks", outgoing, ["TSK-12", "blocks", "MKT-7"]],
+    ["Blocked by", incoming, ["TSK-9", "blocks", "TSK-12"]],
+  ])("removes a '%s' link from the end that owns it, and the section goes with the last one", async (label, relation, call) => {
+    getWorkItem.mockResolvedValueOnce(detailOf(full("TSK-12"), { relations: [relation] }))
+    getWorkItem.mockResolvedValue(detailOf(full("TSK-12"), { relations: [] }))
+    renderTask()
+
+    const row = await screen.findByTestId(`relation-row-${relation.other.id}`)
+    expect(row.textContent).toContain(label)
+    fireEvent.click(screen.getByRole("button", { name: `Remove ${label} ${relation.other.id}` }))
+
+    await waitFor(() => expect(removeWorkItemRelation).toHaveBeenCalledWith(...call))
+    await waitFor(() => expect(screen.queryByTestId("task-relations")).toBeNull())
+  })
+
+  it("says why the gateway refused a circular blocks link, and adds no row", async () => {
+    getWorkItem.mockResolvedValue(detailOf(full("TSK-12"), { relations: [incoming] }))
+    const why = "TSK-12 blocks TSK-9 would create a cycle: TSK-12 → TSK-9 → TSK-12"
+    addWorkItemRelation.mockRejectedValue(new ApiError(400, why))
+    renderTask()
+    await screen.findByTestId("relation-row-TSK-9")
+    fireEvent.click(screen.getByTestId("relation-add"))
+    await pick("blocks", "TSK-9")
+
+    await waitFor(() => expect(screen.getByTestId("task-callout").textContent).toBe(why))
+    expect(screen.getByTestId("relation-row-TSK-9").textContent).toContain("Blocked by")
+    expect(screen.getAllByTestId("relation-row-TSK-9")).toHaveLength(1)
+  })
+
+  it("says nothing when the link being removed had already gone, and drops the row", async () => {
+    getWorkItem.mockResolvedValueOnce(detailOf(full("TSK-12"), { relations: [outgoing] }))
+    getWorkItem.mockResolvedValue(detailOf(full("TSK-12"), { relations: [] }))
+    removeWorkItemRelation.mockRejectedValue(new ApiError(404, "Not found"))
+    renderTask()
+    fireEvent.click(await screen.findByTestId("relation-remove-MKT-7"))
+
+    await waitFor(() => expect(screen.queryByTestId("task-relations")).toBeNull())
+    expect(screen.queryByTestId("task-callout")).toBeNull()
+  })
+
+  it("shows a link made elsewhere once the Todo is refetched", async () => {
+    getWorkItem.mockResolvedValue(detailOf(full("TSK-12"), { relations: [] }))
+    const { client } = renderTask()
+    await screen.findByTestId("task-title")
+    expect(screen.queryByTestId("task-relations")).toBeNull()
+
+    getWorkItem.mockResolvedValue(detailOf(full("TSK-12"), { relations: [outgoing] }))
+    await act(async () => { await client.invalidateQueries({ queryKey: ["work-item", "TSK-12"] }) })
+
+    expect((await screen.findByTestId("relation-row-MKT-7")).textContent).toContain("Store launch campaign")
   })
 })
 

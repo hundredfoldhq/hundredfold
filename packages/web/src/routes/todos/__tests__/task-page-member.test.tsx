@@ -1,8 +1,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { cleanup, render, screen, waitFor } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import type { WorkItemFullWire, WorkItemTreeNodeWire } from "@/lib/api"
+import type { WorkItemDetailWire, WorkItemFullWire, WorkItemTreeNodeWire } from "@/lib/api"
 import type { BoardRole } from "@/lib/accounts-api"
 import TaskPage from "../task-page/task-page"
 import "@/test/preload-menus"
@@ -52,9 +52,9 @@ function member(role: BoardRole): Principal {
   return { kind: "member", user: { id: "me", email: "me@example.test", displayName: "Mia" }, boards: [{ department: "platform", role }] }
 }
 
-function setup(root: WorkItemFullWire, children: WorkItemFullWire[] = []) {
+function setup(root: WorkItemFullWire, children: WorkItemFullWire[] = [], extra: Partial<WorkItemDetailWire> = {}) {
   // A member's detail as the contract pins it: cost is null.
-  getWorkItem.mockResolvedValue({ workItem: root, spendUsd: principal.kind === "member" ? null : 0, events: [] })
+  getWorkItem.mockResolvedValue({ workItem: root, spendUsd: principal.kind === "member" ? null : 0, events: [], ...extra })
   const totals: Record<string, number> = {}
   for (const item of [root, ...children]) totals[item.status] = (totals[item.status] ?? 0) + 1
   getWorkItemTree.mockResolvedValue({ tree: { root: node(root, children.map((c) => node(c))), totals, spendUsd: principal.kind === "member" ? null : 0 } })
@@ -71,6 +71,18 @@ function setup(root: WorkItemFullWire, children: WorkItemFullWire[] = []) {
 beforeEach(() => vi.clearAllMocks())
 
 describe("the Todo page for a member", () => {
+  it("shows a member the links the gateway sends them, with no way to add or remove one", async () => {
+    principal = member("owner")
+    const relation = { kind: "blocks" as const, direction: "in" as const, other: { id: "PLT-9", title: "Vendor keys", status: "backlog" as const }, createdBy: "operator", createdAt: "2026-07-21T08:00:00.000Z" }
+    setup(full("PLT-1"), [], { relations: [relation] })
+    expect((await screen.findByTestId("relation-row-PLT-9")).textContent).toContain("Blocked by")
+    expect(screen.queryByTestId("relation-remove-PLT-9")).toBeNull()
+    expect(screen.queryByTestId("relation-add")).toBeNull()
+    fireEvent.pointerDown(screen.getByTestId("task-crumb-more"), { button: 0, ctrlKey: false })
+    await screen.findByText("Copy ID")
+    expect(screen.queryByTestId("task-add-relation")).toBeNull()
+  })
+
   it("gives a collaborator on a member-only tree edit, close, sub-tasks and comments, and none of the operator's controls", async () => {
     principal = member("collaborator")
     setup(full("PLT-1"))
