@@ -6,14 +6,13 @@ import { PageLayout } from "@/components/page-layout"
 import { InTab } from "@/components/shell/in-tab"
 import type { SettingsSectionId } from "@/components/shell/tabs/app-tabs"
 import { useSettings } from "@/routes/settings-provider"
-import { api, type ApiError } from "@/lib/api"
+import { api } from "@/lib/api"
+import type { PortalConfig, PortalPatch } from "@/lib/api-config"
 import { engineDisplayName } from "@/lib/engine-names"
 import { useModelRegistry } from "@/hooks/use-model-registry"
 import { useFeatures } from "@/hooks/use-features"
 import { engineChoices } from "@/lib/engine-registry"
-import { useOnboarding } from "@/hooks/use-onboarding"
 import { cn } from "@/lib/utils"
-import { resolveTodoIdPrefix } from "@/lib/todo-id"
 import { hexToContrastText } from "@/lib/settings"
 import {
   addModelOverride,
@@ -23,7 +22,7 @@ import {
   showModelOverride,
 } from "@/lib/model-config"
 import { ACCENT_PRESETS, ThemePicker, TextSizePicker } from "./appearance-pickers"
-import { OperatorEmojiRow, PortalEmojiRow } from "./emoji-rows"
+import { BrandingSection } from "./branding-section"
 import { ConfigConflictNotice } from "./config-conflict-notice"
 import { ConfigSaveStatus } from "./config-save-status"
 import PluginsSettingsPage from "./plugins/page"
@@ -59,52 +58,24 @@ import {
   WellHint,
   WellSubheading,
 } from "./shared"
-import { PRODUCT_NAME } from "@/lib/brand"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-
-const LANGUAGES = [
-  "English", "Spanish", "French", "German", "Portuguese", "Italian", "Dutch",
-  "Russian", "Chinese", "Japanese", "Korean", "Arabic", "Hindi", "Bulgarian",
-]
-
 
 // ---------------------------------------------------------------------------
 // Main settings page
 // ---------------------------------------------------------------------------
 
 /** The sections drawn from the gateway's config, which wait for it to load. */
-const CONFIG_SECTIONS: readonly SettingsSectionId[] = ["calendar", "gateway", "engines", "sessions", "connectors", "cron", "logging", "voice"]
+const CONFIG_SECTIONS: readonly SettingsSectionId[] = ["branding", "calendar", "gateway", "engines", "sessions", "connectors", "cron", "logging", "voice"]
 
 export default function SettingsPage() {
   // The section is the address's (and so the tab's): /settings/<section>.
   const section = settingsSectionOf(useLocation().pathname)
   const showing = section ?? DEFAULT_SETTINGS_SECTION
   const shown = (id: SettingsSectionId) => showing === id
-  const {
-    settings,
-    setAccentColor,
-    setCompanyName,
-    setPortalName,
-    setPortalSubtitle,
-    setOperatorName,
-    setLanguage,
-    resetAll,
-  } = useSettings()
+  const { settings, setAccentColor, resetAll } = useSettings()
 
-  // Local branding inputs
-  const [companyNameValue, setCompanyNameValue] = useState(settings.companyName ?? "")
-  const [companyPrefixValue, setCompanyPrefixValue] = useState("")
-  const { data: onboarding } = useOnboarding()
   const { data: features } = useFeatures()
-  const companyPrefixFrozen = onboarding?.todoPrefixFrozen === true
-  const companyPrefixPreview = companyPrefixFrozen
-    ? onboarding?.todoPrefix ?? null
-    : resolveTodoIdPrefix(companyNameValue, companyPrefixValue || undefined)
-  const [nameValue, setNameValue] = useState(settings.portalName ?? "")
-  const [subtitleValue, setSubtitleValue] = useState(settings.portalSubtitle ?? "")
-  const [operatorNameValue, setOperatorNameValue] = useState(settings.operatorName ?? "")
-  const [languageValue, setLanguageValue] = useState(settings.language ?? "English")
   const [customHex, setCustomHex] = useState(settings.accentColor ?? "")
   const [claudeModelId, setClaudeModelId] = useState("")
   const [claudeModelLabel, setClaudeModelLabel] = useState("")
@@ -127,23 +98,32 @@ export default function SettingsPage() {
   /** The document the next write is built from. Held beside the state because two
    *  edits in one tick both have to reach the writer, not just the last render. */
   const configRef = useRef<Config>({})
+  /** config.yaml's portal block, held apart from `config`: Branding writes it by a route of its own, and a
+   *  whole-document save that carried the copy read at load would put the old names back. */
+  const [portal, setPortal] = useState<PortalConfig>({})
+  /** Branding saves not settled yet. Counted here because the section can be left and reopened meanwhile. */
+  const [brandingSaves, setBrandingSaves] = useState(0)
   const loadedEnginesRef = useRef<Config["engines"]>(undefined)
   const [configLoading, setConfigLoading] = useState(true)
   const [configError, setConfigError] = useState<string | null>(null)
   const [conflict, setConflict] = useState<{ message: string; remedy?: string } | null>(null)
   const identity = useInstanceIdentity()
-  const { saveState, commit, adoptRevision, settle } = useConfigCommit({
+  const { saveState, commit, savePortal, adoptRevision, settle } = useConfigCommit({
     outgoing: identity.outgoing,
     blocker: (next) => configSaveBlocker(next.engines, modelRegistry?.engines, loadedEnginesRef.current),
     onSaved: () => { refreshFallbackChains() },
     onConflict: setConflict,
   })
 
-  /** The Branding fields write through their own route; a refusal shows like a config save's. */
-  function saveBranding(data: Parameters<typeof api.completeOnboarding>[0]) {
-    api.completeOnboarding(data).catch((err: ApiError) => {
-      if (err.code === "CONFIG_CONFLICT") setConflict({ message: err.message, remedy: err.remedy })
-    })
+  async function saveBranding(patch: PortalPatch): Promise<PortalConfig> {
+    setBrandingSaves((count) => count + 1)
+    try {
+      const saved = await savePortal(patch)
+      setPortal(saved)
+      return saved
+    } finally {
+      setBrandingSaves((count) => count - 1)
+    }
   }
 
   // Employees list for instance binding
@@ -157,22 +137,10 @@ export default function SettingsPage() {
     }).catch(() => {})
   }, [])
 
-  // Sync local values when settings change externally (e.g., reset)
+  // Sync the local value when the setting changes externally (e.g., reset)
   useEffect(() => {
-    setCompanyNameValue(settings.companyName ?? "")
-    setNameValue(settings.portalName ?? "")
-    setSubtitleValue(settings.portalSubtitle ?? "")
-    setOperatorNameValue(settings.operatorName ?? "")
-    setLanguageValue(settings.language ?? "English")
     setCustomHex(settings.accentColor ?? "")
-  }, [
-    settings.companyName,
-    settings.portalName,
-    settings.portalSubtitle,
-    settings.operatorName,
-    settings.language,
-    settings.accentColor,
-  ])
+  }, [settings.accentColor])
 
   // Load gateway config
   function loadConfig() {
@@ -180,13 +148,14 @@ export default function SettingsPage() {
     api
       .getConfig()
       .then(({ config: loaded, revision }) => {
-        configRef.current = identity.adopt(loaded as Config)
-        loadedEnginesRef.current = (loaded as Config).engines
+        const { portal: loadedPortal, ...document } = loaded as Config
+        configRef.current = identity.adopt(document)
+        loadedEnginesRef.current = document.engines
         setConfig(configRef.current)
+        setPortal(loadedPortal ?? {})
         adoptRevision(revision)
         // Reloading is the way out of a conflict, so it is also what clears it.
         setConflict(null)
-        setCompanyPrefixValue((loaded as Config).portal?.companyPrefix ?? "")
         setConfigError(null)
       })
       .catch((err) => setConfigError(err.message))
@@ -354,138 +323,6 @@ export default function SettingsPage() {
             </FieldBlock>
           </Section>}
 
-          {/* -- Section 2: Branding -- */}
-          {shown("branding") && <Section title="Branding">
-            <div>
-              <FieldBlock>
-                <label
-                  className="block text-[length:var(--text-subheadline)] font-[var(--weight-medium)] text-[var(--text-primary)]"
-                >
-                  Company Name
-                </label>
-                <Input
-                  type="text"
-                  className={FIELD_CLASS}
-                  placeholder="Acme Labs"
-                  value={companyNameValue}
-                  onChange={(e) => setCompanyNameValue(e.target.value)}
-                  onBlur={() => {
-                    if (!companyPrefixPreview) return
-                    setCompanyName(companyNameValue)
-                    saveBranding({
-                      companyName: companyNameValue,
-                      ...(!companyPrefixFrozen && { companyPrefix: companyPrefixValue || null }),
-                    })
-                  }}
-                />
-                <label className="mt-[var(--space-2)] block text-[length:var(--text-subheadline)] font-[var(--weight-medium)] text-[var(--text-primary)]">
-                  Todo Prefix Override
-                </label>
-                <Input
-                  type="text"
-                  maxLength={3}
-                  className={cn(FIELD_CLASS, "uppercase")}
-                  placeholder="Optional, e.g. MRD"
-                  value={companyPrefixFrozen ? onboarding?.todoPrefix ?? "" : companyPrefixValue}
-                  disabled={companyPrefixFrozen}
-                  onChange={(e) => setCompanyPrefixValue(e.target.value.toUpperCase())}
-                  onBlur={() => {
-                    if (!companyPrefixPreview || companyPrefixFrozen) return
-                    saveBranding({
-                      companyName: companyNameValue,
-                      companyPrefix: companyPrefixValue || null,
-                    })
-                  }}
-                />
-                <p className={`text-[length:var(--text-caption1)] ${companyPrefixPreview ? "text-[var(--text-tertiary)]" : "text-[var(--danger-soft-foreground)]"}`}>
-                  {companyPrefixPreview
-                    ? companyPrefixFrozen
-                      ? `Todo IDs use ${companyPrefixPreview}-1, ${companyPrefixPreview}-2, ... This prefix was frozen by the first Todo and cannot be changed.`
-                      : `"${companyNameValue}" produces ${companyPrefixPreview}-1, ${companyPrefixPreview}-2, ... It cannot be changed after the first Todo.`
-                    : companyPrefixValue
-                      ? "The override must be exactly three uppercase Latin letters."
-                      : "Enter a company name with at least three Latin letters."}
-                </p>
-              </FieldBlock>
-
-              <FieldBlock>
-                <label
-                  className="block text-[length:var(--text-subheadline)] font-[var(--weight-medium)] text-[var(--text-primary)]"
-                >
-                  Portal Name
-                </label>
-                <Input
-                  type="text"
-                  className={FIELD_CLASS}
-                  placeholder={PRODUCT_NAME}
-                  value={nameValue}
-                  onChange={(e) => setNameValue(e.target.value)}
-                  onBlur={() => {
-                    setPortalName(nameValue || null)
-                    saveBranding({ portalName: nameValue || undefined })
-                  }}
-                />
-              </FieldBlock>
-
-              <FieldBlock>
-                <label
-                  className="block text-[length:var(--text-subheadline)] font-[var(--weight-medium)] text-[var(--text-primary)]"
-                >
-                  Portal Subtitle
-                </label>
-                <Input
-                  type="text"
-                  className={FIELD_CLASS}
-                  placeholder="Command Centre"
-                  value={subtitleValue}
-                  onChange={(e) => setSubtitleValue(e.target.value)}
-                  onBlur={() => setPortalSubtitle(subtitleValue || null)}
-                />
-              </FieldBlock>
-
-              <FieldBlock>
-                <label
-                  className="block text-[length:var(--text-subheadline)] font-[var(--weight-medium)] text-[var(--text-primary)]"
-                >
-                  Operator Name
-                </label>
-                <Input
-                  type="text"
-                  className={FIELD_CLASS}
-                  placeholder="Your Name"
-                  value={operatorNameValue}
-                  onChange={(e) => setOperatorNameValue(e.target.value)}
-                  onBlur={() => {
-                    setOperatorName(operatorNameValue || null)
-                    saveBranding({ operatorName: operatorNameValue || undefined })
-                  }}
-                />
-              </FieldBlock>
-
-              <OperatorEmojiRow />
-
-              <PortalEmojiRow />
-
-              <FieldBlock>
-                <label
-                  className="block text-[length:var(--text-subheadline)] font-[var(--weight-medium)] text-[var(--text-primary)]"
-                >
-                  Language
-                </label>
-                <SettingsSelect
-                  ariaLabel="Language"
-                  value={languageValue}
-                  onChange={setLanguageValue}
-                  onBlur={() => {
-                    setLanguage(languageValue || "English")
-                    saveBranding({ language: languageValue || undefined })
-                  }}
-                  options={LANGUAGES.map((name) => ({ value: name, label: name }))}
-                />
-              </FieldBlock>
-            </div>
-          </Section>}
-
           {shown("pairing") && <PairingSection />}
 
           {shown("people") && <PeopleEntry />}
@@ -510,6 +347,8 @@ export default function SettingsPage() {
             </div>
           ) : (
             <>
+              {shown("branding") && <BrandingSection portal={portal} saving={brandingSaves > 0} save={saveBranding} />}
+
               {shown("calendar") && features && (features.calendarEnabled ? (
                 <CalendarSettingsSection
                   client={config.calendar?.google ?? {}}

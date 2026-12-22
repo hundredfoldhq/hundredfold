@@ -576,6 +576,14 @@ already been sent this exact reply by the session, a turn answered after a
 limit that comes back with the same text is not relayed again: the parent is
 sent a one-line note that nothing is new.
 
+The transcripts also carry the newest tool calls, up to 20, one line each: the
+input (a command, a file path, an MCP call's arguments), whether the call failed
+and a short piece of its result, clipped. They come from the redacted copy the
+gateway stores for the chat's tool cards. The session's own calls come before a
+sub-agent's, and calls do not use up the room for messages, apart from a small
+reserve. The model's thinking is left out: a provider can refuse a prompt that
+quotes it.
+
 ### Background tasks across a hop
 
 A background Bash task, Monitor or background sub-agent lives inside one Claude Code

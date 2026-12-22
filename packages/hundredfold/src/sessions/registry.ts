@@ -140,6 +140,7 @@ function rowToSession(row: Record<string, unknown>): Session {
     employee: (row.employee as string) ?? null,
     model: (row.model as string) ?? null,
     title: (row.title as string) ?? null,
+    titleSource: row.title_source === 'generated' || row.title_source === 'manual' ? row.title_source : null,
     promptExcerpt: (row.prompt_excerpt as string) ?? null,
     archivedAt: (row.archived_at as string) ?? null,
     parentSessionId: (row.parent_session_id as string) ?? null,
@@ -732,9 +733,23 @@ export interface UpdateSessionFields {
   lastActivity?: string;
   lastError?: string | null;
   title?: string;
+  /** Who wrote `title`; absent with a `title` means a person did. */
+  titleSource?: 'generated' | 'manual';
   promptExcerpt?: string | null;
   archivedAt?: string | null;
   userId?: string | null;
+}
+
+/**
+ * Replace a session's title with a generated one, only if nobody has named it since `expectedTitle` was made.
+ * One statement, so a rename that lands while the model is thinking is never overwritten. Returns the session
+ * when the title was replaced, undefined when it was not (renamed, already generated, or gone).
+ */
+export function applyGeneratedTitle(id: string, expectedTitle: string, title: string): Session | undefined {
+  const result = initDb()
+    .prepare(`UPDATE sessions SET title = ?, title_source = 'generated' WHERE id = ? AND title = ? AND title_source IS NULL`)
+    .run(title, id, expectedTitle);
+  return result.changes > 0 ? getSession(id) : undefined;
 }
 
 export function updateSession(id: string, updates: UpdateSessionFields): Session | undefined {
@@ -855,6 +870,9 @@ export function updateSession(id: string, updates: UpdateSessionFields): Session
   if (updates.title !== undefined) {
     sets.push('title = ?');
     values.push(updates.title);
+    // Every write of a title that is not the generator's own is somebody naming the chat: it is theirs from then on.
+    sets.push('title_source = ?');
+    values.push(updates.titleSource ?? 'manual');
   }
   if (updates.archivedAt !== undefined) {
     sets.push('archived_at = ?');

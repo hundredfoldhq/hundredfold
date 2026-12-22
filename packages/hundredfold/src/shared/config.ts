@@ -12,6 +12,7 @@ import { rememberOpencodeAccounts } from "./opencode-subscription.js";
 import { autoCompactProblems } from "./auto-compact-config.js";
 import { contextConfigProblems } from "./context-config.js";
 import { voiceKeyEnvNames, warnAboutVoiceProblems } from "./voice-config.js";
+import { titleKeyEnvNames } from "./session-titles-config.js";
 import { sessionFallbackConfigProblems } from "./session-fallback-config.js";
 import type { HundredfoldConfig } from "./types.js";
 import { todoRecoveryProblems } from "./todo-recovery-config.js";
@@ -143,9 +144,9 @@ export function loadConfig(): HundredfoldConfig {
   // Every other process the gateway starts drops these variables (child-env.ts).
   setOpencodeAccountKeyEnv(stagedOpencodeAccounts(config).map((account) => account.keyEnv!));
   rememberOpencodeAccounts(config);
-  // Likewise the voice provider keys and the calendar's OAuth secret: the gateway resolves them itself
-  // (voiceKeyEnvironment), no child gets them.
-  setVoiceKeyEnv([...voiceKeyEnvNames(config.voice), ...calendarSecretEnvNames(config.calendar)]);
+  // Likewise the voice provider keys, the calendar's OAuth secret and the chat titles' API key: the gateway resolves
+  // them itself (voiceKeyEnvironment), no child gets them.
+  setVoiceKeyEnv([...voiceKeyEnvNames(config.voice), ...calendarSecretEnvNames(config.calendar), ...titleKeyEnvNames(config.sessions)]);
   return config;
 }
 

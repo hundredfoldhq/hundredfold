@@ -5457,7 +5457,7 @@ export async function handleApiRequest(
         fs.readdirSync(ORG_DIR, { recursive: true }).some(
           (f) => String(f).endsWith(".yaml") && !String(f).endsWith("department.yaml")
         );
-      // Off the file: Settings fills its inputs from this and writes them back.
+      // Off the file: the web app keeps its copy of these names in step with this, and the in-memory config can be behind a hand edit.
       const { config } = readConfigSnapshot(context.getConfig);
       let todoPrefix: string | null;
       try {
@@ -5496,8 +5496,10 @@ export async function handleApiRequest(
       const body = _parsed.body as any;
       const { companyName, companyPrefix, portalName, operatorName, operatorEmoji, language, engine, model, effortLevel } = body;
       // The whole document is written back, so it starts from the file: the in-memory one can be behind a hand edit.
-      const { config, loads } = readConfigSnapshot(context.getConfig);
+      const { config, revision: current, loads } = readConfigSnapshot(context.getConfig);
       if (!loads) return json(res, CONFIG_UNLOADABLE_BODY, 409);
+      // Settings sends the revision it loaded. The onboarding wizard never read the file, so it sends none.
+      if (isStaleConfigRevision(req.headers, current)) return json(res, configConflictBody(req.headers), 409);
       // Todos v2: prefixes are per-namespace and never freeze — a changed company
       // prefix mints future Todos under its own sequence. Only validity is checked.
       if (companyPrefix !== undefined && companyPrefix !== null) {
@@ -5537,7 +5539,7 @@ export async function handleApiRequest(
       // Write updated config, then refresh the in-memory copy synchronously so
       // GET /api/onboarding reflects onboarded:true immediately (not after the
       // debounced file-watcher fires ~1s later).
-      saveConfigAtomic(updated, { lineWidth: -1 });
+      const revision = configRevisionOf(saveConfigAtomic(updated, { lineWidth: -1 }));
       context.reloadConfig?.();
       logger.info(`Onboarding: company configured=${companyName !== undefined}, portal name="${portalName}", operator="${operatorName}", language="${language}"`);
 
@@ -5549,6 +5551,7 @@ export async function handleApiRequest(
           language: updated.portal.language,
         });
       }
+      setConfigRevisionHeaders(res, revision);
       return json(res, { status: "ok", portal: updated.portal });
     }
 

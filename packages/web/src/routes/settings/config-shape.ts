@@ -1,3 +1,4 @@
+import type { PortalConfig } from "@/lib/api-config"
 import type { EnginesConfig } from "./engines/chain-model"
 
 /** One of `connectors.instances`. `null` in a field asks the gateway to delete it. */
@@ -99,12 +100,7 @@ export interface Config {
     maxRunsPerUserPerDay?: number
     runs?: { monthlyUsdPerUser?: number | null; concurrency?: number; allowUnpricedModels?: boolean; [key: string]: unknown }
   }
-  portal?: {
-    companyName?: string
-    companyPrefix?: string
-    portalName?: string
-    operatorName?: string
-  }
+  portal?: PortalConfig
   [key: string]: unknown
 }
 

@@ -127,6 +127,19 @@ describe('the viewer opens a PDF', () => {
     expect(calls).toEqual(['GET /api/files/p1'])
   })
 
+  it('is drawn in the desktop shell too, not a card: a HEAD is all the viewer reads itself, and Save goes to Downloads', async () => {
+    const saveToDownloads = vi.fn(async () => ({ fileName: 'spec.pdf', directory: '/home/u/Downloads' }))
+    ;(window as { __HUNDREDFOLD_NATIVE__?: unknown }).__HUNDREDFOLD_NATIVE__ = { runtime: 'tauri', platform: 'macos', saveToDownloads }
+    ready()
+    render(<GatewayFileView file={file()} embedded />)
+    await screen.findByTestId('gateway-file-pdf-viewer')
+    expect(screen.queryByTestId('gateway-file-card')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Save spec.pdf to Downloads' }))
+    expect((await screen.findByTestId('gateway-file-save-status')).textContent).toBe('Saved spec.pdf to Downloads')
+    expect(saveToDownloads).toHaveBeenCalledWith({ target: { origin: 'http://localhost' }, path: '/api/files/p1', fileName: 'spec.pdf' })
+    expect(calls).toEqual(['HEAD /api/files/p1'])
+  })
+
   it('destroys the document and aborts what it asked of the network when the view goes away', async () => {
     const destroy = vi.fn()
     let signal: AbortSignal | null = null
