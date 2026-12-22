@@ -12,7 +12,7 @@ import { clearRemoteMountQueue, DEFAULT_MOUNT_WAIT_MS, verifyMount, type MountWa
 import { buildScopedOpencodeDirsOnHost, rebuildScopedHome, remoteDepartmentEnv, remoteDepartmentFileRoots, scopedRemoteDepartment, scopedRemoteOpencodeConfig, syncRemoteDepartmentStage, type RemoteScopedOpencodeDirs } from "./remote-department-stage.js";
 import { scopedOpencodeVersionProblem, type ScopedOpencodeConfig, type ScopedOpencodeDirs } from "./opencode-scoped.js";
 import { parseVersionOutput } from "../shared/brand.js";
-import { getPackageVersion } from "../shared/version.js";
+import { getPackageRoot, getPackageVersion } from "../shared/version.js";
 import { remoteOperatorSettingsCarry } from "../shared/claude-profile-settings.js";
 import { buildSessionSettings, type SessionSettingsOpts } from "../shared/claude-settings.js";
 import { readGatewayInfo } from "../gateway/gateway-info.js";
@@ -416,6 +416,15 @@ export function remoteEngineMissingMessage(destination: string, engine: RemoteEn
     + `or symlink it onto the default PATH if it is already installed`;
 }
 
+/**
+ * How to put this gateway's build on a host, as one command for the gateway's own machine. It packs the installed
+ * package rather than naming a version to fetch: a gateway built from source runs a version no registry holds.
+ */
+export function remoteInstallCommand(destination: string, version: string, packageRoot: string = getPackageRoot()): string {
+  const tarball = `hundredfold-${version}.tgz`;
+  return `npm pack ${shq(packageRoot)} && scp ${tarball} ${shq(`${destination}:`)} && ssh ${shq(destination)} 'npm install -g ./${tarball}'`;
+}
+
 /** Check the first line of the remote's `hundredfold --version` against the gateway's
  *  version. Returns the remote's bare version; throws with the fixing command
  *  when it differs or is not a version at all. */
@@ -424,7 +433,7 @@ export function assertRemoteVersion(destination: string, versionLine: string, lo
   if (remote !== local) {
     throw new Error(
       `${destination} runs hundredfold ${remote ?? `(unrecognised \`hundredfold --version\` output: ${JSON.stringify(versionLine)})`} but this gateway is ${local} — `
-      + `run \`npm install -g hundredfold@${local}\` there`,
+      + `install this gateway's build there by running \`${remoteInstallCommand(destination, local)}\` on the gateway's machine`,
     );
   }
   return remote;
@@ -455,7 +464,8 @@ export async function gatherFacts(destination: string, timeoutMs?: number): Prom
   recordRemoteInternalFallback(destination, remoteFallbackSources(kv));
   if (!kv.hundredfoldversion) {
     throw new Error(
-      `${destination} has no \`hundredfold\` on PATH — run \`npm install -g hundredfold@${getPackageVersion()}\` there `
+      `${destination} has no \`hundredfold\` on PATH — install this gateway's build there by running `
+      + `\`${remoteInstallCommand(destination, getPackageVersion())}\` on the gateway's machine `
       + `(the remote install supplies the MCP server entrypoints; the daemon is never started)`,
     );
   }

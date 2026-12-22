@@ -44,7 +44,8 @@ import { REMOTE_ENGINE_CLI, REMOTE_ENGINE_NAMES } from "../../shared/models.js";
 import Database from "better-sqlite3";
 import { REMOTE_STAGE_MARKER } from "../../shared/remote-farm.js";
 import { isRemoteStagedHome } from "../../shared/local-db-guard.js";
-import { shq, buildSshSpawnArgs, sendWakeOnLan, FACTS_SCRIPT, FARM_SCRIPT, REMOTE_KILL_SCRIPT, buildTrustSeedCommand, trustSeedKey, runLocalWakeCommand, requireRemoteEngineBin, assertRemoteVersion, remoteSessionHome, remoteSessionBinDir, remoteEnginePidFile, buildSessionEnvFile } from "../remote-stage.js";
+import { shq, buildSshSpawnArgs, sendWakeOnLan, FACTS_SCRIPT, FARM_SCRIPT, REMOTE_KILL_SCRIPT, buildTrustSeedCommand, trustSeedKey, runLocalWakeCommand, requireRemoteEngineBin, assertRemoteVersion, remoteInstallCommand, remoteSessionHome, remoteSessionBinDir, remoteEnginePidFile, buildSessionEnvFile } from "../remote-stage.js";
+import { getPackageRoot } from "../../shared/version.js";
 import { spawn } from "node:child_process";
 import { remotePiExtensionSource } from "../pi-mcp.js";
 import { HUNDREDFOLD_HOME } from "../../shared/paths.js";
@@ -1436,10 +1437,13 @@ describe("assertRemoteVersion", () => {
     expect(assertRemoteVersion("build-box", "0.33.3", "0.33.3")).toBe("0.33.3");
   });
 
+  // Built from the gateway's own installed copy: a version built from source is on no registry, so none is named.
+  const install = `npm pack '${getPackageRoot()}' && scp hundredfold-0.33.3.tgz 'build-box:' && ssh 'build-box' 'npm install -g ./hundredfold-0.33.3.tgz'`;
+
   it("refuses a different version in either format, with the install hint", () => {
     for (const line of [productBanner("0.32.0"), "0.32.0"]) {
       expect(() => assertRemoteVersion("build-box", line, "0.33.3"))
-        .toThrow("build-box runs hundredfold 0.32.0 but this gateway is 0.33.3 — run `npm install -g hundredfold@0.33.3` there");
+        .toThrow(`build-box runs hundredfold 0.32.0 but this gateway is 0.33.3 — install this gateway's build there by running \`${install}\` on the gateway's machine`);
     }
   });
 
@@ -1448,8 +1452,14 @@ describe("assertRemoteVersion", () => {
       expect(() => assertRemoteVersion("build-box", line, "0.33.3"))
         .toThrow(`unrecognised \`hundredfold --version\` output: ${JSON.stringify(line)}`);
       expect(() => assertRemoteVersion("build-box", line, "0.33.3"))
-        .toThrow("run `npm install -g hundredfold@0.33.3` there");
+        .toThrow(install);
     }
+  });
+
+  it("packs a directory that is this package", () => {
+    expect(JSON.parse(fs.readFileSync(path.join(getPackageRoot(), "package.json"), "utf-8")).name).toBe("hundredfold");
+    expect(remoteInstallCommand("me@build-box", "0.33.3", "/opt/it's here"))
+      .toContain(`npm pack '/opt/it'\\''s here' && scp hundredfold-0.33.3.tgz 'me@build-box:' && ssh 'me@build-box'`);
   });
 
   it("does not accept a version that merely contains the gateway's", () => {
