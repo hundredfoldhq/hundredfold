@@ -37,13 +37,16 @@ const { makeSession } = await import("./helpers/session-fixture.js");
 const { setDepartmentScopeResolver, setEmployeeDepartmentResolver } = await import("../../work-items/department-scope.js");
 import type { HundredfoldConfig, Session } from "../../shared/types.js";
 
+// The scoped opencode platform gate reads this: pinned, so these hold on a Windows runner too.
+vi.mock("../../shared/gateway-platform.js", () => ({ gatewayPlatform: () => "linux" }));
+
 const STATE_PATH = path.join(tmp, "tmp", "engine-health.json");
 const config = {
   engines: {
     default: "claude",
     claude: { bin: "claude", model: "opus", fallback: ["opencode"] },
     codex: { bin: "codex", model: "gpt-5.6-sol" },
-    opencode: { bin: "opencode", model: "opencode/big-pickle" },
+    opencode: { bin: "opencode", mode: "server", model: "opencode/big-pickle" },
   },
   models: {
     claude: { default: "opus", models: [{ id: "opus", label: "Opus" }, { id: "sonnet", label: "Sonnet" }] },
@@ -182,8 +185,10 @@ describe("the fallback view", () => {
     const entry = (available: boolean) => ({ available, models: [], defaultModel: "", supportsEffort: false });
     const reg = { claude: entry(true), codex: entry(true), opencode: entry(true), pi: entry(false) } as never;
     expect(sessionFallbackView(config, reg, makeSession()).allowedEngines).toEqual(["claude", "codex", "opencode"]);
-    // A department-scoped session stays on claude; a remote one takes the engines that run on a host.
-    expect(sessionFallbackView(config, reg, makeSession({ scopeDepartment: "ops" })).allowedEngines).toEqual(["claude"]);
+    // A department-scoped session stays on claude or opencode; a remote one takes the engines that run on a host, and a scoped one on a host both of them.
+    expect(sessionFallbackView(config, reg, makeSession({ scopeDepartment: "ops" })).allowedEngines).toEqual(["claude", "opencode"]);
+    const remote = { name: "w", remoteHost: "build-box", remoteUser: "ci", remoteCwd: "/work" } as never;
+    expect(sessionFallbackView(config, reg, makeSession({ scopeDepartment: "ops" }), remote).allowedEngines).toEqual(["claude", "opencode"]);
     const remoteEmployee = { name: "w", remoteHost: "build-box", remoteUser: "ci", remoteCwd: "/work" } as never;
     expect(sessionFallbackView(config, reg, makeSession(), remoteEmployee).allowedEngines).toEqual(["claude", "opencode"]);
   });

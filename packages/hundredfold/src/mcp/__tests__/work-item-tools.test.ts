@@ -74,6 +74,7 @@ describe("work-item tools — registry + schemas", () => {
       "comment_work_item",
       "list_work_item_comments",
       "attach_to_work_item",
+      "remove_work_item_attachment",
       "list_work_item_attachments",
       "link_work_items",
       "unlink_work_items",
@@ -88,7 +89,7 @@ describe("work-item tools — registry + schemas", () => {
     expect(names.some((n) => /approval/.test(n))).toBe(false);
     expect(names).toContain("archive_work_item");
     expect(names.some((n) => /cancel/i.test(n) && /work_item/.test(n))).toBe(false);
-    expect(names).toHaveLength(53);
+    expect(names).toHaveLength(54);
   });
 
   it("positions list as recent/filter summaries and search as text/filter hits", () => {

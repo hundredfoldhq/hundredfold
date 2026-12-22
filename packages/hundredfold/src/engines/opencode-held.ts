@@ -74,18 +74,35 @@ export function toolOutsideList(held: HeldTurn, name: string | undefined): boole
   return !opencodeToolNames(held.tools, held.serverName).includes(name);
 }
 
-/** The environment a held server is started with, over the ordinary one: its own home and configuration, the usual data folder. */
-export function heldServerEnvironment(base: Record<string, string>, own: { home: string; config: string; state: string }, real: { data: string; cache?: string }): Record<string, string> {
-  // The user's other ways of giving opencode configuration go too: a folder of it, inline text, a permissions setting.
-  const { OPENCODE_CONFIG_DIR: _dir, OPENCODE_CONFIG_CONTENT: _inline, OPENCODE_PERMISSION: _permission, ...kept } = base;
+/**
+ * The environment a held server is started with, over the ordinary one: its own home and configuration, the usual data
+ * folder. `stagedConfig` is the gateway's own configuration file for this server; an inherited `OPENCODE_CONFIG` is not it.
+ */
+export function heldServerEnvironment(base: Record<string, string>, own: { home: string; config: string; state: string }, real: { data: string; cache?: string }, stagedConfig?: string): Record<string, string> {
+  // The user's other ways of giving opencode configuration go too: a file or folder of it, inline text, permission and skill settings.
+  const {
+    OPENCODE_CONFIG: _file,
+    OPENCODE_CONFIG_DIR: _dir,
+    OPENCODE_CONFIG_CONTENT: _inline,
+    OPENCODE_CLI_CONFIG_CONTENT: _cliInline,
+    OPENCODE_PERMISSION: _permission,
+    OPENCODE_DISABLE_CLAUDE_CODE_SKILLS: _skills,
+    ...kept
+  } = base;
   return {
     ...kept,
     HOME: own.home,
     XDG_CONFIG_HOME: own.config,
     XDG_STATE_HOME: own.state,
     XDG_DATA_HOME: real.data,
+    // opencode takes its home from this before `HOME`, so an inherited one would bring the skills under it back.
+    OPENCODE_TEST_HOME: own.home,
     ...(real.cache ? { XDG_CACHE_HOME: real.cache } : {}),
+    ...(stagedConfig ? { OPENCODE_CONFIG: stagedConfig } : {}),
     OPENCODE_DISABLE_AUTOUPDATE: "1",
+    // OpenCode 2.0.32 reads `OPENCODE_CONFIG_PROJECT_DISABLE ?? OPENCODE_DISABLE_PROJECT_CONFIG`: an inherited first name,
+    // even "0" or empty, would win over the second, so both are set.
+    OPENCODE_CONFIG_PROJECT_DISABLE: "1",
     OPENCODE_DISABLE_PROJECT_CONFIG: "1",
     OPENCODE_DISABLE_CLAUDE_CODE: "1",
   };

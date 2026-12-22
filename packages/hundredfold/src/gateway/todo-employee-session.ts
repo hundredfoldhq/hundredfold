@@ -144,7 +144,7 @@ function spawnDefaults(employee: Employee | null, overridden: boolean): Paramete
  *  Todo's skills prefix the prompt. */
 function planSpawn(context: ApiContext, input: WakeOnTodoInput, employee: Employee | null): { ok: true; spawn: Spawn } | { ok: false; error: string } {
   const config = context.getConfig();
-  const dispatch = resolveTodoDispatch(input.workItemId, employee?.name);
+  const dispatch = resolveTodoDispatch(input.workItemId, config, employee?.name);
   if (!dispatch.ok) return { ok: false, error: dispatch.error };
   const override = dispatch.preamble;
   const selection = validateNewSessionSelection(config, {

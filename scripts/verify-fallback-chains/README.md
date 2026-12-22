@@ -63,6 +63,7 @@ inside an operator home. It tears everything down on exit.
 | m | a message from another session (sent as `send_to_session` sends it) whose turn hits a limit on A reaches B, which starts fresh, in full |
 | n | a Monitor armed on the own account when a limit moves the session is named in the stand-in's first prompt (the ledger keeps the note as `gatewayNote`), with no separate nudge turn, and is not owed afterwards |
 | o | a Monitor armed on the stand-in is named in the prompt of the turn that goes back to the own account once its target is cleared |
+| w | a hop back to a profile whose parked conversation was deleted: the refused `--resume` is followed by a fresh run on the same link, carrying the conversation |
 
 ### Account groups
 

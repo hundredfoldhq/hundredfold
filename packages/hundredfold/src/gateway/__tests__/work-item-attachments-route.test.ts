@@ -366,3 +366,101 @@ describe("same-filename re-attach over the routes", () => {
     expect(listed.body.attachments.map((a: { id: string }) => a.id)).toEqual([onItem.body.attachment.id, onComment.body.attachment.id]);
   });
 });
+
+describe("replacing an attachment over the routes (replaces)", () => {
+  const owner = () => reg.createSession({ engine: "codex", source: "web", sourceRef: `rep-owner-${Math.random()}`, employee: "platform-worker" });
+  const stranger = () => reg.createSession({ engine: "codex", source: "web", sourceRef: `rep-stranger-${Math.random()}`, employee: "solo-worker" });
+  const versions = async (itemId: string) =>
+    (await call("GET", `/api/work-items/${itemId}/attachments?includeSuperseded=1`, undefined, operatorHeaders)).body.attachments as Array<{
+      id: string;
+      filename: string;
+      supersededBy: string | null;
+      earlierVersions?: string[];
+    }>;
+
+  it("multipart: keeps the target's name when none is sent, new bytes current, old version listed under it and still downloadable", async () => {
+    const item = store.createWorkItem({ title: "replace route" });
+    const url = `/api/work-items/${item.id}/attachments`;
+    const first = await upload(url, { file: { name: "report.md", content: Buffer.from("v1") } }, operatorHeaders);
+    // The uploaded part's own filename is irrelevant to a replace: it keeps the target's name.
+    const replaced = await upload(url, { file: { name: "scratch-copy.md", content: Buffer.from("v2, longer") }, fields: { replaces: first.body.attachment.id } }, operatorHeaders);
+    expect(replaced.status).toBe(201);
+    expect(replaced.body.attachment.filename).toBe("report.md");
+    expect(replaced.body.attachment.supersedes).toBe(first.body.attachment.id);
+
+    const listed = await call("GET", url, undefined, operatorHeaders);
+    expect(listed.body.attachments.map((a: { id: string }) => a.id)).toEqual([replaced.body.attachment.id]);
+    expect(listed.body.attachments[0].earlierVersions).toEqual([first.body.attachment.id]);
+    const old = await call("GET", `${url}/${first.body.attachment.id}?download=1`, undefined, operatorHeaders);
+    expect(old.status).toBe(200);
+  });
+
+  it("JSON path: replaces from a gateway-side file, optionally under a new filename that carries the chain", async () => {
+    const item = store.createWorkItem({ title: "replace json" });
+    const url = `/api/work-items/${item.id}/attachments`;
+    const first = await upload(url, { file: { name: "a.txt", content: Buffer.from("one") } }, operatorHeaders);
+    const source = path.join(tmp, "replace-source.txt");
+    fs.writeFileSync(source, "two");
+    const replaced = await call("POST", url, { path: source, replaces: first.body.attachment.id, filename: "b.txt" }, operatorHeaders);
+    expect(replaced.status).toBe(201);
+    expect(replaced.body.attachment.filename).toBe("b.txt");
+    expect((await versions(item.id)).map((a) => [a.id, a.filename, a.supersededBy])).toEqual([
+      [first.body.attachment.id, "b.txt", replaced.body.attachment.id],
+      [replaced.body.attachment.id, "b.txt", null],
+    ]);
+  });
+
+  it("uploader-or-operator, the same refusal as DELETE: a stranger is 403 on both and nothing changes", async () => {
+    const item = store.createWorkItem({ title: "replace authority route" });
+    const url = `/api/work-items/${item.id}/attachments`;
+    const mine = owner();
+    const other = stranger();
+    const posted = await upload(url, { file: { name: "mine.txt", content: Buffer.from("owner bytes") } }, toolHeaders(mine.id));
+    const id = posted.body.attachment.id;
+
+    const replaceRefused = await upload(url, { file: { name: "mine.txt", content: Buffer.from("hijack") }, fields: { replaces: id } }, toolHeaders(other.id));
+    const deleteRefused = await call("DELETE", `${url}/${id}`, undefined, toolHeaders(other.id));
+    expect([replaceRefused.status, deleteRefused.status]).toEqual([403, 403]);
+    expect(replaceRefused.body.error).toMatch(/only the uploader \(or the operator\) may replace/);
+    expect(deleteRefused.body.error).toMatch(/only the uploader \(or the operator\) may remove/);
+    expect((await versions(item.id)).map((a) => a.id)).toEqual([id]);
+
+    expect((await upload(url, { file: { name: "mine.txt", content: Buffer.from("owner v2") }, fields: { replaces: id } }, toolHeaders(mine.id))).status).toBe(201);
+  });
+
+  it("maps the failures and leaves the existing attachment alone: unchanged 409, unknown target 404, bad id 400, taken name 409, over the cap 413", async () => {
+    const item = store.createWorkItem({ title: "replace failures route" });
+    const url = `/api/work-items/${item.id}/attachments`;
+    const a = await upload(url, { file: { name: "a.txt", content: Buffer.from("alpha") } }, operatorHeaders);
+    await upload(url, { file: { name: "b.txt", content: Buffer.from("beta") } }, operatorHeaders);
+    const id = a.body.attachment.id;
+    const rows = async () => (await versions(item.id)).map((x) => x.id);
+    const before = await rows();
+
+    const unchanged = await upload(url, { file: { name: "a.txt", content: Buffer.from("alpha") }, fields: { replaces: id } }, operatorHeaders);
+    expect([unchanged.status, unchanged.body.code]).toEqual([409, "attachment_unchanged"]);
+    const unknown = await upload(url, { file: { name: "a.txt", content: Buffer.from("x") }, fields: { replaces: "wia_000000000000" } }, operatorHeaders);
+    expect(unknown.status).toBe(404);
+    expect(unknown.body.error).toMatch(/not found on Todo/);
+    const malformed = await upload(url, { file: { name: "a.txt", content: Buffer.from("x") }, fields: { replaces: "nope" } }, operatorHeaders);
+    expect(malformed.status).toBe(400);
+    const taken = await upload(url, { file: { name: "a.txt", content: Buffer.from("x") }, fields: { replaces: id, filename: "b.txt" } }, operatorHeaders);
+    expect([taken.status, taken.body.code]).toEqual([409, "attachment_name_taken"]);
+    const big = await upload(url, { file: { name: "a.txt", content: Buffer.alloc(25 * 1024 * 1024 + 1) }, fields: { replaces: id } }, operatorHeaders);
+    expect(big.status).toBe(413);
+
+    expect(await rows()).toEqual(before);
+    expect(fs.readFileSync(attachments.getAttachment(id)!.storagePath, "utf8")).toBe("alpha");
+  });
+
+  it("a replace emits one attachment-added event for the Todo; a refused one emits none", async () => {
+    const item = store.createWorkItem({ title: "replace emits" });
+    const url = `/api/work-items/${item.id}/attachments`;
+    const first = await upload(url, { file: { name: "e.txt", content: Buffer.from("e1") } }, operatorHeaders);
+    emittedEvents.length = 0;
+    await upload(url, { file: { name: "e.txt", content: Buffer.from("e1") }, fields: { replaces: first.body.attachment.id } }, operatorHeaders);
+    expect(emittedEvents).toEqual([]);
+    await upload(url, { file: { name: "e.txt", content: Buffer.from("e2") }, fields: { replaces: first.body.attachment.id } }, operatorHeaders);
+    expect(emittedEvents).toContainEqual(expect.objectContaining({ payload: expect.objectContaining({ entity: "todo", action: "attachment-added", id: item.id }) }));
+  });
+});

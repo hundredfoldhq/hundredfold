@@ -7,7 +7,7 @@ import { CONFIG_COMMIT_DEBOUNCE_MS, useConfigCommit } from '../use-config-commit
  * edit must carry that write and its revision; a change somebody else made must still be refused. */
 
 const file = vi.hoisted(() => ({ config: {} as Record<string, unknown>, revision: 1 }))
-const api = vi.hoisted(() => ({ getConfig: vi.fn(), updateConfig: vi.fn() }))
+const api = vi.hoisted(() => ({ getConfig: vi.fn(), updateConfig: vi.fn(), savePortal: vi.fn() }))
 vi.mock('@/lib/api', () => ({ api }))
 
 const change = (next: Record<string, unknown>) => {
@@ -28,7 +28,8 @@ function page() {
   })
   /** Writes started together. */
   const outside = (...writes: Array<() => Promise<unknown>>) => act(async () => void (await Promise.allSettled(writes.map((write) => result.current.aroundWrite('apps', write)))))
-  return { edit, outside, onConflict }
+  const brand = (patch: Record<string, string>) => result.current.savePortal(patch)
+  return { edit, outside, brand, onConflict }
 }
 
 beforeEach(() => {
@@ -40,6 +41,12 @@ beforeEach(() => {
     if (revision !== String(file.revision)) throw Object.assign(new Error('changed on disk'), { code: 'CONFIG_CONFLICT' })
     change(next)
     return { revision: String(file.revision) }
+  })
+  api.savePortal.mockReset().mockImplementation(async (patch: Record<string, unknown>, revision: string) => {
+    if (revision !== String(file.revision)) throw Object.assign(new Error('changed on disk'), { code: 'CONFIG_CONFLICT' })
+    const portal = { ...(file.config.portal as object), ...patch }
+    change({ portal })
+    return { portal, revision: String(file.revision) }
   })
 })
 
@@ -65,6 +72,34 @@ describe('a write to the config beside the Settings page', () => {
     await pastTheWindow()
     expect(onConflict).not.toHaveBeenCalled()
     expect(file.config).toEqual({ logging: { level: 'debug' }, navigation: { sidebar: ['cron'] }, apps: { disabled: ['pot'] } })
+  })
+
+  it.each([['alone', false], ['with an edit still waiting', true]])('is followed at once by a Branding save made while it runs, %s', async (_, editWaiting) => {
+    const { edit, outside, brand, onConflict } = page()
+    let saved: Promise<unknown> = Promise.resolve()
+    await outside(async () => {
+      if (editWaiting) edit({ logging: { level: 'debug' } })
+      saved = brand({ portalName: 'Borealis' })
+      await turnOff()
+      expect(api.savePortal).not.toHaveBeenCalled()
+    })
+    await expect(saved).resolves.toEqual({ portalName: 'Borealis' })
+    await pastTheWindow()
+    expect(onConflict).not.toHaveBeenCalled()
+    expect(file.config).toEqual({
+      navigation: { sidebar: [] }, apps: { disabled: ['pot'] }, portal: { portalName: 'Borealis' }, ...(editWaiting ? { logging: { level: 'debug' } } : {}),
+    })
+  })
+
+  it('goes through after a Branding save on the wire, and keeps it', async () => {
+    const { edit, outside, brand, onConflict } = page()
+    const saved = brand({ portalName: 'Borealis' })
+    await outside(turnOff)
+    await saved
+    edit({ logging: { level: 'debug' } })
+    await pastTheWindow()
+    expect(onConflict).not.toHaveBeenCalled()
+    expect(file.config).toMatchObject({ portal: { portalName: 'Borealis' }, apps: { disabled: ['pot'] }, logging: { level: 'debug' } })
   })
 
   it('runs after another, not beside it, and lets edits go on when it fails', async () => {

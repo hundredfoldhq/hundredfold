@@ -36,4 +36,4 @@ mcp:
         PROJECT_TOKEN: ${PROJECT_TOKEN}
 ```
 
-Agents may opt out of every server with `mcp: false` or select server ids with an `mcp:` list. An agent in a scoped or dedicated department gets only `hundredfold` and the servers its department's `mcp` list names, whatever its own list says (see `org.md`). Use environment-variable references for secrets; never put literal credentials in this file or `config.yaml`.
+Agents may opt out of every server with `mcp: false` or select server ids with an `mcp:` list. An agent in a scoped or dedicated department gets only `hundredfold` and the servers its department's `mcp` list names, whatever its own list says and on either engine it may use, `claude` or `opencode` (see `org.md`). Use environment-variable references for secrets; never put literal credentials in this file or `config.yaml`.

@@ -8,7 +8,7 @@ import { EXPECTED_ENUMS, EXPECTED_REQUIRED, EXPECTED_TOOL_NAMES } from "./tool-m
 // concise rather than growing into this ceiling. Rebased down when the
 // Experiments and Workflow tools were removed, so the ceiling again sits ON
 // the largest wrapper (Pi).
-const MAX_MANIFEST_TOKENS = 4877;
+const MAX_MANIFEST_TOKENS = 4960;
 // Exact gate: js-tiktoken 1.0.21 with its local o200k_base ranks. The provider
 // projection is the OpenAI Responses API function-tool request shape pinned on 2026-07-12.
 const ATTESTED = {
@@ -375,9 +375,16 @@ const ATTESTED = {
   // +135, +142 and +137, so the ceiling is Pi's measured 4945 and Pi sits 0 under it.
   // Re-pinned for the "employee" to "agent" rename of the tools' descriptions: the words are one token each, so no count moves (rpc 4475,
   // Pi 4877, OpenAI 4620) and only the hashes change.
-  rpc: { tokens: 4475, sha256: "3a03961c02c29bc95c53d65d72235dc4c6788c99cc52ce368d85d017ef982859" },
-  pi: { tokens: 4877, sha256: "2c2a92ba90fe831e09fa35ac546f8c9fb6d5d3980962aa4b724f21ea210a9fc7" },
-  openai: { tokens: 4620, sha256: "0492415e8032aef4918c51d450f46374aba043b42cf6ca8a2e9ad35fda7d3a93" },
+  // Rebased for Todo attachment removal and replacement. `remove_work_item_attachment` is rung 5 and the one new tool:
+  // the DELETE route existed, but no MCP tool or other tool had a hand for it, and a bare `id` + `attachmentId` is the
+  // least it can take (no id patterns in the schema, no permission prose: the handler and the gateway's 403 say both).
+  // Replace is rung 1 instead of a second tool: `replaces` on attach_to_work_item, one bare string, since a replace is an
+  // upload that names its target and every other rule (local read, vetting, department scope, 25 MB) is the upload's.
+  // Measured: +74 rpc, +83 Pi, +77 OpenAI (rpc 4475 -> 4549, Pi 4877 -> 4960, OpenAI 4620 -> 4697), so the ceiling moves by
+  // exactly Pi's 83 and Pi sits ON it again. The tool count is 54. Nothing on this surface is dead prose to buy it back with.
+  rpc: { tokens: 4549, sha256: "41cf4175f73222150ec929f8bcd3d1161d91452c380710bda3e61d8d6db73f81" },
+  pi: { tokens: 4960, sha256: "aa8bb860ab11c072b161375a6c58b46a218163d72856ed359a8a15148fe2876c" },
+  openai: { tokens: 4697, sha256: "677e659040d1e87d18cdec9aad8c7ed3adcc1026da4d1508c13ea803984149ec" },
 } as const;
 
 // The belt an instance serves unless `calendar.enabled` is false: one tool more (specs/013-todo-calendar, research R4). Its ceiling is the
@@ -392,7 +399,7 @@ const ATTESTED = {
 // the default schedule and the work-hour schedules are `args` of `settings`, which the schema does not list, so they cost nothing.
 // Up 2 on every wrapper for `changes`, the op that reads what changed on a calendar lately and one run's record (why a block moved):
 // one enum value. Which run is `args.runId`, which the schema does not list, so it costs nothing.
-const WITH_CALENDAR = { rpc: 4657, pi: 5065, openai: 4805 } as const;
+const WITH_CALENDAR = { rpc: 4731, pi: 5148, openai: 4882 } as const;
 
 type TokenizerLoader = () => Promise<[{ Tiktoken: typeof import("js-tiktoken/lite").Tiktoken }, { default: typeof import("js-tiktoken/ranks/o200k_base").default }]>;
 const loadPinnedTokenizer: TokenizerLoader = () => Promise.all([
@@ -481,7 +488,7 @@ describe("tool manifest budget", () => {
   it("keeps tool names, required arrays, and enum arrays stable", () => {
     const tools = buildTools();
     expect(tools.map((t) => t.name).sort()).toEqual([...EXPECTED_TOOL_NAMES].sort());
-    expect(tools).toHaveLength(53);
+    expect(tools).toHaveLength(54);
 
     const required = Object.fromEntries(tools.map((t) => [t.name, t.inputSchema.required ?? []]));
     expect(required).toEqual(EXPECTED_REQUIRED);

@@ -428,6 +428,119 @@ describe("same-filename re-attach supersedes", () => {
   });
 });
 
+describe("replacing a named attachment", () => {
+  const add = (itemId: string, filename: string, content: string, uploader: typeof OPERATOR | typeof LEAD | typeof DEV = OPERATOR, mime?: string) =>
+    attachments.addAttachment({ workItemId: itemId, filename, mime, stagedPath: stage(content), uploader });
+  const replace = (itemId: string, replaces: string, content: string, extra: { filename?: string; uploader?: typeof OPERATOR | typeof LEAD | typeof DEV; commentId?: string } = {}) =>
+    attachments.addAttachment({
+      workItemId: itemId,
+      replaces,
+      filename: extra.filename,
+      commentId: extra.commentId,
+      stagedPath: stage(content),
+      uploader: extra.uploader ?? OPERATOR,
+    });
+  const addedEvents = (itemId: string) =>
+    (db.prepare("SELECT detail FROM work_item_events WHERE work_item_id = ? AND kind = 'attachment_added' ORDER BY rowid").all(itemId) as Array<{ detail: string }>).map(
+      (e) => JSON.parse(e.detail) as Record<string, unknown>,
+    );
+  const rowCount = (itemId: string) => attachments.listAttachments(itemId, { includeSuperseded: true }).length;
+
+  it("keeps the target's name and type, makes the new file current and the old one an earlier version", () => {
+    const item = store.createWorkItem({ title: "replace keeps name" });
+    const v1 = add(item.id, "plan.pdf", "old bytes", LEAD, "application/pdf");
+    const v2 = replace(item.id, v1.id, "new bytes, longer", { uploader: LEAD });
+
+    expect(v2.filename).toBe("plan.pdf");
+    expect(v2.mime).toBe("application/pdf");
+    expect(v2.supersedes).toBe(v1.id);
+    const listed = attachments.listAttachments(item.id);
+    expect(listed.map((a) => a.id)).toEqual([v2.id]);
+    expect(listed[0].earlierVersions).toEqual([v1.id]);
+    expect(fs.readFileSync(listed[0].storagePath, "utf8")).toBe("new bytes, longer");
+    expect(fs.readFileSync(attachments.getAttachment(v1.id)!.storagePath, "utf8")).toBe("old bytes");
+    expect(addedEvents(item.id).at(-1)).toMatchObject({ attachmentId: v2.id, replaces: v1.id, supersedes: v1.id });
+  });
+
+  it("under a new filename renames the whole version chain, so the earlier versions follow it", () => {
+    const item = store.createWorkItem({ title: "replace renames" });
+    const v1 = add(item.id, "draft.md", "one");
+    const v2 = add(item.id, "draft.md", "two");
+    const v3 = replace(item.id, v2.id, "three", { filename: "final.md" });
+
+    expect(v3.filename).toBe("final.md");
+    expect(v3.supersedes).toBe(v2.id);
+    const listed = attachments.listAttachments(item.id);
+    expect(listed.map((a) => [a.id, a.filename])).toEqual([[v3.id, "final.md"]]);
+    expect(listed[0].earlierVersions).toEqual([v1.id, v2.id]);
+    expect(attachments.getAttachment(v1.id)!.filename).toBe("final.md");
+    expect(addedEvents(item.id).at(-1)).toMatchObject({ replaces: v2.id, renamedFrom: "draft.md" });
+  });
+
+  it("removing the replacement brings the replaced version back as current", () => {
+    const item = store.createWorkItem({ title: "replace then undo" });
+    const v1 = add(item.id, "n.md", "keep me");
+    const v2 = replace(item.id, v1.id, "oops");
+    attachments.removeAttachment(v2.id, OPERATOR);
+    const listed = attachments.listAttachments(item.id);
+    expect(listed.map((a) => a.id)).toEqual([v1.id]);
+    expect(listed[0].earlierVersions).toBeUndefined();
+  });
+
+  it("is uploader-or-operator, the same rule as removal: a refused replace leaves everything as it was", () => {
+    const item = store.createWorkItem({ title: "replace authority" });
+    const mine = add(item.id, "n.md", "lead's", LEAD);
+    expect(() => replace(item.id, mine.id, "dev's", { uploader: DEV })).toThrow(/only the uploader \(or the operator\) may replace/);
+    expect(() => attachments.removeAttachment(mine.id, DEV)).toThrow(/only the uploader \(or the operator\) may remove/);
+    expect(attachments.listAttachments(item.id, { includeSuperseded: true }).map((a) => a.id)).toEqual([mine.id]);
+    expect(fs.readFileSync(attachments.getAttachment(mine.id)!.storagePath, "utf8")).toBe("lead's");
+    expect(replace(item.id, mine.id, "operator's").supersedes).toBe(mine.id);
+  });
+
+  it("refuses an unchanged file, an unknown or foreign target, a superseded target, a comment attachment, and a taken name — nothing changes", () => {
+    const item = store.createWorkItem({ title: "replace refusals" });
+    const other = store.createWorkItem({ title: "replace refusals other" });
+    const a = add(item.id, "a.txt", "alpha");
+    add(item.id, "b.txt", "beta");
+    const foreign = add(other.id, "a.txt", "elsewhere");
+    const comment = comments.addComment({ workItemId: item.id, body: "see file", author: "operator", authorKind: "operator" });
+    const onComment = attachments.addAttachment({ workItemId: item.id, commentId: comment.id, filename: "c.txt", stagedPath: stage("on comment"), uploader: OPERATOR });
+    const before = rowCount(item.id);
+
+    expect(() => replace(item.id, a.id, "alpha")).toThrow(/identical to attachment/);
+    expect(() => replace(item.id, "wia_000000000000", "x")).toThrow(/not found on Todo/);
+    expect(() => replace(item.id, foreign.id, "x")).toThrow(/not found on Todo/);
+    expect(() => replace(item.id, onComment.id, "x")).toThrow(/comment attachments are not versioned/);
+    expect(() => replace(item.id, a.id, "x", { filename: "b.txt" })).toThrow(/already has a file named "b.txt"/);
+    expect(() => replace(item.id, a.id, "x", { commentId: comment.id })).toThrow(/cannot be combined with commentId/);
+    const a2 = replace(item.id, a.id, "alpha, revised");
+    expect(() => replace(item.id, a.id, "again")).toThrow(/already replaced by/);
+
+    expect(rowCount(item.id)).toBe(before + 1); // only the one valid replace landed
+    expect(attachments.listAttachments(item.id).find((x) => x.id === a2.id)?.earlierVersions).toEqual([a.id]);
+    expect(fs.readFileSync(attachments.getAttachment(foreign.id)!.storagePath, "utf8")).toBe("elsewhere");
+  });
+
+  it("an identical file under a new name is a rename the user asked for, not 'unchanged'", () => {
+    const item = store.createWorkItem({ title: "replace rename same bytes" });
+    const v1 = add(item.id, "old-name.txt", "same bytes");
+    const v2 = replace(item.id, v1.id, "same bytes", { filename: "new-name.txt" });
+    expect(attachments.listAttachments(item.id).map((a) => [a.id, a.filename])).toEqual([[v2.id, "new-name.txt"]]);
+  });
+
+  it("refuses an oversized replacement and leaves the attachment untouched, staged file consumed", () => {
+    const item = store.createWorkItem({ title: "replace too big" });
+    const v1 = add(item.id, "big.bin", "small");
+    const staged = stage(Buffer.alloc(attachments.ATTACHMENT_MAX_BYTES + 1));
+    expect(() =>
+      attachments.addAttachment({ workItemId: item.id, replaces: v1.id, stagedPath: staged, uploader: OPERATOR }),
+    ).toThrow(/25 MB/);
+    expect(fs.existsSync(staged)).toBe(false);
+    expect(attachments.listAttachments(item.id).map((a) => a.id)).toEqual([v1.id]);
+    expect(fs.readFileSync(attachments.getAttachment(v1.id)!.storagePath, "utf8")).toBe("small");
+  });
+});
+
 describe("additive self-heal (6th entry)", () => {
   function freshV2(file: string): Database.Database {
     const fresh = new Database(file);
