@@ -3,6 +3,7 @@ import type React from 'react'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import SettingsPage from '../../page'
+import { queryClient } from '@/lib/query-client'
 
 /* The model map as the operator edits it. Every assertion lands on one of two
  * things: what the target picker is allowed to offer, and what `api.updateConfig`
@@ -71,6 +72,7 @@ function loadConfig(engines: Record<string, unknown>) {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  queryClient.clear() // the org read is cached on the app's own client
   registry.current = {
     default: 'claude',
     engines: {
@@ -99,6 +101,74 @@ describe('the floor rule', () => {
     expect(within(card('claude')).getByText(/has no fallback chain, so these mappings have no effect/)).toBeTruthy()
     // Still offered: configuring the map before the chain is a legitimate order to work in.
     expect(within(card('claude')).getByRole('button', { name: 'Add a model mapping' })).toBeTruthy()
+  })
+})
+
+describe('whether anything reads the map', () => {
+  const NOTICE = /have no effect/
+  const floor = (name: string) => card(name).querySelector(`[data-model-map-floor="${name}"]`)?.textContent
+  const accounts = { work: { configDir: '/accounts/work' }, spare: { configDir: '/accounts/spare' } }
+  const toWork = { engine: 'claude', profile: 'work' }
+
+  it('does not call a chain of Claude accounts no chain, and offers Claude models to map onto', async () => {
+    loadConfig({ claude: { accounts, fallback: [toWork, { engine: 'claude', profile: 'spare' }] } })
+    await renderSettings()
+
+    expect(within(card('claude')).queryByText(NOTICE)).toBeNull()
+    expect(floor('claude')).toBe('Any model not listed keeps its name on another Claude account.')
+    openAddForm('claude')
+    const target = within(card('claude')).getByRole('combobox', { name: 'Model to run as instead, for Claude' })
+    expect(within(target).getAllByRole('option').map((o) => (o as HTMLOptionElement).value)).toEqual(['claude-opus-5', 'claude-sonnet-5'])
+  })
+
+  it('counts the accounts of a balanced group', async () => {
+    loadConfig({ claude: { accounts, fallback: [{ group: [toWork, { engine: 'claude', profile: 'spare' }] }] } })
+    await renderSettings()
+    expect(floor('claude')).toBe('Any model not listed keeps its name on another Claude account.')
+  })
+
+  it('says both when the chain leaves for another engine and another account', async () => {
+    loadConfig({ claude: { accounts, fallback: [toWork, { engine: 'codex' }] } })
+    await renderSettings()
+    expect(floor('claude')).toBe("Any model not listed runs on Codex's own default (gpt-5.6-sol), and keeps its name on another Claude account.")
+  })
+
+  it('says the links name their model, rather than that there is no chain', async () => {
+    loadConfig({ claude: { fallback: [{ engine: 'codex', model: 'gpt-5.6-luna' }], fallbackModelMap: { 'claude-opus-5': 'gpt-5.6-sol' } } })
+    await renderSettings()
+    expect(floor('claude')).toBe("Nothing in Claude's fallback chain reads these mappings, so they have no effect.")
+  })
+
+  it('names an account chain that reads the map when the engine has none of its own', async () => {
+    loadConfig({ claude: { accounts: { work: { configDir: '/accounts/work', fallback: [{ engine: 'codex' }] } } } })
+    await renderSettings()
+    expect(floor('claude')).toBe("Claude's own chain does not use these mappings, but an account's chain does. Any model not listed runs on Codex's own default (gpt-5.6-sol).")
+  })
+
+  it("names an agent's own chain that reads the map", async () => {
+    loadConfig({ claude: { fallback: [] } })
+    apiMocks.getOrg.mockResolvedValue({ employees: [{ name: 'writer', engine: 'claude', fallback: [{ engine: 'grok' }] }] })
+    await renderSettings()
+    await waitFor(() => expect(floor('claude')).toContain("but an agent's own chain does."))
+  })
+
+  it('does not count an account swap of an agent with its own Claude profile', async () => {
+    loadConfig({ claude: { accounts, fallback: [] } })
+    apiMocks.getOrg.mockResolvedValue({ employees: [
+      { name: 'writer', engine: 'claude', claudeProfile: { path: '/accounts/spare', key: 'abc' }, fallback: [toWork] },
+    ] })
+    await renderSettings()
+    await waitFor(() => expect(apiMocks.getOrg).toHaveBeenCalled())
+    expect(floor('claude')).toBe('Claude has no fallback chain, so these mappings have no effect until it does.')
+  })
+
+  it('counts the deprecated fallback setting as the chain it still writes', async () => {
+    apiMocks.getConfig.mockResolvedValue({
+      config: { engines: { claude: {} }, sessions: { rateLimitStrategy: 'fallback', fallbackEngine: 'codex' } },
+      revision: 'rev-1',
+    })
+    await renderSettings()
+    expect(floor('claude')).toBe("Any model not listed runs on Codex's own default (gpt-5.6-sol).")
   })
 })
 
