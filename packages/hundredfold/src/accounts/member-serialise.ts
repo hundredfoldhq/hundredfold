@@ -369,10 +369,13 @@ function isSessionKey(key: string): boolean {
   return SESSION_DETAIL_KEYS.has(key) || SESSION_KEY.test(key);
 }
 
-/** A bare session id, or an internal identity a member never reads (a session, app, cron job or workflow, and a plugin in what
- *  was stored while plugins ran). An app id has no space, so a note that opens "app: ..." is kept. */
+/** A bare session id, or an internal identity a member never reads (a session, cron job or workflow, and a plugin in what
+ *  was stored while plugins ran). */
 const SESSION_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const INTERNAL_IDENTITY = /^(session|plugin|cron|workflow):|^app:\S/;
+const INTERNAL_IDENTITY = /^(session|plugin|cron|workflow):/;
+/** An app's whole identity, `app:<id>`, or `app:<id>:<tail>` as a row records what made it. Only the whole value: a note
+ *  may well open "app:login crashes". */
+const APP_IDENTITY = /^app:[a-z0-9][a-z0-9-]{1,38}(:[0-9a-f]{12})?$/;
 
 function memberEventActor(event: WorkItemEvent, createdBy: string, viewer: Viewer): string | null {
   // A created event records the write's source (connector, human, cron...) as its actor: the creator is the Todo's `created_by`.
@@ -385,10 +388,17 @@ function memberEventActor(event: WorkItemEvent, createdBy: string, viewer: Viewe
 
 const DROPPED = Symbol("dropped");
 
+/** Whether a string in an event detail is one of those identities. */
+function namesMachinery(value: string, key: string | undefined): boolean {
+  if (SESSION_UUID.test(value) || INTERNAL_IDENTITY.test(value)) return true;
+  // A label's name is typed by a person, and "app:billing" has the shape of an app's id.
+  return key !== "labels" && APP_IDENTITY.test(value);
+}
+
 /** One string in an event detail: a department under a department key, or a Todo id anywhere, the reader may not be told of is dropped. */
 function memberDetailString(value: string, viewer: Viewer, key: string | undefined): string | typeof DROPPED {
   if (key !== undefined && DEPARTMENT_KEY.test(key)) return viewer.holdsBoard(value) ? value : DROPPED;
-  if (SESSION_UUID.test(value) || INTERNAL_IDENTITY.test(value)) return DROPPED;
+  if (namesMachinery(value, key)) return DROPPED;
   if (isMemberIdentity(value)) return memberWho(value, viewer);
   return TODO_ID_PATTERN.test(value) && !viewer.holdsTodo(value) ? DROPPED : value;
 }

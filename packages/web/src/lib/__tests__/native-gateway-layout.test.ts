@@ -190,6 +190,7 @@ describe("what the app really writes", () => {
       "hundredfold-sub-board-tab:todo-1",
       "hundredfold-view-mode-session-1",
       "hundredfold-intermediate-session-1",
+      "hundredfold.plugin.example.state",
     ]
     const storage = new MemoryStorage()
     for (const key of keys) storage.setItem(key, "of a")

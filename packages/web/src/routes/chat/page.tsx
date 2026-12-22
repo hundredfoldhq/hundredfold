@@ -15,7 +15,7 @@ import { useModelRegistry } from '@/hooks/use-model-registry'
 import { useOrg } from '@/hooks/use-employees'
 import { PageLayout } from '@/components/page-layout'
 import { ChatSidebar, type SidebarOrder } from '@/components/chat/chat-sidebar'
-import { newestVisibleSessionId } from '@/components/chat/session-sources'
+import { newestVisibleSessionId, opensByItself } from '@/components/chat/session-sources'
 import { NavRibbon } from '@/components/pill-nav'
 import { MobileTabBar } from '@/components/chat/mobile-tab-bar'
 import type { FreshChatSourceSession } from '@/components/chat/chat-pane'
@@ -158,7 +158,7 @@ function ChatPage() {
   const [pendingEmployee, setPendingEmployee] = useState<string | null>(null)
   const sessionsQuery = useSessions()
   // Which pane the route shows, when it may show it, and the optimistic bubble handed to the session the pane creates.
-  const { paneKey, committedId, awaitingOpen, heldId, pendingMessage, paneSlotRef, revealSelection, adoptSession, startComposer } = usePaneIdentity(selectedId, pendingEmployee, { newChatIntent: newChatIntentRef.current, sessionsPending: sessionsQuery.isPending, sessionCount: sessionsQuery.data?.length ?? 0 })
+  const { paneKey, committedId, awaitingOpen, heldId, pendingMessage, paneSlotRef, revealSelection, adoptSession, startComposer } = usePaneIdentity(selectedId, pendingEmployee, { newChatIntent: newChatIntentRef.current, sessionsPending: sessionsQuery.isPending, sessionCount: sessionsQuery.data?.filter(opensByItself).length ?? 0 })
   const { workingSet, gridPicker, gridState, releaseMobilePicker } = useSplitGridWorkspace(committedId, sessionsQuery.data, heldId)
   const { viewport, focusedSessionId, gridPaneKeys } = gridState
   // The window the last tab was closed in: no pane, no composer, a screen to start from (use-empty-workspace.ts).
@@ -577,9 +577,9 @@ function ChatPage() {
   }, [handleSelect, workingSet.split])
 
   // The list can be read before the page mounts, and then reports in the same flush as the tabs are restored, or before.
-  const earlyListRef = useRef<{ id: string }[] | null>(null)
+  const earlyListRef = useRef<{ id: string; source?: string }[] | null>(null)
   const handleSessionsLoaded = useCallback(
-    (sessions: { id: string }[]) => {
+    (sessions: { id: string; source?: string }[]) => {
       if (!chatTabs.hydrated) { earlyListRef.current = sessions; return }
       // The list reports its first load from a transition, so a reader can tap a row before this runs:
       // that navigation is in flight and `selectedId` is still the stale null, but the pick is theirs and
@@ -592,7 +592,8 @@ function ChatPage() {
         // (navigateMobile: false), so tapping the Chat tab opens the list to pick/start a chat. REPLACE — a system
         // pick must not create a history entry.
         const open = chatTabs.activeTab
-        handleSelect(open?.kind === 'session' ? open.sessionId : sessions[0].id, { navigateMobile: false, replace: true })
+        const chat = open?.kind === 'session' ? open.sessionId : sessions.find(opensByItself)?.id
+        if (chat) handleSelect(chat, { navigateMobile: false, replace: true })
       }
     },
     [chatTabs.activeTab, chatTabs.hydrated, selectedId, handleSelect]

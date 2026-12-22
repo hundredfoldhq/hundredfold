@@ -222,7 +222,7 @@ interface AppHost {                          // the plugin host verbs, carried o
   knowledge: { search(query: string): Promise<KnowledgeHit[]> }
   notify(message: string, level?: 'info' | 'warning' | 'error'): Promise<void>   // a dashboard notice; never rejects
 }
-// The record types are the plugin host's (packages/hundredfold/src/plugins/host/), renamed; T047 writes them out.
+// The record types are declared in packages/hundredfold/app-sdk/host.d.ts.
 
 // page, cli and http are declared by the caller and not proven (spec Decision 9): use them to route replies, never to
 // decide what a caller may do. timer, session-callback, webhook and background are set by the gateway itself.

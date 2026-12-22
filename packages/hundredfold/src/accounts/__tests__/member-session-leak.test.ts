@@ -88,11 +88,21 @@ describe("an app's id is no more a member's to read than a plugin's", () => {
     expect(detail.comments.comments.map((c: any) => c.author)).toEqual(["system"]);
   });
 
-  it("a note that only opens with the word is still read", async () => {
-    const todo = store.createWorkItem({ title: "A note about the app", department: "ops" });
-    store.appendWorkItemEvent({ workItemId: todo.id, kind: "note", actor: "operator", detail: { note: "app: crashes on start" } });
+  it.each(["app: crashes on start", "app:login crashes on start, sending back", "app:meal-prep is broken"])(
+    "a note that only opens like one is still read: %s",
+    async (note) => {
+      const todo = store.createWorkItem({ title: "A note about the app", department: "ops" });
+      store.appendWorkItemEvent({ workItemId: todo.id, kind: "status_change", fromStatus: "in_review", toStatus: "executing", actor: "operator", detail: { note } });
+      const detail = (await h.as(viewer, "GET", `/api/member/todos/${todo.id}`)).body;
+      expect(detail.events.find((event: any) => event.kind === "status_change").detail).toEqual({ note });
+    },
+  );
+
+  it("a label a person named like one is still read", async () => {
+    const todo = store.createWorkItem({ title: "Labelled", department: "ops" });
+    store.appendWorkItemEvent({ workItemId: todo.id, kind: "label_changed", actor: "operator", detail: { labels: ["app:billing", "ui"] } });
     const detail = (await h.as(viewer, "GET", `/api/member/todos/${todo.id}`)).body;
-    expect(detail.events.find((event: any) => event.kind === "note").detail).toEqual({ note: "app: crashes on start" });
+    expect(detail.events.find((event: any) => event.kind === "label_changed").detail).toEqual({ labels: ["app:billing", "ui"] });
   });
 });
 
@@ -233,7 +243,7 @@ describe("a member's event carries only the detail keys its kind allows, each ju
       workItemId: todo.id, kind: "status_change", fromStatus: "backlog", toStatus: "blocked", actor: "operator",
       detail: { reason: BARE, note: `session:${BARE}:x` },
     });
-    store.appendWorkItemEvent({ workItemId: todo.id, kind: "label_changed", actor: "operator", detail: { labels: ["plugin:calendar", "app:meal-prep", "ok-label", "cron:nightly"] } });
+    store.appendWorkItemEvent({ workItemId: todo.id, kind: "label_changed", actor: "operator", detail: { labels: ["plugin:calendar", "ok-label", "cron:nightly"] } });
     store.appendWorkItemEvent({ workItemId: todo.id, kind: "note", actor: "operator", detail: { assignee: "user:usr_nobody0000" } });
     const detail = (await h.as(viewer, "GET", `/api/member/todos/${todo.id}`)).body;
     const byKind = (kind: string) => detail.events.find((event: any) => event.kind === kind).detail;
@@ -241,6 +251,6 @@ describe("a member's event carries only the detail keys its kind allows, each ju
     expect(byKind("label_changed")).toEqual({ labels: ["ok-label"] });
     expect(byKind("note")).toEqual({ assignee: "member" });
     noSessionIds(detail);
-    expect(JSON.stringify(detail)).not.toMatch(/plugin:|app:|cron:|usr_nobody/);
+    expect(JSON.stringify(detail)).not.toMatch(/plugin:|cron:|usr_nobody/);
   });
 });

@@ -76,7 +76,7 @@ the commit that amended this document:
 | `packages/hundredfold/src/cron/scheduler.ts:24` | `startScheduler` — a real scheduler, wall-clock only (`node-cron`, `:1`) |
 | `packages/hundredfold/src/heartbeats/scheduler.ts:71` | `startHeartbeatScheduler` — durable timers with claim/advance/disarm |
 | `packages/hundredfold/src/workflows/trigger-service.ts` | work started by condition rather than by hand |
-| `packages/hundredfold/src/apps/runtime.ts:460` | `startAppRuntime`, started from `gateway/apps-boot.ts` — a host for out-of-tree behaviour, one worker thread per app |
+| `packages/hundredfold/src/apps/runtime.ts:474` | `startAppRuntime`, started from `gateway/apps-boot.ts` — a host for out-of-tree behaviour, one worker thread per app |
 
 The gap is the join. Every consumer of `collectEngineLimits` outside `shared/` is display or
 refresh — `cli/limits.ts`, `gateway/api.ts`, `gateway/background-refresh.ts`. The cron
