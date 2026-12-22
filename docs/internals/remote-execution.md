@@ -55,7 +55,7 @@ locally.
 2. **Node.js**. Note the PATH caveat below — this is the single most likely
    thing to bite you.
 3. **`hundredfold` at the gateway's exact version**, installed globally:
-   `npm install -g hundredfold@<version>`. It is never started as a daemon there —
+   `npm install -g --allow-scripts=better-sqlite3,node-pty hundredfold@<version>`. It is never started as a daemon there —
    it supplies the MCP server entrypoints, which are absolute paths that must
    exist on that machine. A version mismatch is refused at spawn with the
    command that fixes it.
