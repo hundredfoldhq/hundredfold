@@ -100,7 +100,8 @@ describe.skipIf(process.platform === "win32")("assertClaudeSignedIn", () => {
     spawnPty.mockClear();
     const asked = path.join(dir, "asked");
     const answer = path.join(dir, "answer");
-    const bin = fakeCli(`: > '${asked}'; while [ ! -f '${answer}' ]; do sleep 0.05; done; echo '{"loggedIn":true}'`);
+    // Only the sign-in question hangs: the engine also asks for `--version` first, and waits for that.
+    const bin = fakeCli(`[ "$1 $2" = "auth status" ] || exit 9\n: > '${asked}'; while [ ! -f '${answer}' ]; do sleep 0.05; done; echo '{"loggedIn":true}'`);
     const engine = newEngine();
     const turn = engine.run({ prompt: "delete everything", cwd: dir, bin, sessionId: "stopped" });
     await vi.waitFor(() => expect(fs.existsSync(asked)).toBe(true), { timeout: 10_000 });
