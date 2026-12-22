@@ -5,6 +5,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POSIX_MODES_SUPPORTED } from "../../shared/test-support/posix-mode.js";
 import { Changes } from "../changes.js";
+import { makeWork } from "../work-folders.js";
 import { readManifest, writeManifest } from "../manifest.js";
 import { restoreSnapshot } from "../restore.js";
 import { createSnapshot } from "../snapshot.js";
@@ -62,6 +63,28 @@ describe.skipIf(!modesBind)("a restore that fails partway", () => {
     expect(inventory(target)).toEqual(before);
     expect([mode(target, "app-data"), mode(target, "knowledge/ro"), mode(target, "org")]).toEqual([0o750, 0o555, 0o555]);
     expect(leftovers(target)).toEqual([]);
+  });
+
+  // Once moved, a folder has to be known as moved, whatever happens to its mode.
+  it("puts back a folder whose mode could not be set after it was moved", async () => {
+    const taken = await snapshot(makeHome(root, "alpha"));
+    const target = occupied();
+    fs.chmodSync(path.join(target, "org"), 0o555);
+    const before = inventory(target);
+    const chmod = fs.chmodSync;
+    let failed = false;
+    vi.spyOn(fs, "chmodSync").mockImplementation((file, to) => {
+      if (!failed && file.toString().endsWith("/replaced/org")) {
+        failed = true;
+        throw new Error("no space");
+      }
+      chmod(file, to);
+    });
+
+    await expect(restoreSnapshot({ snapshot: taken, home: target, force: true })).rejects.toThrow(/no space\n.*is as it was/);
+
+    expect(inventory(target)).toEqual(before);
+    expect(mode(target, "org")).toBe(0o555);
   });
 
   it("says where things are when one cannot be put back, and does not delete it", async () => {
@@ -138,11 +161,17 @@ it("leaves no home behind where there was none", async () => {
   expect(fs.existsSync(path.join(root, "new"))).toBe(false);
 });
 
+/** The work folder of a restore that is not running any more. */
+function killedIn(home: string): string {
+  fs.mkdirSync(home, { recursive: true });
+  return makeWork(home);
+}
+
 describe("what an earlier restore left when it was killed", () => {
   it("is cleared away when it is only an unpacked snapshot, without needing --force", async () => {
     const taken = await snapshot(makeHome(root, "alpha"));
     const target = path.join(root, "target");
-    writeFiles(target, { ".restore-dead/tree/secrets/key": "unpacked\n" });
+    writeFiles(killedIn(target), { "tree/secrets/key": "unpacked\n" });
 
     await restoreSnapshot({ snapshot: taken, home: target });
 
@@ -152,13 +181,41 @@ describe("what an earlier restore left when it was killed", () => {
   it("is kept and named when it holds what that restore had replaced", async () => {
     const taken = await snapshot(makeHome(root, "alpha"));
     const target = path.join(root, "target");
-    writeFiles(target, { ".restore-dead/replaced/config.yaml": "the only copy\n" });
+    const work = killedIn(target);
+    writeFiles(work, { "replaced/config.yaml": "the only copy\n" });
 
     await expect(restoreSnapshot({ snapshot: taken, home: target })).rejects.toThrow("what it had replaced is in");
     const { leftBehind } = await restoreSnapshot({ snapshot: taken, home: target, force: true });
 
-    expect(leftBehind).toEqual([path.join(target, ".restore-dead")]);
-    expect(read(target, ".restore-dead/replaced/config.yaml")).toBe("the only copy\n");
+    expect(leftBehind).toEqual([work]);
+    expect(read(work, "replaced/config.yaml")).toBe("the only copy\n");
+  });
+
+  it("is told from what someone else put there under a similar name", async () => {
+    const taken = await snapshot(makeHome(root, "alpha"));
+    const target = path.join(root, "target");
+    writeFiles(target, { ".restore-notes.md": "mine\n", ".restore-scripts/x.sh": "mine\n", ".restore-00000000-0000-4000-8000-000000000000/x": "mine\n" });
+    const before = inventory(target);
+
+    await expect(restoreSnapshot({ snapshot: taken, home: target })).rejects.toThrow("is not empty");
+    expect(inventory(target)).toEqual(before);
+
+    const { leftBehind } = await restoreSnapshot({ snapshot: taken, home: target, force: true });
+    expect(leftBehind).toEqual([]);
+    expect(inventory(target)).toMatchObject(before);
+  });
+
+  it("is not taken for left over while its restore is still going", async () => {
+    const taken = await snapshot(makeHome(root, "alpha"));
+    const target = occupied();
+    const first = restoreSnapshot({ snapshot: taken, home: target, force: true });
+
+    await expect(restoreSnapshot({ snapshot: taken, home: target, force: true })).rejects.toThrow(/another restore into .*target is running/);
+    await first;
+
+    // The same from another process.
+    fs.writeFileSync(path.join(killedIn(target), "restore.json"), JSON.stringify({ pid: process.ppid }));
+    await expect(restoreSnapshot({ snapshot: taken, home: target, force: true })).rejects.toThrow(`is running, as process ${process.ppid}`);
   });
 });
 
@@ -208,6 +265,17 @@ describe.skipIf(!otherDisk || !modesBind)("a folder linked to another disk", () 
     expect([leftovers(disk), leftovers(path.join(disk, "cd"))]).toEqual([[], []]);
   });
 
+  it("leaves nothing in a folder that cannot be written to on either side", async () => {
+    const { taken, target } = await linkedTarget();
+    writeFiles(disk, { "ro/d": "old\n" });
+    fs.chmodSync(path.join(disk, "ro"), 0o555);
+
+    const { leftBehind } = await restoreSnapshot({ snapshot: taken, home: target, force: true });
+
+    expect(leftBehind).toEqual([]);
+    expect([read(disk, "ro/d"), mode(disk, "ro"), fs.readdirSync(path.join(disk, "ro"))]).toEqual(["d\n", 0o555, ["d"]]);
+  });
+
   it("is put back too when a later step fails", async () => {
     const { taken, target } = await linkedTarget();
     fs.rmSync(path.join(target, "uploads"), { recursive: true });
@@ -222,8 +290,7 @@ describe.skipIf(!otherDisk || !modesBind)("a folder linked to another disk", () 
 
   it("is named by the next restore, with the home's own, when one was killed while moving files in", async () => {
     const { taken, target } = await linkedTarget();
-    const work = path.join(target, ".restore-killed");
-    fs.mkdirSync(work);
+    const work = killedIn(target);
     // What a killed restore leaves: changes made, and neither undone nor cleaned up after.
     const changes = new Changes(target, work);
     changes.setAside("config.yaml");

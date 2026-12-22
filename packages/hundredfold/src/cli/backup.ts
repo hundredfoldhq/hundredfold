@@ -151,7 +151,7 @@ function warnOfGaps(manifest: RestoreResult["manifest"]): void {
 
 function reportRestore({ home, manifest, leftBehind }: RestoreResult): void {
   console.log(`Restored ${manifest.instance} (${manifest.createdAt}) into ${home}`);
-  if (leftBehind.length > 0) console.log(`Files that were replaced are still in ${leftBehind.join(", ")}: delete it once you do not need them.`);
+  if (leftBehind.length > 0) console.log(`Still there, and may hold files that were replaced: ${leftBehind.join(", ")}. Delete once you do not need them.`);
 }
 
 export async function runBackupRestore(

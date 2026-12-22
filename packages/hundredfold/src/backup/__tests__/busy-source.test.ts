@@ -32,6 +32,18 @@ describe("a source that is written to all the time", () => {
     expect(writes).toBeLessThan(100);
   });
 
+  it("counts only waiting for a lock against the time allowed for it", async () => {
+    const source = path.join(root, "slow.db");
+    const db = new Database(source);
+    db.exec("CREATE TABLE rows (v TEXT); INSERT INTO rows VALUES ('kept')");
+    db.close();
+    const wait = { leftMs: 5 };
+
+    await backupSqliteDatabase(source, path.join(root, "copy.db"), () => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 30); }, wait);
+
+    expect(wait.leftMs).toBe(5);
+  });
+
   it("waits for a database that is locked when the copy starts, rather than report a copy it never made", async () => {
     const source = path.join(root, "locked.db");
     const db = new Database(source);

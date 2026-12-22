@@ -25,8 +25,7 @@ function readInto(descriptor: number, target: Buffer, position: number): number 
 }
 
 function readWhole(descriptor: number, size: number): Buffer {
-  // It can have grown past what is worth holding: then this much of it is what is saved.
-  const contents = Buffer.allocUnsafe(Math.min(size, 2 * READ_WHOLE_BYTES));
+  const contents = Buffer.allocUnsafe(size);
   return contents.subarray(0, readInto(descriptor, contents, 0));
 }
 
@@ -36,32 +35,45 @@ export interface WholeRead {
   settled: boolean;
 }
 
+/** Whether `later` is `earlier` with more after it. Out of an empty file anything could have grown, so that says nothing. */
+const extendsReading = (earlier: Buffer, later: Buffer): boolean => earlier.length > 0 && later.subarray(0, earlier.length).equals(earlier);
+
 /**
  * Reads a file that something may be writing. It is read again until two looks at its times agree. One that is only
- * added to, as a log is, may never stop, and what was read of it is still whole: each reading then starts with the last.
+ * added to, as a log is, may never stop, and what was read of it is still whole: every reading then starts with the one
+ * before. Returns undefined for a file that is, or becomes, too large to hold.
  */
-export async function readSettled(descriptor: number): Promise<WholeRead> {
-  let before = stat(descriptor);
-  let contents = readWhole(descriptor, Number(before.size));
+export async function readSettled(descriptor: number): Promise<WholeRead | undefined> {
   let onlyGrew = true;
+  let last: Buffer | undefined;
   for (let attempt = 1; ; attempt += 1) {
+    const before = stat(descriptor);
+    if (before.size > READ_WHOLE_BYTES) return undefined;
+    const contents = readWhole(descriptor, Number(before.size));
+    if (last) onlyGrew = onlyGrew && extendsReading(last, contents);
+    last = contents;
     const after = stat(descriptor);
     if (isUnchanged(before, after) && contents.length === Number(after.size)) return { contents, settled: true };
     if (attempt === ATTEMPTS) return { contents, settled: onlyGrew };
     await pause(BETWEEN_ATTEMPTS_MS);
-    before = stat(descriptor);
-    const again = readWhole(descriptor, Number(before.size));
-    onlyGrew = again.subarray(0, contents.length).equals(contents);
-    contents = again;
   }
 }
 
-/**
- * Reads exactly `size` bytes of a file too large to hold. A short or failed read is made up with zeros, because the
- * archive has already promised that many. Returns whether what came out is what the file held.
- */
-export async function* readLarge(descriptor: number, size: number): AsyncGenerator<Buffer, boolean> {
+export interface LargeRead {
+  size: number;
+  /** Exactly `size` bytes. Returns whether they are what the file held. */
+  chunks: AsyncGenerator<Buffer, boolean>;
+}
+
+/** Reads a file too large to hold, as far as it goes now. */
+export function readLarge(descriptor: number): LargeRead {
   const before = stat(descriptor);
+  return { size: Number(before.size), chunks: chunksOf(descriptor, before) };
+}
+
+/** A short or failed read is made up with zeros, because the archive has already promised that many bytes. */
+async function* chunksOf(descriptor: number, before: fs.BigIntStats): AsyncGenerator<Buffer, boolean> {
+  const size = Number(before.size);
   const hash = crypto.createHash("sha256");
   let whole = true;
   for (let position = 0; position < size; position += CHUNK) {

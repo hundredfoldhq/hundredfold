@@ -4,12 +4,13 @@ import Database from "better-sqlite3";
 import { extractHomeArchive } from "./archive.js";
 import { codecForId } from "./codec.js";
 import { SAVED } from "./coverage.js";
-import { Changes, dispose, otherWorks, REPLACED_FOLDER, WORK_PREFIX } from "./changes.js";
-import { held, onDisk } from "./names.js";
+import { Changes, dispose } from "./changes.js";
+import { held } from "./names.js";
 import { findConflicts, findUnsaved, place } from "./place.js";
 import { readManifest, verifyManifest, type BackupManifest } from "./manifest.js";
 import { REGISTRY_DB_FILE } from "./snapshot.js";
 import { SQLITE_SIDECARS } from "./survey.js";
+import { findEarlier, makeWork } from "./work-folders.js";
 import { legacyHomePath } from "../shared/codename.js";
 
 /**
@@ -35,29 +36,28 @@ export interface RestoreResult {
   home: string;
   manifest: BackupManifest;
   restoredRegistry: boolean;
-  /** Folders holding what a restore replaced that are still there: this one's could not be deleted, or an earlier one was cut off. */
+  /** Folders a restore worked in that are still there: this one's could not be deleted, or an earlier one was cut off. They may hold what it replaced. */
   leftBehind: string[];
 }
 
-/** What earlier restores left in the home when they were killed. Only unpacked copies are deleted, never what one had replaced. */
-function clearEarlier(home: string): string[] {
-  if (!fs.existsSync(home)) return [];
-  const inHome = fs.readdirSync(home).filter((name) => name.startsWith(WORK_PREFIX)).map((name) => path.join(home, name));
-  const works = inHome.flatMap((work) => [Buffer.from(work), ...otherWorks(work)]);
-  const holding = works.filter((work) => fs.existsSync(onDisk(work, REPLACED_FOLDER)));
-  return [...holding.map((work) => work.toString("utf8")), ...dispose(works.filter((work) => !holding.includes(work)))];
-}
+/** Work folders of the restores this process is running. Another process is known by the number in its work folder. */
+const active = new Set<string>();
 
+/** Refuses before it clears anything away. Returns the folders of a restore that was cut off, which hold what it had replaced. */
 function assertHomeIsWritable(home: string, force: boolean): string[] {
   if (fs.existsSync(path.join(home, "gateway.json"))) {
     throw new Error(`${home} looks like a running instance - stop it before restoring into it`);
   }
-  const earlier = clearEarlier(home);
-  if (fs.existsSync(home) && fs.readdirSync(home).length > 0 && !force) {
-    const cutOff = earlier.length > 0 ? `; an earlier restore was cut off, and what it had replaced is in ${earlier.join(", ")}` : "";
+  const { others, holding, unpacked, running } = findEarlier(home, active);
+  if (running) {
+    throw new Error(`another restore into ${home} is running, as process ${running.pid}. If it is not, move ${running.work} aside and try again`);
+  }
+  const kept = holding.map((work) => work.toString("utf8"));
+  if ((others.length > 0 || kept.length > 0) && !force) {
+    const cutOff = kept.length > 0 ? `; an earlier restore was cut off, and what it had replaced is in ${kept.join(", ")}` : "";
     throw new Error(`${home} is not empty - pass --force to restore over it${cutOff}`);
   }
-  return earlier;
+  return [...kept, ...dispose(unpacked)];
 }
 
 const REPLACED = new Set(Object.entries(SAVED).filter(([, rule]) => rule.replacedOnRestore).map(([entry]) => entry));
@@ -193,8 +193,10 @@ function takenBack(changes: Changes, home: string, made: string | undefined, err
  * deleted, and put back if any step fails: a restore that finds out halfway that
  * it cannot finish has not destroyed the thing it was asked to replace.
  */
-export async function restoreSnapshot(options: RestoreOptions): Promise<RestoreResult> {
-  const { home } = options;
+export async function restoreSnapshot(given: RestoreOptions): Promise<RestoreResult> {
+  // In full, because the paths of work folders are written down for a later restore.
+  const home = path.resolve(given.home);
+  const options = { ...given, home };
   const manifest = readManifest(options.snapshot);
   const problems = verifyManifest(options.snapshot, manifest);
   if (problems.length > 0) {
@@ -206,7 +208,14 @@ export async function restoreSnapshot(options: RestoreOptions): Promise<RestoreR
 
   const made = fs.mkdirSync(home, { recursive: true, mode: 0o700 });
   // Inside the home, so that moving what was unpacked into place is a rename.
-  const work = fs.mkdtempSync(path.join(home, WORK_PREFIX));
+  let work: string;
+  try {
+    work = makeWork(home);
+  } catch (error) {
+    removeMade(home, made);
+    throw error;
+  }
+  active.add(work);
   const changes = new Changes(home, work);
   const { signal, done } = untilInterrupted();
   let restoredRegistry: boolean;
@@ -219,6 +228,7 @@ export async function restoreSnapshot(options: RestoreOptions): Promise<RestoreR
     throw takenBack(changes, home, made, error);
   } finally {
     done();
+    active.delete(work);
   }
-  return { home, manifest, restoredRegistry, leftBehind: [...earlier, ...dispose(changes.works)] };
+  return { home: given.home, manifest, restoredRegistry, leftBehind: [...earlier, ...dispose(changes.works)] };
 }

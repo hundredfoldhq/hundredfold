@@ -20,9 +20,26 @@ export function onDisk(folder: string | Buffer, name: HeldPath = ""): Buffer {
 
 export const below = (folder: HeldPath, name: HeldPath): HeldPath => (folder ? `${folder}/${name}` : name);
 
-/** The entries of a folder, with names as {@link HeldPath}. */
-export function listFolder(folder: Buffer): fs.Dirent[] {
-  return fs.readdirSync(folder, { encoding: "latin1", withFileTypes: true });
+export interface Listed {
+  name: HeldPath;
+  isFolder: boolean;
+  isFile: boolean;
+}
+
+/**
+ * What is in a folder. Each entry is looked at here rather than by `readdir`: where the disk does not say what kind an
+ * entry is, Node looks too, but gives up on the whole folder when one is removed meanwhile.
+ */
+export function listFolder(folder: Buffer): Listed[] {
+  return fs.readdirSync(folder, { encoding: "buffer" }).flatMap((bytes) => {
+    const name = bytes.toString("latin1");
+    try {
+      const stats = fs.lstatSync(onDisk(folder, name), { throwIfNoEntry: false });
+      return stats ? [{ name, isFolder: stats.isDirectory(), isFile: stats.isFile() }] : [];
+    } catch {
+      return [{ name, isFolder: false, isFile: false }]; // Reported when it comes to be read.
+    }
+  });
 }
 
 export const errorCode = (error: unknown): string => (error as NodeJS.ErrnoException).code ?? "";

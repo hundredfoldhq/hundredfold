@@ -4,7 +4,7 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POSIX_MODES_SUPPORTED } from "../../shared/test-support/posix-mode.js";
 import { copyDatabases } from "../databases.js";
 import { readManifest } from "../manifest.js";
@@ -25,6 +25,7 @@ const modesBind = POSIX_MODES_SUPPORTED && !isRoot;
 
 beforeEach(() => { root = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-backup-gaps-")); });
 afterEach(() => {
+  vi.restoreAllMocks();
   writer?.kill("SIGKILL");
   writer = undefined;
   fs.rmSync(root, { recursive: true, force: true });
@@ -130,6 +131,34 @@ describe.skipIf(!modesBind)("what cannot be read", () => {
   });
 });
 
+// The manifest is text, so such a name has to be kept some other way to be found again.
+it.skipIf(process.platform !== "linux" || isRoot)("does not let a restore delete an unreadable file whose name is not UTF-8", async () => {
+  const home = makeHome(root, "alpha");
+  const file = Buffer.concat([Buffer.from(path.join(home, "knowledge", "caf")), Buffer.from([0xe9])]);
+  fs.writeFileSync(file, "the only copy", { mode: 0o000 });
+  const report = await snapshot(home);
+
+  await expect(restoreSnapshot({ snapshot: report.path, home, force: true })).rejects.toThrow("would delete knowledge/caf");
+
+  fs.chmodSync(file, 0o600);
+  expect(fs.readFileSync(file, "utf8")).toBe("the only copy");
+});
+
+it("saves the rest of a folder when an entry is removed as it is listed", async () => {
+  const home = makeHome(root, "alpha");
+  const real = fs.readdirSync;
+  vi.spyOn(fs, "readdirSync").mockImplementation(((folder: fs.PathLike, options?: unknown) => {
+    const found = (real as (...args: unknown[]) => unknown[])(folder, options);
+    return folder.toString().endsWith("alpha/knowledge") ? [Buffer.from("removed.tmp"), ...found] : found;
+  }) as typeof fs.readdirSync);
+
+  const report = await snapshot(home);
+  vi.restoreAllMocks();
+
+  expect(report.status).toBe("ok");
+  expect(fs.readFileSync(path.join(await restoredFrom(report.path), "knowledge", "notes.md"), "utf8")).toBe("a durable note\n");
+});
+
 describe("a database SQLite will not copy", () => {
   const makeDatabase = (file: string): Database.Database => {
     fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -157,6 +186,17 @@ describe("a database SQLite will not copy", () => {
     } finally {
       copy.close();
     }
+  });
+
+  it.skipIf(!modesBind)("is left out with what is beside it when it cannot be read, and what is beside it can", async () => {
+    const home = makeHome(root, "alpha");
+    writeFiles(home, { "app-data/tracker/store.db": "x", "app-data/tracker/store.db-wal": "its log" });
+    fs.chmodSync(path.join(home, "app-data/tracker/store.db"), 0o000);
+
+    const report = await snapshot(home);
+
+    expect(report.couldNotSave).toEqual([{ path: "app-data/tracker/store.db", reason: "permission denied" }]);
+    expect(fs.readdirSync(path.join(await restoredFrom(report.path), "app-data/tracker"))).toEqual([]);
   });
 
   it("is left out, with what is beside it, and named when something holds it", async () => {

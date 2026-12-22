@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import { errorCode, isGone, onDisk, reasonOf, shown } from "./names.js";
-import { READ_WHOLE_BYTES, readLarge, readSettled } from "./read-file.js";
-import type { Entry, Gap } from "./survey.js";
+import { readLarge, readSettled } from "./read-file.js";
+import { gapAt, type Entry, type Gap } from "./survey.js";
 import { ending, memberHeader, padding, type Member } from "./tar-writer.js";
 
 /** What became of the entries, known once the archive has been written. */
@@ -25,18 +25,23 @@ function describe(entry: Entry, stats: fs.Stats): Pick<Member, "name" | "mode" |
 async function* fileBlocks(home: string, entry: Entry, outcome: Outcome): AsyncGenerator<Buffer> {
   const descriptor = fs.openSync(entry.copy ?? onDisk(home, entry.path), READ_ONLY);
   try {
-    const stats = fs.fstatSync(descriptor);
     // A copied database keeps the mode and time of the one it was made from.
-    const about = { ...describe(entry, entry.copy ? fs.statSync(onDisk(home, entry.path)) : stats), type: "file" as const };
-    if (stats.size > READ_WHOLE_BYTES) {
-      yield memberHeader({ ...about, size: stats.size });
-      if (!(yield* readLarge(descriptor, stats.size))) outcome.maybeDamaged.push(shown(entry.path));
-      yield padding(stats.size);
+    const stats = entry.copy ? fs.statSync(onDisk(home, entry.path)) : fs.fstatSync(descriptor);
+    const about = { ...describe(entry, stats), type: "file" as const };
+    const whole = await readSettled(descriptor);
+    if (whole) {
+      if (!whole.settled) outcome.maybeDamaged.push(shown(entry.path));
+      const { contents } = whole;
+      yield Buffer.concat([memberHeader({ ...about, size: contents.length }), contents, padding(contents.length)]);
       return;
     }
-    const { contents, settled } = await readSettled(descriptor);
-    if (!settled) outcome.maybeDamaged.push(shown(entry.path));
-    yield Buffer.concat([memberHeader({ ...about, size: contents.length }), contents, padding(contents.length)]);
+    const { size, chunks } = readLarge(descriptor);
+    // The first piece is read before the header goes out, which can take a while: the size and the contents are of one moment.
+    let step = await chunks.next();
+    yield memberHeader({ ...about, size });
+    for (; !step.done; step = await chunks.next()) yield step.value;
+    if (!step.value) outcome.maybeDamaged.push(shown(entry.path));
+    yield padding(size);
   } finally {
     fs.closeSync(descriptor);
   }
@@ -70,7 +75,7 @@ export async function* archiveEntries(home: string, entries: readonly Entry[], o
     } catch (error) {
       if (begun) throw error;
       if (isGone(error)) outcome.gone.push(shown(entry.path));
-      else outcome.gaps.push({ path: shown(entry.path), reason: errorCode(error) === "ELOOP" ? "it was replaced by a link while being read" : reasonOf(error) });
+      else outcome.gaps.push(gapAt(entry.path, errorCode(error) === "ELOOP" ? "it was replaced by a link while being read" : reasonOf(error)));
     }
   }
   yield ending(written);

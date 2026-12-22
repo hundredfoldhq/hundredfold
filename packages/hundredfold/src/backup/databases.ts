@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { errorCode, held, isGone, onDisk, reasonOf, shown, type HeldPath } from "./names.js";
 import { backupSqliteDatabase, LOCKED_LIMIT_MS } from "./sqlite-backup.js";
-import type { Entry, FoundDatabase, Gap } from "./survey.js";
+import { gapAt, type Entry, type FoundDatabase, type Gap } from "./survey.js";
 
 /** SQLite's own refusal to read what starts like a database: cut short or damaged, so not one in use. */
 const DAMAGED = /^SQLITE_(NOTADB|CORRUPT)/;
@@ -42,7 +42,7 @@ export async function copyDatabases(
   home: string, databases: readonly FoundDatabase[], staging: string, lockedLimitMs: number = LOCKED_LIMIT_MS,
 ): Promise<CopiedDatabases> {
   // One wait for all of them: a browser profile alone can hold a dozen locked for good.
-  const giveUpAt = Date.now() + lockedLimitMs;
+  const wait = { leftMs: lockedLimitMs };
   const result: CopiedDatabases = { saved: [], unreadable: [], gaps: [] };
   for (const [index, database] of databases.entries()) {
     const { entry, sidecars } = database;
@@ -50,12 +50,12 @@ export async function copyDatabases(
     const copy = path.join(staging, String(index));
     let taken: "copied" | "damaged" | "at rest" | undefined = "copied";
     try {
-      await backupSqliteDatabase(textPath(home, entry.path), copy, undefined, giveUpAt);
+      await backupSqliteDatabase(textPath(home, entry.path), copy, undefined, wait);
       entry.copy = copy;
     } catch (error) {
       fs.rmSync(copy, { force: true });
       taken = asPlainFile(home, database, error);
-      if (!taken && !removed(home, entry)) result.gaps.push({ path: name, reason: reasonOf(error) });
+      if (!taken && !removed(home, entry)) result.gaps.push(gapAt(entry.path, reasonOf(unreadable(home, entry) ?? error)));
     }
     // What is beside a damaged one may be what repairs it.
     if (taken !== "damaged") leaveOut(sidecars);
@@ -64,6 +64,16 @@ export async function copyDatabases(
     else entry.leftOut = true;
   }
   return result;
+}
+
+/** Why the file itself cannot be read, which says more than SQLite does. */
+function unreadable(home: string, entry: Entry): unknown {
+  try {
+    fs.accessSync(onDisk(home, entry.path), fs.constants.R_OK);
+    return undefined;
+  } catch (error) {
+    return error;
+  }
 }
 
 function removed(home: string, entry: Entry): boolean {

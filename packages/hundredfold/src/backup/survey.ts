@@ -1,13 +1,22 @@
 import fs from "node:fs";
 import path from "node:path";
 import { BULK_NAMES, isSkipped, savedRule, SESSION_FILES, SESSION_SAVED, type SavedEntry } from "./coverage.js";
-import { below, held, isGone, listFolder, onDisk, reasonOf, shown, type HeldPath } from "./names.js";
+import { below, held, isGone, listFolder, onDisk, reasonOf, shown, type HeldPath, type Listed } from "./names.js";
 
 /** Something a snapshot should hold and does not. */
 export interface Gap {
   path: string;
   reason: string;
+  /** The path in base64, when it is not UTF-8 and `path` only comes close. */
+  bytes?: string;
 }
+
+export function gapAt(relative: HeldPath, reason: string): Gap {
+  const path = shown(relative);
+  return { path, reason, ...(held(path) === relative ? {} : { bytes: Buffer.from(relative, "latin1").toString("base64") }) };
+}
+
+export const heldPathOf = ({ path, bytes }: Gap): HeldPath => (bytes ? Buffer.from(bytes, "base64").toString("latin1") : held(path));
 
 /** One file, folder or link to archive. */
 export interface Entry {
@@ -38,14 +47,15 @@ const SQLITE_HEADER = Buffer.from("SQLite format 3\0", "latin1");
 /** What SQLite writes beside a database: meaningless, or harmful, without the exact file it belongs to. */
 export const SQLITE_SIDECARS = ["-wal", "-shm", "-journal"] as const;
 
-function isSqliteDatabase(file: Buffer): boolean {
+/** Whether it is a database, or undefined when it cannot be read to tell. */
+function isSqliteDatabase(file: Buffer): boolean | undefined {
   const head = Buffer.alloc(SQLITE_HEADER.length);
   let descriptor: number | undefined;
   try {
     descriptor = fs.openSync(file, "r");
     return fs.readSync(descriptor, head, 0, head.length, 0) === head.length && head.equals(SQLITE_HEADER);
   } catch {
-    return false; // Reported, if it is still there, when it comes to be archived.
+    return undefined; // Reported, if it is still there, when it comes to be archived.
   } finally {
     if (descriptor !== undefined) fs.closeSync(descriptor);
   }
@@ -62,11 +72,11 @@ class Surveyor {
   }
 
   /** A folder that cannot be listed is a gap, and one that is gone holds nothing. */
-  list(folder: HeldPath): fs.Dirent[] | undefined {
+  list(folder: HeldPath): Listed[] | undefined {
     try {
       return listFolder(onDisk(this.#home, folder));
     } catch (error) {
-      if (!isGone(error)) this.found.gaps.push({ path: shown(folder), reason: reasonOf(error) });
+      if (!isGone(error)) this.found.gaps.push(gapAt(folder, reasonOf(error)));
       return undefined;
     }
   }
@@ -84,7 +94,7 @@ class Surveyor {
     const sidecars = new Set([...databases.values()].flat().map((entry) => entry.path));
     for (const child of kept) {
       if (sidecars.has(below(relative, child.name))) continue;
-      this.add(below(relative, child.name), child.isDirectory(), rule);
+      this.add(below(relative, child.name), child.isFolder, rule);
       const beside = databases.get(child.name);
       if (!beside) continue;
       this.found.databases.push({ entry: this.found.entries.at(-1)!, sidecars: beside });
@@ -92,12 +102,16 @@ class Surveyor {
     }
   }
 
-  #databasesIn(relative: HeldPath, children: fs.Dirent[]): Map<string, Entry[]> {
-    const names = new Set(children.filter((child) => child.isFile()).map((child) => child.name));
-    const databases = children.filter((child) => child.isFile() && isSqliteDatabase(onDisk(this.#home, below(relative, child.name))));
-    return new Map(databases.map(({ name }) => [
-      name, SQLITE_SIDECARS.filter((suffix) => names.has(name + suffix)).map((suffix) => ({ path: below(relative, name + suffix) })),
-    ]));
+  #databasesIn(relative: HeldPath, children: Listed[]): Map<string, Entry[]> {
+    const names = new Set(children.filter((child) => child.isFile).map((child) => child.name));
+    const beside = (name: string): Entry[] =>
+      SQLITE_SIDECARS.filter((suffix) => names.has(name + suffix)).map((suffix) => ({ path: below(relative, name + suffix) }));
+    const databases = children.filter(({ name, isFile }) => {
+      if (!isFile) return false;
+      // What cannot be read, but has a database's files beside it, is taken for one: they are no use without it.
+      return isSqliteDatabase(onDisk(this.#home, below(relative, name))) ?? beside(name).length > 0;
+    });
+    return new Map(databases.map(({ name }) => [name, beside(name)]));
   }
 }
 
@@ -114,12 +128,12 @@ function addSessions(surveyor: Surveyor): void {
   for (const session of surveyor.list("sessions") ?? []) {
     if (SESSION_FILES.test(session.name)) continue;
     const folder = below("sessions", session.name);
-    if (!session.isDirectory()) {
+    if (!session.isFolder) {
       surveyor.found.unlisted.push(shown(folder));
       continue;
     }
     for (const child of surveyor.list(folder) ?? []) {
-      if (child.name === SESSION_SAVED) surveyor.add(below(folder, child.name), child.isDirectory(), {});
+      if (child.name === SESSION_SAVED) surveyor.add(below(folder, child.name), child.isFolder, {});
       else surveyor.found.unlisted.push(shown(below(folder, child.name)));
     }
   }
@@ -136,7 +150,7 @@ export function surveyHome(home: string, skipped: readonly string[] = []): Surve
     const rule = savedRule(name);
     if (name === "sessions") addSessions(surveyor);
     else if (rule) {
-      surveyor.add(name, entry.isDirectory(), rule);
+      surveyor.add(name, entry.isFolder, rule);
       if (isOnlyLink(home, path.join(home, name))) found.linkedOnly.push(name);
     } else if (!isSkipped(name)) found.unlisted.push(shown(name));
   }

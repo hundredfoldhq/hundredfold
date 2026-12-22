@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import type { Changes } from "./changes.js";
-import { below, held, listFolder, onDisk, shown, type HeldPath } from "./names.js";
-import type { Gap } from "./survey.js";
+import { below, listFolder, onDisk, shown, type HeldPath, type Listed } from "./names.js";
+import { heldPathOf, type Gap } from "./survey.js";
 
 /** `sessions/` and each session's folder are only the way to what is saved, so their own modes are left alone. */
 const PASSAGE = /^sessions(\/[^/]+)?$/;
@@ -9,10 +9,10 @@ const PASSAGE = /^sessions(\/[^/]+)?$/;
 const lstat = (target: Buffer): fs.Stats | undefined => fs.lstatSync(target, { throwIfNoEntry: false });
 const isFolder = (target: Buffer): boolean => fs.statSync(target, { throwIfNoEntry: false })?.isDirectory() === true;
 
-function inTheWay(entry: fs.Dirent, target: Buffer, atTop: boolean): boolean {
+function inTheWay(entry: Listed, target: Buffer, atTop: boolean): boolean {
   const there = lstat(target);
   if (!there) return false;
-  if (!entry.isDirectory()) return there.isDirectory() && fs.readdirSync(target).length > 0;
+  if (!entry.isFolder) return there.isDirectory() && fs.readdirSync(target).length > 0;
   // A top folder that was moved elsewhere and linked is written through. A link deeper down is not: what it
   // points at is someone else's, a checkout for instance.
   return atTop ? !isFolder(target) : !there.isDirectory();
@@ -31,21 +31,21 @@ export function findConflicts(
     if (!relative && replaced.has(entry.name)) continue;
     const target = onDisk(home, child);
     if (inTheWay(entry, target, !relative)) found.push(shown(child));
-    else if (entry.isDirectory() && lstat(target)) findConflicts(staged, home, replaced, child, found);
+    else if (entry.isFolder && lstat(target)) findConflicts(staged, home, replaced, child, found);
   }
   return found;
 }
 
 /** What the snapshot says it could not save, still in the home, below an entry that is replaced: it would be deleted. */
 export function findUnsaved(couldNotSave: readonly Gap[], home: string, replaced: ReadonlySet<string>): string[] {
-  return couldNotSave.map((gap) => gap.path).filter((name) => replaced.has(name.split("/")[0]!) && lstat(onDisk(home, held(name))));
+  return couldNotSave.filter((gap) => replaced.has(gap.path.split("/")[0]!) && lstat(onDisk(home, heldPathOf(gap)))).map((gap) => gap.path);
 }
 
 /** Moves everything unpacked in `staged` into the home, leaving what only the home has. */
 export function place(changes: Changes, staged: string, home: string, relative: HeldPath = ""): void {
   for (const entry of listFolder(onDisk(staged, relative))) {
     const child = below(relative, entry.name);
-    if (entry.isDirectory() && lstat(onDisk(home, child))) merge(changes, staged, home, child);
+    if (entry.isFolder && lstat(onDisk(home, child))) merge(changes, staged, home, child);
     else changes.bring(onDisk(staged, child), child);
   }
 }

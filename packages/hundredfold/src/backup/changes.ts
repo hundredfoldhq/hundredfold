@@ -1,22 +1,7 @@
-import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { below, errorCode, listFolder, onDisk, shown, type HeldPath } from "./names.js";
-
-/** What a restore keeps its working files in: one in the home, and one in each folder on another disk that it writes to. */
-export const WORK_PREFIX = ".restore-";
-/** Inside one: everything taken out of the home, at the path it had there. */
-export const REPLACED_FOLDER = "replaced";
-/** Inside the one in the home: where the others are, a JSON string to a line, so that a restore cut off is found whole. */
-const OTHERS_FILE = "other-folders";
-
-/** The folders of working files a restore had made elsewhere, given the one it had in the home. */
-export function otherWorks(work: string): Buffer[] {
-  const list = path.join(work, OTHERS_FILE);
-  if (!fs.existsSync(list)) return [];
-  const lines = fs.readFileSync(list, "utf8").split("\n").filter(Boolean);
-  return lines.map((line) => Buffer.from(JSON.parse(line) as string, "latin1")).filter((folder) => fs.existsSync(folder));
-}
+import { recordOther, REPLACED_FOLDER, workName } from "./work-folders.js";
 
 const lstat = (target: Buffer): fs.Stats | undefined => fs.lstatSync(target, { throwIfNoEntry: false });
 const isOtherDisk = (error: unknown): boolean => errorCode(error) === "EXDEV";
@@ -39,8 +24,8 @@ function copyTree(source: Buffer, destination: Buffer): void {
   fs.utimesSync(destination, stats.atime, stats.mtime);
 }
 
-/** A folder can only be moved elsewhere while its owner may write to it. */
-function renameFolderOrFile(source: Buffer, destination: Buffer): void {
+/** A folder can only be moved elsewhere while its owner may write to it. `moved` is told as soon as it is, before its mode is put back. */
+function relocate(source: Buffer, destination: Buffer, moved: (mode: number | undefined) => void = () => undefined): void {
   const stats = fs.lstatSync(source);
   const locked = stats.isDirectory() && (stats.mode & 0o200) === 0;
   if (locked) fs.chmodSync(source, stats.mode | 0o700);
@@ -50,6 +35,7 @@ function renameFolderOrFile(source: Buffer, destination: Buffer): void {
     if (locked) fs.chmodSync(source, stats.mode);
     throw error;
   }
+  moved(stats.isDirectory() ? stats.mode : undefined);
   if (locked) fs.chmodSync(destination, stats.mode);
 }
 
@@ -76,9 +62,8 @@ export class Changes {
   #workIn(folder: HeldPath): Buffer {
     const existing = this.#works.get(folder);
     if (existing) return existing;
-    const made = onDisk(this.#home, below(folder, WORK_PREFIX + crypto.randomUUID()));
-    // Written down first: after a hard kill nothing else says where it is.
-    fs.appendFileSync(onDisk(this.#workIn(""), OTHERS_FILE), `${JSON.stringify(made.toString("latin1"))}\n`);
+    const made = onDisk(this.#home, below(folder, workName()));
+    recordOther(this.#workIn(""), made);
     fs.mkdirSync(made, { mode: 0o700 });
     this.#works.set(folder, made);
     return made;
@@ -101,8 +86,17 @@ export class Changes {
     this.#onSameDisk(relative, (work) => {
       const kept = onDisk(work, below(REPLACED_FOLDER, relative));
       fs.mkdirSync(onDisk(work, below(REPLACED_FOLDER, parentOf(relative))), { recursive: true, mode: 0o700 });
-      renameFolderOrFile(target, kept);
-      this.#undo.push({ what: relative, run: () => renameFolderOrFile(kept, target) });
+      this.#move(target, kept, relative);
+    });
+  }
+
+  /** Moves one way, and notes how to move back. */
+  #move(from: Buffer, to: Buffer, what: HeldPath): void {
+    relocate(from, to, (mode) => {
+      this.#undo.push({ what, run: () => {
+        relocate(to, from);
+        if (mode !== undefined && fs.lstatSync(from).mode !== mode) fs.chmodSync(from, mode);
+      } });
     });
   }
 
@@ -110,17 +104,15 @@ export class Changes {
   bring(source: Buffer, relative: HeldPath): void {
     this.setAside(relative);
     const target = onDisk(this.#home, relative);
-    let from = source;
     try {
-      renameFolderOrFile(from, target);
+      this.#move(source, target, relative);
     } catch (error) {
       if (!isOtherDisk(error)) throw error;
       // Copied beside the target first: a disk that fills up has then changed nothing.
-      from = onDisk(this.#workIn(parentOf(relative)), `incoming-${this.#undo.length}`);
-      copyTree(source, from);
-      renameFolderOrFile(from, target);
+      const copy = onDisk(this.#workIn(parentOf(relative)), `incoming-${this.#undo.length}`);
+      copyTree(source, copy);
+      this.#move(copy, target, relative);
     }
-    this.#undo.push({ what: relative, run: () => renameFolderOrFile(target, from) });
   }
 
   makeFolder(relative: HeldPath, mode: number): void {
@@ -162,19 +154,30 @@ export class Changes {
 function unlock(folder: Buffer): void {
   try {
     fs.chmodSync(folder, 0o700);
-    for (const entry of listFolder(folder)) if (entry.isDirectory()) unlock(onDisk(folder, entry.name));
+    for (const entry of listFolder(folder)) if (entry.isFolder) unlock(onDisk(folder, entry.name));
   } catch { /* someone else's: it stays, and is named */ }
+}
+
+/** The folder it is in may itself be one that cannot be written to, by the mode the restore just gave it. */
+function removeWork(work: Buffer): void {
+  unlock(work);
+  const parent = Buffer.from(path.dirname(work.toString("latin1")), "latin1");
+  const { mode } = fs.statSync(parent);
+  const locked = (mode & 0o200) === 0;
+  if (locked) fs.chmodSync(parent, mode | 0o700);
+  try {
+    fs.rmSync(work, { recursive: true, force: true });
+  } finally {
+    if (locked) fs.chmodSync(parent, mode);
+  }
 }
 
 /** Deletes folders of working files. Returns the ones that could not be, which never changes how the restore went. */
 export function dispose(works: readonly Buffer[]): string[] {
-  return works.filter((work) => {
+  for (const work of works) {
     try {
-      unlock(work);
-      fs.rmSync(work, { recursive: true, force: true });
-      return false;
-    } catch {
-      return true;
-    }
-  }).map((work) => work.toString("utf8"));
+      removeWork(work);
+    } catch { /* named below */ }
+  }
+  return works.filter((work) => fs.existsSync(work)).map((work) => work.toString("utf8"));
 }
