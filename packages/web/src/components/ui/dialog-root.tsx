@@ -33,7 +33,7 @@ type DialogProps = {
   open?: boolean
   defaultOpen?: boolean
   onOpenChange?: (open: boolean) => void
-  /** Accepted for the plugin SDK's sake; a dialog is always modal. */
+  /** Accepted for the app SDK's sake; a dialog is always modal. */
   modal?: boolean
   children?: React.ReactNode
 }

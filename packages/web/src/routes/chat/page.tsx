@@ -51,7 +51,6 @@ import { useIsConsole } from '@/components/consoles/use-is-console'
 import { focusedTab } from './layout/route-tab'
 import type { SplitLayout } from './layout/split-layout'
 import { tabPath } from '@/components/shell/tabs/registry'
-import { useDropGonePluginTabs } from './use-gone-plugin-tabs'
 import { CHATS_SECTION, ShellSectionProvider } from '@/components/shell/shell-section'
 import { TabHostContext, TabStateContext } from '@/components/shell/tabs/tab-state'
 import { LayoutTabActionsContext } from '@/components/chat/pane-tabs-context'
@@ -189,7 +188,6 @@ function ChatPage() {
   // The rail's section (plan D10): the chat list shows for Chats, the consoles list for Consoles; a page is no section.
   const showChatList = useCallback(() => setListOpenFromDrag(true), [setListOpenFromDrag])
   const shellSection = useWorkspaceSection(location, workingSet.split.layout, showChatList)
-  useDropGonePluginTabs(workingSet.split.layout, workingSet.split.close)
   const focusedTabId = focusedTab(workingSet.split.layout)?.tabId ?? null
   const tabHost = useMemo(() => ({ focusedTabId, setTabState: workingSet.setTabState }), [focusedTabId, workingSet.setTabState])
   const chatsSection = shellSection.section === CHATS_SECTION

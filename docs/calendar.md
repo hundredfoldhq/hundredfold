@@ -1144,7 +1144,7 @@ Changing and removing stay possible when their agents are off, except to an engi
 Todos in backlog and blocked, keeps its chats (which can still be read and take no more words), and is refused while it is working on a Todo.
 
 The display name is the member's own words and can reach other people, so it is one line of ordinary visible characters, at most 80. A member's agents
-are not in the roster, the organisation list, the search or a plugin's list that a company agent's turn or an owner's session can read (an owner in the app
+are not in the roster, the organisation list, the search or an app's list that a company agent's turn or an owner's session can read (an owner in the app
 sees them in the organisation list). Where a name must show, in who wrote a comment or made a Todo, it shows as "Name (for Member, a board member)", and as "A removed agent (for Member, a board member)" once it is removed. The persona
 reaches nobody but that agent's own turn. Every event such an agent causes on a Todo (a move, giving or starting it, a delegation, an edit, a sub-Todo made under another) records its session beside the member's name, so the Todo page words it that way for everyone who can see
 it, the member included: a comment, an activity line, the creator, "last touched by" and the line that tells an owner whose agent made a Todo. Its role chip says Agent and names no session. The member's own writes carry no such words.

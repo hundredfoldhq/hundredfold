@@ -255,13 +255,13 @@ calls the app's callback.
 
 ## Phase 9: Remove plugins (stream C; FR-023, 026)
 
-- [ ] T054 [C] Delete `G/plugins/`, `G/gateway/plugins-api.ts`, `plugins-admin-api.ts`, `plugin-events-ws.ts` and their
+- [x] T054 [C] Delete `G/plugins/`, `G/gateway/plugins-api.ts`, `plugins-admin-api.ts`, `plugin-events-ws.ts` and their
       wiring, the re-exports T021 and T022 left in `W/plugins/`, `W/contrib/` if nothing else reads it,
       `W/routes/settings/plugins/`, `docs/plugins.md`, `examples/plugins/`, `plugins:changed` and `plugin:notice`; remove
       `plugins?` from config types. Principal review.
-- [ ] T055 [C] Migration: drop `plugin_kv`; remove the `plugins:` section from `config.yaml` on boot; log once and show one
+- [x] T055 [C] Migration: drop `plugin_kv`; remove the `plugins:` section from `config.yaml` on boot; log once and show one
       Settings notice when a `plugins/` folder or section was found (folders left on disk).
-- [ ] T056 [C] Fix every comment and doc line the removal falsifies (constitution Principle VIII); grep for "plugin".
+- [x] T056 [C] Fix every comment and doc line the removal falsifies (constitution Principle VIII); grep for "plugin".
 
 ---
 

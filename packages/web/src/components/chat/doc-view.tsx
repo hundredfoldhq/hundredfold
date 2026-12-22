@@ -16,7 +16,7 @@ const TaskView = lazy(() => import('@/routes/todos/task-page/task-page').then((m
 const TodosTabView = lazy(() => import('@/routes/todos/board/todos-tab-view'))
 // A Todo's sub-board tab is the board again, in a chunk of its own: the chat's initial path never takes it.
 const SubBoardTabView = lazy(() => import('@/routes/todos/board/sub-board-tab-view'))
-// A page shown as a tab (Settings, Cron, a plugin's page): its own chunk, and each page's chunk behind it.
+// A page shown as a tab (Settings, Cron, an app's view): its own chunk, and each page's chunk behind it.
 const AppTabView = lazy(() => import('@/components/shell/tabs/app-tab-view'))
 // A custom app's full view: its own chunk, and the app's code behind it is fetched only once the tab is open.
 const AppDocView = lazy(() => import('@/apps/app-doc-view'))

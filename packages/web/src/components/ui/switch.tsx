@@ -26,7 +26,7 @@ type SwitchProps = Omit<React.ComponentProps<"div">, "onChange" | "defaultValue"
  * the root and answers `:hover` and `:active` itself; the focus ring is drawn
  * from the input's `:focus-visible` in app.css.
  *
- * Differences from the Radix switch it replaces, for plugin authors: `ref` and
+ * Differences from the Radix switch it replaces, for app authors: `ref` and
  * the other props land on the root div, not a button; the input toggles on
  * Space only (Enter does nothing, and inside a form it submits the form); and
  * `onClick` runs once per press, from the input's click. A press on the label or

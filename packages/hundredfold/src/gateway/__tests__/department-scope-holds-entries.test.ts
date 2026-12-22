@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { noAutoStartReason } from "../../board-walk/board.js";
-import { todoVerbs } from "../../plugins/host/todos.js";
+import { todoVerbs } from "../../apps/host/todos.js";
 import { createSession } from "../../sessions/registry.js";
 import { DepartmentBoundaryError } from "../../work-items/department-scope.js";
 import { createWorkItem, getWorkItem, linkSession, listWorkItems } from "../../work-items/store.js";
@@ -13,7 +13,7 @@ import { resetDepartmentFixtures, writeDepartmentFile, writeEmployeeFile } from 
 
 /**
  * FR-015 at the entries that reach the writers (the PATCH and assign routes, delegation's
- * create-already-assigned path, plugin creates) and at the paths that start work without
+ * create-already-assigned path, app creates) and at the paths that start work without
  * writing the assignee (the link, the Dispatcher, the board walk).
  */
 
@@ -86,8 +86,8 @@ describe("delegation that creates an already-assigned Todo", () => {
   });
 });
 
-describe("a plugin create", () => {
-  const create = (assignee: string, department: string) => todoVerbs("demo-plugin", "plugin:demo-plugin").create({ title: "from a plugin", assignee, department });
+describe("an app create", () => {
+  const create = (assignee: string, department: string) => todoVerbs({ kind: "app", id: "demo-app" }).create({ title: "from an app", assignee, department });
 
   it("is held to the same rule as any writer", () => {
     expect(create("eng-dev", "side-project").assignee).toBe("eng-dev");

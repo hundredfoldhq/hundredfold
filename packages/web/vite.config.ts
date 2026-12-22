@@ -151,12 +151,8 @@ export default defineConfig(() => {
     resolve: {
       alias: {
         '@': path.resolve(__dirname, 'src'),
-        // The plugin SDK is a specifier, not a package: a real package would
-        // need its own build and its own React peer, and the singleton the SDK
-        // exists to guarantee is exactly what a second React copy would break.
-        '@hundredfold/plugin-sdk': path.resolve(__dirname, 'src/apps/sdk/index.ts'),
-        // The app SDK, a specifier for the same reason: an app's page imports it and lands on the dashboard's own
-        // React, so it is the plugin barrel's UI and host halves plus shared data and the page links.
+        // The app SDK is a specifier, not a package: a real package would need its own build and React peer, and a
+        // second React copy is what an app's page must never get.
         '@hundredfold/app': path.resolve(__dirname, 'src/apps/sdk/app.ts'),
         // This one resolves at build time: the module is runtime code the bundle
         // really carries. It is a pure leaf with an empty import list, which is
@@ -218,7 +214,7 @@ export default defineConfig(() => {
         '/api': {
           target: `http://127.0.0.1:${gatewayPort}`,
           changeOrigin: true,
-          // A plugin's event socket lives under /api. Only its
+          // An app's shared-data socket lives under /api. Only its
           // upgrade takes the forwarded host: a plain /api request carrying one
           // would lose the gateway's loopback same-origin trust.
           ws: true,

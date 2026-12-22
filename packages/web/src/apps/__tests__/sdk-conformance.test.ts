@@ -2,6 +2,8 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import * as sdk from '@hundredfold/app'
+import { ICONS } from '@/components/ui/icon'
+import { queryClient } from '@/lib/query-client'
 
 /**
  * `@hundredfold/app` is typed by the hand-written declarations in the gateway package, which an app is checked against.
@@ -23,10 +25,26 @@ describe('@hundredfold/app', () => {
     expect(name in sdk, `${name} is declared in app-sdk but not exported`).toBe(true)
   })
 
-  it('exports the UI primitives of the plugin SDK, so apps match the built-in views', () => {
+  it('exports the dashboard\u2019s UI primitives, so apps match the built-in views', () => {
     for (const name of ['Button', 'Card', 'CardContent', 'Dialog', 'Input', 'Select', 'Tabs', 'Textarea', 'Switch']) {
       expect(name in sdk).toBe(true)
     }
+  })
+
+  // One React and one query client: a second of either would give an app's page a dispatcher and a cache of its own.
+  it('exports the dashboard\u2019s own instances', async () => {
+    const react = await import('react')
+    const runtime = await import('react/jsx-runtime')
+    expect(sdk.React).toBe(react.default)
+    expect(sdk.jsx).toBe(runtime.jsx)
+    expect(sdk.jsxs).toBe(runtime.jsxs)
+    expect(sdk.queryClient).toBe(queryClient)
+  })
+
+  // `IconName` is a hand-written union over a set the declarations cannot see, so the two drift when an icon is added.
+  it('declares an icon name for every icon the set carries, and no others', () => {
+    const union = /export type IconName =\s*([\s\S]*?)\n\n/.exec(declared)?.[1] ?? ''
+    expect([...union.matchAll(/'([^']+)'/g)].map((match) => match[1]!).sort()).toEqual(Object.keys(ICONS).sort())
   })
 
   it('internal returns the function it is given', () => {

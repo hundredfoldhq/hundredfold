@@ -56,9 +56,6 @@ vi.mock('@/hooks/use-gateway', () => ({
 }))
 vi.mock('@/hooks/use-query-invalidation', () => ({ useQueryInvalidation: () => {} }))
 vi.mock('@/components/brand-favicon', () => ({ BrandFavicon: () => null }))
-/** The disk loader subscribes to the same gateway, which would make "who
- *  subscribed" ambiguous below — and it reads the inventory over the network. */
-vi.mock('@/plugins/disk-plugins-bridge', () => ({ DiskPluginsBridge: () => null }))
 
 function mountDashboard() {
   const router = createMemoryRouter(
@@ -102,15 +99,15 @@ it('registers the sink before the host bridge subscribes to the gateway', () => 
   expect(sinkAtSubscribe).not.toBeNull()
 })
 
-/* Acceptance criterion 8's browser half, end to end: a backend notice travels
- * as a gateway frame and comes out on the same surface the browser verb uses. */
+/* An app's gateway code has no DOM, so its `host.notify` travels as a gateway frame
+ * and comes out on the same surface the page's verb uses. */
 it('shows a backend notice that arrived as a gateway frame', () => {
   mountDashboard()
 
   act(() =>
     gateway.emit({
-      event: 'plugin:notice',
-      payload: { pluginId: 'mailbox', message: '3 new messages', level: 'warning' },
+      event: 'app:notice',
+      payload: { appId: 'mailbox', message: '3 new messages', level: 'warning' },
     }),
   )
 

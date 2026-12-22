@@ -174,11 +174,11 @@ describe("PUT /api/config top-level key allowlist", () => {
     expect(savedConfig().realtime).toEqual({ apiKey: "sk-account-key" });
   });
 
-  it("accepts and persists the plugins block the toggle writes", async () => {
+  it("refuses a plugins block: plugins no longer load", async () => {
     const response = await call("PUT", "/api/config", { plugins: { enabled: ["inbox"], disabled: [] } });
 
-    expect(response.status).toBe(200);
-    expect(savedConfig().plugins).toEqual({ enabled: ["inbox"], disabled: [] });
+    expect(response.status).toBe(400);
+    expect(response.body.error).toContain("Unknown config keys: plugins");
   });
 
   it("accepts and persists the budgets block", async () => {
@@ -188,8 +188,8 @@ describe("PUT /api/config top-level key allowlist", () => {
     expect(savedConfig().budgets).toEqual({ employees: { "a-lead": 25 } });
   });
 
-  // The Settings page saves back the whole document it was served, so a plugin the operator toggled must survive it.
-  it("round-trips a gateway that already has plugins decided", async () => {
+  // The Settings page saves back the whole document it was served, so a key this build does not declare must not break it.
+  it("round-trips a gateway whose config still carries a plugins block", async () => {
     currentConfig = { ...baseConfig(), plugins: { enabled: ["inbox"], disabled: [] } } as HundredfoldConfig;
     fs.writeFileSync(path.join(hundredfoldHome, "config.yaml"), yaml.dump(currentConfig));
 

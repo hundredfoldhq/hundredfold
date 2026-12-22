@@ -63,7 +63,7 @@ export async function restoreSnapshot(options: RestoreOptions): Promise<RestoreR
   // populated home would leave files the snapshot does not have and produce a
   // merge of two states. Everything this command restores is cleared first -
   // the archive's own entries, and the registry it writes by hand afterwards;
-  // anything outside that - workflows/, plugins/, the rest of sessions/ - is
+  // anything outside that - workflows/, the rest of sessions/ - is
   // not this command's to delete.
   for (const entry of ARCHIVE_INCLUDES) {
     fs.rmSync(path.join(options.home, entry), { recursive: true, force: true });

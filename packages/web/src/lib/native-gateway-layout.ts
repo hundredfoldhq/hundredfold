@@ -54,8 +54,6 @@ export const PROFILE_BOUND_PREFIXES = [
   "hundredfold-view-mode-",
   "hundredfold:note-draft:v1:",
   "hundredfold-sub-board-tab:",
-  // A plugin is served by the gateway, and so is what it remembers.
-  "hundredfold.plugin.",
 ] as const
 
 /**

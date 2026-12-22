@@ -5,7 +5,7 @@ import { ChevronRight, Sun, Moon, Palette, type IconComponent } from "@/componen
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { useTheme } from "@/routes/providers"
 import { THEMES, type ThemeId } from "@/lib/themes"
-import { isContributed, type NavItem } from "@/lib/nav"
+import type { NavItem } from "@/lib/nav"
 import { useNavigation } from "@/lib/use-navigation"
 import { cn } from "@/lib/utils"
 import { useFeatures } from "@/hooks/use-features"
@@ -140,12 +140,10 @@ function useCloseSheet() {
 export default function MorePage() {
   const { data: features } = useFeatures()
   // Subscribed, not a module-time snapshot: this list is the phone's only route
-  // to an overflow destination, so a sidebar.nav row from a plugin enabled after
-  // boot has to reach it.
+  // to an overflow destination, so an app enabled after boot has to reach it.
   const { moreItems } = useNavigation(features?.notesEnabled === true, features?.calendarEnabled === true)
   // Settings sits with Appearance in the App group while it is last; ordered anywhere else, it stays where it was put.
-  // A plugin's row, which trails any list, does not count.
-  const last = moreItems.filter((item) => !isContributed(item)).at(-1)
+  const last = moreItems.at(-1)
   const settings = last?.id === "settings" ? last : null
   const links = moreItems.filter((item) => item !== settings)
   const close = useCloseSheet()

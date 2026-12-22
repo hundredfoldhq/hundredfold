@@ -136,6 +136,21 @@ the warning. The old command is not installed inside the image; use `hundredfold
 The desktop and mobile apps use new application identifiers and a new URL scheme, so they install as new apps.
 Add your gateways again in the new app and remove the old one when you are ready. Nothing is deleted from the old app.
 
+## Plugins are gone
+
+Custom apps replace plugins ([apps.md](apps.md)). Nothing in a `plugins/` folder is loaded, and `/api/plugins/*` answers
+404 like any unknown route. On the first start of a build without them:
+
+- the `plugins:` section is removed from `config.yaml`; every other line stays as it was, and a file that cannot be
+  parsed is left alone;
+- the data plugins had stored in the database (the `plugin_kv` table) is deleted, and this cannot be undone;
+- the `plugins/` folder is left on disk;
+- an instance that had a plugin folder or that section says so once in the log, and shows one notice in Settings until
+  you dismiss it.
+
+To keep a plugin's stored data, take a copy of the database before upgrading. To replace a plugin, write an app: see
+[apps.md](apps.md).
+
 ## Checking an upgrade
 
 `scripts/verify-codename-upgrade.mjs` rehearses all of this on a throwaway host: it builds an instance with an old

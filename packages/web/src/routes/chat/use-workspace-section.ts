@@ -2,8 +2,6 @@ import { useCallback, useMemo, useState } from 'react'
 import type { Location } from 'react-router-dom'
 import { appIdOfNavId } from '@/apps/nav-items'
 import { useApps } from '@/apps/use-apps'
-import { AREAS } from '@/contrib/types'
-import { useContributions } from '@/contrib/use-contributions'
 import { CALENDAR_SECTION, CHATS_SECTION, CONSOLES_SECTION, isAppSection, rememberSidebarSection, sectionAsked, sectionForPath, type ShellSection } from '@/components/shell/shell-section'
 import { tabPath } from '@/components/shell/tabs/registry'
 import { useFeatures } from '@/hooks/use-features'
@@ -35,7 +33,6 @@ export function useWorkspaceSection(location: Location, layout: SplitLayout, sho
   // An app section, kept or asked for, whose app is gone, off, or has no panel, reads as Chats; before the list is read it stays.
   const appGone = isAppSection(picked) && !!apps && !apps.some((row) => row.id === appIdOfNavId(picked) && row.enabled && row.hasPanel)
   const section = (picked === CALENDAR_SECTION && features?.calendarEnabled === false) || appGone ? CHATS_SECTION : picked
-  const contributed = useContributions(AREAS.routes)
   const pick = useCallback((next: string) => {
     setSection(next)
     rememberSidebarSection(next)
@@ -45,10 +42,10 @@ export function useWorkspaceSection(location: Location, layout: SplitLayout, sho
     if (isAppSection(next)) setClosedPanels((closed) => closed.filter((id) => id !== next))
   }, [showChats])
   const addressOf = useCallback((href: string) => {
-    const tab = routeTabFor({ pathname: href, search: '' }, contributed)
+    const tab = routeTabFor({ pathname: href, search: '' })
     if (!tab || !groupOfSession(layout, tab.tabId)) return href
     return tabPath(tab.tabId, layout.tabState[tab.tabId]) ?? href
-  }, [contributed, layout])
+  }, [layout])
   const appPanelOpen = !closedPanels.includes(section)
   const setAppPanelOpen = useCallback((open: boolean) => {
     setClosedPanels((closed) => (open ? closed.filter((id) => id !== section) : closed.includes(section) ? closed : [...closed, section]))

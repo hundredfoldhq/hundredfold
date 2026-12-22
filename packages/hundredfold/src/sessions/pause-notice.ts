@@ -178,7 +178,7 @@ function currentStatus(todoId: string): string | undefined {
 /**
  * Who moved it, in words a session may read. An allow-list: the operator and the
  * reconciler by name, another session by its employee, a board member as such,
- * and anyone else (a cron, a plugin, a recovery sweep, a delegation) as the
+ * and anyone else (a cron, an app, a recovery sweep, a delegation) as the
  * gateway. A raw actor carries ids the session has no business with.
  */
 function actorLabel(event: StatusEvent): string {

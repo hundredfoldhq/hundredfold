@@ -1,13 +1,13 @@
 /**
  * The gateway's half of the typed door's permission gate, mirroring
- * `packages/web/src/plugins/sdk/host-permissions.ts`.
+ * `packages/web/src/apps/sdk/host-permissions.ts`.
  *
  * The two are deliberately separate modules rather than one shared one: they
  * guard different authority. A browser verb runs as whoever is signed in and is
  * bounded by the HTTP routes it calls; a backend verb runs in the gateway
  * process with no route in front of it. v1 grants every verb on both sides, and
  * the gate exists now because a door that was never narrow cannot be narrowed
- * afterwards without breaking every plugin and app at once.
+ * afterwards without breaking every app at once.
  */
 
 import type { HostOwner } from "./owner.js";

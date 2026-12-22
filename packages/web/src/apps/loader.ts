@@ -1,5 +1,5 @@
 /**
- * The import rewrite shared by plugins and apps, and the loader for an app's browser half.
+ * The loader for an app's browser half, and the import rewrite it uses.
  *
  * A browser half is ESM that writes `import ... from '@hundredfold/app'`, `'react'` and `'react/jsx-runtime'`. None of
  * those resolve from a blob, so each specifier is rewritten to a shim module that reads the dashboard's own instance off
@@ -9,13 +9,13 @@
  * Anything it let through fails at the import with the browser's own message.
  *
  * SECURITY: this is error isolation, not a capability boundary. A loaded app runs in the dashboard's realm with the
- * dashboard's authority, as a plugin did; the operator installed it.
+ * dashboard's authority; the operator installed it.
  *
  * The browser half is fetched the first time an app is opened and never before (FR-037), and again only when its
  * `build` changes.
  */
 import { authFetch } from '@/lib/auth'
-import { installPluginSdk, sdkImportMap, shimSource } from '@/apps/sdk/runtime'
+import { sharedImportMap, shimSource } from '@/apps/sdk/runtime'
 import { isAppId } from './types'
 
 /**
@@ -116,25 +116,6 @@ export function rewriteSpecifiers(source: string, map: Record<string, string>): 
   return rewritten + source.slice(cursor)
 }
 
-/** Bare specifiers this loader cannot resolve — not relative, not a URL, and
- *  not in the SDK map. Surfaced up front so they do not arrive as a cryptic
- *  native "Failed to resolve module specifier" from the blob import. */
-export function unsupportedImports(source: string, map: Record<string, string>): string[] {
-  const bare = new Set<string>()
-
-  for (const match of codeOnly(source).matchAll(importSpecifierRe())) {
-    const specifier = match[3]
-    if (!specifier || shimUrl(map, specifier) !== undefined) continue
-    // Relative and absolute paths and any URL scheme are the browser's to
-    // resolve against the blob, not ours to reject.
-    if (/^[./]/.test(specifier) || /^[a-z][a-z0-9+.-]*:/i.test(specifier)) continue
-    bare.add(specifier)
-  }
-
-  return [...bare]
-}
-
-
 /** The specifier an app's page imports the SDK by. */
 export const APP_SDK_SPECIFIER = '@hundredfold/app'
 
@@ -156,21 +137,19 @@ const maps = new Map<string, Record<string, string>>()
 let appNamespace: Record<string, unknown> | null = null
 
 async function importMapFor(appId: string): Promise<Record<string, string>> {
-  await installPluginSdk()
   const kept = maps.get(appId)
   if (kept) return kept
 
-  // Dynamic, for the reason the plugin SDK's is: the barrel carries the whole floating layer and stays off first paint.
+  // Dynamic: the barrel re-exports every UI primitive, the whole floating layer with them, and stays off first paint.
   const sdk = await import('@hundredfold/app')
   appNamespace ??= { ...(sdk as Record<string, unknown>) }
   const registry = ((globalThis as Record<string, unknown>)[APP_SDKS_GLOBAL] ??= {}) as Record<string, object>
   registry[appId] = sdk.appSdkFor(appId, appNamespace)
 
-  const shared = sdkImportMap()
   const url = URL.createObjectURL(
     new Blob([shimSource(`${APP_SDKS_GLOBAL}[${JSON.stringify(appId)}]`, registry[appId]!)], { type: 'text/javascript' }),
   )
-  const map = { [APP_SDK_SPECIFIER]: url, react: shared.react!, 'react/jsx-runtime': shared['react/jsx-runtime']! }
+  const map = { [APP_SDK_SPECIFIER]: url, ...sharedImportMap() }
   maps.set(appId, map)
   return map
 }

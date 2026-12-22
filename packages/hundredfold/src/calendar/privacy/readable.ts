@@ -31,7 +31,7 @@ export type Reader =
   | { kind: "person"; slots: readonly string[]; owner?: boolean }
   /** An identified session: it reads through its employee and through the person it acts for. */
   | { kind: "session"; sessionId: string; employee: string | null }
-  /** A caller that could not be identified, or a reader with no membership of its own (a plugin). */
+  /** A caller that could not be identified, or a reader with no membership of its own (a custom app). */
   | { kind: "nobody" };
 
 /** A reader as who is behind a start, for a person's own employee (call C83): a person under their slots, a session by its employee. */

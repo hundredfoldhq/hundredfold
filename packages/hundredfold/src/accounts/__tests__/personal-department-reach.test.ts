@@ -9,8 +9,6 @@ import type { PersonalWorld } from "./personal-world.js";
 process.env.HUNDREDFOLD_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-personal-department-reach-"));
 
 // A plugin may list the roster only when its manifest says so; what matters here is what the list holds.
-vi.mock("../../plugins/host/permissions.js", () => ({ assertVerbAllowed: () => undefined }));
-
 /**
  * The ways in to a person's own employee other than the routes of T105's table: cron and connectors, the paths that carry
  * its persona, a reply to its comment, a chat of one that has since gone, a message to its chat, and what Dispatch makes of a
@@ -296,9 +294,9 @@ describe("where its persona is read", () => {
     expect((await sam("GET", `/api/knowledge/read?path=${encodeURIComponent(`org/ops/${s.outsider}.yaml`)}`)).status).toBe(200);
   });
 
-  it("is not in what a plugin lists", async () => {
-    const { employeeVerbs } = await import("../../plugins/host/employees.js");
-    const listed = employeeVerbs("a-plugin").list();
+  it("is not in what an app lists", async () => {
+    const { employeeVerbs } = await import("../../apps/host/employees.js");
+    const listed = employeeVerbs({ kind: "app", id: "an-app" }).list();
     expect(listed.find((employee) => employee.name === s.planner)?.persona).toBe("");
     expect(listed.find((employee) => employee.name === s.outsider)?.persona).not.toBe("");
   });

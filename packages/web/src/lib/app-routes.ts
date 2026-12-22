@@ -32,7 +32,6 @@ export const APP_ROUTES = [
   { id: "auto-dispatch", path: "/auto-dispatch", availability: "always", surface: "auto-dispatch" },
   { id: "hooks", path: "/hooks", availability: "always", surface: "hooks" },
   { id: "org", path: "/org", availability: "always", surface: "org" },
-  { id: "settings-plugins", path: "/settings/plugins", availability: "always", surface: "settings-plugins" },
   { id: "settings", path: "/settings", availability: "always", surface: "settings" },
   { id: "settings-section", path: "/settings/:section", availability: "always", surface: "settings" },
   { id: "skills-list", path: "/skills", availability: "always", surface: "skills" },
@@ -41,12 +40,11 @@ export const APP_ROUTES = [
   { id: "file", path: "/file", availability: "always", surface: "file" },
   { id: "view", path: "/view", availability: "always", surface: "view" },
   { id: "more", path: "/more", availability: "always", surface: "more" },
-  { id: "plugin-contributed", path: "/*", availability: "always", surface: "plugin" },
 ] as const satisfies readonly AppRouteDescriptor[]
 
 export type AppRouteId = (typeof APP_ROUTES)[number]["id"]
 
-/** First concrete match wins; the plugin splat is intentionally last. */
+/** First concrete match wins. */
 export function matchAppRoute(pathname: string): (typeof APP_ROUTES)[number] | undefined {
   return APP_ROUTES.find((route) => matchPath({ path: route.path, end: true }, pathname) !== null)
 }

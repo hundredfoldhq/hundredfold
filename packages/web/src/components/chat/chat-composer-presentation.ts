@@ -1,7 +1,7 @@
 import type { CSSProperties } from 'react'
 
 /** The centred column the composer card sits in: the message rows' measure and
- *  side insets. The voice caption, queued strip, scheduled strip and plugin chip
+ *  side insets. The voice caption, queued strip and scheduled strip
  *  row above the composer take it too, so their ends line up with the thread, not the pane. */
 export const CHAT_COMPOSER_MEASURE = 'mx-auto w-full max-w-[var(--chat-measure)] px-3 lg:px-8'
 

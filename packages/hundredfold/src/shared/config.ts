@@ -274,7 +274,7 @@ export function withoutGatewayEnvValues<T>(
  */
 const CONFIG_TOP_LEVEL_KEY_SET: Record<keyof HundredfoldConfig, true> = {
   hundredfold: true, gateway: true, engines: true, models: true, connectors: true,
-  logging: true, mcp: true, plugins: true, apps: true, budgets: true, sessions: true,
+  logging: true, mcp: true, apps: true, budgets: true, sessions: true,
   cron: true, notifications: true, workflows: true, portal: true, context: true, knowledge: true,
   stt: true, talk: true, realtime: true, voice: true, remote: true, terminal: true, hooks: true, calendar: true, navigation: true,
 };

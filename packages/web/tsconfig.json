@@ -20,9 +20,6 @@
       "@/*": [
         "./src/*"
       ],
-      "@hundredfold/plugin-sdk": [
-        "./src/apps/sdk/index.ts"
-      ],
       "@hundredfold/app": [
         "./src/apps/sdk/app.ts"
       ],

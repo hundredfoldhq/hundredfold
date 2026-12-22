@@ -5,8 +5,7 @@ import { RouteLoading } from '@/components/route-loading'
 import { useFeatures } from '@/hooks/use-features'
 import { TodosBoardRedirect, TodosIndexRedirect } from '@/routes/todos/board/todos-index-redirect'
 import { LegacyChatRedirect } from '@/routes/chat/legacy-chat-redirect'
-import { APP_ROUTES, type AppRouteId } from '@/lib/app-routes'
-import { reservedSegments } from '@/routes/contributed-route'
+import type { AppRouteId } from '@/lib/app-routes'
 
 /**
  * The page bodies behind the app's addresses. One list serves twice: the router renders a page at its own
@@ -62,9 +61,8 @@ export const PAGE_ROUTE_ELEMENTS: Partial<Record<AppRouteId, ReactNode>> = {
   hooks: <HooksPage />,
   org: <OrgPage />,
   settings: <SettingsPage />,
-  // Settings, a section at a time: Plugins is one of them (routes/settings/settings-frame.tsx).
+  // Settings, a section at a time (routes/settings/settings-frame.tsx).
   'settings-section': <SettingsPage />,
-  'settings-plugins': <SettingsPage />,
   'skills-list': <SkillsPage />,
   'skill-detail': <SkillDetailPage />,
   file: <FilePage />,
@@ -73,13 +71,3 @@ export const PAGE_ROUTE_ELEMENTS: Partial<Record<AppRouteId, ReactNode>> = {
   // A custom app's full view at its own address, where the workspace does not draw it as a tab.
   apps: <AppRoutePage />,
 }
-
-/** Addresses the app keeps for itself, outside APP_ROUTES: a person arriving on one has no session, so they are
- *  not part of the authenticated surface that list describes. */
-export const PUBLIC_PATHS = ['/invite', '/reset'] as const
-
-/** The first segments the app's own routes claim, which no plugin page may take (contributed-route.tsx). */
-export const RESERVED_SEGMENTS = reservedSegments([
-  ...APP_ROUTES.filter((route) => route.id !== 'plugin-contributed').map((route) => route.path),
-  ...PUBLIC_PATHS,
-])

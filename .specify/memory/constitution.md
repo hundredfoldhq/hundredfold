@@ -76,7 +76,7 @@ the commit that amended this document:
 | `packages/hundredfold/src/cron/scheduler.ts:24` | `startScheduler` — a real scheduler, wall-clock only (`node-cron`, `:1`) |
 | `packages/hundredfold/src/heartbeats/scheduler.ts:71` | `startHeartbeatScheduler` — durable timers with claim/advance/disarm |
 | `packages/hundredfold/src/workflows/trigger-service.ts` | work started by condition rather than by hand |
-| `packages/hundredfold/src/plugins/runtime.ts:17` | `startPluginRuntime`, started from `gateway/server.ts:80` — a permissioned host for out-of-tree behaviour |
+| `packages/hundredfold/src/apps/runtime.ts:460` | `startAppRuntime`, started from `gateway/apps-boot.ts` — a host for out-of-tree behaviour, one worker thread per app |
 
 The gap is the join. Every consumer of `collectEngineLimits` outside `shared/` is display or
 refresh — `cli/limits.ts`, `gateway/api.ts`, `gateway/background-refresh.ts`. The cron
@@ -123,13 +123,12 @@ description turns the suite red rather than warning.
 
 Take the lowest rung that solves the problem: (1) extend something that exists, (2) a CLI
 command or a Markdown skill — both cost zero context, (3) a gated MCP tool, (4) an
-out-of-process MCP server under `mcp.custom`, or the in-repo plugin host at
-`packages/hundredfold/src/plugins/`, (5) a new core tool. Rung 5 is the last resort and the only rung
+out-of-process MCP server under `mcp.custom`, or a custom app (`docs/apps.md`, which adds no
+tool), (5) a new core tool. Rung 5 is the last resort and the only rung
 that taxes every session in the company; taking it requires the token arithmetic against the
 current budget **read from the test file, not quoted from memory**, and an argument for why
 rungs 1–4 fail. `context-diet.test.ts` states the bar: a read tool that shrinks no prompt does
-not ship. See `AGENTS.md` §2 — noting that its claim that no in-repo plugin system exists is
-stale, and that rung 4 is wider here than it says.
+not ship. See `AGENTS.md` §2 — noting that rung 4 is wider here than it says.
 
 ### V. No speculative infrastructure
 
@@ -248,4 +247,4 @@ the commit message.
 Reviewers may fault a change against any principle here. An author may push back on a finding
 that cites neither this constitution, `AGENTS.md`, nor a stated requirement.
 
-**Version**: 1.1.0 | **Ratified**: 2026-09-14 | **Last Amended**: 2026-09-14
+**Version**: 1.1.1 | **Ratified**: 2026-09-14 | **Last Amended**: 2026-12-22

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { APP_ROUTES } from '@/lib/app-routes'
-import { SETTINGS_SECTIONS, setContributionPages } from '../app-tabs'
+import { SETTINGS_SECTIONS } from '../app-tabs'
 import { isAppTabId, isUnknownTabId, tabForLocation, tabIcon, tabKindOf, tabPath, tabTitle, type TabContext } from '../registry'
 
 const at = (path: string) => {
@@ -18,12 +18,11 @@ describe('the unknown-kind rule', () => {
     expect(tabKindOf('todos:')).toBe('todos')
     expect(tabKindOf('new:n=3')).toBe('new-chat')
     expect(tabKindOf('app:settings')).toBe('app')
-    expect(tabKindOf('app:contrib:inbox.route')).toBe('app')
     expect(tabKindOf('image:url=%2Fapi%2Ffiles%2Fx&name=x.png')).toBe('view')
   })
 
   it('calls an id unknown when no kind owns its prefix, or its owner cannot read it', () => {
-    for (const id of ['calendar:x', 'app:nope', 'app:contrib:', 'todo-board:not-a-todo', 'view:url=https%3A%2F%2Fexample.com%2Fa.png', 'file:', '']) {
+    for (const id of ['calendar:x', 'app:nope', 'app:contrib:inbox.route', 'todo-board:not-a-todo', 'view:url=https%3A%2F%2Fexample.com%2Fa.png', 'file:', '']) {
       expect(isUnknownTabId(id), id).toBe(true)
       expect(tabKindOf(id), id).toBeNull()
     }
@@ -48,7 +47,6 @@ describe('paths and tabs', () => {
   it.each([
     ['/settings', 'app:settings', undefined],
     ['/settings/engines', 'app:settings', { section: 'engines' }],
-    ['/settings/plugins', 'app:settings', { section: 'plugins' }],
     ['/org', 'app:org', undefined],
     ['/cron', 'app:cron', undefined],
     ['/cron/nightly', 'app:cron', { jobId: 'nightly' }],
@@ -112,14 +110,11 @@ describe('paths and tabs', () => {
     for (const section of SETTINGS_SECTIONS) expect(tabPath('app:settings', { section })).toBe(`/settings/${section}`)
   })
 
-  it('gives a plugin page its contribution\'s path and title once the shell knows them', () => {
-    expect(tabPath('app:contrib:inbox.route', undefined)).toBeNull()
-    setContributionPages({ title: () => 'Inbox', toPath: (_id, state) => `/inbox/${String((state?.params as { id?: string } | undefined)?.id ?? '')}` })
-    try {
-      expect(tabTitle('app:contrib:inbox.route', undefined)).toBe('Inbox')
-      expect(tabPath('app:contrib:inbox.route', { params: { id: 'm1' } })).toBe('/inbox/m1')
-    } finally {
-      setContributionPages(null)
-    }
+  it('drops what a plugin left behind: its page, and the Settings section that listed it', () => {
+    for (const id of ['app:contrib:inbox-demo:page', 'app:settings-plugins']) expect(isUnknownTabId(id), id).toBe(true)
+    expect(at('/settings/plugins')).toBeNull()
+    expect(at('/inbox-demo')).toBeNull()
+    // A Settings tab kept on the section since removed reads as Settings.
+    expect(tabPath('app:settings', { section: 'plugins' })).toBe('/settings')
   })
 })

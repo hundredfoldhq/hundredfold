@@ -7,7 +7,6 @@ import type { PersonalWorld } from "./personal-world.js";
 
 process.env.HUNDREDFOLD_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-member-employees-names-"));
 
-vi.mock("../../plugins/host/permissions.js", () => ({ assertVerbAllowed: () => undefined }));
 vi.mock("../../sessions/held/check/attempts.js", async (original) => ({ ...await original<object>(), ATTEMPTS_COMPLETE: true }));
 
 /**
@@ -75,8 +74,8 @@ describe("a session that is not held", () => {
     expect(scoped.body.results ?? []).toEqual([]);
     const { buildSearchVocabulary } = await import("../../search/vocabulary.js");
     expect(JSON.stringify(buildSearchVocabulary(h.context.getConfig()))).not.toContain(mine.name);
-    const { employeeVerbs } = await import("../../plugins/host/employees.js");
-    expect(employeeVerbs("p").list().map((one) => one.name)).not.toContain(mine.name);
+    const { employeeVerbs } = await import("../../apps/host/employees.js");
+    expect(employeeVerbs({ kind: "app", id: "p" }).list().map((one) => one.name)).not.toContain(mine.name);
   });
 
   it("is not given it in the roster or the organisation text of its own turn", async () => {

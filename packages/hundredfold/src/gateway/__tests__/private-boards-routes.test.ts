@@ -234,12 +234,12 @@ describe("a session's own views of its Todo", () => {
   });
 });
 
-describe("a plugin create", () => {
+describe("an app create", () => {
   it("cannot mint a Todo on a private board", async () => {
-    const { todoVerbs } = await import("../../plugins/host/todos.js");
+    const { todoVerbs } = await import("../../apps/host/todos.js");
     const before = store.listWorkItems().length;
-    expect(() => todoVerbs("demo-plugin", "plugin:demo-plugin").create({ title: "planted", department: "home" })).toThrow(/department home not found/);
+    expect(() => todoVerbs({ kind: "app", id: "demo-app" }).create({ title: "planted", department: "home" })).toThrow(/department home not found/);
     expect(store.listWorkItems().length).toBe(before);
-    expect(todoVerbs("demo-plugin", "plugin:demo-plugin").create({ title: "welcome", department: "platform" }).department).toBe("platform");
+    expect(todoVerbs({ kind: "app", id: "demo-app" }).create({ title: "welcome", department: "platform" }).department).toBe("platform");
   });
 });

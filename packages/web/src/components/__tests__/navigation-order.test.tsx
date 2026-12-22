@@ -7,8 +7,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { NavRibbon } from "../pill-nav"
 import { MobileTabBar } from "../chat/mobile-tab-bar"
 import MorePage from "@/routes/more/page"
-import { contributions } from "@/contrib/registry"
-import { AREAS } from "@/contrib/types"
 
 const getConfig = vi.fn()
 vi.mock("@/lib/api", async (importOriginal) => {
@@ -81,19 +79,11 @@ describe("the navigation follows config's lists", () => {
     expect(screen.getByTestId("where").textContent).toBe('/ {"section":"/"}')
   })
 
-  it("keeps Settings in the App group when a plugin's row trails the list", async () => {
-    const remove = contributions.register({ id: "inbox-demo", area: AREAS.sidebarNav, data: { href: "/inbox-demo", label: "Inbox demo" } })
-    try {
-      renderWithConfig({ more: ["logs", "skills"] }, <MorePage />, "/more")
-      const sheet = await screen.findByRole("dialog", { name: "More" })
-      await waitFor(() => expect(within(sheet).getAllByRole("link")[0].textContent).toBe("Activity"))
-      const settings = within(sheet).getByRole("link", { name: "Settings" })
-      const plugin = within(sheet).getByRole("link", { name: "Inbox demo" })
-      expect(settings.parentElement).not.toBe(plugin.parentElement)
-      expect(within(settings.parentElement!).getByRole("group", { name: "Appearance" })).toBeTruthy()
-    } finally {
-      remove()
-    }
+  it("skips a saved entry that names a plugin's page, keeping the rest in order", async () => {
+    renderWithConfig({ bottomBar: ["chat", "plugin:/inbox-demo", "todos"], more: ["plugin:/inbox-demo", "logs", "skills"] }, <MorePage />, "/more")
+    const sheet = await screen.findByRole("dialog", { name: "More" })
+    await waitFor(() => expect(within(sheet).getAllByRole("link")[0].textContent).toBe("Activity"))
+    expect(within(sheet).queryByRole("link", { name: /inbox/i })).toBeNull()
   })
 
   it("orders the More screen, with a fifth pinned item on it and Settings where it was listed", async () => {

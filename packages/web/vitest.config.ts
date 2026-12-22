@@ -22,7 +22,6 @@ export default defineConfig({
       '@': path.resolve(__dirname, 'src'),
       // Kept in step with vite.config.ts: a suite that resolved the SDK by a
       // different route would prove nothing about what the app ships.
-      '@hundredfold/plugin-sdk': path.resolve(__dirname, 'src/apps/sdk/index.ts'),
       '@hundredfold/app': path.resolve(__dirname, 'src/apps/sdk/app.ts'),
       '@hundredfold/fallback-map-wire': path.resolve(__dirname, '../hundredfold/src/shared/fallback-map-wire.ts'),
       '@hundredfold/fallback-chain-wire': path.resolve(__dirname, '../hundredfold/src/shared/fallback-chain-wire.ts'),

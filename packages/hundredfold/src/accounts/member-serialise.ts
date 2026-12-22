@@ -194,7 +194,7 @@ function sessionEmployee(identity: string): string | undefined {
  * The ONE place the actors a member may see are decided, for REST reads and live frames alike. An actor
  * (creator, author, uploader, event actor) is built from an allowed set and nothing else: an employee on the roster,
  * `operator`, a `user:<id>` on the reader's boards (or the reader), or a generic `agent` / `system` / `member`. Any other
- * person reads as "member". A session reads as its employee when it has one, else "agent". Anything else (a plugin, a
+ * person reads as "member". A session reads as its employee when it has one, else "agent". Anything else (an app, a
  * cron job, a workflow, the gateway's own machinery, a name no longer on the roster) becomes "system" or "agent", with
  * no identifier. Known-bad values are not filtered: only what is allowed passes.
  */

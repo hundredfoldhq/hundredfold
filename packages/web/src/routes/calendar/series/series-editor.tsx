@@ -186,7 +186,7 @@ function Editor({ series, parent, day, owner, sheet, onClose, seed, onAnother }:
       )}
       foot={<Foot series={series} saving={saving} pickerOpen={pickerOpen} onClose={onClose} onSave={save} />}
     >
-      <TaskDescription todoId="repeat" body={form.body} editable isDark={isDark} contributed={false} onCommit={describe} onDraft={describe} />
+      <TaskDescription todoId="repeat" body={form.body} editable isDark={isDark} onCommit={describe} onDraft={describe} />
       {series && <ChangeNote lost={series.private} waiting={series.atRisk?.waiting ?? 0} />}
     </SeriesFrame>
   )

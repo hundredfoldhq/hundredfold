@@ -48,6 +48,7 @@ function connectorCreation({ sourceRef, createdBy }: CreationFacts, viewer: View
     return { kind: "member", identity: createdBy && isMember(createdBy) ? createdBy : `${MEMBER_PREFIX}${ref.slice(MEMBER_PREFIX.length).split(":")[0]}` }
   }
   if (ref.startsWith("calendar-series:")) return { kind: "plain", text: "Created by a repeating Todo" }
+  // Plugins no longer load; the Todos they made keep saying so.
   const plugin = /^plugin:([^:]+):/.exec(ref)
   if (plugin) return { kind: "plain", text: viewer === "operator" ? `Created by the plugin ${plugin[1]}` : "Created by a plugin" }
   const named = CONNECTOR_NAMES[ref.split(":")[0]!.toLowerCase()]

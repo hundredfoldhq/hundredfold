@@ -1,9 +1,7 @@
-import { useMemo, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
-import { AREAS } from '@/contrib/types'
-import { useContributions } from '@/contrib/use-contributions'
 import { MORE_NAV_ITEM } from '@/lib/nav'
-import { isChatPath, registerContributionPages, routeTabFor } from './tabs/route-location'
+import { isChatPath, routeTabFor } from './tabs/route-location'
 
 /**
  * The operator's authenticated shell (plan D6, D12). Every address a tab owns renders the one workspace, at every
@@ -18,11 +16,8 @@ import { isChatPath, registerContributionPages, routeTabFor } from './tabs/route
  */
 export function WorkspaceShell({ workspace }: { workspace: ReactNode }) {
   const location = useLocation()
-  const contributed = useContributions(AREAS.routes)
-  // Before anything below reads a plugin page's title or address from the registry.
-  useMemo(() => registerContributionPages(contributed), [contributed])
   const overWorkspace = location.pathname === MORE_NAV_ITEM.href
-  const inWorkspace = overWorkspace || isChatPath(location.pathname) || routeTabFor(location, contributed) !== null
+  const inWorkspace = overWorkspace || isChatPath(location.pathname) || routeTabFor(location) !== null
   // One shape for every address the workspace takes, so moving to the sheet and back never remounts it.
   return inWorkspace ? <>{workspace}{overWorkspace ? <Outlet /> : null}</> : <Outlet />
 }

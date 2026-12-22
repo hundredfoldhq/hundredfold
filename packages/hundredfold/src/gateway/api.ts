@@ -174,7 +174,7 @@ import { copyMarks } from "../calendar/privacy/marks.js";
 import { sessionReader } from "../calendar/privacy/session-access.js";
 import { endMemberChatsOf } from "./member-chat-ends.js";
 import { memberChats, noteOwnerStopOfChat } from "./member-chats.js";
-import { handlePluginsApi } from "./plugins-api.js";
+import { handleNoticesApi } from "./notices-api.js";
 import { handleAppsApi } from "./apps-api.js";
 import QRCode from "qrcode";
 import { WhatsAppConnector } from "../connectors/whatsapp/index.js";
@@ -5215,7 +5215,7 @@ export async function handleApiRequest(
     if (await handleOrgApi(req, res, { method, pathname, url }, context, () => starterOfReader(requestReader(req, context)))) return;
     if (await handleFallbackChainsApi(res, { method, pathname, url }, context)) return;
     if (await handleSkillsApi(req, res, { method, pathname, url }, context)) return;
-    if (await handlePluginsApi(req, res, { method, pathname, url }, context)) return;
+    if (handleNoticesApi(req, res, pathname)) return;
     if (await handleAppsApi(req, res, { method, pathname, url }, { context, resolveCaller: () => resolveScopedWriteCallerIdentity(req, context) })) return;
 
     // GET /api/engines — resolved model + capability registry (single source of truth

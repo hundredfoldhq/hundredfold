@@ -17,8 +17,8 @@ interface ContribBoundaryProps {
  * siblings, the surface hosting them, and the app keep working.
  *
  * Retry clears the error and mounts the contribution again, so a failure that
- * has since gone away (a fetch that succeeds the second time, a plugin
- * reloaded from disk) recovers without a page reload.
+ * has since gone away (a fetch that succeeds the second time, an app
+ * rebuilt from disk) recovers without a page reload.
  */
 export class ContribBoundary extends React.Component<ContribBoundaryProps, { error: Error | null }> {
   override state: { error: Error | null } = { error: null }

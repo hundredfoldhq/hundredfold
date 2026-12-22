@@ -9,10 +9,10 @@ vi.mock('@/lib/auth', () => ({
 }))
 vi.mock('@/apps/sdk/runtime', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/apps/sdk/runtime')>()
-  return { ...actual, installPluginSdk: async () => undefined, sdkImportMap: () => ({ react: 'blob:react', 'react/jsx-runtime': 'blob:jsx', '@hundredfold/plugin-sdk': 'blob:plugin' }) }
+  return { ...actual, sharedImportMap: () => ({ react: 'blob:react', 'react/jsx-runtime': 'blob:jsx' }) }
 })
 
-import { appModuleRequested, clearAppModules, clientUrl, importAppModule, loadAppModule, rewriteSpecifiers, unsupportedImports } from '../loader'
+import { appModuleRequested, clearAppModules, clientUrl, importAppModule, importSpecifierRe, loadAppModule, rewriteSpecifiers } from '../loader'
 
 const MAP = { '@hundredfold/app': 'blob:app', react: 'blob:react', 'react/jsx-runtime': 'blob:jsx' }
 
@@ -35,13 +35,19 @@ describe('the import rewrite', () => {
   })
 
   it('does not treat a name on the object prototype as an allowed specifier', () => {
-    expect(unsupportedImports(`import x from 'constructor'`, MAP)).toEqual(['constructor'])
     expect(rewriteSpecifiers(`import x from 'constructor'`, MAP)).toBe(`import x from 'constructor'`)
   })
 
-  it('names every bare specifier the page cannot import, and not relative or URL ones', () => {
-    const source = `import a from 'lodash'\nimport b from '@hundredfold/plugin-sdk'\nimport c from './x.js'\nimport d from 'https://cdn.example/x.js'\nimport e from 'react'`
-    expect(unsupportedImports(source, MAP).sort()).toEqual(['@hundredfold/plugin-sdk', 'lodash'])
+  // The direction of the comment mask that would be a hole rather than a cosmetic slip: a regex literal carrying a
+  // quote leaves the mask mid-string, and a real import masked away is one left pointing nowhere.
+  it('still rewrites an import that follows a regex literal containing a quote', () => {
+    expect(rewriteSpecifiers(`const re = /['"]/g;\nimport x from 'react';`, MAP)).toBe(`const re = /['"]/g;\nimport x from 'blob:react';`)
+  })
+
+  // The anchor is the whole safety property: widen it and a matching string literal starts getting rewritten.
+  it('uses the regex hermes uses, byte for byte', () => {
+    expect(importSpecifierRe().source).toBe(String.raw`(from\s*|import\s*\(\s*|import\s+)(['"])([^'"]+)\2`)
+    expect(importSpecifierRe().flags).toBe('g')
   })
 })
 

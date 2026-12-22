@@ -56,8 +56,8 @@ describe('Settings stale chat controls', () => {
   })
 
   it('writes the policy fields and disables thresholds with the toggle off', async () => {
-    // The page carries a Link to /settings/plugins, so it needs a router the
-    // same way any other routed surface does.
+    // The page carries router links, so it needs a router the same way any other
+    // routed surface does.
     render(
       <MemoryRouter initialEntries={['/settings/sessions']}>
         <SettingsPage />

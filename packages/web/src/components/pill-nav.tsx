@@ -18,8 +18,6 @@ import { PortalMark } from "@/components/brand-mark"
 import { activateRailSection, CALENDAR_SECTION, CHATS_SECTION, CONSOLES_SECTION, isAppSection, useShellSection, type ShellSection } from "@/components/shell/shell-section"
 import { CALENDAR_NAV_ITEM, CONSOLES_NAV_ITEM, type NavItem } from "@/lib/nav"
 import { customAppTabId } from "@/apps/app-tabs"
-import { AREAS } from "@/contrib/types"
-import { useContributions } from "@/contrib/use-contributions"
 import { routeTabFor } from "@/components/shell/tabs/route-location"
 import { CALENDAR_TAB_ID, NEW_CHAT_DRAG_TAB_ID } from "@/routes/chat/layout/core-tab-ids"
 import { openTabDragProps } from "@/routes/chat/layout/pane-tab-dnd"
@@ -290,12 +288,11 @@ export function NavRibbon({
   const { settings } = useSettings()
   // In the workspace the rail picks a section (plan D10); a page at its own address has none, and the path decides.
   const shell = useShellSection()
-  const contributed = useContributions(AREAS.routes)
   /** What dragging a page's rail item into the tab area opens: Chats a new chat, any other the page's own tab. Only in the
    *  workspace, which is the only place with a tab area to drop in. */
   const dragTabOf = (href: string): string | undefined => {
     if (!shell) return undefined
-    return href === CHATS_SECTION ? NEW_CHAT_DRAG_TAB_ID : routeTabFor({ pathname: href, search: "" }, contributed)?.tabId
+    return href === CHATS_SECTION ? NEW_CHAT_DRAG_TAB_ID : routeTabFor({ pathname: href, search: "" })?.tabId
   }
   useDismissLabelOnEscape()
   const portalName = settings.portalName ?? PRODUCT_NAME

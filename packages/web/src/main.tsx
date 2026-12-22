@@ -1,9 +1,8 @@
 import './lib/legacy-storage-entry'
 import { Component, Suspense, useSyncExternalStore, type ComponentType, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { Outlet, RouterProvider, createBrowserRouter, type RouteObject } from 'react-router-dom'
+import { Outlet, RouterProvider, createBrowserRouter, redirect, Navigate, type RouteObject } from 'react-router-dom'
 import { ClientProviders } from './routes/client-providers'
-import { ContributedRoute } from './routes/contributed-route'
 import { registerHostNavigator } from './apps/sdk/host-bridge'
 import { lazyRoute } from './lib/lazy-route'
 import { registerRoutePrefetch } from './lib/route-prefetch'
@@ -16,7 +15,7 @@ import { AriaRouter } from './components/ui/aria-router'
 import { todosBoardLoader, todosIndexLoader } from './routes/todos/board/todos-index-redirect'
 import { WorkspaceShell } from './components/shell/workspace-shell'
 import { opensOnCalendar } from './components/shell/shell-section'
-import { CronPage, LimitsPage, StatisticsPage, LogsPage, AutoDispatchPage, HooksPage, MorePage, NotesPage, OrgPage, PAGE_ROUTE_ELEMENTS, RESERVED_SEGMENTS, SettingsPage, SkillsPage } from './components/shell/page-routes'
+import { CronPage, LimitsPage, StatisticsPage, LogsPage, AutoDispatchPage, HooksPage, MorePage, NotesPage, OrgPage, PAGE_ROUTE_ELEMENTS, SettingsPage, SkillsPage } from './components/shell/page-routes'
 import { APP_ROUTES, type AppRouteId } from './lib/app-routes'
 import type { NativeGatewayProfiles, NativeGatewayProfilesSnapshot } from './lib/native-gateway-profiles'
 import { nativeBridge } from './platform/native-bridge'
@@ -113,7 +112,6 @@ const routeLoaders: Partial<Record<AppRouteId, RouteObject["loader"]>> = {
 // workspace there. Every other keeps its page, which the router shows where the workspace does not take the
 // address (WorkspaceShell); where it does, the page is drawn as a tab of the workspace.
 const appRoutes: RouteObject[] = APP_ROUTES.flatMap((route): RouteObject[] => {
-  if (route.id === "plugin-contributed") return []
   if (route.id === "chat") return [{ path: route.path, element: null }]
   const element = PAGE_ROUTE_ELEMENTS[route.id]
   const loader = routeLoaders[route.id]
@@ -132,19 +130,20 @@ const router = createBrowserRouter([
         element: <WorkspaceShell workspace={workspace} />,
         children: [
           ...appRoutes,
-          // A plugin's page, last and on the splat so the app's own routes are
-          // matched first — a contribution can never shadow one of them.
-          { path: '*', element: <ContributedRoute reserved={RESERVED_SEGMENTS} /> },
+          // A bookmark of the Settings section Apps took over from.
+          { path: '/settings/plugins', loader: () => redirect('/settings/apps') },
+          // An address nobody owns, last and on the splat so the app's own routes are matched first.
+          { path: '*', element: <Navigate to="/" replace /> },
         ],
       },
     ],
   },
 ])
 
-// A plugin navigates from an event handler or a backend callback rather than
-// from a render, so it reaches the router through a module-level handle. The
-// promise is dropped rather than handed back: a plugin has no latency clock to
-// time against the landing.
+// An app navigates from an event handler rather than from a render, so it
+// reaches the router through a module-level handle. The promise is dropped
+// rather than handed back: an app has no latency clock to time against the
+// landing.
 registerHostNavigator((path) => void router.navigate(path))
 
 /**
