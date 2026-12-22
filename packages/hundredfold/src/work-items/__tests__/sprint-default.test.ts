@@ -130,7 +130,7 @@ describe("a sub-Todo", () => {
     startNew("Sub Refusal");
     const root = store.createWorkItem({ title: "root" });
     expect(() => store.createWorkItem({ title: "child", parentId: root.id, sprint: "Sub Refusal" }))
-      .toThrow(new RegExp(`sub-tasks follow their top-level Todo, so set the sprint on ${root.id}`));
+      .toThrow(new RegExp(`sub-Todos follow their top-level Todo, so set the sprint on ${root.id}`));
     const child = store.createWorkItem({ title: "child", parentId: root.id, sprint: null });
     expect(sprintOf(child.id)).toMatchObject({ name: "Sub Refusal" });
     // `none` is the same opt-out as null, so it is no opinion on a sub-Todo too.

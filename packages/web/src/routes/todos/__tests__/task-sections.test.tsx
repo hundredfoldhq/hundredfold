@@ -196,7 +196,7 @@ describe("sub-tasks", () => {
     withChildren()
     setWorkItemStatus.mockResolvedValue({ workItem: full("TSK-16", { status: "executing" }), escalated: false })
     renderTask()
-    await openTaskTab("Sub-tasks")
+    await openTaskTab("Sub-Todos")
 
     await waitFor(() => expect(screen.getByTestId("subtasks-done").textContent).toBe("1 of 3 done"))
     expect(screen.getByTestId("subtasks-progress").style.width).toBe("33%")
@@ -227,7 +227,7 @@ describe("sub-tasks", () => {
     }
     async function chooseDone() {
       withOpenGrandchild()
-      await openTaskTab("Sub-tasks")
+      await openTaskTab("Sub-Todos")
       fireEvent.click(await screen.findByTestId("subtask-status-TSK-14"))
       fireEvent.click(await screen.findByTestId("subtask-status-option-done"))
     }
@@ -253,7 +253,7 @@ describe("sub-tasks", () => {
     withChildren()
     assignWorkItem.mockResolvedValue({ workItem: full("TSK-16", { assignee: "mason" }) })
     renderTask()
-    await openTaskTab("Sub-tasks")
+    await openTaskTab("Sub-Todos")
 
     await screen.findByTestId("subtask-row-TSK-16")
     fireEvent.click(screen.getByTestId("subtask-assign-TSK-16"))
@@ -266,7 +266,7 @@ describe("sub-tasks", () => {
     let settle: (value: unknown) => void = () => {}
     createWorkItem.mockImplementation(() => new Promise((resolve) => (settle = resolve)))
     renderTask()
-    await openTaskTab("Sub-tasks")
+    await openTaskTab("Sub-Todos")
     fireEvent.click(await screen.findByTestId("subtask-add"))
     const input = screen.getByTestId("subtask-add-input")
     fireEvent.change(input, { target: { value: "E-mail receipts" } })
@@ -281,7 +281,7 @@ describe("sub-tasks", () => {
     getWorkItem.mockResolvedValue(detailOf(item))
     getWorkItemTree.mockResolvedValue({ tree: { root: treeNode(full("TSK-12"), []), totals: {}, spendUsd: 0 } })
     renderTask("/todos/TSK-22")
-    await openTaskTab("Sub-tasks")
+    await openTaskTab("Sub-Todos")
 
     await screen.findByTestId("task-title")
     await waitFor(() => expect(screen.queryByTestId("subtask-add")).toBeNull())

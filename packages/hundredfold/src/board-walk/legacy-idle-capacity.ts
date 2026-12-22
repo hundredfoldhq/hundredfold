@@ -260,7 +260,7 @@ export function convertLegacyBlock(template: string, raw: unknown): ConvertedRul
   }
   if (!policy.enabled) {
     text = text.replace(/^(\s+dispatch:)\s*true\s*$/m, "$1 false");
-    notes.push("dispatch off (the auto-start was not enabled)");
+    notes.push("dispatch off (auto-dispatch was not enabled)");
   }
   return { text, notes, timezone: policy.timezone };
 }

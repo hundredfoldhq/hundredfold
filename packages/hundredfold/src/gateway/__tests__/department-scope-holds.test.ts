@@ -89,6 +89,6 @@ describe("a sub-task is judged by its root", () => {
 
   it("refuses it at create, naming the parent", () => {
     const root = createWorkItem({ title: "root", department: "engineering" });
-    expect(() => createWorkItem({ title: "child", parentId: root.id, assignee: "side-dev" })).toThrow(new RegExp(`sub-task of ${root.id}`));
+    expect(() => createWorkItem({ title: "child", parentId: root.id, assignee: "side-dev" })).toThrow(new RegExp(`sub-Todo of ${root.id}`));
   });
 });

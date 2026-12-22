@@ -80,12 +80,12 @@ const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ?
  *  no such lane. */
 function closeTarget(to: WorkItemStatusWire, ctx: LegalTargetsContext): LegalTargetOption {
   const openChildren = ctx.openChildren ?? 0
-  if (to !== "done") return { status: to, gated: true, reason: `${plural(openChildren, "sub-task")} still open` }
+  if (to !== "done") return { status: to, gated: true, reason: `${plural(openChildren, "sub-Todo")} still open` }
   return {
     status: to,
     gated: false,
     cascade: true,
-    reason: `also closes ${plural(ctx.openDescendants ?? openChildren, "open sub-task")}`,
+    reason: `also closes ${plural(ctx.openDescendants ?? openChildren, "open sub-Todo")}`,
   }
 }
 

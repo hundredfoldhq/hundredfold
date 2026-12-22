@@ -72,7 +72,7 @@ function refusalFor(caller: WorkItemCaller, id: string): string {
       + `the operator grants it with \`closeTodos: true\` on the agent, or can move the Todo themselves`;
   }
   return `${standard}. ${who} is not that: this turn was started by something else (a cron run, a delegation or spawn, a message from another session, `
-    + `a brief or a sub-task's report), or the agent has no closeTodos grant, so ask the operator to move it, or to say so in a chat of their own`;
+    + `a brief or a sub-Todo's report), or the agent has no closeTodos grant, so ask the operator to move it, or to say so in a chat of their own`;
 }
 
 interface TreeNode { id: string; parent_id: string | null }
