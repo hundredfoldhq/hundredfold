@@ -380,6 +380,12 @@ describe("OpenAI as a speaking provider, retired", () => {
     expect(compatible(url)!.tts).toMatchObject({ off: null, model: "tts-1", voice: "alloy" });
   });
 
+  it("tells the person every key to change, and doing so leaves voice with no problems", () => {
+    for (const key of ["voice.tts.provider", "voice.tts.baseUrl", "voice.tts.model", "voice.tts.voice"]) expect(SPEAKING_RETIRED_REASON).toContain(key);
+    expect(problems({ tts: { provider: "local" } })).toEqual([]);
+    expect(problems({ tts: { provider: "local", baseUrl: "https://api.openai.com" } })).toEqual([expect.stringContaining("voice.tts.baseUrl")]);
+  });
+
   it("is not offered for speaking, and still is for listening", () => {
     expect(problems({ tts: { provider: "nope" } })).toEqual([expect.stringContaining("voice.tts.provider must be one of local, openai-compatible (")]);
     expect(problems({ stt: { provider: "nope" } })[0]).toContain("local, openai, openai-compatible");

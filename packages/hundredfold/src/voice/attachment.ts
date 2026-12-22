@@ -140,7 +140,8 @@ export class VoiceAttachment {
     // With speaking off there is no voice to talk over.
     this.bargeIn = new BargeIn({ voice: this.voice, clock: init.deps.clock, enabled: init.config.bargeIn.enabled && !init.providers.tts.off, trace: this.trace });
     const port = init.deps.decisions;
-    this.decisions = port && init.principal.kind === "operator"
+    // Nor a way to read a decision out: the call would wait for an answer to a question nobody heard. The card in the chat takes it.
+    this.decisions = port && init.principal.kind === "operator" && !init.providers.tts.off
       ? new DecisionCall({ say: (text) => this.say(text), send: (frame) => this.send(frame), answer: (id, body) => port.answer(id, body, readerOfPrincipal(this.principal), behindOfPrincipal(this.principal)), readable: (id) => port.readable(id, readerOfPrincipal(this.principal)), trace: this.trace })
       : null;
     this.dispatcher = new Dispatcher({

@@ -121,7 +121,7 @@ export const VOICE_TTS_PROVIDERS = ["local", "openai-compatible"] as const;
 /** Why speaking is off for a config that still asks OpenAI for it, written out or as a compatible server at its address. */
 export const SPEAKING_RETIRED_REASON =
   "Speaking is off: OpenAI is retiring its speech models on 6 January 2027. In config.yaml, set voice.tts.provider to local (Kokoro) " +
-  "or to openai-compatible with a non-OpenAI server, and remove any OpenAI voice.tts.model and voice.tts.voice.";
+  "and remove voice.tts.baseUrl, or to openai-compatible with a non-OpenAI server's baseUrl. Remove any OpenAI voice.tts.model and voice.tts.voice too.";
 
 /** The models OpenAI is shutting down that a config can name for listening, with the date (developers.openai.com/api/docs/deprecations, read 2026-12-22). */
 const RETIRING_STT_MODELS: ReadonlyMap<string, string> = new Map([

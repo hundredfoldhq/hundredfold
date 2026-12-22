@@ -433,6 +433,8 @@ export class ReplyVoice {
    * (or stored nothing new) says nothing.
    */
   onExternalTurn(): void {
+    // With speaking off the rows are in the chat: nothing is to be spoken, or announced as missed.
+    if (this.options.pipeline.tts.off) return;
     const { deps, sessionId } = this.options;
     try {
       this.speakExternal(deps.externalRepliesSince(sessionId, this.attachedAt));
