@@ -44,11 +44,13 @@ import { instanceLimits } from "./calendar/plan/instance-limits"
 import { PlanSettings } from "./calendar/plan/plan-settings"
 import { useConfigCommit } from "./use-config-commit"
 import { useWhatsAppStates, WhatsAppStatus } from "./whatsapp-state"
-import { DraftInput, listText, parseList, parseUserIds } from "./draft-input"
+import { DraftInput, listText, parseList } from "./draft-input"
 import { useInstanceIdentity } from "./use-instance-identity"
+import { TelegramUserIdsInput } from "./telegram-user-ids-input"
 import {
   FIELD_CLASS,
   FieldBlock,
+  FieldRefusal,
   FieldRow,
   Section,
   SettingsInput,
@@ -917,10 +919,9 @@ export default function SettingsPage() {
                   />
                 </FieldRow>
                 <FieldRow label="Allow From (User IDs)">
-                  <DraftInput
-                    value={listText(config.connectors?.telegram?.allowFrom)}
-                    onCommit={(v) => updateConfig(["connectors", "telegram", "allowFrom"], parseUserIds(v))}
-                    placeholder="Telegram user IDs, comma-separated (optional)"
+                  <TelegramUserIdsInput
+                    value={config.connectors?.telegram?.allowFrom}
+                    onCommit={(ids) => updateConfig(["connectors", "telegram", "allowFrom"], ids)}
                   />
                 </FieldRow>
                 <FieldRow label="Ignore Old Messages on Boot">
@@ -1036,9 +1037,7 @@ export default function SettingsPage() {
                       />
                     </FieldRow>
                     {saveState.phase === "failed" && saveState.instanceId === instance.id && (
-                      <p role="alert" className="pb-[var(--space-2)] text-[length:var(--text-caption1)] text-[var(--danger-soft-foreground)]">
-                        {saveState.message}
-                      </p>
+                      <FieldRefusal>{saveState.message}</FieldRefusal>
                     )}
                     <FieldRow label="Type">
                       <SettingsSelect
@@ -1161,10 +1160,9 @@ export default function SettingsPage() {
                           />
                         </FieldRow>
                         <FieldRow label="Allow From (User IDs)">
-                          <DraftInput
-                            value={listText(instance.allowFrom)}
-                            onCommit={(v) => patchInstance(instanceKey, { allowFrom: parseUserIds(v) })}
-                            placeholder="Telegram user IDs, comma-separated (optional)"
+                          <TelegramUserIdsInput
+                            value={instance.allowFrom as number[] | undefined}
+                            onCommit={(ids) => patchInstance(instanceKey, { allowFrom: ids })}
                           />
                         </FieldRow>
                       </>

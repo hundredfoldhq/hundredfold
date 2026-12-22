@@ -107,4 +107,39 @@ describe('Settings connectors', () => {
     const saved = apiMocks.updateConfig.mock.calls.at(-1)![0] as { connectors: typeof connectors & { instances: Array<{ allowFrom?: unknown }> } }
     expect(saved.connectors.instances[1]!.allowFrom).toEqual([123456789])
   })
+
+  /** The Telegram instance's own allow list, under the top-level row of the same name. */
+  async function instanceUserIds() {
+    await screen.findByRole('combobox', { name: 'tg-second type' })
+    return screen.getAllByRole('textbox', { name: 'Allow From (User IDs)' })[1] as HTMLInputElement
+  }
+  const savedAllowLists = () => apiMocks.updateConfig.mock.calls.map(([config]) =>
+    (config as { connectors: { instances: Array<{ allowFrom?: unknown }> } }).connectors.instances[1]!.allowFrom)
+
+  it('lets a second Telegram user ID be typed, one key at a time', async () => {
+    renderSettingsAt(SettingsPage, 'connectors')
+    const field = await instanceUserIds()
+
+    for (const key of '111,222') fireEvent.change(field, { target: { value: field.value + key } })
+
+    expect(field.value).toBe('111,222')
+    fireEvent.blur(field)
+    expect(field.value).toBe('111, 222')
+    await waitFor(() => expect(savedAllowLists().at(-1)).toEqual([111, 222]))
+  })
+
+  it.each(['@alice', ',', '111, @alice'])('does not save %s, and says the list is unchanged', async (typed) => {
+    renderSettingsAt(SettingsPage, 'connectors')
+    const field = await instanceUserIds()
+    fireEvent.change(field, { target: { value: '123' } })
+    fireEvent.blur(field)
+    await waitFor(() => expect(savedAllowLists().at(-1)).toEqual([123]))
+
+    fireEvent.change(field, { target: { value: typed } })
+    fireEvent.blur(field)
+
+    expect(field.value).toBe(typed)
+    expect(screen.getByRole('alert').textContent).toMatch(/not saved/i)
+    expect(savedAllowLists().at(-1)).toEqual([123])
+  })
 })

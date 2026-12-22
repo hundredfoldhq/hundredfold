@@ -51,6 +51,12 @@ export function mentionsUser(text: string | undefined, userId: string): boolean 
   return Boolean(text && (text.includes(`<@${userId}>`) || text.includes(`<@${userId}|`)));
 }
 
-export function stripMentions(text: string): string {
-  return text.replace(/<@[A-Z0-9]+(\|[^>]*)?>/g, "").trim();
+/** `text` without the mentions of `userId`, so the other people it names stay. Without an id, without any mention. */
+export function stripMentions(text: string, userId: string | null): string {
+  return text.replace(new RegExp(`<@${userId ?? "[A-Z0-9]+"}(\\|[^>]*)?>`, "g"), "").trim();
+}
+
+/** A gateway command such as `/new` or `/model opus`; a path (`/var/log`) is not one. */
+export function isCommand(text: string): boolean {
+  return /^\/[a-z][\w-]*(\s|$)/i.test(text);
 }

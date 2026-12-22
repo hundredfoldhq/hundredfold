@@ -26,6 +26,7 @@ import type { WorkItemEventKind } from './event-log.js';
 import { OPERATOR_ASSIGNEE, UNASSIGNED_FILTER } from './operator-assignee.js';
 import { tapBoardEvent } from './board-event-tap.js';
 import { REVIEW_ADDRESSEE_REASON_PREFIX } from './recovery.js';
+import { unansweredOperatorTagSql } from './operator-tag.js';
 import { dependencyWaitSql } from './dependency-wait.js';
 import { DETACHED_SPEND_ROWS_SQL } from './todo-detachments-schema.js';
 import { applyDateOnly, dateOnlyChanges } from '../calendar/precision.js';
@@ -655,7 +656,8 @@ function workItemWhere(filter: ListWorkItemsFilter, textIds?: readonly string[])
   }
   if (filter.needsAttentionFor) {
     // A blocked Todo held by the caller, or one recovery routed to a human; the operator's own queue
-    // adds blocked Todos held by @operator or by nobody (a Dispatcher dead end). An unexpired
+    // adds blocked Todos held by @operator or by nobody (a Dispatcher dead end), and blocked Todos whose
+    // `@operator` tag is still unanswered, whoever holds them (`operator-tag.ts`). An unexpired
     // park is a clock-wait and leaves this set outright; an unreadable one is not a park.
     // A review addressed to an employee (the parent's owner) waits on that employee, not on a person's inbox: its row is left out, and the parent surfaces if its owner never acts.
     // A recovery row only counts while the Todo is in a status the sweep visits — the sweep
@@ -666,8 +668,11 @@ function workItemWhere(filter: ListWorkItemsFilter, textIds?: readonly string[])
     const openDecision = decisionsTableExists(initDb())
       ? "EXISTS (SELECT 1 FROM decisions dec WHERE dec.work_item_id = work_items.id AND dec.state = 'open')"
       : '0';
+    const operatorTag = filter.needsAttentionOperator
+      ? ` OR (status = 'blocked' AND ${unansweredOperatorTagSql(initDb(), 'work_items')})`
+      : '';
     conditions.push(
-      `((((((assignee IN (?, ?) OR (? = 1 AND assignee IS NULL)) AND status = 'blocked') OR (? = 1 AND status = 'blocked' AND ${openDecision}) OR EXISTS (SELECT 1 FROM work_item_recovery rec WHERE rec.work_item_id = work_items.id AND rec.lane IN ('recovering', 'manager') AND rec.reason NOT LIKE ? AND work_items.status IN ('executing', 'in_review', 'blocked'))) AND NOT EXISTS (SELECT 1 FROM work_item_stop_cause sc WHERE sc.work_item_id = work_items.id AND strftime('%s', sc.parked_until) > strftime('%s', ?) AND NOT EXISTS (SELECT 1 FROM work_item_recovery rec2 WHERE rec2.work_item_id = work_items.id AND rec2.lane IN ('recovering', 'manager')))) AND NOT ${dependencyWaitSql('work_items')})${filter.needsAttentionOperator ? ` OR ${deadlineAttentionSql()}` : ''})`,
+      `((((((assignee IN (?, ?) OR (? = 1 AND assignee IS NULL)) AND status = 'blocked') OR (? = 1 AND status = 'blocked' AND ${openDecision}) OR EXISTS (SELECT 1 FROM work_item_recovery rec WHERE rec.work_item_id = work_items.id AND rec.lane IN ('recovering', 'manager') AND rec.reason NOT LIKE ? AND work_items.status IN ('executing', 'in_review', 'blocked'))${operatorTag}) AND NOT EXISTS (SELECT 1 FROM work_item_stop_cause sc WHERE sc.work_item_id = work_items.id AND strftime('%s', sc.parked_until) > strftime('%s', ?) AND NOT EXISTS (SELECT 1 FROM work_item_recovery rec2 WHERE rec2.work_item_id = work_items.id AND rec2.lane IN ('recovering', 'manager')))) AND NOT ${dependencyWaitSql('work_items')})${filter.needsAttentionOperator ? ` OR ${deadlineAttentionSql()}` : ''})`,
     );
     const operatorQueue = filter.needsAttentionOperator ? 1 : 0;
     values.push(filter.needsAttentionFor, filter.needsAttentionOperator ? OPERATOR_ASSIGNEE : filter.needsAttentionFor, operatorQueue, operatorQueue, `${REVIEW_ADDRESSEE_REASON_PREFIX}%`, new Date().toISOString());

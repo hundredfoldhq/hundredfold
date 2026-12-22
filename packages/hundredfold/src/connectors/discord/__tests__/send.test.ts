@@ -26,4 +26,10 @@ describe("DiscordConnector: sending", () => {
     await new DiscordConnector({}).sendMessage({ channel: "channel-1" }, "done");
     expect(sent).toEqual([{ to: "channel-1", text: "done" }]);
   });
+
+  it("posts to the channel when the thread is an empty string", async () => {
+    sent.length = 0;
+    await new DiscordConnector({}).sendMessage({ channel: "channel-1", thread: "" }, "done");
+    expect(sent).toEqual([{ to: "channel-1", text: "done" }]);
+  });
 });

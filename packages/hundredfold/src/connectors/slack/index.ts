@@ -8,7 +8,7 @@ import type {
   SlackConnectorConfig,
   Target,
 } from "../../shared/types.js";
-import { buildReplyContext, deriveSessionKey, isOldSlackMessage, mentionsUser, stripMentions, type SlackMessageEventLike } from "./threads.js";
+import { buildReplyContext, deriveSessionKey, isCommand, isOldSlackMessage, mentionsUser, stripMentions, type SlackMessageEventLike } from "./threads.js";
 import { formatResponse, downloadAttachment } from "./format.js";
 import { TMP_DIR } from "../../shared/paths.js";
 import { logger } from "../../shared/logger.js";
@@ -190,11 +190,8 @@ export class SlackConnector implements Connector {
     const isDirect = event.channel_type === "im";
     const threadTs = event.thread_ts;
     const isReply = Boolean(threadTs && threadTs !== event.ts);
-    let mention = fromMention;
-    if (!mention && !isDirect) {
-      const me = await this.selfId();
-      mention = Boolean(me && mentionsUser(rawText, me));
-    }
+    const me = isDirect ? null : await this.selfId();
+    const mention = fromMention || Boolean(me && mentionsUser(rawText, me));
 
     const sessionKey = deriveSessionKey(event, this.id);
     if (!isDirect && !mention && threadTs && !(await this.isPartOfThread(event.channel, threadTs, sessionKey))) {
@@ -202,7 +199,7 @@ export class SlackConnector implements Connector {
       return;
     }
 
-    const stripped = mention ? stripMentions(rawText) : rawText;
+    const stripped = mention ? stripMentions(rawText, me) : rawText;
     // A bare mention in a thread asks about the thread; on its own in a channel it asks nothing.
     if (mention && !stripped && !isReply) {
       logger.debug(`[slack] Empty mention text after stripping @, ignoring`);
@@ -211,7 +208,9 @@ export class SlackConnector implements Connector {
     const typedText = stripped || rawText;
     if (!this.claim(event.channel, event.ts)) return;
 
-    const parentContext = threadTs && isReply ? await this.parentContext(event.channel, threadTs) : "";
+    // A command is matched on the whole text, so nothing is quoted ahead of one.
+    const quoteParent = isReply && !(mention && isCommand(typedText));
+    const parentContext = threadTs && quoteParent ? await this.parentContext(event.channel, threadTs) : "";
     const attachments = await this.downloadFiles(event);
     const channelName = await this.resolveChannelName(event.channel);
 
