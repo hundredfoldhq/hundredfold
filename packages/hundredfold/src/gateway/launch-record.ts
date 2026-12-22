@@ -38,12 +38,14 @@ export function resolveCliEntry(moduleUrl: string = import.meta.url): string | n
 export interface RecordLaunchOptions {
   home: string;
   entry?: string | null;
-  env?: NodeJS.ProcessEnv;
   registryPath?: string;
 }
 
 /** Best effort: a gateway that cannot write the record still starts. */
-export function recordLaunch({ home, entry = resolveCliEntry(), env = process.env, registryPath }: RecordLaunchOptions): void {
+export function recordLaunch(
+  { home, entry = resolveCliEntry(), registryPath }: RecordLaunchOptions,
+  env: NodeJS.ProcessEnv = process.env,
+): void {
   if (!entry) return;
   try {
     const record: LaunchRecord = {

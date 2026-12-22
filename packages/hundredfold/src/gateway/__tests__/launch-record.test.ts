@@ -22,7 +22,7 @@ describe("launch record", () => {
 
   it("records the node, entry point and PATH that launched a home's gateway", () => {
     const home = path.join(dir, "home");
-    recordLaunch({ home, entry: "/opt/pkg/dist/bin/hundredfold.js", env: { PATH: "/a:/b" }, registryPath });
+    recordLaunch({ home, entry: "/opt/pkg/dist/bin/hundredfold.js", registryPath }, { PATH: "/a:/b" });
     const record = read(home);
     expect(record).toMatchObject({
       version: 1,
@@ -37,9 +37,9 @@ describe("launch record", () => {
   });
 
   it("keeps one record per home, replaced on each launch, and says when it was written in a container", () => {
-    recordLaunch({ home: "/h/one", entry: "/e", env: { PATH: "/a" }, registryPath });
-    recordLaunch({ home: "/h/two", entry: "/e", env: { PATH: "/a" }, registryPath });
-    recordLaunch({ home: "/h/one", entry: "/e", env: { PATH: "/c", HUNDREDFOLD_CONTAINER: "1" }, registryPath });
+    recordLaunch({ home: "/h/one", entry: "/e", registryPath }, { PATH: "/a" });
+    recordLaunch({ home: "/h/two", entry: "/e", registryPath }, { PATH: "/a" });
+    recordLaunch({ home: "/h/one", entry: "/e", registryPath }, { PATH: "/c", HUNDREDFOLD_CONTAINER: "1" });
     expect(fs.readdirSync(path.dirname(launchRecordPath("/h/one", registryPath)))).toHaveLength(2);
     expect(read("/h/one")).toMatchObject({ path: "/c", container: true });
   });
