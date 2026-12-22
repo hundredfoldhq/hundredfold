@@ -174,6 +174,48 @@ describe("a Settings save of a commented config.yaml", () => {
   });
 });
 
+describe("keys that hold nothing", () => {
+  const EMPTY = `engines:
+  default: codex
+  claude:
+    bin: claude
+    maxLivePtys:   # default 8
+connectors:
+  # telegram:
+  #   botToken: ...
+logging:
+  # level: debug
+`;
+
+  it("are left as written by a save that changes nothing", async () => {
+    fs.writeFileSync(file, EMPTY);
+    await saveFromPage(() => {});
+    expect(onDisk()).toBe(EMPTY);
+  });
+
+  it("stay in the entries of a list when another entry is edited, or the list reordered", async () => {
+    const list = `gateway: {}
+engines:
+  default: codex
+  claude:
+    fallback:
+      - engine: grok
+        note:      # fill in later
+      - engine: hermes
+        model: one
+        note:      # and here
+`;
+    fs.writeFileSync(file, list);
+
+    await saveFromPage((document) => { document.engines.claude.fallback[1].model = "two"; });
+    expect(onDisk()).toBe(list.replace("model: one", "model: two"));
+
+    await saveFromPage((document) => { document.engines.claude.fallback.reverse(); });
+    expect(onDisk()).toContain("      - engine: grok\n        note:      # fill in later\n");
+    expect(onDisk()).toContain("        note:      # and here\n");
+  });
+});
+
 describe("a config.yaml that leaves sections out", () => {
   it("loads with each of them present, so that start has something to read", async () => {
     const { loadConfig } = await import("../../shared/config.js");

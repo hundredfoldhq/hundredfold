@@ -7,9 +7,9 @@ import fs from "node:fs";
 import path from "node:path";
 import YAML from "yaml";
 import jsYaml from "js-yaml";
-import { ConfigDocumentError, rewriteConfigText } from "./config-splice.js";
+import { asWritten, ConfigDocumentError, rewriteConfigText } from "./config-splice.js";
 
-export { ConfigDocumentError, rewriteConfigText };
+export { asWritten, ConfigDocumentError, rewriteConfigText };
 
 export interface ConfigPatchEntry {
   /** Key path into the document, e.g. ["gateway", "host"]. */
@@ -45,7 +45,8 @@ export function patchConfigFile(configPath: string, entries: ConfigPatchEntry[])
 export function patchedConfigText(raw: string, entries: ConfigPatchEntry[], label = "config.yaml"): { text: string; changed: boolean } {
   const errors = YAML.parseDocument(raw).errors;
   if (errors.length) throw new ConfigDocumentError(`${label} is not valid YAML: ${errors[0]!.message}`);
-  const target = structuredClone(jsYaml.load(raw) ?? {}) as Record<string, unknown>;
+  // A copy with nothing shared: the loader hands an alias the very object its anchor made.
+  const target = (asWritten(jsYaml.load(raw)) ?? {}) as Record<string, unknown>;
   for (const { path: keys, value } of entries) {
     if (value !== undefined) setAt(target, keys, value);
   }

@@ -306,26 +306,35 @@ export const CONFIG_TOP_LEVEL_KEYS = [...new Set([...Object.keys(CONFIG_TOP_LEVE
 
 /**
  * Take out what `parseConfig` adds to a loaded config that config.yaml does not hold, so that a
- * save built from a loaded config writes only what somebody chose: the sections it fills in when
- * the file has none, the default PTY cap, and the chain it derives from the legacy fallback pair.
+ * save built from a loaded config writes only what somebody chose: the sections it fills in, the
+ * default PTY cap, and the chain it derives from the legacy fallback pair. A key the file holds
+ * with nothing in it (`logging:` over commented-out lines) keeps holding nothing.
  */
 export function withoutLoadedDefaults<T>(config: T, onFile: unknown): T {
   if (!isRecord(config) || !isRecord(onFile)) return config;
   const next: Record<string, unknown> = { ...config };
   for (const section of SECTIONS_FILLED_IN) {
-    if (onFile[section] === undefined && isRecord(next[section]) && Object.keys(next[section]).length === 0) delete next[section];
+    const value = next[section];
+    if (isRecord(value) && Object.keys(value).length === 0) asOnFile(next, onFile, section);
   }
   const engines = next.engines;
-  const storedEngines = onFile.engines;
   if (!isRecord(engines) || !isRecord(engines.claude)) return next as T;
-  const stored = isRecord(storedEngines) && isRecord(storedEngines.claude) ? storedEngines.claude : {};
+  const stored = isRecord(onFile.engines) && isRecord(onFile.engines.claude) ? onFile.engines.claude : {};
   const claude: Record<string, unknown> = { ...engines.claude };
-  if (stored.maxLivePtys === undefined && claude.maxLivePtys === DEFAULT_MAX_LIVE_PTYS) delete claude.maxLivePtys;
-  const sessions = next.sessions as HundredfoldConfig["sessions"];
-  if (stored.fallback === undefined && sessions?.rateLimitStrategy === "fallback" && isDeepStrictEqual(claude.fallback, [sessions.fallbackEngine ?? "codex"])) {
-    delete claude.fallback;
-  }
+  if (claude.maxLivePtys === DEFAULT_MAX_LIVE_PTYS && stored.maxLivePtys == null) asOnFile(claude, stored, "maxLivePtys");
+  if (stored.fallback === undefined && isDerivedChain(claude.fallback, next.sessions as HundredfoldConfig["sessions"])) delete claude.fallback;
   return { ...next, engines: { ...engines, claude } } as T;
+}
+
+/** Give `key` back what the file has for a key that holds nothing: the empty key itself, or no key. */
+function asOnFile(target: Record<string, unknown>, onFile: Record<string, unknown>, key: string): void {
+  if (onFile[key] === null) target[key] = null;
+  else if (onFile[key] === undefined) delete target[key];
+}
+
+/** Whether this is the chain the loader makes of the legacy fallback pair. */
+function isDerivedChain(chain: unknown, sessions: HundredfoldConfig["sessions"]): boolean {
+  return sessions?.rateLimitStrategy === "fallback" && isDeepStrictEqual(chain, [sessions.fallbackEngine ?? "codex"]);
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);

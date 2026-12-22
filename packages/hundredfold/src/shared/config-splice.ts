@@ -207,11 +207,16 @@ function replaceInFlow(value: unknown, span: Span, place: Place): Edit[] {
 function replaceWithScalar(context: Context, value: unknown, span: Span, place: Place): Edit[] {
   const { text } = context;
   const introducing = text.slice(place.after, nextLine(text, place.after));
+  // Nothing was written here (`key:   # hint`): the value goes in after the colon or dash, ahead of any comment.
+  if (span.end <= span.start) {
+    const rendered = scalarText(context, value, span.node, { ...place, commented: commentIn(introducing) !== undefined });
+    return [{ start: place.after, end: place.after, text: `${leadOf(span)} ${rendered}` }];
+  }
   const commented = /^[ \t]*#/.test(text.slice(span.end, nextLine(text, span.end))) || commentIn(introducing) !== undefined;
   const rendered = scalarText(context, value, span.node, { ...place, commented });
-  const sameLine = span.present && span.end > span.start && !text.slice(place.after, span.start).includes("\n");
+  const sameLine = !text.slice(place.after, span.start).includes("\n");
   if (sameLine) return [{ start: span.start, end: span.end, text: rendered }];
-  // The old value is on the lines below (or there is none): the new one moves up beside its key.
+  // The old value is on the lines below: the new one moves up beside its key.
   return [{ start: place.after, end: span.end, text: `${leadOf(span)} ${rendered}${spaced(commentIn(introducing))}` }];
 }
 
@@ -219,11 +224,16 @@ function replaceWithScalar(context: Context, value: unknown, span: Span, place: 
 function replaceWithBlock(context: Context, value: unknown, span: Span, place: Place): Edit[] {
   const { text } = context;
   const { start, end } = span;
-  if (place.item && span.present && !startsLine(text, start)) {
+  const step = Array.isArray(value) && !context.indentSequences ? 0 : context.indent;
+  // Nothing was written here: the block goes under the introducing line, which keeps its comment as it is.
+  if (end <= start) {
+    const at = nextLine(text, place.after) - 1;
+    return [{ start: at, end: at, text: `\n${blockText(context, value, place.column + (place.item ? context.indent : step))}` }];
+  }
+  if (place.item && !startsLine(text, start)) {
     return [{ start, end, text: blockText(context, value, columnOf(text, start)).trimStart() }];
   }
-  const step = Array.isArray(value) && !context.indentSequences ? 0 : context.indent;
-  const between = span.present ? text.slice(place.after, start) : "";
+  const between = text.slice(place.after, start);
   const rest = text.slice(end, nextLine(text, end)).replace(/\n$/, "");
   // A comment that shared the line with the old value moves up beside the key.
   const comment = commentIn(between.includes("\n") ? between : between + rest);
@@ -243,7 +253,10 @@ function editAlias(context: Context, alias: Alias, value: unknown, place: Place)
   const anchored = context.anchors.get(alias.source);
   if (anchored !== GONE && isDeepStrictEqual(anchored, value)) return [];
   const [start, end] = rangeOf(alias);
-  if (!isCollection(value) || isEmptyCollection(value)) return [{ start, end, text: scalarText(context, value, undefined, place) }];
+  if (!isCollection(value) || isEmptyCollection(value)) {
+    const commented = /^[ \t]*#/.test(context.text.slice(end, nextLine(context.text, end)));
+    return [{ start, end, text: scalarText(context, value, undefined, { ...place, commented }) }];
+  }
   if (place.inFlow) return [{ start, end, text: flowText(value) }];
   return replaceValue(context, alias, value, place);
 }
@@ -316,18 +329,51 @@ function runs<T>(items: T[], removed: Set<T>): [number, number][] {
   return found;
 }
 
+/** What happens to a `{…}` or `[…]` collection: where each entry stands, which go, and what is added. */
+interface FlowChange {
+  spans: [number, number][];
+  removed: boolean[];
+  added: string[];
+}
+
+/** Whether nothing but its comma and comment shares a line with this entry. */
+const hasOwnLine = (text: string, [start, end]: [number, number]): boolean =>
+  startsLine(text, start) && /^[ \t]*,?[ \t]*(#.*)?\n/.test(text.slice(end, nextLine(text, end)));
+
+/** A removed entry takes its line, comma and comment with it; an added one gets a line of its own. */
+function editFlowLines(text: string, { spans, removed, added }: FlowChange): Edit[] {
+  const edits = spans.flatMap(([start, end], at) => (removed[at] ? [{ start: lineStart(text, start), end: nextLine(text, end), text: "" }] : []));
+  if (added.length === 0) return edits;
+  const [start, end] = spans.at(-1)!;
+  if (!removed.at(-1) && !/^\s*,/.test(text.slice(end))) edits.push({ start: end, end, text: "," });
+  const at = nextLine(text, end);
+  const indent = startsLine(text, start) ? columnOf(text, start) : /^ */.exec(text.slice(lineStart(text, start)))![0].length + 2;
+  edits.push({ start: at, end: at, text: added.map((entry) => `${" ".repeat(indent)}${entry},\n`).join("") });
+  return edits;
+}
+
+/** Whether the collection can be edited line by line, which leaves every comment with its entry. */
+function editsByLine(text: string, { spans, removed }: FlowChange, node: unknown): boolean {
+  const last = spans.at(-1);
+  if (!last || lineStart(text, rangeOf(node)[1] - 1) <= last[1]) return false;
+  return spans.every((span, at) => !removed[at] || hasOwnLine(text, span));
+}
+
 /** Cut entries out of a `{…}` or `[…]` collection and add others at its end, commas included. */
-function editFlow<T>(items: T[], removed: Set<T>, added: string[], span: (item: T) => [number, number], node: unknown): Edit[] {
+function editFlow(text: string, node: unknown, change: FlowChange): Edit[] {
+  if (editsByLine(text, change, node)) return editFlowLines(text, change);
+  const { spans, added } = change;
+  const gone = new Set(change.removed.flatMap((removed, at) => (removed ? [at] : [])));
   const edits: Edit[] = [];
-  for (const [first, last] of runs(items, removed)) {
-    const end = span(items[last]!)[1];
-    if (last < items.length - 1) edits.push({ start: span(items[first]!)[0], end: span(items[last + 1]!)[0], text: "" });
-    else if (first > 0) edits.push({ start: span(items[first - 1]!)[1], end, text: "" });
-    else edits.push({ start: span(items[first]!)[0], end, text: "" });
+  for (const [first, last] of runs([...spans.keys()], gone)) {
+    const end = spans[last]![1];
+    if (last < spans.length - 1) edits.push({ start: spans[first]![0], end: spans[last + 1]![0], text: "" });
+    else if (first > 0) edits.push({ start: spans[first - 1]![1], end, text: "" });
+    else edits.push({ start: spans[first]![0], end, text: "" });
   }
   if (added.length) {
-    const at = items.length ? span(items.at(-1)!)[1] : rangeOf(node)[0] + 1;
-    const comma = items.length > removed.size ? ", " : "";
+    const at = spans.length ? spans.at(-1)![1] : rangeOf(node)[0] + 1;
+    const comma = spans.length > gone.size ? ", " : "";
     edits.push({ start: at, end: at, text: `${comma}${added.join(", ")}` });
   }
   return edits;
@@ -350,7 +396,8 @@ function editFlowMap(context: Context, node: YAMLMap, change: MapChange, after: 
   if (node.items.length === 0 && change.added.length && !place.inFlow) return replaceValue(context, node, after, place);
   const span = (pair: AnyPair): [number, number] => [pairStart(pair), pairEnd(context, pair)];
   const added = change.added.map(([key, value]) => flowText({ [key]: value }).slice(1, -1));
-  return editFlow(node.items as AnyPair[], change.removed, added, span, node);
+  const pairs = node.items as AnyPair[];
+  return editFlow(context.text, node, { spans: pairs.map(span), removed: pairs.map((pair) => change.removed.has(pair)), added });
 }
 
 function editBlockMap(context: Context, node: YAMLMap, change: MapChange, after: Mapping, place: Place): Edit[] {
@@ -505,9 +552,9 @@ function editFlowSeq(context: Context, node: YAMLSeq, change: ListChange, place:
     if (i < 0) forget(context, item);
     else edits.push(...editValue(context, item, before[at], after[i], { after: rangeOf(item)[0], column: place.column, item: true, inFlow: true }));
   });
-  const removed = new Set(node.items.filter((_, at) => !matches.includes(at)));
+  const removed = node.items.map((_, at) => !matches.includes(at));
   const added = after.filter((_, i) => matches[i]! < 0).map((value) => flowText([value]).slice(1, -1));
-  return [...edits, ...editFlow(node.items, removed, added, span, node)];
+  return [...edits, ...editFlow(context.text, node, { spans: node.items.map(span), removed, added })];
 }
 
 /** `[]` goes beside the key and the entries' lines go, so the comments above the list stay. */

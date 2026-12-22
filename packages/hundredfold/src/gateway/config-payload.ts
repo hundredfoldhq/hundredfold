@@ -259,10 +259,45 @@ function refuseNewDuplicateIds(existing: Record<string, unknown>, update: Record
   }
 }
 
+/** The keys of a mapping that hold nothing. */
+const emptyKeysOf = (value: Record<string, unknown>): Record<string, null> =>
+  Object.fromEntries(Object.keys(value).filter((key) => value[key] === null).map((key) => [key, null]));
+
+/** Whether two mappings fill in the same keys, so that one can be an edit of the other. */
+const fillsTheSameKeys = (one: unknown, other: unknown): boolean =>
+  isMapping(one) && isMapping(other) && isDeepStrictEqual(Object.keys(withoutEmptyKeys(one) as object).sort(), Object.keys(withoutEmptyKeys(other) as object).sort());
+
+/**
+ * A list entry is replaced by what is sent, and what is sent was served without its empty keys. An
+ * entry that holds what a stored one does, those keys apart, is written as that one; one edited
+ * where it stands gets its empty keys back. Only nulls are restored: no value is changed, so which
+ * secret an entry holds is decided by the merge alone.
+ */
+function keepEmptyInList(merged: unknown[], stored: unknown[]): unknown[] {
+  const unused = stored.map(withoutEmptyKeys);
+  return merged.map((entry, at) => {
+    const same = unused.findIndex((candidate) => candidate !== undefined && isDeepStrictEqual(candidate, withoutEmptyKeys(entry)));
+    if (same >= 0) {
+      unused[same] = undefined;
+      return stored[same];
+    }
+    const before = merged.length === stored.length ? stored[at] : undefined;
+    if (!fillsTheSameKeys(entry, before)) return entry;
+    return { ...emptyKeysOf(before as Record<string, unknown>), ...(keepEmptyKeys(entry, before) as object) };
+  });
+}
+
+/** `merged` with the empty keys of list entries, at any depth, as `stored` has them. */
+function keepEmptyKeys(merged: unknown, stored: unknown): unknown {
+  if (Array.isArray(merged)) return Array.isArray(stored) ? keepEmptyInList(merged, stored) : merged;
+  if (!isMapping(merged) || !isMapping(stored)) return merged;
+  return Object.fromEntries(Object.entries(merged).map(([key, child]) => [key, keepEmptyKeys(child, stored[key])]));
+}
+
 /** The file as a PUT of `update` would leave it. Throws `ConfigRefusal`. */
 export function mergeConfigUpdate(existing: Record<string, unknown>, update: Record<string, unknown>): Record<string, unknown> {
   refuseNewDuplicateIds(existing, update);
-  return deepMerge(existing, update);
+  return keepEmptyKeys(deepMerge(existing, update), existing) as Record<string, unknown>;
 }
 
 /**

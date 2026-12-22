@@ -51,6 +51,35 @@ describe("rewriteConfigText", () => {
     expect(saved((c) => { c.engines.claude.model = "sonnet"; })).toBe(edited("model: opus", "model: sonnet"));
   });
 
+  it.each<[string, unknown, string]>([
+    ["a string", "123456", "guildId: '123456'   # your server id"],
+    ["a boolean", true, "guildId: true   # your server id"],
+    ["an empty list", [], "guildId: []   # your server id"],
+    ["a multi-line string", "a\nb", 'guildId: "a\\nb"   # your server id'],
+    ["a mapping", { a: 1 }, "guildId:   # your server id\n  a: 1"],
+  ])("fills an empty key with %s and leaves its comment where it was, once", (_what, value, expected) => {
+    const text = "guildId:   # your server id\nlast: 1\n";
+    expect(saved((c) => { c.guildId = value; }, text)).toBe(`${expected}\nlast: 1\n`);
+  });
+
+  it("fills an empty list entry that has a comment", () => {
+    const text = "a:\n  -    # hint\n  - y\n";
+    expect(saved((c) => { c.a[0] = "x"; }, text)).toBe("a:\n  - x    # hint\n  - y\n");
+    expect(saved((c) => { c.a[0] = [{ id: "z" }]; }, text)).toBe("a:\n  -    # hint\n    - id: z\n  - y\n");
+  });
+
+  it("keeps each comment of a `[…]` list with its entry when entries have their own lines", () => {
+    const text = "allow: [\n  one,   # first\n  two    # second\n]\n";
+    expect(saved((c) => { c.allow.push("three"); }, text)).toBe("allow: [\n  one,   # first\n  two,    # second\n  three,\n]\n");
+    expect(saved((c) => { c.allow.pop(); }, text)).toBe("allow: [\n  one,   # first\n]\n");
+    expect(saved((c) => { c.allow = ["two", "three"]; }, text)).toBe("allow: [\n  two,    # second\n  three,\n]\n");
+  });
+
+  it("appends to a `[…]` list whose first entry is on the bracket's line without moving a comment", () => {
+    const text = "allow: [one, # first\n  two # second\n]\n";
+    expect(saved((c) => { c.allow.push("three"); }, text)).toBe("allow: [one, # first\n  two, # second\n  three,\n]\n");
+  });
+
   it("adds a key after its siblings, at their indentation", () => {
     expect(saved((c) => { c.engines.claude.effortLevel = "high"; }))
       .toBe(edited("      - grok   # then this\n", "      - grok   # then this\n    effortLevel: high\n"));
@@ -239,6 +268,19 @@ describe("config.yaml on disk", () => {
 
     expect(fs.lstatSync(file).isSymbolicLink()).toBe(true);
     expect(fs.readFileSync(real, "utf8")).toBe("# mine\na: 2\nb: 3\n");
+  });
+
+  it.each([
+    ["an alias", "d: &e {bin: claude}\nengines:\n  claude: *e\n  codex: *e\n"],
+    ["a merge key", "d: &e {bin: claude}\nengines:\n  claude: {<<: *e}\n  codex: {<<: *e}\n"],
+    ["an alias to a whole list entry", "d: &e {bin: claude}\nengines: {claude: *e, codex: *e}\n"],
+  ])("patches only the path it names when that goes through %s", async (_what, text) => {
+    const { patchConfigFile } = await import("../config-document.js");
+    fs.writeFileSync(file, text);
+
+    patchConfigFile(file, [{ path: ["engines", "codex", "bin"], value: "codex" }]);
+
+    expect(yaml.load(fs.readFileSync(file, "utf8"))).toEqual({ d: { bin: "claude" }, engines: { claude: { bin: "claude" }, codex: { bin: "codex" } } });
   });
 
   it("patches one key without moving anything else", async () => {
