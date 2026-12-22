@@ -72,6 +72,9 @@ voice:
 The replies are then spoken by the free local voice, which you still [install](#install-the-free-local-speech), or by
 [your own server](#use-your-own-speech-server). OpenAI bills you for what you use.
 
+The free local voice speaks English only. To talk in another language, use your own server for the speaking. If `language` isn't
+English while either side is `local`, voice mode stays off.
+
 ### If you used OpenAI for speaking
 
 OpenAI shuts down its speaking models on 6 January 2027, so Hundredfold no longer uses them. With an older setup, voice mode still
@@ -81,7 +84,8 @@ listens, but the replies only appear as text. **Settings > Voice** says so. To h
 2. Remove the OpenAI `model`, `voice` and `apiKey`. For `local`, remove `baseUrl` too.
 
 Leave `voice.stt` as it is. OpenAI is also retiring some listening models in early 2027. If you named one of those in `stt.model`,
-**Settings > Voice** gives its date.
+**Settings > Voice** gives its date. It gives none if you reach OpenAI through `openai-compatible`, where the default model,
+`whisper-1`, stops on 26 February 2027.
 
 ## Use your own speech server
 
