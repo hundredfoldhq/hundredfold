@@ -1,7 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
 
-/** Who listens on a port, from Linux's own socket tables: minimal images have no lsof. */
+/**
+ * Who listens on a port, from Linux's own socket tables. Not lsof: slim images have none, and Alpine's
+ * ignores every flag and exits 0, which reads as "nothing is listening".
+ */
 
 const LISTEN = "0A";
 

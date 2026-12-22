@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 const require = createRequire(import.meta.url);
 
 /**
- * better-sqlite3 13 is built for Node-API 10. A Node without it (22.0 to 22.13) does not refuse the
+ * better-sqlite3 13 is built for Node-API 10. A Node without it (before 22.14, and 23.0 to 23.5) does not refuse the
  * addon, it segfaults on it, so this has to be compared before the addon is touched.
  */
 const REQUIRED_NODE_API = 10;
@@ -31,7 +31,7 @@ export function isAddonLoadFailure(err: unknown): boolean {
 export function unsupportedNodeReport(): string {
   return [
     "",
-    `✗ hundredfold cannot start: it needs Node.js 22.14 or newer, and this is ${process.version}.`,
+    `✗ hundredfold cannot start: it needs Node.js 22.14 or newer (23.6 on version 23), and this is ${process.version}.`,
     "",
     "  Install a newer Node.js (24 is best), then install hundredfold again under it.",
     "",
@@ -98,7 +98,7 @@ function assertLoads(name: NativeModule, load: () => void): void {
  *
  * It must OPEN a database, not only require the module: better-sqlite3 loads its addon in the `Database`
  * constructor, so `require("better-sqlite3")` succeeds with no usable addon at all. node-pty loads its
- * addon when it is required.
+ * addon when it is required, except on Windows, where the first terminal does and this checks nothing.
  *
  * Call this at every process entry that will load the session database (the CLI dispatcher and the
  * daemon entry), BEFORE anything imports either module.

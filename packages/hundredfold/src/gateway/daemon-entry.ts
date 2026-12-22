@@ -6,9 +6,10 @@ import "../shared/adopt-legacy-env-entry.js";
 import { assertNativeRuntime } from "../shared/runtime-guard.js";
 
 // Verify the native addons load on this system BEFORE the imports below pull them
-// in (via lifecycle → server → registry). One that cannot load would otherwise crash the daemon with no visible output (stdio is ignored in
-// daemon mode). The static imports are therefore deferred to dynamic imports
-// that run only after the guard passes.
+// in (via lifecycle → server → registry). One that cannot load would otherwise
+// crash the daemon with no visible output (stdio is ignored in daemon mode). The
+// static imports are therefore deferred to dynamic imports that run only after
+// the guard passes.
 assertNativeRuntime();
 
 const { loadConfig } = await import("../shared/config.js");
