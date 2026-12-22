@@ -204,6 +204,14 @@ test('Settings › Navigation: pin an app to the phone bar, a fifth goes to More
     const desktop = watch(await open(browser, DESKTOP, '/settings/navigation'))
     const apps = () => rail(desktop).locator('[data-app-icon]').evaluateAll((icons) => icons.map((icon) => icon.getAttribute('data-app-icon')))
     await expect.poll(apps).toEqual(['kitchen-timer', 'unit-converter'])
+    // An app switched off and on in between writes the same file, and the page's next edit still goes in.
+    const section = (name: string) => desktop.getByRole('navigation', { name: 'Settings sections' }).getByText(name, { exact: true })
+    await section('Apps').click()
+    for (const status of ['Off', 'Running']) {
+      await desktop.getByTestId('app-row-kitchen-timer').locator('[data-slot="switch-control"]').click()
+      await expect(desktop.getByTestId('app-status-kitchen-timer')).toHaveText(status)
+    }
+    await section('Navigation').click()
     await desktop.getByRole('button', { name: 'Move Unit converter up in the sidebar' }).click()
     await expect.poll(apps).toEqual(['unit-converter', 'kitchen-timer'])
     await expect.poll(configText).toMatch(/sidebar:[^]*app:unit-converter[^]*app:kitchen-timer/)

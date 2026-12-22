@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button'
 import { AppsApiError, appsApi } from '@/apps/api'
 import type { AppSettings, SecretState, SettingSpec } from '@/apps/types'
 import { FieldRow, SettingsInput, ToggleSwitch } from '../shared'
+import { useAroundAppsWrite } from './config-write'
 
 /**
  * The settings form of one app, drawn from the schema it declares (FR-036). A secret is shown as set or not and is
@@ -111,6 +112,7 @@ function refusalOf(error: unknown): Refusal {
 
 /** Saving one app's settings: what the form shows of it, and the save itself. */
 function useSettingsSave(appId: string, settings: AppSettings, draft: Draft, onSaved: (next: AppSettings) => void) {
+  const aroundWrite = useAroundAppsWrite()
   const [busy, setBusy] = useState(false)
   // The gateway refuses a whole save for one key; it is named, beside its field and above the form.
   const [refusal, setRefusal] = useState<Refusal | null>(null)
@@ -120,7 +122,7 @@ function useSettingsSave(appId: string, settings: AppSettings, draft: Draft, onS
     setRefusal(null)
     setSaved(false)
     try {
-      const next = await appsApi.saveSettings(appId, valuesOf(settings.schema, draft))
+      const next = await aroundWrite(() => appsApi.saveSettings(appId, valuesOf(settings.schema, draft)))
       onSaved(next)
       setSaved(true)
     } catch (error) {

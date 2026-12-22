@@ -8,6 +8,7 @@ import { appsApi } from '@/apps/api'
 import { APPS_KEY, useApps } from '@/apps/use-apps'
 import type { AppRow } from '@/apps/types'
 import { AppSettingsRow } from './app-row'
+import { useAroundAppsWrite } from './config-write'
 import { WebhooksScreen } from './webhooks-screen'
 
 /**
@@ -54,8 +55,9 @@ function LoadFailure({ error }: { error: unknown }) {
 
 function useAppActions(onWebhooks: (id: string) => void) {
   const queryClient = useQueryClient()
+  const aroundWrite = useAroundAppsWrite()
   const refresh = () => queryClient.invalidateQueries({ queryKey: APPS_KEY })
-  const toggle = useMutation({ mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) => appsApi.setEnabled(id, enabled), onSettled: refresh })
+  const toggle = useMutation({ mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) => aroundWrite(() => appsApi.setEnabled(id, enabled)), onSettled: refresh })
   const reveal = useMutation({ mutationFn: (id: string) => appsApi.reveal(id) })
   const deleteData = useMutation({ mutationFn: (id: string) => appsApi.deleteData(id), onSettled: refresh })
   const handlers: Handlers = {

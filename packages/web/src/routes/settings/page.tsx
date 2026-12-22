@@ -1,5 +1,5 @@
 
-import { useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { RotateCcw, Trash2, Check, Loader2, Plus, EyeOff } from "@/components/ui/icon"
 import { useLocation } from "react-router-dom"
 import { PageLayout } from "@/components/page-layout"
@@ -27,6 +27,7 @@ import { ACCENT_PRESETS, ThemePicker, TextSizePicker } from "./appearance-picker
 import { OperatorEmojiRow, PortalEmojiRow } from "./emoji-rows"
 import { ConfigConflictNotice } from "./config-conflict-notice"
 import { ConfigSaveStatus } from "./config-save-status"
+import { AppsWriteProvider } from "./apps/config-write"
 import AppsSettingsPage from "./apps/page"
 import { DEFAULT_SETTINGS_SECTION, SettingsFrame, settingsSectionOf } from "./settings-frame"
 import { PluginsRemovedNotice } from "./plugins-removed-notice"
@@ -129,11 +130,16 @@ export default function SettingsPage() {
   const [configLoading, setConfigLoading] = useState(true)
   const [configError, setConfigError] = useState<string | null>(null)
   const [conflict, setConflict] = useState<{ message: string; remedy?: string } | null>(null)
-  const { saveState, commit, adoptRevision } = useConfigCommit({
+  const { saveState, commit, adoptRevision, aroundWrite } = useConfigCommit({
     blocker: (next) => configSaveBlocker(next.engines, modelRegistry?.engines, loadedEnginesRef.current),
     onSaved: () => { refreshFallbackChains() },
     onConflict: setConflict,
+    onSectionWritten: (merge) => {
+      configRef.current = merge(configRef.current)
+      setConfig(configRef.current)
+    },
   })
+  const aroundAppsWrite = useCallback(<T,>(write: () => Promise<T>) => aroundWrite("apps", write), [aroundWrite])
 
   // WhatsApp QR code state
   const [waQr, setWaQr] = useState<string | null>(null)
@@ -1353,7 +1359,7 @@ export default function SettingsPage() {
           ))}
 
           {/* The apps list is a page of its own, framed here as the section. */}
-          {shown("apps") && <InTab><AppsSettingsPage /></InTab>}
+          {shown("apps") && <AppsWriteProvider value={aroundAppsWrite}><InTab><AppsSettingsPage /></InTab></AppsWriteProvider>}
           {shown("reset") && <ResetSection resetAll={resetAll} />}
       </SettingsFrame>
     </PageLayout>

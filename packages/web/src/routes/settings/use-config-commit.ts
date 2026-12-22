@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react"
 import { api } from "@/lib/api"
 import type { Config } from "./config-shape"
 
@@ -20,6 +20,8 @@ export interface ConfigCommitOptions {
   blocker: (config: Config) => string | null
   onSaved: () => void
   onConflict: (conflict: { message: string; remedy?: string }) => void
+  /** A section was written through its own route: `merge` brings a document up to date with it. */
+  onSectionWritten?: (merge: (config: Config) => Config) => void
 }
 
 interface CommitQueue {
@@ -27,6 +29,8 @@ interface CommitQueue {
   inFlight: boolean
   revision: string
   timer: ReturnType<typeof setTimeout> | null
+  /** The PUT on the wire, settled either way. */
+  sent: Promise<void>
 }
 
 /** What a refused write means for the status, and whether it also needs a notice. */
@@ -66,7 +70,7 @@ function drain(
 
   queue.inFlight = true
   setSaveState({ phase: "saving" })
-  api
+  queue.sent = api
     .updateConfig(next, queue.revision || undefined)
     .then((result) => {
       queue.revision = result?.revision ?? ""
@@ -89,6 +93,52 @@ function drain(
 }
 
 /**
+ * Runs a write that changes one section of the same file through a route of its own (an app's switch or settings), and
+ * takes that section as the write left it, so the page's next edit is not refused for the page's own doing. Edits made
+ * meanwhile wait and keep. If the file was not the one this page knows, nothing is taken, and the next edit is refused as
+ * it should be.
+ */
+async function writeBeside<T>(
+  queue: CommitQueue,
+  { section, write, onWritten, flush }: { section: string; write: () => Promise<T>; onWritten: (merge: (config: Config) => Config) => void; flush: () => void },
+): Promise<T> {
+  while (queue.inFlight) await queue.sent
+  queue.inFlight = true
+  let done = () => {}
+  queue.sent = new Promise((resolve) => (done = resolve))
+  try {
+    const before = await api.getConfig().catch(() => null)
+    const result = await write()
+    const after = await api.getConfig().catch(() => null)
+    if (before && after && before.revision === queue.revision) {
+      const merge = (config: Config): Config => ({ ...config, [section]: (after.config as Record<string, unknown>)[section] })
+      queue.revision = after.revision
+      if (queue.pending) queue.pending = merge(queue.pending)
+      onWritten(merge)
+    }
+    return result
+  } finally {
+    queue.inFlight = false
+    done()
+    // An edit whose wait ended meanwhile goes out now; one still waiting has its timer.
+    if (!queue.timer) flush()
+  }
+}
+
+/** Leaving the page inside the debounce window would drop the edit silently, and
+ *  there is no longer a Save button whose idleness would have given it away. */
+function useFlushOnLeave(queue: RefObject<CommitQueue>, flush: () => void): void {
+  useEffect(
+    () => () => {
+      if (!queue.current.timer) return
+      clearTimeout(queue.current.timer)
+      flush()
+    },
+    [queue, flush],
+  )
+}
+
+/**
  * The Settings page's write path. Every edit schedules one debounced PUT of the
  * whole document carrying the revision the last read or write left behind, so a
  * hand edit made under an open page is still refused rather than overwritten.
@@ -100,7 +150,7 @@ export function useConfigCommit(options: ConfigCommitOptions) {
   })
 
   const [saveState, setSaveState] = useState<ConfigSaveState>({ phase: "idle" })
-  const queue = useRef<CommitQueue>({ pending: null, inFlight: false, revision: "", timer: null })
+  const queue = useRef<CommitQueue>({ pending: null, inFlight: false, revision: "", timer: null, sent: Promise.resolve() })
 
   const flush = useCallback(() => {
     queue.current.timer = null
@@ -129,16 +179,11 @@ export function useConfigCommit(options: ConfigCommitOptions) {
     queue.current.revision = next
   }, [])
 
-  // Leaving the page inside the debounce window would drop the edit silently, and
-  // there is no longer a Save button whose idleness would have given it away.
-  useEffect(
-    () => () => {
-      if (!queue.current.timer) return
-      clearTimeout(queue.current.timer)
-      flush()
-    },
-    [flush],
-  )
+  /** {@link writeBeside} for this page. */
+  const aroundWrite = useCallback(<T,>(section: string, write: () => Promise<T>): Promise<T> =>
+    writeBeside(queue.current, { section, write, onWritten: (merge) => latest.current.onSectionWritten?.(merge), flush }), [flush])
 
-  return { saveState, commit, adoptRevision }
+  useFlushOnLeave(queue, flush)
+
+  return { saveState, commit, adoptRevision, aroundWrite }
 }
