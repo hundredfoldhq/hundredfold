@@ -27,8 +27,8 @@ Paste this into the agent you already use:
 Install Hundredfold on this computer and get it set up for me. Follow https://raw.githubusercontent.com/hundredfoldhq/hundredfold/main/INSTALL.md
 ```
 
-It finishes by giving you a link and a code to open the dashboard with. [Install and first run](docs/install.md) says what to
-expect next.
+Your agent asks before it starts Hundredfold, and finishes by giving you a link and a code to open the dashboard with.
+[Install and first run](docs/install.md) says what to expect next.
 
 Agents run with their permission prompts turned off, as your own account, so read [Security](docs/security.md) before you connect
 anything important, or [run Hundredfold in Docker](docs/docker.md).
