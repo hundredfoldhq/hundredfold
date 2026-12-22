@@ -400,7 +400,7 @@ export default function SettingsPage() {
                   type="text"
                   maxLength={3}
                   className={cn(FIELD_CLASS, "uppercase")}
-                  placeholder="Optional, e.g. MRD"
+                  placeholder="Optional, e.g. ACM"
                   value={companyPrefixFrozen ? onboarding?.todoPrefix ?? "" : companyPrefixValue}
                   disabled={companyPrefixFrozen}
                   onChange={(e) => setCompanyPrefixValue(e.target.value.toUpperCase())}
@@ -416,7 +416,7 @@ export default function SettingsPage() {
                   {companyPrefixPreview
                     ? companyPrefixFrozen
                       ? `Todo IDs use ${companyPrefixPreview}-1, ${companyPrefixPreview}-2, ... This prefix was frozen by the first Todo and cannot be changed.`
-                      : `"${companyNameValue}" produces ${companyPrefixPreview}-1, ${companyPrefixPreview}-2, ... It cannot be changed after the first Todo.`
+                      : `"${companyNameValue}" produces ${companyPrefixPreview}-1, ${companyPrefixPreview}-2, ... Todos you already have keep their IDs.`
                     : companyPrefixValue
                       ? "The override must be exactly three uppercase Latin letters."
                       : "Enter a company name with at least three Latin letters."}

@@ -59,13 +59,25 @@ The full feature-by-feature table, with what upstream already has, is in [`docs/
 
 ## Quickstart
 
+### Ask your agent
+
+Paste this into the agent you already use:
+
+```text
+Install Hundredfold on this computer and get it set up for me. Follow https://raw.githubusercontent.com/hundredfoldhq/hundredfold/main/INSTALL.md
+```
+
+It follows [INSTALL.md](INSTALL.md), and finishes by giving you a link and a code to open the dashboard with.
+
 ### Native install
 
-> **Prerequisites:** Node.js **22 or newer** (the repository pins **24.13.0** in `.nvmrc`), and at least one agent CLI installed **and signed in**. Hundredfold orchestrates your engines and can't run a session without one.
+> **Prerequisites:** Node.js **22 or newer** (24 is best), and at least one agent CLI installed **and signed in**. Hundredfold orchestrates your engines and can't run a session without one. On Linux you also need `python3`, `make` and `g++`, because one dependency is compiled during the install.
+>
+> **No release is on npm yet:** while `npm view hundredfold version` prints `0.0.0`, build from source as [INSTALL.md](INSTALL.md#2-install-the-hundredfold-command) shows.
 
 ```bash
-# 1. Install
-npm install -g hundredfold
+# 1. Install (npm 12 skips the build step of these two modules unless you allow it)
+npm install -g --allow-scripts=better-sqlite3,node-pty hundredfold
 
 # 2. Install + sign in to at least one engine (example: Claude Code)
 npm install -g @anthropic-ai/claude-code
@@ -343,8 +355,8 @@ Hundredfold is a pnpm + turbo monorepo.
 git clone https://github.com/hundredfoldhq/hundredfold.git
 cd hundredfold
 pnpm install
-pnpm setup   # one-time: builds all packages and creates ~/.hundredfold
-pnpm dev     # gateway (:7777) + Vite dev server (:5173) with hot reload
+pnpm run setup   # one-time: builds all packages and creates ~/.hundredfold
+pnpm dev         # gateway (:7777) + Vite dev server (:5173) with hot reload
 ```
 
 Open **[http://localhost:5173](http://localhost:5173)**. Vite proxies `/api` and `/ws` to the gateway.
@@ -370,68 +382,6 @@ machine's cores minus 12, never fewer than 8 — and waits when the pool is empt
 `HUNDREDFOLD_TEST_NICE=0` for a normal-priority run, `HUNDREDFOLD_TEST_GLOBAL_CORES=0` to skip the pool. In CI
 neither applies and the run stays capped as it always has — turbo one task at a time, vitest two
 workers.
-
-> **Prerequisites:** Node.js **22 or newer** (the repository pins **24.13.0** in `.nvmrc`), and at least one agent CLI installed **and signed in**. Hundredfold orchestrates your engines and can't run a session without one.
-
-```bash
-# 1. Install
-npm install -g hundredfold
-
-# 2. Install + sign in to at least one engine (example: Claude Code)
-npm install -g @anthropic-ai/claude-code
-claude            # run once, use /login, then quit
-
-# 3. Set up ~/.hundredfold (probes your engines, writes config, seeds your company)
-hundredfold setup
-
-# 4. Start the gateway - opens the dashboard for you
-hundredfold start
-```
-
-Open **[http://localhost:7777](http://localhost:7777)** and send your first message.
-
-> **`--version` ≠ signed in.** Hundredfold drives the official engine CLIs, so authenticate each one *before* `hundredfold start` (run `claude` → `/login`, run `codex` to sign in, and so on). Without this, sessions can't reach the models - the most common fresh-install gotcha.
-
-### Docker
-
-Docker needs Docker Engine or Docker Desktop with Compose v2, but it does **not** need Node.js or an agent CLI installed on the host. The image includes Claude Code. Containerising bounds the engine's permission-free access to the directories you explicitly mount instead of your whole home directory:
-
-```bash
-git clone https://github.com/hundredfoldhq/hundredfold.git
-cd hundredfold
-
-# Edit docker-compose.yml and uncomment at least one "Project mounts" entry.
-# Without one, /work is empty and the agents have nothing to work on.
-docker compose up -d --build
-docker compose exec hundredfold claude     # run once, use /login, then quit
-docker compose exec hundredfold hundredfold pair  # prints a code for the browser
-```
-
-Then open **[http://localhost:7777](http://localhost:7777)** and enter the code at the pairing prompt. The gateway binds `0.0.0.0` inside the container, so it requires auth, and your browser reaches it through Docker's NAT rather than loopback — which is why pairing replaces the automatic sign-in a host install gets.
-
-The compose image runs one instance. Additional instances need separate containers, dedicated Hundredfold/Claude volumes and separately published ports. The writable blast radius includes those state volumes (OAuth, sessions and plugins), every writable project mount, and unrestricted network egress; see the Docker guide before mounting sensitive data.
-
-The image ships the `claude` engine only. `codex`, `grok` and `hermes` are not included, and neither is `ffmpeg`, which Telegram voice notes need — the same as a Homebrew or npm install, which leave it to you. See **[docs/docker.md](docs/docker.md)** for the mount model, what persists across upgrades, how to add `ffmpeg`, and what the isolation does and does not cover.
-
-Everyday commands for a native install:
-
-```bash
-hundredfold start      # start the gateway daemon (auto-opens the dashboard)
-hundredfold stop       # stop it
-hundredfold restart    # restart safely (detached; works even from inside a session)
-hundredfold status     # is the daemon running?
-```
-
-Docker owns the gateway lifecycle instead — `hundredfold start`, `hundredfold stop`, and `hundredfold restart` are intentionally unavailable inside the container:
-
-```bash
-docker compose ps                 # status and health
-docker compose logs -f hundredfold       # follow gateway logs
-docker compose restart hundredfold       # restart safely
-docker compose down               # stop; named volumes remain intact
-```
-
-After upgrading, the gateway re-syncs the skills Hundredfold ships on every boot; `hundredfold migrate` does the same on demand and prints what changed. An edit to a shipped skill is replaced then (the previous copy is kept in a backup), so customize by writing a skill of your own. An upgrade does not touch skills you wrote, your `CLAUDE.md`, `docs/`, `knowledge/` or `org/`, so to pick up new stock content, compare them with `packages/hundredfold/template/`.
 
 ---
 

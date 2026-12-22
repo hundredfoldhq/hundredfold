@@ -230,6 +230,11 @@ const ENGINE_INSTALL_HINT: Record<EngineName, string> = {
   musecode: "install Muse Code: curl -fsSL https://dev.meta.ai/install.sh | bash, then run `muse login` or set META_API_KEY",
 };
 
+/** How to install an engine's CLI. */
+export function engineInstallHint(name: EngineName): string {
+  return ENGINE_INSTALL_HINT[name];
+}
+
 /** Actionable error message for a session blocked by a missing engine binary. */
 export function engineUnavailableMessage(config: HundredfoldConfig, name: EngineName): string {
   const bin = engineBinOverride(config, name) || ENGINE_BIN[name];

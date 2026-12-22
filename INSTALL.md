@@ -1,0 +1,105 @@
+# Install Hundredfold: a guide for your agent
+
+You are an AI agent, and the person you work for has asked you to install Hundredfold and get it set up. Follow these steps in order on their machine. A person can follow them too.
+
+Hundredfold is a gateway that runs on the user's own computer. It drives the agent CLIs they already have (Claude Code, Codex, opencode and others) and gives them a web dashboard at `http://127.0.0.1:7777`. You are done when the dashboard answers and the user has the link and a pairing code.
+
+These steps are for macOS and Linux, and for WSL on Windows. For Docker, follow [docs/docker.md](https://github.com/hundredfoldhq/hundredfold/blob/main/docs/docker.md) instead.
+
+## Rules
+
+- **Tell the user this before you start the gateway:** Hundredfold runs agents with their permission prompts turned off, as the user's own account. They can read, change and delete anything that account can. Docker limits them to the folders it is given.
+- Work as the user's normal account. Never run `npm` or `hundredfold` with `sudo`.
+- Ask before you install system packages or change the user's Node version.
+- If `~/.hundredfold` already exists, Hundredfold is already set up here. Do not run `setup --force`, `nuke` or delete that folder: they erase the user's agents and history. Run `hundredfold status`, tell the user what you found, and ask.
+- Never read, copy or print credentials. Signing in to an engine is the user's step.
+- Leave the gateway on `127.0.0.1`. Do not expose it to a network unless the user asks.
+
+If your commands run in a sandbox, you need network access and permission to write outside the project folder.
+
+## 1. Check the machine
+
+```bash
+node --version                 # 22 or newer; 24 is best
+npm --version
+ls -d ~/.hundredfold           # should not exist yet
+npm view hundredfold version   # decides step 2
+```
+
+- **Node is missing or older than 22:** install Node 24 the way the user already manages Node (nvm, fnm, Homebrew), or ask them.
+- **On Linux,** one dependency is compiled during the install, so `python3`, `make` and `g++` must be there. On Debian and Ubuntu: `sudo apt-get install -y python3 make g++`. On macOS the install needs no compiler.
+- **At least one engine must be installed and signed in:** `claude`, `codex`, `opencode`, `grok`, `hermes`, `muse`, `agy` or `pi`. If you are one of these, you are already signed in and this is done.
+
+## 2. Install the `hundredfold` command
+
+**If `npm view hundredfold version` printed `0.34.0` or newer:**
+
+```bash
+npm install -g --allow-scripts=better-sqlite3,node-pty hundredfold
+```
+
+Keep the `--allow-scripts` part. npm 12 skips the build step of those two modules without it, and Hundredfold then cannot start. Older npm versions ignore it.
+
+**If it printed `0.0.0`,** that is a placeholder with nothing in it. Build from source, which takes a few minutes:
+
+```bash
+git clone --depth 1 https://github.com/hundredfoldhq/hundredfold.git
+cd hundredfold
+npx -y pnpm@10.6.4 install
+npx -y pnpm@10.6.4 build
+cd packages/hundredfold
+npm pack
+npm install -g --allow-scripts=better-sqlite3,node-pty ./hundredfold-*.tgz
+```
+
+**If npm fails with `EACCES`,** its global folder belongs to root. Give the user their own instead of using `sudo`, then run the install again:
+
+```bash
+npm config set prefix ~/.npm-global
+export PATH="$HOME/.npm-global/bin:$PATH"   # add this line to their shell profile too
+```
+
+Check it: `hundredfold --version` prints a version.
+
+## 3. Set up
+
+```bash
+hundredfold setup
+```
+
+This creates `~/.hundredfold` and lists the engines it found. It asks questions only in an interactive terminal; the user can choose the names in the dashboard later. If it reports no engine, go back to step 1. If it says port 7777 is in use, run `hundredfold setup --port <free port>` and use that port from here on.
+
+## 4. Start it
+
+Tell the user the first rule above, then:
+
+```bash
+hundredfold start --daemon
+```
+
+It returns when the dashboard answers and prints its address. It keeps running after you finish, but not after a reboot.
+
+## 5. Hand over to the user
+
+```bash
+hundredfold pair
+```
+
+This prints a one-time code that lasts five minutes, so run it last. Then tell the user:
+
+1. Open the dashboard address and enter the code.
+2. A short wizard asks for a company name, a look and an engine. After it, a first chat helps them create an agent, watch it take a task, and schedule a job.
+3. If the code runs out, `hundredfold pair` prints another. `hundredfold stop` and `hundredfold start --daemon` stop and start the gateway.
+
+If the gateway is on a remote machine, they can reach it from their own with `ssh -L 7777:127.0.0.1:7777 <user>@<host>` and open `http://127.0.0.1:7777`.
+
+## If something goes wrong
+
+| What you see | What to do |
+|---|---|
+| `gyp ERR!` during the install | The compiler tools from step 1 are missing. |
+| `better-sqlite3 was never built`, or `Failed to load native module: pty.node` | `npm rebuild -g --allow-scripts=better-sqlite3,node-pty better-sqlite3 node-pty` |
+| `hundredfold: command not found` | npm's global `bin` folder is not on `PATH`: add `$(npm prefix -g)/bin`. If it is, you installed the `0.0.0` placeholder: build from source. |
+| Port already in use | `hundredfold setup --port <free port>`, then start again. |
+| The first chat fails or never answers | That engine is signed out, or the chosen model is not available. Have the user sign in, or pick another model in the chat. |
+| Anything else | `hundredfold status`, and the log in `~/.hundredfold/logs/gateway.log`. |

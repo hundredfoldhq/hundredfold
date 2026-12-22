@@ -24,7 +24,7 @@ import {
 } from "../shared/paths.js";
 import { initDb } from "../shared/db.js";
 import { getPackageVersion } from "../shared/version.js";
-import { MUSE_LOGIN_NUDGE, checkMuse, reportMuseVersion } from "./setup-musecode.js";
+import { defaultSetupEngine, reportEngines, retargetStockAgent } from "./setup-engines.js";
 import { deriveTodoIdPrefix } from "../work-items/id.js";
 import {
   deriveTemplateMaterializationInputs,
@@ -38,7 +38,6 @@ import { NAMES } from "../shared/codename.js";
 
 const GREEN = "\x1b[32m";
 const YELLOW = "\x1b[33m";
-const RED = "\x1b[31m";
 const DIM = "\x1b[2m";
 const RESET = "\x1b[0m";
 
@@ -48,10 +47,6 @@ function ok(msg: string) {
 
 function warn(msg: string) {
   console.log(`  ${YELLOW}[warn]${RESET} ${msg}`);
-}
-
-function fail(msg: string) {
-  console.log(`  ${RED}[missing]${RESET} ${msg}`);
 }
 
 function info(msg: string) {
@@ -78,7 +73,7 @@ function whichBin(name: string): string | null {
 
 function runVersion(bin: string): string | null {
   try {
-    return execSync(`${bin} --version`, { encoding: "utf-8", timeout: 10000 }).trim();
+    return execSync(`"${bin}" --version`, { encoding: "utf-8", timeout: 10000 }).trim();
   } catch {
     return null;
   }
@@ -375,87 +370,8 @@ export async function runSetup(opts?: { force?: boolean; port?: number }): Promi
     warn(`Node.js v${process.versions.node} -- v22+ recommended`);
   }
 
-  // 2. Check for claude binary
-  const claudePath = whichBin("claude");
-  if (claudePath) {
-    ok(`claude found at ${claudePath}`);
-  } else {
-    fail("claude not found");
-    info("Install with: npm install -g @anthropic-ai/claude-code");
-  }
-
-  // 3. Check for codex binary
-  const codexPath = whichBin("codex");
-  if (codexPath) {
-    ok(`codex found at ${codexPath}`);
-  } else {
-    fail("codex not found");
-    info("Install with: npm install -g @openai/codex");
-  }
-
-  // 4. Check for grok binary
-  const grokPath = whichBin("grok");
-  if (grokPath) {
-    ok(`grok found at ${grokPath}`);
-  } else {
-    fail("grok not found");
-    info("Install with: npm install -g @xai-official/grok");
-  }
-
-  // 4a. Check for hermes binary
-  const hermesPath = whichBin("hermes");
-  if (hermesPath) {
-    ok(`hermes found at ${hermesPath}`);
-  } else {
-    fail("hermes not found");
-    info("Install the Hermes CLI: curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash");
-  }
-
-  // 4c. Check for Muse Code (`muse`)
-  const musePath = checkMuse(whichBin, { ok, fail, info });
-
-  // 5. Loudly warn if NO engine is installed — the gateway will start, but it
-  //     cannot run any session until at least one engine CLI is on PATH.
-  if (!claudePath && !codexPath && !grokPath && !hermesPath && !musePath) {
-    console.log("");
-    warn("No AI engine CLI found (claude, codex, grok, hermes, or muse).");
-    warn("The gateway will start, but sessions will fail until you install one above.");
-  }
-
-  // 6. Check auth / versions
-  console.log("");
-  if (claudePath) {
-    const ver = runVersion("claude");
-    if (ver) ok(`claude --version: ${ver}`);
-    else warn("claude --version failed");
-  }
-  if (codexPath) {
-    const ver = runVersion("codex");
-    if (ver) ok(`codex --version: ${ver}`);
-    else warn("codex --version failed");
-  }
-  if (grokPath) {
-    const ver = runVersion("grok");
-    if (ver) ok(`grok --version: ${ver}`);
-    else warn("grok --version failed");
-  }
-  if (hermesPath) {
-    const ver = runVersion("hermes");
-    if (ver) ok(`hermes --version: ${ver}`);
-    else warn("hermes --version failed");
-  }
-  if (musePath) reportMuseVersion(runVersion("muse"), { ok, warn });
-  // A successful --version does NOT mean the engine is authenticated — the #1
-  // silent fresh-install failure. Nudge the login step explicitly.
-  if (claudePath || codexPath || grokPath || hermesPath || musePath) {
-    warn("A successful --version does NOT mean the engine is logged in.");
-    if (claudePath) info("First run? Launch `claude` once and use /login to authenticate.");
-    if (codexPath) info("First run? Launch `codex` once and sign in to authenticate.");
-    if (grokPath) info("First run? Launch `grok` once to authenticate, or configure XAI_API_KEY.");
-    if (hermesPath) info("First run? Launch `hermes` once to authenticate, or configure your API key.");
-    if (musePath) info(MUSE_LOGIN_NUDGE);
-    info("Do this before `hundredfold start`, or sessions will fail silently.");
-  }
+  // 2. Look for engine CLIs. Without one the gateway starts but cannot run a session.
+  const engines = reportEngines({ whichBin, version: runVersion }, { ok, warn, info });
 
   // 5. Interactive setup (only when stdin is a TTY and config doesn't exist yet)
   const isFreshSetup = !fs.existsSync(CONFIG_PATH);
@@ -471,8 +387,8 @@ export async function runSetup(opts?: { force?: boolean; port?: number }): Promi
 
   let chosenName = defaultName;
   let chosenCompanyName = defaultName;
-  type SetupEngine = "claude" | "codex" | "grok" | "hermes" | "musecode";
-  let chosenEngine: SetupEngine = "claude";
+  // Also what an unattended setup gets, so a home never starts on an engine that is not there.
+  let chosenEngine = defaultSetupEngine(engines);
 
   if (isInteractive) {
     console.log("");
@@ -488,20 +404,10 @@ export async function runSetup(opts?: { force?: boolean; port?: number }): Promi
     }
     chosenName = await prompt("What should your AI assistant be called?", defaultName);
 
-    // Determine available engines
-    const engines: string[] = [];
-    if (claudePath) engines.push("claude");
-    if (codexPath) engines.push("codex");
-    if (grokPath) engines.push("grok");
-    if (hermesPath) engines.push("hermes");
-    if (musePath) engines.push("musecode");
-
     if (engines.length > 1) {
-      const defaultEngine = engines.includes("claude") ? "claude" : engines[0];
-      const engineAnswer = await prompt(`Preferred engine? (${engines.join("/")})`, defaultEngine);
-      chosenEngine = engines.includes(engineAnswer) ? engineAnswer as SetupEngine : defaultEngine as SetupEngine;
+      const answer = await prompt(`Preferred engine? (${engines.join("/")})`, chosenEngine);
+      chosenEngine = engines.find((name) => name === answer) ?? chosenEngine;
     } else if (engines.length === 1) {
-      chosenEngine = engines[0] as SetupEngine;
       ok(`Using ${chosenEngine} as default engine (only engine installed)`);
     }
   }
@@ -629,7 +535,13 @@ export async function runSetup(opts?: { force?: boolean; port?: number }): Promi
   // Copy template contents for docs, skills, org, and scripts (skips existing files)
   created.push(...copyTemplateDir(path.join(TEMPLATE_DIR, "docs"), DOCS_DIR, templateMaterialization));
   created.push(...copyTemplateDir(path.join(TEMPLATE_DIR, "skills"), SKILLS_DIR, templateMaterialization));
-  created.push(...copyTemplateDir(path.join(TEMPLATE_DIR, "org"), ORG_DIR, templateMaterialization));
+  const seededAgents = copyTemplateDir(path.join(TEMPLATE_DIR, "org"), ORG_DIR, templateMaterialization);
+  created.push(...seededAgents);
+  if (isFreshSetup) {
+    for (const file of seededAgents.filter((f) => f.endsWith(".yaml"))) {
+      fs.writeFileSync(file, retargetStockAgent(fs.readFileSync(file, "utf-8"), chosenEngine));
+    }
+  }
   created.push(...copyTemplateDir(path.join(TEMPLATE_DIR, "scripts"), path.join(HUNDREDFOLD_HOME, "scripts"), templateMaterialization));
   // The board walk's rules file: seeded only when missing, so a re-run of
   // setup (and every upgrade) leaves the operator's wording alone. Its

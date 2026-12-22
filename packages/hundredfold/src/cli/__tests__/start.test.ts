@@ -18,6 +18,7 @@ const lifecycle = vi.hoisted(() => ({
   restartDetached: vi.fn(),
   startForeground: vi.fn(),
   startDaemon: vi.fn(),
+  waitForDashboardReady: vi.fn(async () => true),
 }));
 const restartRequest = vi.hoisted(() => ({
   requestRestartFromGateway: vi.fn(async () => true),
@@ -110,5 +111,38 @@ describe("runStart", () => {
       if (originalTty) Object.defineProperty(process.stdout, "isTTY", originalTty);
       else Reflect.deleteProperty(process.stdout, "isTTY");
     }
+  });
+
+  describe("in the background", () => {
+    const printed = (spy: { mock: { calls: unknown[][] } }) => spy.mock.calls.map((call) => String(call[0])).join("\n");
+
+    it("returns once the dashboard answers, and says where it is and how a browser gets in", async () => {
+      lifecycle.getStatus.mockReturnValueOnce({ running: false, pid: 0 });
+      const log = vi.spyOn(console, "log").mockImplementation(() => {});
+      try {
+        await runStart({ daemon: true, port: 21902 });
+        expect(lifecycle.startDaemon).toHaveBeenCalledTimes(1);
+        expect(lifecycle.waitForDashboardReady).toHaveBeenCalledWith(21902, "127.0.0.1");
+        expect(printed(log)).toContain("http://127.0.0.1:21902");
+        expect(printed(log)).toContain("pair");
+      } finally {
+        log.mockRestore();
+      }
+    });
+
+    it("fails, and points at the log, when the dashboard never answers", async () => {
+      lifecycle.getStatus.mockReturnValueOnce({ running: false, pid: 0 });
+      lifecycle.waitForDashboardReady.mockResolvedValueOnce(false);
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      const exitCode = process.exitCode;
+      try {
+        await runStart({ daemon: true });
+        expect(process.exitCode).toBe(1);
+        expect(printed(error)).toContain(path.join(tmpHome, "logs"));
+      } finally {
+        process.exitCode = exitCode;
+        error.mockRestore();
+      }
+    });
   });
 });

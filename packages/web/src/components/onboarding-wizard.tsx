@@ -23,6 +23,12 @@ import { resolveTodoIdPrefix } from "@/lib/todo-id"
 import { PRODUCT_NAME } from "@/lib/brand"
 import { BrandMark } from "@/components/brand-mark"
 
+/**
+ * Opens the first chat. It names the skill because nothing else starts the guided tour: the gateway stops
+ * its own onboarding prompt as soon as this wizard is saved, so that no later chat gets the tour again.
+ */
+const FIRST_MESSAGE = "Hi! I just finished setup. Use your onboarding skill to help me get started. 👋"
+
 // ---------------------------------------------------------------------------
 // Accent color presets
 // ---------------------------------------------------------------------------
@@ -226,7 +232,7 @@ export function OnboardingWizard({ forceOpen, initialVisible, onClose }: Onboard
         }
         // Create the COO session, then show the branded loading bridge while
         // the chat route mounts (so there is never a blank screen).
-        const seed = "Hi! I just finished setup, let's get started. 👋"
+        const seed = FIRST_MESSAGE
         let launchSessionId: string | undefined
         try {
           const params = buildNewSessionParams({
@@ -374,13 +380,13 @@ export function OnboardingWizard({ forceOpen, initialVisible, onClose }: Onboard
                     type="text"
                     maxLength={3}
                     className="apple-input min-h-11 w-full bg-surface-secondary rounded-[var(--radius-md)] px-3 py-2 text-[length:var(--text-subheadline)] text-[var(--text-primary)] uppercase outline-none border border-transparent focus:border-[var(--accent)] transition-colors placeholder:text-[var(--text-tertiary)]"
-                    placeholder="Optional, e.g. MRD"
+                    placeholder="Optional, e.g. ACM"
                     value={localCompanyPrefix}
                     onChange={(e) => setLocalCompanyPrefix(e.target.value.toUpperCase())}
                   />
                   {todoPrefixPreview ? (
                     <p className="mt-[var(--space-1)] text-[length:var(--text-caption1)] text-[var(--text-secondary)]">
-                      &quot;{localCompany}&quot; produces {todoPrefixPreview}-1, {todoPrefixPreview}-2, ... This prefix cannot be changed after the first Todo.
+                      &quot;{localCompany}&quot; produces {todoPrefixPreview}-1, {todoPrefixPreview}-2, ... You can change it later in Settings; Todos you already have keep their IDs.
                     </p>
                   ) : (
                     <p role="alert" className="mt-[var(--space-1)] text-[length:var(--text-caption1)] text-[var(--system-red)]">

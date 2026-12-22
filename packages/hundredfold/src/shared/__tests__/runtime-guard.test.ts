@@ -59,7 +59,9 @@ describe("nativeDbFailureReport", () => {
     const report = nativeDbFailureReport("binding-missing", BINDINGS_MISSING);
     expect(report).toContain("never built");
     expect(report).toContain("brew reinstall hundredfold");
-    expect(report).toContain("npm rebuild better-sqlite3");
+    // npm 12 skips install scripts unless they are allowed by name, and a rebuild without the flag
+    // reports success and builds nothing. The PTY module is left unbuilt by the same install.
+    expect(report).toContain("npm rebuild -g --allow-scripts=better-sqlite3,node-pty better-sqlite3 node-pty");
     // The old message blamed the Node version, which is wrong here and sent
     // users to `nvm use` for a problem no Node switch can fix.
     expect(report).not.toContain("nvm use");

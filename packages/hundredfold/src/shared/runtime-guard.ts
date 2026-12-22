@@ -33,32 +33,27 @@ export function classifyNativeDbFailure(message: string): NativeDbFailure {
   return "unknown";
 }
 
-/** Directory of the installed better-sqlite3 package, or null if unresolvable. */
-function betterSqlite3Root(): string | null {
-  try {
-    return dirname(require.resolve("better-sqlite3/package.json"));
-  } catch {
-    return null;
-  }
-}
+/**
+ * Builds both native modules of a global install. node-pty is named too because whatever left one without
+ * its binary left the other without, and that only shows when the first session starts. npm 11 and older
+ * ignore `--allow-scripts`; npm 12 reports success and builds nothing without it.
+ */
+const REBUILD_NATIVE_MODULES = "npm rebuild -g --allow-scripts=better-sqlite3,node-pty better-sqlite3 node-pty";
 
 /** The stderr report shown for a native-database failure. */
 export function nativeDbFailureReport(kind: NativeDbFailure, message: string): string {
   if (kind === "binding-missing") {
-    const root = betterSqlite3Root();
     return [
       "",
       "✗ hundredfold cannot start: its native database module (better-sqlite3) was never built.",
       "",
       "  The compiled addon is missing entirely — this is not a version mismatch. It happens",
-      "  when the install ran with lifecycle scripts disabled (`--ignore-scripts`), so",
-      "  better-sqlite3's own install step never compiled or downloaded the binary.",
+      "  when the install ran without the modules' install scripts: npm 12 and newer skip them",
+      "  unless they are allowed by name, and so does `--ignore-scripts`.",
       "",
       "  Fix:",
       "    • Homebrew:  brew update && brew reinstall hundredfold",
-      root
-        ? `    • Otherwise: npm rebuild better-sqlite3 --prefix ${root}`
-        : "    • Otherwise: npm rebuild better-sqlite3",
+      `    • Otherwise: ${REBUILD_NATIVE_MODULES}`,
       "",
       `  Underlying error: ${message}`,
       "",
@@ -74,7 +69,7 @@ export function nativeDbFailureReport(kind: NativeDbFailure, message: string): s
     "",
     "  Fix (either one):",
     "    • Switch to the Node version you installed hundredfold with, e.g.  nvm use 24",
-    "    • Or rebuild the addon for this Node:  npm rebuild better-sqlite3",
+    `    • Or rebuild the addon for this Node:  ${REBUILD_NATIVE_MODULES}`,
     "",
     `  Underlying error: ${message}`,
     "",

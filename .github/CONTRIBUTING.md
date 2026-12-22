@@ -23,8 +23,10 @@ reach for, what makes a test worth keeping, and what a plan has to show.
    ```
 3. Initialize Hundredfold (one-time - builds all packages and creates the instance home at `~/.hundredfold`):
    ```bash
-   pnpm setup
+   pnpm run setup
    ```
+   (`pnpm setup` without `run` is a command of pnpm's own and does nothing here.)
+
    This is safe to re-run; it skips files that already exist.
 4. Start development mode:
    ```bash

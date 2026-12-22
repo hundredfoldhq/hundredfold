@@ -1,10 +1,12 @@
 import fs from "node:fs";
 import { spawn } from "node:child_process";
-import { HUNDREDFOLD_HOME } from "../shared/paths.js";
+import { HUNDREDFOLD_HOME, LOGS_DIR } from "../shared/paths.js";
+import { pairCommandFor, resolveHundredfoldInstance } from "../shared/home.js";
+import type { HundredfoldConfig } from "../shared/types.js";
 import { loadConfig } from "../shared/config.js";
-import { assertPortTakeoverAllowed, startForeground, startDaemon, getStatus, restartDetached } from "../gateway/lifecycle.js";
+import { assertPortTakeoverAllowed, startForeground, startDaemon, getStatus, restartDetached, waitForDashboardReady } from "../gateway/lifecycle.js";
 import { requestRestartFromGateway } from "./restart-request.js";
-import { issueLocalBootstrapGrant } from "../gateway/auth.js";
+import { issueLocalBootstrapGrant, shouldRequireGatewayAuth } from "../gateway/auth.js";
 import { gatewayBaseUrl } from "../gateway/gateway-info.js";
 
 /** Best-effort: open the dashboard in the default browser. Never throws. */
@@ -33,6 +35,23 @@ function exitOnPortOwnershipError(err: unknown): never {
     process.exit(1);
   }
   throw err;
+}
+
+/** Say where the dashboard is once it answers, so what runs next (`pair`, a browser) finds it there. */
+async function reportDaemonStart(config: HundredfoldConfig): Promise<void> {
+  const { host } = config.gateway;
+  const port = config.gateway.port || 7777; // footgun: ok the same fallback runStart uses for a config.yaml with no port
+  const url = gatewayBaseUrl({ host, port });
+  if (!(await waitForDashboardReady(port, new URL(url).hostname.replace(/^\[|\]$/g, "")))) {
+    console.error(`Gateway started in background, but ${url} is not answering yet. Check \`hundredfold status\` and ${LOGS_DIR}.`);
+    process.exitCode = 1;
+    return;
+  }
+  console.log("Gateway started in background.");
+  console.log(`Dashboard: ${url}`);
+  if (shouldRequireGatewayAuth(config)) {
+    console.log(`A new browser asks for a one-time code. Get one with: ${pairCommandFor(resolveHundredfoldInstance())}`);
+  }
 }
 
 export async function runStart(opts: StartOptions): Promise<void> {
@@ -74,7 +93,7 @@ export async function runStart(opts: StartOptions): Promise<void> {
 
   if (opts.daemon) {
     startDaemon(config);
-    console.log("Gateway started in background.");
+    await reportDaemonStart(config);
   } else {
     const url = gatewayBaseUrl({ host: config.gateway.host, port: config.gateway.port });
     console.log(`Starting gateway on ${config.gateway.host}:${config.gateway.port}...`);
