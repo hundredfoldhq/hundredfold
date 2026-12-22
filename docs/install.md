@@ -14,8 +14,8 @@ Paste this into the agent you already use:
 Install Hundredfold on this computer and get it set up for me. Follow https://raw.githubusercontent.com/hundredfoldhq/hundredfold/main/INSTALL.md
 ```
 
-It checks the machine and installs Hundredfold. Before it starts it, your agent tells you that agents run with their permission
-prompts turned off, as your own account, and waits for your yes. It finishes by giving you a link and a one-time code that lasts
+Your agent checks the machine and installs Hundredfold. Before starting it, your agent tells you that agents run with their
+permission prompts turned off, as your own account, and waits for your yes. At the end you get a link and a one-time code that lasts
 five minutes.
 
 ## Install it yourself
