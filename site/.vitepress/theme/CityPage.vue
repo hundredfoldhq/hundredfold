@@ -1,16 +1,28 @@
 <script setup lang="ts">
 import { withBase } from 'vitepress'
+import { onBeforeUnmount, onMounted, ref } from 'vue'
 import CityClip from './CityClip.vue'
 import CityFloor from './CityFloor.vue'
+import CitySky from './CitySky.vue'
 import CityStart from './CityStart.vue'
 import { board, calendar, decide, directory, engines, night, phones, plaques, room, screenshot, team, workspace, type Box } from './city'
 
 const at = ([x, y, w, h]: Box) => ({ '--x': x, '--y': y, '--w': w, '--h': h })
+// Everything that moves can be paused, and the opening rests once it is scrolled away.
+const resting = ref(false)
+const opening = ref<HTMLElement>()
+const near = ref(true)
+let seen: IntersectionObserver | undefined
+onMounted(() => {
+  seen = new IntersectionObserver(([entry]) => (near.value = entry.isIntersecting))
+  if (opening.value) seen.observe(opening.value)
+})
+onBeforeUnmount(() => seen?.disconnect())
 const REPO = 'https://github.com/hundredfoldhq/hundredfold'
 </script>
 
 <template>
-  <div class="city">
+  <div class="city" :class="{ resting }">
     <header class="sky-nav">
       <a class="mark" :href="withBase('/')"><img :src="withBase('/logo.svg')" alt="" width="40" height="40" />Hundredfold</a>
       <nav aria-label="Main">
@@ -21,17 +33,22 @@ const REPO = 'https://github.com/hundredfoldhq/hundredfold'
     </header>
 
     <main>
-      <CityFloor id="hero" :height="1537" eager>
-        <div class="at hero-text" :style="at([330, 90, 780, 380])">
+      <section id="sky" ref="opening" class="floor opening" :class="{ near }" :style="{ '--floor': 900 }" aria-labelledby="hero-title">
+        <CitySky />
+        <div class="at hero-text" :style="at([240, 96, 960, 330])">
           <h1 id="hero-title">Run your AI agents as&nbsp;a&nbsp;company.</h1>
           <p>Named agents, one shared board, and work that carries on without you. Hundredfold runs the agent tools you already use.</p>
           <CityStart />
         </div>
-        <div class="at window clip-wide" :style="at([336, 696, 750, 469])"><CityClip /></div>
-        <p class="at sill" :style="at([0, 1039, 305, 164])">Talk on one&nbsp;side.</p>
-        <p class="at sill" :style="at([1115, 1039, 325, 164])">Your app changes on&nbsp;the&nbsp;other.</p>
-        <div class="at wall centred apps" :style="at([240, 1254, 960, 236])">
-          <h2 id="apps">Build your own apps, then talk to them.</h2>
+        <button type="button" class="motion-toggle" @click="resting = !resting">{{ resting ? 'Play the city' : 'Pause the city' }}</button>
+      </section>
+
+      <CityFloor id="hero" label="apps-title" :height="1001">
+        <div class="at window clip-wide" :style="at([294, 56, 834, 533])"><div class="glass"><CityClip /></div></div>
+        <p class="at sill" :style="at([0, 396, 264, 231])">Talk on one&nbsp;side.</p>
+        <p class="at sill" :style="at([1156, 396, 284, 231])">Your app changes on&nbsp;the&nbsp;other.</p>
+        <div class="at wall centred apps" :style="at([240, 690, 960, 280])">
+          <h2 id="apps-title">Build your own apps, then talk to them.</h2>
           <div class="clip-narrow"><CityClip part="chat" /><CityClip part="app" /></div>
           <p>Ask an agent for a small app and it opens inside your dashboard. You and your agents share the same live data, so when you ask for a change out loud, you see it happen. Apps and voice are off until you turn them on.</p>
           <p class="links"><a :href="withBase('/apps')">Custom apps</a><a :href="withBase('/voice')">Voice mode</a></p>
@@ -47,26 +64,26 @@ const REPO = 'https://github.com/hundredfoldhq/hundredfold'
       <CityFloor id="engines" :height="engines.height" :floor="engines">
         <template #wall><p>Claude and opencode can each use several accounts.</p></template>
         <ul class="plaques" aria-label="Engines">
-          <li v-for="[x, name] in plaques" :key="name" class="at" :style="at([x - 60, 954, 120, 30])">{{ name }}</li>
+          <li v-for="[x, name] in plaques" :key="name" class="at" :style="at([x - 60, 1036, 120, 30])">{{ name }}</li>
         </ul>
       </CityFloor>
 
       <CityFloor id="workspace" :height="workspace.height" :floor="workspace" />
 
-      <CityFloor id="reach" :height="1184">
-        <div class="at wall centred" :style="at([200, 106, 1040, 172])">
+      <CityFloor id="reach" :height="1194">
+        <div class="at wall centred" :style="at([200, 104, 1040, 216])">
           <h2 id="reach-title">Not tied to your desk.</h2>
           <p>Open the dashboard on your phone, or talk to your agents from Slack, Discord, Telegram or WhatsApp. Agents can also work on your other machines, over SSH.</p>
           <p class="links"><a :href="withBase('/connectors')">Connectors</a><a :href="withBase('/remote-execution')">Other machines</a><a :href="withBase('/desktop-and-mobile')">Desktop and phone apps</a></p>
         </div>
         <div class="phones">
           <a v-for="p in phones" :key="p.file" class="at window" :style="at(p.box)" :href="screenshot(p.file)" target="_blank" rel="noopener">
-            <img :src="screenshot(p.file)" :alt="`${p.alt} Opens the full picture.`" loading="lazy" decoding="async" width="780" height="1688" />
+            <span class="glass"><img :src="screenshot(p.file)" :alt="`${p.alt} Opens the full picture.`" loading="lazy" decoding="async" width="780" height="1688" /></span>
           </a>
         </div>
       </CityFloor>
 
-      <CityFloor id="night" :height="1024">
+      <CityFloor id="night" :height="974">
         <div class="at wall centred" :style="at([252, 67, 936, 158])">
           <h2 id="night-title">Some work shouldn’t wait for you to start it.</h2>
           <p>Leave the night shift running, and come back to finished work and a short list of questions.</p>
@@ -79,7 +96,7 @@ const REPO = 'https://github.com/hundredfoldhq/hundredfold'
         </div>
       </CityFloor>
 
-      <CityFloor id="lobby" :height="1024">
+      <CityFloor id="lobby" :height="1004">
         <div class="at directory" :style="at([330, 122, 780, 560])">
           <h2 id="lobby-title">What’s in the building</h2>
           <div class="directory-groups">

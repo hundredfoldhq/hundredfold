@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { withBase } from 'vitepress'
 import { onBeforeUnmount, onMounted, ref } from 'vue'
-import { lights, painting, screenshot, type Box, type Floor } from './city'
+import CityLife from './CityLife.vue'
+import { life, lights, painting, picture, screenshot, tubes, type Box, type Floor } from './city'
 
-const props = defineProps<{ id: string; height: number; floor?: Floor; eager?: boolean }>()
+const props = defineProps<{ id: string; height: number; floor?: Floor; label?: string }>()
 
 const at = ([x, y, w, h]: Box) => ({ '--x': x, '--y': y, '--w': w, '--h': h })
 // Only the floors on screen move.
@@ -21,20 +22,21 @@ const cropped = ({ crop, phone }: Floor['shot']) => ({ '--cx': crop[0], '--cy': 
 </script>
 
 <template>
-  <section :id="props.id" ref="root" class="floor" :class="[`floor-${props.id}`, { near }]" :style="{ '--floor': props.height }" :aria-labelledby="`${props.id}-title`">
+  <section :id="props.id" ref="root" class="floor" :class="[`floor-${props.id}`, { near }]" :style="{ '--floor': props.height }" :aria-labelledby="props.label ?? `${props.id}-title`">
     <picture class="painting">
       <source v-if="painting(props.id, 'phone')" media="(max-width: 1099px)" :srcset="painting(props.id, 'phone')" />
       <img
         :src="painting(props.id, 1440)"
         :srcset="`${painting(props.id, 1440)} 1440w, ${painting(props.id, 2160)} 2160w`"
         sizes="100vw"
-        :loading="props.eager ? 'eager' : 'lazy'"
-        :fetchpriority="props.eager ? 'high' : undefined"
+        loading="lazy"
         decoding="async"
         alt=""
       />
     </picture>
-    <span v-for="(l, i) in lights[props.id]" :key="i" class="at pulse" :class="l.glow ? 'glow' : 'tube'" :style="{ ...at(l.box), '--c': l.glow, '--t': `${l.seconds}s`, '--d': `${-1.7 * i}s` }" aria-hidden="true" />
+    <span v-for="(l, i) in lights[props.id]" :key="i" class="at glow" :style="{ ...at(l.box), '--c': l.glow, '--t': `${l.seconds}s`, '--d': `${-1.7 * i}s` }" aria-hidden="true" />
+    <span v-for="(box, i) in tubes[props.id]" :key="`t${i}`" class="at tube" :style="at(box)" aria-hidden="true"><i :style="{ backgroundImage: `url(${picture('parcel')})` }" /></span>
+    <CityLife v-if="life[props.id]" :walkers="life[props.id]" />
     <template v-if="props.floor">
       <div class="at wall" :style="at(props.floor.wall)">
         <h2 :id="`${props.id}-title`">{{ props.floor.title }}</h2>
@@ -43,7 +45,7 @@ const cropped = ({ crop, phone }: Floor['shot']) => ({ '--cx': crop[0], '--cy': 
         <p class="links"><a v-for="[text, page] in props.floor.links" :key="page" :href="withBase(page)">{{ text }}</a></p>
       </div>
       <a class="at window" :style="at(props.floor.shot.box)" :href="screenshot(props.floor.shot.file)" target="_blank" rel="noopener">
-        <img :src="screenshot(props.floor.shot.file)" :alt="`${props.floor.shot.alt} Opens the full picture.`" :style="cropped(props.floor.shot)" loading="lazy" decoding="async" width="2880" height="1800" />
+        <span class="glass"><img :src="screenshot(props.floor.shot.file)" :alt="`${props.floor.shot.alt} Opens the full picture.`" :style="cropped(props.floor.shot)" loading="lazy" decoding="async" width="2880" height="1800" /></span>
       </a>
     </template>
     <slot />
