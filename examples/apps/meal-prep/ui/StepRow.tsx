@@ -19,7 +19,7 @@ export type StepRowProps = {
 }
 
 /** How long a changed step stays marked, so a change made elsewhere (an agent, another screen) is seen. */
-const FRESH_MS = 6_000
+const FRESH_MS = 10_000
 
 /** On a card a plain badge takes the page's colour, which is what a row is filled with here: it keeps a fill of its own. */
 const CHIP = { background: 'var(--fill-secondary)' }
