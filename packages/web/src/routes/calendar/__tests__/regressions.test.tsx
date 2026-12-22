@@ -241,4 +241,10 @@ describe("a calendar kept in another zone than the reader's", () => {
   it("names the month of a deadline a fix would move to", () => {
     expect(fixLabel({ kind: "move_deadline", dueAt: "2026-04-02T00:00:00.000Z", dateOnly: true, state: "on_track", shortfallMin: 0 }, "UTC")).toBe("Move deadline to Thu 2 Apr")
   })
+
+  it("says which day a fix frees of a repeating block, and only the name of one that is removed", () => {
+    const freeing = { kind: "free_block" as const, busyId: "busy_1", title: "Lunch", state: "on_track" as const, shortfallMin: 0 }
+    expect(fixLabel({ ...freeing, date: "2026-04-02" }, "UTC")).toBe("Free “Lunch” on Thu 2 Apr only")
+    expect(fixLabel(freeing, "UTC")).toBe("Free “Lunch”")
+  })
 })

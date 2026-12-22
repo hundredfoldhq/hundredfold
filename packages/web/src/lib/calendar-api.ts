@@ -31,6 +31,8 @@ export interface RepeatWire {
   interval: number
   days?: (Weekday | number)[]
   until?: string
+  /** Days left out of it, one occurrence each. */
+  except?: string[]
 }
 
 /** What a busy row is: Unavailable (and, all day, Days off), a Block time, or a Fixed event. */
@@ -376,6 +378,8 @@ export interface FixWire {
   blockId?: string
   busyId?: string
   title?: string
+  /** Of a repeating busy block: the one day the fix frees. */
+  date?: string
   /** Where the fix leaves the deadline. */
   state: DeadlineStateWire
   shortfallMin: number

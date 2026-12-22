@@ -10,6 +10,8 @@ import { addDays, dayNumber, toMin, weekdayOf, Zone } from "../time.js"
 
 export interface BusyOccurrence extends Span {
   block: PlacerBusyBlock
+  /** Of a repeat: the day it starts, which is what `except` names to leave it out. */
+  date?: string
 }
 
 /** Monday-based week index, so "every other week" counts calendar weeks. */
@@ -49,11 +51,11 @@ function expandOne(block: PlacerBusyBlock, repeat: PlacerRepeat, zone: Zone, win
   const last = repeat.until && repeat.until < lastShown ? repeat.until : lastShown
   const found: BusyOccurrence[] = []
   for (let date = from > start.date ? from : start.date; date <= last; date = addDays(date, 1)) {
-    if (!matches(repeat, start.date, date)) continue
+    if (!matches(repeat, start.date, date) || repeat.except?.includes(date)) continue
     const opens = zone.at(date, start.minute)
     const closes = zone.at(addDays(date, spanDays), end.minute)
     // Both ends inside a skipped hour land on one instant; keep the block's length.
-    found.push({ block, start: opens, end: closes > opens ? closes : opens + length })
+    found.push({ block, date, start: opens, end: closes > opens ? closes : opens + length })
   }
   return found.filter((occurrence) => overlaps(occurrence, window))
 }

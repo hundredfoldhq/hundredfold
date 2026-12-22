@@ -200,8 +200,9 @@ function daysFit(freq: unknown, days: unknown): boolean {
 /** A stored repeat rule of a busy block. */
 export function isRepeatRule(value: unknown): boolean {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
-  const { freq, interval, days, until } = value as Record<string, unknown>;
-  return daysFit(freq, days) && isInterval(interval) && (until === undefined || isDate(until));
+  const { freq, interval, days, until, except } = value as Record<string, unknown>;
+  const excepted = except === undefined || (Array.isArray(except) && except.every(isDate));
+  return daysFit(freq, days) && isInterval(interval) && (until === undefined || isDate(until)) && excepted;
 }
 
 function json(text: string): unknown {

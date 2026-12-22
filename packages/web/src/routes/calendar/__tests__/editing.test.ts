@@ -80,6 +80,12 @@ describe("the busy block form", () => {
     seriesStart: "2026-03-02T15:00:00.000Z", seriesEnd: "2026-03-02T15:30:00.000Z",
   }
 
+  it("leaves the days left out of a repeat to the gateway", () => {
+    const freed: BusyWire = { ...stored, repeat: { ...stored.repeat!, except: ["2026-03-16"] } }
+    expect(busyInput(busyForm(freed, "2026-03-16", "UTC"), freed, "UTC")).toMatchObject({ repeat: stored.repeat })
+    expect(busyInput(busyForm(freed, "2026-03-16", "UTC"), freed, "UTC")).not.toHaveProperty("repeat.except")
+  })
+
   it("edits a repeating block at its series' times and keeps its rule", () => {
     const form = busyForm(stored, "", "UTC")
     expect(form).toMatchObject({ day: "2026-03-02", start: "15:00", end: "15:30", repeat: "weekly", before: "20", after: "default" })

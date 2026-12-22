@@ -51,11 +51,16 @@ function readRepeat(value: unknown): PlacerRepeat | null {
   if (value === null) return null;
   if (typeof value !== "object" || Array.isArray(value)) throw invalid("repeat must be an object or null");
   const rule = { interval: 1, ...(value as Body) };
-  onlyFields(rule, ["freq", "interval", "days", "until"]);
+  onlyFields(rule, ["freq", "interval", "days", "until", "except"]);
   if (!isRepeatRule(rule)) {
-    throw invalid("repeat needs freq (daily, weekly or monthly), with days that fit it, an interval of at least 1 and until as a date");
+    throw invalid("repeat needs freq (daily, weekly or monthly), with days that fit it, an interval of at least 1, until as a date and except as dates");
   }
   return rule as unknown as PlacerRepeat;
+}
+
+/** The days left out of a repeat stay left out unless the change names them: `except: []` brings them all back. */
+function keepExcepted(next: PlacerRepeat | null, was: PlacerRepeat | null): PlacerRepeat | null {
+  return next && next.except === undefined && was?.except ? { ...next, except: was.except } : next;
 }
 
 const readBuffer = (value: unknown, field: string): number | null =>
@@ -180,7 +185,7 @@ function applyBusy(body: Body, block: BusyBlock, zone: string, p: Placing, store
   const next: BusyBlock = { ...block, kind: readKind(body, stored), ...busyTimes(body, block, zone) };
   const title = placeWords(p, "title", body.title === undefined ? undefined : readTitle(body.title));
   if (title) next.title = title.value;
-  if (body.repeat !== undefined) next.repeat = readRepeat(body.repeat);
+  if (body.repeat !== undefined) next.repeat = keepExcepted(readRepeat(body.repeat), block.repeat);
   Object.assign(next, readBuffers(body));
   const note = placeWords(p, "note", readNote(body.note));
   if (note) Object.assign(next, { note: note.value, noted: true });

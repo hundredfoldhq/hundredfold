@@ -108,10 +108,13 @@ function storedForm(busy: BusyWire, zone: string): BusyForm {
 export const busyForm = (busy: BusyWire | undefined, day: string, zone: string, kind: EditorKind = "unavailable", prefill?: Prefill): BusyForm =>
   (busy ? storedForm(busy, zone) : blankForm(day, kind, prefill))
 
-/** The stored rule while the frequency stays as it was, so its days and interval are not lost. */
+/** The stored rule while the frequency stays as it was, so its days and interval are not lost. The days left out of it are not
+ *  sent: the gateway keeps its own, which may have grown since this was read. */
 function repeatOf(choice: RepeatChoice, was: RepeatWire | null | undefined): RepeatWire | null {
   if (choice === "none") return null
-  return was?.freq === choice ? was : { freq: choice, interval: 1 }
+  if (was?.freq !== choice) return { freq: choice, interval: 1 }
+  const { except: _except, ...rule } = was
+  return rule
 }
 
 const buffer = (value: string): number | null => (value === DEFAULT_BUFFER ? null : Number(value))
