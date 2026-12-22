@@ -13,6 +13,7 @@ import type {
 } from "@/routes/notes/types"
 import { createConfigApi } from "@/lib/api-config"
 import { createDictationApi } from "@/lib/api-dictation"
+import { createSkillsApi } from "./api-skills"
 import { createVoiceApi } from "@/lib/api-voice"
 import type { EngineLimitReadState, EngineLimitsResponse } from "@/lib/api-engine-limits"
 import type { SessionWaitsResponse } from "@/lib/session-waits"
@@ -833,11 +834,7 @@ export const api = {
       `/api/org/employees/${name}`,
       data,
     ),
-  getSkills: () => get<{ name: string; description?: string }[]>("/api/skills"),
-  getSkill: (name: string) =>
-    get<{ name: string; content: string }>(`/api/skills/${encodeURIComponent(name)}`),
-  updateSkill: (name: string, content: string) =>
-    put<{ status: string }>(`/api/skills/${encodeURIComponent(name)}`, { content }),
+  ...createSkillsApi({ get, post, put, del }),
   ...createConfigApi({ responseError }),
   getConnectors: () =>
     get<Array<{ name: string; instanceId: string; status: "running" | "stopped" | "error" | "qr_pending" }>>("/api/connectors"),
@@ -1082,6 +1079,8 @@ export const api = {
     ),
   /** Todos v2 slice 3: the shared label registry (existing labels only). */
   listLabels: () => get<{ labels: WorkItemLabelWire[] }>("/api/labels"),
+  /** Make a label (the operator or a manager). A name some label already has answers with that label, unchanged. */
+  createLabel: (label: { name: string; color: string | null }) => post<{ label: WorkItemLabelWire }>("/api/labels", label),
   /** Todos v2 slice 5: attachment rows (item-level and per-comment). Asks for
    *  every version: a same-name re-attach supersedes the earlier row, and the
    *  task page lists those under the current one (`supersededBy` names it). */
@@ -1115,9 +1114,9 @@ export const api = {
     if (!res.ok) throw await responseError(res)
     return res.json()
   },
-  /** Replace a Todo's label set (ids or names; nothing created implicitly). */
-  setWorkItemLabels: (id: string, labels: string[]) =>
-    put<{ labels: WorkItemLabelWire[] }>(`/api/work-items/${encodeURIComponent(id)}/labels`, { labels }),
+  /** Put labels on a Todo, or take them off, by id or name; the others stay (nothing created implicitly). */
+  changeWorkItemLabels: (id: string, change: { add: string[] } | { remove: string[] }) =>
+    put<{ labels: WorkItemLabelWire[] }>(`/api/work-items/${encodeURIComponent(id)}/labels`, change),
   /** Put a Todo on the operator's Home board, or take it off. */
   setWorkItemKept: (id: string, kept: boolean) =>
     put<{ kept: boolean }>(`/api/work-items/${encodeURIComponent(id)}/kept`, { kept }),

@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, Copy, Link as LinkIcon, MoreHorizontal, Repeat } from "@/components/ui/icon"
+import { ChevronLeft, ChevronRight, Copy, Link as LinkIcon, MoreHorizontal, Plus, Repeat } from "@/components/ui/icon"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -50,6 +50,7 @@ export function CrumbBar({
   title,
   onOpenAncestor,
   onCopyId,
+  onAddRelation,
   mobile,
   kept,
   onKeep,
@@ -65,6 +66,8 @@ export function CrumbBar({
   title: string
   onOpenAncestor: OpenTodoFromClick
   onCopyId: () => void
+  /** Present where this reader may link Todos: offered in the More menu. */
+  onAddRelation?: () => void
   mobile: boolean
   /** Whether this Todo is on the operator's Home board. */
   kept?: boolean
@@ -200,6 +203,16 @@ export function CrumbBar({
               <Copy size={13} aria-hidden />
               Copy ID
             </DropdownMenuItem>
+            {onAddRelation && (
+              <DropdownMenuItem
+                className="flex min-h-9 cursor-pointer items-center gap-2 rounded-[9px] px-2.5 text-[length:var(--text-footnote)] font-medium text-[var(--text-primary)] focus:bg-[var(--fill-secondary)]"
+                data-testid="task-add-relation"
+                onClick={onAddRelation}
+              >
+                <Plus size={13} aria-hidden />
+                Add relation
+              </DropdownMenuItem>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
       </div>

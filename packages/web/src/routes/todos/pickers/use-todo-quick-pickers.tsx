@@ -189,13 +189,13 @@ function usePickerContent({ detail, employees, close, children, transitionTo, co
     if (children.failed) {
       return (
         <PickerNote>
-          This Todo's sub-tasks could not be read, so its moves cannot be checked against the close
+          This Todo's sub-Todos could not be read, so its moves cannot be checked against the close
           gate. Close the picker to try again, or open the Todo full to move it.
         </PickerNote>
       )
     }
     // Rows wait for the counts rather than offering a Done that may not be legal.
-    if (children.pending) return <PickerNote>Checking sub-tasks…</PickerNote>
+    if (children.pending) return <PickerNote>Checking sub-Todos…</PickerNote>
     return (
       <StatusPickerContent {...shared} {...children.counts} commit={transitionTo} showCurrent={false} />
     )

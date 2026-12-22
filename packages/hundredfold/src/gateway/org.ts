@@ -5,7 +5,7 @@ import { resolveHundredfoldHome } from "../shared/paths.js";
 import type { Employee, HundredfoldConfig } from "../shared/types.js";
 import type { DepartmentScope } from "../work-items/department-scope.js";
 import { logger } from "../shared/logger.js";
-import { getModelRegistry, effortLevelsForModel, hasDynamicModelCatalog, removedEngineProblem } from "../shared/models.js";
+import { engineServesModel, getModelRegistry, effortLevelsForModel, hasDynamicModelCatalog, removedEngineProblem } from "../shared/models.js";
 import { effortLevelsPending } from "../shared/opencode-catalogue.js";
 import { validateEmployeeTargets } from "../shared/claude-profile.js";
 import { employeeFallbackUpdate, loadEmployeeFallback, storedFallbackProblems } from "../shared/employee-fallback.js";
@@ -270,7 +270,7 @@ export function validateEmployeeUpdate(
     }
     const modelId = body.model.trim();
     const entry = registry[resultingEngine];
-    if (entry && !entry.models.some((m) => m.id === modelId)) {
+    if (entry && !engineServesModel(resultingEngine, entry, modelId)) {
       if (hasDynamicModelCatalog(resultingEngine)) {
         // Discovered-only catalog; tolerate an id the snapshot hasn't caught yet.
         logger.warn(`${resultingEngine} model "${modelId}" not in discovered set yet — allowing`);

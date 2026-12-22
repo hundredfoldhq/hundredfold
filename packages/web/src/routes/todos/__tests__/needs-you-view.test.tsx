@@ -209,7 +209,7 @@ describe("NeedsYouView", () => {
       fireEvent.pointerDown(trigger, { button: 0, pointerType: "mouse" })
       fireEvent.click(trigger)
       // The menu offers Done live, naming what it also closes, once the sub-Todos are counted.
-      await waitFor(() => expect(screen.getByTestId("needs-unblock-done").textContent).toContain("also closes 1 open sub-task"))
+      await waitFor(() => expect(screen.getByTestId("needs-unblock-done").textContent).toContain("also closes 1 open sub-Todo"))
       fireEvent.click(screen.getByTestId("needs-unblock-done"))
     }
 

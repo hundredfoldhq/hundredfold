@@ -85,6 +85,7 @@
 //   FAKE_V2_AGENT             an agent GET /api/agent lists, as JSON ({name, permissions}); none by default
 // GET /test/log returns the requests the server saw ({at, method, path, body}),
 // GET /test/info how it was started (argv, the OPENCODE_CONFIG file's contents).
+import "./fake-opencode-lifetime.mjs";
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";

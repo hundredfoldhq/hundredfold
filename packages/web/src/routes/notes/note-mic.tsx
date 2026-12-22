@@ -123,7 +123,7 @@ export function NoteMic({ onTranscript }: { onTranscript: (text: string) => void
       </div>
       <DictationUnavailableModal
         open={stt.state === "unavailable"}
-        reason={stt.unavailableReason}
+        problem={stt.unavailable}
         onClose={stt.dismissUnavailable}
       />
     </>

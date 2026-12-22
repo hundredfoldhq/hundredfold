@@ -11,7 +11,53 @@ async function openTodoTab(page, name) {
   await page.waitForTimeout(500)
 }
 
+/** The Todo page with its Labels field on screen: a phone folds the properties away until they are asked for. */
+async function showLabelsField(page) {
+  const toggle = page.getByTestId('task-properties-toggle').locator('visible=true')
+  if (await toggle.count()) await toggle.first().click()
+  await page.getByTestId('rail-labels-add').locator('visible=true').first().scrollIntoViewIfNeeded()
+  await page.mouse.move(0, 0)
+  await page.waitForTimeout(300)
+}
+
 export const TODOS_SCREENS = [
+  {
+    // The Labels field of a Todo that has none.
+    name: 'todo-labels',
+    title: 'Todo page, Labels',
+    url: (f) => `/todos/${f.todos[0]}`,
+    ready: TODO_READY,
+    prepare: showLabelsField,
+  },
+  {
+    // Its picker, with a name typed that no label has (the "before" build has nowhere to type one).
+    name: 'todo-labels-picker',
+    title: 'Todo page, Labels picker',
+    url: (f) => `/todos/${f.todos[0]}`,
+    ready: TODO_READY,
+    prepare: async (page) => {
+      await showLabelsField(page)
+      await page.getByTestId('rail-labels-add').locator('visible=true').first().click()
+      const search = page.getByTestId('label-search')
+      await page.waitForTimeout(500)
+      if (await search.count()) await search.fill('Needs design')
+      await page.waitForTimeout(300)
+    },
+  },
+  {
+    // The due date's month, which keeps room for six weeks whatever the month has.
+    name: 'todo-due-picker',
+    title: 'Todo page, Due date picker',
+    url: (f) => `/todos/${f.todos[0]}`,
+    ready: TODO_READY,
+    prepare: async (page) => {
+      await showLabelsField(page)
+      await page.getByTestId('rail-due').locator('visible=true').first().click()
+      await page.getByTestId('due-picker').waitFor({ state: 'visible', timeout: 10_000 })
+      await page.mouse.move(0, 0)
+      await page.waitForTimeout(400)
+    },
+  },
   {
     // A Todo on the operator's personal board: its person is the board's owner, shown with no picker and no Remove.
     name: 'personal-todo-page',
@@ -99,10 +145,10 @@ export const TODOS_SCREENS = [
   },
   {
     name: 'todo-subtasks',
-    title: 'Todo page, Sub-tasks',
+    title: 'Todo page, Sub-Todos',
     url: (f) => `/todos/${f.todos[0]}`,
     ready: TODO_READY,
-    prepare: (page) => openTodoTab(page, 'Sub-tasks'),
+    prepare: (page) => openTodoTab(page, 'Sub-Todos'),
   },
   {
     // "View as board": the sub-board opens as a tab beside the Todo's own, in the Todo's run.
@@ -112,7 +158,7 @@ export const TODOS_SCREENS = [
     url: (f) => `/todos/${f.todos[0]}`,
     ready: TODO_READY,
     prepare: async (page) => {
-      await openTodoTab(page, 'Sub-tasks')
+      await openTodoTab(page, 'Sub-Todos')
       await page.getByTestId('subtasks-view-board').locator('visible=true').first().click()
       await page.waitForTimeout(1500)
     },

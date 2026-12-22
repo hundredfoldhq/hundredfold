@@ -211,6 +211,23 @@ describe("leaving a home where it is", () => {
     expect(outcome).toMatchObject({ kind: "kept", reason: expect.stringContaining("secrets/key (permission denied)") });
   });
 
+  it("does not start a snapshot that could fill the disk, and moves the home once there is room", async () => {
+    seedHome(legacyHome());
+    const GB = 1024 ** 3;
+    // Sparse, so it takes no room here; removed before the snapshot that is really written.
+    const large = path.join(legacyHome(), "attachments", "video.mp4");
+    fs.writeFileSync(large, "");
+    fs.truncateSync(large, 3 * GB);
+    const roomy = { ...deps, backup: undefined, freeBytes: () => 2 * GB };
+    const outcome = await renameHomeIfNeeded(legacyHome(), roomy);
+    expect(outcome).toMatchObject({ kind: "kept", home: legacyHome(), reason: expect.stringMatching(/may need up to 4\.0 GB free .* 2\.0 GB is free/) });
+    expect(fs.lstatSync(legacyHome()).isDirectory()).toBe(true);
+    expect(fs.existsSync(path.join(root, "Backups"))).toBe(false);
+
+    fs.rmSync(large);
+    expect(await renameHomeIfNeeded(legacyHome(), roomy)).toMatchObject({ kind: "moved", home: currentHome() });
+  });
+
   it("re-keys the conversations of a home that arrives at its new path already, such as a container's copied volume", async () => {
     // The old home's directory is gone (a volume copied to the new path), but the Claude profile still holds
     // what ran under the old path and under the old stage root.

@@ -122,21 +122,21 @@ function assertSubtreeFits(item: WorkItem, subtree: readonly TreeRow[], rootDepa
 function assertNoCycle(item: WorkItem, subtree: readonly TreeRow[], parent: WorkItem): void {
   if (!subtree.some((row) => row.id === parent.id)) return;
   throw new ReparentError(
-    parent.id === item.id ? `${item.id} cannot be its own parent` : `${item.id} cannot become a sub-task of ${parent.id}, which is already beneath it`,
+    parent.id === item.id ? `${item.id} cannot be its own parent` : `${item.id} cannot become a sub-Todo of ${parent.id}, which is already beneath it`,
     'invalid',
   );
 }
 
 function assertParentOpen(parent: WorkItem): void {
   if (isClosed(parent.status)) {
-    throw new ReparentError(`parent Todo ${parent.id} is ${parent.status} — sub-tasks cannot be added under a closed Todo`, 'invalid');
+    throw new ReparentError(`parent Todo ${parent.id} is ${parent.status} — sub-Todos cannot be added under a closed Todo`, 'invalid');
   }
 }
 
 function assertDepthFits(item: WorkItem, subtree: readonly TreeRow[], parent: WorkItem | undefined, shift: number): void {
   const deepest = Math.max(...subtree.map((row) => row.depth)) + shift;
   if (deepest > MAX_SUBTASK_DEPTH) {
-    throw new ReparentError(`moving ${item.id} under ${parent?.id} would put a sub-task at depth ${deepest} — the sub-task tree is capped at depth ${MAX_SUBTASK_DEPTH}`, 'invalid');
+    throw new ReparentError(`moving ${item.id} under ${parent?.id} would put a sub-Todo at depth ${deepest} — the sub-Todo tree is capped at depth ${MAX_SUBTASK_DEPTH}`, 'invalid');
   }
 }
 
@@ -151,7 +151,7 @@ function ownSprintToDrop(db: ReturnType<typeof initDb>, item: WorkItem, parent: 
   if (!own) return false;
   const target = getWorkItemSprint(parent.id);
   if (target?.id === own.sprint_id && target.status !== 'closed') return true;
-  throw new ReparentError(`${item.id} is in a sprint, and sub-tasks follow their top-level Todo; take it out of its sprint first`, 'invalid');
+  throw new ReparentError(`${item.id} is in a sprint, and sub-Todos follow their top-level Todo; take it out of its sprint first`, 'invalid');
 }
 
 function assertReviewReachesOwner(item: WorkItem, parent: WorkItem): void {
@@ -168,7 +168,7 @@ function assertReviewReachesOwner(item: WorkItem, parent: WorkItem): void {
 
 function assertMayLeaveSprint(item: WorkItem, subtree: readonly TreeRow[], from: SprintRef | null): void {
   if (from?.status === 'closed' && subtree.some((row) => isClosed(row.status))) {
-    throw new ReparentError(`${item.id} or a sub-task of it is finished in closed sprint "${from.name}", which keeps it as its record`, 'invalid');
+    throw new ReparentError(`${item.id} or a sub-Todo of it is finished in closed sprint "${from.name}", which keeps it as its record`, 'invalid');
   }
 }
 

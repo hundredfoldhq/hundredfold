@@ -132,7 +132,6 @@ import {
 import {
   CONFIG_PATH,
   ORG_DIR,
-  LOGS_DIR,
   FILES_DIR,
   resolveHomeIdentity,
 } from "../shared/paths.js";
@@ -162,6 +161,7 @@ import { handleFallbackChainsApi } from "./fallback-chains-api.js";
 import { handleUsageAnalyticsApi } from "./usage-analytics-api.js";
 import { unchangedDuplicates } from "../shared/fallback-chain-load.js";
 import { handleSkillsApi } from "./skills-api.js";
+import { handleLogsApi } from "./logs-api.js";
 import { handleSearchApi, type NeedsAttentionTarget } from "./search-api.js";
 import { operatorOnlyControlPlaneRoute } from "./control-plane-routes.js";
 import { handleTodoDoneArchiveApi } from "./todo-done-archive-api.js";
@@ -5381,23 +5381,7 @@ export async function handleApiRequest(
       return json(res, { status: "ok" });
     }
 
-    // GET /api/logs
-    if (method === "GET" && pathname === "/api/logs") {
-      const logFile = path.join(LOGS_DIR, "gateway.log");
-      if (!fs.existsSync(logFile)) return json(res, { lines: [] });
-      const n = parseInt(url.searchParams.get("n") || "100", 10);
-      // Read only the last 64KB to avoid loading the entire file into memory
-      const MAX_BYTES = 64 * 1024;
-      const stat = fs.statSync(logFile);
-      const readSize = Math.min(stat.size, MAX_BYTES);
-      const fd = fs.openSync(logFile, "r");
-      const buf = Buffer.alloc(readSize);
-      fs.readSync(fd, buf, 0, readSize, stat.size - readSize);
-      fs.closeSync(fd);
-      const allLines = redactText(buf.toString("utf-8")).split("\n").filter(Boolean);
-      const lines = allLines.slice(-n);
-      return json(res, { lines });
-    }
+    if (await handleLogsApi(req, res, { method, pathname, url })) return;
 
     // POST /api/connectors/reload — stop all instance connectors and restart from config
     if (method === "POST" && pathname === "/api/connectors/reload") {

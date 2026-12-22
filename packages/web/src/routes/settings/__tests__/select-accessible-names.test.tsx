@@ -26,7 +26,6 @@ vi.mock('@/routes/settings-provider', () => ({
     setAccentColor: vi.fn(),
     setCompanyName: vi.fn(),
     setPortalName: vi.fn(),
-    setPortalSubtitle: vi.fn(),
     setOperatorName: vi.fn(),
     setPortalEmoji: vi.fn(),
     setLanguage: vi.fn(),

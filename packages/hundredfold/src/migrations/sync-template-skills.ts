@@ -72,7 +72,7 @@ export function syncTemplateSkills(options: {
     templateSkillsRoot: path.join(options.templateDir, "skills"),
     inputs: deriveTemplateMaterializationInputs(readInstanceConfig(home)),
   }
-  const shipped = listDirectories(context.templateSkillsRoot)
+  const shipped = shippedSkillNames(options.templateDir)
 
   const plan: SyncPlan = { writes: [], deletions: [], retiredDirs: [], added: [], updated: [], removed: [] }
   for (const name of shipped) planShippedSkill(plan, context, name)
@@ -90,6 +90,11 @@ export function syncTemplateSkills(options: {
   if (stamp) writePlannedFile(stamp, backup)
 
   return { added: plan.added, updated: plan.updated, removed: plan.removed, backupDir: backup.directory() }
+}
+
+/** The skills every start brings back to the template's bytes, which is what makes one "shipped". */
+export function shippedSkillNames(templateDir: string): string[] {
+  return listDirectories(path.join(templateDir, "skills"))
 }
 
 function planShippedSkill(plan: SyncPlan, context: PlanContext, name: string): void {

@@ -230,11 +230,6 @@ describe("member request source", () => {
     expect(request).not.toHaveBeenCalled()
   })
 
-  it("turns the labels PUT into a member PATCH", async () => {
-    await source("/api/work-items/A-1/labels", { method: "PUT", ...json, body: JSON.stringify({ labels: ["l1"] }) })
-    expect(calls()).toEqual([{ path: "/api/member/todos/A-1", method: "PATCH", body: { labels: ["l1"] } }])
-  })
-
   it("passes the version-fenced edit through unchanged", async () => {
     const body = { title: "t", expectedVersion: 4, idempotencyKey: "k" }
     await source("/api/work-items/A-1", { method: "PATCH", ...json, body: JSON.stringify(body) })
@@ -257,6 +252,8 @@ describe("member request source", () => {
     const operatorOnly: [string, string][] = [
       ["GET", "/api/work-items/A-1/assign"],
       ["PUT", "/api/work-items/A-1/dispatch"],
+      ["PUT", "/api/work-items/A-1/labels"],
+      ["POST", "/api/labels"],
       ["POST", "/api/work-items/A-1/archive"],
       ["DELETE", "/api/work-items/A-1/attachments/att_1"],
       ["DELETE", "/api/work-items/A-1"],

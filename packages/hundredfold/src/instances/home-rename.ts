@@ -35,6 +35,8 @@ export interface HomeRenameDeps {
   gatewayRunning?: (home: string) => boolean;
   /** Snapshot `home` before it moves; rejects if it could not. Defaults to the backup run's snapshot. */
   backup?: (name: string, home: string) => Promise<string | undefined>;
+  /** Bytes free on the disk that holds a directory, checked before the default snapshot. */
+  freeBytes?: (directory: string) => number | undefined;
   claudeConfigDirs?: (home: string) => string[];
   isMountPoint?: (directory: string) => boolean;
   registry?: DirectoryOptions;
@@ -122,11 +124,14 @@ function defaultGatewayRunning(home: string, names: Names): boolean {
   });
 }
 
-async function defaultBackup(name: string, home: string, { homeDir, now, log }: MoveContext): Promise<string | undefined> {
+async function defaultBackup(name: string, home: string, { deps, homeDir, now, log }: MoveContext): Promise<string | undefined> {
   const { createSnapshot } = await import("../backup/snapshot.js");
   const { resolveArchiveCodec } = await import("../backup/codec.js");
   const { backupRootFor } = await import("./backup-rename.js");
-  const report = await createSnapshot({ name, home }, backupRootFor(homeDir), now, resolveArchiveCodec());
+  const { assertRoomForSnapshot } = await import("../backup/room.js");
+  const root = backupRootFor(homeDir);
+  assertRoomForSnapshot(home, root, deps.freeBytes);
+  const report = await createSnapshot({ name, home }, root, now, resolveArchiveCodec());
   if (report.status === "failed") throw new Error(report.error ?? "the snapshot failed");
   // The move renames the folder, so what the snapshot lacks goes with it all the same.
   const { gapLines } = await import("../backup/gap-text.js");

@@ -82,18 +82,33 @@ export function pricedModels(): string[] {
   return Object.keys(MODEL_PRICES).filter((model) => !MODEL_ALIASES[model]);
 }
 
-export function normalizeModelId(model: string): string {
+/** A model id without its provider prefix, context-window suffix or date. An alias stays an alias. */
+export function bareModelId(model: string): string {
   const unprefixed = model.trim().toLowerCase().replace(/^(?:anthropic|openai|openai-codex):/, "");
-  const undated = unprefixed
+  return unprefixed
     .replace(/\[1m\]$/, "")
     .replace(/-\d{8}$/, "")
     .replace(/-\d{4}-\d{2}-\d{2}$/, "");
-  return MODEL_ALIASES[undated] ?? undated;
+}
+
+/** The concrete model the prices above took an alias to run, or undefined for anything else. */
+export function pricedAliasTarget(alias: string): string | undefined {
+  return MODEL_ALIASES[alias];
+}
+
+export function normalizeModelId(model: string): string {
+  const bare = bareModelId(model);
+  return MODEL_ALIASES[bare] ?? bare;
 }
 
 /** A concrete Claude model id the gateway prices, so knows to be real, whether or not the CLI offers it in its picker. */
 export function isKnownClaudeModelId(model: string): boolean {
   return model.startsWith("claude-") && priceFor(model) !== undefined;
+}
+
+/** A Claude id the price table lists exactly: no date or other suffix read off it, which would pass an id nothing has ever run. */
+export function isPricedClaudeModelId(model: string): boolean {
+  return model.startsWith("claude-") && Object.hasOwn(MODEL_PRICES, model);
 }
 
 export function priceFor(model: string | undefined): ModelPrice | undefined {

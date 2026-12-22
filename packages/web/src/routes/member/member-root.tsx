@@ -6,6 +6,7 @@ import { Notices } from "@/components/ui/notices"
 import { CascadeCloseHost } from "@/routes/todos/cascade-close-host"
 import { PrivateBoardMoveHost } from "@/routes/todos/private-board-move-host"
 import { RouteLoading } from "@/components/route-loading"
+import { AgentEmojiProvider } from "@/components/ui/agent-emoji"
 import { MemberRoutes } from "./member-routes"
 
 /** A board member's app. Only what the shared board and Todo surfaces need to run: settings (their
@@ -14,19 +15,21 @@ import { MemberRoutes } from "./member-routes"
 export default function MemberRoot() {
   return (
     <SettingsProvider>
-      <GatewayProvider>
-        <TodoMentionPrefixes>
-          <Suspense fallback={<RouteLoading />}>
-            <MemberRoutes />
-          </Suspense>
-        </TodoMentionPrefixes>
-        <DocumentTitle />
-        <QueryInvalidationBridge />
-        <PhoneNoticesBridge />
-        <Notices />
-        <CascadeCloseHost />
-        <PrivateBoardMoveHost />
-      </GatewayProvider>
+      <AgentEmojiProvider>
+        <GatewayProvider>
+          <TodoMentionPrefixes>
+            <Suspense fallback={<RouteLoading />}>
+              <MemberRoutes />
+            </Suspense>
+          </TodoMentionPrefixes>
+          <DocumentTitle />
+          <QueryInvalidationBridge />
+          <PhoneNoticesBridge />
+          <Notices />
+          <CascadeCloseHost />
+          <PrivateBoardMoveHost />
+        </GatewayProvider>
+      </AgentEmojiProvider>
     </SettingsProvider>
   )
 }

@@ -1,6 +1,7 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { getWorkItem } from "../work-items/store.js";
 import { isPlaced } from "./apply.js";
+import { SETS_TIME } from "./change-log.js";
 import type { ChangeSet } from "./changes.js";
 import { LIGHTENED } from "./actions.js";
 import { deleteBlock, listBlocks, readBlock, type WorkBlock } from "./placement-store.js";
@@ -69,10 +70,6 @@ function plain(reason: string, block: PlacerBlock, snapshot: PlacerSnapshot): st
 /** A block the placer may move again: repair put it there, or a run did, and it has not started. */
 const movable = (block: WorkBlock, now: number): boolean =>
   !block.pinned && block.doneMin === 0 && (block.source === "placer" || block.source === "run") && Date.parse(block.start) >= now;
-
-/** A change that says when a block is: it was added, or its start or end changed. */
-const SETS_TIME = `after IS NOT NULL AND (before IS NULL OR json_extract(before, '$.start') <> json_extract(after, '$.start')
-  OR json_extract(before, '$.end') <> json_extract(after, '$.end'))`;
 
 const TIMED_BY_SQL = `SELECT source, json_extract(after, '$.reason') AS reason FROM calendar_changes
   WHERE entity = 'block' AND entity_id = ? AND ${SETS_TIME} ORDER BY rowid DESC LIMIT 1`;

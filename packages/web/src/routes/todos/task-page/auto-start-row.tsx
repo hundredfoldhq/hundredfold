@@ -32,7 +32,7 @@ export function AutoStartRow({ detail }: { detail: WorkItemDetailWire }) {
       try {
         await setTodoAutoStart(id, next)
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Could not update auto-start")
+        setError(err instanceof Error ? err.message : "Could not update auto-dispatch")
       } finally {
         inFlight.current -= 1
         if (inFlight.current === 0) {
@@ -53,12 +53,12 @@ export function AutoStartRow({ detail }: { detail: WorkItemDetailWire }) {
   return (
     <div data-testid="rail-auto-start" className="-mx-2.5 flex items-center gap-[9px] rounded-[9px] px-2.5 py-1 text-[13.5px]">
       <span className="min-w-0 flex-1">
-        <span className="block font-medium text-[var(--text-primary)]">Auto-start</span>
+        <span className="block font-medium text-[var(--text-primary)]">Auto-dispatch</span>
         <span className="block text-[11.5px] text-[var(--text-tertiary)]">
           {error ?? (shown ? "The board walk may start this Todo" : "The board walk never starts this Todo")}
         </span>
       </span>
-      <ToggleSwitch checked={shown} onChange={toggle} ariaLabel="Auto-start this Todo" />
+      <ToggleSwitch checked={shown} onChange={toggle} ariaLabel="Auto-dispatch this Todo" />
     </div>
   )
 }

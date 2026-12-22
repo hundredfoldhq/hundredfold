@@ -78,20 +78,20 @@ describe("the Parent row", () => {
     renderRow(detailOf("AAA-2", "AAA-1"))
     fireEvent.click(screen.getByTestId("rail-parent"))
     const below = await screen.findByTestId("parent-result-AAA-3")
-    expect(below.textContent).toContain("sub-task")
+    expect(below.textContent).toContain("sub-Todo")
     expect(screen.queryByTestId("parent-result-AAA-2")).toBeNull()
     expect(screen.getByTestId("parent-result-AAA-1").getAttribute("aria-disabled")).toBe("true")
-    expect(screen.getByText("Its sub-tasks move with it.")).toBeTruthy()
+    expect(screen.getByText("Its sub-Todos move with it.")).toBeTruthy()
   })
 
   it("shows a refused loop in the gateway's words, not a raw API error", async () => {
     api.getWorkItemTree.mockResolvedValue({ tree: { root: node("AAA-1", "Plan", [node("AAA-2", "Child", [node("AAA-3", "Grandchild", [], "AAA-2")], "AAA-1")]) } })
-    api.reparentWorkItem.mockRejectedValue(new ApiError(400, "AAA-2 cannot become a sub-task of AAA-3, which is already beneath it"))
+    api.reparentWorkItem.mockRejectedValue(new ApiError(400, "AAA-2 cannot become a sub-Todo of AAA-3, which is already beneath it"))
     renderRow(detailOf("AAA-2", "AAA-1"))
     fireEvent.click(screen.getByTestId("rail-parent"))
     fireEvent.click(await screen.findByTestId("parent-result-AAA-3"))
     const alert = await screen.findByTestId("rail-parent-error")
-    expect(alert.textContent).toBe("AAA-2 cannot become a sub-task of AAA-3, which is already beneath it")
+    expect(alert.textContent).toBe("AAA-2 cannot become a sub-Todo of AAA-3, which is already beneath it")
     expect(alert.textContent).not.toMatch(/API error|400/)
     // The picker stays open so another parent can be tried.
     expect(screen.getByTestId("parent-picker")).toBeTruthy()
@@ -215,14 +215,14 @@ describe("history lines for a move", () => {
   })
 
   it("reads a move under a parent, a detach, and the sub-tasks that came along", () => {
-    expect(whisperOf(event({ reparented: { from: null, to: "AAA-1", rootFrom: "AAA-2", rootTo: "AAA-1", depth: 1 } })).text).toBe("made it a sub-task of AAA-1")
+    expect(whisperOf(event({ reparented: { from: null, to: "AAA-1", rootFrom: "AAA-2", rootTo: "AAA-1", depth: 1 } })).text).toBe("made it a sub-Todo of AAA-1")
     expect(whisperOf(event({ reparented: { from: "AAA-1", to: null, rootFrom: "AAA-1", rootTo: "AAA-2", depth: 0 } })).text).toBe("moved it to top level, out of AAA-1")
     expect(whisperOf(event({ reparented: { with: "AAA-2", rootFrom: "AAA-1", rootTo: "AAA-2" } })).text).toBe("moved along with AAA-2")
   })
 
   it("reads a sub-task arriving at or leaving a parent", () => {
-    expect(whisperOf(event({ childReparented: { child: "AAA-2", from: null, to: "AAA-1" } })).text).toBe("moved sub-task AAA-2 under AAA-1")
-    expect(whisperOf(event({ childReparented: { child: "AAA-2", from: "AAA-1", to: null } })).text).toBe("moved sub-task AAA-2 to top level")
+    expect(whisperOf(event({ childReparented: { child: "AAA-2", from: null, to: "AAA-1" } })).text).toBe("moved sub-Todo AAA-2 under AAA-1")
+    expect(whisperOf(event({ childReparented: { child: "AAA-2", from: "AAA-1", to: null } })).text).toBe("moved sub-Todo AAA-2 to top level")
   })
 
   it("keeps a move in the history as a line of its own", () => {

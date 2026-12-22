@@ -138,6 +138,11 @@ describe("resolveSessionFallbackTarget: Claude accounts", () => {
     });
   });
 
+  it("a map entry naming another engine's model is not shown on an account", () => {
+    const config = cfg({ claude: { fallback: ["claude:friend"], accounts, fallbackModelMap: { opus: "gpt-mapped" } } });
+    expect(resolveSessionFallbackTarget(config, registry, makeSession({ model: "opus" }))?.label).toBe("claude:friend · opus");
+  });
+
   it("with no map hit the pin travels as it is; with no pin the label is the account alone", () => {
     const config = cfg({ claude: { fallback: ["claude:friend"], accounts } });
     expect(resolveSessionFallbackTarget(config, registry, makeSession({ model: "opus" }))?.label).toBe("claude:friend · opus");
@@ -160,6 +165,24 @@ describe("resolveSessionFallbackTarget: Claude accounts", () => {
       },
     });
     expect(resolveSessionFallbackTarget(config, registry, onFriend)).toMatchObject({ engine: "codex" });
+  });
+
+  it.each([
+    { on: "another account", engine: "claude", override: { substituteAccount: `claude:${friendKey}`, originalAccount: "claude" } as Record<string, string>, fallback: ["claude:friend", "claude:other"] },
+    { on: "another engine", engine: "codex", override: {}, fallback: ["codex", "claude:other"] },
+  ])("a session standing on $on is shown its own model, through its own account's map, on the next account", ({ engine, override, fallback }) => {
+    const other = path.join(os.tmpdir(), "session-fallback-other");
+    const config = cfg({ claude: { fallback, accounts: { ...accounts, other: { configDir: other, fallback: [] } }, fallbackModelMap: { opus: "sonnet" } } });
+    const standing = makeSession({
+      engine, model: null,
+      transportMeta: {
+        engineOverride: { ...override, originalEngine: "claude", originalModel: "opus", until: "2999-01-01T00:00:00Z" },
+        fallbackRun: { source: "engine", position: 1, tried: ["claude||opus"], startedAt: "2026-10-19T10:00:00.000Z" },
+      },
+    });
+    expect(resolveSessionFallbackTarget(config, registry, standing)).toEqual({
+      engine: "claude", account: `claude:${claudeProfileFromDir(other).key}`, model: "sonnet", label: "claude:other · sonnet",
+    });
   });
 
   it("an account chain may end on an engine, which is then an engine target", () => {

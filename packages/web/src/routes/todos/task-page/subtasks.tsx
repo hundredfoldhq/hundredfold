@@ -122,7 +122,7 @@ export function SubTasksSection({
             aria-hidden
             className={`flex-none text-[var(--text-quaternary)] transition-transform duration-150 ${expanded ? "" : "-rotate-90"}`}
           />
-          Sub-tasks
+          Sub-Todos
           <span
             data-testid="subtasks-count"
             className="font-normal tabular-nums tracking-[.02em] text-[var(--text-tertiary)]"
@@ -143,7 +143,7 @@ export function SubTasksSection({
             variant="ghost"
             size="sm"
             data-testid="subtasks-view-board"
-            aria-label="View sub-tasks as a board"
+            aria-label="View sub-Todos as a board"
             onClick={onViewBoard}
             {...SUB_BOARD_PRELOAD}
             className="ml-auto h-8 flex-none gap-1.5 rounded-full px-3 text-[12px] font-medium text-[var(--text-tertiary)]"
@@ -156,7 +156,7 @@ export function SubTasksSection({
           <Button
             variant="ghost"
             size="icon-sm"
-            aria-label="Add sub-task"
+            aria-label="Add sub-Todo"
             data-testid="subtask-add"
             onClick={() => {
               setExpanded(true)
@@ -237,8 +237,8 @@ export function SubTasksSection({
                     create()
                     closeField()
                   }}
-                  placeholder="Sub-task title"
-                  aria-label="New sub-task title"
+                  placeholder="Sub-Todo title"
+                  aria-label="New sub-Todo title"
                   data-testid="subtask-add-input"
                   className="min-w-0 flex-1 bg-transparent text-[14px] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-quaternary)]"
                 />
@@ -247,7 +247,7 @@ export function SubTasksSection({
           </div>
           {atCap && (
             <p className="py-1 text-[12px] text-[var(--text-quaternary)]" data-testid="subtask-depth-cap">
-              Deepest level — sub-tasks nest three levels.
+              Deepest level — sub-Todos nest three levels.
             </p>
           )}
         </>
