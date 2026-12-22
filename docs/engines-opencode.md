@@ -173,8 +173,9 @@ The run is stopped with the gateway. It takes minutes on a slow or busy host.
 
 A run that does not finish (no network, say) is not tried again for 10 minutes,
 and turns then start as they would without it. OpenCode 2 has no such install.
-A project's own `.opencode` folder and a remote host's opencode are not
-installed ahead: the first turn there still waits, without saying why.
+Not installed ahead, so the first turn there still waits without saying why: a
+project's own `.opencode` folder, a remote host's opencode, and held and
+department-scoped sessions, which have config folders of their own.
 
 ### Usage limits
 

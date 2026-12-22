@@ -183,13 +183,13 @@ export class OpencodeEngine implements BoundaryInterruptibleEngine, SteerableEng
    * Stop the session's turn between two tool calls, never inside one (see
    * interruptAtToolBoundary). Only a server-mode turn can: a `run`-mode
    * process has no events to say what it is executing, and killing it cuts
-   * whatever it is doing. A turn still waiting for its server has no call
-   * executing, so it is stopped as `kill` stops it.
+   * whatever it is doing. A turn still waiting to start, or for its server, has
+   * no call executing, so it is stopped as `kill` stops it.
    */
   async interruptAtToolBoundary(sessionId: string, reason: string, opts: { waitMs: number; beforeAbort?: () => boolean }): Promise<ToolBoundaryOutcome> {
     const slot = this.serverTurns.get(sessionId);
-    if (!slot) return "unsupported";
-    if (!slot.turn) {
+    if (!slot && !this.stagingWaits.get(sessionId)?.cuttable) return "unsupported";
+    if (!slot?.turn) {
       if (opts.beforeAbort && !opts.beforeAbort()) return "over";
       this.kill(sessionId, reason);
       return "interrupted";
@@ -371,7 +371,8 @@ export class OpencodeEngine implements BoundaryInterruptibleEngine, SteerableEng
    * or department-scoped server has config folders of its own.
    */
   private async awaitSupport(opts: EngineRunOpts, trackingId: string, onStream: ((delta: StreamDelta) => void) | null): Promise<EngineResult | undefined> {
-    const waiting: StagingWait = { abort: new AbortController() };
+    const cuttable = Boolean(opts.sessionId) && this.servers !== undefined && this.readMode() === "server";
+    const waiting: StagingWait = { abort: new AbortController(), cuttable };
     this.stagingWaits.set(trackingId, waiting);
     try {
       await this.support!.wait(opts.bin, { signal: waiting.abort.signal, onWaiting: () => onStream?.({ type: "status", content: SUPPORT_INSTALL_NOTICE }) });
@@ -384,7 +385,7 @@ export class OpencodeEngine implements BoundaryInterruptibleEngine, SteerableEng
   }
 
   private waitsForSupport(opts: EngineRunOpts): boolean {
-    return !isRemoteTarget(opts) && !opts.held && !scopedOpencodeSpecFor(opts.sessionId) && (this.support?.pending() ?? false);
+    return !isRemoteTarget(opts) && !opts.held && !scopedOpencodeSpecFor(opts.sessionId) && (this.support?.pending(opts.bin) ?? false);
   }
 
   /** A turn on a model a 1.x binary would leave out: asks the host's binary first, and fails the turn with the reason when it is 1.x. */
@@ -817,6 +818,8 @@ export class OpencodeEngine implements BoundaryInterruptibleEngine, SteerableEng
 interface StagingWait {
   interrupted?: string;
   abort: AbortController;
+  /** A server-mode turn waiting to start: a new message may cut it, as it may one waiting for its server. */
+  cuttable?: boolean;
 }
 
 /** A server-mode turn from its start: the interrupt that arrived before it had

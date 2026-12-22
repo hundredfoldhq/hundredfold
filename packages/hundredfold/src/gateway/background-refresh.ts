@@ -45,8 +45,8 @@ export { ENGINE_HEALTH_REFRESH_INTERVAL_MS };
 
 export interface BackgroundRefreshes {
   /** Re-discover models now. The config-reload path asks for this directly,
-   *  because engine bins and auth may have changed under it. */
-  refreshModels: () => void;
+   *  because engine bins and auth may have changed under it. `opencodeAfter` is what opencode's own discovery waits for. */
+  refreshModels: (opencodeAfter?: Promise<void>) => void;
   stop: () => void;
 }
 
@@ -76,13 +76,12 @@ export async function confirmClaudeLogin(config: HundredfoldConfig): Promise<voi
 
 /** Re-discover every engine's models, announce it, then warn about fallback links the new catalogs leave unserved. Never rejects. */
 async function discoverAllModels(config: HundredfoldConfig, emit: GatewayEmit, opencodeAfter?: Promise<void>): Promise<void> {
-  const opencode = () => refreshOpencodeModels(config, { secondLook: true, env: opencodeDiscoveryEnv(config) });
   await Promise.all([
     refreshClaudeModels(config).then(() => confirmClaudeLogin(config)),
     refreshCodexModels(config),
     refreshAntigravityModels(config),
     refreshPiModels(config),
-    opencodeAfter ? opencodeAfter.then(opencode) : opencode(),
+    refreshOpencodeModels(config, { secondLook: true, env: opencodeDiscoveryEnv(config), ...(opencodeAfter ? { after: opencodeAfter } : {}) }),
     refreshGrokModels(config),
     refreshMusecodeModels(config),
     refreshHermesModels(config),
@@ -127,5 +126,5 @@ export function startBackgroundRefreshes(getConfig: () => HundredfoldConfig, emi
   ];
   for (const timer of timers) timer.unref?.();
 
-  return { refreshModels: () => refreshModels(), stop: () => { for (const timer of timers) clearInterval(timer); stopLateDetails(); } };
+  return { refreshModels, stop: () => { for (const timer of timers) clearInterval(timer); stopLateDetails(); } };
 }

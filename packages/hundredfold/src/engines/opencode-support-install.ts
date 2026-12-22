@@ -18,7 +18,7 @@ import os from "node:os";
 import path from "node:path";
 import { logger } from "../shared/logger.js";
 import { engineAvailable } from "../shared/models.js";
-import { localOpencodeVersion } from "../shared/opencode-bin-version.js";
+import { knownOpencodeVersion, localOpencodeVersion } from "../shared/opencode-bin-version.js";
 import { HUNDREDFOLD_HOME } from "../shared/paths.js";
 import { resolveBin } from "../shared/resolve-bin.js";
 import type { HundredfoldConfig } from "../shared/types.js";
@@ -86,11 +86,21 @@ function needsInstall(dir: string): boolean {
   return [SUPPORT_PACKAGE, ...dependencyNames(readRecord(path.join(dir, "package.json")))].some((name) => !locked.has(name));
 }
 
-/** Whether an opencode process holds its install lock for one of these folders (1.19.6, `npm.ts` and `util/effect-flock.ts`). */
-function lockHeld(env: NodeJS.ProcessEnv): boolean {
+/**
+ * Whether an opencode process has taken its install lock for one of these folders since `since` (1.19.6, `npm.ts` and
+ * `util/effect-flock.ts`). An older lock is one a killed run left behind, and says nothing about this one.
+ */
+function lockTaken(env: NodeJS.ProcessEnv, since: number): boolean {
   const state = env.XDG_STATE_HOME || path.join(env.HOME || os.homedir(), ".local", "state");
-  return opencodeConfigDirs(env).some((dir) =>
-    fs.existsSync(path.join(state, "opencode", "locks", `${createHash("sha1").update(`npm-install:${dir}`).digest("hex")}.lock`)));
+  return opencodeConfigDirs(env).some((dir) => {
+    const lock = `${createHash("sha1").update(`npm-install:${dir}`).digest("hex")}.lock`;
+    try {
+      // A second's slack for a file system that keeps coarse times.
+      return fs.statSync(path.join(state, "opencode", "locks", lock, "meta.json")).mtimeMs >= since - 1_000;
+    } catch {
+      return false;
+    }
+  });
 }
 
 /** Stop the run and anything it started. */
@@ -114,12 +124,23 @@ export class OpencodeSupportInstall {
   private failedAt?: number;
   private stopped = false;
 
-  constructor(private readonly deps: { config: () => HundredfoldConfig; timeoutMs?: number; noticeEveryMs?: number }) {}
+  constructor(
+    private readonly deps: { config: () => HundredfoldConfig; timeoutMs?: number; noticeEveryMs?: number; headStartMs?: number },
+    /** The environment the gateway's opencode processes start from, which says where their folders are. */
+    private readonly env: NodeJS.ProcessEnv = process.env,
+  ) {}
 
   /** Whether the install is still to be done. Synchronous, so a turn with nothing to wait for starts straight away. */
-  pending(): boolean {
-    // `OPENCODE_PURE` loads no external plugin, so opencode waits for nothing.
-    return !this.stopped && !process.env.OPENCODE_PURE && opencodeConfigDirs(process.env).some(needsInstall);
+  pending(binOverride?: string): boolean {
+    // `OPENCODE_PURE` loads no external plugin, so opencode waits for nothing. Nor does a binary already read as not 1.x.
+    if (this.stopped || this.env.OPENCODE_PURE) return false;
+    const version = knownOpencodeVersion(this.bin(binOverride));
+    if (version !== undefined && opencodeApiOf(version) !== 1) return false;
+    return opencodeConfigDirs(this.env).some(needsInstall);
+  }
+
+  private bin(binOverride?: string): string {
+    return resolveBin("opencode", binOverride ?? this.deps.config().engines.opencode?.bin);
   }
 
   /**
@@ -135,8 +156,8 @@ export class OpencodeSupportInstall {
     void this.wait(undefined)
       .catch((err) => logger.warn(`opencode plugin support install failed: ${String(err)}`))
       .finally(() => { ended = true; });
-    const deadline = Date.now() + HEAD_START_MS;
-    while (!ended && !lockHeld(process.env) && Date.now() < deadline) {
+    const since = Date.now();
+    while (!ended && !lockTaken(this.env, since) && Date.now() - since < (this.deps.headStartMs ?? HEAD_START_MS)) {
       await new Promise((resolve) => setTimeout(resolve, HEAD_START_POLL_MS));
     }
   }
@@ -147,7 +168,7 @@ export class OpencodeSupportInstall {
    * called while this caller waits; `signal` ends its wait and not the run.
    */
   async wait(binOverride: string | undefined, waiter: Waiter = {}): Promise<void> {
-    const bin = resolveBin("opencode", binOverride ?? this.deps.config().engines.opencode?.bin);
+    const bin = this.bin(binOverride);
     if (!(await this.installsFor(bin)) || waiter.signal?.aborted) return;
     const done = this.install(bin);
     if (done) await this.waitFor(done, waiter);
@@ -156,7 +177,7 @@ export class OpencodeSupportInstall {
   /** Whether a turn on `bin` would install first: a 1.x binary with a folder still to fill. */
   private async installsFor(bin: string): Promise<boolean> {
     const version = await localOpencodeVersion(bin);
-    return version !== undefined && opencodeApiOf(version) === 1 && this.pending();
+    return version !== undefined && opencodeApiOf(version) === 1 && this.pending(bin);
   }
 
   private async waitFor(done: Promise<void>, { onWaiting = () => {}, signal }: Waiter): Promise<void> {

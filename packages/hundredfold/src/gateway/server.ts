@@ -1053,8 +1053,7 @@ export async function startGateway(
       sessionManager.setConfig(currentConfig);
       applyLateralHopConfig(currentConfig);
       invalidateModelRegistry(); // rebuild the model/capability registry from the new config
-      backgroundRefreshes.refreshModels(); // engine bins/auth may have changed
-      void opencodeSupport.prepare();
+      backgroundRefreshes.refreshModels(opencodeSupport.prepare()); // engine bins/auth may have changed
       // GRS-017e: re-arm (or disarm) the hundredfold-attachment smoke gate for the new
       // config, so the operator's one-line `mcp.gateway.enabled: true` flip in
       // config.yaml gets its authed smoke check without a gateway restart.

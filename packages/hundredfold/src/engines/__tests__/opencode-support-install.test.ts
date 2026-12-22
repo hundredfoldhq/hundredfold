@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -13,6 +14,7 @@ vi.mock("../../shared/logger.js", () => ({ logger: { info: vi.fn(), warn: vi.fn(
 import { clearOpencodeVersionCache } from "../../shared/opencode-bin-version.js";
 import type { HundredfoldConfig, StreamDelta } from "../../shared/types.js";
 import { OpencodeEngine } from "../opencode.js";
+import type { OpencodeServerPool } from "../opencode-server.js";
 import { OpencodeSupportInstall, SUPPORT_INSTALL_NOTICE } from "../opencode-support-install.js";
 
 const saved = { ...process.env };
@@ -29,7 +31,11 @@ const dir = ${JSON.stringify(configDir)};
 if (process.argv[2] === "--version") { console.log(${JSON.stringify(version)}); process.exit(0); }
 if (process.argv[2] === "run") { console.log(JSON.stringify({ type: "text", sessionID: "ses_1", part: { id: "p1", type: "text", text: "hi" } })); process.exit(0); }
 fs.appendFileSync(${JSON.stringify(path.join(root, "runs"))}, JSON.stringify({ pid: process.pid, config: fs.readFileSync(process.env.OPENCODE_CONFIG, "utf8"), noProject: process.env.OPENCODE_DISABLE_PROJECT_CONFIG }) + "\\n");
-fs.mkdirSync(path.join(process.env.XDG_STATE_HOME, "opencode", "locks", crypto.createHash("sha1").update("npm-install:" + dir).digest("hex") + ".lock"), { recursive: true });
+if (!fs.existsSync(${JSON.stringify(path.join(root, "no-lock"))})) {
+  const lock = path.join(process.env.XDG_STATE_HOME, "opencode", "locks", crypto.createHash("sha1").update("npm-install:" + dir).digest("hex") + ".lock");
+  fs.mkdirSync(lock, { recursive: true });
+  fs.writeFileSync(path.join(lock, "meta.json"), "{}");
+}
 setInterval(() => {
   const release = ${JSON.stringify(path.join(root, "release"))};
   if (!fs.existsSync(release)) return;
@@ -48,7 +54,7 @@ const runs = (): Array<{ pid: number; config: string; noProject: string }> =>
   fs.existsSync(path.join(root, "runs")) ? fs.readFileSync(path.join(root, "runs"), "utf8").trim().split("\n").map((line) => JSON.parse(line)) : [];
 const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 
-function supportFor(bin: string, extra: { timeoutMs?: number; noticeEveryMs?: number } = {}): OpencodeSupportInstall {
+function supportFor(bin: string, extra: { timeoutMs?: number; noticeEveryMs?: number; headStartMs?: number } = {}): OpencodeSupportInstall {
   const config = { engines: { opencode: { bin } } } as unknown as HundredfoldConfig;
   support = new OpencodeSupportInstall({ config: () => config, ...extra });
   return support;
@@ -110,9 +116,11 @@ describe.skipIf(process.platform === "win32")("the opencode 1.x plugin support i
     expect(install.pending()).toBe(false);
   });
 
-  it("does nothing for OpenCode 2", async () => {
+  it("does nothing for OpenCode 2, and once it has read one does not count an install as pending", async () => {
     const onWaiting = vi.fn();
-    await supportFor(fakeOpencode("2.0.32")).wait(undefined, { onWaiting });
+    const install = supportFor(fakeOpencode("2.0.32"));
+    await install.wait(undefined, { onWaiting });
+    expect(install.pending()).toBe(false);
     expect(onWaiting).not.toHaveBeenCalled();
     expect(runs()).toHaveLength(0);
   });
@@ -156,6 +164,19 @@ describe.skipIf(process.platform === "win32")("the opencode 1.x plugin support i
     expect(runs()).toHaveLength(1);
     expect(alive(runs()[0]!.pid)).toBe(true);
   });
+
+  it("does not take the lock a killed run left behind for this run's", async () => {
+    const lock = path.join(root, "state", "opencode", "locks", `${createHash("sha1").update(`npm-install:${configDir}`).digest("hex")}.lock`);
+    fs.mkdirSync(lock, { recursive: true });
+    fs.writeFileSync(path.join(lock, "meta.json"), "{}");
+    const before = new Date(Date.now() - 30_000);
+    fs.utimesSync(path.join(lock, "meta.json"), before, before);
+    fs.writeFileSync(path.join(root, "no-lock"), "");
+    const install = supportFor(fakeOpencode("1.19.6"), { headStartMs: 800 });
+    const started = Date.now();
+    await install.prepare();
+    expect(Date.now() - started).toBeGreaterThanOrEqual(800);
+  });
 });
 
 describe.skipIf(process.platform === "win32")("an opencode turn that arrives before the install has finished", () => {
@@ -182,5 +203,21 @@ describe.skipIf(process.platform === "win32")("an opencode turn that arrives bef
     engine.kill("support-turn", "Interrupted by the operator");
     expect(await turn).toMatchObject({ result: "", error: "Interrupted by the operator" });
     expect(engine.isAlive("support-turn")).toBe(false);
+  });
+
+  it.each([
+    ["server", "interrupted"],
+    ["run", "unsupported"],
+  ] as const)("in %s mode answers a new message's cut as %s", async (mode, outcome) => {
+    const bin = fakeOpencode("1.19.6");
+    // No server is ever asked for: the turn is cut before it has one.
+    const engine = new OpencodeEngine({ support: supportFor(bin), mode: () => mode, servers: { size: () => 0 } as unknown as OpencodeServerPool });
+    const deltas: StreamDelta[] = [];
+    const turn = engine.run(turnOpts(bin, deltas));
+    await vi.waitFor(() => expect(deltas.length).toBeGreaterThan(0));
+    expect(await engine.interruptAtToolBoundary("support-turn", "A new message arrived", { waitMs: 100, beforeAbort: () => false })).toBe(mode === "server" ? "over" : "unsupported");
+    expect(await engine.interruptAtToolBoundary("support-turn", "A new message arrived", { waitMs: 100 })).toBe(outcome);
+    if (mode === "run") engine.kill("support-turn");
+    expect((await turn).result).toBe("");
   });
 });
