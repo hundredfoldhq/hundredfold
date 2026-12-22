@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import http from "node:http";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { LEGACY_PORTAL_NAME } from "../../shared/legacy/names.js";
 import type { BoardHarness, Member } from "./board-harness.js";
 import type { PersonalWorld } from "./personal-world.js";
 
@@ -645,7 +646,7 @@ describe("the name a member's agent is filed under", () => {
     const ownerModule = await import("../../gateway/work-item-owner.js");
     const before = JSON.stringify({ mention: ownerModule.virtualRootMention(), root: ownerModule.resolveOrgRoot() });
     const root = ownerModule.resolveOrgRoot();
-    const wanted = [root?.name ?? "portal", ownerModule.virtualRootMention()?.mention ?? "portal", "Portal", "Portal COO", "Jinn", "operator", "COO"];
+    const wanted = [root?.name ?? "portal", ownerModule.virtualRootMention()?.mention ?? "portal", "Portal", "Portal COO", LEGACY_PORTAL_NAME, "operator", "COO"];
     for (const displayName of wanted) {
       const one = await made(cleo, { displayName });
       expect(one.name.toLowerCase(), displayName).not.toBe(displayName.toLowerCase());
