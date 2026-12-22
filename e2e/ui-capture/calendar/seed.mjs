@@ -9,8 +9,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { createRequire } from 'node:module'
-import { pathToFileURL } from 'node:url'
-import { clientFor, dayFrom, operatorHeaders, saturday, until, workday, WORLD_FILE } from './client.mjs'
+import { clientFor, dayFrom, operatorHeaders, saturday, sessionHeaders as headersOf, until, workday, WORLD_FILE } from './client.mjs'
 
 const [mode, home, repo, last] = process.argv.slice(2)
 if (!last) throw new Error('usage: seed.mjs config <home> <repo> <claude-bin> | seed.mjs world <home> <repo> <base-url>')
@@ -167,16 +166,8 @@ async function todaysBlocks(call, ids) {
 
 /* ── Scheduler runs ─────────────────────────────────────────────────────────── */
 
-/** The headers that say a call comes from a session, which is how a run's own two tools are answered. */
-async function sessionHeaders(sessionId) {
-  process.env.HUNDREDFOLD_HOME = home
-  const identity = await import(pathToFileURL(path.join(repo, 'packages/hundredfold/dist/src/mcp/identity.js')).href)
-  return {
-    [identity.TOOL_CALL_HEADER]: identity.TOOL_CALL_HEADER_VALUE,
-    [identity.CALLER_SESSION_HEADER]: sessionId,
-    [identity.CALLER_SESSION_CAPABILITY_HEADER]: identity.ensureSessionCapability(sessionId),
-  }
-}
+/** How a run's own two tools are answered. */
+const sessionHeaders = (sessionId) => headersOf({ home, repo }, sessionId)
 
 async function startRun(call) {
   const { runId, ...refused } = await call('POST', '/api/calendar/runs', {})
