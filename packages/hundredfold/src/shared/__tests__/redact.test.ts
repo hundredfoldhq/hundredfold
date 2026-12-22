@@ -488,6 +488,10 @@ describe("formats still stored in clear", () => {
       [encoded({ cmd: 'run -e "PASSWORD=two fixture-leak" img' }, 1), encoded({ cmd: 'run -e "PASSWORD=[REDACTED]" img' }, 1)],
       ['["run","-e","PASSWORD=two fixture-leak","img"]', '["run","-e","PASSWORD=[REDACTED]","img"]'],
       ['["run","-e","PASSWORD=fixture-leak","img"]', '["run","-e","PASSWORD=[REDACTED]","img"]'],
+      ['["run","-e","PASSWORD=a fixture-leak","-e","API_TOKEN=b fixture-leak","img"]', '["run","-e","PASSWORD=[REDACTED]","-e","API_TOKEN=[REDACTED]","img"]'],
+      ['["-e","PASSWORD=fixture-leak","-e","API_TOKEN=\\"b fixture-leak\\"","img"]', '["-e","PASSWORD=[REDACTED]","-e","API_TOKEN=[REDACTED]","img"]'],
+      ["node x.js && run --name node -e 'PASSWORD=two fixture-leak' img", "node x.js && run --name node -e 'PASSWORD=[REDACTED]' img"],
+      [`sh -c "run -e 'PASSWORD=two fixture-leak' img"`, `sh -c "run -e 'PASSWORD=[REDACTED]' img"`],
       ["run -e 'PASSWORD=ab'\\''two fixture-leak' img", "run -e 'PASSWORD=[REDACTED] img"],
       [`run -e "PASSWORD='two fixture-leak'" img`, `run -e "PASSWORD='[REDACTED]'" img`],
     ],
@@ -542,15 +546,21 @@ describe("formats still stored in clear", () => {
     }
   });
 
+  it("ends an escaped space's value with the line or the string around it", () => {
+    expect(redactText(encoded({ cmd: "PASSWORD=my\\ fixture-leak\nkeep" }, 0))).toBe(encoded({ cmd: "PASSWORD=[REDACTED]\nkeep" }, 0));
+    expect(redactText('["x","PASSWORD=a\\ fixture-leak","keep"]')).toBe('["x","PASSWORD=[REDACTED]","keep"]');
+  });
+
   it("keeps the command after an assignment that only starts a quoted command", () => {
-    for (const [before, after] of [["sh -c '", "'"], ["bash -lc '", "'"], ["ssh host '", "'"], ['{"cmd":"', '"}'], ['echo "', '"']]) {
+    const commands = ["sh -c", "bash -lc", "ssh host", "echo", "echo -n", "echo -e", "grep -n", "grep -e", "rg -i", "git log --grep", "git commit -m", "node -e", "exec c node -e", "perl -e", "env -S", "watch -n1", "tmux new -d"];
+    for (const [before, after] of [...commands.map((command) => [`${command} '`, "' f"]), ['{"cmd":"', '"}'], ['["node","-e","', '"]']]) {
       expect(redactText(`${before}TOKEN=abc ./run --flag${after}`)).toBe(`${before}TOKEN=[REDACTED] ./run --flag${after}`);
     }
     expect(redactText('grep -n "token = await getToken" src')).toBe('grep -n "token = [REDACTED] getToken" src');
   });
 
   it("stays linear on one long run of each", () => {
-    const units = ["\\", '\\"', "'token': '", "'token': \"", '"token":"\\"', '"a":"\\\\\\"token\\\\\\":\\\\\\"', "TOKEN=a\\ ", "-e 'TOKEN=a b' ", "-e 'TOKEN=a ", "token: a# ", "token: '# ", "a b:1:c: ", "a -123-"];
+    const units = ["\\", '\\"', "'token': '", "'token': \"", '"token":"\\"', '"a":"\\\\\\"token\\\\\\":\\\\\\"', "TOKEN=a\\ ", "-e 'TOKEN=a b' ", "-e 'TOKEN=a ", '"-e","TOKEN=a b",', '"-e","TOKEN=",', "token: a# ", "token: '# ", "a b:1:c: ", "a -123-"];
     for (const unit of units) {
       for (const text of [unit.repeat(Math.ceil(150_000 / unit.length)), `${unit}\n`.repeat(Math.ceil(150_000 / unit.length))]) {
         const started = Date.now();

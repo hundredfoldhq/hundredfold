@@ -227,7 +227,7 @@ const AFTER_CLOSING_QUOTE = /^[\s),;\]}|&<>.:]?$/;
  * follows it is what follows a closing quote.
  */
 function opensRun(text: string, valueStart: number, i: number, token: Quote, around: readonly string[]): boolean {
-  if (isLiteralQuote(text, token) || around.includes(token.key)) return false;
+  if (!token.quote || isLiteralQuote(text, token) || around.includes(token.key)) return false;
   return i === valueStart || !AFTER_CLOSING_QUOTE.test(text.charAt(token.end));
 }
 
@@ -237,6 +237,11 @@ interface Word {
   runsEnd: number;
   /** The run the word starts with, as `[inside, close]`. */
   first?: { inside: number; close: RunClose };
+}
+
+function addRun(word: Word, run: { inside: number; close: RunClose }, startsWord: boolean): void {
+  if (startsWord) word.first = run;
+  word.runsEnd = run.close.end;
 }
 
 /**
@@ -249,10 +254,27 @@ function escapesSpace(count: number, around: readonly string[]): boolean {
   return Math.ceil(count / perBackslash) % 2 === 1;
 }
 
-/** Where the backslashes `token` read at `i`, with no quote after them, end: past the space they escape, if they do. */
-function escapeEnd(text: string, i: number, token: Quote, openAt: (at: number) => readonly string[]): number {
-  const space = text[token.end] === " " || text[token.end] === "\t";
-  return space && escapesSpace(token.end - i, openAt(i)) ? token.end + 1 : token.end;
+/** Where the `token` read at `i` ends: past the space it escapes, when it is backslashes that escape one. */
+function escapeEnd(text: string, i: number, token: Quote, around: readonly string[]): number {
+  const space = !token.quote && /^[ \t]/.test(text.charAt(token.end));
+  return space && escapesSpace(token.end - i, around) ? token.end + 1 : token.end;
+}
+
+/** The first whitespace, quote or backslash from `i`. */
+function plainEnd(text: string, i: number): number {
+  let end = i;
+  while (end < text.length && !/[\s"'\\]/.test(text[end])) end += 1;
+  return end;
+}
+
+/**
+ * Whether the word, once past an escaped space, stops at `token`: at the end of a string open around
+ * it, or at a line break as a JSON string writes it. Before that space the word goes on through both.
+ */
+function stopsAfterSpace(text: string, token: Quote, backslashes: number, around: readonly string[]): boolean {
+  if (token.quote) return around.includes(token.key);
+  const string = around.filter((key) => key.endsWith('"')).at(-1);
+  return string !== undefined && backslashes === Number.parseInt(string, 10) + 1 && /[nr]/.test(text.charAt(token.end));
 }
 
 /**
@@ -261,22 +283,17 @@ function escapeEnd(text: string, i: number, token: Quote, openAt: (at: number) =
  */
 function readWord(text: string, valueStart: number, openAt: (at: number) => readonly string[], closeOf: CloseFinder): Word {
   const word: Word = { end: valueStart, runsEnd: valueStart };
-  let i = valueStart;
+  let i = plainEnd(text, valueStart);
+  let pastSpace = false;
   while (i < text.length && !/\s/.test(text[i])) {
-    if (!QUOTE_OR_ESCAPE.test(text[i])) {
-      i += 1;
-      continue;
-    }
     const token = readQuote(text, i);
-    if (!token.quote) {
-      i = escapeEnd(text, i, token, openAt);
-      continue;
-    }
     const around = openAt(i);
+    if (pastSpace && stopsAfterSpace(text, token, token.end - i, around)) break;
     const close = opensRun(text, valueStart, i, token, around) ? closeOf(token.end, token, around) : undefined;
-    if (close && i === valueStart) word.first = { inside: token.end, close };
-    if (close) word.runsEnd = close.end;
-    i = close ? close.end : token.end;
+    if (close) addRun(word, { inside: token.end, close }, i === valueStart);
+    const end = escapeEnd(text, i, token, around);
+    pastSpace ||= end > token.end;
+    i = plainEnd(text, close ? close.end : end);
   }
   word.end = i;
   return word;
@@ -313,12 +330,21 @@ function secretSpan(text: string, valueStart: number, openAt: (at: number) => re
   return inside === close.start ? undefined : [inside, close.start];
 }
 
-/** An option, or a shell builtin that sets variables, right before a quoted argument: also as items of a JSON array. */
-const BEFORE_ARGUMENT = /(?:^|[\s"'`([,;|&])(?:(--?[A-Za-z][\w-]*)\\*["']?(?:=|,?\s*)|(?:export|env|declare|typeset|readonly|local|set|setx)\s+)$/;
-/** Options whose argument is a command or prose, which can start with an assignment and go on (`sh -c 'TOKEN=x ./run'`). */
-const TEXT_OPTION = /^-(?:[a-z]*[cmx]|-(?:command|cmd|exec|execute|run|eval|shell|script|message|title|body|notes))$/i;
-/** How far before an argument's quote its option is looked for. */
-const OPTION_REACH = 64;
+/**
+ * What sets a variable from the quoted argument right after it, also as items of a JSON array. Only
+ * these: another option's argument can be a command, a pattern or prose that starts with an
+ * assignment and goes on (`sh -c 'TOKEN=x ./run'`), and that text is to stay.
+ */
+const BEFORE_ARGUMENT = /(?:^|[\s"'`([,;|&])(?:(-e|--(?:env|env-add|build-arg|set|set-string|from-literal|form|form-string|data|data-raw|data-binary|data-urlencode))\\*["']?(?:=|,?\s*)|(?:export|env|declare|typeset|readonly|local|set|setx)\s+)$/;
+/** Commands whose `-e` takes code, a pattern or text to print, where they are not the value of an option (`--name node`). */
+const TEXT_COMMAND = /(?:^|[\s;|&("'`/])(?:node|bun|deno|perl|ruby|php|lua|sed|grep|egrep|fgrep|zgrep|ugrep|rg|ag|ack|echo|printf)(?=[\\"',\s])(?<!\s--?[\w-]{1,40}\s\w+)/;
+/** How far before an argument's quote its option and command are looked for. */
+const OPTION_REACH = 200;
+
+/** The part of `before` in the same command as its end: after the last separator, or the bracket of a JSON array. */
+function lastCommand(before: string): string {
+  return before.split(/[;|&\n]|\[(?=\\*["'])/).at(-1) ?? "";
+}
 
 /**
  * Where the quoted argument that starts at `nameStart` closes, when it is one assignment and nothing
@@ -329,20 +355,26 @@ function argumentEnd(text: string, nameStart: number, valueStart: number, openAt
   if (quote !== '"' && quote !== "'") return undefined;
   let quoteStart = nameStart - 1;
   while (quoteStart > 0 && text[quoteStart - 1] === "\\") quoteStart -= 1;
-  const before = BEFORE_ARGUMENT.exec(text.slice(Math.max(0, quoteStart - OPTION_REACH), quoteStart));
-  if (!before || TEXT_OPTION.test(before[1] ?? "")) return undefined;
+  const before = text.slice(Math.max(0, quoteStart - OPTION_REACH), quoteStart);
+  const setter = BEFORE_ARGUMENT.exec(before);
+  if (!setter || (setter[1] === "-e" && TEXT_COMMAND.test(lastCommand(before)))) return undefined;
   const opening = readQuote(text, quoteStart);
   const open = openAt(nameStart);
   return open.at(-1) === opening.key ? closeOf(valueStart, opening, open.slice(0, -1))?.start : undefined;
 }
 
-/**
- * Whether the value is the rest of its quoted argument and not `span`, the shell word: the word stops
- * at a space inside the argument, or runs on past it into the next item of a compact JSON array.
- */
-function endsValue(text: string, span: Span, valueStart: number, argument: number): boolean {
-  if (span[1] < argument) return /[\s\w]/.test(text.slice(span[1], argument));
-  return argument > valueStart && /^\\*["'](?:,\\*["']|\])/.test(text.slice(argument, argument + 32));
+/** Whether the quote at `i` ends an item of a compact JSON array, which the next item follows without a space. */
+function endsArrayItem(text: string, i: number): boolean {
+  return /^\\*["'](?:,\\*["']|\])/.test(text.slice(i, i + 32));
+}
+
+/** The part of the assignment's value to replace: its shell word, or the rest of the quoted argument that it is. */
+function assignedSpan(text: string, valueStart: number, argument: number | undefined, openAt: (at: number) => readonly string[], closeOf: CloseFinder): Span | undefined {
+  // The word would run on through every later item, and take the readers past the names in them.
+  if (argument !== undefined && argument > valueStart && endsArrayItem(text, argument)) return [valueStart, argument];
+  const span = secretSpan(text, valueStart, openAt, closeOf);
+  const cutShort = span && argument !== undefined && span[1] < argument && /[\s\w]/.test(text.slice(span[1], argument));
+  return cutShort ? [valueStart, argument] : span;
 }
 
 /**
@@ -362,9 +394,8 @@ function assignmentSpans(text: string): Span[] {
     if (valueStart < last || !ENV_SECRET_NAME.test(m[1])) continue;
     // Spaces around the `=` are code or a search pattern, not an argument.
     const argument = m[2] === "=" ? argumentEnd(text, m.index, valueStart, openAt, closeOf) : undefined;
-    let span = secretSpan(text, valueStart, openAt, closeOf);
+    const span = assignedSpan(text, valueStart, argument, openAt, closeOf);
     if (!span) continue;
-    if (argument !== undefined && endsValue(text, span, valueStart, argument)) span = [valueStart, argument];
     spans.push(span);
     last = span[1];
   }
