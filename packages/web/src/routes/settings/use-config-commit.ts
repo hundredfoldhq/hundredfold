@@ -34,6 +34,8 @@ interface CommitQueue {
   /** Branding edits, each a patch of its own, in the order they were made. */
   portalSaves: PortalSave[]
   inFlight: boolean
+  /** What failed while other writes were still queued, by subject, so that a later "Saved" does not hide it. */
+  failures: Map<string, ConfigSaveState>
   revision: string
   timer: ReturnType<typeof setTimeout> | null
 }
@@ -53,47 +55,63 @@ function failureFor(err: { code?: string; message: string; remedy?: string }) {
   return { state: { phase: "failed", message: `Failed to save: ${err.message}` } as const }
 }
 
+type SetSaveState = (state: ConfigSaveState) => void
+
+interface Write<T extends { revision: string }> {
+  /** What it saves: the portal keys, or the document. A failure to save one stands until that one is saved. */
+  subjects: string[]
+  request: Promise<T>
+  onSaved: (result: T) => void
+  onFailed?: (err: Error) => void
+}
+
+function send<T extends { revision: string }>(
+  { subjects, request, onSaved, onFailed }: Write<T>,
+  queue: CommitQueue,
+  options: ConfigCommitOptions,
+  setSaveState: SetSaveState,
+): void {
+  queue.inFlight = true
+  setSaveState({ phase: "saving" })
+  request
+    .then((result) => {
+      queue.revision = result?.revision ?? ""
+      for (const subject of subjects) queue.failures.delete(subject)
+      setSaveState([...queue.failures.values()].at(-1) ?? { phase: "saved" })
+      onSaved(result)
+    })
+    .catch((err) => {
+      const failure = failureFor(err)
+      if (failure.conflict) {
+        // Sending the queued edit anyway is exactly the clobber being refused.
+        queue.pending = null
+        options.onConflict(failure.conflict)
+      }
+      for (const subject of subjects) queue.failures.set(subject, failure.state)
+      setSaveState(failure.state)
+      onFailed?.(err)
+    })
+    .finally(() => {
+      queue.inFlight = false
+      drain(queue, options, setSaveState)
+    })
+}
+
 /**
  * Write what is queued, if there is anything and the wire is free. Runs again
  * when it settles: an edit made while a write was in flight holds the revision
  * the gateway has just superseded, so it goes out after it rather than beside it.
  * Branding saves share the wire for the same reason: they rewrite the same file.
  */
-function drain(
-  queue: CommitQueue,
-  options: ConfigCommitOptions,
-  setSaveState: (state: ConfigSaveState) => void,
-): void {
+function drain(queue: CommitQueue, options: ConfigCommitOptions, setSaveState: SetSaveState): void {
   if (queue.inFlight) return
-
-  const send = <T extends { revision: string }>(write: Promise<T>, onSaved: (result: T) => void, onFailed?: (err: Error) => void) => {
-    queue.inFlight = true
-    setSaveState({ phase: "saving" })
-    write
-      .then((result) => {
-        queue.revision = result?.revision ?? ""
-        setSaveState({ phase: "saved" })
-        onSaved(result)
-      })
-      .catch((err) => {
-        const failure = failureFor(err)
-        if (failure.conflict) {
-          // Sending the queued edit anyway is exactly the clobber being refused.
-          queue.pending = null
-          options.onConflict(failure.conflict)
-        }
-        setSaveState(failure.state)
-        onFailed?.(err)
-      })
-      .finally(() => {
-        queue.inFlight = false
-        drain(queue, options, setSaveState)
-      })
-  }
+  const revision = queue.revision || undefined
 
   const portalSave = queue.portalSaves.shift()
   if (portalSave) {
-    send(api.savePortal(portalSave.patch, queue.revision || undefined), ({ portal }) => portalSave.resolve(portal), portalSave.reject)
+    const { patch, resolve, reject } = portalSave
+    const request = api.savePortal(patch, revision)
+    send({ subjects: Object.keys(patch), request, onSaved: ({ portal }) => resolve(portal), onFailed: reject }, queue, options, setSaveState)
     return
   }
 
@@ -106,7 +124,13 @@ function drain(
     setSaveState({ phase: "failed", message: blocker })
     return
   }
-  send(api.updateConfig(next, queue.revision || undefined), options.onSaved)
+  send({ subjects: ["document"], request: api.updateConfig(next, revision), onSaved: options.onSaved }, queue, options, setSaveState)
+}
+
+/** Drain for a new edit. With the wire idle, what failed before it has had its time on screen. */
+function drainForEdit(queue: CommitQueue, options: ConfigCommitOptions, setSaveState: SetSaveState): void {
+  if (!queue.inFlight) queue.failures.clear()
+  drain(queue, options, setSaveState)
 }
 
 /**
@@ -124,9 +148,10 @@ function rebase(queue: CommitQueue, revision: string): void {
 }
 
 /**
- * The Settings page's write path. Every edit schedules one debounced PUT of the
- * whole document carrying the revision the last read or write left behind, so a
- * hand edit made under an open page is still refused rather than overwritten.
+ * The Settings page's write path. An edit schedules one debounced PUT of the whole
+ * document, less its portal block; a Branding edit is a POST of its own, sent at once.
+ * Each carries the revision the last read or write left behind, so a hand edit made
+ * under an open page is still refused rather than overwritten.
  */
 export function useConfigCommit(options: ConfigCommitOptions) {
   const latest = useRef(options)
@@ -135,11 +160,11 @@ export function useConfigCommit(options: ConfigCommitOptions) {
   })
 
   const [saveState, setSaveState] = useState<ConfigSaveState>({ phase: "idle" })
-  const queue = useRef<CommitQueue>({ pending: null, portalSaves: [], inFlight: false, revision: "", timer: null })
+  const queue = useRef<CommitQueue>({ pending: null, portalSaves: [], inFlight: false, failures: new Map(), revision: "", timer: null })
 
   const flush = useCallback(() => {
     queue.current.timer = null
-    drain(queue.current, latest.current, setSaveState)
+    drainForEdit(queue.current, latest.current, setSaveState)
   }, [])
 
   const commit = useCallback(
@@ -156,7 +181,7 @@ export function useConfigCommit(options: ConfigCommitOptions) {
     (patch: PortalPatch) =>
       new Promise<PortalConfig>((resolve, reject) => {
         queue.current.portalSaves.push({ patch, resolve, reject })
-        drain(queue.current, latest.current, setSaveState)
+        drainForEdit(queue.current, latest.current, setSaveState)
       }),
     [],
   )

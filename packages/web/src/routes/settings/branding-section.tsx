@@ -25,18 +25,26 @@ interface Draft {
   sent: () => () => void
 }
 
-/** A field over a stored value. It shows the stored one until it is typed in, so a blur alone has nothing to save. */
-function useDraft(stored: string): Draft {
+/** A field over a stored value. It shows the stored one until it is typed in, so a blur alone has nothing to save.
+ *  While a save is on its way `stored` is about to be replaced, so a draft equal to it is still a change. */
+function useDraft(stored: string, saving = false): Draft {
   const [draft, setDraft] = useState<string | null>(null)
   return {
     value: draft ?? stored,
-    changed: draft !== null && draft !== stored,
+    changed: draft !== null && (saving || draft !== stored),
     set: setDraft,
     sent: () => () => setDraft((current) => (current === draft ? null : current)),
   }
 }
 
 type SavePatch = (patch: PortalPatch) => Promise<void>
+
+interface StoredFieldProps {
+  portal: PortalConfig
+  /** A Branding save has not settled, so `portal` may be about to change. */
+  saving: boolean
+  save: SavePatch
+}
 
 function saveDrafts(save: SavePatch, patch: PortalPatch, drafts: Draft[]) {
   const settled = drafts.map((draft) => draft.sent())
@@ -72,10 +80,10 @@ function prefixHint(preview: string | null, { frozen, name, override }: { frozen
 }
 
 /** The company name and the Todo prefix, which are valid only together: either blur saves whichever of them changed. */
-function useCompanyDrafts(portal: PortalConfig, save: SavePatch) {
+function useCompanyDrafts({ portal, saving, save }: StoredFieldProps) {
   const { data: onboarding } = useOnboarding()
-  const name = useDraft(portal.companyName ?? "")
-  const prefix = useDraft(portal.companyPrefix ?? "")
+  const name = useDraft(portal.companyName ?? "", saving)
+  const prefix = useDraft(portal.companyPrefix ?? "", saving)
   const frozen = onboarding?.todoPrefixFrozen === true
   const frozenPrefix = onboarding?.todoPrefix ?? null
   const preview = frozen ? frozenPrefix : resolveTodoIdPrefix(name.value, prefix.value || undefined)
@@ -91,8 +99,8 @@ function useCompanyDrafts(portal: PortalConfig, save: SavePatch) {
   return { name, prefix, prefixShown: frozen ? frozenPrefix ?? "" : prefix.value, frozen, preview, saveChanged }
 }
 
-function CompanyFields({ portal, save }: { portal: PortalConfig; save: SavePatch }) {
-  const { name, prefix, prefixShown, frozen, preview, saveChanged } = useCompanyDrafts(portal, save)
+function CompanyFields(props: StoredFieldProps) {
+  const { name, prefix, prefixShown, frozen, preview, saveChanged } = useCompanyDrafts(props)
   return (
     <FieldBlock>
       <label className={LABEL_CLASS}>Company Name</label>
@@ -123,14 +131,12 @@ function CompanyFields({ portal, save }: { portal: PortalConfig; save: SavePatch
 }
 
 /** One name in the portal block. Cleared, it leaves the file. */
-function NameField({ label, placeholder, field, portal, save }: {
+function NameField({ label, placeholder, field, portal, saving, save }: StoredFieldProps & {
   label: string
   placeholder: string
   field: "portalName" | "operatorName"
-  portal: PortalConfig
-  save: SavePatch
 }) {
-  const draft = useDraft(portal[field] ?? "")
+  const draft = useDraft(portal[field] ?? "", saving)
   return (
     <FieldBlock>
       <label className={LABEL_CLASS}>{label}</label>
@@ -165,9 +171,9 @@ function SubtitleField() {
   )
 }
 
-function LanguageField({ portal, save }: { portal: PortalConfig; save: SavePatch }) {
+function LanguageField({ portal, saving, save }: StoredFieldProps) {
   const stored = portal.language || "English"
-  const draft = useDraft(stored)
+  const draft = useDraft(stored, saving)
   // One set by hand need not be on the list, and a select showing none of its options shows the first.
   const names = LANGUAGES.includes(stored) ? LANGUAGES : [stored, ...LANGUAGES]
   return (
@@ -185,8 +191,9 @@ function LanguageField({ portal, save }: { portal: PortalConfig; save: SavePatch
 }
 
 /** The names config.yaml holds, and the marks this browser keeps for itself. `portal` is the file's block as last read or saved. */
-export function BrandingSection({ portal, save }: {
+export function BrandingSection({ portal, saving, save }: {
   portal: PortalConfig
+  saving: boolean
   save: (patch: PortalPatch) => Promise<PortalConfig>
 }) {
   const adopt = useAdoptedPortal(portal)
@@ -196,16 +203,18 @@ export function BrandingSection({ portal, save }: {
     adopt(await save(patch))
   }
 
+  const stored: StoredFieldProps = { portal, saving, save: saveAndAdopt }
+
   return (
     <Section title="Branding">
       <div>
-        <CompanyFields portal={portal} save={saveAndAdopt} />
-        <NameField label="Portal Name" placeholder={PRODUCT_NAME} field="portalName" portal={portal} save={saveAndAdopt} />
+        <CompanyFields {...stored} />
+        <NameField label="Portal Name" placeholder={PRODUCT_NAME} field="portalName" {...stored} />
         <SubtitleField />
-        <NameField label="Operator Name" placeholder="Your Name" field="operatorName" portal={portal} save={saveAndAdopt} />
+        <NameField label="Operator Name" placeholder="Your Name" field="operatorName" {...stored} />
         <OperatorEmojiRow stored={portal.operatorEmoji} save={saveAndAdopt} />
         <PortalEmojiRow />
-        <LanguageField portal={portal} save={saveAndAdopt} />
+        <LanguageField {...stored} />
       </div>
     </Section>
   )

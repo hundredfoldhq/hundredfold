@@ -5421,7 +5421,7 @@ export async function handleApiRequest(
         fs.readdirSync(ORG_DIR, { recursive: true }).some(
           (f) => String(f).endsWith(".yaml") && !String(f).endsWith("department.yaml")
         );
-      // Off the file: Settings fills its inputs from this and writes them back.
+      // Off the file: the web app keeps its copy of these names in step with this, and the in-memory config can be behind a hand edit.
       const { config } = readConfigSnapshot(context.getConfig);
       let todoPrefix: string | null;
       try {

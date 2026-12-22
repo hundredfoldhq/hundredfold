@@ -19,6 +19,8 @@ const gateway = vi.hoisted(() => ({
   /** Moves with every write, by a page or by hand. */
   version: 1,
   loads: true,
+  /** The next Branding save fails with this, and the file stays as it was. */
+  brandingError: null as string | null,
   writes: [] as Array<{ path: string; body: Record<string, any>; status: number }>,
   /** While set, a write waits for it before it lands. */
   hold: null as Promise<void> | null,
@@ -41,6 +43,11 @@ vi.mock('@/lib/auth', async (importOriginal) => ({
 
     const body = JSON.parse(String(init?.body))
     await gateway.hold
+    if (gateway.brandingError && path === '/api/onboarding') {
+      const error = gateway.brandingError
+      gateway.brandingError = null
+      return answer({ error }, 500)
+    }
     const sent = new Headers(init?.headers).get('X-Hundredfold-Config-Revision')
     const refusal = !gateway.loads ? UNLOADABLE : sent && sent !== `rev-${gateway.version}` ? CONFLICT : null
     gateway.writes.push({ path, body, status: refusal ? 409 : 200 })
@@ -114,6 +121,7 @@ beforeEach(() => {
   }
   gateway.version = 1
   gateway.loads = true
+  gateway.brandingError = null
   gateway.writes = []
   gateway.hold = null
 })
@@ -188,6 +196,48 @@ describe('a Branding field left as it was', () => {
   })
 })
 
+describe('a field put back while its first save is on its way', () => {
+  /** Holds every write until the returned function is called. */
+  function holdWrites() {
+    let land = () => {}
+    gateway.hold = new Promise((resolve) => { land = resolve })
+    return () => land()
+  }
+
+  it.each([
+    ['portal name', portalName, 'Borealis', 'portalName', 'Atlas'],
+    ['company name', companyName, 'Other Company', 'companyName', 'Example Company'],
+    ['language', language, 'French', 'language', 'Spanish'],
+  ])('leaves the file with the last %s', async (_label, field, other, key, original) => {
+    await openBranding()
+    const land = holdWrites()
+    type(field(), other)
+    type(field(), original)
+    land()
+
+    await waitFor(() => expect(gateway.writes).toHaveLength(2))
+    expect(gateway.file.portal[key]).toBe(original)
+    await waitFor(() => expect((loadSettings() as Doc)[key]).toBe(original))
+    expect(field().value).toBe(original)
+  })
+
+  it('does so when the section was left and reopened in between', async () => {
+    await openBranding()
+    const land = holdWrites()
+    type(portalName(), 'Borealis')
+    fireEvent.click(screen.getByRole('link', { name: 'Sessions' }))
+    await screen.findByRole('switch', { name: 'Interrupt on new message' })
+    fireEvent.click(screen.getByRole('link', { name: 'Branding' }))
+    await screen.findByPlaceholderText('Your Name')
+    fireEvent.change(portalName(), { target: { value: 'Atla' } })
+    type(portalName(), 'Atlas')
+    land()
+
+    await waitFor(() => expect(gateway.writes).toHaveLength(2))
+    expect(gateway.file.portal.portalName).toBe('Atlas')
+  })
+})
+
 describe('what a Branding save sends', () => {
   it('takes a cleared name out of the file', async () => {
     await openBranding()
@@ -229,5 +279,32 @@ describe('a Branding save the gateway refuses', () => {
     await waitFor(() => expect(portalName().value).toBe('By Hand'))
     expect(gateway.file.portal.portalName).toBe('By Hand')
     expect(screen.queryByText(CONFLICT.error)).toBeNull()
+  })
+
+  it('still says a save failed once the edit queued behind it has landed', async () => {
+    await openBranding()
+    let land = () => {}
+    gateway.hold = new Promise((resolve) => { land = resolve })
+    gateway.brandingError = 'disk full'
+    type(portalName(), 'Borealis')
+    await toggleInterrupt()
+    await afterTheWindow()
+    land()
+
+    await waitFor(() => expect(gateway.file.sessions.interruptOnNewMessage).toBe(false))
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Failed to save: disk full'))
+  })
+
+  it('says saved when the save queued behind it was of the same field', async () => {
+    await openBranding()
+    let land = () => {}
+    gateway.hold = new Promise((resolve) => { land = resolve })
+    gateway.brandingError = 'disk full'
+    type(portalName(), 'Borealis')
+    type(portalName(), 'Cygnus')
+    land()
+
+    expect(await screen.findByText('Saved')).toBeTruthy()
+    expect(gateway.file.portal.portalName).toBe('Cygnus')
   })
 })

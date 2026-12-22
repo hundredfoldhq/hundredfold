@@ -97,6 +97,8 @@ export default function SettingsPage() {
   /** config.yaml's portal block, held apart from `config`: Branding writes it by a route of its own, and a
    *  whole-document save that carried the copy read at load would put the old names back. */
   const [portal, setPortal] = useState<PortalConfig>({})
+  /** Branding saves not settled yet. Counted here because the section can be left and reopened meanwhile. */
+  const [brandingSaves, setBrandingSaves] = useState(0)
   const loadedEnginesRef = useRef<Config["engines"]>(undefined)
   const [configLoading, setConfigLoading] = useState(true)
   const [configError, setConfigError] = useState<string | null>(null)
@@ -108,9 +110,14 @@ export default function SettingsPage() {
   })
 
   async function saveBranding(patch: PortalPatch): Promise<PortalConfig> {
-    const saved = await savePortal(patch)
-    setPortal(saved)
-    return saved
+    setBrandingSaves((count) => count + 1)
+    try {
+      const saved = await savePortal(patch)
+      setPortal(saved)
+      return saved
+    } finally {
+      setBrandingSaves((count) => count - 1)
+    }
   }
 
   // WhatsApp QR code state
@@ -355,7 +362,7 @@ export default function SettingsPage() {
             </div>
           ) : (
             <>
-              {shown("branding") && <BrandingSection portal={portal} save={saveBranding} />}
+              {shown("branding") && <BrandingSection portal={portal} saving={brandingSaves > 0} save={saveBranding} />}
 
               {shown("calendar") && features && (features.calendarEnabled ? (
                 <CalendarSettingsSection
