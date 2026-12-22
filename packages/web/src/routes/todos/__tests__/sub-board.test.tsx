@@ -181,7 +181,7 @@ describe("the sub-board's chrome", () => {
     expect(screen.queryByTestId("board-card-TSK-1")).toBeNull()
   })
 
-  it("has no department filter, and a remembered main-board filter does not narrow it", async () => {
+  it("is not narrowed by a remembered main-board filter", async () => {
     localStorage.setItem(BOARD_FILTERS_STORAGE_KEY, "agent=scout&department=platform")
     renderSubBoard()
     await screen.findByTestId("board-card-TSK-2")
@@ -190,6 +190,15 @@ describe("the sub-board's chrome", () => {
       expect(params.department).toBeUndefined()
     }
     expect(localStorage.getItem(BOARD_FILTERS_STORAGE_KEY)).toBe("agent=scout&department=platform")
+  })
+
+  it("filters its sub-Todos by a department picked on it, leaving the remembered main-board filters alone", async () => {
+    renderSubBoard()
+    await screen.findByTestId("board-card-TSK-2")
+    fireEvent.click(screen.getByTestId("filter-chip-department"))
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Platform" }))
+    await waitFor(() => expect(statusCalls().at(-1)).toMatchObject({ parent: "TSK-1", match: [{ field: "department", values: ["platform"] }] }))
+    expect(localStorage.getItem(BOARD_FILTERS_STORAGE_KEY)).toBeNull()
   })
 
   it("opens the root Todo from the header", async () => {

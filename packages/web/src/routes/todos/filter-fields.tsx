@@ -122,10 +122,19 @@ function optionSpec(field: "priority" | "source", label: string, plural: string,
   return { field, label, plural, choices: options, labelOf: (value) => options.find((o) => o.value === value)?.label ?? value, isOn: same, toggle: flip }
 }
 
+/** A department board's own Department field: it reads as that department, ticked, and any other choice is made on the
+ *  Everything board, the one board that can show several. */
+export interface BoardDepartment {
+  slug: string
+  onPick: (next: FieldFilter | undefined) => void
+}
+
+/** The departments to choose from: the org's, then any a board exists for without one. */
 function departmentSpec(departments: string[], rows: DepartmentRowWire[] | undefined): FieldSpec {
+  const slugs = [...new Set([...departments, ...(rows ?? []).map((row) => row.slug)])]
   return {
     field: "department", label: "Department", plural: "departments",
-    choices: departments.map((slug) => ({ value: slug, label: departmentNameIn(rows, slug) })),
+    choices: slugs.map((slug) => ({ value: slug, label: departmentNameIn(rows, slug) })),
     labelOf: (value) => departmentNameIn(rows, value),
     isOn: same, toggle: flip,
   }

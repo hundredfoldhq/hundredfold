@@ -43,6 +43,7 @@ import { useBoardScroll } from "./use-board-scroll"
 import { BoardViewSwitch, ColumnDots } from "./board-view-switch"
 import { loadBoardView, PHONE_CARD_MOVE, saveBoardView, useColumnPosition, useIsBoardMobile, type BoardView } from "./phone-board"
 import { useBoardFilters } from "./use-board-filters"
+import { useBoardDepartment } from "./use-board-department"
 import { ShowSubTodosToggle, useShowSubTodos } from "./show-sub-todos"
 import { useBoardMemberView } from "./use-board-member-view"
 import { MovedOffBoard } from "./moved-off-board"
@@ -122,6 +123,7 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
   // Attention has no filters of its own, so it neither reads nor writes them. A sub-board's location owns its filters, so it
   // never touches the ones the main board remembers.
   const { filters, setFilters } = useBoardFilters(searchParams, setSearchParams, !isAttention, !subtree)
+  const { boardDepartment, leavingByDepartment } = useBoardDepartment(filters)
   const now = useMemo(() => Date.now(), [filters.date])
 
   // The desktop shows the columns. A phone shows them too, swiped one at a time,
@@ -456,8 +458,10 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false)
   useEffect(() => {
     setClosedOpen(closedFilter)
-    setMobileFilterOpen(false)
-  }, [key, closedFilter])
+    // Picking a second department changes the board from inside the sheet, which stays for the next pick.
+    if (!leavingByDepartment.current) setMobileFilterOpen(false)
+    leavingByDepartment.current = false
+  }, [key, closedFilter, leavingByDepartment])
 
   // New work on a sub-board is a direct sub-Todo of its root, born in the backlog like any new Todo.
   const startCreate = useCallback(
@@ -506,8 +510,7 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
   // Filtered-empty (states mock §6): zero visible items with filters/search
   // set always offers the way back. An unfiltered empty board celebrates
   // quietly — the columns and their quick-adds ARE the empty state.
-  const hideDepartment = board.kind === "department" || !!subtree
-  const filterCount = activeFilterCount(filters, { hideDepartment }) + (filters.q ? 1 : 0)
+  const filterCount = activeFilterCount(filters, { hideDepartment: !!boardDepartment }) + (filters.q ? 1 : 0)
   const boardEmpty = !data.isLoading && visibleItemCount(filters.status, itemsByStatus) === 0
   const filteredEmpty = boardEmpty && filterCount > 0
   const showStrip = mobile && mobileView === "board" && !data.isError && !data.isLoading && !filteredEmpty
@@ -705,10 +708,10 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
               filters={filters}
               onChange={setFilters}
               employees={org.data?.employees ?? []}
-              departments={board.kind === "everything" ? org.data?.departments ?? [] : []}
+              departments={org.data?.departments ?? []}
               departmentRows={departments.data}
               byName={byName}
-              hideDepartment={hideDepartment}
+              boardDepartment={boardDepartment}
               personBoard={personBoard}
               onManageSprints={sprintTools.openPlanner}
               showSubTodos={subtree ? undefined : showSubTodos}
@@ -923,11 +926,11 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
           filters={filters}
           onChange={setFilters}
           employees={org.data?.employees ?? []}
-          departments={board.kind === "everything" ? org.data?.departments ?? [] : []}
+          departments={org.data?.departments ?? []}
           departmentRows={departments.data}
           byName={byName}
           onClose={() => setMobileFilterOpen(false)}
-          hideDepartment={hideDepartment}
+          boardDepartment={boardDepartment}
           personBoard={personBoard}
           onManageSprints={sprintTools.openPlanner}
         />

@@ -144,7 +144,7 @@ export function TodosTabLocationProvider({ children }: { children: ReactNode }) 
   const openedOn = useRef(boardKey(stored.board)).current
   const navigationType = boardKey(stored.board) === openedOn ? NavigationType.Pop : NavigationType.Push
 
-  const setBoard = useCallback((board: BoardId) => commit(board, ""), [])
+  const setBoard = useCallback((board: BoardId, search?: URLSearchParams) => commit(board, search?.toString() ?? ""), [])
   const setSearchParams = useCallback(
     (next: URLSearchParams) => commit(getSnapshot().board, next.toString()),
     [],
