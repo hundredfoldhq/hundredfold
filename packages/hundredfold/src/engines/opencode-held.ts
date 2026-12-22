@@ -79,7 +79,7 @@ export function toolOutsideList(held: HeldTurn, name: string | undefined): boole
  * folder. `stagedConfig` is the gateway's own configuration file for this server; an inherited `OPENCODE_CONFIG` is not it.
  */
 export function heldServerEnvironment(base: Record<string, string>, own: { home: string; config: string; state: string }, real: { data: string; cache?: string }, stagedConfig?: string): Record<string, string> {
-  // The user's other ways of giving opencode configuration go too: a file or folder of it, inline text, permission and skill settings.
+  // The user's other ways of giving opencode configuration go too: a file or folder of it, inline text, permission and skill settings, feature flags.
   const {
     OPENCODE_CONFIG: _file,
     OPENCODE_CONFIG_DIR: _dir,
@@ -87,6 +87,8 @@ export function heldServerEnvironment(base: Record<string, string>, own: { home:
     OPENCODE_CLI_CONFIG_CONTENT: _cliInline,
     OPENCODE_PERMISSION: _permission,
     OPENCODE_DISABLE_CLAUDE_CODE_SKILLS: _skills,
+    // 2.6's opt-in features: `home_memory` and `sqlite_fts` reach across every session in the shared data folder.
+    OPENCODE_FLAGS: _flags,
     ...kept
   } = base;
   return {
