@@ -43,7 +43,7 @@ If the file has a mistake, a running gateway keeps its last good settings and wr
 These keys accept the name of an environment variable, written `"${NAME}"`, instead of the secret itself:
 
 - `mcp.search.apiKey`, and the `env` values of your own MCP servers
-- `voice.stt.apiKey` and `voice.tts.apiKey`, which accept nothing else
+- `voice.stt.apiKey`, `voice.tts.apiKey` and `sessions.titles.apiKey`, which accept nothing else
 - `calendar.google.clientSecret`
 - values under `apps.settings`
 
@@ -182,6 +182,10 @@ models:
 | `sessions.interruptOnNewMessage` | true/false | `true` | A new message stops the agent and starts at once. `false` queues it. The choice in the chat box wins over this |
 | `sessions.archiveOnDone` | true/false | `true` | Archive a Todo's chats when it is done |
 | `sessions.fallbackMode` | `fallback`, `fallback-children`, `auto-resume` | `fallback` | What a chat does at a usage limit. See [Fallback mode](session-fallback-mode.md) |
+| `sessions.titles.provider` | `claude`, `openrouter`, `off` | `claude` | Who writes [titles for new chats](chats.md#give-chats-better-names) |
+| `sessions.titles.apiKey` | `${NAME}` | not set | The variable that holds the key for it. A key written here is ignored |
+| `sessions.titles.model` | text | `claude-haiku-5-5`, or `anthropic/claude-haiku-5.5` on OpenRouter | The model that writes them |
+| `sessions.titles.timeoutMs` | 1000 to 30000 | `8000` | How long to wait for a title |
 | `sessions.lateralMaxHops` | 1 to 64 | `12` | How many times agents may pass a message on before they must ask someone above them |
 
 ## What agents are told

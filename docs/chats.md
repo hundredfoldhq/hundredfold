@@ -66,6 +66,28 @@ message queues.
 
 You need an existing chat and some text. A file on its own can't be scheduled.
 
+## Give chats better names
+
+A new chat is named after the start of its first message. To get a short, clear title instead, let a small model write one. It needs
+an API key from Anthropic or OpenRouter, because a Claude subscription can't be used for this, and each title costs a very small
+amount on that key.
+
+1. Put the key in an environment variable that only this uses, such as `HUNDREDFOLD_TITLES_API_KEY`, where the gateway starts.
+2. Name the variable in `config.yaml`:
+
+   ```yaml
+   sessions:
+     titles:
+       provider: claude          # or openrouter
+       apiKey: ${HUNDREDFOLD_TITLES_API_KEY}
+   ```
+
+Hundredfold then sends the first 2,000 characters of a new chat's first message to that provider, once, and nothing else. It does this
+only for chats you start yourself. A name you chose is never replaced, and if no title comes back, the chat keeps its first name.
+
+Without a key in `apiKey`, the default setting sends nothing. With `provider: openrouter`, it also uses an OpenRouter key that
+opencode or the gateway already has. `provider: off` turns titles off.
+
 ## See what is going on in a chat
 
 ![A chat with the Context panel open, showing its Todo, model, fallback and context window](../assets/docs/chats-inspector.png)
@@ -128,3 +150,4 @@ These are under **Settings > Sessions**.
 - [Tool calls and thinking](chat-tool-detail.md)
 - [Voice mode](voice.md)
 - [Search and the command palette](search.md)
+- For contributors: [how chat titles work](internals/session-titles.md)

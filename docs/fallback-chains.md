@@ -110,6 +110,9 @@ When a chat moves, a line appears in it:
 If some targets could not be used, the line says how many were passed over. Select it to see why: for example, the engine is
 not installed, or that account is at its limit too.
 
+The account or engine it moves to is given the recent messages and what the latest commands and edits did, but not the agent's
+thinking.
+
 If the account it moves to no longer has its earlier part of the chat, the chat says that a new conversation was started. The
 agent then has only the most recent messages in mind, so repeat anything older that matters.
 
