@@ -58,7 +58,7 @@ To stop the agent without sending anything, clear the message box and press the 
 
 ## Send a message later
 
-Press the clock button beside the send button, then pick a time. On a phone, hold the send button instead. The message waits in
+Press the clock button beside the send button, then pick a time. On a phone you can also hold the send button. The message waits in
 a strip above the message box, where you can edit it, send it now or cancel it. If the agent is busy when the time comes, the
 message queues.
 
