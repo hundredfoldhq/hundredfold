@@ -89,15 +89,20 @@ describe.skipIf(process.platform === "win32")("discoverOpencodeModels on a 2.x t
   const configured = [{ type: "document", info: { providers: { mock: { models: { m1: {} } }, bare: { options: {} } } } }];
 
   /** OpenCode 2.6: `api model.list` answers with no model, `serve` fills its catalogue one provider at a time. */
-  function loadingBin(answers: unknown[][]): string {
+  function loadingBin(answers: Array<unknown[] | "fails">, config: unknown = configured): string {
     const server = path.join(dir, "serve.mjs");
     fs.writeFileSync(server, [
       'import http from "node:http";',
       'import fs from "node:fs";',
       `const answers = ${JSON.stringify(answers)};`,
-      `const config = ${JSON.stringify(configured)};`,
+      `const config = ${JSON.stringify(config)};`,
       "let asked = 0;",
-      `const server = http.createServer((req, res) => res.end(JSON.stringify(req.url === "/api/config" ? config : { data: answers[Math.min(asked++, answers.length - 1)] })));`,
+      "const server = http.createServer((req, res) => {",
+      '  if (req.url === "/api/config") return res.end(JSON.stringify(config));',
+      "  const answer = answers[Math.min(asked++, answers.length - 1)];",
+      '  if (answer === "fails") res.statusCode = 500;',
+      "  res.end(JSON.stringify({ data: answer }));",
+      "});",
       `server.listen(0, "127.0.0.1", () => { fs.writeFileSync("${path.join(dir, "serve.pid")}", String(process.pid)); console.log(\`server listening on http://127.0.0.1:\${server.address().port} \`); });`,
     ].join("\n"));
     return fakeBin([
@@ -125,6 +130,21 @@ describe.skipIf(process.platform === "win32")("discoverOpencodeModels on a 2.x t
     expect(found).toMatchObject({ detailed: false, models: [{ id: "opencode/alpha" }] });
     await serverGone();
   });
+
+  it("does not use a list still filling when the time runs out or a read fails, with no configured provider to wait for", async () => {
+    const growing = Array.from({ length: 60 }, (_, i) => Array.from({ length: i + 1 }, (_, n) => record("opencode", `m${n}`)));
+    expect(await discoverOpencodeModels(loadingBin(growing, []), { timeoutMs: 2_000 })).toMatchObject({ detailed: false, models: [{ id: "opencode/alpha" }] });
+    await serverGone();
+    const failing = [[record("opencode", "other")], [record("opencode", "other")], "fails" as const];
+    expect(await discoverOpencodeModels(loadingBin(failing, []))).toMatchObject({ detailed: false, models: [{ id: "opencode/alpha" }] });
+    await serverGone();
+  });
+
+  it("uses a list that has stood when the time runs out before it stops waiting for a provider that never comes", async () => {
+    const found = await discoverOpencodeModels(loadingBin([[record("opencode", "other")]]), { timeoutMs: 5_000 });
+    expect(found).toMatchObject({ detailed: true, models: [{ id: "opencode/other" }] });
+    await serverGone();
+  }, 15_000);
 
   it("stops waiting for a configured provider that never comes", async () => {
     const started = Date.now();

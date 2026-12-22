@@ -194,12 +194,12 @@ function configuredProviders(sources: unknown): string[] {
  * a server of our own is asked until the list is whole: it has stopped changing
  * and has every provider the configuration gives models to (opencode's own
  * providers load first, the configured ones about a second later), or it has
- * stood long enough without one. A list still filling when the time runs out is
- * not used.
+ * stood long enough without one. When the time runs out, or the server stops
+ * answering, a list that has stood is used and one still filling is not.
  */
 async function loadedApiModels(bin: string, timeoutMs: number, env: NodeJS.ProcessEnv = process.env, clones: CloneSink | undefined): Promise<ModelInfo[] | undefined> {
   let latest = "";
-  let whole = false;
+  let settled = false;
   try {
     await askServer(bin, env, timeoutMs, async (read) => {
       const wanted = configuredProviders(await read("/api/config"));
@@ -212,18 +212,15 @@ async function loadedApiModels(bin: string, timeoutMs: number, env: NodeJS.Proce
         ids = now;
         latest = answer;
         const loaded = new Set(models.map((m) => m.id.slice(0, m.id.indexOf("/"))));
-        whole = models.length > 0 && wanted.every((provider) => loaded.has(provider));
         const stood = Date.now() - since;
-        if (models.length > 0 && stood >= (whole ? SETTLE_MS : SETTLE_WITHOUT_MS)) {
-          whole = true;
-          return;
-        }
+        settled = models.length > 0 && stood >= SETTLE_MS;
+        if (settled && (stood >= SETTLE_WITHOUT_MS || wanted.every((provider) => loaded.has(provider)))) return;
       }
     });
   } catch (err) {
-    logger.warn(`opencode did not finish loading its models: ${err instanceof Error ? err.message : err}`);
+    logger.warn(`opencode did not finish loading its models${settled ? "; using the list as it stood" : ""}: ${err instanceof Error ? err.message : err}`);
   }
-  return whole ? apiModels(latest, clones) : undefined;
+  return settled ? apiModels(latest, clones) : undefined;
 }
 
 /** An API that answered, with no record: one asked too early, not one that is missing. */
