@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POSIX_MODES_SUPPORTED } from "../../shared/test-support/posix-mode.js";
+import { Changes } from "../changes.js";
 import { readManifest, writeManifest } from "../manifest.js";
 import { restoreSnapshot } from "../restore.js";
 import { createSnapshot } from "../snapshot.js";
@@ -217,6 +218,23 @@ describe.skipIf(!otherDisk || !modesBind)("a folder linked to another disk", () 
 
     expect(inventory(disk)).toEqual(before);
     expect(fs.readdirSync(disk)).toEqual(["cd"]);
+  });
+
+  it("is named by the next restore, with the home's own, when one was killed while moving files in", async () => {
+    const { taken, target } = await linkedTarget();
+    const work = path.join(target, ".restore-killed");
+    fs.mkdirSync(work);
+    // What a killed restore leaves: changes made, and neither undone nor cleaned up after.
+    const changes = new Changes(target, work);
+    changes.setAside("config.yaml");
+    changes.setAside("attachments/cd/c");
+
+    const { leftBehind } = await restoreSnapshot({ snapshot: taken, home: target, force: true });
+
+    const [other] = leftovers(path.join(disk, "cd"));
+    expect(leftBehind).toEqual([work, path.join(target, "attachments", "cd", other!)]);
+    expect(read(work, "replaced", "config.yaml")).toBe("mine\n");
+    expect(read(disk, "cd", other!, "replaced", "attachments", "cd", "c")).toBe("old\n");
   });
 
   // The linked folder itself belongs to someone else, who lets anyone write in it: its mode is not ours to set.

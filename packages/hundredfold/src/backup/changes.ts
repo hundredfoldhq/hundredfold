@@ -1,11 +1,22 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
+import path from "node:path";
 import { below, errorCode, listFolder, onDisk, shown, type HeldPath } from "./names.js";
 
 /** What a restore keeps its working files in: one in the home, and one in each folder on another disk that it writes to. */
 export const WORK_PREFIX = ".restore-";
 /** Inside one: everything taken out of the home, at the path it had there. */
 export const REPLACED_FOLDER = "replaced";
+/** Inside the one in the home: where the others are, a JSON string to a line, so that a restore cut off is found whole. */
+const OTHERS_FILE = "other-folders";
+
+/** The folders of working files a restore had made elsewhere, given the one it had in the home. */
+export function otherWorks(work: string): Buffer[] {
+  const list = path.join(work, OTHERS_FILE);
+  if (!fs.existsSync(list)) return [];
+  const lines = fs.readFileSync(list, "utf8").split("\n").filter(Boolean);
+  return lines.map((line) => Buffer.from(JSON.parse(line) as string, "latin1")).filter((folder) => fs.existsSync(folder));
+}
 
 const lstat = (target: Buffer): fs.Stats | undefined => fs.lstatSync(target, { throwIfNoEntry: false });
 const isOtherDisk = (error: unknown): boolean => errorCode(error) === "EXDEV";
@@ -66,6 +77,8 @@ export class Changes {
     const existing = this.#works.get(folder);
     if (existing) return existing;
     const made = onDisk(this.#home, below(folder, WORK_PREFIX + crypto.randomUUID()));
+    // Written down first: after a hard kill nothing else says where it is.
+    fs.appendFileSync(onDisk(this.#workIn(""), OTHERS_FILE), `${JSON.stringify(made.toString("latin1"))}\n`);
     fs.mkdirSync(made, { mode: 0o700 });
     this.#works.set(folder, made);
     return made;

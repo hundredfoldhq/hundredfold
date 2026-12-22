@@ -4,8 +4,8 @@ import Database from "better-sqlite3";
 import { extractHomeArchive } from "./archive.js";
 import { codecForId } from "./codec.js";
 import { SAVED } from "./coverage.js";
-import { Changes, dispose, REPLACED_FOLDER, WORK_PREFIX } from "./changes.js";
-import { held } from "./names.js";
+import { Changes, dispose, otherWorks, REPLACED_FOLDER, WORK_PREFIX } from "./changes.js";
+import { held, onDisk } from "./names.js";
 import { findConflicts, findUnsaved, place } from "./place.js";
 import { readManifest, verifyManifest, type BackupManifest } from "./manifest.js";
 import { REGISTRY_DB_FILE } from "./snapshot.js";
@@ -42,9 +42,10 @@ export interface RestoreResult {
 /** What earlier restores left in the home when they were killed. Only unpacked copies are deleted, never what one had replaced. */
 function clearEarlier(home: string): string[] {
   if (!fs.existsSync(home)) return [];
-  const works = fs.readdirSync(home).filter((name) => name.startsWith(WORK_PREFIX)).map((name) => path.join(home, name));
-  const holding = works.filter((work) => fs.existsSync(path.join(work, REPLACED_FOLDER)));
-  return [...holding, ...dispose(works.filter((work) => !holding.includes(work)).map((work) => Buffer.from(work)))];
+  const inHome = fs.readdirSync(home).filter((name) => name.startsWith(WORK_PREFIX)).map((name) => path.join(home, name));
+  const works = inHome.flatMap((work) => [Buffer.from(work), ...otherWorks(work)]);
+  const holding = works.filter((work) => fs.existsSync(onDisk(work, REPLACED_FOLDER)));
+  return [...holding.map((work) => work.toString("utf8")), ...dispose(works.filter((work) => !holding.includes(work)))];
 }
 
 function assertHomeIsWritable(home: string, force: boolean): string[] {
