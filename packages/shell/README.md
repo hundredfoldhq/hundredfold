@@ -127,6 +127,29 @@ Initialization does not prove device execution: Apple device builds still need
 a development team, while Android requires a supported JDK/SDK/NDK toolchain
 and a real credential-store backend before release.
 
+## Starting the gateway on this computer
+
+When the desktop app opens and its saved gateway does not answer, it starts that gateway if it is on this
+computer (`src-tauri/src/local_gateway`), by running `hundredfold start --daemon`, and connects once it is up.
+The gateway keeps running after the app is closed. The screen says it is starting; when it cannot, it says why
+and offers **Try again**. There is one attempt per launch or press.
+
+It starts nothing unless all of these hold:
+
+- the saved origin is plain HTTP on loopback;
+- nothing is listening on that port;
+- an install on this computer holds **this app's paired device** (`auth-devices.json`) and is configured for
+  that port. A loopback address can be a tunnel to another machine, which this rules out.
+
+An app opened from the OS launcher has no shell `PATH`. Each gateway therefore records, on every start, the Node
+and CLI entry point that launched it, with its `PATH`, in `launches/` beside the instances registry
+(`~/.config/hundredfold` on Linux, `~/Library/Application Support/Hundredfold` on macOS,
+`%APPDATA%\Hundredfold` on Windows). The app runs exactly that, with the recorded `PATH`, so engine CLIs are
+found as before. Other variables exported in a shell profile are not carried over. Where there is no usable record
+(a gateway older than this, or a Node version since removed) the usual nvm, nvm-windows, fnm, volta, asdf, mise,
+nodenv, Homebrew, system, npm and pnpm locations are searched. The start command's output is kept in the home's
+`logs/app-start.log`. A gateway that runs in a container is not started from the app.
+
 ## Desktop app
 
 The desktop shell is the same bundled dashboard in one native window, and it drives its

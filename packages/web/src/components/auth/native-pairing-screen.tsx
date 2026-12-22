@@ -243,12 +243,29 @@ function PairForm({ titled, busy, error, onSubmit, ...fields }: FieldsProps & {
   )
 }
 
-function ConnectingScreen({ name }: { name: string }) {
+function ConnectingScreen({ name, starting = false }: { name: string; starting?: boolean }) {
   return (
     <main className="flex min-h-dvh flex-col items-center justify-center gap-[var(--space-3)] bg-background p-[var(--space-6)] text-[var(--text-tertiary)]">
       <LoaderCircle size={20} className="animate-spin" aria-hidden />
-      <p className="text-[length:var(--text-footnote)]">Connecting to {name}...</p>
+      <p role="status" className="text-center text-[length:var(--text-footnote)]">
+        {starting ? `Starting ${name} on this computer...` : `Connecting to ${name}...`}
+      </p>
     </main>
+  )
+}
+
+/** Why the gateway on this computer was not started, and the way to try again. */
+function StartFailure({ reason, busy, onRetry }: { reason?: string; busy: boolean; onRetry: () => void }) {
+  if (!reason) return null
+  return (
+    <div role="alert" data-testid="gateway-start-failure" className={`mb-[var(--space-5)] flex flex-col items-start gap-[var(--space-2)] ${PANEL}`}>
+      <div className={LABEL}>The gateway was not started</div>
+      <p className="max-h-40 w-full overflow-y-auto whitespace-pre-line break-words text-[length:var(--text-footnote)] text-[var(--text-secondary)]">{reason}</p>
+      <button type="button" className={QUIET_BUTTON} disabled={busy} onClick={onRetry}>
+        <RefreshCw size={13} aria-hidden />
+        Try again
+      </button>
+    </div>
   )
 }
 
@@ -260,12 +277,13 @@ const neverChanges = () => () => {}
 function useGatewayScreen() {
   const manager = nativeGatewayProfiles()
   const read = manager?.snapshot ?? readEmpty
-  const { profiles, activeId, status, activeReachable, error, notice } = useSyncExternalStore(manager?.subscribe ?? neverChanges, read, read)
+  const { profiles, activeId, status, activeReachable, error, startError, notice } = useSyncExternalStore(manager?.subscribe ?? neverChanges, read, read)
   const active = profiles.find((profile) => profile.id === activeId)
   // The ACTIVE gateway failing is what this screen exists for, and activeReachable
   // is what answers that: failedProfileId names the latest failure of any kind.
   const unreachable = activeReachable ? undefined : active
-  return { manager, profiles, activeId, active, unreachable, checking: status === "checking", gatewayError: error, notice }
+  const starting = status === "starting"
+  return { manager, profiles, activeId, active, unreachable, checking: status === "checking" || starting, starting, gatewayError: error, startError, notice }
 }
 
 /** Shown from the moment a switch commits until the page starts again on the gateway switched to. */
@@ -300,7 +318,7 @@ function useGatewayAction() {
  * to, with no way to reach the others it already paired.
  */
 export function NativePairingScreen({ onPaired }: { onPaired?: (origin: string) => void }) {
-  const { manager, profiles, activeId, active, unreachable, checking, gatewayError, notice } = useGatewayScreen()
+  const { manager, profiles, activeId, active, unreachable, checking, starting, gatewayError, startError, notice } = useGatewayScreen()
   const [origin, setOrigin] = useState(initialOrigin)
   const [code, setCode] = useState("")
   const { busy, error, run } = useGatewayAction()
@@ -315,13 +333,14 @@ export function NativePairingScreen({ onPaired }: { onPaired?: (origin: string) 
     })
   }
 
-  if (checking) return <ConnectingScreen name={active?.name ?? "the gateway"} />
+  if (checking) return <ConnectingScreen name={active?.name ?? "the gateway"} starting={starting} />
 
   return (
-    <main className="h-dvh overflow-y-auto bg-background text-[var(--text-primary)] flex items-start sm:items-center justify-center px-[var(--space-4)] py-[max(var(--safe-top),var(--space-8))]">
-      <section className="w-full max-w-[560px] rounded-[var(--radius-xl)] bg-surface p-[var(--space-6)] shadow-surface">
+    <main className="h-dvh overflow-y-auto bg-background text-[var(--text-primary)] flex items-start justify-center px-[var(--space-4)] py-[max(var(--safe-top),var(--space-8))]">
+      <section className="w-full max-w-[560px] sm:my-auto rounded-[var(--radius-xl)] bg-surface p-[var(--space-6)] shadow-surface">
         <ScreenHeader unreachableName={unreachable?.name} />
         {notice ? <p role="status" data-testid="workspace-notice" className={`mb-[var(--space-5)] text-[length:var(--text-footnote)] text-[var(--text-secondary)] ${PANEL}`}>{notice}</p> : null}
+        <StartFailure reason={unreachable ? startError : undefined} busy={Boolean(busy)} onRetry={() => void run(activeId!, () => manager!.retry())} />
         <PairedGateways
           profiles={profiles}
           activeId={activeId}

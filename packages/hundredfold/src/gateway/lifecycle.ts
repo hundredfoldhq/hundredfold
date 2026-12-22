@@ -16,6 +16,7 @@ import { buildRestartEntryArgv } from "./restart-entry-options.js";
 import { syncShippedSkills } from "../migrations/sync-on-boot.js";
 import { pidBelongsToAnotherHome, readProcessHundredfoldHome } from "./process-home.js";
 import { withOpencodeAccountKeys } from "../shared/child-env.js";
+import { recordLaunch } from "./launch-record.js";
 
 export { resolveLocalGatewayConnection, type LocalGatewayConnection } from "./local-gateway-connection.js";
 export { readProcessHundredfoldHome, type ProcessHundredfoldHomeLookup } from "./process-home.js";
@@ -23,6 +24,7 @@ export { readProcessHundredfoldHome, type ProcessHundredfoldHomeLookup } from ".
 export async function startForeground(config: HundredfoldConfig): Promise<void> {
   syncShippedSkills();
   const cleanup = await startGateway(config);
+  recordLaunch({ home: HUNDREDFOLD_HOME_IDENTITY });
 
   let shuttingDown = false;
   const shutdown = async () => {

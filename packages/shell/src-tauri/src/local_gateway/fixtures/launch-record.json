@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "home": "/home/example/.hundredfold",
+  "node": "/home/example/.nvm/versions/node/v24.1.0/bin/node",
+  "nodeVersion": "24.1.0",
+  "entry": "/home/example/.nvm/versions/node/v24.1.0/lib/node_modules/hundredfold/dist/bin/hundredfold.js",
+  "path": "/home/example/.nvm/versions/node/v24.1.0/bin:/usr/bin",
+  "container": false,
+  "recordedAt": "2026-01-01T00:00:00.000Z"
+}

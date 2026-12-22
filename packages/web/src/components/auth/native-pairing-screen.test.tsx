@@ -167,6 +167,30 @@ describe("NativePairingScreen", () => {
     expect(screen.getByText("Connecting to Alpha...")).toBeTruthy()
     expect(screen.queryByLabelText("Pair code")).toBeNull()
   })
+
+  it("says it is starting the gateway rather than only connecting", () => {
+    snapshot = { profiles: [alpha], activeId: alpha.id, generation: 0, status: "starting", activeReachable: false }
+    render(<NativePairingScreen />)
+    expect(screen.getByRole("status").textContent).toBe("Starting Alpha on this computer...")
+    expect(screen.queryByLabelText("Pair code")).toBeNull()
+  })
+
+  it("says why the gateway was not started, with a way to try again", async () => {
+    snapshot = {
+      profiles: [alpha],
+      activeId: alpha.id,
+      generation: 0,
+      status: "unreachable",
+      activeReachable: false,
+      startError: "Could not find Node.js 22 or newer to run Hundredfold.",
+    }
+    retry.mockResolvedValue(undefined)
+    render(<NativePairingScreen />)
+
+    expect(screen.getByRole("alert").textContent).toContain("Could not find Node.js 22 or newer")
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    await waitFor(() => expect(retry).toHaveBeenCalledTimes(1))
+  })
 })
 
 describe("NativePairingScreen on a phone", () => {
