@@ -53,7 +53,7 @@ RUN pnpm deploy --legacy --filter=hundredfold --prod /deploy
 
 FROM node:24-bookworm-slim AS runtime
 
-# procps/lsof: the gateway inspects its own processes and port ownership.
+# procps: the gateway inspects its own processes. lsof: for the agents.
 # util-linux: flock holds the cross-container service lock on the shared home volume.
 # git: agents work inside mounted repositories.
 # curl: sessions/context.ts tells every agent to reach the gateway with it.
