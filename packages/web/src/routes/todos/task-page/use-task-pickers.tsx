@@ -26,9 +26,9 @@ import { requestComposerFocus } from "./composer-focus"
 import {
   AssigneePickerContent,
   DepartmentPickerContent,
-  LabelsPickerContent,
   PriorityPickerContent,
 } from "../pickers/picker-contents"
+import { LabelsPickerContent, type CommitLabel } from "../pickers/labels-picker-content"
 import { DatePickerContent } from "../pickers/date-picker-content"
 import { StatusPickerContent } from "../pickers/status-picker-content"
 import { DateTimePicker } from "../pickers/date-time-picker"
@@ -58,6 +58,9 @@ const PICKER_TITLE: Record<PickerKey, string> = {
   department: "Department",
   dispatchLater: "Dispatch later",
 }
+
+/** The pickers that hold more than option rows: a month, a time field, a search box with a color choice. */
+const DIALOG_PICKERS = new Set<PickerKey>(["start", "due", "dispatchLater", "labels"])
 
 const PRIORITY_ORDER = [3, 2, 1, 0]
 
@@ -108,9 +111,12 @@ export function useTaskPickers({
 
   const close = useCallback(() => setOpenPicker((current) => {
     // Esc/commit returns focus to the anchor row (§7.3 keyboard contract). A picker with a second way in
-    // (Dispatch later is opened by Change while a dispatch is armed) marks that control `data-picker-anchor`:
-    // only one of the two is drawn at a time.
-    if (current) queueMicrotask(() => root.current?.querySelector<HTMLElement>(`[data-testid="rail-${current}"], [data-picker-anchor="${current}"]`)?.focus())
+    // (Dispatch later is opened by Change while a dispatch is armed), or whose row is not itself the button (labels),
+    // marks that control `data-picker-anchor`.
+    if (current) queueMicrotask(() => {
+      const find = (selector: string) => root.current?.querySelector<HTMLElement>(selector)
+      ;(find(`[data-picker-anchor="${current}"]`) ?? find(`[data-testid="rail-${current}"]`))?.focus()
+    })
     return null
   }), [root])
 
@@ -217,25 +223,25 @@ export function useTaskPickers({
       .catch((error) => announce(operatorSafeTodoError(error, error instanceof ApiError ? error.message : "Couldn't schedule the dispatch")))
   }, [id, qc, announce, dispatchLater, zone])
 
+  // Only the label that changed is named, so one an agent puts on meanwhile is not dropped. The scope sends a Todo's
+  // changes in the order they were made: a label ticked and unticked ends unticked.
   const labelsMutation = useMutation({
-    mutationFn: ({ labels }: { labels: string[] }) => api.setWorkItemLabels(id!, labels),
+    scope: { id: `todo-labels:${id}` },
+    mutationFn: ({ todoId, label, on }: { todoId: string; label: WorkItemLabelWire; on: boolean }) =>
+      api.changeWorkItemLabels(todoId, on ? { add: [label.id] } : { remove: [label.id] }),
     onError: (error) => announce(operatorSafeTodoError(error, "Couldn't update the labels")),
-    onSettled: () => { if (id) void invalidateTodoCaches(qc, id) },
+    onSettled: (_data, _error, { todoId }) => void invalidateTodoCaches(qc, todoId),
   })
-  const commitLabels = useCallback(
-    (labelIds: string[]) => {
-      if (!id || !detail) return
-      // Optimistic chips from the registry cache; the settle invalidation
-      // reasserts the server's set either way.
-      const registry = qc.getQueryData<WorkItemLabelWire[]>(["labels"]) ?? []
-      const chosen = registry.filter((label) => labelIds.includes(label.id))
-      qc.setQueryData<WorkItemDetailWire>(["work-item", id], (current) =>
-        current ? { ...current, labels: chosen } : current,
-      )
-      labelsMutation.mutate({ labels: labelIds })
-    },
-    [id, detail, qc, labelsMutation],
-  )
+  const { mutate: changeLabel } = labelsMutation
+  const commitLabel = useCallback<CommitLabel>((label, on) => {
+    if (!id) return
+    qc.setQueryData<WorkItemDetailWire>(["work-item", id], (current) => {
+      if (!current) return current
+      const others = (current.labels ?? []).filter((entry) => entry.id !== label.id)
+      return { ...current, labels: on ? [...others, label].sort((a, b) => a.name.localeCompare(b.name)) : others }
+    })
+    changeLabel({ todoId: id, label, on })
+  }, [id, qc, changeLabel])
 
   // ── Shell assembly ────────────────────────────────────────────────────────
 
@@ -269,7 +275,7 @@ export function useTaskPickers({
         priority: () => <PriorityPickerContent {...shared} commit={(priority) => patchField({ priority })} />,
         assignee: () => <AssigneePickerContent {...shared} employees={employees} commit={commitAssignee} />,
         person: () => <PersonPickerContent detail={detail} sheet={sheet} onDone={close} commit={commitPerson} board={board} />,
-        labels: () => <LabelsPickerContent {...shared} commit={commitLabels} />,
+        labels: () => <LabelsPickerContent {...shared} commit={commitLabel} />,
         // An armed Todo's start date is its dispatch time, so its row opens the dispatch picker, seeded with that time.
         start: () => armedAt(detail) ? dispatchPicker(true) : <DatePickerContent {...shared} field="startAt" commit={(value) => commitDate("startAt", value)} />,
         due: () => <DatePickerContent {...shared} commit={(value) => commitDate("dueAt", value)} />,
@@ -278,7 +284,7 @@ export function useTaskPickers({
       }
       return renderers[key]()
     },
-    [detail, close, memberCreator, openChildren, openDescendants, transitionTo, patchField, commitDate, commitAssignee, commitPerson, employees, departments, commitLabels, commitDispatchLater, board, announce, zone],
+    [detail, close, memberCreator, openChildren, openDescendants, transitionTo, patchField, commitDate, commitAssignee, commitPerson, employees, departments, commitLabel, commitDispatchLater, board, announce, zone],
   )
 
   /** The superimposed row index (law 1): the current value's option row sits
@@ -316,15 +322,16 @@ export function useTaskPickers({
         // The same commit lane the picker's own Unassign row uses, so a surface
         // that clears in one tap and one that picks agree after a refetch.
         onClear: clearFor(key, detail),
+        ...(key === "labels" ? { onRemoveLabel: (label: WorkItemLabelWire) => commitLabel(label, false) } : {}),
         picker:
           !mobile && openPicker === key ? (
             <PickerPopover
               key={key}
               label={pickerTitle(key, detail)}
-              role={key === "start" || key === "due" || key === "dispatchLater" ? "dialog" : "menu"}
+              role={DIALOG_PICKERS.has(key) ? "dialog" : "menu"}
               onClose={close}
               currentIndex={currentIndexFor(key)}
-              autoFocusFirst={key !== "assignee" && key !== "person"}
+              autoFocusFirst={key !== "assignee" && key !== "person" && key !== "labels"}
               testId={`picker-${key}`}
             >
               {contentFor(key, false)}
@@ -332,7 +339,7 @@ export function useTaskPickers({
           ) : null,
       }
     },
-    [detail, openPicker, mobile, close, currentIndexFor, contentFor, clearFor],
+    [detail, openPicker, mobile, close, currentIndexFor, contentFor, clearFor, commitLabel],
   )
 
   /** The one mobile sheet (law 4) — rendered at page level via a portal. */

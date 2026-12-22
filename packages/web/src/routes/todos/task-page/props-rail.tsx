@@ -1,6 +1,6 @@
 import { ArrowUpRight, Calendar, CalendarClock, Clock, LoaderCircle, Send, UserRound } from "@/components/ui/icon"
 import { NO_DISPATCH } from "../board/dispatch-row"
-import type { Employee, LinkedSessionWire, WorkItemDetailWire } from "@/lib/api"
+import type { Employee, LinkedSessionWire, WorkItemDetailWire, WorkItemLabelWire } from "@/lib/api"
 import type { DepartmentRowWire } from "@/lib/department-api"
 import { useOpenSession } from "@/components/chat/file-open-context"
 import { priorityLabel } from "@/lib/todos"
@@ -10,7 +10,8 @@ import type { SessionTreeWire, TodoDispatchWire } from "@/lib/session-tree-api"
 import { isSessionWaiting, SESSION_WAITING_COLOR } from "@/lib/session-waiting"
 import { CreatedByRow } from "./created-by-row"
 import { DetachedHolderLine } from "./dispatch-holder"
-import { LabelChip, RemoveButton } from "./label-chip"
+import { RemoveButton } from "./label-chip"
+import { RailLabels } from "./rail-labels"
 import { DepartmentPrefix, RailKicker, RailRow, RailPriorityBars } from "./rail-rows"
 import { departmentTitleOf } from "@/lib/department-name"
 import { AutoStartRow } from "./auto-start-row"
@@ -49,6 +50,8 @@ export interface RailPickers {
     picker: React.ReactNode
     /** Agent and person rows: drops the value without opening the picker at all. */
     onClear?: () => void
+    /** The labels row: takes one label off without opening the picker. */
+    onRemoveLabel?: (label: WorkItemLabelWire) => void
   } | undefined
 }
 
@@ -95,7 +98,6 @@ export function PropsRail({
   const openSession = useOpenSession()
   const { operatorControls } = useTodoCapabilities()
   const item = detail.workItem
-  const labels = detail.labels ?? []
   const dept = item.department ? departments?.find((d) => d.slug === item.department) : undefined
   const deptTitle = item.department ? departmentTitleOf(dept, item.department) : "No department"
   const viewer = useViewer()
@@ -126,7 +128,6 @@ export function PropsRail({
   const personPick = personRowFor(pick, item, viewer)
   const removeLabel = removePersonLabel(item, viewer)
   const agent = agentOf(item.assignee)
-  const labelsPick = pick("labels")
   const deptPick = pick("department")
   const startPick = pick("start")
   const duePick = pick("due")
@@ -190,26 +191,7 @@ export function PropsRail({
         {personPick?.picker}
       </div>
 
-      {(operatorControls || labels.length > 0) && <RailKicker later>Labels</RailKicker>}
-      {(operatorControls || labels.length > 0) && <div className="relative">
-        <div className="flex flex-wrap gap-1.5 pt-1" data-testid="rail-labels">
-          {labels.map((label) => (
-            <LabelChip key={label.id} label={label} />
-          ))}
-          {labelsPick && (
-            <button
-              type="button"
-              data-testid="rail-labels-add"
-              aria-label="Edit labels"
-              onClick={labelsPick.onOpen}
-              className="focus-outline flex h-[22px] items-center rounded-[11px] bg-[var(--fill-tertiary)] px-[9px] text-[11.5px] font-medium text-[var(--text-quaternary)] outline-none hover:text-[var(--text-secondary)]"
-            >
-              +
-            </button>
-          )}
-        </div>
-        {labelsPick?.picker}
-      </div>}
+      <RailLabels labels={detail.labels ?? []} pick={pick("labels")} />
 
       {/* Dispatch: who holds the Todo now, Open / Detach, or the button that starts it; and whether the board walk may. */}
       {showDispatch && <RailKicker later>{viewer === "member" ? "Start" : "Dispatch"}</RailKicker>}

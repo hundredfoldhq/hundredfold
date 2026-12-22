@@ -24,8 +24,9 @@ const getWorkItemTree = vi.fn()
 const setWorkItemStatus = vi.fn()
 const updateWorkItem = vi.fn()
 const assignWorkItem = vi.fn()
-const setWorkItemLabels = vi.fn()
+const changeWorkItemLabels = vi.fn()
 const listLabels = vi.fn()
+const createLabel = vi.fn()
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>()
@@ -37,7 +38,8 @@ vi.mock("@/lib/api", async (importOriginal) => {
       setWorkItemStatus: (...args: unknown[]) => setWorkItemStatus(...args),
       updateWorkItem: (...args: unknown[]) => updateWorkItem(...args),
       assignWorkItem: (...args: unknown[]) => assignWorkItem(...args),
-      setWorkItemLabels: (...args: unknown[]) => setWorkItemLabels(...args),
+      changeWorkItemLabels: (...args: unknown[]) => changeWorkItemLabels(...args),
+      createLabel: (...args: unknown[]) => createLabel(...args),
       listLabels: (...args: unknown[]) => listLabels(...args),
       listWorkItemSessions: vi.fn().mockResolvedValue([]),
       getDepartments: vi.fn().mockResolvedValue({
@@ -256,20 +258,94 @@ describe("the other pickers", () => {
     await waitFor(() => expect(updateWorkItem).toHaveBeenCalledWith("TSK-12", expect.objectContaining({ patch: { assignee: null }, expectedVersion: 3 })))
   })
 
-  it("labels multi-select PUTs the replaced set", async () => {
-    const item = full("TSK-12")
-    getWorkItem.mockResolvedValue(detailOf(item, { labels: [
-      { id: "lab_1", name: "store", color: "#7DBE6A", department: null, createdAt: "2026-07-01T00:00:00.000Z" },
-    ] }))
-    setWorkItemLabels.mockResolvedValue({ labels: [] })
+  const store = { id: "lab_1", name: "store", color: "#7DBE6A", department: null, createdAt: "2026-07-01T00:00:00.000Z" }
+
+  /** A gateway that keeps the Todo's labels, so what the page shows after a refetch is what was really written. */
+  function servingLabels(initial: (typeof store)[] = []) {
+    const registry = [store, { ...store, id: "lab_2", name: "infra" }]
+    let held = initial
+    listLabels.mockImplementation(() => Promise.resolve({ labels: [...registry] }))
+    getWorkItem.mockImplementation(() => Promise.resolve(detailOf(full("TSK-12"), { labels: held })))
+    changeWorkItemLabels.mockImplementation((_id: string, change: { add?: string[]; remove?: string[] }) => {
+      held = held.filter((label) => !change.remove?.includes(label.id)).concat(registry.filter((label) => change.add?.includes(label.id)))
+      return Promise.resolve({ labels: held })
+    })
+    createLabel.mockImplementation(({ name, color }: { name: string; color: string | null }) => {
+      const label = { ...store, id: `lab_${registry.length + 1}`, name, color: color ?? "" }
+      registry.push(label)
+      return Promise.resolve({ label })
+    })
+  }
+  const railLabels = () => screen.getByTestId("rail-labels").textContent
+
+  it("a Todo with no labels says Add label, and ticking one names only that label", async () => {
+    servingLabels()
+    renderTask()
+    const add = await screen.findByRole("button", { name: "Add label" })
+    fireEvent.click(add)
+    fireEvent.click(await screen.findByRole("button", { name: "infra", pressed: false }))
+    await waitFor(() => expect(changeWorkItemLabels).toHaveBeenCalledWith("TSK-12", { add: ["lab_2"] }))
+    expect(await screen.findByRole("button", { name: "infra", pressed: true })).toBeTruthy()
+    expect(railLabels()).toContain("infra")
+  })
+
+  it("the × on a label takes that one off and leaves focus on the control that stays", async () => {
+    servingLabels([store, { ...store, id: "lab_2", name: "infra" }])
+    renderTask()
+    fireEvent.click(await screen.findByRole("button", { name: "Remove label store" }))
+    await waitFor(() => expect(changeWorkItemLabels).toHaveBeenCalledWith("TSK-12", { remove: ["lab_1"] }))
+    expect(railLabels()).not.toContain("store")
+    expect(railLabels()).toContain("infra")
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Edit labels" }))
+  })
+
+  it("a double click on Create makes one label and leaves it on the Todo", async () => {
+    servingLabels()
     renderTask()
     fireEvent.click(await screen.findByTestId("rail-labels-add"))
+    fireEvent.change(await screen.findByTestId("label-search"), { target: { value: "Needs Design" } })
+    fireEvent.click(await screen.findByRole("radio", { name: "Blue" }))
+    const create = screen.getByRole("button", { name: 'Create "needs-design"' })
+    fireEvent.click(create)
+    fireEvent.click(create)
+    // The second click of a slower double click lands on the row the new label took.
+    fireEvent.click(await screen.findByRole("button", { name: "needs-design" }))
+    await waitFor(() => expect(changeWorkItemLabels).toHaveBeenCalledWith("TSK-12", { add: ["lab_3"] }))
+    expect(createLabel.mock.calls).toEqual([[{ name: "needs-design", color: "#0090FF" }]])
+    expect(changeWorkItemLabels).toHaveBeenCalledTimes(1)
+    expect(railLabels()).toContain("needs-design")
+  })
 
-    const infra = await screen.findByTestId("label-option-lab_2")
-    fireEvent.click(infra)
-    await waitFor(() =>
-      expect(setWorkItemLabels).toHaveBeenCalledWith("TSK-12", expect.arrayContaining(["lab_1", "lab_2"])),
-    )
+  it("a refused creation says why, attaches nothing and can be tried again", async () => {
+    servingLabels()
+    createLabel.mockRejectedValueOnce(new ApiError(403, "creating labels requires the operator or a manager"))
+    renderTask()
+    fireEvent.click(await screen.findByTestId("rail-labels-add"))
+    fireEvent.change(await screen.findByTestId("label-search"), { target: { value: "ops" } })
+    fireEvent.click(await screen.findByTestId("label-create"))
+    expect((await screen.findByRole("alert")).textContent).toContain("requires the operator or a manager")
+    expect(changeWorkItemLabels).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByTestId("label-create"))
+    await waitFor(() => expect(changeWorkItemLabels).toHaveBeenCalledWith("TSK-12", { add: ["lab_3"] }))
+  })
+
+  it("Enter adds the label typed in full, moves to the list while others match, and creates only when none do", async () => {
+    servingLabels()
+    renderTask()
+    fireEvent.click(await screen.findByTestId("rail-labels-add"))
+    const search = await screen.findByTestId("label-search")
+    await screen.findByTestId("label-option-lab_1")
+    const enter = (value: string) => {
+      fireEvent.change(search, { target: { value } })
+      fireEvent.keyDown(search, { key: "Enter" })
+    }
+    enter("STORE")
+    await waitFor(() => expect(changeWorkItemLabels).toHaveBeenCalledWith("TSK-12", { add: ["lab_1"] }))
+    enter("inf")
+    expect(document.activeElement).toBe(screen.getByTestId("label-option-lab_2"))
+    expect(createLabel).not.toHaveBeenCalled()
+    enter("docs")
+    await waitFor(() => expect(createLabel).toHaveBeenCalledWith({ name: "docs", color: null }))
   })
 
   it("the rail has no review-policy row to open", async () => {

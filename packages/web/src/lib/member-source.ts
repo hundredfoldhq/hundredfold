@@ -53,7 +53,6 @@ const COMMENTS = re(`/${ID}/comments`)
 const COMMENT = re(`/${ID}/comments/${ID}`)
 const ATTACHMENTS = re(`/${ID}/attachments`)
 const ATTACHMENT = re(`/${ID}/attachments/${ID}`)
-const LABELS = re(`/${ID}/labels`)
 const PERSON = re(`/${ID}/person`)
 const SCHEDULE = re(`/${ID}/schedule`)
 const DEADLINE_FIXES = re(`/${ID}/deadline-fixes`)
@@ -297,11 +296,6 @@ const RULES: Rule[] = [
   { pattern: DEADLINE_FIXES, verbs: ["GET", "POST"], handle: (m, _p, init) => forward(mine(m[1], "/deadline-fixes"), init) },
   { pattern: CALENDAR, verbs: ["GET", "POST", "PATCH", "PUT", "DELETE"], handle: (_m, path, init) => forward(path, init) },
   { pattern: CALENDAR_GOOGLE, verbs: ["GET", "POST", "PATCH"], handle: (_m, path, init) => forward(path, init) },
-  {
-    pattern: LABELS,
-    verbs: ["PUT"],
-    handle: (m, _p, init) => forward(mine(m[1]), init, { method: "PATCH", body: { labels: readBody(init).labels } }),
-  },
   // The Todo page asks for the session list, and for the session tree with `?tree=1`: a member has no sessions in either.
   { pattern: SESSIONS, verbs: ["GET"], handle: (_m, path) => json(query(path).has("tree") ? EMPTY_SESSION_TREE : []) },
   { pattern: ONE, verbs: ["GET", "PATCH"], handle: (m, path, init) => (method(init) === "PATCH" && takesOffEmployee(init) ? (onlyTakesOff(init) ? takeOff(m[1], init) : json({ error: "Take the agent off on its own, apart from other changes" }, 400)) : forward(mine(m[1], method(init) === "GET" ? detailQuery(path) : ""), init)) },

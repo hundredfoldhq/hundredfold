@@ -31,9 +31,9 @@ import { TodoDialog } from "./todo-dialog"
 import {
   AssigneePickerContent,
   DepartmentPickerContent,
-  LabelsPickerContent,
   PriorityPickerContent,
 } from "./pickers/picker-contents"
+import { LabelsPickerContent, type CommitLabel } from "./pickers/labels-picker-content"
 import { PersonPickerContent } from "./pickers/person-picker-content"
 import { PickerPopover, PickerSheet } from "./pickers/picker-shell"
 import { SprintPickerContent } from "./pickers/sprint-picker-content"
@@ -201,6 +201,7 @@ export function NewTodoDialog({
   }, [assignee, person, body, busy, department, due, labelIds, parentId, priority, reset, title, defaults?.askAssignee, hasParent, personal, sprintChoice, sprintId, onTodoMade])
 
   const closePicker = () => setPicker(null)
+  const commitLabel: CommitLabel = (label, on) => setLabelIds((ids) => [...ids.filter((id) => id !== label.id), ...(on ? [label.id] : [])])
   const togglePicker = (next: CreatePicker) => setPicker((current) => current === next ? null : next)
   const pickerTitle: Record<CreatePicker, string> = {
     assignee: "Agent",
@@ -225,14 +226,14 @@ export function NewTodoDialog({
       case "due":
         return <DatePickerContent {...common} commit={setDue} />
       case "labels":
-        return <LabelsPickerContent {...common} commit={setLabelIds} />
+        return <LabelsPickerContent {...common} commit={commitLabel} />
       case "sprint":
         return <SprintPickerContent sprints={sprints ?? []} selectedId={sprintId} commit={setSprintChoice} sheet={sheet} onDone={closePicker} />
     }
   }
   const desktopPicker = (kind: CreatePicker, currentIndex = 0) =>
     picker === kind && !mobile ? (
-      <PickerPopover label={pickerTitle[kind]} onClose={closePicker} currentIndex={currentIndex} testId={`todo-new-${kind}-picker`}>
+      <PickerPopover label={pickerTitle[kind]} onClose={closePicker} currentIndex={currentIndex} {...(kind === "labels" ? { role: "dialog", autoFocusFirst: false } : {})} testId={`todo-new-${kind}-picker`}>
         {pickerContent(kind, false)}
       </PickerPopover>
     ) : null
