@@ -30,7 +30,7 @@ export const settings = {
 
 // Shared data. Keys are written out; stored as meal-prep/steps, meal-prep/session, meal-prep/freezer, meal-prep/printer.
 export const steps = shared.list<Step>('steps')
-export const cookSession = shared.value<CookSession>('session', { startedAt: null, startedBy: null })
+export const cookSession = shared.value<CookSession>('session', { startedAt: null })
 export const freezer = shared.map<FreezerEntry>('freezer')
 export const printer = shared.value<PrinterState>('printer', { online: false, checkedAt: null })
 
@@ -51,13 +51,12 @@ export const server = {
   async addStep(input: AddStepInput, ctx: AppServerContext): Promise<Item<Step>> {
     if (!input.title?.trim()) throw new Error('title is required')
     if (!Number.isInteger(input.minutes) || input.minutes < 1 || input.minutes > 600) throw new Error('minutes must be 1..600')
-    // A cooking session is over once every step is done: the next step starts a new one, and whoever adds it is told.
-    if (steps.all().every((s) => s.status === 'done')) {
-      await cookSession.set({ startedAt: Date.now(), startedBy: ctx.caller.kind === 'cli' ? ctx.caller.sessionId ?? null : null })
-    }
+    // A cooking session is over once every step is done: the next step starts a new one.
+    if (steps.all().every((s) => s.status === 'done')) await cookSession.set({ startedAt: Date.now() })
     return steps.push({
       title: input.title.trim(), minutes: input.minutes, meal: input.meal ?? null, oven: !!input.oven,
       ingredients: input.ingredients ?? [], status: 'waiting', endsAt: null, swap: null, labelled: false,
+      addedBy: ctx.caller.kind === 'cli' ? ctx.caller.sessionId ?? null : null,
     })
   },
 
@@ -115,7 +114,7 @@ export const server = {
     if (step.status !== 'done') await steps.update(id, { status: 'done', endsAt: null }) // idempotent by state
     if (await ctx.storage.get(`told:${fireId}`)) return // idempotent by fireId
     await ctx.host.notify(`${step.title} is done`, 'info')
-    const asker = origin?.sessionId ?? cookSession.get().startedBy
+    const asker = origin?.sessionId ?? step.addedBy
     if (asker) {
       const sent = await ctx.sessions.message(asker, `Timer finished: ${step.title}.`)
       if (!sent.delivered) ctx.log(`could not tell ${asker}: ${sent.reason}`)

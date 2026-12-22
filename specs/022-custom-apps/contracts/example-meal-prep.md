@@ -40,12 +40,12 @@ export type Step = {
   endsAt: number | null                  // epoch ms, set while running
   swap: string | null                    // the last "suggest a swap" answer, if any
   labelled: boolean                      // the label printer has printed this step's label
+  addedBy: string | null                 // the session that added it (a hint), told when the timer ends; null when added from the page
 }
 
 /** The cooking session as a whole. One value. */
 export type CookSession = {
   startedAt: number | null               // epoch ms, null when no session is running
-  startedBy: string | null               // session id that started it (a hint, spec Decision 9), for messages back
 }
 
 /** What is in the freezer, keyed by meal name. */
@@ -56,7 +56,7 @@ export type FreezerEntry = {
 
 // Shared data. Keys are written out (spec Decision 4); stored as meal-prep/steps, meal-prep/session, meal-prep/freezer.
 export const steps = shared.list<Step>('steps')
-export const cookSession = shared.value<CookSession>('session', { startedAt: null, startedBy: null })
+export const cookSession = shared.value<CookSession>('session', { startedAt: null })
 export const freezer = shared.map<FreezerEntry>('freezer')
 
 /** Whether the network label printer answered the background task's last check. */
@@ -82,13 +82,12 @@ export const server = {
   async addStep(input: AddStepInput, ctx: AppServerContext): Promise<Item<Step>> {
     if (!input.title?.trim()) throw new Error('title is required')
     if (!Number.isInteger(input.minutes) || input.minutes < 1 || input.minutes > 600) throw new Error('minutes must be 1..600')
-    // A cooking session is over once every step is done: the next step starts a new one, and whoever adds it is told.
-    if (steps.all().every((s) => s.status === 'done')) {
-      await cookSession.set({ startedAt: Date.now(), startedBy: ctx.caller.kind === 'cli' ? ctx.caller.sessionId ?? null : null })
-    }
+    // A cooking session is over once every step is done: the next step starts a new one.
+    if (steps.all().every((s) => s.status === 'done')) await cookSession.set({ startedAt: Date.now() })
     return steps.push({
       title: input.title.trim(), minutes: input.minutes, meal: input.meal ?? null, oven: !!input.oven,
       ingredients: input.ingredients ?? [], status: 'waiting', endsAt: null, swap: null, labelled: false,
+      addedBy: ctx.caller.kind === 'cli' ? ctx.caller.sessionId ?? null : null,
     })
   },
 
@@ -147,7 +146,7 @@ export const server = {
     if (step.status !== 'done') await steps.update(id, { status: 'done', endsAt: null })   // idempotent by state
     if (await ctx.storage.get(`told:${fireId}`)) return                                    // idempotent by fireId
     await ctx.host.notify(`${step.title} is done`, 'info')
-    const asker = origin?.sessionId ?? cookSession.get().startedBy
+    const asker = origin?.sessionId ?? step.addedBy
     if (asker) {
       const sent = await ctx.sessions.message(asker, `Timer finished: ${step.title}.`)
       if (!sent.delivered) ctx.log(`could not tell ${asker}: ${sent.reason}`)

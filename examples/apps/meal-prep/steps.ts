@@ -14,12 +14,12 @@ export type Step = {
   endsAt: number | null // epoch ms, set while running
   swap: string | null // the last "suggest a swap" answer, if any
   labelled: boolean // the label printer has printed this step's label
+  addedBy: string | null // the session that added it (a hint), told when the timer ends; null when added from the page
 }
 
 /** The cooking session as a whole. One value. */
 export type CookSession = {
   startedAt: number | null // epoch ms, null when no session is running
-  startedBy: string | null // session id that started it (a hint), for messages back
 }
 
 /** What is in the freezer, keyed by meal name. */

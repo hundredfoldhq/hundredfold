@@ -18,7 +18,7 @@ const spread = (values: number[]) => `min ${Math.min(...values)} ms, max ${Math.
 const apps = () => path.join(instanceHome(), 'apps')
 const MEAL = 'meal-prep'
 
-interface Step { id: string; title: string; status: string; endsAt: number | null; updatedAt: number; labelled: boolean; swap: string | null }
+interface Step { id: string; title: string; status: string; endsAt: number | null; updatedAt: number; labelled: boolean; swap: string | null; addedBy: string | null }
 
 /** The app's steps as the command line prints them. */
 const steps = () => (JSON.parse(cli('app', MEAL, 'state', 'steps')) as { value: Step[] }).value
@@ -254,24 +254,23 @@ test('step 11, SC-004, SC-007: a step started on the phone counts down on the de
   await close(laptop, phone)
 })
 
-test('a later cooking day tells the session that starts it, and not an earlier one', async ({ browser }) => {
+test('a step tells the session that added it, and not one that added another', async ({ browser }) => {
   test.setTimeout(150_000)
   for (const step of steps()) await run(['app', MEAL, 'finishStep', '--id', step.id])
   const page = await signedIn(browser, '/apps/meal-prep')
-  const startedBy = () => (JSON.parse(cli('app', MEAL, 'state', 'session')) as { value: { startedBy: string | null } }).value.startedBy
   const created = await api<{ id: string }>(page, '/api/sessions', { prompt: 'Another day, another dinner.' })
   expect(created.status).toBeLessThan(300)
   await addStep('Proof the bread', [], created.body.id)
-  expect(startedBy()).toBe(created.body.id)
+  expect(stepNamed('Proof the bread').addedBy).toBe(created.body.id)
   await row(page, 'Proof the bread').getByRole('button', { name: 'Start' }).click()
   const messages = async (id: string) => JSON.stringify((await api(page, `/api/sessions/${id}`)).body)
   await expect.poll(() => messages(created.body.id), { timeout: 100_000 }).toContain('Timer finished: Proof the bread.')
   expect(await messages(agent)).not.toContain('Proof the bread')
 
-  // A day begun from the page has no session to tell, so the last one's is forgotten.
+  // One added from the page has no session to tell.
   const added = await api(page, '/api/apps/meal-prep/call/addStep', { title: 'Toast the seeds', minutes: 1 })
   expect(added.status).toBe(200)
-  expect(startedBy()).toBeNull()
+  expect(stepNamed('Toast the seeds').addedBy).toBeNull()
   await close(page)
 })
 
