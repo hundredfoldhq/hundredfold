@@ -933,6 +933,11 @@ export class TurnResolver {
   onHook(h: HookPayload, delivery: HookDelivery = {}): HookOwner {
     if (this.settled) return "own";
     const event = h.hook_event_name;
+    // Buffered before this turn spawned its process, so from an earlier one that
+    // was ended as it started. Taken for ours, it would make a refused resume or
+    // a failed start read as a turn cut off mid-run, which settles in silence and
+    // loses the message.
+    if (delivery.replayed && event === "SessionStart" && !this.opts.assumeStarted) return "foreign";
     // Whoever's turn it is: any hook of a running turn means a prompt was taken.
     if (event === "SessionStart") this.conversationEmpty = h.source === "startup";
     else if (event !== "Notification") this.conversationEmpty = false;
