@@ -107,6 +107,15 @@ interface InteractiveArgsOpts {
    *  KEY is ignored by claude CLI ≥2.1.x, so this flag is the only path that
    *  actually lands it in the request `system` (and thus lets the SSE proxy tee). */
   appendSystemPrompt?: string;
+  /** The quick preset: no tools, and `appendSystemPrompt` replaces Claude Code's own prompt instead of adding to it. */
+  quick?: boolean;
+}
+
+/** The flags that decide what a session has to work with. The quick preset has nothing: `--tools ""` drops the built-in
+ *  tools, `--strict-mcp-config` with no `--mcp-config` every MCP server, and `--no-chrome` the browser ones. The project's
+ *  instructions are not loaded either; user settings stay, since signing in can depend on them. */
+function toolFlags(quick: boolean | undefined): string[] {
+  return quick ? ["--no-chrome", "--tools", "", "--strict-mcp-config", "--disable-slash-commands", "--setting-sources", "user"] : ["--chrome"];
 }
 
 /** The login a process started with these options runs on: what the Claude it spends between turns is recorded under. */
@@ -506,13 +515,13 @@ export function buildInteractiveArgs(o: InteractiveArgsOpts): string[] {
     prompt += buildAttachmentSuffix(o.attachments);
   }
 
-  args.push("--chrome");
+  args.push(...toolFlags(o.quick));
   if (o.effortLevel && o.effortLevel !== "default") args.push("--effort", o.effortLevel);
   if (o.model) args.push("--model", o.model);
   args.push("--dangerously-skip-permissions");
   args.push("--disallowedTools", ...claudeDisallowedTools(o.disableSubagents ?? true));
   args.push("--settings", o.settingsPath);
-  if (o.appendSystemPrompt) args.push("--append-system-prompt", o.appendSystemPrompt);
+  if (o.appendSystemPrompt) args.push(o.quick ? "--system-prompt" : "--append-system-prompt", o.appendSystemPrompt);
   if (o.cliFlags?.length) args.push(...o.cliFlags);
   if (o.mcpConfigPath) args.push("--mcp-config", o.mcpConfigPath);
   args.push("--", prompt);
@@ -547,7 +556,7 @@ function waitsForTools(opts: EngineRunOpts): boolean {
  *  that names the one that was too long. */
 export function describeInteractiveArgument(args: readonly string[], index: number): string {
   if (index === args.length - 1 && args[index - 1] === "--") return "the message (with its attachment list)";
-  if (args[index - 1] === "--append-system-prompt") return "the system prompt";
+  if (args[index - 1] === "--append-system-prompt" || args[index - 1] === "--system-prompt") return "the system prompt";
   return `command-line argument ${index + 1}`;
 }
 
@@ -1828,6 +1837,7 @@ function localClaudeBin(opts: Pick<EngineRunOpts, "bin"> & Parameters<typeof isR
 }
 
 export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInterruptibleEngine, SteerableEngine, SoftInterruptibleEngine, PtyViewEngine, BackgroundTasksSource {
+  readonly supportsQuick = true;
   name = "claude" as const;
   /** Active turn resolvers keyed by Hundredfold session id. `boundProc` is the specific
    *  PTY serving this turn (captured at spawn / warm-reuse). A PTY's onExit only
@@ -3743,6 +3753,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       model: opts.model,
       effortLevel: opts.effortLevel,
       cliFlags: opts.cliFlags,
+      quick: opts.quick,
       disableSubagents: this.readDisableSubagents(),
       appendSystemPrompt: opts.systemPrompt
         ? `${opts.systemPrompt}\n\n${MAIN_AGENT_SENTINEL}`
@@ -3808,6 +3819,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       effortLevel: opts.effortLevel,
       mcpConfigPath: opts.mcpConfigPath,
       cliFlags: opts.cliFlags,
+      quick: opts.quick,
       disableSubagents: this.readDisableSubagents(),
       attachments: opts.attachments,
       // Persona/org context + main-agent sentinel via the CLI flag (the settings-file
@@ -3822,7 +3834,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
     if (argumentLimitApplies(false)) assertArgumentsFit("Claude Code", args, (index) => describeInteractiveArgument(args, index));
     assertClaudeProfileDirExists(opts.claudeProfile);
     const bin = resolveBin("claude", opts.bin);
-    await assertClaudeSignedIn(bin, { env: this.buildPtyEnv(hundredfoldSessionId, { claudeProfile: opts.claudeProfile, held: !!opts.held }), cwd: opts.cwd || HUNDREDFOLD_HOME, cliFlags: opts.cliFlags });
+    await assertClaudeSignedIn(bin, { env: this.buildPtyEnv(hundredfoldSessionId, { claudeProfile: opts.claudeProfile, held: !!opts.held }), cwd: opts.cwd || HUNDREDFOLD_HOME, cliFlags: [...toolFlags(opts.quick), ...(opts.cliFlags ?? [])] });
     if (standDown()) return undefined;
     const confined = waitsForTools(opts);
     const { proxy, port } = await this.startProxy(hundredfoldSessionId, opts.held, confined);

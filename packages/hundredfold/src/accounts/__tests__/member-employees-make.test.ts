@@ -9,7 +9,6 @@ import type { PersonalWorld } from "./personal-world.js";
 
 process.env.HUNDREDFOLD_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-member-employees-make-"));
 
-vi.mock("../../plugins/host/permissions.js", () => ({ assertVerbAllowed: () => undefined }));
 /** The open state: the list of attempts is finished here. The shut state is `member-employees-shut.test.ts`, on the real constant. */
 vi.mock("../../sessions/held/check/attempts.js", async (original) => ({ ...await original<object>(), ATTEMPTS_COMPLETE: true }));
 

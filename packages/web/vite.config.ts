@@ -169,8 +169,9 @@ export default defineConfig(() => {
             // route resolves to the same index, and a per-URL cache would make
             // /todos offline depend on having visited /todos while online.
             {
+              // Nor a webhook's address: its reply is whatever an app wrote, and would be kept as the dashboard.
               urlPattern: ({ request, url }: { request: Request; url: URL }) =>
-                request.mode === 'navigate' && !url.pathname.startsWith('/api/'),
+                request.mode === 'navigate' && !url.pathname.startsWith('/api/') && !url.pathname.startsWith('/hooks/'),
               handler: 'NetworkFirst',
               options: {
                 cacheName: `${CODENAME}-app-shell`,
@@ -187,10 +188,9 @@ export default defineConfig(() => {
     resolve: {
       alias: {
         '@': path.resolve(__dirname, 'src'),
-        // The plugin SDK is a specifier, not a package: a real package would
-        // need its own build and its own React peer, and the singleton the SDK
-        // exists to guarantee is exactly what a second React copy would break.
-        '@hundredfold/plugin-sdk': path.resolve(__dirname, 'src/plugins/sdk/index.ts'),
+        // The app SDK is a specifier, not a package: a real package would need its own build and React peer, and a
+        // second React copy is what an app's page must never get.
+        '@hundredfold/app': path.resolve(__dirname, 'src/apps/sdk/app.ts'),
         // This one resolves at build time: the module is runtime code the bundle
         // really carries. It is a pure leaf with an empty import list, which is
         // what keeps that safe with no polyfills.
@@ -251,7 +251,7 @@ export default defineConfig(() => {
         '/api': {
           target: `http://127.0.0.1:${gatewayPort}`,
           changeOrigin: true,
-          // A plugin's event socket lives under /api. Only its
+          // An app's shared-data socket lives under /api. Only its
           // upgrade takes the forwarded host: a plain /api request carrying one
           // would lose the gateway's loopback same-origin trust.
           ws: true,

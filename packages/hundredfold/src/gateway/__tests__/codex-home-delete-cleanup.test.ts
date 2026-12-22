@@ -165,6 +165,30 @@ describe("session delete removes the per-session Codex CODEX_HOME overlay", () =
     expect(fs.existsSync(dirB)).toBe(false);
   });
 
+  it("POST /api/sessions/:id/reset keeps that an app was told its side session ended", async () => {
+    const { appSessionFailed, setSideSessionHandler } = await import("../../apps/side-session-hook.js");
+    const session = registry.createSession({ engine: "codex", source: "app", sourceRef: "pot", title: "reset-side" });
+    registry.updateSession(session.id, { transportMeta: { appPreset: "agent", appCallback: "answered", engineOverride: "x" } });
+    const told: string[] = [];
+    setSideSessionHandler({
+      settled: ({ id }) => {
+        const meta = registry.getSession(id)!.transportMeta;
+        if (meta?.appSettled) return;
+        told.push(id);
+        registry.updateSession(id, { transportMeta: { ...meta, appSettled: true } });
+      },
+      ranPlain: () => {},
+    });
+    try {
+      expect((await call("POST", `/api/sessions/${session.id}/reset`, {})).status).toBe(200);
+      expect(registry.getSession(session.id)!.transportMeta).toEqual({ appPreset: "agent", appCallback: "answered", appSettled: true });
+      appSessionFailed(registry.getSession(session.id)!, "later");
+      expect(told).toEqual([session.id]);
+    } finally {
+      setSideSessionHandler(null);
+    }
+  });
+
   it("POST /api/sessions/:id/reset deletes the durable terminal snapshot", async () => {
     const session = registry.createSession({ engine: "codex", source: "web", sourceRef: "reset-snapshot", title: "reset-snapshot" });
     ptySnapshotStore.schedule(session.id, { data: "old terminal", cols: 80, rows: 24, visible: true });

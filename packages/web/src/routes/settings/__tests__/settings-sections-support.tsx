@@ -4,7 +4,7 @@ import { expect } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
 
 /** The Settings sections drawn from the gateway's config (settings/page.tsx). */
-export const CONFIG_SECTIONS = ['gateway', 'engines', 'sessions', 'connectors', 'cron', 'logging', 'voice'] as const
+export const CONFIG_SECTIONS = ['navigation', 'gateway', 'engines', 'sessions', 'connectors', 'cron', 'logging', 'voice'] as const
 
 /** Settings opened on one section, as `/settings/<section>` opens it. */
 export function renderSettingsAt(Page: ComponentType, section: string): RenderResult {

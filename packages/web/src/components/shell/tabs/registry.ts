@@ -18,6 +18,8 @@ import { fileTabId, fileTabTitle, parseFileTabId, type FileTabRef } from '@/rout
 import { parseSubagentTabId, subagentTabId, subagentTabTitle, type SubagentTabRef } from '@/routes/chat/layout/subagent-tab'
 import { parseViewTabId, viewTabId, viewTabTitle, type ViewTabRef } from '@/routes/chat/layout/view-tab'
 import { APP_PAGES, appPage, appTabId, parseAppTabId, type AppTabRef } from './app-tabs'
+import { customAppTabId, customAppTabPath, matchCustomAppPath, parseCustomAppTabId, type CustomAppTabRef, type CustomAppTabState } from '@/apps/app-tabs'
+import { appRow } from '@/apps/directory'
 
 /**
  * The tab-kind registry: every kind of tab the layout holds, as one record each (plan D5, data-model
@@ -48,7 +50,7 @@ export const NO_TAB_CONTEXT: TabContext = { session: () => undefined }
 /** The glyph a tab is drawn with; the shell maps each name to an icon. */
 export type TabIconName =
   | 'chat' | 'console' | 'new-chat' | 'file' | 'view' | 'todo' | 'todo-board' | 'todos' | 'calendar' | 'subagent'
-  | 'settings' | 'org' | 'cron' | 'limits' | 'statistics' | 'notes' | 'auto-dispatch' | 'hooks' | 'logs' | 'skills' | 'plugin'
+  | 'settings' | 'org' | 'cron' | 'limits' | 'statistics' | 'notes' | 'auto-dispatch' | 'hooks' | 'logs' | 'skills' | 'custom-app'
 
 export interface TabLocation {
   pathname: string
@@ -72,7 +74,7 @@ export interface TabKindDef<Ref, State = unknown> {
   minWidth?: number
 }
 
-export type TabKindName = 'session' | 'new-chat' | 'file' | 'view' | 'todo' | 'todo-board' | 'todos' | 'calendar' | 'subagent' | 'app'
+export type TabKindName = 'session' | 'new-chat' | 'file' | 'view' | 'todo' | 'todo-board' | 'todos' | 'calendar' | 'subagent' | 'app' | 'apps'
 
 export const DEFAULT_TAB_MIN_WIDTH = 360
 
@@ -240,18 +242,35 @@ const appKind: TabKindDef<AppTabRef, Record<string, unknown>> = {
     return null
   },
   toPath: (ref, state) => {
-    const path = appPage(ref)?.toPath(state) ?? null
     const search = typeof state?.search === 'string' && state.search.startsWith('?') ? state.search : ''
-    return path === null ? null : `${path}${search}`
+    return `${appPage(ref).toPath(state)}${search}`
   },
-  title: (ref) => appPage(ref)?.title ?? 'Page',
-  icon: (ref) => appPage(ref)?.icon ?? 'plugin',
+  title: (ref) => appPage(ref).title,
+  icon: (ref) => appPage(ref).icon,
+}
+
+/** A custom app's full view (`apps:<id>`): its address is `/apps/<id>` and below, its name and icon the app's own. */
+const appsKind: TabKindDef<CustomAppTabRef, CustomAppTabState> = {
+  kind: 'apps',
+  prefixes: ['apps:'],
+  parse: parseCustomAppTabId,
+  idOf: ({ appId }) => customAppTabId(appId),
+  singleton: true,
+  // The query is the view's, kept with the tab as a page's is.
+  matchPath: (location) => {
+    const match = matchCustomAppPath(location.pathname)
+    if (!match) return null
+    return { ref: match.ref, state: location.search ? { ...match.state, search: location.search } : match.state }
+  },
+  toPath: (ref, state) => customAppTabPath(ref, state),
+  title: ({ appId }) => appRow(appId)?.name || appId,
+  icon: () => 'custom-app',
 }
 
 /** Every kind, the session kind last: it owns every id the others do not. */
 // The defs differ in Ref and State; the registry's callers go through the helpers below, which keep a
 // kind's ref with its own def, so the list is typed loosely.
-export const TAB_KINDS: readonly TabKindDef<any, any>[] = [newChatKind, fileKind, viewKind, todoBoardKind, todoKind, todosKind, calendarKind, subagentKind, appKind, sessionKind]
+export const TAB_KINDS: readonly TabKindDef<any, any>[] = [newChatKind, fileKind, viewKind, todoBoardKind, todoKind, todosKind, calendarKind, subagentKind, appKind, appsKind, sessionKind]
 
 function ownerOf(tabId: string): TabKindDef<any, any> | null {
   const prefix = PREFIX_PATTERN.exec(tabId)?.[0]
@@ -278,7 +297,7 @@ export function isUnknownTabId(tabId: string): boolean {
 }
 
 /** The tab a location names, with the inner state it carries; null for a path no tab owns (the bare route,
- *  a page that is no tab). Plugin routes are resolved by the shell, which knows the contributions. */
+ *  a page that is no tab). */
 export function tabForLocation(location: TabLocation): { tabId: string; state?: unknown } | null {
   for (const def of TAB_KINDS) {
     const match = def.matchPath(location)
@@ -307,7 +326,8 @@ export function tabMinWidth(tabId: string): number {
   return resolveTabId(tabId)?.def.minWidth ?? DEFAULT_TAB_MIN_WIDTH
 }
 
-/** An app tab: a singleton page tab, ordered first in its group (plan D9). */
+/** An app tab: a singleton page tab, ordered first in its group (plan D9). A custom app's view is one too. */
 export function isAppTabId(tabId: string): boolean {
-  return tabKindOf(tabId) === 'app'
+  const kind = tabKindOf(tabId)
+  return kind === 'app' || kind === 'apps'
 }

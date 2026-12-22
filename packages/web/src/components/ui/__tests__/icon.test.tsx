@@ -74,7 +74,7 @@ describe("icons", () => {
     }
   })
 
-  it("serves the plugin icon set from the same glyphs", () => {
+  it("serves the apps' icon set from the same glyphs", () => {
     const { container } = render(<Icon name="check" />)
     expect(container.querySelector("svg")?.getAttribute("data-icon")).toBe("Check")
     expect(container.querySelector("svg")?.getAttribute("width")).toBe("16")

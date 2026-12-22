@@ -175,6 +175,8 @@ export interface RateLimitHandlerOpts extends RemoteTarget {
   effortLevel?: string;
   /** Optional employee-level CLI flag overrides (passed to retry engine.run calls). */
   cliFlags?: string[];
+  /** The limited turn was a quick side session's: its retry, and a hop to an engine that can, run the same way. */
+  quick?: boolean;
   /** Path to MCP config JSON file, if applicable to the original turn. */
   mcpConfigPath?: string;
   /** In-memory resolved MCP server set from the original turn (preserved on retry

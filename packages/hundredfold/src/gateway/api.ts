@@ -14,7 +14,7 @@ import { calendarOn } from "../shared/calendar-config.js";
 import type { GatewayEmit } from "../shared/gateway-events.js";
 import type { ChatBlockEnvelope, DelegatedActivity, Employee, Engine, HundredfoldConfig, JsonObject, Session } from "../shared/types.js";
 import { isBoundaryInterruptibleEngine, isInterruptibleEngine, isSteerableEngine, reportsTurnProgress } from "../shared/types.js";
-import { fullMessageMeta, readFullMessageMeta } from "../shared/full-message.js";
+import { APP_MESSAGE_KIND, fullMessageMeta, readFullMessageMeta } from "../shared/full-message.js";
 import { resolveStaleChatPolicy } from "../shared/stale-chat.js";
 export { compactEmployeeRole } from "../shared/employee-role.js";
 import {
@@ -177,7 +177,8 @@ import { copyMarks } from "../calendar/privacy/marks.js";
 import { sessionReader } from "../calendar/privacy/session-access.js";
 import { endMemberChatsOf } from "./member-chat-ends.js";
 import { memberChats, noteOwnerStopOfChat } from "./member-chats.js";
-import { handlePluginsApi } from "./plugins-api.js";
+import { handleNoticesApi } from "./notices-api.js";
+import { handleAppsApi } from "./apps-api.js";
 import QRCode from "qrcode";
 import { WhatsAppConnector } from "../connectors/whatsapp/index.js";
 import { handleFilesRequest, fileIdsToMedia, rehomeAttachmentsToSession, mimeFromFilename, MultipartUploadError, readLocalFileForIngestion, readMultipartFile, sanitizeUploadFilename } from "./files.js";
@@ -2580,7 +2581,8 @@ export async function handleApiRequest(
       if (isTerminalSession(session)) return json(res, { error: TERMINAL_HAS_NO_TURN }, 409);
       killSessionEngines(context, session, "Interrupted: session reset");
       context.sessionManager.getQueue().clearQueue(session.sessionKey || session.sourceRef || session.id);
-      const meta = { ...(session.transportMeta || {}) } as Record<string, unknown>;
+      // Read after the kill, which may have marked the row (an app's side session is settled by it).
+      const meta = { ...(getSession(params.id)?.transportMeta || {}) } as Record<string, unknown>;
       delete meta["engineOverride"];
       delete meta["fallbackRun"]; // off a stand-in, so no run; the hops stay
       clearEngineSessionRefs(params.id);
@@ -4924,6 +4926,9 @@ export async function handleApiRequest(
             childSessionId,
             ...full,
           };
+        } else if (rawMeta.kind === APP_MESSAGE_KIND && fullMessage !== undefined) {
+          const fromLabel = typeof rawMeta.fromLabel === "string" ? stripControlChars(rawMeta.fromLabel).trim().slice(0, 160) : "";
+          if (fromLabel) notificationMeta = { kind: APP_MESSAGE_KIND, fromLabel, ...full };
         } else if (rawMeta.kind === "manager-visibility" && employee && childSessionId) {
           const manager = typeof rawMeta.manager === "string" ? stripControlChars(rawMeta.manager).trim().slice(0, 160) : "";
           const delegator = typeof rawMeta.delegator === "string" ? stripControlChars(rawMeta.delegator).trim().slice(0, 160) : "";
@@ -5248,7 +5253,8 @@ export async function handleApiRequest(
     if (await handleOrgApi(req, res, { method, pathname, url }, context, () => starterOfReader(requestReader(req, context)))) return;
     if (await handleFallbackChainsApi(res, { method, pathname, url }, context)) return;
     if (await handleSkillsApi(req, res, { method, pathname, url }, context)) return;
-    if (await handlePluginsApi(req, res, { method, pathname, url }, context)) return;
+    if (handleNoticesApi(req, res, pathname)) return;
+    if (await handleAppsApi(req, res, { method, pathname, url }, { context, resolveCaller: () => resolveScopedWriteCallerIdentity(req, context) })) return;
 
     // GET /api/engines — resolved model + capability registry (single source of truth
     // for the UI model/effort selectors). Synthesized from engines.<name>.model
@@ -5320,6 +5326,9 @@ export async function handleApiRequest(
       if (!body || typeof body !== "object" || Array.isArray(body)) {
         return badRequest(res, "Config must be a JSON object");
       }
+      // A Settings page open since before plugins were removed saves back the whole document it was served: dropped, not
+      // refused, so it goes on to hear that config.yaml changed under it.
+      delete body.plugins;
       // On the body, before the merge: a key we would not save back is the caller's mistake to hear about.
       const unknownKeys = Object.keys(body).filter((k) => !CONFIG_TOP_LEVEL_KEYS.includes(k));
       if (unknownKeys.length > 0) {

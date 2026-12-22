@@ -20,7 +20,7 @@ describe("a member's cookie is default-deny", () => {
     ["GET", "/api/people"], ["POST", "/api/people/invites"], ["PATCH", "/api/people/usr_x"], ["GET", "/api/boards/ops/members"],
     ["POST", "/api/boards/ops/invites"], ["POST", "/api/account/setup"], ["POST", "/api/account/password"],
     ["GET", "/api/auth/devices"], ["POST", "/api/auth/pairing-codes"], ["POST", "/api/internal/hook"], ["GET", "/api/files"],
-    ["GET", "/api/plugins/x/events"], ["GET", "/api/terminals"], ["GET", "/api/member"], ["GET", "/api/membership"], ["PUT", "/api/work-items/OPS-1/person"],
+    ["GET", "/api/apps/x/shared/steps"], ["GET", "/api/terminals"], ["GET", "/api/member"], ["GET", "/api/membership"], ["PUT", "/api/work-items/OPS-1/person"],
     // Scheduling or cancelling a dispatch is the operator's, as pressing Dispatch is.
     ["POST", "/api/work-items/OPS-1/dispatch"], ["DELETE", "/api/work-items/OPS-1/dispatch-schedule"],
     ["GET", "/api/member/../people"], ["POST", "/api/sessions/ses_x/scheduled-messages"], ["GET", "/api/sessions/ses_x/scheduled-messages"], ["PATCH", "/api/scheduled-messages/smsg_x"],

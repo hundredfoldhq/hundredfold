@@ -96,6 +96,16 @@ describe.skipIf(process.platform === "win32")("assertClaudeSignedIn", () => {
     await expect(turn(fakeClaude('{"loggedIn":true}', 0))).rejects.toThrow("a terminal was opened");
   });
 
+  it("asks a quick turn about the user's settings alone, the only ones it starts with", async () => {
+    spawnPty.mockClear();
+    const bin = fakeCli(`case "$*" in "--setting-sources user auth status") echo '{"loggedIn":false}';; *) echo '{"loggedIn":true}';; esac`);
+    const turn = (quick: boolean) => newEngine().run({ prompt: "hello", cwd: dir, bin, sessionId: `quick-${quick}`, quick });
+
+    expect(isClaudeAuthFailure((await turn(true)).error)).toBe(true);
+    expect(spawnPty).not.toHaveBeenCalled();
+    await expect(turn(false)).rejects.toThrow("a terminal was opened");
+  });
+
   it("opens nothing for a turn stopped while the CLI was still answering", async () => {
     spawnPty.mockClear();
     const asked = path.join(dir, "asked");

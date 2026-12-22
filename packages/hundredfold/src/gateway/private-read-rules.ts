@@ -21,7 +21,7 @@ export type ReadRule =
   | "pruned"
   /** Names, counts, settings or the caller's own: nothing on a Todo or in a session. */
   | "no-content"
-  /** Files, logs and plugin data, which the gateway cannot sort by board (docs/private-boards.md). */
+  /** Files, logs and app data, which the gateway cannot sort by board (docs/private-boards.md). */
   | "not-enforced"
   /** No GET is served under it. */
   | "write-only";
@@ -59,13 +59,15 @@ export const READ_RULES: Readonly<Record<string, ReadRule>> = Object.fromEntries
     "/api/cron*", "/api/cron/:id", "/api/departments", "/api/departments/:slug",
     "/api/engines", "/api/engines*", "/api/fallback-chains", "/api/fallback-chains*", "/api/fallback-preview",
     "/api/features", "/api/heartbeats", "/api/heartbeats/:id", "/api/hooks", "/api/instances", "/api/instances*", "/api/labels",
-    "/api/labels*", "/api/onboarding", "/api/org", "/api/org*", "/api/org/employees/:name", "/api/pins", "/api/pins*",
+    "/api/labels*", "/api/notices*", "/api/notices/plugins-removed", "/api/onboarding", "/api/org", "/api/org*", "/api/org/employees/:name", "/api/pins", "/api/pins*",
     "/api/pins/:key", "/api/remote-mcp", "/api/skills", "/api/skills*", "/api/skills/:name", "/api/sprints",
     "/api/sprints*", "/api/sprints/:id", "/api/status", "/api/usage/analytics", "/api/terminals", "/api/terminals*", "/api/terminals/hosts",
     "/api/voice*", "/api/voice/*", "/api/voice/config"),
   ...rules("not-enforced",
     "/api/files", "/api/files*", "/api/files/", "/api/files/read", "/api/knowledge/read", "/api/knowledge/search",
-    "/api/logs", "/api/notes", "/api/notes/read", "/api/plugins", "/api/plugins*", "/api/plugins/"),
+    "/api/logs", "/api/notes", "/api/notes/read",
+    "/api/apps", "/api/apps*", "/api/apps/:id", "/api/apps/:id/assets/*", "/api/apps/:id/client.js", "/api/apps/:id/icon.svg", "/api/apps/:id/settings", "/api/apps/:id/shared/:key", "/api/apps/:id/timers",
+    "/api/apps/:id/webhooks", "/api/apps/:id/webhooks/:name/calls", "/api/apps/:id/webhooks/:name/calls/:callId"),
   ...rules("write-only",
     "/api/board-walk/tick", "/api/board-walk/turn/", "/api/boards", "/api/boards/:department/employees/:employee",
     "/api/calendar/run-turn/context", "/api/calendar/run-turn/submit",
@@ -79,7 +81,8 @@ export const READ_RULES: Readonly<Record<string, ReadRule>> = Object.fromEntries
     "/api/cron/:id/trigger", "/api/delegations", "/api/departments/:slug/archive", "/api/departments/:slug/unarchive",
     "/api/decisions", "/api/decisions/:id/answer", "/api/decisions/:id/withdraw",
     "/api/engine-limits/refresh", "/api/engine-limits/logins/retry", "/api/engines/refresh", "/api/engines/held-check/retry", "/api/hooks/:name/enabled", "/api/instances/:id/start",
-    "/api/internal/hook", "/api/internal/held/tools-served", "/api/plugins/:id/enabled", "/api/plugins/:id/reveal", "/api/plugins/rescan",
+    "/api/apps/:id/call/:fn", "/api/apps/:id/data", "/api/apps/:id/enabled", "/api/apps/:id/reveal", "/api/apps/:id/webhooks/:name/rotate",
+    "/api/internal/hook", "/api/internal/held/tools-served",
     "/api/sessions/:id/archive", "/api/sessions/:id/compact", "/api/sessions/:id/detach", "/api/sessions/:id/duplicate",
     "/api/sessions/:id/message", "/api/sessions/:id/queue/:itemId/send-now", "/api/sessions/:id/queue/pause",
     "/api/sessions/:id/queue/resume", "/api/sessions/:id/queue/send-now", "/api/sessions/:id/reattach",

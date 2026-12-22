@@ -1,8 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
 import type { Location, NavigateFunction } from 'react-router-dom'
 import { parseSelectedSession, sessionPath } from '@/components/chat/chat-route-helpers'
-import { AREAS } from '@/contrib/types'
-import { useContributions } from '@/contrib/use-contributions'
 import { tabKindOf, tabPath } from '@/components/shell/tabs/registry'
 import { isChatPath, routeTabFor, type RouteTabMatch } from '@/components/shell/tabs/route-location'
 import { groupOfSession, type SplitLayout } from './layout/split-layout'
@@ -30,7 +28,7 @@ export function useRouteSelection(location: Location) {
  *   they were while a page is in front: `selectedId` is that chat.
  * - **Address to tab** (the route-to-intent step): an address a tab owns opens or focuses that tab, in the focused
  *   pane, with the state the address carries, and nothing else in the layout moves. Every way of reaching an
- *   address goes through it: the rail, a link anywhere (router links, React Aria links, a plugin's navigate), the
+ *   address goes through it: the rail, a link anywhere (router links, React Aria links, an app's navigate), the
  *   palette, a deep link, Back and Forward (which re-open a tab closed since).
  * - **Tab to address:** when focus moves to another tab, the address follows it: its own path, or for a tab with
  *   none (a new chat, a file, a sub-agent, a sub-board) the chat route on the page's chat. An operator's move
@@ -68,10 +66,9 @@ function tabKey(tab: RouteTab | null): string | null {
 
 export function useRouteTabs(args: RouteTabsArgs) {
   const { location, workingSet, listShown } = args
-  const contributed = useContributions(AREAS.routes)
   const routeTab = useMemo(
-    () => routeTabFor({ pathname: location.pathname, search: location.search }, contributed),
-    [contributed, location.pathname, location.search],
+    () => routeTabFor({ pathname: location.pathname, search: location.search }),
+    [location.pathname, location.search],
   )
   const ready = workingSet.hydrated
   useAddressToTab(args, routeTab, ready)

@@ -88,10 +88,11 @@ function settleWithoutEngine(item: QueueItem, session: Session, isCallback: bool
   updateSession(session.id, { status: "error", lastActivity: new Date().toISOString(), lastError: diagnostic });
 }
 
-/** Ordinary non-web queue ownership is connector-specific. Two replays are the gateway's whatever the source: an accepted
+/** Ordinary non-web queue ownership is connector-specific; an app's side session has no connector, and its turns are the
+ *  gateway's as a web session's are. Two replays are the gateway's whatever the source: an accepted
  *  callback, whose internal turn is already committed, and a turn restarted after a sign-in, whose record is the gateway's. */
 function replayableHere(session: Session, isCallback: boolean, restarted: LoginStop | undefined): boolean {
-  return isCallback || restarted !== undefined || runtimeSessionSource(session.source) === "web";
+  return isCallback || restarted !== undefined || session.source === "app" || runtimeSessionSource(session.source) === "web";
 }
 
 export function resumePendingQueueItem(item: QueueItem, context: ApiContext): boolean {

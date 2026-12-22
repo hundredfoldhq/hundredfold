@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { registerNoticeSink, type AppNotice, type NoticeLevel } from '@/lib/notices'
 import { cn } from '@/lib/utils'
-import { registerHostNotificationSink } from '@/plugins/sdk/host-bridge'
+import { registerHostNotificationSink } from '@/apps/sdk/host-bridge'
 
 /**
- * The one surface every notice lands on: the app's own (`raiseNotice`, which
- * `reportLoadFailure` uses) and a plugin's, whichever half raised it. The
- * browser `host.notify` and a backend one arriving as a frame both reach it
+ * The one surface every notice lands on: the dashboard's own (`raiseNotice`, which
+ * `reportLoadFailure` uses) and a custom app's, whichever half raised it. The
+ * page's `host.notify` and a gateway one arriving as a frame both reach it
  * through the host-bridge sink.
  *
  * It registers rather than being passed down because no caller is a render:
@@ -19,15 +19,15 @@ import { registerHostNotificationSink } from '@/plugins/sdk/host-bridge'
  *  is never left holding an hour-old notice. */
 const DISMISS_AFTER_MS = 6_000
 
-/** A plugin in a loop must not be able to paper over the app, so the stack has
+/** An app in a loop must not be able to paper over the dashboard, so the stack has
  *  a ceiling and the oldest falls off it. The ceiling is per source: a flood of
- *  plugin notices pushes out older plugin notices and never an app one, so the
- *  app's own errors are not throttled by anything a plugin does. An app notice
- *  with an action (Undo) is not counted and never pushed off: it may be the only
- *  way back, and each one is a thing the person has just done. */
+ *  app notices pushes out older app notices and never a dashboard one, so the
+ *  dashboard's own errors are not throttled by anything an app does. A dashboard
+ *  notice with an action (Undo) is not counted and never pushed off: it may be the
+ *  only way back, and each one is a thing the person has just done. */
 const MAX_VISIBLE_PER_SOURCE = 3
 
-type Source = 'app' | 'plugin'
+type Source = 'dashboard' | 'app'
 
 /** Status colour as a dot, never a painted panel — the same restraint the task
  *  page's banner uses. Info stays on the neutral text ramp: most notices are not
@@ -49,7 +49,7 @@ interface Notice {
 
 /** The oldest of a source falls off once it has more than its share on screen. */
 function capSource(notices: readonly Notice[], source: Source): readonly Notice[] {
-  const mine = notices.filter((notice) => notice.source === source && !(source === 'app' && notice.action))
+  const mine = notices.filter((notice) => notice.source === source && !(source === 'dashboard' && notice.action))
   if (mine.length <= MAX_VISIBLE_PER_SOURCE) return notices
   const dropped = new Set(mine.slice(0, mine.length - MAX_VISIBLE_PER_SOURCE))
   return notices.filter((notice) => !dropped.has(notice))
@@ -74,11 +74,11 @@ function useNoticeStack() {
       }, dismissAfterMs ?? DISMISS_AFTER_MS)
       pending.add(timer)
     }
-    const unregisterApp = registerNoticeSink((notice) => show({ ...notice, source: 'app' }))
-    const unregisterPlugin = registerHostNotificationSink((notice) => show({ ...notice, source: 'plugin' }))
+    const unregisterDashboard = registerNoticeSink((notice) => show({ ...notice, source: 'dashboard' }))
+    const unregisterApps = registerHostNotificationSink((notice) => show({ ...notice, source: 'app' }))
     return () => {
-      unregisterApp()
-      unregisterPlugin()
+      unregisterDashboard()
+      unregisterApps()
       for (const timer of pending) clearTimeout(timer)
       pending.clear()
     }

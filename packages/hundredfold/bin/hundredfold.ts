@@ -17,6 +17,7 @@ import { assertCommandAllowedInHome } from "../src/cli/remote-stage-guard.js";
 import { settleHomeForCommand } from "../src/cli/settle-home.js";
 import { registerDoctorCommand } from "../src/cli/doctor-command.js";
 import { registerFallbackCommand } from "../src/cli/opencode-fallback-command.js";
+import { appArgv } from "../src/cli/app-argv.js";
 
 const program = new Command();
 program
@@ -289,6 +290,16 @@ registerFallbackCommand(program);
     });
 }
 
+// Custom apps (hundredfold app list|check|enable|disable|<id> ...). `appArgv` hands it every word after `app`.
+program
+  .command("app")
+  .description("List, check, enable and call custom apps")
+  .argument("[args...]", "See `hundredfold app help`")
+  .action(async (args: string[]) => {
+    const { runApp } = await import("../src/cli/app.js");
+    process.exitCode = await runApp(args);
+  });
+
 // Backup subcommands (hundredfold backup run|list|verify|restore)
 const withJson = (command: Command) => command.option("--json", "Print raw JSON");
 const backupAction = (name: string) => async (...received: unknown[]) => {
@@ -321,4 +332,4 @@ export function isDirectExecution(moduleUrl: string, argvPath: string | undefine
   }
 }
 
-if (isDirectExecution(import.meta.url, process.argv[1])) await program.parseAsync();
+if (isDirectExecution(import.meta.url, process.argv[1])) await program.parseAsync(appArgv(process.argv));

@@ -3,6 +3,7 @@ import type { Employee, WorkItemCommentWire } from "@/lib/api"
 import { formatRelativeTime } from "../util"
 import { CommentAuthor, isMemberComment, MemberName, useViewer } from "../attribution"
 import { CommentSessionLink, DetachedBadge, useSessionDirectory } from "./session-ref"
+import { appIdOf } from "./app-name"
 
 /* A comment's header, the first line inside its bubble: who, in what role, and when. The avatar
  * is not here: it hangs to the left of the bubble (comment-entry.tsx). */
@@ -44,6 +45,7 @@ function useRoleName(comment: WorkItemCommentWire): string {
   // A member's employee is an employee, whatever the row it writes under is stored as.
   if (comment.authorLabel) return "Agent"
   if (isMemberComment(comment, viewer)) return "Member"
+  if (appIdOf(comment.author)) return "App"
   return comment.authorKind === "employee" ? "Agent" : "System"
 }
 

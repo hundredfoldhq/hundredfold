@@ -3,6 +3,7 @@ import type { Employee, WorkItemDetailWire } from "@/lib/api"
 import { sessionIdFromActor } from "@/lib/session-tree-api"
 import { SessionRef } from "./session-ref"
 import { RailRow } from "./rail-rows"
+import { AppLabel, appIdOf } from "./app-name"
 import { displayNameOf, formatRelativeTime } from "../util"
 import { EmployeeForMemberChip, isMemberIdentity, LastTouchedBy, MemberChip, useViewer } from "../attribution"
 
@@ -14,6 +15,7 @@ export function CreatedByRow({ detail, byName }: { detail: WorkItemDetailWire; b
   const item = detail.workItem
   const viewer = useViewer()
   const session = sessionIdFromActor(item.createdBy)
+  const app = appIdOf(item.createdBy)
   const label = !item.createdBy || item.createdBy === "operator"
     ? (viewer === "member" ? "Operator" : "You")
     : displayNameOf(item.createdBy, byName, viewer)
@@ -27,6 +29,7 @@ export function CreatedByRow({ detail, byName }: { detail: WorkItemDetailWire; b
           <div data-testid="rail-created-by-creator" className="flex min-h-5 min-w-0 items-center">
             {item.createdByLabel ? <EmployeeForMemberChip label={item.createdByLabel} size={16} />
               : session ? <SessionRef sessionId={session} byName={byName} />
+              : app ? <span className="min-w-0 truncate"><AppLabel appId={app} /></span>
               : isMemberIdentity(item.createdBy, viewer) ? <MemberChip identity={item.createdBy!} size={16} /> : <span className="min-w-0 truncate">{label}</span>}
           </div>
           <span data-testid="rail-created-at" className="whitespace-nowrap text-[12px] font-normal text-[var(--text-quaternary)]">

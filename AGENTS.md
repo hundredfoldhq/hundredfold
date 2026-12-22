@@ -111,13 +111,12 @@ company until personas scope it out. Documented in
 `packages/hundredfold/template/docs/mcp.md:27`. Either way it costs this repo nothing: the server
 lives outside it entirely.
 
-*Plugins now exist, but this ladder has no rung for them.* An enabled directory under
-`~/.hundredfold/plugins/` adds dashboard pages, sidebar rows and status chips, and may mount gateway
-routes and a supervised background task (`packages/hundredfold/src/plugins/`,
-[`docs/plugins.md`](docs/plugins.md)); the design is `.plans/plugins.md`. Skills are still
-Markdown with no plugin API. Whether a plugin belongs on this ladder is rubric policy, not
-something to decide in a change: until it is written here, `mcp.custom` is the extension point
-the ladder names.
+*Custom apps exist, but this ladder has no rung for them.* An enabled folder under
+`~/.hundredfold/apps/` adds dashboard pages, server functions, shared data, timers, webhooks and a
+background task (`packages/hundredfold/src/apps/`, [`docs/apps.md`](docs/apps.md)), and no tool to
+any agent. Skills are still Markdown with no app API. Whether an app belongs on this ladder is
+rubric policy, not something to decide in a change: until it is written here, `mcp.custom` is the
+extension point the ladder names.
 
 **Rung 5 — a new core MCP tool.** The last resort, and the only rung that taxes every session
 in the company. To take it, show the token arithmetic against the budget above, and show why
@@ -314,9 +313,9 @@ every surface is opaque, and nothing blurs. A change to how it looks is faulted 
   failed load through `lib/report-load-failure.ts`.
 - Radix, lucide and cmdk are banned (`removed-ui-library` in `scripts/check-footguns.mjs`). Icons
   come from `@/components/ui/icon`.
-- The app tells the person something no screen shows with `raiseNotice` (`lib/notices.ts`); a
-  plugin's `host.notify` lands on the same surface (`components/ui/notices.tsx`). The visible cap
-  is per source, so plugin notices can never push an app notice off the screen.
+- The dashboard tells the person something no screen shows with `raiseNotice` (`lib/notices.ts`); a
+  custom app's `host.notify` lands on the same surface (`components/ui/notices.tsx`). The visible
+  cap is per source, so apps' notices can never push one of the dashboard's off the screen.
 
 **Surfaces.**
 

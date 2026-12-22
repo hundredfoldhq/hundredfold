@@ -3,6 +3,7 @@ import { parseSubagentTabId, type SubagentTabRef } from './subagent-tab'
 import { parseViewTabId, type ViewTabRef } from './view-tab'
 import { tabKindOf, type TabKindName } from '@/components/shell/tabs/registry'
 import { parseAppTabId, type AppTabRef } from '@/components/shell/tabs/app-tabs'
+import { parseCustomAppTabId, type CustomAppTabRef } from '@/apps/app-tabs'
 import { NEW_CHAT_DRAG_TAB_ID, isCalendarTabId, isTodosTabId, parseTodoBoardTabId, parseTodoTabId } from './core-tab-ids'
 
 export * from './core-tab-ids'
@@ -24,6 +25,7 @@ export * from './core-tab-ids'
  * - the calendar (`calendar:`): one tab at most, drawn and opened as the Todos board's is;
  * - a Todo's sub-board (`todo-board:`): one Todo's sub-Todos as a board, pinned beside the chat. One tab per
  *   Todo; it keeps its own depth and filters (routes/todos/board/sub-board-tab-state.ts);
+ * - a custom app's full view (`apps:<id>`): drawn as an app page is, in the same first place in its group;
  * - an app page (`app:`): a rail destination such as Settings or Cron (components/shell/tabs/app-tabs.ts), one
  *   tab per page, drawn as a document is and first in its group;
  * - unknown: an id whose prefix no kind owns, or that its owner cannot read. Nothing draws it, and a
@@ -32,7 +34,7 @@ export * from './core-tab-ids'
 export type PaneTabKind = 'chat' | 'new-chat' | 'file' | 'todo' | 'subagent' | 'view' | 'todos' | 'calendar' | 'todo-board' | 'app' | 'unknown'
 
 const PANE_KIND: Record<TabKindName, PaneTabKind> = {
-  session: 'chat', 'new-chat': 'new-chat', file: 'file', todo: 'todo', subagent: 'subagent', view: 'view', todos: 'todos', calendar: 'calendar', 'todo-board': 'todo-board', app: 'app',
+  session: 'chat', 'new-chat': 'new-chat', file: 'file', todo: 'todo', subagent: 'subagent', view: 'view', todos: 'todos', calendar: 'calendar', 'todo-board': 'todo-board', app: 'app', apps: 'app',
 }
 
 const DOC_KINDS: ReadonlySet<PaneTabKind> = new Set(['file', 'todo', 'subagent', 'view', 'todos', 'calendar', 'todo-board', 'app'])
@@ -63,7 +65,7 @@ export function paneTabKind(tabId: string): PaneTabKind {
 }
 
 /** What a document tab shows. */
-export type DocTabRef = { kind: 'file'; file: FileTabRef } | { kind: 'todo'; todoId: string } | { kind: 'subagent'; subagent: SubagentTabRef } | { kind: 'view'; view: ViewTabRef } | { kind: 'todos' } | { kind: 'calendar' } | { kind: 'todo-board'; todoId: string } | { kind: 'app'; tabId: string; app: AppTabRef }
+export type DocTabRef = { kind: 'file'; file: FileTabRef } | { kind: 'todo'; todoId: string } | { kind: 'subagent'; subagent: SubagentTabRef } | { kind: 'view'; view: ViewTabRef } | { kind: 'todos' } | { kind: 'calendar' } | { kind: 'todo-board'; todoId: string } | { kind: 'app'; tabId: string; app: AppTabRef | { page: 'custom'; custom: CustomAppTabRef } }
 
 export function parseDocTabId(tabId: string): DocTabRef | null {
   if (isTodosTabId(tabId)) return { kind: 'todos' }
@@ -78,6 +80,8 @@ export function parseDocTabId(tabId: string): DocTabRef | null {
   if (view) return { kind: 'view', view }
   const app = parseAppTabId(tabId)
   if (app) return { kind: 'app', tabId, app }
+  const custom = parseCustomAppTabId(tabId)
+  if (custom) return { kind: 'app', tabId, app: { page: 'custom', custom } }
   const subagent = parseSubagentTabId(tabId)
   return subagent ? { kind: 'subagent', subagent } : null
 }

@@ -1,35 +1,49 @@
-# Thinking and full tool detail in the chat
+# Tool calls and thinking
 
-What the gateway keeps and serves so the chat can show a model's reasoning and a tool call's whole input and result.
+While an agent works, the chat shows what it is doing: its thinking, the commands it runs, the files it changes and what came back.
+Use this to follow a job, or to check afterwards how it reached its answer.
 
-## Thinking rows
+## Follow the work
 
-A model's reasoning is a `thinking` stream delta while it arrives (`{type: "thinking", content, streamBlock, offset}`) and a stored row with `role: "thinking"` afterwards, in stream order, written and settled the same way as assistant text. One row holds at most 20,000 characters (the head, then `…`).
+Each tool call is a small chip or card with its status: **Queued**, **Running**, **Done** or **Failed**. Press one to open it. You
+see what the agent asked for and what it got:
 
-- **Claude (local sessions):** read from the SSE proxy's `thinking_delta` events. Claude Code asks the API to omit the thinking text unless `showThinkingSummaries` is on, so the gateway turns it on in the per-session `--settings` file. Set `engines.claude.thinkingSummaries: false` to stop that; a session then streams no readable thinking. The setting is merged with whatever else the session's settings carry.
-- **Claude (remote hosts):** there is no SSE proxy, so there is no thinking, and the setting is not written.
-- **opencode:** the server's `reasoning` parts (v1) and `session.reasoning.*` events (v2).
+- **Commands** show the command and its output.
+- **File edits** show the lines removed and added.
+- **Searches and web pages** show the matches or the response.
+- **Pictures** open full size.
 
-`GET /api/sessions/:id?thinking=0` leaves thinking rows out; `read_session` uses it. Search, previews and "last answer" detection ignore thinking rows.
+If the engine started a helper of its own, press its row to read what the helper did. See
+[Engine subagents](native-subagents.md).
 
-## Full tool detail
+After you send your next message, the steps of the last reply fold into one line, such as "Worked for 7m · 6 tools". Press the
+line to open them again.
 
-The card's `meta.tool` stays bounded. When the gateway also holds the whole redacted input and result it sets `meta.tool.full = true`, and the web app fetches them on demand:
+## Read the whole result
 
-`GET /api/sessions/:id/tool-details/:toolId` → `200 {input?, output?, isError?, outputChars?, inputChars?}`, or `404`. It has the same auth and visibility as `GET /api/sessions/:id`. There is no MCP tool for it.
+A long command or result is shortened. Press **Load full output** or **Load full input** at the bottom of the card to see the rest.
+Very large ones are cut for good at 1,000,000 characters of output or 256 KB of input.
 
-- Stored in the `tool_details` table (`session_id`, `tool_id`), removed with the session and pruned when a turn's partial rows are dropped.
-- Caps: 256 KB of serialised input, 1,000,000 characters of output. `outputChars` and `inputChars` are the original lengths, present only when that part was cut.
-- Everything is redacted before it is stored, the whole text and not only the first part.
-- Tool hooks (`POST /api/internal/hook`) accept bodies up to 8 MB, so a large result reaches the gateway; the limit applies to that route only.
-- Sub-agent cards are not covered.
+Passwords, tokens and keys that the gateway recognises are blanked out before anything is saved.
 
-## Edit diffs
+## Read the thinking
 
-An edit's stored result is its change as unified `@@` hunks, with the file's own lines around it, so the card numbers the diff as the file is:
+When the engine shares its reasoning, the chat shows **Thinking…** while it is being written and **Thought** afterwards. Press it to
+read it.
 
-- **Claude:** the hunks of the Edit result's `structuredPatch`. A Write keeps no result; its card shows the body it wrote.
-- **opencode 1:** the edit's `metadata.diff`, from its first hunk (the `Index:` and `---`/`+++` lines are dropped).
-- **opencode 2:** the patch of the one file the edit changed (`metadata.files`, or `metadata.metadata.files` in a `run` line). A change across several files keeps the tool's own text.
+This works for Claude on the gateway's own machine and for opencode. Claude on a [remote host](remote-execution.md) doesn't send it.
 
-An opencode edit whose output says more than that it applied (diagnostics, for example) keeps that output. An edit with no hunks is drawn from its input, unnumbered.
+To stop Claude sending its reasoning, set this in `config.yaml`:
+
+```yaml
+engines:
+  claude:
+    thinkingSummaries: false
+```
+
+## Related
+
+- [Chats](chats.md)
+- [The CLI view](cli-terminal.md)
+- [What the chat dots mean](session-statuses.md)
+- For contributors: [how it works](internals/chat-tool-detail.md)

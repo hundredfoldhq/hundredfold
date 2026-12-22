@@ -23,7 +23,7 @@ import { restoreSplitLayout, serializeSplitLayout } from '../split-layout-storag
  */
 
 const context = { columns: 2, cap: 6 }
-const RAIL_PAGES = ['app:org', 'app:cron', 'app:limits', 'app:statistics', 'app:notes', 'app:auto-dispatch', 'app:hooks', 'app:logs', 'app:skills', 'app:settings', 'app:contrib:acme:board']
+const RAIL_PAGES = ['app:org', 'app:cron', 'app:limits', 'app:statistics', 'app:notes', 'app:auto-dispatch', 'app:hooks', 'app:logs', 'app:skills', 'app:settings']
 const OPENED_FROM_OUTSIDE = [TODOS_TAB_ID, CALENDAR_TAB_ID, ...RAIL_PAGES, NEW_CHAT_DRAG_TAB_ID]
 
 const arranged = () => materializeLayout(createSplitLayout(['a', 'b'], 'b'), 2)

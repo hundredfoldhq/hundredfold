@@ -1,0 +1,196 @@
+# Custom apps
+
+A custom app adds your own tool to the dashboard: a page, a sidebar panel, live data, timers and webhooks. It is one folder in
+your instance home. There is nothing to package or build, and an agent can write a working app in a single file.
+
+A new app is off until you turn it on.
+
+> **An app has full authority.** It can do anything the dashboard and the gateway can do. Hundredfold stops a stuck app from
+> stalling everything else, but it does not sandbox it. Read an app before you turn on one you did not write.
+
+## Ask an agent for one
+
+Describe what you want in a chat:
+
+> Build me an app that tracks a cooking session. Each step has a timer, and I want to see what is running in the sidebar.
+
+The agent uses the `create-app` skill, checks the app, turns it on and tells you how to use it. You can ask for changes the same
+way. Every save reloads the app.
+
+To look at a finished one first, copy [`examples/apps/meal-prep`](../examples/apps/meal-prep) into `~/.hundredfold/apps/`. It
+uses everything on this page.
+
+## Write one yourself
+
+Save this as `~/.hundredfold/apps/meal-prep/app.tsx`:
+
+```tsx
+import { AppLink, Button, Card, CardContent, CardHeader, CardTitle, internal, shared, useShared, type AppServerContext } from '@hundredfold/app'
+
+export const meta = { name: 'Meal prep', version: '0.1.0', icon: 'clock' }
+
+type Step = { title: string; minutes: number; status: 'waiting' | 'running' | 'done'; labelled: boolean }
+
+// Shared data: live in every open tab, in the server functions and from the command line.
+export const steps = shared.list<Step>('steps')
+
+// Server functions run in the gateway.
+export const server = {
+  /** Add a prep step. */
+  async addStep(input: { title: string; minutes: number }, ctx: AppServerContext) {
+    return steps.push({ title: input.title, minutes: input.minutes, status: 'waiting', labelled: false })
+  },
+
+  /** Start a step's timer. */
+  async startStep({ id }: { id: string }, ctx: AppServerContext) {
+    const step = steps.get(id)
+    if (!step) throw new Error(`no step ${id}`)
+    await steps.update(id, { status: 'running' })
+    // Durable: it survives restarts.
+    await ctx.timers.after(step.minutes * 60_000, 'stepDone', { id }, { key: `step:${id}` })
+  },
+
+  /** Called by the timer. */
+  stepDone: internal(async ({ id }: { id: string }, ctx: AppServerContext) => {
+    const step = await steps.update(id, { status: 'done' })
+    await ctx.host.notify(`${step.title} is done`)
+  }),
+}
+
+// The page, at /apps/meal-prep.
+export default function MealPrep() {
+  const list = useShared(steps)
+  return (
+    <Card>
+      <CardHeader><CardTitle>Meal prep</CardTitle></CardHeader>
+      <CardContent>
+        {list.map(step => (
+          <div key={step.id}>
+            {step.title} · {step.status}
+            {step.status === 'waiting' && <Button onClick={() => server.startStep({ id: step.id })}>Start</Button>}
+          </div>
+        ))}
+      </CardContent>
+    </Card>
+  )
+}
+
+// The sidebar view. Without it, the sidebar item opens the page.
+export function Panel() {
+  const running = useShared(steps).filter(s => s.status === 'running')
+  return (
+    <div>
+      {running.map(s => <div key={s.id}>{s.title}</div>)}
+      <AppLink to="/">Open full view</AppLink>
+    </div>
+  )
+}
+
+// What `hundredfold app meal-prep help` prints above the functions.
+export const skill = `
+Tracks a cooking session as steps with timers.
+Add steps in order with addStep (title, minutes), then start them with startStep.
+`
+```
+
+Check it, turn it on and try it:
+
+```sh
+hundredfold app check meal-prep
+hundredfold app enable meal-prep
+hundredfold app meal-prep addStep --title "Roast chicken" --minutes 40
+hundredfold app meal-prep state steps
+```
+
+`check` finds type errors and common mistakes without running the app. The step you add from the command line appears at once in
+every open tab.
+
+## What an app can have
+
+Each part is an export of `app.tsx`, and every one is optional.
+
+| Export | What you get |
+|---|---|
+| `default` | A page, opened as a tab |
+| `Panel` | A panel in the sidebar |
+| `server` | Functions that run in the gateway, called from the page, the command line or an agent |
+| `shared.*` values | Data that is live on every screen and kept across restarts |
+| `settings` | A settings form in **Settings > Apps** |
+| `webhooks` | Secret addresses other services can call |
+| `background` | A task that runs for as long as the app is on |
+| `search`, `commands` | Results in [search and the command palette](search.md) |
+| `skill` | Instructions that tell your agents how to use the app |
+
+Server functions can also set timers that survive a restart, message a chat, ask a side session a question and wait for the
+answer, create Todos, read Notes and send through a [connector](connectors.md). The [App reference](apps-reference.md) has them all.
+
+### Take a webhook
+
+```ts
+export const webhooks = {
+  /** Called by the label printer when a label is out. */
+  async printed(req: WebhookRequest, ctx: AppServerContext) {
+    const { stepId } = req.json as { stepId: string }
+    await steps.update(stepId, { labelled: true })
+    return { status: 204 }
+  },
+}
+```
+
+Each webhook gets an address with a secret in it, so the caller needs no login. Find it in **Settings > Apps**, under
+**Webhooks**, or with `hundredfold app meal-prep webhooks`. If an address leaks, rotate it in the same place, and the old one stops
+working at once.
+
+### Watch something in the background
+
+```ts
+export const printer = shared.value<{ online: boolean; checkedAt: number }>('printer', { online: false, checkedAt: 0 })
+
+/** Whether the label printer answers. */
+async function reachable(url: string) {
+  return fetch(url, { method: 'HEAD' }).then(reply => reply.ok, () => false)
+}
+
+export const background = {
+  async start(ctx: AppBackgroundContext) {
+    while (!ctx.signal.aborted) {
+      await printer.set({ online: await reachable(ctx.settings.printerUrl as string), checkedAt: Date.now() })
+      await ctx.sleep(30_000)        // resolves early when the task is stopped
+    }
+  },
+  stop() {},                         // optional: release what start() opened
+}
+```
+
+## Use an app
+
+Each app that is on gets an icon in the sidebar on a computer and an entry on a phone. Press the icon to open its panel, or its
+page when it has no panel. Drag the icon into the workspace to open the page in a pane.
+
+![A chat beside the Meal prep app, which shows three steps, one with a running timer](../assets/screenshots/headline-light.webp)
+
+Agents use apps too. They run the same commands you do, so you can say "start the chicken timer" in a chat and watch the page
+change. `hundredfold app list` shows every app, and `hundredfold app <id> help` explains one.
+
+To move an app in the sidebar, on the phone's bottom bar or in **More**, use the navigation lists in [Settings](workspace.md).
+
+## Turn an app off or remove it
+
+**Settings > Apps** lists every app with its switch, its settings, its webhooks and any error. Turning an app off keeps its data.
+
+To delete the data too, use **Delete data** there or `hundredfold app <id> purge --yes`. That does not delete the app's files:
+remove the folder yourself.
+
+## Limits
+
+- Apps run in the browser. In the desktop and phone apps, an app offers **Open in the browser** instead.
+- A server function has 30 seconds. Put longer work in a timer or a side session.
+- An app can store 5 MB of shared data and have 100 timers waiting.
+- A timer can fire twice if the gateway stops while it runs, so its function should be safe to repeat.
+
+## Related
+
+- [App reference](apps-reference.md)
+- [Search and the command palette](search.md)
+- [Skills](skills.md)
+- [Security](security.md)
