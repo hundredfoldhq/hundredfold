@@ -870,6 +870,10 @@ export class TurnResolver {
   private resolve!: (r: EngineResult) => void;
   private settled = false;
   private claudeSessionId: string | undefined;
+  /** The new conversation `claudeSessionId` names has nothing in it yet: Claude
+   *  Code announced it at startup, and writes its transcript only once it takes
+   *  a prompt. Until then the id cannot be resumed (gateway/claude-conversation-id.ts). */
+  private conversationEmpty = false;
   private gotSessionStart = false;
   /** Whether the process now serving this turn has reported SessionStart. A
    *  turn can change process mid-way (redelivery by respawn), and each new one
@@ -929,6 +933,9 @@ export class TurnResolver {
   onHook(h: HookPayload, delivery: HookDelivery = {}): HookOwner {
     if (this.settled) return "own";
     const event = h.hook_event_name;
+    // Whoever's turn it is: any hook of a running turn means a prompt was taken.
+    if (event === "SessionStart") this.conversationEmpty = h.source === "startup";
+    else if (event !== "Notification") this.conversationEmpty = false;
     if (delivery.replayed && (event === "Stop" || event === "StopFailure" || event === "UserPromptSubmit")) {
       // Happened before our prompt was written. A foreign StopFailure is
       // dropped (its turn is not ours to fail); a foreign Stop goes to the
@@ -1069,7 +1076,10 @@ export class TurnResolver {
       this.settleWithFailure();
       return;
     }
-    this.settle({ sessionId: this.claudeSessionId ?? this.opts.fallbackSessionId ?? "", result: "", error: reason });
+    // An empty conversation is not reported: the caller files the id for the next
+    // turn to resume, and there is nothing under it.
+    const minted = this.conversationEmpty ? undefined : this.claudeSessionId;
+    this.settle({ sessionId: minted ?? this.opts.fallbackSessionId ?? "", result: "", error: reason });
   }
 
   /** A new process is about to serve this turn (redelivery by respawn): until

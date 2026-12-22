@@ -114,6 +114,7 @@ import { getLiveStreamBlock } from "../sessions/partial-stream.js";
 import { forkEngineSession } from "../sessions/fork.js";
 import { spawnCwd } from "../sessions/session-cwd.js";
 import { sessionScopeDepartment } from "../sessions/session-scope.js";
+import { resumableConversationId } from "./claude-conversation-id.js";
 import { claudeProfileForSession, findTranscriptOfSession } from "./session-claude-profile.js";
 import { parseProfileField, patchSessionTarget } from "./session-target-patch.js";
 import { cleanUpDeletedSession } from "./session-cleanup.js";
@@ -5650,24 +5651,22 @@ export async function handleApiRequest(
       }
       await context.hookRegistry.deliver(hundredfoldSessionId, hook);
       // Central engineSessionId capture: persist claude's OWN session id the moment
-      // it reports one (SessionStart, or Stop as backup), independent of turn state.
-      // Without this, an interrupted turn or an idle CLI-view spawn never persisted
-      // the id, so the next cold respawn ran `claude` with resume:none → a fresh
-      // conversation (the convo-wipe bug). Write-once guarded so it's not chatty.
-      if (
-        (hook.hook_event_name === "SessionStart" || hook.hook_event_name === "Stop") &&
-        typeof hook.session_id === "string" &&
-        hook.session_id
-      ) {
+      // the conversation it names can be resumed (claude-conversation-id.ts),
+      // independent of turn state. Without this, an interrupted turn or a turn typed
+      // in the terminal never persisted the id, so the next cold respawn ran `claude`
+      // with resume:none → a fresh conversation (the convo-wipe bug). Write-once
+      // guarded so it's not chatty.
+      const conversationId = resumableConversationId(hook);
+      if (conversationId) {
         const existing = getSession(hundredfoldSessionId);
         const previous = existing ? getEngineSessionRef(existing, "claude").id : undefined;
-        if (existing && previous !== hook.session_id) {
+        if (existing && previous !== conversationId) {
           // Logged because the next turn resumes this id: a conversation that
           // is later missing is traced back to the hook that filed it.
           const source = typeof hook.source === "string" ? ` (${hook.source})` : "";
           const where = hook.transcript_path ? `, transcript ${hook.transcript_path}` : "";
-          logger.info(`Session ${hundredfoldSessionId}: claude ${hook.hook_event_name}${source} filed conversation ${hook.session_id} in place of ${previous ?? "none"}${where}`);
-          recordEngineSessionId(hundredfoldSessionId, "claude", hook.session_id);
+          logger.info(`Session ${hundredfoldSessionId}: claude ${hook.hook_event_name}${source} filed conversation ${conversationId} in place of ${previous ?? "none"}${where}`);
+          recordEngineSessionId(hundredfoldSessionId, "claude", conversationId);
         }
       }
       // Claude Code runs this hook after it compacts the conversation; what the relay prints from

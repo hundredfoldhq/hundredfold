@@ -179,6 +179,7 @@ export async function settleAnsweredTurn(
   });
 
   holdPromptTheEngineNeverRead(run, verdict);
+  oweStoppedFirstPrompt(run, verdict);
   if (!quietPreempted && engineName === "claude") markTranscriptSyncedThrough(sessionId, result.sessionId);
   clearSupersededTurnMeta(sessionId);
   if (settled && displayText) await run.surface.reply(displayText);
@@ -227,6 +228,20 @@ function answeredMessageMeta(run: TurnRun, attempt: EngineAttempt) {
 function holdPromptTheEngineNeverRead(run: TurnRun, verdict: TurnVerdict): void {
   if (!verdict.superseded || verdict.enginePromptRead) return;
   retainUnseenInterruptedPrompt(run.input.session.id, run.input.prompt);
+}
+
+/**
+ * A stop can end a chat's first turn before the engine has a conversation to resume. The stopped message is not asked
+ * for again (nobody wants it answered now), but the next turn must know it was said: mark the conversation lost, so the
+ * fresh one is handed the session so far. A turn cut off by a newer message carries its prompt itself (above).
+ */
+function oweStoppedFirstPrompt(run: TurnRun, verdict: TurnVerdict): void {
+  if (!verdict.quietPreempted || verdict.superseded || verdict.enginePromptRead) return;
+  const live = getSession(run.input.session.id);
+  if (!live || live.engine !== run.plan.engineName || run.plan.resumeSessionId || resumesAfter(run, {})) return;
+  updateSession(live.id, {
+    transportMeta: { ...(live.transportMeta || {}), [LOST_CONVERSATION_META_KEY]: run.plan.engineName } as UpdateSessionFields["transportMeta"],
+  });
 }
 
 /** The engine's own account of an interruption, for the session's last error.
@@ -417,8 +432,8 @@ export function markConversationOnAnotherAccount(sessionId: string, engineName: 
  * so the next attempt starts a fresh engine session instead of retrying a dead one,
  * and drop any rate-limit override that would otherwise restore the dead id.
  */
-export function clearDeadEngineSession(sessionId: string, engineName: string, opts: { lostConversation: boolean }): void {
-  logger.warn(`Dead session detected for ${sessionId} — clearing stale engine IDs`);
+export function clearDeadEngineSession(sessionId: string, engineName: string, opts: { lostConversation: boolean; cause?: string }): void {
+  logger.warn(`Dead session detected for ${sessionId} — clearing stale engine IDs${opts.cause ? ` (${opts.cause})` : ""}`);
   const meta = { ...(getSession(sessionId)?.transportMeta || {}) } as Record<string, unknown>;
   delete meta["engineOverride"];
   delete meta["fallbackRun"];
