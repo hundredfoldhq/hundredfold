@@ -1,0 +1,68 @@
+# WhatsApp
+
+Connect your own WhatsApp account and talk to an agent in your "Message yourself" chat, or let people you choose write to it. Read
+[Connectors](connectors.md) first for how messages become chats.
+
+> Hundredfold joins as a linked device, the way WhatsApp Web does, through an unofficial library. WhatsApp does not support this,
+> and could restrict an account that uses it. Use a number you can afford to lose.
+
+## Connect it
+
+1. Add the connector to `config.yaml`:
+
+   ```yaml
+   connectors:
+     whatsapp: {}
+   ```
+
+2. Open **Settings > Connectors** and press **Reload**. A QR code appears under **WhatsApp** within a few seconds.
+3. On your phone, open WhatsApp, go to **Linked Devices**, choose **Link a Device**, and scan the code.
+4. The code disappears once the phone is linked. Send yourself a message in WhatsApp, and the agent answers there.
+
+You only scan once. The link is kept in `~/.hundredfold/.whatsapp-auth`. Anyone who copies that folder can use your WhatsApp
+account, so treat it like a password.
+
+WhatsApp unlinks its devices if you don't use the phone for about two weeks.
+
+## Let other people write to it
+
+With no `allowFrom`, only your own "Message yourself" chat reaches the agent. To let someone else in, add their number, with the
+country code and no `+` or spaces:
+
+```yaml
+connectors:
+  whatsapp:
+    allowFrom: ["447700900000@s.whatsapp.net"]
+```
+
+They write to your number, and the agent answers **as you**, from your account.
+
+WhatsApp identifies some contacts by an internal ID that ends in `@lid` in place of their number. Hundredfold compares the whole
+ID, so a listed number does not match those contacts and they get no answer.
+
+## Settings
+
+| Key | What it does | Default |
+|---|---|---|
+| `allowFrom` | Who may write to it, besides you | Nobody |
+| `authDir` | Where the link to your account is kept | `~/.hundredfold/.whatsapp-auth` |
+| `employee` | The agent that answers | The main assistant |
+
+## Limits
+
+- Groups, channels and broadcasts are ignored.
+- A message needs text. A photo or document works if it has a caption. A voice message on its own is ignored.
+- Settings shows a QR code only for the connector under `connectors.whatsapp`, not for one under `connectors.instances`.
+
+## Common problems
+
+| What you see | What to do |
+|---|---|
+| No QR code | Press **Reload** and wait ten seconds. The gateway's machine needs internet access |
+| It worked, then stopped, and Activity says the connection closed with `401` | The device was unlinked. Delete the `.whatsapp-auth` folder, press **Reload** and scan again |
+| Someone you listed gets no answer | Check the number's form. If it is right, WhatsApp may be using an `@lid` ID for them |
+
+## Related
+
+- [Connectors](connectors.md)
+- [Security](security.md)
