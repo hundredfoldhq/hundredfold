@@ -67,7 +67,6 @@ export const SETTINGS_KEY = "hundredfold-settings"
 export const GATEWAY_SETTINGS_FIELDS = [
   "companyName",
   "portalName",
-  "portalSubtitle",
   "portalEmoji",
   "operatorName",
   "operatorEmoji",

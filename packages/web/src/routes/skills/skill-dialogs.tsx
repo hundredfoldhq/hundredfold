@@ -26,7 +26,7 @@ export function CopySkillDialog({ name, onClose }: SkillDialogProps) {
     onSuccess: (_data, next) => {
       void queryClient.invalidateQueries({ queryKey: ["skills"] })
       onClose()
-      navigate(`/skills/${encodeURIComponent(next)}`)
+      void navigate(`/skills/${encodeURIComponent(next)}`)
     },
   })
   const next = draft.trim()
@@ -60,7 +60,7 @@ export function RemoveSkillDialog({ name, onClose }: SkillDialogProps) {
   const remove = useMutation({
     mutationFn: () => api.removeSkill(name),
     onSuccess: () => {
-      navigate("/skills", { replace: true })
+      void navigate("/skills", { replace: true })
       queryClient.removeQueries({ queryKey: ["skill", name] })
       void queryClient.invalidateQueries({ queryKey: ["skills"] })
     },

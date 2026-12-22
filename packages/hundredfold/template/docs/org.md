@@ -33,7 +33,7 @@ persona: |
 | `reportsTo` | string or list | no | Who this agent reports to; unset means the root |
 | `effortLevel` | string | no | Default effort level for sessions assigned to this agent |
 | `alwaysNotify` | boolean | no | Notify the parent session when this agent's child session completes (default `true`) |
-| `emoji` | string | no | Icon shown in the sidebar and org chart |
+| `emoji` | string | no | The agent's icon wherever the app shows it, until the operator picks another in the app |
 | `cliFlags` | string list | no | Extra CLI flags passed to the engine |
 | `mcp` | boolean or string list | no | MCP servers this agent uses: `true` all, `false` none, or a list of server ids |
 | `hundredfoldMcp` | boolean | no | Force the built-in `hundredfold` company toolset on or off for this agent (see `mcp.md`) |

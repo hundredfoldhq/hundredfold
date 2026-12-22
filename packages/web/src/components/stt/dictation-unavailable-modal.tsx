@@ -22,33 +22,51 @@ type Install = "idle" | "asking" | "started" | "failed"
 const STARTED = "Installing local speech. Tap the mic again once it has finished."
 const FAILED = "The install could not be started. Try again."
 
-export function DictationUnavailableModal({ open, problem, onClose }: DictationUnavailableModalProps) {
+/** The install this dialog can start: how far it has got, and whether it is still on offer. */
+function useInstall(problem: DictationProblem | null) {
   const [install, setInstall] = useState<Install>("idle")
+  const retry = problem?.fix === "retry"
+  return {
+    install,
+    offered: (retry || problem?.fix === "install") && install !== "started",
+    label: retry ? "Try the install again" : "Install speech",
+    start: () => {
+      setInstall("asking")
+      api.installVoice().then(() => setInstall("started"), () => setInstall("failed"))
+    },
+    reset: () => setInstall("idle"),
+  }
+}
+
+function words(problem: DictationProblem | null, install: Install): { title: string; description: string } {
+  return {
+    title: problem?.fix === "voiceOff" ? "Dictation needs voice mode" : "Dictation isn't ready",
+    description: install === "started" ? STARTED : problem?.reason ?? "Dictation uses voice mode's speech engine.",
+  }
+}
+
+export function DictationUnavailableModal({ open, problem, onClose }: DictationUnavailableModalProps) {
+  const { install, offered, label, start, reset } = useInstall(problem)
+  const { title, description } = words(problem, install)
   const close = () => {
-    setInstall("idle")
+    reset()
     onClose()
   }
-  const start = () => {
-    setInstall("asking")
-    api.installVoice().then(() => setInstall("started"), () => setInstall("failed"))
-  }
-  const installable = (problem?.fix === "install" || problem?.fix === "retry") && install !== "started"
-  const described = install === "started" ? STARTED : problem?.reason ?? "Dictation uses voice mode's speech engine."
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!next) close() }}>
       <DialogContent showCloseButton={false} className="sm:max-w-[400px]">
         <DialogHeader>
-          <DialogTitle>{problem?.fix === "voiceOff" ? "Dictation needs voice mode" : "Dictation isn't ready"}</DialogTitle>
-          <DialogDescription className="[overflow-wrap:anywhere]">{described}</DialogDescription>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription className="[overflow-wrap:anywhere]">{description}</DialogDescription>
         </DialogHeader>
         {install === "failed" && <p role="alert" className="text-[length:var(--text-footnote)] text-[var(--system-red)]">{FAILED}</p>}
         <DialogFooter>
-          <Button variant={installable ? "secondary" : "default"} onClick={close}>
+          <Button variant={offered ? "secondary" : "default"} onClick={close}>
             Close
           </Button>
-          {installable && (
+          {offered && (
             <Button disabled={install === "asking"} onClick={start}>
-              {problem?.fix === "retry" ? "Try the install again" : "Install speech"}
+              {label}
             </Button>
           )}
         </DialogFooter>
