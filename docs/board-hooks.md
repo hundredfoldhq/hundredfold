@@ -24,6 +24,8 @@ hooks:
 
 Save the file. The next change on the board uses it, with no restart.
 
+Every hook needs a `name` of its own, in small letters, digits and hyphens. Set `enabled: false` to keep a hook without running it.
+
 You can also ask an agent to write the hook for you.
 
 ## See what your hooks did
@@ -107,7 +109,8 @@ action:
 ```
 
 The command runs with `/bin/sh` on the gateway's machine, in the instance's home folder unless you set `cwd`. It receives the details of
-the event as JSON on standard input. The Todo's id and the new status are in `HUNDREDFOLD_HOOK_TODO_ID` and `HUNDREDFOLD_HOOK_TO`.
+the event as JSON on standard input. The main ones are also in variables: `HUNDREDFOLD_HOOK_NAME`, `HUNDREDFOLD_HOOK_EVENT`,
+`HUNDREDFOLD_HOOK_TODO_ID`, `HUNDREDFOLD_HOOK_FROM`, `HUNDREDFOLD_HOOK_TO` and `HUNDREDFOLD_HOOK_ACTOR`.
 
 ## Use details of the event
 

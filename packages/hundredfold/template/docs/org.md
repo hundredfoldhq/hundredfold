@@ -28,16 +28,15 @@ persona: |
 | `department` | string | no | Department directory name (default: the directory the file sits in) |
 | `rank` | string | no | One of: executive, manager, senior, employee (default: `employee`) |
 | `engine` | string | no | One of: claude, codex, antigravity, grok, pi, hermes, opencode, musecode (default: `claude`) |
-| `model` | string | no | Engine-compatible model override (default: `sonnet`) |
+| `model` | string | no | Engine-compatible model override (default: `sonnet` on `claude`, the engine's configured model on any other) |
 | `persona` | string | yes | System prompt defining personality and behavior (required for a new agent; a file that only tunes a built-in system agent may omit it) |
-| `reportsTo` | string or list | no | Who this agent reports to; unset means the root |
+| `reportsTo` | string or list | no | Who this agent reports to; unset means the highest-ranked agent in its department who ranks above it, else the root |
 | `effortLevel` | string | no | Default effort level for sessions assigned to this agent |
 | `alwaysNotify` | boolean | no | Notify the parent session when this agent's child session completes (default `true`) |
 | `emoji` | string | no | Icon shown in the sidebar and org chart |
 | `cliFlags` | string list | no | Extra CLI flags passed to the engine |
 | `mcp` | boolean or string list | no | MCP servers this agent uses: `true` all, `false` none, or a list of server ids |
 | `hundredfoldMcp` | boolean | no | Force the built-in `hundredfold` company toolset on or off for this agent (see `mcp.md`) |
-| `provides` | list | no | Services (`name`, `description`) this agent offers to others |
 | `remoteHost` | string | no | Run this agent's sessions over SSH on this host (engines `claude`, `pi`, `opencode`, `musecode` only) |
 | `remoteUser` | string | no | SSH user on `remoteHost` (default: ssh's own resolution) |
 | `remoteCwd` | string | no | Absolute working directory on the remote host, required when `remoteHost` is set; must sit under `remote.root` in `config.yaml` |
@@ -283,35 +282,29 @@ A Todo's ID never changes when it moves: it keeps the prefix of the department i
 
 ## Ranks
 
-| Rank | Privileges |
+A rank decides who an agent reports to when its file does not say, and whether it has a say over the Todos of the agents below it. It does not limit who an agent can message or hand new work to; only a scoped department does.
+
+| Rank | What it adds |
 |---|---|
-| **executive** | Full access. Can message any agent, modify org structure, create departments. {{portalName}} holds this rank. |
-| **manager** | Can message agents in their department. Can assign and review department Todos. |
-| **senior** | Can message agents in their department. Can update tasks assigned to them. |
-| **employee** | Can update tasks assigned to them. The lowest rank; the dashboard shows it as "Agent". |
+| **executive** | The root of the organization, with standing over every Todo. Leave it unused and {{portalName}} is the root. |
+| **manager** | Can assign, dispatch and hand on the Todos of any agent below it in the reporting tree. |
+| **senior** | Reports to a manager or executive in its department by default, and is the default manager of `employee`s when there is neither. |
+| **employee** | The lowest rank; the dashboard shows it as "Agent". |
 
 ## Communication
 
 - **Downward**: Higher-ranked agents delegate work through sessions and Todos
-- **@mentions**: Messages containing `@name` route to that specific agent
+- **@mentions**: `@name` in a Todo comment wakes that agent. In a chat it is plain text
 - **Todo-ledger**: Agents check and update their assigned Todos
-- **Cross-department**: Executives and managers can delegate across departments when needed
+- **Cross-department**: Any agent can hand new work to any other, unless a scoped department keeps them apart
 
 ## Default Organization
 
-{{portalName}} ships with a single executive agent:
+A new instance has three:
 
-```yaml
-name: {{portalSlug}}
-displayName: {{portalName}}
-department: executive
-rank: executive
-engine: claude
-model: opus
-persona: |
-  You are {{portalName}}, the executive AI assistant and gateway administrator.
-  You manage the organization, delegate tasks, and handle direct requests.
-```
+- **{{portalName}}**, the COO and root. It has no file: its instructions are `CLAUDE.md`, and its engine and model are the instance's defaults.
+- **Assistant**, a general-purpose agent, at `org/general/assistant.yaml`.
+- **Todo Dispatcher**, a built-in agent in the `system` department that hands out Todos. Its engine, model and effort can be tuned; its persona cannot.
 
 ### New Todos and the active sprint
 

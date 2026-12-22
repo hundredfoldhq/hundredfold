@@ -68,7 +68,7 @@ Prints a code that lets another browser in. It works once, for five minutes. `--
 
 ### `hundredfold unpair`
 
-Lists the paired browsers. Give it an id from that list to remove one:
+Lists the paired browsers. Give it an id from that list to remove one. `--json` prints the result as JSON:
 
 ```bash
 hundredfold unpair
