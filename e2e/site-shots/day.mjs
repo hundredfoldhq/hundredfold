@@ -33,12 +33,28 @@ const SHOTS = [
   { name: 'fallback', url: `/?session=${chats.photos}`, ready: 'It is good to ship', storage: { ...panes([[chats.photos]]), ...open(chats.photos) } },
   { name: 'organization', url: '/org', ready: 'Forge', storage: noList, prepare: async (page) => {
     // Closer than the map opens, with its own button, until the names can be read; then moved to the company's departments.
-    const settle = () => page.waitForTimeout(700)
-    await settle()
+    const map = page.locator('.react-flow__viewport')
+    // The map glides to where it is sent, for longer on a busy machine: measured or clicked on the way, it ends up elsewhere.
+    const settle = async (/** @type {string | null} */ from = null) => {
+      let last = null
+      const until = Date.now() + 10_000
+      for (let same = 0; same < 5; await page.waitForTimeout(100)) {
+        if (Date.now() > until) throw new Error('the org map did not come to rest')
+        const now = await map.getAttribute('style')
+        same = now === last && now !== from ? same + 1 : 0
+        last = now
+      }
+      return last
+    }
+    let at = await settle()
     for (let i = 0; i < 2; i += 1) {
       await page.getByRole('button', { name: 'Zoom In' }).click()
-      await settle()
+      at = await settle(at)
     }
+    // A little more with the wheel, so that the four departments fill the width.
+    await page.mouse.move(720, 450)
+    await page.mouse.wheel(0, -190)
+    at = await settle(at)
     const box = async (text) => /** @type {{ x: number, y: number, height: number }} */ (await page.locator('.react-flow__node').filter({ hasText: text }).first().boundingBox())
     const [first, top] = [await box('Growth'), await box('Atlas')]
     const from = { x: 700, y: 820 }
@@ -47,6 +63,7 @@ const SHOTS = [
     await page.mouse.move(from.x + 104 - first.x, from.y + 470 - (top.y + first.y + first.height) / 2, { steps: 8 })
     await page.mouse.up()
     await page.mouse.move(720, 860)
+    await settle(at)
   } },
   { name: 'terminal', url: `/?session=${chats.skip}`, ready: 'The rules are in', storage: { ...workspace(), ...closed(chats.skip, terminal), ...noList },
     prepare: async (page) => {
