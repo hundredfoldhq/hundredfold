@@ -73,7 +73,7 @@ function whichBin(name: string): string | null {
 
 function runVersion(bin: string): string | null {
   try {
-    return execSync(`"${bin}" --version`, { encoding: "utf-8", timeout: 10000 }).trim();
+    return execSync(`"${bin}" --version`, { encoding: "utf-8", timeout: 10000, stdio: ["ignore", "pipe", "ignore"] }).trim();
   } catch {
     return null;
   }
