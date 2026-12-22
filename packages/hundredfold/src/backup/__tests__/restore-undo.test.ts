@@ -169,7 +169,7 @@ it.skipIf(process.platform === "win32")("cleans up when it is interrupted while 
   const target = occupied();
   const before = inventory(target);
   const restoring = restoreSnapshot({ snapshot: taken, home: target, force: true });
-  spawn(process.execPath, ["-e", `process.kill(${process.pid}, "SIGINT")`]);
+  spawn(process.execPath, ["-e", `process.kill(${process.pid}, "SIGINT")`], { stdio: "ignore" });
 
   await expect(restoring).rejects.toThrow(/^the restore was interrupted\n.* is as it was before the restore\.$/);
   expect(inventory(target)).toEqual(before);
