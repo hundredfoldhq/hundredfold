@@ -491,23 +491,23 @@ describe('the gateway file viewer', () => {
     expect(await screen.findByTestId('gateway-file-card')).toBeTruthy()
   })
 
-  it('makes a card of anything else (a PDF, an archive): name, type, size and Save, never a frame', async () => {
-    respond = () => served(new Uint8Array(2048), 'application/pdf')
-    const { container } = render(<GatewayFileView file={file('spec.pdf')} />)
+  it('makes a card of anything else (an archive, a spreadsheet): name, type, size and Save, never a frame', async () => {
+    respond = () => served(new Uint8Array(2048), 'application/zip')
+    const { container } = render(<GatewayFileView file={file('spec.zip')} />)
     const card = await screen.findByTestId('gateway-file-card')
-    expect(card.textContent).toContain('spec.pdf')
-    expect(card.textContent).toContain('application/pdf')
+    expect(card.textContent).toContain('spec.zip')
+    expect(card.textContent).toContain('application/zip')
     expect(card.textContent).toContain('2.0 KB')
     expect(screen.getAllByTestId('gateway-file-save').length).toBeGreaterThan(0)
     expectNoFramedContent(container)
   })
 
   it("does not say the file's name again in the body of a tab, for a card or a failure; the full page keeps both", async () => {
-    respond = () => served(new Uint8Array(2048), 'application/pdf')
-    const tab = render(<GatewayFileView file={file('spec.pdf')} embedded />)
+    respond = () => served(new Uint8Array(2048), 'application/zip')
+    const tab = render(<GatewayFileView file={file('spec.zip')} embedded />)
     const card = await screen.findByTestId('gateway-file-card')
-    expect(card.textContent).not.toContain('spec.pdf')
-    expect(card.textContent).toContain('application/pdf')
+    expect(card.textContent).not.toContain('spec.zip')
+    expect(card.textContent).toContain('application/zip')
     expect(card.textContent).toContain('2.0 KB')
     tab.unmount()
     respond = () => served('png', 'image/png')
@@ -515,9 +515,9 @@ describe('the gateway file viewer', () => {
     fireEvent.error(await screen.findByTestId('gateway-file-image'))
     expect(screen.getByRole('alert').textContent).toBe('This image could not be loaded.')
     broken.unmount()
-    respond = () => served(new Uint8Array(2048), 'application/pdf')
-    render(<GatewayFileView file={file('spec.pdf', 'f3')} />)
-    expect((await screen.findByTestId('gateway-file-card')).textContent).toContain('spec.pdf')
+    respond = () => served(new Uint8Array(2048), 'application/zip')
+    render(<GatewayFileView file={file('spec.zip', 'f3')} />)
+    expect((await screen.findByTestId('gateway-file-card')).textContent).toContain('spec.zip')
   })
 
   it("names the file as the gateway does once it has answered, not by the text of the link that opened it", async () => {
@@ -808,8 +808,8 @@ describe('the viewer in the native shell, where a read of the body cannot be cut
   it('holds a small file for Save with one GET after the HEAD, where a share sheet can save it', async () => {
     vi.stubGlobal('navigator', { ...navigator, canShare: () => true, share: async () => {} })
     try {
-      gateway(() => head('application/pdf', { 'content-length': '5' }), () => served('hello', 'application/pdf'))
-      render(<GatewayFileView file={file('a.pdf')} />)
+      gateway(() => head('application/zip', { 'content-length': '5' }), () => served('hello', 'application/zip'))
+      render(<GatewayFileView file={file('a.zip')} />)
       await screen.findByTestId('gateway-file-card')
       expect(calls).toEqual(['HEAD /api/files/f1', 'GET /api/files/f1'])
     } finally {
@@ -817,11 +817,11 @@ describe('the viewer in the native shell, where a read of the body cannot be cut
     }
   })
 
-  it('reads nothing of a file it cannot save: with no share sheet a small PDF is one HEAD and a card', async () => {
-    gateway(() => head('application/pdf', { 'content-length': '193' }), () => { throw new Error('the body must not be read') })
-    render(<GatewayFileView file={file('spec.pdf')} />)
+  it('reads nothing of a file it cannot save: with no share sheet a small archive is one HEAD and a card', async () => {
+    gateway(() => head('application/zip', { 'content-length': '193' }), () => { throw new Error('the body must not be read') })
+    render(<GatewayFileView file={file('spec.zip')} />)
     const card = await screen.findByTestId('gateway-file-card')
-    expect(card.textContent).toContain('spec.pdf')
+    expect(card.textContent).toContain('spec.zip')
     expect(calls).toEqual(['HEAD /api/files/f1'])
   })
 
@@ -862,7 +862,7 @@ describe('the viewer in the native shell, where a read of the body cannot be cut
 
     it('a 405 makes a card of anything else, with no body read', async () => {
       respond = (_path, method) => (method === 'HEAD' ? refused() : (() => { throw new Error('no GET expected') })())
-      render(<GatewayFileView file={file('a.pdf')} />)
+      render(<GatewayFileView file={file('a.zip')} />)
       await screen.findByTestId('gateway-file-card')
       expect(calls).toEqual(['HEAD /api/files/f1'])
     })
