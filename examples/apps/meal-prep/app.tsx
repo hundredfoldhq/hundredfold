@@ -3,22 +3,24 @@
 //   app.tsx            the entry: its named exports are the app
 //   steps.ts           types and pure helpers, loaded by the page and by the gateway
 //   printer.server.ts  gateway only; may import node: modules, and the page never gets it
-//   ui/StepRow.tsx     a browser component
+//   ui/StepRow.tsx     one step in the full view
+//   ui/Freezer.tsx     what is in the freezer
 //   icon.svg           the rail and tab icon
 //
 // The data contract comes first: every shared key, its shape, and every server function's input and output. The host
 // derives the app's command-line help, the HTTP API's description and the page's typed stubs from it.
 
 import {
-  Badge, Button, Card, CardContent, CardHeader, CardTitle, Input, React,
+  Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Input, React,
   AppLink, internal, shared, useAppPath, useShared,
   type AppBackgroundContext, type AppServerContext, type Item, type SideSessionResult, type WebhookReply, type WebhookRequest,
 } from '@hundredfold/app'
 import { isPrinterReachable } from './printer.server'
 import {
-  nextStartable, ovenBusy, timeLeft,
+  clockTime, isClockTime, nextStartable, ovenBusy, readyAt, summary, timeLeft,
   type CookSession, type FreezerEntry, type PrintedPayload, type PrinterState, type Step,
 } from './steps'
+import { Freezer } from './ui/Freezer'
 import { StepRow } from './ui/StepRow'
 
 export const meta = { name: 'Meal prep', version: '0.1.0', icon: 'clock' }
@@ -40,22 +42,25 @@ export const printer = shared.value<PrinterState>('printer', { online: false, ch
 
 // Inputs and outputs, JSON only. They are written here, in the entry file, so `hundredfold app meal-prep help` can print
 // each input's shape; a type imported from another file would print as its name.
-type AddStepInput = { title: string; minutes: number; meal?: string; oven?: boolean; ingredients?: string[] }
+type AddStepInput = { title: string; minutes: number; startAt?: string; emoji?: string; meal?: string; oven?: boolean; ingredients?: string[] }
 type StepRef = { id: string }
+type MoveStepInput = { id: string; startAt: string }
 type StartStepOutput = { id: string; endsAt: number }
 type FreezeInput = { meal: string; portions: number }
 type SwapInput = { id: string; ingredient: string }
 
 export const server = {
-  /** Add a prep step. Plan across all recipes first, then add in order. */
+  /** Add a prep step. Plan across all recipes first, then add in order. startAt is a clock time, "18:20". */
   async addStep(input: AddStepInput, ctx: AppServerContext): Promise<Item<Step>> {
     if (!input.title?.trim()) throw new Error('title is required')
     if (!Number.isInteger(input.minutes) || input.minutes < 1 || input.minutes > 600) throw new Error('minutes must be 1..600')
+    if (input.startAt && !isClockTime(input.startAt)) throw new Error('startAt must be a time like 18:20')
     // A cooking session is over once every step is done: the next step starts a new one.
     if (steps.all().every((s) => s.status === 'done')) await cookSession.set({ startedAt: Date.now() })
     return steps.push({
       title: input.title.trim(), minutes: input.minutes, meal: input.meal ?? null, oven: !!input.oven,
-      ingredients: input.ingredients ?? [], status: 'waiting', endsAt: null, swap: null, labelled: false,
+      ingredients: input.ingredients ?? [], status: 'waiting', startAt: input.startAt ?? null, emoji: input.emoji ?? null,
+      endsAt: null, swap: null, labelled: false,
       addedBy: ctx.caller.kind === 'cli' ? ctx.caller.sessionId ?? null : null,
     })
   },
@@ -70,6 +75,15 @@ export const server = {
     await steps.update(id, { status: 'running', endsAt })
     await ctx.timers.at(endsAt, 'stepDone', { id }, { key: `step:${id}` })
     return { id, endsAt }
+  },
+
+  /** Move a waiting step to another start time, "18:20". It is a plan: the step still starts when somebody starts it. */
+  async moveStep({ id, startAt }: MoveStepInput): Promise<Item<Step>> {
+    const step = steps.get(id)
+    if (!step) throw new Error(`no step ${id}`)
+    if (step.status !== 'waiting') throw new Error(`step ${id} is ${step.status}`)
+    if (!isClockTime(startAt)) throw new Error('startAt must be a time like 18:20')
+    return steps.update(id, { startAt })
   },
 
   /** Start the first waiting step that can start now. Returns null when nothing can. */
@@ -189,31 +203,39 @@ function useNow(everyMs = 1_000) {
 
 export default function MealPrep() {
   const list = useShared(steps)
+  const frozen = useShared(freezer)
   const now = useNow()
   // A search result opens the page at /steps/<id>.
   const path = useAppPath()
   const [title, setTitle] = React.useState('')
+  const ready = readyAt(list)
   return (
-    <Card>
-      <CardHeader><CardTitle>Meal prep</CardTitle></CardHeader>
-      <CardContent className="flex flex-col gap-2">
-        {list.map((step) => (
-          <StepRow
-            key={step.id}
-            step={step}
-            now={now}
-            current={path === `/steps/${step.id}`}
-            onStart={(id) => server.startStep({ id })}
-            onFinish={(id) => server.finishStep({ id })}
-            onSwap={(id, ingredient) => server.suggestSwap({ id, ingredient })}
-          />
-        ))}
-        <div className="flex items-center gap-2 pt-2">
-          <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="New step" />
-          <Button onClick={() => server.addStep({ title, minutes: 10 }).then(() => setTitle(''))}>Add</Button>
-        </div>
-      </CardContent>
-    </Card>
+    <div className="mx-auto flex w-full flex-col gap-4" style={{ maxWidth: 720 }}>
+      <Card>
+        <CardHeader>
+          <CardTitle>Meal prep</CardTitle>
+          <CardDescription>{summary(list)}{ready !== null && `, on the table at ${clockTime(ready)}`}</CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-2">
+          {list.map((step) => (
+            <StepRow
+              key={step.id}
+              step={step}
+              now={now}
+              current={path === `/steps/${step.id}`}
+              onStart={(id) => server.startStep({ id })}
+              onFinish={(id) => server.finishStep({ id })}
+              onSwap={(id, ingredient) => server.suggestSwap({ id, ingredient })}
+            />
+          ))}
+          <div className="flex items-center gap-2 pt-2">
+            <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="New step" />
+            <Button onClick={() => server.addStep({ title, minutes: 10 }).then(() => setTitle(''))}>Add</Button>
+          </div>
+        </CardContent>
+      </Card>
+      <Freezer meals={frozen} />
+    </div>
   )
 }
 
@@ -241,7 +263,8 @@ export function Panel() {
 export const skill = `
 Tracks a cooking session as steps with timers, and what is in the freezer.
 Plan across all recipes before adding anything: group the same task (chop all the veg once), fit oven steps around each
-other (one oven step runs at a time), then add steps in order with addStep (minutes, meal, oven).
+other (one oven step runs at a time), then add steps in order with addStep (minutes, startAt, emoji, meal, oven).
+When a step starts late, move the ones that wait for it with moveStep, and say the new times.
 "Start the timer" with no step named: ask which, listing the waiting steps. "Start the next one": startNext.
 When a timer finishes you get a message in this session; say it aloud in voice mode.
 After cooking, record portions with freeze.
