@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { createBrowserRouter, createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { appRow } from '@/apps/__tests__/fixtures'
 
@@ -34,14 +34,21 @@ beforeEach(() => {
   })
 })
 
-async function open() {
+function show(at = '/settings/apps') {
+  const router = createMemoryRouter([{ path: '/settings/apps', element: <AppsSettingsPage /> }], { initialEntries: [at] })
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <MemoryRouter><AppsSettingsPage /></MemoryRouter>
+      <RouterProvider router={router} />
     </QueryClientProvider>,
   )
+  return router
+}
+
+async function open() {
+  const router = show()
   fireEvent.click(await screen.findByRole('button', { name: 'Show the webhooks of Meal prep' }))
   await screen.findByTestId('webhook-printed')
+  return router
 }
 
 const address = () => screen.getByTestId('webhook-address-printed').textContent
@@ -52,6 +59,46 @@ describe('Settings › Apps › webhooks', () => {
     fireEvent.click(screen.getByRole('button', { name: 'All apps' }))
     expect(screen.queryByRole('button', { name: 'Show the webhooks of Plain' })).toBeNull()
     expect(screen.getByTestId('app-row-plain')).toBeTruthy()
+  })
+
+  it('has an address of its own, naming the app and no secret, which Back leaves for the list', async () => {
+    const router = await open()
+    expect(router.state.location.search).toBe('?webhooks=meal-prep')
+    expect(JSON.stringify(router.state.location)).not.toContain('first-secret-value')
+    await act(() => router.navigate(-1))
+    expect(await screen.findByTestId('app-row-plain')).toBeTruthy()
+    expect(router.state.location.search).toBe('')
+  })
+
+  it('stays put on a reload, and then "All apps" goes to the list without adding to the history', async () => {
+    const router = show('/settings/apps?webhooks=meal-prep')
+    await screen.findByTestId('webhook-printed')
+    fireEvent.click(screen.getByRole('button', { name: 'All apps' }))
+    expect(await screen.findByTestId('app-row-plain')).toBeTruthy()
+    expect(router.state.historyAction).toBe('REPLACE')
+  })
+
+  it('"All apps" goes back the way it came, once however often it is pressed', async () => {
+    window.history.replaceState(null, '', '/elsewhere')
+    window.history.pushState(null, '', '/settings/apps')
+    const router = createBrowserRouter([{ path: '*', element: <AppsSettingsPage /> }])
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    )
+    fireEvent.click(await screen.findByRole('button', { name: 'Show the webhooks of Meal prep' }))
+    await screen.findByTestId('webhook-printed')
+    const all = screen.getByRole('button', { name: 'All apps' })
+    const back = vi.spyOn(window.history, 'go')
+    fireEvent.click(all)
+    fireEvent.click(all)
+    expect(await screen.findByTestId('app-row-plain')).toBeTruthy()
+    expect(back.mock.calls).toEqual([[-1]])
+    back.mockRestore()
+    expect(router.state.historyAction).toBe('POP')
+    expect(window.location.pathname).toBe('/settings/apps')
+    router.dispose()
   })
 
   it('draws the address masked until revealed, and copies the real one', async () => {

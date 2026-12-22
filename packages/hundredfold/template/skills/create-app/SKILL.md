@@ -60,7 +60,9 @@ export const server = {
     const note = await notes.update(id, { done: true })
     await ctx.host.notify(note.text, 'info')
     const asker = ctx.caller.kind === 'timer' ? ctx.caller.origin?.sessionId : undefined
-    if (asker) await ctx.sessions.message(asker, `Reminder: ${note.text}`)
+    if (!asker) return
+    const sent = await ctx.sessions.message(asker, `Reminder: ${note.text}`)
+    if (!sent.delivered) ctx.log(`reminder not delivered: ${sent.reason}`)
   }),
   hinted: internal(async (result: SideSessionResult<{ id: string }>) => {
     await notes.update(result.payload.id, { hint: result.answer ?? result.error ?? '' })
@@ -115,18 +117,20 @@ export function Panel() {
 export const skill = `Keeps reminders. Add one with: add --text "..." --minutes 10.`
 ```
 
-`default` is the full view at `/apps/<id>`; `Panel` is the sidebar view.
+`default` is the full view, at `<gateway>/apps/<id>` (`hundredfold status` prints the gateway's port); `Panel` is the sidebar view, which pressing the app's sidebar item opens on a desktop. `Input` has no border: give it a `placeholder`. A phone is 390px wide: let rows of buttons wrap (`flex flex-wrap`).
 
 ## Signatures
 
 - Server function: `(input, ctx)`, one JSON value in and one out, sync or async. The page calls `server.name(input)` and gets a promise. `internal(...)` keeps it from the page and the CLI. `help`, `state`, `timers`, `webhooks` and `purge` are reserved names: the app fails to load.
-- `ctx`: `app.id`, `app.dataDir`, `caller`, `settings`, `log`, `storage.get/set/delete(key)`, `server` (the other functions, input only), `host`, `timers`, `sessions`.
+- `ctx`: `app.id`, `app.dataDir`, `caller`, `settings`, `log(...values)` (a function, with no `.info`), `storage.get/set/delete(key)`, `server` (the other functions, input only), `host`, `timers`, `sessions`.
+- `ctx.caller`: `{ kind }` is `page`, `cli`, `http`, `timer`, `session-callback`, `webhook` or `background`. A `cli` call a chat ran has `kind: 'cli'` and that chat's `sessionId`; a `timer` has `fireId`, `lateMs` and `origin`, the `{ kind, sessionId }` of the call that set it.
 - Shared value: `get()`, `set(value)`. List: `all()`, `get(id)`, `push(item)`, `update(id, patch)`, `remove(id)`, `move(id, index)`, `clear()`. Map: `get(key)`, `set(key, value)`, `delete(key)`, `entries()`. Writes are promises. A component reads any of them with `useShared(handle)`.
-- Timers: `ctx.timers.at(time, fn, payload, { key })`, `after(ms, fn, payload, { key })`, `cancel(key)`, `list()`. `fn` is a server function's name.
-- Sessions: `ctx.sessions.message(sessionId, text)`; `start({ prompt, preset: 'quick' | 'agent', employee?, model?, callback?, payload? })`.
+- Timers: `ctx.timers.at(time, fn, payload, { key })`, `after(ms, fn, payload, { key })`, `cancel(key)`, `list()`. `fn` is a server function's name. Setting a key again replaces that timer; `cancel` resolves `false` when there is none. The command line lists timers but cannot cancel one: to let someone cancel, write a function that calls `ctx.timers.cancel(key)`.
+- Sessions: `ctx.sessions.message(sessionId, text)` resolves `{ delivered, reason? }` and does not throw for a chat it cannot reach (`reason` is `'ended'` or `'not-found'`), so check it; `start({ prompt, preset: 'quick' | 'agent', employee?, model?, callback?, payload? })`.
 - Host: `todos.list/create/comment`, `sessions.spawn`, `employees.list`, `notes.list/read/create`, `connectors.send`, `cron.jobs/runs`, `knowledge.search`, `notify(message, level)`.
+- `meta.icon`, used only when there is no `icon.svg`, is one of: `activity`, `bell`, `calendar`, `check`, `check-circle`, `chevron-down`, `chevron-right`, `clock`, `external-link`, `file`, `filter`, `folder`, `inbox`, `info`, `link`, `list`, `mail`, `message`, `play`, `plus`, `refresh`, `search`, `settings`, `sparkles`, `star`, `tag`, `trash`, `user`, `users`, `warning`, `x`, `zap`.
 - Settings types: `text`, `url`, `number` (`min`, `max`), `boolean`, `secret`; each with `label`, optional `help` and, except `secret`, `default`.
-- Page: `<AppLink to="/path">`, `openTab(path?)`, `useAppPath()`, `host`, `React` and the dashboard's UI components.
+- Page: `<AppLink to="/path">`, `openTab(path?)`, `useAppPath()`, `host`, `React` and the dashboard's UI components: `Badge`, `Button` (`variant`: `default`, `secondary`, `outline`, `ghost`, `destructive`, `link`), `Card`, `Dialog`, `DropdownMenu`, `Icon`, `Input`, `ScrollArea`, `Select`, `Skeleton`, `Switch`, `Tabs`, `Textarea`, `Tooltip` and their parts. `host.notify` shows a toast in open dashboards; the command line cannot see it.
 
 ## Two rules that break loads
 
@@ -135,6 +139,7 @@ export const skill = `Keeps reminders. Add one with: add --text "..." --minutes 
 
 ## Also
 
+- To refuse a call, `throw new Error('why')`: the page's promise rejects and the command line prints it and exits 1.
 - A call is cut off after 30 seconds. Longer work goes in a timer or a side session.
 - A timer can fire twice after a crash, with the same `fireId`: make its effects safe to repeat.
 - `ctx.caller` is a hint for routing replies, not proof of who is calling.
@@ -146,7 +151,8 @@ export const skill = `Keeps reminders. Add one with: add --text "..." --minutes 
 1. Agree what the app should do, then write the files.
 2. `hundredfold app check <id>` and fix until it is clean.
 3. `hundredfold app enable <id>`.
-4. Try every export: open the page and panel, call each function (`hundredfold app <id> <fn> --flag value`; a flag's value is a number, a boolean or text, so give a list or object with `--json`, as `--ingredients '["rice"]'` arrives as a string), read the data (`hundredfold app <id> state`), list timers (`hundredfold app <id> timers`), call each webhook at its address (`hundredfold app <id> webhooks`), try search and each command.
+4. Try every export: open the page and panel, call each function (`hundredfold app <id> <fn> --flag value`; a flag's value is a number, a boolean or text, so give a list or object with `--json`, as `--ingredients '["rice"]'` arrives as a string), read the data (`hundredfold app <id> state`), list timers (`hundredfold app <id> timers`), call each webhook at its address (`hundredfold app <id> webhooks`), try search and each command (both are in the dashboard's search, Ctrl+K or Cmd+K, and have no command line). If you cannot open a browser, say which of these you did not try.
+   A timer or callback that throws is not run again: the error is in `$HUNDREDFOLD_HOME/logs/gateway.log`, where `ctx.log` writes too, and on the app's row in Settings › Apps.
 5. Draw a small `icon.svg`.
 6. Say what the app does and how to use it.
 

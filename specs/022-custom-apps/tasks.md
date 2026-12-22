@@ -247,7 +247,7 @@ calls the app's callback.
 - [x] T051 [C] `examples/apps/meal-prep/` from contracts/example-meal-prep.md, split into `app.tsx`, `steps.ts`,
       `printer.server.ts`, `ui/StepRow.tsx`, `icon.svg`; passes `check` with types and lint.
 - [x] T052 [C] `docs/apps.md` from contracts/developer-api.md.
-- [ ] T053 [C] Run [quickstart.md](quickstart.md) end to end on a sandbox once phases 1–7 have merged; screenshots on the
+- [x] T053 [C] Run [quickstart.md](quickstart.md) end to end on a sandbox once phases 1–7 have merged; screenshots on the
       integration PR. SC-001: a fresh agent session given only the skill and one paragraph builds a working app that
       passes `check`.
 

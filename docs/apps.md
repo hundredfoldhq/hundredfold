@@ -205,7 +205,7 @@ The host fills the second argument; a caller never sends it.
 | `app` | `{ id, dataDir }`. Write files in `dataDir`: it is outside the watched folder |
 | `caller` | Who is calling |
 | `settings` | The app's settings, read live |
-| `log(...)` | A line in the gateway log |
+| `log(...values)` | A line in the gateway log, `logs/gateway.log` in the instance home. A plain function, with no levels |
 | `storage` | A private key/value store: `get`, `set`, `delete`; values are JSON, each at most 256 KB |
 | `host` | [The gateway's verbs](#the-gateways-verbs) |
 | `timers` | [Timers](#timers) |
@@ -283,6 +283,7 @@ The function named is called with the payload and `ctx.caller.kind === 'timer'`.
 - `list()` gives the timers still to fire. One that was interrupted and waits to fire again is marked `interrupted: true`, and can share its key with an armed one: one `cancel(key)` removes both, and `at` or `after` with that key replaces both. A call that is running is not listed, and finishes whatever you cancel.
 - `ctx.caller.origin` is whoever's call set the timer, so the function can message the session that asked. A webhook and the background task have nobody to answer, so what they set has no `origin`.
 - A function that throws is not retried: the firing is done, and the error goes to the log and the app's row in Settings.
+- The command line lists timers but cannot cancel one. To let someone cancel, write a function that calls `ctx.timers.cancel(key)`.
 - An app may have 100 armed timers.
 - A payload is capped at 256 KB of JSON: `at` and `after` reject past it.
 
@@ -353,7 +354,7 @@ Commands run in the page; the palette shows them as "Meal prep: Start next step"
 
 ### Icon and placement
 
-Draw `icon.svg` with a 24x24 `viewBox` in `currentColor`, so it follows the theme. It is drawn as an image, so nothing in it runs or loads. An icon that uses `currentColor`, or names no colour, is drawn as one solid shape in the theme's colour: make cut-outs transparent, not white. One with its own colours keeps them. One over 16 KB, or that the browser cannot draw, is not used. Neither is one with a DOCTYPE or entity, more than 8 `<use>` elements or more than 16 `url()` references, which could freeze the dashboard; the app's row in Settings says so. That is a guard against accidents, not a security boundary: should a file still freeze the tab, run `hundredfold app disable <id>` from a shell and reload. Only an app that is on has its icon drawn. Without it, `meta.icon` names a glyph from the dashboard's icon set.
+Draw `icon.svg` with a 24x24 `viewBox` in `currentColor`, so it follows the theme. It is drawn as an image, so nothing in it runs or loads. An icon that uses `currentColor`, or names no colour, is drawn as one solid shape in the theme's colour: make cut-outs transparent, not white. One with its own colours keeps them. One over 16 KB, or that the browser cannot draw, is not used. Neither is one with a DOCTYPE or entity, more than 8 `<use>` elements or more than 16 `url()` references, which could freeze the dashboard; the app's row in Settings says so. That is a guard against accidents, not a security boundary: should a file still freeze the tab, run `hundredfold app disable <id>` from a shell and reload. Only an app that is on has its icon drawn. Without it, `meta.icon` names a glyph from the dashboard's icon set: `activity`, `bell`, `calendar`, `check`, `check-circle`, `chevron-down`, `chevron-right`, `clock`, `external-link`, `file`, `filter`, `folder`, `inbox`, `info`, `link`, `list`, `mail`, `message`, `play`, `plus`, `refresh`, `search`, `settings`, `sparkles`, `star`, `tag`, `trash`, `user`, `users`, `warning`, `x` or `zap`.
 
 Where an app sits is the operator's choice, never the app's. It is set in Settings, or in `config.yaml`, where an app is `app:<id>`:
 
