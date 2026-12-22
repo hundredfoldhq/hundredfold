@@ -24,6 +24,9 @@ const FRESH_MS = 6_000
 /** On a card a plain badge takes the page's colour, which is what a row is filled with here: it keeps a fill of its own. */
 const CHIP = { background: 'var(--fill-secondary)' }
 
+/** Smaller on a phone, where the title needs the room. */
+const PICTURE = 'clamp(40px, 11vw, 52px)'
+
 function ring(step: Item<Step>, now: number, current: boolean): string {
   if (current) return 'inset 0 0 0 2px var(--accent)'
   return now - step.updatedAt < FRESH_MS ? 'inset 0 0 0 2px var(--system-green)' : 'inset 0 0 0 2px transparent'
@@ -31,7 +34,7 @@ function ring(step: Item<Step>, now: number, current: boolean): string {
 
 function Picture({ step }: { step: Step }) {
   return (
-    <span aria-hidden="true" className="flex shrink-0 items-center justify-center" style={{ width: 52, height: 52, borderRadius: 16, fontSize: 28, background: 'var(--fill-secondary)' }}>
+    <span aria-hidden="true" className="flex shrink-0 items-center justify-center" style={{ width: PICTURE, height: PICTURE, borderRadius: 16, fontSize: 28, background: 'var(--fill-secondary)' }}>
       {step.status === 'done' ? <Icon name="check" size={24} /> : step.emoji ?? <Icon name="clock" size={24} />}
     </span>
   )
@@ -44,7 +47,7 @@ function Time({ step, now }: { step: Step; now: number }) {
   if (!big) return null
   return (
     <span className="flex shrink-0 flex-col items-end">
-      <span className="font-semibold" style={{ fontSize: 26, lineHeight: 1.15, fontVariantNumeric: 'tabular-nums', color: running ? 'var(--system-green)' : 'var(--text-primary)' }}>{big}</span>
+      <span className="font-semibold" style={{ fontSize: 'clamp(22px, 6vw, 26px)', lineHeight: 1.15, fontVariantNumeric: 'tabular-nums', color: running ? 'var(--system-green)' : 'var(--text-primary)' }}>{big}</span>
       <span className="text-sm" style={{ color: 'var(--text-secondary)' }}>{running ? `until ${clockTime(step.endsAt!)}` : `for ${step.minutes} min`}</span>
     </span>
   )
