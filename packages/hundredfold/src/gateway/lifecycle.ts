@@ -22,9 +22,10 @@ export { resolveLocalGatewayConnection, type LocalGatewayConnection } from "./lo
 export { readProcessHundredfoldHome, type ProcessHundredfoldHomeLookup } from "./process-home.js";
 
 export async function startForeground(config: HundredfoldConfig): Promise<void> {
+  // Before anything of a session can run: see recordLaunch.
+  recordLaunch({ home: HUNDREDFOLD_HOME_IDENTITY });
   syncShippedSkills();
   const cleanup = await startGateway(config);
-  recordLaunch({ home: HUNDREDFOLD_HOME_IDENTITY });
 
   let shuttingDown = false;
   const shutdown = async () => {

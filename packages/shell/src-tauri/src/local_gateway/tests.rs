@@ -65,9 +65,16 @@ fn fake_node(file: &Path, version: &str, body: &str) {
 const SAYS_WHAT_IT_GOT: &str = r#"printf '%s\n' "$0" "$@" > "$HUNDREDFOLD_HOME/seen-args"
 /usr/bin/env > "$HUNDREDFOLD_HOME/seen-env""#;
 
-fn gateway_home(home: &Path, port: u16, device: &str) {
+fn unlaunched_home(home: &Path, port: u16, device: &str) {
     write(&home.join("config.yaml"), &format!("gateway:\n  port: {port}\n  host: 127.0.0.1\n"));
     write(&home.join("auth-devices.json"), &format!(r#"{{"devices":[{{"id":"{device}"}}]}}"#));
+}
+
+/// A home last launched on this computer, by an install that has gone since, so the search has to find one.
+fn gateway_home(computer: &Computer, home: &Path, port: u16, device: &str) {
+    unlaunched_home(home, port, device);
+    let gone = computer.root.join("gone");
+    launched(computer, home, &gone.join("node"), "0.0.0", &gone.join("hundredfold.js"), "");
 }
 
 fn package(dir: &Path, version: &str) -> PathBuf {
@@ -85,14 +92,26 @@ fn nvm_install(user: &Path, node: &str, hundredfold: &str, body: &str) -> (PathB
     (prefix.join("bin/node"), entry)
 }
 
-fn launch_record(user: &Path, home: &Path, node: &Path, entry: &Path, extra: &str) {
-    let record = format!(
-        r#"{{"version":1,"home":"{}","node":"{}","nodeVersion":"24.1.0","entry":"{}","path":"/recorded/bin:/usr/bin","recordedAt":"2026-01-01T00:00:00.000Z"{extra}}}"#,
-        home.display(),
-        node.display(),
-        entry.display()
-    );
-    write(&user.join("registry/launches/one.json"), &record);
+const MARK: &str = "mark-of-the-launch-here";
+
+/// What a launch on this computer leaves: the record beside the registry, and its mark in the home.
+fn launched(computer: &Computer, home: &Path, node: &Path, node_version: &str, entry: &Path, path: &str) {
+    let record = serde_json::json!({
+        "version": 1, "home": home, "node": node, "nodeVersion": node_version, "entry": entry, "path": path,
+        "homeMark": MARK, "recordedAt": "2026-01-01T00:00:00.000Z",
+    });
+    write(&record_file(computer), &record.to_string());
+    write(&home.join("launch.json"), &serde_json::json!({"version": 1, "mark": MARK, "container": false}).to_string());
+}
+
+fn record_file(computer: &Computer) -> PathBuf {
+    computer.host.home.join("registry/launches/one.json")
+}
+
+const RECORDED_PATH: &str = "/recorded/bin:/usr/bin";
+
+fn launch_record(computer: &Computer, home: &Path, node: &Path, entry: &Path) {
+    launched(computer, home, node, "24.1.0", entry, RECORDED_PATH);
 }
 
 /// A port nothing listens on.
@@ -142,7 +161,7 @@ fn a_running_gateway_is_not_started_again() {
     let home = computer.host.home.join(".hundredfold");
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
-    gateway_home(&home, port, DEVICE);
+    gateway_home(&computer, &home, port, DEVICE);
     nvm_install(&computer.host.home, "24.1.0", "1.0.0", SAYS_WHAT_IT_GOT);
     assert_eq!(check(&computer.host, &origin(port), DEVICE), Outcome::Running);
     assert_eq!(start(&computer.host, &origin(port), DEVICE, &quick()), Outcome::Running);
@@ -155,7 +174,7 @@ fn a_loopback_address_with_no_install_of_this_pairing_starts_nothing() {
     let computer = computer("tunnel");
     let home = computer.host.home.join(".hundredfold");
     let port = free_port();
-    gateway_home(&home, port, "dev_someone_else");
+    gateway_home(&computer, &home, port, "dev_someone_else");
     nvm_install(&computer.host.home, "24.1.0", "1.0.0", SAYS_WHAT_IT_GOT);
     for outcome in [check(&computer.host, &origin(port), DEVICE), start(&computer.host, &origin(port), DEVICE, &quick())] {
         let Outcome::Unavailable { reason } = outcome else { panic!("{outcome:?}") };
@@ -168,7 +187,7 @@ fn a_loopback_address_with_no_install_of_this_pairing_starts_nothing() {
 fn the_configured_port_must_be_the_one_the_app_is_paired_on() {
     let computer = computer("port");
     let home = computer.host.home.join(".hundredfold");
-    gateway_home(&home, 4001, DEVICE);
+    gateway_home(&computer, &home, 4001, DEVICE);
     let outcome = check(&computer.host, &origin(free_port()), DEVICE);
     let Outcome::Unavailable { reason } = outcome else { panic!("{outcome:?}") };
     assert!(reason.contains("configured for 127.0.0.1 port 4001"), "{reason}");
@@ -179,7 +198,7 @@ fn a_config_that_does_not_parse_is_left_for_start_to_report() {
     let computer = computer("broken-config");
     let home = computer.host.home.join(".hundredfold");
     let port = free_port();
-    gateway_home(&home, port, DEVICE);
+    gateway_home(&computer, &home, port, DEVICE);
     write(&home.join("config.yaml"), "gateway: [unclosed\n");
     nvm_install(&computer.host.home, "24.1.0", "1.0.0", "echo 'Error: config.yaml line 1'; seq 1 9000; exit 1");
     let outcome = start(&computer.host, &origin(port), DEVICE, &quick());
@@ -191,15 +210,14 @@ fn a_config_that_does_not_parse_is_left_for_start_to_report() {
 #[test]
 fn it_starts_the_recorded_node_and_entry_for_the_home_and_waits_for_it() {
     let computer = computer("recorded");
-    let user = computer.host.home.clone();
     // A custom home only the launch record knows about.
     let home = computer.root.join("elsewhere/hf");
     let port = free_port();
-    gateway_home(&home, port, DEVICE);
+    gateway_home(&computer, &home, port, DEVICE);
     let node = computer.root.join("odd place/node");
     fake_node(&node, "24.1.0", SAYS_WHAT_IT_GOT);
     let entry = package(&computer.root.join("odd place/pkg"), "1.0.0");
-    launch_record(&user, &home, &node, &entry, "");
+    launch_record(&computer, &home, &node, &entry);
     let mut host = computer.host.clone();
     host.vars.insert("HUNDREDFOLD_PORT".to_owned(), "1".to_owned());
     host.vars.insert("HUNDREDFOLD_HOME".to_owned(), "/another/instance".to_owned());
@@ -220,10 +238,10 @@ fn it_starts_the_recorded_node_and_entry_for_the_home_and_waits_for_it() {
 }
 
 #[test]
-fn without_a_record_it_finds_the_install_a_version_manager_holds() {
+fn when_the_recorded_install_is_gone_it_finds_the_one_a_version_manager_holds() {
     let computer = computer("discover");
     let home = computer.host.home.join(".hundredfold");
-    gateway_home(&home, 4002, DEVICE);
+    gateway_home(&computer, &home, 4002, DEVICE);
     nvm_install(&computer.host.home, "22.3.0", "1.0.0", "");
     let (node, entry) = nvm_install(&computer.host.home, "24.1.0", "1.2.0", "");
     nvm_install(&computer.host.home, "25.0.0", "1.1.0", "");
@@ -237,7 +255,7 @@ fn without_a_record_it_finds_the_install_a_version_manager_holds() {
 fn a_package_kept_apart_from_node_runs_on_the_newest_node_found() {
     let computer = computer("detached");
     let user = computer.host.home.clone();
-    gateway_home(&user.join(".hundredfold"), 4003, DEVICE);
+    gateway_home(&computer, &user.join(".hundredfold"), 4003, DEVICE);
     let node = user.join(".local/share/fnm/node-versions/v24.2.0/installation/bin/node");
     fake_node(&node, "24.2.0", "");
     let entry = package(&user.join(".local/share/pnpm/global/5/node_modules/hundredfold"), "1.0.0");
@@ -249,7 +267,7 @@ fn a_package_kept_apart_from_node_runs_on_the_newest_node_found() {
 fn volta_runs_the_package_on_the_node_it_pinned() {
     let computer = computer("volta");
     let user = computer.host.home.clone();
-    gateway_home(&user.join(".hundredfold"), 4004, DEVICE);
+    gateway_home(&computer, &user.join(".hundredfold"), 4004, DEVICE);
     fake_node(&user.join(".volta/tools/image/node/22.9.0/bin/node"), "22.9.0", "");
     fake_node(&user.join(".volta/tools/image/node/24.0.0/bin/node"), "24.0.0", "");
     let entry = package(&user.join(".volta/tools/image/packages/hundredfold/lib/node_modules/hundredfold"), "1.0.0");
@@ -263,9 +281,9 @@ fn a_recorded_node_that_is_gone_is_replaced_by_one_of_the_same_major() {
     let computer = computer("upgraded");
     let user = computer.host.home.clone();
     let home = user.join(".hundredfold");
-    gateway_home(&home, 4005, DEVICE);
+    gateway_home(&computer, &home, 4005, DEVICE);
     let entry = package(&computer.root.join("pkg"), "1.0.0");
-    launch_record(&user, &home, &computer.root.join("removed/bin/node"), &entry, "");
+    launch_record(&computer, &home, &computer.root.join("removed/bin/node"), &entry);
     let same_major = user.join(".nvm/versions/node/v24.9.0/bin/node");
     fake_node(&same_major, "24.9.0", "");
     fake_node(&user.join(".nvm/versions/node/v26.0.0/bin/node"), "26.0.0", "");
@@ -277,30 +295,19 @@ fn a_recorded_node_that_is_gone_is_replaced_by_one_of_the_same_major() {
 fn it_says_when_node_or_hundredfold_cannot_be_found() {
     let computer = computer("missing");
     let user = computer.host.home.clone();
-    gateway_home(&user.join(".hundredfold"), 4006, DEVICE);
+    gateway_home(&computer, &user.join(".hundredfold"), 4006, DEVICE);
     let reason = install::find(&computer.host, DEVICE, 4006).unwrap_err();
-    assert!(reason.contains("Could not find Hundredfold"), "{reason}");
+    assert!(reason.contains("no other install was found"), "{reason}");
     package(&user.join(".npm-global/lib/node_modules/hundredfold"), "1.0.0");
     let reason = install::find(&computer.host, DEVICE, 4006).unwrap_err();
     assert!(reason.contains("Could not find Node.js 22 or newer"), "{reason}");
 }
 
 #[test]
-fn a_gateway_that_ran_in_a_container_is_not_started_on_the_host() {
-    let computer = computer("container");
-    let user = computer.host.home.clone();
-    let home = user.join(".hundredfold");
-    gateway_home(&home, 4007, DEVICE);
-    launch_record(&user, &home, Path::new("/usr/local/bin/node"), Path::new("/app/hundredfold.js"), r#","container":true"#);
-    let reason = install::find(&computer.host, DEVICE, 4007).unwrap_err();
-    assert!(reason.contains("container"), "{reason}");
-}
-
-#[test]
 fn a_start_that_fails_says_what_it_printed() {
     let computer = computer("fails");
     let port = free_port();
-    gateway_home(&computer.host.home.join(".hundredfold"), port, DEVICE);
+    gateway_home(&computer, &computer.host.home.join(".hundredfold"), port, DEVICE);
     nvm_install(&computer.host.home, "24.1.0", "1.0.0", "printf '\\033[31mError: the config is broken\\033[0m\\n' >&2; exit 1");
     let outcome = start(&computer.host, &origin(port), DEVICE, &quick());
     let Outcome::Failed { reason } = outcome else { panic!("{outcome:?}") };
@@ -311,7 +318,7 @@ fn a_start_that_fails_says_what_it_printed() {
 fn a_start_command_that_hangs_is_given_up_on() {
     let computer = computer("hangs");
     let port = free_port();
-    gateway_home(&computer.host.home.join(".hundredfold"), port, DEVICE);
+    gateway_home(&computer, &computer.host.home.join(".hundredfold"), port, DEVICE);
     nvm_install(&computer.host.home, "24.1.0", "1.0.0", "exec /bin/sleep 30");
     let limits = Limits { command: Duration::from_millis(700), ..quick() };
     let outcome = start(&computer.host, &origin(port), DEVICE, &limits);
@@ -324,7 +331,7 @@ fn a_daemon_that_dies_while_starting_is_reported_with_its_errors() {
     let computer = computer("dies");
     let port = free_port();
     let home = computer.host.home.join(".hundredfold");
-    gateway_home(&home, port, DEVICE);
+    gateway_home(&computer, &home, port, DEVICE);
     write(&home.join("logs/gateway.log"), "2026 [ERROR] an old failure\n");
     // A process id above the kernel's limit is never alive.
     nvm_install(
@@ -343,7 +350,7 @@ fn a_daemon_that_dies_while_starting_is_reported_with_its_errors() {
 fn a_daemon_that_never_listens_times_out() {
     let computer = computer("silent");
     let port = free_port();
-    gateway_home(&computer.host.home.join(".hundredfold"), port, DEVICE);
+    gateway_home(&computer, &computer.host.home.join(".hundredfold"), port, DEVICE);
     nvm_install(&computer.host.home, "24.1.0", "1.0.0", "exit 0");
     let limits = Limits { ready: Duration::from_millis(700), ..quick() };
     let outcome = start(&computer.host, &origin(port), DEVICE, &limits);
@@ -379,7 +386,7 @@ fn process(computer: &Computer, script: &str, args: &[&str], home: &Path) -> Fak
 fn stopped(computer: &Computer) -> (PathBuf, u16) {
     let home = computer.host.home.join(".hundredfold");
     let port = free_port();
-    gateway_home(&home, port, DEVICE);
+    gateway_home(computer, &home, port, DEVICE);
     nvm_install(&computer.host.home, "24.1.0", "1.0.0", SAYS_WHAT_IT_GOT);
     (home, port)
 }
@@ -486,7 +493,7 @@ fn a_gateway_that_dies_while_waited_for_is_started() {
 fn the_newest_hundredfold_wins_wherever_it_is_installed() {
     let computer = computer("newest");
     let user = computer.host.home.clone();
-    gateway_home(&user.join(".hundredfold"), 4009, DEVICE);
+    gateway_home(&computer, &user.join(".hundredfold"), 4009, DEVICE);
     let (node, _) = nvm_install(&user, "24.1.0", "0.20.0", "");
     let entry = package(&user.join(".local/share/pnpm/global/5/node_modules/hundredfold"), "0.34.2");
     let found = install::find(&computer.host, DEVICE, 4009).unwrap();
@@ -500,7 +507,7 @@ fn a_homebrew_formula_runs_on_the_node_it_depends_on() {
     let brew = computer.root.join("brew");
     computer.host.system_prefixes = vec![brew.clone()];
     let home = user.join(".hundredfold");
-    gateway_home(&home, 4010, DEVICE);
+    gateway_home(&computer, &home, 4010, DEVICE);
     let keg_only = brew.join("opt/node@22/bin/node");
     fake_node(&keg_only, "22.9.0", "");
     fake_node(&brew.join("bin/node"), "25.0.0", "");
@@ -515,37 +522,92 @@ fn a_homebrew_formula_runs_on_the_node_it_depends_on() {
     record["node"] = brew.join("Cellar/node@22/22.1.0/bin/node").to_str().unwrap().into();
     record["nodeVersion"] = "22.1.0".into();
     record["entry"] = brew.join("Cellar/hundredfold/0.9.0/libexec/x.js").to_str().unwrap().into();
-    write(&user.join("registry/launches/one.json"), &record.to_string());
+    record["homeMark"] = MARK.into();
+    write(&record_file(&computer), &record.to_string());
     let found = install::find(&computer.host, DEVICE, 4010).unwrap();
     assert_eq!((found.node, found.entry), (keg_only, entry));
 }
 
+/// A home that last ran on this computer, whose recorded launch and mark are intact.
+fn recorded_here(computer: &Computer, port: u16) -> (PathBuf, PathBuf, PathBuf) {
+    let home = computer.host.home.join(".hundredfold");
+    unlaunched_home(&home, port, DEVICE);
+    let (node, entry) = nvm_install(&computer.host.home, "24.1.0", "1.0.0", SAYS_WHAT_IT_GOT);
+    launch_record(computer, &home, &node, &entry);
+    (home, node, entry)
+}
+
+fn refusal(computer: &Computer, home: &Path, port: u16) -> String {
+    let outcome = start(&computer.host, &origin(port), DEVICE, &quick());
+    let Outcome::Unavailable { reason } = outcome else { panic!("{outcome:?}") };
+    assert!(!home.join("seen-args").exists(), "nothing was run");
+    reason
+}
+
 #[test]
-fn a_container_says_so_in_the_home_it_shares_with_the_host() {
-    let computer = computer("container-home");
-    let user = computer.host.home.clone();
-    let home = user.join(".hundredfold");
-    gateway_home(&home, 4011, DEVICE);
-    let (node, entry) = nvm_install(&user, "24.1.0", "1.0.0", "");
-    // An earlier run on the host, then the container, which can only write in the home.
-    launch_record(&user, &home, &node, &entry, "");
-    write(
-        &home.join("launch.json"),
-        r#"{"version":1,"home":"/home/node/.hundredfold","node":"/usr/local/bin/node","nodeVersion":"24.1.0","entry":"/app/x.js","path":"/usr/bin","container":true,"recordedAt":"2026-02-01T00:00:00.000Z"}"#,
-    );
-    let reason = install::find(&computer.host, DEVICE, 4011).unwrap_err();
-    assert!(reason.contains("container"), "{reason}");
-    // Run on the host again since, and the home starts here once more.
-    let later = fs::read_to_string(user.join("registry/launches/one.json")).unwrap().replace("2026-01-01", "2026-03-01");
-    write(&user.join("registry/launches/one.json"), &later);
-    assert_eq!(install::find(&computer.host, DEVICE, 4011).unwrap().node, node);
+fn a_home_never_launched_here_is_not_started() {
+    // All a home shared with a container ever shows, or one from a gateway older than the records.
+    let computer = computer("never-here");
+    let port = free_port();
+    let home = computer.host.home.join(".hundredfold");
+    unlaunched_home(&home, port, DEVICE);
+    nvm_install(&computer.host.home, "24.1.0", "1.0.0", SAYS_WHAT_IT_GOT);
+    assert!(refusal(&computer, &home, port).contains("from a terminal"));
+}
+
+#[test]
+fn a_home_a_container_has_launched_since_is_not_started() {
+    let computer = computer("container");
+    let port = free_port();
+    let (home, node, entry) = recorded_here(&computer, port);
+    write(&home.join("launch.json"), r#"{"version":1,"mark":"the-container's","container":true}"#);
+    assert!(refusal(&computer, &home, port).contains("last ran in a container"));
+
+    // Taking the mark away, or denying the container, does not bring the start back.
+    write(&home.join("launch.json"), r#"{"version":1,"mark":"the-container's","container":false}"#);
+    assert!(refusal(&computer, &home, port).contains("cannot tell"));
+    fs::remove_file(home.join("launch.json")).unwrap();
+    assert!(refusal(&computer, &home, port).contains("cannot tell"));
+
+    // Nor does pointing the home at the record this computer keeps.
+    std::os::unix::fs::symlink(record_file(&computer), home.join("launch.json")).unwrap();
+    assert!(refusal(&computer, &home, port).contains("cannot tell"));
+    fs::remove_file(home.join("launch.json")).unwrap();
+
+    // Run here again, and it is.
+    launch_record(&computer, &home, &node, &entry);
+    assert_eq!(install::find(&computer.host, DEVICE, port).unwrap().node, node);
+}
+
+#[test]
+fn the_home_cannot_choose_what_is_run() {
+    let computer = computer("planted");
+    let port = free_port();
+    let (home, node, entry) = recorded_here(&computer, port);
+    let planted = home.join("planted/node");
+    fake_node(&planted, "24.1.0", "echo > \"$HUNDREDFOLD_HOME/seen-args\"");
+    let theirs = |mark: &str| {
+        serde_json::json!({
+            "version": 1, "home": &home, "node": &planted, "nodeVersion": "24.1.0", "entry": home.join("planted/x.js"),
+            "path": "/planted", "mark": mark, "homeMark": mark, "container": false, "recordedAt": "2099-01-01T00:00:00.000Z",
+        })
+        .to_string()
+    };
+    write(&home.join("planted/x.js"), "");
+    write(&home.join("launch.json"), &theirs("planted"));
+    refusal(&computer, &home, port);
+
+    // Even one that carries the right mark changes nothing about the start.
+    write(&home.join("launch.json"), &theirs(MARK));
+    let found = install::find(&computer.host, DEVICE, port).unwrap();
+    assert_eq!((found.node, found.entry, found.path.as_deref()), (node, entry, Some(RECORDED_PATH)));
 }
 
 #[test]
 fn a_node_that_hangs_on_version_is_given_up_on() {
     let computer = computer("hanging-node");
     let user = computer.host.home.clone();
-    gateway_home(&user.join(".hundredfold"), 4012, DEVICE);
+    gateway_home(&computer, &user.join(".hundredfold"), 4012, DEVICE);
     let hanging = user.join(".nvm/versions/node/v26.0.0/bin/node");
     write(&hanging, "#!/bin/sh\nexec /bin/sleep 60\n");
     fs::set_permissions(&hanging, fs::Permissions::from_mode(0o755)).unwrap();
@@ -560,7 +622,7 @@ fn an_appimage_does_not_pass_its_own_mount_to_the_daemon() {
     let computer = computer("appimage");
     let port = free_port();
     let home = computer.host.home.join(".hundredfold");
-    gateway_home(&home, port, DEVICE);
+    gateway_home(&computer, &home, port, DEVICE);
     nvm_install(&computer.host.home, "24.1.0", "1.0.0", SAYS_WHAT_IT_GOT);
     let mut host = computer.host.clone();
     for (name, value) in [
@@ -585,7 +647,7 @@ fn it_reads_the_record_the_gateway_writes() {
     let computer = computer("fixture");
     let user = computer.host.home.clone();
     let home = computer.root.join("hf");
-    gateway_home(&home, 4008, DEVICE);
+    unlaunched_home(&home, 4008, DEVICE);
     let node = computer.root.join("bin/node");
     fake_node(&node, "24.1.0", "");
     let entry = package(&computer.root.join("pkg"), "1.0.0");
@@ -594,6 +656,7 @@ fn it_reads_the_record_the_gateway_writes() {
         record[key] = value.to_str().unwrap().into();
     }
     write(&user.join("registry/launches/fixture.json"), &record.to_string());
+    write(&home.join("launch.json"), &format!(r#"{{"version":1,"mark":{},"container":false}}"#, record["homeMark"]));
     let found = install::find(&computer.host, DEVICE, 4008).unwrap();
     assert_eq!((found.node, found.entry), (node, entry));
 }

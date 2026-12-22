@@ -142,17 +142,25 @@ It starts nothing unless all of these hold:
   that port. A loopback address can be a tunnel to another machine, and an install that is not the paired one
   is left alone. It cannot tell a copy apart: if the paired gateway's home was copied from this computer to
   another and is now reached through a tunnel on the same port, a dropped tunnel starts the old copy here;
+- the last launch of that home was on this computer (see below);
 - no gateway process for that home is alive. One that is running or still starting is waited for and, if it
   does not answer, reported; it is never restarted.
 
 An app opened from the OS launcher has no shell `PATH`. Each gateway therefore records, on every start, the Node
 and CLI entry point that launched it, with its `PATH`, in `launches/` beside the instances registry
 (`~/.config/hundredfold` on Linux, `~/Library/Application Support/Hundredfold` on macOS,
-`%APPDATA%\Hundredfold` on Windows), and in the home as `launch.json`. The app runs exactly that, with the recorded `PATH`, so engine CLIs are
-found as before. Other variables exported in a shell profile are not carried over. Where there is no usable record
-(a gateway older than this, or a Node version since removed) the usual nvm, nvm-windows, fnm, volta, asdf, mise,
-nodenv, Homebrew, system, npm and pnpm locations are searched. The start command's output is kept in the home's
-`logs/app-start.log`. A home whose latest launch was in a container is not started from the app.
+`%APPDATA%\Hundredfold` on Windows). The app runs exactly that, with the recorded `PATH`, so engine CLIs are
+found as before. Other variables exported in a shell profile are not carried over. When the recorded Node or entry
+point is gone (an upgraded version manager), the usual nvm, nvm-windows, fnm, volta, asdf, mise, nodenv, Homebrew,
+system, npm and pnpm locations are searched. The start command's output is kept in the home's `logs/app-start.log`.
+
+The home itself never says what to run. It can be shared with a container, and a home whose files an agent in a
+container wrote (its `config.yaml` names engine programs) must not reach this computer because the app opened.
+So each start also leaves a random mark in the home, `launch.json`, and keeps a copy in the record. The app starts
+a home only while the two match, that is, while its last launch was the recorded one. A launch in a container
+replaces the mark and cannot write the record; removing or editing the file does not make them match. Such a home,
+one restored from a backup, or one whose gateway is older than these records has to be started once from a
+terminal (`hundredfold start --daemon`), which is the person's own decision to run it here.
 
 ## Desktop app
 

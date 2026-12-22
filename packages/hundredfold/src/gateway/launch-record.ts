@@ -6,12 +6,13 @@ import { resolveInstancesRegistryPath } from "../instances/directory.js";
 import { logger } from "../shared/logger.js";
 
 /**
- * How the gateway of one home was last launched, so that a program with no shell environment (the desktop
- * app) can launch it again: which Node ran it, which CLI entry point, and the PATH it was given.
+ * How the gateway of one home was last launched on this computer, so that a program with no shell
+ * environment (the desktop app) can launch it again: which Node ran it, which CLI entry point, and the PATH
+ * it was given.
  *
- * Kept beside the instances registry, one file per home, so a reader finds homes it could not guess (a
- * custom HUNDREDFOLD_HOME), and again in the home, which is all a gateway in a container shares with its
- * host. The desktop shell reads both (packages/shell/src-tauri/src/local_gateway).
+ * Kept beside the instances registry, one file per home, and never in the home. A home can be shared with a
+ * container, and whoever can write there must not be able to choose what the desktop app runs. The desktop
+ * shell reads it (packages/shell/src-tauri/src/local_gateway).
  */
 export interface LaunchRecord {
   version: 1;
@@ -20,9 +21,23 @@ export interface LaunchRecord {
   nodeVersion: string;
   entry: string;
   path: string;
-  /** Written inside a container, whose paths mean nothing to the host that mounts the home. */
-  container: boolean;
+  /** The `mark` this launch left in the home. */
+  homeMark: string;
   recordedAt: string;
+}
+
+/**
+ * What a launch leaves in the home, as `launch.json`: a random mark that every launch replaces, wherever it
+ * runs. While it equals the record's `homeMark`, the last launch was the recorded one. A gateway in a
+ * container replaces the mark and cannot write the record, so its home no longer matches, and taking the file
+ * away does not make it match again. The field is not called `homeMark`: a link from the home to the record
+ * must not pass for a mark.
+ */
+export interface HomeMark {
+  version: 1;
+  mark: string;
+  /** Written inside a container. Only decides how the desktop app words its refusal. */
+  container: boolean;
 }
 
 export function launchRecordPath(home: string, registryPath = resolveInstancesRegistryPath()): string {
@@ -42,13 +57,17 @@ export interface RecordLaunchOptions {
   registryPath?: string;
 }
 
-/** Best effort: a gateway that cannot write the record still starts. */
+/**
+ * Best effort: a gateway that cannot write the record still starts. Call it before the gateway runs anything
+ * for a session: until the mark is replaced, the home still holds the previous launch's.
+ */
 export function recordLaunch(
   { home, entry = resolveCliEntry(), registryPath }: RecordLaunchOptions,
   env: NodeJS.ProcessEnv = process.env,
 ): void {
   if (!entry) return;
   try {
+    const mark: HomeMark = { version: 1, mark: crypto.randomUUID(), container: env.HUNDREDFOLD_CONTAINER === "1" };
     const record: LaunchRecord = {
       version: 1,
       home,
@@ -56,19 +75,20 @@ export function recordLaunch(
       nodeVersion: process.versions.node,
       entry,
       path: env.PATH ?? env.Path ?? "",
-      container: env.HUNDREDFOLD_CONTAINER === "1",
+      homeMark: mark.mark,
       recordedAt: new Date().toISOString(),
     };
-    write(path.join(home, "launch.json"), record);
+    // The mark first: a launch that gets no further leaves a home that matches no record.
+    write(path.join(home, "launch.json"), mark);
     write(launchRecordPath(home, registryPath), record);
   } catch (err) {
     logger.warn(`Could not record how this gateway was launched: ${err instanceof Error ? err.message : err}`);
   }
 }
 
-function write(file: string, record: LaunchRecord): void {
+function write(file: string, content: LaunchRecord | HomeMark): void {
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-  const tmp = `${file}.tmp-${process.pid}`;
-  fs.writeFileSync(tmp, JSON.stringify(record, null, 2) + "\n", { mode: 0o600 });
+  const tmp = `${file}.tmp-${crypto.randomUUID()}`;
+  fs.writeFileSync(tmp, JSON.stringify(content, null, 2) + "\n", { mode: 0o600, flag: "wx" });
   fs.renameSync(tmp, file);
 }

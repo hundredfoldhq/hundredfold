@@ -23,12 +23,12 @@ describe("launch record", () => {
   afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
   const read = (home: string) => JSON.parse(fs.readFileSync(launchRecordPath(home, registryPath), "utf8"));
+  const markIn = (home: string) => JSON.parse(fs.readFileSync(path.join(home, "launch.json"), "utf8"));
 
   it("records the node, entry point and PATH that launched a home's gateway", () => {
     const home = path.join(dir, "home");
     recordLaunch({ home, entry: "/opt/pkg/dist/bin/hundredfold.js", registryPath }, { PATH: "/a:/b" });
     const record = read(home);
-    expect(JSON.parse(fs.readFileSync(path.join(home, "launch.json"), "utf8"))).toEqual(record);
     expect(record).toMatchObject({
       version: 1,
       home,
@@ -36,17 +36,37 @@ describe("launch record", () => {
       nodeVersion: process.versions.node,
       entry: "/opt/pkg/dist/bin/hundredfold.js",
       path: "/a:/b",
-      container: false,
     });
     expect(Object.keys(record).sort()).toEqual(Object.keys(JSON.parse(fs.readFileSync(shellFixture, "utf8"))).sort());
   });
 
-  it("keeps one record per home, replaced on each launch, and says when it was written in a container", () => {
+  it("leaves only a mark in the home, never the paths, and ties the record to it", () => {
+    recordLaunch({ home: one, entry: "/opt/pkg/hundredfold.js", registryPath }, { PATH: "/a" });
+    expect(Object.keys(markIn(one)).sort()).toEqual(["container", "mark", "version"]);
+    expect(markIn(one).mark).toBe(read(one).homeMark);
+    // A link from the home to the record must not read as a mark.
+    expect(read(one)).not.toHaveProperty("mark");
+  });
+
+  it("keeps one record per home, replaced on each launch with a new mark", () => {
     recordLaunch({ home: one, entry: "/e", registryPath }, { PATH: "/a" });
     recordLaunch({ home: two, entry: "/e", registryPath }, { PATH: "/a" });
-    recordLaunch({ home: one, entry: "/e", registryPath }, { PATH: "/c", HUNDREDFOLD_CONTAINER: "1" });
+    const first = read(one).homeMark;
+    recordLaunch({ home: one, entry: "/e", registryPath }, { PATH: "/c" });
     expect(fs.readdirSync(path.dirname(launchRecordPath(one, registryPath)))).toHaveLength(2);
-    expect(read(one)).toMatchObject({ path: "/c", container: true });
+    expect(read(one).path).toBe("/c");
+    expect(read(one).homeMark).not.toBe(first);
+    expect(fs.readdirSync(one)).toEqual(["launch.json"]);
+  });
+
+  it("no longer matches this computer's record once a container has launched the home", () => {
+    recordLaunch({ home: one, entry: "/e", registryPath }, { PATH: "/a" });
+    // The container has its own registry; all it shares is the home.
+    const inside = path.join(dir, "container", "instances.json");
+    recordLaunch({ home: one, entry: "/app/e", registryPath: inside }, { PATH: "/b", HUNDREDFOLD_CONTAINER: "1" });
+    expect(markIn(one).container).toBe(true);
+    expect(markIn(one).mark).not.toBe(read(one).homeMark);
+    expect(read(one).entry).toBe("/e");
   });
 
   it("writes nothing when there is no built entry point, and does not throw when it cannot write", () => {

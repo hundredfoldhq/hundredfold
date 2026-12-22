@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react"
+import { useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react"
 import { KeyRound, LoaderCircle, PlugZap, RefreshCw, Trash2 } from "@/components/ui/icon"
 import type { NativeGatewayProfile, NativeGatewayProfilesSnapshot } from "@/lib/native-gateway-profiles"
 import {
@@ -308,19 +308,21 @@ function CheckingScreen({ name, starting, others, busy, onUse, onRemove }: {
   )
 }
 
-/** Busy key plus error, shared by every action this screen can start. */
+/** Busy key plus error, shared by every action this screen can start. An action begun during another takes both over. */
 function useGatewayAction() {
   const [busy, setBusy] = useState<string>()
   const [error, setError] = useState<string>()
+  const latest = useRef(0)
   async function run(key: string, action: () => Promise<unknown>) {
+    const turn = ++latest.current
     setBusy(key)
     setError(undefined)
     try {
       await action()
     } catch (reason) {
-      setError(nativeErrorMessage(reason, "The gateway did not answer"))
+      if (turn === latest.current) setError(nativeErrorMessage(reason, "The gateway did not answer"))
     } finally {
-      setBusy(undefined)
+      if (turn === latest.current) setBusy(undefined)
     }
   }
   return { busy, error, run }
@@ -350,10 +352,11 @@ export function NativePairingScreen({ onPaired }: { onPaired?: (origin: string) 
   }
 
   if (checking) {
+    // A retry of the active gateway is the wait itself, and must not hold the others back.
     return (
       <CheckingScreen
         name={active?.name ?? "the gateway"} starting={starting} others={profiles.filter((profile) => profile.id !== activeId)}
-        busy={busy} onUse={(id) => void run(id, () => manager!.select(id))} onRemove={(id) => void run(`remove:${id}`, () => manager!.remove(id))}
+        busy={busy === activeId ? undefined : busy} onUse={(id) => void run(id, () => manager!.select(id))} onRemove={(id) => void run(`remove:${id}`, () => manager!.remove(id))}
       />
     )
   }

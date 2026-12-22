@@ -1,5 +1,5 @@
 import "@/test/preload-dialogs"
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { NativeGatewayProfilesSnapshot } from "@/lib/native-gateway-profiles"
 import { NO_KEYRING_NOTICE, resetCredentialStorageNotice } from "@/lib/native-credential-storage"
@@ -199,6 +199,35 @@ describe("NativePairingScreen", () => {
     expect(screen.getByRole("alert").textContent).toContain("Could not find Node.js 22 or newer")
     fireEvent.click(screen.getByRole("button", { name: "Try again" }))
     await waitFor(() => expect(retry).toHaveBeenCalledTimes(1))
+  })
+})
+
+describe("NativePairingScreen while Try again starts the gateway", () => {
+  it("leaves the others usable, and the retry ending does not end the choice made meanwhile", async () => {
+    for (const spy of [select, retry]) spy.mockReset()
+    const failed: NativeGatewayProfilesSnapshot = {
+      profiles: [alpha, beta], activeId: alpha.id, generation: 0, status: "unreachable", activeReachable: false, startError: "It did not start.",
+    }
+    snapshot = failed
+    let endRetry!: (error: Error) => void
+    retry.mockReturnValue(new Promise((_, reject) => { endRetry = reject }))
+    select.mockReturnValue(new Promise(() => {}))
+    const { rerender } = render(<NativePairingScreen />)
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    snapshot = { ...failed, status: "starting", startError: undefined }
+    rerender(<NativePairingScreen />)
+
+    const use = screen.getByRole<HTMLButtonElement>("button", { name: "Use" })
+    expect(use.disabled).toBe(false)
+    fireEvent.click(use)
+    expect(select).toHaveBeenCalledWith(beta.id)
+    expect(screen.getByRole("img", { name: "Connecting to Beta" })).toBeTruthy()
+
+    await act(async () => endRetry(new Error("too late")))
+    expect(screen.getByRole("img", { name: "Connecting to Beta" })).toBeTruthy()
+    snapshot = failed
+    rerender(<NativePairingScreen />)
+    expect(screen.queryByText("too late")).toBeNull()
   })
 })
 

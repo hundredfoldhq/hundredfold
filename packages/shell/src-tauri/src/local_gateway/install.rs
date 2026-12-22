@@ -1,9 +1,13 @@
 //! Which install on this computer is the paired gateway, and how to run it.
 //!
 //! An app started from the OS launcher does not have the shell's PATH, so the gateway leaves a record of the
-//! Node and entry point that launched it (packages/hundredfold/src/gateway/launch-record.ts). Where there is
-//! no usable record (an older gateway, or a Node version since removed), the usual install layouts of Node
-//! version managers and package managers are searched.
+//! Node and entry point that launched it (packages/hundredfold/src/gateway/launch-record.ts). Where those are
+//! gone (an upgraded version manager), the usual install layouts of Node version managers and package managers
+//! are searched.
+//!
+//! What to run never comes from the gateway's home: a container can share it, and what runs there must not
+//! reach this computer through the app. The home only shows, by the mark in it, that its last launch is the one
+//! recorded on this computer; a home that shows anything else is not started.
 
 use std::{
     collections::BTreeMap,
@@ -89,9 +93,17 @@ struct LaunchRecord {
     node_version: String,
     entry: PathBuf,
     path: String,
+    home_mark: String,
+    recorded_at: String,
+}
+
+/// What the last launch of a home left in it, wherever that ran. Anything that can write the home can write
+/// this, so it can stop a start and never shape one.
+#[derive(Debug, Deserialize)]
+struct HomeMark {
+    mark: String,
     #[serde(default)]
     container: bool,
-    recorded_at: String,
 }
 
 /// Everything needed to run `hundredfold start --daemon` for one home.
@@ -212,41 +224,55 @@ fn paired_home(host: &Host, records: &[LaunchRecord], device_id: &str, port: u16
     paired.retain(serves);
     // The home launched most recently, when two installs hold the same pairing (a copied home).
     paired.sort_by_cached_key(|home| {
-        std::cmp::Reverse(record_for(records, home).map(|record| record.recorded_at))
+        std::cmp::Reverse(record_for(records, home).map(|record| record.recorded_at.clone()))
     });
     Ok(paired.remove(0))
 }
 
-/// The latest launch of `home`: by the records beside the registry, or the one in the home itself, which is
-/// all a gateway in a container leaves where this computer can read it. (Its `home` is the container's path.)
-fn record_for(records: &[LaunchRecord], home: &Path) -> Option<LaunchRecord> {
-    let own = fs::read_to_string(home.join("launch.json")).ok().and_then(|text| serde_json::from_str(&text).ok());
+/// The latest launch of `home` on this computer.
+fn record_for<'a>(records: &'a [LaunchRecord], home: &Path) -> Option<&'a LaunchRecord> {
     records
         .iter()
         .filter(|record| same_dir(&record.home, home))
-        .cloned()
-        .chain(own)
         .max_by(|a, b| a.recorded_at.cmp(&b.recorded_at))
+}
+
+/// The record of the last launch of `home`, if that was on this computer, or why it is not started.
+fn last_launched_here<'a>(records: &'a [LaunchRecord], home: &Path) -> Result<&'a LaunchRecord, String> {
+    let mark: Option<HomeMark> =
+        fs::read_to_string(home.join("launch.json")).ok().and_then(|text| serde_json::from_str(&text).ok());
+    let record = record_for(records, home);
+    if let Some(record) = record {
+        if mark.as_ref().is_some_and(|mark| mark.mark == record.home_mark) {
+            return Ok(record);
+        }
+    }
+    const START_IT: &str = "start it once from a terminal (hundredfold start --daemon); the app can start it after that.";
+    Err(if mark.is_some_and(|mark| mark.container) {
+        format!(
+            "This gateway last ran in a container. Start the container (docker compose up -d). \
+             To run it on this computer instead, {START_IT}"
+        )
+    } else if record.is_some() {
+        format!(
+            "The app cannot tell that this gateway last ran on this computer, so it does not start it. \
+             To run it here, {START_IT}"
+        )
+    } else {
+        format!("The app does not know how this gateway is started on this computer yet: {START_IT}")
+    })
 }
 
 pub fn find(host: &Host, device_id: &str, port: u16) -> Result<Install, String> {
     let records = launch_records(host);
     let home = paired_home(host, &records, device_id, port)?;
-    let record = record_for(&records, &home);
-    let record = record.as_ref();
-    if record.is_some_and(|record| record.container) {
-        return Err("This gateway runs in a container. Start the container (docker compose up -d).".to_owned());
-    }
-    if let Some(record) = record.filter(|record| record.node.is_file() && record.entry.is_file()) {
-        return Ok(Install {
-            home,
-            node: record.node.clone(),
-            entry: record.entry.clone(),
-            path: Some(record.path.clone()).filter(|path| !path.is_empty()),
-        });
-    }
-    let (node, entry) = discover(host, record)?;
-    Ok(Install { home, node, entry, path: record.map(|record| record.path.clone()).filter(|path| !path.is_empty()) })
+    let record = last_launched_here(&records, &home)?;
+    let (node, entry) = if record.node.is_file() && record.entry.is_file() {
+        (record.node.clone(), record.entry.clone())
+    } else {
+        discover(host, record)?
+    };
+    Ok(Install { home, node, entry, path: Some(record.path.clone()).filter(|path| !path.is_empty()) })
 }
 
 type Version = (u32, u32, u32);
@@ -425,7 +451,7 @@ fn node_for(host: &Host, entry: &Path, nodes: &[(Version, PathBuf)], major: Opti
 
 /// Finds a Node and entry point. The newest Hundredfold wins, wherever it is; one installed beside a Node
 /// runs on that Node, the one it was installed under.
-fn discover(host: &Host, record: Option<&LaunchRecord>) -> Result<(PathBuf, PathBuf), String> {
+fn discover(host: &Host, record: &LaunchRecord) -> Result<(PathBuf, PathBuf), String> {
     let prefixes = node_prefixes(host);
     let mut found: Vec<(PathBuf, Version)> = Vec::new();
     for prefix in &prefixes {
@@ -439,10 +465,10 @@ fn discover(host: &Host, record: Option<&LaunchRecord>) -> Result<(PathBuf, Path
     }
     let mut nodes: Vec<(Version, PathBuf)> = found.into_iter().map(|(node, version)| (version, node)).collect();
     nodes.sort();
-    let major = record.and_then(|record| parse_version(&record.node_version)).map(|version| version.0);
+    let major = parse_version(&record.node_version).map(|version| version.0);
 
     // The recorded entry point is still there but its Node is gone (an upgraded version manager).
-    if let Some(record) = record.filter(|record| record.entry.is_file()) {
+    if record.entry.is_file() {
         if let Some((_, node)) = node_for(host, &record.entry, &nodes, major) {
             return Ok((node, record.entry.clone()));
         }
@@ -462,8 +488,8 @@ fn discover(host: &Host, record: Option<&LaunchRecord>) -> Result<(PathBuf, Path
         return Ok((node, entry));
     }
     Err(if detached.is_empty() && !prefixes.iter().any(|prefix| package_at(&package_in(prefix)).is_some()) {
-        "Could not find Hundredfold installed on this computer. Start the gateway once from a terminal \
-         (hundredfold start --daemon) so the app can learn where it is."
+        "Hundredfold is no longer where it last ran on this computer, and no other install was found. Start the \
+         gateway once from a terminal (hundredfold start --daemon) so the app can learn where it is."
             .to_owned()
     } else {
         format!("Could not find Node.js {MIN_NODE_MAJOR} or newer to run Hundredfold.")
