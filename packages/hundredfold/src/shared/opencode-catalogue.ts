@@ -1,6 +1,7 @@
 import type { ModelInfo } from "./types.js";
 import { logger } from "./logger.js";
 import { discoverOpencodeModels, settledWithin } from "./opencode-discovery.js";
+import { readOpencodeDefaultModel } from "./opencode-default-model.js";
 import { newCloneSink, type CloneSink, type OpencodeClones } from "./opencode-clone.js";
 
 /**
@@ -30,6 +31,8 @@ let priced: ModelInfo[] | null = null;
 /** The clone records of the providers accounts name as their base, from the
  *  same discovery as `snapshot` (opencode-clone.ts). */
 let clones: OpencodeClones = new Map();
+/** What opencode itself uses when no model is named (opencode-default-model.ts), as last read. A refresh that could not read it keeps this. */
+let defaultModel: string | undefined;
 let detailed = false;
 let generation = 0;
 let pending: { promise: Promise<void>; resolve: () => void } | undefined;
@@ -53,10 +56,12 @@ interface Landing {
   env?: Record<string, string>;
   /** Collects this refresh's clone records, whichever of its runs is served. */
   clones: CloneSink;
+  /** Whether to ask opencode for its own default model too. */
+  readDefault: boolean;
 }
 
-function newLanding(o: { refresh: number; bin: string; changed: () => void; secondLook: boolean; env?: Record<string, string>; cloneProviders: readonly string[] }): Landing {
-  return { refresh: o.refresh, bin: o.bin, changed: o.changed, secondLook: o.secondLook, clones: newCloneSink(o.cloneProviders), ...(o.env ? { env: o.env } : {}) };
+function newLanding(o: { refresh: number; bin: string; changed: () => void; secondLook: boolean; env?: Record<string, string>; cloneProviders: readonly string[]; readDefault: boolean }): Landing {
+  return { refresh: o.refresh, bin: o.bin, changed: o.changed, secondLook: o.secondLook, clones: newCloneSink(o.cloneProviders), readDefault: o.readDefault, ...(o.env ? { env: o.env } : {}) };
 }
 
 /** The local opencode binary's API (1 or 2) as the last refresh read it; undefined when there is no binary or it could not say. */
@@ -74,6 +79,21 @@ export function setOpencodeLocalApi(api: 1 | 2 | undefined): void {
 /** The discovered models, or null before any discovery found one. */
 export function opencodeCatalogue(): ModelInfo[] | null {
   return snapshot;
+}
+
+/** The model opencode uses when none is named, or undefined when it has not said. */
+export function opencodeDefaultModel(): string | undefined {
+  return defaultModel;
+}
+
+/** Ask opencode for its default, after a list: that run is what brings a fresh home's catalogue up to date. */
+async function refreshDefault(at: Landing): Promise<void> {
+  if (!at.readDefault) return;
+  const model = await readOpencodeDefaultModel(at.bin, at.env);
+  if (!model || model === defaultModel || at.refresh !== generation) return;
+  defaultModel = model;
+  at.changed();
+  announce();
 }
 
 /** Remember `models` as the priced answer when it states any price. */
@@ -133,25 +153,33 @@ export function beginOpencodeRefresh(bin: string | null): () => void {
  *  `secondLook` is the gateway's: a CLI command reads the catalogue once and exits.
  *  `env` is what the opencode runs start with (see `DiscoveryOptions`).
  *  `cloneProviders` are the providers whose models accounts clone: their SDK,
- *  endpoint, price and limits are kept beside the catalogue. */
+ *  endpoint, price and limits are kept beside the catalogue. `readDefault` also
+ *  asks which model opencode uses when none is named: of no use while the
+ *  operator has pinned one, and it costs a server start. */
 export async function refreshOpencodeCatalogue(
   bin: string | null,
   changed: () => void,
   secondLook = false,
   env?: Record<string, string>,
   cloneProviders: readonly string[] = [],
+  readDefault = false,
 ): Promise<void> {
   generation += 1;
   const end = beginOpencodeRefresh(bin);
-  const at = newLanding({ refresh: generation, bin: bin ?? "", changed, secondLook, env, cloneProviders });
+  const at = newLanding({ refresh: generation, bin: bin ?? "", changed, secondLook, env, cloneProviders, readDefault });
   if (bin === null) {
     priced = null;
+    defaultModel = undefined;
     return land(at, null, false);
   }
   try {
     const discovery = await discoverOpencodeModels(bin, { env, clones: at.clones });
     logger.info(`opencode model discovery: ${discovery.models.length} model(s)`);
     const { details } = discovery;
+    // With no default known yet the list waits for one: a reader of the list alone would take its first entry, and the
+    // first-run wizard saves what it finds. A known default is only checked again, behind the list, which turns wait for.
+    if (defaultModel === undefined) await refreshDefault(at);
+    else void refreshDefault(at);
     if (!details) {
       land(at, discovery.models, discovery.detailed);
       end();
@@ -245,6 +273,7 @@ async function confirm(at: Landing): Promise<void> {
   logger.info(`opencode model discovery: ${models ? `second look found ${models.length} model(s)` : "the second look found nothing; keeping the first answer"}`);
   settle();
   announce();
+  await refreshDefault(at);
 }
 
 function landLate(at: Landing, models: ModelInfo[] | undefined): void {

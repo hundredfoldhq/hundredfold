@@ -12,7 +12,7 @@ import { learnedClaudeContextWindows } from "./claude-context-windows.js";
 import { resolveBin, isInstalled } from "./resolve-bin.js";
 import { discoverPiModels } from "./pi-models.js";
 import { withConfiguredOverrides } from "./opencode-models.js";
-import { beginOpencodeRefresh, opencodeCatalogue, opencodeClones, opencodeLocalApi, refreshOpencodeCatalogue, setOpencodeLocalApi } from "./opencode-catalogue.js";
+import { beginOpencodeRefresh, opencodeCatalogue, opencodeClones, opencodeDefaultModel, opencodeLocalApi, refreshOpencodeCatalogue, setOpencodeLocalApi } from "./opencode-catalogue.js";
 import { localOpencodeVersion } from "./opencode-bin-version.js";
 import { opencodeApiOf } from "../engines/opencode-version.js";
 import { stagedOpencodeAccounts } from "./opencode-accounts-config.js";
@@ -408,7 +408,7 @@ export async function refreshOpencodeModels(
     // The binary's generation decides which account models the registry lists (a 1.x binary cannot serve the ones off the main endpoint). Only read when an account could be affected, and left unknown when the binary cannot say.
     const version = bin && cloneProviders.length > 0 ? await localOpencodeVersion(bin) : undefined;
     setOpencodeLocalApi(version === undefined ? undefined : opencodeApiOf(version));
-    await refreshOpencodeCatalogue(bin, invalidateModelRegistry, opts.secondLook, opts.env, cloneProviders);
+    await refreshOpencodeCatalogue(bin, invalidateModelRegistry, opts.secondLook, opts.env, cloneProviders, !config.engines.opencode?.model);
   } finally {
     end();
   }
@@ -762,12 +762,14 @@ function buildOpencodeEntry(
     // On a local 1.x binary, the models it cannot serve are left out: chains skip them and pickers do not offer them.
     const accountModels = accountRegistryModels(config, discoveredOpencodeModels, { ...(opencodeLocalApi() ? { localApi: opencodeLocalApi()! } : {}), clones: opencodeClones() }).filter((m) => !discoveredOpencodeModels.some((own) => own.id === m.id));
     let models = [...discoveredOpencodeModels, ...accountModels];
+    // Unpinned, the default is opencode's own: the list is by name, and says nothing about which model to use.
+    const preferred = pinned || opencodeDefaultModel();
     // A pinned model discovery has not caught up with still has to be
     // selectable — otherwise an employee configured for it cannot start at all.
-    if (pinned && !models.some((m) => m.id === pinned)) {
-      models = [{ id: pinned, label: pinned, supportsEffort: false, effortLevels: [] }, ...models];
+    if (preferred && !models.some((m) => m.id === preferred)) {
+      models = [{ id: preferred, label: preferred, supportsEffort: false, effortLevels: [] }, ...models];
     }
-    return { name: "opencode", available, defaultModel: pinned || models[0].id, effortMechanism: EFFORT_MECHANISM.opencode, models: withConfiguredOverrides(models, opencodeBlock) };
+    return { name: "opencode", available, defaultModel: preferred || models[0].id, effortMechanism: EFFORT_MECHANISM.opencode, models: withConfiguredOverrides(models, opencodeBlock) };
   }
   if (opencodeBlock) return fromEngineModelsConfig("opencode", opencodeBlock, available, pinned);
   return { ...synthEntry, available };

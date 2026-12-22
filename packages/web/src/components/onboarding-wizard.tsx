@@ -122,6 +122,7 @@ export function OnboardingWizard({ forceOpen, initialVisible, onClose }: Onboard
     model: undefined,
     effortLevel: DEFAULT_EFFORT,
   })
+  const [enginePicked, setEnginePicked] = useState(false)
 
   const TOTAL_STEPS = 5
   const todoPrefixPreview = resolveTodoIdPrefix(localCompany, localCompanyPrefix || undefined)
@@ -154,9 +155,10 @@ export function OnboardingWizard({ forceOpen, initialVisible, onClose }: Onboard
     })
   }, [forceOpen, initialVisible])
 
-  // Select the default engine/model once the shared registry is available.
+  // Until the person picks one, the choice follows the registry's default: just after the gateway starts
+  // the registry still holds placeholders, and what is chosen here is saved.
   useEffect(() => {
-    if (engineChoice.engine || !enginesData) return
+    if (enginePicked || !enginesData) return
     // A default that is not installed is not offered below, so start on the first engine that is.
     const installed = engineList(enginesData)
     const defaultEng = installed.some((e) => e.name === enginesData.default) ? enginesData.default : (installed[0]?.name ?? enginesData.default)
@@ -169,7 +171,7 @@ export function OnboardingWizard({ forceOpen, initialVisible, onClose }: Onboard
       model: defaultModel,
       effortLevel: defaultEffort(effortLevelsFor(enginesData, defaultEng, defaultModel)) ?? DEFAULT_EFFORT,
     })
-  }, [engineChoice.engine, enginesData])
+  }, [enginePicked, enginesData])
 
   // Dismiss the loading bridge once the ?session= navigation has landed.
   // ?session= is the PERSISTENT selection
@@ -559,6 +561,7 @@ export function OnboardingWizard({ forceOpen, initialVisible, onClose }: Onboard
                               onClick={() => {
                                 const entry = enginesData!.engines[key]
                                 const newModel = entry.defaultModel ?? entry.models[0]?.id
+                                setEnginePicked(true)
                                 setEngineChoice({
                                   engine: key,
                                   model: newModel,
@@ -604,13 +607,14 @@ export function OnboardingWizard({ forceOpen, initialVisible, onClose }: Onboard
                             return (
                               <button
                                 key={m.id}
-                                onClick={() =>
+                                onClick={() => {
+                                  setEnginePicked(true)
                                   setEngineChoice({
                                     engine: engineChoice.engine,
                                     model: m.id,
                                     effortLevel: defaultEffort(effortLevelsFor(enginesData, engineChoice.engine, m.id)) ?? DEFAULT_EFFORT,
                                   })
-                                }
+                                }}
                                 aria-pressed={isActive}
                                 className={`flex items-center gap-[var(--space-3)] px-[var(--space-4)] py-[var(--space-3)] rounded-[var(--radius-md)] border cursor-pointer transition-all duration-150 text-left ${OPTION(isActive)}`}
                               >
