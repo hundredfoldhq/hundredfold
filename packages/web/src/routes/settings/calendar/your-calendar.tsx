@@ -45,7 +45,6 @@ function TurnOff({ busy, error, onTurnOff }: { busy: boolean; error?: string; on
               <li>Agents cannot add or move anything on it.</li>
             </ul>
           </div>
-          <p className="text-[13px] text-[var(--text-secondary)]">Text in the config file box that you have not saved is lost.</p>
           {failed && error && <p role="alert" className="text-[13px] text-[var(--danger-soft-foreground)]">{error}</p>}
           <div className="flex justify-end gap-2 max-[700px]:flex-col-reverse">
             <Button variant="secondary" onClick={() => setOpen(null)} className="max-[700px]:w-full">Cancel</Button>
