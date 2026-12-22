@@ -353,6 +353,13 @@ export default defineConfig({
         items: [
           { text: 'How Hundredfold compares', link: '/compare' },
           { text: 'Paperclip', link: '/compare-paperclip' },
+          { text: 'Multica', link: '/compare-multica' },
+          { text: 'Orca', link: '/compare-orca' },
+          { text: 'T3 Code', link: '/compare-t3-code' },
+          { text: 'Orchestrator.inc', link: '/compare-orchestrator-inc' },
+          { text: 'OpenClaw', link: '/compare-openclaw' },
+          { text: 'Hermes Agent', link: '/compare-hermes-agent' },
+          { text: 'Claude Code agent teams', link: '/compare-claude-code-agent-teams' },
         ],
       },
     ],
