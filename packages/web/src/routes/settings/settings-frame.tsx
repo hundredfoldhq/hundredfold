@@ -22,7 +22,6 @@ export const SETTINGS_SECTION_TITLES: Record<SettingsSectionId, string> = {
   logging: "Logging",
   voice: "Voice",
   apps: "Apps",
-  plugins: "Plugins",
   reset: "Reset",
 }
 
@@ -40,36 +39,41 @@ export function settingsSectionOf(pathname: string): SettingsSectionId | null {
  * Settings, one section at a time (plan T207). With room for both (a pane 640px wide or more) the section list sits
  * beside the section; with less (the phone, a narrow pane) the list is a screen of its own and a section is pushed
  * over it, with a way back. The address names the section, so it is the tab's state and Back walks the sections.
- * `status` (the save status and the config conflict notice) stays above whichever section is shown.
+ * `status` (the save status and the config conflict notice) stays above whichever section is shown, and `notice` across
+ * the whole of Settings, the section list included.
  */
-export function SettingsFrame({ section, hidden, status, children }: {
+export function SettingsFrame({ section, hidden, status, notice, children }: {
   section: SettingsSectionId | null
   /** Sections this gateway has switched off: not listed. */
   hidden?: readonly SettingsSectionId[]
   status?: ReactNode
+  notice?: ReactNode
   children: ReactNode
 }) {
   const shown = section ?? DEFAULT_SETTINGS_SECTION
   return (
-    <div className="@container/settings flex h-full min-h-0">
-      <SectionList section={section} shown={shown} hidden={hidden} />
-      <div data-settings-section={shown} className={cn("min-h-0 min-w-0 flex-1 flex-col", section ? "flex" : "hidden @min-[640px]/settings:flex")}>
-        <Link
-          to="/settings"
-          className="flex min-h-[44px] shrink-0 items-center gap-1 px-[var(--space-3)] text-[length:var(--text-subheadline)] text-[var(--accent-soft-foreground)] @min-[640px]/settings:hidden"
-        >
-          <ChevronLeft size={16} aria-hidden />
-          Settings
-        </Link>
-        {shown === "plugins" || shown === "apps" ? children : (
-          // Forms read best narrow, so the column is 640px.
-          <PageScaffold contentWidth="640px" scrollLabel={SETTINGS_SECTION_TITLES[shown]}>
-            <div>
-              {status}
-              {children}
-            </div>
-          </PageScaffold>
-        )}
+    <div className="@container/settings flex h-full min-h-0 flex-col">
+      {notice}
+      <div className="flex min-h-0 flex-1">
+        <SectionList section={section} shown={shown} hidden={hidden} />
+        <div data-settings-section={shown} className={cn("min-h-0 min-w-0 flex-1 flex-col", section ? "flex" : "hidden @min-[640px]/settings:flex")}>
+          <Link
+            to="/settings"
+            className="flex min-h-[44px] shrink-0 items-center gap-1 px-[var(--space-3)] text-[length:var(--text-subheadline)] text-[var(--accent-soft-foreground)] @min-[640px]/settings:hidden"
+          >
+            <ChevronLeft size={16} aria-hidden />
+            Settings
+          </Link>
+          {shown === "apps" ? children : (
+            // Forms read best narrow, so the column is 640px.
+            <PageScaffold contentWidth="640px" scrollLabel={SETTINGS_SECTION_TITLES[shown]}>
+              <div>
+                {status}
+                {children}
+              </div>
+            </PageScaffold>
+          )}
+        </div>
       </div>
     </div>
   )

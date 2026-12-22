@@ -256,11 +256,7 @@ export interface HundredfoldConfig {
   };
   logging: { file: boolean; stdout: boolean; level: string };
   mcp?: McpGlobalConfig;
-  /** Installed plugins the operator has explicitly decided on. Absence is not
-   *  enabled and `disabled` wins over `enabled` (src/plugins/enablement.ts);
-   *  `settings[<id>]` reaches that plugin as `ctx.settings` (plugins/backend.ts). */
-  plugins?: { enabled?: string[]; disabled?: string[]; settings?: Record<string, Record<string, unknown>> };
-  /** Custom apps the operator has decided on, with the same fail-closed reading as `plugins`
+  /** Custom apps the operator has decided on, read fail-closed: absence is off and `disabled` wins over `enabled`
    *  (src/apps/config.ts). `settings[<id>]` reaches that app as `ctx.settings`; `sessions.quickModel` is the model of
    *  the quick side-session preset. */
   apps?: {

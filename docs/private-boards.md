@@ -64,7 +64,7 @@ given to a whole team (a fallback) skips them. One whose file changed outside th
   a request whose body does not name the delivery its header does, and stores the ledger's words, never the request's. The
   token alone is still the operator, who reads only what they may.
 - **Its persona** is its person's alone, wherever the gateway would hand it on: the organisation's list and reads, search, the
-  knowledge file reader, the roster in every chat's prompt and what a plugin lists all leave out its persona and the role made
+  knowledge file reader, the roster in every chat's prompt and what an app lists all leave out its persona and the role made
   from it. Its name, display name and engine stay. An agent with a shell on the gateway's machine can still read the file;
   this keeps it from the app's routes and from other agents' prompts, not from the disk.
 - **Where its Todos go.** A shared Todo given to one stays on its own board. One made by delegating to it goes on the
@@ -314,8 +314,8 @@ These are bound by the session's instructions only:
 - **Files on the host.** A session with a shell can write what it read to any file it can reach,
   and can read another session's files there, including engine transcripts.
 - **The network.** A session with a shell or a browser can send what it read anywhere.
-- **The host files API, plugins and the gateway log.** The gateway does not sort files by board. A
-  plugin keeps what it is given, and log lines can name Todos.
+- **The host files API, custom apps and the gateway log.** The gateway does not sort files by board. An
+  app keeps what it is given, and log lines can name Todos.
 - **Anything already synced out.** A work block [synced to an external
   calendar](calendar.md#what-is-read-and-written) carries its Todo's title there, and whoever that
   calendar is shared with reads it.

@@ -3,7 +3,7 @@ import { scrubSecretValues } from "../shared/secret-values.js";
 import { AppCallFailure } from "./call-failure.js";
 
 /**
- * The gateway's ownership of each app's background task (research R3), as plugin watchers were supervised. An app never
+ * The gateway's ownership of each app's background task (research R3), as long-running watchers are supervised. An app never
  * starts or stops its own: this does, restarts one that crashes with a growing delay, and leaves it down after the cap,
  * where the app's row says so. A worker ended for another reason restarts it at once and is not counted: a worker that
  * keeps failing is stopped by the app's own unstable rule.

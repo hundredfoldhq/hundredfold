@@ -4,7 +4,7 @@ import { expect, vi } from 'vitest'
  * The stubbed `fetch` both host-verb suites drive.
  *
  * Counting calls is as much the point as reading them: a verb that fanned out
- * into two requests, or that retried, would spend a plugin's authority twice for
+ * into two requests, or that retried, would spend an app's authority twice for
  * one call.
  */
 export function stubFetch(): ReturnType<typeof vi.fn> {
@@ -23,7 +23,7 @@ export function respond(body: unknown, init: { ok?: boolean; status?: number } =
 }
 
 /** The single request the verb made, with its URL made relative again — the
- *  app prefixes a base the plugin never sees. */
+ *  app prefixes a base the caller never sees. */
 export function requestOf(fetchMock: ReturnType<typeof vi.fn>): {
   path: string
   init: RequestInit

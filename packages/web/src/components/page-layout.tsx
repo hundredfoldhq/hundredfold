@@ -211,8 +211,7 @@ function OperatorPageLayout({ children, chromeless, hideMobileTabBar }: { childr
           >
             {children}
           </div>
-          {/* The persistent status affordances (workspace, theme), hosted as the
-              statusbar.right contribution area. Lowest thing in the column, so it
+          {/* The persistent status affordances (workspace, theme). Lowest thing in the column, so it
               carries the mobile tab bar's clearance — the bar below is `fixed`,
               and a flow sibling without it would render underneath. */}
           {!chromeless && !hideMobileTabBar && <StatusBar />}

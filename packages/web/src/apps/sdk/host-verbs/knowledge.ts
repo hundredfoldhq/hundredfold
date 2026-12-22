@@ -9,11 +9,11 @@ export interface HostKnowledgeResult {
   matchCount: number
 }
 
-export interface PluginHostKnowledge {
+export interface HostKnowledgeVerbs {
   search(query: string): Promise<HostKnowledgeResult[]>
 }
 
-export const knowledge: PluginHostKnowledge = {
+export const knowledge: HostKnowledgeVerbs = {
   async search(query) {
     const found = await request<{ results: HostKnowledgeResult[] }>(
       'knowledge.search',

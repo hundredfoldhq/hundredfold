@@ -50,7 +50,7 @@ export const NO_TAB_CONTEXT: TabContext = { session: () => undefined }
 /** The glyph a tab is drawn with; the shell maps each name to an icon. */
 export type TabIconName =
   | 'chat' | 'console' | 'new-chat' | 'file' | 'view' | 'todo' | 'todo-board' | 'todos' | 'calendar' | 'subagent'
-  | 'settings' | 'org' | 'cron' | 'limits' | 'statistics' | 'notes' | 'auto-dispatch' | 'hooks' | 'logs' | 'skills' | 'plugin' | 'custom-app'
+  | 'settings' | 'org' | 'cron' | 'limits' | 'statistics' | 'notes' | 'auto-dispatch' | 'hooks' | 'logs' | 'skills' | 'custom-app'
 
 export interface TabLocation {
   pathname: string
@@ -242,12 +242,11 @@ const appKind: TabKindDef<AppTabRef, Record<string, unknown>> = {
     return null
   },
   toPath: (ref, state) => {
-    const path = appPage(ref)?.toPath(state) ?? null
     const search = typeof state?.search === 'string' && state.search.startsWith('?') ? state.search : ''
-    return path === null ? null : `${path}${search}`
+    return `${appPage(ref).toPath(state)}${search}`
   },
-  title: (ref) => appPage(ref)?.title ?? 'Page',
-  icon: (ref) => appPage(ref)?.icon ?? 'plugin',
+  title: (ref) => appPage(ref).title,
+  icon: (ref) => appPage(ref).icon,
 }
 
 /** A custom app's full view (`apps:<id>`): its address is `/apps/<id>` and below, its name and icon the app's own. */
@@ -298,7 +297,7 @@ export function isUnknownTabId(tabId: string): boolean {
 }
 
 /** The tab a location names, with the inner state it carries; null for a path no tab owns (the bare route,
- *  a page that is no tab). Plugin routes are resolved by the shell, which knows the contributions. */
+ *  a page that is no tab). */
 export function tabForLocation(location: TabLocation): { tabId: string; state?: unknown } | null {
   for (const def of TAB_KINDS) {
     const match = def.matchPath(location)

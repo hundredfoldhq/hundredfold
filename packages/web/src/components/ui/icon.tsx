@@ -42,12 +42,12 @@ export type { IconComponent, IconProps } from "./icon-svg"
  * The app's icon set, keyed by name.
  *
  * Name-keyed rather than a component a caller imports, because the caller we
- * added this for is a plugin: the runtime loader's allowlist is the SDK, React
- * and the JSX runtime, so a plugin cannot import an icon library at all. A
- * curated map costs the loader nothing, and it keeps an icon library out of a
- * public contract that a plugin author has no way to install against.
+ * added this for is a custom app: its page may import the app SDK, React and
+ * the JSX runtime, so it cannot import an icon library at all. A curated map
+ * costs the loader nothing, and it keeps an icon library out of a public
+ * contract that an app author has no way to install against.
  *
- * Names are the contract — a plugin writes them as strings — so a rename here
+ * Names are the contract — an app writes them as strings — so a rename here
  * is a breaking change and an addition is not.
  */
 const ICONS = {
@@ -103,10 +103,10 @@ interface IconProps extends Omit<React.SVGProps<SVGSVGElement>, "name" | "ref"> 
 function Icon({ name, size = 16, ...props }: IconProps) {
   const Glyph = lookupIcon(name)
   if (!Glyph) {
-    // A disk plugin is plain JS, so a misspelled name arrives here rather than
-    // failing to typecheck. Naming the set beats an invisible hole in a row.
+    // An app's page may be plain JS, so a misspelled name arrives here rather
+    // than failing to typecheck. Naming the set beats an invisible hole in a row.
     console.warn(
-      `[plugin-sdk] no icon named ${JSON.stringify(name)}; the set is ${Object.keys(ICONS).join(", ")}`,
+      `[app-sdk] no icon named ${JSON.stringify(name)}; the set is ${Object.keys(ICONS).join(", ")}`,
     )
     return null
   }

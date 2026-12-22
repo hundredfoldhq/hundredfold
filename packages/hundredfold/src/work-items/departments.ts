@@ -160,7 +160,7 @@ export function reconcileDepartmentRegistry(db: DatabaseType): number {
  * across that boundary is refused. Between open departments nothing changes: a
  * sub-task may still name its own, and otherwise inherits its parent's.
  *
- * Lives in the store's create path, not in a route, because plugin and cron creates
+ * Lives in the store's create path, not in a route, because app and cron creates
  * pass a draft straight through.
  */
 export function resolveSubtaskDepartment(

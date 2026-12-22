@@ -3,7 +3,7 @@
 Runs on a sandbox gateway (its own port, temporary home, test credentials), never a live instance. Each step names the
 spec item it proves.
 
-`e2e/apps/run.sh` runs steps 2 to 16 and the measured success criteria on such a sandbox, with sign-in on
+`e2e/apps/run.sh` runs steps 2 to 17 and the measured success criteria on such a sandbox, with sign-in on
 (`HUNDREDFOLD_APPS_AUTH=off` for off) and a stand-in engine; build first with `pnpm build`.
 
 ## Setup

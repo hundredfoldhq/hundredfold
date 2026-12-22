@@ -9,12 +9,12 @@ export interface HostConnectorMessage {
   thread?: string
 }
 
-export interface PluginHostConnectors {
+export interface HostConnectorVerbs {
   /** Send through a configured connector, named as `config.yaml` names it. */
   send(connector: string, message: HostConnectorMessage): Promise<void>
 }
 
-export const connectors: PluginHostConnectors = {
+export const connectors: HostConnectorVerbs = {
   async send(connector, message) {
     // On success the route answers `{ status: "sent" }` and drops the provider's
     // message id, so there is nothing truthful to resolve with; a send that did

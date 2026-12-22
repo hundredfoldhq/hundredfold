@@ -41,8 +41,8 @@ describe("app storage", () => {
     expect(appStorage("bad").keys()).toEqual([]);
   });
 
-  it("lives in the database, in a table the migration creates, beside the plugin store", () => {
-    const tables = initDb().prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('app_kv', 'plugin_kv')").pluck().all() as string[];
-    expect(tables.sort()).toEqual(["app_kv", "plugin_kv"]);
+  it("lives in the database, in a table the migration creates", () => {
+    const tables = initDb().prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'app_kv'").pluck().all() as string[];
+    expect(tables).toEqual(["app_kv"]);
   });
 });

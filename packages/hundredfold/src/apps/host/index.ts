@@ -10,9 +10,8 @@ import { sessionVerbs, type HostSessions } from "./sessions.js";
 import { todoVerbs, type HostTodos } from "./todos.js";
 
 /**
- * The typed verb tier as gateway code sees it: an app's `ctx.host` and a plugin
- * backend's `host`, over the gateway's own in-process functions rather than over
- * HTTP.
+ * The typed verb tier as gateway code sees it: an app's `ctx.host`, over the
+ * gateway's own in-process functions rather than over HTTP.
  *
  * Inside this process the HTTP hop would be wrong twice: it would need a token
  * to call the gateway it is already running in, and it would turn one
@@ -54,7 +53,7 @@ export function createHost(owner: HostOwner): Host {
     knowledge: knowledgeVerbs(owner),
 
     notify(message, level = "info") {
-      assertVerbAllowed(owner.id, "notify", owner.kind);
+      assertVerbAllowed(owner.id, "notify");
       emitHostNotice(owner, message, level);
     },
   };

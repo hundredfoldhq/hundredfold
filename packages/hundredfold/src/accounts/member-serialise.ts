@@ -194,7 +194,7 @@ function sessionEmployee(identity: string): string | undefined {
  * The ONE place the actors a member may see are decided, for REST reads and live frames alike. An actor
  * (creator, author, uploader, event actor) is built from an allowed set and nothing else: an employee on the roster,
  * `operator`, a `user:<id>` on the reader's boards (or the reader), or a generic `agent` / `system` / `member`. Any other
- * person reads as "member". A session reads as its employee when it has one, else "agent". Anything else (a plugin, a
+ * person reads as "member". A session reads as its employee when it has one, else "agent". Anything else (an app, a
  * cron job, a workflow, the gateway's own machinery, a name no longer on the roster) becomes "system" or "agent", with
  * no identifier. Known-bad values are not filtered: only what is allowed passes.
  */
@@ -369,9 +369,13 @@ function isSessionKey(key: string): boolean {
   return SESSION_DETAIL_KEYS.has(key) || SESSION_KEY.test(key);
 }
 
-/** A bare session id, or an internal identity a member never reads (a session, plugin, cron job or workflow). */
+/** A bare session id, or an internal identity a member never reads (a session, cron job or workflow, and a plugin in what
+ *  was stored while plugins ran). */
 const SESSION_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const INTERNAL_IDENTITY = /^(session|plugin|cron|workflow):/;
+/** An app's whole identity, `app:<id>`, or `app:<id>:<tail>` as a row records what made it. Only the whole value: a note
+ *  may well open "app:login crashes". */
+const APP_IDENTITY = /^app:[a-z0-9][a-z0-9-]{1,38}(:[0-9a-f]{12})?$/;
 
 function memberEventActor(event: WorkItemEvent, createdBy: string, viewer: Viewer): string | null {
   // A created event records the write's source (connector, human, cron...) as its actor: the creator is the Todo's `created_by`.
@@ -384,10 +388,17 @@ function memberEventActor(event: WorkItemEvent, createdBy: string, viewer: Viewe
 
 const DROPPED = Symbol("dropped");
 
+/** Whether a string in an event detail is one of those identities. */
+function namesMachinery(value: string, key: string | undefined): boolean {
+  if (SESSION_UUID.test(value) || INTERNAL_IDENTITY.test(value)) return true;
+  // A label's name is typed by a person, and "app:billing" has the shape of an app's id.
+  return key !== "labels" && APP_IDENTITY.test(value);
+}
+
 /** One string in an event detail: a department under a department key, or a Todo id anywhere, the reader may not be told of is dropped. */
 function memberDetailString(value: string, viewer: Viewer, key: string | undefined): string | typeof DROPPED {
   if (key !== undefined && DEPARTMENT_KEY.test(key)) return viewer.holdsBoard(value) ? value : DROPPED;
-  if (SESSION_UUID.test(value) || INTERNAL_IDENTITY.test(value)) return DROPPED;
+  if (namesMachinery(value, key)) return DROPPED;
   if (isMemberIdentity(value)) return memberWho(value, viewer);
   return TODO_ID_PATTERN.test(value) && !viewer.holdsTodo(value) ? DROPPED : value;
 }
@@ -397,8 +408,8 @@ const DEPARTMENT_KEY = /^(department|movedTo)$|Department$/;
 
 /**
  * An event detail value with everything the reader may not be told taken out, at any depth, judged by value as well as
- * by key: a session key goes wherever it sits; a bare session id, or a session, plugin, cron or workflow identity, goes
- * whatever key carries it; a person reads as the actor rule says; a Todo id is kept only when that Todo is on a board the
+ * by key: a session key goes wherever it sits; a bare session id, or an internal identity (above), goes whatever key
+ * carries it; a person reads as the actor rule says; a Todo id is kept only when that Todo is on a board the
  * reader holds (the rule relations follow); a department under a department key only when it is one of the reader's
  * boards. An array loses such entries and an object such keys.
  */

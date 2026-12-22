@@ -26,7 +26,7 @@ export interface MemberVoiceAccess {
 
 /**
  * Whether a member may open this socket path. Exactly `/ws`, and `/ws/voice/:id` on a session they may use voice on
- * (none: voice has a question of its own, `memberMayUseVoice`). Not `/ws/pty/*` (the terminal), not a plugin's event stream,
+ * (none: voice has a question of its own, `memberMayUseVoice`). Not `/ws/pty/*` (the terminal), not an app's shared-data socket,
  * not anything else.
  */
 export function memberMayUpgrade(requestUrl: string, voice?: MemberVoiceAccess): boolean {

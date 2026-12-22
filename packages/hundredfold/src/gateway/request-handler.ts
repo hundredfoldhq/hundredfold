@@ -128,9 +128,9 @@ function serveWebUi(req: http.IncomingMessage, res: http.ServerResponse, webDir:
  * then the auth gate, then the connector status read, then the `/api/` dispatch,
  * then static files.
  *
- * That order is itself a security property — `/api/plugins/<id>/*` answers 404
+ * That order is itself a security property — an app's `/api/apps` route answers 404
  * versus 200 only to a caller the auth gate has already let through, so an
- * anonymous caller cannot walk the operator's installed plugins off the status
+ * anonymous caller cannot walk the operator's installed apps off the status
  * code. It lives in an exported function rather than in a closure so a test can
  * run the order instead of describing it.
  *

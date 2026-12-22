@@ -33,7 +33,7 @@ import { quickSpawnInput } from "./quick-spawn.js";
  * Spawning a session, with nothing about HTTP in it.
  *
  * `POST /api/sessions` was the only way to start one, so a second caller — the
- * plugin host's `sessions.spawn` — would have had to reimplement employee
+ * apps' `sessions.spawn` — would have had to reimplement employee
  * resolution, engine/model validation, the first message, the queue item and
  * the dispatch, and would have got one of them subtly wrong. The route keeps
  * what only a request can decide (who is asking, whose child this is, which
@@ -41,7 +41,7 @@ import { quickSpawnInput } from "./quick-spawn.js";
  */
 
 /** Where a spawn came from, as the row records it. The default is the dashboard;
- *  a plugin passes its own so a session it started is attributable afterwards. */
+ *  an app passes its own so a session it started is attributable afterwards. */
 export interface SpawnProvenance {
   source: string;
   sourceRef: string;
@@ -73,7 +73,7 @@ export interface SpawnSessionInput {
   parentSessionId?: string;
   /**
    * Who is behind the start, which only a person's own employee asks about: it is reached only by its person and their other
-   * personal employees (call C83). A spawn that says nothing (a plugin) reaches none; a calendar run says it is one (call C86).
+   * personal employees (call C83). A spawn that says nothing reaches none; a calendar run says it is one (call C86).
    */
   starter?: Starter;
   /**
@@ -81,7 +81,7 @@ export interface SpawnSessionInput {
    * nothing leaves no row, which reaches no personal employee and is reached by none.
    */
   behind?: Behind;
-  /** Who the session acts for (calendar/privacy/requesters.ts). Absent for hooks and plugins: it acts for nobody. */
+  /** Who the session acts for (calendar/privacy/requesters.ts). Absent for hooks and apps: it acts for nobody. */
   requester?: Requester;
   promptExcerpt?: string;
   /** The session's title; absent, it is made from the first message. */
@@ -365,7 +365,7 @@ function createSpawnedSession(
     source: provenance.source,
     sourceRef: provenance.sourceRef,
     // The transport a reply surfaces on, which is the dashboard however the
-    // spawn was asked for — a plugin has no channel of its own to answer to.
+    // spawn was asked for — an app has no channel of its own to answer to.
     connector: "web",
     sessionKey: provenance.sessionKey ?? provenance.sourceRef,
     replyContext: { source: "web" },

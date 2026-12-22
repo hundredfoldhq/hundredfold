@@ -3,10 +3,10 @@ import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import path from 'node:path'
 import { expect, test, type Browser, type Page } from '@playwright/test'
-import { DESKTOP, PHONE, agentContext, api, cli, configText, editApp, instanceHome, open, run, sandbox, shot, writeAppFile } from './gateway'
+import { DESKTOP, PHONE, agentContext, api, cli, configText, editApp, instanceHome, open, run, sandbox, shot, writeAppFile, writeConfig } from './gateway'
 
 /**
- * The quickstart of specs/022-custom-apps (steps 3 to 16) and the spec's measured success criteria, against the example
+ * The quickstart of specs/022-custom-apps (steps 2 to 17) and the spec's measured success criteria, against the example
  * app. Run it with `e2e/apps/run.sh`; it prints one `MEASURE` line per number it takes.
  */
 
@@ -527,4 +527,58 @@ test('SC-005: three apps add nothing to an agent\'s tools or prompt', async ({ b
   const tools = (JSON.parse(full.tools!.slice(full.tools!.indexOf(': ') + 2)) as unknown[]).length
   measure('SC-005 an agent with no apps and with three', `same system prompt (${full.prompt!.length} characters), same ${tools} tools, same manual and skills`)
   await close(page)
+})
+
+test('step 17: an instance that had plugins is told once, loses only that config section and runs none of them', async ({ browser }) => {
+  test.setTimeout(150_000)
+  const home = instanceHome()
+  const log = () => fs.readFileSync(path.join(home, 'logs', 'gateway.log'), 'utf8')
+  const told = () => log().split('Plugins no longer load').length - 1
+  const notice = (page: Page) => page.locator('[data-plugins-removed-notice]')
+  const settings = async (size = DESKTOP) => {
+    const page = await signedIn(browser, '/settings', size)
+    await expect(page.getByRole('heading', { name: 'Settings' }).first()).toBeVisible()
+    return page
+  }
+  expect(told()).toBe(0)
+
+  // A start stamps the version back into a file Settings has rewritten; let that happen before the file is read.
+  sandbox('stop')
+  sandbox('start')
+  sandbox('stop')
+  const before = configText()
+  const plugin = path.join(home, 'plugins', 'hello')
+  fs.mkdirSync(plugin, { recursive: true })
+  fs.writeFileSync(path.join(plugin, 'plugin.json'), JSON.stringify({ id: 'hello', name: 'Hello', version: '1.0.0', client: 'client.js', server: 'server.mjs' }))
+  fs.writeFileSync(path.join(plugin, 'client.js'), 'window.__pluginRan = true\n')
+  // Writes a mark as soon as it is imported.
+  fs.writeFileSync(path.join(plugin, 'server.mjs'), "import fs from 'node:fs'\nfs.writeFileSync(new URL('../../plugin-ran', import.meta.url), '')\nexport default () => []\n")
+  writeConfig(`${before}plugins:\n  enabled:\n    - hello\n`)
+  sandbox('start')
+
+  expect(configText()).toBe(before)
+  const page = await settings()
+  await expect(notice(page)).toHaveCount(1)
+  await expect(notice(page)).toContainText('Plugins no longer load')
+  await shot(page, 'desktop-plugins-notice')
+  const phone = await settings(PHONE)
+  await expect(notice(phone)).toBeVisible()
+  await shot(phone, 'phone-plugins-notice')
+
+  expect((await api(page, '/api/plugins')).status).toBe(404)
+  expect(await page.evaluate(() => '__pluginRan' in window)).toBe(false)
+  expect(fs.existsSync(path.join(home, 'plugin-ran'))).toBe(false)
+  expect(fs.existsSync(path.join(plugin, 'server.mjs'))).toBe(true)
+  expect(told()).toBe(1)
+
+  await notice(page).getByRole('button', { name: 'Dismiss' }).click()
+  await expect(notice(page)).toHaveCount(0)
+  await close(page, phone)
+  sandbox('stop')
+  sandbox('start')
+  const later = await settings()
+  expect((await api<{ pending: boolean }>(later, '/api/notices/plugins-removed')).body.pending).toBe(false)
+  await expect(notice(later)).toHaveCount(0)
+  expect(told()).toBe(1)
+  await close(later)
 })

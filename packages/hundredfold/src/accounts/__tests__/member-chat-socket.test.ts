@@ -5,13 +5,11 @@ import os from "node:os";
 import path from "node:path";
 import { WebSocket, WebSocketServer } from "ws";
 import { decodeGatewayEvent } from "@hundredfold/gateway-events";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { BoardHarness, Member } from "./board-harness.js";
 import type { PersonalWorld } from "./personal-world.js";
 
 process.env.HUNDREDFOLD_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-member-chat-socket-"));
-
-vi.mock("../../plugins/host/permissions.js", () => ({ assertVerbAllowed: () => undefined }));
 
 /**
  * T117, the socket (call C95): the socket a member already has is told of their own chats and of nothing else's, in frames made field by

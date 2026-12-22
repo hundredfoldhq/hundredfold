@@ -25,7 +25,7 @@ function loaderFor(file: string): "ts" | "tsx" | "jsx" {
   const ext = path.extname(file);
   if (ext === ".tsx") return "tsx";
   if (ext === ".ts" || ext === ".mts" || ext === ".cts") return "ts";
-  // JSX is allowed in plain .js too, as the plugin client half allowed it.
+  // JSX is allowed in plain .js too.
   return "jsx";
 }
 

@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button"
 import { ChevronDown, ChevronUp, GripVertical, X } from "@/components/ui/icon"
 import { useFeatures } from "@/hooks/use-features"
 import { rowShift, useListDrag, type ListDragState } from "@/hooks/use-list-drag"
-import { BOTTOM_BAR_PLACES, CONSOLES_NAV_ITEM, isContributed, navigationFor, type NavItem } from "@/lib/nav"
+import { BOTTOM_BAR_PLACES, CONSOLES_NAV_ITEM, navigationFor, type NavItem } from "@/lib/nav"
 import { navigationOrderOf, reorderedList, type NavigationList } from "@/lib/nav-order"
 import { Section, SettingsSelect, WellHint } from "./shared"
 
@@ -13,8 +13,6 @@ type Direction = "up" | "down"
 
 const DRAG = { row: "[data-nav-row]", grip: "[data-nav-grip]" }
 const ROW_BUTTON_CLASS = "size-[34px] min-h-0 text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
-
-const orderable = (items: NavItem[]) => items.filter((item) => !isContributed(item))
 
 function moved<T>(list: T[], from: number, to: number): T[] {
   const next = [...list]
@@ -197,25 +195,25 @@ export function NavigationSection({ navigation, onChange }: {
   const order = navigationOrderOf(navigation)
   const { sidebarItems, pinnedItems, moreItems, items } = navigationFor(features.notesEnabled, features.calendarEnabled, order, appNavItems(apps))
   const write = (list: NavigationList, ids: string[] | null) => onChange(["navigation", list], ids)
-  const pinned = orderable(pinnedItems)
+  const pinned = pinnedItems
 
   return (
     <>
       <Section title="Sidebar">
-        <ReorderList name="sidebar" items={orderable(sidebarItems)} onReorder={(ids) => write("sidebar", reorderedList(order.sidebar, ids))} />
+        <ReorderList name="sidebar" items={sidebarItems} onReorder={(ids) => write("sidebar", reorderedList(order.sidebar, ids))} />
         <ResetOrder name="sidebar" shown={order.sidebar !== undefined} onReset={() => write("sidebar", null)} />
         <WellHint>The column of icons on a desktop.</WellHint>
       </Section>
 
       <BottomBarList
         pinned={pinned}
-        available={orderable([CONSOLES_NAV_ITEM, ...items]).filter((item) => !pinned.includes(item))}
+        available={[CONSOLES_NAV_ITEM, ...items].filter((item) => !pinned.includes(item))}
         stored={order.bottomBar}
         write={(ids) => write("bottomBar", ids)}
       />
 
       <Section title="More screen">
-        <ReorderList name="More screen" items={orderable(moreItems)} onReorder={(ids) => write("more", reorderedList(order.more, ids))} />
+        <ReorderList name="More screen" items={moreItems} onReorder={(ids) => write("more", reorderedList(order.more, ids))} />
         <ResetOrder name="More screen" shown={order.more !== undefined} onReset={() => write("more", null)} />
         <WellHint>Everything that is not on the phone&apos;s bottom bar. Settings stays beside Appearance while it is last.</WellHint>
       </Section>

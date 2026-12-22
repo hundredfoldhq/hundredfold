@@ -13,14 +13,9 @@ import {
   MoreHorizontal,
   NotebookPen,
   Calendar,
-  Puzzle,
   SquareTerminal,
-  lookupIcon,
   type IconComponent,
-  type IconName,
 } from "@/components/ui/icon"
-import { contributions } from "@/contrib/registry"
-import { AREAS } from "@/contrib/types"
 import { CHATS_LIST_STATE, CONSOLES_LIST_STATE } from "@/components/consoles/use-phone-consoles"
 import { listedItems, mergeOrder, type NavigationOrder } from "./nav-order"
 import { TODOS_TAB_HREF } from "./todos-tab-entry"
@@ -37,38 +32,6 @@ export interface NavItem {
   state?: unknown
   /** Set on an app's item (id `app:<id>`): the rail makes it a section when it has a panel, else a page's link. */
   app?: { id: string; hasPanel: boolean; hasPage: boolean }
-}
-
-/**
- * What a `sidebar.nav` contribution declares.
- *
- * `icon` takes a component from the app's own code, or a name out of the SDK's
- * curated set — which is how a disk plugin supplies one, since the loader's
- * import allowlist is the SDK, React and the JSX runtime and no icon library.
- * A row with neither, or with a name the set does not carry, gets the fallback
- * glyph rather than a hole in the rail.
- */
-export interface NavContributionData {
-  href: string
-  label: string
-  icon?: IconComponent | IconName
-}
-
-const CONTRIBUTED_ID = "plugin:"
-
-/** A plugin's row. It has no stable name for a `navigation:` list, so it follows the listed items. */
-export function isContributed(item: NavItem): boolean {
-  return item.id.startsWith(CONTRIBUTED_ID)
-}
-
-function contributedNavItems(): NavItem[] {
-  return contributions.getArea(AREAS.sidebarNav).flatMap((contribution) => {
-    const data = contribution.data as Partial<NavContributionData> | undefined
-    if (typeof data?.href !== "string" || !data.href.startsWith("/")) return []
-    if (typeof data.label !== "string" || !data.label) return []
-    const icon = typeof data.icon === "string" ? lookupIcon(data.icon) : data.icon
-    return [{ id: `${CONTRIBUTED_ID}${data.href}`, href: data.href, label: data.label, icon: icon ?? Puzzle }]
-  })
 }
 
 const BASE_NAV_ITEMS: NavItem[] = [
@@ -149,10 +112,8 @@ export function navigationFor(notesEnabled: boolean, calendarEnabled = false, or
     ...(notesEnabled ? [NOTES_NAV_ITEM] : []),
   ]
   const base = [...BASE_NAV_ITEMS.slice(0, 2), ...optional, ...BASE_NAV_ITEMS.slice(2)]
-  // Apps follow the built-in destinations in their default order (the operator's lists place them, never the app);
-  // contributed rows go last. The rail's order is the operator's mental model of their company, and a plugin does not
-  // get to insert itself into the middle of it.
-  const items = [...base, ...apps, ...contributedNavItems()]
+  // Apps follow the built-in destinations in their default order: the operator's lists place them, never the app.
+  const items = [...base, ...apps]
   const pinnedItems = listedItems([...items, CONSOLES_NAV_ITEM], order.bottomBar ?? defaultBottomBar(notesEnabled, calendarEnabled))
   const onBar = pinnedItems.slice(0, BOTTOM_BAR_PLACES)
   const moreItems = mergeOrder(defaultMore(items).filter((item) => !onBar.includes(item)), order.more)
@@ -175,8 +136,8 @@ export const MOBILE_TAB_ITEMS = navigationFor(false).mobileItems
 
 // Destinations that live INSIDE the More overflow screen (everything not a
 // primary tab). Derived from NAV_ITEMS so the overflow order always mirrors
-// the shared nav order — no second hardcoded list. These are the core-only
-// defaults; a surface that must also show contributed rows (the More screen,
-// the mobile tab bar) reads the live list through `useNavigation` instead.
+// the shared nav order — no second hardcoded list. These are the built-in
+// defaults; a surface that must also show apps and the operator's order (the
+// More screen, the mobile tab bar) reads the live list through `useNavigation`.
 export const OVERFLOW_ITEMS = navigationFor(false).overflowItems
 export const OVERFLOW_HREFS = navigationFor(false).overflowHrefs

@@ -222,7 +222,7 @@ interface AppHost {                          // the plugin host verbs, carried o
   knowledge: { search(query: string): Promise<KnowledgeHit[]> }
   notify(message: string, level?: 'info' | 'warning' | 'error'): Promise<void>   // a dashboard notice; never rejects
 }
-// The record types are the plugin host's (packages/hundredfold/src/plugins/host/), renamed; T047 writes them out.
+// The record types are declared in packages/hundredfold/app-sdk/host.d.ts.
 
 // page, cli and http are declared by the caller and not proven (spec Decision 9): use them to route replies, never to
 // decide what a caller may do. timer, session-callback, webhook and background are set by the gateway itself.
@@ -659,6 +659,14 @@ department-scoped sessions are refused all app routes, because `ctx.host` is uns
 | `GET /api/apps/<id>/webhooks/<name>/calls/<callId>` | any | | the call with `headers` (masked), `query`, `body`, `bodyTruncated` |
 | `DELETE /api/apps/<id>/data` | operator | | `204` |
 | `POST /api/apps/<id>/reveal` | operator | | `204`; opens the folder on the gateway's desktop, as plugins did |
+
+Two routes outside `/api/apps/` serve the one-time notice an instance that had plugins shows once apps have replaced them.
+Department-scoped sessions are refused both.
+
+| Method and path | Who | Body | Response |
+| --- | --- | --- | --- |
+| `GET /api/notices/plugins-removed` | any | | `{ pending: boolean, docsUrl: string }`; `pending` is false on an instance that never had plugins |
+| `DELETE /api/notices/plugins-removed` | operator | | dismisses the notice for good; `200` as GET |
 
 ```ts
 type AppRow = {

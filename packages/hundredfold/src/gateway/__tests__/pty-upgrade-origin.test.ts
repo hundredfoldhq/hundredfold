@@ -139,7 +139,7 @@ describe("rejectPtyUpgrade, the gate for every /ws/pty upgrade", () => {
   });
 });
 
-// `/ws` and a plugin's event socket stream session activity, titles
+// `/ws` and an app's shared-data socket stream what the operator sees, titles
 // and payloads, and accepted the operator's cookie from a sibling subdomain.
 // They take the same origin check, after the auth gate and before the upgrade.
 describe("rejectCrossOriginUpgrade on the event sockets", () => {
@@ -151,10 +151,10 @@ describe("rejectCrossOriginUpgrade on the event sockets", () => {
     expect(branch.indexOf("rejectCrossOriginUpgrade(")).toBeLessThan(branch.indexOf("wss.handleUpgrade("));
   });
 
-  it("guards a plugin's event socket before it upgrades", () => {
-    const branch = source.slice(source.indexOf("if (pluginEventsId)"), source.indexOf("const ptyMatch"));
+  it("guards an app's shared-data socket before it upgrades", () => {
+    const branch = source.slice(source.indexOf("if (appSharedId)"), source.indexOf("const ptyMatch"));
     expect(branch).toMatch(/\bif \(rejectCrossOriginUpgrade\(req, socket\)\) return;/);
-    expect(branch.indexOf("rejectCrossOriginUpgrade(")).toBeLessThan(branch.indexOf("pluginEvents.handleUpgrade("));
+    expect(branch.indexOf("rejectCrossOriginUpgrade(")).toBeLessThan(branch.indexOf("appShared.handleUpgrade("));
   });
 
   it("runs after the auth gate, so an anonymous caller still gets a 401", () => {

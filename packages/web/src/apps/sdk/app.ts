@@ -1,10 +1,10 @@
 /**
  * `@hundredfold/app`: the one module an app's page imports.
  *
- * The UI primitives and the host verbs are the plugin SDK's (`./index`), carried over as FR-025 asks. This adds what an
- * app has and a plugin did not: `shared` and `useShared`, `internal`, `AppLink`, `openTab` and `useAppPath`. Those that
- * need to know which app is asking (`shared`, `openTab`) are made per app by `appSdkFor`, which the loader puts behind
- * each app's own specifier shim; the ones exported here for any other importer say so rather than guess.
+ * The UI primitives and the host verbs are in `./index`. This adds `shared` and `useShared`, `internal`, `AppLink`,
+ * `openTab` and `useAppPath`. Those that need to know which app is asking (`shared`, `openTab`) are made per app by
+ * `appSdkFor`, which the loader puts behind each app's own specifier shim; the ones exported here for any other
+ * importer say so rather than guess.
  *
  * The types an app is checked against are the hand-written `app-sdk/index.d.ts` in the gateway package; a test holds
  * every value it declares to an export here.

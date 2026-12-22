@@ -6,7 +6,7 @@ import { hostNotificationSink } from './sdk/host-bridge'
 import { refreshAllAppIcons, refreshAppIcon } from './app-icon'
 import { APPS_KEY } from './use-apps'
 
-/** `ctx.host.notify` from an app's code reaches the same surface a plugin's did. */
+/** `ctx.host.notify` from an app's code reaches the same surface as the page's own `host.notify`. */
 export function deliverAppNotice({ appId, message, level }: GatewayEventMap['app:notice']): void {
   if (!message) return
   const sink = hostNotificationSink()

@@ -5,8 +5,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { WorkItemFullWire, WorkItemTreeNodeWire } from "@/lib/api"
 import { TodoOpenContext, type OpenTodo } from "@/components/chat/file-open-context"
 import { FileLinkSessionContext } from "@/components/chat/file-link-session-context"
-import { AREAS } from "@/contrib/types"
-import { contributeProbes } from "@/contrib/__tests__/hosted-area"
 import TaskPage, { TaskView } from "../task-page/task-page"
 import { openTaskTab } from "./fixtures/task-wire"
 
@@ -172,27 +170,6 @@ describe("two Todos open side by side", () => {
 })
 
 describe("what a tab leaves to the page", () => {
-  it("renders no page-scoped plugin contributions, which read their Todo from the URL", async () => {
-    const dispose = [
-      contributeProbes(AREAS.todoDetailActions, [{ id: "action" }]),
-      contributeProbes(AREAS.todoDetailSections, [{ id: "section" }]),
-    ]
-    try {
-      const page = renderRoute(["/todos/TSK-12"])
-      await screen.findByTestId("task-title")
-      expect(screen.getByTestId("probe-action")).toBeTruthy()
-      expect(screen.getByTestId("probe-section")).toBeTruthy()
-      page.unmount()
-
-      renderTab(null)
-      await screen.findByTestId("task-title")
-      expect(screen.queryByTestId("probe-action")).toBeNull()
-      expect(screen.queryByTestId("probe-section")).toBeNull()
-    } finally {
-      for (const disposer of dispose) disposer()
-    }
-  })
-
   it("offers no way out to the Todos page for a deleted Todo, since that would leave the chat", async () => {
     getWorkItem.mockRejectedValue(Object.assign(new Error("not found"), { status: 404 }))
     renderTab(null)

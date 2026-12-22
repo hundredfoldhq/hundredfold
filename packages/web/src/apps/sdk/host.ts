@@ -4,7 +4,7 @@ import {
   type HostNotice,
   type HostNotifyLevel,
 } from './host-bridge'
-import { PluginSdkError } from './errors'
+import { AppSdkError } from './errors'
 import { onHostEvent, type HostEventHandler } from './host-events'
 import { assertVerbAllowed } from './host-permissions'
 import { getHostState, subscribeHostState, type HostState } from './host-state'
@@ -16,23 +16,23 @@ import {
   notes,
   sessions,
   todos,
-  type PluginHostConnectors,
-  type PluginHostCron,
-  type PluginHostEmployees,
-  type PluginHostKnowledge,
-  type PluginHostNotes,
-  type PluginHostSessions,
-  type PluginHostTodos,
+  type HostConnectorVerbs,
+  type HostCronVerbs,
+  type HostEmployeeVerbs,
+  type HostKnowledgeVerbs,
+  type HostNoteVerbs,
+  type HostSessionVerbs,
+  type HostTodoVerbs,
 } from './host-verbs'
 
-export { PluginSdkError }
+export { AppSdkError }
 
 /**
- * The host API, in the three tiers the plugin spec describes: readonly state,
+ * The host API, in three tiers: readonly state,
  * curated actions, then the typed verbs. Every verb below `state` passes the
  * permission gate, so each one can be refused on its own later.
  */
-export interface PluginHost {
+export interface PageHost {
   readonly state: {
     getSnapshot(): HostState
     subscribe(listener: (state: HostState) => void): () => void
@@ -41,20 +41,20 @@ export interface PluginHost {
   navigate(path: string): void
   notify(message: string, level?: HostNotifyLevel): void
   notify(notice: HostNotice): void
-  todos: PluginHostTodos
-  sessions: PluginHostSessions
-  employees: PluginHostEmployees
-  notes: PluginHostNotes
-  connectors: PluginHostConnectors
-  cron: PluginHostCron
-  knowledge: PluginHostKnowledge
+  todos: HostTodoVerbs
+  sessions: HostSessionVerbs
+  employees: HostEmployeeVerbs
+  notes: HostNoteVerbs
+  connectors: HostConnectorVerbs
+  cron: HostCronVerbs
+  knowledge: HostKnowledgeVerbs
 }
 
 function navigate(path: string): void {
   const navigateTo = hostNavigator()
   if (!navigateTo) {
-    throw new PluginSdkError(
-      `[plugin-sdk] host.navigate(${JSON.stringify(path)}) has nowhere to go: the app registers its ` +
+    throw new AppSdkError(
+      `[app-sdk] host.navigate(${JSON.stringify(path)}) has nowhere to go: the app registers its ` +
         'navigator as it mounts, and it has not mounted yet. Navigate from an effect or an event handler, not ' +
         'from module scope.',
     )
@@ -75,25 +75,25 @@ function notify(input: string | HostNotice, level: HostNotifyLevel = 'info'): vo
   const sink = hostNotificationSink()
   if (!sink) {
     // Not silent, and not fatal either: a dropped notification is worth a line
-    // in the console, but it is never worth taking a plugin down over.
+    // in the console, but it is never worth taking an app down over.
     console.warn(
-      `[plugin-sdk] no notification surface is mounted; dropping ${notice.level}: ${notice.title}`,
+      `[app-sdk] no notification surface is mounted; dropping ${notice.level}: ${notice.title}`,
     )
     return
   }
   try {
     sink(notice)
   } catch (error) {
-    // A notification surface that throws is the host's bug, and the plugin that
+    // A notification surface that throws is the host's bug, and the app that
     // asked for the notification is the wrong place for it to land.
     console.error(
-      `[plugin-sdk] the notification surface threw on ${notice.level}: ${notice.title}`,
+      `[app-sdk] the notification surface threw on ${notice.level}: ${notice.title}`,
       error,
     )
   }
 }
 
-export const host: PluginHost = {
+export const host: PageHost = {
   state: {
     getSnapshot: getHostState,
     subscribe: subscribeHostState,

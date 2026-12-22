@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { host, PluginSdkError } from '../host'
+import { host, AppSdkError } from '../host'
 import { clearHostBridge, registerHostNavigator, registerHostNotificationSink } from '../host-bridge'
 import { dispatchHostEvent, resetHostEvents } from '../host-events'
 import { publishHostState, resetHostState } from '../host-state'
@@ -15,7 +15,7 @@ describe('host.onEvent', () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
     const second = vi.fn()
     host.onEvent('session:updated', () => {
-      throw new Error('a plugin handler blew up')
+      throw new Error('an app handler blew up')
     })
     host.onEvent('session:updated', second)
 
@@ -100,7 +100,7 @@ describe('host.state', () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
     const second = vi.fn()
     host.state.subscribe(() => {
-      throw new Error('a plugin subscriber blew up')
+      throw new Error('an app subscriber blew up')
     })
     host.state.subscribe(second)
 
@@ -133,8 +133,8 @@ describe('host.navigate', () => {
   })
 
   it('fails with a named SDK error when the app has registered no navigator', () => {
-    expect(() => host.navigate('/todos')).toThrow(PluginSdkError)
-    expect(() => host.navigate('/todos')).toThrow(/\[plugin-sdk]/)
+    expect(() => host.navigate('/todos')).toThrow(AppSdkError)
+    expect(() => host.navigate('/todos')).toThrow(/\[app-sdk]/)
   })
 })
 
@@ -172,7 +172,7 @@ describe('host.notify', () => {
     })
   })
 
-  it('does not surface a throwing sink to the plugin that called it', () => {
+  it('does not surface a throwing sink to the app that called it', () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
     registerHostNotificationSink(() => {
       throw new Error('the notification surface blew up')
@@ -181,7 +181,7 @@ describe('host.notify', () => {
     expect(() => host.notify('the watcher stopped', 'error')).not.toThrow()
 
     expect(consoleError).toHaveBeenCalled()
-    expect(String(consoleError.mock.calls[0]?.[0])).toContain('[plugin-sdk]')
+    expect(String(consoleError.mock.calls[0]?.[0])).toContain('[app-sdk]')
     consoleError.mockRestore()
   })
 
@@ -191,7 +191,7 @@ describe('host.notify', () => {
     expect(() => host.notify('the watcher stopped', 'warning')).not.toThrow()
 
     const logged = String(consoleWarn.mock.calls[0]?.[0])
-    expect(logged).toContain('[plugin-sdk]')
+    expect(logged).toContain('[app-sdk]')
     expect(logged).toContain('the watcher stopped')
     expect(logged).toContain('warning')
     consoleWarn.mockRestore()

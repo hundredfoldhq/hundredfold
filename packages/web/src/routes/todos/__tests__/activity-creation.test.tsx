@@ -5,16 +5,19 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { WorkItemDetailWire, WorkItemFullWire } from "@/lib/api"
 import { event } from "./fixtures/task-wire"
 import { describeCreation } from "../task-page/activity-words"
+import { clearAppDirectory } from "@/apps/directory"
 
 /* The first line of the Activity tab says who made the Todo and from where, from the Todo's `source`, `sourceRef` and
  * `createdBy` alone, in plain words. No line of the tab names a bare `connector`, `session`, `system` or `agent`, and
  * every line spells Todo with its capital T (plan call C64). */
 
-const { auth, directory } = vi.hoisted(() => ({
+const { auth, directory, apps } = vi.hoisted(() => ({
   auth: { value: null as unknown },
+  apps: { list: vi.fn() },
   directory: { listPeople: vi.fn(), getMemberPeople: vi.fn() },
 }))
 
+vi.mock("@/apps/api", () => ({ appsApi: { list: apps.list } }))
 vi.mock("@/routes/settings-provider", () => ({ useSettings: () => ({ settings: { operatorEmoji: null, employeeOverrides: {} } }) }))
 vi.mock("@/routes/providers", () => ({ useTheme: () => ({ theme: "dark" }) }))
 vi.mock("@/routes/auth-provider", () => ({ useAuthOptional: () => auth.value }))
@@ -69,6 +72,8 @@ beforeEach(() => {
   auth.value = { principal: null, authState: { accountsEnabled: true, hasAccounts: true } }
   directory.listPeople.mockReset().mockResolvedValue([{ ...ADA, email: "a@example.test", instanceRole: "member", status: "active", boards: [] }])
   directory.getMemberPeople.mockReset().mockResolvedValue({ people: [ADA], employees: [] })
+  clearAppDirectory()
+  apps.list.mockReset().mockResolvedValue([{ id: "meal-prep", name: "Meal prep" }])
 })
 
 /** The Todo's creation line as the tab reads it: the Todo's own facts, and the `created` event the store wrote. */
@@ -159,6 +164,39 @@ describe("what a board member is told, from what the member route returns", () =
   it("names a member who made it, by their name", async () => {
     show(detailOf({ source: "connector", sourceRef: null, createdBy: "user:ada1" }, [event("wie_1", "created", AT, { actor: "user:ada1", detail: null })]))
     await waitFor(() => expect(screen.getByTestId("whisper-wie_1").textContent).toContain("Ada Lovelace created this Todo"))
+  })
+})
+
+describe("a Todo an app made", () => {
+  it("names the app as it is called now", async () => {
+    const line = firstLine("connector", "app:meal-prep:0123456789ab", "app:meal-prep")
+    await waitFor(() => expect(line.textContent).toBe("Created by the app Meal prep20 Jul"))
+  })
+
+  it("falls back to the id once the app is gone", async () => {
+    apps.list.mockResolvedValue([])
+    const line = firstLine("connector", "app:meal-prep:0123456789ab", "app:meal-prep")
+    await waitFor(() => expect(apps.list).toHaveBeenCalled())
+    expect(line.textContent).toBe("Created by the app meal-prep20 Jul")
+  })
+
+  it("names the app as the author of its comment and on its lines, not System or its id", async () => {
+    const made = detailOf({ source: "connector", sourceRef: "app:meal-prep:0123456789ab", createdBy: "app:meal-prep" }, [
+      event("wie_2", "comment_added", AT, { actor: "app:meal-prep", detail: { commentId: "wic_elsewhere" } }),
+      event("wie_3", "note", AT, { actor: "app:meal-prep", detail: { note: "prep moved" } }),
+    ])
+    made.comments = { total: 1, comments: [{ id: "wic_app", workItemId: "TSK-12", author: "app:meal-prep", authorKind: "system", body: "Prep is due.", createdAt: AT, updatedAt: AT, parentCommentId: null, editedAt: null, deletedAt: null }] } as never
+    show(made)
+    await waitFor(() => expect(screen.getByTestId("activity-comment-wic_app").textContent).toContain("Meal prep (app)"))
+    expect(screen.getByTestId("activity-comment-wic_app").textContent).not.toContain("System")
+    expect(screen.getByTestId("whisper-wie_3").textContent).toContain("Meal prep (app)")
+    expect(document.body.textContent).not.toContain("app:meal-prep")
+  })
+
+  it("tells a board member that an app made it, not which", () => {
+    auth.value = MEMBER
+    expect(memberLine("connector", "system").textContent).toBe("Created from an outside service20 Jul")
+    expect(apps.list).not.toHaveBeenCalled()
   })
 })
 

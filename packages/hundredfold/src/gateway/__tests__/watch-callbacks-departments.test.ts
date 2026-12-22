@@ -13,7 +13,7 @@ describe("gatewayWatchCallbacks", () => {
     writeDepartmentFile("side-project", "name: side-project\nscope: scoped\n");
     writeDepartmentFile("quiet", "name: quiet\n");
     refreshDepartments();
-    gatewayWatchCallbacks({ reloadConfig: vi.fn(), getConfig: () => ({}), reloadOrg: vi.fn(), emit });
+    gatewayWatchCallbacks({ reloadConfig: vi.fn(), reloadOrg: vi.fn(), emit });
     writeDepartmentFile("side-project", "name: side-project\nscope: dedicated\n");
     refreshDepartments();
     expect(emit).toHaveBeenCalledTimes(1);

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { PLUGIN_HOST_VERBS, PluginHostDeniedError, type PluginHostVerb } from '../host-permissions'
+import { HOST_VERBS, AppHostDeniedError, type HostVerb } from '../host-permissions'
 import { registerHostNotificationSink, clearHostBridge } from '../host-bridge'
 
 /**
@@ -17,8 +17,8 @@ vi.mock('../host-permissions', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../host-permissions')>()
   return {
     ...actual,
-    assertVerbAllowed: (verb: PluginHostVerb) => {
-      if (verb === denied.verb) throw new actual.PluginHostDeniedError(verb)
+    assertVerbAllowed: (verb: HostVerb) => {
+      if (verb === denied.verb) throw new actual.AppHostDeniedError(verb)
       actual.assertVerbAllowed(verb)
     },
   }
@@ -28,7 +28,7 @@ vi.mock('../host-permissions', async (importOriginal) => {
 const { host } = await import('../host')
 
 /** One call per verb, so every verb in the union is exercised by name. */
-const CALL: Record<PluginHostVerb, () => unknown> = {
+const CALL: Record<HostVerb, () => unknown> = {
   'todos.list': () => host.todos.list(),
   'todos.create': () => host.todos.create({ title: 'a todo' }),
   'todos.comment': () => host.todos.comment('AAA-1', 'noted'),
@@ -82,17 +82,17 @@ afterEach(() => {
 })
 
 describe('denying one verb', () => {
-  it.each(PLUGIN_HOST_VERBS)('refuses %s and leaves the other twelve working', async (target) => {
+  it.each(HOST_VERBS)('refuses %s and leaves the other twelve working', async (target) => {
     denied.verb = target
 
-    for (const verb of PLUGIN_HOST_VERBS) {
+    for (const verb of HOST_VERBS) {
       const attempt = () => CALL[verb]()
       if (verb === target) {
-        await expect(Promise.resolve().then(attempt)).rejects.toBeInstanceOf(PluginHostDeniedError)
+        await expect(Promise.resolve().then(attempt)).rejects.toBeInstanceOf(AppHostDeniedError)
         // Naming the verb is the assertion: a refusal that carried someone
         // else's verb would still be the right class.
         await expect(Promise.resolve().then(attempt)).rejects.toMatchObject({
-          name: 'PluginHostDeniedError',
+          name: 'AppHostDeniedError',
           verb: target,
         })
       } else {
@@ -107,7 +107,7 @@ describe('denying one verb', () => {
     denied.verb = 'sessions.spawn'
 
     await expect(CALL['sessions.spawn']()).rejects.toMatchObject({
-      name: 'PluginHostDeniedError',
+      name: 'AppHostDeniedError',
       verb: 'sessions.spawn',
     })
   })
@@ -119,7 +119,7 @@ describe('the v1 policy', () => {
       '../host-permissions',
     )
 
-    for (const verb of PLUGIN_HOST_VERBS) {
+    for (const verb of HOST_VERBS) {
       expect(() => assertVerbAllowed(verb)).not.toThrow()
     }
   })

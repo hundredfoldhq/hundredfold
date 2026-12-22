@@ -34,7 +34,7 @@ const DEFAULT_RUNS = 20;
 export function cronVerbs(owner: HostOwner): HostCron {
   return {
     jobs() {
-      assertVerbAllowed(owner.id, "cron.jobs", owner.kind);
+      assertVerbAllowed(owner.id, "cron.jobs");
       return loadJobs().map((job) => ({
         id: job.id,
         name: job.name,
@@ -46,7 +46,7 @@ export function cronVerbs(owner: HostOwner): HostCron {
       }));
     },
     async runs(jobId, limit = DEFAULT_RUNS) {
-      assertVerbAllowed(owner.id, "cron.runs", owner.kind);
+      assertVerbAllowed(owner.id, "cron.runs");
       const bounded = Math.min(MAX_RUNS, Math.max(1, Math.trunc(limit) || DEFAULT_RUNS));
       // The same summariser the route uses, so a run log's prompt, output and
       // error text stay out of a caller's hands here too.

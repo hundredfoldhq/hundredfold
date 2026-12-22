@@ -124,7 +124,7 @@ export class AppRuntime {
   }
 
   async start(): Promise<void> {
-    if (this.options.hostGateway) setHostGateway("app", this.options.hostGateway);
+    if (this.options.hostGateway) setHostGateway(this.options.hostGateway);
     setSideSessionHandler(this.sideSessions);
     // Before anything is awaited: a call arriving while the gateway starts writes its worker's modules here.
     rmSync(this.moduleDir, { recursive: true, force: true });
@@ -150,7 +150,7 @@ export class AppRuntime {
     this.background.stopAll();
     await this.host.stopAll();
     await this.timers.drain();
-    if (this.options.hostGateway) setHostGateway("app", null);
+    if (this.options.hostGateway) setHostGateway(null);
   }
 
   async list(): Promise<AppRow[]> {

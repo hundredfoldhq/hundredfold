@@ -7,8 +7,6 @@ import type { PersonalWorld } from "./personal-world.js";
 
 process.env.HUNDREDFOLD_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-personal-department-route-"));
 
-vi.mock("../../plugins/host/permissions.js", () => ({ assertVerbAllowed: () => undefined }));
-
 /**
  * The route that makes a person's own employee (call C88, `/api/personal-employees`), the last of the child: nothing can
  * have one before it, so everything above it already holds. Only the person, only where `@operator` is one account, and never a

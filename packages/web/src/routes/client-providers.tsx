@@ -20,8 +20,7 @@ import { useTodoPrefixes } from "@/hooks/use-todo-prefixes"
 import { Notices } from "@/components/ui/notices"
 import { CascadeCloseHost } from "@/routes/todos/cascade-close-host"
 import { PrivateBoardMoveHost } from "@/routes/todos/private-board-move-host"
-import { PluginHostBridge } from "@/apps/sdk/plugin-host-bridge"
-import { DiskPluginsBridge } from "@/plugins/disk-plugins-bridge"
+import { PageHostBridge } from "@/apps/sdk/page-host-bridge"
 import { AppsBridge } from "@/apps/apps-bridge"
 import { AppPaletteCommands } from "@/apps/palette-commands"
 
@@ -78,19 +77,16 @@ function OperatorProviders({ children }: { children: ReactNode }) {
         <Notices />
         <CascadeCloseHost />
         <PrivateBoardMoveHost />
-        <PluginHostBridge />
+        <PageHostBridge />
         <AppsBridge />
         <AppPaletteCommands />
-        {/* After the host bridge: a plugin's module body may read
-            host state the moment it evaluates. */}
-        <DiskPluginsBridge />
       </GatewayProvider>
     </SettingsProvider>
   )
 }
 
 /** A signed-in board member gets their own app, not the operator's routes under a different guard:
- *  nothing of the operator's shell (its nav, plugins, settings) is mounted for them. */
+ *  nothing of the operator's shell (its nav, apps, settings) is mounted for them. */
 function SignedIn({ children }: { children: ReactNode }) {
   const { principal } = useAuth()
   if (principal?.kind === "member") {

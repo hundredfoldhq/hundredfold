@@ -117,7 +117,7 @@ login shell is (fish and nu cannot parse it), then execs your `$SHELL -l`. A sle
 - A terminal's `/ws/pty` upgrade from a browser must come from the gateway's
   own origin (the `Origin` host must equal `Host` or `X-Forwarded-Host`), so a
   sibling subdomain behind the same tunnel cannot ride the auth cookie into a
-  shell. The live event stream `/ws` and plugin event sockets have the same
+  shell. The live event stream `/ws` and apps' shared-data sockets have the same
   rule; see the reverse-proxy note under Configuration in the README.
 - On by default; `terminal.enabled: false` is the off switch for an install
   that should never offer a browser shell.

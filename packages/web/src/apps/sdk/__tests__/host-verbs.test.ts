@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { host } from '../host'
-import { PluginSdkError } from '../errors'
+import { AppSdkError } from '../errors'
 import { requestOf, respond, stubFetch } from './host-verbs-harness'
 
 /** The company verbs: Todos, sessions, the org — plus how a refusal reads. */
@@ -122,7 +122,7 @@ describe('a verb the gateway refuses', () => {
       },
     } as unknown as Response)
 
-    await expect(host.employees.list()).rejects.toThrow(PluginSdkError)
+    await expect(host.employees.list()).rejects.toThrow(AppSdkError)
     await expect(host.employees.list()).rejects.toThrow(/502 Bad Gateway/)
   })
 })

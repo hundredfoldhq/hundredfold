@@ -415,7 +415,7 @@ export function createWorkItem(input: CreateWorkItemInput): WorkItem {
   if (input.department !== undefined && !(input.department && isPrivacyBoard(db, input.department))) assertTodoDepartmentAllowed(departmentPolicy, input.department);
   const named = resolveSubtaskDepartment(parent, input.department, getWorkItem);
   const department = named ?? usableDefaultDepartment(db, departmentPolicy?.defaultDepartment);
-  // Every create path lands here — routes, MCP, delegation, cron, plugins — and a
+  // Every create path lands here — routes, MCP, delegation, cron, apps — and a
   // sub-task inheriting an archived parent's department is a new Todo in it too.
   assertDepartmentTakesNewTodos(db, department);
   assertCreateMayHold(db, parent, department, input.assignee);

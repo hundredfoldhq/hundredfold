@@ -2,7 +2,7 @@ import { request } from './request'
 
 /** A cron job as the read tier exposes it. The prompt, the model and the
  *  delivery target are deliberately absent, exactly as they are from
- *  `GET /api/cron` — a plugin that can list jobs is not thereby able to read
+ *  `GET /api/cron` — an app that can list jobs is not thereby able to read
  *  what they say. `lastRun` is dropped for a different reason: it costs the
  *  gateway a file read per job, the in-process half would have to repeat it,
  *  and `runs` already answers the question. */
@@ -32,7 +32,7 @@ export interface HostCronRun {
   duration?: string
 }
 
-export interface PluginHostCron {
+export interface HostCronVerbs {
   jobs(): Promise<HostCronJob[]>
   /** The most recent runs of one job, newest first; the gateway defaults to 20. */
   runs(jobId: string, limit?: number): Promise<HostCronRun[]>
@@ -41,7 +41,7 @@ export interface PluginHostCron {
 /** The route also carries `lastRun`, which this contract does not. */
 type CronJobWire = HostCronJob & { lastRun?: unknown }
 
-export const cron: PluginHostCron = {
+export const cron: HostCronVerbs = {
   async jobs() {
     const listed = await request<CronJobWire[]>('cron.jobs', '/api/cron')
     return listed.map(({ id, name, schedule, enabled, employee, engine, timezone }) => ({

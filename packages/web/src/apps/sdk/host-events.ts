@@ -1,9 +1,9 @@
 import { notifyEach } from './listeners'
 
 /**
- * A gateway frame as a plugin sees it. The host's own typed event union stays
- * out of the contract: it lives in a workspace package a plugin has no way to
- * install, and it grows every release. Plugins narrow `payload` themselves.
+ * A gateway frame as an app sees it. The host's own typed event union stays
+ * out of the contract: it lives in a workspace package an app has no way to
+ * install, and it grows every release. Apps narrow `payload` themselves.
  */
 export interface HostEvent {
   readonly event: string
@@ -16,7 +16,7 @@ const handlersByType = new Map<string, Set<HostEventHandler>>()
 
 /**
  * Subscribe to one event type. Many handlers per type: one-per-type would let
- * a plugin evict another plugin's handler by registering after it. Returns the
+ * an app evict another app's handler by registering after it. Returns the
  * unsubscribe, which is the whole reason this is a set and not a map of one.
  */
 export function onHostEvent(type: string, handler: HostEventHandler): () => void {

@@ -67,6 +67,6 @@ export function requestHandler(services: AppServices): (appId: string, op: strin
   return (appId, op, args) => {
     const operation = Object.hasOwn(OPERATIONS, op) ? OPERATIONS[op] : undefined;
     if (!operation) throw new Error(`unknown request "${op}"`);
-    return operation(appId, createHost({ kind: "app", id: appId }), args, services);
+    return operation(appId, createHost({ id: appId }), args, services);
   };
 }

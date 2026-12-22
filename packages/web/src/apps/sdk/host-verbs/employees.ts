@@ -11,11 +11,11 @@ export interface HostEmployee {
   role?: string
 }
 
-export interface PluginHostEmployees {
+export interface HostEmployeeVerbs {
   list(): Promise<HostEmployee[]>
 }
 
-export const employees: PluginHostEmployees = {
+export const employees: HostEmployeeVerbs = {
   async list() {
     const org = await request<{ employees: HostEmployee[] }>('employees.list', '/api/org')
     return org.employees

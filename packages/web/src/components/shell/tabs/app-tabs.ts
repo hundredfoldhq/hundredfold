@@ -3,13 +3,12 @@ import type { TabIconName } from './registry'
 /**
  * The app kinds: every rail destination that is a page rather than a chat or a console (plan D5, D9). Each is a
  * singleton tab, `app:<page>`, whose inner location (a Settings section, a cron job, a skill, a note path) is tab
- * state, so the tab stays one while its URL still deep-links. A plugin's page is `app:contrib:<contributionId>`,
- * its `:param` values tab state; its paths are the contribution's, which only the shell knows.
+ * state, so the tab stays one while its URL still deep-links.
  */
 
 export type AppPageId = 'settings' | 'org' | 'cron' | 'limits' | 'statistics' | 'notes' | 'auto-dispatch' | 'hooks' | 'logs' | 'skills'
 
-export type AppTabRef = { page: AppPageId } | { page: 'contrib'; contributionId: string }
+export type AppTabRef = { page: AppPageId }
 
 export type AppTabState = Record<string, unknown>
 
@@ -18,13 +17,12 @@ export interface AppPage {
   title: string
   icon: TabIconName
   matchPath(pathname: string): { state: AppTabState } | null
-  /** Null for a page with no address (a plugin page whose contribution has gone). */
-  toPath(state: AppTabState | undefined): string | null
+  toPath(state: AppTabState | undefined): string
 }
 
 /** The Settings sections, in the order the section list shows them (data-model "Settings sections"). */
 export const SETTINGS_SECTIONS = [
-  'appearance', 'navigation', 'branding', 'pairing', 'people', 'shortcuts', 'calendar', 'gateway', 'engines', 'sessions', 'connectors', 'cron', 'logging', 'voice', 'apps', 'plugins', 'reset',
+  'appearance', 'navigation', 'branding', 'pairing', 'people', 'shortcuts', 'calendar', 'gateway', 'engines', 'sessions', 'connectors', 'cron', 'logging', 'voice', 'apps', 'reset',
 ] as const
 
 export type SettingsSectionId = (typeof SETTINGS_SECTIONS)[number]
@@ -50,9 +48,10 @@ function pageWithChild({ id, title, icon, base, key, accept = () => true }: { id
       const value = decodeURIComponent(rest)
       return accept(value) ? { state: { [key]: value } } : null
     },
+    // A stored value this build no longer accepts (a Settings section since removed) reads as the page itself.
     toPath: (state) => {
       const value = stringOf(state, key)
-      return value ? `${base}/${encodeURIComponent(value)}` : base
+      return value && accept(value) ? `${base}/${encodeURIComponent(value)}` : base
     },
   }
 }
@@ -90,43 +89,18 @@ export const APP_PAGES: readonly AppPage[] = [
 ]
 
 const APP_PREFIX = 'app:'
-const CONTRIB_PREFIX = 'contrib:'
 
 export function appTabId(ref: AppTabRef): string {
-  return ref.page === 'contrib' ? `${APP_PREFIX}${CONTRIB_PREFIX}${ref.contributionId}` : `${APP_PREFIX}${ref.page}`
+  return `${APP_PREFIX}${ref.page}`
 }
 
 export function parseAppTabId(tabId: string): AppTabRef | null {
   if (!tabId.startsWith(APP_PREFIX)) return null
-  const rest = tabId.slice(APP_PREFIX.length)
-  if (rest.startsWith(CONTRIB_PREFIX)) {
-    const contributionId = rest.slice(CONTRIB_PREFIX.length)
-    return contributionId ? { page: 'contrib', contributionId } : null
-  }
-  const page = APP_PAGES.find((candidate) => candidate.id === rest)
+  const page = APP_PAGES.find((candidate) => candidate.id === tabId.slice(APP_PREFIX.length))
   return page ? { page: page.id } : null
 }
 
-/** What a plugin page's tab needs from the shell, which holds the contributions. */
-export interface ContributionPages {
-  title(contributionId: string): string | null
-  toPath(contributionId: string, state: AppTabState | undefined): string | null
-}
-
-let contributionPages: ContributionPages | null = null
-
-/** Set by the shell once it knows the plugin contributions. */
-export function setContributionPages(pages: ContributionPages | null): void {
-  contributionPages = pages
-}
-
-/** The page behind an app tab ref, contributed pages included. */
-export function appPage(ref: AppTabRef): Pick<AppPage, 'title' | 'icon' | 'toPath'> | null {
-  if (ref.page !== 'contrib') return APP_PAGES.find((page) => page.id === ref.page) ?? null
-  const { contributionId } = ref
-  return {
-    title: contributionPages?.title(contributionId) ?? 'Plugin',
-    icon: 'plugin',
-    toPath: (state) => contributionPages?.toPath(contributionId, state) ?? null,
-  }
+/** The page behind an app tab ref. */
+export function appPage(ref: AppTabRef): AppPage {
+  return APP_PAGES.find((page) => page.id === ref.page)!
 }

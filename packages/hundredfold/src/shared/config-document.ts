@@ -4,6 +4,7 @@
 // on which path last touched it. The container no longer patches config.yaml at all.
 
 import fs from "node:fs";
+import { isDeepStrictEqual } from "node:util";
 import YAML from "yaml";
 
 export interface ConfigPatchEntry {
@@ -76,7 +77,60 @@ function fillEmptyParents(document: YAML.Document, path: (string | number)[]): v
   }
 }
 
-function writeConfigAtomic(configPath: string, contents: string): void {
+/**
+ * What `raw` becomes without the top-level `key` and everything under it, or null when it has no such key. Only those
+ * lines are cut, so every other line, comment and blank stays byte for byte; where the file's layout does not allow a cut
+ * (a one-line flow mapping), the document API rewrites it. Throws `ConfigDocumentError` when the file does not parse, or
+ * when it cannot lose the key and still mean the same otherwise (another key aliasing an anchor inside it).
+ */
+export function textWithoutKey(raw: string, key: string, label = "config.yaml"): string | null {
+  const document = YAML.parseDocument(raw);
+  if (document.errors.length) {
+    throw new ConfigDocumentError(`${label} is not valid YAML: ${document.errors[0].message}`);
+  }
+  if (!YAML.isMap(document.contents)) return null;
+  const keys = document.contents.items.map((pair) => pair.key);
+  const index = keys.findIndex((node) => YAML.isScalar(node) && node.value === key);
+  if (index < 0) return null;
+
+  const expected = document.toJS() as Record<string, unknown>;
+  delete expected[key];
+  const cut = cutLines(raw, keys[index], keys[index + 1]);
+  if (cut !== null && meansTheSame(cut, expected)) return cut;
+
+  document.deleteIn([key]);
+  let rewritten: string | null = null;
+  try { rewritten = document.toString({ lineWidth: 0 }); } catch { /* an alias with no anchor left */ }
+  if (rewritten === null || !meansTheSame(rewritten, expected)) {
+    throw new ConfigDocumentError(`${label}: cannot remove "${key}" without changing what the rest of the file means`);
+  }
+  return rewritten;
+}
+
+/** `raw` without the lines from the one `key` starts to the next key's. Comments at the left margin just above the next
+ *  key, and blank lines, belong to what follows and stay. Null when the key does not start its own line. */
+function cutLines(raw: string, key: unknown, next: unknown): string | null {
+  const offset = (node: unknown) => (node as { range?: [number, number, number] }).range?.[0];
+  const lineStart = (at: number) => raw.lastIndexOf("\n", at - 1) + 1;
+  const at = offset(key);
+  const nextAt = next === undefined ? raw.length : offset(next);
+  if (at === undefined || nextAt === undefined || lineStart(at) !== at) return null;
+  const end = next === undefined ? raw.length : lineStart(nextAt);
+  const lines = raw.slice(at, end).split(/(?<=\n)/);
+  while (lines.length > 1 && /^(\s*$|#|\.\.\.|---)/.test(lines[lines.length - 1]!)) lines.pop();
+  return raw.slice(0, at) + raw.slice(at + lines.join("").length);
+}
+
+function meansTheSame(text: string, expected: Record<string, unknown>): boolean {
+  const document = YAML.parseDocument(text);
+  try {
+    return document.errors.length === 0 && isDeepStrictEqual(document.toJS() ?? {}, expected);
+  } catch {
+    return false; // an alias with no anchor left
+  }
+}
+
+export function writeConfigAtomic(configPath: string, contents: string): void {
   const tmp = `${configPath}.tmp-${process.pid}`;
   fs.writeFileSync(tmp, contents, { mode: 0o600 });
   fs.renameSync(tmp, configPath);
