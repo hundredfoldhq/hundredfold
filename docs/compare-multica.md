@@ -67,7 +67,8 @@ Both also run agents without permission prompts and without a sandbox, so read [
 ## What Hundredfold has that we did not find in Multica
 
 - **Work that carries on past a usage limit.** Once you set a [fallback chain](fallback-chains.md), a chat moves to another account, model
-  or agent tool, and goes back after the reset. You can add several [accounts](accounts.md) for Claude and opencode only. Multica
+  or agent tool, and goes back after the reset. Chats that it starts for other agents wait for the reset instead, unless you
+  [change that](session-fallback-mode.md). You can add several [accounts](accounts.md) for Claude and opencode only. Multica
   [shows how much of each limit is left](https://multica.ai/docs/daemon-runtimes#concurrency-limits). A run that uses up its quota
   [fails](https://multica.ai/docs/tasks#failures-and-automatic-retries), and its docs say to top up or switch accounts, then retry.
 - **A monthly spending limit for each agent.** An agent [stops starting new work](spending-caps.md) at its cap. Work with no known cost doesn't

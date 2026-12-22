@@ -35,12 +35,15 @@ team of four agents, with no AI model connected.*
 - **Agents that hand work to each other** and get the result back. [Hundredfold](delegation.md),
   [OpenClaw](https://docs.openclaw.ai/tools/subagents)
 - **Agents in Slack, Discord, Telegram and WhatsApp.** [Hundredfold](connectors.md), [OpenClaw](https://docs.openclaw.ai/channels)
-- **Switching account or model at a limit.** Hundredfold does it once you set [a fallback chain](fallback-chains.md). OpenClaw
+- **Switching account or model at a limit.** Hundredfold does it once you set [a fallback chain](fallback-chains.md), but chats that an
+  agent starts for others wait for the reset, unless you [change that](session-fallback-mode.md). OpenClaw
   [tries your other sign-ins for the provider, then your fallback models](https://docs.openclaw.ai/concepts/model-failover).
 - **Questions with options**, which the agent waits on. [Hundredfold](needs-you.md), [OpenClaw](https://docs.openclaw.ai/tools/ask-user)
 - **Work on a schedule.** [Hundredfold](cron.md), [OpenClaw](https://docs.openclaw.ai/automation/cron-jobs)
 - **Skills.** Written instructions that several agents share. [Hundredfold](skills.md), [OpenClaw](https://docs.openclaw.ai/tools/skills)
 - **Chats side by side, and a terminal.** [Hundredfold](workspace.md), [OpenClaw](https://docs.openclaw.ai/web/control-ui/panels)
+- **Claude Code's and Codex's own screens.** In Hundredfold you [open one in a chat](cli-terminal.md) and type into it. OpenClaw
+  [starts one in its terminal](https://docs.openclaw.ai/web/control-ui/sessions-and-sidebar#start-a-native-coding-cli), apart from its own chats.
 - **Hands-free voice.** [Hundredfold](voice.md), in the browser and on Android, off by default and for the operator only.
   [OpenClaw](https://docs.openclaw.ai/nodes/talk), in the browser and in its phone, Mac and Apple Watch apps
 
@@ -50,15 +53,16 @@ Agents in both can run commands on your machine. Hundredfold has no sandbox for 
 
 ## What OpenClaw has that Hundredfold does not
 
-- **An agent of its own.** OpenClaw works with [a model provider's key or a model on your machine](https://docs.openclaw.ai/concepts/model-providers), with
-  no other agent tool installed. Hundredfold adds no AI of its own, and needs at least one [engine](engines.md).
+- **An agent of its own.** OpenClaw works with
+  [a model provider's key or a model on your machine](https://docs.openclaw.ai/concepts/model-providers), with no other agent tool
+  installed. Hundredfold adds no AI of its own, and needs at least one [engine](engines.md).
 - **Many more chat apps.** It has [over 30](https://docs.openclaw.ai/channels), including iMessage, Signal, Microsoft Teams, Google Chat and
   Matrix. Hundredfold has four.
 - **Apps on your devices.** There are [apps for phones and computers](https://docs.openclaw.ai/platforms) that let the assistant use the
   camera, screen or location when you allow it. Hundredfold's web app works on a phone, but you
   [build its apps from source](desktop-and-mobile.md), and they don't do this.
 - **Memory that builds up.** OpenClaw [writes down what it learns](https://docs.openclaw.ai/concepts/memory) about you and your work, and looks it up
-  later. In Hundredfold you keep [notes](notes.md) that agents can read, and each engine has whatever memory it comes with.
+  later. In Hundredfold you can turn on [notes](notes.md), which you and your agents share, and each engine has whatever memory it comes with.
 - **Sandboxes.** Tools can run in [a container or on another machine](https://docs.openclaw.ai/gateway/sandboxing), with different rules for each
   agent. Hundredfold's [Docker image](docker.md) puts all of the agents in one container.
 - **Roles for a team that shares it.** [Named roles](https://docs.openclaw.ai/start/multiplayer) limit what each person can do, and you can invite
@@ -73,15 +77,14 @@ Agents in both can run commands on your machine. Hundredfold has no sandbox for 
   [a ready-made team](https://docs.openclaw.ai/concepts/multi-agent#team-preset) of a coordinator and three specialists, who can't pass
   work further down.
 - **Work at the centre.** [Todos](todos.md) have owners, sub-tasks, deadlines, sprints and comments that wake an agent, and an
-  [hourly check](auto-dispatch.md) can start what is ready. OpenClaw's board is [Workboard](https://docs.openclaw.ai/plugins/workboard), a plugin that is
-  off by default. Its docs call it intentionally small.
-- **A review that belongs to somebody.** A finished sub-task goes to [the agent that owns the Todo above it](needs-you.md#who-reviews-what), and everything
-  else comes to you. In Workboard a finished card moves to a review column, and an agent can
+  [hourly check](auto-dispatch.md) can start what is ready. OpenClaw's board is [Workboard](https://docs.openclaw.ai/plugins/workboard), a
+  plugin that is off by default. Its docs call it intentionally small.
+- **A review that belongs to somebody.** A finished sub-task goes to [the agent that owns the Todo above it](needs-you.md#who-reviews-what),
+  and everything else comes to you. In Workboard a finished card moves to a review column, and an agent can
   [record a check on it](https://docs.openclaw.ai/plugins/workboard#verification), but nothing waits for that.
-- **The agent's own terminal.** You can open [Claude Code's or Codex's own screen](cli-terminal.md) in a chat and type into it. OpenClaw's
-  [terminal](https://docs.openclaw.ai/web/control-ui/panels#operator-terminal) is an ordinary shell in the agent's folder.
 - **A calendar that plans the work.** Hundredfold [fits Todos into your week](calendar.md) around your meetings, and warns you when a
-  deadline is at risk. It is off until you turn it on, and then runs an hourly job that uses your AI account.
+  deadline is at risk. It is off until you turn it on, and then runs an hourly job that uses your AI account. OpenClaw can use
+  your Google calendar through [a skill](https://github.com/openclaw/openclaw/blob/v2026.12.18/skills/gog/SKILL.md) that comes with it.
 - **A monthly spending limit for each agent.** An agent [stops starting new work](spending-caps.md) at its cap. Work with no known cost doesn't
   count towards it. OpenClaw [shows usage and estimated cost](https://docs.openclaw.ai/concepts/usage-tracking).
 

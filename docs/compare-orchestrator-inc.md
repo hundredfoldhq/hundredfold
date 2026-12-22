@@ -43,6 +43,9 @@ made-up project, but no agent connected to it.*
   [Claude Code, Codex and Antigravity](https://github.com/OrchestratorInc/agent-orchestrator/blob/v0.16.2/backend/internal/skillassets/using-ao/commands/account.md).
 - **Agents on another machine.** [Hundredfold](remote-execution.md) does this over SSH, for four of its eight agent tools.
   [Orchestrator.inc](https://docs.orchestrator.inc/configuration/remote-access/) runs its own server there.
+- **Sharing with other people.** In Hundredfold you [share a board](people.md) from your own machine, and collaborators add Todos and comment. In
+  Orchestrator.inc's cloud you [share a session or a project](https://docs.orchestrator.inc/guides/migrate-from-conductor/#teams-and-your-phone) with
+  people who can watch or write.
 
 ## What Orchestrator.inc has that Hundredfold does not
 
@@ -54,9 +57,10 @@ made-up project, but no agent connected to it.*
   and its comments go back to the worker. In Hundredfold you can write [a hook that starts a reviewer](board-hooks.md) when a Todo is finished.
 - **A separate copy for each worker.** Every worker gets
   [its own git worktree](https://docs.orchestrator.inc/plugins/workspaces/worktree/). Hundredfold leaves that to your agents.
-- **A place to review code.** You can read [the changes, the checks and the review comments](https://docs.orchestrator.inc/dashboard/#pull-requests-and-reviews)
-  beside the agent, and merge from there. Hundredfold [shows the edits an agent made](chat-tool-detail.md) in a chat, and has no code editor and
-  no screen for reviewing a branch.
+- **A place to review code.** You can read
+  [the changes, the checks and the review comments](https://docs.orchestrator.inc/dashboard/#pull-requests-and-reviews) beside the agent,
+  and merge from there. Hundredfold [shows the edits an agent made](chat-tool-detail.md) in a chat, and has no code editor and no screen for
+  reviewing a branch.
 - **Workers started from issues.** It can [start a worker](https://docs.orchestrator.inc/plugins/trackers/github/) for a GitHub or GitLab issue. This is
   off until you turn it on. Hundredfold keeps its own Todos and doesn't sync with either.
 - **Apps to download.** There are installers for all three desktop systems and [phone apps](https://docs.orchestrator.inc/installation/) in both app
@@ -66,22 +70,26 @@ made-up project, but no agent connected to it.*
 
 ## What Hundredfold has that we did not find in Orchestrator.inc
 
-- **An organisation of agents.** You create [as many roles as you like](agents.md), each with its own instructions and manager. Orchestrator.inc has
-  [an orchestrator, workers and reviewers](https://docs.orchestrator.inc/guides/per-role-agents/) for each project. This release also has bots, which are
-  not in its docs yet and are [off by default](https://github.com/OrchestratorInc/agent-orchestrator/blob/v0.16.2/backend/internal/storage/sqlite/migrations/20261201073627152_bots_experience.sql).
+- **An organisation of agents.** You create [as many roles as you like](agents.md), each with its own instructions and manager.
+  Orchestrator.inc has [an orchestrator, workers and reviewers](https://docs.orchestrator.inc/guides/per-role-agents/) for each project.
+  This release also has bots, which are not in its docs yet and are
+  [off by default](https://github.com/OrchestratorInc/agent-orchestrator/blob/v0.16.2/backend/internal/storage/sqlite/migrations/20261201073627152_bots_experience.sql).
 - **Todos that outlive a chat.** A [Todo](todos.md) has an owner, sub-tasks, a deadline, a discussion and a review, whether or not there is any code
   in it. On Orchestrator.inc's board a card is one agent's session.
-- **Falling back to a different model or agent tool.** Once you set a [fallback chain](fallback-chains.md), a chat that reaches a usage limit can
-  move from Claude Code to Codex, say, and go back after the reset. Orchestrator.inc has
-  [a setting](https://github.com/OrchestratorInc/agent-orchestrator/blob/v0.16.2/backend/internal/service/chat/account_handoff.go), off by default,
-  that moves a chat to another account of the same agent.
+- **Falling back to a different model or agent tool by itself.** Once you set a [fallback chain](fallback-chains.md), a chat that reaches a
+  usage limit can move from Claude Code to Codex, say, and go back after the reset. Chats that it starts for other agents wait for the reset
+  instead, unless you [change that](session-fallback-mode.md). In Orchestrator.inc you can
+  [switch a session to another agent](https://docs.orchestrator.inc/guides/per-role-agents/#switch-agents-mid-session) yourself. By itself
+  it only moves a chat to another account of the same agent, with
+  [a setting](https://github.com/OrchestratorInc/agent-orchestrator/blob/v0.16.2/backend/internal/service/chat/account_handoff.go) that is
+  off by default.
 - **Agents in your chat apps.** [Connectors](connectors.md) put an agent in Slack, Discord, Telegram or WhatsApp. Orchestrator.inc can send its
   notifications to [a webhook](https://docs.orchestrator.inc/plugins/notifiers/webhook/).
 - **A calendar that plans the work.** Hundredfold [fits Todos into your week](calendar.md) around your meetings, and warns you when a
-  deadline is at risk. It is off until you turn it on, and then runs an hourly job that uses your AI account.
+  deadline is at risk. It is off until you turn it on, and then runs an hourly job that uses your AI account. We found no calendar
+  in Orchestrator.inc.
 - **A monthly spending limit for each agent.** An agent [stops starting new work](spending-caps.md) at its cap. Work with no known cost doesn't
   count towards it. Orchestrator.inc [shows cost and tokens](https://docs.orchestrator.inc/faq/).
-- **Other people on your board.** You can [share a board](people.md), where collaborators add Todos and comment.
 
 ## When to choose Orchestrator.inc
 

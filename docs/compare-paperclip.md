@@ -56,8 +56,9 @@ Both also run agents without permission prompts by default, so read [our securit
   [a cap on the number of runs, and an Emergency STOP](https://github.com/paperclipai/paperclip/releases/tag/v2026.1221.0) for the whole
   company. Hundredfold has [monthly limits](spending-caps.md) for each agent, for each board member's own agents and for each person's
   calendar runs, but none for a company or a project. At an agent's cap, a reply that has started finishes.
-- **Review and approval steps that are enforced.** You can [name a reviewer and an approver on a task](https://docs.paperclip.ing/guides/power/execution-policy/),
-  and an agent can't close the task without them. In Hundredfold a finished Todo goes to you, or to the agent that owns the Todo above it.
+- **Review and approval steps that are enforced.** You can
+  [name a reviewer and an approver on a task](https://docs.paperclip.ing/guides/power/execution-policy/), and an agent can't close the task
+  without them. In Hundredfold a finished Todo goes to you, or to the agent that owns the Todo above it.
 - **Roles for people who share the agents.** Paperclip has [four](https://docs.paperclip.ing/administration/roles-and-permissions/). An
   Operator, for example, can set up agents and assign them work, but can't change what other people may do. In Hundredfold you can make
   somebody a [co-operator](people.md#make-a-co-operator), who has the same authority as you over everything. A collaborator on a shared
@@ -76,11 +77,12 @@ Both also run agents without permission prompts by default, so read [our securit
 ## What Hundredfold has that we did not find in Paperclip
 
 - **Work that carries on past a usage limit.** Once you set a [fallback chain](fallback-chains.md), a chat moves to another account, model
-  or agent tool, and goes back after the reset. You can add several [accounts](accounts.md) for Claude and opencode only.
-  Paperclip [holds the work and checks again later](https://docs.paperclip.ing/guides/org/agents/#when-a-provider-usage-limit-is-reached).
-  Its nearest feature is [connection pools](https://docs.paperclip.ing/experimental/task-pinned-ai-routing/), which spread new tasks over
-  several accounts and can skip one that is near its limit. A task keeps the account it started with. Pools are experimental, off by
-  default and need a plugin.
+  or agent tool, and goes back after the reset. Chats that it starts for other agents wait for the reset instead, unless you
+  [change that](session-fallback-mode.md). You can add several [accounts](accounts.md) for Claude and opencode only. Paperclip
+  [holds the work and checks again later](https://docs.paperclip.ing/guides/org/agents/#when-a-provider-usage-limit-is-reached). Its nearest
+  feature is [connection pools](https://docs.paperclip.ing/experimental/task-pinned-ai-routing/), which spread new tasks over several
+  accounts and can skip one that is near its limit. A task keeps the account it started with. Pools are experimental, off by default and
+  need a plugin.
 - **A calendar that plans the work.** Hundredfold [fits Todos into your week](calendar.md) around your meetings, and warns you when a
   deadline is at risk. It is off until you turn it on, and then runs an hourly job that uses your AI account. Paperclip can let agents
   read and change your Google calendar. Its [official connector](https://docs.paperclip.ing/connectors/google-workspace/) is off by default,

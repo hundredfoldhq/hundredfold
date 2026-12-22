@@ -51,8 +51,8 @@ possible causes.
   [Auto-Dispatch](auto-dispatch.md) starts it on its hourly check.
 - **Permission prompts.** Teammates' [questions about permission](https://code.claude.com/docs/en/agent-teams#permissions) come to the lead's session,
   where you answer them. Hundredfold's agents [run without prompts](security.md).
-- **Checks that can refuse.** [A hook](https://code.claude.com/docs/en/agent-teams#enforce-quality-gates-with-hooks) can stop a task from being marked complete.
-  Hundredfold's [board hooks](board-hooks.md) react to a change, and can't refuse it.
+- **Checks that can refuse.** [A hook](https://code.claude.com/docs/en/agent-teams#enforce-quality-gates-with-hooks) can stop a task from
+  being marked complete. Hundredfold's [board hooks](board-hooks.md) react to a change, and can't refuse it.
 - **The rest of Claude Code, from the people who make Claude.** Outside agent teams, it has
   [a screen for background sessions](https://code.claude.com/docs/en/agent-view), [scheduled tasks](https://code.claude.com/docs/en/scheduled-tasks) and
   [messages from Telegram, Discord and iMessage](https://code.claude.com/docs/en/channels). Some of these are previews.
@@ -60,19 +60,26 @@ possible causes.
 ## What Hundredfold has that we did not find in agent teams
 
 - **Agents that are still there tomorrow.** Each keeps [its role, manager and past chats](agents.md). A team belongs to
-  [one session](https://code.claude.com/docs/en/agent-teams#limitations). When you leave and resume that session, teammates running inside it have stopped.
+  [one session](https://code.claude.com/docs/en/agent-teams#limitations). When you leave and resume that session, teammates running inside
+  it have stopped. For longer work, Claude Code has [projects](https://code.claude.com/docs/en/claude-projects), in public beta: one lasting
+  conversation that starts sessions in the cloud.
 - **More than one level.** A manager can hand work to agents who [hand it on again](delegation.md#work-goes-down-the-organisation). Teammates
   [can't start teammates of their own](https://code.claude.com/docs/en/agent-teams#limitations).
 - **A board you can open anywhere.** [Todos](todos.md) have a discussion, sub-tasks, deadlines and a review step, in a browser or on a phone. A
   team's task list has [three states](https://code.claude.com/docs/en/agent-teams#assign-and-claim-tasks): pending, in progress and completed.
 - **Other agent tools.** An agent can run on Codex, opencode or any other [engine](engines.md), beside agents on Claude.
-- **Work that carries on past a usage limit.** Once you set a [fallback chain](fallback-chains.md), a chat moves to another account, model
-  or agent tool, and goes back after the reset. You can add several [accounts](accounts.md) for Claude and opencode only.
+- **Another account, model or agent tool at a usage limit.** Once you set a [fallback chain](fallback-chains.md), a chat moves to another
+  account, model or agent tool, and goes back after the reset. Chats that it starts for other agents wait for the reset instead, unless you
+  [change that](session-fallback-mode.md). You can add several [accounts](accounts.md) for Claude and opencode only. Claude Code
+  [waits for the reset and then carries on by itself](https://code.claude.com/docs/en/interactive-mode#wait-for-a-usage-limit-to-reset), if
+  you signed in with a Claude plan and leave the session open. It doesn't start that wait by itself in a teammate's session, or when the
+  reset is over a day away.
 - **A monthly spending limit for each agent.** An agent [stops starting new work](spending-caps.md) at its cap. Work with no known cost doesn't
   count towards it. Claude Code's [spending limits](https://code.claude.com/docs/en/costs) are for your account or
   your organisation.
 - **A calendar that plans the work.** Hundredfold [fits Todos into your week](calendar.md) around your meetings, and warns you when a
-  deadline is at risk. It is off until you turn it on, and then runs an hourly job that uses your AI account.
+  deadline is at risk. It is off until you turn it on, and then runs an hourly job that uses your AI account. Claude Code can
+  [read your calendar](https://code.claude.com/docs/en/desktop#connect-external-tools) once you connect it.
 
 ## Using both
 

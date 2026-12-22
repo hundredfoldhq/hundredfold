@@ -74,8 +74,9 @@ none, so read [our security page](security.md) before you start.
   to [a model](https://github.com/pingdotgg/t3code/blob/v0.1.17/docs/user/subagents.md), in a thread made for that task.
 - **A board of work.** A [Todo](todos.md) has an owner, a status, sub-tasks, a deadline and a review, and several chats can work on it. T3 Code
   organises [threads](https://github.com/pingdotgg/t3code/blob/v0.1.17/docs/user/thread-sidebar.md), and shows issues from your issue tracker.
-- **Work that carries on past a usage limit.** Once you set a [fallback chain](fallback-chains.md), a chat moves to another account, model
-  or agent tool, and goes back after the reset. You can add several [accounts](accounts.md) for Claude and opencode only. T3 Code can
+- **Another account, model or agent tool at a usage limit.** Once you set a [fallback chain](fallback-chains.md), a chat moves to another
+  account, model or agent tool, and goes back after the reset. Chats that it starts for other agents wait for the reset instead, unless you
+  [change that](session-fallback-mode.md). You can add several [accounts](accounts.md) for Claude and opencode only. T3 Code can
   [resume the thread after the reset](https://github.com/pingdotgg/t3code/blob/v0.1.17/docs/user/thread-sidebar.md#usage-limits-subagents-and-thread-details).
   It supports several accounts, but
   [leaves out automatic switching on purpose](https://github.com/pingdotgg/t3code/blob/v0.1.17/docs/user/faq.md#can-i-add-a-bunch-of-accounts-for-one-provider),
@@ -83,7 +84,8 @@ none, so read [our security page](security.md) before you start.
 - **Agents in your chat apps.** [Connectors](connectors.md) put an agent in Slack, Discord, Telegram or WhatsApp. T3 Code can start a task from
   [a webhook](https://github.com/pingdotgg/t3code/blob/v0.1.17/docs/user/project-settings.md#webhook-automations).
 - **A calendar that plans the work.** Hundredfold [fits Todos into your week](calendar.md) around your meetings, and warns you when a
-  deadline is at risk. It is off until you turn it on, and then runs an hourly job that uses your AI account.
+  deadline is at risk. It is off until you turn it on, and then runs an hourly job that uses your AI account. We found no calendar
+  in T3 Code.
 - **A monthly spending limit for each agent.** An agent [stops starting new work](spending-caps.md) at its cap. Work with no known cost doesn't
   count towards it.
 - **Other people on your board.** You can [share a board](people.md), where collaborators add Todos and comment. T3 Code can

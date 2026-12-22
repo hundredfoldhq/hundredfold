@@ -67,10 +67,12 @@ and Hundredfold doesn't, so read [our security page](security.md) before you sta
   Its wider [orchestration commands](https://orca.dev/docs/cli/orchestration) are marked experimental.
 - **A board for all of the work.** [Todos](todos.md) have sub-tasks, deadlines, sprints and a review step, whichever agent does them. Orca's items
   belong to bots.
-- **Falling back to a different model or agent tool.** Once you set a [fallback chain](fallback-chains.md), a chat that reaches a usage limit can
-  move from Claude Code to Codex, say, and go back after the reset. Orca can
-  [switch accounts automatically](https://orca.dev/docs/agents/usage-tracking#multi-account-accounting), if you turn that on, but we only found
-  switches between accounts of the same agent.
+- **Falling back to a different model or agent tool by itself.** Once you set a [fallback chain](fallback-chains.md), a chat that reaches a
+  usage limit can move from Claude Code to Codex, say, and go back after the reset. Chats that it starts for other agents wait for the reset
+  instead, unless you [change that](session-fallback-mode.md). In Orca you can
+  [hand a chat to another agent](https://orca.dev/docs/agents/native-chat#continue-a-conversation-in-chat-or-the-terminal) yourself. By
+  itself it carries on a Claude or Codex chat after the reset, and can
+  [switch accounts](https://orca.dev/docs/agents/usage-tracking#multi-account-accounting) of the same agent if you turn that on.
 - **A calendar that plans the work.** Hundredfold [fits Todos into your week](calendar.md) around your meetings, and warns you when a
   deadline is at risk. It is off until you turn it on, and then runs an hourly job that uses your AI account. An Orca bot can read and change
   your [Google calendar](https://orca.dev/docs/bots/connectors).
