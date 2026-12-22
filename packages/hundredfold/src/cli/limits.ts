@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import { loadConfig } from "../shared/config.js";
+import { declaredClaudeAccounts, declaredRemoteClaudeAccounts } from "../shared/claude-accounts-config.js";
 import { HUNDREDFOLD_HOME } from "../shared/paths.js";
 import { collectEngineLimits } from "../shared/engine-limits.js";
 import { refreshGrokModels, refreshPiModels, refreshHermesModels, refreshOpencodeModels, refreshMusecodeModels } from "../shared/models.js";
@@ -176,20 +177,39 @@ function describeReplaced(replaced: EngineHealth): string {
   return parts.filter(Boolean).join(", ");
 }
 
-/** Write a clear for one health key: for a reset the limits readout cannot see. */
-function clearHealth(key: string): void {
-  const replaced = clearEngineHealthByOperator(key);
+/** The health key of the declared account `claude:<name>` names, local or remote: records are kept by key, a hash of its directory. */
+function declaredAccountKeyOf(key: string): string | undefined {
+  if (!key.startsWith("claude:")) return undefined;
+  const name = key.slice("claude:".length);
+  try {
+    const config = loadConfig();
+    return [...declaredClaudeAccounts(config), ...declaredRemoteClaudeAccounts(config)].find((account) => account.name === name)?.key;
+  } catch {
+    return undefined; // A config that will not load leaves the key as written, which needs no config.
+  }
+}
+
+/** Write a clear for one health key, or for the account a name stands for: for a reset the limits readout cannot see. */
+function clearHealth(given: string): void {
+  let key = given;
+  let replaced = clearEngineHealthByOperator(key);
+  const declared = replaced ? undefined : declaredAccountKeyOf(given);
+  if (declared) {
+    key = declared;
+    replaced = clearEngineHealthByOperator(key);
+  }
+  const named = key === given ? given : `${given} (${key})`;
   if (!replaced) {
-    console.log(`Nothing to clear: ${key} has no record (a key is an engine, or a Claude account such as claude:<profile>).`);
+    console.log(`Nothing to clear: ${named} has no record (a key is an engine, or a Claude account such as claude:<profile>).`);
     return;
   }
-  console.log(`Cleared ${key} (was ${describeReplaced(replaced)}).`);
+  console.log(`Cleared ${named} (was ${describeReplaced(replaced)}).`);
   console.log("Sessions standing in for it go back to it at their next turn; one waiting on its stand-in's limit hands back within a minute.");
 }
 
 export async function runLimits(opts: LimitsOptions = {}): Promise<void> {
   if (!fs.existsSync(HUNDREDFOLD_HOME)) {
-    console.log("Gateway is not set up. Run \"hundredfold setup\" first.");
+    (opts.json ? console.error : console.log)("Gateway is not set up. Run \"hundredfold setup\" first.");
     return;
   }
   if (opts.clear !== undefined) {
