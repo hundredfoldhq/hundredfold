@@ -47,7 +47,7 @@ export function RouteBoardLocationProvider({ children }: { children: ReactNode }
   const board = useMemo(() => parseBoardParam(boardParam), [boardParam])
   const setBoard = useCallback((next: BoardId, search?: URLSearchParams) => {
     const query = search?.toString()
-    navigate(query ? `${boardPath(next)}?${query}` : boardPath(next))
+    void navigate(query ? `${boardPath(next)}?${query}` : boardPath(next))
   }, [navigate])
   const openTodo = useCallback(
     (id: string, state?: Record<string, unknown>) => navigate(todoPath(id), { state }),
