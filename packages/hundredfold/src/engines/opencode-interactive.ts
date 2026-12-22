@@ -228,7 +228,8 @@ export class OpencodeInteractiveEngine implements InterruptibleEngine, PtyViewEn
   writeStdin(sessionId: string, text: string): void {
     const view = this.views.get(sessionId);
     if (!view) return;
-    if (this.work.isAlive(sessionId)) this.holdForTurn(sessionId, text);
+    // Behind the ones still on their way, which are held in their turn if one is running by then.
+    if (this.work.isAlive(sessionId) && !this.sending.has(sessionId)) this.holdForTurn(sessionId, text);
     else this.send(sessionId, view, text);
   }
 
@@ -263,12 +264,16 @@ export class OpencodeInteractiveEngine implements InterruptibleEngine, PtyViewEn
 
   /** `opened`: the view the message was typed in; a turn may have put another in its place since. */
   private async deliver(sessionId: string, opened: View, text: string): Promise<void> {
-    await this.pool.readBackBeforeMessage(sessionId, scopedOpencodeSpecFor(sessionId)?.skills);
-    // A turn began while the server was asked, or while an earlier message was on its way.
+    // A turn may have begun while an earlier message was on its way, or begin while the server is asked. It is not asked
+    // during one: a refusal would stop the server under the turn.
     if (this.work.isAlive(sessionId)) return this.holdForTurn(sessionId, text);
-    const view = this.views.get(sessionId) ?? opened;
-    const engineSessionId = view.engineSessionId ?? view.server.engineSessionId;
-    if (engineSessionId) return await this.pool.promptAsync(sessionId, engineSessionId, text);
+    await this.pool.readBackBeforeMessage(sessionId, scopedOpencodeSpecFor(sessionId)?.skills);
+    if (this.work.isAlive(sessionId)) return this.holdForTurn(sessionId, text);
+    const view = this.views.get(sessionId);
+    const { engineSessionId, server } = view ?? opened;
+    const target = engineSessionId ?? server.engineSessionId;
+    if (target) return await this.pool.promptAsync(sessionId, target, text);
+    if (!view) throw new Error("the terminal was closed before it could be typed in");
     // No opencode session yet: type it into the TUI, which will create one.
     view.proc.write(`\x1b[200~${neutralizeForPaste(text)}\x1b[201~\r`);
   }
