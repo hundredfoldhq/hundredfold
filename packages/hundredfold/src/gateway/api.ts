@@ -121,6 +121,7 @@ import { ptySnapshotStore } from "../engines/pty-snapshot.js";
 import { configDocumentForApi, deepMerge } from "./config-payload.js";
 export { isSensitiveConfigKey, sanitizeConfigForApi } from "./config-payload.js";
 import {
+  CONFIG_UNLOADABLE_BODY,
   configConflictBody,
   configRevisionOf,
   readConfigSnapshot,
@@ -5420,7 +5421,8 @@ export async function handleApiRequest(
         fs.readdirSync(ORG_DIR, { recursive: true }).some(
           (f) => String(f).endsWith(".yaml") && !String(f).endsWith("department.yaml")
         );
-      const config = context.getConfig();
+      // Off the file: Settings fills its inputs from this and writes them back.
+      const { config } = readConfigSnapshot(context.getConfig);
       let todoPrefix: string | null;
       try {
         todoPrefix = resolveTodoIdPrefix(
@@ -5457,7 +5459,9 @@ export async function handleApiRequest(
       if (!_parsed.ok) return;
       const body = _parsed.body as any;
       const { companyName, companyPrefix, portalName, operatorName, operatorEmoji, language, engine, model, effortLevel } = body;
-      const config = context.getConfig();
+      // The whole document is written back, so it starts from the file: the in-memory one can be behind a hand edit.
+      const { config, loads } = readConfigSnapshot(context.getConfig);
+      if (!loads) return json(res, CONFIG_UNLOADABLE_BODY, 409);
       // Todos v2: prefixes are per-namespace and never freeze — a changed company
       // prefix mints future Todos under its own sequence. Only validity is checked.
       if (companyPrefix !== undefined && companyPrefix !== null) {
@@ -5478,7 +5482,7 @@ export async function handleApiRequest(
         }
       }
 
-      // Read current config and merge engine choice + portal settings
+      // Merge engine choice + portal settings
       const updated = {
         ...applyEngineChoice(config, { engine, model, effortLevel }),
         portal: {

@@ -280,6 +280,38 @@ describe("GET /api/config between a hand edit and the reload", () => {
   });
 });
 
+describe("/api/onboarding between a hand edit and the reload", () => {
+  const onDisk = () => yaml.load(fs.readFileSync(configPath, "utf-8")) as any;
+
+  it("serves the names the file holds", async () => {
+    handEdit((doc) => { doc.portal = { portalName: "Edited" }; });
+
+    expect((await call("GET", "/api/onboarding")).body.portalName).toBe("Edited");
+  });
+
+  it("keeps the hand edit when it saves", async () => {
+    handEdit((doc) => { doc.logging.level = "debug"; });
+
+    const post = await call("POST", "/api/onboarding", { operatorName: "Operator" });
+
+    expect(post.status).toBe(200);
+    expect(onDisk().logging.level).toBe("debug");
+    expect(onDisk().portal.operatorName).toBe("Operator");
+  });
+
+  it("refuses to write over a file that does not load", async () => {
+    const text = "logging: [unclosed\n";
+    fs.writeFileSync(configPath, text);
+
+    const post = await call("POST", "/api/onboarding", { operatorName: "Operator" });
+
+    expect(post.status).toBe(409);
+    expect(post.body.code).toBe("CONFIG_CONFLICT");
+    expect(post.body.error).toContain("did not load");
+    expect(fs.readFileSync(configPath, "utf-8")).toBe(text);
+  });
+});
+
 describe("PUT /api/config with an edit landing before its response", () => {
   it("hands back the revision of what it wrote, so the next save is refused", async () => {
     const fresh = await loadPage();

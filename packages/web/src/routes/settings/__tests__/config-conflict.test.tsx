@@ -12,6 +12,7 @@ const apiMocks = vi.hoisted(() => ({
   getConfig: vi.fn(),
   updateConfig: vi.fn(),
   getOrg: vi.fn(),
+  completeOnboarding: vi.fn(),
 }))
 const ApiError = vi.hoisted(() => class ApiError extends Error {
   status: number
@@ -136,5 +137,17 @@ describe('a hand edit under an open page', () => {
 
     expect(await screen.findByText(/Failed to save: Invalid config/)).toBeTruthy()
     expect(screen.queryByText(NOTICE)).toBeNull()
+  })
+})
+
+describe('a Branding field the gateway refuses to write', () => {
+  it('says why, rather than looking saved', async () => {
+    apiMocks.completeOnboarding.mockRejectedValue(new ApiError(409, 'config.yaml did not load', 'CONFIG_CONFLICT', 'Fix config.yaml.'))
+    render(<MemoryRouter initialEntries={['/settings/branding']}><SettingsPage /></MemoryRouter>)
+
+    fireEvent.blur(await screen.findByPlaceholderText('Your Name'))
+
+    expect(await screen.findByText('config.yaml did not load')).toBeTruthy()
+    expect(screen.getByText('Fix config.yaml.')).toBeTruthy()
   })
 })

@@ -68,19 +68,20 @@ const UNLOADABLE_PREFIX = "unloadable-";
  * revision would let a page save the old values over the edit.
  *
  * `lastLoaded` stands in when there is no document to serve: no file yet, or one that
- * does not load.
+ * does not load. `loads` is false in the second case only, and a writer must not then
+ * write over the file.
  */
 export function readConfigSnapshot(
   lastLoaded: () => HundredfoldConfig,
   configPath: string = CONFIG_PATH,
-): { config: HundredfoldConfig; revision: string } {
+): { config: HundredfoldConfig; revision: string; loads: boolean } {
   const bytes = readConfigBytes(configPath);
-  if (!bytes) return { config: lastLoaded(), revision: "" };
+  if (!bytes) return { config: lastLoaded(), revision: "", loads: true };
   const revision = configRevisionOf(bytes);
   try {
-    return { config: parseConfig(bytes.toString("utf-8")), revision };
+    return { config: parseConfig(bytes.toString("utf-8")), revision, loads: true };
   } catch {
-    return { config: lastLoaded(), revision: `${UNLOADABLE_PREFIX}${revision}` };
+    return { config: lastLoaded(), revision: `${UNLOADABLE_PREFIX}${revision}`, loads: false };
   }
 }
 
@@ -101,19 +102,21 @@ export function isStaleConfigRevision(
   return sent !== current;
 }
 
+/** What the operator is told when config.yaml does not load, so saving would replace whatever it holds. */
+export const CONFIG_UNLOADABLE_BODY = {
+  error: "config.yaml did not load, so saving now could overwrite what is in the file",
+  code: "CONFIG_CONFLICT",
+  remedy: "Fix config.yaml if it is still invalid (the gateway log says why), reload the config, then reapply your edit and save again.",
+} as const;
+
 /** What the operator is told when their save would have overwritten a hand edit. */
+export const CONFIG_CONFLICT_BODY = {
+  error: "config.yaml changed on disk after this page loaded it — saving now would overwrite that change",
+  code: "CONFIG_CONFLICT",
+  remedy: "Reload the config to pick up the change on disk, then reapply your edit and save again.",
+} as const;
+
+/** The body of a refused PUT, going by the revision it sent. */
 export function configConflictBody(headers: Record<string, string | string[] | undefined>) {
-  const code = "CONFIG_CONFLICT";
-  if (String(headers[REQUEST_HEADER_KEY]).startsWith(UNLOADABLE_PREFIX)) {
-    return {
-      error: "config.yaml did not load when this page read it — saving now could overwrite what is in the file",
-      code,
-      remedy: "Fix config.yaml if it is still invalid (the gateway log says why), reload the config, then reapply your edit and save again.",
-    };
-  }
-  return {
-    error: "config.yaml changed on disk after this page loaded it — saving now would overwrite that change",
-    code,
-    remedy: "Reload the config to pick up the change on disk, then reapply your edit and save again.",
-  };
+  return String(headers[REQUEST_HEADER_KEY]).startsWith(UNLOADABLE_PREFIX) ? CONFIG_UNLOADABLE_BODY : CONFIG_CONFLICT_BODY;
 }
