@@ -182,6 +182,20 @@ describe("PUT /api/config top-level key allowlist", () => {
     expect(savedConfig()).not.toHaveProperty("plugins");
   });
 
+  it("drops only that block: the rest of the body is saved as it is without it", async () => {
+    // `plugins` below the top level, and a key that only looks like it, are somebody else's.
+    const rest = { portal: { portalName: "Plugins desk" }, budgets: { employees: { plugins: 25 } }, navigation: { sidebar: ["chat", "app:plugins"] } };
+    const start = fs.readFileSync(path.join(hundredfoldHome, "config.yaml"), "utf-8");
+
+    expect((await call("PUT", "/api/config", rest)).status).toBe(200);
+    const without = savedConfig();
+    fs.writeFileSync(path.join(hundredfoldHome, "config.yaml"), start);
+    expect((await call("PUT", "/api/config", { plugins: { enabled: ["inbox"] }, ...rest })).status).toBe(200);
+
+    expect(savedConfig()).toEqual(without);
+    expect(without).toMatchObject(rest);
+  });
+
   it("accepts and persists the budgets block", async () => {
     const response = await call("PUT", "/api/config", { budgets: { employees: { "a-lead": 25 } } });
 

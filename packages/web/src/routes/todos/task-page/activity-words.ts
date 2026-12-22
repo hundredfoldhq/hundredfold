@@ -2,7 +2,7 @@ import { memberActorWord, type Viewer } from "../util"
 
 /* Who or what made a Todo, and who an Activity line names, in plain words (plan call C64). Only what a Todo already
  * says is used: its `source`, the `sourceRef` it was made under and its `createdBy`. A name or a link goes only to a
- * reader who may see that thing: the operator may see a cron job, a plugin, a session, and a member the people on
+ * reader who may see that thing: the operator may see a cron job, an app, a session, and a member the people on
  * their boards; a board member sees what is theirs to see, and everything else is said more generally. */
 
 export interface CreationFacts {
@@ -18,6 +18,8 @@ export type Creation =
   | { kind: "member"; identity: string }
   | { kind: "employee"; employee: string | null; how: string; sessionId: string | null }
   | { kind: "plain"; text: string; sessionId?: string | null }
+  /** A custom app, by its id: the line reads the name it has now, or the id once it is gone. */
+  | { kind: "app"; appId: string }
 
 const CONNECTOR_NAMES: Readonly<Record<string, string>> = {
   telegram: "Telegram", whatsapp: "WhatsApp", slack: "Slack", discord: "Discord",
@@ -42,15 +44,22 @@ function employeeOf(createdBy: string | null | undefined): string | null {
   return createdBy
 }
 
+/** A Todo code made: an app, or a plugin while they loaded. Plugins' Todos outlive them, so they keep saying so. */
+function codeCreation(ref: string, viewer: Viewer): Creation | null {
+  const [, kind, id] = /^(app|plugin):([^:]+):/.exec(ref) ?? []
+  if (!id) return null
+  if (viewer !== "operator") return { kind: "plain", text: kind === "app" ? "Created by an app" : "Created by a plugin" }
+  return kind === "app" ? { kind: "app", appId: id } : { kind: "plain", text: `Created by the plugin ${id}` }
+}
+
 function connectorCreation({ sourceRef, createdBy }: CreationFacts, viewer: Viewer): Creation {
   const ref = sourceRef ?? ""
   if (isMember(createdBy) || ref.startsWith(MEMBER_PREFIX)) {
     return { kind: "member", identity: createdBy && isMember(createdBy) ? createdBy : `${MEMBER_PREFIX}${ref.slice(MEMBER_PREFIX.length).split(":")[0]}` }
   }
   if (ref.startsWith("calendar-series:")) return { kind: "plain", text: "Created by a repeating Todo" }
-  // Plugins no longer load; the Todos they made keep saying so.
-  const plugin = /^plugin:([^:]+):/.exec(ref)
-  if (plugin) return { kind: "plain", text: viewer === "operator" ? `Created by the plugin ${plugin[1]}` : "Created by a plugin" }
+  const byCode = codeCreation(ref, viewer)
+  if (byCode) return byCode
   const named = CONNECTOR_NAMES[ref.split(":")[0]!.toLowerCase()]
   return { kind: "plain", text: named ? `Created from ${named}` : "Created from an outside service" }
 }

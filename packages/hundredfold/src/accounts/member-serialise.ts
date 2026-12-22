@@ -369,9 +369,10 @@ function isSessionKey(key: string): boolean {
   return SESSION_DETAIL_KEYS.has(key) || SESSION_KEY.test(key);
 }
 
-/** A bare session id, or an internal identity a member never reads (a session, plugin, cron job or workflow). */
+/** A bare session id, or an internal identity a member never reads (a session, app, cron job or workflow, and a plugin in what
+ *  was stored while plugins ran). An app id has no space, so a note that opens "app: ..." is kept. */
 const SESSION_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const INTERNAL_IDENTITY = /^(session|plugin|cron|workflow):/;
+const INTERNAL_IDENTITY = /^(session|plugin|cron|workflow):|^app:\S/;
 
 function memberEventActor(event: WorkItemEvent, createdBy: string, viewer: Viewer): string | null {
   // A created event records the write's source (connector, human, cron...) as its actor: the creator is the Todo's `created_by`.
@@ -397,8 +398,8 @@ const DEPARTMENT_KEY = /^(department|movedTo)$|Department$/;
 
 /**
  * An event detail value with everything the reader may not be told taken out, at any depth, judged by value as well as
- * by key: a session key goes wherever it sits; a bare session id, or a session, plugin, cron or workflow identity, goes
- * whatever key carries it; a person reads as the actor rule says; a Todo id is kept only when that Todo is on a board the
+ * by key: a session key goes wherever it sits; a bare session id, or an internal identity (above), goes whatever key
+ * carries it; a person reads as the actor rule says; a Todo id is kept only when that Todo is on a board the
  * reader holds (the rule relations follow); a department under a department key only when it is one of the reader's
  * boards. An array loses such entries and an object such keys.
  */

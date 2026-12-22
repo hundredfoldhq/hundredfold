@@ -79,6 +79,16 @@ describe('plugin-spawned sessions in the chat sidebar', () => {
   })
 })
 
+describe('app-started sessions in the chat sidebar', () => {
+  const appSession = { id: 'prep', source: 'app', sourceRef: 'app:meal-prep:09f8059ad0ba' }
+
+  it('renders one in the list and in search results, in the direct lane when no employee runs it', () => {
+    expect(isVisibleSource(appSession)).toBe(true)
+    expect(shouldFloatPinned(appSession, new Set(['prep']))).toBe(true)
+    expect(isDirectSession(appSession, 'jimbo')).toBe(true)
+  })
+})
+
 describe('chat sidebar search row identity', () => {
   const opts = {
     portalSlug: 'jimbo',
