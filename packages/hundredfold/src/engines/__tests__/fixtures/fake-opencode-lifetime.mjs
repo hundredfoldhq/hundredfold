@@ -4,6 +4,7 @@
 // The parent covers a spawner that dies (on Windows a process keeps the dead parent's id). HUNDREDFOLD_TEST_OWNER_PID,
 // the vitest worker (vitest.setup.ts), covers the rest: a spawner that died before this line ran, and a shell between
 // the worker and this process that outlives the worker.
+// A scoped launch drops the variable from its environment, so the scoped tests' wrappers export it again.
 const parent = process.ppid;
 const owner = Number(process.env.HUNDREDFOLD_TEST_OWNER_PID) || 0;
 
