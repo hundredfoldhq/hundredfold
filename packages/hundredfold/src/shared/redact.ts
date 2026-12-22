@@ -415,10 +415,12 @@ const LINE_PAIR = /^([ \t]*)([\w.-]+)[ \t]*:[ \t]*/gm;
  * The same after grep's `path:line:` (or `path-line-`) prefix, after a bare `line:`, and after a path
  * with a space in it, none of which the rule above, anchored at the line start, can see past. Each is
  * read on its own: as one pattern, a path with a space would run over a bare line's name into its
- * value. Every count is bounded: unbounded, a run of `-123-` words backtracks the name at each start.
+ * value, and a plain name before a `#` would hide the secret one after it. Every count is bounded:
+ * unbounded, a run of `-123-` words backtracks the name at each start.
  */
 const GREP_PAIRS = [
-  /^(\S{1,200}?[:-]\d{1,9}[:-][ \t]*)([\w.-]{1,100})[ \t]*:[ \t]*/gm,
+  /^(\S{1,200}?[:-]\d{1,9}[:-][ \t]*)([\w.-]{1,100})[ \t]*:(?!#)[ \t]*/gm,
+  /^(\S{1,200}?[:-]\d{1,9}[:-][ \t]*)([\w.-]{1,100})[ \t]*:(?=#)/gm,
   /^(\d{1,9}[:-][ \t]*)([\w.-]{1,100})[ \t]*:[ \t]*/gm,
   /^(?=\S{0,200}[ \t])([^\n]{1,200}?[:-]\d{1,9}[:-][ \t]*)([\w.-]{1,100})[ \t]*:[ \t]*/gm,
 ];

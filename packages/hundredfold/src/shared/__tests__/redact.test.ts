@@ -467,6 +467,8 @@ describe("formats still stored in clear", () => {
       ["password: #fixture-leak", "password: [REDACTED]"],
       ['password: "abc # fixture-leak" # keep', "password: [REDACTED] # keep"],
       ["password: it's#fixture-leak # don't", "password: [REDACTED] # don't"],
+      ["a.yml:3:password:#fixture-leak", "a.yml:3:password:[REDACTED]"],
+      ["a.yml:3:keep:#-12-token: fixture-leak", "a.yml:3:keep:#-12-token: [REDACTED]"],
       ["a.yml:3:password: abc#fixture-leak # keep", "a.yml:3:password: [REDACTED] # keep"],
       ["token: fixture-leak # keep\nplain: a # b", "token: [REDACTED] # keep\nplain: a # b"],
       ["password: # set me", "password: # set me"],
