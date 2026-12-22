@@ -52,20 +52,12 @@ hundredfold setup
 hundredfold start
 ```
 
-Or install via Homebrew:
-
-```bash
-brew tap hundredfoldhq/hundredfold https://github.com/hundredfoldhq/hundredfold
-brew install hundredfold
-hundredfold setup && hundredfold start
-```
-
 Then open [http://localhost:7777](http://localhost:7777).
 
 ## Company building blocks
 
 - **Agents** are YAML roles with personas, departments, ranks, reporting lines, and engine defaults.
-- **Todos** preserve assignment, priority, status, sub-tasks, labels, comments, links, attachments, approvals, and reviewer-owned completion across sessions.
+- **Todos** preserve assignment, priority, status, sub-tasks, labels, comments, links, attachments, and reviewer-owned completion across sessions.
 - **Hundredfold MCP** gives capable engines typed tools for org, sessions, delegation, Todos, Notes, cron, connectors, attachments, and managed files.
 - **Chat** keeps the receipts. Delegations, callbacks, and Todo changes render as structured activity beside the conversation.
 - **Skills, Notes, Cron, and connectors** provide reusable playbooks, durable knowledge, scheduled work, and external communication.
