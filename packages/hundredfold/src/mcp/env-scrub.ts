@@ -29,8 +29,10 @@ import { isBuiltinMcpName } from "./builtin-name.js";
  * legitimately want a local URL, and it carries no secret).
  *
  * Belt-and-braces across engines: claude reads the wrapped spec from its
- * --mcp-config file; codex/grok already spawn MCP servers with a clean/filtered
- * env (so the wrap is redundant but harmless there); hermes filters too. Keeping
+ * --mcp-config file; grok already spawns MCP servers with a filtered env (so the
+ * wrap is redundant but harmless there); hermes filters too. codex spawns them with
+ * a clean env, and there the launcher is what gives a server its own configured env
+ * ({@link withLauncherEnvFile}), so codex depends on it. Keeping
  * ONE wrapped shape in the resolver means the guarantee holds no matter which
  * engine consumes the set, and future third-party attach paths inherit it free.
  */

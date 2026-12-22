@@ -89,7 +89,7 @@ describe("isGatewayCommandLine", () => {
   ])("accepts %s", (command) => expect(isGatewayCommandLine(command)).toBe(true));
 
   it.each([
-    "python3 -m http.server 7777",
+    "python3 -m http.server 8000",
     "node /home/u/hundredfold/server.js",
     "npm run start",
     "node /x/bin/hundredfold.js status",

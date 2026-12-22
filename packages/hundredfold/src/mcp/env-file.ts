@@ -5,6 +5,9 @@ import type { McpServerStdioConfig, ResolvedMcpConfig } from "../shared/types.js
 import { isBuiltinMcpName } from "./builtin-name.js";
 import { withLauncherEnvFile } from "./env-scrub.js";
 
+/** The start of a turn's directory name under `tmp/mcp/<session>`; the boot sweep (mcp/resolver.ts) removes what a killed gateway left. */
+export const MCP_ENV_DIR_PREFIX = "env-";
+
 /**
  * A server's env for an engine whose only other way to set it is argv, which anyone on the machine can read: each
  * server's env goes to a 0600 file, and the launcher already wrapping the server reads it (mcp/scrub-entry.ts). The
@@ -22,7 +25,7 @@ export function stageMcpEnvFiles(
   const sessionDir = path.join(HUNDREDFOLD_HOME, "tmp", "mcp", sessionId.replace(/[^A-Za-z0-9_.-]/g, "_"));
   fs.mkdirSync(sessionDir, { recursive: true, mode: 0o700 });
   // A directory per turn: one that ends late must not take the next one's files with it.
-  const dir = fs.mkdtempSync(path.join(sessionDir, "env-"));
+  const dir = fs.mkdtempSync(path.join(sessionDir, MCP_ENV_DIR_PREFIX));
   const servers = { ...resolvedMcp!.mcpServers };
   needing.forEach(([name, spec], index) => {
     // A key written with no value in config.yaml sets nothing, and the rest are strings to a process.

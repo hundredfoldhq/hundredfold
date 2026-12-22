@@ -6,6 +6,7 @@ import { sessionFallbackChain } from "../shared/fallback-chain.js";
 import { linkModelWritten } from "../shared/fallback-chain-links.js";
 import { isLinkExhausted, linkHealthKey } from "../shared/fallback-chain-health.js";
 import type { AccountPick, FallbackChainSource, ResolvedFallbackLink } from "../shared/fallback-chain-wire.js";
+import { logger } from "../shared/logger.js";
 import type { EngineName } from "../shared/models.js";
 import type { Employee, HundredfoldConfig, ModelRegistry, Session } from "../shared/types.js";
 import type { SessionReroute } from "./engine-override-window.js";
@@ -114,7 +115,9 @@ function startModel(args: RerouteArgs, own: ResolvedFallbackLink, link: Resolved
   // A new session is refused a model its engine does not list, so a map naming one is passed over.
   const mapped = accountSwapPin(fallbackModelMapOf(args.config, originalAccountOf(args, own)), link.model);
   const listed = args.registry[link.engine]?.models ?? [];
-  return listed.length === 0 || listed.some((model) => model.id === mapped) ? mapped : link.model;
+  if (mapped === link.model || listed.length === 0 || listed.some((model) => model.id === mapped)) return mapped;
+  logger.warn(`fallbackModelMap turns ${link.model} into ${mapped}, which ${link.engine} does not list; the new session starts on ${link.model}`);
+  return link.model;
 }
 
 export function rerouteAtCreation(args: RerouteArgs): RerouteChoice | undefined {

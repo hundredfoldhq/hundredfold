@@ -12,6 +12,7 @@ import { rerouteAtCreation } from "../fallback-reroute.js";
 import { reroutedSessionMeta } from "../engine-override-window.js";
 import { availabilityRegistry } from "../availability-registry.js";
 import { claudeProfileFromDir } from "../../shared/claude-profile.js";
+import { logger } from "../../shared/logger.js";
 import type { Employee, HundredfoldConfig } from "../../shared/types.js";
 
 const NOW = new Date("2026-10-19T10:00:00.000Z");
@@ -76,11 +77,14 @@ describe("rerouteAtCreation", () => {
 
     expect(onWork({})).toMatchObject({ engine: "claude", model: "fable", reroute: { model: "fable" } });
     expect(onWork({ fallbackModelMap: { fable: "sonnet" } })).toMatchObject({ engine: "claude", model: "sonnet", reroute: { model: "fable" } });
-    // A mapped model the engine does not list would refuse the session, so the agent's own is kept.
+    // A mapped model the engine does not list would refuse the session, so the agent's own is kept, and the log says so.
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
     const registry = { claude: { available: true, models: [{ id: "fable" }, { id: "sonnet" }] } };
     expect(rerouteAtCreation(args({
       config: config({ fallback: ["claude:work"], fallbackModelMap: { fable: "no-such-model" } }), model: "fable", health: { claude: spent() }, registry,
     }))).toMatchObject({ model: "fable" });
+    expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("no-such-model"));
+    warn.mockRestore();
   });
 
   it("starts a new session past a spent subscription provider", () => {

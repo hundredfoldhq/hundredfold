@@ -71,10 +71,10 @@ export function codexCliFlags(flags: string[] | undefined): string[] {
  *     must never ride argv.
  *
  * GRS-021c hygiene: the per-session capability is not on that allowlist. When a
- * bound capability is present, CodexEngine writes the full builtin-hundredfold server
- * stanza to a 0600 Codex profile file and passes only `--profile <name>` on argv.
- * Third-party servers stay on the URL-only base list — identity, capability,
- * and the token path are builtin-hundredfold privileges, not a general grant.
+ * bound capability is present, the full builtin-hundredfold server stanza goes in the
+ * 0600 config.toml of a per-session CODEX_HOME (`prepareCodexSessionHome`), off argv.
+ * A third-party server's argv carries the URL only — identity, capability, and
+ * the token path are builtin-hundredfold privileges, not a general grant.
  */
 const CODEX_ARGV_SAFE_ENV_KEYS: ReadonlySet<string> = new Set(["HUNDREDFOLD_GATEWAY_URL"]);
 const CODEX_ARGV_HUNDREDFOLD_SAFE_ENV_KEYS: ReadonlySet<string> = new Set([
@@ -878,7 +878,8 @@ export class CodexEngine implements InterruptibleEngine {
           logger.warn(
             `Codex resume failed: no rollout found for thread ${missingThreadId}; starting a fresh thread for Hundredfold session ${sessionId}`,
           );
-          this.run({ ...opts, resumeSessionId: undefined }).then(resolve, reject);
+          // Not run(): this turn's MCP env files are staged already, and staging the servers again breaks their launch.
+          this.runTurn({ ...opts, resumeSessionId: undefined }).then(resolve, reject);
           return;
         }
         logger.error(errMsg);
