@@ -251,10 +251,10 @@ async function startAfresh(run: TurnRun, why: "gone" | "other-account", reported
   const sessionId = run.input.session.id;
   // Say so in the chat: the engine now holds a rebuilt copy of the session, not the
   // conversation it had, and the operator should not have to infer that from the
-  // answers. The messages above stay as they are. Not when the engine never said
-  // anything here: its first turn was ended as it began, so there was nothing to
-  // lose, and the messages it never answered are in the prompt below.
-  if (engineHasSpoken(sessionId)) {
+  // answers. The messages above stay as they are. Not when the engine has no such
+  // conversation and never said anything here: its first turn was ended as it began,
+  // so there was nothing to lose, and the messages it never answered are in the prompt below.
+  if (why === "other-account" || engineHasSpoken(sessionId)) {
     await run.surface.notice(lostConversationNotice(run.plan.engineName, why, reported), { kind: LOST_CONVERSATION_NOTICE_KIND }).catch((err: unknown) => {
       logger.warn(`Session ${sessionId}: could not post the lost-conversation notice: ${err instanceof Error ? err.message : String(err)}`);
     });
