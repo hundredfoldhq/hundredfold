@@ -351,3 +351,198 @@ describe("PUT /api/config with an edit landing before its response", () => {
     expect((yaml.load(fs.readFileSync(configPath, "utf-8")) as any).logging.level).toBe("debug");
   });
 });
+
+/* A secret reaches the page as "***", so the gateway has to work out which stored one each
+ * sentinel stands for. Guessing wrong hands one bot's token to another, so these assert on
+ * the file: the right token, or a refusal that left every byte alone. */
+describe("PUT /api/config and connector secrets", () => {
+  const alpha = { id: "alpha", type: "discord", botToken: "token-alpha" };
+  const beta = { id: "beta", type: "discord", botToken: "token-beta" };
+
+  function onDisk(...instances: unknown[]) {
+    fs.writeFileSync(configPath, yaml.dump({ ...baseConfig(), connectors: { instances } }));
+  }
+  const save = (connectors: unknown) => call("PUT", "/api/config", { connectors });
+  const written = () => (yaml.load(fs.readFileSync(configPath, "utf-8")) as any).connectors;
+  /** What the page holds for a stored instance. */
+  const held = (instance: typeof alpha, id = instance.id) => ({ ...instance, id, botToken: "***" });
+
+  async function expectRefused(connectors: unknown, code: string, instanceId: string) {
+    const before = fs.readFileSync(configPath, "utf-8");
+    const put = await save(connectors);
+    expect(put.status).toBe(400);
+    expect(put.body).toMatchObject({ code, instanceId });
+    expect(put.body.error).toContain(instanceId);
+    expect(fs.readFileSync(configPath, "utf-8")).toBe(before);
+  }
+
+  it("keeps the token across a rename that says which instance it was", async () => {
+    onDisk(alpha, beta);
+
+    expect((await save({ instances: [held(alpha), { ...held(beta, "gamma"), storedId: "beta" }] })).status).toBe(200);
+    expect(written().instances).toEqual([alpha, { ...beta, id: "gamma" }]);
+  });
+
+  it("keeps the token across a plain rename that does not say, when only one pairing is possible", async () => {
+    onDisk(alpha, beta);
+
+    expect((await save({ instances: [held(alpha), held(beta, "gamma")] })).status).toBe(200);
+    expect(written().instances).toEqual([alpha, { ...beta, id: "gamma" }]);
+  });
+
+  it("refuses to guess when one instance is removed and another renamed", async () => {
+    onDisk(alpha, beta);
+
+    await expectRefused({ instances: [held(beta, "gamma")] }, "CONFIG_SECRET_UNPAIRED", "gamma");
+  });
+
+  it("gives each instance its own token when one takes a removed one's name", async () => {
+    onDisk(alpha, beta);
+
+    expect((await save({ instances: [{ ...held(beta, "alpha"), storedId: "beta" }] })).status).toBe(200);
+    expect(written().instances).toEqual([{ ...beta, id: "alpha" }]);
+  });
+
+  it("gives a new instance nothing of the removed one whose name it reuses", async () => {
+    onDisk(alpha);
+
+    expect((await save({ instances: [{ id: "alpha", type: "discord", storedId: null }] })).status).toBe(200);
+    expect(written().instances).toEqual([{ id: "alpha", type: "discord" }]);
+  });
+
+  it.each([
+    ["the only unclaimed instance is of another type", [{ ...held(alpha, "gamma"), type: "telegram" }]],
+    ["the id the page held it under is gone", [{ ...held(alpha, "gamma"), storedId: "elsewhere" }]],
+    ["it holds a secret the only candidate never had", [{ ...held(alpha, "gamma"), appToken: "***" }]],
+  ])("refuses when %s", async (_why, instances) => {
+    onDisk(alpha);
+
+    await expectRefused({ instances }, "CONFIG_SECRET_UNPAIRED", "gamma");
+  });
+
+  it("refuses two instances with one id, which would merge them", async () => {
+    onDisk(alpha, beta);
+
+    await expectRefused({ instances: [{ ...held(alpha, "beta"), storedId: "alpha" }, { ...held(beta), storedId: "beta" }] }, "CONFIG_DUPLICATE_ID", "beta");
+  });
+
+  it("round-trips an entry with no id while it is unchanged, and refuses it once it is not", async () => {
+    onDisk({ type: "discord", botToken: "token-anon" }, { type: "slack", botToken: "token-other" });
+
+    expect((await save({ instances: [{ type: "discord", botToken: "***" }, { type: "slack", botToken: "***" }] })).status).toBe(200);
+    expect(written().instances.map((i: any) => i.botToken)).toEqual(["token-anon", "token-other"]);
+    const put = await save({ instances: [{ type: "discord", botToken: "***", guildId: "g" }] });
+    expect(put.status).toBe(400);
+    expect(fs.readFileSync(configPath, "utf-8")).not.toContain("***");
+  });
+
+  it("never writes the sentinel into a section the file does not have", async () => {
+    onDisk(alpha);
+
+    expect((await save({ telegram: { botToken: "***", allowFrom: [1] } })).status).toBe(200);
+    expect(written().telegram).toEqual({ allowFrom: [1] });
+  });
+
+  it("removes the last instance and cleared values, and keeps what the body leaves out", async () => {
+    fs.writeFileSync(configPath, yaml.dump({
+      ...baseConfig(),
+      connectors: { discord: { botToken: "token-top", guildId: "g", channelId: "c" }, instances: [alpha] },
+    }));
+
+    expect((await save({ discord: { guildId: null }, instances: [] })).status).toBe(200);
+    expect(written()).toEqual({ discord: { botToken: "token-top", channelId: "c" }, instances: [] });
+  });
+
+  /* A file can already hold two instances under one id: an older Add Instance numbered by
+   * count, and a hand edit can do anything. Those must neither block every save nor move a
+   * secret from one of the two to the other. */
+  describe("when the file already holds two instances with one id", () => {
+    const twin = { id: "twin", type: "discord", botToken: "token-twin" };
+    const served = { ...twin, botToken: "***", storedId: "twin" };
+
+    it("saves what has nothing to do with them, and their removal, rename and edits, while they are alike", async () => {
+      onDisk(twin, twin);
+      expect((await save({ slack: { allowFrom: ["U1"] }, instances: [served, served] })).status).toBe(200);
+      expect(written().instances).toEqual([twin, twin]);
+
+      expect((await save({ instances: [served] })).status).toBe(200);
+      expect(written().instances).toEqual([twin]);
+
+      onDisk(twin, twin);
+      expect((await save({ instances: [served, { ...served, id: "other", guildId: "g" }] })).status).toBe(200);
+      expect(written().instances).toEqual([twin, { ...twin, id: "other", guildId: "g" }]);
+    });
+
+    it("never hands the removed one's token or agent to the one that stays", async () => {
+      const full = { ...twin, employee: "e1" };
+      const bare = { id: "twin", type: "discord" };
+      onDisk(full, bare);
+
+      expect((await save({ instances: [{ ...bare, storedId: "twin" }] })).status).toBe(200);
+      expect(written().instances).toEqual([bare]);
+
+      // The other way round looks the same as editing the bare one to match, so it is not guessed at.
+      onDisk(full, bare);
+      await expectRefused({ instances: [{ ...full, botToken: "***", storedId: "twin" }] }, "CONFIG_SECRET_UNPAIRED", "twin");
+    });
+
+    it("keeps each its own secret through an unrelated save, and refuses to guess once one is gone", async () => {
+      const second = { ...twin, botToken: "token-second" };
+      onDisk(twin, second);
+
+      expect((await save({ instances: [served, served] })).status).toBe(200);
+      expect(written().instances).toEqual([twin, second]);
+      await expectRefused({ instances: [served] }, "CONFIG_SECRET_UNPAIRED", "twin");
+      // The way out the refusal gives.
+      expect(fs.readFileSync(configPath, "utf-8")).toContain("token-second");
+      expect((await save({ instances: [] })).status).toBe(200);
+      expect(written().instances).toEqual([]);
+    });
+
+    it("still refuses a save that adds another one", async () => {
+      onDisk(twin, twin, beta);
+
+      await expectRefused({ instances: [served, served, { ...held(beta, "twin"), storedId: "beta" }] }, "CONFIG_DUPLICATE_ID", "twin");
+      await expectRefused({ instances: [served, { ...held(beta, "twin"), storedId: "beta" }] }, "CONFIG_DUPLICATE_ID", "twin");
+    });
+  });
+
+  it("does not let an instance stored without an id claim the one whose id it is given", async () => {
+    onDisk({ type: "discord", botToken: "token-anon" }, alpha);
+
+    // The page removes alpha and names the other one after it: it was stored under no id.
+    await expectRefused({ instances: [{ id: "alpha", type: "discord", botToken: "***", storedId: null }] }, "CONFIG_SECRET_UNPAIRED", "alpha");
+  });
+
+  describe.each([
+    ["share an id", { id: "twin" }, { storedId: "twin" }],
+    ["have no id", {}, { storedId: null }],
+  ])("editing one of two entries that %s", (_how, identity, claim) => {
+    const one = { ...identity, type: "discord", botToken: "token-one", employee: "a" };
+    const two = { ...identity, type: "discord", botToken: "token-two", employee: "b" };
+    const card = (entry: typeof one, employee = entry.employee) => ({ ...entry, ...claim, botToken: "***", employee });
+
+    it.each([
+      ["looks like the other", [card(one, "b"), card(two)]],
+      ["looks like the other, which is removed", [card(one, "b")]],
+      ["and the other swap what tells them apart", [card(one, "b"), card(two, "a")]],
+    ])("so that it %s never moves a token", async (_edit, instances) => {
+      onDisk(one, two);
+      const before = fs.readFileSync(configPath, "utf-8");
+
+      const put = await save({ instances });
+
+      expect(put.status).toBe(400);
+      expect(put.body.code).toBe("CONFIG_SECRET_UNPAIRED");
+      expect(fs.readFileSync(configPath, "utf-8")).toBe(before);
+    });
+
+    it("leaves each its own token while neither is touched, even when nothing but the token differs", async () => {
+      const same = { ...two, employee: "a" };
+      onDisk(one, same);
+
+      expect((await save({ instances: [card(one), card(same)] })).status).toBe(200);
+      expect(written().instances).toEqual([one, same]);
+    });
+  });
+});
