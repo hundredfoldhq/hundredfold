@@ -24,12 +24,13 @@ const SHOTS = [
   { name: 'todos-board', url: '/todos', ready: 'Get the quarter', sizes: ['phone'], prepare: (page) => page.getByTestId('board-column-executing').evaluate((column) => column.scrollIntoView({ inline: 'center' })) },
   { name: 'needs-you', url: '/todos?view=needs', ready: 'Which subject line', storage: noList },
   { name: 'decision', url: `/?session=${chats.skip}`, ready: 'How late can a member', storage: { ...panes([[chats.skip]]), ...closed(chats.skip) } },
+  { name: 'decision', url: `/?session=${chats.skip}`, ready: 'How late can a member', sizes: ['phone'] },
   { name: 'calendar-week', url: '/calendar', ready: 'Write the founder', sizes: ['desktop', 'phone'], storage: noList },
   { name: 'calendar-at-risk', url: '/calendar', ready: 'Write the founder', storage: noList, part: ['[data-slot="popover-content"]', '[data-testid="quick-fixes"]'], prepare: async (page) => {
     await page.getByText('Finish the food grant').last().click()
     await page.getByTestId('quick-fixes').waitFor()
   } },
-  { name: 'engines', url: '/limits', ready: 'Codex', storage: noList },
+  { name: 'engines', url: '/limits', ready: 'Codex', sizes: ['desktop', 'phone'], storage: noList },
   { name: 'fallback', url: `/?session=${chats.photos}`, ready: 'It is good to ship', storage: { ...panes([[chats.photos]]), ...open(chats.photos) } },
   { name: 'organization', url: '/org', ready: 'Forge', storage: noList, prepare: async (page) => {
     // Closer than the map opens, with its own button, until the names can be read; then moved to the company's departments.

@@ -8,7 +8,7 @@ export type Link = readonly [text: string, page: string]
 
 export const painting = (floor: string, size: 1440 | 2160 | 'phone') => art[`../../art/${floor}-${size}.webp`]
 /** Size of each phone strip, so the page holds its place while they load. */
-export const strips: Record<string, readonly [w: number, h: number]> = { board: [720, 368], decide: [720, 388], team: [720, 392], calendar: [720, 384], engines: [720, 410], workspace: [720, 378], reach: [720, 376], lobby: [720, 390], ground: [720, 528] }
+export const strips: Record<string, readonly [w: number, h: number]> = { board: [720, 468], decide: [720, 478], team: [720, 494], calendar: [720, 408], engines: [720, 482], workspace: [720, 452], reach: [720, 376], lobby: [720, 526], ground: [720, 412] }
 export const picture = (name: string) => art[`../../art/${name}.webp`]
 export const room = (name: string) => art[`../../art/${name}.webp`]
 export const screenshot = (file: string) => shots[`../../../assets/screenshots/${file}`]
@@ -79,7 +79,8 @@ export const loops: Record<string, readonly { name: string; box: Box }[]> = {
 }
 
 /** Which part of a screenshot fills its window, as fractions of the picture: left edge, top edge, width. */
-export type Crop = readonly [x: number, y: number, w: number]
+/** Shares of the picture: left, top, width; and the shape to show it in, width over height, where the page doesn't set one. */
+export type Crop = readonly [x: number, y: number, w: number, shape?: number]
 
 export interface Floor {
   id: string
@@ -88,7 +89,8 @@ export interface Floor {
   title: string
   body: string
   links: readonly Link[]
-  shot: { file: string; alt: string; box: Box; crop: Crop; phone: Crop }
+  /** `crop` is the part shown beside the painting, `tablet` below that width, and `phone` on a phone, from a phone's own picture where there is one. */
+  shot: { file: string; alt: string; box: Box; crop: Crop; tablet: Crop; phone: Crop; phoneFile?: string }
 }
 
 export const COMMAND =
@@ -101,7 +103,7 @@ export const board: Floor = {
   title: 'Every job is on the board.',
   body: 'Work lives in Todos, not in a chat you have to keep open. Each one has an owner, a status, a discussion and a history. Agents take work from the board, hand parts to each other, and move it to In review when it’s ready for you.',
   links: [['Todos', '/todos'], ['Delegation', '/delegation']],
-  shot: { file: 'todos-board-light.webp', alt: 'The Todo board, with cards in To do, Blocked, In progress, In review and Closed columns.', box: [88, 334, 830, 488], crop: [0, 0, 1], phone: [0.055, 0.2, 0.55] },
+  shot: { file: 'todos-board-light.webp', alt: 'The Todo board, with cards in To do, Blocked, In progress, In review and Closed columns.', box: [88, 334, 830, 488], crop: [0, 0, 1], tablet: [0.055, 0.2, 0.55, 1.333], phone: [0.243, 0.2, 0.355, 1.1] },
 }
 
 export const decide: Floor = {
@@ -111,7 +113,7 @@ export const decide: Floor = {
   title: 'They ask when it’s your call.',
   body: 'An agent that needs a decision gives you the options, and can mark the one it recommends. Answer in the chat, on the Todo or by voice. Questions waiting for you sit in one list, called Attention.',
   links: [['What needs you', '/needs-you']],
-  shot: { file: 'decision-light.webp', alt: 'An agent called Forge asks how late a member can skip next week’s box. It gives three options and recommends the first.', box: [430, 326, 936, 500], crop: [0.232, 0.135, 0.755], phone: [0.255, 0.41, 0.45] },
+  shot: { file: 'decision-light.webp', alt: 'An agent called Forge asks how late a member can skip next week’s box. It gives three options and recommends the first.', box: [430, 326, 936, 500], crop: [0.232, 0.135, 0.755], tablet: [0.252, 0.41, 0.695, 2.5], phoneFile: 'decision-phone-light.webp', phone: [0, 0.2265, 1, 0.85] },
 }
 
 export const team: Floor = {
@@ -121,7 +123,7 @@ export const team: Floor = {
   title: 'Every agent has a name, a job and a manager.',
   body: 'Group agents into departments, and give each one its own instructions and its own engine. Managers delegate, and results come back to whoever asked.',
   links: [['Agents', '/agents'], ['Departments', '/departments']],
-  shot: { file: 'organization-light.webp', alt: 'The org map: an assistant called Atlas at the top, with the agents of four departments below.', box: [214, 377, 1010, 328], crop: [0.0597, 0.287, 0.926], phone: [0.622, 0.28, 0.373] },
+  shot: { file: 'organization-light.webp', alt: 'The org map: an assistant called Atlas at the top, with the agents of four departments below.', box: [214, 377, 1010, 328], crop: [0.0597, 0.287, 0.926], tablet: [0.622, 0.28, 0.373, 1.22], phone: [0.63, 0.273, 0.36, 1.18] },
 }
 
 export const calendar: Floor = {
@@ -131,7 +133,7 @@ export const calendar: Floor = {
   title: 'Your week, planned around your life.',
   body: 'The calendar fits Todos around your meetings, your lunch and your days off. It warns you when a deadline is at risk, and plans again when something moves. You can connect Google Calendar too.',
   links: [['Plan your week', '/calendar-planning'], ['Google Calendar', '/calendar-google']],
-  shot: { file: 'calendar-week-light.webp', alt: 'A week in the calendar, with Todos planned around packing day, lunch and the school run, and one deadline marked at risk.', box: [130, 330, 768, 480], crop: [0, 0, 1], phone: [0.04, 0.03, 0.42] },
+  shot: { file: 'calendar-week-light.webp', alt: 'A week in the calendar, with Todos planned around packing day, lunch and the school run, and one deadline marked at risk.', box: [130, 330, 768, 480], crop: [0, 0, 1], tablet: [0.04, 0.045, 0.405, 1.2], phone: [0.04, 0.045, 0.309, 0.82] },
 }
 
 export const engines: Floor = {
@@ -141,7 +143,7 @@ export const engines: Floor = {
   title: 'Eight engines, side by side.',
   body: 'Hundredfold adds no AI of its own. It runs the real tools, on your own accounts. When one reaches its usage limit, a fallback chain moves the work to the next engine or account on your list.',
   links: [['Engines', '/engines'], ['Fallback chains', '/fallback-chains']],
-  shot: { file: 'engines-light.webp', alt: 'The Engines page, showing how much of each usage limit is left for two Claude accounts and one Codex account.', box: [588, 88, 744, 464], crop: [0.13, 0.085, 0.775], phone: [0.135, 0.11, 0.53] },
+  shot: { file: 'engines-light.webp', alt: 'The Engines page, showing how much of each usage limit is left for two Claude accounts and one Codex account.', box: [588, 88, 744, 464], crop: [0.13, 0.085, 0.775], tablet: [0.135, 0.11, 0.508, 1.52], phoneFile: 'engines-phone-light.webp', phone: [0, 0.172, 1, 0.697] },
 }
 
 /** One plaque under each painted machine: centre x, and the engine's name. */
@@ -156,7 +158,7 @@ export const workspace: Floor = {
   title: 'Chats, Todos and terminals in one window.',
   body: 'Split the screen however you like. Open a real terminal next to the chat. On a computer you can also type straight into the engine’s own terminal view, which most engines have.',
   links: [['The workspace', '/workspace'], ['Terminals', '/terminals']],
-  shot: { file: 'terminal-light.webp', alt: 'The workspace split three ways: a chat on the left, a terminal with passing tests at the top right, and a Todo below it.', box: [510, 346, 842, 500], crop: [0, 0, 1], phone: [0.515, 0.0, 0.485] },
+  shot: { file: 'terminal-light.webp', alt: 'The workspace split three ways: a chat on the left, a terminal with passing tests at the top right, and a Todo below it.', box: [510, 346, 842, 500], crop: [0, 0, 1], tablet: [0.515, 0, 0.485, 1.08], phone: [0.515, 0, 0.485, 1.08] },
 }
 
 export const phones: readonly { file: string; alt: string; box: Box }[] = [
@@ -166,10 +168,10 @@ export const phones: readonly { file: string; alt: string; box: Box }[] = [
 ]
 
 export const night: readonly { room: string; size: readonly [w: number, h: number]; x: number; title: string; body: string; link: Link }[] = [
-  { room: 'night-1', size: [720, 614], x: 70, title: 'Cron jobs', body: 'Run an agent on a schedule, and keep the history of every run.', link: ['Set a schedule', '/cron'] },
-  { room: 'night-2', size: [720, 650], x: 401, title: 'Heartbeats', body: 'Let a chat wake itself up to check on something that takes a while.', link: ['How heartbeats work', '/heartbeats'] },
-  { room: 'night-3', size: [720, 650], x: 729, title: 'Board hooks', body: 'When a Todo changes, start an agent, run a command or send a message.', link: ['Set up a hook', '/board-hooks'] },
-  { room: 'night-4', size: [720, 620], x: 1057, title: 'Auto-Dispatch', body: 'Start work that’s ready when you have usage to spare. Each hourly check uses a little of it.', link: ['How it decides', '/auto-dispatch'] },
+  { room: 'night-1', size: [720, 654], x: 70, title: 'Cron jobs', body: 'Run an agent on a schedule, and keep the history of every run.', link: ['Set a schedule', '/cron'] },
+  { room: 'night-2', size: [720, 654], x: 401, title: 'Heartbeats', body: 'Let a chat wake itself up to check on something that takes a while.', link: ['How heartbeats work', '/heartbeats'] },
+  { room: 'night-3', size: [720, 654], x: 729, title: 'Board hooks', body: 'When a Todo changes, start an agent, run a command or send a message.', link: ['Set up a hook', '/board-hooks'] },
+  { room: 'night-4', size: [720, 654], x: 1057, title: 'Auto-Dispatch', body: 'Start work that’s ready when you have usage to spare. Each hourly check uses a little of it.', link: ['How it decides', '/auto-dispatch'] },
 ]
 
 export const directory: readonly { title: string; links: readonly Link[] }[] = [

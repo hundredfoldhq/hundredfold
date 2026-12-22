@@ -158,6 +158,8 @@
   .floor > * { order: 3; }
   .painting { order: 0; width: auto; margin: 0 calc(-1 * max(20px, 50vw - 320px)) 6px; }
   .painting img { height: auto; }
+  /* The strip ends in the building's own wall, not in a cut edge. */
+  .painting { -webkit-mask-image: linear-gradient(transparent, #000 9%, #000 88%, transparent); mask-image: linear-gradient(transparent, #000 9%, #000 88%, transparent); }
   .wall { order: 1; display: flex; flex-direction: column; gap: 14px; }
   .city h1 { font-size: clamp(42px, 13cqw, 72px); line-height: 0.98; }
   .city h2 { font-size: clamp(30px, 8.6cqw, 44px); line-height: 1.06; }
@@ -201,25 +203,28 @@
 
   /* Each half of the clip gets the full width: first what you say, then what changes. */
   .clip.split { display: grid; gap: 14px; height: auto; }
-  .clip-narrow .clip-part { aspect-ratio: 1010 / 1290; height: auto; border-radius: 14px; background: #fff; }
-  .clip-narrow video { position: absolute; width: 221.8%; max-width: none; height: auto; }
-  .clip-chat video { left: -11.5%; top: 0; }
-  .clip-app video { left: -117.5%; top: 0; }
+  .clip-narrow .clip-part { height: auto; border-radius: 14px; background: #fff; }
+  .clip-narrow video { position: absolute; max-width: none; height: auto; }
+  .clip-narrow .clip-chat { aspect-ratio: 480 / 686; }
+  .clip-chat video { width: calc(100% * 1120 / 480); left: calc(-100% * 59 / 480); top: calc(-100% * 7 / 686); }
+  .clip-narrow .clip-app { aspect-ratio: 522 / 516; }
+  .clip-app video { width: calc(100% * 1120 / 522); left: calc(-100% * 589 / 522); top: calc(-100% * 9 / 516); }
+  /* Under the pictures, where it covers nothing. */
+  .clip-narrow .clip-toggle { position: static; justify-self: start; min-height: 40px; padding: 4px 18px; font-size: 16px; opacity: 1; }
 
-  .floor > .window { position: relative; aspect-ratio: 4 / 3; border-radius: 14px; background: #fdf7e8; }
+  .floor > .window { position: relative; aspect-ratio: var(--ts); border-radius: 14px; background: #fdf7e8; }
   .floor > .window .glass { position: absolute; inset: 0; width: auto; height: auto; border-radius: inherit; }
-  .floor > .window .glass > img { width: calc(100% / var(--pw)); transform: translate(calc(var(--px) * -100%), calc(var(--py) * -100%)); }
-  .floor-team > .window { aspect-ratio: 1.22; }
+  .floor > .window .glass > img { width: calc(100% / var(--tw)); transform: translate(calc(var(--tx) * -100%), calc(var(--ty) * -100%)); }
   .plaques { order: 1; display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; font-size: 15px; font-weight: 600; text-align: center; }
   .plaques li { padding: 7px 2px; border-radius: 8px; background: var(--ink); }
   .phones { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
   .phones .window { border-radius: 10px; }
   .phones .glass { height: auto; border-radius: inherit; }
   .floor-reach .painting img { object-position: 50% 0; }
-  .floor-night { padding-top: 44px; }
+  .floor-night { padding-top: 12px; }
   .floor-night .painting { display: none; }
   .duty { gap: 6px; }
-  .room { margin-bottom: 8px; overflow: hidden; border-radius: 14px; }
+  .room { margin-bottom: 8px; overflow: hidden; border-radius: 8.6% / 9.5%; }
   .room img { display: block; width: 100%; height: auto; }
   .directory { background: var(--ink); border: 4px solid #c98a3e; border-radius: 16px; padding: 22px 20px; }
   .directory-groups { display: grid; grid-template-columns: 1fr 1fr; gap: 26px 16px; margin-top: 20px; }
@@ -229,16 +234,24 @@
   .lit { display: grid; gap: 12px; padding: 24px 20px; border-radius: 16px; background: #fdf7e8; }
   .floor-ground .painting { order: 4; margin-bottom: 0; }
   footer.at { order: 5; display: grid; gap: 14px; font-size: 16px; color: var(--cream-soft); }
+  footer.at p:not(.links) a { text-decoration: underline; text-underline-offset: 0.2em; }
+}
+@media (max-width: 599px) {
+  .floor > .window { aspect-ratio: var(--ps); }
+  .floor > .window .glass > img { width: calc(100% / var(--pw)); transform: translate(calc(var(--px) * -100%), calc(var(--py) * -100%)); }
 }
 @media (max-width: 420px) {
-  .plaques { font-size: 14px; }
+  .plaques { grid-template-columns: repeat(4, auto); gap: 6px; font-size: 14px; white-space: nowrap; }
   .sky-nav nav a:first-child { display: none; }
 }
 
 @media (min-width: 600px) and (max-width: 1099px) {
   .floor-night { display: grid; grid-template-columns: 1fr 1fr; gap: 32px 24px; }
   .floor-night .centred { grid-column: 1 / -1; }
-  .painting img { max-height: 46vw; object-fit: cover; }
-  .clip.split { grid-template-columns: 1fr 1fr; }
+  .painting img { max-height: 56vw; object-fit: cover; }
+  .painting .phone-loop { object-fit: cover; }
+  .clip.split { grid-template-columns: 480fr 522fr; }
+  .clip-narrow .clip-app { aspect-ratio: 522 / 686; }
+  .clip-app video { top: calc(-100% * 7 / 686); }
   .directory-groups { grid-template-columns: repeat(4, 1fr); }
 }
