@@ -620,7 +620,7 @@ function findPidOnPort(port: number): number | null {
 function pidLooksLikeGateway(pid: number): boolean {
   try {
     if (process.platform === "win32") return false;
-    const output = execSync(`ps -p ${pid} -o command=`, { encoding: "utf-8" }).trim();
+    const output = execSync(`ps -p ${pid} -o command=`, { encoding: "utf-8", stdio: ["ignore", "pipe", "ignore"] }).trim();
     return output.includes("daemon-entry.js");
   } catch {
     return false;
