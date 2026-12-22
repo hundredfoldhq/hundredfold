@@ -228,7 +228,7 @@ const ENGINE_INSTALL_HINT: Record<EngineName, string> = {
   grok: "npm install -g @xai-official/grok, then run grok once to authenticate",
   pi: "install the Pi CLI",
   hermes: "install the Hermes CLI: curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash",
-  opencode: "install the opencode CLI: curl -fsSL https://opencode.ai/install | bash, then run `opencode auth login`",
+  opencode: "install the opencode CLI: curl -fsSL https://opencode.ai/v2/install | bash, then run `opencode auth login`",
   musecode: "install Muse Code: curl -fsSL https://dev.meta.ai/install.sh | bash, then run `muse login` or set META_API_KEY",
 };
 

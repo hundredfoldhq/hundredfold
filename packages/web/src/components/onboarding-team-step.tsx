@@ -1,6 +1,7 @@
 import { useId } from "react"
 import { Check } from "@/components/ui/icon"
 import type { StarterTeam } from "@/lib/api"
+import { emojiForName } from "@/lib/emoji-pool"
 
 interface OnboardingTeamStepProps {
   teams: StarterTeam[]
@@ -17,7 +18,7 @@ function Members({ team }: { team: StarterTeam }) {
     <ul aria-label={`Who is in the ${team.name}`} className="mt-[var(--space-2)] flex flex-wrap gap-[var(--space-1)]">
       {team.agents.map((agent) => (
         <li key={agent.name} className="rounded-full bg-[var(--fill-tertiary)] px-2 py-0.5 text-[length:var(--text-caption1)] text-[var(--text-primary)]">
-          {agent.emoji ? <span aria-hidden>{agent.emoji} </span> : null}
+          <span aria-hidden>{emojiForName(agent.name)} </span>
           {agent.displayName}
         </li>
       ))}
@@ -37,7 +38,7 @@ function TeamCard({ name, summary, active, onChoose, children }: { name: string;
         <p id={`${id}-summary`} className="mt-0.5 text-[length:var(--text-footnote)] text-[var(--text-secondary)]">{summary}</p>
         {children}
       </div>
-      <span aria-hidden className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full ${active ? "bg-[var(--accent)]" : "border border-[var(--separator)]"}`}>
+      <span aria-hidden className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full ${active ? "bg-[var(--accent)]" : "border border-[var(--text-tertiary)]"}`}>
         {active ? <Check size={12} color="var(--accent-contrast)" /> : null}
       </span>
     </label>

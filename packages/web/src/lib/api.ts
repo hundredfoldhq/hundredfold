@@ -713,7 +713,7 @@ export interface StarterTeam {
   id: string
   name: string
   summary: string
-  agents: { name: string; displayName: string; emoji?: string; does: string }[]
+  agents: { name: string; displayName: string; does: string }[]
   tryFirst: string[]
   installed: boolean
 }

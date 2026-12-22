@@ -64,7 +64,7 @@ const REGISTRY: EnginesResponse = {
 }
 
 const TEAMS: StarterTeam[] = [
-  { id: "software-team", name: "Software team", summary: "Builds software.", agents: [{ name: "code-reviewer", displayName: "Code Reviewer", emoji: "🔍", does: "Reviews" }], tryFirst: [], installed: false },
+  { id: "software-team", name: "Software team", summary: "Builds software.", agents: [{ name: "code-reviewer", displayName: "Code Reviewer", does: "Reviews" }], tryFirst: [], installed: false },
   { id: "research-desk", name: "Research desk", summary: "Answers questions.", agents: [{ name: "fact-checker", displayName: "Fact-checker", does: "Checks" }], tryFirst: [], installed: false },
 ]
 
@@ -188,6 +188,15 @@ describe("OnboardingWizard model registry", () => {
 
     await waitFor(() => expect(completeOnboarding).toHaveBeenCalled())
     expect(completeOnboarding.mock.calls[0][0]).toMatchObject({ engine: "codex", model: "gpt-5.5", effortLevel: "high" })
+  })
+
+  it("asks for no effort level on a model that has none, because the gateway refuses that chat", async () => {
+    completeOnboarding.mockResolvedValue({ status: "ok" })
+    renderWizard(opencodeRegistry("opencode/big-pickle", "opencode/big-pickle"))
+    for (let step = 0; step < 3; step++) fireEvent.click(await screen.findByRole("button", { name: "Next" }))
+    expect((await savedChoice()).effortLevel).toBeUndefined()
+    await waitFor(() => expect(createSession).toHaveBeenCalledTimes(1))
+    expect(createSession.mock.calls[0][0]).not.toHaveProperty("effortLevel")
   })
 
   it("opens the first chat by asking for the onboarding skill, which nothing else starts", async () => {

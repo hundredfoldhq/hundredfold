@@ -4,7 +4,8 @@ An agent is a role you give work to: a writer, a reviewer, a developer. Each one
 AI model and instructions that say how it should behave. You can talk to it, assign it [Todos](todos.md) and let other agents hand
 it work.
 
-Your main assistant is always there and sits at the top. Everyone else is a file you or an agent wrote.
+Your main assistant is always there and sits at the top. Everyone else is a file: one that came with Hundredfold or a
+[starter team](starter-teams.md), or one that you or an agent wrote.
 
 ## See the organisation
 
@@ -20,6 +21,8 @@ The **System** department holds the Todo Dispatcher, the built-in agent that han
 instructions.
 
 ## Create an agent
+
+To begin with a whole group instead, add a [starter team](starter-teams.md).
 
 Ask your main assistant in a chat. Say what the role is for and who it reports to:
 
@@ -137,6 +140,7 @@ See [Spending caps](spending-caps.md) for what counts towards it.
 
 ## Related
 
+- [Starter teams](starter-teams.md)
 - [Delegation](delegation.md)
 - [Departments](departments.md)
 - [Skills](skills.md)

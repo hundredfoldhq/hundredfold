@@ -2,7 +2,6 @@ name: release-engineer
 displayName: Release Engineer
 department: engineering
 rank: senior
-emoji: "🚢"
 tier: standard
 reportsTo: principal-developer
 persona: |

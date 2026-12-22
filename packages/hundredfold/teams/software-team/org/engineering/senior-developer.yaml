@@ -2,7 +2,6 @@ name: senior-developer
 displayName: Senior Developer
 department: engineering
 rank: senior
-emoji: "🛠️"
 tier: standard
 reportsTo: principal-developer
 persona: |

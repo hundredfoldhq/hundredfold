@@ -2,7 +2,6 @@ name: code-reviewer
 displayName: Code Reviewer
 department: engineering
 rank: senior
-emoji: "🔍"
 tier: standard
 reportsTo: principal-developer
 persona: |

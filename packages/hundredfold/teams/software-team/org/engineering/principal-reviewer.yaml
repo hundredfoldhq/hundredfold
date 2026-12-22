@@ -2,7 +2,6 @@ name: principal-reviewer
 displayName: Principal Reviewer
 department: engineering
 rank: senior
-emoji: "🛡️"
 tier: strong
 reportsTo: principal-developer
 persona: |

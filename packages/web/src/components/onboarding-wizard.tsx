@@ -17,7 +17,7 @@ import { useTheme } from "@/routes/providers"
 import { THEMES } from "@/lib/themes"
 import { engineDisplayName } from "@/lib/engine-names"
 import { api, type EnginesResponse, type ModelInfo } from "@/lib/api"
-import { useModelRegistry, engineList, effortLevelsFor, defaultEffort, DEFAULT_EFFORT } from "@/hooks/use-model-registry"
+import { useModelRegistry, engineList, effortLevelsFor, defaultEffort } from "@/hooks/use-model-registry"
 import { buildNewSessionParams } from "@/components/chat/new-chat-helpers"
 import { resolveTodoIdPrefix } from "@/lib/todo-id"
 import { PRODUCT_NAME } from "@/lib/brand"
@@ -37,7 +37,8 @@ function firstMessage(teams: string[]): string {
 interface EngineChoice {
   engine: string | undefined
   model: string | undefined
-  effortLevel: string
+  /** None for a model that has no effort levels: the gateway refuses a chat that asks for one. */
+  effortLevel: string | undefined
 }
 
 /** An engine on its default model, or undefined while the registry lists no model for it. */
@@ -45,7 +46,7 @@ function defaultChoiceFor(registry: EnginesResponse, engine: string): EngineChoi
   const entry = registry.engines?.[engine]
   if (!entry?.models?.length) return undefined
   const model = entry.defaultModel ?? entry.models[0]?.id
-  return { engine, model, effortLevel: defaultEffort(effortLevelsFor(registry, engine, model)) ?? DEFAULT_EFFORT }
+  return { engine, model, effortLevel: defaultEffort(effortLevelsFor(registry, engine, model)) }
 }
 
 // ---------------------------------------------------------------------------
@@ -141,7 +142,7 @@ export function OnboardingWizard({ forceOpen, initialVisible, onClose }: Onboard
   const [engineChoice, setEngineChoice] = useState<EngineChoice>({
     engine: undefined,
     model: undefined,
-    effortLevel: DEFAULT_EFFORT,
+    effortLevel: undefined,
   })
   // How far the person's own pick goes; the rest follows the registry.
   const [picked, setPicked] = useState<"nothing" | "engine" | "model">("nothing")
@@ -630,7 +631,7 @@ export function OnboardingWizard({ forceOpen, initialVisible, onClose }: Onboard
                                   setEngineChoice({
                                     engine: engineChoice.engine,
                                     model: m.id,
-                                    effortLevel: defaultEffort(effortLevelsFor(enginesData, engineChoice.engine, m.id)) ?? DEFAULT_EFFORT,
+                                    effortLevel: defaultEffort(effortLevelsFor(enginesData, engineChoice.engine, m.id)),
                                   })
                                 }}
                                 aria-pressed={isActive}

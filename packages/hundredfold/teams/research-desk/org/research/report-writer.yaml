@@ -2,7 +2,6 @@ name: report-writer
 displayName: Report Writer
 department: research
 rank: senior
-emoji: "📝"
 tier: standard
 reportsTo: research-lead
 persona: |

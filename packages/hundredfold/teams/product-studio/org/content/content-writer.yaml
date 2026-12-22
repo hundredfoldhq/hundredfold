@@ -2,7 +2,6 @@ name: content-writer
 displayName: Content Writer
 department: content
 rank: senior
-emoji: "✍️"
 tier: standard
 reportsTo: product-lead
 persona: |

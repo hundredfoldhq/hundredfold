@@ -2,7 +2,6 @@ name: product-reviewer
 displayName: Product Reviewer
 department: product
 rank: senior
-emoji: "🔎"
 tier: standard
 reportsTo: product-lead
 persona: |

@@ -26,7 +26,6 @@ export type StarterTeamId = (typeof STARTER_TEAM_IDS)[number];
 export interface StarterTeamMember {
   name: string;
   displayName: string;
-  emoji?: string;
   /** What this agent does, in a few words. */
   does: string;
 }
@@ -72,7 +71,6 @@ function teamsDir(): string {
 interface AgentFile {
   name: string;
   displayName: string;
-  emoji?: string;
   tier: ModelTier;
 }
 
@@ -85,10 +83,7 @@ function readTeam(id: StarterTeamId): StarterTeam {
   const dir = path.join(teamsDir(), id);
   const manifest = JSON.parse(fs.readFileSync(path.join(dir, "team.json"), "utf-8")) as Omit<StarterTeam, "agents"> & { agents: { name: string; does: string }[] };
   const files = agentFiles(dir);
-  const agents = manifest.agents.map(({ name, does }) => {
-    const { displayName, emoji } = files.get(name)!.agent;
-    return { name, displayName, ...(emoji ? { emoji } : {}), does };
-  });
+  const agents = manifest.agents.map(({ name, does }) => ({ name, displayName: files.get(name)!.agent.displayName, does }));
   return { ...manifest, agents };
 }
 

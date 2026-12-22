@@ -2,7 +2,6 @@ name: research-analyst
 displayName: Research Analyst
 department: research
 rank: senior
-emoji: "📚"
 tier: standard
 reportsTo: research-lead
 persona: |

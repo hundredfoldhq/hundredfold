@@ -194,6 +194,23 @@ export const SCREENS = [
     ready: 'Your AI team management portal',
   },
   {
+    // The starter team step, with the first team chosen.
+    name: 'onboarding-team',
+    onboarding: true,
+    title: 'Onboarding starter team',
+    url: () => '/',
+    ready: 'Your AI team management portal',
+    prepare: async (page) => {
+      await page.locator('#onboarding-company-name').fill('Example Labs')
+      for (let step = 2; step <= 5; step += 1) {
+        await page.getByRole('button', { name: 'Next', exact: true }).click()
+        await page.getByText(`Step ${step} of 6`).waitFor({ timeout: 5_000 })
+      }
+      await page.getByRole('radio', { name: 'Software team' }).check({ force: true })
+      await page.waitForTimeout(400)
+    },
+  },
+  {
     // The final overview step: the feature cards, reached by stepping through the wizard.
     name: 'onboarding-features',
     onboarding: true,
@@ -202,9 +219,9 @@ export const SCREENS = [
     ready: 'Your AI team management portal',
     prepare: async (page) => {
       await page.locator('#onboarding-company-name').fill('Example Labs')
-      for (let step = 2; step <= 5; step += 1) {
+      for (let step = 2; step <= 6; step += 1) {
         await page.getByRole('button', { name: 'Next', exact: true }).click()
-        await page.getByText(`Step ${step} of 5`).waitFor({ timeout: 5_000 })
+        await page.getByText(`Step ${step} of 6`).waitFor({ timeout: 5_000 })
       }
       await page.waitForTimeout(400)
     },
