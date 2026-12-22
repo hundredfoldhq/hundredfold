@@ -95,7 +95,7 @@ const hostHome = () => path.join(tmp, "host");
 function fakeBin(knobs: Record<string, string> = {}): string {
   const file = path.join(tmp, "host", "bin", "opencode");
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  const exports = Object.entries({ FAKE_V2_VERSION: "2.0.32", ...knobs }).map(([k, v]) => `export ${k}='${v}'`).join("\n");
+  const exports = Object.entries({ FAKE_V2_VERSION: "2.0.32", HUNDREDFOLD_TEST_OWNER_PID: String(process.pid), ...knobs }).map(([k, v]) => `export ${k}='${v}'`).join("\n");
   fs.writeFileSync(file, `#!/bin/sh\n${exports}\nexec "${process.execPath}" "${FAKE_V2}" "$@"\n`, { mode: 0o755 });
   return file;
 }

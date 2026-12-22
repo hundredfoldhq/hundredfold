@@ -1079,6 +1079,8 @@ export const api = {
     ),
   /** Todos v2 slice 3: the shared label registry (existing labels only). */
   listLabels: () => get<{ labels: WorkItemLabelWire[] }>("/api/labels"),
+  /** Make a label (the operator or a manager). A name some label already has answers with that label, unchanged. */
+  createLabel: (label: { name: string; color: string | null }) => post<{ label: WorkItemLabelWire }>("/api/labels", label),
   /** Todos v2 slice 5: attachment rows (item-level and per-comment). Asks for
    *  every version: a same-name re-attach supersedes the earlier row, and the
    *  task page lists those under the current one (`supersededBy` names it). */
@@ -1112,9 +1114,9 @@ export const api = {
     if (!res.ok) throw await responseError(res)
     return res.json()
   },
-  /** Replace a Todo's label set (ids or names; nothing created implicitly). */
-  setWorkItemLabels: (id: string, labels: string[]) =>
-    put<{ labels: WorkItemLabelWire[] }>(`/api/work-items/${encodeURIComponent(id)}/labels`, { labels }),
+  /** Put labels on a Todo, or take them off, by id or name; the others stay (nothing created implicitly). */
+  changeWorkItemLabels: (id: string, change: { add: string[] } | { remove: string[] }) =>
+    put<{ labels: WorkItemLabelWire[] }>(`/api/work-items/${encodeURIComponent(id)}/labels`, change),
   /** Put a Todo on the operator's Home board, or take it off. */
   setWorkItemKept: (id: string, kept: boolean) =>
     put<{ kept: boolean }>(`/api/work-items/${encodeURIComponent(id)}/kept`, { kept }),

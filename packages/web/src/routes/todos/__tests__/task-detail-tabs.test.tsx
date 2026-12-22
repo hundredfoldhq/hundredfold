@@ -411,6 +411,23 @@ describe("Todo detail: a narrow pane", () => {
     expect(screen.queryByTestId("task-chip-cluster")).toBeNull()
   })
 
+  it("folds by the scroller's width, which a scrollbar does not change, so the fold cannot feed itself", async () => {
+    // An 8px scrollbar: the scroller is over the threshold while the grid inside it is under.
+    globalThis.ResizeObserver = class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        const inlineSize = target.getAttribute("data-testid") === "task-page-scroll" ? 724 : 716
+        const entry = { target, contentRect: { width: inlineSize }, borderBoxSize: [{ inlineSize, blockSize: 900 }] }
+        this.callback([entry as unknown as ResizeObserverEntry], this as unknown as ResizeObserver)
+      }
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver
+    renderTask()
+    expect(await screen.findByTestId("task-props-rail")).toBeTruthy()
+    expect(screen.queryByTestId("task-properties-toggle")).toBeNull()
+  })
+
   it("shows the chip row while the fold is shut and the rail instead of it once it is open, never both", async () => {
     paneWidth(719)
     renderTask()

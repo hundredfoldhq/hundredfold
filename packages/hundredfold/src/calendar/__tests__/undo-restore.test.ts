@@ -169,7 +169,11 @@ describe("a deleted block put back", () => {
     await remove(block);
     const others = (await blocksOf(todoId)).map((one) => one.id);
     await expectStatus(undo(lastChange(block.id)), 200);
-    expect((await blocksOf(todoId)).map((one) => one.id).sort()).toEqual([...others, block.id].sort());
+    // Read twice: its work is planned already, and what repair does after the undo must leave the record there.
+    for (let read = 0; read < 2; read++) {
+      expect((await blocksOf(todoId)).map((one) => one.id).sort()).toEqual([...others, block.id].sort());
+      h.repair.run("@operator");
+    }
   });
 
   it("has no place of its own afterwards: with less work left, the latest block still goes first", async () => {

@@ -32,7 +32,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
       updateWorkItem: (...args: unknown[]) => updateWorkItem(...args),
       assignWorkItem: (...args: unknown[]) => assignWorkItem(...args),
       setWorkItemStatus: vi.fn(),
-      setWorkItemLabels: vi.fn(),
+      changeWorkItemLabels: vi.fn(),
       listLabels: vi.fn().mockResolvedValue({ labels: [] }),
       listWorkItemSessions: vi.fn().mockResolvedValue([]),
       getDepartments: vi.fn().mockResolvedValue({

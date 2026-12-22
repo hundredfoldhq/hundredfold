@@ -110,6 +110,33 @@ function clippingBox(el: HTMLElement): PopoverBox {
   return box
 }
 
+/** Where the popover is drawn, from its height at first and again whenever its content outgrows the tallest it has been: a list that
+ *  arrives after the picker opened, or a row that typing adds, would otherwise be squeezed into the room its first height left.
+ *  It does not follow content that shrinks, so a filtered list does not move the box being typed in. */
+function usePopoverFit(popover: React.RefObject<HTMLElement | null>, content: React.RefObject<HTMLElement | null>): PopoverFit {
+  const [fit, setFit] = useState<PopoverFit>({ shift: 0, shiftLeft: 0 })
+  useLayoutEffect(() => {
+    const el = popover.current
+    if (!el || !content.current) return
+    let drawn: PopoverFit = { shift: 0, shiftLeft: 0 }
+    let tallest = 0
+    const refit = () => {
+      const rect = el.getBoundingClientRect()
+      const height = Math.max(rect.height, el.scrollHeight)
+      if (rect.height === 0 || height <= tallest) return // no height: unmeasured layout (jsdom), which keeps the law's offsets
+      tallest = height
+      const top = rect.top - drawn.shift
+      drawn = fitPopover({ top, bottom: top + height, right: rect.right + drawn.shiftLeft }, clippingBox(el))
+      setFit(drawn)
+    }
+    refit()
+    const observer = new ResizeObserver(refit)
+    observer.observe(content.current)
+    return () => observer.disconnect()
+  }, [popover, content])
+  return fit
+}
+
 export function PickerPopover({
   onClose,
   currentIndex = 0,
@@ -132,17 +159,10 @@ export function PickerPopover({
   label: string
 }) {
   const ref = useRef<HTMLDivElement>(null)
-  const [fit, setFit] = useState<PopoverFit>({ shift: 0, shiftLeft: 0 })
+  const content = useRef<HTMLDivElement>(null)
+  const fit = usePopoverFit(ref, content)
   usePickerKeyboard(ref, onClose)
   useDismissOutside(ref, onClose)
-
-  useLayoutEffect(() => {
-    const el = ref.current
-    if (!el) return
-    const rect = el.getBoundingClientRect()
-    if (rect.height === 0) return // unmeasured layout (jsdom) — keep the law's offsets
-    setFit(fitPopover(rect, clippingBox(el)))
-  }, [])
 
   useEffect(() => {
     if (!autoFocusFirst) return
@@ -160,7 +180,7 @@ export function PickerPopover({
       className="absolute z-30 w-[314px] cursor-default overflow-y-auto rounded-[var(--radius-md)] bg-overlay p-1.5 shadow-overlay"
       style={{ top: -7 - currentIndex * ROW_H + fit.shift, left: -6 - fit.shiftLeft, maxHeight: fit.maxHeight }}
     >
-      {children}
+      <div ref={content}>{children}</div>
     </div>
   )
 }
@@ -281,11 +301,11 @@ export function PickerRow({
   checked?: boolean
   disabled?: boolean
   reason?: string
-  onSelect?: () => void
+  onSelect?: (event: React.MouseEvent) => void
   testId?: string
   trailing?: React.ReactNode
   sheet?: boolean
-  /** `button` for a row that is not inside a menu (the quick times in a popover or sheet). */
+  /** `button` for a row that is not inside a menu (the quick times in a popover or sheet, a label). It says whether it is checked. */
   role?: "menuitem" | "button"
 }) {
   return (
@@ -294,11 +314,12 @@ export function PickerRow({
       role={role}
       data-picker-row
       data-testid={testId}
+      aria-pressed={role === "button" ? checked : undefined}
       aria-disabled={disabled || undefined}
       aria-description={disabled && reason ? reason : undefined}
-      onClick={() => {
+      onClick={(event) => {
         if (disabled) return
-        onSelect?.()
+        onSelect?.(event)
       }}
       className={`flex w-full items-center gap-2.5 rounded-[9px] px-2.5 py-[5px] text-left text-[13.5px] font-medium text-[var(--text-primary)] outline-none focus-visible:bg-[var(--fill-tertiary)] ${
         sheet ? "min-h-11" : "min-h-9"

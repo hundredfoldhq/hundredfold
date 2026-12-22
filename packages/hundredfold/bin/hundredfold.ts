@@ -88,9 +88,10 @@ program
   .option("--daemon", "Run in background")
   .option("-p, --port <port>", "Override the gateway port from config")
   .option("--take-port", "Take over a port owned by another Hundredfold instance")
+  .option("--if-stopped", "Run in background, and do nothing if the gateway is already running or starting")
   .action(async (opts) => {
     const { runStart } = await import("../src/cli/start.js");
-    await runStart({ daemon: opts.daemon, port: opts.port ? parseInt(opts.port, 10) : undefined, takePort: opts.takePort });
+    await runStart({ daemon: opts.daemon, port: opts.port ? parseInt(opts.port, 10) : undefined, takePort: opts.takePort, ifStopped: opts.ifStopped });
   });
 
 program

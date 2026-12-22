@@ -165,7 +165,8 @@ describe.skipIf(process.platform === "win32")("OpenCode 2's default, while its s
   it("is the configured model when the server names none in time", async () => {
     expect(await readOpencodeDefaultModel(v2Bin([null], [source("iceman-free")]), undefined, 3_000)).toBe("opencode/iceman-free");
     expect(await readOpencodeDefaultModel(v2Bin([null]), undefined, 3_000)).toBeUndefined();
-  });
+    // Both reads run their whole 3s out, so the usual 5s limit can never be met.
+  }, 20_000);
 });
 
 describe.skipIf(process.platform === "win32")("the private server", () => {

@@ -4,7 +4,8 @@ import type { ReactNode } from "react"
 import { describe, expect, it, vi } from "vitest"
 import type { Employee } from "@/lib/api"
 import { workItemNode } from "./fixtures/task-wire"
-import { AssigneePickerContent, LabelsPickerContent } from "../pickers/picker-contents"
+import { LabelsPickerContent } from "../pickers/labels-picker-content"
+import { AssigneePickerContent } from "../pickers/picker-contents"
 
 /* The Todo page's pickers name a department as its rail and the boards do: the display name, else the slug in words.
  * "side-project" has a display name here and "field-ops" has none. */
@@ -38,7 +39,7 @@ describe("the labels picker's department sub-label", () => {
       { id: "lbl_a", name: "Quest", color: null, department: "side-project", createdAt: "2026-12-01T00:00:00Z" },
       { id: "lbl_b", name: "Ops", color: null, department: "field-ops", createdAt: "2026-12-01T00:00:00Z" },
     ]
-    render(<LabelsPickerContent detail={detail} commit={vi.fn()} onDone={vi.fn()} />, {
+    render(<LabelsPickerContent detail={detail} commit={vi.fn()} />, {
       wrapper: withDepartments((client) => client.setQueryData(["labels"], labels)),
     })
     expect(screen.getByTestId("label-option-lbl_a").textContent).toContain("Side Quests")

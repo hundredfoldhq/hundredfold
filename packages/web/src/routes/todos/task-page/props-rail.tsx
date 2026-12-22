@@ -1,6 +1,5 @@
 import { ArrowUpRight, Calendar, CalendarClock, Clock, LoaderCircle, Send, UserRound } from "@/components/ui/icon"
-import { NO_DISPATCH } from "../board/dispatch-row"
-import type { Employee, LinkedSessionWire, WorkItemDetailWire } from "@/lib/api"
+import type { Employee, LinkedSessionWire, WorkItemDetailWire, WorkItemLabelWire } from "@/lib/api"
 import type { DepartmentRowWire } from "@/lib/department-api"
 import { useOpenSession } from "@/components/chat/file-open-context"
 import { priorityLabel } from "@/lib/todos"
@@ -10,7 +9,8 @@ import type { SessionTreeWire, TodoDispatchWire } from "@/lib/session-tree-api"
 import { isSessionWaiting, SESSION_WAITING_COLOR } from "@/lib/session-waiting"
 import { CreatedByRow } from "./created-by-row"
 import { DetachedHolderLine } from "./dispatch-holder"
-import { LabelChip, RemoveButton } from "./label-chip"
+import { RemoveButton } from "./label-chip"
+import { RailLabels } from "./rail-labels"
 import { DepartmentPrefix, RailKicker, RailRow, RailPriorityBars } from "./rail-rows"
 import { departmentTitleOf } from "@/lib/department-name"
 import { AutoStartRow } from "./auto-start-row"
@@ -21,6 +21,7 @@ import { SprintRailRow } from "../sprints/sprint-rail-row"
 import { ParentRailRow } from "./parent-rail-row"
 import { displayNameOf } from "../util"
 import { useViewer } from "../attribution"
+import { dispatchLabel, dispatchOffer } from "./dispatch-offer"
 import { agentOf, PersonCircle, PersonName, personRowFor, removePersonLabel, waitsOnOperator } from "../assignee-circles"
 import { Button } from "@/components/ui/button"
 import { useTodoCapabilities } from "@/hooks/use-todo-capabilities"
@@ -49,11 +50,12 @@ export interface RailPickers {
     picker: React.ReactNode
     /** Agent and person rows: drops the value without opening the picker at all. */
     onClear?: () => void
+    /** The labels row: takes one label off without opening the picker. */
+    onRemoveLabel?: (label: WorkItemLabelWire) => void
   } | undefined
 }
 
 const LIVE_RAIL_STATES = new Set(["running", "waiting"])
-const NO_START = NO_DISPATCH
 
 export function PropsRail({
   detail,
@@ -95,7 +97,6 @@ export function PropsRail({
   const openSession = useOpenSession()
   const { operatorControls } = useTodoCapabilities()
   const item = detail.workItem
-  const labels = detail.labels ?? []
   const dept = item.department ? departments?.find((d) => d.slug === item.department) : undefined
   const deptTitle = item.department ? departmentTitleOf(dept, item.department) : "No department"
   const viewer = useViewer()
@@ -107,13 +108,10 @@ export function PropsRail({
   const railSessionLive = LIVE_RAIL_STATES.has(railSession?.status ?? "")
   const railSessionWaiting = isSessionWaiting(railSession?.status)
 
-  // Armed Todos exist only in the backlog: the gateway starts them at the time and disarms on any other move.
-  const armed = item.status === "backlog" ? detail.scheduledDispatch ?? null : null
+  const { armed, startsOwn, offered: dispatchOffered } = dispatchOffer(detail, dispatch, viewer, !!onDispatch)
   // The board walk starts nothing on a personal board, whatever the switch says.
   const offersAutoStart = operatorControls && !item.personalBoard
   const showHolder = !!railSession && railSession.id !== holderId
-  // A member's own employee is started from their own route, which the session tree they have none of cannot say: the Todo being at rest is the offer.
-  const startsOwn = viewer === "member" && !!onDispatch && agentOf(item.assignee) !== null && !NO_START.has(item.status)
   const showDispatch = showHolder || (!!dispatch && !dispatch.allowed) || (!!dispatch?.allowed && !!onDispatch) || offersAutoStart || !!armed || startsOwn
 
   const pick = (row: Parameters<NonNullable<RailPickers["rowFor"]>>[0]) => rowFor?.(row)
@@ -126,13 +124,10 @@ export function PropsRail({
   const personPick = personRowFor(pick, item, viewer)
   const removeLabel = removePersonLabel(item, viewer)
   const agent = agentOf(item.assignee)
-  const labelsPick = pick("labels")
   const deptPick = pick("department")
   const startPick = pick("start")
   const duePick = pick("due")
   const dispatchLaterPick = pick("dispatchLater")
-  // An armed Todo still has a future start date, which the gateway refuses a plain Dispatch for; pressing it there means now.
-  const dispatchOffered = !!onDispatch && (!!dispatch?.allowed || startsOwn || (!!armed && dispatch?.code === "TODO_START_DATE_AHEAD"))
   const dispatchLaterOffered = !armed && item.status === "backlog" && !!dispatchLaterPick && (!!dispatch?.allowed || dispatch?.code === "TODO_START_DATE_AHEAD")
 
   return (
@@ -190,26 +185,7 @@ export function PropsRail({
         {personPick?.picker}
       </div>
 
-      {(operatorControls || labels.length > 0) && <RailKicker later>Labels</RailKicker>}
-      {(operatorControls || labels.length > 0) && <div className="relative">
-        <div className="flex flex-wrap gap-1.5 pt-1" data-testid="rail-labels">
-          {labels.map((label) => (
-            <LabelChip key={label.id} label={label} />
-          ))}
-          {labelsPick && (
-            <button
-              type="button"
-              data-testid="rail-labels-add"
-              aria-label="Edit labels"
-              onClick={labelsPick.onOpen}
-              className="focus-outline flex h-[22px] items-center rounded-[11px] bg-[var(--fill-tertiary)] px-[9px] text-[11.5px] font-medium text-[var(--text-quaternary)] outline-none hover:text-[var(--text-secondary)]"
-            >
-              +
-            </button>
-          )}
-        </div>
-        {labelsPick?.picker}
-      </div>}
+      <RailLabels labels={detail.labels ?? []} pick={pick("labels")} />
 
       {/* Dispatch: who holds the Todo now, Open / Detach, or the button that starts it; and whether the board walk may. */}
       {showDispatch && <RailKicker later>{viewer === "member" ? "Start" : "Dispatch"}</RailKicker>}
@@ -285,7 +261,7 @@ export function PropsRail({
                 className="focus-outline relative -mx-2 flex min-h-[34px] items-center gap-2 rounded-[var(--radius-sm)] px-2 text-left text-[length:var(--text-subheadline)] font-medium text-[var(--text-primary)] outline-none hover:bg-[var(--fill-quaternary)] disabled:cursor-wait disabled:text-[var(--text-tertiary)] max-md:min-h-11"
               >
                 {dispatchPending ? <LoaderCircle size={14} aria-hidden className="animate-spin text-[var(--text-tertiary)]" /> : <Send size={14} aria-hidden className="text-[var(--text-tertiary)]" />}
-                {viewer === "member" ? (dispatchPending ? "Starting…" : "Start") : dispatchPending ? "Starting Dispatcher…" : armed ? "Dispatch now" : "Dispatch"}
+                {dispatchLabel(viewer, dispatchPending, !!armed)}
               </button>
             )}
             {dispatchLaterOffered && dispatchLaterPick && (
