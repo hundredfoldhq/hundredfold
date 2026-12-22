@@ -5,14 +5,19 @@ import type { HeldViolation } from "../sessions/held/failure.js";
 import type { HeldTurn } from "../sessions/held/turn.js";
 import { record, str } from "./opencode-v2-events.js";
 import { sessionRoute, v2Request, v2WaitMcpReady, type V2Endpoint } from "./opencode-v2-api.js";
+import { readBackScopedOpencode, type ScopedReadbackExpectation } from "./opencode-scoped-readback.js";
 
 /**
- * opencode's side of the hold (sessions/held). Before each message is posted the gateway reads back the agent's
- * permissions and then the session's own, as one list, and posts only if it holds the session to its tools. The
- * message is also kept from the engine until the gateway's server has handed over its tools.
+ * opencode's side of the hold (sessions/held). Before each message is posted the gateway reads back what the server has
+ * loaded, which must be what the gateway gave it and nothing else (OpenCode 2.6 adds a signed-in Console organisation's
+ * configuration, instructions, skills and MCP servers to every server), and then the agent's permissions and the
+ * session's own, as one list, and posts only if that holds the session to its tools. The message is also kept from the
+ * engine until the gateway's server has handed over its tools. What arrives while a turn is running is found before the
+ * next one, not in that turn.
  */
 
-type Fault = Pick<HeldViolation, "kind" | "reason">;
+/** `retireServer`: the server itself may not be kept, so the next try starts a fresh one. */
+type Fault = Pick<HeldViolation, "kind" | "reason"> & { retireServer?: true };
 
 export interface HeldTiming {
   /** How long the gateway's server has to connect. */
@@ -22,6 +27,9 @@ export interface HeldTiming {
   settleMs: number;
   pollMs: number;
 }
+
+/** A held session's server: where the gateway reaches it, and what it may have loaded. */
+export type HeldServer = V2Endpoint & { held?: { expect: ScopedReadbackExpectation } };
 
 export const HELD_TIMING: HeldTiming = { mcpMs: 20_000, agentMs: 10_000, settleMs: 1_000, pollMs: 250 };
 
@@ -41,12 +49,12 @@ async function readAgentRules(server: V2Endpoint, agent: string, timing: HeldTim
 }
 
 /**
- * Whether this session may be sent its message: the gateway's server has connected, and the agent's rules and the
- * session's own hold it to the gateway's tools. Undefined when it may. Throws nothing: what cannot be read is a fault,
+ * Whether this session may be sent its message: the gateway's server has connected, the engine has loaded nothing but
+ * what the gateway gave it, and the agent's rules and the session's own hold it to the gateway's tools. Undefined when it may. Throws nothing: what cannot be read is a fault,
  * "missing" when the engine did not answer and "loose" only when an answer was read and is wrong.
  */
 export async function checkHeldOpencodeSession(
-  server: V2Endpoint,
+  server: HeldServer,
   held: HeldTurn,
   sessionId: string,
   agent: string | undefined,
@@ -57,6 +65,12 @@ export async function checkHeldOpencodeSession(
     if (notConnected.length > 0) return { kind: "missing", reason: "the gateway's tools did not reach the engine in time" };
     if (!agent) return { kind: "loose", reason: "the session was not given the held agent" };
     const agentRules = await readAgentRules(server, agent, timing);
+    // Read once the folder has loaded (the agent's rules are listed), and judged before the rules are: something loaded
+    // from elsewhere (an organisation's agent settings among it) may have changed them, which is this host's doing and
+    // not a version of the engine that does not hold.
+    const loaded = await readBackHeldServer(server);
+    // A warm server keeps what it loaded after the cause has gone.
+    if (loaded) return { kind: "missing", reason: loaded, retireServer: true };
     const session = record(await v2Request(server, "GET", sessionRoute(sessionId)));
     const verdict = checkHeldAgentPermissions(agentRules, session?.permissions, opencodeToolNames(held.tools, held.serverName));
     if (verdict.ok) return undefined;
@@ -66,6 +80,15 @@ export async function checkHeldOpencodeSession(
     // An error while reading (a dropped connection, a timeout) is an engine that did not answer, not an answer that was wrong.
     return { kind: "missing", reason: "the session's permissions could not be read" };
   }
+}
+
+/** Why this server may not be given a held message for what it has loaded, or undefined. One with nothing to hold it to may not. */
+async function readBackHeldServer(server: HeldServer): Promise<string | undefined> {
+  if (!server.held) return "what the engine's server may have loaded is not known";
+  const fault = await readBackScopedOpencode(server, server.held.expect);
+  if (!fault) return undefined;
+  logger.warn(`Held opencode server refused: ${fault.reason}`);
+  return fault.reason;
 }
 
 /** Whether a call to this tool is outside the session's list, a call whose name is not known being taken for one. */

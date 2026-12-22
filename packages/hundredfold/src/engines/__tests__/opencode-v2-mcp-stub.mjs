@@ -1,7 +1,7 @@
 /**
  * A stdio MCP server standing in for the hundredfold server in the OpenCode 2 e2e:
  * one tool, `echo`, which answers `ECHO:<STUB_MARK>` so the test can see the
- * staged environment reached it. With STUB_SKILL_DELAY_MS it also offers one skill,
+ * staged environment reached it. STUB_TOOL renames the tool. With STUB_SKILL_DELAY_MS it also offers one skill,
  * `late`, through MCP's skills extension (which OpenCode 2.6 takes), that long after
  * it is asked: after a gateway has read the server back.
  */
@@ -25,7 +25,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   if (m.method === "initialize") {
     send({ id: m.id, result: { protocolVersion: m.params?.protocolVersion ?? "2024-11-05", capabilities: { tools: {}, ...skillCapabilities }, serverInfo: { name: "hundredfold", version: "0.0.1" } } });
   } else if (m.method === "tools/list") {
-    send({ id: m.id, result: { tools: [{ name: "echo", description: "Echo a mark", inputSchema: { type: "object", properties: {} } }] } });
+    send({ id: m.id, result: { tools: [{ name: process.env.STUB_TOOL ?? "echo", description: "Echo a mark", inputSchema: { type: "object", properties: {} } }] } });
   } else if (m.method === "tools/call") {
     send({ id: m.id, result: { content: [{ type: "text", text: `ECHO:${process.env.STUB_MARK ?? ""}` }] } });
   } else if (m.method === "skills/list" && skillDelayMs > 0) {
