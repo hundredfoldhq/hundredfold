@@ -23,7 +23,7 @@ const orgResult = vi.hoisted(() => ({
 }))
 vi.mock('@/hooks/use-employees', () => ({ useOrg: () => orgResult }))
 vi.mock('@/hooks/use-features', () => ({
-  useFeatures: () => ({ data: { notesEnabled: false, staleChat: { enabled: false, tokenThreshold: 1, staleAfterMinutes: 1 } }, isPending: false }),
+  useFeatures: () => ({ data: { notesEnabled: false }, isPending: false }),
 }))
 
 // `null` = the chains read has not loaded or failed (data undefined).

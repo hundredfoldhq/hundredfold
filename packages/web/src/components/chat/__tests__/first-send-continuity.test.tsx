@@ -50,7 +50,7 @@ function liveSession(overrides: Partial<LiveSessionMockState> = {}): LiveSession
 // Query data is hoisted, not rebuilt per render: react-query hands back a stable
 // reference, and a fresh object here re-fires the pane's effects forever.
 const orgData = { employees: [] }
-const featuresData = { notesEnabled: false, staleChat: { enabled: false } }
+const featuresData = { notesEnabled: false }
 
 // The inspector reads its own queries; these tests are about the pane around it, so it shows only the controls the pane gives it.
 vi.mock('@/components/chat/inspector/chat-inspector', () => ({ ChatInspector: ({ modelControl, fallbackControl }: { modelControl?: import('react').ReactNode; fallbackControl?: import('react').ReactNode }) => <aside aria-label="Context inspector">{modelControl}{fallbackControl}</aside> }))

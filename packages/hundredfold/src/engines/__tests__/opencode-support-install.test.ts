@@ -10,6 +10,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  */
 
 vi.mock("../../shared/logger.js", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
+// Which sessions are department-scoped, and where: none unless a test says so.
+const scoped = vi.hoisted(() => new Map<string, { department: string; stageDir: string; skills: string[] }>());
+vi.mock("../opencode-scoped-session.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../opencode-scoped-session.js")>()),
+  scopedOpencodeSpecFor: (sessionId: string | undefined) => (sessionId ? scoped.get(sessionId) : undefined),
+}));
 
 import { clearOpencodeVersionCache } from "../../shared/opencode-bin-version.js";
 import type { HundredfoldConfig, StreamDelta } from "../../shared/types.js";
@@ -81,6 +87,7 @@ beforeEach(() => {
 afterEach(() => {
   support?.stop();
   support = undefined;
+  scoped.clear();
   process.env = { ...saved };
   fs.rmSync(root, { recursive: true, force: true });
 });
@@ -203,6 +210,21 @@ describe.skipIf(process.platform === "win32")("an opencode turn that arrives bef
     engine.kill("support-turn", "Interrupted by the operator");
     expect(await turn).toMatchObject({ result: "", error: "Interrupted by the operator" });
     expect(engine.isAlive("support-turn")).toBe(false);
+  });
+
+  // The install runs in the Hundredfold home, where a scoped session may never be (spawn-cwd-sites.test.ts).
+  it("never starts or waits for the install on a department-scoped turn", async () => {
+    // OpenCode 2, the only kind a scoped turn is let onto; the install's own answer is forced to "pending" all the same.
+    const bin = fakeOpencode("2.0.32");
+    scoped.set("support-turn", { department: "research", stageDir: root, skills: [] });
+    const install = { pending: vi.fn(() => true), wait: vi.fn(async () => {}) };
+    const servers = { size: () => 0, acquire: vi.fn(async () => { throw new Error("no server in this test"); }) };
+    const engine = new OpencodeEngine({ support: install, mode: () => "server", servers: servers as unknown as OpencodeServerPool });
+    await engine.run(turnOpts(bin, []));
+    // Past the scoped gate and on to its server, so it was not merely refused before the question came up.
+    expect(servers.acquire).toHaveBeenCalled();
+    expect(install.pending).not.toHaveBeenCalled();
+    expect(install.wait).not.toHaveBeenCalled();
   });
 
   it.each([

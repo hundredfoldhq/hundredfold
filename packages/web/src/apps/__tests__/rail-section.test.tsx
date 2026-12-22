@@ -17,7 +17,7 @@ vi.mock('@/lib/api', async (importOriginal) => {
     ...actual,
     api: {
       ...actual.api,
-      getFeatures: async () => ({ notesEnabled: false, calendarEnabled: false, staleChat: { enabled: false, tokenThreshold: 300000, staleAfterMinutes: 60 } }),
+      getFeatures: async () => ({ notesEnabled: false, calendarEnabled: false }),
       getConfig: async () => ({ config: { navigation: state.navigation }, revision: '1' }),
     },
   }

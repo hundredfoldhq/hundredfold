@@ -5,6 +5,7 @@ import type { Session } from "../shared/types.js";
 import { logger } from "../shared/logger.js";
 import { openrouterKeyFor } from "../shared/openrouter-key.js";
 import { OPENROUTER_API_URL, OPENROUTER_PROVIDER } from "../shared/openrouter-usage.js";
+import { stripControlChars } from "../shared/sanitize.js";
 import { applyGeneratedTitle } from "./registry.js";
 
 export {
@@ -42,8 +43,7 @@ const INSTRUCTION =
 /** The model's answer as a title: one line, no quoting or markdown, at most {@link TITLE_MAX_CHARS}. Undefined when nothing usable is left. */
 export function cleanGeneratedTitle(raw: unknown): string | undefined {
   if (typeof raw !== "string") return undefined;
-  // eslint-disable-next-line no-control-regex
-  const firstLine = raw.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, " ").split(/\r?\n/).map((line) => line.trim()).find((line) => line !== "");
+  const firstLine = raw.split(/\r?\n/).map((line) => stripControlChars(line).trim()).find((line) => line !== "");
   if (!firstLine) return undefined;
   let title = firstLine
     .replace(/^(title|name)\s*:\s*/i, "")

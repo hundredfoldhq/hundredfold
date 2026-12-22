@@ -28,6 +28,7 @@ import { invalidateTodoCaches } from "../todo-edit-request"
 import { SessionDirectoryProvider } from "./session-ref"
 import { useTodoSessions, hasOnlyWaitingWorkers } from "./use-todo-sessions"
 import { freshestDispatch } from "./dispatch-verdict"
+import { FoldedDispatch } from "./folded-dispatch"
 import { ChipCluster } from "./chip-cluster"
 import { MemberCloseControl } from "./member-close-control"
 import { EmployeeWork } from "./employee-work"
@@ -149,6 +150,10 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
   const clearCommentTarget = useCallback(() => setCommentTarget(null), [])
   useEffect(() => onComposerFocusRequest((requested) => { if (requested === id) setTab("comments") }), [id])
   const [paneRef, paneWidth] = usePaneWidth()
+  const scrollerRef = useCallback((node: HTMLDivElement | null) => {
+    scrollRef.current = node
+    paneRef(node)
+  }, [paneRef])
   const narrow = mobile || (paneWidth !== null && paneWidth < RAIL_FOLD_WIDTH)
   const history = useHistory(detail, sessions)
 
@@ -260,6 +265,8 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
   // A tab's own close is the way out of it; leaving for the Todos page would take the chat with it.
   const backToTodos = embedded ? undefined : () => navigate("/todos")
 
+  const dispatchVerdict = freshestDispatch(detail, sessionTree)
+  const onDispatch = caps.operatorControls || caps.employee ? () => dispatchTodo.mutate() : undefined
   const rail = detail && (
     <PropsRail
       detail={detail}
@@ -269,9 +276,9 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
       railSession={railSession}
       idleSession={idleSession}
       sessionTree={sessionTree}
-      dispatch={freshestDispatch(detail, sessionTree)}
+      dispatch={dispatchVerdict}
       dispatchPending={dispatchTodo.isPending}
-      onDispatch={caps.operatorControls || caps.employee ? () => dispatchTodo.mutate() : undefined}
+      onDispatch={onDispatch}
       onCancelScheduledDispatch={caps.operatorControls ? cancelScheduledDispatch : undefined}
       onClearStartDate={caps.memberMode && item?.personalBoard && item.status === "backlog" ? clearStartDate : undefined}
       working={hasLiveSession ? working : null}
@@ -365,7 +372,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
     <TodoDetachProvider todoId={id}>
     <TaskFrame embedded={embedded} hideMobileTabBar={mobile}>
       <AttachmentDropSurface className="flex h-full min-h-0 flex-col" onUpload={(files) => caps.attach && attachments.upload.mutate(files)}>
-        <div ref={scrollRef} className={scrollClass} data-scrollable data-testid="task-page-scroll">
+        <div ref={scrollerRef} className={scrollClass} data-scrollable data-testid="task-page-scroll">
           <CrumbBar
             boardLabel={boardLabel}
             onBack={goBack}
@@ -382,7 +389,6 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
           />
 
           <div
-            ref={paneRef}
             data-testid="task-page-grid"
             className={
               mobile
@@ -434,6 +440,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
                 <MemberCloseControl status={detail.workItem.status} canReopen={canReopen} openChildren={closeGate.openChildren} taken={detail.workItem.personalBoard === true} onSet={pickers.transitionTo} />
               )}
 
+              {detail && narrow && !properties.open && <FoldedDispatch detail={detail} verdict={dispatchVerdict} pending={dispatchTodo.isPending} onDispatch={onDispatch} />}
               {narrow && rail && <FoldedProperties open={properties.open} onToggle={properties.toggle} mobile={mobile}>{rail}</FoldedProperties>}
               {item && (
                 <TaskDescription

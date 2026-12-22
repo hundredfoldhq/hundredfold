@@ -134,14 +134,17 @@ interface Replacement { from: string[]; to: Span[] }
 
 /**
  * What the trial does to one Todo. The placer may also move or drop its blocks on later days, such as a short one
- * whose work now fits with the rest. Null when the Todo would end with less time, or with any of the new time on
- * the lightened day or past its deadline.
+ * whose work now fits with the rest. One that has ended held no time still to come, and is left for repair to clear.
+ * Null when the Todo would end with less time, or with any of the new time on the lightened day or past its deadline.
  */
 function replacementFor(day: Day, trial: PlacerResult, taken: readonly PlacerBlock[]): Replacement | null {
   const todoId = taken[0]!.todoId;
   const moves = trial.moves.filter((move) => move.todoId === todoId);
   const dropped = trial.removes.filter((remove) => remove.todoId === todoId);
-  const from = [...taken.map((block) => block.id), ...moves.map((move) => move.blockId), ...dropped.map((remove) => remove.blockId)];
+  // The minute the placer counts as now: a block in its last minute is over to it.
+  const now = Math.ceil(Date.parse(day.now) / MINUTE_MS);
+  const ended = new Set(day.snapshot.blocks.filter((block) => toMin(block.end) <= now).map((block) => block.id));
+  const from = [...taken.map((block) => block.id), ...[...moves, ...dropped].map((change) => change.blockId).filter((id) => !ended.has(id))];
   const to = [...trial.adds.filter((add) => add.todoId === todoId), ...moves]
     .map(({ start, end }) => ({ start, end })).sort((a, b) => a.start.localeCompare(b.start));
   const given = new Set(from);
