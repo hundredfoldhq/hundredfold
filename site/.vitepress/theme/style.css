@@ -4,9 +4,9 @@
  * Blur is used on the top bar only; cards are tint, never blurred.
  */
 :root {
-  --vp-font-family-base: 'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+  --vp-font-family-base: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
   --vp-font-family-mono: 'Geist Mono', 'SF Mono', Menlo, monospace;
-  --hf-display: 'Sora', 'Geist', -apple-system, system-ui, sans-serif;
+  --hf-display: var(--vp-font-family-base);
 
   --hf-bg: #f6fafe;
   --hf-text: #0c1a2b;
