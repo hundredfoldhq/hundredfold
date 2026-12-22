@@ -77,6 +77,8 @@ cargo tauri ios open
 
 In Xcode, choose your team under **Signing & Capabilities**, pick your device and press Run.
 
+Calendar notifications and voice with the screen locked have not been tested on an iPhone or iPad yet.
+
 ## Connect to your gateway
 
 1. On the gateway's machine, run `hundredfold pair`. It prints a one-time code.

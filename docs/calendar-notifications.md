@@ -44,7 +44,8 @@ Because the phone holds the notices, they can go out of date:
 - Android may show a notice a few minutes late.
 
 The notice shows the Todo's title and time. On Android, a locked screen hides the words unless you changed that in the phone's
-settings. On an iPhone, the phone's own notification settings decide.
+settings. On an iPhone, the phone's own notification settings decide. Notices on iPhone have not been
+tested yet.
 
 If you sign out, or turn the notices off on another device, the phone stops showing them after you next open the app.
 
