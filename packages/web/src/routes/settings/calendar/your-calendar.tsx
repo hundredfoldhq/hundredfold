@@ -1,12 +1,13 @@
 import { useState } from "react"
 import { Button } from "@/components/ui/button"
-import { disableCalendar } from "@/lib/google-calendar-api"
+import { disableCalendar, enableCalendar } from "@/lib/google-calendar-api"
 import { CalendarDialog } from "@/routes/calendar/editors/calendar-dialog"
+import { FieldBlock, Section } from "../shared"
 import { isPhone } from "./is-phone"
 import type { GoogleCalendarActions } from "./use-google-calendar"
 
 /** Turning one's own calendar off. It deletes nothing, so what there is to confirm is what stops until it is on again. */
-export function TurnOff({ actions }: { actions: GoogleCalendarActions }) {
+function TurnOff({ actions }: { actions: GoogleCalendarActions }) {
   const [open, setOpen] = useState<{ sheet: boolean } | null>(null)
 
   async function turnOff() {
@@ -38,5 +39,21 @@ export function TurnOff({ actions }: { actions: GoogleCalendarActions }) {
         </CalendarDialog>
       )}
     </>
+  )
+}
+
+/** The calendar's own switch: on or off, and the button for the other. */
+export function YourCalendar({ enabled, actions }: { enabled: boolean; actions: GoogleCalendarActions }) {
+  return (
+    <Section title="Your calendar">
+      <FieldBlock>
+        <p className="text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
+          {enabled ? "Your calendar is on." : "Your calendar is off: nothing is planned on it and Google is not synced."}
+        </p>
+        <div>
+          {enabled ? <TurnOff actions={actions} /> : <Button disabled={actions.busy} onClick={() => void actions.run(enableCalendar)}>Turn calendar on</Button>}
+        </div>
+      </FieldBlock>
+    </Section>
   )
 }

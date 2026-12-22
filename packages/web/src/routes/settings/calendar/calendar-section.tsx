@@ -1,14 +1,12 @@
 import { Loader2 } from "@/components/ui/icon"
 import { Button } from "@/components/ui/button"
-import { enableCalendar } from "@/lib/google-calendar-api"
-import { FieldBlock, Section } from "../shared"
 import { CalendarChoices, PrivacyChoice } from "./calendar-choices"
 import { ClientSettings, type GoogleClient } from "./client-settings"
 import { ConnectionCard } from "./connection-card"
 import { OperatorAccountSection } from "./operator-account"
 import { TodoRules, type BoardOption } from "./todo-rules"
-import { TurnOff } from "./turn-off"
 import { useGoogleCalendar } from "./use-google-calendar"
+import { YourCalendar } from "./your-calendar"
 
 interface Props {
   /** The instance's OAuth client and how to save it: the operator's alone. A member's page names neither. */
@@ -53,16 +51,7 @@ export function CalendarSettingsSection({ client, onSaveClient, savedKey, boards
   return (
     <>
       {actionError && <Note>{actionError}</Note>}
-      <Section title="Your calendar">
-        <FieldBlock>
-          <p className="text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
-            {settings.enabled ? "Your calendar is on." : "Your calendar is off: nothing is planned on it and Google is not synced."}
-          </p>
-          <div>
-            {settings.enabled ? <TurnOff actions={actions} /> : <Button disabled={busy} onClick={() => void run(enableCalendar)}>Turn calendar on</Button>}
-          </div>
-        </FieldBlock>
-      </Section>
+      <YourCalendar enabled={settings.enabled} actions={actions} />
       <OperatorAccountSection asked={client !== undefined} />
       <ConnectionCard status={status} actions={actions} canSetUpClient={canSetUpClient} />
       {status.connected && (
