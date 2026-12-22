@@ -4,7 +4,8 @@ import { HUNDREDFOLD_HOME, LOGS_DIR } from "../shared/paths.js";
 import { pairCommandFor, resolveHundredfoldInstance } from "../shared/home.js";
 import type { HundredfoldConfig } from "../shared/types.js";
 import { loadConfig } from "../shared/config.js";
-import { assertPortTakeoverAllowed, startForeground, startDaemon, getStatus, restartDetached, waitForDashboardReady } from "../gateway/lifecycle.js";
+import { assertPortTakeoverAllowed, startForeground, startDaemon, getStatus, restartDetached, waitForDashboardReady, waitForPortListening } from "../gateway/lifecycle.js";
+import { launchUnderway } from "../gateway/launch-record.js";
 import { requestRestartFromGateway } from "./restart-request.js";
 import { issueLocalBootstrapGrant, shouldRequireGatewayAuth } from "../gateway/auth.js";
 import { gatewayBaseUrl } from "../gateway/gateway-info.js";
@@ -29,6 +30,19 @@ export interface StartOptions {
   wait?: boolean;
   port?: number;
   takePort?: boolean;
+  /** Do nothing when the gateway is running or starting, rather than restart it. Implies daemon. */
+  ifStopped?: boolean;
+}
+
+/** For a caller that must never interrupt a gateway, such as the desktop app. */
+async function startIfStopped(config: ReturnType<typeof loadConfig>, port: number): Promise<void> {
+  // Not the PID file, which can name a process id reused since.
+  if (launchUnderway(HUNDREDFOLD_HOME) || await waitForPortListening(port, "127.0.0.1", 1)) {
+    console.log("Gateway already running or starting.");
+    return;
+  }
+  startDaemon(config, { ifStopped: true });
+  console.log("Gateway started in background.");
 }
 
 function exitOnPortOwnershipError(err: unknown): never {
@@ -82,6 +96,8 @@ export async function runStart(opts: StartOptions): Promise<void> {
   } catch (err) {
     exitOnPortOwnershipError(err);
   }
+
+  if (opts.ifStopped) return startIfStopped(config, port);
 
   // If a gateway is already running, `start` becomes a clean restart. Prefer
   // asking the gateway to spawn the helper itself; when this CLI is running

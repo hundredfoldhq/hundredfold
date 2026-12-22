@@ -32,9 +32,10 @@ import { MovedLabel } from "../moved-label"
  * The card is a plain container, not a control: a button holding buttons is one control whose inside a screen reader
  * cannot reach. The title is its one primary control (it opens the Todo), and its hit area is stretched over the whole
  * card by a pseudo-element, so a press anywhere on the card still opens it. The pin, the "Move to…" menu, the roll-up and
- * the tray are siblings of it, raised above that layer (CARD_CONTROL), each with its own focus stop. The ring on a
+ * the tray are siblings of it, raised above that layer (CARD_CONTROL), each with its own focus stop, and so is a sub-Todo's parent
+ * chip where it opens the parent picker. The ring on a
  * focused title is drawn round the card (globals.css, `[data-board-card]:has(...)`). What carries a native tooltip
- * (the person and agent circles, the state glyph, the sprint and parent chips) is raised too, or the stretched layer
+ * (the person and agent circles, the state glyph, the sprint chip and a passive parent chip) is raised too, or the stretched layer
  * would take the hover; a click on it reaches the card's own handler and opens the Todo. */
 
 /** What lifts a card's own controls above the title's stretched hit area (the tray and the move menu carry it too). */
@@ -104,6 +105,36 @@ export function PriorityGlyph({ priority, muted = false }: { priority: number; m
         />
       ))}
     </span>
+  )
+}
+
+const PARENT_CHIP = "flex h-5 min-w-0 items-center gap-1.5 rounded-[10px] bg-[var(--fill-quaternary)] px-2 text-[calc(11px*var(--text-scale))] text-[var(--text-tertiary)]"
+
+/** Which Todo a sub-Todo's card hangs from. Where it `opens`, a press is its own (it neither lifts the card nor opens the Todo) and
+ *  the board's click handler opens the parent picker, found by `data-parent-trigger` (card-menu.tsx). */
+function ParentChip({ itemId, parentId, title, opens }: { itemId: string; parentId: string; title: string | undefined; opens: boolean }) {
+  const words = title ? `Sub-task of ${parentId} ${title}` : `Sub-task of ${parentId}`
+  const face = (
+    <>
+      <CornerDownRight size={11} aria-hidden className="flex-none text-[var(--text-quaternary)]" />
+      <span className="flex-none" style={{ fontFamily: "var(--font-code)", letterSpacing: ".04em" }}>{parentId}</span>
+      {title && <span className="min-w-0 truncate">{title}</span>}
+    </>
+  )
+  if (!opens) return <div data-testid={`board-parent-${itemId}`} title={words} className={PARENT_CHIP}>{face}</div>
+  return (
+    <button
+      type="button"
+      data-testid={`board-parent-${itemId}`}
+      data-parent-trigger=""
+      aria-haspopup="menu"
+      aria-label={`${words}. Change parent of ${itemId}`}
+      title={words}
+      onPointerDown={(event) => event.stopPropagation()}
+      className={`${PARENT_CHIP} ${CARD_CONTROL} focus-outline cursor-pointer text-left outline-none transition-colors hover:bg-[var(--fill-secondary)]`}
+    >
+      {face}
+    </button>
   )
 }
 
@@ -322,15 +353,8 @@ export const BoardCard = memo(function BoardCard({
       </div>
 
       {parentChipId && (
-        <div
-          data-testid={`board-parent-${item.id}`}
-          title={parentChipTitle ? `Sub-task of ${parentChipId} ${parentChipTitle}` : `Sub-task of ${parentChipId}`}
-          className="flex h-5 min-w-0 items-center gap-1.5 rounded-[10px] bg-[var(--fill-quaternary)] px-2 text-[calc(11px*var(--text-scale))] text-[var(--text-tertiary)]"
-        >
-          <CornerDownRight size={11} aria-hidden className="flex-none text-[var(--text-quaternary)]" />
-          <span className="flex-none" style={{ fontFamily: "var(--font-code)", letterSpacing: ".04em" }}>{parentChipId}</span>
-          {parentChipTitle && <span className="min-w-0 truncate">{parentChipTitle}</span>}
-        </div>
+        // Moving a Todo is the operator's, as on the Todo page: for anyone else the chip only says where it hangs.
+        <ParentChip itemId={item.id} parentId={parentChipId} title={parentChipTitle} opens={assignTriggers && !ghost && !member} />
       )}
 
       {/* Row 4 — the priority, whether the walk starts it, and when it is due, with what it has cost pinned to the right edge. The priority is always

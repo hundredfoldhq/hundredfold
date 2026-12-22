@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { MemoryRouter } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -73,13 +73,27 @@ function renderWizard(registry: EnginesResponse = REGISTRY) {
   })
   client.setQueryData(queryKeys.engines.all, registry)
 
-  return render(
+  render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
         <OnboardingWizard initialVisible />
       </MemoryRouter>
     </QueryClientProvider>,
   )
+  return client
+}
+
+/** opencode with these models, `defaultModel` being the gateway's choice among them. */
+function opencodeRegistry(defaultModel: string, ...ids: string[]): EnginesResponse {
+  const models = ids.map((id) => ({ id, label: id, supportsEffort: false, effortLevels: [] }))
+  return { default: "opencode", engines: { opencode: { name: "opencode", available: true, defaultModel, effortMechanism: "opencode-variant", models } } }
+}
+
+async function savedChoice() {
+  fireEvent.click(screen.getByRole("button", { name: "Next" }))
+  fireEvent.click(await screen.findByRole("button", { name: "Get Started" }))
+  await waitFor(() => expect(completeOnboarding).toHaveBeenCalled())
+  return completeOnboarding.mock.calls[0][0]
 }
 
 beforeEach(() => {
@@ -176,6 +190,33 @@ describe("OnboardingWizard model registry", () => {
 
     await waitFor(() => expect(createSession).toHaveBeenCalledTimes(1))
     expect(JSON.stringify(createSession.mock.calls[0][0])).toContain("onboarding skill")
+  })
+
+  it("follows the registry's default until a model is picked, then keeps the pick", async () => {
+    const landed = opencodeRegistry("opencode/big-pickle", "opencode/beam-free", "opencode/big-pickle")
+    const client = renderWizard(opencodeRegistry("vendor/placeholder", "vendor/placeholder"))
+    for (let step = 0; step < 3; step++) fireEvent.click(await screen.findByRole("button", { name: "Next" }))
+    expect(screen.getByRole("button", { name: /vendor\/placeholder/, pressed: true })).toBeTruthy()
+
+    // Discovery lands: the default is not the first model listed.
+    act(() => { client.setQueryData(queryKeys.engines.all, landed) })
+    expect(await screen.findByRole("button", { name: /big-pickle/, pressed: true })).toBeTruthy()
+
+    fireEvent.click(screen.getByRole("button", { name: /beam-free/ }))
+    act(() => { client.setQueryData(queryKeys.engines.all, { ...landed }) })
+    expect(await savedChoice()).toMatchObject({ engine: "opencode", model: "opencode/beam-free" })
+  })
+
+  it("keeps a picked engine, but follows its default model until a model is picked", async () => {
+    const codex = REGISTRY.engines.codex!
+    const withCodex = (r: EnginesResponse): EnginesResponse => ({ default: "codex", engines: { codex, ...r.engines } })
+    const client = renderWizard(withCodex(opencodeRegistry("vendor/placeholder", "vendor/placeholder")))
+    for (let step = 0; step < 3; step++) fireEvent.click(await screen.findByRole("button", { name: "Next" }))
+    fireEvent.click(screen.getByRole("button", { name: "opencode" }))
+
+    act(() => { client.setQueryData(queryKeys.engines.all, withCodex(opencodeRegistry("opencode/big-pickle", "opencode/beam-free", "opencode/big-pickle"))) })
+    expect(await screen.findByRole("button", { name: /big-pickle/, pressed: true })).toBeTruthy()
+    expect(await savedChoice()).toMatchObject({ engine: "opencode", model: "opencode/big-pickle" })
   })
 
   it("offers only installed engines, starting on one when the default is not installed", async () => {

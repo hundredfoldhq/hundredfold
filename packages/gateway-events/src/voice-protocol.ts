@@ -178,7 +178,8 @@ export interface VoiceReadyFrame {
   input: { encoding: "pcm16"; sampleRate: number }
   output: { encoding: "pcm16"; sampleRate: number }
   stt: { provider: string; partials: boolean }
-  tts: { provider: string; voice: string | null }
+  /** `off`: nothing will be spoken in this call, and why. Replies stay as text. */
+  tts: { provider: string; voice: string | null; off?: string }
   onset: VoiceOnsetSettings
   /** Absent from a gateway that predates cues: the client then uses its own defaults. */
   cues?: VoiceCueSettings

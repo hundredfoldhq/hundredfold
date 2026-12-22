@@ -19,12 +19,15 @@ const lifecycle = vi.hoisted(() => ({
   startForeground: vi.fn(),
   startDaemon: vi.fn((): { exitCode: number | null; signalCode: null } => ({ exitCode: null, signalCode: null })),
   waitForDashboardReady: vi.fn(async (_port: number, _host: string, _timeoutMs: number, gaveUp: () => boolean) => !gaveUp()),
+  waitForPortListening: vi.fn(async () => false),
 }));
+const launch = vi.hoisted(() => ({ launchUnderway: vi.fn(() => false) }));
 const restartRequest = vi.hoisted(() => ({
   requestRestartFromGateway: vi.fn(async () => true),
 }));
 
 vi.mock("../../gateway/lifecycle.js", () => lifecycle);
+vi.mock("../../gateway/launch-record.js", () => launch);
 vi.mock("node:child_process", () => ({ spawn: childProcess.spawn }));
 vi.mock("../restart-request.js", () => restartRequest);
 vi.mock("../../shared/config.js", () => ({
@@ -86,6 +89,24 @@ describe("runStart", () => {
     expect(lifecycle.getStatus).toHaveBeenCalledWith(21901);
     expect(restartRequest.requestRestartFromGateway).toHaveBeenCalledWith(fetch, { port: 21901 });
     expect(lifecycle.restartDetached).toHaveBeenCalledWith({ takePort: undefined, port: 21901 });
+  });
+
+  it("with --if-stopped leaves a running or starting gateway alone", async () => {
+    lifecycle.waitForPortListening.mockResolvedValueOnce(true);
+    await runStart({ ifStopped: true });
+    launch.launchUnderway.mockReturnValueOnce(true);
+    await runStart({ ifStopped: true });
+
+    expect(restartRequest.requestRestartFromGateway).not.toHaveBeenCalled();
+    expect(lifecycle.restartDetached).not.toHaveBeenCalled();
+    expect(lifecycle.startDaemon).not.toHaveBeenCalled();
+  });
+
+  it("with --if-stopped starts a daemon that gives way too, whatever process id the PID file names", async () => {
+    await runStart({ ifStopped: true });
+
+    expect(lifecycle.startDaemon).toHaveBeenCalledWith(expect.anything(), { ifStopped: true });
+    expect(lifecycle.restartDetached).not.toHaveBeenCalled();
   });
 
   it("opens an auth-required local dashboard with a valid one-time bootstrap grant", async () => {
