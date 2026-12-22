@@ -55,7 +55,9 @@ export default defineConfig({
     // machine with an editor — enough headroom to boot real servers/workers/PTYs
     // without tripping spurious timeouts.
     testTimeout: isCI || isWindows || isLowPriority ? 30000 : 5000,
-    hookTimeout: isCI || isWindows || isLowPriority ? 30000 : 10000,
+    // Everywhere, not only there: many suites `await import` most of the gateway in `beforeAll`, and on a busy machine
+    // transforming it alone takes longer than 10s, or 30s in a full run. A hook that times out skips its file's tests.
+    hookTimeout: 60_000,
     coverage: {
       provider: 'v8',
       reporter: ['text', 'json', 'html'],
