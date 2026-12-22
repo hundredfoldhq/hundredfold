@@ -1,3 +1,5 @@
+Contributor notes. For how to use this, see [Detach a chat](../session-detach.md).
+
 # Detaching a session from a Todo
 
 A Todo keeps one session per agent, and every Dispatch, delegation, @mention and comment reply
@@ -119,4 +121,4 @@ Dispatch starts a Dispatcher where it used to answer "idle between turns".
 ## Board hooks
 
 `todo.session_detached` and `todo.session_reattached` are board hook events (see
-[board hooks](board-hooks.md)); the payload carries the session id.
+[board hooks](../board-hooks.md)); the payload carries the session id.
