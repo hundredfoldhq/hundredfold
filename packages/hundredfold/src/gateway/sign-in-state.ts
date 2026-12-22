@@ -23,6 +23,15 @@ export function signInTurnedOn(before: GatewayOnly, after: GatewayOnly): boolean
 }
 
 /**
+ * Taken as an upgrade passes the gate, and asked again after any await: false when sign-in has since come on over a
+ * socket admitted without it. Such a socket is in no server's client set yet, so `dropSockets` cannot reach it.
+ */
+export function admissionCheck(isRequired: () => boolean): () => boolean {
+  const wasRequired = isRequired();
+  return () => wasRequired || !isRequired();
+}
+
+/**
  * Cut every open socket: those admitted while sign-in was off showed no credential, and nothing asks them again.
  * A client that holds one reconnects through the upgrade gate. `terminate`, not `close`, so nothing more is read.
  */

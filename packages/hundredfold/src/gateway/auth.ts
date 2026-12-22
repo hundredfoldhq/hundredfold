@@ -280,15 +280,25 @@ export function authRequiredForRequest(method: string | undefined, pathname: str
   return false;
 }
 
+/** The host the running gateway's listener was opened on. Unset in a process that serves nothing. */
+let listeningHost: string | undefined;
+
+/** Record the bound host: an edit to `gateway.host` waits for a restart, so it must not narrow who has to sign in. */
+export function setListeningHost(host: string | undefined): void {
+  listeningHost = host;
+}
+
 /**
  * Sign-in is required unless config.yaml turns it off in writing: `authDisabled: true`, or `authRequired: false` on a
  * loopback host. A missing or empty key means required, because a loopback gateway behind a proxy or tunnel is
- * reachable from further than its host says.
+ * reachable from further than its host says. A gateway is on the network when its file or its listener says so, and
+ * there `authDisabled` counts only with its override, which start refuses to go without and a reload must too.
  */
 export function shouldRequireGatewayAuth(config: Pick<HundredfoldConfig, "gateway">): boolean {
   const gateway = config.gateway;
-  if (gateway.authDisabled === true) return false;
-  return gateway.authRequired !== false || isNetworkHost(gateway.host);
+  const onNetwork = isNetworkHost(gateway.host) || isNetworkHost(listeningHost);
+  if (gateway.authDisabled === true) return onNetwork && gateway.insecureAllowUnauthenticatedNetwork !== true;
+  return onNetwork || gateway.authRequired !== false;
 }
 
 export function validateGatewayExposure(config: Pick<HundredfoldConfig, "gateway">): { ok: true } | { ok: false; error: string } {

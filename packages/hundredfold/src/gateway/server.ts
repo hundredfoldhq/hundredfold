@@ -64,8 +64,8 @@ import { installPersonalEmployeeGuard } from "./org-personal.js";
 import { installBoardHooks, stopBoardHooks } from "../board-hooks/index.js";
 import { HookRegistry } from "./hook-registry.js";
 import { writeGatewayInfo, readGatewayInfo, updateGatewayPtyPids, recordedByAnotherHome, gatewayBaseUrl } from "./gateway-info.js";
-import { authenticateGatewayRequest, authRequiredForRequest, ensureGatewayAuthToken, shouldRequireGatewayAuth, validateGatewayExposure, verifyGatewayAuth } from "./auth.js";
-import { dropSockets, logSignInState, signInTurnedOn } from "./sign-in-state.js";
+import { authenticateGatewayRequest, authRequiredForRequest, ensureGatewayAuthToken, setListeningHost, shouldRequireGatewayAuth, validateGatewayExposure, verifyGatewayAuth } from "./auth.js";
+import { admissionCheck, dropSockets, logSignInState, signInTurnedOn } from "./sign-in-state.js";
 import { reconcileWorkItemsOnStartup, startWorkItemReconciler } from "../work-items/reconcile.js";
 import { registerLiveSessionQueue } from "../sessions/owed-turns.js";
 import { setTodoLiveEmitter, setTodoStatusChangeListener } from "../work-items/live-events.js";
@@ -508,6 +508,7 @@ export async function startGateway(
   const host = config.gateway.host || "127.0.0.1";
   const exposure = validateGatewayExposure(config);
   if (!exposure.ok) throw new Error(exposure.error);
+  setListeningHost(host);
   // The instance holds the gateway token, connector secrets and every session
   // transcript. Report when something else can read it — a broad ACE inherited
   // from the profile on Windows, or group/other bits on POSIX.
@@ -1240,7 +1241,7 @@ export async function startGateway(
     const pluginEventsId = matchPluginEventsPath(pathname);
     if (pluginEventsId) {
       if (rejectCrossOriginUpgrade(req, socket)) return;
-      pluginEvents.handleUpgrade(req, socket, head, pluginEventsId);
+      pluginEvents.handleUpgrade(req, socket, head, pluginEventsId, admissionCheck(authRequiredNow));
       return;
     }
     // FR-078: neither socket below streams a session to someone who may not read it.
@@ -1571,6 +1572,7 @@ export async function startGateway(
       server.closeIdleConnections?.();
       server.close((err) => (err ? reject(err) : resolve()));
     });
+    setListeningHost(undefined);
 
     logger.info("Gateway shutdown complete");
   };

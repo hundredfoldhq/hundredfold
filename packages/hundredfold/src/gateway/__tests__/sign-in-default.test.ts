@@ -18,6 +18,29 @@ process.env.HUNDREDFOLD_HOME = tmpHome;
 
 const configFile = path.join(tmpHome, "config.yaml");
 
+const PLUGIN_ID = "streamer";
+const pluginDir = path.join(tmpHome, "plugins", PLUGIN_ID);
+fs.mkdirSync(pluginDir, { recursive: true });
+fs.writeFileSync(path.join(pluginDir, "plugin.json"), JSON.stringify({ id: PLUGIN_ID, name: "Streamer", version: "1.0.0" }));
+fs.writeFileSync(path.join(pluginDir, "client.js"), "export default {}");
+
+/** Holds a plugin-events upgrade where the real one waits: between the gate and the socket, while the plugin loads. */
+const loading = vi.hoisted(() => ({ held: undefined as Promise<void> | undefined, waiting: 0 }));
+vi.mock("../../plugins/discovery.js", async (original) => {
+  const real = await original<typeof import("../../plugins/discovery.js")>();
+  return {
+    ...real,
+    loadPlugin: async (id: string) => {
+      if (loading.held) {
+        loading.waiting += 1;
+        await loading.held;
+      }
+      return real.loadPlugin(id);
+    },
+  };
+});
+const EVENTS = `/api/plugins/${PLUGIN_ID}/events`;
+
 async function freePort(): Promise<number> {
   const probe = net.createServer();
   await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve));
@@ -36,7 +59,7 @@ function writeConfig(signIn: Record<string, unknown>): void {
     gateway: { port, host: "127.0.0.1", ...signIn },
     engines: { default: "claude", claude: { bin: "claude", model: "sonnet" } },
     portal: { portalName: "Sign-in default", setupComplete: true },
-    connectors: {}, mcp: {}, sessions: {}, voice: { enabled: true }, logging: { level: "error", stdout: false },
+    connectors: {}, mcp: {}, sessions: {}, voice: { enabled: true }, plugins: { enabled: [PLUGIN_ID] }, logging: { level: "error", stdout: false },
   }));
 }
 
@@ -71,6 +94,9 @@ function connect(pathname: string, headers: Record<string, string> = {}): Promis
 
 const signInRequired = async (): Promise<boolean> => (JSON.parse((await get("/api/auth/state")).body) as { authRequired: boolean }).authRequired;
 
+/** Resolves once the gateway has cut this socket, and says so soon when it has not. */
+const cut = (socket: WebSocket): Promise<void> => vi.waitFor(() => expect(socket.readyState).toBe(WebSocket.CLOSED), { timeout: 5_000 });
+
 /** Rewrite config.yaml under the running gateway and wait for it to be read. */
 async function reload(signIn: Record<string, unknown>, expected: boolean): Promise<void> {
   writeConfig(signIn);
@@ -82,7 +108,7 @@ async function expectRefusedWithoutCredential(): Promise<void> {
     for (const pathname of ["/api/sessions", "/api/config", "/api/org"]) {
       expect((await get(pathname, headers)).status, `GET ${pathname} with ${shape}`).toBe(401);
     }
-    for (const pathname of ["/ws", `/ws/pty/${sessionId}`, "/api/plugins/any/events"]) {
+    for (const pathname of ["/ws", `/ws/pty/${sessionId}`, EVENTS]) {
       expect((await connect(pathname, headers)).status, `${pathname} with ${shape}`).toBe(401);
     }
     // The voice socket has a gate of its own, past the upgrade gate.
@@ -91,7 +117,7 @@ async function expectRefusedWithoutCredential(): Promise<void> {
   const bearer = { authorization: `Bearer ${token}` };
   expect((await get("/api/sessions", bearer)).status).toBe(200);
   expect((await get("/api/sessions", { ...PROXIED["a public Host and forwarded headers"], ...bearer })).status).toBe(200);
-  for (const pathname of ["/ws", `/ws/pty/${sessionId}`, `/ws/voice/${sessionId}`]) {
+  for (const pathname of ["/ws", `/ws/pty/${sessionId}`, `/ws/voice/${sessionId}`, EVENTS]) {
     const { socket, status } = await connect(pathname, bearer);
     expect(status, `${pathname} with the token`).toBe("open");
     socket.close();
@@ -135,17 +161,29 @@ describe("sign-in changed while the gateway runs", () => {
     await reload({ authRequired: false }, false);
     const stranger = PROXIED["a public Host and forwarded headers"];
     expect((await get("/api/sessions", stranger)).status).toBe(200);
-    const { socket, status } = await connect("/ws", stranger);
-    expect(status).toBe("open");
-    const closed = new Promise<void>((resolve) => socket.on("close", () => resolve()));
+    const feeds = await Promise.all(["/ws", EVENTS].map((pathname) => connect(pathname, stranger)));
     // The terminal and voice sockets of a browser on this machine, which needed no credential either.
     const others = await Promise.all([`/ws/pty/${sessionId}`, `/ws/voice/${sessionId}`].map((pathname) => connect(pathname)));
-    expect(others.map((other) => other.status)).toEqual(["open", "open"]);
-    const othersClosed = others.map((other) => new Promise<void>((resolve) => other.socket.on("close", () => resolve())));
+    const admitted = [...feeds, ...others];
+    expect(admitted.map((one) => one.status)).toEqual(["open", "open", "open", "open"]);
 
     await reload(after, true);
-    await Promise.all([closed, ...othersClosed]);
+    await Promise.all(admitted.map((one) => cut(one.socket)));
     await expectRefusedWithoutCredential();
+  }, 60_000);
+
+  it("refuses a plugin socket still loading its plugin when sign-in came on", async () => {
+    await reload({ authRequired: false }, false);
+    let release = (): void => {};
+    loading.held = new Promise<void>((resolve) => { release = resolve; });
+    const waitingBefore = loading.waiting;
+    const pending = connect(EVENTS, PROXIED["a public Host and forwarded headers"]);
+    await vi.waitFor(() => expect(loading.waiting).toBeGreaterThan(waitingBefore));
+
+    await reload({}, true);
+    loading.held = undefined;
+    release();
+    expect((await pending).status).toBe(0);
   }, 60_000);
 
   it("stays off when authDisabled turns it off in writing", async () => {
@@ -170,7 +208,8 @@ describe("shouldRequireGatewayAuth", () => {
     ["0.0.0.0", { authRequired: false }, true],
     ["192.0.2.10", { authRequired: false }, true],
     ["127.0.0.1", { authDisabled: true }, false],
-    ["0.0.0.0", { authDisabled: true }, false],
+    ["0.0.0.0", { authDisabled: true }, true],
+    ["0.0.0.0", { authDisabled: true, insecureAllowUnauthenticatedNetwork: true }, false],
   ])("on %s with %o is %s", async (host, signIn, required) => {
     const { shouldRequireGatewayAuth } = await import("../auth.js");
     expect(shouldRequireGatewayAuth({ gateway: { port: 7000, host, ...signIn } })).toBe(required);
