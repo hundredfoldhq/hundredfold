@@ -144,7 +144,8 @@ It starts nothing unless all of these hold:
   another and is now reached through a tunnel on the same port, a dropped tunnel starts the old copy here;
 - the last launch of that home was on this computer (see below);
 - no gateway process for that home is alive. One that is running or still starting is waited for and, if it
-  does not answer, reported; it is never restarted.
+  does not answer, reported; it is never restarted. A gateway names its process in its home as it begins to start,
+  and `--if-stopped` looks again just before the new one boots.
 
 An app opened from the OS launcher has no shell `PATH`. Each gateway therefore records, on every start, the Node
 and CLI entry point that launched it, with its `PATH`, in `launches/` beside the instances registry
