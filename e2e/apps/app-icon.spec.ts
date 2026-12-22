@@ -2,6 +2,7 @@ import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import path from 'node:path'
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import { signIn } from './gateway'
 
 /**
  * A hostile `icon.svg`, drawn both ways by the real dashboard: it makes no request and sets no global. The test answers
@@ -54,6 +55,7 @@ async function open(page: Page): Promise<void> {
   })
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.addInitScript(() => localStorage.setItem('hundredfold-onboarded', 'true'))
+  await signIn(page)
   await page.goto('/')
 }
 

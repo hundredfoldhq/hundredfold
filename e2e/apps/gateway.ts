@@ -72,15 +72,19 @@ function pairingCode(): string {
 export const signInNeeded = async (page: Page): Promise<boolean> =>
   ((await (await page.request.get('/api/auth/state')).json()) as { authRequired: boolean }).authRequired
 
+/** Pairs the page's browser with the gateway, when it asks for sign-in. */
+export async function signIn(page: Page): Promise<void> {
+  if (!(await signInNeeded(page))) return
+  const paired = await page.request.post('/api/auth/pair', { data: { code: pairingCode() } })
+  if (!paired.ok()) throw new Error(`pairing answered ${paired.status()}`)
+}
+
 /** A page of its own context at `route`, signed in if the gateway asks. */
 export async function open(browser: Browser, size: typeof DESKTOP, route: string): Promise<Page> {
   const context = await browser.newContext({ baseURL: process.env.HUNDREDFOLD_VERIFY_URL, viewport: size, screen: size, hasTouch: size === PHONE, serviceWorkers: 'block' })
   await context.addInitScript(() => localStorage.setItem('hundredfold-onboarded', 'true'))
   const page = await context.newPage()
-  if (await signInNeeded(page)) {
-    const paired = await page.request.post('/api/auth/pair', { data: { code: pairingCode() } })
-    if (!paired.ok()) throw new Error(`pairing answered ${paired.status()}`)
-  }
+  await signIn(page)
   await page.goto(route)
   return page
 }
