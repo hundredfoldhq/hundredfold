@@ -150,9 +150,21 @@ describe.skipIf(process.platform === "win32")("OpenCode 2's default, while its s
     expect(await readOpencodeDefaultModel(v2Bin(answers))).toBe("opencode/iceman-free");
   });
 
-  it("is the configured model at once, the last source that names one winning", async () => {
-    const sources = [{ info: { model: { providerID: "opencode", model: "beam-free" } } }, { info: { model: { providerID: "opencode", model: "iceman-free" } } }, { type: "directory" }];
-    expect(await readOpencodeDefaultModel(v2Bin([null], sources))).toBe("opencode/iceman-free");
+  const source = (model: string) => ({ info: { model: { providerID: "opencode", model } } });
+
+  it("is the configured model as soon as it is named, the last source that names one winning", async () => {
+    // Waiting for the answer to settle would read past it, to big-pickle.
+    const bin = v2Bin([null, "beam-free", "iceman-free", "big-pickle"], [source("beam-free-old"), source("iceman-free"), { type: "directory" }]);
+    expect(await readOpencodeDefaultModel(bin)).toBe("opencode/iceman-free");
+  });
+
+  it("is not a configured model that is no longer served", async () => {
+    expect(await readOpencodeDefaultModel(v2Bin([null, "big-pickle"], [source("gone-model")]))).toBe("opencode/big-pickle");
+  });
+
+  it("is the configured model when the server names none in time", async () => {
+    expect(await readOpencodeDefaultModel(v2Bin([null], [source("iceman-free")]), undefined, 3_000)).toBe("opencode/iceman-free");
+    expect(await readOpencodeDefaultModel(v2Bin([null]), undefined, 3_000)).toBeUndefined();
   });
 });
 

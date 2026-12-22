@@ -19,7 +19,7 @@ import { killProcessTree } from "./windows-spawn.js";
  *   on 1.19.6): the configured `model`; else the newest entry of the recent
  *   models its TUI keeps that is still served; else the first provider (of those
  *   the config names, when it names any) and that provider's own default.
- * - 2.x: the configured `model`, else `/api/model/default` once it has settled.
+ * - 2.x: `/api/model/default`, once it names the configured `model` or has settled.
  *   The server answers before it has loaded its catalogue: on 2.6.7 with null,
  *   then a built-in choice, then the real one, about a second apart. (`opencode
  *   api model.default --standalone` prints whichever comes first.)
@@ -75,18 +75,29 @@ function v2Configured(sources: unknown): string | undefined {
   return models.filter((model) => model !== undefined).at(-1);
 }
 
-/** Polls until the answer has stood for {@link SETTLE_MS}. The server's time limit ends it, by failing the read. */
-async function v2Default(read: Read): Promise<string | undefined> {
-  const configured = v2Configured(await read("/api/config"));
-  if (configured) return configured;
+/**
+ * Polls until the answer is the configured model, or has stood for {@link SETTLE_MS}: a configured
+ * model that is no longer served is passed over by opencode too. The server's time limit ends it, by failing the read.
+ */
+async function v2Settled(read: Read, configured: string | undefined): Promise<string | undefined> {
   let model: string | undefined;
   for (let since = Date.now(); !model || Date.now() - since < SETTLE_MS; await sleep(POLL_MS)) {
     const data = asRecord(asRecord(await read("/api/model/default")).data);
     const now = modelId(data.providerID, data.id);
+    if (now && now === configured) return now;
     if (now !== model) since = Date.now();
     model = now;
   }
   return model;
+}
+
+/** Out of time, the configured model is a better guess than the first of a list. */
+async function v2Default(read: Read): Promise<string | undefined> {
+  const configured = v2Configured(await read("/api/config"));
+  return await v2Settled(read, configured).catch((err: unknown) => {
+    if (configured) return configured;
+    throw err;
+  });
 }
 
 /** Servers started and not yet gone. */
