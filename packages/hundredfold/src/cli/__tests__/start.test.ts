@@ -130,6 +130,19 @@ describe("runStart", () => {
       }
     });
 
+    it("returns at once for a caller that waits itself", async () => {
+      lifecycle.getStatus.mockReturnValueOnce({ running: false, pid: 0 });
+      lifecycle.waitForDashboardReady.mockClear();
+      const log = vi.spyOn(console, "log").mockImplementation(() => {});
+      try {
+        await runStart({ daemon: true, wait: false });
+        expect(lifecycle.startDaemon).toHaveBeenCalled();
+        expect(lifecycle.waitForDashboardReady).not.toHaveBeenCalled();
+      } finally {
+        log.mockRestore();
+      }
+    });
+
     it("fails, and points at the log, when the dashboard never answers", async () => {
       lifecycle.getStatus.mockReturnValueOnce({ running: false, pid: 0 });
       lifecycle.waitForDashboardReady.mockResolvedValueOnce(false);

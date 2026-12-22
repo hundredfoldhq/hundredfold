@@ -79,12 +79,13 @@ program
 program
   .command("start")
   .description("Start the gateway daemon")
-  .option("--daemon", "Run in background")
+  .option("--daemon", "Run in background, and return once the dashboard answers")
+  .option("--no-wait", "With --daemon, return without waiting for the dashboard")
   .option("-p, --port <port>", "Override the gateway port from config")
   .option("--take-port", "Take over a port owned by another Hundredfold instance")
   .action(async (opts) => {
     const { runStart } = await import("../src/cli/start.js");
-    await runStart({ daemon: opts.daemon, port: opts.port ? parseInt(opts.port, 10) : undefined, takePort: opts.takePort });
+    await runStart({ daemon: opts.daemon, wait: opts.wait, port: opts.port ? parseInt(opts.port, 10) : undefined, takePort: opts.takePort });
   });
 
 program
