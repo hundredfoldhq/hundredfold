@@ -21,6 +21,7 @@ interface Connector {
   editMessage(target: Target, text: string): Promise<void>;
   setTypingStatus?(channelId: string, threadTs: string | undefined, status: string): Promise<void>;
   onMessage(handler: (msg: IncomingMessage) => void): void;
+  getEmployee?(): string | undefined;   // The agent this connector instance is bound to
 }
 
 interface IncomingMessage {
@@ -31,10 +32,13 @@ interface IncomingMessage {
   messageId?: string;
   channel: string;
   thread?: string;
-  user: string;          // Display name
+  user: string;          // Username where the platform sends one; on Slack the user ID, on WhatsApp the number
   userId: string;        // Platform user ID
   text: string;
+  typedText?: string;    // The part of `text` the sender wrote, without what the connector quotes or describes
   attachments: Attachment[];
+  raw: unknown;          // The platform's own event
+  transportMeta?: JsonObject;
 }
 ```
 

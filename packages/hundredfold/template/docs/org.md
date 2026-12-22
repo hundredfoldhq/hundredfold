@@ -30,7 +30,7 @@ persona: |
 | `engine` | string | no | One of: claude, codex, antigravity, grok, pi, hermes, opencode, musecode (default: `claude`) |
 | `model` | string | no | Engine-compatible model override (default: `sonnet` on `claude`, the engine's configured model on any other) |
 | `persona` | string | yes | System prompt defining personality and behavior (required for a new agent; a file that only tunes a built-in system agent may omit it) |
-| `reportsTo` | string or list | no | Who this agent reports to; unset means the highest-ranked agent in its department who ranks above it, else the root |
+| `reportsTo` | string or list | no | Who this agent reports to; unset means the highest-ranked agent in its department who ranks above it (the first by `name` if several do). With none, it has no manager in the org tree and is told it reports to {{portalName}}, even when another agent is the executive: name that agent here to put it under them |
 | `effortLevel` | string | no | Default effort level for sessions assigned to this agent |
 | `alwaysNotify` | boolean | no | Notify the parent session when this agent's child session completes (default `true`) |
 | `emoji` | string | no | Icon shown in the sidebar and org chart |
@@ -282,11 +282,11 @@ A Todo's ID never changes when it moves: it keeps the prefix of the department i
 
 ## Ranks
 
-A rank decides who an agent reports to when its file does not say, and whether it has a say over the Todos of the agents below it. It does not limit who an agent can message or hand new work to; only a scoped department does.
+A rank decides who an agent reports to when its file does not say, and whether it has a say over the Todos of the agents below it. It does not limit who an agent can message or hand new work to; a scoped or personal department does (see "Cross-department" below).
 
 | Rank | What it adds |
 |---|---|
-| **executive** | The root of the organization, with standing over every Todo. Leave it unused and {{portalName}} is the root. |
+| **executive** | The root of the organization, with standing over every Todo. Use it for one agent at most: with several, the first by `name` is the root, and the others have only a manager's say. Leave it unused and {{portalName}} is the root. |
 | **manager** | Can assign, dispatch and hand on the Todos of any agent below it in the reporting tree. |
 | **senior** | Reports to a manager or executive in its department by default, and is the default manager of `employee`s when there is neither. |
 | **employee** | The lowest rank; the dashboard shows it as "Agent". |
@@ -294,9 +294,9 @@ A rank decides who an agent reports to when its file does not say, and whether i
 ## Communication
 
 - **Downward**: Higher-ranked agents delegate work through sessions and Todos
-- **@mentions**: `@name` in a Todo comment wakes that agent. In a chat it is plain text
+- **@mentions**: `@name` in a Todo comment wakes that agent, except the Todo Dispatcher, which is never woken this way, and {{portalName}}, which only the operator can wake. In a chat it is plain text
 - **Todo-ledger**: Agents check and update their assigned Todos
-- **Cross-department**: Any agent can hand new work to any other, unless a scoped department keeps them apart
+- **Cross-department**: Agents can hand new work to agents in other departments. The exceptions: a scoped department keeps its agents apart from the rest, a person's own agents (in a personal department) are reached only by that person and their other personal agents, and the Todo Dispatcher is never given work, only started by the gateway
 
 ## Default Organization
 
