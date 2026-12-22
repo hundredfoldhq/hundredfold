@@ -54,7 +54,8 @@ export interface ScopedReadback {
 }
 
 /** Where a built-in skill says it is: under `/builtin/` on 2.0.32, and at `skill://<id>/SKILL.md` on 2.6.6. */
-const isBuiltinSkillPath = (file: string, id: string): boolean => file.startsWith("/builtin/") || file === `skill://${id}/SKILL.md`;
+// An id with a colon is an MCP server's skill (`server:name`), never one of the binary's own.
+const isBuiltinSkillPath = (file: string, id: string): boolean => file.startsWith("/builtin/") || (!id.includes(":") && file === `skill://${id}/SKILL.md`);
 
 function entries(body: unknown): Array<Record<string, unknown>> | undefined {
   return Array.isArray(body) ? body.map((entry) => record(entry) ?? {}) : undefined;

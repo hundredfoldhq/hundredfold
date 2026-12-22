@@ -120,12 +120,19 @@ describe.skipIf(process.platform === "win32")("discoverOpencodeModels on a 2.x t
     await serverGone();
   }, 30_000);
 
-  it("serves what the server has when the time runs out, and leaves no server", async () => {
-    const found = await discoverOpencodeModels(loadingBin([[record("opencode", "alpha")]]), { timeoutMs: 2_000 });
-    expect(found.models.map((m) => m.id)).toEqual(["opencode/alpha"]);
-    expect(found.detailed).toBe(true);
+  it("does not use a list still missing a configured provider when the time runs out", async () => {
+    const found = await discoverOpencodeModels(loadingBin([[record("opencode", "other")]]), { timeoutMs: 2_000 });
+    expect(found).toMatchObject({ detailed: false, models: [{ id: "opencode/alpha" }] });
     await serverGone();
   });
+
+  it("stops waiting for a configured provider that never comes", async () => {
+    const started = Date.now();
+    const found = await discoverOpencodeModels(loadingBin([[record("opencode", "alpha")]]), { timeoutMs: 25_000 });
+    expect(found).toMatchObject({ detailed: true, models: [{ id: "opencode/alpha" }] });
+    expect(Date.now() - started).toBeLessThan(20_000);
+    await serverGone();
+  }, 30_000);
 
   it("serves the plain list when the server never has a model", async () => {
     const found = await discoverOpencodeModels(loadingBin([[]]), { timeoutMs: 2_000 });

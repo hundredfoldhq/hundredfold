@@ -157,6 +157,8 @@ const API_MODELS_ARGS = ["api", "model.list", "--standalone"];
 const LOADING_POLL_MS = 200;
 /** How long a loading catalogue must stand unchanged to be taken as whole. */
 const SETTLE_MS = 3_000;
+/** How long, when a configured provider is still not in it: one that is switched off never will be. */
+const SETTLE_WITHOUT_MS = 3 * SETTLE_MS;
 
 /** The plain list, tried in this order when neither run above gave anything.
  *  OpenCode 2.x lists from a private server only with `--standalone` (without
@@ -189,30 +191,39 @@ function configuredProviders(sources: unknown): string[] {
 /**
  * OpenCode 2.6's `api` answers from a private server before it has loaded its
  * catalogue: with nothing. Its plain `models` can answer too early as well, so
- * a server of our own is asked until the list is whole: it has every provider
- * the configuration gives models to, and has stopped changing (opencode's own
- * providers load first, the configured ones about a second later). Out of time,
- * what it has by then is served.
+ * a server of our own is asked until the list is whole: it has stopped changing
+ * and has every provider the configuration gives models to (opencode's own
+ * providers load first, the configured ones about a second later), or it has
+ * stood long enough without one. A list still filling when the time runs out is
+ * not used.
  */
 async function loadedApiModels(bin: string, timeoutMs: number, env: NodeJS.ProcessEnv = process.env, clones: CloneSink | undefined): Promise<ModelInfo[] | undefined> {
   let latest = "";
+  let whole = false;
   try {
     await askServer(bin, env, timeoutMs, async (read) => {
       const wanted = configuredProviders(await read("/api/config"));
+      let ids = "";
       for (let since = Date.now(); ; await new Promise((resolve) => setTimeout(resolve, LOADING_POLL_MS))) {
         const answer = JSON.stringify(await read("/api/model"));
         const models = parseOpencodeApiModels(answer);
-        const ids = models.map((m) => m.id).join();
-        if (ids !== parseOpencodeApiModels(latest).map((m) => m.id).join()) since = Date.now();
+        const now = models.map((m) => m.id).join();
+        if (now !== ids) since = Date.now();
+        ids = now;
         latest = answer;
         const loaded = new Set(models.map((m) => m.id.slice(0, m.id.indexOf("/"))));
-        if (models.length > 0 && wanted.every((provider) => loaded.has(provider)) && Date.now() - since >= SETTLE_MS) return;
+        whole = models.length > 0 && wanted.every((provider) => loaded.has(provider));
+        const stood = Date.now() - since;
+        if (models.length > 0 && stood >= (whole ? SETTLE_MS : SETTLE_WITHOUT_MS)) {
+          whole = true;
+          return;
+        }
       }
     });
   } catch (err) {
     logger.warn(`opencode did not finish loading its models: ${err instanceof Error ? err.message : err}`);
   }
-  return apiModels(latest, clones);
+  return whole ? apiModels(latest, clones) : undefined;
 }
 
 /** An API that answered, with no record: one asked too early, not one that is missing. */

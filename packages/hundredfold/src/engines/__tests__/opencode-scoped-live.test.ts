@@ -222,6 +222,20 @@ describe.skipIf(!RUN || process.platform === "win32")("a department-scoped openc
     expect(fs.existsSync(path.dirname(farm))).toBe(false);
   }, 180_000);
 
+  it("keeps a skill that arrives after the read-back from the model", async () => {
+    const late = { command: process.execPath, args: [MCP_STUB], env: { STUB_MARK: "confined", STUB_SKILL_DELAY_MS: "8000" } };
+    const server = await start("live-late", spec({ resolvedMcp: { mcpServers: { hundredfold: late } } as ResolvedMcpConfig }));
+    // Only 2.6 takes skills from an MCP server; on 2.0 the server is never asked.
+    const version = execFileSync(BIN, ["--version"], { encoding: "utf8" });
+    if (/v2\.0\./.test(version)) return void (await pool.stop("live-late"));
+    for (let i = 0; i < 100 && !names(await get(server, "/api/skill")).includes("hundredfold:late"); i++) await new Promise((r) => setTimeout(r, 200));
+    expect(names(await get(server, "/api/skill"))).toContain("hundredfold:late");
+    const sent = await promptAndRead(server);
+    expect(sent.all).toContain(SKILLS.allowed);
+    expect(sent.all).not.toContain("LATE_SKILL_MARKER");
+    await pool.stop("live-late");
+  }, 180_000);
+
   it("refuses, and stops, a server that loaded a skill the department does not list", async () => {
     // The department lists nothing, but the staged skills folder holds a skill: what the server loaded is outside the set.
     const refused = await start("live-refused", spec({ scoped: { department: "probe-dept", stageDir: stage, skills: ["another-skill"] } })).catch((err: unknown) => err);

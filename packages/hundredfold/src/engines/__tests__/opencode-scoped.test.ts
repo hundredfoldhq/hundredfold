@@ -40,15 +40,34 @@ describe("scopedOpencodeVersionProblem", () => {
 });
 
 describe("scopedOpencodeConfig", () => {
-  it("names the stage directory's CLAUDE.md and skills folder by absolute path", () => {
+  const rules = (...allowed: string[]) => [
+    { action: "skill", resource: "*", effect: "deny" },
+    ...["opencode", "report", "browser", ...allowed].map((resource) => ({ action: "skill", resource, effect: "allow" })),
+  ];
+
+  it("names the stage directory's CLAUDE.md and skills folder by absolute path, and denies every other skill", () => {
     expect(scopedOpencodeConfig("/stage/lab", ["triage"])).toEqual({
       instructions: ["/stage/lab/CLAUDE.md"],
       skills: ["/stage/lab/.claude/skills"],
+      permissions: rules("triage"),
     });
   });
 
   it("names no skills folder for a department that lists none", () => {
-    expect(scopedOpencodeConfig("/stage/lab", [])).toEqual({ instructions: ["/stage/lab/CLAUDE.md"] });
+    expect(scopedOpencodeConfig("/stage/lab", [])).toEqual({ instructions: ["/stage/lab/CLAUDE.md"], permissions: rules() });
+  });
+
+  it("allows a skill nested in a listed one by its own name, read where the stage's files are", () => {
+    const stage = fs.mkdtempSync(path.join(os.tmpdir(), "scoped-skills-"));
+    try {
+      for (const dir of ["pack", "pack/parts/inner", "unlisted"]) {
+        fs.mkdirSync(path.join(stage, ".claude", "skills", dir), { recursive: true });
+        fs.writeFileSync(path.join(stage, ".claude", "skills", dir, "SKILL.md"), "x");
+      }
+      expect(scopedOpencodeConfig("/remote/stage", ["pack"], stage).permissions).toEqual(rules("pack", "inner"));
+    } finally {
+      fs.rmSync(stage, { recursive: true, force: true });
+    }
   });
 
   it("is merged into the staged OpenCode 2 config, even when nothing else is staged", () => {

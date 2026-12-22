@@ -67,8 +67,9 @@ describe("scopedReadbackViolations", () => {
   it("accepts the built-ins as 2.6 names them, and nothing else under that scheme", () => {
     const builtin = (id: string, at = id) => ({ id, path: `skill://${at}/SKILL.md` });
     expect(violations({ skills: [builtin("opencode"), builtin("report"), builtin("browser")] })).toEqual([]);
-    const out = violations({ skills: [builtin("deploy"), builtin("report", "elsewhere"), { id: "opencode", path: "skill://opencode/OTHER.md" }] });
-    expect(out).toHaveLength(3);
+    const out = violations({ skills: [builtin("deploy"), builtin("report", "elsewhere"), { id: "opencode", path: "skill://opencode/OTHER.md" }, builtin("crm:browser")] });
+    expect(out).toHaveLength(4);
+    expect(out[3]).toContain('the skill "crm:browser" from skill://crm:browser/SKILL.md, which the department does not list');
     expect(out[0]).toContain('built-in skill "deploy"');
     expect(out[1]).toContain("skill://elsewhere/SKILL.md, which the department does not list");
   });

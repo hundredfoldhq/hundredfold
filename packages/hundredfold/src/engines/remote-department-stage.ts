@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { resolvedStageDir } from "../gateway/department-stage/stage.js";
 import path from "node:path";
 import { departmentRecord } from "../gateway/department-registry.js";
 import { generateStageFileSet } from "../gateway/department-stage/file-set.js";
@@ -188,7 +189,8 @@ export function parseScopedOpencodeDirs(stdout: string): RemoteScopedOpencodeDir
 
 /** The staged config's additions for a scoped opencode session on a host: the host's own stage directory's `CLAUDE.md` and skills, by absolute path. */
 export function scopedRemoteOpencodeConfig(department: string, realStageDir: string): ScopedOpencodeConfig {
-  return scopedOpencodeConfig(realStageDir, departmentRecord(department).definition?.skills ?? []);
+  // The host's stage is a copy of this one, so the skills' names are read here.
+  return scopedOpencodeConfig(realStageDir, departmentRecord(department).definition?.skills ?? [], resolvedStageDir(department));
 }
 
 /**

@@ -58,18 +58,50 @@ export interface OpencodeScopedSpec {
   skills: string[];
 }
 
-/** What the staged server config adds for a scoped session: the stage directory's own files, by absolute path. */
+/** What the staged server config adds for a scoped session: the stage directory's own files, by absolute path, and which skills the model may have. */
 export interface ScopedOpencodeConfig {
   instructions: string[];
   /** Absent when the department lists no skill. */
   skills?: string[];
+  /** Every skill denied, then the department's and opencode's own allowed: the last rule that matches wins. */
+  permissions: Array<{ action: "skill"; resource: string; effect: "deny" | "allow" }>;
 }
 
-/** The stage directory's `CLAUDE.md` and skills folder, named for `instructions` and `skills` in the staged config. */
-export function scopedOpencodeConfig(realStageDir: string, allowedSkills: readonly string[]): ScopedOpencodeConfig {
+/**
+ * The names opencode knows the skills under `dir` by: that of each folder holding a `SKILL.md`, `dir` included. A
+ * skill nested inside a listed one has a name of its own.
+ */
+function skillNamesUnder(dir: string, depth = 4): string[] {
+  let entries: fs.Dirent[];
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  return entries.flatMap((entry) => {
+    if (entry.name === "SKILL.md") return [path.basename(dir)];
+    return entry.isDirectory() && depth > 0 ? skillNamesUnder(path.join(dir, entry.name), depth - 1) : [];
+  });
+}
+
+/**
+ * The stage directory's `CLAUDE.md` and skills folder, named for `instructions` and `skills` in the staged config, and
+ * the rules that keep every other skill from the model. The read-back runs once, before the first prompt, and 2.6 takes
+ * skills that arrive later (from an MCP server, or the signed-in organisation); a rule holds whenever they arrive.
+ * `localStageDir` is where the stage's files can be read from here, for a stage that is on another host.
+ */
+export function scopedOpencodeConfig(realStageDir: string, allowedSkills: readonly string[], localStageDir: string = realStageDir): ScopedOpencodeConfig {
+  const names = new Set([
+    ...SCOPED_OPENCODE_BUILTIN_SKILLS,
+    ...allowedSkills.flatMap((name) => [name, ...skillNamesUnder(path.join(localStageDir, ".claude", "skills", name))]),
+  ]);
   return {
     instructions: [path.join(realStageDir, "CLAUDE.md")],
     ...(allowedSkills.length > 0 ? { skills: [path.join(realStageDir, ".claude", "skills")] } : {}),
+    permissions: [
+      { action: "skill", resource: "*", effect: "deny" },
+      ...[...names].map((resource) => ({ action: "skill" as const, resource, effect: "allow" as const })),
+    ],
   };
 }
 
