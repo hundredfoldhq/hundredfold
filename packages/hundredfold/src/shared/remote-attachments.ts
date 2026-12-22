@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expandPath, readLocalFileForIngestion } from "./file-read-policy.js";
 import { resolveHundredfoldHome } from "./home.js";
+import { withoutControls } from "./plain-prompt.js";
 import { isLinkedInFarm } from "./remote-farm.js";
 
 /**
@@ -187,4 +188,36 @@ export function withRemoteAttachments<T extends { attachments?: string[] }>(
 ): T {
   if (!opts.attachments?.length) return opts;
   return { ...opts, attachments: mapAttachmentsForRemote(opts.attachments, { sessionHome, sessionId }) };
+}
+
+/** The folder of a scoped session's home that holds what was attached to it. Not a
+ *  name the gateway home uses, so a farm rebuild of the same home never meets it. */
+export const SCOPED_ATTACHMENTS_DIR = "chat-attachments";
+
+/** The most one attachment sent to a scoped session may hold: what a chat upload may. */
+export const SCOPED_ATTACHMENT_MAX_BYTES = 50 * 1024 * 1024;
+
+/** Room for the digest before the name and a suffix after it, in a 255-byte file name. */
+const SCOPED_NAME_MAX = 200;
+
+/** `requested`'s file name as a refusal may quote it: no control characters or line breaks. */
+export function attachmentDisplayName(requested: string): string {
+  return withoutControls(path.basename(requested)).replace(/[\t\r\n]+/g, " ");
+}
+
+/**
+ * The bytes of `requested` for a scoped session, and the name they are filed under
+ * there. Read through the ingestion reader, since a scoped session can open nothing
+ * of the gateway's. Throws with a reason that names no gateway path: it is shown to
+ * the agent as well as the operator.
+ */
+export function readScopedAttachment(requested: string, gatewayHome: string = resolveHundredfoldHome()): { name: string; content: Buffer } {
+  const read = readLocalFileForIngestion(requested, SCOPED_ATTACHMENT_MAX_BYTES, { hundredfoldHome: gatewayHome });
+  if (!read.ok) {
+    const reason = read.status === 404 ? "it does not exist on the gateway" : read.error.split(requested).join("the file");
+    throw new Error(reason);
+  }
+  const digest = crypto.createHash("sha256").update(read.buffer).digest("hex").slice(0, 16);
+  // The end of a long name is kept: it is where the extension is.
+  return { name: `${digest}-${segmentSafe(path.basename(read.realPath)).slice(-SCOPED_NAME_MAX)}`, content: read.buffer };
 }

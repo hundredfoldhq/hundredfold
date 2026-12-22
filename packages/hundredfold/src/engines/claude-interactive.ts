@@ -43,7 +43,7 @@ import { findBuiltinMcp } from "../mcp/builtin-name.js";
 import { parsePermissionPrompt, chooseApproval, keystrokesToSelect } from "./claude-permission-prompt.js";
 import { USER_MESSAGE_INTERRUPTION_REASON, USER_STOP_INTERRUPTION_REASON } from "../sessions/interruption-reasons.js";
 import { assertRemoteTarget, isRemoteTarget, resolveRemoteClaudeConfigDir, sshDestination } from "../shared/remote-target.js";
-import { mapAttachmentsForRemote, withRemoteAttachments } from "../shared/remote-attachments.js";
+import { deliverRemoteAttachments } from "./remote-scoped-attachments.js";
 import type { RemoteTarget, ResolvedMcpConfig, SessionRemoteTarget } from "../shared/types.js";
 import type { RemoteExecutionConfig } from "../shared/config-types.js";
 import {
@@ -1579,6 +1579,8 @@ interface ActiveTurn {
   movedToBackground: Map<string, BackgroundedWork>;
   /** Lines the turn's prompt takes in the composer, for emptying it should Esc put the prompt back there. */
   promptLines: number;
+  /** What the turn's result tells the operator: attachments a remote host was not given. */
+  notices?: string[];
   /** Inputs handed to this turn with steer() whose fate is not yet known. */
   steers?: SteerInFlight[];
   /** Inputs waiting for the turn to be between two tool calls (steer with `betweenCalls`). */
@@ -3025,6 +3027,9 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
         this.lifecycle.turnStarted(hundredfoldSessionId);
         turnMarkedStarted = true;
         entry.boundProc = (warm as any)._proc as pty.IPty | undefined;
+        // What is pasted names a remote session's files as it can open them.
+        // A respawn starts from `opts` again and delivers them itself.
+        const pasted = isRemoteTarget(opts) && opts.attachments?.length ? await this.warmTurnOpts(hundredfoldSessionId, opts) : opts;
         if (resolver.awaitingBackgroundRerun) {
           await this.holdPaste(hundredfoldSessionId, warm, entry);
           promptWrittenAt = Date.now();
@@ -3062,7 +3067,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
           // the confirmation loop on its first tick rather than re-sending CRs
           // at a prompt that already did its work — the exclusion the lost-Stop
           // recovery below makes, for the same reason.
-          entry.cancelSubmitConfirm = resolver.isSettled ? undefined : this.injectPrompt(warm, opts, hundredfoldSessionId, {
+          entry.cancelSubmitConfirm = resolver.isSettled ? undefined : this.injectPrompt(warm, pasted, {
             // A settled turn is no longer ours to submit — stop either way. Without
             // this the loop would outlive an early interrupt until run()'s finally.
             submitted: () => nativeCommand || entry.promptSubmitted || resolver.isSettled,
@@ -3371,6 +3376,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
     // Map a StopFailure rate-limit into result.rateLimit so manager.ts's
     // wait/retry/fallback machinery engages exactly as it does for `claude -p`.
     const rl = await rateLimitFromStopFailure(resolver.stopFailure, claudeResetSource(opts));
+    if (entry.notices?.length) result.notices = [...(result.notices ?? []), ...entry.notices];
     // A request the gateway refused reaches the engine as an error of its own sign-in or of its limits: it is neither, and
     // what the engine says of it is not kept.
     if (held && heldViolation) {
@@ -3723,12 +3729,16 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
     if (standDown?.()) return undefined;
     const { facts, staging, remote } = prepared;
     const claudeConfigDir = resolveRemoteClaudeConfigDir(opts, remote);
+    // The attachments as the remote session can open them: the gateway's own
+    // paths name nothing on another host.
+    const turn = opts.attachments?.length
+      ? await this.deliverAttachments(hundredfoldSessionId, opts, { destination: staging.destination, sessionHome: staging.sessionHome })
+      : opts;
+    if (standDown?.()) return undefined;
 
     const args = buildInteractiveArgs({
-      prompt: spawnPrompt(opts),
-      // The attachments as the remote session's staged home names them: the
-      // gateway's own paths open nothing on another host.
-      ...(opts.attachments?.length ? { attachments: withRemoteAttachments(opts, staging.sessionHome, hundredfoldSessionId).attachments } : {}),
+      prompt: spawnPrompt(turn),
+      attachments: turn.attachments,
       // The REMOTE staged paths, not the gateway's.
       settingsPath: staging.settingsPath,
       ...(staging.mcpConfigPath ? { mcpConfigPath: staging.mcpConfigPath } : {}),
@@ -3973,27 +3983,36 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
     })();
   }
 
-  /** The turn's attachment paths as the session can open them. A remote
-   *  session's warm PTY was staged by an earlier spawn, so its home is recomputed
-   *  from the host's cached facts rather than asked of the host again. */
-  private attachmentsForSession(hundredfoldSessionId: string, opts: EngineRunOpts): string[] {
-    const attachments = opts.attachments ?? [];
-    if (!isRemoteTarget(opts) || attachments.length === 0) return attachments;
-    const facts = cachedRemoteFacts(sshDestination(opts));
+  /** A remote turn with its attachments where the session can open them; what
+   *  could not be delivered is kept for the turn's result. */
+  private async deliverAttachments(
+    hundredfoldSessionId: string,
+    opts: EngineRunOpts,
+    host: { destination: string; sessionHome: string },
+  ): Promise<EngineRunOpts> {
+    const delivered = await deliverRemoteAttachments(opts, { ...host, sessionId: hundredfoldSessionId });
+    const entry = this.active.get(hundredfoldSessionId);
+    if (entry) entry.notices = delivered.notices;
+    return delivered.opts;
+  }
+
+  /** {@link deliverAttachments} for a warm PTY. It was staged by an earlier spawn,
+   *  so its home is recomputed from the host's cached facts rather than asked of
+   *  the host again. */
+  private async warmTurnOpts(hundredfoldSessionId: string, opts: EngineRunOpts & { remoteHost: string }): Promise<EngineRunOpts> {
+    const destination = sshDestination(opts);
+    const facts = cachedRemoteFacts(destination);
     if (!facts) throw new Error("cannot give attachments to the remote session: the host has not been staged this gateway boot");
-    return mapAttachmentsForRemote(attachments, {
-      sessionHome: remoteSessionHome(facts, hundredfoldSessionId, "claude"),
-      sessionId: hundredfoldSessionId,
-    });
+    return await this.deliverAttachments(hundredfoldSessionId, opts, { destination, sessionHome: remoteSessionHome(facts, hundredfoldSessionId, "claude") });
   }
 
   /** Inject a follow-up prompt into a warm PTY via bracketed-paste + CR. */
-  private injectPrompt(handle: PtyHandle, opts: EngineRunOpts, hundredfoldSessionId: string, confirm?: SubmitConfirmation): (() => void) | undefined {
+  private injectPrompt(handle: PtyHandle, opts: EngineRunOpts, confirm?: SubmitConfirmation): (() => void) | undefined {
     const proc = (handle as any)._proc as pty.IPty | undefined;
     if (!proc) return undefined;
     let text = spawnPrompt(opts);
     if (opts.attachments?.length) {
-      text += buildAttachmentSuffix(this.attachmentsForSession(hundredfoldSessionId, opts));
+      text += buildAttachmentSuffix(opts.attachments);
     }
     return pasteAndSubmit(proc, neutralizeImagePathsForPaste(text), confirm);
   }

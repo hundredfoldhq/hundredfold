@@ -1,0 +1,113 @@
+import path from "node:path";
+import { logger } from "../shared/logger.js";
+import { attachmentDisplayName, readScopedAttachment, SCOPED_ATTACHMENTS_DIR, withRemoteAttachments } from "../shared/remote-attachments.js";
+import { shq, sshRun } from "./remote-stage.js";
+
+/**
+ * A remote turn's attachments, put where the remote session can open them.
+ *
+ * An unscoped session reads them through its link farm over the mounted gateway home
+ * (shared/remote-attachments.ts). A department-scoped session's home links nothing, and
+ * must not: `uploads/` holds every session's files. So this turn's files, and only
+ * those, are copied over ssh into that session's own home. A file that cannot be
+ * delivered does not fail the turn: it is left out of the list, and both the agent
+ * (in the message) and the operator (by a notice in the chat) are told.
+ */
+
+/** Budget for one file: {@link SCOPED_ATTACHMENT_MAX_BYTES} over a slow link. */
+const DELIVERY_TIMEOUT_MS = 5 * 60_000;
+
+/**
+ * Write stdin to `<home>/chat-attachments/<name>`, mode 0600, whole or not at all: a
+ * transfer cut short ends `cat` cleanly, so the size is checked before the rename.
+ *
+ * Arguments: the session's home, the folder, the file name, and the size in bytes.
+ */
+export const SCOPED_ATTACHMENT_SCRIPT = `
+set -eu
+home=$1
+dir="$home/$2"
+name=$3
+size=$4
+fail() { echo "remote attachment: $*" >&2; exit 1; }
+[ -d "$home" ] || fail "the session's stage is gone"
+# A link here would carry the write out of this session's stage.
+if [ -L "$dir" ]; then rm -f "$dir"; fi
+mkdir -p "$dir"
+chmod 700 "$dir"
+dest="$dir/$name"
+if [ -L "$dest" ]; then rm -f "$dest"; fi
+[ ! -d "$dest" ] || fail "a directory stands where the file belongs"
+part="$dest.part"
+rm -f "$part"
+trap 'rm -f "$part"' EXIT
+(umask 077; cat > "$part")
+[ "$(wc -c < "$part")" -eq "$size" ] || fail "the file arrived incomplete"
+mv -f "$part" "$dest"
+`;
+
+export interface AttachmentTarget {
+  destination: string;
+  /** The remote session's staged home, as that host names it. */
+  sessionHome: string;
+  /** The Hundredfold session id. */
+  sessionId: string;
+}
+
+interface AttachmentTurn {
+  prompt: string;
+  attachments?: string[];
+  remoteDepartment?: string;
+}
+
+/** The turn as the remote session can run it, and what to tell the operator. */
+export interface DeliveredAttachments<T> {
+  opts: T;
+  notices: string[];
+}
+
+async function sendAttachment(requested: string, target: AttachmentTarget): Promise<string> {
+  const { name, content } = readScopedAttachment(requested);
+  const args = [target.sessionHome, SCOPED_ATTACHMENTS_DIR, name, String(content.length)];
+  const command = ["sh", "-c", shq(SCOPED_ATTACHMENT_SCRIPT), "sh", ...args.map(shq)].join(" ");
+  const res = await sshRun(target.destination, [command], { stdin: content, timeoutMs: DELIVERY_TIMEOUT_MS });
+  if (res.code !== 0) {
+    throw new Error(res.stderr.trim() || (res.code === null ? "the copy to the host timed out" : `the copy to the host failed (exit ${res.code})`));
+  }
+  return path.posix.join(target.sessionHome, SCOPED_ATTACHMENTS_DIR, name);
+}
+
+/**
+ * `opts` with its attachments named as the remote session can open them (a copy;
+ * `opts` is untouched), having copied them there for a department-scoped session.
+ * An unscoped session's are renamed, and a refusal throws, as
+ * {@link withRemoteAttachments} does.
+ */
+export async function deliverRemoteAttachments<T extends AttachmentTurn>(opts: T, target: AttachmentTarget): Promise<DeliveredAttachments<T>> {
+  if (!opts.attachments?.length) return { opts, notices: [] };
+  if (!opts.remoteDepartment) return { opts: withRemoteAttachments(opts, target.sessionHome, target.sessionId), notices: [] };
+
+  const delivered: string[] = [];
+  const failed: string[] = [];
+  // One at a time: each file is held in memory while it is sent.
+  for (const requested of opts.attachments) {
+    try {
+      delivered.push(await sendAttachment(requested, target));
+    } catch (err) {
+      const failure = `"${attachmentDisplayName(requested)}" (${err instanceof Error ? err.message : String(err)})`;
+      logger.warn(`Session ${target.sessionId}: could not deliver an attachment to ${target.destination}: ${failure}`);
+      failed.push(failure);
+    }
+  }
+  if (failed.length === 0) return { opts: { ...opts, attachments: delivered }, notices: [] };
+
+  const list = failed.join("; ");
+  return {
+    opts: {
+      ...opts,
+      attachments: delivered,
+      prompt: `${opts.prompt}\n\n[Hundredfold: not every attached file could be delivered to this host. Not readable here: ${list}. Tell the user if you need it.]`,
+    },
+    notices: [`Could not deliver to the remote host: ${list}. The agent was told it cannot read what is missing.`],
+  };
+}

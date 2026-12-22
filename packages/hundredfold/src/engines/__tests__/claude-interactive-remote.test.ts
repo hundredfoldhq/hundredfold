@@ -32,6 +32,9 @@ const hoisted = vi.hoisted(() => ({
   ready: true as boolean,
   /** Set with `ready: false`: the host is up but the profile cannot run unattended. */
   profileProblem: false as boolean,
+  /** Every attachment sent to the host, and what the copy command answered with. */
+  sent: [] as { command: string; content: string }[],
+  sendFails: "",
 }));
 
 // ── node-pty ─────────────────────────────────────────────────────────────────
@@ -71,6 +74,11 @@ vi.mock("../remote-stage.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../remote-stage.js")>();
   return {
     ...actual,
+    // Only the attachment copy is answered here; no test in this file runs ssh.
+    sshRun: vi.fn(async (_destination: string, args: string[], opts: { stdin?: Buffer } = {}) => {
+      hoisted.sent.push({ command: args.join(" "), content: String(opts.stdin) });
+      return hoisted.sendFails ? { code: 1, stdout: "", stderr: hoisted.sendFails } : { code: 0, stdout: "", stderr: "" };
+    }),
     ensureRemoteReady: vi.fn(async (target: any, remote: any, opts: any) => {
       hoisted.ensureCalls.push({ target, remote, opts });
       if (!hoisted.ready) {
@@ -167,6 +175,8 @@ describe("InteractiveClaudeEngine — remote branch", () => {
     hoisted.ensureCalls.length = 0;
     hoisted.proxyConstructions = 0;
     hoisted.writes.length = 0;
+    hoisted.sent.length = 0;
+    hoisted.sendFails = "";
     hoisted.ready = true;
     lifecycle = new PtyLifecycleManager({ maxLivePtys: 10 });
     // No turn here is ever settled by hooks — every assertion is made at the
@@ -334,6 +344,57 @@ describe("InteractiveClaudeEngine — remote branch", () => {
       expect(pasted).toContain(`${REMOTE_STAGE}/sessions/${SID}__claude/uploads/2026-10-02/${SID}/b.png`);
       expect(pasted).not.toContain(HUNDREDFOLD_HOME);
       expect(hoisted.spawns).toHaveLength(spawnsBefore);
+    });
+
+    const SCOPED = { remoteDepartment: "lab", remoteWorkArea: "/srv/agents/work" };
+    const scopedCopy = (home: string, name: string) => new RegExp(`${home}/chat-attachments/[0-9a-f]{16}-${name}`);
+
+    // A department-scoped session's home links nothing from the gateway's, so
+    // the file has to be put there.
+    it("sends a department-scoped session its attachment on a cold spawn, and names the copy", async () => {
+      const file = uploadedFile("s.png");
+      await startRemoteTurn({ ...SCOPED, attachments: [file] });
+      await vi.waitFor(() => expect(hoisted.spawns).toHaveLength(1));
+
+      expect(hoisted.sent.map((s) => s.content)).toEqual(["bytes"]);
+      const cmd = remoteCommandOf(hoisted.spawns[0].args);
+      expect(cmd).toMatch(scopedCopy(REMOTE_HOME, "s\.png"));
+      expect(cmd).not.toContain("uploads/2026-10-02");
+    });
+
+    it("sends it on a resumed turn pasted into a warm PTY too", async () => {
+      const resumed = { ...TARGET, ...SCOPED };
+      engine.ensureIdleSpawn(SID, { engineSessionId: "eng-1", cols: 80, rows: 24, ...resumed } as any);
+      await vi.waitFor(() => expect(engine.hasWarmPty(SID)).toBe(true));
+      (engine as any).spawnParams.set(SID, { model: undefined, effortLevel: undefined, appendApplied: true });
+      const spawnsBefore = hoisted.spawns.length;
+      const file = uploadedFile("w.csv");
+
+      void engine.run({ sessionId: SID, prompt: "two", resumeSessionId: "eng-1", cwd: "/tmp", ...resumed, attachments: [file] } as any).catch(() => {});
+      await vi.waitFor(() => expect(hoisted.writes.join("")).toContain("Attached files:"));
+
+      expect(hoisted.sent).toHaveLength(1);
+      expect(hoisted.writes.join("")).toMatch(scopedCopy(`${REMOTE_STAGE}/sessions/${SID}__claude`, "w\.csv"));
+      expect(hoisted.spawns).toHaveLength(spawnsBefore);
+    });
+
+    it("says so in the turn's notices and in the message when the copy fails", async () => {
+      let onHook: ((hook: Record<string, unknown>) => unknown) | undefined;
+      const hookRegistry = { register: (_id: string, cb: typeof onHook) => { onHook = cb; }, unregister: () => {} } as any;
+      engine = new InteractiveClaudeEngine(lifecycle, hookRegistry, { remote: () => REMOTE_CONFIG, gatewayPort: () => 8722 });
+      hoisted.sendFails = "No space left on device";
+      const file = uploadedFile("f.png");
+      const run = engine.run({ sessionId: SID, prompt: "look", cwd: "/tmp", ...TARGET, ...SCOPED, attachments: [file] } as any);
+      await vi.waitFor(() => expect(hoisted.spawns).toHaveLength(1));
+
+      const cmd = remoteCommandOf(hoisted.spawns[0].args);
+      expect(cmd).toContain("Not readable here:");
+      expect(cmd).not.toContain("Attached files:");
+
+      onHook!({ hook_event_name: "SessionStart", session_id: "eng-1" });
+      onHook!({ hook_event_name: "Stop", session_id: "eng-1", last_assistant_message: "done" });
+      const result = await run;
+      expect(result.notices).toEqual([expect.stringContaining('Could not deliver to the remote host: "f.png" (No space left on device).')]);
     });
 
     it("rejects the turn, spawning nothing, for a copied attachment the file-read policy refuses", async () => {
