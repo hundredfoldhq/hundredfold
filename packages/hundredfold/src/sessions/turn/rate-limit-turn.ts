@@ -18,6 +18,8 @@ import { chainExhaustedNotice, hopNoticeText, signedOutClause, withSignedOut, ty
 import type { FallbackHop, FallbackHopNoticeMeta } from "../../shared/fallback-chain-wire.js";
 import type { JsonObject } from "../../shared/types.js";
 import { postEngineNotices } from "./engine-notices.js";
+import { lostConversationNotice } from "./lost-conversation-notice.js";
+import { LOST_CONVERSATION_NOTICE_KIND } from "../sync-markers.js";
 import { awaitRemoteHostForRetry } from "./remote-ready.js";
 import { ENGINE_SWITCHED_REASON } from "../../shared/engine-switch.js";
 import { withLeftBackgroundTasksCleared } from "../left-background-tasks.js";
@@ -309,6 +311,7 @@ function rateLimitHooks(args: RateLimitTurnArgs): RateLimitHandlerHooks {
       return announceFallback(args, resumeAt, substitute, { model, hop });
     },
     onFallbackStream: link.delta,
+    onFallbackThreadLost: ({ engine, otherAccount }) => surface.notice(lostConversationNotice(engine, otherAccount ? "other-account" : "gone"), { kind: LOST_CONVERSATION_NOTICE_KIND }),
     // A hop that did not serve the turn still asked for its notices, once each.
     onFallbackFailed: (failed) => postEngineNotices(surface, args.input.session.id, failed.notices),
     onFallbackComplete: (result, ran) => settleFallbackAnswer(args, result, ran, link.read(result, ran.carriedLeftBackgroundTaskIds)),

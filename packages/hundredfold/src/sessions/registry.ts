@@ -1413,6 +1413,15 @@ function retireSlot(refs: EngineSessionRefs, slot: string, model: string | undef
   else delete refs[slot];
 }
 
+/** The fields that drop conversation `id`, which the engine cannot resume, from the slot `engine` is on now; the slot's model stays. */
+export function withoutEngineThread(session: Session, engine: string, id: string): UpdateSessionFields {
+  const refs = cleanEngineSessionRefs(session.engineSessions) ?? {};
+  if (engine === 'claude') rekeyLegacyClaudeSlot(session, refs);
+  const slot = threadSlot(session, engine);
+  if (refs[slot]?.id === id) retireSlot(refs, slot, refs[slot].model);
+  return { engineSessions: refs, ...(session.engine === engine && session.engineSessionId === id ? { engineSessionId: null } : {}) };
+}
+
 /** The slots after the switch: the left conversation parked or retired, and the target's own ref (with its model/effort) in place. */
 function targetRefs(session: Session, opts: SwitchSessionTargetOptions, nextDir: string | null) {
   const refs = cleanEngineSessionRefs(session.engineSessions) ?? {};

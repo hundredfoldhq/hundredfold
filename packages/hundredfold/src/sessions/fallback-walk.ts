@@ -7,13 +7,14 @@ import { engineHealthForTarget, readEngineHealth } from "../shared/engine-health
 import { recordTurnServed } from "../shared/engine-health-opencode.js";
 import type { EngineName } from "../shared/models.js";
 import type { EngineResult, Session } from "../shared/types.js";
-import { claudeLinkRefusal, linkFailure, noteLinkAuthFailure, recordLinkLimit, runLink } from "./fallback-link-run.js";
+import { claudeLinkRefusal, linkFailure, noteLinkAuthFailure, recordLinkLimit, runLink, type LinkResult } from "./fallback-link-run.js";
 import { buildHop, chainExhaustedReason, hopLogLine, limitReason, windowOf, type ChainExhausted, type HopEnd } from "./fallback-hop.js";
 import { metaOf, readFallbackRun, servedBy, targetOfLink, withHop, withRun, withServedBy, type FallbackRunState } from "./fallback-run.js";
 import { abandonEngineSubstitution, beginEngineSubstitution, standingOverrideUntil, type EngineSubstitution } from "./engine-override.js";
 import { chooseSubstituteOrReason, type SubstituteDecision } from "./rate-limit-substitute.js";
 import type { RateLimitHandlerOpts } from "./rate-limit-contract.js";
-import { getSession, nextEngineSessionFields, updateSessionForAttempt } from "./registry.js";
+import { getSession, nextEngineSessionFields, updateSessionForAttempt, withoutEngineThread } from "./registry.js";
+import { isConversationOnAnotherAccount, isLostConversationError } from "../shared/process-start.js";
 import { withLeftBackgroundTasksNote, withLeftBackgroundTasksOf } from "./left-background-tasks.js";
 import { handoffPrompt, resumedPrompt } from "./rate-limit-hop-prompt.js";
 import { spawnCwd } from "./session-cwd.js";
@@ -230,6 +231,23 @@ function promptFor(w: Walk, substitution: EngineSubstitution): string {
   return promptToRun;
 }
 
+/**
+ * Run the turn on the link's thread. A thread the engine can no longer resume (deleted, or another login's) is
+ * dropped, and the link runs once more in a new conversation handed the session so far.
+ */
+async function runOnThread(w: Walk, choice: Found["choice"], substitution: EngineSubstitution, cwd: string): Promise<LinkResult> {
+  const { opts } = w.input;
+  const run = (on: EngineSubstitution) => runLink({ walk: w.input, choice, engine: opts.engines.get(choice.engine)!, substitution: on, prompt: promptFor(w, on), cwd });
+  const result = await run(substitution);
+  const lost = substitution.resumeSessionId;
+  if (!lost || !result.error || !isLostConversationError(result.error, lost)) return result;
+  // Fenced: a turn stopped or superseded while the link was starting is not run again.
+  if (!updateSessionForAttempt(opts.session.id, opts.attemptToken, (current) => withoutEngineThread(current, choice.engine, lost))) return result;
+  logger.warn(`Session ${opts.session.id}: ${choice.engine} cannot resume conversation ${lost}; starting a new one with the session's recent messages`);
+  await opts.hooks.onFallbackThreadLost?.({ engine: choice.engine, otherAccount: isConversationOnAnotherAccount(result.error, lost) });
+  return await run({ ...substitution, resumeSessionId: undefined, syncedThrough: undefined });
+}
+
 async function launch(w: Walk, found: Found, hop: FallbackHop): Promise<WalkOutcome | undefined> {
   const { opts, remote } = w.input;
   const { choice } = found;
@@ -237,7 +255,7 @@ async function launch(w: Walk, found: Found, hop: FallbackHop): Promise<WalkOutc
   const substitution = await flipOnto(w, found, hop);
   if (!substitution) return { kind: "cancelled" };
   const startedMs = Date.now();
-  const result = await runLink({ walk: w.input, choice, engine: opts.engines.get(choice.engine)!, substitution, prompt: promptFor(w, substitution), cwd });
+  const result = await runOnThread(w, choice, substitution, cwd);
   const failure = linkFailure(result, choice.engine);
   if (!failure) return await served(w, found, substitution.model ?? substitution.engineConfig.model, { result, startedMs });
   recordCutOffSpend(opts.session.id, result, { engine: choice.engine, model: substitution.model ?? substitution.engineConfig.model });
