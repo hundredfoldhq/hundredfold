@@ -1,4 +1,5 @@
 import { Fragment, type ReactNode } from "react"
+import { AppResultIcon } from "./app-result"
 import { FIELD_LABEL, metaFor, statusTint } from "./kind-meta"
 import { MatchSnippet } from "./match-snippet"
 import type { SearchRow } from "./rows"
@@ -9,6 +10,7 @@ const GROUP_HEAD = "px-2.5 pt-3 pb-1 text-[length:var(--text-caption1)] font-sem
  *  there, already comes back as a reason — so the same parser highlights both. */
 function titleOf(row: SearchRow): ReactNode {
   if (row.kind === "recent") return row.recent.label
+  if (row.kind === "app") return row.hit.title
   const marked = row.result.reason.find(
     reason => (reason.field === "title" || reason.field === "name") && reason.snippet.includes("<mark>"),
   )
@@ -21,6 +23,7 @@ function StatusDot({ status }: { status: string }) {
 
 function sublineOf(row: SearchRow, status: string | undefined): ReactNode[] {
   if (row.kind === "recent") return [<span key="recent">Opened recently</span>]
+  if (row.kind === "app") return [<span key="app">{row.group}</span>, ...(row.hit.subtitle ? [<span key="subtitle">{row.hit.subtitle}</span>] : [])]
   const { preview, reason } = row.result
   const shown = status ?? preview.status
   const parts: ReactNode[] = []
@@ -49,6 +52,11 @@ export interface ResultListProps {
   selectedStatus?: string
 }
 
+function KindIcon({ kind }: { kind: Exclude<SearchRow["kind"], "app"> }) {
+  const { Icon } = metaFor(kind)
+  return <Icon size={13} aria-hidden="true" />
+}
+
 function Row({ row, selected, status, onSelect, onActivate }: {
   row: SearchRow
   selected: boolean
@@ -56,7 +64,6 @@ function Row({ row, selected, status, onSelect, onActivate }: {
   onSelect: () => void
   onActivate: () => void
 }) {
-  const { Icon } = metaFor(row.kind)
   return (
     <div
       role="option"
@@ -67,7 +74,7 @@ function Row({ row, selected, status, onSelect, onActivate }: {
       className={`flex min-h-[42px] cursor-default items-center gap-3 rounded-[var(--radius-md)] px-2.5 py-2 ${selected ? "bg-[var(--fill-primary)]" : "hover:bg-[var(--fill-secondary)]"}`}
     >
       <span className={`grid size-6 flex-none place-items-center rounded-[var(--radius-sm)] ${selected ? "bg-[var(--accent)] text-[var(--accent-contrast)]" : "bg-[var(--fill-tertiary)] text-[var(--text-secondary)]"}`}>
-        <Icon size={13} aria-hidden="true" />
+        {row.kind === "app" ? <AppResultIcon appId={row.appId} /> : <KindIcon kind={row.kind} />}
       </span>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[14.5px] tracking-[-0.005em] text-[var(--text-primary)]">{titleOf(row)}</span>

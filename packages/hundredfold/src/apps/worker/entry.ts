@@ -10,6 +10,7 @@ import { createContext, runFunction, type ServerObject } from "./context.js";
 import { writeAppModules } from "./modules.js";
 import { codeOf } from "./own-error.js";
 import { encodeResult } from "./result.js";
+import { createSearches } from "./search.js";
 import { readSdk, SDK_SYMBOL } from "./sdk.js";
 import { applyShared, startShared } from "./shared.js";
 import { runWebhook } from "./webhook.js";
@@ -24,7 +25,7 @@ const port = parentPort!;
 const post = (message: FromWorker) => port.postMessage(message);
 
 let server: ServerObject = {};
-let exported: { server?: ServerObject; webhooks?: unknown; background?: unknown } = {};
+let exported: { server?: ServerObject; webhooks?: unknown; background?: unknown; search?: unknown } = {};
 const background = new BackgroundRuns();
 let running = 0;
 /** Background runs, counted apart: one that ignores a stop is given up on. */
@@ -40,6 +41,8 @@ const channel: RequestChannel = new RequestChannel(post, reportDrained);
 
 // Before the app's module is imported, so its top level can read.
 startShared(init.shared, (key, op) => channel.send("shared.write", [key, op]) as Promise<SharedReply>);
+
+const searches = createSearches(() => exported.search, post, (line) => void channel.send("log", [line]).catch(() => {}));
 
 /** The stack, for the gateway's log. Reading it must not throw, whatever was thrown. */
 function stackOf(thrown: unknown): { stack?: string } {
@@ -97,6 +100,7 @@ port.on("message", (message: ToWorker) => {
   if (message.type === "call") void runCall(message);
   else if (message.type === "reply") channel.settle(message);
   else if (message.type === "shared") applyShared(message.change);
+  else if (message.type === "search" || message.type === "search-abort") searches(message);
   else if (message.type === "settings") background.update(message.settings);
   else if (message.type === "abandon") {
     abandoned = true;

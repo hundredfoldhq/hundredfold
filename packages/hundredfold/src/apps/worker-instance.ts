@@ -2,6 +2,7 @@ import { Worker } from "node:worker_threads";
 import { logger } from "../shared/logger.js";
 import { AppCallFailure } from "./call-failure.js";
 import type { Caller, FromWorker, ToWorker, WorkerInit } from "./protocol.js";
+import { PendingSearches } from "./search-pending.js";
 import type { SharedChange, SharedSnapshot } from "./shared-types.js";
 import { crashReason, readMessage, stopped } from "./worker-messages.js";
 
@@ -69,6 +70,7 @@ export class WorkerInstance {
   private askedToAbandon = false;
   private overstayed = false;
   private readonly stopFeed: () => void;
+  private readonly searches: PendingSearches;
 
   constructor(
     private readonly options: InstanceOptions,
@@ -80,6 +82,9 @@ export class WorkerInstance {
     this.drained = new Promise((resolve) => {
       this.markDrained = resolve;
     });
+    this.searches = new PendingSearches((message) => {
+      if (!this.dead) this.post(message);
+    }, this.ready, options.callTimeoutMs, () => this.overdue("search"));
     const feed = options.feed((change) => {
       if (!this.dead) this.post({ type: "shared", change });
     });
@@ -114,6 +119,12 @@ export class WorkerInstance {
         onSent?.();
       });
     });
+  }
+
+  /** The app's `search` as JSON, or null. `signal` is how the caller stops waiting; the search itself keeps a call's
+   *  deadline until the worker says it has ended. */
+  search(query: string, signal: AbortSignal): Promise<string | null> {
+    return this.dead ? Promise.resolve(null) : this.searches.ask(query, signal);
   }
 
   reply(message: Extract<ToWorker, { type: "reply" }>): void {
@@ -188,6 +199,7 @@ export class WorkerInstance {
     else if (message.type === "result") this.settle(message);
     else if (message.type === "request") this.hooks.onRequest(this, message.reqId, message.op, message.args);
     else if (message.type === "drained") this.markDrained();
+    else if (message.type === "search-result") this.searches.answer(message);
     else if (message.type === "abandoned") clearTimeout(this.unanswered);
     else this.fail("crash", `it does not load: ${message.message}`, message.stack);
   }
@@ -210,9 +222,13 @@ export class WorkerInstance {
   private expire(callId: number): void {
     const call = this.take(callId);
     if (!call) return;
-    const seconds = this.options.callTimeoutMs / 1000;
-    call.reject(new AppCallFailure("timeout", `did not finish within ${seconds} s`));
-    this.fail("timeout", `${call.fn} did not finish within ${seconds} s`);
+    call.reject(new AppCallFailure("timeout", `did not finish within ${this.options.callTimeoutMs / 1000} s`));
+    this.overdue(call.fn);
+  }
+
+  /** Something passed its deadline: the worker is ended. Once, however much else was stuck with it. */
+  private overdue(what: string): void {
+    this.fail("timeout", `${what} did not finish within ${this.options.callTimeoutMs / 1000} s`);
   }
 
   private fail(reason: "timeout" | "crash", detail: string, trace?: string): void {
@@ -227,6 +243,7 @@ export class WorkerInstance {
     this.dead = true;
     clearTimeout(this.unanswered);
     this.stopFeed();
+    this.searches.end();
     for (const callId of [...this.calls.keys()]) this.take(callId)!.reject(failure);
     this.markReady();
     this.markDrained();

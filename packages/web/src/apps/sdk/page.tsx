@@ -1,4 +1,5 @@
 import { createContext, createElement, useContext, type AnchorHTMLAttributes, type MouseEvent, type ReactNode } from 'react'
+import { cn } from '@/lib/utils'
 import { hostNavigator } from './host-bridge'
 import { appPath } from '../types'
 
@@ -53,6 +54,8 @@ export function createPageApi(appId: string) {
       'a',
       {
         ...rest,
+        // A link by default; a class of the app's own, or a `Button asChild` around it, takes its place.
+        className: cn('app-link', rest.className),
         href: appPath(id, to),
         onClick: (event: MouseEvent<HTMLAnchorElement>) => {
           onClick?.(event)

@@ -1,3 +1,4 @@
+import { cappedValue } from "./limits.js";
 import { AppTimers } from "./timers.js";
 import type { Origin } from "./protocol.js";
 import { cancelTimer, insertTimer, listTimers, type TimerInfo } from "./timer-store.js";
@@ -42,8 +43,9 @@ export function timerRequests(timers: AppTimers, functions: (appId: string) => R
     set(appId, request) {
       const { fn } = request;
       if (typeof fn !== "string" || functions(appId)?.has(fn) === false) throw new Error(`there is no server function "${String(fn)}"`);
+      const payload = cappedValue(request.after === undefined ? "timers.at" : "timers.after", "payload", request.payload);
       const now = timers.clock.now();
-      const timer = insertTimer(appId, { fn, payload: request.payload, key: keyOf(request.key), dueAt: dueAtOf(request, now), origin: request.origin }, now, timers.calling);
+      const timer = insertTimer(appId, { fn, payload, key: keyOf(request.key), dueAt: dueAtOf(request, now), origin: request.origin }, now, timers.calling);
       timers.pump();
       return timer;
     },

@@ -14,7 +14,7 @@ import { QuickCreateTodo } from "./global-search/quick-create-todo"
 import { ReadBackLine } from "./global-search/read-back-line"
 import { ResultList } from "./global-search/result-list"
 import { loadRecent, saveRecent, type RecentItem } from "./global-search/recents"
-import { recentRows, resultRows, rowTarget, type SearchRow } from "./global-search/rows"
+import { appRows, recentRows, resultRows, rowTarget, type SearchRow } from "./global-search/rows"
 import { useCommandMode } from "./global-search/use-command"
 import { useFollowSelection } from "./global-search/use-follow-selection"
 import { useGlobalSearch } from "./global-search/use-global-search"
@@ -146,7 +146,7 @@ export function GlobalSearch({ initialOpen = false, initialMode, initialScope, i
   const typing = !commandsMode && query.trim().length > 0
   const search = useGlobalSearch({ query: commandsMode ? "" : query, scope, literal })
   const rows = useMemo(
-    () => (typing ? resultRows(search.data?.results) : recentRows(scope ? recents.filter(item => item.type === scope) : recents)),
+    () => (typing ? [...resultRows(search.data?.results), ...appRows(search.data?.apps)] : recentRows(scope ? recents.filter(item => item.type === scope) : recents)),
     [typing, search.data, recents, scope],
   )
   const available = useAvailableCommands()

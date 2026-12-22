@@ -69,6 +69,22 @@ export interface GlobalSearchWire {
   results: GlobalSearchResultWire[]
   counts: Record<SearchKind, number>
   truncated: SearchKind[]
+  /** Apps' own results (contract section 9). Absent from a gateway that has no apps. */
+  apps?: AppSearchGroupWire[]
+}
+
+export interface AppSearchResultWire {
+  id: string
+  title: string
+  subtitle?: string
+  /** Below `/apps/<id>`; absent for the app's page. */
+  path?: string
+}
+
+export interface AppSearchGroupWire {
+  appId: string
+  name: string
+  results: AppSearchResultWire[]
 }
 
 export interface GlobalSearchParams {

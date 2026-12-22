@@ -76,15 +76,35 @@ function Settings({ app }: { app: Row }) {
   )
 }
 
+function DeleteData({ name, onDeleteData }: { name: string; onDeleteData: () => void }) {
+  const [confirming, setConfirming] = useState(false)
+  return (
+    <div className="flex justify-end px-4 pb-2">
+      {confirming ? (
+        <span className="flex items-center gap-2 text-[length:var(--text-caption1)] text-[var(--text-secondary)]">
+          Delete everything {name} stored?
+          <Button variant="secondary" size="sm" onClick={() => { setConfirming(false); onDeleteData() }}>Delete data</Button>
+          <Button variant="ghost" size="sm" onClick={() => setConfirming(false)}>Cancel</Button>
+        </span>
+      ) : (
+        <Button variant="ghost" size="sm" aria-label={`Delete the data of ${name}`} onClick={() => setConfirming(true)} className="min-h-0 text-[var(--text-tertiary)]">
+          <Trash2 size={13} aria-hidden />
+          Delete data
+        </Button>
+      )}
+    </div>
+  )
+}
+
 /** One app: its state and why, what runs in the background, the switch, its folder, its settings and its data. */
-export function AppSettingsRow({ app, onToggle, onReveal, onDeleteData }: {
+export function AppSettingsRow({ app, onToggle, onReveal, onDeleteData, onWebhooks }: {
   app: Row
+  onWebhooks: () => void
   onToggle: (enabled: boolean) => void
   onReveal: () => void
   onDeleteData: () => void
 }) {
   const [open, setOpen] = useState(false)
-  const [confirming, setConfirming] = useState(false)
   const Chevron = open ? ChevronDown : ChevronRight
   const name = app.name || app.id
   return (
@@ -92,6 +112,12 @@ export function AppSettingsRow({ app, onToggle, onReveal, onDeleteData }: {
       <div className="flex min-h-[56px] flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2 transition-colors hover:bg-surface-tertiary">
         <Identity app={app} />
         <span className="flex flex-none items-center gap-1">
+          {app.webhooks.length > 0 ? (
+            <Button variant="ghost" size="sm" aria-label={`Show the webhooks of ${name}`} onClick={onWebhooks} className="min-h-0 text-[var(--text-secondary)]">
+              Webhooks
+              <ChevronRight size={14} aria-hidden />
+            </Button>
+          ) : null}
           {app.hasSettings ? (
             <Button variant="ghost" size="sm" aria-expanded={open} aria-label={`${open ? 'Hide' : 'Show'} the settings of ${name}`} onClick={() => setOpen(!open)} className="min-h-0 text-[var(--text-secondary)]">
               <Chevron size={14} aria-hidden />
@@ -108,20 +134,7 @@ export function AppSettingsRow({ app, onToggle, onReveal, onDeleteData }: {
         </span>
       </div>
       {open && app.hasSettings ? <Settings app={app} /> : null}
-      <div className="flex justify-end px-4 pb-2">
-        {confirming ? (
-          <span className="flex items-center gap-2 text-[length:var(--text-caption1)] text-[var(--text-secondary)]">
-            Delete everything {name} stored?
-            <Button variant="secondary" size="sm" onClick={() => { setConfirming(false); onDeleteData() }}>Delete data</Button>
-            <Button variant="ghost" size="sm" onClick={() => setConfirming(false)}>Cancel</Button>
-          </span>
-        ) : (
-          <Button variant="ghost" size="sm" aria-label={`Delete the data of ${name}`} onClick={() => setConfirming(true)} className="min-h-0 text-[var(--text-tertiary)]">
-            <Trash2 size={13} aria-hidden />
-            Delete data
-          </Button>
-        )}
-      </div>
+      <DeleteData name={name} onDeleteData={onDeleteData} />
     </div>
   )
 }

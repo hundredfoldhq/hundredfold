@@ -138,6 +138,12 @@ export class SharedStore {
     return this.snapshotSeen
   }
 
+  /** Whether the copy is being kept up to date: the connection open now has sent its snapshot. After a release or a lost
+   *  socket the old entries stay, for views to show, and this is false until the next snapshot. */
+  current(): boolean {
+    return this.version >= 0
+  }
+
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener)
     return () => void this.listeners.delete(listener)

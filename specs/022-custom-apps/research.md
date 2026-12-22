@@ -122,7 +122,9 @@ starts no worker until it is edited or re-enabled. This bounds a background task
 **Edits overlap**: on a rebuild, new calls go at once to a new worker on the new code (the spec's edge case); the old
 worker finishes its in-flight calls, bounded by their deadlines, then is terminated. The background task is stopped on
 the old worker (signal, then at most 5 s) and started on the new one, so the two may overlap for up to 5 s. Shared data
-stays consistent because every write is applied on the main thread.
+stays consistent because every write is applied on the main thread. One exception to the 5 s: a background task that
+ignores `ctx.signal` and always has a `ctx` request in flight can run on until the 30 s call limit. Turning the app off
+is not affected.
 
 **Stopping**: a disable or a data deletion gives what is running 5 s. A gateway shutdown gives it 2 s, all apps at once,
 so 2 s is the total: the gateway forces its own exit 5 s after the signal.

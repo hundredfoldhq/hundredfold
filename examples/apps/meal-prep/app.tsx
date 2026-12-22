@@ -11,7 +11,7 @@
 
 import {
   Badge, Button, Card, CardContent, CardHeader, CardTitle, Input, React,
-  AppLink, internal, shared, useShared,
+  AppLink, internal, shared, useAppPath, useShared,
   type AppBackgroundContext, type AppServerContext, type Item, type SideSessionResult, type WebhookReply, type WebhookRequest,
 } from '@hundredfold/app'
 import { isPrinterReachable } from './printer.server'
@@ -140,7 +140,7 @@ export async function search(query: string) {
     .map(([meal, f]) => ({ id: `freezer:${meal}`, title: meal, subtitle: `${f.portions} portions, frozen ${f.cookedOn}` }))
   const cooking = steps.all()
     .filter((s) => s.title.toLowerCase().includes(q))
-    .map((s) => ({ id: `step:${s.id}`, title: s.title, subtitle: `${s.status}${s.meal ? `, ${s.meal}` : ''}` }))
+    .map((s) => ({ id: `step:${s.id}`, title: s.title, subtitle: `${s.status}${s.meal ? `, ${s.meal}` : ''}`, path: `/steps/${s.id}` }))
   return [...frozen, ...cooking].slice(0, 10)
 }
 
@@ -190,23 +190,28 @@ function useNow(everyMs = 1_000) {
 export default function MealPrep() {
   const list = useShared(steps)
   const now = useNow()
+  // A search result opens the page at /steps/<id>.
+  const path = useAppPath()
   const [title, setTitle] = React.useState('')
   return (
     <Card>
       <CardHeader><CardTitle>Meal prep</CardTitle></CardHeader>
-      <CardContent>
+      <CardContent className="flex flex-col gap-2">
         {list.map((step) => (
           <StepRow
             key={step.id}
             step={step}
             now={now}
+            current={path === `/steps/${step.id}`}
             onStart={(id) => server.startStep({ id })}
             onFinish={(id) => server.finishStep({ id })}
             onSwap={(id, ingredient) => server.suggestSwap({ id, ingredient })}
           />
         ))}
-        <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="New step" />
-        <Button onClick={() => server.addStep({ title, minutes: 10 }).then(() => setTitle(''))}>Add</Button>
+        <div className="flex items-center gap-2 pt-2">
+          <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="New step" />
+          <Button onClick={() => server.addStep({ title, minutes: 10 }).then(() => setTitle(''))}>Add</Button>
+        </div>
       </CardContent>
     </Card>
   )
@@ -221,11 +226,13 @@ export function Panel() {
   const running = list.filter((s) => s.status === 'running')
   const next = list.find((s) => s.status === 'waiting')
   return (
-    <div>
+    <div className="flex flex-col items-start gap-2 p-3">
       {running.map((s) => <div key={s.id}>{s.title}: {timeLeft(s.endsAt, now)}</div>)}
       {next && <Button size="sm" onClick={() => server.startStep({ id: next.id })}>Start: {next.title}</Button>}
       <Badge variant={online ? 'success' : 'warning'}>{online ? 'Printer ready' : 'Printer offline'}</Badge>
-      <AppLink to="/">Open full view</AppLink>
+      <Button asChild variant="outline" size="sm">
+        <AppLink to="/">Open full view</AppLink>
+      </Button>
     </div>
   )
 }

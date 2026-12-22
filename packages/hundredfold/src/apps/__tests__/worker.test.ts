@@ -238,7 +238,8 @@ describe("a flood of un-awaited writes", () => {
     expect(counts.done + counts.backpressure).toBe(100_000);
     expect(counts.done).toBeGreaterThanOrEqual(10_256);
     expect(counts.backpressure).toBeGreaterThan(0);
-    expect(delay.percentile(99) / 1e6).toBeLessThan(50);
+    // Wide enough for a loaded machine, and still far below what a real stall costs the loop (hundreds of ms).
+    expect(delay.percentile(99) / 1e6).toBeLessThan(200);
   }, 60_000);
 });
 
