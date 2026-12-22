@@ -89,7 +89,7 @@ Make a part only when somebody could take it and finish it separately. Steps bel
 The board lists top-level Todos. To see the parts:
 
 - click the count on a card to unfold them;
-- turn on **Show sub-Todos** to put every part on the board as a card;
+- turn on **Show sub-Todos** to put every part on the board as a card. Press the parent's name on a card to move the part elsewhere;
 - right-click a card and choose **View as board** to open its parts as a board. **Children** shows the first level and
   **All levels** shows everything below it.
 

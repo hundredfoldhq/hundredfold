@@ -263,7 +263,8 @@ and [Alerts](alerts.md).
 | `voice.enabled` | true/false | `false` | Turn voice mode on |
 | `voice.mode` | `hands-free`, `push-to-talk` | `hands-free` | How you take your turn |
 | `voice.language` | code | `en` | The language you speak. Local speech is English only |
-| `voice.stt.provider`, `voice.tts.provider` | `local`, `openai`, `openai-compatible` | `local` | What hears you, and what speaks |
+| `voice.stt.provider` | `local`, `openai`, `openai-compatible` | `local` | What hears you |
+| `voice.tts.provider` | `local`, `openai-compatible` | `local` | What speaks |
 | `voice.stt.model`, `voice.tts.model` | text | the provider's own | Which model |
 | `voice.stt.apiKey`, `voice.tts.apiKey` | `"${NAME}"` | none | The variable that holds the key |
 | `voice.stt.baseUrl`, `voice.tts.baseUrl` | address | none | For `openai-compatible`, without `/v1` |
