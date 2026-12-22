@@ -137,7 +137,8 @@ export class DiscordConnector implements Connector {
   }
 
   async sendMessage(target: Target, text: string): Promise<string | undefined> {
-    const channel = await this.client.channels.fetch(target.channel);
+    // A Discord thread is a channel of its own.
+    const channel = await this.client.channels.fetch(target.thread ?? target.channel);
     if (!channel || !channel.isTextBased()) return undefined;
     const chunks = formatResponse(text);
     let lastId: string | undefined;
@@ -149,15 +150,7 @@ export class DiscordConnector implements Connector {
   }
 
   async replyMessage(target: Target, text: string): Promise<string | undefined> {
-    const channel = await this.client.channels.fetch(target.thread ?? target.channel);
-    if (!channel || !channel.isTextBased()) return undefined;
-    const chunks = formatResponse(text);
-    let lastId: string | undefined;
-    for (const chunk of chunks) {
-      const sent = await (channel as TextChannel | DMChannel | ThreadChannel).send(chunk);
-      lastId = sent.id;
-    }
-    return lastId;
+    return this.sendMessage(target, text);
   }
 
   async editMessage(target: Target, text: string): Promise<void> {

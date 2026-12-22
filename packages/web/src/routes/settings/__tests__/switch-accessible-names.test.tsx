@@ -69,7 +69,6 @@ describe('Settings switches', () => {
     // The five that shipped unnamed: named now, and after their visible row
     // rather than a generic "switch".
     for (const name of [
-      'Share Slack session in channel',
       'Ignore old Slack messages on boot',
       'Ignore old Telegram messages on boot',
       'Log to stdout',

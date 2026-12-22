@@ -45,3 +45,12 @@ export function isOldSlackMessage(ts: string | undefined, bootTimeMs: number): b
   if (!Number.isFinite(secs)) return false;
   return secs * 1000 < bootTimeMs;
 }
+
+/** Whether `text` mentions this user, as `<@U1>` or `<@U1|name>`. */
+export function mentionsUser(text: string | undefined, userId: string): boolean {
+  return Boolean(text && (text.includes(`<@${userId}>`) || text.includes(`<@${userId}|`)));
+}
+
+export function stripMentions(text: string): string {
+  return text.replace(/<@[A-Z0-9]+(\|[^>]*)?>/g, "").trim();
+}

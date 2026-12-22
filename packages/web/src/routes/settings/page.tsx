@@ -8,7 +8,6 @@ import type { SettingsSectionId } from "@/components/shell/tabs/app-tabs"
 import { useSettings } from "@/routes/settings-provider"
 import { api, type ApiError } from "@/lib/api"
 import { engineDisplayName } from "@/lib/engine-names"
-import { authFetch } from "@/lib/auth"
 import { useModelRegistry } from "@/hooks/use-model-registry"
 import { useFeatures } from "@/hooks/use-features"
 import { engineChoices } from "@/lib/engine-registry"
@@ -44,6 +43,7 @@ import { CalendarSettingsSection } from "./calendar/calendar-section"
 import { instanceLimits } from "./calendar/plan/instance-limits"
 import { PlanSettings } from "./calendar/plan/plan-settings"
 import { useConfigCommit } from "./use-config-commit"
+import { useWhatsAppStates, WhatsAppStatus } from "./whatsapp-state"
 import {
   FIELD_CLASS,
   FieldBlock,
@@ -140,10 +140,6 @@ export default function SettingsPage() {
     })
   }
 
-  // WhatsApp QR code state
-  const [waQr, setWaQr] = useState<string | null>(null)
-  const [waStatus, setWaStatus] = useState<string>("unknown")
-
   // Employees list for instance binding
   const [employees, setEmployees] = useState<Array<{name: string, displayName: string}>>([])
 
@@ -195,37 +191,10 @@ export default function SettingsPage() {
     loadConfig()
   }, [])
 
-  // Poll for WhatsApp QR code when WhatsApp connector is configured
-  useEffect(() => {
-    if (!config.connectors?.whatsapp) return
-    let cancelled = false
-
-    async function checkQr() {
-      try {
-        const statusRes = await authFetch("/api/status")
-        const status = await statusRes.json()
-        const connStatus = status?.connectors?.whatsapp?.status
-        if (!cancelled) setWaStatus(connStatus ?? "unknown")
-
-        if (connStatus === "qr_pending") {
-          const qrRes = await authFetch("/api/connectors/whatsapp/qr")
-          const data = await qrRes.json()
-          if (!cancelled) setWaQr(data.qr)
-        } else {
-          if (!cancelled) setWaQr(null)
-        }
-      } catch {
-        // non-fatal
-      }
-    }
-
-    void checkQr()
-    const interval = setInterval(() => { void checkQr() }, 10000)
-    return () => {
-      cancelled = true
-      clearInterval(interval)
-    }
-  }, [config.connectors?.whatsapp])
+  const whatsAppStates = useWhatsAppStates([
+    ...(config.connectors?.whatsapp ? ["whatsapp"] : []),
+    ...(config.connectors?.instances ?? []).filter((instance) => instance.type === "whatsapp" && instance.id).map((instance) => instance.id),
+  ])
 
   /** Editing and saving are one action now that there is no Save button. */
   function applyModelConfig(updater: (cfg: Config) => Config) {
@@ -867,15 +836,6 @@ export default function SettingsPage() {
                     placeholder="xoxb-..."
                   />
                 </FieldRow>
-                <FieldRow label="Share Session in Channel">
-                  <ToggleSwitch
-                    checked={config.connectors?.slack?.shareSessionInChannel ?? false}
-                    ariaLabel="Share Slack session in channel"
-                    onChange={(v) =>
-                      updateConfig(["connectors", "slack", "shareSessionInChannel"], v)
-                    }
-                  />
-                </FieldRow>
                 <FieldRow label="Allowed Users">
                   <SettingsInput
                     value={Array.isArray(config.connectors?.slack?.allowFrom)
@@ -1009,37 +969,7 @@ export default function SettingsPage() {
                   />
                 </FieldRow>
 
-                {waQr && (
-                  <div
-                    className="flex flex-col items-center gap-[var(--space-2)] border-t border-[var(--separator)] py-[var(--space-4)]"
-                  >
-                    <div
-                      className="text-[length:var(--text-caption1)] font-semibold text-[var(--text-secondary)]"
-                    >
-                      Scan with WhatsApp to connect
-                    </div>
-                    <img
-                      src={waQr}
-                      alt="WhatsApp QR Code"
-                      // A QR code scans dark on light, so its plate is the light theme's surface in either theme.
-                      data-theme="light"
-                      className="h-[200px] w-[200px] rounded-[var(--radius-md)] bg-surface p-[var(--space-2)] shadow-surface"
-                    />
-                    <div
-                      className="text-[length:var(--text-caption2)] text-[var(--text-tertiary)]"
-                    >
-                      Open WhatsApp → Linked Devices → Link a Device
-                    </div>
-                  </div>
-                )}
-                {config.connectors?.whatsapp && waStatus === "ok" && (
-                  <div
-                    className="flex items-center gap-[var(--space-1)] pb-[var(--space-3)] text-[length:var(--text-caption1)] font-semibold text-[var(--success-soft-foreground)]"
-                  >
-                    <Check size={14} aria-hidden />
-                    Connected
-                  </div>
-                )}
+                {config.connectors?.whatsapp && <WhatsAppStatus id="whatsapp" state={whatsAppStates.whatsapp} />}
 
                 {/* Connector Instances */}
                 <WellSubheading
@@ -1125,12 +1055,13 @@ export default function SettingsPage() {
                         value={instance.type ?? "discord"}
                         onChange={(v) => {
                           const instances = [...(config.connectors?.instances || [])]
-                          instances[idx] = { ...instances[idx], type: v as "discord" | "slack" | "whatsapp" }
+                          instances[idx] = { ...instances[idx], type: v as "discord" | "slack" | "telegram" | "whatsapp" }
                           updateConfig(["connectors", "instances"], instances)
                         }}
                         options={[
                           { value: "discord", label: "Discord" },
                           { value: "slack", label: "Slack" },
+                          { value: "telegram", label: "Telegram" },
                           { value: "whatsapp", label: "WhatsApp" },
                         ]}
                       />
@@ -1228,6 +1159,33 @@ export default function SettingsPage() {
                         </FieldRow>
                       </>
                     )}
+                    {instance.type === "telegram" && (
+                      <>
+                        <FieldRow label="Bot Token">
+                          <SettingsInput
+                            type="password"
+                            value={instance.botToken ?? ""}
+                            onChange={(v) => {
+                              const instances = [...(config.connectors?.instances || [])]
+                              instances[idx] = { ...instances[idx], botToken: v }
+                              updateConfig(["connectors", "instances"], instances)
+                            }}
+                            placeholder="123456:ABC-DEF..."
+                          />
+                        </FieldRow>
+                        <FieldRow label="Allow From (User IDs)">
+                          <SettingsInput
+                            value={Array.isArray(instance.allowFrom) ? instance.allowFrom.join(", ") : ""}
+                            onChange={(v) => {
+                              const instances = [...(config.connectors?.instances || [])]
+                              instances[idx] = { ...instances[idx], allowFrom: v.trim() ? v.split(",").map((s: string) => Number(s.trim())).filter((n) => n > 0) : undefined }
+                              updateConfig(["connectors", "instances"], instances)
+                            }}
+                            placeholder="Telegram user IDs, comma-separated (optional)"
+                          />
+                        </FieldRow>
+                      </>
+                    )}
                     {instance.type === "whatsapp" && (
                       <>
                         <FieldRow label="Auth Directory">
@@ -1252,6 +1210,7 @@ export default function SettingsPage() {
                             placeholder="Phone JIDs, comma-separated"
                           />
                         </FieldRow>
+                        {instance.id && <WhatsAppStatus id={instance.id} state={whatsAppStates[instance.id]} />}
                       </>
                     )}
                   </div>

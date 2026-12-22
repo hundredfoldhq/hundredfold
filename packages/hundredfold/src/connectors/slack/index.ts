@@ -8,10 +8,23 @@ import type {
   SlackConnectorConfig,
   Target,
 } from "../../shared/types.js";
-import { buildReplyContext, deriveSessionKey, isOldSlackMessage } from "./threads.js";
+import { buildReplyContext, deriveSessionKey, isOldSlackMessage, mentionsUser, stripMentions, type SlackMessageEventLike } from "./threads.js";
 import { formatResponse, downloadAttachment } from "./format.js";
 import { TMP_DIR } from "../../shared/paths.js";
 import { logger } from "../../shared/logger.js";
+
+type SlackInboundEvent = SlackMessageEventLike & {
+  ts: string;
+  user: string;
+  text?: string;
+  team?: string;
+  files?: Array<{ name: string; url_private: string; mimetype: string }>;
+};
+
+export interface SlackConnectorOptions {
+  /** Whether the gateway already holds a session under this key. */
+  hasSession?: (sessionKey: string) => boolean;
+}
 
 export class SlackConnector implements Connector {
   name = "slack";
@@ -25,6 +38,11 @@ export class SlackConnector implements Connector {
   private lastError: string | null = null;
   private channelNameCache = new Map<string, { name: string; cachedAt: number }>();
   private botUserId: string | null = null;
+  private readonly hasSession: (sessionKey: string) => boolean;
+  /** `channel:ts` of the messages already handed on: Slack can deliver one as both `message` and `app_mention`. */
+  private readonly handled = new Set<string>();
+  private static HANDLED_MAX_ENTRIES = 1000;
+  private static THREAD_SCAN_MAX_PAGES = 10;
   private static CHANNEL_CACHE_TTL_MS = 3600_000; // 1 hour
   private static CHANNEL_CACHE_MAX_ENTRIES = 1000;
 
@@ -58,8 +76,9 @@ export class SlackConnector implements Connector {
     }
   }
 
-  constructor(config: SlackConnectorConfig) {
+  constructor(config: SlackConnectorConfig, options: SlackConnectorOptions = {}) {
     this.id = config.id || "slack";
+    this.hasSession = options.hasSession ?? (() => false);
     this.app = new App({
       token: config.botToken, appToken: config.appToken, socketMode: true, tokenVerificationEnabled: false,
     });
@@ -96,6 +115,128 @@ export class SlackConnector implements Connector {
     return undefined;
   }
 
+  private async selfId(): Promise<string | null> {
+    if (this.botUserId) return this.botUserId;
+    try {
+      const authResult = await this.app.client.auth.test();
+      this.botUserId = authResult.user_id ?? null;
+    } catch (err) {
+      logger.warn(`[slack] Failed to get bot user ID: ${err}`);
+    }
+    return this.botUserId;
+  }
+
+  /**
+   * Whether the app already takes part in a channel thread: a session exists for it, or the thread holds
+   * a message the app posted or one that mentions it. Both outlive a restart.
+   */
+  private async isPartOfThread(channel: string, threadTs: string, sessionKey: string): Promise<boolean> {
+    if (this.hasSession(sessionKey)) return true;
+    const me = await this.selfId();
+    if (!me) return false;
+    try {
+      let cursor: string | undefined;
+      for (let page = 0; page < SlackConnector.THREAD_SCAN_MAX_PAGES; page++) {
+        const result = await this.app.client.conversations.replies({ channel, ts: threadTs, limit: 200, ...(cursor ? { cursor } : {}) });
+        if (result.messages?.some((message) => message.user === me || mentionsUser(message.text, me))) return true;
+        cursor = result.response_metadata?.next_cursor || undefined;
+        if (!cursor) break;
+      }
+    } catch (err) {
+      logger.warn(`[slack] Not answering a thread reply in ${channel}: the thread could not be read to see whether the app is part of it (${err})`);
+    }
+    return false;
+  }
+
+  /** Claims a message for handling; false when another event for it got there first. */
+  private claim(channel: string, ts: string): boolean {
+    const key = `${channel}:${ts}`;
+    if (this.handled.has(key)) return false;
+    if (this.handled.size >= SlackConnector.HANDLED_MAX_ENTRIES) {
+      this.handled.delete(this.handled.values().next().value!);
+    }
+    this.handled.add(key);
+    return true;
+  }
+
+  /** The thread's first message, quoted ahead of a reply so the session has its context. */
+  private async parentContext(channel: string, threadTs: string): Promise<string> {
+    try {
+      const result = await this.app.client.conversations.replies({ channel, ts: threadTs, limit: 1, inclusive: true });
+      const text = result.messages?.[0]?.text;
+      return text ? `[Thread context — parent message: "${text}"]\n\n` : "";
+    } catch (err) {
+      logger.debug(`Failed to fetch parent message: ${err}`);
+      return "";
+    }
+  }
+
+  private async downloadFiles(event: SlackInboundEvent): Promise<IncomingMessage["attachments"]> {
+    const attachments: IncomingMessage["attachments"] = [];
+    for (const file of event.files ?? []) {
+      try {
+        const localPath = await downloadAttachment(file.url_private, this.app.client.token!, TMP_DIR);
+        attachments.push({ name: file.name, url: file.url_private, mimeType: file.mimetype, localPath });
+      } catch (err) {
+        logger.warn(`Failed to download attachment: ${err}`);
+      }
+    }
+    return attachments;
+  }
+
+  /** Turn a `message` or `app_mention` event from an allowed sender into one incoming message. */
+  private async deliver(event: SlackInboundEvent, fromMention: boolean): Promise<void> {
+    const rawText = event.text || "";
+    const isDirect = event.channel_type === "im";
+    const threadTs = event.thread_ts;
+    const isReply = Boolean(threadTs && threadTs !== event.ts);
+    let mention = fromMention;
+    if (!mention && !isDirect) {
+      const me = await this.selfId();
+      mention = Boolean(me && mentionsUser(rawText, me));
+    }
+
+    const sessionKey = deriveSessionKey(event, this.id);
+    if (!isDirect && !mention && threadTs && !(await this.isPartOfThread(event.channel, threadTs, sessionKey))) {
+      logger.debug(`[slack] Skipping a reply in a thread the app is not part of`);
+      return;
+    }
+
+    const stripped = mention ? stripMentions(rawText) : rawText;
+    // A bare mention in a thread asks about the thread; on its own in a channel it asks nothing.
+    if (mention && !stripped && !isReply) {
+      logger.debug(`[slack] Empty mention text after stripping @, ignoring`);
+      return;
+    }
+    const typedText = stripped || rawText;
+    if (!this.claim(event.channel, event.ts)) return;
+
+    const parentContext = threadTs && isReply ? await this.parentContext(event.channel, threadTs) : "";
+    const attachments = await this.downloadFiles(event);
+    const channelName = await this.resolveChannelName(event.channel);
+
+    this.handler?.({
+      connector: this.id,
+      source: "slack",
+      sessionKey,
+      replyContext: buildReplyContext(event),
+      messageId: event.ts,
+      channel: event.channel,
+      thread: threadTs,
+      user: event.user,
+      userId: event.user,
+      text: parentContext + typedText,
+      typedText,
+      attachments,
+      raw: event,
+      transportMeta: {
+        channelType: event.channel_type || "channel",
+        team: event.team || null,
+        channelName: channelName || null,
+      },
+    });
+  }
+
   async start() {
     this.app.message(async ({ event }) => {
       logger.info(`[slack] Received message event: user=${(event as any).user} channel=${(event as any).channel} text="${((event as any).text || "").slice(0, 50)}"`);
@@ -129,75 +270,7 @@ export class SlackConnector implements Connector {
         return;
       }
 
-      const sessionKey = deriveSessionKey(event as any, this.id);
-      const replyContext = buildReplyContext(event as any);
-
-      // Fetch parent message for thread replies so the session has full context
-      let parentContext = "";
-      const threadTs = (event as any).thread_ts;
-      if (threadTs && threadTs !== (event as any).ts) {
-        try {
-          const parentResult = await this.app.client.conversations.replies({
-            channel: (event as any).channel,
-            ts: threadTs,
-            limit: 1,
-            inclusive: true,
-          });
-          const parentMsg = parentResult.messages?.[0];
-          if (parentMsg?.text) {
-            parentContext = `[Thread context — parent message: "${parentMsg.text}"]\n\n`;
-          }
-        } catch (err) {
-          logger.debug(`Failed to fetch parent message: ${err}`);
-        }
-      }
-
-      // Download attachments if present
-      const attachments = [];
-      if ((event as any).files) {
-        for (const file of (event as any).files) {
-          try {
-            const localPath = await downloadAttachment(
-              file.url_private,
-              this.app.client.token!,
-              TMP_DIR,
-            );
-            attachments.push({
-              name: file.name,
-              url: file.url_private,
-              mimeType: file.mimetype,
-              localPath,
-            });
-          } catch (err) {
-            logger.warn(`Failed to download attachment: ${err}`);
-          }
-        }
-      }
-
-      const channelName = await this.resolveChannelName((event as any).channel);
-
-      const msg: IncomingMessage = {
-        connector: this.id,
-        source: "slack",
-        sessionKey,
-        replyContext,
-        messageId: (event as any).ts,
-        channel: (event as any).channel,
-        thread: (event as any).thread_ts,
-        user: (event as any).user,
-        userId: (event as any).user,
-        text: parentContext + ((event as any).text || ""),
-        typedText: (event as any).text || "",
-        attachments,
-        raw: event,
-        transportMeta: {
-          channelType: ((event as any).channel_type as string) || "channel",
-          team: ((event as any).team as string) || null,
-          channelName: channelName || null,
-        },
-      };
-
-      this.handler(msg);
+      await this.deliver(event as unknown as SlackInboundEvent, false);
     });
 
     // Handle @mentions in channels
@@ -222,75 +295,12 @@ export class SlackConnector implements Connector {
         return;
       }
 
-      // Strip the @mention from the text
-      const mentionText = (event.text || "").replace(/<@[A-Z0-9]+>/g, "").trim();
-      if (!mentionText) {
-        logger.debug(`[slack] Empty mention text after stripping @, ignoring`);
-        return;
-      }
-
-      const sessionKey = deriveSessionKey(event as any, this.id);
-      const replyContext = buildReplyContext(event as any);
-      const channelName = await this.resolveChannelName(event.channel);
-
-      // Download attachments if present
-      const attachments = [];
-      if ((event as any).files) {
-        for (const file of (event as any).files) {
-          try {
-            const localPath = await downloadAttachment(
-              file.url_private,
-              this.app.client.token!,
-              TMP_DIR,
-            );
-            attachments.push({
-              name: file.name,
-              url: file.url_private,
-              mimeType: file.mimetype,
-              localPath,
-            });
-          } catch (err) {
-            logger.warn(`Failed to download attachment: ${err}`);
-          }
-        }
-      }
-
-      const msg: IncomingMessage = {
-        connector: this.id,
-        source: "slack",
-        sessionKey,
-        replyContext,
-        messageId: event.ts,
-        channel: event.channel,
-        thread: (event as any).thread_ts,
-        user: userId,
-        userId,
-        text: mentionText,
-        typedText: mentionText,
-        attachments,
-        raw: event,
-        transportMeta: {
-          channelType: (event as any).channel_type || "channel",
-          team: (event as any).team || null,
-          channelName: channelName || null,
-        },
-      };
-
-      this.handler(msg);
+      await this.deliver(event as unknown as SlackInboundEvent, true);
     });
 
-    // In channels, only process thread replies (continuing a conversation).
-    // Root channel messages are handled by app_mention instead.
-    // This is added as a post-filter in the existing app.message() handler above.
-
     // Fetch bot's own user ID for filtering self-reactions
-    try {
-      const authResult = await this.app.client.auth.test();
-      this.botUserId = authResult.user_id ?? null;
-      logger.info(`[slack] Bot user ID: ${this.botUserId}`);
-    } catch (err) {
-      logger.warn(`[slack] Failed to get bot user ID: ${err}`);
-    }
+    const botUserId = await this.selfId();
+    if (botUserId) logger.info(`[slack] Bot user ID: ${botUserId}`);
 
     this.app.event("reaction_added", async ({ event }) => {
       // Only handle reactions on messages (not files, etc.)
@@ -460,7 +470,7 @@ export class SlackConnector implements Connector {
 
   async sendMessage(target: Target, text: string): Promise<string | undefined> {
     if (!text || !text.trim()) return undefined;
-    return this.post("sendMessage", target.channel, text);
+    return this.post("sendMessage", target.channel, text, target.thread);
   }
 
   async replyMessage(target: Target, text: string): Promise<string | undefined> {

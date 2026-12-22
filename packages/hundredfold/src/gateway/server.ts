@@ -357,7 +357,9 @@ export function createConnector(instance: NormalizedConnector): Connector {
   const config = instance.config;
   switch (instance.type) {
     case "slack":
-      return new SlackConnector(config as unknown as SlackConnectorConfig);
+      return new SlackConnector(config as unknown as SlackConnectorConfig, {
+        hasSession: (sessionKey) => getSessionBySessionKey(sessionKey) !== undefined,
+      });
     case "discord":
       return new DiscordConnector(config as unknown as DiscordConnectorConfig);
     case "telegram":

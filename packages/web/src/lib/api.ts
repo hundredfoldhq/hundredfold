@@ -835,6 +835,10 @@ export const api = {
   updateSkill: (name: string, content: string) =>
     put<{ status: string }>(`/api/skills/${encodeURIComponent(name)}`, { content }),
   ...createConfigApi({ responseError }),
+  getConnectors: () =>
+    get<Array<{ name: string; instanceId: string; status: "running" | "stopped" | "error" | "qr_pending" }>>("/api/connectors"),
+  /** The QR code of a WhatsApp connector waiting to be linked, as a data URL. */
+  getConnectorQr: (id: string) => get<{ qr: string | null }>(`/api/connectors/${encodeURIComponent(id)}/qr`),
   reloadConnectors: () =>
     post<{ started: string[]; stopped: string[]; errors: string[] }>("/api/connectors/reload", {}),
   getLogs: (n?: number) =>
