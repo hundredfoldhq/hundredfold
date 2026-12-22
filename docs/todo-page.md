@@ -85,3 +85,4 @@ If a chat on the Todo has gone wrong or stale, press **Detach** beside it. See
 - [What needs you](needs-you.md)
 - [View files](files.md)
 - [Repeating Todos](calendar-repeating.md)
+- For contributors: [how attachments work](internals/todo-attachments.md)

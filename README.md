@@ -27,11 +27,28 @@ Paste this into the agent you already use:
 Install Hundredfold on this computer and get it set up for me. Follow https://raw.githubusercontent.com/hundredfoldhq/hundredfold/main/INSTALL.md
 ```
 
-It finishes by giving you a link and a code to open the dashboard with. To install by hand, follow [INSTALL.md](INSTALL.md)
-yourself, or [run it in Docker](docs/docker.md). [Install and first run](docs/install.md) says what to expect next.
+It finishes by giving you a link and a code to open the dashboard with. [Install and first run](docs/install.md) says what to
+expect next.
 
-You need at least one agent tool installed and signed in. Agents run with their permission prompts turned off, as your own
-account, so read [Security](docs/security.md) before you connect anything important.
+Agents run with their permission prompts turned off, as your own account, so read [Security](docs/security.md) before you connect
+anything important, or [run Hundredfold in Docker](docs/docker.md).
+
+### Install it by hand
+
+You need Node.js 22 or newer, and on Linux also `python3`, `make` and `g++`. You also need at least one agent tool installed and
+signed in, for example with `claude auth login` or `codex login`.
+
+**There is no release on npm yet.** While `npm view hundredfold version` prints `0.0.0`, build from source as
+[INSTALL.md](INSTALL.md) shows. Once there is a release:
+
+```bash
+npm install -g --allow-scripts=better-sqlite3,node-pty hundredfold
+hundredfold setup
+hundredfold start --daemon
+```
+
+Keep the `--allow-scripts` part: npm 12 skips two build steps without it, and Hundredfold then can't start. `setup` warns you when
+Claude Code or Codex is signed out. It can't check the other tools.
 
 ## What it does
 

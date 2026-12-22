@@ -110,6 +110,9 @@ When a chat moves, a line appears in it:
 If some targets could not be used, the line says how many were passed over. Select it to see why: for example, the engine is
 not installed, or that account is at its limit too.
 
+If the account it moves to no longer has its earlier part of the chat, the chat says that a new conversation was started. The
+agent then has only the most recent messages in mind, so repeat anything older that matters.
+
 The panel beside the chat shows the chain under **Model**, with **In use** and **Next** marked.
 
 When every target is at its limit, the chat [waits](session-statuses.md#when-a-chat-is-waiting) for its own account to reset.

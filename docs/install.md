@@ -41,8 +41,8 @@ hundredfold start --daemon  # keeps running after you close the terminal, but no
 hundredfold restart         # after a change that needs one
 ```
 
-If the first chat fails, the engine is usually signed out. Sign in with the tool itself, for example `claude` and then `/login`. See
-[Logs and troubleshooting](logs.md) for anything else.
+If the first chat fails, the engine is usually signed out. Sign in with the tool itself, for example `claude auth login` or
+`codex login`. See [Logs and troubleshooting](logs.md) for anything else.
 
 ## Related
 

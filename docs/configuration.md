@@ -36,7 +36,7 @@ These need `hundredfold restart`:
 | `connectors` | Or press **Reload** beside the connector instances in **Settings > Connectors** |
 
 If the file has a mistake, a running gateway keeps its last good settings and writes `Failed to reload config` to the
-[log](logs.md). A stopped gateway won't start until you fix it.
+[log](logs.md). **Settings** refuses to save until you fix it, and a stopped gateway won't start.
 
 ### Keep secrets out of the file
 

@@ -121,7 +121,10 @@ import { ptySnapshotStore } from "../engines/pty-snapshot.js";
 import { configDocumentForApi, deepMerge } from "./config-payload.js";
 export { isSensitiveConfigKey, sanitizeConfigForApi } from "./config-payload.js";
 import {
-  CONFIG_CONFLICT_BODY,
+  CONFIG_UNLOADABLE_BODY,
+  configConflictBody,
+  configRevisionOf,
+  readConfigSnapshot,
   setConfigRevisionHeaders,
   currentConfigRevision,
   isStaleConfigRevision,
@@ -1348,8 +1351,12 @@ function workItemAttachmentActor(caller: WorkItemCaller): AttachmentActor {
 function workItemAttachmentFailure(res: ServerResponse, err: unknown): void {
   if (err instanceof WorkItemAttachmentError) {
     if (err.code === 'comment-not-found' || err.code === 'attachment-not-found') return notFound(res);
+    if (err.code === 'replace-target-not-found') return json(res, { error: err.message }, 404);
     if (err.code === 'attachment-forbidden') return json(res, { error: err.message }, 403);
     if (err.code === 'comment-deleted') return json(res, { error: err.message }, 409);
+    if (err.code === 'attachment-unchanged') return json(res, { error: err.message, code: 'attachment_unchanged' }, 409);
+    if (err.code === 'attachment-not-replaceable') return json(res, { error: err.message, code: 'attachment_not_replaceable' }, 409);
+    if (err.code === 'attachment-name-taken') return json(res, { error: err.message, code: 'attachment_name_taken' }, 409);
     // attachment-too-large / attachment-item-budget
     return json(res, { error: err.message, code: 'attachment_too_large' }, 413);
   }
@@ -3601,9 +3608,14 @@ export async function handleApiRequest(
     // POST /api/work-items/:id/attachments — upload a file onto a Todo or one
     // of its live comments (any identified caller; comment targets are
     // author-or-operator). Accepts multipart form-data (field `file`, optional
-    // `commentId`/`filename`) — what the MCP tool sends from the session's host,
-    // which may be a remote build host — OR JSON `{ path, commentId?,
-    // filename? }` where the GATEWAY reads a file on its own filesystem.
+    // `commentId`/`filename`/`replaces`) — what the MCP tool sends from the
+    // session's host, which may be a remote build host — OR JSON `{ path,
+    // commentId?, filename?, replaces? }` where the GATEWAY reads a file on its
+    // own filesystem. `replaces` (an attachment id) revises that CURRENT
+    // Todo-level file instead of adding a new one: the filename defaults to the
+    // target's, a different one renames its version chain, and only the
+    // uploader or the operator may do it (see the module header in
+    // work-items/attachments.ts).
     params = matchRoute("/api/work-items/:id/attachments", pathname);
     if (method === "POST" && params) {
       const caller = resolveWorkItemCaller(req, res, context);
@@ -3611,8 +3623,9 @@ export async function handleApiRequest(
       if (!requireTodoRouteId(res, params.id)) return;
       if (!getWorkItem(params.id)) return notFound(res);
       const contentType = (req.headers["content-type"] || "").toLowerCase();
-      let filename: string;
+      let filename: string | undefined;
       let commentIdRaw: unknown;
+      let replacesRaw: unknown;
       let stagedPath: string;
       if (contentType.includes("multipart/form-data")) {
         let uploadedFile: Awaited<ReturnType<typeof readMultipartFile>>;
@@ -3630,8 +3643,13 @@ export async function handleApiRequest(
         if (!uploadedFile.filename || uploadedFile.buffer.length === 0) {
           return badRequest(res, "no file provided — send a multipart 'file' field with content");
         }
-        filename = sanitizeUploadFilename(uploadedFile.fields.filename?.trim() || uploadedFile.filename);
         commentIdRaw = uploadedFile.fields.commentId || undefined;
+        replacesRaw = uploadedFile.fields.replaces || undefined;
+        // A replace keeps the target's name unless one is named: the upload's own
+        // basename says nothing about which file it revises.
+        const named = uploadedFile.fields.filename?.trim();
+        if (named) filename = sanitizeUploadFilename(named);
+        else if (!replacesRaw) filename = sanitizeUploadFilename(uploadedFile.filename);
         stagedPath = stageAttachmentBuffer(uploadedFile.buffer);
       } else {
         const tooLargeResponse = { error: "Attachment request exceeds the 64 KiB limit.", code: "attachment_request_too_large" } as const;
@@ -3659,8 +3677,14 @@ export async function handleApiRequest(
             ingested.status,
           );
         }
-        filename = sanitizeUploadFilename(typeof body.filename === "string" ? body.filename : path.basename(ingested.realPath));
         commentIdRaw = body.commentId;
+        replacesRaw = body.replaces;
+        filename =
+          typeof body.filename === "string"
+            ? sanitizeUploadFilename(body.filename)
+            : replacesRaw
+              ? undefined
+              : sanitizeUploadFilename(path.basename(ingested.realPath));
         // Copy (never move) the caller's file into staging.
         stagedPath = stageAttachmentBuffer(ingested.buffer);
       }
@@ -3672,12 +3696,21 @@ export async function handleApiRequest(
         }
         commentId = commentIdRaw;
       }
+      let replaces: string | undefined;
+      if (replacesRaw !== undefined && replacesRaw !== null && replacesRaw !== "") {
+        if (typeof replacesRaw !== "string" || !/^wia_[0-9a-f]{12}$/.test(replacesRaw)) {
+          fs.rmSync(stagedPath, { force: true });
+          return badRequest(res, "replaces must be an attachment ID such as wia_0a1b2c3d4e5f");
+        }
+        replaces = replacesRaw;
+      }
       try {
         const attachment = addAttachment({
           workItemId: params.id,
           commentId,
+          replaces,
           filename,
-          mime: mimeFromFilename(filename),
+          mime: filename ? mimeFromFilename(filename) : undefined,
           stagedPath,
           uploader: workItemAttachmentActor(caller),
         });
@@ -4143,7 +4176,7 @@ export async function handleApiRequest(
       // A named engine with no model resolves that engine's default, so the
       // previous engine's model is not carried across.
       const todoDispatch = typeof body.workItemId === "string" && isTodoId(body.workItemId.trim())
-        ? resolveTodoDispatch(body.workItemId.trim(), employeeName ?? null, delegatorSession)
+        ? resolveTodoDispatch(body.workItemId.trim(), context.getConfig(), employeeName ?? null, delegatorSession)
         // A new Todo carries nothing yet, but the delegator's own private content may be in the brief (FR-077).
         : { ok: true as const, preamble: { prefix: privateNoticePrefix(initDb(), { speaking: delegatorSession ? [delegatorSession.id] : [] }), engine: null, model: null } };
       if (!todoDispatch.ok) return json(res, { error: todoDispatch.error }, 409);
@@ -5276,10 +5309,11 @@ export async function handleApiRequest(
 
     // GET /api/config
     if (method === "GET" && pathname === "/api/config") {
-      // The revision comes off the FILE, not off this in-memory config: the file is
-      // what a PUT deep-merges into, so the file is what a conflict is about.
-      setConfigRevisionHeaders(res, currentConfigRevision());
-      return json(res, configDocumentForApi(context.getConfig(), CONFIG_TOP_LEVEL_KEYS));
+      // Body and revision come off the FILE: it is what a PUT deep-merges into, so it
+      // is what a conflict is about, and the in-memory config can be behind it.
+      const { config, revision } = readConfigSnapshot(context.getConfig);
+      setConfigRevisionHeaders(res, revision);
+      return json(res, configDocumentForApi(config, CONFIG_TOP_LEVEL_KEYS));
     }
 
     // PUT /api/config
@@ -5303,7 +5337,7 @@ export async function handleApiRequest(
       // the file is about to overwrite an edit it never saw. A caller that sends no
       // revision is untouched — see isStaleConfigRevision for why that is deliberate.
       if (isStaleConfigRevision(req.headers, currentConfigRevision())) {
-        return json(res, { ...CONFIG_CONFLICT_BODY }, 409);
+        return json(res, configConflictBody(req.headers), 409);
       }
       // GET /api/config serves the EFFECTIVE binding, so the Settings page echoes
       // HUNDREDFOLD_HOST/HUNDREDFOLD_PORT back with every unrelated edit; saveConfigAtomic drops those.
@@ -5337,11 +5371,12 @@ export async function handleApiRequest(
       // A value the shape validator would reject must not reach the file: loadConfig() then throws and the gateway cannot restart.
       const problems = validateConfigShape(merged, { tolerateDuplicates: unchangedDuplicates(existing) });
       if (problems.length > 0) return badRequest(res, `Invalid config: ${problems.join("; ")}`);
-      saveConfigAtomic(merged);
+      // Of what was written, not of a re-read: an edit landing since is one this page never saw.
+      const revision = configRevisionOf(saveConfigAtomic(merged));
       context.reloadConfig?.(); // refresh in-memory config now (don't wait on the watcher)
       invalidateModelRegistry(); // models/engines may have changed — rebuild on next read
       logger.info("Config updated via API");
-      setConfigRevisionHeaders(res, currentConfigRevision());
+      setConfigRevisionHeaders(res, revision);
       return json(res, { status: "ok" });
     }
 
@@ -5425,7 +5460,8 @@ export async function handleApiRequest(
         fs.readdirSync(ORG_DIR, { recursive: true }).some(
           (f) => String(f).endsWith(".yaml") && !String(f).endsWith("department.yaml")
         );
-      const config = context.getConfig();
+      // Off the file: Settings fills its inputs from this and writes them back.
+      const { config } = readConfigSnapshot(context.getConfig);
       let todoPrefix: string | null;
       try {
         todoPrefix = resolveTodoIdPrefix(
@@ -5462,7 +5498,9 @@ export async function handleApiRequest(
       if (!_parsed.ok) return;
       const body = _parsed.body as any;
       const { companyName, companyPrefix, portalName, operatorName, operatorEmoji, language, engine, model, effortLevel } = body;
-      const config = context.getConfig();
+      // The whole document is written back, so it starts from the file: the in-memory one can be behind a hand edit.
+      const { config, loads } = readConfigSnapshot(context.getConfig);
+      if (!loads) return json(res, CONFIG_UNLOADABLE_BODY, 409);
       // Todos v2: prefixes are per-namespace and never freeze — a changed company
       // prefix mints future Todos under its own sequence. Only validity is checked.
       if (companyPrefix !== undefined && companyPrefix !== null) {
@@ -5483,7 +5521,7 @@ export async function handleApiRequest(
         }
       }
 
-      // Read current config and merge engine choice + portal settings
+      // Merge engine choice + portal settings
       const updated = {
         ...applyEngineChoice(config, { engine, model, effortLevel }),
         portal: {

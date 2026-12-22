@@ -14,9 +14,9 @@ vi.mock("../models.js", async (importOriginal) => ({
   engineAvailable: () => true,
   getModelRegistry: vi.fn(() => ({ claude: { available: true }, codex: { available: true } })),
 }));
-vi.mock("../engine-limits-claude.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../engine-limits-claude.js")>()),
-  fetchClaudeOAuthUsage: vi.fn(async () => undefined),
+vi.mock("../claude-cli-usage.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../claude-cli-usage.js")>()),
+  readClaudeCliUsage: vi.fn(async () => undefined),
 }));
 
 import {

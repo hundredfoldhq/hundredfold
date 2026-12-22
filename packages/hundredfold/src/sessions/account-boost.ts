@@ -26,8 +26,8 @@ import type { Employee, HundredfoldConfig, ModelRegistry } from "../shared/types
  *   "the default login" over a profile), and an agent that moves engine while carrying CLI flags written for its own;
  * - any session while the boosted account is at its limit, is no longer declared, or its engine is not here.
  *
- * An agent confined to a department is boosted like any other: such an agent runs on Claude only, so the boosted account
- * is one its chain may use anyway.
+ * An agent confined to a department is boosted like any other: such an agent may run on claude or opencode, so the boosted
+ * Claude account is one its chain may use anyway, and a scoped opencode agent is moved to Claude and stays scoped there.
  *
  * An agent on another engine is moved to Claude the way a spent allowance already moves one at creation: its model
  * goes through `fallbackModelMap`, and with no mapping the session runs on Claude's own default.

@@ -6,7 +6,7 @@ import { PageLayout } from "@/components/page-layout"
 import { InTab } from "@/components/shell/in-tab"
 import type { SettingsSectionId } from "@/components/shell/tabs/app-tabs"
 import { useSettings } from "@/routes/settings-provider"
-import { api } from "@/lib/api"
+import { api, type ApiError } from "@/lib/api"
 import { engineDisplayName } from "@/lib/engine-names"
 import { authFetch } from "@/lib/auth"
 import { useModelRegistry } from "@/hooks/use-model-registry"
@@ -140,6 +140,13 @@ export default function SettingsPage() {
     },
   })
   const aroundAppsWrite = useCallback(<T,>(write: () => Promise<T>) => aroundWrite("apps", write), [aroundWrite])
+
+  /** The Branding fields write through their own route; a refusal shows like a config save's. */
+  function saveBranding(data: Parameters<typeof api.completeOnboarding>[0]) {
+    api.completeOnboarding(data).catch((err: ApiError) => {
+      if (err.code === "CONFIG_CONFLICT") setConflict({ message: err.message, remedy: err.remedy })
+    })
+  }
 
   // WhatsApp QR code state
   const [waQr, setWaQr] = useState<string | null>(null)
@@ -389,10 +396,10 @@ export default function SettingsPage() {
                   onBlur={() => {
                     if (!companyPrefixPreview) return
                     setCompanyName(companyNameValue)
-                    api.completeOnboarding({
+                    saveBranding({
                       companyName: companyNameValue,
                       ...(!companyPrefixFrozen && { companyPrefix: companyPrefixValue || null }),
-                    }).catch(() => {})
+                    })
                   }}
                 />
                 <label className="mt-[var(--space-2)] block text-[length:var(--text-subheadline)] font-[var(--weight-medium)] text-[var(--text-primary)]">
@@ -408,10 +415,10 @@ export default function SettingsPage() {
                   onChange={(e) => setCompanyPrefixValue(e.target.value.toUpperCase())}
                   onBlur={() => {
                     if (!companyPrefixPreview || companyPrefixFrozen) return
-                    api.completeOnboarding({
+                    saveBranding({
                       companyName: companyNameValue,
                       companyPrefix: companyPrefixValue || null,
-                    }).catch(() => {})
+                    })
                   }}
                 />
                 <p className={`text-[length:var(--text-caption1)] ${companyPrefixPreview ? "text-[var(--text-tertiary)]" : "text-[var(--danger-soft-foreground)]"}`}>
@@ -439,7 +446,7 @@ export default function SettingsPage() {
                   onChange={(e) => setNameValue(e.target.value)}
                   onBlur={() => {
                     setPortalName(nameValue || null)
-                    api.completeOnboarding({ portalName: nameValue || undefined }).catch(() => {})
+                    saveBranding({ portalName: nameValue || undefined })
                   }}
                 />
               </FieldBlock>
@@ -474,7 +481,7 @@ export default function SettingsPage() {
                   onChange={(e) => setOperatorNameValue(e.target.value)}
                   onBlur={() => {
                     setOperatorName(operatorNameValue || null)
-                    api.completeOnboarding({ operatorName: operatorNameValue || undefined }).catch(() => {})
+                    saveBranding({ operatorName: operatorNameValue || undefined })
                   }}
                 />
               </FieldBlock>
@@ -495,7 +502,7 @@ export default function SettingsPage() {
                   onChange={setLanguageValue}
                   onBlur={() => {
                     setLanguage(languageValue || "English")
-                    api.completeOnboarding({ language: languageValue || undefined }).catch(() => {})
+                    saveBranding({ language: languageValue || undefined })
                   }}
                   options={LANGUAGES.map((name) => ({ value: name, label: name }))}
                 />

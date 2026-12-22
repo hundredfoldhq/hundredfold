@@ -23,6 +23,8 @@ right of the chat and press the model name under **Model**.
 - Pick a level under **Effort**. Higher levels think for longer and use more of your limit. Models without effort levels don't
   show the row.
 
+On a phone, a new chat shows its model and effort in a line above the message box. Tap the line to change them.
+
 You can change all of these in the middle of a chat. The change applies to your next message.
 
 ## Attach files

@@ -1,6 +1,7 @@
 import { fallbackGroupOf, fallbackLinkOf, type FallbackChainEntry, type FallbackLink } from "./fallback-chain-wire.js";
 import { logger } from "./logger.js";
 import { engineCatalogDiscovered } from "./models.js";
+import { isKnownClaudeModelId } from "./model-pricing.js";
 import type { Employee, HundredfoldConfig, ModelRegistry } from "./types.js";
 
 /**
@@ -14,7 +15,9 @@ import type { Employee, HundredfoldConfig, ModelRegistry } from "./types.js";
 /** Whether the engine's registry entry lists models and none of them is the link's model. */
 export function linkModelNotServed(registry: ModelRegistry, link: FallbackLink): boolean {
   const entry = registry[link.engine];
-  return link.model !== undefined && entry?.available === true && entry.models.length > 0 && !entry.models.some((model) => model.id === link.model);
+  if (link.model === undefined || entry?.available !== true || entry.models.length === 0 || entry.models.some((model) => model.id === link.model)) return false;
+  // The Claude CLI's list is what it offers to choose from, not every id it accepts: a model the gateway prices is real.
+  return !(link.engine === "claude" && isKnownClaudeModelId(link.model));
 }
 
 /** The links of a written chain, groups expanded to their members, with where each is written. */
