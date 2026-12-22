@@ -89,7 +89,7 @@ Make a part only when somebody could take it and finish it separately. Steps bel
 The board lists top-level Todos. To see the parts:
 
 - click the count on a card to unfold them;
-- turn on **Show sub-Todos** to put every part on the board as a card;
+- turn on **Show sub-Todos** to put every part on the board as a card. Press the parent's name on a card to move the part elsewhere;
 - right-click a card and choose **View as board** to open its parts as a board. **Children** shows the first level and
   **All levels** shows everything below it.
 
@@ -109,8 +109,10 @@ While a sprint is running, every new top-level Todo joins it unless you choose *
 
 Priority is **High**, **Medium**, **Low** or **None**. Set it on the Todo or when you create it.
 
-Choose labels from the **Labels** menu on a Todo. To make a new label, ask an agent: "Add a label called newsletter". The screen
-has no button for it.
+To label a Todo, open it and press **Add label** under **Labels**, or the **+** if it has labels already. Tick the ones you want.
+To make a new one, type its name, pick a colour if you like, and choose **Create**. To take a label off, press its **×**.
+
+Names are kept in small letters with dashes, so `Needs Design` becomes `needs-design`. You can't delete a label in the app.
 
 To narrow the board by any of these, see [Board filters](todo-board-filters.md).
 

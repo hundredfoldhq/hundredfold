@@ -15,6 +15,7 @@ Each opens a panel with an **is / is not** switch, a search box, a tick list tha
 - Each has a choice for "none": **No person**, **No agent**, **No label**, **Backlog (no sprint)**.
 - A value that is no longer listed (a deleted label, a closed sprint, someone who left) stays ticked until you remove it.
 - A chip reads `Label: bug`, `Label: bug +2`, or `Label is not bug`.
+- Labels are put on a Todo, taken off and created from **Labels** on its page: type a name no label has and choose **Create**. Names are kept in lowercase with dashes, so `Needs Design` and `needs-design` are one label. Board members see a Todo's labels and cannot change them there.
 - **Person: Me** is both of the operator's identities on an instance with one owner account, for **is** and **is not** alike.
 
 **Updated** is the date a Todo last changed: today, this week or this month.

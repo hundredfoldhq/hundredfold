@@ -19,14 +19,14 @@ The built-in local speech installs its own runtime and models the first time you
 1. **Python 3.10 or newer, with `venv` and `pip`.** Check with `python3 --version` and `python3 -m venv --help`.
    - Debian and Ubuntu: `sudo apt install python3 python3-venv python3-pip`
    - macOS: `brew install python`
-   - Windows: the local providers are not supported there yet; use a hosted or OpenAI-compatible provider.
+   - Windows: the local providers are not supported there yet; use OpenAI (speech-to-text only) or an OpenAI-compatible server.
 2. **Disk space under the instance home** (`~/.hundredfold/models/voice/`): about **1.2 GB free for CPU** models, about **6 GB free for GPU** models (a GPU install takes about 5.2 GB: the fp32 Parakeet model is 2.4 GB, Kokoro 0.3 GB, and the Python environment with the CUDA runtime libraries 2.6 GB). The install refuses to start with less and says how much it needs.
 3. **For the GPU path only: an NVIDIA GPU with a driver that supports CUDA 12.** The CUDA and cuDNN runtimes are installed by `pip`, so no CUDA toolkit is needed. `nvidia-smi` must work. Without a GPU the CPU path is used; it works, but it is much slower (see below).
 4. **Network access during the install** to PyPI, `huggingface.co` and `github.com` (the Kokoro model files). After the install nothing needs the network.
 
 Nothing else is needed: no `ffmpeg`, no `whisper-cli`, no system `espeak`. Nothing is installed system-wide and nothing is shared with the read-aloud (`/api/tts`) feature.
 
-The container image does not include Python, so the local providers do not run in it unless you extend the image ([docs/docker.md](docker.md)); hosted and OpenAI-compatible providers work there.
+The container image does not include Python, so the local providers do not run in it unless you extend the image ([docs/docker.md](docker.md)); OpenAI (speech-to-text only) and OpenAI-compatible servers work there.
 
 ## First-run install
 
@@ -116,9 +116,9 @@ Every key is optional. `voice:` lives in `config.yaml`; a wrong value is reporte
 | `stt.model` | per provider | `local`: `parakeet-tdt-0.6b-v2` (default), `parakeet-unified-en-0.6b` or `parakeet-unified-en-0.6b-streaming`, and nothing else; `openai`: `gpt-live-transcribe`; `openai-compatible`: `whisper-1`, or whatever name the server uses. |
 | `stt.baseUrl` | — | Required for `openai-compatible`: the server's root, without `/v1`. http or https. |
 | `stt.apiKey` | — | A `${VAR}` reference to an environment variable. A literal key is refused. |
-| `tts.provider` | `local` | As for `stt.provider`. |
-| `tts.model` | per provider | `local`: `kokoro-v1.0`; `openai`: `gpt-4o-mini-tts`; `openai-compatible`: `tts-1`. |
-| `tts.voice` | `local`: `af_heart`; `openai`, `openai-compatible`: `marin`, `alloy` | The voice. |
+| `tts.provider` | `local` | `local` or `openai-compatible`. |
+| `tts.model` | per provider | `local`: `kokoro-v1.0`; `openai-compatible`: `tts-1`. |
+| `tts.voice` | `local`: `af_heart`; `openai-compatible`: `alloy` | The voice. |
 | `tts.speed` | `1.0` | How fast the assistant speaks its replies, as a multiplier of the voice's natural pace: 0.5 to 2. A change applies to the next sentence spoken, with no restart. See [Speaking speed](#speaking-speed). |
 | `tts.baseUrl`, `tts.apiKey` | — | As for `stt`. |
 | `vad.threshold` | `0.5` | Speech probability that counts as speech, 0 to 1. Raise it if knocks and taps start utterances. |
@@ -173,12 +173,11 @@ Nothing to configure beyond `enabled: true` and the install above.
 voice:
   enabled: true
   stt: { provider: openai, apiKey: "${VOICE_OPENAI_API_KEY}" }
-  tts: { provider: openai, apiKey: "${VOICE_OPENAI_API_KEY}", voice: marin }
 ```
 
-Set `VOICE_OPENAI_API_KEY` in the environment the gateway runs in. Speech-to-text streams over OpenAI's Realtime transcription session (partial transcripts while you speak); text-to-speech streams `POST /v1/audio/speech` as raw 24 kHz PCM. Voices (`GET /api/voice/config` lists them): `alloy`, `ash`, `ballad`, `coral`, `echo`, `fable`, `onyx`, `nova`, `sage`, `shimmer`, `verse`, `marin`, `cedar`.
+Set `VOICE_OPENAI_API_KEY` in the environment the gateway runs in. Speech-to-text streams over OpenAI's Realtime transcription session (partial transcripts while you speak).
 
-OpenAI's own documentation, read on 2026-11-22, marks the `/v1/audio/speech` models (`tts-1`, `tts-1-hd`, `gpt-4o-mini-tts`) as retiring on 2027-01-06 with no replacement for that endpoint, and several transcription models on 2027-02-26. Check the current state before relying on them.
+OpenAI is used for speech-to-text only. It shuts down the models behind `/v1/audio/speech` (`tts-1`, `tts-1-hd`, `gpt-4o-mini-tts`) on 6 January 2027 and names no replacement that endpoint can run. A config that still asks it to speak (`tts.provider: openai`, or `openai-compatible` at `api.openai.com`) loads and listens, with speaking off and the reason in the log, in Settings and in voice mode; `PUT /api/config` refuses to newly set it. With speaking off no audio is sent, there is no barge-in, and decisions are answered on their card. OpenAI also shuts down some listening models: `gpt-4o-mini-transcribe-2025-03-20` on 20 January 2027, and `whisper-1`, `gpt-4o-transcribe`, `gpt-4o-transcribe-diarize`, `gpt-4o-mini-transcribe` and `gpt-4o-mini-transcribe-2025-12-15` on 26 February 2027. A config that names one with `stt.provider: openai` gets a warning with the date.
 
 ### A self-hosted OpenAI-compatible server
 
@@ -235,10 +234,9 @@ Where the pace is applied:
 | Voice | How |
 |---|---|
 | Local (Kokoro) | Kokoro is asked to speak at the speed, which changes the pace of the voice itself. |
-| OpenAI `tts-1`, `tts-1-hd`, and OpenAI-compatible servers | The speed goes in the speech request's `speed` field, which these apply. |
-| OpenAI `gpt-4o-mini-tts` (the OpenAI default) | OpenAI accepts `speed` for this model and ignores it. The gateway asks for the natural pace and speeds the audio up itself, keeping the pitch (a time stretch), so the voice does not turn chipmunk. It sounds a little less natural than a voice made at that speed, more so past 1.5. |
+| OpenAI-compatible servers | The speed goes in the speech request's `speed` field. |
 
-The pace is applied on the gateway rather than as a playback rate in each client because everything that depends on how much of a reply was heard is measured on the audio the client plays: the words recorded as spoken, what is read out again after you interrupt, and when you speak over the assistant. That audio is the sped-up audio, so those stay right at any speed. A playback rate in the client would make the time played differ from the audio sent, and each client would have to correct for it. An OpenAI-compatible server is assumed to apply `speed` (Kokoro and Speaches do); if yours ignores it, point `tts.model` at one that does.
+The pace is applied on the gateway rather than as a playback rate in each client because everything that depends on how much of a reply was heard is measured on the audio the client plays: the words recorded as spoken, what is read out again after you interrupt, and when you speak over the assistant. That audio is already at the chosen speed, so those stay right. A playback rate in the client would make the time played differ from the audio sent, and each client would have to correct for it. An OpenAI-compatible server is assumed to apply `speed` (Kokoro and Speaches do); if yours ignores it, point `tts.model` at one that does.
 
 ## Voices
 

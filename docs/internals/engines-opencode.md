@@ -163,6 +163,22 @@ The policy reads the command as text, twice: once split at every `;`, `&`, `|`, 
 
 If the policy module cannot be loaded (a broken or partial install), the plugin refuses every shell call with `command policy unavailable: <reason>` rather than letting them run.
 
+### The first turn on a fresh home (1.x)
+
+opencode 1.x installs `@opencode-ai/plugin` from npm into each of its config
+folders (`~/.config/opencode`, `~/.opencode` and `OPENCODE_CONFIG_DIR`) in the
+background, and waits for that install before a turn only when a plugin is
+configured. Hundredfold always stages plugins, so the gateway runs the install
+itself when it starts: one `opencode models`, which exits once the install has
+finished. A turn that arrives first waits for that run and says so in the chat.
+The run is stopped with the gateway. It takes minutes on a slow or busy host.
+
+A run that does not finish (no network, say) is not tried again for 10 minutes,
+and turns then start as they would without it. OpenCode 2 has no such install.
+Not installed ahead, so the first turn there still waits without saying why: a
+project's own `.opencode` folder, a remote host's opencode, and held and
+department-scoped sessions, which have config folders of their own.
+
 ### Usage limits
 
 opencode itself publishes no account quota, but OpenCode Go does, through its own usage endpoint: see [Provider-reported usage](#provider-reported-usage-opencode-go) below, which needs no configuration. The ledger meter below is the estimate that stands in when that reading cannot be had, and the only meter for a provider that has no usage endpoint. Go's allowance is documented: each model gets a monthly limit in dollars of usage, metered over three windows — five hours at 20% of it, seven days at 50%, thirty days at 100%. opencode reports every step's cost at the provider's own prices, and hundredfold records every turn's cost with a timestamp (on OpenCode 2 in `run` mode, read back from opencode once the turn ends; see [Cost of a turn on OpenCode 2](#cost-of-a-turn-on-opencode-2-run-mode)), so hundredfold can meter its own opencode spend against those windows:
@@ -616,6 +632,8 @@ Of OpenCode, only a server-mode turn can be cut this way. `run` mode has no even
 **A slow first `--verbose` is waited for, not given up on.** The first run on a fresh opencode home bootstraps the instance before it lists anything, which can take about a minute. Discovery waits 14 s for it, then serves the plain list (no windows, no effort levels) and lets the run go on for up to 2 minutes. When it finishes, its catalogue replaces the plain list and the gateway sends `engines:updated`. Until then the effort levels are unknown rather than empty: an effort chosen for an opencode session, or set on an agent, is accepted and kept, and a turn that has one waits for the levels before it resolves the effort. A refresh over a catalogue that already has its details never falls back to the plain list this way.
 
 **The first detailed answer gets a second look.** On a fresh home, opencode 1.x's first run lists the catalogue bundled in its binary while it fetches the current one (on 1.19.0 the first `models --verbose` listed 11 models, the very next run the 10 current ones), so a model newer than the binary would have no window or effort levels until the next refresh. The gateway serves that first answer at once, runs discovery once more, and takes the second answer. Until then only a model the first answer does not list counts as pending, so a turn on a listed model does not wait. This costs one extra `opencode models --verbose` per gateway start, warm or cold (a warm home answers the same twice); later refreshes run discovery once, and CLI commands such as `hundredfold limits` never take the second look.
+
+**With no model pinned, the default is opencode's own.** The list is sorted by name, so its first entry says nothing about which model to use, and on a fresh home it can be one that has been retired. When `engines.opencode.model` is not set, discovery therefore also starts a private `opencode serve` (loopback, random password), reads which model opencode uses when none is named, and stops it. On 1.x that is the configured `model`; else the newest recent model still served; else the first provider's own default. On OpenCode 2 it is `/api/model/default`, once that names the configured `model` or has stood unchanged for 2 seconds (a configured model that is no longer served is passed over, as opencode itself does): a server that has just started (seen on 2.6.7) names no model, then a built-in one, before the real one. The first list waits for the answer, for at most 20 seconds, so nothing reads the list without it. Later refreshes check it behind the list. When OpenCode 2 names none within the 20 seconds, a configured `model` is used as it stands. When opencode cannot say, the last answer stands while it is still listed, else the first model listed is used. The server runs in a process group of its own and is ended with the gateway. Only a gateway killed outright (`kill -9`) in those few seconds can leave one running, to be ended by hand.
 
 The catalog exists **only** once discovery has run: opencode ships no offline list, and what it reports depends entirely on which providers the operator configured on that machine. So an unrecognised model id is allowed through with a warning rather than refused — the same treatment Pi gets — because refusing it would reject an agent's own configured model for reasons that have nothing to do with the model.
 

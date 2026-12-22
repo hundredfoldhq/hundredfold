@@ -28,9 +28,15 @@ engines:
     model: opencode-go/glm-5
 ```
 
+If you leave `model` out, Hundredfold uses the model opencode itself would pick.
+
 You can now choose opencode for an agent or a chat. See [Engines](engines.md#choose-an-engine-for-an-agent).
 
 An agent that works [on another machine](remote-execution.md) uses the opencode and the sign-in on that machine.
+
+**On opencode 1.x, the first chat can take a few minutes to start.** opencode first installs support for plugins, and the chat says so.
+It happens once. On another machine, in a scoped department or in a project with its own `.opencode` folder, the wait is the same but
+the chat doesn't mention it.
 
 ## Supported versions
 

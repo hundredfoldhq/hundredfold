@@ -138,7 +138,10 @@ export function MonthGrid(props: MonthGridProps) {
       <div aria-hidden className="grid grid-cols-7 px-0.5 py-1 text-center text-[11px] text-[var(--text-secondary)]">
         {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((name) => <span key={name}>{name.charAt(0)}</span>)}
       </div>
-      <div ref={days} role="group" aria-label={monthName(shown)} onKeyDown={onKeyDown} className="grid grid-cols-7 gap-px px-0.5 pb-1">
+      {/* Room for six weeks (six rows, their gaps and the padding), whatever the month has: a picker that grew for a longer one
+          would move Next month from under the pointer. */}
+      <div ref={days} role="group" aria-label={monthName(shown)} onKeyDown={onKeyDown}
+        className={cn("grid grid-cols-7 content-start gap-px px-0.5 pb-1", props.sheet ? "min-h-[273px]" : "min-h-[201px] pointer-coarse:min-h-[273px]")}>
         {weeks.map((day) => <DayButton key={day} day={day} shown={shown} stop={day === stop} grid={props} />)}
       </div>
     </>

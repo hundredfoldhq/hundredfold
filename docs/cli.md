@@ -35,6 +35,7 @@ Starts the gateway in this terminal and opens the app. If it is already running,
 |---|---|
 | `--daemon` | Run in the background. The command returns once the app answers |
 | `--no-wait` | With `--daemon`, return at once instead |
+| `--if-stopped` | Run in the background, and do nothing if the gateway is already running or starting |
 | `-p, --port <port>` | Use this port for now, without saving it |
 | `--take-port` | Stop whatever is using the port, even another instance |
 

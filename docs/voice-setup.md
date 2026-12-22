@@ -1,14 +1,14 @@
 # Set up voice mode
 
 [Voice mode](voice.md) needs something to turn speech into text and text into speech. You can run both free on the gateway's
-machine, or use OpenAI or a speech server of your own. You can mix them.
+machine, or use a speech server of your own. OpenAI can do the listening, but not the speaking. You can mix them.
 
 ## Install the free local speech
 
 You need:
 
-- **Linux or macOS.** It does not run on Windows, and the [Docker image](docker.md) doesn't include what it needs. Use a
-  [hosted provider](#use-openai) there.
+- **Linux or macOS.** It does not run on Windows, and the [Docker image](docker.md) doesn't include what it needs. There,
+  use [your own speech server](#use-your-own-speech-server), with OpenAI for the listening if you like.
 - **Python 3.10 or newer** with `venv` and `pip`. On Debian and Ubuntu: `sudo apt install python3 python3-venv python3-pip`.
   On a Mac: `brew install python`.
 - **Free disk space:** about 1.2 GB, or 6 GB to run on a graphics card.
@@ -58,7 +58,7 @@ Set `voice.stt.model`:
 
 After a change, press the voice button once to download the new model. Models you already have stay installed.
 
-## Use OpenAI
+## Use OpenAI for listening
 
 Put your key in the environment the gateway starts in, then name the variable in `config.yaml`. A key written straight into the
 file is refused.
@@ -67,11 +67,25 @@ file is refused.
 voice:
   enabled: true
   stt: { provider: openai, apiKey: "${VOICE_OPENAI_API_KEY}" }
-  tts: { provider: openai, apiKey: "${VOICE_OPENAI_API_KEY}", voice: marin }
 ```
 
-OpenAI bills you for what you use. It also retires speech models from time to time, so check that the ones in the
-[settings](#settings) are still offered.
+The replies are then spoken by the free local voice, which you still [install](#install-the-free-local-speech), or by
+[your own server](#use-your-own-speech-server). OpenAI bills you for what you use.
+
+The free local voice speaks English only. To talk in another language, use your own server for the speaking. If `language` isn't
+English while either side is `local`, voice mode stays off.
+
+### If you used OpenAI for speaking
+
+OpenAI shuts down its speaking models on 6 January 2027, so Hundredfold no longer uses them. With an older setup, voice mode still
+listens, but the replies only appear as text. **Settings > Voice** says so. To hear replies again, change these under `voice.tts`:
+
+1. Set `provider` to `local`, or to `openai-compatible` with the `baseUrl` of a server that isn't OpenAI's.
+2. Remove the OpenAI `model`, `voice` and `apiKey`. For `local`, remove `baseUrl` too.
+
+Leave `voice.stt` as it is. OpenAI is also retiring some listening models in early 2027. If you named one of those in `stt.model`,
+**Settings > Voice** gives its date. It gives none if you reach OpenAI through `openai-compatible`, where the default model,
+`whisper-1`, stops on 26 February 2027.
 
 ## Use your own speech server
 
@@ -86,7 +100,7 @@ voice:
 
 Leave `/v1` off the address. `apiKey` is optional. The server must be able to return PCM or WAV sound, not only MP3.
 
-If you use a hosted provider in a noisy room, install the local speech as well. The gateway then uses it to tell speech from
+If you use OpenAI or your own server in a noisy room, install the local speech as well. The gateway then uses it to tell speech from
 noise.
 
 ## Change how it sounds
@@ -99,8 +113,7 @@ noise.
 - **Sound cues** and **Cue volume:** the soft notes while the agent works.
 
 To change the voice, set `voice.tts.voice`. The local voices start with `af_` or `am_` for an American woman or man, and `bf_` or
-`bm_` for a British one. Try `af_heart` (the default), `af_bella`, `am_michael` or `bf_emma`. For OpenAI, use one of its own
-voices, such as `marin` or `cedar`.
+`bm_` for a British one. Try `af_heart` (the default), `af_bella`, `am_michael` or `bf_emma`.
 
 ## Fix common problems
 
@@ -126,13 +139,14 @@ and the voice button tells you which key to fix.
 |---|---|---|
 | `enabled` | Turns voice mode on | `false` |
 | `mode` | `hands-free` or `push-to-talk` | `hands-free` |
-| `language` | Language code, for hosted providers. Local speech is English only | `en` |
-| `stt.provider`, `tts.provider` | `local`, `openai` or `openai-compatible`, for listening and for speaking | `local` |
+| `language` | Language code, for OpenAI or your own server. Local speech is English only | `en` |
+| `stt.provider` | What listens: `local`, `openai` or `openai-compatible` | `local` |
+| `tts.provider` | What speaks: `local` or `openai-compatible` | `local` |
 | `stt.model` | The listening model | `parakeet-tdt-0.6b-v2`, `gpt-live-transcribe` or `whisper-1`, by provider |
-| `tts.model` | The speaking model | `kokoro-v1.0`, `gpt-4o-mini-tts` or `tts-1`, by provider |
+| `tts.model` | The speaking model | `kokoro-v1.0` or `tts-1`, by provider |
 | `stt.baseUrl`, `tts.baseUrl` | The address of an `openai-compatible` server | none |
 | `stt.apiKey`, `tts.apiKey` | A `${VARIABLE}` that holds the key | none |
-| `tts.voice` | The voice | `af_heart`, `marin` or `alloy`, by provider |
+| `tts.voice` | The voice | `af_heart` or `alloy`, by provider |
 | `tts.speed` | Speaking speed, 0.5 to 2 | `1.0` |
 | `vad.threshold` | How sure it must be that a sound is speech, 0 to 1 | `0.5` |
 | `vad.minSpeechMs` | Shortest sound that counts as speech | `250` |

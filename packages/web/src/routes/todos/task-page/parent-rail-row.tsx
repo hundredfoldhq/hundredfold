@@ -40,33 +40,8 @@ export function ParentRailRow({ detail }: { detail: WorkItemDetailWire }) {
   const rootId = item.rootId ?? item.id
   const mobile = useIsTaskMobile()
   const [open, setOpen] = useState(false)
-  const move = useReparentWorkItem()
-  // The same tree the page reads for its breadcrumb, so the title and the sub-tasks cost no request of their own.
-  const tree = useQuery({
-    queryKey: ["work-item-tree", rootId],
-    queryFn: () => api.getWorkItemTree(rootId),
-    staleTime: 10_000,
-  })
-  const root = tree.data?.tree.root
-  const below = idsBelow(nodeOf(root, item.id))
-  const { reset } = move
-
-  const close = () => {
-    reset()
-    setOpen(false)
-  }
-  const choose = (next: string | null) => move.mutate({ id: item.id, parentId: next }, { onSuccess: close })
-  const content = (
-    <ParentPicker
-      itemId={item.id}
-      parentId={parentId}
-      below={below}
-      pending={move.isPending}
-      error={move.isError ? reparentErrorMessage(move.error, "Couldn't move the Todo") : null}
-      sheet={mobile}
-      onChoose={choose}
-    />
-  )
+  const root = useRootTree(rootId)
+  const close = () => setOpen(false)
 
   return (
     <div className="relative">
@@ -74,8 +49,46 @@ export function ParentRailRow({ detail }: { detail: WorkItemDetailWire }) {
         <CornerDownRight size={14} aria-hidden className="flex-none text-[var(--text-quaternary)]" />
         <ParentValue parentId={parentId} root={root} />
       </RailRow>
-      {open && <ParentShell mobile={mobile} onClose={close}>{content}</ParentShell>}
+      {open && (
+        <ParentShell mobile={mobile} onClose={close}>
+          <ParentMover itemId={item.id} parentId={parentId} rootId={rootId} sheet={mobile} onMoved={close} />
+        </ParentShell>
+      )}
     </div>
+  )
+}
+
+/** The same tree the Todo page reads for its breadcrumb, so a title and the sub-tasks cost no request of their own there. */
+function useRootTree(rootId: string): WorkItemTreeNodeWire | undefined {
+  const tree = useQuery({
+    queryKey: ["work-item-tree", rootId],
+    queryFn: () => api.getWorkItemTree(rootId),
+    staleTime: 10_000,
+  })
+  return tree.data?.tree.root
+}
+
+/** The picker wired to the move, for whatever shell holds it: the rail's Parent row and a board card's parent chip.
+ *  A refusal lives as long as this is mounted, so closing the shell forgets it. */
+export function ParentMover({ itemId, parentId, rootId, sheet, onMoved }: {
+  itemId: string
+  parentId: string | null
+  rootId: string
+  sheet: boolean
+  onMoved: () => void
+}) {
+  const move = useReparentWorkItem()
+  const below = idsBelow(nodeOf(useRootTree(rootId), itemId))
+  return (
+    <ParentPicker
+      itemId={itemId}
+      parentId={parentId}
+      below={below}
+      pending={move.isPending}
+      error={move.isError ? reparentErrorMessage(move.error, "Couldn't move the Todo") : null}
+      sheet={sheet}
+      onChoose={(next) => move.mutate({ id: itemId, parentId: next }, { onSuccess: onMoved })}
+    />
   )
 }
 
@@ -121,6 +134,9 @@ function useParentSearch(itemId: string, query: string): Search {
   }, [itemId, query])
   return state
 }
+
+/** A refusal lands under the list, which in a popover short of room is out of sight: the popover scrolls to it. */
+const bringIntoView = (el: HTMLElement | null): void => { el?.scrollIntoView?.({ block: "nearest" }) }
 
 /**
  * The search and the list of Todos that can be a parent. The rail's Parent row and the repeating Todo editor's "Sub-Todo of" field
@@ -169,7 +185,7 @@ export function ParentPicker({ itemId, parentId, below, pending, error, sheet, o
       {failed && <PickerNote>Couldn't search Todos. Try again.</PickerNote>}
       {itemId !== "" && below.size > 0 && <PickerNote>Its sub-tasks move with it.</PickerNote>}
       {error && (
-        <div role="alert" data-testid="rail-parent-error" className="px-2.5 pb-1 pt-1 text-[length:var(--text-caption1)] text-[var(--system-red)]">
+        <div ref={bringIntoView} role="alert" data-testid="rail-parent-error" className="px-2.5 pb-1 pt-1 text-[length:var(--text-caption1)] text-[var(--system-red)]">
           {error}
         </div>
       )}

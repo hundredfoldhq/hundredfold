@@ -10,7 +10,7 @@ that, use the browser: everything except the extras below works there, on a phon
 
 | App | Extras |
 |---|---|
-| Desktop | Its own window, [more keyboard shortcuts](keyboard-shortcuts.md), and files saved straight to your Downloads folder |
+| Desktop | Its own window, [starting the gateway](#let-the-desktop-app-start-the-gateway) on the same computer, [more keyboard shortcuts](keyboard-shortcuts.md), and files saved straight to your Downloads folder |
 | Android | [Voice mode](voice.md) that carries on with the screen locked, and [calendar notifications](calendar-notifications.md) |
 | iPhone and iPad | [Calendar notifications](calendar-notifications.md) |
 
@@ -88,6 +88,16 @@ The address must start with `https://`, unless the gateway runs on the same comp
 [Behind a proxy](behind-a-proxy.md) for ways to get an HTTPS address.
 
 To add another gateway later, use **Add gateway** in the gateway switcher.
+
+## Let the desktop app start the gateway
+
+If your gateway is on the same computer and isn't running, the desktop app starts it when you open the app. The gateway keeps running
+after you close the app. If it can't be started, the screen says why and has **Try again**.
+
+Start the gateway once from a terminal on that computer first, and again after you restore a backup or upgrade from a version
+without this. The app then knows how to start it. It never starts a gateway on another machine, or one that last ran in Docker.
+
+This has only been tried on Linux so far, not on a Mac or Windows.
 
 ## How long you stay connected
 
