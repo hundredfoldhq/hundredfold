@@ -1,30 +1,42 @@
 import crypto from "node:crypto";
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { resolveBin } from "../shared/resolve-bin.js";
 import type { ArchiveCodec } from "./codec.js";
+import { BULK_NAMES, SAVED } from "./coverage.js";
+import { SQLITE_SIDECARS } from "./databases.js";
 
-/** What a home is worth keeping: configuration and authored content. */
-export const ARCHIVE_INCLUDES = ["config.yaml", "cron", "docs", "knowledge", "org", "secrets", "skills"] as const;
+export interface ArchiveContent {
+  /** Paths below the root to archive, relative to it. */
+  paths: readonly string[];
+  /** tar exclude patterns, matched against names that start `./`. */
+  excludes: readonly string[];
+}
+
+/** A name as an exclude pattern that matches only itself. */
+const literal = (name: string): string => name.replace(/[\\*?[\]]/g, "\\$&");
 
 /**
- * Reproducible caches and nested checkouts. A skill that vendors its own git
- * clone can be larger than the rest of the home put together, and none of it is
- * content the operator would lose. Each pattern carries a leading wildcard-slash
- * so it matches at any depth in both bsdtar and GNU tar, the top level included,
- * since every entry is emitted relative to the home directory.
+ * The exclude patterns for a home: the bulk inside authored entries, the paths
+ * below an entry that are not saved, and each database with its sidecars, which
+ * are copied through SQLite instead. A pattern starts `./`, as every entry is
+ * named, so it matches in both bsdtar and GNU tar and only from the top.
  */
-export const ARCHIVE_EXCLUDES = [
-  "*/node_modules", "*/tmp", "*/uploads", "*/.git", "*/.venv", "*/__pycache__",
-] as const;
-
-export interface ArchiveOptions {
-  /**
-   * Leave `secrets/calendar/`, the calendar's OAuth tokens, out. A restore of such a snapshot has no access to
-   * Google: each user connects again. Off by default, so a restore works as it did.
-   */
-  withoutCalendarSecrets?: boolean;
+export function homeExcludes(
+  paths: readonly string[], databases: readonly string[], skipped: ReadonlySet<string>,
+): string[] {
+  const excludes = [...skipped].map((name) => `./${literal(name)}`);
+  for (const entry of paths) {
+    const rule = Object.hasOwn(SAVED, entry) ? SAVED[entry] : undefined;
+    if (!rule) continue;
+    excludes.push(...(rule.without ?? []).map((name) => `./${entry}/${name}`));
+    if (rule.skipsBulk) excludes.push(...BULK_NAMES.flatMap((name) => [`./${entry}/${name}`, `./${entry}/*/${name}`]));
+  }
+  for (const database of databases) {
+    excludes.push(...["", ...SQLITE_SIDECARS].map((suffix) => `./${literal(database + suffix)}`));
+  }
+  return excludes;
 }
 
 export interface ArchiveResult {
@@ -33,16 +45,36 @@ export interface ArchiveResult {
   sha256: string;
 }
 
-function archiveArgv(home: string, options: ArchiveOptions): string[] {
-  const present = ARCHIVE_INCLUDES.filter((entry) => fs.existsSync(path.join(home, entry)));
-  if (present.length === 0) throw new Error(`nothing to archive in ${home}`);
+function archiveArgv(root: string, content: ArchiveContent): string[] {
+  if (content.paths.length === 0) throw new Error(`nothing to archive in ${root}`);
   return [
-    "-cf", "-", "-C", home,
-    ...ARCHIVE_EXCLUDES.map((pattern) => `--exclude=${pattern}`),
-    // The leading `./` is how the entry is named, so a folder of the same name deeper in the home stays.
-    ...(options.withoutCalendarSecrets ? ["--exclude=./secrets/calendar"] : []),
-    ...present.map((entry) => `./${entry}`),
+    "-cf", "-", "-C", root,
+    ...content.excludes.map((pattern) => `--exclude=${pattern}`),
+    ...content.paths.map((entry) => `./${entry}`),
   ];
+}
+
+/** tar's messages in English, so they can be read, without changing how it reads file names. */
+function tarEnvironment(): NodeJS.ProcessEnv {
+  const { LC_ALL, ...rest } = process.env;
+  return { ...rest, ...(LC_ALL ? { LC_CTYPE: LC_ALL } : {}), LC_MESSAGES: "C", LANGUAGE: "" };
+}
+
+/**
+ * GNU tar exits 1 when a directory gains or loses a file while it is read, which a
+ * running instance does all the time. Every file it listed is still whole, so
+ * that alone is not a failed archive. A file that changed while being read is.
+ */
+function onlyDirectoriesChanged(root: string, stderr: string): boolean {
+  return stderr.trim().split("\n").every((line) => {
+    const name = /tar: (.+): file changed as we read it$/.exec(line)?.[1];
+    if (name === undefined) return false;
+    try {
+      return fs.statSync(path.resolve(root, name)).isDirectory();
+    } catch {
+      return false;
+    }
+  });
 }
 
 function failed(name: string, code: number | null, stderr: string): Error {
@@ -82,12 +114,13 @@ interface ArchivePipeline {
   hash: crypto.Hash;
   result: ArchiveResult;
   codec: ArchiveCodec;
+  root: string;
 }
 
 type Settlement = ReturnType<typeof settleOnce>;
 
 function wireArchive(parts: ArchivePipeline, settle: Settlement): void {
-  const { tar, compressor, output, hash, result, codec } = parts;
+  const { tar, compressor, output, hash, result, codec, root } = parts;
   let tarErrors = "";
   let codecErrors = "";
   let archiveFullyRead = false;
@@ -106,7 +139,10 @@ function wireArchive(parts: ArchivePipeline, settle: Settlement): void {
   for (const [name, child] of [["tar", tar], ["compressor", compressor]] as const) {
     child.on("error", (error) => settle.fail(new Error(`${name} could not be started: ${error.message}`)));
   }
-  tar.on("close", (code) => { if (code === 0) settle.finished(); else settle.fail(failed("tar", code, tarErrors)); });
+  tar.on("close", (code) => {
+    if (code === 0 || (code === 1 && onlyDirectoriesChanged(root, tarErrors))) return settle.finished();
+    settle.fail(failed("tar", code, tarErrors));
+  });
   compressor.on("close", (code) => {
     if (code !== 0) return settle.fail(failed(codec.id, code, codecErrors));
     // The compressor cannot finish before tar's output ends, because that end
@@ -176,11 +212,11 @@ function readbackBytes(archive: string, codec: ArchiveCodec): Promise<number> {
  * bytes are what fills the disk.
  */
 function streamHomeArchive(
-  home: string, destination: string, codec: ArchiveCodec, options: ArchiveOptions,
+  root: string, destination: string, codec: ArchiveCodec, content: ArchiveContent,
 ): Promise<ArchiveResult> {
-  const argv = archiveArgv(home, options);
+  const argv = archiveArgv(root, content);
   return new Promise<ArchiveResult>((resolve, reject) => {
-    const tar = spawn(resolveBin("tar"), argv, { stdio: ["ignore", "pipe", "pipe"] });
+    const tar = spawn(resolveBin("tar"), argv, { stdio: ["ignore", "pipe", "pipe"], env: tarEnvironment() });
     const compressor = spawn(codec.command, codec.compressArgs, { stdio: ["pipe", "pipe", "pipe"] });
     const output = fs.createWriteStream(destination, { mode: 0o600 });
     const hash = crypto.createHash("sha256");
@@ -195,19 +231,19 @@ function streamHomeArchive(
       resolve(result);
     }, reject);
 
-    wireArchive({ tar, compressor, output, hash, result, codec }, settle);
+    wireArchive({ tar, compressor, output, hash, result, codec, root }, settle);
   });
 }
 
-/** Writes one home's archive and refuses to hand back one that does not decode
- *  to everything tar put into it. */
+/** Writes one archive and refuses to hand back one that does not decode to
+ *  everything tar put into it. */
 export async function createHomeArchive(
-  home: string,
+  root: string,
   destination: string,
   codec: ArchiveCodec,
-  options: ArchiveOptions = {},
+  content: ArchiveContent,
 ): Promise<ArchiveResult> {
-  const result = await streamHomeArchive(home, destination, codec, options);
+  const result = await streamHomeArchive(root, destination, codec, content);
   const decoded = await readbackBytes(destination, codec);
   if (decoded !== result.uncompressedBytes) {
     throw new Error(
@@ -217,11 +253,21 @@ export async function createHomeArchive(
   return result;
 }
 
+/**
+ * `-p` keeps each mode as archived, whatever the umask. GNU tar also needs
+ * telling to unpack through a folder the target has moved elsewhere and linked,
+ * rather than replace the link.
+ */
+function extractArgv(home: string): string[] {
+  const gnu = spawnSync(resolveBin("tar"), ["--version"], { encoding: "utf8" }).stdout?.includes("GNU tar");
+  return ["-x", "-p", ...(gnu ? ["--keep-directory-symlink"] : []), "-f", "-", "-C", home];
+}
+
 /** Extracts an archive written by {@link createHomeArchive} into `home`. */
 export function extractHomeArchive(archive: string, home: string, codec: ArchiveCodec): Promise<void> {
   return new Promise<void>((resolve, reject) => {
     const decompressor = spawn(codec.command, codec.decompressArgs, { stdio: ["pipe", "pipe", "pipe"] });
-    const tar = spawn(resolveBin("tar"), ["-xf", "-", "-C", home], { stdio: ["pipe", "ignore", "pipe"] });
+    const tar = spawn(resolveBin("tar"), extractArgv(home), { stdio: ["pipe", "ignore", "pipe"] });
     let errors = "";
     let settled = false;
     const fail = (error: Error): void => {

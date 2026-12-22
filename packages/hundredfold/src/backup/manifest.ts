@@ -20,10 +20,23 @@ export interface BackupManifest {
   uncompressedBytes: number;
   compressedBytes: number;
   files: BackupManifestFile[];
+  /** Home-relative paths of the databases copied into `databases.tar.*`, absent when there were none. */
+  databases?: string[];
 }
 
+/** Read in pieces: an archive of a home with attachments can pass what one buffer holds. */
 export function sha256File(file: string): string {
-  return crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
+  const hash = crypto.createHash("sha256");
+  const chunk = Buffer.alloc(1024 * 1024);
+  const descriptor = fs.openSync(file, "r");
+  try {
+    for (let read = fs.readSync(descriptor, chunk); read > 0; read = fs.readSync(descriptor, chunk)) {
+      hash.update(chunk.subarray(0, read));
+    }
+  } finally {
+    fs.closeSync(descriptor);
+  }
+  return hash.digest("hex");
 }
 
 export function describeFile(directory: string, name: string): BackupManifestFile {

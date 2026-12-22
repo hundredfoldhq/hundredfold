@@ -4,8 +4,11 @@ import path from "node:path";
 import { readManifest, verifyManifest } from "../backup/manifest.js";
 import { restoreSnapshot } from "../backup/restore.js";
 import { runBackupRun, DEFAULT_MAX_TOTAL_BYTES, DEFAULT_RETENTION_DAYS } from "../backup/run.js";
-import { SNAPSHOT_DIR_PATTERN } from "../backup/snapshot.js";
+import { SNAPSHOT_DIR_PATTERN, type SnapshotReport } from "../backup/snapshot.js";
+import type { BackupTarget } from "../backup/targets.js";
 import { backupRootFor, legacyBackupRootFor } from "../instances/backup-rename.js";
+import { NAMES } from "../shared/codename.js";
+import { resolveDefaultHundredfoldHome, resolveHundredfoldHome, resolveHundredfoldInstance } from "../shared/home.js";
 
 type JsonOptions = { json?: boolean };
 
@@ -33,11 +36,27 @@ function fail(error: unknown): void {
 
 const megabytes = (bytes: number): string => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 
+/** The home this command is pointed at, then the default instance's. */
+function alwaysSaved(): BackupTarget[] {
+  const home = resolveHundredfoldHome();
+  return [
+    { name: resolveHundredfoldInstance(home), home },
+    { name: NAMES.codename, home: resolveDefaultHundredfoldHome() },
+  ];
+}
+
+function reportGaps(target: SnapshotReport): void {
+  if (target.notSaved) console.log(`    not in the snapshot: ${target.notSaved.join(", ")}`);
+  if (target.linkedOnly) console.log(`    saved as a link only, without what it points at: ${target.linkedOnly.join(", ")}`);
+}
+
 function reportRun(result: Awaited<ReturnType<typeof runBackupRun>>): void {
   for (const target of result.targets) {
     const detail = target.status === "ok" ? megabytes(target.bytes) : target.error ?? "failed";
     console.log(`${target.status === "ok" ? "ok" : "FAILED"}  ${target.name}  ${detail}`);
+    reportGaps(target);
   }
+  if (result.error) console.error(result.error);
   const { removed, keptBytes, overCap } = result.retention;
   console.log(`retention: removed ${removed.length}, keeping ${megabytes(keptBytes)} in ${result.root}`);
   if (overCap) console.log("retention: still above the size cap - every remaining snapshot is the newest of its home");
@@ -50,6 +69,7 @@ export async function runBackup(
     const result = await runBackupRun({
       root: options.root ?? defaultBackupRoot(),
       now: new Date(),
+      always: alwaysSaved(),
       retentionDays: positiveInteger(options.retentionDays, DEFAULT_RETENTION_DAYS, "--retention-days"),
       maxTotalBytes: positiveInteger(options.maxTotalGb, DEFAULT_MAX_TOTAL_BYTES / GIB, "--max-total-gb") * GIB,
       withoutCalendarSecrets: options.withoutCalendarSecrets === true,

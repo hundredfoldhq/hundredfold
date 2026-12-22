@@ -5,11 +5,30 @@ import { assertLocalDatabasePath } from "../shared/local-db-guard.js";
 
 /**
  * Small enough that a source being written to still gets several chances to
- * interleave. SQLite restarts the copy whenever another connection writes, so
- * the run converges only once the writer pauses - which is the behaviour that
- * makes the result consistent rather than a torn file.
+ * interleave.
  */
 const PAGES_PER_STEP = 10;
+/** Steps that may gain nothing before the rest is taken in one. */
+const STALLED_STEPS = 50;
+/** More pages than a database can have, so one step takes them all. */
+const ALL_PAGES = 0x7fffffff;
+
+/**
+ * SQLite starts the copy over whenever another connection writes, so a source that
+ * never pauses is never finished a few pages at a time. After enough steps that
+ * gained nothing, the rest is taken in one: writers wait for that step, under
+ * their own busy timeout.
+ */
+function paceCopy(onStep?: () => void) {
+  let previous = Number.POSITIVE_INFINITY;
+  let stalled = 0;
+  return ({ remainingPages }: { remainingPages: number }): number => {
+    onStep?.();
+    if (remainingPages >= previous) stalled += 1;
+    previous = remainingPages;
+    return stalled > STALLED_STEPS ? ALL_PAGES : PAGES_PER_STEP;
+  };
+}
 
 /**
  * Copies a SQLite database with the online backup API.
@@ -33,12 +52,7 @@ export async function backupSqliteDatabase(
   const db = new Database(source);
   try {
     db.pragma("busy_timeout = 10000");
-    await db.backup(destination, {
-      progress: () => {
-        onStep?.();
-        return PAGES_PER_STEP;
-      },
-    });
+    await db.backup(destination, { progress: paceCopy(onStep) });
   } finally {
     db.close();
   }
