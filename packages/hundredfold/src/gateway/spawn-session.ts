@@ -26,6 +26,9 @@ import { isRawEngineCommand } from "../shared/skill-commands.js";
 import { dispatchWebSessionRun, resolveAttachmentPaths } from "./web-session-dispatch.js";
 import type { ApiContext } from "./api.js";
 import { awaitingFirstMessageMeta } from "../sessions/awaiting-first-message.js";
+import { startTitleGeneration } from "../sessions/title-generation.js";
+import { employeeStanding } from "../calendar/privacy/personal-employees.js";
+import { isHeldSession } from "../sessions/held/held-sessions.js";
 
 /**
  * Spawning a session, with nothing about HTTP in it.
@@ -298,8 +301,21 @@ function startFirstTurn(
     attachments: attachmentPaths.length > 0 ? attachmentPaths : undefined,
     operatorTurn: input.operatorCaller === true,
   });
-
+  nameFromFirstMessage(context, session, input);
   return { ok: true, session, dispatched: true };
+}
+
+/**
+ * A chat the operator starts by hand is named from its first message by a short model call (sessions/title-generation.ts),
+ * started beside the turn and never awaited. Left out: a chat that was given a title, a child or agent-started session
+ * (nobody reads its name in a list the way they read their own chats), and a chat whose words stay private (held or a
+ * person's own employee), which never leave for a third party.
+ */
+function nameFromFirstMessage(context: ApiContext, session: Session, input: FirstMessageInput): void {
+  if (input.operatorCaller !== true || input.title || input.parentSessionId || input.provenance) return;
+  if (isRawEngineCommand(session.engine, input.prompt)) return;
+  if (isHeldSession(session.id) || employeeStanding(initDb(), session.employee).kind === "personal") return;
+  void startTitleGeneration({ session, firstMessage: input.prompt, getConfig: context.getConfig, emit: context.emit });
 }
 
 /**

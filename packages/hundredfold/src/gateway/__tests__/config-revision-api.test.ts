@@ -312,6 +312,33 @@ describe("/api/onboarding between a hand edit and the reload", () => {
   });
 });
 
+describe("POST /api/onboarding from a page holding a revision", () => {
+  const onDisk = () => yaml.load(fs.readFileSync(configPath, "utf-8")) as any;
+
+  it("hands back a revision the page can save its next setting with", async () => {
+    const loaded = await loadPage();
+
+    const post = await call("POST", "/api/onboarding", { portalName: "Borealis" }, { "x-hundredfold-config-revision": loaded! });
+    const put = await call("PUT", "/api/config", { logging: { level: "warn" } }, { "x-hundredfold-config-revision": post.revision! });
+
+    expect([post.status, put.status]).toEqual([200, 200]);
+    expect(onDisk().portal.portalName).toBe("Borealis");
+    expect(onDisk().logging.level).toBe("warn");
+  });
+
+  it("refuses to write over an edit the page has not seen", async () => {
+    const stale = await loadPage();
+    handEdit((doc) => { doc.portal = { portalName: "By Hand" }; });
+    const before = fs.readFileSync(configPath);
+
+    const post = await call("POST", "/api/onboarding", { portalName: "Borealis" }, { "x-hundredfold-config-revision": stale! });
+
+    expect(post.status).toBe(409);
+    expect(post.body.code).toBe("CONFIG_CONFLICT");
+    expect(fs.readFileSync(configPath).equals(before)).toBe(true);
+  });
+});
+
 describe("PUT /api/config with an edit landing before its response", () => {
   it("hands back the revision of what it wrote, so the next save is refused", async () => {
     const fresh = await loadPage();

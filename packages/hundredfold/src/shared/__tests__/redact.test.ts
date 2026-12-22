@@ -427,3 +427,165 @@ describe("a long JSON string value", () => {
     expect(redactText(`{"token":"${long}"}`)).toBe('{"token":"[REDACTED]"}');
   });
 });
+
+/** `value` as a JSON string value, `depth` times over: a tool's output inside a tool's output. */
+function encoded(value: unknown, depth: number): string {
+  let text = JSON.stringify(value);
+  for (let i = 0; i < depth; i += 1) text = JSON.stringify({ data: text });
+  return text;
+}
+
+describe("formats still stored in clear", () => {
+  // Each input with its exact output: the value gone, everything around it as it was.
+  const cases: Record<string, Array<[string, string]>> = {
+    "a key that names an access key or a passphrase": [
+      ['{"SecretAccessKey":"fixture-leak","AccessKeyId":"keep"}', '{"SecretAccessKey":"[REDACTED]","AccessKeyId":"keep"}'],
+      ['{"access_key": "fixture-leak"}', '{"access_key": "[REDACTED]"}'],
+      ['{"passphrase":"two fixture-leak","n":1}', '{"passphrase":"[REDACTED]","n":1}'],
+      ['{"SECRET_KEY":"fixture-leak","n":1}', '{"SECRET_KEY":"[REDACTED]","n":1}'],
+      ["passphrase: fixture-leak", "passphrase: [REDACTED]"],
+      ["access_key: fixture-leak", "access_key: [REDACTED]"],
+      ["access_key_id: keep", "access_key_id: keep"],
+      ["SSH_PASSPHRASE=fixture-leak ./run", "SSH_PASSPHRASE=[REDACTED] ./run"],
+    ],
+    "JSON inside JSON": [1, 2, 3].map((depth) => [
+      encoded({ password: 'two "fixture-leak" \\', note: "keep" }, depth),
+      encoded({ password: "[REDACTED]", note: "keep" }, depth),
+    ]),
+    "a JSON value with an escaped quote or backslash": [
+      ['{"password":"ab\\"fixture-leak","id":"keep"}', '{"password":"[REDACTED]","id":"keep"}'],
+      ['{"password":"fixture-leak\\\\","id":"keep"}', '{"password":"[REDACTED]","id":"keep"}'],
+      ['{"password":"fixture-leak\\\\\\"","id":"keep"}', '{"password":"[REDACTED]","id":"keep"}'],
+      [`{'out': '{"password":"ab\\\\"fixture-leak","id":"keep"}'}`, `{'out': '{"password":"[REDACTED]","id":"keep"}'}`],
+      // Source code that holds escaped JSON doubles the backslash.
+      ['x = "{\\\\"token\\\\":\\\\"fixture-leak\\\\"}"', 'x = "{\\\\"token\\\\":\\\\"[REDACTED]\\\\"}"'],
+      ['send "{\\"token\\":\\"fixture-leak\\"}" && echo "done"', 'send "{\\"token\\":\\"[REDACTED]\\"}" && echo "done"'],
+    ],
+    "a line's value with a `#` in it": [
+      ["password: abc#fixture-leak", "password: [REDACTED]"],
+      ["password: abc #fixture-leak", "password: [REDACTED]"],
+      ["password: #fixture-leak", "password: [REDACTED]"],
+      ['password: "abc # fixture-leak" # keep', "password: [REDACTED] # keep"],
+      ["password: it's#fixture-leak # don't", "password: [REDACTED] # don't"],
+      ["a.yml:3:password:#fixture-leak", "a.yml:3:password:[REDACTED]"],
+      ["a.yml:3:keep:#-12-token: fixture-leak", "a.yml:3:keep:#-12-token: [REDACTED]"],
+      ["a.yml:3:password: abc#fixture-leak # keep", "a.yml:3:password: [REDACTED] # keep"],
+      ["token: fixture-leak # keep\nplain: a # b", "token: [REDACTED] # keep\nplain: a # b"],
+      ["password: # set me", "password: # set me"],
+    ],
+    "an escaped space in a shell value": [
+      ["PASSWORD=my\\ fixture-leak next", "PASSWORD=[REDACTED] next"],
+      ["PASSWORD=a\\ b\\ fixture-leak next", "PASSWORD=[REDACTED] next"],
+      [encoded({ cmd: "PASSWORD=my\\ fixture-leak next" }, 0), encoded({ cmd: "PASSWORD=[REDACTED] next" }, 0)],
+      [encoded({ cmd: "PASSWORD=my\\ fixture-leak next" }, 2), encoded({ cmd: "PASSWORD=[REDACTED] next" }, 2)],
+      // An escaped backslash escapes nothing after it.
+      ["PASSWORD=fixture-leak\\\\ next", "PASSWORD=[REDACTED] next"],
+      [encoded({ cmd: "PASSWORD=fixture-leak\\\\ next" }, 0), encoded({ cmd: "PASSWORD=[REDACTED] next" }, 0)],
+      ["PASSWORD=fixture-leak\\\nnext", "PASSWORD=[REDACTED]\nnext"],
+    ],
+    "a quoted argument that is a whole assignment": [
+      ["run -e 'PASSWORD=two fixture-leak' img", "run -e 'PASSWORD=[REDACTED]' img"],
+      ['run --env="PASSWORD=two fixture-leak" img && ls', 'run --env="PASSWORD=[REDACTED]" img && ls'],
+      ["export 'PASSWORD=two fixture-leak' && ls", "export 'PASSWORD=[REDACTED]' && ls"],
+      ["run -e 'PASSWORD=it \"is\" fixture-leak' img", "run -e 'PASSWORD=[REDACTED]' img"],
+      [encoded({ cmd: 'run -e "PASSWORD=two fixture-leak" img' }, 1), encoded({ cmd: 'run -e "PASSWORD=[REDACTED]" img' }, 1)],
+      ['["run","-e","PASSWORD=two fixture-leak","img"]', '["run","-e","PASSWORD=[REDACTED]","img"]'],
+      ['["run","-e","PASSWORD=fixture-leak","img"]', '["run","-e","PASSWORD=[REDACTED]","img"]'],
+      ['["run","-e","PASSWORD=a fixture-leak","-e","API_TOKEN=b fixture-leak","img"]', '["run","-e","PASSWORD=[REDACTED]","-e","API_TOKEN=[REDACTED]","img"]'],
+      ['["-e","PASSWORD=fixture-leak","-e","API_TOKEN=\\"b fixture-leak\\"","img"]', '["-e","PASSWORD=[REDACTED]","-e","API_TOKEN=[REDACTED]","img"]'],
+      ["node x.js && run --name node -e 'PASSWORD=two fixture-leak' img", "node x.js && run --name node -e 'PASSWORD=[REDACTED]' img"],
+      ...[0, 1, 2].flatMap((depth): Array<[string, string]> => [2, 3].map((items) => {
+        const args = (value: string) => ["run", ...Array.from({ length: items }, (_, i) => ["-e", `TOKEN_${i}=${value}`]).flat(), "keep"];
+        return [encoded(args("two fixture-leak"), depth), encoded(args("[REDACTED]"), depth)];
+      })),
+      ["echo users' ; run -e 'PASSWORD=two fixture-leak' img", "echo users' ; run -e 'PASSWORD=[REDACTED]' img"],
+      [`sh -c "run -e 'PASSWORD=two fixture-leak' img"`, `sh -c "run -e 'PASSWORD=[REDACTED]' img"`],
+      ["run -e 'PASSWORD=ab'\\''two fixture-leak' img", "run -e 'PASSWORD=[REDACTED] img"],
+      [`run -e "PASSWORD='two fixture-leak'" img`, `run -e "PASSWORD='[REDACTED]'" img`],
+    ],
+    "a single-quoted dict": [
+      ["{'password': 'fixture-leak'}", "{'password': '[REDACTED]'}"],
+      ["{'a': 1, 'access_token': 'two fixture-leak', 'b': 'keep'}", "{'a': 1, 'access_token': '[REDACTED]', 'b': 'keep'}"],
+      [`{'password': "it's fixture-leak", 'b': 'keep'}`, `{'password': "[REDACTED]", 'b': 'keep'}`],
+      ["{'password': 'it\\'s \"fixture-leak\"', 'b': 'keep'}", "{'password': '[REDACTED]', 'b': 'keep'}"],
+      [encoded({ out: "{'password': 'ab\\' fixture-leak', 'b': 'keep'}" }, 0), encoded({ out: "{'password': '[REDACTED]', 'b': 'keep'}" }, 0)],
+      [encoded({ out: "{'password': 'ab\\', fixture-leak', 'b': 'keep'}" }, 1), encoded({ out: "{'password': '[REDACTED]', 'b': 'keep'}" }, 1)],
+      ["{'password': 'fixture-leak\\\\', 'b': 'keep'}", "{'password': '[REDACTED]', 'b': 'keep'}"],
+      [encoded({ out: "{'password': 'it\\'s fixture-leak', 'b': 'keep'}" }, 0), encoded({ out: "{'password': '[REDACTED]', 'b': 'keep'}" }, 0)],
+      ["{'out': '{\\'password\\': \\'two fixture-leak\\', \\'b\\': \\'keep\\'}'}", "{'out': '{\\'password\\': \\'[REDACTED]\\', \\'b\\': \\'keep\\'}'}"],
+      ["{'password': 'fixture-leak\nplain 'text'", "{'password': '[REDACTED]\nplain 'text'"],
+      ["{'author': 'keep', 'password': ''}", "{'author': 'keep', 'password': ''}"],
+    ],
+    "a grep line whose path has a space": [
+      ["my dir/a.yml:3:password: fixture-leak", "my dir/a.yml:3:password: [REDACTED]"],
+      ["my dir/a.yml-3-password: fixture-leak", "my dir/a.yml-3-password: [REDACTED]"],
+      ["C:\\My Files\\a.yml:3:  password: fixture-leak", "C:\\My Files\\a.yml:3:  password: [REDACTED]"],
+      ["/srv/{a b}/x.yml:3:password: fixture-leak", "/srv/{a b}/x.yml:3:password: [REDACTED]"],
+      // A bare line number: what stands in the value is no name.
+      ["5:proxy_auth: 10.0.0.1:8080:user:fixture-leak", "5:proxy_auth: [REDACTED]"],
+      ["3:token: fixture-leak at 10:20: foo: x", "3:token: [REDACTED]"],
+      ["5:password: abc-12-def: fixture-leak", "5:password: [REDACTED]"],
+      ["5:6:password: fixture-leak", "5:6:password: [REDACTED]"],
+      // A one-line JSON text is no grep line: the rule would take the rest of it.
+      ['    "a.yml:3:password: keep",', '    "a.yml:3:password: keep",'],
+      ['{"at": "10:30: author: x", "b": "keep"}', '{"at": "10:30: author: x", "b": "keep"}'],
+    ],
+    "a raw line break inside a JSON value": [
+      ['{"password":"abc\ntoken:"fixture-leak","x":1}', '{"password":"[REDACTED]'],
+      ['{"token":"abc\ntoken: fixture-leak","id":"keep"}', '{"token":"[REDACTED]","id":"keep"}'],
+    ],
+  };
+
+  for (const [name, inputs] of Object.entries(cases)) {
+    it(`redacts ${name}`, () => {
+      for (const [input, expected] of inputs) {
+        expect(redactText(input), input).toBe(expected);
+        expect(redactLargeText(input), input).toBe(expected);
+        // A chunk seam redacts its text twice.
+        expect(redactText(expected), `again: ${input}`).toBe(expected);
+      }
+    });
+
+  }
+
+  it("finds each across a chunk cut", () => {
+    // Formats that start a line are left out: the line break before them is always the cut that is taken.
+    const inline = Object.entries(cases).filter(([name]) => !/line/.test(name));
+    for (const [name, inputs] of inline) {
+      for (const [input] of inputs.slice(0, 2)) {
+        for (let offset = 32_768 - input.length - 2; offset <= 32_768 + 2; offset += 1) {
+          // `|` is no word character and no cut point, so a cut falls inside the format.
+          const text = `${"a".repeat(offset)}|${input}|${"b".repeat(4_000)}`;
+          expect(redactLargeText(text), `offset ${offset} of ${name}`).not.toContain("fixture-leak");
+        }
+      }
+    }
+  });
+
+  it("ends an escaped space's value with the line or the string around it, or at the next assignment", () => {
+    expect(redactText("sh -c 'PASSWORD=a\\ fixture-leak;TOKEN=b\\'\\''fixture-leak; keep'")).not.toContain("fixture-leak");
+    expect(redactText('PASSWORD=a\\,\\ fixture-leak,{"id":"keep"} keep')).toBe('PASSWORD=[REDACTED],{"id":"keep"} keep');
+    expect(redactText(encoded({ cmd: "PASSWORD=my\\ fixture-leak\nkeep" }, 0))).toBe(encoded({ cmd: "PASSWORD=[REDACTED]\nkeep" }, 0));
+    expect(redactText('["x","PASSWORD=a\\ fixture-leak","keep"]')).toBe('["x","PASSWORD=[REDACTED]","keep"]');
+  });
+
+  it("keeps the command after an assignment that only starts a quoted command", () => {
+    const commands = ["sh -c", "bash -lc", "ssh host", "echo", "echo -n", "echo -e", "grep -n", "grep -e", "rg -i", "git log --grep", "git commit -m", "node -e", "exec c node -e", "perl -e", "env -S", "watch -n1", "tmux new -d"];
+    for (const [before, after] of [...commands.map((command) => [`${command} '`, "' f"]), ['{"cmd":"', '"}'], ['["node","-e","', '"]']]) {
+      expect(redactText(`${before}TOKEN=abc ./run --flag${after}`)).toBe(`${before}TOKEN=[REDACTED] ./run --flag${after}`);
+    }
+    expect(redactText('grep -n "token = await getToken" src')).toBe('grep -n "token = [REDACTED] getToken" src');
+  });
+
+  it("stays linear on one long run of each", () => {
+    const units = ["\\", '\\"', "'token': '", "'token': \"", '"token":"\\"', '"a":"\\\\\\"token\\\\\\":\\\\\\"', "TOKEN=a\\ ", "-e 'TOKEN=a b' ", "-e 'TOKEN=a ", '"-e","TOKEN=a b",', '"-e","TOKEN=a",', '"-e","TOKEN=",', "token: a# ", "token: '# ", "a b:1:c: ", "a -123-"];
+    for (const unit of units) {
+      for (const text of [unit.repeat(Math.ceil(150_000 / unit.length)), `${unit}\n`.repeat(Math.ceil(150_000 / unit.length))]) {
+        const started = Date.now();
+        redactText(text);
+        redactLargeText(text);
+        expect(Date.now() - started, JSON.stringify(unit)).toBeLessThan(2_000);
+      }
+    }
+  });
+});
