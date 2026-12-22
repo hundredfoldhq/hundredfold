@@ -336,6 +336,18 @@ button.cal-ghost { display: flex; align-items: flex-start; }
 .cal-ph .cal-slot[data-short]::after { content: ""; position: absolute; z-index: -1; inset: calc(100% - 44px) 0; }
 .cal-ph .cal-ev__meta { height: 18px; font-size: 12px; line-height: 18px; }
 .cal-ph .cal-ev__note { font-size: 12px; line-height: 16px; }
+/* A card a phone can swipe done: up and down stays the browser's, and what lies behind it shows as it moves. */
+.cal [data-swipe-complete] { touch-action: pan-y pinch-zoom; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.cal [data-swipe-complete][data-completing] { opacity: 0.55; }
+/* Over what it uncovers by coming after it, and by no level of its own: a row with one would be painted over the day's name that stays in view. */
+.cal .cal-pl__r[data-swipe-complete] { position: relative; }
+.cal .cal-pl__r[data-swiping] { background: var(--surface); }
+/* On the grid, where cards lie over one another, the one being swiped and what it uncovers are over its neighbours. */
+.cal .cal-slot:has(> [data-swiping]) { z-index: 4; }
+.cal-swipe { position: absolute; inset: 0; display: flex; align-items: center; gap: 6px; overflow: hidden; padding: 0 12px; border-radius: 8px; font-size: 13px; font-weight: 600; white-space: nowrap; pointer-events: none; background: color-mix(in oklab, var(--foreground) 9%, var(--surface)); color: var(--cal-ink2); }
+.cal-swipe svg { flex: none; }
+.cal-swipe[data-way="left"] { justify-content: flex-end; }
+.cal-swipe[data-armed] { background: var(--success); color: var(--success-foreground); }
 .cal-pm { flex: none; padding: 0 10px; }
 .cal-pm__wd, .cal-pm__g { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
 .cal-pm__wd > * { padding: 4px 0; font-size: 11px; text-align: center; color: var(--cal-ink2); }

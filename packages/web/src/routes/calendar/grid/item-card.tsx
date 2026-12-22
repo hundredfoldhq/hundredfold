@@ -12,7 +12,8 @@ import { BusyEditor } from "../editors/busy-editor"
 import { CalendarDialog, EditorError } from "../editors/calendar-dialog"
 import { useEditor } from "../editors/editor-host"
 import { Button } from "@/components/ui/button"
-import type { CalendarItem } from "../model"
+import { blockToMark, eventToMark, type CalendarItem } from "../model"
+import { useCardSwipe } from "../phone/use-card-swipe"
 import { clockRange } from "../time"
 import { stackText } from "../series/series-text"
 import { useCalendarWrite } from "../use-calendar"
@@ -90,8 +91,10 @@ function BlockCardBody({ item, block, parentId, data, owner, sheet, focusable, r
   const ref = useFocused(block.id, focusable, show)
   const repeat = useRepeatLook(owner, block)
   const text = cardText(item, data, { parentId, repeat, conflict: conflictsIn(data).has(block.id) })
+  const swipe = useCardSwipe(block.todoId, sheet ? blockToMark(block) : null, text.title)
   const card = (
     <Face
+      {...swipe.props}
       ref={ref}
       item={item}
       text={text}
@@ -107,9 +110,12 @@ function BlockCardBody({ item, block, parentId, data, owner, sheet, focusable, r
     />
   )
   return (
-    <Anchored sheet={sheet} label={text.title} trigger={card} open={open} onOpenChange={(next) => setOpen(next && !justDragged())}>
-      {(close) => <BlockDetail block={block} data={data} owner={owner} sheet={sheet} onClose={close} />}
-    </Anchored>
+    <>
+      {swipe.reveal}
+      <Anchored sheet={sheet} label={text.title} trigger={card} open={open} onOpenChange={(next) => setOpen(next && !justDragged())}>
+        {(close) => <BlockDetail block={block} data={data} owner={owner} sheet={sheet} onClose={close} />}
+      </Anchored>
+    </>
   )
 }
 
@@ -161,11 +167,15 @@ function BusyCard({ item, busy, owner, data, sheet, room, now, trailing, classNa
 function ExternalCard({ item, external, owner, data, sheet, room, now, trailing, className }: ItemCardProps & { external: ExternalWire }) {
   const [open, setOpen] = useState(false)
   const text = cardText(item, data)
-  const card = <Face item={item} text={text} room={room} now={now} trailing={trailing} picked={open} className={className} />
+  const swipe = useCardSwipe(external.todoId, sheet ? eventToMark(external) : null, text.title)
+  const card = <Face {...swipe.props} item={item} text={text} room={room} now={now} trailing={trailing} picked={open} className={className} />
   return (
-    <Anchored sheet={sheet} label={text.title} trigger={card} open={open} onOpenChange={setOpen}>
-      {(close) => <EventDetail event={external} owner={owner} calendarZone={data.timeZone} sheet={sheet} onClose={close} />}
-    </Anchored>
+    <>
+      {swipe.reveal}
+      <Anchored sheet={sheet} label={text.title} trigger={card} open={open} onOpenChange={setOpen}>
+        {(close) => <EventDetail event={external} owner={owner} calendarZone={data.timeZone} sheet={sheet} onClose={close} />}
+      </Anchored>
+    </>
   )
 }
 

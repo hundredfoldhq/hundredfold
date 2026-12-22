@@ -37,7 +37,7 @@ import { FallbackModeChip } from './fallback-mode-chip'
 import { SessionFallback } from './inspector/session-fallback'
 import { parseFallbackView, servedByInfoLine } from './fallback-mode-model'
 import { newChatFallbackParams, useNewChatFallback } from './use-new-chat-fallback'
-import { ModelSelectorRow, type SelectorValue } from '@/components/chat/model-selector-row'
+import { ModelSelectorRow, selectionLine, type SelectorValue } from '@/components/chat/model-selector-row'
 import { NewChatStart } from '@/components/chat/new-chat-start'
 import { useLiveSession } from '@/hooks/use-live-session'
 import { SessionLoadNotice } from './session-load-notice'
@@ -850,7 +850,7 @@ export function ChatPane({
         <PhoneNewChatInspector
           open={inspectorTransient}
           onOpenChange={setInspectorTransient}
-          label={selector.model || 'Model'}
+          label={selectionLine(engineRegistry, selector)}
           modelControl={modelControl}
           fallbackControl={fallbackControl}
         />

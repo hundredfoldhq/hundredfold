@@ -13,7 +13,11 @@ import { AttachmentsSection } from "../task-page/attachments"
 const caps = { attach: true, operatorControls: true }
 vi.mock("@/hooks/use-todo-capabilities", () => ({ useTodoCapabilities: () => caps }))
 const save = vi.hoisted(() => vi.fn())
-vi.mock("@/lib/save-gateway-file", () => ({ canSaveFiles: () => true, saveGatewayFile: save }))
+vi.mock("@/lib/save-gateway-file", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/save-gateway-file")>()),
+  canSaveFiles: () => true,
+  saveGatewayFileReport: save,
+}))
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>()
   return {
@@ -128,7 +132,7 @@ describe("the Files tab cards", () => {
 
   it.each([["failed", "Couldn't save this file"], ["retry", "Tap again to save"], ["unavailable", "Saving isn't available here"]])(
     "says on the card, in an installed app, when a save comes back %s", async (outcome, words) => {
-      save.mockResolvedValue(outcome)
+      save.mockResolvedValue({ outcome })
       show([shots[0]], vi.fn(), true)
       fireEvent.click(screen.getByRole("button", { name: "Download a.png" }))
       await waitFor(() => expect(within(screen.getByTestId("attachment-row-wia_000000000010")).getByRole("status").textContent).toBe(words))

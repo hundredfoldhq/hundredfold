@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
+import fs from "node:fs"
 import path from "node:path"
 import test from "node:test"
 import { fileURLToPath } from "node:url"
@@ -67,11 +68,14 @@ test("the credit, the forwarder line and the portal default are kept only in the
 })
 
 test("a bundle of a released version is kept whole, and the bundle being built only in its base payload", () => {
-  assert.equal(keepContent("packages/hundredfold/template/migrations/0.33.3/MIGRATION.md"), true)
-  assert.equal(keepContent("packages/hundredfold/template/migrations/0.2.0/files/target/CLAUDE.md"), true)
-  assert.equal(keepContent("packages/hundredfold/template/migrations/0.34.0/files/base/CLAUDE.md"), true)
-  assert.equal(keepContent("packages/hundredfold/template/migrations/0.34.0/MIGRATION.md"), false)
-  assert.equal(keepContent("packages/hundredfold/template/migrations/0.34.0/files/target/CLAUDE.md"), false)
+  const migrations = "packages/hundredfold/template/migrations"
+  // The bundle being built is the one of the package's own version, which every release moves.
+  const { version } = JSON.parse(fs.readFileSync(path.join(root, "packages/hundredfold/package.json"), "utf8"))
+  assert.equal(keepContent(`${migrations}/0.33.3/MIGRATION.md`), true)
+  assert.equal(keepContent(`${migrations}/0.2.0/files/target/CLAUDE.md`), true)
+  assert.equal(keepContent(`${migrations}/${version}/files/base/CLAUDE.md`), true)
+  assert.equal(keepContent(`${migrations}/${version}/MIGRATION.md`), false)
+  assert.equal(keepContent(`${migrations}/${version}/files/target/CLAUDE.md`), false)
   assert.equal(keepContent("packages/web/src/shared/legacy/names.json"), false)
 })
 

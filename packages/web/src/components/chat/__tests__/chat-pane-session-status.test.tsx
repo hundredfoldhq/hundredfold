@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import { inspectorTabOf, revealInspectorSection, resetInspectorStoreForTest, setInspectorOpen } from '@/components/chat/inspector/inspector-store'
 import type { PaneSessionActions } from '@/components/chat/pane-session-actions'
 import { useEffect, type ReactNode } from 'react'
+import type { EnginesResponse } from '@/lib/api'
 import { ChatPane } from '../chat-pane'
 
 const apiMocks = vi.hoisted(() => ({
@@ -29,7 +30,10 @@ vi.mock('@/components/chat/chat-input', () => ({
   },
 }))
 vi.mock('@/components/chat/new-chat-start', () => ({ NewChatStart: () => null }))
-vi.mock('@/components/chat/model-selector-row', () => ({ ModelSelectorRow: () => null }))
+vi.mock('@/components/chat/model-selector-row', async (importActual) => ({
+  ...(await importActual<typeof import('@/components/chat/model-selector-row')>()),
+  ModelSelectorRow: () => null,
+}))
 vi.mock('@/components/chat/chat-messages', () => ({ ChatMessages: () => <div data-testid="messages" /> }))
 vi.mock('@/components/chat/chat-employee-picker', () => ({ ChatEmployeePicker: () => null }))
 vi.mock('@/components/chat/background-activity-status', () => ({ BackgroundActivityStatus: () => null }))
@@ -184,5 +188,15 @@ describe('the context inspector on a phone (T407)', () => {
     expect(screen.queryByTestId('new-chat-sheet')).toBeNull()
     fireEvent.click(screen.getByTestId('new-chat-line'))
     expect(screen.getByTestId('new-chat-sheet')).toBeTruthy()
+  })
+
+  it('names the model and the effort a new chat will run at on that line, before anything is sent', () => {
+    localStorage.setItem('hundredfold-chat-new-session-selector', JSON.stringify({ engine: 'claude', model: 'sonnet-5', effortLevel: 'high' }))
+    const registry = {
+      default: 'claude',
+      engines: { claude: { name: 'claude', available: true, defaultModel: 'sonnet-5', effortMechanism: 'claude-flag', models: [{ id: 'sonnet-5', label: 'Sonnet 5.5', supportsEffort: true, effortLevels: ['low', 'medium', 'high'] }] } },
+    } as unknown as EnginesResponse
+    render(<ChatPane sessionId={null} isActive onFocus={() => {}} subscribe={() => () => {}} engineRegistry={registry} />)
+    expect(screen.getByTestId('new-chat-line').getAttribute('aria-label')).toBe('Model and fallback: Sonnet 5.5 · High. Open the context sheet')
   })
 })
