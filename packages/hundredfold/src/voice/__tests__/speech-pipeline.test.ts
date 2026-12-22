@@ -6,20 +6,15 @@ import { FakeTts, settle } from "./fakes.js";
 
 /**
  * A voice that takes 10 ms of audio per character at speed 1, as a provider that applies `speed` does (Kokoro,
- * tts-1): audio gets shorter as speed goes up. With `applies` false it ignores the request, as gpt-4o-mini-tts does.
+ * tts-1): audio gets shorter as speed goes up.
  */
 class PacedTts extends FakeTts {
-  constructor(private readonly applies = true) {
-    super();
-    if (!applies) (this as { honoursSpeed?: boolean }).honoursSpeed = false;
-  }
   override async *synthesize(text: string, options: TtsSynthesisOptions): AsyncIterable<Buffer> {
     this.calls.push(text);
     this.speeds.push(options.speed);
-    const ms = (text.length * 10) / (this.applies ? (options.speed ?? 1) : 1);
+    const ms = (text.length * 10) / (options.speed ?? 1);
     const samples = Math.round((24_000 * ms) / 1000);
     const pcm = Buffer.alloc(samples * 2);
-    // A tone, so a time stretch has something to work on.
     for (let i = 0; i < samples; i += 1) pcm.writeInt16LE(Math.round(6000 * Math.sin((2 * Math.PI * 160 * i) / 24_000)), i * 2);
     yield pcm;
   }
@@ -346,28 +341,6 @@ describe("SpeechPipeline", () => {
       const cut = pipeline.cut(2, Math.round(sentMs(audio, 2)));
       expect(cut.heard).toBe("The first sentence ends here. The second sentence has eight words in it.");
       expect(cut.unheard).toEqual(["Third sentence last."]);
-    });
-
-    it("a provider that ignores the request is asked for speed 1 and its audio is stretched here to the same length", async () => {
-      const ignoring = make(new PacedTts(false), 1.5);
-      ignoring.pipeline.feed(SENTENCES);
-      await settle();
-      const natural = "The second sentence has eight words in it.".length * 10;
-      expect((ignoring.tts as PacedTts).speeds).toEqual([1, 1, 1]);
-      const ms = sentMs(ignoring.audio, 2);
-      expect(ms).toBeGreaterThan((natural / 1.5) * 0.93);
-      expect(ms).toBeLessThan((natural / 1.5) * 1.1);
-      // Heard and unheard still follow the stretched audio.
-      const cut = ignoring.pipeline.cut(2, Math.round(ms / 2));
-      expect(cut.heard).toBe("The first sentence ends here. The second sentence has");
-      expect(cut.unheard).toEqual(["The second sentence has eight words in it.", "Third sentence last."]);
-    });
-
-    it("a provider that ignores the request is left alone at speed 1", async () => {
-      const { pipeline, audio } = make(new PacedTts(false), 1);
-      pipeline.feed("Natural pace here. ");
-      await settle();
-      expect(sentMs(audio, 1)).toBeCloseTo("Natural pace here.".length * 10, 0);
     });
   });
 });

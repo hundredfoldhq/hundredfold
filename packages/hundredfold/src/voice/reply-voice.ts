@@ -182,7 +182,8 @@ export class ReplyVoice {
    * reply was kept back from the person.
    */
   settleDelivery(drop: boolean, recordUnheard: boolean): boolean {
-    if (!drop) return false;
+    // With speaking off no reply is waiting to be heard, so none is dropped or marked as unheard.
+    if (!drop || this.options.pipeline.tts.off) return false;
     const replies = [this.reply, this.last].filter((reply, i, all): reply is Reply => reply !== null && all.indexOf(reply) === i && this.keptBack(reply));
     const passes = this.passes.filter((pass) => !pass.closed && this.pipeline.hasUnplayedFor(pass.id));
     const discarded = this.pipeline.discardQueuedReplies();
@@ -432,6 +433,8 @@ export class ReplyVoice {
    * (or stored nothing new) says nothing.
    */
   onExternalTurn(): void {
+    // With speaking off the rows are in the chat: nothing is to be spoken, or announced as missed.
+    if (this.options.pipeline.tts.off) return;
     const { deps, sessionId } = this.options;
     try {
       this.speakExternal(deps.externalRepliesSince(sessionId, this.attachedAt));
@@ -503,6 +506,8 @@ export class ReplyVoice {
   }
 
   private finishReply(reply: Reply, flush: boolean): void {
+    // With speaking off there is nothing to play on return: the reply is in the chat.
+    if (this.suspended && this.options.pipeline.tts.off) return;
     if (this.suspended) {
       this.trace.info("reply_missed", { reply: reply.id, chars: reply.text.length });
       this.missed.push({ messageId: this.resolveMessage(reply), text: reply.text });
