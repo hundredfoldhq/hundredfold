@@ -112,6 +112,47 @@ export const TODOS_SCREENS = [
     },
   },
   {
+    // The Files tab on a Todo with several pictures, three long similar names and a file with an earlier version.
+    name: 'todo-files-tab',
+    title: 'Files tab: rows, previews, earlier versions',
+    url: (f) => `/todos/${f.todos[1]}`,
+    ready: 'Neutral fixture used for interface captures.',
+    prepare: async (page) => {
+      await openTodoTab(page, 'Files')
+      await page.getByText('release-notes.md').locator('visible=true').first().waitFor({ timeout: 10_000 })
+      await page.waitForTimeout(1200)
+    },
+  },
+  {
+    // The same tab scrolled to the long, alike document names and the earlier version, which is opened.
+    name: 'todo-files-tab-names',
+    title: 'Files tab: long names, earlier versions',
+    url: (f) => `/todos/${f.todos[1]}`,
+    ready: 'Neutral fixture used for interface captures.',
+    prepare: async (page) => {
+      await openTodoTab(page, 'Files')
+      const earlier = page.getByTestId('attachment-earlier-versions')
+      await earlier.waitFor({ timeout: 10_000 })
+      await earlier.locator('summary').click()
+      await earlier.scrollIntoViewIfNeeded()
+      await page.mouse.move(0, 0)
+      await page.waitForTimeout(800)
+    },
+  },
+  {
+    // Remove asks first, naming the file (the "before" build removes at once, so this screen is the after's alone).
+    name: 'todo-files-remove-confirm',
+    title: 'Files tab: confirming a removal',
+    url: (f) => `/todos/${f.todos[1]}`,
+    ready: 'Neutral fixture used for interface captures.',
+    prepare: async (page) => {
+      await openTodoTab(page, 'Files')
+      await page.getByTestId(/^attachment-remove-/).locator('visible=true').first().click()
+      await page.getByTestId('attachment-remove-confirm').waitFor({ timeout: 10_000 })
+      await page.waitForTimeout(800)
+    },
+  },
+  {
     // Dispatch later on a backlog Todo: the rail's picker, with its quick times (In 1 hour ... Midnight, 1am).
     name: 'todo-dispatch-later',
     title: 'Dispatch later picker',

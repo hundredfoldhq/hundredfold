@@ -91,6 +91,11 @@ export function normalizeModelId(model: string): string {
   return MODEL_ALIASES[undated] ?? undated;
 }
 
+/** A concrete Claude model id the gateway prices, so knows to be real, whether or not the CLI offers it in its picker. */
+export function isKnownClaudeModelId(model: string): boolean {
+  return model.startsWith("claude-") && priceFor(model) !== undefined;
+}
+
 export function priceFor(model: string | undefined): ModelPrice | undefined {
   if (!model) return undefined;
   const normalized = normalizeModelId(model);

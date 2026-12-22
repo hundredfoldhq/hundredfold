@@ -7,7 +7,8 @@ import type { HundredfoldConfig, Employee } from "../../shared/types.js";
 
 let tmpDir: string;
 
-vi.mock("../../shared/paths.js", () => ({
+vi.mock("../../shared/paths.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../shared/paths.js")>()),
   // org.ts resolves <home>/org at call time, so the seam is tmpDir's parent.
   resolveHundredfoldHome: () => path.dirname(tmpDir),
 }));

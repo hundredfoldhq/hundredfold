@@ -6,6 +6,9 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HundredfoldConfig } from "../../shared/types.js";
 
+// The scoped opencode platform gate reads this: pinned, so these hold on a Windows runner too.
+vi.mock("../../shared/gateway-platform.js", () => ({ gatewayPlatform: () => "linux" }));
+
 /**
  * `POST /api/compactions` with a target (contracts §2) against the real gateway API, registry and
  * outbox, in a temp home: every row's status and body keys, and that a refusal leaves the target,
@@ -347,12 +350,12 @@ describe("target refusals take no claim and change nothing", () => {
     expect(Object.keys(claude).sort()).toEqual(["defaultModel", "health", "models", "name", "profiles"]);
   });
 
-  it("the list for a remote agent's session omits Claude's profiles; for a scoped session it names claude only", async () => {
+  it("the list for a remote agent's session omits Claude's profiles; for a scoped session it names claude and opencode only", async () => {
     const remote = await post(newSession({ employee: "far-dev" }), { engine: "?" });
     const remoteClaude = (remote.body.targets as { engines: Array<{ name: string; profiles?: unknown }> }).engines.find((e) => e.name === "claude")!;
     expect(remoteClaude.profiles).toBeUndefined();
     const scoped = await post(newSession({ employee: "lab-dev" }), { engine: "?" });
-    expect((scoped.body.targets as { engines: Array<{ name: string }> }).engines.map((e) => e.name)).toEqual(["claude"]);
+    expect((scoped.body.targets as { engines: Array<{ name: string }> }).engines.map((e) => e.name)).toEqual(["claude", "opencode"]);
   });
 });
 

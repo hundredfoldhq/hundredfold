@@ -328,18 +328,17 @@ its own.
 
 The Engines page reads it over SSH on the same refresh as the local accounts,
 **only while the host answers**: a host that is asleep is never woken to be read,
-and its card shows the last reading and its age. The reading runs a small script
-with the host's own Node. The script reads the login where Claude Code keeps it
-for that profile (on a macOS host, the Keychain item named for the path; else
-`<profile>/.credentials.json`, or `~/.claude/.credentials.json` with no profile)
-and prints only the access token and its expiry, so the refresh token never
-crosses the network. The profile path is an argument, never part of the script.
-The gateway uses the token for one usage call, in memory, and drops it: it is
-never stored, logged, refreshed or put in an environment. The plan comes from
-`claude auth status` under the profile's `CLAUDE_CONFIG_DIR`. An expired token, or
-a locked Keychain on a macOS host, reads as "no live reading". The rate-limit
-backoff for a remote session takes its reset time from that account's last
-reading.
+and its card shows the last reading and its age. The reading runs the host's own
+Claude CLI under the account's `CLAUDE_CONFIG_DIR` (the host's default login with
+no profile), in a scratch directory, and asks it for the account's usage; the CLI
+holds the login and makes the request itself, so no token is read on the host or
+crosses the network, and the host shell's own `CLAUDE_CODE_OAUTH_TOKEN`,
+`ANTHROPIC_*` and config-dir variables are unset for it. It runs with no hooks
+and no MCP servers, and the host ends it after 25 seconds whatever the SSH
+connection does. The plan comes from `claude auth status` under the same
+directory. A host whose CLI is missing or signed out reads as "no live reading".
+The rate-limit backoff for a remote session takes its reset time from that
+account's last reading.
 
 ## Running Pi remotely
 
@@ -648,7 +647,7 @@ An agent in a `scoped` or `dedicated` department (see the instance's
   home with `gateway.json`, `tmp/` and the stage marker only, keeps the reaping,
   the lock and the asset report, and removes any link a farm rebuild left there.
   No `CLAUDE.md` is linked anywhere. `FARM_SCRIPT` itself is unchanged.
-- **Nothing above it is read.** Claude Code loads `CLAUDE.md`, `CLAUDE.local.md`
+- **Nothing above it is read.** For a Claude agent: Claude Code loads `CLAUDE.md`, `CLAUDE.local.md`
   and `.claude/` instructions from every directory above its cwd, and an
   unscoped colleague whose `remoteCwd` is `remote.root` has the company
   `CLAUDE.md` linked there. The scoped session's settings list every such path
@@ -669,6 +668,13 @@ An agent in a `scoped` or `dedicated` department (see the instance's
   directory must also stay clear of the host's own stage directory
   (`~/.hundredfold-remote-stage`), which holds every session's gateway token; if that is
   not known, the spawn is refused.
+- **A scoped opencode agent** gets the same confinement as locally, staged on the host: its `CLAUDE.md` and
+  skills are named by the path the host resolves the stage directory to, its config home and empty opencode home
+  are built in the session's home there, and the server starts from an empty environment (`env -i`) holding only
+  the allow-listed names of the remote login's environment, so a provider key in the host's profile reaches nothing;
+  keys of the declared opencode accounts its session may reach are added back from the session's 0600 files. The
+  folder-trust seed and `claudeMdExcludes` are not used, and the host's opencode must be 2.0.32 or newer, in server
+  mode, or the turn is refused. See [opencode engine](engines-opencode.md#department-scoped-agents).
 - **The scope is the gateway's**, exactly as for a local scoped session. The
   environment file carries `HUNDREDFOLD_DEPARTMENT`, and the hundredfold MCP server on the
   host attaches files only from the work area and the stage directory.

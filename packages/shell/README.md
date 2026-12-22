@@ -36,10 +36,12 @@ so any remote document fails closed; the desktop-only `report` command confines
 itself to the probe window the same way. Tauri capabilities contain no `remote`
 grants.
 
-The strict CSP permits no remote origin: script and connect sources are the
-bundled assets and Tauri IPC, alongside `data:`/`blob:` media and inline styles.
-Gateway REST and WebSocket traffic runs in Rust, so gateway origins do not appear
-in `connect-src`. External HTTP(S) links open in the system browser.
+The strict CSP permits no remote origin: script sources are the bundled assets, and
+connect sources are the shell's own app origin (`'self'`, so the page can read its
+bundled data files, such as the PDF viewer's CMaps and fonts, with `fetch()`) and
+Tauri IPC, alongside `data:`/`blob:` media and inline styles. Gateway REST and
+WebSocket traffic runs in Rust, so gateway origins do not appear in `connect-src`.
+External HTTP(S) links open in the system browser.
 
 ## Build
 

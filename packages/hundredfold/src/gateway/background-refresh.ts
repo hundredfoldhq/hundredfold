@@ -14,6 +14,8 @@ import { engineLimitsFeed } from "./engine-limits-feed.js";
 import { readEngineHealth } from "../shared/engine-health.js";
 import { onLateOpencodeDetails } from "../shared/opencode-catalogue.js";
 import { observeClaudeCredentialsValid } from "../sessions/claude-auth-watch.js";
+import { readClaudeCliUsage } from "../shared/claude-cli-usage.js";
+import { resolveBin } from "../shared/resolve-bin.js";
 import { checkEngineLogins } from "../sessions/login-watch.js";
 import {
   refreshAntigravityModels,
@@ -57,10 +59,25 @@ function warnAboutUnservedLinks(config: HundredfoldConfig): void {
   }
 }
 
+/**
+ * An open Claude login outage closes on proof that the login works, and only a request that needs a working token is
+ * that: the CLI's model list and its account come from local files, so a dead token still reads as signed in there.
+ * The plan usage is the proof (the CLI asked Anthropic for it as the account), read through the same one-a-minute
+ * cache as the Limits page's. Never rejects.
+ */
+export async function confirmClaudeLogin(config: HundredfoldConfig): Promise<void> {
+  try {
+    const bin = resolveBin("claude", config.engines.claude?.bin);
+    if (await readClaudeCliUsage({ bin })) observeClaudeCredentialsValid();
+  } catch (error) {
+    logger.debug(`Claude login check failed: ${String(error)}`);
+  }
+}
+
 /** Re-discover every engine's models, announce it, then warn about fallback links the new catalogs leave unserved. Never rejects. */
 async function discoverAllModels(config: HundredfoldConfig, emit: GatewayEmit): Promise<void> {
   await Promise.all([
-    refreshClaudeModels(config).then((authenticated) => { if (authenticated) observeClaudeCredentialsValid(); }),
+    refreshClaudeModels(config).then(() => confirmClaudeLogin(config)),
     refreshCodexModels(config),
     refreshAntigravityModels(config),
     refreshPiModels(config),

@@ -50,6 +50,8 @@ const AGENT_UPDATE_STATUSES = ["backlog", "executing", "in_review", "blocked", "
 const TODO_ID_SCHEMA = { type: "string", pattern: "^[A-Z]{3}-[1-9][0-9]*$" } as const;
 const COMMENT_ID_SCHEMA = { type: "string", pattern: "^wic_[0-9a-f]{12}$" } as const;
 const COMMENT_ID_PATTERN = /^wic_[0-9a-f]{12}$/;
+const ATTACHMENT_ID_SCHEMA = { type: "string" } as const;
+const ATTACHMENT_ID_PATTERN = /^wia_[0-9a-f]{12}$/;
 const COMMENT_LIST_LIMIT_MAX = 500;
 const COMMENT_ATTACHMENTS_MAX = 10;
 const ATTACHMENT_PATH_CHAR_CAP = 1024;
@@ -603,6 +605,7 @@ export function buildWorkItemTools(): HundredfoldMcpTool[] {
         path: { type: "string" },
         commentId: COMMENT_ID_SCHEMA,
         filename: { type: "string" },
+        replaces: ATTACHMENT_ID_SCHEMA,
       },
       required: ["id", "path"],
     },
@@ -617,18 +620,46 @@ export function buildWorkItemTools(): HundredfoldMcpTool[] {
         }
         target.commentId = args.commentId;
       }
+      if (args.replaces !== undefined) {
+        if (typeof args.replaces !== "string" || !ATTACHMENT_ID_PATTERN.test(args.replaces)) {
+          throw new HundredfoldMcpToolError("replaces must be an attachment ID such as wia_0a1b2c3d4e5f");
+        }
+        if (target.commentId !== undefined) throw new HundredfoldMcpToolError("replaces cannot be combined with commentId: only a Todo-level attachment can be replaced");
+        target.replaces = args.replaces;
+      }
       const filename = optionalString(args, "filename");
       if (filename !== undefined) target.filename = filename;
       const { status, body } = await uploadWorkItemAttachment(ctx, id, filePath, target);
-      if (status >= 400) throw gatewayFailure(`attaching to work item "${id}"`, status, body);
+      if (status >= 400) throw gatewayFailure(target.replaces ? `replacing attachment "${target.replaces}" on work item "${id}"` : `attaching to work item "${id}"`, status, body);
       const replaced = (body as { attachment?: { supersedes?: unknown } })?.attachment?.supersedes;
       return {
         ...(body as Record<string, unknown>),
         hint:
           typeof replaced === "string"
-            ? `Replaced the earlier same-name attachment ${replaced} as the current one (it stays reachable under earlierVersions). If this is a different file, attach it under another filename. Next: list_work_item_attachments { id }.`
+            ? target.replaces
+              ? `Replaced attachment ${replaced}: the new file is current and the old one stays reachable under earlierVersions. Next: list_work_item_attachments { id }.`
+              : `Replaced the earlier same-name attachment ${replaced} as the current one (it stays reachable under earlierVersions). If this is a different file, attach it under another filename. Next: list_work_item_attachments { id }.`
             : "Next: list_work_item_attachments { id }.",
       };
+    },
+  };
+
+  const removeAttachment: HundredfoldMcpTool = {
+    name: "remove_work_item_attachment",
+    description: "Remove a Todo attachment.",
+    inputSchema: {
+      type: "object",
+      properties: { id: TODO_ID_SCHEMA, attachmentId: ATTACHMENT_ID_SCHEMA },
+      required: ["id", "attachmentId"],
+    },
+    handler: async (args, ctx) => {
+      assertIdentity(ctx);
+      const id = requireTodoId(args);
+      const attachmentId = requireString(args, "attachmentId", 64);
+      if (!ATTACHMENT_ID_PATTERN.test(attachmentId)) throw new HundredfoldMcpToolError("attachmentId must be an attachment ID such as wia_0a1b2c3d4e5f");
+      const { status, body } = await gatewayRequest(ctx, "DELETE", `/api/work-items/${encodeURIComponent(id)}/attachments/${encodeURIComponent(attachmentId)}`);
+      if (status >= 400) throw gatewayFailure(`removing attachment "${attachmentId}" from work item "${id}"`, status, body);
+      return mutationResult(body, "Attachment removed; if it was a revision, the previous version is current again. Next: list_work_item_attachments { id }.");
     },
   };
 
@@ -711,6 +742,6 @@ export function buildWorkItemTools(): HundredfoldMcpTool[] {
   };
 
   const { dispatch, dispatchConfig } = workItemDispatchTools();
-  const tools = [list, get, tree, search, create, update, edit, assign, archive, moveDepartment, dispatch, comment, listComments, attach, listAttachments, link, unlink, ...labelTools(), dispatchConfig, departments];
+  const tools = [list, get, tree, search, create, update, edit, assign, archive, moveDepartment, dispatch, comment, listComments, attach, removeAttachment, listAttachments, link, unlink, ...labelTools(), dispatchConfig, departments];
   return tools.map((tool) => ({ ...tool, handler: async (args, ctx) => neutralisePeople(await tool.handler(args, ctx)) }));
 }
