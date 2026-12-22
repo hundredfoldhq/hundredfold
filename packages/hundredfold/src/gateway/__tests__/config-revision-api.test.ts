@@ -473,15 +473,17 @@ describe("PUT /api/config and connector secrets", () => {
       expect(written().instances).toEqual([twin, { ...twin, id: "other", guildId: "g" }]);
     });
 
-    it.each([0, 1])("never hands the removed one's token or agent to the one that stays (removing %i)", async (removed) => {
+    it("never hands the removed one's token or agent to the one that stays", async () => {
       const full = { ...twin, employee: "e1" };
       const bare = { id: "twin", type: "discord" };
-      const stored = [full, bare];
-      onDisk(...stored);
-      const staying = stored[1 - removed]!;
+      onDisk(full, bare);
 
-      expect((await save({ instances: [{ ...staying, ...("botToken" in staying ? { botToken: "***" } : {}), storedId: "twin" }] })).status).toBe(200);
-      expect(written().instances).toEqual([staying]);
+      expect((await save({ instances: [{ ...bare, storedId: "twin" }] })).status).toBe(200);
+      expect(written().instances).toEqual([bare]);
+
+      // The other way round looks the same as editing the bare one to match, so it is not guessed at.
+      onDisk(full, bare);
+      await expectRefused({ instances: [{ ...full, botToken: "***", storedId: "twin" }] }, "CONFIG_SECRET_UNPAIRED", "twin");
     });
 
     it("keeps each its own secret through an unrelated save, and refuses to guess once one is gone", async () => {
@@ -510,5 +512,37 @@ describe("PUT /api/config and connector secrets", () => {
 
     // The page removes alpha and names the other one after it: it was stored under no id.
     await expectRefused({ instances: [{ id: "alpha", type: "discord", botToken: "***", storedId: null }] }, "CONFIG_SECRET_UNPAIRED", "alpha");
+  });
+
+  describe.each([
+    ["share an id", { id: "twin" }, { storedId: "twin" }],
+    ["have no id", {}, { storedId: null }],
+  ])("editing one of two entries that %s", (_how, identity, claim) => {
+    const one = { ...identity, type: "discord", botToken: "token-one", employee: "a" };
+    const two = { ...identity, type: "discord", botToken: "token-two", employee: "b" };
+    const card = (entry: typeof one, employee = entry.employee) => ({ ...entry, ...claim, botToken: "***", employee });
+
+    it.each([
+      ["looks like the other", [card(one, "b"), card(two)]],
+      ["looks like the other, which is removed", [card(one, "b")]],
+      ["and the other swap what tells them apart", [card(one, "b"), card(two, "a")]],
+    ])("so that it %s never moves a token", async (_edit, instances) => {
+      onDisk(one, two);
+      const before = fs.readFileSync(configPath, "utf-8");
+
+      const put = await save({ instances });
+
+      expect(put.status).toBe(400);
+      expect(put.body.code).toBe("CONFIG_SECRET_UNPAIRED");
+      expect(fs.readFileSync(configPath, "utf-8")).toBe(before);
+    });
+
+    it("leaves each its own token while neither is touched, even when nothing but the token differs", async () => {
+      const same = { ...two, employee: "a" };
+      onDisk(one, same);
+
+      expect((await save({ instances: [card(one), card(same)] })).status).toBe(200);
+      expect(written().instances).toEqual([one, same]);
+    });
   });
 });

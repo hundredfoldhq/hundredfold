@@ -157,36 +157,35 @@ function asRead(entry: Entry): unknown {
 }
 
 /**
- * An entry claiming an id the file holds more than once. It is merged over a stored
- * one only where which is which is plain: it is still as that one was served (and,
- * of several served alike, all are still here, in their order). Otherwise it takes
- * nothing from either but a secret that both hold, so no secret changes hands.
+ * Entries that share an id, or have none, cannot be told apart by it. They are paired
+ * with the stored ones of that id by position, and only as a whole: as many sent as
+ * stored, each still exactly as the one in its place was served. Judged one at a time,
+ * an edit that made one look like another would take the other's secret. Short of that,
+ * an entry is given only a secret that every one of them holds.
  */
-function mergeDuplicate(entry: Entry, item: Record<string, unknown>, matches: Record<string, unknown>[], entries: Entry[]): unknown {
-  const read = asRead(entry);
-  const twins = matches.filter((match) => isDeepStrictEqual(sanitizeConfigForApi(match), read));
-  const peers = entries.filter((other) => other.claim === entry.claim && isDeepStrictEqual(asRead(other), read));
-  if (twins.length > 0 && (twins.length === peers.length || twins.every((twin) => isDeepStrictEqual(twin, twins[0])))) {
-    return deepMerge(twins[peers.indexOf(entry)] ?? twins[0]!, item);
-  }
-  if (!holdsMask(item)) return deepMerge({}, item);
-  const [secrets, ...others] = matches.map((match) => maskedSecretsFrom(match, item));
+function mergeAlike(entry: Entry, item: Record<string, unknown>, stored: Record<string, unknown>[], sent: Entry[]): unknown {
+  const untouched = sent.length === stored.length
+    && sent.every((other, at) => isDeepStrictEqual(asRead(other), sanitizeConfigForApi(stored[at])));
+  if (untouched) return deepMerge(stored[sent.indexOf(entry)]!, item);
+  if (!holdsMask(item)) return item.id === undefined ? item : deepMerge({}, item);
+  const [secrets, ...others] = stored.map((candidate) => maskedSecretsFrom(candidate, item));
   if (secrets && others.every((other) => isDeepStrictEqual(other, secrets))) return deepMerge(secrets, item);
-  throw refusal(item, `two entries are called "${String(entry.claim)}" and hold different secrets, so it is not certain which is which. Remove both and add it again.`);
+  const which = item.id === undefined ? "entries with no id" : `two entries called "${String(entry.claim)}"`;
+  throw refusal(item, `there are ${which} holding different secrets, so it is not certain which is which. Remove them and add them again.`);
+}
+
+/** Whether nothing names this entry: it has no id, and was not stored under one. */
+function isNameless(entry: Entry): boolean {
+  return isMapping(entry.value) && entry.value.id === undefined && (entry.claim === undefined || entry.claim === null);
 }
 
 /**
  * What an entry that claims nothing stored may still be merged over, when it holds a
- * sentinel. Only a certain pairing counts: an entry with no id that is exactly as it
- * was served, or the one such entry there is against the one unclaimed stored entry
- * of its type. Anything else would be a guess at whose secret it is.
+ * sentinel. Only a certain pairing counts: the one such entry there is against the one
+ * unclaimed stored entry of its type, from a caller that did not say which it was.
+ * Anything else would be a guess at whose secret it is.
  */
-function certainSource(entry: Entry, item: Record<string, unknown>, { stored, unclaimed, orphans }: Pairing): Record<string, unknown> | null {
-  if (entry.said && entry.claim !== null) return null;
-  if (item.id === undefined) {
-    const twins = stored.filter((candidate) => isDeepStrictEqual(sanitizeConfigForApi(candidate), item));
-    if (twins.length > 0 && twins.every((twin) => isDeepStrictEqual(twin, twins[0]))) return twins[0]!;
-  }
+function certainSource(entry: Entry, item: Record<string, unknown>, { unclaimed, orphans }: Pairing): Record<string, unknown> | null {
   if (entry.said || orphans.length !== 1 || unclaimed.length !== 1 || unclaimed[0]!.type !== item.type) return null;
   return maskedSecretsFrom(unclaimed[0]!, item);
 }
@@ -194,9 +193,10 @@ function certainSource(entry: Entry, item: Record<string, unknown>, { stored, un
 function mergeEntry(entry: Entry, pairing: Pairing, entries: Entry[]): unknown {
   const item = entry.value;
   if (!isMapping(item)) return item;
+  if (isNameless(entry)) return mergeAlike(entry, item, pairing.stored.filter((other) => other.id === undefined), entries.filter(isNameless));
   const matches = entry.claim === undefined || entry.claim === null ? [] : pairing.stored.filter((other) => other.id === entry.claim);
   if (matches.length === 1) return deepMerge(matches[0]!, item);
-  if (matches.length > 1) return mergeDuplicate(entry, item, matches, entries);
+  if (matches.length > 1) return mergeAlike(entry, item, matches, entries.filter((other) => other.claim === entry.claim));
   if (!holdsMask(item)) return item.id === undefined ? item : deepMerge({}, item);
   const source = certainSource(entry, item, pairing);
   if (!source) throw unpaired(item);

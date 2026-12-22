@@ -214,6 +214,17 @@ describe('typing into a connector field', () => {
     expect(instanceId(1).value).toBe('tg-second-x')
   })
 
+  it('does not show another failure beside an instance that has no id', async () => {
+    apiMocks.getConfig.mockResolvedValue({ config: { connectors: { instances: [{ type: 'discord' }] } }, revision: 'rev-1' })
+    apiMocks.updateConfig.mockRejectedValue(new Error('disk full'))
+    const { user } = await open()
+
+    await user.type(slackUsers(), 'U1{Enter}')
+
+    await screen.findByText('Failed to save: disk full')
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
   it('writes the removal of the last instance, and each value that is cleared', async () => {
     const instance = { id: 'only', type: 'discord', employee: 'helper', guildId: 'g', channelId: 'c' }
     apiMocks.getOrg.mockResolvedValue({ employees: ['helper'] })

@@ -881,7 +881,7 @@ export default function SettingsPage() {
                         placeholder="e.g. discord-vox"
                       />
                     </FieldRow>
-                    {saveState.phase === "failed" && saveState.instanceId === instance.id && (
+                    {saveState.phase === "failed" && saveState.instanceId !== undefined && saveState.instanceId === instance.id && (
                       <FieldRefusal>{saveState.message}</FieldRefusal>
                     )}
                     <FieldRow label="Type">
