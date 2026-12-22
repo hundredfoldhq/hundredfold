@@ -138,7 +138,7 @@ export class DiscordConnector implements Connector {
 
   async sendMessage(target: Target, text: string): Promise<string | undefined> {
     // A Discord thread is a channel of its own.
-    const channel = await this.client.channels.fetch(target.thread ?? target.channel);
+    const channel = await this.client.channels.fetch(target.thread || target.channel);
     if (!channel || !channel.isTextBased()) return undefined;
     const chunks = formatResponse(text);
     let lastId: string | undefined;

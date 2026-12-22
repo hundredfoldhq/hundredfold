@@ -44,6 +44,7 @@ import { instanceLimits } from "./calendar/plan/instance-limits"
 import { PlanSettings } from "./calendar/plan/plan-settings"
 import { useConfigCommit } from "./use-config-commit"
 import { useWhatsAppStates, WhatsAppStatus } from "./whatsapp-state"
+import { TelegramUserIdsInput } from "./telegram-user-ids-input"
 import {
   FIELD_CLASS,
   FieldBlock,
@@ -1174,14 +1175,13 @@ export default function SettingsPage() {
                           />
                         </FieldRow>
                         <FieldRow label="Allow From (User IDs)">
-                          <SettingsInput
-                            value={Array.isArray(instance.allowFrom) ? instance.allowFrom.join(", ") : ""}
-                            onChange={(v) => {
+                          <TelegramUserIdsInput
+                            value={instance.allowFrom}
+                            onChange={(ids) => {
                               const instances = [...(config.connectors?.instances || [])]
-                              instances[idx] = { ...instances[idx], allowFrom: v.trim() ? v.split(",").map((s: string) => Number(s.trim())).filter((n) => n > 0) : undefined }
+                              instances[idx] = { ...instances[idx], allowFrom: ids }
                               updateConfig(["connectors", "instances"], instances)
                             }}
-                            placeholder="Telegram user IDs, comma-separated (optional)"
                           />
                         </FieldRow>
                       </>

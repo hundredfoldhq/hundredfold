@@ -91,6 +91,33 @@ describe("SlackConnector: a mention inside a thread", () => {
   });
 });
 
+describe("SlackConnector: what a mention hands on", () => {
+  it.each([
+    ["the message event first", ["message", "app_mention"]],
+    ["the mention event first", ["app_mention", "message"]],
+  ])("is a command on its own, without the thread's first message, %s", async (_order, names) => {
+    const { handlers, seen } = await started({ threads: othersThread });
+    const event = threadEvent(`<@${BOT}> /new`);
+    for (const name of names) await handlers[name]!({ event: name === "message" ? event : mentionEvent(event) });
+    expect(seen.map((msg) => msg.text)).toEqual(["/new"]);
+  });
+
+  it("keeps the thread's first message when the words only start like a path", async () => {
+    const { handlers, seen } = await started({ threads: othersThread });
+    await handlers.app_mention!({ event: mentionEvent(threadEvent(`<@${BOT}> /var/log is filling up`)) });
+    expect(seen[0]!.text).toContain("anyone seen this?");
+  });
+
+  it.each([
+    ["in a thread", { thread_ts: "1.0" }],
+    ["at the channel root", { thread_ts: undefined }],
+  ])("keeps the other people it names, %s", async (_where, extra) => {
+    const { handlers, seen } = await started({ threads: othersThread });
+    await handlers.app_mention!({ event: mentionEvent(threadEvent(`<@${BOT}> assign this to <@U2>`, extra)) });
+    expect(seen[0]!.typedText).toBe("assign this to <@U2>");
+  });
+});
+
 describe("SlackConnector: an un-mentioned thread reply in a channel", () => {
   const reply = threadEvent("more on that", { ts: "5.0" });
 
