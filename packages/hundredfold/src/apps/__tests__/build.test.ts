@@ -241,6 +241,25 @@ describe("what the page may import", () => {
     expect(error).toBe("app.tsx imports ui/Row.tsx imports helpers.ts imports printer.server.ts, which is a gateway-only file");
   });
 
+  it("names the file that carries a .server file to the page when the entry imports it too, for gateway code", async () => {
+    const error = await builtError({
+      "app.tsx": `import { print } from "./printer.server"\nimport { Row } from "./ui/Row"\nexport const server = { async label() { return print() } }\nexport default function Page() { return <Row /> }`,
+      "ui/Row.tsx": `import { print } from "../printer.server"\nexport function Row() { return <div>{print()}</div> }`,
+      "printer.server.ts": `export function print() { return "${SECRET}" }`,
+    });
+    expect(error).toBe("app.tsx imports ui/Row.tsx imports printer.server.ts, which is a gateway-only file (app.tsx imports it directly too: only its gateway code may use it there)");
+  });
+
+  it("names the entry's own import as well when it is the entry that uses the file in the page", async () => {
+    const error = await builtError({
+      "app.tsx": `import { print } from "./printer.server"\nimport { clean, tidy } from "./helpers"\nexport const server = { async tidy() { return tidy() } }\nexport default function Page() { return <div>{clean(print())}</div> }`,
+      "helpers.ts": `import { print } from "./printer.server"\nexport function clean(text: string) { return text.trim() }\nexport function tidy() { return print() }`,
+      "printer.server.ts": `export function print() { return "${SECRET}" }`,
+    });
+    expect(error).toContain("app.tsx imports it directly too");
+    expect(error).not.toContain(SECRET);
+  });
+
   it("refuses a .server file reached by dynamic import()", async () => {
     const error = await builtError({
       "app.tsx": `export default function Page() { return <button onClick={() => import("./printer.server")}>x</button> }`,

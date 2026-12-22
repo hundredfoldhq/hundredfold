@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useRef } from 'react'
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { PageLayout } from '@/components/page-layout'
 import { LargeTitleHeader } from '@/components/shell/large-title-header'
@@ -72,16 +73,44 @@ function ListBody({ apps, isLoading, error, handlers }: { apps: AppRow[] | undef
   return error ? <LoadFailure error={error} /> : null
 }
 
+/** Whether the history entry showing was pushed by the list. Read from the browser's history: inside a workspace tab
+ *  the page's own location carries no state. */
+const pushedByList = () => (window.history.state as { usr?: { fromAppList?: boolean } } | null)?.usr?.fromAppList === true
+
+/**
+ * The app whose webhooks are up, in place of the list, is named by the address (`/settings/apps?webhooks=<id>`), so
+ * Back returns to the list and a reload stays put. Only the app's id goes there, never an address with its secret.
+ */
+function useWebhooksScreen() {
+  const [params] = useSearchParams()
+  const { pathname } = useLocation()
+  const navigate = useNavigate()
+  const webhooksOf = params.get('webhooks')
+  /** Going back is under way: a second press would leave the list too. */
+  const leaving = useRef(false)
+  useEffect(() => { leaving.current = false }, [webhooksOf])
+  return {
+    webhooksOf,
+    openWebhooks: (id: string) => void navigate({ pathname, search: `?${new URLSearchParams({ webhooks: id })}` }, { state: { fromAppList: true } }),
+    closeWebhooks: () => {
+      if (leaving.current) return
+      leaving.current = true
+      // Leaving the way we came keeps Back from reopening the screen; a link has no list behind it.
+      if (pushedByList()) void navigate(-1)
+      else void navigate({ pathname }, { replace: true })
+    },
+  }
+}
+
 export default function AppsSettingsPage() {
   const { apps, isLoading, error } = useApps()
-  /** The app whose webhooks are up, in place of the list. */
-  const [webhooksOf, setWebhooksOf] = useState<string | null>(null)
-  const { handlers, failure } = useAppActions(setWebhooksOf)
+  const { webhooksOf, openWebhooks, closeWebhooks } = useWebhooksScreen()
+  const { handlers, failure } = useAppActions(openWebhooks)
   const rows = apps ?? []
   const open = rows.find((app) => app.id === webhooksOf)
   const subtitle = apps ? `${rows.length} installed · ${rows.filter((app) => app.enabled).length} on` : 'Everything in this workspace’s apps folder'
 
-  if (open) return <WebhooksScreen app={open} onBack={() => setWebhooksOf(null)} />
+  if (open) return <WebhooksScreen key={open.id} app={open} onBack={closeWebhooks} />
 
   return (
     <PageLayout>

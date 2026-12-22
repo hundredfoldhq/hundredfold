@@ -3,6 +3,9 @@
 Runs on a sandbox gateway (its own port, temporary home, test credentials), never a live instance. Each step names the
 spec item it proves.
 
+`e2e/apps/run.sh` runs steps 2 to 16 and the measured success criteria on such a sandbox, with sign-in on
+(`HUNDREDFOLD_APPS_AUTH=off` for off) and a stand-in engine; build first with `pnpm build`.
+
 ## Setup
 
 1. Build the gateway and web (`pnpm --filter hundredfold build`, then `node scripts/sync-web-dist.mjs`) and start a sandbox
@@ -44,7 +47,7 @@ spec item it proves.
 ## Search and palette (US5)
 
 16. Global search "chicken" lists the step and the freezer entry under Meal prep; the palette offers "Meal prep: Start next
-    step".
+    step". On a phone, open search from a chat's "More options" menu.
 
 ## Plugins removed (FR-026)
 
