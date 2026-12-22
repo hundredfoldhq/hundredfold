@@ -15,7 +15,6 @@ import type { GatewayEmit } from "../shared/gateway-events.js";
 import type { ChatBlockEnvelope, DelegatedActivity, Employee, Engine, HundredfoldConfig, JsonObject, Session } from "../shared/types.js";
 import { isBoundaryInterruptibleEngine, isInterruptibleEngine, isSteerableEngine, reportsTurnProgress } from "../shared/types.js";
 import { APP_MESSAGE_KIND, fullMessageMeta, readFullMessageMeta } from "../shared/full-message.js";
-import { resolveStaleChatPolicy } from "../shared/stale-chat.js";
 export { compactEmployeeRole } from "../shared/employee-role.js";
 import {
   getModelRegistry,
@@ -137,6 +136,7 @@ import {
   resolveHomeIdentity,
 } from "../shared/paths.js";
 import { CONFIG_TOP_LEVEL_KEYS, saveConfigAtomic, gatewayEnvOverrides, validateConfigShape } from "../shared/config.js";
+import { parseConfigYaml } from "../shared/config-yaml.js";
 import { messageBodyError } from "../shared/message-body.js";
 import { logger } from "../shared/logger.js";
 import { registryStatus, reportRegistryFault } from "../shared/registry-fault.js";
@@ -1712,7 +1712,6 @@ export async function handleApiRequest(
       return json(res, {
         notesEnabled: config.gateway.notesEnabled === true,
         calendarEnabled: calendarOn(config),
-        staleChat: resolveStaleChatPolicy(config),
       });
     }
 
@@ -5361,7 +5360,7 @@ export async function handleApiRequest(
       const unreadable = `${CONFIG_PATH} could not be read as a config object; refusing to rewrite it`;
       let existing: Record<string, unknown> = {};
       try {
-        const loaded = yaml.load(fs.readFileSync(CONFIG_PATH, "utf-8")) ?? {};
+        const loaded = parseConfigYaml(fs.readFileSync(CONFIG_PATH, "utf-8")) ?? {};
         if (typeof loaded !== "object" || Array.isArray(loaded)) return serverError(res, unreadable);
         existing = loaded as Record<string, unknown>;
       } catch (err) {

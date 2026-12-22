@@ -15,6 +15,9 @@ function isSecretState(value: unknown): value is SecretState {
   return typeof value === 'object' && value !== null && typeof (value as SecretState).set === 'boolean'
 }
 
+/** A stored value that names an environment variable, as the gateway reads one. Any type of setting may hold it. */
+const isReference = (value: unknown): value is string => typeof value === 'string' && /^\$\{[A-Za-z_]\w*\}$/.test(value)
+
 type Spec<T extends SettingSpec['type']> = Extract<SettingSpec, { type: T | 'text' | 'url' }>
 
 const textDraft = (spec: Spec<'text'>, stored: unknown): string => (typeof stored === 'string' ? stored : spec.default ?? '')
@@ -31,6 +34,7 @@ const DRAFTS: { [T in SettingSpec['type']]: (spec: never, stored: unknown) => st
 }
 
 function draftValue(spec: SettingSpec, stored: unknown): string | boolean {
+  if (spec.type !== 'secret' && isReference(stored)) return stored
   return (DRAFTS[spec.type] as (spec: SettingSpec, stored: unknown) => string | boolean)(spec, stored)
 }
 
@@ -41,11 +45,14 @@ export function draftOf(settings: AppSettings): Draft {
 
 /** What one field sends, or `undefined` to leave it out: an empty secret is kept, an empty number or URL cleared. */
 function sentValue(spec: SettingSpec, entry: string | boolean | undefined): unknown {
+  if (isReference(entry)) return entry
   if (spec.type === 'boolean') return entry === true
   const text = typeof entry === 'string' ? entry : ''
   if (spec.type === 'text') return text
   if (text.trim() === '') return undefined
-  return spec.type === 'number' ? Number(text) : text
+  if (spec.type !== 'number') return text
+  // Text that is no number goes as it is, for the gateway to refuse: NaN would arrive as null, which removes the setting.
+  return Number.isFinite(Number(text)) ? Number(text) : text
 }
 
 /** The body of the PUT. */
@@ -64,6 +71,12 @@ function secretHint(spec: SettingSpec, state: unknown): string {
   return `${base}${state.envRef ? `Set, from ${state.envRef}.` : 'Set. Leave empty to keep it.'}`
 }
 
+function hintOf(spec: SettingSpec, stored: unknown, draft: string | boolean): string | undefined {
+  if (spec.type === 'secret') return secretHint(spec, stored)
+  if (spec.type !== 'boolean' || !isReference(draft)) return spec.help
+  return `${spec.help ? `${spec.help} ` : ''}Set from ${draft}. Using the switch replaces that.`
+}
+
 const INPUT_TYPES = { secret: 'password', number: 'number', url: 'url', text: 'text' } as const
 
 function FieldControl({ spec, draft, stored, onChange }: { spec: SettingSpec; draft: string | boolean; stored: unknown; onChange: (value: string | boolean) => void }) {
@@ -71,7 +84,8 @@ function FieldControl({ spec, draft, stored, onChange }: { spec: SettingSpec; dr
   const placeholder = spec.type === 'secret' && isSecretState(stored) && stored.set ? '••••••••' : undefined
   return (
     <SettingsInput
-      type={INPUT_TYPES[spec.type]}
+      // A number field cannot show the name of a variable.
+      type={spec.type === 'number' && isReference(stored) ? 'text' : INPUT_TYPES[spec.type]}
       value={typeof draft === 'string' ? draft : ''}
       onChange={onChange}
       placeholder={placeholder}
@@ -88,7 +102,7 @@ function Field({ name, spec, draft, stored, invalid, onChange }: {
   invalid: string | null
   onChange: (value: string | boolean) => void
 }) {
-  const hint = spec.type === 'secret' ? secretHint(spec, stored) : spec.help
+  const hint = hintOf(spec, stored, draft)
   return (
     <div data-setting={name} data-invalid={invalid ? '' : undefined}>
       <FieldRow label={spec.label} hint={hint}>

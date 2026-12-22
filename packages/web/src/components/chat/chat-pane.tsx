@@ -41,7 +41,6 @@ import { NewChatStart } from '@/components/chat/new-chat-start'
 import { useLiveSession } from '@/hooks/use-live-session'
 import { SessionLoadNotice } from './session-load-notice'
 import type { Session } from '@/components/chat/session-signals'
-import { useStaleChatNotice, type FreshChatSourceSession } from '@/components/chat/use-stale-chat-notice'
 import { useFileDrop } from '@/hooks/use-file-drop'
 import { FileDropOverlay } from '@/components/ui/file-drop-overlay'
 import { ChatPaneTitleBar, paneTitleBarState, paneViewControls } from '@/components/chat/chat-pane-title-bar'
@@ -111,8 +110,6 @@ interface ChatPaneProps {
   /** Live list-derived descendant activity. `null` is authoritative rest;
    *  `undefined` falls back to the session detail payload. */
   delegatedActivity?: DelegatedActivity | null
-  /** Create and navigate to a continuation of the current session. */
-  onStartFreshChat?: (session: FreshChatSourceSession) => Promise<void>
   newChatEmptyState?: ReactNode
   /** Pane-owned identity chrome appears only when the desktop grid has siblings. */
   multiPane?: boolean
@@ -125,7 +122,6 @@ interface ChatPaneProps {
   closeOffered?: boolean
   onClose?: () => void; sessionActions?: PaneSessionActions; paneBackTo?: { label: string; onClick: () => void }; copyNotice?: boolean
 }
-export type { FreshChatSourceSession }
 export function ChatPane({
   sessionId, isActive, onFocus,
   onSessionCreated,
@@ -146,7 +142,6 @@ export function ChatPane({
   initialScrollTop,
   initialAnchor,
   delegatedActivity,
-  onStartFreshChat,
   newChatEmptyState,
   multiPane = false,
   terminal = false,
@@ -215,15 +210,6 @@ export function ChatPane({
   // A message waiting for the running turn sits below it, in queue order, not inside it.
   const { thread: threadMessages, parked: parkedMessages } = useMemo(
     () => splitParkedMessages(shownMessages, sessionQueue.byMessageId), [shownMessages, sessionQueue.byMessageId])
-  const { notice: staleChatNotice, answerBySending: answerStaleChatBySending } = useStaleChatNotice({
-    sessionId,
-    session: currentSession,
-    viewMode,
-    liveContextTokens,
-    turnRunning: loading || turnPending,
-    onStartFreshChat,
-  })
-
   // Kept local for handleSelectorChange so it stays a stable ([]) callback that
   // reads the current session id at call time (mirrors the previous behaviour).
   const sessionIdRef = useRef(sessionId)
@@ -424,7 +410,6 @@ export function ChatPane({
       // Optimistic append + arm loading + mark activity (for the watchdog). Sent
       // while a turn runs, it waits below that turn until the turn reading it starts.
       beginSend(userMsg, { behindTurn: Boolean(sessionId) && turnRunningRef.current })
-      answerStaleChatBySending()
 
       try {
         // Upload any attached files to the server in parallel and collect file IDs
@@ -476,8 +461,8 @@ export function ChatPane({
         return false
       }
     },
-    // Keep viewMode and stale-notice handling fresh across chat↔CLI sends.
-    [sessionId, selectedEmployee, onSessionCreated, onRefresh, viewMode, selector, effectiveProfile, currentSession?.engine, engineRegistry, beginSend, adoptSent, failSend, answerStaleChatBySending, sessionQueue, keepPaneTab]
+    // Keep viewMode fresh across chat↔CLI sends.
+    [sessionId, selectedEmployee, onSessionCreated, onRefresh, viewMode, selector, effectiveProfile, currentSession?.engine, engineRegistry, beginSend, adoptSent, failSend, sessionQueue, keepPaneTab]
   )
 
   // Send later: the files go up first, as a send's do, then the message is scheduled. Nothing is added to the thread: it
@@ -794,7 +779,6 @@ export function ChatPane({
             onOpenSubagent={subagentView.open}
             blockArrivals={blockArrivals}
             blockAnnouncement={blockAnnouncement}
-            footer={staleChatNotice}
             backgroundActivity={backgroundActivity}
             delegatedActivity={paneDelegatedActivity}
             emptyState={sessionId ? undefined : newChatEmptyState ?? (

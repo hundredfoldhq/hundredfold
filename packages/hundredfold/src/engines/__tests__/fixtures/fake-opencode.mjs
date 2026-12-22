@@ -119,6 +119,7 @@
 // after the server's first n open but silent (no `server.connected`), as a
 // server that bootstrapped and then stopped answering would; GET /test/log returns what the server saw;
 // GET /test/info how it was started.
+import "./fake-opencode-lifetime.mjs";
 import http from "node:http";
 import fs from "node:fs";
 import { bodyModel, modelsListing, runTurnLines, scenarioMode, serverTurnPlan, takeOutcome } from "./fake-opencode-scenario.mjs";

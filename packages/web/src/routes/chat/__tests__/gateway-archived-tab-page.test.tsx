@@ -21,7 +21,7 @@ const apiMocks = vi.hoisted(() => ({
   getEngines: vi.fn(async () => ({
     engines: { claude: { name: 'claude', available: true, defaultModel: 'opus', models: [], supportsPty: true } },
   })),
-  getFeatures: vi.fn(async () => ({ notesEnabled: false, staleChat: { enabled: false, tokenThreshold: 300000, staleAfterMinutes: 60 } })),
+  getFeatures: vi.fn(async () => ({ notesEnabled: false })),
   getSkills: vi.fn(async () => []),
   getSessionQueue: vi.fn(async () => []),
   sendMessage: vi.fn(async () => ({})),

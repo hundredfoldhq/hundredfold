@@ -62,7 +62,6 @@ interface MultiChatGridProps {
   onNewChat: PaneProps['onNewChat']
   onRefresh: PaneProps['onRefresh']
   onContentReady?: PaneProps['onContentReady']
-  onStartFreshChat: PaneProps['onStartFreshChat']
   pickerPane?: {
     paneKey: string
     onPick: (sessionId: string) => void
@@ -227,7 +226,6 @@ function GridChatPane({
       onPeek={panePeek(owner, sessionId)}
       onContentReady={owner.onContentReady}
       delegatedActivity={delegatedActivityForPane(owner, sessionId)}
-      onStartFreshChat={owner.onStartFreshChat}
     />
   )
   return (

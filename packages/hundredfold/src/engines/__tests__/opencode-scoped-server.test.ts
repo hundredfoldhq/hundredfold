@@ -36,7 +36,7 @@ const tmp = (): string => {
 /** The fake OpenCode 2 server behind a wrapper that sets its own knobs: a scoped server's environment is an allow-list, so a knob in the test's environment would not reach it. */
 function fakeBin(knobs: Record<string, string> = {}): string {
   const file = path.join(tmp(), "opencode");
-  const exports = Object.entries({ FAKE_V2_VERSION: "2.0.32", ...knobs }).map(([k, v]) => `export ${k}='${v}'`).join("\n");
+  const exports = Object.entries({ FAKE_V2_VERSION: "2.0.32", HUNDREDFOLD_TEST_OWNER_PID: String(process.pid), ...knobs }).map(([k, v]) => `export ${k}='${v}'`).join("\n");
   fs.writeFileSync(file, `#!/bin/sh\n${exports}\nexec "${process.execPath}" "${FAKE_V2}" "$@"\n`, { mode: 0o755 });
   return file;
 }

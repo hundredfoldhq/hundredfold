@@ -11,7 +11,7 @@ import { chatPanes, composerPanes, seedLayout, settled, setViewport, storedGroup
 
 vi.mock('@/lib/calendar-api', async (importOriginal) => (await import('@/routes/calendar/__tests__/fixtures')).calendarApiStub(importOriginal))
 
-const features = (calendarEnabled: boolean) => ({ notesEnabled: false, calendarEnabled, staleChat: { enabled: false, tokenThreshold: 300000, staleAfterMinutes: 60 } })
+const features = (calendarEnabled: boolean) => ({ notesEnabled: false, calendarEnabled })
 const location = () => screen.getByTestId('route-location').textContent
 const calendarViews = () => document.querySelectorAll('[data-testid="pane-calendar-view"]')
 const calendarTabs = () => storedGroups().flatMap((group) => group.tabs).filter((tab) => tab === 'calendar:')

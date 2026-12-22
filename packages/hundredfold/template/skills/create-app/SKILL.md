@@ -140,7 +140,7 @@ export const skill = `Keeps reminders. Add one with: add --text "..." --minutes 
 ## Also
 
 - To refuse a call, `throw new Error('why')`: the page's promise rejects and the command line prints it and exits 1.
-- A call is cut off after 30 seconds. Longer work goes in a timer or a side session.
+- A call is cut off after 30 seconds. So is a timer, webhook or callback. Longer work goes in `background` or a side session.
 - A timer can fire twice after a crash, with the same `fireId`: make its effects safe to repeat.
 - `ctx.caller` is a hint for routing replies, not proof of who is calling.
 - A function that uses the value it gets from `ctx.server` needs a return type.

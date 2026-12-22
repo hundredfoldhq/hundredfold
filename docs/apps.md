@@ -184,7 +184,8 @@ remove the folder yourself.
 ## Limits
 
 - Apps run in the browser. In the desktop and phone apps, an app offers **Open in the browser** instead.
-- A server function has 30 seconds. Put longer work in a timer or a side session.
+- A server function has 30 seconds. Longer work goes in the app's [background task](apps-reference.md#background-task) or a
+  [side session](apps-reference.md#side-sessions-and-messages). A timer has the same 30 seconds.
 - An app can store 5 MB of shared data and have 100 timers waiting.
 - A timer can fire twice if the gateway stops while it runs, so its function should be safe to repeat.
 

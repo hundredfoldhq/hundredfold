@@ -93,8 +93,22 @@ describe('a write to the config beside the Settings page', () => {
 
   it('goes through after a Branding save on the wire, and keeps it', async () => {
     const { edit, outside, brand, onConflict } = page()
+    const land = api.savePortal.getMockImplementation()!
+    api.savePortal.mockImplementation(async (...args) => {
+      await new Promise((resolve) => setTimeout(resolve, 200))
+      return land(...args)
+    })
     const saved = brand({ portalName: 'Borealis' })
-    await outside(turnOff)
+    const write = vi.fn(async () => {
+      expect(file.config.portal).toEqual({ portalName: 'Borealis' })
+      await turnOff()
+    })
+    const written = outside(write)
+    await act(async () => void (await vi.advanceTimersByTimeAsync(100)))
+    expect(api.savePortal).toHaveBeenCalledOnce()
+    expect(write).not.toHaveBeenCalled()
+    await act(async () => void (await vi.advanceTimersByTimeAsync(150)))
+    await written
     await saved
     edit({ logging: { level: 'debug' } })
     await pastTheWindow()

@@ -39,7 +39,7 @@ const tmp = (): string => {
 function fakeBin(knobs: Record<string, string> = {}): { bin: string; log: string } {
   const dir = tmp();
   const log = path.join(dir, "verbs.log");
-  const exports = Object.entries({ FAKE_V2_VERSION: "2.0.32", FAKE_V2_LOG: log, ...knobs }).map(([k, v]) => `export ${k}='${v}'`).join("\n");
+  const exports = Object.entries({ FAKE_V2_VERSION: "2.0.32", HUNDREDFOLD_TEST_OWNER_PID: String(process.pid), FAKE_V2_LOG: log, ...knobs }).map(([k, v]) => `export ${k}='${v}'`).join("\n");
   const bin = path.join(dir, "opencode");
   fs.writeFileSync(bin, `#!/bin/sh\n${exports}\nexec "${process.execPath}" "${FAKE_V2}" "$@"\n`, { mode: 0o755 });
   return { bin, log };

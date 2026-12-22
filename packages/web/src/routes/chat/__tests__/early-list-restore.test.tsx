@@ -20,7 +20,7 @@ const apiMocks = vi.hoisted(() => {
     getPins: async () => ({ pins: [] }),
     getOrg: async () => ({ employees: [] }),
     getEngines: async () => ({ engines: { claude: { name: 'claude', available: true, defaultModel: 'opus', models: [], supportsPty: true } } }),
-    getFeatures: async () => ({ notesEnabled: false, staleChat: { enabled: false, tokenThreshold: 300000, staleAfterMinutes: 60 } }),
+    getFeatures: async () => ({ notesEnabled: false }),
   }
   // Whatever else the two ask for is not what this is about: it is never answered.
   return { sessions, api: new Proxy(known, { get: (target, name: string) => target[name] ?? (() => new Promise(() => {})) }) }
