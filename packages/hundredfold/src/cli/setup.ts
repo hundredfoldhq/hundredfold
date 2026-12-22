@@ -34,6 +34,8 @@ import {
 } from "../shared/template-materialization.js";
 import { LEGACY_PORTAL_NAME, PRODUCT_NAME } from "../shared/brand.js";
 import { settleGatewayPort } from "./setup-port.js";
+import { addTeam, askForTeam, teamOptionProblem } from "./setup-team.js";
+import type { StarterTeamId } from "../teams/starter-teams.js";
 import { NAMES } from "../shared/codename.js";
 
 const GREEN = "\x1b[32m";
@@ -347,7 +349,15 @@ Agents are configured as YAML files in the org/ directory.
 `;
 }
 
-export async function runSetup(opts?: { force?: boolean; port?: number }): Promise<void> {
+export async function runSetup(opts?: { force?: boolean; port?: number; team?: string }): Promise<void> {
+  // Before anything else: a mistyped team must not cost anyone the home that --force deletes.
+  const teamProblem = opts?.team === undefined ? null : teamOptionProblem(opts.team);
+  if (teamProblem) {
+    console.error(teamProblem);
+    process.exitCode = 1;
+    return;
+  }
+
   console.log(`\n${PRODUCT_NAME} Setup\n`);
 
   if (opts?.force && fs.existsSync(HUNDREDFOLD_HOME)) {
@@ -383,6 +393,7 @@ export async function runSetup(opts?: { force?: boolean; port?: number }): Promi
   let chosenCompanyName = defaultName;
   // Also what an unattended setup gets, so a home never starts on an engine that is not there.
   let chosenEngine = defaultSetupEngine(engines);
+  let chosenTeam = opts?.team as StarterTeamId | undefined;
 
   if (isInteractive) {
     console.log("");
@@ -404,6 +415,8 @@ export async function runSetup(opts?: { force?: boolean; port?: number }): Promi
     } else if (engines.length === 1) {
       ok(`Using ${chosenEngine} as default engine (only engine installed)`);
     }
+
+    chosenTeam ??= await askForTeam(prompt, { ok, warn, info });
   }
 
   // 6. Create ~/.hundredfold directory structure
@@ -566,6 +579,9 @@ export async function runSetup(opts?: { force?: boolean; port?: number }): Promi
   ensureDir(SKILLS_DIR);
   ensureDir(ORG_DIR);
 
+  // After the stock files, so a team never takes the place of one, and before the links below, so its skills get theirs.
+  const teamAdded = chosenTeam ? addTeam(chosenTeam, { ok, warn, info }) : true;
+
   // Create .claude/skills/ and .agents/skills/ with symlinks to skills/
   ensureDir(CLAUDE_SKILLS_DIR);
   ensureDir(AGENTS_SKILLS_DIR);
@@ -624,7 +640,7 @@ export async function runSetup(opts?: { force?: boolean; port?: number }): Promi
   // 12. Print summary
   console.log("");
   if (created.length === 0) {
-    ok("Everything already set up -- nothing to do");
+    ok(chosenTeam ? "Everything else was already set up" : "Everything already set up -- nothing to do");
   } else {
     ok(`Created ${created.length} item(s):`);
     for (const item of created) {
@@ -632,5 +648,10 @@ export async function runSetup(opts?: { force?: boolean; port?: number }): Promi
     }
   }
 
+  if (!teamAdded) {
+    process.exitCode = 1;
+    console.log(`\n${YELLOW}Set up, but without the team.${RESET} Run ${DIM}hundredfold setup --team ${chosenTeam}${RESET} again once the problem above is fixed.\n`);
+    return;
+  }
   console.log(`\n${GREEN}Setup complete.${RESET} Run ${DIM}hundredfold start${RESET} to launch the gateway.\n`);
 }

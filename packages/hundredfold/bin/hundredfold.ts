@@ -69,6 +69,7 @@ program
   .description(`Initialize ${PRODUCT_NAME} and install dependencies`)
   .option("--force", "Delete existing home dir and reinitialize from scratch")
   .option("-p, --port <port>", "Gateway port to record in this home's config.yaml", parsePortOption)
+  .option("--team <id>", "Add a starter team: software-team, product-studio or research-desk")
   .action(async (opts) => {
     const { runSetup } = await import("../src/cli/setup.js");
     await runSetup(opts);

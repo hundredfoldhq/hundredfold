@@ -19,6 +19,7 @@
     "THIRD-PARTY-NOTICES.md",
     "dist/",
     "template/",
+    "teams/",
     "assets/",
     "app-sdk/"
   ],
