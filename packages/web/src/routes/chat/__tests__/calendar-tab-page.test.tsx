@@ -1,8 +1,9 @@
 import "@/test/preload-menus"
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useRegisterCommands } from '@/lib/commands'
+import { CalendarView } from '@/routes/calendar/chunks'
 import { apiMocks, chatTabsMock, gateway, renderRoute, seededChatTabs, sessionIds, testNavigate } from './multi-pane-page-harness'
 import { chatPanes, composerPanes, seedLayout, settled, setViewport, storedGroups } from './todos-tab-page-support'
 
@@ -18,6 +19,8 @@ const rail = (name: string) => within(document.querySelector<HTMLElement>('nav[a
 const viewAll = () => screen.getByRole('link', { name: 'View all: open the Calendar tab' })
 
 describe('the calendar tab on the chat page', () => {
+  // The view is a chunk of its own. Fetched by the first test that opens it, its transform on a loaded host can outlast that test's wait.
+  beforeAll(() => CalendarView.preload(), 60_000)
   beforeEach(() => {
     sessionIds.splice(0, sessionIds.length, 'a', 'b', 'c', 'd')
     localStorage.clear()

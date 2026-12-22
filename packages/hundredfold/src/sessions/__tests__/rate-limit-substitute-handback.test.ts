@@ -128,6 +128,24 @@ const weeklyLimit = (): EngineResult => ({
   rateLimit: { status: "rejected", resetsAt: Math.floor(Date.now() / 1000) + 5 * 24 * 3600 },
 });
 
+/**
+ * The windows here are compared with `Date.now()`, so a window measured in real time
+ * closes whenever the machine is slow enough. These tests freeze the clock instead:
+ * only the test moves it, and a wait for a window to end is driven by `driveClockWhileWaiting`.
+ */
+let clockDriver: ReturnType<typeof setInterval> | undefined;
+
+/**
+ * Moves the frozen clock on while the session waits, so a wait for `until` ends in fake
+ * time. It moves only once the session reads `waiting`, which the handler sets after it
+ * has checked the window: a clock moved earlier would end the window before the wait.
+ */
+function driveClockWhileWaiting(id: string): void {
+  clockDriver = setInterval(() => {
+    if (reg.getSession(id)?.status === "waiting") vi.setSystemTime(Date.now() + 1_000);
+  }, 1);
+}
+
 /** The re-run: the own account and thread, carrying what the substitutes said. */
 function expectBackOnOwnAccount(id: string, calls: Array<{ prompt: string; resumeSessionId?: string; claudeProfile: ClaudeProfile | undefined }>, receipts: TurnReceipt[]): void {
   expect(calls).toHaveLength(2);
@@ -157,13 +175,23 @@ beforeEach(async () => {
   resumed.sessions.length = 0;
 });
 
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  clearInterval(clockDriver);
+  clockDriver = undefined;
+  vi.useRealTimers();
+});
 
 describe("a nested account swap whose substitute hits its weekly limit", () => {
   it("resumes on the session's own account at the override's until, not at the substitute's reset", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
     const until = new Date(Date.now() + 1_500);
     const id = nestedSession("web:handback", until);
-    const { engine, calls } = claudeEngine((call) => call === 1 ? weeklyLimit() : { sessionId: "a-thread", result: "done on the own account" });
+    const { engine, calls } = claudeEngine((call) => {
+      if (call > 1) return { sessionId: "a-thread", result: "done on the own account" };
+      // Limited inside the window; the wait for `until` runs on the frozen clock.
+      driveClockWhileWaiting(id);
+      return weeklyLimit();
+    });
     const { surface, seen } = recordingSurface();
 
     await runOne(id, engine, surface);
@@ -175,12 +203,17 @@ describe("a nested account swap whose substitute hits its weekly limit", () => {
   }, 15_000);
 
   it("carries the pause notice the limited attempt took into the re-run on the own account", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
     const id = nestedSession("web:handback-notice", new Date(Date.now() + 1_500));
     const todo = await pauseFixture.workedTodo(id);
     stampSessionPause(id, "restart");
     await pauseFixture.tick();
     pauseFixture.move(todo, "blocked", "reconciler");
-    const { engine, calls } = claudeEngine((call) => call === 1 ? weeklyLimit() : { sessionId: "a-thread", result: "done on the own account" });
+    const { engine, calls } = claudeEngine((call) => {
+      if (call > 1) return { sessionId: "a-thread", result: "done on the own account" };
+      driveClockWhileWaiting(id);
+      return weeklyLimit();
+    });
     const { surface } = recordingSurface();
 
     await runOne(id, engine, surface);
@@ -194,13 +227,14 @@ describe("a nested account swap whose substitute hits its weekly limit", () => {
   }, 15_000);
 
   it("hands back at once when until passed while the limited turn was running", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
     // The turn starts inside the window, so the turn-start revert leaves it on the
     // substitute; it runs past `until` and only then hits the weekly limit.
     const until = new Date(Date.now() + 300);
     const id = nestedSession("web:handback-midturn", until);
-    const { engine, calls } = claudeEngine(async (call) => {
+    const { engine, calls } = claudeEngine((call) => {
       if (call > 1) return { sessionId: "a-thread", result: "done on the own account" };
-      await new Promise((r) => setTimeout(r, 600));
+      vi.setSystemTime(Date.now() + 600);
       return weeklyLimit();
     });
     const { surface, seen } = recordingSurface();
@@ -218,13 +252,16 @@ describe("a hand-back while the own account is recorded as still limited", () =>
   it("says nothing about going back until it has, and runs on the own account at the new window", async () => {
     // The turn runs past `until` on the substitute and hits its weekly limit; meanwhile
     // another session's probe found the own account limited again, until a little later.
+    vi.useFakeTimers({ toFake: ["Date"] });
     const until = new Date(Date.now() + 300);
     const id = nestedSession("web:handback-own-still-limited", until);
-    const reopens = Math.ceil(Date.now() / 1000) + 3;
-    const { engine, calls } = claudeEngine(async (call) => {
+    let reopens = 0;
+    const { engine, calls } = claudeEngine((call) => {
       if (call === 1) {
-        await new Promise((r) => setTimeout(r, 600));
+        vi.setSystemTime(Date.now() + 600);
+        reopens = Math.ceil(Date.now() / 1000) + 3;
         recordEngineUnavailable("claude", "usage limit", reopens);
+        driveClockWhileWaiting(id);
         return weeklyLimit();
       }
       return call === 2 ? weeklyLimit() : { sessionId: "a-thread", result: "done on the own account" };

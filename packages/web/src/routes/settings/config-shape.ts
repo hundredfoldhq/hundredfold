@@ -1,4 +1,24 @@
+import type { PortalConfig } from "@/lib/api-config"
 import type { EnginesConfig } from "./engines/chain-model"
+
+/** One of `connectors.instances`. `null` in a field asks the gateway to delete it. */
+export interface ConnectorInstance {
+  id: string
+  type: "discord" | "slack" | "whatsapp" | "telegram"
+  employee?: string | null
+  botToken?: string
+  allowFrom?: string | string[] | number[]
+  guildId?: string | null
+  channelId?: string | null
+  appToken?: string
+  authDir?: string | null
+  ignoreOldMessagesOnBoot?: boolean
+  /** The page's own key for the card. Never sent. */
+  pageKey?: number
+  /** Sent with a save and never written: see `useInstanceIdentity`. */
+  storedId?: string | null
+  [key: string]: unknown
+}
 
 /**
  * config.yaml as this page edits it.
@@ -32,8 +52,8 @@ export interface Config {
     discord?: {
       botToken?: string
       allowFrom?: string | string[]
-      guildId?: string
-      channelId?: string
+      guildId?: string | null
+      channelId?: string | null
     }
     telegram?: {
       botToken?: string
@@ -41,23 +61,11 @@ export interface Config {
       ignoreOldMessagesOnBoot?: boolean
     }
     whatsapp?: {
-      authDir?: string
+      authDir?: string | null
       allowFrom?: string[]
     }
     web?: Record<string, never>
-    instances?: Array<{
-      id: string
-      type: "discord" | "slack" | "whatsapp" | "telegram"
-      employee?: string
-      botToken?: string
-      allowFrom?: string | string[] | number[]
-      guildId?: string
-      channelId?: string
-      appToken?: string
-      authDir?: string
-      ignoreOldMessagesOnBoot?: boolean
-      [key: string]: unknown
-    }>
+    instances?: ConnectorInstance[]
   }
   logging?: {
     level?: string
@@ -92,12 +100,7 @@ export interface Config {
     maxRunsPerUserPerDay?: number
     runs?: { monthlyUsdPerUser?: number | null; concurrency?: number; allowUnpricedModels?: boolean; [key: string]: unknown }
   }
-  portal?: {
-    companyName?: string
-    companyPrefix?: string
-    portalName?: string
-    operatorName?: string
-  }
+  portal?: PortalConfig
   [key: string]: unknown
 }
 

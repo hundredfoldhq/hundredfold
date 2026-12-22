@@ -169,6 +169,18 @@ async function change(ctx: MemberRouteContext): Promise<void> {
   json(ctx.res, { employee: viewOf(db, changed.employee) });
 }
 
+/** Ends the session if it runs or waits now, as one whose employee was removed. */
+function stopIfLive(ctx: MemberRouteContext, id: string): void {
+  const live = getSession(id);
+  if (live && (live.status === "running" || live.status === "waiting")) ctx.deps.chats?.stop(live, "member", "removed");
+}
+
+/** Whether the session is one of this member's scheduler runs. */
+function isOwnSchedulerRun(ctx: MemberRouteContext, id: string): boolean {
+  const hold = getHold(id);
+  return hold?.toolset === "calendar-run" && hold.person === memberIdentity(ctx.principal.userId);
+}
+
 /**
  * Chats of this employee, after its removal: the ones that run or wait now are ended, so that none goes on as an employee that is gone, and every one
  * of them is announced as changed, so that a chat open in another tab reads closed without being asked (a closed chat says it is closed, and is read again for why).
@@ -178,16 +190,13 @@ function endChatsOf(ctx: MemberRouteContext, name: string): void {
   const ids = db.prepare("SELECT id FROM sessions WHERE employee = ?").pluck().all(name) as string[];
   for (const id of ids) {
     // A scheduler run on the removed employee is its work as much as a chat is: it ends with it.
-    const hold = getHold(id);
-    if (hold?.toolset === "calendar-run" && hold.person === memberIdentity(ctx.principal.userId)) {
-      const run = getSession(id);
-      if (run && (run.status === "running" || run.status === "waiting")) ctx.deps.chats?.stop(run, "member", "removed");
+    if (isOwnSchedulerRun(ctx, id)) {
+      stopIfLive(ctx, id);
       continue;
     }
     const chat = ownChatOf(db, ctx.principal.userId, id);
     if (!chat) continue;
-    const live = getSession(chat.id);
-    if (live && (live.status === "running" || live.status === "waiting")) ctx.deps.chats?.stop(live, "member", "removed");
+    stopIfLive(ctx, chat.id);
     ctx.deps.emit?.("session:updated", { sessionId: chat.id });
   }
 }

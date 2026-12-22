@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import type { ArchiveCodecId } from "./codec.js";
+import type { Gap } from "./survey.js";
 
 export const MANIFEST_FILE = "manifest.json";
 
@@ -12,7 +13,8 @@ export interface BackupManifestFile {
 }
 
 export interface BackupManifest {
-  schemaVersion: 1;
+  /** 2 when restoring takes more than unpacking, for a database or a gap, so a build that would not know refuses instead. */
+  schemaVersion: 1 | 2;
   instance: string;
   home: string;
   createdAt: string;
@@ -20,10 +22,27 @@ export interface BackupManifest {
   uncompressedBytes: number;
   compressedBytes: number;
   files: BackupManifestFile[];
+  /** Home-relative paths of the databases in the home archive, absent when there were none. */
+  databases?: string[];
+  /** What belongs in the snapshot and could not be saved. A restore must not delete it. */
+  couldNotSave?: Gap[];
+  /** Home-relative paths of files that kept being rewritten as they were saved. */
+  maybeDamaged?: string[];
 }
 
+/** Read in pieces: an archive of a home with attachments can pass what one buffer holds. */
 export function sha256File(file: string): string {
-  return crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
+  const hash = crypto.createHash("sha256");
+  const chunk = Buffer.alloc(1024 * 1024);
+  const descriptor = fs.openSync(file, "r");
+  try {
+    for (let read = fs.readSync(descriptor, chunk); read > 0; read = fs.readSync(descriptor, chunk)) {
+      hash.update(chunk.subarray(0, read));
+    }
+  } finally {
+    fs.closeSync(descriptor);
+  }
+  return hash.digest("hex");
 }
 
 export function describeFile(directory: string, name: string): BackupManifestFile {
@@ -41,7 +60,7 @@ export function writeManifest(directory: string, manifest: BackupManifest): void
 
 export function readManifest(directory: string): BackupManifest {
   const parsed = JSON.parse(fs.readFileSync(path.join(directory, MANIFEST_FILE), "utf8")) as BackupManifest;
-  if (parsed.schemaVersion !== 1) throw new Error(`unsupported backup manifest version ${String(parsed.schemaVersion)}`);
+  if (parsed.schemaVersion !== 1 && parsed.schemaVersion !== 2) throw new Error(`unsupported backup manifest version ${String(parsed.schemaVersion)}`);
   if (!Array.isArray(parsed.files) || parsed.files.length === 0) throw new Error("backup manifest records no files");
   return parsed;
 }

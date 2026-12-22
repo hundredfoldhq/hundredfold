@@ -691,12 +691,12 @@ describe('the viewer in the desktop shell, where Save writes to the Downloads fo
   afterEach(() => vi.unstubAllGlobals())
 
   it('offers Save to Downloads on a card without reading the file: the shell fetches it itself', async () => {
-    respond = (_path, method) => { if (method !== 'HEAD') throw new Error('the body must not be read'); return head('application/pdf', { 'content-length': '5' }) }
-    render(<GatewayFileView file={file('a.pdf')} />)
+    respond = (_path, method) => { if (method !== 'HEAD') throw new Error('the body must not be read'); return head('application/zip', { 'content-length': '5' }) }
+    render(<GatewayFileView file={file('a.zip')} />)
     const card = await screen.findByTestId('gateway-file-card')
     expect(card.textContent).toContain("This kind of file can't be previewed here.")
     expect(calls).toEqual(['HEAD /api/files/f1'])
-    const button = screen.getByRole('button', { name: 'Save a.pdf to Downloads' })
+    const button = screen.getByRole('button', { name: 'Save a.zip to Downloads' })
     expect(button.getAttribute('title')).toBe('Save to Downloads')
   })
 

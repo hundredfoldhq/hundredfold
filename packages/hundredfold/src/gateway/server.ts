@@ -43,6 +43,7 @@ import { CodexInteractiveEngine } from "../engines/codex-interactive.js";
 import { createAntigravityEnginePair } from "../engines/antigravity-runtime.js";
 import { PiEngine } from "../engines/pi.js";
 import { OpencodeEngine } from "../engines/opencode.js";
+import { OpencodeSupportInstall } from "../engines/opencode-support-install.js";
 import { createMusecodeEnginePair } from "./musecode-view.js";
 import { OpencodeServerPool, opencodeMode } from "../engines/opencode-server.js";
 import { resolveCommandTimeoutMs } from "../engines/opencode-command-timeout.js";
@@ -115,6 +116,7 @@ import { attachPtyWebSocket } from "./pty-ws.js";
 import { createShellTerminalEngine } from "../terminals/shell-engine.js";
 import { isTerminalSession } from "../terminals/session.js";
 import { createVoiceRuntime } from "../voice/runtime.js";
+import { shutdownTts } from "../tts/tts-stream.js";
 
 import { startWsHeartbeat, trackHeartbeat } from "./ws-heartbeat.js";
 import { ensureFilesDir, cleanupOldUploads } from "./files.js";
@@ -735,6 +737,8 @@ export async function startGateway(
     commandTimeoutMs: () => resolveCommandTimeoutMs(currentConfig.engines.opencode),
     accounts: opencodeAccountsReaderFor(() => currentConfig),
   });
+  // opencode 1.x's first-use install, run ahead of the first turn (engines/opencode-support-install.ts).
+  const opencodeSupport = new OpencodeSupportInstall({ config: () => currentConfig });
   const opencodeEngine = new OpencodeEngine({
     // The same two live readers, for the same reason: opencode is the third
     // engine that can relocate a turn over SSH.
@@ -749,6 +753,7 @@ export async function startGateway(
     // A model's variants are its effort levels, and only those are ever sent.
     effortLevels: () => (model) => exactEffortLevelsForModel(currentConfig, "opencode", model),
     servers: opencodeServers,
+    support: opencodeSupport,
   });
   const opencodeInteractiveEngine = new OpencodeInteractiveEngine(opencodeEngine, opencodeServers, {
     mode: () => opencodeMode(currentConfig.engines.opencode),
@@ -896,7 +901,7 @@ export async function startGateway(
   // The listener is a single slot: a second user takes `addTodoStatusChangeListener` instead.
   setTodoStatusChangeListener(reviewHeldInterimRepliesOnTodoStatusChange);
 
-  const backgroundRefreshes = startBackgroundRefreshes(() => currentConfig, emit);
+  const backgroundRefreshes = startBackgroundRefreshes(() => currentConfig, emit, opencodeSupport.prepare());
 
   // Synchronously re-scan org/ into the in-memory registry. Shared by the API
   // employee-update handler (immediate refresh, no watcher lag) and the chokidar
@@ -1055,7 +1060,7 @@ export async function startGateway(
       sessionManager.setConfig(currentConfig);
       applyLateralHopConfig(currentConfig);
       invalidateModelRegistry(); // rebuild the model/capability registry from the new config
-      backgroundRefreshes.refreshModels(); // engine bins/auth may have changed
+      backgroundRefreshes.refreshModels(opencodeSupport.prepare()); // engine bins/auth may have changed
       // GRS-017e: re-arm (or disarm) the hundredfold-attachment smoke gate for the new
       // config, so the operator's one-line `mcp.gateway.enabled: true` flip in
       // config.yaml gets its authed smoke check without a gateway restart.
@@ -1483,6 +1488,7 @@ export async function startGateway(
     hermesEngine.killAll();
     hermesInteractiveEngine.killAll();
     piEngine.killAll();
+    opencodeSupport.stop();
     opencodeEngine.killAll();
     opencodeInteractiveEngine.killAll();
     musecodeEngine.killAll();
@@ -1545,6 +1551,7 @@ export async function startGateway(
     stopWsHeartbeat();
     stopMemberSocketSweep();
     voice?.shutdown();
+    shutdownTts();
     accounts.dispose();
     for (const client of memberWss.clients) client.terminate();
 

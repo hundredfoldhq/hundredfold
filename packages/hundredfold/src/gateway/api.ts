@@ -118,7 +118,7 @@ import { claudeProfileForSession, findTranscriptOfSession } from "./session-clau
 import { parseProfileField, patchSessionTarget } from "./session-target-patch.js";
 import { cleanUpDeletedSession } from "./session-cleanup.js";
 import { ptySnapshotStore } from "../engines/pty-snapshot.js";
-import { configDocumentForApi, deepMerge } from "./config-payload.js";
+import { ConfigRefusal, configDocumentForApi, mergeConfigUpdate } from "./config-payload.js";
 export { isSensitiveConfigKey, sanitizeConfigForApi } from "./config-payload.js";
 import {
   CONFIG_UNLOADABLE_BODY,
@@ -377,6 +377,7 @@ import { declaredAccountByKey } from "../shared/claude-accounts-config.js";
 import { claudeAccountKey } from "../shared/engine-account.js";
 import { handleTtsApi } from "./tts-api.js";
 import { handleVoiceApi } from "./voice-api.js";
+import { retiredSpeakingChoice } from "../shared/voice-config.js";
 import { onboardingNeeded, applyEngineChoice, personalizeOperatingManual } from "./onboarding-policy.js";
 import {
   CONTAINER_RESTART_UNSUPPORTED_MESSAGE,
@@ -5358,10 +5359,18 @@ export async function handleApiRequest(
         // ENOENT is the one honest "start fresh": any other failure means rewriting a file we could not read.
         if ((err as NodeJS.ErrnoException).code !== "ENOENT") return serverError(res, unreadable);
       }
-      const merged = deepMerge(existing, body);
+      let merged: Record<string, unknown>;
+      try {
+        merged = mergeConfigUpdate(existing, body);
+      } catch (err) {
+        if (!(err instanceof ConfigRefusal)) throw err;
+        return json(res, { error: err.message, code: err.code, instanceId: err.instanceId }, 400);
+      }
       // A value the shape validator would reject must not reach the file: loadConfig() then throws and the gateway cannot restart.
       const problems = validateConfigShape(merged, { tolerateDuplicates: unchangedDuplicates(existing) });
       if (problems.length > 0) return badRequest(res, `Invalid config: ${problems.join("; ")}`);
+      const retired = retiredSpeakingChoice(existing.voice, merged.voice);
+      if (retired) return badRequest(res, `Invalid config: ${retired}`);
       // Of what was written, not of a re-read: an edit landing since is one this page never saw.
       const revision = configRevisionOf(saveConfigAtomic(merged));
       context.reloadConfig?.(); // refresh in-memory config now (don't wait on the watcher)
@@ -5451,7 +5460,7 @@ export async function handleApiRequest(
         fs.readdirSync(ORG_DIR, { recursive: true }).some(
           (f) => String(f).endsWith(".yaml") && !String(f).endsWith("department.yaml")
         );
-      // Off the file: Settings fills its inputs from this and writes them back.
+      // Off the file: the web app keeps its copy of these names in step with this, and the in-memory config can be behind a hand edit.
       const { config } = readConfigSnapshot(context.getConfig);
       let todoPrefix: string | null;
       try {
@@ -5490,8 +5499,10 @@ export async function handleApiRequest(
       const body = _parsed.body as any;
       const { companyName, companyPrefix, portalName, operatorName, operatorEmoji, language, engine, model, effortLevel } = body;
       // The whole document is written back, so it starts from the file: the in-memory one can be behind a hand edit.
-      const { config, loads } = readConfigSnapshot(context.getConfig);
+      const { config, revision: current, loads } = readConfigSnapshot(context.getConfig);
       if (!loads) return json(res, CONFIG_UNLOADABLE_BODY, 409);
+      // Settings sends the revision it loaded. The onboarding wizard never read the file, so it sends none.
+      if (isStaleConfigRevision(req.headers, current)) return json(res, configConflictBody(req.headers), 409);
       // Todos v2: prefixes are per-namespace and never freeze — a changed company
       // prefix mints future Todos under its own sequence. Only validity is checked.
       if (companyPrefix !== undefined && companyPrefix !== null) {
@@ -5531,7 +5542,7 @@ export async function handleApiRequest(
       // Write updated config, then refresh the in-memory copy synchronously so
       // GET /api/onboarding reflects onboarded:true immediately (not after the
       // debounced file-watcher fires ~1s later).
-      saveConfigAtomic(updated, { lineWidth: -1 });
+      const revision = configRevisionOf(saveConfigAtomic(updated, { lineWidth: -1 }));
       context.reloadConfig?.();
       logger.info(`Onboarding: company configured=${companyName !== undefined}, portal name="${portalName}", operator="${operatorName}", language="${language}"`);
 
@@ -5543,6 +5554,7 @@ export async function handleApiRequest(
           language: updated.portal.language,
         });
       }
+      setConfigRevisionHeaders(res, revision);
       return json(res, { status: "ok", portal: updated.portal });
     }
 

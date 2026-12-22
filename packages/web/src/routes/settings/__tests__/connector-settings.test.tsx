@@ -102,6 +102,7 @@ describe('Settings connectors', () => {
     const userIds = screen.getAllByRole('textbox', { name: 'Allow From (User IDs)' })
     expect(userIds).toHaveLength(2)
     fireEvent.change(userIds[1]!, { target: { value: '123456789' } })
+    fireEvent.blur(userIds[1]!)
     await waitFor(() => expect(apiMocks.updateConfig).toHaveBeenCalled())
     const saved = apiMocks.updateConfig.mock.calls.at(-1)![0] as { connectors: typeof connectors & { instances: Array<{ allowFrom?: unknown }> } }
     expect(saved.connectors.instances[1]!.allowFrom).toEqual([123456789])
@@ -122,15 +123,16 @@ describe('Settings connectors', () => {
     for (const key of '111,222') fireEvent.change(field, { target: { value: field.value + key } })
 
     expect(field.value).toBe('111,222')
-    await waitFor(() => expect(savedAllowLists().at(-1)).toEqual([111, 222]))
     fireEvent.blur(field)
     expect(field.value).toBe('111, 222')
+    await waitFor(() => expect(savedAllowLists().at(-1)).toEqual([111, 222]))
   })
 
   it.each(['@alice', ',', '111, @alice'])('does not save %s, and says the list is unchanged', async (typed) => {
     renderSettingsAt(SettingsPage, 'connectors')
     const field = await instanceUserIds()
     fireEvent.change(field, { target: { value: '123' } })
+    fireEvent.blur(field)
     await waitFor(() => expect(savedAllowLists().at(-1)).toEqual([123]))
 
     fireEvent.change(field, { target: { value: typed } })

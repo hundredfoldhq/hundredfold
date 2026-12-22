@@ -421,6 +421,9 @@ export function migrateSessionsSchema(database: Database.Database): void {
     // Archive is reversible: it only hides the chat from lists. NULL keeps existing sessions visible.
     ['archived_at', 'TEXT'],
     ['scope_department', 'TEXT'], // a scoped employee's binding, set in registry.ts createSession
+    // Who last wrote `title`: 'generated' (sessions/title-generation.ts) or 'manual' (a rename). NULL is the title made from
+    // the first message at creation, which a generated one may replace; it never replaces either of the others.
+    ['title_source', 'TEXT'],
   ];
 
   for (const [name, type, defaultVal] of missingColumns) {
