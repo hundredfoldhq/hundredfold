@@ -23,6 +23,13 @@ const cropped = ({ crop, tablet, phone }: Floor['shot']) => ({
   '--tx': tablet[0], '--ty': tablet[1], '--tw': tablet[2], '--ts': tablet[3],
   '--px': phone[0], '--py': phone[1], '--pw': phone[2], '--ps': phone[3],
 })
+
+/** A phone shows its own picture, so that is the one to open. */
+function openShown(event: MouseEvent) {
+  const link = event.currentTarget as HTMLAnchorElement
+  const shown = link.querySelector('img')?.currentSrc
+  if (shown) link.href = shown
+}
 </script>
 
 <template>
@@ -52,7 +59,7 @@ const cropped = ({ crop, tablet, phone }: Floor['shot']) => ({
         <slot name="wall" />
         <p class="links"><a v-for="[text, page] in props.floor.links" :key="page" :href="withBase(page)">{{ text }}</a></p>
       </div>
-      <a class="at window" :style="{ ...at(props.floor.shot.box), ...cropped(props.floor.shot) }" :href="screenshot(props.floor.shot.file)" target="_blank" rel="noopener">
+      <a class="at window" :style="{ ...at(props.floor.shot.box), ...cropped(props.floor.shot) }" :href="screenshot(props.floor.shot.file)" target="_blank" rel="noopener" @click="openShown">
         <picture class="glass">
           <source v-if="props.floor.shot.phoneFile" media="(max-width: 599px)" :srcset="screenshot(props.floor.shot.phoneFile)" width="780" height="1688" />
           <img :src="screenshot(props.floor.shot.file)" :alt="`${props.floor.shot.alt} Opens the full picture.`" loading="lazy" decoding="async" width="2880" height="1800" />

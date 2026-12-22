@@ -123,7 +123,7 @@ export const team: Floor = {
   title: 'Every agent has a name, a job and a manager.',
   body: 'Group agents into departments, and give each one its own instructions and its own engine. Managers delegate, and results come back to whoever asked.',
   links: [['Agents', '/agents'], ['Departments', '/departments']],
-  shot: { file: 'organization-light.webp', alt: 'The org map: an assistant called Atlas at the top, with the agents of four departments below.', box: [214, 377, 1010, 328], crop: [0.0597, 0.287, 0.926], tablet: [0.622, 0.28, 0.373, 1.22], phone: [0.63, 0.273, 0.36, 1.18] },
+  shot: { file: 'organization-light.webp', alt: 'The org map: an assistant called Atlas at the top, with the agents of four departments below.', box: [214, 377, 1010, 328], crop: [0.0625, 0.284, 0.932], tablet: [0.585, 0.284, 0.409, 1.36], phone: [0.585, 0.284, 0.409, 1.36] },
 }
 
 export const calendar: Floor = {
@@ -143,7 +143,7 @@ export const engines: Floor = {
   title: 'Eight engines, side by side.',
   body: 'Hundredfold adds no AI of its own. It runs the real tools, on your own accounts. When one reaches its usage limit, a fallback chain moves the work to the next engine or account on your list.',
   links: [['Engines', '/engines'], ['Fallback chains', '/fallback-chains']],
-  shot: { file: 'engines-light.webp', alt: 'The Engines page, showing how much of each usage limit is left for two Claude accounts and one Codex account.', box: [588, 88, 744, 464], crop: [0.13, 0.085, 0.775], tablet: [0.135, 0.11, 0.508, 1.52], phoneFile: 'engines-phone-light.webp', phone: [0, 0.172, 1, 0.697] },
+  shot: { file: 'engines-light.webp', alt: 'The Engines page, showing how much of each account’s usage limits has been used.', box: [588, 88, 744, 464], crop: [0.13, 0.085, 0.775], tablet: [0.135, 0.11, 0.508, 1.52], phoneFile: 'engines-phone-light.webp', phone: [0, 0.172, 1, 0.697] },
 }
 
 /** One plaque under each painted machine: centre x, and the engine's name. */

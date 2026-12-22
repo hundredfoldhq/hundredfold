@@ -52,9 +52,9 @@ const SHOTS = [
       await page.getByRole('button', { name: 'Zoom In' }).click()
       at = await settle(at)
     }
-    // A little more with the wheel, so that the four departments fill the width.
+    // A little more with the wheel: four departments, and enough of the fifth to see that the line leads on to it.
     await page.mouse.move(720, 450)
-    await page.mouse.wheel(0, -190)
+    await page.mouse.wheel(0, -125)
     at = await settle(at)
     const box = async (text) => /** @type {{ x: number, y: number, height: number }} */ (await page.locator('.react-flow__node').filter({ hasText: text }).first().boundingBox())
     const [first, top] = [await box('Growth'), await box('Atlas')]
