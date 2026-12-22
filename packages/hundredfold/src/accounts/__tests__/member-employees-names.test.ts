@@ -62,7 +62,7 @@ describe("a session that is not held", () => {
     expect(list.body.hierarchy.sorted).not.toContain(mine.name);
   });
 
-  it("is not shown it by the search, the words the search knows, nor a plugin", async () => {
+  it("is not shown it by the search, the words the search knows, nor an app", async () => {
     for (const q of [NAME, mine.name, "Marmalade"]) {
       const found = await asSession(companyChat, "GET", `/api/search/global?q=${encodeURIComponent(q)}`);
       expect(found.status).toBe(200);
@@ -75,7 +75,7 @@ describe("a session that is not held", () => {
     const { buildSearchVocabulary } = await import("../../search/vocabulary.js");
     expect(JSON.stringify(buildSearchVocabulary(h.context.getConfig()))).not.toContain(mine.name);
     const { employeeVerbs } = await import("../../apps/host/employees.js");
-    expect(employeeVerbs({ kind: "app", id: "p" }).list().map((one) => one.name)).not.toContain(mine.name);
+    expect(employeeVerbs({ id: "p" }).list().map((one) => one.name)).not.toContain(mine.name);
   });
 
   it("is not given it in the roster or the organisation text of its own turn", async () => {

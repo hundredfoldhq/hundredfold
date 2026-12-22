@@ -1,7 +1,7 @@
 /**
  * The two handles the app fills in as it mounts: a module-level registration is
- * how a caller that is not a React render reaches app machinery, and a plugin's
- * event handler or backend callback is exactly that.
+ * how a caller that is not a React render reaches app machinery, and an app's
+ * event handler or callback is exactly that.
  */
 
 export type HostNavigator = (path: string) => void
@@ -29,7 +29,7 @@ export function registerHostNavigator(fn: HostNavigator): void {
 }
 
 /** Null until the app has mounted. `host.navigate` reports that rather than
- *  queueing: a plugin navigating this early has a bug, not a race. */
+ *  queueing: an app navigating this early has a bug, not a race. */
 export function hostNavigator(): HostNavigator | null {
   return navigate
 }

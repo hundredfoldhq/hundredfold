@@ -87,7 +87,7 @@ describe("delegation that creates an already-assigned Todo", () => {
 });
 
 describe("an app create", () => {
-  const create = (assignee: string, department: string) => todoVerbs({ kind: "app", id: "demo-app" }).create({ title: "from an app", assignee, department });
+  const create = (assignee: string, department: string) => todoVerbs({ id: "demo-app" }).create({ title: "from an app", assignee, department });
 
   it("is held to the same rule as any writer", () => {
     expect(create("eng-dev", "side-project").assignee).toBe("eng-dev");

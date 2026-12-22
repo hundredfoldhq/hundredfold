@@ -23,7 +23,7 @@ let registry: Registry;
 let errors: Errors;
 
 /** The verbs as the app `mailbox` gets them. */
-const mailbox = () => host.createHost({ kind: "app", id: "mailbox" });
+const mailbox = () => host.createHost({ id: "mailbox" });
 
 beforeAll(async () => {
   errors = await import("../host/errors.js");
@@ -34,13 +34,13 @@ beforeAll(async () => {
 });
 
 afterEach(() => {
-  link.setHostGateway("app", null);
+  link.setHostGateway(null);
 });
 
 /** The registration seam with only the members a test cares about spelled out.
  *  The rest are the inert answers, so a stub says what it is exercising. */
 function linkGateway(overrides: Partial<import("../host/gateway-link.js").HostGateway>): void {
-  link.setHostGateway("app", {
+  link.setHostGateway({
     spawnSession: async () => ({ ok: false, error: "unused" }),
     emitNotice: () => {},
     sendConnectorMessage: async () => ({ ok: false, error: "unused" }),

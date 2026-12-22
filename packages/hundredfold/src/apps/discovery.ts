@@ -12,8 +12,7 @@ import { RESERVED_APP_IDS } from "./reserved.js";
 export const APP_ID_PATTERN = /^[a-z0-9][a-z0-9-]{1,38}$/;
 
 /** Words the CLI reads before an id, so an app of that name could never be reached. The gateway's own codenames are
- *  reserved for the same reason plugin ids reserve them: a caller that trusts a well-known id must not be reachable
- *  by a user-supplied one. */
+ *  reserved too: a caller that trusts a well-known id must not be reachable by a user-supplied one. */
 const RESERVED_IDS = new Set([...RESERVED_APP_IDS, ...nameAliases((n) => n.codename)]);
 
 /** In the order they are tried. */

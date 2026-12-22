@@ -11,8 +11,8 @@ export interface HostEmployees {
 export function employeeVerbs(owner: HostOwner): HostEmployees {
   return {
     list() {
-      assertVerbAllowed(owner.id, "employees.list", owner.kind);
-      // Neither a plugin nor an app is a person: it reads a person's own employee without its persona, and a board member's own employees not at all (call C94).
+      assertVerbAllowed(owner.id, "employees.list");
+      // An app is not a person: it reads a person's own employee without its persona, and a board member's own employees not at all (call C94).
       return [...orgRegistry().values()].filter((employee) => !memberEmployeeIsHidden(employee.name)).map((employee) => (personaIsHidden(employee.name) ? { ...employee, persona: "" } : employee));
     },
   };

@@ -16,11 +16,11 @@ export interface HostSession {
   title: string | null
 }
 
-export interface PluginHostSessions {
+export interface HostSessionVerbs {
   spawn(request: HostSessionSpawn): Promise<HostSession>
 }
 
-export const sessions: PluginHostSessions = {
+export const sessions: HostSessionVerbs = {
   spawn(spawnRequest) {
     return write<HostSession>('sessions.spawn', '/api/sessions', spawnRequest)
   },

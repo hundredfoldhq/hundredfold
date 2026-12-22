@@ -157,7 +157,7 @@ export class SideSessions implements SessionRequests, SideSessionHandler {
   }
 
   private async spawn(appId: string, request: StartRequest, origin: Origin | undefined): Promise<Session> {
-    assertVerbAllowed(appId, "sessions.spawn", "app");
+    assertVerbAllowed(appId, "sessions.spawn");
     const quick = request.preset === "quick";
     const meta: JsonObject = {
       [APP_PRESET]: request.preset,
@@ -165,12 +165,12 @@ export class SideSessions implements SessionRequests, SideSessionHandler {
       ...(request.payload === undefined ? {} : { appPayload: request.payload as JsonObject }),
       ...(origin ? { origin: { ...origin } } : {}),
     };
-    const outcome = await requireHostGateway("app", "sessions.spawn").spawnSession({
+    const outcome = await requireHostGateway("sessions.spawn").spawnSession({
       prompt: request.prompt,
       employee: quick ? null : (request.employee ?? null),
       model: quick ? undefined : request.model,
       quick,
-      provenance: { source: "app", sourceRef: appId, sessionKey: provenanceRef({ kind: "app", id: appId }) },
+      provenance: { source: "app", sourceRef: appId, sessionKey: provenanceRef({ id: appId }) },
       behind: UNKNOWN_BEHIND,
       onCreated: (sessionId) => updateMeta(sessionId, meta),
     });

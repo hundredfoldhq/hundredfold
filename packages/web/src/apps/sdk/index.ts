@@ -48,10 +48,10 @@ export { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 export { Textarea } from '@/components/ui/textarea'
 export { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 
-export { host, PluginSdkError } from './host'
-export type { PluginHost } from './host'
-export { PluginHostDeniedError } from './host-permissions'
-export type { PluginHostVerb } from './host-permissions'
+export { host, AppSdkError } from './host'
+export type { PageHost } from './host'
+export { AppHostDeniedError } from './host-permissions'
+export type { HostVerb } from './host-permissions'
 export type {
   HostConnectorMessage,
   HostCronJob,
@@ -68,13 +68,13 @@ export type {
   HostTodoDraft,
   HostTodoFilter,
   HostTodoStatus,
-  PluginHostConnectors,
-  PluginHostCron,
-  PluginHostEmployees,
-  PluginHostKnowledge,
-  PluginHostNotes,
-  PluginHostSessions,
-  PluginHostTodos,
+  HostConnectorVerbs,
+  HostCronVerbs,
+  HostEmployeeVerbs,
+  HostKnowledgeVerbs,
+  HostNoteVerbs,
+  HostSessionVerbs,
+  HostTodoVerbs,
 } from './host-verbs'
 export type { HostEvent, HostEventHandler } from './host-events'
 export type { GatewayStatus, HostState } from './host-state'

@@ -23,9 +23,9 @@ vi.mock("../host/permissions.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../host/permissions.js")>();
   return {
     ...actual,
-    assertVerbAllowed: (appId: string, verb: import("../host/permissions.js").HostVerb, kind: "app") => {
-      if (verb === denied.verb) throw new actual.HostDeniedError(appId, verb, kind);
-      actual.assertVerbAllowed(appId, verb, kind);
+    assertVerbAllowed: (appId: string, verb: import("../host/permissions.js").HostVerb) => {
+      if (verb === denied.verb) throw new actual.HostDeniedError(appId, verb);
+      actual.assertVerbAllowed(appId, verb);
     },
   };
 });
@@ -53,7 +53,7 @@ beforeAll(async () => {
  * the `todos.create` that set it up.
  */
 function callsFor(appId: string): Record<HostVerb, () => unknown> {
-  const host = createHost({ kind: "app", id: appId });
+  const host = createHost({ id: appId });
   const commentable = host.todos.create({ title: "commentable" });
   const readable = host.notes.create({ title: "readable", body: "a body" });
   return {
@@ -75,7 +75,7 @@ function callsFor(appId: string): Record<HostVerb, () => unknown> {
 
 beforeEach(() => {
   denied.verb = null;
-  setHostGateway("app", {
+  setHostGateway({
     spawnSession: async () => ({ ok: true, session: { id: "sess-stub" } as never, dispatched: false }),
     emitNotice: () => {},
     sendConnectorMessage: async () => ({ ok: true }),
@@ -83,7 +83,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  setHostGateway("app", null);
+  setHostGateway(null);
 });
 
 describe("denying one verb", () => {
@@ -111,7 +111,7 @@ describe("denying one verb", () => {
 
     await expect(callsFor("mailbox")["sessions.spawn"]()).rejects.toMatchObject({
       name: "AppHostDeniedError",
-      pluginId: "mailbox",
+      appId: "mailbox",
       verb: "sessions.spawn",
     });
   });

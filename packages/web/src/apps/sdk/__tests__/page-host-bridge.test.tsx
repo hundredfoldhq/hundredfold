@@ -7,7 +7,7 @@ import { host } from '../host'
 import { clearHostBridge } from '../host-bridge'
 import { resetHostEvents } from '../host-events'
 import { resetHostState } from '../host-state'
-import { PluginHostBridge } from '../plugin-host-bridge'
+import { PageHostBridge } from '../page-host-bridge'
 
 /**
  * The bridge is the only thing that makes `host.state` and `host.onEvent`
@@ -32,7 +32,7 @@ const gateway = vi.hoisted(() => {
 vi.mock('@/hooks/use-gateway', () => ({ useGateway: () => gateway.value }))
 
 function mountAt(path: string) {
-  const router = createMemoryRouter([{ path: '*', element: <PluginHostBridge /> }], {
+  const router = createMemoryRouter([{ path: '*', element: <PageHostBridge /> }], {
     initialEntries: [path],
   })
   return render(<RouterProvider router={router} />)
@@ -79,6 +79,6 @@ it('feeds gateway frames to host.onEvent subscribers', () => {
 
 it('does not statically import the app SDK barrel onto the first paint', () => {
   // Vitest runs from the package root, so this is the file the host ships as.
-  const source = readFileSync('src/apps/sdk/plugin-host-bridge.tsx', 'utf8')
+  const source = readFileSync('src/apps/sdk/page-host-bridge.tsx', 'utf8')
   expect(source).not.toMatch(/from\s+['"](@hundredfold\/app|\.\/(app|index))['"]/)
 })

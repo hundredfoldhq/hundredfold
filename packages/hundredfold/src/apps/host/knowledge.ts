@@ -9,7 +9,7 @@ export interface HostKnowledge {
 export function knowledgeVerbs(owner: HostOwner): HostKnowledge {
   return {
     search(query) {
-      assertVerbAllowed(owner.id, "knowledge.search", owner.kind);
+      assertVerbAllowed(owner.id, "knowledge.search");
       return searchKnowledge(query);
     },
   };

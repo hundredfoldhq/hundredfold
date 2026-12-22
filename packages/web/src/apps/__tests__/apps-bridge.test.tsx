@@ -56,12 +56,12 @@ describe('AppsBridge', () => {
   it('does not read them for another event', () => {
     const invalidate = mount()
     invalidate.mockClear()
-    emit('plugins:changed', {})
+    emit('company:changed', {})
     emit('sessions:changed', {})
     expect(invalidate).not.toHaveBeenCalled()
   })
 
-  it('raises an app\'s notice on the same surface a plugin\'s used', () => {
+  it('raises an app\'s notice on the dashboard\'s notice surface', () => {
     const sink = vi.fn()
     registerHostNotificationSink(sink)
     mount()

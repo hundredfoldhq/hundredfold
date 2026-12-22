@@ -30,8 +30,8 @@ export interface HostTodoFilter {
   limit?: number
 }
 
-/** What a plugin may set when it mints a Todo. Provenance is not on the list:
- *  the gateway stamps who created it, so a plugin cannot claim another author. */
+/** What an app may set when it mints a Todo. Provenance is not on the list:
+ *  the gateway stamps who created it, so an app cannot claim another author. */
 export interface HostTodoDraft {
   title: string
   body?: string
@@ -49,7 +49,7 @@ export interface HostTodoComment {
   createdAt: string
 }
 
-export interface PluginHostTodos {
+export interface HostTodoVerbs {
   list(filter?: HostTodoFilter): Promise<HostTodo[]>
   create(draft: HostTodoDraft): Promise<HostTodo>
   comment(todoId: string, body: string): Promise<HostTodoComment>
@@ -65,7 +65,7 @@ function todoQuery(filter: HostTodoFilter | undefined): string {
   return query ? `?${query}` : ''
 }
 
-export const todos: PluginHostTodos = {
+export const todos: HostTodoVerbs = {
   async list(filter) {
     const page = await request<{ workItems: HostTodo[] }>(
       'todos.list',

@@ -94,7 +94,7 @@ function reasonFor(specifier: string): string {
   return "is not available in the page: it may import only @hundredfold/app, react, react/jsx-runtime and the app's own files";
 }
 
-/** Inputs that carry a plugin namespace (`hundredfold-runtime:...`) rather than a file. */
+/** Inputs that carry an esbuild plugin's namespace (`hundredfold-runtime:...`) rather than a file. */
 const NAMESPACED_INPUT = /^[a-z][\w-]*:/;
 
 /** Why a file that put bytes in the page may not be there, or null. Judged on the output because a glob import

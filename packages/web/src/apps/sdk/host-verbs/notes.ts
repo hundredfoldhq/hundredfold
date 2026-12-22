@@ -10,7 +10,7 @@ export interface HostNote {
   /** The empty string for a note at the top level. */
   folder: string
   updatedAt: string
-  /** The version an update must name to win; opaque to a plugin. */
+  /** The version an update must name to win; opaque to an app. */
   revision: string
 }
 
@@ -26,7 +26,7 @@ export interface HostNoteDraft {
   folder?: string
 }
 
-export interface PluginHostNotes {
+export interface HostNoteVerbs {
   /** Every note, or only those matching `query` when one is given. */
   list(query?: string): Promise<HostNote[]>
   read(notePath: string): Promise<HostNoteContent>
@@ -35,11 +35,11 @@ export interface PluginHostNotes {
   create(draft: HostNoteDraft): Promise<HostNoteContent>
 }
 
-export const notes: PluginHostNotes = {
+export const notes: HostNoteVerbs = {
   async list(query) {
     const suffix = query ? `?q=${encodeURIComponent(query)}` : ''
     // The route answers `{ notes, folders }`. The folder tree is a browser's
-    // navigation aid, not something a plugin asked for.
+    // navigation aid, not something an app asked for.
     const page = await request<{ notes: HostNote[] }>('notes.list', `/api/notes${suffix}`)
     return page.notes
   },

@@ -4,8 +4,8 @@ import type { HostOwner } from "./owner.js";
 import type { HostVerb } from "./permissions.js";
 
 /**
- * What a backend needs from a *running* gateway, registered once at boot by each
- * runtime (plugins and apps) — the same shape `work-items/live-events.ts` uses,
+ * What a backend needs from a *running* gateway, registered once at boot by the
+ * app runtime — the same shape `work-items/live-events.ts` uses,
  * and for the same reason: the code calling the verbs has no request and no
  * `ApiContext` to thread through it.
  *
@@ -32,25 +32,22 @@ export interface HostGateway {
   ) => Promise<HostConnectorSendOutcome>;
 }
 
-const gateways = new Map<HostOwner["kind"], HostGateway>();
+let gateway: HostGateway | null = null;
 
-export function setHostGateway(kind: HostOwner["kind"], next: HostGateway | null): void {
-  if (next) gateways.set(kind, next);
-  else gateways.delete(kind);
+export function setHostGateway(next: HostGateway | null): void {
+  gateway = next;
 }
 
 /** Throws rather than returning null, so every caller that needs the gateway
  *  says why it could not act instead of returning an empty success. */
-export function requireHostGateway(kind: HostOwner["kind"], verb: HostVerb): HostGateway {
-  const gateway = gateways.get(kind);
+export function requireHostGateway(verb: HostVerb): HostGateway {
   if (!gateway) {
-    throw new HostVerbError(verb, "no-gateway", `host.${verb} needs a running gateway, and none is registered in this process`, kind);
+    throw new HostVerbError(verb, "no-gateway", `host.${verb} needs a running gateway, and none is registered in this process`);
   }
   return gateway;
 }
 
 export function emitHostNotice(owner: HostOwner, message: string, level: HostNoticeLevel): void {
-  const gateway = gateways.get(owner.kind);
   if (!gateway) return;
   try {
     gateway.emitNotice(owner.id, message, level);

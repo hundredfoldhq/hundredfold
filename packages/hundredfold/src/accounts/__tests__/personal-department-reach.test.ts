@@ -8,7 +8,7 @@ import type { PersonalWorld } from "./personal-world.js";
 
 process.env.HUNDREDFOLD_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-personal-department-reach-"));
 
-// A plugin may list the roster only when its manifest says so; what matters here is what the list holds.
+// An app may list the roster; what matters here is what the list holds.
 /**
  * The ways in to a person's own employee other than the routes of T105's table: cron and connectors, the paths that carry
  * its persona, a reply to its comment, a chat of one that has since gone, a message to its chat, and what Dispatch makes of a
@@ -296,7 +296,7 @@ describe("where its persona is read", () => {
 
   it("is not in what an app lists", async () => {
     const { employeeVerbs } = await import("../../apps/host/employees.js");
-    const listed = employeeVerbs({ kind: "app", id: "an-app" }).list();
+    const listed = employeeVerbs({ id: "an-app" }).list();
     expect(listed.find((employee) => employee.name === s.planner)?.persona).toBe("");
     expect(listed.find((employee) => employee.name === s.outsider)?.persona).not.toBe("");
   });
@@ -1067,7 +1067,7 @@ describe("every way of writing into a session records who wrote", () => {
         .filter((file) => new RegExp(`(?<![.\\w])${call.replace("(", "\\(")}`).test(fs.readFileSync(file, "utf-8")))
         .map((file) => path.relative(src, file)).filter((file) => !/(^|\/)(spawn-session|todo-dispatch|todo-employee-session|runner)\.ts$/.test(file) || files.includes(file));
       expect(callers.sort(), call).toEqual([...files].sort());
-      // The plugin host hands on what its verb builds, which says who (`apps/host/sessions.ts`).
+      // The app host hands on what its verb builds, which says who (`apps/host/sessions.ts`).
       for (const file of files.filter((one) => one !== "apps/host/context-gateway.ts")) expect(sourceOf(file), `${file} says who is behind ${call}`).toMatch(/\bbehind\b/);
     }
     expect(sourceOf("apps/host/sessions.ts")).toContain("behind: UNKNOWN_BEHIND");

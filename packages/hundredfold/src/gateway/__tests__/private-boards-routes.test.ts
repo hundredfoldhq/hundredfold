@@ -238,8 +238,8 @@ describe("an app create", () => {
   it("cannot mint a Todo on a private board", async () => {
     const { todoVerbs } = await import("../../apps/host/todos.js");
     const before = store.listWorkItems().length;
-    expect(() => todoVerbs({ kind: "app", id: "demo-app" }).create({ title: "planted", department: "home" })).toThrow(/department home not found/);
+    expect(() => todoVerbs({ id: "demo-app" }).create({ title: "planted", department: "home" })).toThrow(/department home not found/);
     expect(store.listWorkItems().length).toBe(before);
-    expect(todoVerbs({ kind: "app", id: "demo-app" }).create({ title: "welcome", department: "platform" }).department).toBe("platform");
+    expect(todoVerbs({ id: "demo-app" }).create({ title: "welcome", department: "platform" }).department).toBe("platform");
   });
 });

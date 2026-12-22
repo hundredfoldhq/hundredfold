@@ -20,8 +20,8 @@ export interface HostConnectors {
 export function connectorVerbs(owner: HostOwner): HostConnectors {
   return {
     async send(connector, message) {
-      assertVerbAllowed(owner.id, "connectors.send", owner.kind);
-      const outcome = await requireHostGateway(owner.kind, "connectors.send").sendConnectorMessage(
+      assertVerbAllowed(owner.id, "connectors.send");
+      const outcome = await requireHostGateway("connectors.send").sendConnectorMessage(
         connector,
         message,
       );
@@ -30,7 +30,6 @@ export function connectorVerbs(owner: HostOwner): HostConnectors {
           "connectors.send",
           "refused",
           `host.connectors.send refused: ${outcome.error}`,
-          owner.kind,
         );
       }
     },

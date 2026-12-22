@@ -10,7 +10,7 @@ import { publishHostState } from './host-state'
  * A second socket, or a second definition of "the open session", is how the
  * host's answer and the app's answer drift apart.
  */
-export function PluginHostBridge() {
+export function PageHostBridge() {
   const { connected, subscribe } = useGateway()
   const { search } = useLocation()
 

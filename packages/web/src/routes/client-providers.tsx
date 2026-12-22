@@ -20,7 +20,7 @@ import { useTodoPrefixes } from "@/hooks/use-todo-prefixes"
 import { Notices } from "@/components/ui/notices"
 import { CascadeCloseHost } from "@/routes/todos/cascade-close-host"
 import { PrivateBoardMoveHost } from "@/routes/todos/private-board-move-host"
-import { PluginHostBridge } from "@/apps/sdk/plugin-host-bridge"
+import { PageHostBridge } from "@/apps/sdk/page-host-bridge"
 import { AppsBridge } from "@/apps/apps-bridge"
 import { AppPaletteCommands } from "@/apps/palette-commands"
 
@@ -77,7 +77,7 @@ function OperatorProviders({ children }: { children: ReactNode }) {
         <Notices />
         <CascadeCloseHost />
         <PrivateBoardMoveHost />
-        <PluginHostBridge />
+        <PageHostBridge />
         <AppsBridge />
         <AppPaletteCommands />
       </GatewayProvider>

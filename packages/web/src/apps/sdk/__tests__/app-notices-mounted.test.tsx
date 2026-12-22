@@ -159,7 +159,7 @@ it('raises a titled notice and a plain one into the one stack', () => {
 
 /* A watcher in a retry loop can call notify without limit. The stack is capped
  * so the newest is always readable and the app is never papered over. */
-it('keeps only the newest few when a plugin floods it', () => {
+it('keeps only the newest few when an app floods it', () => {
   mountDashboard()
 
   act(() => {

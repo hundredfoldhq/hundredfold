@@ -23,7 +23,7 @@ export interface HostTodos {
   comment(todoId: string, body: string): WorkItemComment;
 }
 
-/** A plugin or app is on no private board: it lists none of their Todos and cannot write on or under one. */
+/** An app is on no private board: it lists none of their Todos and cannot write on or under one. */
 function privacy(): Visibility {
   return new Visibility(initDb(), { kind: "nobody" });
 }
@@ -32,11 +32,11 @@ export function todoVerbs(owner: HostOwner): HostTodos {
   const author = ownerName(owner);
   return {
     list(filter) {
-      assertVerbAllowed(owner.id, "todos.list", owner.kind);
+      assertVerbAllowed(owner.id, "todos.list");
       return listWorkItems(visibleFilter(privacy(), { ...filter }));
     },
     create(draft) {
-      assertVerbAllowed(owner.id, "todos.create", owner.kind);
+      assertVerbAllowed(owner.id, "todos.create");
       if (draft.parentId && !privacy().canReadTodo(draft.parentId)) throw new Error(`parent Todo ${draft.parentId} not found`);
       // A root with no department named lands on the default one, which may be private too.
       const board = draft.department ?? (draft.parentId ? undefined : usableDefaultDepartment(initDb(), resolveTodoDepartments()?.defaultDepartment));
@@ -48,7 +48,7 @@ export function todoVerbs(owner: HostOwner): HostTodos {
         department: draft.department,
         parentId: draft.parentId,
         priority: draft.priority,
-        // A plugin or app is code the operator switched on, which is what a
+        // An app is code the operator switched on, which is what a
         // connector is; the enum has no truer member, and widening a persisted
         // one for the sake of a label would be the wrong trade.
         source: "connector",
@@ -57,7 +57,7 @@ export function todoVerbs(owner: HostOwner): HostTodos {
       });
     },
     comment(todoId, body) {
-      assertVerbAllowed(owner.id, "todos.comment", owner.kind);
+      assertVerbAllowed(owner.id, "todos.comment");
       if (!privacy().canReadTodo(todoId)) throw new Error(`Todo ${todoId} not found`);
       return addComment({ workItemId: todoId, body, author, authorKind: "system" });
     },

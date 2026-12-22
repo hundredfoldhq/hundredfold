@@ -18,32 +18,32 @@ export interface HostNotes {
 }
 
 /**
- * The store answers `{ ok: false, reason, detail }` where a plugin expects a
- * note. Returning that union would make every caller narrow a shape the plugin
- * contract never described, and the failing branch is the one a plugin is most
+ * The store answers `{ ok: false, reason, detail }` where an app expects a
+ * note. Returning that union would make every caller narrow a shape the app
+ * contract never described, and the failing branch is the one an app is most
  * likely to skip — so it becomes a rejection instead, carrying the store's own
  * reason code and wording.
  */
-function valueOrThrow<T>(owner: HostOwner, verb: HostVerb, result: NoteStoreResult<T>): T {
-  if (!result.ok) throw new HostVerbError(verb, result.reason, `host.${verb} refused: ${result.detail}`, owner.kind);
+function valueOrThrow<T>(verb: HostVerb, result: NoteStoreResult<T>): T {
+  if (!result.ok) throw new HostVerbError(verb, result.reason, `host.${verb} refused: ${result.detail}`);
   return result.value;
 }
 
 export function noteVerbs(owner: HostOwner): HostNotes {
   return {
     list(query) {
-      assertVerbAllowed(owner.id, "notes.list", owner.kind);
+      assertVerbAllowed(owner.id, "notes.list");
       // The store also answers the folder tree, which is a browser's navigation
-      // aid rather than something a plugin asked for.
+      // aid rather than something an app asked for.
       return listNotes(query === undefined ? {} : { query }).notes;
     },
     read(notePath) {
-      assertVerbAllowed(owner.id, "notes.read", owner.kind);
-      return valueOrThrow(owner, "notes.read", readNote(notePath));
+      assertVerbAllowed(owner.id, "notes.read");
+      return valueOrThrow("notes.read", readNote(notePath));
     },
     create(draft) {
-      assertVerbAllowed(owner.id, "notes.create", owner.kind);
-      return valueOrThrow(owner, "notes.create", createNote(draft));
+      assertVerbAllowed(owner.id, "notes.create");
+      return valueOrThrow("notes.create", createNote(draft));
     },
   };
 }

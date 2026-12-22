@@ -118,7 +118,7 @@ function AppBody({ appId, part, path, loaded, name }: { appId: string; part: App
   return (
     <AppViewProvider value={{ appId, path }}>
       {/* Keyed by the build, so an edit remounts the app's component rather than patching a tree built by old code. */}
-      <ContribBoundary key={`${appId}@${loaded.build ?? ''}`} id={appId} variant="pane">
+      <ContribBoundary key={`${appId}@${loaded.build ?? ''}`} id={appId}>
         <Suspense fallback={<Notice testId="app-loading" title="Loading…" />}>
           <View />
         </Suspense>

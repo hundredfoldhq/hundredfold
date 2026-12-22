@@ -10,8 +10,6 @@
  * afterwards without breaking every app at once.
  */
 
-import type { HostOwner } from "./owner.js";
-
 /** Every verb the typed door offers, in the spelling a policy will name. */
 export const HOST_VERBS = [
   "todos.list",
@@ -31,22 +29,22 @@ export const HOST_VERBS = [
 
 export type HostVerb = (typeof HOST_VERBS)[number];
 
-/** Thrown when a verb is refused, naming the owner and the verb so the line in
+/** Thrown when a verb is refused, naming the app and the verb so the line in
  *  the log says which grant is missing rather than that something went wrong. */
 export class HostDeniedError extends Error {
-  readonly pluginId: string;
+  readonly appId: string;
   readonly verb: HostVerb;
 
-  constructor(id: string, verb: HostVerb, kind: HostOwner["kind"] = "plugin") {
-    super(`${kind} "${id}" is not granted host.${verb}`);
-    this.name = kind === "plugin" ? "PluginHostDeniedError" : "AppHostDeniedError";
-    this.pluginId = id;
+  constructor(appId: string, verb: HostVerb) {
+    super(`app "${appId}" is not granted host.${verb}`);
+    this.name = "AppHostDeniedError";
+    this.appId = appId;
     this.verb = verb;
   }
 }
 
 const GRANTED: ReadonlySet<HostVerb> = new Set(HOST_VERBS);
 
-export function assertVerbAllowed(id: string, verb: HostVerb, kind: HostOwner["kind"] = "plugin"): void {
-  if (!GRANTED.has(verb)) throw new HostDeniedError(id, verb, kind);
+export function assertVerbAllowed(appId: string, verb: HostVerb): void {
+  if (!GRANTED.has(verb)) throw new HostDeniedError(appId, verb);
 }
