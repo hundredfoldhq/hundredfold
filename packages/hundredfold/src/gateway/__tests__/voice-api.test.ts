@@ -8,6 +8,12 @@ import { voicePaths, type InstallStatus } from "../../voice/sidecar/bootstrap.js
 import { parseNpzNames } from "../../voice/voices-file.js";
 import { handleVoiceApi, voiceConfigResponse, OPENAI_VOICES } from "../voice-api.js";
 
+const python = vi.hoisted(() => ({ missing: false }));
+vi.mock("../../voice/sidecar/bootstrap.js", async (original) => {
+  const actual = await original<typeof import("../../voice/sidecar/bootstrap.js")>();
+  return { ...actual, findPythonCached: () => (python.missing ? null : actual.findPythonCached()) };
+});
+
 const KEY = "sk-sentinel-voice-api-0123456789";
 const PROMPT = "UNIQUE-PROMPT-TEXT-FOR-THE-LEAK-CHECK";
 const BASE_URL = "http://internal-speech-host.example:8123";
@@ -122,6 +128,14 @@ describe("GET /api/voice/config", () => {
       limits: { maxUtteranceSeconds: 60 },
       install: { state: "ready", progress: 1 },
     });
+  });
+
+  it("says when this machine lacks Python, so nothing offers an install that would fail", () => {
+    python.missing = true;
+    const local = stubLocal({ state: "not_installed", progress: 0 }, { available: false, reason: "not installed" });
+    const reply = voiceConfigResponse({ voice: { enabled: true } }, { local: local.local, home });
+    python.missing = false;
+    expect((reply.stt as { status: unknown }).status).toMatchObject({ available: false, needs: "python" });
   });
 
   it("reflects the settings the operator chose", () => {
