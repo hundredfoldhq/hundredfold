@@ -4,7 +4,8 @@ Several tools now run more than one AI agent for you, and they are built for dif
 the ones you are most likely to be choosing between, and say when the other tool is the better choice.
 
 - **[Paperclip](compare-paperclip.md)** runs AI agents as a company, with an org chart, tasks and budgets. It has more controls for a team
-  and its spending. Hundredfold is built around one person's day, and can move work to another account when one reaches its limit.
+  and its spending. Hundredfold is built around one person's day, and can move work to another account or agent tool when
+  one reaches its limit.
 
 ## What Hundredfold is for
 

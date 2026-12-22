@@ -8,8 +8,10 @@ Contributor notes. The pages are listed on [How Hundredfold compares](../compare
 - **Every statement about the other tool links to its own site, docs, repository or release notes.** Other people's reviews and
   comparison sites help you find things to check. They are not sources.
 - **Read the page you link to.** A search result or a summary is not enough, and neither is this repository's older research.
-- **Not finding a feature doesn't mean it is missing.** Write "we did not find". Search the tool's docs, README and release
-  notes for it first, under the other names it could have.
+- **Not finding a feature doesn't mean it is missing.** Write "we did not find". Search the tool's docs, README, release
+  notes and its code at that release first, under the other names it could have. If the code isn't public, say so in Sources.
+- **Go by the release, not only the docs.** Docs pages can lag. Read the release notes for the version you name, and the ones just before
+  it. Where the docs disagree with the release notes or the code, follow the release and link to that.
 - **Say how finished a feature is.** If the tool calls it experimental, alpha, off by default or paid, say so. Do the same for ours.
 - **Be plain about where the other tool is better.** If "When to choose" is hard to fill, you don't know the tool well enough yet.
 - **Leave out** put-downs, ratings, star counts, prices, quotes from users, and the tool's logo or screenshots. Link to its pricing
@@ -29,7 +31,7 @@ Keep them all, in this order, with these headings.
 | Who each one suits | One sentence each | Follows from the rest of the page |
 | What both do | Things both really do, with a link for each side | Both products' docs |
 | What the tool has that Hundredfold does not | Its real advantages, most important first, each with what Hundredfold does instead | Its docs. Check ours, and the code, before saying we don't have it |
-| What Hundredfold has that we did not find in the tool | Our real advantages, each with the nearest thing the tool documents | Our docs and the code, and a link to the nearest thing in theirs |
+| What Hundredfold has that we did not find in the tool | Our real advantages, each with the nearest thing the tool documents | Our docs and the code, a search of their docs and code, and a link to the nearest thing in theirs |
 | When to choose the tool | A list of situations, not features. At least three | Follows from the sections above |
 | Sources | The date, and the tool's site, docs, code and the release you checked | Every link opens |
 | Related | The index and two of our pages | |
@@ -67,15 +69,15 @@ To check a page again later, go through it link by link, then change the date an
 
 THE MAIN DIFFERENCE, in two or three sentences: who each is built for.
 
-*Checked on DAY MONTH YEAR against TOOL VERSION, from its docs and README. We did not run it.*
+*Checked on DAY MONTH YEAR against TOOL VERSION, from its docs, release notes and code. We did not run it.*
 
 ## At a glance
 
 | | Hundredfold | TOOL |
 |---|---|---|
 | **Licence** | MIT | |
-| **Runs on** | Your Mac or Linux machine, or Windows with WSL. Also [Docker](docker.md) | |
-| **Install** | [Built from source](install.md) until the first release is on npm. Your agent can do it | |
+| **Runs on** | Your Mac or Linux machine, or Windows with WSL. Also [Docker](docker.md), with Claude Code and Codex only | |
+| **Install** | [Built from source](install.md) until the first release is on npm | |
 | **Hosted version** | None | |
 | **Agent tools** | [Eight](engines.md): Claude Code, Codex, Grok, Antigravity, Pi, opencode, Muse Code and Hermes | |
 | **Usage reports to the maker** | None | |
@@ -129,12 +131,12 @@ Check each line against the page it names before you use it, and correct it here
 | Install | Built from source until the first release is on npm | One command | [Install](../install.md) |
 | Accounts | Several accounts for Claude and opencode | Several accounts for every engine | [Accounts](../accounts.md) |
 | Usage limits | A chat moves to the next account, model or agent tool in a list you set. There is no list until you set one | That it happens by itself from the start | [Fallback chains](../fallback-chains.md) |
-| Spending | A monthly cap for each agent, set in a file. Work with no known cost doesn't count | A hard limit, or a budget for the company | [Spending caps](../spending-caps.md) |
-| People | You can share a board. Only the operator and co-operators start the company's agents. A board member can have agents of their own if an owner allows it | That a team can run the agents together | [People](../people.md) |
+| Spending | Monthly limits for each agent (set in a file), for each board member's own agents, and for each person's calendar runs. An agent's work with no known cost doesn't count towards its cap | A hard limit, or a budget for the company or a project | [Spending caps](../spending-caps.md) |
+| People | You can share a board, where collaborators add Todos and comment. Only the operator and co-operators start the company's agents, and a co-operator has the operator's full authority. A board member can have agents of their own if an owner allows it | That a team can run the agents together | [People](../people.md) |
 | Review | Finished work goes to you, or to the agent that owns the Todo above it | That an agent's manager reviews it, or that steps are enforced | [What needs you](../needs-you.md) |
-| Calendar | Fits Todos into your week and syncs with Google Calendar. Off until you turn it on | Outlook, or one-click Google set-up | [Calendar](../calendar.md) |
+| Calendar | Fits Todos into your week and syncs with Google Calendar. Off until you turn it on, then an hourly job uses your AI account | Outlook, or one-click Google set-up | [Calendar](../calendar.md) |
 | Custom apps | One folder, no build step, full authority, in the browser only | Sandboxed | [Custom apps](../apps.md) |
-| Voice | Hands-free in any chat, for the operator. Can use free speech models on your own machine, after some set-up | That it works out of the box | [Voice mode](../voice.md) |
+| Voice | Hands-free in any chat. Off by default, and for the operator only. Can use free speech models on your own machine, after some set-up | That it works out of the box | [Voice mode](../voice.md) |
 | Chat apps | Slack, Discord, Telegram and WhatsApp, connecting outwards | Email, iMessage or Teams | [Connectors](../connectors.md) |
 | Other machines | Over SSH, for Claude Code, Pi, opencode and Muse Code | Every engine, or a sandbox | [Remote execution](../remote-execution.md) |
 | Phone and desktop | The web app works on a phone. The apps are built from source | An app to download | [Desktop and phone apps](../desktop-and-mobile.md) |
