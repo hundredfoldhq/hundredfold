@@ -183,6 +183,40 @@ describe('an app\'s settings form', () => {
   })
 })
 
+describe('settings written as environment references', () => {
+  const references = { printerUrl: '${PRINTER_URL}', batch: '${BATCH}', quiet: '${QUIET}' }
+
+  async function openForm() {
+    api.settings.mockResolvedValue({ ...SETTINGS, values: references })
+    api.saveSettings.mockResolvedValue({ ...SETTINGS, values: references })
+    mount()
+    fireEvent.click(await screen.findByRole('button', { name: 'Show the settings of Meal prep' }))
+    return screen.findByTestId('app-settings-meal-prep')
+  }
+
+  const save = async (form: HTMLElement) => {
+    fireEvent.click(within(form).getByRole('button', { name: 'Save settings' }))
+    await waitFor(() => expect(api.saveSettings).toHaveBeenCalled())
+    return api.saveSettings.mock.calls[0]![1]
+  }
+
+  it('shows each one, and a save sends them back as they were', async () => {
+    const form = await openForm()
+    expect(within(form).getByLabelText(/Label printer address/)).toHaveProperty('value', '${PRINTER_URL}')
+    expect(within(form).getByLabelText(/Batch size/)).toHaveProperty('value', '${BATCH}')
+    expect(within(form).getByText('Set from ${QUIET}. Using the switch replaces that.')).toBeTruthy()
+    expect(await save(form)).toEqual(references)
+  })
+
+  it('replaces one that is changed, and sends text that is no number for the gateway to refuse', async () => {
+    const form = await openForm()
+    fireEvent.click(within(form).getByRole('switch', { name: 'Quiet hours' }))
+    expect(within(form).queryByText(/Set from/)).toBeNull()
+    fireEvent.change(within(form).getByLabelText(/Batch size/), { target: { value: 'many' } })
+    expect(await save(form)).toEqual({ printerUrl: '${PRINTER_URL}', batch: 'many', quiet: true })
+  })
+})
+
 describe('the form\'s draft and its body', () => {
   it('starts from the stored value, else the default, and leaves every secret empty', () => {
     const draft = draftOf({ schema: SETTINGS.schema, values: { quiet: true } })

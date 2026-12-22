@@ -19,11 +19,31 @@ function isSecret(schema: SettingsSchema, key: string): boolean {
   return Object.hasOwn(schema, key) && schema[key]!.type === "secret";
 }
 
+function booleanFrom(text: string): boolean | undefined {
+  const word = text.trim().toLowerCase();
+  return word === "true" || word === "false" ? word === "true" : undefined;
+}
+
+const FROM_TEXT: Record<string, (text: string) => unknown> = {
+  number: (text) => (text.trim() === "" ? undefined : Number(text)),
+  boolean: booleanFrom,
+};
+
+/** A variable's text as its setting's type. A variable that is unset, or not a value the setting takes, leaves the setting out. */
+function fromVariable(spec: Record<string, Literal> | undefined, reference: string): unknown {
+  const text = resolveEnvVar(reference);
+  if (text === undefined || !spec) return text;
+  const convert = typeof spec.type === "string" && Object.hasOwn(FROM_TEXT, spec.type) ? FROM_TEXT[spec.type] : undefined;
+  const value = convert ? convert(text) : text;
+  return checkValue(spec, value) === null ? value : undefined;
+}
+
 /** What the app's code is given: declared defaults under the stored values, environment references expanded. */
 export function resolveSettings(schema: SettingsSchema | null, stored: Values): Values {
   const declared = schema ?? {};
   const resolved = Object.entries({ ...declaredDefaults(declared), ...stored }).map(([key, value]) => {
-    return [key, variableOf(value) ? resolveEnvVar(value as string) : value] as const;
+    const spec = Object.hasOwn(declared, key) ? declared[key] : undefined;
+    return [key, variableOf(value) ? fromVariable(spec, value as string) : value] as const;
   });
   return Object.fromEntries(resolved.filter(([, value]) => value !== undefined));
 }
@@ -65,12 +85,16 @@ const CHECKS: Record<string, (spec: Record<string, Literal>, value: unknown) => 
   boolean: (_spec, value) => (typeof value === "boolean" ? null : "must be true or false"),
 };
 
-function problemWith(schema: SettingsSchema, key: string, value: unknown): string | null {
-  if (!Object.hasOwn(schema, key)) return "is not a setting of this app";
-  const type = schema[key]!.type;
+function checkValue(spec: Record<string, Literal>, value: unknown): string | null {
+  const { type } = spec;
   const check = typeof type === "string" && Object.hasOwn(CHECKS, type) ? CHECKS[type] : undefined;
   if (!check) return `has a type this version does not know: ${String(type)}`;
-  return value === null ? null : check(schema[key]!, value);
+  // A reference is checked when it is read: the variable can change without a save.
+  return value === null || variableOf(value) ? null : check(spec, value);
+}
+
+function problemWith(schema: SettingsSchema, key: string, value: unknown): string | null {
+  return Object.hasOwn(schema, key) ? checkValue(schema[key]!, value) : "is not a setting of this app";
 }
 
 export type SettingsSave = { ok: true; stored: Values } | { ok: false; key: string; error: string };

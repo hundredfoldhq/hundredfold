@@ -1,7 +1,7 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
-import { appsDir, events, home, install, savedConfig, startGateway, TOKEN, writeConfig, type Reply } from "./apps-api-harness.js";
+import { appsDir, configPath, events, home, install, savedConfig, startGateway, TOKEN, writeConfig, type Reply } from "./apps-api-harness.js";
 
 /** The app routes of contract §9 and who may use each (research R10), through the gateway's own request handler. */
 
@@ -37,6 +37,7 @@ export const server = {
   async boom() { throw new Error("shelf is empty") },
   async keep(_input: {}, ctx) { await ctx.storage.set("k", 1); return ctx.app.dataDir },
   sweep: internal(async () => 1),
+  async chosen(_input: {}, ctx) { const { printerPin, ...rest } = ctx.settings; return rest },
 }
 export default function Page() { return <button onClick={() => server.whoami({})}>who</button> }
 `;
@@ -93,7 +94,7 @@ describe("the list and one app", () => {
         hasPage: true,
         hasPanel: false,
         commands: [{ id: "list", title: "List" }],
-        functions: [{ name: "whoami", help: "Who is asking.", input: "{}" }, { name: "echo", input: "{ title: string }" }, { name: "boom" }, { name: "keep", input: "{}" }],
+        functions: [{ name: "whoami", help: "Who is asking.", input: "{}" }, { name: "echo", input: "{ title: string }" }, { name: "boom" }, { name: "keep", input: "{}" }, { name: "chosen", input: "{}" }],
         webhooks: [],
         background: null,
         hasSettings: true,
@@ -259,6 +260,38 @@ describe("settings", () => {
     expect(saved.body.values.printerPin).toEqual({ set: true, envRef: "PANTRY_PIN" });
     expect((await post("/api/apps/pantry/call/whoami")).body.result.pin).toBe("8802");
     delete process.env.PANTRY_PIN;
+  });
+
+  describe("written as environment references", () => {
+    const references = { copies: "${PANTRY_COPIES}", printerUrl: "${PANTRY_URL}", loud: "${PANTRY_LOUD}" };
+    const chosen = async () => (await post("/api/apps/pantry/call/chosen")).body.result;
+    afterEach(() => vi.unstubAllEnvs());
+
+    it("saves them for every type, shows them as written, and hands the code values of the declared type", async () => {
+      vi.stubEnv("PANTRY_COPIES", "4");
+      vi.stubEnv("PANTRY_URL", "http://printer.test/");
+      vi.stubEnv("PANTRY_LOUD", "false");
+      const saved = await put("/api/apps/pantry/settings", { values: references });
+      expect([saved.status, saved.body.values]).toEqual([200, { printerPin: { set: true }, ...references }]);
+      expect(savedConfig().apps.settings).toEqual({ pantry: { printerPin: "4417", ...references } });
+      expect(await chosen()).toEqual({ copies: 4, printerUrl: "http://printer.test/", loud: false });
+    });
+
+    it("leaves out a variable that is unset or does not fit its setting", async () => {
+      vi.stubEnv("PANTRY_COPIES", "12");
+      vi.stubEnv("PANTRY_LOUD", "constructor");
+      expect((await put("/api/apps/pantry/settings", { values: references })).status).toBe(200);
+      expect(await chosen()).toEqual({});
+    });
+  });
+
+  it.each([
+    ["a switch", () => enable("pantry", false)],
+    ["a settings save", () => put("/api/apps/pantry/settings", { values: { copies: 3 } })],
+  ])("leaves an unquoted date elsewhere in the file as its text after %s", async (_, save) => {
+    fs.appendFileSync(configPath, "notes:\n  api-version: 2023-06-01\n");
+    expect((await save()).status).toBeLessThan(300);
+    expect(fs.readFileSync(configPath, "utf-8")).toMatch(/api-version: '2023-06-01'\n/);
   });
 
   it.each([

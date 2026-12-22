@@ -1,7 +1,7 @@
 import fs from "node:fs";
-import yaml from "js-yaml";
 import { decidedAppLists } from "../apps/config.js";
 import { saveConfigAtomic } from "../shared/config.js";
+import { parseConfigYaml } from "../shared/config-yaml.js";
 import { CONFIG_PATH } from "../shared/paths.js";
 import type { HundredfoldConfig } from "../shared/types.js";
 
@@ -11,7 +11,7 @@ import type { HundredfoldConfig } from "../shared/types.js";
 function readConfigFile(): Record<string, unknown> | null {
   let loaded: unknown;
   try {
-    loaded = yaml.load(fs.readFileSync(CONFIG_PATH, "utf-8"));
+    loaded = parseConfigYaml(fs.readFileSync(CONFIG_PATH, "utf-8"));
   } catch {
     return null;
   }
