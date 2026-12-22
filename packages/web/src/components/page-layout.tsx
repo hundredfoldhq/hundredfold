@@ -7,6 +7,7 @@ import { useCoarsePointer } from "./edge-back/use-coarse-pointer"
 import { cn } from "@/lib/utils"
 import { useOnboarding } from "@/hooks/use-onboarding"
 import { runAfterLoad, useLoadDeferredMount } from "@/hooks/use-idle-mount"
+import { onOpenLiveStream } from "@/lib/live-stream-event"
 import { SearchOverlayProvider, useSearchOverlay, type SearchOverlayRequest } from "./search-overlay-context"
 import { CommandDispatcher } from "./command-dispatcher"
 import { AppCommands } from "./app-commands"
@@ -93,10 +94,14 @@ function DeferredLiveStreamWidget() {
   // Non-critical shell widget — mount after load so its chunk never lands in
   // the measured first-paint / pre-interaction waterfall.
   const mounted = useLoadDeferredMount()
-  if (!mounted) return null
+  // Asked for before that, or while the chunk is on its way, there is no panel to hear it: the shell hears it, mounts
+  // the panel at once and has it start open. A mounted panel hears for itself.
+  const [asked, setAsked] = useState(false)
+  useEffect(() => onOpenLiveStream(() => setAsked(true)), [])
+  if (!mounted && !asked) return null
   return (
     <Suspense fallback={null}>
-      <LiveStreamWidget />
+      <LiveStreamWidget initialOpen={asked} />
     </Suspense>
   )
 }

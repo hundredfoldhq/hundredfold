@@ -4,11 +4,11 @@ import { followLogs, type LogStreamState } from "@/lib/follow-logs"
 import { useFollowScroll } from "@/components/use-follow-scroll"
 import { parseLogLine } from "@/components/activity/log-browser"
 import type { ParsedLogEntry } from "@/components/activity/log-browser"
+import { onOpenLiveStream } from "@/lib/live-stream-event"
 import { copyText } from "@/platform"
 
 /* ── Constants ────────────────────────────────────────────────── */
 
-const WIDGET_EVENT = "open-live-stream"
 /** How many lines the panel holds; older ones drop off the top. */
 const MAX_ENTRIES = 1000
 
@@ -149,8 +149,9 @@ function useLogStream(open: boolean) {
 
 /* ── Component ────────────────────────────────────────────────── */
 
-export function LiveStreamWidget() {
-  const [state, setState] = useState<WidgetState>("hidden")
+/** `initialOpen`: it was asked for before it was here to hear it (page-layout.tsx). */
+export function LiveStreamWidget({ initialOpen = false }: { initialOpen?: boolean }) {
+  const [state, setState] = useState<WidgetState>(initialOpen ? "expanded" : "hidden")
   const [copied, setCopied] = useState(false)
   const { entries, stream, error } = useLogStream(state !== "hidden")
   const scroll = useFollowScroll(entries, state === "expanded")
@@ -171,13 +172,7 @@ export function LiveStreamWidget() {
 
   /* ── DOM event listener ───────────────────────────────────── */
 
-  useEffect(() => {
-    function onOpen() {
-      setState("expanded")
-    }
-    window.addEventListener(WIDGET_EVENT, onOpen)
-    return () => window.removeEventListener(WIDGET_EVENT, onOpen)
-  }, [])
+  useEffect(() => onOpenLiveStream(() => setState("expanded")), [])
 
   /* ── Hidden ───────────────────────────────────────────────── */
 
