@@ -646,7 +646,8 @@ personal-department.md, sections 1 and 3, through the API and the tools.
 - **FR-031**: Work blocks in the past are never moved, except that a block the placer or a
   scheduler run placed that ended with none of it marked done gives way once its work is planned
   elsewhere: placed again, it is let go in the same change (one move, not an add beside it), and
-  where blocks that have not ended already hold all the work left, the next placement lets it go.
+  where blocks that have not ended already hold all the work left, the next placement lets it go,
+  unless progress was recorded on the Todo itself, as the block may be where that work was done.
   So a Todo does not keep a block for every time its work slid by. With no room to place the work
   again it stays, as does one somebody put back, by an undo, when it was already over. A past
   block not marked done does not count as progress (story 5).

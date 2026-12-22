@@ -141,7 +141,9 @@ function replacementFor(day: Day, trial: PlacerResult, taken: readonly PlacerBlo
   const todoId = taken[0]!.todoId;
   const moves = trial.moves.filter((move) => move.todoId === todoId);
   const dropped = trial.removes.filter((remove) => remove.todoId === todoId);
-  const ended = new Set(day.snapshot.blocks.filter((block) => toMin(block.end) <= toMin(day.now)).map((block) => block.id));
+  // The minute the placer counts as now: a block in its last minute is over to it.
+  const now = Math.ceil(Date.parse(day.now) / MINUTE_MS);
+  const ended = new Set(day.snapshot.blocks.filter((block) => toMin(block.end) <= now).map((block) => block.id));
   const from = [...taken.map((block) => block.id), ...[...moves, ...dropped].map((change) => change.blockId).filter((id) => !ended.has(id))];
   const to = [...trial.adds.filter((add) => add.todoId === todoId), ...moves]
     .map(({ start, end }) => ({ start, end })).sort((a, b) => a.start.localeCompare(b.start));

@@ -168,7 +168,9 @@ function heldOnOwnName(db: DatabaseType, ownName: string): WorkBlock[] {
   return listBlocks(db, ownName).filter((block) => ours.has(block.todoId) && handPlaced(block)).map((block) => ({ ...block, pinned: true }));
 }
 
-const TIMED_AT_SQL = `SELECT at FROM calendar_changes WHERE entity = 'block' AND entity_id = ? AND ${SETS_TIME} ORDER BY rowid DESC LIMIT 1`;
+/** Not by a sync: it logs the time Google lost as a change to the time the block has already, whenever it runs. */
+const TIMED_AT_SQL = `SELECT at FROM calendar_changes
+  WHERE entity = 'block' AND entity_id = ? AND source <> 'sync' AND ${SETS_TIME} ORDER BY rowid DESC LIMIT 1`;
 
 /**
  * Marks the blocks an undo put back when they were already over. Nothing is placed in the past, so one whose time was last set after

@@ -468,13 +468,21 @@ function releaseLapsed(state: State, job: Job): void {
     .forEach((block) => drop(state, block, LAPSED))
 }
 
+/**
+ * Whether a Todo whose blocks ahead hold all the work left has that work in place of what a lapsed block was for. With no work left
+ * nothing took the block's place. With more progress than its blocks were marked with, some was recorded on the Todo itself, and the
+ * lapsed block may be where it was done.
+ */
+function plannedElsewhere(job: Job, own: readonly PlanBlock[]): boolean {
+  return job.need > 0 && job.todo.progressMin <= own.reduce((sum, block) => sum + block.doneMin, 0)
+}
+
 function fillJob(state: State, job: Job, work: Workload, left: Map<string, number>): void {
   if (!job.schedulable && !job.sprintWait) return
   const own = ownBlocks(state, job)
   const need = ceilGrid(Math.max(0, job.need - plannedMin(state.calendar, own)))
   if (need === 0) {
-    // All the work left is planned already. With no work left, a lapsed block has had nothing take its place.
-    if (job.schedulable && job.need > 0) releaseLapsed(state, job)
+    if (job.schedulable && plannedElsewhere(job, own)) releaseLapsed(state, job)
     return
   }
   // Told as work with no time, so its Todo can say why; nothing is placed.

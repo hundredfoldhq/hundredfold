@@ -129,4 +129,25 @@ describe("a block a scheduler run placed that ended without being worked", () =>
     const worked = snapshot({ todos: [{ ...short, progressMin: 20 }], blocks: [lapsed("b1", 4, "12:00", "12:20")] })
     expect(timesOf(run(worked, "repair", at(4, "16:00")).plan, "short")).toEqual(["4 12:00-12:20"])
   })
+
+  it.each(["placer", "run"] as const)("stays where progress was recorded on the Todo and not on a block of the %s: it may have been worked", (source) => {
+    const live = block("live", "long", at(5, "09:00"), at(5, "10:00"))
+    const worked = block("worked", "long", at(4, "09:00"), at(4, "10:00"), { source })
+    const long = todo("long", { estimateMin: 120, progressMin: 60, dailyCapMin: 60, scheduleId: "any" })
+    const { result } = run(snapshot({ todos: [long], blocks: [worked, live] }), "repair", at(4, "10:02"))
+    expect([result.adds, result.moves, result.removes]).toEqual([[], [], []])
+  })
+
+  it("goes where the progress is what its blocks were marked with", () => {
+    const blocks = [lapsed("old", 4, "09:00", "09:20"), lapsed("part", 4, "11:00", "11:20", { doneMin: 5 }), block("live", "short", at(5, "14:00"), at(5, "14:15"))]
+    const { result } = run(snapshot({ todos: [{ ...short, progressMin: 5 }], blocks }), "repair", at(5, "12:00"))
+    expect(result.removes.map((gone) => gone.blockId)).toEqual(["old"])
+  })
+
+  it("stays while its Todo waits for a sprint, when nothing of it is planned again", () => {
+    const pin = block("pin", "short", at(5, "14:00"), at(5, "14:20"), { source: "person", pinned: true })
+    const waiting = { ...short, sprintWait: "carried" as const }
+    const { result } = run(snapshot({ todos: [waiting], blocks: [lapsed("old", 4, "09:00", "09:20"), pin] }), "repair", at(5, "12:00"))
+    expect(result.removes).toEqual([])
+  })
 })

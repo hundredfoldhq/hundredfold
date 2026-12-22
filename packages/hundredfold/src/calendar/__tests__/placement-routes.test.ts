@@ -441,15 +441,17 @@ describe("lightening a day", () => {
     expect(spans(await blocksOf(todo))).toEqual(["05 09:00-11:15"]);
   });
 
-  it("moves work whose earlier block has lapsed since the calendar was last placed", async () => {
+  it.each(["07:19:30", "08:00:00"])("moves work whose earlier block, over at 07:20, has not been cleared yet at %s", async (clock) => {
     const todo = await planned("slid", { estimateMin: 480 });
     await settle();
     expect(spans(await blocksOf(todo))).toEqual(["04 09:00-17:00"]);
     storeRunBlock("wbk_lapsed", todo, at(MONDAY, "07:00"), at(MONDAY, "07:20"));
+    vi.setSystemTime(new Date(`${MONDAY}T${clock}.000Z`));
 
     const reply = await expectStatus(call("POST", `/api/calendar/day-load/${MONDAY}/defer`, {}), 200);
     expect(reply.moved.map((move: { todoId: string }) => move.todoId)).toEqual([todo]);
-    await settle();
+    vi.setSystemTime(new Date(at(MONDAY, "08:05")));
+    repair.run("@operator");
     expect(spans(stored())).toEqual(["05 09:00-17:00"]);
   });
 
