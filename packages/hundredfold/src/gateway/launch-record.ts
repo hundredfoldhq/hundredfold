@@ -10,7 +10,8 @@ import { logger } from "../shared/logger.js";
  * app) can launch it again: which Node ran it, which CLI entry point, and the PATH it was given.
  *
  * Kept beside the instances registry, one file per home, so a reader finds homes it could not guess (a
- * custom HUNDREDFOLD_HOME). The desktop shell reads it (packages/shell/src-tauri/src/local_gateway).
+ * custom HUNDREDFOLD_HOME), and again in the home, which is all a gateway in a container shares with its
+ * host. The desktop shell reads both (packages/shell/src-tauri/src/local_gateway).
  */
 export interface LaunchRecord {
   version: 1;
@@ -58,12 +59,16 @@ export function recordLaunch(
       container: env.HUNDREDFOLD_CONTAINER === "1",
       recordedAt: new Date().toISOString(),
     };
-    const file = launchRecordPath(home, registryPath);
-    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-    const tmp = `${file}.tmp-${process.pid}`;
-    fs.writeFileSync(tmp, JSON.stringify(record, null, 2) + "\n", { mode: 0o600 });
-    fs.renameSync(tmp, file);
+    write(path.join(home, "launch.json"), record);
+    write(launchRecordPath(home, registryPath), record);
   } catch (err) {
     logger.warn(`Could not record how this gateway was launched: ${err instanceof Error ? err.message : err}`);
   }
+}
+
+function write(file: string, record: LaunchRecord): void {
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  const tmp = `${file}.tmp-${process.pid}`;
+  fs.writeFileSync(tmp, JSON.stringify(record, null, 2) + "\n", { mode: 0o600 });
+  fs.renameSync(tmp, file);
 }

@@ -8,8 +8,11 @@
 use std::{
     collections::BTreeMap,
     fs,
+    io::Read,
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    thread::sleep,
+    time::{Duration, Instant},
 };
 
 use serde::Deserialize;
@@ -19,6 +22,9 @@ const PACKAGE: &str = "hundredfold";
 const DEFAULT_PORT: u16 = 7777;
 /// The oldest Node the gateway runs on (its package.json `engines`).
 const MIN_NODE_MAJOR: u32 = 22;
+const VERSION_WAIT: Duration = Duration::from_secs(5);
+/// The Node the Homebrew formula depends on, and so builds its native modules for (Formula/hundredfold.rb).
+const FORMULA_NODE: &str = "node@22";
 
 /// The parts of this computer the search reads, so a test can stand in its own.
 #[derive(Clone, Debug)]
@@ -98,7 +104,7 @@ pub struct Install {
     pub path: Option<String>,
 }
 
-fn same_dir(a: &Path, b: &Path) -> bool {
+pub fn same_dir(a: &Path, b: &Path) -> bool {
     let real = |path: &Path| fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     real(a) == real(b)
 }
@@ -206,19 +212,28 @@ fn paired_home(host: &Host, records: &[LaunchRecord], device_id: &str, port: u16
     paired.retain(serves);
     // The home launched most recently, when two installs hold the same pairing (a copied home).
     paired.sort_by_cached_key(|home| {
-        std::cmp::Reverse(record_for(records, home).map(|record| record.recorded_at.clone()))
+        std::cmp::Reverse(record_for(records, home).map(|record| record.recorded_at))
     });
     Ok(paired.remove(0))
 }
 
-fn record_for<'a>(records: &'a [LaunchRecord], home: &Path) -> Option<&'a LaunchRecord> {
-    records.iter().filter(|record| same_dir(&record.home, home)).max_by(|a, b| a.recorded_at.cmp(&b.recorded_at))
+/// The latest launch of `home`: by the records beside the registry, or the one in the home itself, which is
+/// all a gateway in a container leaves where this computer can read it. (Its `home` is the container's path.)
+fn record_for(records: &[LaunchRecord], home: &Path) -> Option<LaunchRecord> {
+    let own = fs::read_to_string(home.join("launch.json")).ok().and_then(|text| serde_json::from_str(&text).ok());
+    records
+        .iter()
+        .filter(|record| same_dir(&record.home, home))
+        .cloned()
+        .chain(own)
+        .max_by(|a, b| a.recorded_at.cmp(&b.recorded_at))
 }
 
 pub fn find(host: &Host, device_id: &str, port: u16) -> Result<Install, String> {
     let records = launch_records(host);
     let home = paired_home(host, &records, device_id, port)?;
     let record = record_for(&records, &home);
+    let record = record.as_ref();
     if record.is_some_and(|record| record.container) {
         return Err("This gateway runs in a container. Start the container (docker compose up -d).".to_owned());
     }
@@ -248,10 +263,22 @@ fn node_version(node: &Path) -> Option<Version> {
         return None;
     }
     let mut command = Command::new(node);
-    command.arg("--version").stdin(Stdio::null()).stderr(Stdio::null());
+    command.arg("--version").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
     crate::local_gateway::run::hide_console(&mut command);
-    let output = command.output().ok()?;
-    parse_version(&String::from_utf8_lossy(&output.stdout)).filter(|version| version.0 >= MIN_NODE_MAJOR)
+    let mut child = command.spawn().ok()?;
+    let deadline = Instant::now() + VERSION_WAIT;
+    while child.try_wait().ok()?.is_none() {
+        // A shim that hangs (waiting to download a version, say) must not hold the app.
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return None;
+        }
+        sleep(Duration::from_millis(20));
+    }
+    let mut said = String::new();
+    child.stdout.take()?.read_to_string(&mut said).ok()?;
+    parse_version(&said).filter(|version| version.0 >= MIN_NODE_MAJOR)
 }
 
 /// The entry point and version of the Hundredfold package in `package`, if it is one.
@@ -313,6 +340,12 @@ fn node_prefixes(host: &Host) -> Vec<PathBuf> {
     }
     prefixes.extend(host.var("N_PREFIX").map(PathBuf::from));
     prefixes.extend(host.system_prefixes.iter().cloned());
+    // Homebrew's versioned Nodes are keg-only: nothing links them into `bin`.
+    for brew in &host.system_prefixes {
+        prefixes.extend(children(&brew.join("opt")).into_iter().filter(|keg| {
+            keg.file_name().and_then(|name| name.to_str()).is_some_and(|name| name == "node" || name.starts_with("node@"))
+        }));
+    }
     // Whatever PATH the app did get: useful when it was started from a shell.
     for dir in std::env::split_paths(host.var("PATH").unwrap_or_default()) {
         let prefix = if cfg!(windows) { Some(dir.as_path()) } else { dir.parent() };
@@ -376,47 +409,63 @@ fn volta_node(host: &Host) -> Option<PathBuf> {
     Some(node_in(&volta_home(host).join("tools/image/node").join(version)))
 }
 
-/// Finds a Node and entry point. A package beside a Node runs on that Node, the one it was installed under;
-/// the newest Hundredfold wins, then the newest Node.
+/// The Node to run a package kept apart from any: the major it was last run on, else what its package
+/// manager pinned it to, else the newest.
+fn node_for(host: &Host, entry: &Path, nodes: &[(Version, PathBuf)], major: Option<u32>) -> Option<(Version, PathBuf)> {
+    let same_major = nodes.iter().rev().find(|(version, _)| Some(version.0) == major);
+    let volta = volta_node(host).filter(|_| entry.starts_with(volta_home(host)));
+    let formula = host
+        .system_prefixes
+        .iter()
+        .find(|brew| entry.starts_with(brew.join("opt").join(PACKAGE)))
+        .map(|brew| node_in(&brew.join("opt").join(FORMULA_NODE)));
+    let pinned = volta.or(formula).and_then(|pinned| nodes.iter().find(|(_, node)| *node == pinned));
+    same_major.or(pinned).or(nodes.last()).cloned()
+}
+
+/// Finds a Node and entry point. The newest Hundredfold wins, wherever it is; one installed beside a Node
+/// runs on that Node, the one it was installed under.
 fn discover(host: &Host, record: Option<&LaunchRecord>) -> Result<(PathBuf, PathBuf), String> {
     let prefixes = node_prefixes(host);
-    let mut nodes: Vec<(Version, PathBuf)> = prefixes
-        .iter()
-        .map(|prefix| node_in(prefix))
-        .filter_map(|node| node_version(&node).map(|version| (version, node)))
-        .collect();
+    let mut found: Vec<(PathBuf, Version)> = Vec::new();
+    for prefix in &prefixes {
+        let node = node_in(prefix);
+        if found.iter().any(|(known, _)| *known == node) {
+            continue;
+        }
+        if let Some(version) = node_version(&node) {
+            found.push((node, version));
+        }
+    }
+    let mut nodes: Vec<(Version, PathBuf)> = found.into_iter().map(|(node, version)| (version, node)).collect();
     nodes.sort();
-    nodes.dedup();
+    let major = record.and_then(|record| parse_version(&record.node_version)).map(|version| version.0);
 
     // The recorded entry point is still there but its Node is gone (an upgraded version manager).
     if let Some(record) = record.filter(|record| record.entry.is_file()) {
-        let major = parse_version(&record.node_version).map(|version| version.0);
-        let same_major = nodes.iter().rev().find(|(version, _)| Some(version.0) == major);
-        if let Some((_, node)) = same_major.or(nodes.last()) {
-            return Ok((node.clone(), record.entry.clone()));
+        if let Some((_, node)) = node_for(host, &record.entry, &nodes, major) {
+            return Ok((node, record.entry.clone()));
         }
     }
 
-    let paired = prefixes.iter().filter_map(|prefix| {
+    let beside = prefixes.iter().filter_map(|prefix| {
         let (entry, package) = package_at(&package_in(prefix))?;
-        let node = node_in(prefix);
-        Some(((package, node_version(&node)?), node, entry))
+        let (version, node) = nodes.iter().find(|(_, node)| *node == node_in(prefix))?;
+        Some(((package, true, *version), node.clone(), entry))
     });
-    if let Some((_, node, entry)) = paired.max_by(|a, b| a.0.cmp(&b.0)) {
+    let detached: Vec<(PathBuf, Version)> = detached_packages(host).iter().filter_map(|package| package_at(package)).collect();
+    let apart = detached.iter().filter_map(|(entry, package)| {
+        let (version, node) = node_for(host, entry, &nodes, major)?;
+        Some(((*package, false, version), node, entry.clone()))
+    });
+    if let Some((_, node, entry)) = beside.chain(apart).max_by(|a, b| a.0.cmp(&b.0)) {
         return Ok((node, entry));
     }
-
-    let detached = detached_packages(host);
-    let newest = detached.iter().filter_map(|package| package_at(package)).max_by(|a, b| a.1.cmp(&b.1));
-    let Some((entry, _)) = newest else {
-        return Err("Could not find Hundredfold installed on this computer. Start the gateway once from a terminal \
-                    (hundredfold start --daemon) so the app can learn where it is."
-            .to_owned());
-    };
-    let pinned = volta_node(host).filter(|node| entry.starts_with(volta_home(host)) && node.is_file());
-    let node = pinned.or_else(|| nodes.pop().map(|(_, node)| node));
-    let Some(node) = node else {
-        return Err(format!("Could not find Node.js {MIN_NODE_MAJOR} or newer to run Hundredfold."));
-    };
-    Ok((node, entry))
+    Err(if detached.is_empty() && !prefixes.iter().any(|prefix| package_at(&package_in(prefix)).is_some()) {
+        "Could not find Hundredfold installed on this computer. Start the gateway once from a terminal \
+         (hundredfold start --daemon) so the app can learn where it is."
+            .to_owned()
+    } else {
+        format!("Could not find Node.js {MIN_NODE_MAJOR} or newer to run Hundredfold.")
+    })
 }

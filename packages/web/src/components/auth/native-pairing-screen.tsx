@@ -243,13 +243,14 @@ function PairForm({ titled, busy, error, onSubmit, ...fields }: FieldsProps & {
   )
 }
 
-function ConnectingScreen({ name, starting = false }: { name: string; starting?: boolean }) {
+function ConnectingScreen({ name, starting = false, children }: { name: string; starting?: boolean; children?: ReactNode }) {
   return (
     <main className="flex min-h-dvh flex-col items-center justify-center gap-[var(--space-3)] bg-background p-[var(--space-6)] text-[var(--text-tertiary)]">
       <LoaderCircle size={20} className="animate-spin" aria-hidden />
       <p role="status" className="text-center text-[length:var(--text-footnote)]">
         {starting ? `Starting ${name} on this computer...` : `Connecting to ${name}...`}
       </p>
+      {children}
     </main>
   )
 }
@@ -290,6 +291,21 @@ function useGatewayScreen() {
 export function NativeSwitchingScreen() {
   const { active } = useGatewayScreen()
   return <ConnectingScreen name={active?.name ?? "the gateway"} />
+}
+
+/** The wait for the active gateway. A start can take a while, so the other paired gateways stay within reach. */
+function CheckingScreen({ name, starting, others, busy, onUse, onRemove }: {
+  name: string; starting: boolean; others: NativeGatewayProfile[]; busy?: string; onUse: (id: string) => void; onRemove: (id: string) => void
+}) {
+  return (
+    <ConnectingScreen name={name} starting={starting}>
+      {starting && others.length > 0 && (
+        <div className="mt-[var(--space-5)] w-full max-w-[420px] text-[var(--text-primary)]">
+          <PairedGateways profiles={others} busy={busy} onUse={onUse} onRemove={onRemove} />
+        </div>
+      )}
+    </ConnectingScreen>
+  )
 }
 
 /** Busy key plus error, shared by every action this screen can start. */
@@ -333,7 +349,14 @@ export function NativePairingScreen({ onPaired }: { onPaired?: (origin: string) 
     })
   }
 
-  if (checking) return <ConnectingScreen name={active?.name ?? "the gateway"} starting={starting} />
+  if (checking) {
+    return (
+      <CheckingScreen
+        name={active?.name ?? "the gateway"} starting={starting} others={profiles.filter((profile) => profile.id !== activeId)}
+        busy={busy} onUse={(id) => void run(id, () => manager!.select(id))} onRemove={(id) => void run(`remove:${id}`, () => manager!.remove(id))}
+      />
+    )
+  }
 
   return (
     <main className="h-dvh overflow-y-auto bg-background text-[var(--text-primary)] flex items-start justify-center px-[var(--space-4)] py-[max(var(--safe-top),var(--space-8))]">

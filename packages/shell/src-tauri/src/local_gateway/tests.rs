@@ -181,7 +181,7 @@ fn a_config_that_does_not_parse_is_left_for_start_to_report() {
     let port = free_port();
     gateway_home(&home, port, DEVICE);
     write(&home.join("config.yaml"), "gateway: [unclosed\n");
-    nvm_install(&computer.host.home, "24.1.0", "1.0.0", "echo 'Error: config.yaml line 1'; seq 1 30; exit 1");
+    nvm_install(&computer.host.home, "24.1.0", "1.0.0", "echo 'Error: config.yaml line 1'; seq 1 9000; exit 1");
     let outcome = start(&computer.host, &origin(port), DEVICE, &quick());
     let Outcome::Failed { reason } = outcome else { panic!("{outcome:?}") };
     assert!(reason.contains("Error: config.yaml line 1"), "the first line survives a long report: {reason}");
@@ -351,22 +351,208 @@ fn a_daemon_that_never_listens_times_out() {
     assert!(reason.contains("did not answer on port"), "{reason}");
 }
 
+/// A process that looks like `script` of `home`'s gateway to anyone reading the process list.
+struct FakeProcess(std::process::Child);
+
+impl Drop for FakeProcess {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn process(computer: &Computer, script: &str, args: &[&str], home: &Path) -> FakeProcess {
+    let file = computer.root.join("run").join(script);
+    write(&file, "while :; do /bin/sleep 0.2; done\n");
+    let child = std::process::Command::new("/bin/sh")
+        .arg(file)
+        .args(args)
+        .env_clear()
+        .env("HUNDREDFOLD_HOME", home)
+        .spawn()
+        .unwrap();
+    thread::sleep(Duration::from_millis(100));
+    FakeProcess(child)
+}
+
+/// A home with a pairing and a working install, on a port nothing listens on.
+fn stopped(computer: &Computer) -> (PathBuf, u16) {
+    let home = computer.host.home.join(".hundredfold");
+    let port = free_port();
+    gateway_home(&home, port, DEVICE);
+    nvm_install(&computer.host.home, "24.1.0", "1.0.0", SAYS_WHAT_IT_GOT);
+    (home, port)
+}
+
 #[test]
 fn a_gateway_already_starting_is_waited_for_not_restarted() {
     let computer = computer("booting");
-    let port = free_port();
-    let home = computer.host.home.join(".hundredfold");
-    gateway_home(&home, port, DEVICE);
-    nvm_install(&computer.host.home, "24.1.0", "1.0.0", SAYS_WHAT_IT_GOT);
-    write(&home.join("gateway.pid"), &std::process::id().to_string());
-    let daemon = thread::spawn(move || {
+    let (home, port) = stopped(&computer);
+    let booting = process(&computer, "daemon-entry.js", &[], &home);
+    write(&home.join("gateway.pid"), &booting.0.id().to_string());
+    let listener = thread::spawn(move || {
         thread::sleep(Duration::from_millis(300));
         TcpListener::bind(("127.0.0.1", port)).ok()
     });
     let limits = Limits { booting: Duration::from_secs(4), ..quick() };
     assert_eq!(start(&computer.host, &origin(port), DEVICE, &limits), Outcome::Running);
     assert!(!home.join("seen-args").exists(), "start was not run");
+    drop(listener.join().unwrap());
+}
+
+#[test]
+fn a_gateway_that_takes_longer_than_the_wait_is_still_never_restarted() {
+    let computer = computer("slow-boot");
+    let (home, port) = stopped(&computer);
+    let booting = process(&computer, "daemon-entry.js", &[], &home);
+    write(&home.join("gateway.pid"), &booting.0.id().to_string());
+    // Twice: the retry the person presses must not restart it either.
+    for _ in 0..2 {
+        let outcome = start(&computer.host, &origin(port), DEVICE, &quick());
+        let Outcome::Failed { reason } = outcome else { panic!("{outcome:?}") };
+        assert!(reason.contains("still starting") && reason.contains(&booting.0.id().to_string()), "{reason}");
+    }
+    assert!(!home.join("seen-args").exists(), "start was not run");
+}
+
+#[test]
+fn a_gateway_running_on_another_port_is_reported_not_restarted() {
+    for (name, script, args, pid_file) in [
+        ("other-port-daemon", "daemon-entry.js", &[][..], true),
+        // One run in a terminal writes gateway.json and no gateway.pid.
+        ("other-port-terminal", "hundredfold", &["start", "-p", "1"][..], false),
+    ] {
+        let computer = computer(name);
+        let (home, port) = stopped(&computer);
+        let running = process(&computer, script, args, &home);
+        let other = TcpListener::bind("127.0.0.1:0").unwrap();
+        let theirs = other.local_addr().unwrap().port();
+        if pid_file {
+            write(&home.join("gateway.pid"), &running.0.id().to_string());
+        }
+        write(&home.join("gateway.json"), &format!(r#"{{"pid":{},"port":{theirs}}}"#, running.0.id()));
+        for outcome in [check(&computer.host, &origin(port), DEVICE), start(&computer.host, &origin(port), DEVICE, &quick())] {
+            let (Outcome::Unavailable { reason } | Outcome::Failed { reason }) = outcome else { panic!("{outcome:?}") };
+            assert!(reason.contains(&format!("running on port {theirs}")), "{name}: {reason}");
+        }
+        assert!(!home.join("seen-args").exists(), "{name}: start was not run");
+    }
+}
+
+/// Runs a start that is expected to go ahead.
+fn starts(computer: &Computer, home: &Path, port: u16) {
+    let daemon = daemon_listens_after_start(home, port);
+    let limits = Limits { booting: Duration::from_secs(4), ..quick() };
+    assert_eq!(start(&computer.host, &origin(port), DEVICE, &limits), Outcome::Started);
     drop(daemon.join().unwrap());
+}
+
+#[test]
+fn a_reused_process_id_does_not_stand_in_the_way() {
+    let computer = computer("reused-pid");
+    let (home, port) = stopped(&computer);
+    let unrelated = process(&computer, "editor", &[], &home);
+    write(&home.join("gateway.pid"), &unrelated.0.id().to_string());
+    write(&home.join("gateway.json"), &format!(r#"{{"pid":{},"port":{port}}}"#, unrelated.0.id()));
+    starts(&computer, &home, port);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn another_homes_daemon_does_not_stand_in_the_way() {
+    let computer = computer("other-home");
+    let (home, port) = stopped(&computer);
+    let theirs = process(&computer, "daemon-entry.js", &[], &computer.root.join("their-home"));
+    write(&home.join("gateway.pid"), &theirs.0.id().to_string());
+    starts(&computer, &home, port);
+}
+
+#[test]
+fn a_gateway_that_dies_while_waited_for_is_started() {
+    let computer = computer("died");
+    let (home, port) = stopped(&computer);
+    let mut dying = process(&computer, "daemon-entry.js", &[], &home);
+    write(&home.join("gateway.pid"), &dying.0.id().to_string());
+    let killer = thread::spawn(move || {
+        thread::sleep(Duration::from_millis(500));
+        dying.0.kill().unwrap();
+        dying.0.wait().unwrap();
+    });
+    starts(&computer, &home, port);
+    killer.join().unwrap();
+}
+
+#[test]
+fn the_newest_hundredfold_wins_wherever_it_is_installed() {
+    let computer = computer("newest");
+    let user = computer.host.home.clone();
+    gateway_home(&user.join(".hundredfold"), 4009, DEVICE);
+    let (node, _) = nvm_install(&user, "24.1.0", "0.20.0", "");
+    let entry = package(&user.join(".local/share/pnpm/global/5/node_modules/hundredfold"), "0.34.2");
+    let found = install::find(&computer.host, DEVICE, 4009).unwrap();
+    assert_eq!((found.node, found.entry), (node, entry));
+}
+
+#[test]
+fn a_homebrew_formula_runs_on_the_node_it_depends_on() {
+    let mut computer = computer("brew");
+    let user = computer.host.home.clone();
+    let brew = computer.root.join("brew");
+    computer.host.system_prefixes = vec![brew.clone()];
+    let home = user.join(".hundredfold");
+    gateway_home(&home, 4010, DEVICE);
+    let keg_only = brew.join("opt/node@22/bin/node");
+    fake_node(&keg_only, "22.9.0", "");
+    fake_node(&brew.join("bin/node"), "25.0.0", "");
+    let entry = package(&brew.join("opt/hundredfold/libexec/lib/node_modules/hundredfold"), "1.0.0");
+    let found = install::find(&computer.host, DEVICE, 4010).unwrap();
+    assert_eq!((found.node, found.entry), (keg_only.clone(), entry.clone()));
+
+    // What `brew upgrade` and its cleanup leave: the recorded Cellar paths are gone.
+    let record = fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/local_gateway/fixtures/launch-record.json")).unwrap();
+    let mut record: serde_json::Value = serde_json::from_str(&record).unwrap();
+    record["home"] = home.to_str().unwrap().into();
+    record["node"] = brew.join("Cellar/node@22/22.1.0/bin/node").to_str().unwrap().into();
+    record["nodeVersion"] = "22.1.0".into();
+    record["entry"] = brew.join("Cellar/hundredfold/0.9.0/libexec/x.js").to_str().unwrap().into();
+    write(&user.join("registry/launches/one.json"), &record.to_string());
+    let found = install::find(&computer.host, DEVICE, 4010).unwrap();
+    assert_eq!((found.node, found.entry), (keg_only, entry));
+}
+
+#[test]
+fn a_container_says_so_in_the_home_it_shares_with_the_host() {
+    let computer = computer("container-home");
+    let user = computer.host.home.clone();
+    let home = user.join(".hundredfold");
+    gateway_home(&home, 4011, DEVICE);
+    let (node, entry) = nvm_install(&user, "24.1.0", "1.0.0", "");
+    // An earlier run on the host, then the container, which can only write in the home.
+    launch_record(&user, &home, &node, &entry, "");
+    write(
+        &home.join("launch.json"),
+        r#"{"version":1,"home":"/home/node/.hundredfold","node":"/usr/local/bin/node","nodeVersion":"24.1.0","entry":"/app/x.js","path":"/usr/bin","container":true,"recordedAt":"2026-02-01T00:00:00.000Z"}"#,
+    );
+    let reason = install::find(&computer.host, DEVICE, 4011).unwrap_err();
+    assert!(reason.contains("container"), "{reason}");
+    // Run on the host again since, and the home starts here once more.
+    let later = fs::read_to_string(user.join("registry/launches/one.json")).unwrap().replace("2026-01-01", "2026-03-01");
+    write(&user.join("registry/launches/one.json"), &later);
+    assert_eq!(install::find(&computer.host, DEVICE, 4011).unwrap().node, node);
+}
+
+#[test]
+fn a_node_that_hangs_on_version_is_given_up_on() {
+    let computer = computer("hanging-node");
+    let user = computer.host.home.clone();
+    gateway_home(&user.join(".hundredfold"), 4012, DEVICE);
+    let hanging = user.join(".nvm/versions/node/v26.0.0/bin/node");
+    write(&hanging, "#!/bin/sh\nexec /bin/sleep 60\n");
+    fs::set_permissions(&hanging, fs::Permissions::from_mode(0o755)).unwrap();
+    let (node, _) = nvm_install(&user, "24.1.0", "1.0.0", "");
+    let began = Instant::now();
+    assert_eq!(install::find(&computer.host, DEVICE, 4012).unwrap().node, node);
+    assert!(began.elapsed() < Duration::from_secs(20), "{:?}", began.elapsed());
 }
 
 #[test]

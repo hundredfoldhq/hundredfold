@@ -10,7 +10,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use super::install::{Host, Install};
+use super::install::{same_dir, Host, Install};
 
 const POLL: Duration = Duration::from_millis(200);
 /// How long a daemon may be missing before it is taken to have died.
@@ -21,13 +21,13 @@ pub struct Limits {
     pub command: Duration,
     /// For the daemon to listen.
     pub ready: Duration,
-    /// For a gateway someone else is already starting.
+    /// For a gateway that is already running or starting to answer.
     pub booting: Duration,
 }
 
 impl Default for Limits {
     fn default() -> Self {
-        Self { command: Duration::from_secs(30), ready: Duration::from_secs(60), booting: Duration::from_secs(20) }
+        Self { command: Duration::from_secs(30), ready: Duration::from_secs(60), booting: Duration::from_secs(60) }
     }
 }
 
@@ -82,15 +82,113 @@ fn daemon_pid(home: &Path) -> Option<u32> {
     fs::read_to_string(home.join("gateway.pid")).ok()?.trim().parse().ok().filter(|pid| *pid > 0)
 }
 
-fn wait_for_listener(address: &str, port: u16, limit: Duration) -> bool {
+/// What a process was started as, where the OS will say.
+fn command_line(pid: u32) -> Option<String> {
+    if cfg!(target_os = "linux") {
+        let raw = fs::read(format!("/proc/{pid}/cmdline")).ok()?;
+        return Some(String::from_utf8_lossy(&raw).replace('\0', " "));
+    }
+    let mut command = if cfg!(windows) {
+        let mut command = Command::new("powershell");
+        let query = format!("(Get-CimInstance Win32_Process -Filter 'ProcessId={pid}').CommandLine");
+        command.args(["-NoProfile", "-NonInteractive", "-Command", &query]);
+        command
+    } else {
+        let mut command = Command::new("ps");
+        command.args(["-p", &pid.to_string(), "-o", "command="]);
+        command
+    };
+    command.stdin(Stdio::null()).stderr(Stdio::null());
+    hide_console(&mut command);
+    let output = command.output().ok().filter(|output| output.status.success())?;
+    Some(String::from_utf8_lossy(&output.stdout).trim().to_owned()).filter(|line| !line.is_empty())
+}
+
+/// A daemon runs `daemon-entry.js`; a gateway in a terminal is `hundredfold ... start`.
+fn gateway_command(line: &str) -> bool {
+    line.contains("daemon-entry") || (line.contains("hundredfold") && line.split_whitespace().any(|word| word == "start"))
+}
+
+/// Whether process `pid` is alive and is this home's gateway rather than a reused id. A command line the
+/// OS will not give up counts as a gateway: waiting costs less than killing one.
+fn is_gateway_of(home: &Path, pid: u32) -> bool {
+    if !alive(pid) || command_line(pid).is_some_and(|line| !gateway_command(&line)) {
+        return false;
+    }
+    // Where the environment can be read, a daemon says whose it is.
+    let environ = cfg!(target_os = "linux").then(|| fs::read(format!("/proc/{pid}/environ")).ok()).flatten();
+    let other = environ.is_some_and(|environ| {
+        environ
+            .split(|byte| *byte == 0)
+            .filter_map(|entry| std::str::from_utf8(entry).ok())
+            .filter_map(|entry| entry.strip_prefix("HUNDREDFOLD_HOME="))
+            .any(|theirs| !same_dir(Path::new(theirs), home))
+    });
+    !other
+}
+
+/// A gateway process of one home, and the port it says it serves.
+pub struct Live {
+    pub pid: u32,
+    pub port: Option<u16>,
+}
+
+/// The gateway of `home`, if one is running or starting: a daemon leaves `gateway.pid`, and any gateway
+/// writes `gateway.json` (which one run in a terminal has alone).
+pub fn live_gateway(home: &Path) -> Option<Live> {
+    let info: Option<serde_json::Value> =
+        fs::read_to_string(home.join("gateway.json")).ok().and_then(|text| serde_json::from_str(&text).ok());
+    // A record copied along with another home names that home's gateway.
+    let info = info.filter(|info| {
+        info.get("home").and_then(|home| home.as_str()).is_none_or(|theirs| same_dir(Path::new(theirs), home))
+    });
+    let number = |key: &str| info.as_ref().and_then(|info| info.get(key)).and_then(|value| value.as_u64());
+    let info_pid = number("pid").and_then(|pid| u32::try_from(pid).ok()).filter(|pid| *pid > 0);
+    let pid = [daemon_pid(home), info_pid].into_iter().flatten().find(|pid| is_gateway_of(home, *pid))?;
+    let port = number("port").and_then(|port| u16::try_from(port).ok()).filter(|_| info_pid == Some(pid));
+    Some(Live { pid, port })
+}
+
+/// Why nothing can be done for a home whose gateway serves another port.
+pub fn serving_elsewhere(live: &Live, address: &str, port: u16) -> Option<String> {
+    let theirs = live.port.filter(|theirs| *theirs != port && listening(address, *theirs))?;
+    Some(format!(
+        "The gateway of this install is running on port {theirs} (process {}), not on port {port}. \
+         Stop it with `hundredfold stop` and try again, or pair this app with port {theirs}.",
+        live.pid
+    ))
+}
+
+/// Waits for a gateway that is already there. `true`: it answers. `false`: there is none, so start one.
+/// A live one is never handed to `start`, which would restart it, however long it takes.
+fn wait_for_existing(home: &Path, address: &str, port: u16, limit: Duration) -> Result<bool, String> {
     let deadline = Instant::now() + limit;
-    while Instant::now() < deadline {
+    let mut seen = false;
+    loop {
         if listening(address, port) {
-            return true;
+            return Ok(true);
+        }
+        let Some(live) = live_gateway(home) else {
+            if !std::mem::take(&mut seen) {
+                return Ok(false);
+            }
+            // It has just gone: a restart puts its successor there a moment later.
+            sleep(GONE_AFTER);
+            continue;
+        };
+        seen = true;
+        if let Some(reason) = serving_elsewhere(&live, address, port) {
+            return Err(reason);
+        }
+        if Instant::now() >= deadline {
+            return Err(format!(
+                "A gateway for this install is already running or still starting (process {}), but is not \
+                 answering on port {port}. Try again in a moment, or stop it with `hundredfold stop`.",
+                live.pid
+            ));
         }
         sleep(POLL);
     }
-    listening(address, port)
 }
 
 /// An AppImage points library and data paths into its own mount, which is gone once the app closes.
@@ -152,19 +250,25 @@ fn environment(host: &Host, install: &Install) -> std::collections::BTreeMap<Str
     vars
 }
 
-/// The lines of `file` from `offset` that `keep` takes, without terminal colours.
-fn lines_of(file: &Path, offset: u64, keep: impl Fn(&str) -> bool) -> Vec<String> {
+/// The bytes of `file` from `from`, at most `limit` of them.
+fn read_from(file: &Path, from: u64, limit: u64) -> Vec<String> {
     let mut bytes = Vec::new();
     if let Ok(mut handle) = File::open(file) {
-        let length = handle.metadata().map(|metadata| metadata.len()).unwrap_or(0);
-        // A log rotated since `offset` was read starts again.
-        let from = if offset > length { 0 } else { offset.max(length.saturating_sub(16 * 1024)) };
         if handle.seek(SeekFrom::Start(from)).is_ok() {
-            let _ = handle.read_to_end(&mut bytes);
+            let _ = handle.take(limit).read_to_end(&mut bytes);
         }
     }
-    let text = String::from_utf8_lossy(&bytes);
-    text.lines().map(plain).filter(|line| !line.is_empty() && keep(line)).collect()
+    String::from_utf8_lossy(&bytes).lines().map(plain).filter(|line| !line.is_empty()).collect()
+}
+
+const WINDOW: u64 = 16 * 1024;
+
+/// The latest lines a log gained since it was `offset` long.
+fn added_to(log: &Path, offset: u64) -> Vec<String> {
+    let length = fs::metadata(log).map(|metadata| metadata.len()).unwrap_or(0);
+    // A log rotated since `offset` was read starts again.
+    let from = if offset > length { 0 } else { offset.max(length.saturating_sub(WINDOW)) };
+    read_from(log, from, WINDOW)
 }
 
 fn plain(line: &str) -> String {
@@ -203,7 +307,7 @@ fn run_command(host: &Host, install: &Install, log: &Path, limit: Duration) -> R
             Ok(Some(status)) if status.success() => return Ok(()),
             Ok(Some(status)) => {
                 // From the top: the CLI's reports and Node's errors both lead with what is wrong.
-                let mut said = lines_of(log, 0, |_| true);
+                let mut said = read_from(log, 0, WINDOW);
                 said.truncate(10);
                 return Err(format!("hundredfold start --daemon failed ({status}).\n{}", said.join("\n")));
             }
@@ -222,8 +326,7 @@ fn run_command(host: &Host, install: &Install, log: &Path, limit: Duration) -> R
 }
 
 pub fn start(host: &Host, install: &Install, address: &str, port: u16, limits: &Limits) -> Result<Ran, String> {
-    // `start` restarts a gateway it finds running, so one still booting (started at login, say) is waited for.
-    if daemon_pid(&install.home).is_some_and(alive) && wait_for_listener(address, port, limits.booting) {
+    if wait_for_existing(&install.home, address, port, limits.booting)? {
         return Ok(Ran::AlreadyStarting);
     }
     let logs = install.home.join("logs");
@@ -233,7 +336,8 @@ pub fn start(host: &Host, install: &Install, address: &str, port: u16, limits: &
     run_command(host, install, &logs.join("app-start.log"), limits.command)?;
 
     let why = |summary: String| {
-        let mut errors = lines_of(&gateway_log, offset, |line| line.contains("[ERROR]"));
+        let mut errors = added_to(&gateway_log, offset);
+        errors.retain(|line| line.contains("[ERROR]"));
         errors.drain(..errors.len().saturating_sub(4));
         let errors = errors.join("\n");
         let see = format!("See {}.", gateway_log.display());

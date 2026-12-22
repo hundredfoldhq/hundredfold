@@ -175,6 +175,15 @@ describe("NativePairingScreen", () => {
     expect(screen.queryByLabelText("Pair code")).toBeNull()
   })
 
+  it("leaves the other paired gateways within reach while it starts one", async () => {
+    snapshot = { profiles: [alpha, beta], activeId: alpha.id, generation: 0, status: "starting", activeReachable: false }
+    select.mockResolvedValue(undefined)
+    render(<NativePairingScreen />)
+    expect(screen.queryByText("Alpha")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Use" }))
+    await waitFor(() => expect(select).toHaveBeenCalledWith(beta.id))
+  })
+
   it("says why the gateway was not started, with a way to try again", async () => {
     snapshot = {
       profiles: [alpha],

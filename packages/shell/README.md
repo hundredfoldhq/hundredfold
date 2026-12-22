@@ -139,16 +139,20 @@ It starts nothing unless all of these hold:
 - the saved origin is plain HTTP on loopback;
 - nothing is listening on that port;
 - an install on this computer holds **this app's paired device** (`auth-devices.json`) and is configured for
-  that port. A loopback address can be a tunnel to another machine, which this rules out.
+  that port. A loopback address can be a tunnel to another machine, and an install that is not the paired one
+  is left alone. It cannot tell a copy apart: if the paired gateway's home was copied from this computer to
+  another and is now reached through a tunnel on the same port, a dropped tunnel starts the old copy here;
+- no gateway process for that home is alive. One that is running or still starting is waited for and, if it
+  does not answer, reported; it is never restarted.
 
 An app opened from the OS launcher has no shell `PATH`. Each gateway therefore records, on every start, the Node
 and CLI entry point that launched it, with its `PATH`, in `launches/` beside the instances registry
 (`~/.config/hundredfold` on Linux, `~/Library/Application Support/Hundredfold` on macOS,
-`%APPDATA%\Hundredfold` on Windows). The app runs exactly that, with the recorded `PATH`, so engine CLIs are
+`%APPDATA%\Hundredfold` on Windows), and in the home as `launch.json`. The app runs exactly that, with the recorded `PATH`, so engine CLIs are
 found as before. Other variables exported in a shell profile are not carried over. Where there is no usable record
 (a gateway older than this, or a Node version since removed) the usual nvm, nvm-windows, fnm, volta, asdf, mise,
 nodenv, Homebrew, system, npm and pnpm locations are searched. The start command's output is kept in the home's
-`logs/app-start.log`. A gateway that runs in a container is not started from the app.
+`logs/app-start.log`. A home whose latest launch was in a container is not started from the app.
 
 ## Desktop app
 

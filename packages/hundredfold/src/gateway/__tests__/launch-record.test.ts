@@ -11,10 +11,14 @@ const shellFixture = path.resolve(import.meta.dirname, "../../../../shell/src-ta
 describe("launch record", () => {
   let dir: string;
   let registryPath: string;
+  let one: string;
+  let two: string;
 
   beforeEach(() => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "hf-launch-"));
     registryPath = path.join(dir, "host", "instances.json");
+    one = path.join(dir, "one");
+    two = path.join(dir, "two");
   });
   afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
@@ -24,6 +28,7 @@ describe("launch record", () => {
     const home = path.join(dir, "home");
     recordLaunch({ home, entry: "/opt/pkg/dist/bin/hundredfold.js", registryPath }, { PATH: "/a:/b" });
     const record = read(home);
+    expect(JSON.parse(fs.readFileSync(path.join(home, "launch.json"), "utf8"))).toEqual(record);
     expect(record).toMatchObject({
       version: 1,
       home,
@@ -37,18 +42,18 @@ describe("launch record", () => {
   });
 
   it("keeps one record per home, replaced on each launch, and says when it was written in a container", () => {
-    recordLaunch({ home: "/h/one", entry: "/e", registryPath }, { PATH: "/a" });
-    recordLaunch({ home: "/h/two", entry: "/e", registryPath }, { PATH: "/a" });
-    recordLaunch({ home: "/h/one", entry: "/e", registryPath }, { PATH: "/c", HUNDREDFOLD_CONTAINER: "1" });
-    expect(fs.readdirSync(path.dirname(launchRecordPath("/h/one", registryPath)))).toHaveLength(2);
-    expect(read("/h/one")).toMatchObject({ path: "/c", container: true });
+    recordLaunch({ home: one, entry: "/e", registryPath }, { PATH: "/a" });
+    recordLaunch({ home: two, entry: "/e", registryPath }, { PATH: "/a" });
+    recordLaunch({ home: one, entry: "/e", registryPath }, { PATH: "/c", HUNDREDFOLD_CONTAINER: "1" });
+    expect(fs.readdirSync(path.dirname(launchRecordPath(one, registryPath)))).toHaveLength(2);
+    expect(read(one)).toMatchObject({ path: "/c", container: true });
   });
 
   it("writes nothing when there is no built entry point, and does not throw when it cannot write", () => {
-    recordLaunch({ home: "/h/one", entry: null, registryPath });
+    recordLaunch({ home: one, entry: null, registryPath });
     expect(fs.existsSync(path.join(dir, "host"))).toBe(false);
     fs.writeFileSync(path.join(dir, "host"), "a file where the directory would be");
-    expect(() => recordLaunch({ home: "/h/one", entry: "/e", registryPath })).not.toThrow();
+    expect(() => recordLaunch({ home: one, entry: "/e", registryPath })).not.toThrow();
   });
 
   it("finds the built CLI entry beside the built module only", () => {

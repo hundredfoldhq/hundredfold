@@ -63,9 +63,13 @@ fn check(host: &Host, origin: &CanonicalOrigin, device_id: &str) -> Outcome {
     if run::listening(&address, port) {
         return Outcome::Running;
     }
-    match install::find(host, device_id, port) {
-        Ok(_) => Outcome::Stopped,
-        Err(reason) => Outcome::Unavailable { reason },
+    let install = match install::find(host, device_id, port) {
+        Ok(install) => install,
+        Err(reason) => return Outcome::Unavailable { reason },
+    };
+    match run::live_gateway(&install.home).and_then(|live| run::serving_elsewhere(&live, &address, port)) {
+        Some(reason) => Outcome::Unavailable { reason },
+        None => Outcome::Stopped,
     }
 }
 
