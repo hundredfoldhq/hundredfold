@@ -113,7 +113,7 @@ export function voiceConfigResponse(config: { voice?: unknown }, deps: VoiceApiD
 function withPythonHint(status: VoiceProviderStatus, resolved: ResolvedVoiceConfig, local: LocalSpeech): VoiceProviderStatus {
   const isLocal = resolved.stt.provider === "local" || resolved.tts.provider === "local";
   if (status.available || !isLocal || local.installer.status().state !== "not_installed") return status;
-  return findPythonCached() ? status : { available: false, reason: "Python 3.10+ with venv and pip not found; install it first (see docs/voice.md)" };
+  return findPythonCached() ? status : { available: false, needs: "python", reason: "Python 3.10+ with venv and pip not found; install it first (see docs/voice.md)" };
 }
 
 export interface VoiceApiOptions extends VoiceApiDeps {

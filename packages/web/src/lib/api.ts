@@ -13,6 +13,7 @@ import type {
 } from "@/routes/notes/types"
 import { createConfigApi } from "@/lib/api-config"
 import { createDictationApi } from "@/lib/api-dictation"
+import { createSkillsApi } from "./api-skills"
 import { createVoiceApi } from "@/lib/api-voice"
 import type { EngineLimitReadState, EngineLimitsResponse } from "@/lib/api-engine-limits"
 import type { SessionWaitsResponse } from "@/lib/session-waits"
@@ -833,11 +834,7 @@ export const api = {
       `/api/org/employees/${name}`,
       data,
     ),
-  getSkills: () => get<{ name: string; description?: string }[]>("/api/skills"),
-  getSkill: (name: string) =>
-    get<{ name: string; content: string }>(`/api/skills/${encodeURIComponent(name)}`),
-  updateSkill: (name: string, content: string) =>
-    put<{ status: string }>(`/api/skills/${encodeURIComponent(name)}`, { content }),
+  ...createSkillsApi({ get, post, put, del }),
   ...createConfigApi({ responseError }),
   getConnectors: () =>
     get<Array<{ name: string; instanceId: string; status: "running" | "stopped" | "error" | "qr_pending" }>>("/api/connectors"),
