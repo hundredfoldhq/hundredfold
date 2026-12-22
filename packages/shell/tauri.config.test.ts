@@ -57,8 +57,32 @@ describe("bundled Tauri shell", () => {
     expect(library).toContain(".on_new_window(")
     expect(tauriConfig.app.security.csp).toEqual(expect.any(String))
     expect(tauriConfig.app.security.csp).toContain("default-src 'self'")
-    expect(tauriConfig.app.security.csp).toContain("connect-src ipc: http://ipc.localhost")
     expect(tauriConfig.app.security.csp).not.toMatch(/https?:\/\/(?!ipc\.localhost)/)
+    // The PDF viewer's library reads its CMap, font and wasm data files with fetch(), so connect-src names the
+    // bundled app origin. 'self' there is the shell's own origin: gateway traffic still goes through the IPC
+    // transport, so no wildcard, scheme-wide source or gateway origin may appear.
+    const connectSrc = (tauriConfig.app.security.csp as string)
+      .split(";")
+      .map((directive) => directive.trim())
+      .find((directive) => directive.startsWith("connect-src "))
+    expect(connectSrc).toBe("connect-src 'self' ipc: http://ipc.localhost")
+    const sources = (connectSrc as string).split(/\s+/).slice(1)
+    expect(sources).toContain("'self'")
+    for (const source of sources) {
+      expect(source).not.toContain("*")
+      expect(source).not.toMatch(/^https?:$/)
+      expect(source).not.toMatch(/^wss?:/)
+      if (/^https?:\/\//.test(source)) expect(source).toBe("http://ipc.localhost")
+    }
+  })
+
+  it("leaves drag and drop over the main window to the page", () => {
+    // Tauri's native drag and drop handler claims every drag over the web view on macOS (and Windows) to report
+    // file paths, so WebKit never fires dragover or drop and the page's tab drag, split drops and file drops all fail.
+    const library = readFileSync(resolve(here, "src-tauri/src/lib.rs"), "utf8")
+    const start = library.indexOf("WebviewWindowBuilder::new(app, MAIN_WINDOW")
+    const mainWindow = library.slice(start, library.indexOf(".build()?;", start))
+    expect(mainWindow).toContain(".disable_drag_drop_handler()")
   })
 
   it("lets the page use the microphone on each desktop OS", () => {
@@ -129,10 +153,12 @@ describe("bundled Tauri shell", () => {
     const chrome = readFileSync(resolve(here, "src-tauri/src/window_chrome.rs"), "utf8")
     // The one place the main window's builder is configured for its frame, behind desktop only.
     expect(library).toContain("window_chrome::apply(builder, page_rounds_corners)")
-    expect(chrome).toContain(".decorations(settings().decorations)")
-    expect(chrome).toContain("tauri::TitleBarStyle::Overlay")
-    expect(chrome).toContain(".hidden_title(true)")
-    expect(chrome).toContain(".traffic_light_position(")
+    // Only the body of `apply` counts: the builder trait and the Rust tests below name the same calls.
+    const apply = chrome.slice(chrome.indexOf("pub fn apply<"), chrome.indexOf("#[cfg(test)]"))
+    expect(apply).toContain(".decorations(settings().decorations)")
+    expect(apply).toContain("tauri::TitleBarStyle::Overlay")
+    expect(apply).toContain(".hidden_title(true)")
+    expect(apply).toContain(".traffic_light_position(")
     // The window-state plugin would put a saved `decorated: true` back on the next launch.
     expect(library).toContain(".with_state_flags(window_state_flags())")
     expect(library).toContain("StateFlags::all() - tauri_plugin_window_state::StateFlags::DECORATIONS")

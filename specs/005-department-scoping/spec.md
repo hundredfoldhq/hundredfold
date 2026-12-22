@@ -650,18 +650,101 @@ scoped agent; D is that session's binding)
   FR-061, so a scoped session never retries or attaches in `$HUNDREDFOLD_HOME`. A grep test fails on
   any `cwd: HUNDREDFOLD_HOME` at a session-spawn site outside an allow-list. The allow-list covers the
   ssh process's own local cwd (`packages/hundredfold/src/engines/claude-interactive.ts:3102`, `:3240`)
-  and engines a scoped agent cannot use (opencode, pi).
-- **FR-026a**: **No engine substitute for a scoped session.** Another engine cannot use the stage
-  dir's Claude layout, and in `$HUNDREDFOLD_HOME` it would read the company `AGENTS.md`. So a scoped
-  session MUST skip engine entries in any fallback chain, its account's own (FR-079) or
-  `engines.claude.fallback`, and accept only Claude-account entries. With none left, it waits
-  for its reset. Until Phase 6, a scoped session skips engine fallback entirely. This applies
-  to remote scoped sessions too, and takes precedence over FR-056's remote inheritance.
-- **FR-026**: In v1 a scoped agent MUST use the `claude` engine, because the stage dir uses
-  Claude's layout (`CLAUDE.md`, `.claude/skills/`). It MAY run locally or on a remote host
-  (D5). Validation refuses another engine and says why. A scoped agent with a `remoteHost`
-  is refused until Phase 5 has merged, because before then its session would run in
-  `remoteCwd` with the company home linked in. The refusal names the reason.
+  and engines a scoped agent cannot use (pi and the others FR-026 refuses). A scoped session on
+  opencode takes the same cwd from the same helper, and its engine refuses the turn when that cwd
+  is not the stage dir (FR-026).
+- **FR-026a**: **A scoped session's substitutes stay on the engines it may use.** One list
+  decides it, the same one FR-026 holds an agent to: `claude` and `opencode`
+  (`SCOPED_ENGINES`, `packages/hundredfold/src/shared/scoped-engines.ts`). Any other engine cannot
+  use the stage dir, and in `$HUNDREDFOLD_HOME` it would read the company `AGENTS.md`. So a scoped
+  session MUST skip entries on any other engine in any fallback chain, its account's own (FR-079),
+  `engines.claude.fallback`, or its employee's, and takes Claude-account entries and entries on
+  opencode (an opencode account, or a model on a provider an opencode account declares, OpenRouter
+  among them) in the order they are written. Each skipped entry is reported as `scoped`. Every link
+  keeps the session's department binding and its stage dir (FR-020b); an opencode link is
+  confined as FR-026 says. With none left, the session waits for its reset. This applies to remote
+  scoped sessions too, and takes precedence over FR-056's remote inheritance; a scoped opencode
+  session on a remote host is confined as FR-026 says, so a remote scoped session takes what runs
+  on its host: `claude`, and `opencode` in server mode.
+- **FR-026**: A scoped agent MUST use the `claude` or the `opencode` engine; validation refuses
+  another and says why (the refusal names both). The stage dir uses Claude's layout
+  (`CLAUDE.md`, `.claude/skills/`), which opencode is given by path. A scoped agent MAY run
+  locally or on a remote host (D5), on either engine; on a host its session runs in the
+  department's stage directory there (FR-060), never in `remoteCwd` with the company home linked
+  in, and an agent whose work area breaks FR-061 is refused at org load with the reason.
+
+  **A scoped opencode session** (Phase 6 note) runs on the gateway's own machine or on a remote
+  host, on OpenCode 2 2.0.32 or newer (the release whose loader this was verified against) in
+  server mode, and is confined as follows (the host's differences are in the last-but-one bullet).
+  - **Instructions and skills by path, never by discovery.** The server's staged config names the
+    stage dir's `CLAUDE.md` (`instructions`) and `.claude/skills` (`skills`) by absolute path.
+    No second instruction file is written.
+  - **Discovery off.** opencode finds configuration in the system folder, its config home, the
+    home directory's `.claude` and `.agents`, and every ancestor of its cwd. The server starts with
+    `OPENCODE_CONFIG_PROJECT_DISABLE=1`, `OPENCODE_DISABLE_PROJECT_CONFIG=1` (both: the loader reads
+    the first of the two names that is set, so an inherited value under the newer one would
+    otherwise beat the older) and `OPENCODE_DISABLE_CLAUDE_CODE=1`, a per-session
+    `XDG_CONFIG_HOME` that links every entry of the real config home except an empty `opencode`
+    folder (so `git`, `gh` and the like keep their configuration), and `OPENCODE_TEST_HOME`
+    pointing at an empty folder, so `~/.agents` and `~/.claude` load nothing. `HOME` and
+    `XDG_DATA_HOME` stay real: opencode's sign-ins and database are shared, as Claude's login is for
+    a scoped Claude session. Inherited `OPENCODE_CONFIG`, `OPENCODE_CONFIG_DIR`,
+    `OPENCODE_CONFIG_CONTENT`, `OPENCODE_CLI_CONFIG_CONTENT`, `OPENCODE_PERMISSION` and
+    `OPENCODE_DISABLE_CLAUDE_CODE_SKILLS` are dropped. The terminal view's client gets the same
+    environment. The folders live under a per-user folder in the shared temporary directory, which
+    must be a real folder, owned by the gateway's user and closed to others (mode 0700), or the
+    session is refused.
+  - **Fail closed by read-back.** Before the first prompt the gateway reads back from the server
+    its MCP servers, its skills, its configuration sources and its plugins, and refuses the turn,
+    stopping the server, when any is outside the department's set (the confined MCP set; the
+    department's staged skills and opencode's two built-in ones; the staged config file, the
+    session's empty config folder and Hundredfold's own deny rules; the plugins Hundredfold
+    staged, matched by their exact target; an inline document counts only as a non-empty set of
+    deny rules; a skill folder that is a link out of the stage is refused). A turn is never run as
+    a plain `opencode run` instead. The instruction files the
+    model is given are not exposed by the server's API: they rest on the switches above and
+    the version floor, and a live probe against the real binary checks them. Two more facts of
+    OpenCode 2.0.32 belong here: its remote "well-known" configurations appear as documents with
+    no path and are refused by the read-back (they fail closed), and it re-reads configuration
+    while running, so the read-back is the check at start; what changes the session's own config
+    folder or stage mid-turn is the agent's own doing, inside the department's boundary.
+  - **Mode and version.** A scoped opencode turn is refused on a binary below the floor and in
+    `run` mode, with the reason, at the engine itself (the one place a plain `opencode run`
+    starts), so a mode changed while a turn starts cannot run it plain; the employee still loads,
+    and `doctor` names the problem. Because every turn on opencode in `run` mode is refused, a new
+    session, an engine switch and a Todo's engine override naming opencode are refused up front
+    while the mode is not `server`, and a fallback chain passes an opencode link over (`scoped`)
+    to the links after it.
+  - **Platform.** A Windows gateway runs no scoped opencode session of its own: the private
+    folders are held to POSIX mode bits, which Windows does not have. macOS is allowed, though the
+    loader has been verified on Linux only. A new session, a
+    switch, a Todo's override and a turn are refused with that reason, a fallback chain passes the
+    link over, and `doctor` names it; the employee still loads. It takes precedence over the mode,
+    which would not help. A session on an agent's `remoteHost` is not refused for it.
+  - **Keys.** The server's environment comes from the scoped allow-list, so provider keys in the
+    gateway's environment are not inherited. An account's key reaches it only through a declared
+    `engines.opencode.accounts` entry its session may use, or a sign-in made through opencode.
+  - **On a remote host** the same confinement is staged there. The stage directory is the host's
+    copy (FR-060), and the config's `instructions` and `skills` name it by the path the host resolves
+    it to. The serve command carries the same environment (inlined: none of it is a secret; the
+    server password and an account's key stay in the 0600 files the command sources), and the config
+    farm and empty opencode home are built on the host in the session's home by a POSIX `sh` script
+    that refuses a base folder that is a link, is not the user's, or is open to others (mode 0700).
+    The serve starts from an empty environment (`env -i`) holding only those variables of the remote
+    user's login environment that the scoped allow-list names (the list a local scoped session's
+    environment is cut by, matched case-insensitively, plain shell names only, nothing unset, so a
+    readonly, dotted or function-valued entry cannot leak or stop it; the gateway's own instance,
+    address and token names are left out, since on a host they are the host's), then sources the 0600
+    files, so a provider key or a configuration variable in the host's profile reaches nothing and the
+    keys files add back the reach-allowed accounts' keys, and `HOME` and `XDG_DATA_HOME` stay the remote user's. The binary's
+    version is read from the host's facts before anything is written there, the Claude-only steps
+    (the folder-trust seed, `claudeMdExcludes`) are not taken, the read-back runs through the `-L`
+    forward before the first prompt, and the terminal view's `opencode attach` gets the same
+    environment. The hundredfold tools' file roots are the work area and the stage directory on the
+    host (FR-065). One check stays local: a skill folder that is a link out of the stage cannot be
+    resolved across hosts, which is safe because the stage sync writes no link.
+  - **Tools.** The MCP set and the `hundredfold` tools are confined as for a Claude session
+    (`resolveEngineRunMcp`: the built-in server and the department's allow-listed ones).
 - **FR-027**: A department MAY carry a skill allow-list. Of the company skills, a scoped
   session is offered only the allow-listed ones, through:
   - copies in the stage dir;
@@ -941,17 +1024,16 @@ lists the ten places that assume one account.
   Departments play no part: two departments sharing an account share its limits.
 - **FR-071**: **Reading each local account.** For every local Claude account, the gateway MUST
   read live limits the way it reads the default one today:
-  - the OAuth usage API, with that account's own token: the Keychain entry
-    `Claude Code-credentials-<key>` on macOS, or `<profile>/.credentials.json` elsewhere. The
-    token is used only in-process for that call. It is never logged, written to disk, put in a
-    child environment or sent anywhere else. The signed-in check (FR-054) stays existence-only.
-    A named account's read MUST skip `$CLAUDE_CODE_OAUTH_TOKEN`, which the reader checks first
-    (`packages/hundredfold/src/shared/claude-models.ts:290`); otherwise every named account would show
-    the default account's usage whenever that variable is set;
-  - **no token refresh.** The gateway MUST NOT refresh a token itself. Refreshing rotates the
-    refresh token underneath Claude Code. An expired access token
-    (`packages/hundredfold/src/shared/claude-models.ts:244`) means no live reading until a session on
-    that account refreshes it;
+  - the account's usage, asked of the Claude CLI under that profile's own `CLAUDE_CONFIG_DIR`
+    (a stream-json `get_usage` request, or `claude -p "/usage"` for a release that predates it).
+    The gateway MUST NOT read the account's token, hold it, or send it to Anthropic: the CLI
+    holds the login and makes the request. The child's environment drops the inherited
+    `CLAUDE_CODE_*` variables, `$CLAUDE_CODE_OAUTH_TOKEN` among them, which are the default
+    account's; otherwise every named account would show the default account's usage whenever that
+    variable is set. The signed-in check (FR-054) stays existence-only. A missing CLI, a signed-out
+    account or an answer that is not recognised is "no live reading", never a guess;
+  - **no token handling.** The gateway never touches a token, so it cannot refresh one, which
+    would rotate the refresh token underneath Claude Code;
   - the plan, from `claude auth status` run with `CLAUDE_CONFIG_DIR` set to the profile;
   - the status-line snapshots, filtered to sessions on that account, as the fallback;
   - the reset time used by the rate-limit backoff
@@ -961,20 +1043,13 @@ lists the ten places that assume one account.
 - **FR-072**: **Remote accounts report their usage** (D8). Remote sessions write no status line
   to the gateway today (`packages/hundredfold/src/engines/remote-stage.ts:1378`), so the gateway MUST
   read each remote account itself, on the same refresh as the local ones:
-  - **The token.** Over SSH, from the account's `.credentials.json`: the
-    `remoteClaudeConfigDir` (or `remote.claudeConfigDir`), or `~/.claude` when neither is set.
-    That is the file the existing remote sign-in check looks for
-    (`packages/hundredfold/src/engines/remote-stage.ts:665`). **Only the access token and its expiry
-    leave the host:** a small script run with the host's own Node (`facts.nodeBin`) parses the
-    file there and prints those two fields, so the refresh token never crosses the network. The
-    path is passed quoted, not interpolated. The access token is held in memory for the one
-    usage call. It is never stored, so it cannot go stale when Claude Code rotates it, and it
-    is never refreshed (FR-071).
-  - **A macOS remote host** keeps its login in its Keychain. The same script reads it there with
-    `security find-generic-password -w` under the service name Claude Code uses for that path:
-    `Claude Code-credentials`, plus `-<first 8 hex of sha256 of the remote CLAUDE_CONFIG_DIR>`
-    when one is set (the rule in data-model.md, applied to the remote path). It prints only the
-    two fields. If the Keychain is locked, the account shows "no live reading".
+  - **The usage**, from the host's own Claude CLI over SSH, under the account's
+    `remoteClaudeConfigDir` (or `remote.claudeConfigDir`) as `CLAUDE_CONFIG_DIR`, or the host's
+    default when neither is set: the same `get_usage` request (or `/usage` text) as a local account,
+    run on the host in a scratch directory. The CLI holds the login and makes the request; no token
+    is read on the host, crosses the network or reaches the gateway. A host whose CLI is missing,
+    signed out or unrecognised shows "no live reading". On a macOS host the CLI reads its own
+    Keychain item, so nothing here depends on where the login is stored.
   - **The plan**, from `claude auth status` run over SSH with the account's
     `CLAUDE_CONFIG_DIR`.
   - **Only when the host is awake.** A host that is asleep or unreachable is not woken for
@@ -1071,7 +1146,7 @@ lists the ten places that assume one account.
     - the profile resolver (FR-051) honours an active account override until its `until`, then
       hands the session back to its own account;
   - a scoped session's substitute keeps its stage dir (FR-020b) and binding, and only
-    Claude-account entries apply to it (FR-026a);
+    Claude-account and opencode entries apply to it (FR-026a);
   - putting `claude:<name>` in `engines.claude.fallback` moves the default account's
     sessions, including unscoped company sessions, onto that account when the default is
     limited. The docs say so;

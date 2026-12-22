@@ -591,6 +591,8 @@ export interface Session {
   employee: string | null;
   model: string | null;
   title: string | null;
+  /** Who last wrote `title`: a generated one (sessions/title-generation.ts) or a person's rename. Null: still the title made from the first message. */
+  titleSource?: 'generated' | 'manual' | null;
   /** ≤140-char whitespace-flattened excerpt of the creation prompt — "what was asked". */
   promptExcerpt?: string | null;
   /** Set when the operator hides this chat from normal lists; the session and transcript stay searchable until unarchived. */

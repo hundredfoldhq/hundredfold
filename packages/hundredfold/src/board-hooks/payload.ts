@@ -62,7 +62,7 @@ function todoOf(item: WorkItem): BasePayload["todo"] {
 }
 
 /**
- * The part of a payload every hook on this event shares (docs/board-hooks.md,
+ * The part of a payload every hook on this event shares (docs/internals/board-hooks.md,
  * Payload). `from` and `to` are the status move and are null on every other
  * event. Returns null when the Todo no longer exists.
  */

@@ -86,3 +86,51 @@ describe("native bridge stream channel", () => {
     expect(events).toEqual([{ event: "opened" }])
   })
 })
+
+// The desktop bridge's drop guard, run against a window that only dispatches events: the page's drop zones sit below
+// the window, so by the time an event reaches it a zone that took the drag has already cancelled it.
+const guardMarker = 'const DROP_GUARD: &str = r#"'
+const dropGuard = library.slice(library.indexOf(guardMarker) + guardMarker.length, library.indexOf('"#;', library.indexOf(guardMarker)))
+
+function dragOver(type: "dragover" | "drop", options: { takenByZone?: boolean; target?: unknown } = {}) {
+  const page = new EventTarget()
+  new Function("window", dropGuard)(page)
+  const event = new Event(type, { cancelable: true }) as Event & { dataTransfer: { dropEffect: string } }
+  Object.defineProperty(event, "dataTransfer", { value: { dropEffect: "copy" } })
+  if (options.target !== undefined) Object.defineProperty(event, "target", { value: options.target })
+  if (options.takenByZone) event.preventDefault()
+  page.dispatchEvent(event)
+  return event
+}
+
+const field = { closest: (selector: string) => (selector.includes("textarea") ? {} : null) }
+const plain = { closest: () => null }
+
+describe("native bridge drop guard", () => {
+  it("cancels a drag no drop zone took, so a dropped link or file cannot navigate the window", () => {
+    for (const type of ["dragover", "drop"] as const) {
+      const event = dragOver(type, { target: plain })
+      expect(event.defaultPrevented).toBe(true)
+      expect(event.dataTransfer.dropEffect).toBe("none")
+    }
+  })
+
+  it("leaves a drag a drop zone took as the zone left it", () => {
+    const event = dragOver("dragover", { takenByZone: true, target: plain })
+    expect(event.dataTransfer.dropEffect).toBe("copy")
+  })
+
+  it("leaves a text field its own drop", () => {
+    for (const type of ["dragover", "drop"] as const) {
+      const event = dragOver(type, { target: field })
+      expect(event.defaultPrevented).toBe(false)
+      expect(event.dataTransfer.dropEffect).toBe("copy")
+    }
+  })
+
+  it("is part of the desktop bridge only", () => {
+    expect(dropGuard).toContain("addEventListener(type")
+    expect(library).toContain('.replace("/*drops*/", DROP_GUARD)')
+    expect(library).toMatch(/#\[cfg\(not\(desktop\)\)\]\nconst DROP_GUARD: &str = "";/)
+  })
+})

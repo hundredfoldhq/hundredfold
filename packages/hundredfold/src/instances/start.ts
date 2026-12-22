@@ -1,6 +1,5 @@
 import { execFile as nodeExecFile } from "node:child_process";
 import fs from "node:fs";
-import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -9,7 +8,7 @@ import {
   type AccessProvisionResult,
   type ExecFileFn,
 } from "./access.js";
-import { assertSecondaryInstancesSupported, isPortAvailable } from "./create.js";
+import { assertSecondaryInstancesSupported, isPortAvailable, waitForHealth } from "./create.js";
 import { buildSandboxChildEnv } from "../shared/sandbox-env.js";
 import {
   loadInstances,
@@ -54,28 +53,6 @@ function defaultExecFile(file: string, args: string[], options?: { env?: NodeJS.
   }));
 }
 
-function defaultWaitForHealth(port: number, timeoutMs = 12_000): Promise<boolean> {
-  const deadline = Date.now() + timeoutMs;
-  return new Promise((resolve) => {
-    const attempt = () => {
-      const request = http.request({ hostname: "127.0.0.1", port, path: "/api/status", timeout: 750 }, (response) => {
-        response.resume();
-        if (response.statusCode === 200) return resolve(true);
-        retry();
-      });
-      const retry = () => {
-        request.destroy();
-        if (Date.now() >= deadline) return resolve(false);
-        setTimeout(attempt, 200).unref?.();
-      };
-      request.once("error", retry);
-      request.once("timeout", retry);
-      request.end();
-    };
-    attempt();
-  });
-}
-
 export async function startInstance(
   input: StartInstanceInput,
   dependencies: StartInstanceDependencies = {},
@@ -100,7 +77,7 @@ export async function startInstance(
     timeout: 30_000,
   });
 
-  if (!await (dependencies.waitForHealth ?? defaultWaitForHealth)(input.instance.port)) {
+  if (!await (dependencies.waitForHealth ?? waitForHealth)(input.instance.port)) {
     throw new Error(`Workspace started but did not become healthy on port ${input.instance.port}`);
   }
 

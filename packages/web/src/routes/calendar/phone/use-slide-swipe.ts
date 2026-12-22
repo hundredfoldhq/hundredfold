@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef } from "react"
 import { flushSync } from "react-dom"
 import { EDGE_GUTTER_PX } from "@/components/edge-back/use-edge-back-gesture"
 import { isSwipe, ownTouch } from "./use-swipe"
+import { onSwipeItem } from "./use-swipe-complete"
 
 /** How far a finger travels before it is a sideways drag or a scroll. Until then nothing moves, as in the chat rows. */
 const AXIS_LOCK_PX = 8
@@ -74,7 +75,7 @@ function useSlides(step: (by: 1 | -1) => void) {
 }
 
 /**
- * A day pager's swipe: the layer follows the finger across, and on lifting either leaves the way it was going and the next day
+ * A day pager's swipe, anywhere but on a card that takes its own (`use-swipe-complete.ts`): the layer follows the finger across, and on lifting either leaves the way it was going and the next day
  * arrives from the other side, or, for a short swipe, settles back. Whether a swipe steps is `isSwipe`, as it is everywhere else
  * on the phone's calendar. With reduced motion nothing moves: the day just changes.
  */
@@ -90,7 +91,7 @@ export function useSlideSwipe(step: (by: 1 | -1) => void) {
         finish.current?.()
         rest()
         const touch = event.touches[0]!
-        press.current = { x: touch.clientX, y: touch.clientY, axis: null, follows: event.touches.length === 1 && touch.clientX > EDGE_GUTTER_PX }
+        press.current = onSwipeItem(event) ? null : { x: touch.clientX, y: touch.clientY, axis: null, follows: event.touches.length === 1 && touch.clientX > EDGE_GUTTER_PX }
       }),
       onTouchMove: ownTouch((event) => {
         const now = press.current

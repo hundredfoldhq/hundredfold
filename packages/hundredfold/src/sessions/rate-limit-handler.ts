@@ -65,7 +65,7 @@ export type {
  * The session as the walk should see it: an opencode turn that hit its limit on the session's first turn
  * has no thread on the row yet, but opencode made one before the limit, and the prompt is in it. Without
  * it a hop to another opencode provider starts a second opencode session, where the chain means "same
- * thread, other model" (docs/fallback-chains.md, Context across a hop). The walk flips and restores the
+ * thread, other model" (docs/internals/fallback-chains.md, Context across a hop). The walk flips and restores the
  * row from this snapshot, so the thread rides along with it. Other engines keep what the row says.
  */
 function withLimitedOpencodeThread(session: Session, originalResult: EngineResult): Session {

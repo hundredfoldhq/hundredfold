@@ -131,11 +131,49 @@ pub fn clear_corners_after_filling<R: tauri::Runtime>(window: &tauri::WebviewWin
     });
 }
 
+/// The calls [`apply`] makes on a window builder. It is a trait so that a test can record them:
+/// Tauri's mock runtime keeps none of them, and its `is_decorated()` answers false regardless.
 #[cfg(desktop)]
-pub fn apply<'a, R: tauri::Runtime, M: tauri::Manager<R>>(
-    builder: tauri::webview::WebviewWindowBuilder<'a, R, M>,
-    page_rounds_corners: bool,
-) -> tauri::webview::WebviewWindowBuilder<'a, R, M> {
+pub trait FrameBuilder {
+    fn decorations(self, decorations: bool) -> Self;
+    #[cfg(target_os = "linux")]
+    fn transparent(self, transparent: bool) -> Self;
+    #[cfg(target_os = "macos")]
+    fn title_bar_style(self, style: tauri::TitleBarStyle) -> Self;
+    #[cfg(target_os = "macos")]
+    fn hidden_title(self, hidden: bool) -> Self;
+    #[cfg(target_os = "macos")]
+    fn traffic_light_position(self, position: tauri::LogicalPosition<f64>) -> Self;
+}
+
+// Each `self.name(..)` below is the builder's own method: an inherent method wins over the trait's.
+// Without one, the call would be the trait method calling itself, so that fails the build.
+#[cfg(desktop)]
+#[deny(unconditional_recursion)]
+impl<R: tauri::Runtime, M: tauri::Manager<R>> FrameBuilder for tauri::webview::WebviewWindowBuilder<'_, R, M> {
+    fn decorations(self, decorations: bool) -> Self {
+        self.decorations(decorations)
+    }
+    #[cfg(target_os = "linux")]
+    fn transparent(self, transparent: bool) -> Self {
+        self.transparent(transparent)
+    }
+    #[cfg(target_os = "macos")]
+    fn title_bar_style(self, style: tauri::TitleBarStyle) -> Self {
+        self.title_bar_style(style)
+    }
+    #[cfg(target_os = "macos")]
+    fn hidden_title(self, hidden: bool) -> Self {
+        self.hidden_title(hidden)
+    }
+    #[cfg(target_os = "macos")]
+    fn traffic_light_position(self, position: tauri::LogicalPosition<f64>) -> Self {
+        self.traffic_light_position(position)
+    }
+}
+
+#[cfg(desktop)]
+pub fn apply<B: FrameBuilder>(builder: B, page_rounds_corners: bool) -> B {
     let builder = builder.decorations(settings().decorations);
     #[cfg(target_os = "linux")]
     let builder = builder.transparent(page_rounds_corners);
@@ -179,24 +217,67 @@ mod tests {
         assert_eq!(TRAFFIC_LIGHT_CENTER_Y, PANE_INSET + PANE_BAR / 2.0);
     }
 
-    /// The builder is the part that reaches the window: a window built through `apply` must carry
-    /// the treatment the table above names, on whichever desktop the tests run.
+    /// What `apply` asked a builder for. `None` is a call it never made.
+    #[cfg(desktop)]
+    #[derive(Debug, Default, PartialEq)]
+    struct Asked {
+        decorations: Option<bool>,
+        #[cfg(target_os = "linux")]
+        transparent: Option<bool>,
+        #[cfg(target_os = "macos")]
+        title_bar_style: Option<tauri::TitleBarStyle>,
+        #[cfg(target_os = "macos")]
+        hidden_title: Option<bool>,
+        #[cfg(target_os = "macos")]
+        traffic_light_position: Option<tauri::LogicalPosition<f64>>,
+    }
+
+    #[cfg(desktop)]
+    impl FrameBuilder for Asked {
+        fn decorations(mut self, decorations: bool) -> Self {
+            self.decorations = Some(decorations);
+            self
+        }
+        #[cfg(target_os = "linux")]
+        fn transparent(mut self, transparent: bool) -> Self {
+            self.transparent = Some(transparent);
+            self
+        }
+        #[cfg(target_os = "macos")]
+        fn title_bar_style(mut self, style: tauri::TitleBarStyle) -> Self {
+            self.title_bar_style = Some(style);
+            self
+        }
+        #[cfg(target_os = "macos")]
+        fn hidden_title(mut self, hidden: bool) -> Self {
+            self.hidden_title = Some(hidden);
+            self
+        }
+        #[cfg(target_os = "macos")]
+        fn traffic_light_position(mut self, position: tauri::LogicalPosition<f64>) -> Self {
+            self.traffic_light_position = Some(position);
+            self
+        }
+    }
+
+    /// The builder is the part that reaches the window: `apply` must ask it for the treatment the
+    /// table above names, on whichever desktop the tests run.
     #[cfg(desktop)]
     #[test]
     fn apply_reaches_the_window_builder() {
-        use tauri::{
-            test::{mock_builder, mock_context, noop_assets},
-            webview::WebviewWindowBuilder,
-            WebviewUrl,
-        };
-        let app = mock_builder().build(mock_context(noop_assets())).unwrap();
-        let window = apply(WebviewWindowBuilder::new(
-            &app,
-            "chrome-test",
-            WebviewUrl::App("index.html".into()),
-        ), false)
-        .build()
-        .unwrap();
-        assert_eq!(window.is_decorated().unwrap(), settings().decorations);
+        for page_rounds_corners in [false, true] {
+            let expected = Asked {
+                decorations: Some(settings().decorations),
+                #[cfg(target_os = "linux")]
+                transparent: Some(page_rounds_corners),
+                #[cfg(target_os = "macos")]
+                title_bar_style: Some(tauri::TitleBarStyle::Overlay),
+                #[cfg(target_os = "macos")]
+                hidden_title: Some(true),
+                #[cfg(target_os = "macos")]
+                traffic_light_position: Some(tauri::LogicalPosition::new(TRAFFIC_LIGHT_X, TRAFFIC_LIGHT_CENTER_Y)),
+            };
+            assert_eq!(apply(Asked::default(), page_rounds_corners), expected);
+        }
     }
 }
