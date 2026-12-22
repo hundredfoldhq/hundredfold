@@ -82,10 +82,25 @@ describe("a Claude session whose map names a Codex model", () => {
     expect(await hop(newSession(), employee({ fallback: [TO_CODEX] }), withMap("claude", { opus: SOL }))).toEqual([SOL]);
   });
 
-  it("still applies an entry that names a Claude model, listed or only known", async () => {
+  it.each([
+    ["a listed model", "sonnet"],
+    ["a listed model's extended context", "sonnet[1m]"],
+    ["an alias the catalogue leaves out", "fable"],
+    ["a full id the catalogue leaves out", "claude-opus-5"],
+    ["that id's extended context", "claude-opus-5[1m]"],
+  ])("still applies an entry that names %s", async (_what, model) => {
     listModels();
-    expect(await hop(newSession(), employee({ fallback: [TO_B] }), withAccountMap({ opus: "sonnet" }))).toEqual(["B/sonnet"]);
-    expect(await hop(newSession({ ref: "web:known" }), employee({ fallback: [TO_B] }), withAccountMap({ opus: "claude-opus-5" }))).toEqual(["B/claude-opus-5"]);
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+    expect(await hop(newSession(), employee({ fallback: [TO_B] }), withAccountMap({ opus: model }))).toEqual([`B/${model}`]);
+    expect(warn).not.toHaveBeenCalledWith(expect.stringContaining("fallbackModelMap"));
+    warn.mockRestore();
+  });
+
+  it("passes over a Claude model spelled for another provider's engine", async () => {
+    listModels();
+    const claudeElsewhere = "anthropic:claude-opus-5";
+    catalogue.value = { ...catalogue.value, hermes: { available: true, models: [{ id: claudeElsewhere }] } };
+    expect(await hop(newSession(), employee({ fallback: [TO_B] }), withAccountMap({ opus: claudeElsewhere }))).toEqual(["B/opus"]);
   });
 
   it("keeps its own model, and says so, when the map names a model nothing serves", async () => {

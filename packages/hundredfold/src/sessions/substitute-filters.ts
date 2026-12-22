@@ -3,7 +3,7 @@ import { DEFAULT_CLAUDE_ACCOUNT } from "../shared/engine-account.js";
 import { logger } from "../shared/logger.js";
 import { engineSupportsRemote, type EngineName } from "../shared/models.js";
 import { isSpellableModelId } from "../shared/model-id.js";
-import { isKnownClaudeModelId } from "../shared/model-pricing.js";
+import { isKnownClaudeModelId, normalizeModelId } from "../shared/model-pricing.js";
 import { isRemoteTarget, sshDestination } from "../shared/remote-target.js";
 import type { Employee, HundredfoldConfig, ModelRegistry, Session } from "../shared/types.js";
 import { scopedEngineUsable, type ScopedEngineConfig } from "../shared/scoped-engines.js";
@@ -49,9 +49,14 @@ export function ownSwapMap(config: HundredfoldConfig, session: Session, employee
   return sessionAtOwnTarget(session).engine === "claude" ? fallbackModelMapOf(config, ownClaudeAccountOf(session, employee)) : undefined;
 }
 
-/** Whether Claude runs the model: one its catalogue lists, or a concrete Claude id the CLI takes though it does not offer it. */
+/**
+ * Whether Claude runs the model: one its catalogue lists, or an alias or concrete Claude id the CLI takes though it does
+ * not offer it, each with or without the `[1m]` of its extended context. An id with a provider in front is another engine's.
+ */
 function claudeServes(registry: ModelRegistry, model: string): boolean {
-  return Boolean(registry.claude?.models.some((listed) => listed.id === model)) || isKnownClaudeModelId(model);
+  const base = model.replace(/\[1m\]$/i, "");
+  if (registry.claude?.models.some((listed) => listed.id === model || listed.id === base)) return true;
+  return !base.includes(":") && isKnownClaudeModelId(normalizeModelId(base));
 }
 
 /** Whether an engine other than Claude lists the model. */
