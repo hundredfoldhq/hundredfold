@@ -30,6 +30,7 @@ export function useTaskRelations({
     : undefined
 
   return {
+    adding: editable && addRequest > 0,
     startAdding: editable && id ? onStartAdd : undefined,
     section: id ? <RelationsSection key={id} id={id} relations={relations} editing={editing} /> : null,
   }
