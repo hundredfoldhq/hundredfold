@@ -300,8 +300,8 @@ portal:
 #   fetch:   { enabled: true }
 #   gateway: { enabled: true }                      # hundredfold company toolset: agents get typed
 #                                                   # org/session/delegation tools via MCP instead
-#                                                   # of curl recipes. On by default; false = kill
-#                                                   # switch. Per-engine opt-out available:
+#                                                   # of curl recipes. On by default; false =
+#                                                   # kill switch. Per-engine opt-out available:
 #                                                   # gateway: { enabled: true, engines: { grok: false } }
 # Spend caps per agent — USD for the whole calendar month, not per session. At or
 # above it the gateway blocks that agent's turns. Unlisted agents run uncapped.
