@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react"
 import { api } from "@/lib/api"
 import type { Config } from "./config-shape"
 import type { Outgoing } from "./use-instance-identity"
@@ -28,7 +28,10 @@ export interface ConfigCommitOptions {
 
 interface CommitQueue {
   pending: Config | null
-  inFlight: boolean
+  /** The write on the wire, or null when it is free. */
+  sending: Promise<void> | null
+  /** The last write did not land, so config.yaml is behind what the page shows. */
+  failed: boolean
   revision: string
   timer: ReturnType<typeof setTimeout> | null
 }
@@ -61,28 +64,30 @@ function drain(
   setSaveState: (state: ConfigSaveState) => void,
 ): void {
   const next = queue.pending
-  if (next === null || queue.inFlight) return
+  if (next === null || queue.sending) return
   queue.pending = null
 
   const blocker = options.blocker(next)
   if (blocker) {
+    queue.failed = true
     setSaveState({ phase: "failed", message: blocker })
     return
   }
 
-  queue.inFlight = true
   setSaveState({ phase: "saving" })
   const { document, written } = options.outgoing(next)
-  api
+  queue.sending = api
     .updateConfig(document, queue.revision || undefined)
     .then((result) => {
       written()
+      queue.failed = false
       queue.revision = result?.revision ?? ""
       setSaveState({ phase: "saved" })
       options.onSaved()
     })
     .catch((err) => {
       const failure = failureFor(err)
+      queue.failed = true
       if (failure.conflict) {
         // Sending the queued edit anyway is exactly the clobber being refused.
         queue.pending = null
@@ -91,9 +96,33 @@ function drain(
       setSaveState(failure.state)
     })
     .finally(() => {
-      queue.inFlight = false
+      queue.sending = null
       drain(queue, options, setSaveState)
     })
+}
+
+/** Send what is queued now and wait for the wire: true once config.yaml holds the last edit. */
+async function settled(queue: CommitQueue, flush: () => void): Promise<boolean> {
+  if (queue.timer) {
+    clearTimeout(queue.timer)
+    flush()
+  }
+  // One write can be followed by the edit made while it was out.
+  while (queue.sending) await queue.sending
+  return !queue.failed
+}
+
+/** Leaving the page inside the debounce window would drop the edit silently, and
+ *  there is no longer a Save button whose idleness would have given it away. */
+function useFlushOnLeave(queue: RefObject<CommitQueue>, flush: () => void): void {
+  useEffect(
+    () => () => {
+      if (!queue.current.timer) return
+      clearTimeout(queue.current.timer)
+      flush()
+    },
+    [queue, flush],
+  )
 }
 
 /**
@@ -108,7 +137,7 @@ export function useConfigCommit(options: ConfigCommitOptions) {
   })
 
   const [saveState, setSaveState] = useState<ConfigSaveState>({ phase: "idle" })
-  const queue = useRef<CommitQueue>({ pending: null, inFlight: false, revision: "", timer: null })
+  const queue = useRef<CommitQueue>({ pending: null, sending: null, failed: false, revision: "", timer: null })
 
   const flush = useCallback(() => {
     queue.current.timer = null
@@ -134,19 +163,13 @@ export function useConfigCommit(options: ConfigCommitOptions) {
     if (queue.current.timer) clearTimeout(queue.current.timer)
     queue.current.timer = null
     queue.current.pending = null
+    queue.current.failed = false
     queue.current.revision = next
   }, [])
 
-  // Leaving the page inside the debounce window would drop the edit silently, and
-  // there is no longer a Save button whose idleness would have given it away.
-  useEffect(
-    () => () => {
-      if (!queue.current.timer) return
-      clearTimeout(queue.current.timer)
-      flush()
-    },
-    [flush],
-  )
+  const settle = useCallback(() => settled(queue.current, flush), [flush])
 
-  return { saveState, commit, adoptRevision }
+  useFlushOnLeave(queue, flush)
+
+  return { saveState, commit, adoptRevision, settle }
 }

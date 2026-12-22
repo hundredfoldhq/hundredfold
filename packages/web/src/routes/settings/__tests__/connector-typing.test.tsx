@@ -16,6 +16,7 @@ const apiMocks = vi.hoisted(() => ({
   getOrg: vi.fn(),
   getConnectors: vi.fn(),
   getConnectorQr: vi.fn(),
+  reloadConnectors: vi.fn(),
 }))
 
 vi.mock('@/lib/api', () => ({ api: apiMocks }))
@@ -76,6 +77,9 @@ const slackUsers = () => screen.getByRole('textbox', { name: 'Allowed Users' }) 
 /** The top-level Telegram row first, then the instance's own. */
 const telegramIds = () => screen.getAllByRole('textbox', { name: 'Allow From (User IDs)' }) as HTMLInputElement[]
 const instanceId = (index: number) => screen.getAllByRole('textbox', { name: 'Instance ID' })[index] as HTMLInputElement
+
+/** The connectors' own Reload, beside Add Instance. */
+const reloadConnectors = () => screen.getByRole('button', { name: 'Add Instance' }).previousElementSibling as HTMLElement
 
 const pastTheDebounce = () => new Promise((resolve) => setTimeout(resolve, CONFIG_COMMIT_DEBOUNCE_MS + 150))
 
@@ -242,5 +246,59 @@ describe('typing into a connector field', () => {
     await user.clear(screen.getAllByRole('textbox', { name: 'Auth Directory' })[1]!)
 
     expect((await lastSaved()).connectors.instances![0]).toMatchObject({ authDir: null })
+  })
+
+  // An emptied list lets anyone message the bot, so a slip of the keyboard must not become one.
+  it.each([
+    ['a space where a comma was meant', ' 222'],
+    ['a group chat ID', '{Backspace>3}-1001234567890'],
+    ['a number too long to be exact', ', 99999999999999999999'],
+  ])('writes nothing for %s in either Telegram list, and says why', async (_slip, keys) => {
+    apiMocks.getConfig.mockResolvedValue({
+      config: { connectors: { telegram: { allowFrom: [111] }, instances: [{ id: 'tg-second', type: 'telegram', allowFrom: [111] }] } },
+      revision: 'rev-1',
+    })
+    const { user } = await open()
+
+    for (const field of telegramIds()) {
+      await user.type(field, keys)
+      const typed = field.value
+      await user.tab()
+      expect(field.value).toBe(typed)
+    }
+    await pastTheDebounce()
+
+    expect(screen.getAllByRole('alert')).toHaveLength(2)
+    expect(apiMocks.updateConfig).not.toHaveBeenCalled()
+  })
+
+  it('reloads connectors only once what was typed has been written', async () => {
+    let written = () => {}
+    apiMocks.updateConfig.mockReturnValue(new Promise((resolve) => { written = () => resolve({ revision: 'rev-2' }) }))
+    apiMocks.reloadConnectors.mockResolvedValue({ started: [], stopped: [], errors: [] })
+    vi.stubGlobal('alert', vi.fn())
+    const { user } = await open()
+
+    await user.type(slackUsers(), 'U1')
+    await user.click(reloadConnectors())
+    expect(apiMocks.updateConfig).toHaveBeenCalledTimes(1)
+    await pastTheDebounce()
+    expect(apiMocks.reloadConnectors).not.toHaveBeenCalled()
+
+    written()
+    await waitFor(() => expect(apiMocks.reloadConnectors).toHaveBeenCalledTimes(1))
+  })
+
+  it('does not reload connectors when the change before it was refused', async () => {
+    apiMocks.updateConfig.mockRejectedValue(new Error('disk full'))
+    const said = vi.fn()
+    vi.stubGlobal('alert', said)
+    const { user } = await open()
+
+    await user.type(slackUsers(), 'U1')
+    await user.click(reloadConnectors())
+
+    await waitFor(() => expect(said).toHaveBeenCalledWith('Not reloaded: the last change was not saved'))
+    expect(apiMocks.reloadConnectors).not.toHaveBeenCalled()
   })
 })

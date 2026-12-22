@@ -132,7 +132,7 @@ export default function SettingsPage() {
   const [configError, setConfigError] = useState<string | null>(null)
   const [conflict, setConflict] = useState<{ message: string; remedy?: string } | null>(null)
   const identity = useInstanceIdentity()
-  const { saveState, commit, adoptRevision } = useConfigCommit({
+  const { saveState, commit, adoptRevision, settle } = useConfigCommit({
     outgoing: identity.outgoing,
     blocker: (next) => configSaveBlocker(next.engines, modelRegistry?.engines, loadedEnginesRef.current),
     onSaved: () => { refreshFallbackChains() },
@@ -966,6 +966,9 @@ export default function SettingsPage() {
                       variant="ghost"
                       size="xs"
                       onClick={async () => {
+                        // The gateway reloads from config.yaml, so the field being typed in and any waiting write go first.
+                        ;(document.activeElement as HTMLElement | null)?.blur()
+                        if (!(await settle())) return alert("Not reloaded: the last change was not saved")
                         try {
                           const result = await api.reloadConnectors()
                           const parts: string[] = []

@@ -4,7 +4,8 @@ import { DraftInput, listText, parseList } from "./draft-input"
 function parse(text: string): number[] | null {
   if (!text.trim()) return []
   const entries = parseList(text)
-  return entries.length > 0 && entries.every((entry) => /^[1-9]\d*$/.test(entry)) ? entries.map(Number) : null
+  const isId = (entry: string) => /^[1-9]\d*$/.test(entry) && Number.isSafeInteger(Number(entry))
+  return entries.length > 0 && entries.every(isId) ? entries.map(Number) : null
 }
 
 /**
