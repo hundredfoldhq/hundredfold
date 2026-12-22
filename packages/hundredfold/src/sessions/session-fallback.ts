@@ -13,9 +13,8 @@ import type { Employee, HundredfoldConfig, ModelRegistry, Session } from "../sha
 import { isKnownEngine, type EngineName } from "../shared/models.js";
 import type { FallbackHealthInputs } from "../shared/fallback-chain-health.js";
 import { sessionFallbackChainView } from "./session-fallback-chain.js";
-import { rateLimitAccount } from "./rate-limit-account.js";
 import { metaOf, readFallbackRun, sessionAtOwnTarget } from "./fallback-run.js";
-import { accountSwapPin, engineAllowedAsSubstitute, fallbackModelMapOf, sessionSubstituteScope } from "./substitute-filters.js";
+import { accountSwapPin, engineAllowedAsSubstitute, ownSwapMap, sessionSubstituteScope } from "./substitute-filters.js";
 
 /**
  * Per-session usage-limit behaviour (`fallbackMode`): which mode a session
@@ -87,16 +86,16 @@ function accountName(config: HundredfoldConfig, account: string): string {
   return `claude:${(declaredAccountByKey(config, account) ?? declaredRemoteAccountByKey(config, account))?.name ?? account.slice(DEFAULT_CLAUDE_ACCOUNT.length + 1)}`;
 }
 
-/** Another Claude account standing in keeps the engine, and the pin through the account's map. */
-function accountTarget(config: HundredfoldConfig, session: Session, from: string, account: string): SessionFallbackTarget {
-  const model = accountSwapPin(fallbackModelMapOf(config, from), session.model);
+/** Another Claude account standing in keeps the engine, and the pin through `map` (`ownSwapMap`). */
+function accountTarget(config: HundredfoldConfig, session: Session, map: Record<string, string> | undefined, account: string): SessionFallbackTarget {
+  const model = accountSwapPin(map, session.model);
   const name = accountName(config, account);
   return { engine: "claude", account, ...(model ? { model } : {}), label: model ? `${name} · ${model}` : name };
 }
 
 /** A link the chain names, as the view shows the target: a Claude account swap or an engine standing in, with the model the link names when it names one. */
-function linkTarget(config: HundredfoldConfig, registry: ModelRegistry, own: Session, from: string, link: ResolvedFallbackLink): SessionFallbackTarget {
-  const base = from !== "" && link.engine === "claude" ? accountTarget(config, own, from, link.account) : engineTarget(config, registry, own, link.engine);
+function linkTarget(config: HundredfoldConfig, registry: ModelRegistry, own: Session, swap: { map: Record<string, string> | undefined } | undefined, link: ResolvedFallbackLink): SessionFallbackTarget {
+  const base = swap && link.engine === "claude" ? accountTarget(config, own, swap.map, link.account) : engineTarget(config, registry, own, link.engine);
   // A model the entry wrote is the target's; one it inherits from the session is derived as a swap derives it.
   if (!linkModelWritten(link) || !link.model) return base;
   const prefix = base.account ? `${accountName(config, base.account)} · ` : "";
@@ -126,9 +125,8 @@ export function resolveSessionFallbackTarget(
   const next = links.slice(position + 1).find((link) => !tried.has(link.key) && registry[link.engine] !== undefined && (link.skip === undefined || link.skip === "not-installed"));
   if (!next) return null;
   // A local Claude session swaps accounts, and so does a remote one onto a remote account; any other has an engine stand in.
-  const swaps = session.engine === "claude" && (!scope.remote || next.profile !== undefined);
-  const from = swaps ? rateLimitAccount("claude", employee, session).account : "";
-  return linkTarget(config, registry, own, from, next);
+  const swaps = (session.engine === "claude" || own.engine === "claude") && (!scope.remote || next.profile !== undefined);
+  return linkTarget(config, registry, own, swaps ? { map: ownSwapMap(config, session, employee) } : undefined, next);
 }
 
 /** The session's own chosen target as the view shows it: the model's label when the registry has one. */

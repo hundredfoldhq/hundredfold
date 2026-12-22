@@ -1,8 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import type { Employee } from "../../shared/types.js";
-import { ACCOUNT_A, CLAUDE_B, DIR_A, DIR_B, HOUR, OPENCODE_X, OPENCODE_Y, answer, catalogue, claudeProfileFromDir, employee, failed, handleRateLimit, hopsOf, limited, limitedTurn, newSession, overrideOf, readEngineHealth, reg, resetsIn, runOf, scripted, signedOut, tmp, who, useWalkHarness } from "./fallback-walk-harness.js";
+import type { Employee, HundredfoldConfig } from "../../shared/types.js";
+import { ACCOUNT_A, CLAUDE_B, DIR_A, DIR_B, DIR_C, HOUR, OPENCODE_X, OPENCODE_Y, answer, catalogue, claudeProfileFromDir, config, employee, failed, handleRateLimit, hopsOf, limited, limitedTurn, newSession, overrideOf, readEngineHealth, reg, resetsIn, runOf, scripted, signedOut, tmp, who, useWalkHarness } from "./fallback-walk-harness.js";
 
 /** What a fallback hop's thread carries (docs/fallback-chains.md, Context across a hop). */
 
@@ -113,6 +113,34 @@ describe("what a hop's thread carries (docs/fallback-chains.md, Context across a
 
     expect(calls[0]).toMatchObject({ engine: "opencode", resume: undefined });
     expect(calls[0]!.prompt).toMatch(/^Continue this conversation/);
+  });
+});
+
+describe("the model of a Claude link that names none", () => {
+  const B = { engine: "claude", profile: "B" };
+  const C = { engine: "claude", profile: "C" };
+  const CODEX = { engine: "codex" };
+  const onA = employee();
+  const onCodex = { name: "codex-worker", engine: "codex" } as Employee;
+  const mapped = (maps: Partial<Record<string, Record<string, string | undefined>>>) => ({
+    ...config,
+    engines: { ...config.engines, claude: { ...config.engines.claude, accounts: Object.fromEntries(Object.entries({ A: DIR_A, B: DIR_B, C: DIR_C }).map(([name, configDir]) => [name, { configDir, ...(maps[name] ? { fallbackModelMap: maps[name] } : {}) }])) } },
+  }) as unknown as HundredfoldConfig;
+
+  it.each([
+    { name: "is the session's own, two accounts on", worker: onA, model: "fable", chain: [B, C], maps: {}, ran: ["fable", "fable"] },
+    { name: "goes through the session's own account's map, two accounts on", worker: onA, model: "fable", chain: [B, C], maps: { A: { fable: "sonnet" } }, ran: ["sonnet", "sonnet"] },
+    { name: "goes through it by way of another engine", worker: onA, model: "fable", chain: [CODEX, B], maps: { A: { fable: "sonnet" } }, ran: ["gpt", "sonnet"] },
+    { name: "is not mapped again by the account passed through", worker: onA, model: "fable", chain: [B, C], maps: { A: { fable: "sonnet" }, B: { sonnet: "haiku", fable: "haiku" } }, ran: ["sonnet", "sonnet"] },
+    { name: "is not the one the link before it named", worker: onA, model: "fable", chain: [{ ...B, model: "haiku" }, C], maps: { A: { fable: "sonnet" } }, ran: ["haiku", "sonnet"] },
+    { name: "is never a model of the engine the session came from", worker: onCodex, model: "gpt-pin", chain: [B, CODEX], maps: {}, ran: ["opus"] },
+    { name: "stays the one the stand-in ran, for a session of another engine", worker: onCodex, model: "gpt-pin", chain: [{ ...B, model: "sonnet" }, C], maps: { B: { sonnet: "haiku" } }, ran: ["sonnet", "sonnet"] },
+  ])("$name", async ({ worker, model, chain, maps, ran }) => {
+    const { engines, calls } = scripted((_call, n) => (n < ran.length ? limited() : answer("served", "b-thread")));
+    const id = newSession({ ref: "web:unnamed-model", employeeName: worker.name, engine: worker.engine, model });
+    await handleRateLimit({ ...limitedTurn(id, { ...worker, fallback: chain } as Employee, engines).opts, config: mapped(maps) });
+
+    expect(calls.map((call) => call.model)).toEqual(ran);
   });
 });
 

@@ -5,7 +5,9 @@ import { isSpellableModelId } from "../shared/model-id.js";
 import { isRemoteTarget, sshDestination } from "../shared/remote-target.js";
 import type { Employee, HundredfoldConfig, Session } from "../shared/types.js";
 import { scopedEngineUsable, type ScopedEngineConfig } from "../shared/scoped-engines.js";
+import { sessionAtOwnTarget } from "./fallback-run.js";
 import { rateLimitRemoteTarget } from "./rate-limit-remote-target.js";
+import { ownClaudeAccountOf } from "./session-account.js";
 import { sessionScopeDepartment } from "./session-scope.js";
 
 /**
@@ -36,7 +38,16 @@ export function fallbackModelMapOf(config: HundredfoldConfig, account: string): 
   return account === DEFAULT_CLAUDE_ACCOUNT ? config.engines.claude?.fallbackModelMap : declaredAccountByKey(config, account)?.fallbackModelMap;
 }
 
-/** A pin carried onto another Claude account: through the limited account's map when it maps it, else as it is. */
+/**
+ * The `fallbackModelMap` an account swap reads: the session's own account's, however many targets it has been through. A
+ * link that names no model runs the session's own model, so a new chat that starts there and one that hops there agree.
+ * None for a session of another engine, which has no Claude model of its own to map.
+ */
+export function ownSwapMap(config: HundredfoldConfig, session: Session, employee: Employee | undefined): Record<string, string> | undefined {
+  return sessionAtOwnTarget(session).engine === "claude" ? fallbackModelMapOf(config, ownClaudeAccountOf(session, employee)) : undefined;
+}
+
+/** A pin carried onto another Claude account: through `map` when it maps it, else as it is. */
 export function accountSwapPin(map: Record<string, string> | undefined, pin: string | null | undefined): string | undefined {
   const mapped = pin ? map?.[pin] : undefined;
   return typeof mapped === "string" && isSpellableModelId(mapped) ? mapped : pin || undefined;

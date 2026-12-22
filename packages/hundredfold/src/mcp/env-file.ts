@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { HUNDREDFOLD_HOME } from "../shared/paths.js";
 import type { McpServerStdioConfig, ResolvedMcpConfig } from "../shared/types.js";
+import { logger } from "../shared/logger.js";
 import { isBuiltinMcpName } from "./builtin-name.js";
 import { withLauncherEnvFile } from "./env-scrub.js";
 
@@ -26,13 +27,29 @@ export function stageMcpEnvFiles(
   fs.mkdirSync(sessionDir, { recursive: true, mode: 0o700 });
   // A directory per turn: one that ends late must not take the next one's files with it.
   const dir = fs.mkdtempSync(path.join(sessionDir, MCP_ENV_DIR_PREFIX));
-  const servers = { ...resolvedMcp!.mcpServers };
-  needing.forEach(([name, spec], index) => {
+  // A file that will not go must not cost the turn its answer: the next start's sweep takes it.
+  const cleanup = () => {
+    try {
+      fs.rmSync(dir, { recursive: true, force: true });
+    } catch (err) {
+      logger.warn(`Could not remove the MCP env files in ${dir}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+  try {
+    return { resolvedMcp: { ...resolvedMcp!, mcpServers: { ...resolvedMcp!.mcpServers, ...writeEnvFiles(needing, dir) } }, cleanup };
+  } catch (err) {
+    cleanup();
+    throw err;
+  }
+}
+
+/** Each server's env in a file of its own in `dir`, and the servers launched with it. */
+function writeEnvFiles(needing: Array<[string, McpServerStdioConfig]>, dir: string): Record<string, McpServerStdioConfig> {
+  return Object.fromEntries(needing.map(([name, spec], index) => {
     // A key written with no value in config.yaml sets nothing, and the rest are strings to a process.
     const env = Object.fromEntries(Object.entries(spec.env!).filter(([, value]) => value != null).map(([key, value]) => [key, String(value)]));
     const file = path.join(dir, `${index}.json`);
     fs.writeFileSync(file, JSON.stringify(env), { mode: 0o600 });
-    servers[name] = withLauncherEnvFile(spec, file);
-  });
-  return { resolvedMcp: { ...resolvedMcp!, mcpServers: servers }, cleanup: () => fs.rmSync(dir, { recursive: true, force: true }) };
+    return [name, withLauncherEnvFile(spec, file)];
+  }));
 }

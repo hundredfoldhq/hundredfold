@@ -76,12 +76,12 @@ type EngineConfig = { bin?: string; model?: string; effortLevel?: string; childE
 /**
  * The model a stand-in nobody chose a model for runs. On the session's own engine it keeps the session's own pin, which a
  * standing stand-in's row no longer carries (a model id belongs to one provider, and an account swap stays on it: through
- * the original account's `fallbackModelMap` when it maps it). On another engine only the map says what the pin becomes.
+ * the swap's `fallbackModelMap`, `ownSwapMap`, when it maps it). On another engine only the map says what the pin becomes.
  */
 function derivedSubstituteModel(config: HundredfoldConfig, session: Session, substitute: string, accounts: AccountSwap | undefined): string | undefined {
   const own = sessionAtOwnTarget(session);
   const from = substitute === own.engine ? own : session;
-  if (accounts) return accountSwapPin(accounts.fallbackModelMap, from.model);
+  if (accounts && from.engine === substitute) return accountSwapPin(accounts.fallbackModelMap, from.model);
   const mapped = resolveSubstituteModel(config, getModelRegistry(config), { from: from.engine, to: substitute, model: from.model });
   return mapped ?? (substitute === own.engine ? own.model ?? undefined : undefined);
 }
