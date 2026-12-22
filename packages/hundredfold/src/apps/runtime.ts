@@ -128,8 +128,6 @@ export class AppRuntime {
   async start(): Promise<void> {
     if (this.options.hostGateway) setHostGateway(this.options.hostGateway);
     setSideSessionHandler(this.sideSessions);
-    // Before anything can start a new one.
-    this.sideSessions.failAbandoned();
     // Before anything is awaited: a call arriving while the gateway starts writes its worker's modules here.
     rmSync(this.moduleDir, { recursive: true, force: true });
     this.webhooks.start();
@@ -142,6 +140,11 @@ export class AppRuntime {
     logger.info(`Apps scanned (${rows.length} installed)`);
     this.options.emit("apps:changed", {});
     if (!this.stopped) this.timers.start();
+  }
+
+  /** For the boot, once it has replayed and re-delivered what was waiting: see `SideSessions.failAbandoned`. */
+  failAbandonedSideSessions(): void {
+    this.sideSessions.failAbandoned();
   }
 
   async stop(): Promise<void> {

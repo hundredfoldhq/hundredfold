@@ -126,7 +126,7 @@ import { isKnownDepartmentSlug } from "./departments-api.js";
 import { routeMemberUpgrade, startMemberSocketSweep } from "../accounts/member-upgrade.js";
 import { retirePlugins } from "../shared/retired-plugins.js";
 import { stopAppRuntime } from "../apps/runtime.js";
-import { startApps } from "./apps-boot.js";
+import { failAbandonedSideSessions, startApps } from "./apps-boot.js";
 import { SlackConnector } from "../connectors/slack/index.js";
 import { DiscordConnector, type DiscordConnectorConfig } from "../connectors/discord/index.js";
 import { WhatsAppConnector } from "../connectors/whatsapp/index.js";
@@ -1408,6 +1408,10 @@ export async function startGateway(
   if (callbackRecovery.orphanedRecovered > 0) {
     logger.warn(`Surfaced ${callbackRecovery.orphanedRecovered} orphaned delegation completion claim(s) after restart`);
   }
+
+  // An app's side session that none of the steps above woke, and that the next one will not, has failed. Between them
+  // because the marks the next step takes are what says which sessions it resumes.
+  failAbandonedSideSessions();
 
   // Every session the previous process was mid-turn on is still sitting on a
   // half-finished turn. Nudge each one to carry on. Last of the recovery steps

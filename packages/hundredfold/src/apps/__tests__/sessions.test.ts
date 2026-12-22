@@ -1,13 +1,16 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { ApiContext } from "../../gateway/api.js";
+import { resumePendingWebQueueItems } from "../../gateway/callback-queue-recovery.js";
 import { interruptSessionTurn, killSessionEngines } from "../../gateway/session-interrupt.js";
+import { armHeartbeat } from "../../heartbeats/store.js";
 import { runtimeActivity } from "../../sessions/background-work.js";
 import { notifyParentOfExternalTurn } from "../../sessions/callbacks.js";
 import { runLink } from "../../sessions/fallback-link-run.js";
 import { USER_MESSAGE_INTERRUPTION_REASON, USER_STOP_INTERRUPTION_REASON } from "../../sessions/interruption-reasons.js";
 import { QUICK_SYSTEM_PROMPT } from "../../sessions/quick-preset.js";
 import { SessionQueue } from "../../sessions/queue.js";
-import { createSession, duplicateSession, getSession, RESTART_RESUME_META_KEY, updateSession } from "../../sessions/registry.js";
+import { claimSessionDelivery, createSession, duplicateSession, enqueueQueueItem, getSession, RESTART_ACK_META_KEY, RESTART_RESUME_META_KEY, updateSession } from "../../sessions/registry.js";
+import { acknowledgeRestartRequesters } from "../../sessions/restart-resume.js";
 import { markSessionStopped } from "../../sessions/stopped-marker.js";
 import { initDb } from "../../shared/db.js";
 import { ENGINE_SWITCHED_REASON } from "../../shared/engine-switch.js";
@@ -399,22 +402,74 @@ describe("a side session a restart finds waiting on its own background work", ()
     return sessionId;
   }
 
+  /** A restart, up to the boot step that looks for side sessions left behind. */
+  const reboot = async () => {
+    await h.restart();
+    h.runtime.failAbandonedSideSessions();
+  };
+
   it("has failed when nothing will wake it", async () => {
     const sessionId = await waiting();
-    await h.restart();
+    await reboot();
     await until(() => resultFor(sessionId) !== undefined);
     expect(resultFor(sessionId)!.result).toEqual({ sessionId, ok: false, error: "the gateway restarted and did not resume the session", payload: { item: "lemon" } });
   });
 
-  it("has not finished when the restart is to resume it, or a turn waits for it", async () => {
-    const marked = await waiting();
-    updateSession(marked, { transportMeta: { ...getSession(marked)!.transportMeta, [RESTART_RESUME_META_KEY]: new Date().toISOString() } });
-    const queued = await waiting();
-    initDb().prepare("INSERT INTO queue_items (id, session_id, session_key, prompt, status, position, created_at) VALUES ('q-side', ?, 'k', 'go on', 'pending', 1, ?)").run(queued, new Date().toISOString());
-    await h.restart();
+  it.each<[string, (id: string) => void]>([
+    ["the restart is to resume it", (id) => void updateSession(id, { transportMeta: { ...getSession(id)!.transportMeta, [RESTART_RESUME_META_KEY]: new Date().toISOString() } })],
+    ["a heartbeat is armed for it", (id) => void armHeartbeat({ ownerSessionId: id, message: "look again", everySeconds: 3600 })],
+    ["a delivery is on its way to it", (id) => void claimSessionDelivery({ targetSessionId: id, sourceKind: "session", sourceId: "child", sourceAttempt: "1", sourceOutcome: "done", sourceVersion: 1, deliveryKind: "parent-completion", payload: { message: "m", displayMessage: "m" } })],
+  ])("has not finished when %s", async (_why, wake) => {
+    const sessionId = await waiting();
+    wake(sessionId);
+    await reboot();
     await quiet();
-    expect([resultFor(marked), resultFor(queued)]).toEqual([undefined, undefined]);
-    initDb().prepare("DELETE FROM queue_items WHERE id = 'q-side'").run();
+    expect(resultFor(sessionId)).toBeUndefined();
+  });
+
+  it("has not finished when it asked for the restart, which marks it for its resume", async () => {
+    const sessionId = await waiting();
+    updateSession(sessionId, { transportMeta: { ...getSession(sessionId)!.transportMeta, [RESTART_ACK_META_KEY]: new Date().toISOString() } });
+    await h.restart();
+    expect(acknowledgeRestartRequesters({ bootId: "boot", gatewayVersion: "1.0.0" })).toBe(1);
+    h.runtime.failAbandonedSideSessions();
+    await quiet();
+    expect(resultFor(sessionId)).toBeUndefined();
+  });
+
+  it("is left alone when this gateway started it", async () => {
+    await h.restart();
+    const sessionId = await waiting();
+    h.runtime.failAbandonedSideSessions();
+    await quiet();
+    expect(resultFor(sessionId)).toBeUndefined();
+  });
+
+  it("does not keep another's app from being told when it cannot be settled", async () => {
+    const [stuck, other] = [await waiting(), await waiting()];
+    initDb().exec(`CREATE TRIGGER no_settle BEFORE UPDATE OF transport_meta ON sessions WHEN new.id = '${stuck}' BEGIN SELECT RAISE(ABORT, 'no'); END`);
+    try {
+      await reboot();
+      await until(() => resultFor(other) !== undefined);
+      expect(resultFor(stuck)).toBeUndefined();
+    } finally {
+      initDb().exec("DROP TRIGGER no_settle");
+    }
+  });
+
+  it("runs its turn again when it was cut off in the middle of it, and calls back once", async () => {
+    // As a kill leaves it: the row running, its turn still in the queue. The boot marks the one and re-queues the other.
+    answer = async () => ({ result: "second try" });
+    const session = createSession({ engine: "claude", source: "app", sourceRef: "pot", prompt: "q" });
+    updateSession(session.id, { status: "interrupted", transportMeta: { appPreset: "agent", appCallback: "answered", [RESTART_RESUME_META_KEY]: new Date().toISOString() } });
+    enqueueQueueItem(session.id, session.sessionKey, "q");
+    await h.restart();
+    resumePendingWebQueueItems(context);
+    h.runtime.failAbandonedSideSessions();
+    await until(() => resultFor(session.id) !== undefined);
+    await quiet();
+    expect(runs.map((run) => run.prompt)).toEqual([expect.stringContaining("q")]);
+    expect(resultFor(session.id)!.result).toMatchObject({ ok: true, answer: "second try" });
   });
 });
 

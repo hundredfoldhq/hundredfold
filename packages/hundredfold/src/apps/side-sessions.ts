@@ -4,6 +4,7 @@ import { isQuickSession } from "../sessions/quick-preset.js";
 import { archiveSession, getSession, listSessions, RESTART_RESUME_META_KEY, updateSession } from "../sessions/registry.js";
 import { initDb } from "../shared/db.js";
 import type { GatewayEmit } from "../shared/gateway-events.js";
+import { logger } from "../shared/logger.js";
 import type { JsonObject, Session } from "../shared/types.js";
 import { messageSession, type MessageResult } from "./app-message.js";
 import { requireHostGateway } from "./host/gateway-link.js";
@@ -14,6 +15,7 @@ import type { Origin } from "./protocol.js";
 import type { SettledTurn, SideSessionHandler } from "./side-session-hook.js";
 import { APP_PRESET } from "./side-session-meta.js";
 import { insertCallback } from "./timer-store.js";
+import { describeThrown } from "./thrown.js";
 import type { AppTimers } from "./timers.js";
 
 /**
@@ -89,13 +91,15 @@ function awaitedResult(sessionId: string, turn: SettledTurn): Session | null {
   return turn.error || !isSessionAwaitingOwnWork(row.id) ? row : null;
 }
 
-/** Whether something is still to run a turn of this session after a restart: its resume mark, a turn or a delivery that
- *  waits for it, or a session or Todo it started. Work inside its own engine process ended with the last gateway. */
+/** Whether something is still to run a turn of this session after a restart: its resume mark, a turn, a delivery, a
+ *  scheduled message or a heartbeat that waits for it, or a session or Todo it started. Work inside its own engine process ended with the last gateway. */
 function willBeWoken({ id, status, transportMeta }: Session): boolean {
   if (status === "running" || status === "waiting" || transportMeta?.[RESTART_RESUME_META_KEY]) return true;
   const waiting = initDb().prepare(`
     SELECT EXISTS (SELECT 1 FROM queue_items WHERE session_id = @id AND status IN ('pending', 'running'))
         OR EXISTS (SELECT 1 FROM callback_deliveries WHERE target_session_id = @id AND status = 'pending')
+        OR EXISTS (SELECT 1 FROM scheduled_messages WHERE target_session_id = @id AND status = 'pending')
+        OR EXISTS (SELECT 1 FROM heartbeats WHERE owner_session_id = @id AND status = 'armed')
   `).pluck().get({ id });
   return waiting === 1 || isSessionAwaitingOwnWork(id);
 }
@@ -128,6 +132,7 @@ function unsettled(): Session[] {
 export class SideSessions implements SessionRequests, SideSessionHandler {
   /** Apps whose last quick start ran a plain session, with the engine that could not do otherwise. */
   private readonly plainQuick = new Map<string, string>();
+  private readonly startedAt = new Date().toISOString();
 
   constructor(private readonly options: SideSessionsOptions) {}
 
@@ -157,10 +162,16 @@ export class SideSessions implements SessionRequests, SideSessionHandler {
     else this.delivered(row.id);
   }
 
-  /** The gateway is starting: a side session it left without a result, and that nothing will carry on, has failed. */
+  /** A side session the last gateway left without a result, and that nothing will carry on, has failed. One this gateway
+   *  started is its own to finish. */
   failAbandoned(): void {
     for (const session of unsettled()) {
-      if (!willBeWoken(session)) this.settled(session, { error: "the gateway restarted and did not resume the session" });
+      if (session.createdAt >= this.startedAt) continue;
+      try {
+        if (!willBeWoken(session)) this.settled(session, { error: "the gateway restarted and did not resume the session" });
+      } catch (err) {
+        logger.error(`Side session ${session.id} could not be settled after the restart: ${describeThrown(err)}`);
+      }
     }
   }
 
