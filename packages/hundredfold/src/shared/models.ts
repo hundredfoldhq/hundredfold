@@ -397,7 +397,7 @@ export async function refreshPiModels(config: HundredfoldConfig): Promise<void> 
  */
 export async function refreshOpencodeModels(
   config: HundredfoldConfig,
-  opts: { secondLook?: boolean; env?: Record<string, string> } = {},
+  opts: { secondLook?: boolean; env?: Record<string, string>; after?: Promise<void> } = {},
 ): Promise<void> {
   const bin = engineAvailable(config, "opencode") ? resolveBin("opencode", engineBinOverride(config, "opencode")) : null;
   // The models of every base provider an account names are kept in full, to stage the account's provider block from.
@@ -405,6 +405,8 @@ export async function refreshOpencodeModels(
   // Begun here, not after the version probe below: a turn on an account model that starts in between waits for the details too.
   const end = beginOpencodeRefresh(bin);
   try {
+    // The gateway's own install goes first (engines/opencode-support-install.ts): the refresh is already marked as begun.
+    if (opts.after) await opts.after;
     // The binary's generation decides which account models the registry lists (a 1.x binary cannot serve the ones off the main endpoint). Only read when an account could be affected, and left unknown when the binary cannot say.
     const version = bin && cloneProviders.length > 0 ? await localOpencodeVersion(bin) : undefined;
     setOpencodeLocalApi(version === undefined ? undefined : opencodeApiOf(version));

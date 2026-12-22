@@ -161,6 +161,22 @@ The policy reads the command as text, twice: once split at every `;`, `&`, `|`, 
 
 If the policy module cannot be loaded (a broken or partial install), the plugin refuses every shell call with `command policy unavailable: <reason>` rather than letting them run.
 
+### The first turn on a fresh home (1.x)
+
+opencode 1.x installs `@opencode-ai/plugin` from npm into each of its config
+folders (`~/.config/opencode`, `~/.opencode` and `OPENCODE_CONFIG_DIR`) in the
+background, and waits for that install before a turn only when a plugin is
+configured. Hundredfold always stages plugins, so the gateway runs the install
+itself when it starts: one `opencode models`, which exits once the install has
+finished. A turn that arrives first waits for that run and says so in the chat.
+The run is stopped with the gateway. It takes minutes on a slow or busy host.
+
+A run that does not finish (no network, say) is not tried again for 10 minutes,
+and turns then start as they would without it. OpenCode 2 has no such install.
+Not installed ahead, so the first turn there still waits without saying why: a
+project's own `.opencode` folder, a remote host's opencode, and held and
+department-scoped sessions, which have config folders of their own.
+
 ### Usage limits
 
 opencode itself publishes no account quota, but OpenCode Go does, through its own usage endpoint: see [Provider-reported usage](#provider-reported-usage-opencode-go) below, which needs no configuration. The ledger meter below is the estimate that stands in when that reading cannot be had, and the only meter for a provider that has no usage endpoint. Go's allowance is documented: each model gets a monthly limit in dollars of usage, metered over three windows — five hours at 20% of it, seven days at 50%, thirty days at 100%. opencode reports every step's cost at the provider's own prices, and hundredfold records every turn's cost with a timestamp (on OpenCode 2 in `run` mode, read back from opencode once the turn ends; see [Cost of a turn on OpenCode 2](#cost-of-a-turn-on-opencode-2-run-mode)), so hundredfold can meter its own opencode spend against those windows:
