@@ -3,7 +3,7 @@
 //   node e2e/site-shots/publish.mjs <out-dir>
 //
 // Every shot goes to assets/screenshots/ as WebP, encoded by Chromium, so that nothing has to be installed for it. The few
-// pictures the README and docs/calendar.md name keep their names and stay PNG, which npm's and GitHub's pages both show.
+// pictures named before there was a set keep their names and stay PNG, which npm's and GitHub's pages both show.
 import fs from 'node:fs'
 import path from 'node:path'
 import { launch } from './browser.mjs'
@@ -19,8 +19,6 @@ const NAMED = {
   'todos.png': 'todos-board-dark.png',
   'chat.png': 'decision-dark.png',
   'org-map.png': 'organization-dark.png',
-  'calendar-week.png': 'calendar-week-light.png',
-  'calendar-at-risk.png': 'calendar-at-risk-light-detail.png',
 }
 
 const taken = fs.readdirSync(out).filter((name) => /-(light|dark)(-detail)?\.(png|webm)$/.test(name))
