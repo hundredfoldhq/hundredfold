@@ -7,11 +7,39 @@
  * command can run for as long as the model asked, and a hung one keeps the turn
  * waiting with it. This caps the timeout of every foreground command at
  * HUNDREDFOLD_OPENCODE_COMMAND_TIMEOUT_MS (milliseconds; unset or 0: does nothing).
- * A command asking for more, for 0, or for no timeout gets the ceiling;
- * opencode then stops it and tells the model, and the turn carries on.
+ * A command asking for more, for 0, or for no timeout gets the ceiling; it is
+ * stopped there, the model is told, and the turn carries on.
  * Background commands (`background: true`) are left alone: they do not hold
  * the turn, and a dev server is meant to keep running.
+ *
+ * OpenCode up to 2.0 stops a command at its timeout itself. 2.6 moves it to the
+ * background instead, where it has no timeout at all, and resumes the session
+ * on its own when it ends, after Hundredfold's turn is over. So a command moved
+ * there because its time ran out is stopped here. 2.6 waits at most 10 minutes
+ * in the foreground, so that is also the longest a command can get on it.
  */
+import { spawnSync } from "node:child_process";
+import { setTimeout as sleep } from "node:timers/promises";
+
+/** What 2.6 adds to the result of a command it moved because its time ran out
+ *  (and not one the operator moved by hand). */
+const OUT_OF_TIME = /did not finish within its timeout of ([\d.]+) seconds and was moved to the background/;
+
+/** The longest 2.6 waits for a foreground command. */
+const LONGEST_FOREGROUND_S = 600;
+
+const alive = (pid) => {
+  try { process.kill(pid, 0); return true; } catch { return false; }
+};
+
+/** Stop the command's whole process group; false when it could not be signalled. */
+async function stop(pid) {
+  if (process.platform === "win32") return spawnSync("taskkill", ["/pid", String(pid), "/T", "/F"], { stdio: "ignore" }).status === 0;
+  try { process.kill(-pid, "SIGTERM"); } catch { return false; }
+  for (let waited = 0; alive(-pid) && waited < 3000; waited += 100) await sleep(100);
+  if (alive(-pid)) try { process.kill(-pid, "SIGKILL"); } catch { /* it ended meanwhile */ }
+  return true;
+}
 export default {
   id: "hundredfold-command-timeout",
   setup: async (ctx) => {
@@ -22,6 +50,30 @@ export default {
       if (event.tool !== "shell" || !input || typeof input !== "object" || input.background === true) return;
       const asked = input.timeout;
       input.timeout = typeof asked === "number" && asked > 0 ? Math.min(asked, ceiling) : ceiling;
+    });
+    await ctx.tool.hook("execute.after", async (event) => {
+      const result = event.result;
+      const pid = result?.metadata?.pid;
+      if (event.tool !== "shell" || event.input?.background === true) return;
+      if (result?.metadata?.status !== "running" || !Number.isInteger(pid) || pid <= 1) return;
+      const said = (result.content ?? []).map((part) => part.text ?? "").join("\n");
+      const late = OUT_OF_TIME.exec(said);
+      if (!late || !(await stop(pid))) return;
+      const seconds = Number(late[1]);
+      const file = /^Output is streaming to: (.+)$/m.exec(said)?.[1];
+      const text = `Command exceeded timeout of ${seconds * 1000} ms and was stopped. ` +
+        (seconds < LONGEST_FOREGROUND_S
+          ? "Retry with a larger timeout if the command is expected to take longer."
+          : "That is the longest a command can run in the foreground.") +
+        (file ? ` Its output is in ${file}` : "");
+      event.result = {
+        ...result,
+        ...(result.output ? { output: { ...result.output, output: text } } : {}),
+        content: [{ type: "text", text }],
+      };
+      // opencode reports the command's end to the session. Give it a moment to do
+      // so while this turn is still running, or it starts a turn of its own.
+      await sleep(1000);
     });
   },
 };

@@ -34,6 +34,7 @@ describe("what a held opencode server is started with", () => {
       OPENCODE_CLI_CONFIG_CONTENT: "{}",
       OPENCODE_PERMISSION: "{}",
       OPENCODE_DISABLE_CLAUDE_CODE_SKILLS: "0",
+      OPENCODE_FLAGS: "all",
     };
     const env = heldServerEnvironment(inherited, own, real);
     for (const name of Object.keys(inherited)) expect(env).not.toHaveProperty(name);
