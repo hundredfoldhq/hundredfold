@@ -284,6 +284,7 @@ The function named is called with the payload and `ctx.caller.kind === 'timer'`.
 - `ctx.caller.origin` is whoever's call set the timer, so the function can message the session that asked. A webhook and the background task have nobody to answer, so what they set has no `origin`.
 - A function that throws is not retried: the firing is done, and the error goes to the log and the app's row in Settings.
 - An app may have 100 armed timers.
+- A payload is capped at 256 KB of JSON: `at` and `after` reject past it.
 
 ---
 
@@ -300,9 +301,11 @@ await ctx.sessions.start({ preset: 'quick', prompt, callback: 'swapReady', paylo
 
 `preset: 'quick'` uses a short system prompt, no tools and a small fast model (`apps.sessions.quickModel`), and is archived after its callback; on an engine that cannot drop tools it is a plain session. `preset: 'agent'` is a normal session, with `employee` and `model` if you give them. The callback receives a `SideSessionResult`: `{ sessionId, ok, answer?, error?, payload }`.
 
+A side session's `prompt` and `payload` are each capped at 256 KB, and `start` rejects past it. An answer or error longer than that is cut, and ends with a line saying so.
+
 A message is never taken for the operator's own words: the agent and the chat are told which app sent it.
 
-**The callback is called at least once.** A result waits while the app cannot run, and a callback that a restart or a stopped worker interrupted is called again with the same `sessionId`, so make its effects safe to repeat. A callback that throws is not called again, and the error shows on the app's row. An app that is turned off gets no result, then or later. A side session that is stopped, reset, deleted, or cut off with nothing to resume it has failed, and the callback gets `ok: false`.
+**The callback is called at least once.** A result waits while the app cannot run, and a callback that a restart or a stopped worker interrupted is called again with the same `sessionId`, so make its effects safe to repeat. A callback that throws is not called again, and the error shows on the app's row. An app that is turned off gets no result, then or later. A side session that is stopped, reset, deleted, or cut off with nothing to resume it has failed, and the callback gets `ok: false`. Deleting the app's data with `purge` also drops the callbacks of side sessions still running for it.
 
 ---
 
@@ -332,7 +335,7 @@ Every enabled app with a full view or a panel gets a sidebar item on the desktop
 - Pressing the sidebar item opens the panel, or folds it if it is open. Without a `Panel`, it opens the full view as a tab. Dragging the item into the tab area opens the full view.
 - On the phone there is no sidebar: the entry opens the full view, or the panel full screen when there is no full view.
 - The panel and the full view are drawn inside padding, so an app needs none of its own at the edge.
-- `<AppLink to="/">` is a link to the full view; a path below it works too. `openTab(path?)` does the same from code, and `useAppPath()` gives the full view the path below `/apps/<id>`.
+- `<AppLink to="/">` is a link to the full view; a path below it works too. `openTab(path?)` does the same from code, and `useAppPath()` gives the full view the path below `/apps/<id>`. It looks like a link unless you give it a look of your own: `<Button asChild><AppLink to="/">Open full view</AppLink></Button>` draws it as a button.
 
 ### Search and commands
 
@@ -344,7 +347,9 @@ export async function search(query: string, ctx: { signal: AbortSignal }) {
 export const commands = [{ id: 'start-next', title: 'Start next step', run: () => server.startNext({}) }]
 ```
 
-`search` runs in the gateway and can read shared data and storage. An answer after 300 ms is dropped for that query, and at most 10 results are shown. Commands run in the page; the palette shows them as "Meal prep: Start next step".
+`search` runs in the gateway, in the dashboard's global search, and reads your shared data; its `ctx` has only the `signal`. Every app is asked at once, and an answer after 300 ms is dropped for that query: the signal aborts, and your worker carries on. A search still running after 30 s is like any call past its deadline: the worker is ended, and it counts towards unstable. An app that is off, failing or unstable is not asked. At most 10 results are shown; titles are cut at 200 characters and subtitles at 300. `path` is below `/apps/<id>`, and picking the result opens your full view there; a path that leaves the app is ignored.
+
+Commands run in the page; the palette shows them as "Meal prep: Start next step". Listing them loads nothing: your code is fetched when one is run, and an error in `run` is shown as a notice naming the app. In the installed app, where app code cannot run yet, a command opens the app's "Open in the browser" message instead.
 
 ### Icon and placement
 
@@ -374,7 +379,7 @@ export const webhooks = {
 }
 ```
 
-Each webhook has a secret address, `<gateway>/hooks/<app id>/<name>/<secret>`, that needs no login. `hundredfold app <id> webhooks` and **Settings › Apps** show it and rotate it; rotating stops the old address at once. A wrong secret, an unknown app and a disabled one all answer 404.
+Each webhook has a secret address, `<gateway>/hooks/<app id>/<name>/<secret>`, that needs no login. `hundredfold app <id> webhooks` and **Settings › Apps › Webhooks** show it (masked there until you reveal it) and rotate it; rotating stops the old address at once. A wrong secret, an unknown app and a disabled one all answer 404.
 
 - A webhook's name is 1 to 64 letters, digits, `_` or `-`.
 - The request has `method`, `headers`, `query`, the raw `body` (1 MB at most) and, for a JSON body, `json`. The handler's `ctx` has everything a server function has; `ctx.caller` is `{ kind: 'webhook', name }`.
@@ -426,7 +431,7 @@ hundredfold app <id> webhooks [--rotate <name>] [--history <name>] [--json]
 hundredfold app <id> purge --yes                   delete the app's data, not its files or settings
 ```
 
-With `--flag value`, numbers and booleans are parsed. A failed command exits non-zero with one line naming the app, the function and the reason. Run inside a session, a call carries that session's id as `ctx.caller.sessionId`.
+With `--flag value`, the value is a number, a boolean or text: a list or object needs `--json`, so `--ingredients '["rice"]'` arrives as a string. A failed command exits non-zero with one line naming the app, the function and the reason. Run inside a session, a call carries that session's id as `ctx.caller.sessionId`.
 
 ### `check`
 
@@ -483,4 +488,4 @@ An internal or unknown function answers 404, as does a disabled app. Other route
 
 ## Data
 
-An app's shared data, storage, timers, webhook secrets and history, and its data folder, stay when you disable or edit it. `hundredfold app <id> purge --yes` deletes them, so its webhooks get new addresses.
+An app's shared data, storage, timers, webhook secrets and history, and its data folder, stay when you disable or edit it. `hundredfold app <id> purge --yes` deletes them, so its webhooks get new addresses, and drops the callbacks of side sessions still running for the app.

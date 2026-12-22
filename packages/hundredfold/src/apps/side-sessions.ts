@@ -7,6 +7,7 @@ import type { GatewayEmit } from "../shared/gateway-events.js";
 import type { JsonObject, Session } from "../shared/types.js";
 import { messageSession, type MessageResult } from "./app-message.js";
 import { requireHostGateway } from "./host/gateway-link.js";
+import { cappedValue, cutToCap } from "./limits.js";
 import { provenanceRef } from "./host/owner.js";
 import { assertVerbAllowed } from "./host/permissions.js";
 import type { Origin } from "./protocol.js";
@@ -61,7 +62,7 @@ function optionalText(request: Record<string, unknown>, name: string): string | 
 
 function startRequest(raw: unknown): StartRequest {
   const request = (typeof raw === "object" && raw !== null ? raw : {}) as Record<string, unknown>;
-  const prompt = optionalText(request, "prompt");
+  const prompt = cappedValue("sessions.start", "prompt", optionalText(request, "prompt"));
   if (!prompt) throw new TypeError("sessions.start needs a `prompt`");
   const preset = request.preset ?? "agent";
   if (preset !== "quick" && preset !== "agent") throw new TypeError('sessions.start: `preset` is "quick" or "agent"');
@@ -71,7 +72,7 @@ function startRequest(raw: unknown): StartRequest {
     employee: optionalText(request, "employee"),
     model: optionalText(request, "model"),
     callback: optionalText(request, "callback"),
-    payload: request.payload,
+    payload: cappedValue("sessions.start", "payload", request.payload),
   };
 }
 
@@ -93,7 +94,7 @@ function resultOf(session: Session, turn: SettledTurn): SideSessionResult {
   return {
     sessionId: session.id,
     ok: !turn.error,
-    ...(turn.error ? { error: turn.error } : { answer: turn.result ?? "" }),
+    ...(turn.error ? { error: cutToCap(turn.error) } : { answer: cutToCap(turn.result ?? "") }),
     payload: session.transportMeta?.appPayload,
   };
 }

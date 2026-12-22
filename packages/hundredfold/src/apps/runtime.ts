@@ -189,6 +189,20 @@ export class AppRuntime {
     }
   }
 
+  /** The apps a global search asks, from what was last read, so naming them reads no files. */
+  searchable(): Array<{ id: string; name: string }> {
+    const config = this.options.getConfig();
+    return [...this.states.values()]
+      .filter((state) => isAppEnabled(state.app.id, config) && builtOf(state)?.description.has.search && !state.unstable && !this.holds.has(state.app.id))
+      .map((state) => ({ id: state.app.id, name: rowOf(state).name }));
+  }
+
+  /** One app's `search` as JSON text, or null; rejects for an app that is off or does not load. */
+  async search(id: string, query: string, signal: AbortSignal): Promise<string | null> {
+    const { state } = await this.running(id);
+    return signal.aborted ? null : this.host.search(this.workerApp(state), query, signal);
+  }
+
   /** Whether a webhook can be reached: its app is on and loads, and declares it. Starts no worker. */
   async hasWebhook(id: string, name: string): Promise<boolean> {
     const state = await this.state(id);

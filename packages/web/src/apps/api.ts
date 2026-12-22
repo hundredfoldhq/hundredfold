@@ -1,5 +1,5 @@
 import { authFetch } from '@/lib/auth'
-import type { AppRow, AppSettings } from './types'
+import type { AppRow, AppSettings, AppWebhook, WebhookCall, WebhookCallSummary } from './types'
 
 /** A refusal, as the gateway words it, with the key a settings refusal names. */
 export class AppsApiError extends Error {
@@ -32,6 +32,7 @@ async function send(path: string, method: string, body?: unknown): Promise<Respo
 }
 
 const base = (id: string) => `/api/apps/${encodeURIComponent(id)}`
+const hook = (id: string, name: string) => `${base(id)}/webhooks/${encodeURIComponent(name)}`
 
 export const appsApi = {
   list: () => json<AppRow[]>('/api/apps'),
@@ -40,4 +41,8 @@ export const appsApi = {
   saveSettings: async (id: string, values: Record<string, unknown>) => (await send(`${base(id)}/settings`, 'PUT', { values })).json() as Promise<AppSettings>,
   deleteData: async (id: string) => void (await send(`${base(id)}/data`, 'DELETE')),
   reveal: async (id: string) => void (await send(`${base(id)}/reveal`, 'POST')),
+  webhooks: (id: string) => json<AppWebhook[]>(`${base(id)}/webhooks`),
+  rotateWebhook: async (id: string, name: string) => (await send(`${hook(id, name)}/rotate`, 'POST')).json() as Promise<{ name: string; url: string }>,
+  webhookCalls: (id: string, name: string) => json<WebhookCallSummary[]>(`${hook(id, name)}/calls`),
+  webhookCall: (id: string, name: string, callId: string) => json<WebhookCall>(`${hook(id, name)}/calls/${encodeURIComponent(callId)}`),
 }

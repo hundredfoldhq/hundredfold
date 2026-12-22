@@ -200,21 +200,21 @@ calls the app's callback.
       hook without counting; state on the inventory row.
 - [x] T037 [P] [A] Tests: wrong secret, rotation, chunked body over the cap, rate cap, history masking and pruning, a
       background task that crashes six times, one that ignores stop, a collateral restart that does not count.
-- [ ] T038 [B] Settings › Apps webhooks sub-screen: addresses (copy, rotate) and the history list with a detail view, on
+- [x] T038 [B] Settings › Apps webhooks sub-screen: addresses (copy, rotate) and the history list with a detail view, on
       the T034 routes.
 
 ---
 
 ## Phase 6: Search and commands (gateway: stream A; web: stream B; US5; FR-021, 022)
 
-- [ ] T039 [A] `GET /api/search/global` (`G/gateway/search-api.ts:224`) gains `apps` (contracts §9): each enabled app with
+- [x] T039 [A] `GET /api/search/global` (`G/gateway/search-api.ts:224`) gains `apps` (contracts §9): each enabled app with
       `search` asked in its worker with a 300 ms budget and an abort signal, never stopping the worker; at most 10 results.
-- [ ] T040 [P] [A] Tests: a slow and a throwing app do not delay or break other results; a slow search leaves the app's
+- [x] T040 [P] [A] Tests: a slow and a throwing app do not delay or break other results; a slow search leaves the app's
       background task running.
-- [ ] T041 [B] App results in global search open the app's full view at the result's path; app `commands` from `AppRow`
+- [x] T041 [B] App results in global search open the app's full view at the result's path; app `commands` from `AppRow`
       registered through `useRegisterCommands` (`W/lib/commands/registry.ts:62`) as "<App>: <title>", loading the app's
       code on run.
-- [ ] T042 [P] [B] Tests for T041.
+- [x] T042 [P] [B] Tests for T041.
 
 ---
 

@@ -56,6 +56,7 @@ import { internal } from "@hundredfold/app"
 export const server = {
   async ask(input, ctx) { return ctx.sessions.start({ callback: "answered", ...input }) },
   async tell({ sessionId, text }, ctx) { return ctx.sessions.message(sessionId, text) },
+  long: internal(async (result, ctx) => { await ctx.storage.set("answer", result.answer) }),
   answered: internal(async (result, ctx) => { await ctx.storage.set("result:" + result.sessionId, { result, caller: ctx.caller }) }),
   slow: internal(async (result, ctx) => {
     const tries = (await ctx.storage.get("tries")) ?? 0
@@ -136,6 +137,15 @@ describe("a quick side session", () => {
     await until(() => resultFor(sessionId) !== undefined);
     expect(resultFor(sessionId)!.result).toMatchObject({ ok: false, error: "the model is away" });
     expect(resultFor(sessionId)!.result).not.toHaveProperty("answer");
+  });
+
+  it("cuts an answer past the cap, to a size the callback can store", async () => {
+    answer = async () => ({ result: "a".repeat(300 * 1024) });
+    await ask({ preset: "quick", prompt: "q", callback: "long" });
+    await until(() => appStorage("pot").get("answer") !== undefined);
+    const kept = appStorage("pot").get("answer") as string;
+    expect(Buffer.byteLength(JSON.stringify(kept))).toBeLessThanOrEqual(256 * 1024);
+    expect(kept.endsWith("[cut here: an app is given at most 256 KB of an answer]")).toBe(true);
   });
 
   it("is a plain session on an engine that cannot drop its tools, and the app's row says so", async () => {

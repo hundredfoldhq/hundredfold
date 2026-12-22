@@ -42,6 +42,31 @@ export interface AppSettings {
   values: Record<string, unknown | SecretState>
 }
 
+/** One webhook's address. `url` holds its secret: show it masked, and keep it out of logs. */
+export interface AppWebhook {
+  name: string
+  help?: string
+  url: string
+  createdAt: number
+}
+
+export interface WebhookCallSummary {
+  id: string
+  at: number
+  method: string
+  status: number
+  durationMs: number
+  error?: string
+}
+
+/** A kept call. Everything in it is what a stranger sent: draw it as text. */
+export interface WebhookCall extends WebhookCallSummary {
+  headers: Record<string, string>
+  query: Record<string, string>
+  body: string
+  bodyTruncated: boolean
+}
+
 export const APP_ID_PATTERN = /^[a-z0-9][a-z0-9-]{1,38}$/
 
 export function isAppId(value: string): boolean {

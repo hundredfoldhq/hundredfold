@@ -71,6 +71,14 @@ export class WorkerHost {
     return slot.current.call(request);
   }
 
+  /** Ask the app's `search`, starting its worker if none runs; null for an unstable app. */
+  search(app: WorkerApp, query: string, signal: AbortSignal): Promise<string | null> {
+    const slot = this.adopt(app.id, app.key);
+    if (slot.unstable) return Promise.resolve(null);
+    slot.current ??= this.start(app);
+    return slot.current.search(query, signal);
+  }
+
   /** Tell the app's running worker its settings. */
   update(id: string, settings: Record<string, unknown>): void {
     this.slots.get(id)?.current?.update(settings);

@@ -146,7 +146,7 @@ export const skill = `Keeps reminders. Add one with: add --text "..." --minutes 
 1. Agree what the app should do, then write the files.
 2. `hundredfold app check <id>` and fix until it is clean.
 3. `hundredfold app enable <id>`.
-4. Try every export: open the page and panel, call each function (`hundredfold app <id> <fn> --flag value`), read the data (`hundredfold app <id> state`), list timers (`hundredfold app <id> timers`), call each webhook at its address (`hundredfold app <id> webhooks`), try search and each command.
+4. Try every export: open the page and panel, call each function (`hundredfold app <id> <fn> --flag value`; a flag's value is a number, a boolean or text, so give a list or object with `--json`, as `--ingredients '["rice"]'` arrives as a string), read the data (`hundredfold app <id> state`), list timers (`hundredfold app <id> timers`), call each webhook at its address (`hundredfold app <id> webhooks`), try search and each command.
 5. Draw a small `icon.svg`.
 6. Say what the app does and how to use it.
 

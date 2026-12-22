@@ -358,6 +358,7 @@ interface TimerInfo { key: string; fn: string; dueAt: number; payload: unknown; 
 - A function that throws is not retried: the firing counts as done, and the error goes to the gateway log and the app's
   row in Settings. Retries are only for a firing a crash interrupted.
 - Per-app cap on armed timers (proposed 100); past it, `at` rejects with the cap.
+- A `payload` is capped at 256 KB of JSON; past it, `at` and `after` reject, naming the verb and the limit.
 
 ---
 
@@ -391,8 +392,12 @@ type SideSessionResult<P = unknown> = { sessionId: string; ok: boolean; answer?:
   restart or a worker stop interrupted is called again with the same `sessionId`. A function that throws is not retried,
   and the error goes to the log and the app's row. A disabled app gets none, then or later.
 - A side session that is stopped, reset, deleted, or cut off with nothing to resume it has failed: `ok: false`.
+- Deleting the app's data (`purge`) also drops the callbacks of side sessions still running for it.
 
 `host.sessions.spawn` (existing verb) keeps working; `start` is the same with a preset and a callback.
+
+`prompt` and `payload` are each capped at 256 KB of JSON; past it, `start` rejects, naming the verb and the limit. An
+answer (or error) past the same cap is cut before it is kept for the callback, and ends with a line saying it was cut.
 
 ---
 
@@ -404,7 +409,7 @@ type SearchResult = { id: string; title: string; subtitle?: string; path?: strin
 export async function search(query: string, ctx: { signal: AbortSignal }): Promise<SearchResult[]>
 ```
 
-Runs in the gateway, so it can read shared data and storage. Answers after 300 ms are dropped for that query; at most 10
+Runs in the gateway, so it can read shared data (its `ctx` has only the signal, so no storage). Answers after 300 ms are dropped for that query; at most 10
 results per app are shown.
 
 ```ts

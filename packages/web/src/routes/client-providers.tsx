@@ -23,6 +23,7 @@ import { PrivateBoardMoveHost } from "@/routes/todos/private-board-move-host"
 import { PluginHostBridge } from "@/apps/sdk/plugin-host-bridge"
 import { DiskPluginsBridge } from "@/plugins/disk-plugins-bridge"
 import { AppsBridge } from "@/apps/apps-bridge"
+import { AppPaletteCommands } from "@/apps/palette-commands"
 
 // A board member's whole app, loaded only for one: the operator's bundle never carries it.
 const MemberRoot = lazy(() => import("@/routes/member/member-root"))
@@ -79,6 +80,7 @@ function OperatorProviders({ children }: { children: ReactNode }) {
         <PrivateBoardMoveHost />
         <PluginHostBridge />
         <AppsBridge />
+        <AppPaletteCommands />
         {/* After the host bridge: a plugin's module body may read
             host state the moment it evaluates. */}
         <DiskPluginsBridge />
