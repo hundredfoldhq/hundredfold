@@ -5,6 +5,7 @@ import http from "node:http";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { cloneCurrentTailscaleServe, type AccessProvisionResult, type ExecFileFn } from "./access.js";
@@ -161,27 +162,31 @@ function patchWorkspaceConfig(
   ensureGatewayAuthToken(home);
 }
 
-function defaultWaitForHealth(port: number, host = "127.0.0.1", timeoutMs = 12_000): Promise<boolean> {
+function answersHealthy(hostname: string, port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const request = http.request({ hostname, port, path: "/api/status", timeout: 750 }, (response) => {
+      response.resume();
+      resolve(response.statusCode === 200);
+    });
+    request.once("timeout", () => request.destroy());
+    request.on("error", () => resolve(false));
+    request.end();
+  });
+}
+
+/**
+ * Polls a gateway another process is starting until it answers or the time is up.
+ * The pause between attempts must hold the event loop open: under the CLI nothing else does, so an
+ * unref'd timer lets Node exit (code 13) with the caller still waiting.
+ */
+export async function waitForHealth(port: number, host = "127.0.0.1", timeoutMs = 12_000): Promise<boolean> {
   const hostname = host === "0.0.0.0" ? "127.0.0.1" : host === "::" ? "::1" : host;
   const deadline = Date.now() + timeoutMs;
-  return new Promise((resolve) => {
-    const attempt = () => {
-      const request = http.request({ hostname, port, path: "/api/status", timeout: 750 }, (response) => {
-        response.resume();
-        if (response.statusCode === 200) return resolve(true);
-        retry();
-      });
-      const retry = () => {
-        request.destroy();
-        if (Date.now() >= deadline) return resolve(false);
-        setTimeout(attempt, 200).unref?.();
-      };
-      request.once("error", retry);
-      request.once("timeout", retry);
-      request.end();
-    };
-    attempt();
-  });
+  while (!await answersHealthy(hostname, port)) {
+    if (Date.now() >= deadline) return false;
+    await delay(200);
+  }
+  return true;
 }
 
 export async function createInstance(
@@ -249,7 +254,7 @@ export async function createInstance(
   }
   const healthy = dependencies.waitForHealth
     ? await dependencies.waitForHealth(port)
-    : await defaultWaitForHealth(port, input.gatewayHost);
+    : await waitForHealth(port, input.gatewayHost);
   if (!healthy) throw new Error(`Workspace was created but did not become healthy on port ${port}`);
 
   const provision = await (dependencies.provisionAccess ?? ((options) => cloneCurrentTailscaleServe(options)))({

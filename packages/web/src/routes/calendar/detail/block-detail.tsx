@@ -6,7 +6,7 @@ import { useTimeZone } from "@/hooks/use-time-zone"
 import { formatMinutes } from "@/routes/todos/task-page/schedule/duration"
 import { boardLook, boardProps } from "../board"
 import { WITHHELD } from "../labels"
-import { isDone, isMovable } from "../model"
+import { blockToMark, isDone, isMovable } from "../model"
 import { todayIn, zoned } from "../time"
 import { ActionList, type BlockAction } from "./action-list"
 import { AutoSchedule, BlockFacts, useBlockSchedule } from "./block-facts"
@@ -65,7 +65,7 @@ function partAction(block: BlockWire, actions: BlockActions, pieceMin: number | 
 function actionsFor(block: BlockWire, actions: BlockActions, skippable: boolean, pieceMin: number | null): BlockAction[] {
   const open = !isDone(block)
   const list: Array<BlockAction | false> = [
-    open && { icon: Check, label: "Mark done", hint: `Counts the full ${formatMinutes(actions.length)}`, run: actions.markDone },
+    blockToMark(block) !== null && { icon: Check, label: "Mark done", hint: `Counts the full ${formatMinutes(actions.length)}`, run: actions.markDone },
     partAction(block, actions, pieceMin),
     open && block.source !== "fixed" && {
       icon: block.pinned ? PinOff : Pin,

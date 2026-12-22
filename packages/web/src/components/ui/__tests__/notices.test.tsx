@@ -5,7 +5,7 @@ import { clearNoticeSink, raiseNotice } from '@/lib/notices'
 import { clearHostBridge, hostNotificationSink } from '@/apps/sdk/host-bridge'
 import { Notices } from '../notices'
 
-function pluginNotice(title: string) {
+function appNotice(title: string) {
   hostNotificationSink()!({ title, level: 'info' })
 }
 
@@ -20,7 +20,7 @@ afterEach(() => {
 })
 
 describe('Notices', () => {
-  it('shows an app notice with its level and description', () => {
+  it('shows a dashboard notice with its level and description', () => {
     render(<Notices />)
 
     act(() => raiseNotice({ title: 'The dialog couldn’t load.', description: 'Reload the page.', level: 'error' }))
@@ -39,43 +39,67 @@ describe('Notices', () => {
     expect(screen.queryByText('Today')).toBeNull()
   })
 
-  it('shows app and plugin notices in the one stack', () => {
+  it('offers its one action, which runs and takes the notice away', async () => {
+    const run = vi.fn()
+    render(<Notices />)
+    act(() => raiseNotice({ title: 'Marked done', action: { label: 'Undo', run } }))
+
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+
+    expect(run).toHaveBeenCalledTimes(1)
+    expect(screen.queryByText('Marked done')).toBeNull()
+  })
+
+  it('never pushes a dashboard notice with an action off the stack, and caps the rest as before', () => {
+    render(<Notices />)
+    act(() => {
+      for (const name of ['one', 'two', 'three', 'four']) raiseNotice({ title: `done ${name}`, action: { label: 'Undo', run: vi.fn() } })
+      for (const name of ['one', 'two', 'three', 'four']) raiseNotice({ title: `plain ${name}` })
+      for (const name of ['one', 'two', 'three', 'four']) hostNotificationSink()!({ title: `from app ${name}`, level: 'info', action: { label: 'Keep', run: vi.fn() } } as never)
+    })
+
+    expect(screen.getAllByText(/^done /)).toHaveLength(4)
+    expect(screen.getAllByText(/^plain /)).toHaveLength(3)
+    expect(screen.getAllByText(/^from app /)).toHaveLength(3)
+  })
+
+  it('shows dashboard and app notices in the one stack', () => {
     render(<Notices />)
 
     act(() => {
-      raiseNotice({ title: 'from the app', level: 'error' })
-      pluginNotice('from a plugin')
+      raiseNotice({ title: 'from the dashboard', level: 'error' })
+      appNotice('from an app')
     })
 
     const stacks = document.querySelectorAll('[data-notices]')
     expect(stacks).toHaveLength(1)
-    expect(stacks[0]!.textContent).toContain('from the app')
-    expect(stacks[0]!.textContent).toContain('from a plugin')
+    expect(stacks[0]!.textContent).toContain('from the dashboard')
+    expect(stacks[0]!.textContent).toContain('from an app')
   })
 
-  it('does not let a plugin flood push an app notice off the screen', () => {
+  it('does not let an app flood push a dashboard notice off the screen', () => {
     render(<Notices />)
-    act(() => raiseNotice({ title: 'the app is telling you something', level: 'error' }))
+    act(() => raiseNotice({ title: 'the dashboard is telling you something', level: 'error' }))
 
     act(() => {
-      for (const n of [1, 2, 3, 4, 5, 6, 7, 8]) pluginNotice(`plugin ${n}`)
+      for (const n of [1, 2, 3, 4, 5, 6, 7, 8]) appNotice(`app ${n}`)
     })
 
-    expect(screen.getByText('the app is telling you something')).not.toBeNull()
-    expect(screen.queryByText('plugin 5')).toBeNull()
-    expect(screen.getByText('plugin 8')).not.toBeNull()
+    expect(screen.getByText('the dashboard is telling you something')).not.toBeNull()
+    expect(screen.queryByText('app 5')).toBeNull()
+    expect(screen.getByText('app 8')).not.toBeNull()
     expect(screen.getAllByRole('status')).toHaveLength(4)
   })
 
-  it('keeps only the newest few app notices, as it does for plugins', () => {
+  it('keeps only the newest few dashboard notices, as it does for apps', () => {
     render(<Notices />)
 
     act(() => {
-      for (const n of [1, 2, 3, 4]) raiseNotice({ title: `app ${n}` })
+      for (const n of [1, 2, 3, 4]) raiseNotice({ title: `own ${n}` })
     })
 
-    expect(screen.queryByText('app 1')).toBeNull()
-    expect(screen.getByText('app 4')).not.toBeNull()
+    expect(screen.queryByText('own 1')).toBeNull()
+    expect(screen.getByText('own 4')).not.toBeNull()
   })
 
   it('clears a notice once its reading time is up, and when it is dismissed', async () => {

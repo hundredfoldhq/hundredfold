@@ -35,7 +35,8 @@ import { findBuiltinMcp } from "../../mcp/builtin-name.js";
 import type { TurnAbort, TurnHierarchy, TurnInput, TurnPlan, TurnPreflight } from "./types.js";
 export { warnIfNearUsageLimit } from "./usage-warning.js";
 
-import { SYNC_TRANSCRIPT_MESSAGES, TRANSCRIPT_MAX_BYTES, TRANSCRIPT_MESSAGE_MAX_BYTES, clipToBytes, engineText, syncTranscriptPrompt, isRelayedMessage, relayLabel } from "./sync-transcript.js";
+import { SYNC_TRANSCRIPT_MESSAGES, TRANSCRIPT_MAX_BYTES, TRANSCRIPT_MESSAGE_MAX_BYTES, engineText, syncTranscriptPrompt, isRelayedMessage, relayLabel } from "./sync-transcript.js";
+import { clipToBytes } from "./clip-to-bytes.js";
 import { LOST_CONVERSATION_META_KEY, LOST_CONVERSATION_NOTICE_KIND, SYNC_MODE_META_KEY, withoutCatchUpMarkers } from "../sync-markers.js";
 import { historyPointerPrompt } from "./history-pointer.js";
 import { ACCOUNT_SWAP_INTRO, ENGINE_SWAP_INTRO, ENGINE_SWITCH_INTRO, LOST_CONVERSATION_INTRO } from "./catch-up-framing.js";
@@ -368,7 +369,7 @@ export function resolveSyncPrompt(
   const recentMessages = getMessages(session.id).filter((message) => message.timestamp >= sync.sinceMs);
   const intro = sync.engineSwitch ? ENGINE_SWITCH_INTRO : sync.accountSwap ? ACCOUNT_SWAP_INTRO : ENGINE_SWAP_INTRO;
 
-  return { promptToRun: syncTranscriptPrompt({ recentMessages, prompt, intro }), syncRequested: true };
+  return { promptToRun: syncTranscriptPrompt({ sessionId: session.id, recentMessages, prompt, intro }), syncRequested: true };
 }
 
 /**

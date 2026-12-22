@@ -86,12 +86,11 @@ export function readConfigSnapshot(
 }
 
 /**
- * Whether a PUT is writing over a config it has not seen.
+ * Whether a save (PUT /api/config or POST /api/onboarding) is writing over a config it has not seen.
  *
  * A request with no header is not stale — it opted out, and that is deliberate:
- * partial PUTs that touch one key never read the
- * document they are merging into, so there is no revision they could send and
- * nothing they could clobber by not sending one.
+ * partial saves that touch one key, and the onboarding wizard's, never read the
+ * document they are merging into, so there is no revision they could send.
  */
 export function isStaleConfigRevision(
   headers: Record<string, string | string[] | undefined>,
@@ -116,7 +115,7 @@ export const CONFIG_CONFLICT_BODY = {
   remedy: "Reload the config to pick up the change on disk, then reapply your edit and save again.",
 } as const;
 
-/** The body of a refused PUT, going by the revision it sent. */
+/** The body of a refused save, going by the revision it sent. */
 export function configConflictBody(headers: Record<string, string | string[] | undefined>) {
   return String(headers[REQUEST_HEADER_KEY]).startsWith(UNLOADABLE_PREFIX) ? CONFIG_UNLOADABLE_BODY : CONFIG_CONFLICT_BODY;
 }

@@ -140,11 +140,13 @@ try {
     return made
   }
   const titled = async (title) => (await call('GET', '/api/calendar/series')).series.find((series) => series.template.title === title)
-  for (const [title, row, field, wrong, text, read] of [
+  /** @type {[title: string, row: string, field: string, wrong: string, text: string, read: (series: any) => { value: any }][]} */
+  const typed = [
     ['Typed fixed', 'rail-schedule-fixed', 'series-fixed-time', '8x', '08:00', (series) => ({ value: series?.fixedTime })],
     ['Typed preferred', 'rail-schedule-preferred', 'schedule-preferred-time', 'noon', '08:00', (series) => ({ value: series?.template.preferredTime })],
     ['Typed chunk', 'rail-schedule-chunk', 'schedule-duration', '9h', '45m', (series) => ({ value: series?.template.minChunkMin })],
-  ]) {
+  ]
+  for (const [title, row, field, wrong, text, read] of typed) {
     const form = await newRepeat(page, title)
     const save = form.getByRole('button', { name: 'Save', exact: true })
     await form.getByTestId(row).click()
@@ -170,14 +172,15 @@ try {
     await on.keyboard.type(text)
   }
   await describe(page, await newRepeat(page), 'click', 'a')
-  await page.locator('a[href="/todos"]').first().evaluate((el) => el.click())
+  const followTodos = () => page.locator('a[href="/todos"]').first().evaluate((el) => /** @type {HTMLElement} */ (el).click())
+  await followTodos()
   await page.getByRole('alertdialog', { name: 'Leave the calendar?' }).waitFor()
   check('leaving with only a description typed', { path: new URL(page.url()).pathname }, { path: '/calendar' })
   await page.getByRole('button', { name: 'Leave', exact: true }).click()
   await page.waitForURL('**/todos')
   // And in one opened from a Todo's page, which nothing on the calendar holds.
   await describe(page, await openRepeat(page), 'click', 'a')
-  await page.locator('a[href="/todos"]').first().evaluate((el) => el.click())
+  await followTodos()
   await page.getByRole('alertdialog', { name: 'Leave the calendar?' }).waitFor()
   check('and in the one opened from a Todo', { path: new URL(page.url()).pathname }, { path: '/calendar' })
 
