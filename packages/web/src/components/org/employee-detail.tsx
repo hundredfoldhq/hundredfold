@@ -204,7 +204,7 @@ export function EmployeeDetail({
               Engine
             </p>
             <p className="text-[length:var(--text-body)] font-[var(--weight-medium)] text-[var(--text-primary)] m-0">
-              {employee.engine || "claude"}{" "}
+              {employee.engine || "unknown"}{" "}
               <span className="text-[var(--text-tertiary)]">
                 / {employee.model || "default"}
               </span>
