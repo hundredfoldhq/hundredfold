@@ -86,7 +86,8 @@ describe.each(Object.entries(starts))("the first turn of a %s with files", (kind
 
   it("stays a turn of its own when everything parked is sent now", async () => {
     managedFile(`${kind}-merge-file`, "figures.csv");
-    const context = gateway(recordingEngine([]), { ...acceptWithoutExecuting(), isPaused: () => false });
+    const queue = { ...acceptWithoutExecuting(), isPaused: () => false };
+    const context = gateway(recordingEngine([]), queue);
     const sessionId = await start(context, [`${kind}-merge-file`]);
     const lane = registry.getSession(sessionId)!.sessionKey!;
     const typed = ["one", "two"].map((text) =>
