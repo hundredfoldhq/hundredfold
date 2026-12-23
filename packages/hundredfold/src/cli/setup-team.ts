@@ -35,7 +35,11 @@ function reportAdded({ team, added, skipped, jobs, hooks }: StarterTeamInstall, 
   if (added.length === 0) return report.ok(`${team.name}: already here, nothing to add`);
   report.ok(`${team.name}: ${team.agents.map((agent) => agent.displayName).join(", ")}`);
   if (skipped.length > 0) report.info(`Left as they were: ${skipped.join(", ")}`);
-  for (const { name, enabled } of hooks) report.info(`Board hook ${name} added, switched ${enabled ? "on" : "off"}. ${enabled ? team.hookNote.on : team.hookNote.off}`);
+  if (hooks.length > 0) {
+    const on = hooks.some(({ enabled }) => enabled);
+    report.info(`Board hooks added, switched ${on ? "on" : "off"}: ${hooks.map(({ name }) => name).join(", ")}`);
+    report.info(on ? team.hookNote.on : team.hookNote.off);
+  }
   if (jobs.length > 0) report.info(`Scheduled job added, switched off: ${jobs.join(", ")}`);
   report.info(`Try first: ${team.tryFirst[0]}`);
 }

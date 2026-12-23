@@ -40,7 +40,7 @@ export interface StarterTeam {
   summary: string;
   agents: StarterTeamMember[];
   tryFirst: string[];
-  /** What the team's board hook starts, and what that uses, for a person to read before they choose. */
+  /** What the team's board hooks start, and what that uses, for a person to read before they choose. */
   hookNote: { on: string; off: string };
 }
 
@@ -122,7 +122,7 @@ export function listStarterTeams(): StarterTeam[] {
 
 export interface StarterTeamOffer extends Omit<StarterTeam, "hookNote"> {
   installed: boolean;
-  /** What its board hook does in this home, or would do. Null when the team is here and its hook is not running. */
+  /** What its board hooks do in this home, or would do. Null when the team is here and none of them is running. */
   hookNote: string | null;
 }
 
@@ -158,7 +158,7 @@ function departmentOf(file: string): string | undefined {
 }
 
 /**
- * Whether a team's hook may be switched on when it is added. Not when the home already uses the department it watches, or has an
+ * Whether one of a team's hooks may be switched on when it is added. Not when the home already uses the department it watches, or has an
  * agent of the name it starts: it would then act on work, or start an agent, that has nothing to do with the team.
  */
 function startsOnlyNewWork(hook: Omit<BoardHookConfig, "name">, { home, hasTodos }: StarterTeamHome): boolean {
@@ -251,7 +251,7 @@ function addHooks(ledger: InstallLedger, hooks: BoardHookConfig[]): StarterTeamI
 /**
  * Copy a team into a home. It only ever adds: a file, skill, job, hook or agent name that is already there is left as it is and
  * listed in `skipped`, so running it twice changes nothing the second time. If it fails part way, what it wrote is taken out
- * again. The board hook comes last, when the agent it starts is in place.
+ * again. The board hooks come last, when the agent they start is in place.
  */
 export function installStarterTeam(id: string, target: StarterTeamHome): StarterTeamInstall {
   if (!isStarterTeamId(id)) throw new UnknownStarterTeamError(id);

@@ -3,7 +3,7 @@
 A board hook does something when a Todo changes. It can start an agent, run a command or send a message to a chat app. For example, you
 can have a reviewer start whenever work is finished, or get a Slack message when a Todo is blocked.
 
-Hooks live in `config.yaml`. A new home has none, unless you chose the [software team](software-team.md), which brings one.
+Hooks live in `config.yaml`. A new home has none, unless you chose the [software team](software-team.md), which brings two.
 
 ## Add a hook
 
@@ -65,6 +65,7 @@ Everything under `match` is optional, and all of it must fit. Give a list to acc
 | `assignee` | The agent it is assigned to, or `operator` for you |
 | `actor` | Who made the change: `operator`, `employee` (any agent), `system`, or one agent's name |
 | `reviewAddressee` | Whose review it is waiting for: `operator` or `employee` |
+| `level` | `top` for a Todo of its own, `sub` for a sub-task. Closing a Todo also closes its open sub-tasks, and each one counts as a change |
 
 `backlog` is the column called **To do**, and `executing` is **In progress**.
 

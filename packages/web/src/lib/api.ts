@@ -716,7 +716,7 @@ export interface StarterTeam {
   agents: { name: string; displayName: string; does: string }[]
   tryFirst: string[]
   installed: boolean
-  /** What its board hook starts and uses; null when the team is here and its hook is not running. */
+  /** What its board hooks start and use; null when the team is here and none of them is running. */
   hookNote: string | null
 }
 

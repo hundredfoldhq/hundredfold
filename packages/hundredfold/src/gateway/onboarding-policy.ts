@@ -101,8 +101,8 @@ type TeamAnswer<T> = { config: T } | { failure: { status: number; body: { error:
 
 /**
  * Adds the starter team the wizard sent, if it sent one, and returns the config to save. `config` is the one about to be saved:
- * the agents take the engine that was just chosen. It was read before the team put its board hook in config.yaml, so the hooks
- * come from the file, or saving it would take the new one out again. A team that could not be added is a failure to answer
+ * the agents take the engine that was just chosen. It was read before the team put its board hooks in config.yaml, so the hooks
+ * come from the file, or saving it would take the new ones out again. A team that could not be added is a failure to answer
  * instead of saving, which leaves the wizard open.
  */
 export function addChosenTeam<T extends object>(team: unknown, home: string, config: T): TeamAnswer<T> {

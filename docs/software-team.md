@@ -10,8 +10,8 @@ When you set up Hundredfold, you choose who to start with:
 This page is about the software team. It is a starting point: try it on real work, then change it until it is yours.
 
 > [!IMPORTANT]
-> **One thing in the team starts by itself.** When a Todo is ready for you, a [board hook](board-hooks.md) starts the Release Engineer to take a
-> first look at it. Each start uses your AI account. [Turn it off](#turn-the-first-look-off) under **Hooks**.
+> **Two things in the team start by themselves.** [Board hooks](board-hooks.md) start the Release Engineer to take a first look when a Todo is ready for
+> you, and to clean up when a Todo is closed. Each start uses your AI account. [Turn them off](#turn-the-hooks-off) under **Hooks**.
 
 ## Add it
 
@@ -39,11 +39,11 @@ watch.
 |---|---|---|
 | Principal Developer | Leads. Plans large or risky work and hands out the parts | Strong |
 | Senior Developer | Takes most features and fixes | Standard |
-| Junior Developer | Takes small jobs with exact instructions | Light |
+| Junior Developer | Takes very simple chores (lint, typos, formatting), and jobs you give it by name | Light |
 | Principal QA | Reviews the Principal Developer's work, releases, and anything touching security or stored data | Strong |
 | Senior QA | Reviews the Senior Developer's work, and what the Junior QA is unsure about | Standard |
 | Junior QA | Reviews the Junior Developer's work | Light |
-| Release Engineer | Takes a first look at finished work, and prepares releases. Told to ask before it publishes | Standard |
+| Release Engineer | Takes a first look at finished work, cleans up after it, and prepares releases. Told to ask before it publishes | Standard |
 
 **Try first:**
 
@@ -55,8 +55,8 @@ watch.
 
 The team's rules are in one skill, `software-team`, which every member is told to read before it starts. In short:
 
-- **The lightest agent that can do it well.** Most work is for the Senior Developer. The Principal Developer is for new designs, work that is hard to
-  undo and work with several parts.
+- **Most work is for the Senior Developer.** The Principal Developer is for new designs, work that is hard to undo and work with several parts. The
+  Junior Developer gets only very simple chores, unless you ask it yourself.
 - **One owner.** Whoever a Todo is assigned to keeps it to the end, also while others help or review.
 - **QA before you.** The author asks the QA at their level, in a chat of its own, and goes back to that chat until the work passes. QA is told to run the
   work as well as read it, and to name the commit it passed. Each QA starts on a model as strong as that of the developer it reviews.
@@ -71,42 +71,51 @@ read and change, in `skills/software-team/SKILL.md` and `org/engineering/`.
 
 ## The first look
 
-When a Todo in the Engineering department moves to **In review** and waits for you, the hook starts the Release Engineer in a chat of its own. It is
+When a Todo in the Engineering department moves to **In review** and waits for you, a hook starts the Release Engineer in a chat of its own. It is
 told to check that QA passed the last commit, and to leave one comment:
 
 - **Low risk:** only tests, only documents, or a small change to code that the Principal QA passed.
 - **Needs you:** everything else. That always includes sign-in, permissions, payments, passwords and keys, stored data, releases and the checks that run on every
   change.
 
-It is told to leave the Todo's status alone. You decide, as before.
+This is advice. It is told to leave the Todo's status alone, and you decide, as before.
 
-Open **Hooks** to see each time it ran, with a link to the chat. A Todo in another department doesn't start it. Neither does a sub-task whose review is for
-another agent.
+A Todo in another department doesn't start it. Neither does a sub-task whose review is for another agent.
 
-### Turn the first look off
+## Let it merge one for you
 
-Open **Hooks** and use the switch on `software-team-first-look`. It takes effect at once.
+Put the label `auto-merge` on a Todo, and the Release Engineer may merge its pull request and close the Todo without asking you. It is told to do so only when
+QA passed the latest commit and the project's own checks are green on it. Without the label it only advises.
 
-The hook is added switched off if you already had an Engineering department, Todos in one, or an agent called `release-engineer`. It would otherwise act on
-work that has nothing to do with the team. Setup tells you when that happens. Turn it on in the same place.
+1. Open the Todo and choose **Labels**. The first time, type `auto-merge` and create it.
+2. Do this before the work is ready. If it is **In review** already, add the label and then write a comment: `@release-engineer please merge this.`
 
-### Let it merge low-risk work
+The label covers that one Todo. To change your mind, take it off before the work is ready.
 
-This is off, and only you should turn it on. The Release Engineer can then merge work it finds low risk, and close its Todo, without asking you. It needs a sign-in
-to your Git host on the machine it runs on.
+- **It needs a sign-in** to your Git host on the machine it runs on.
+- **Only you should use the label.** The agents are told never to add or remove it, and the Release Engineer is told to check in the Todo's history that it was you.
+  That is an instruction, not a lock. To be certain, protect your main branch on your Git host.
+- **It comes with the right to close Todos.** Its file has [`closeTodos: true`](agents.md#let-an-agent-close-todos), which lets it close any Todo that is
+  **In review**, except work it had a hand in. Remove that line if you don't want this. It then can't close a Todo after merging.
 
-1. Open `~/.hundredfold/org/engineering/release-engineer.yaml`.
-2. Under `## Merging`, change `Merging is off.` to `Merging is on.`
-3. At the top of the file, add the line that [lets it close Todos](agents.md#let-an-agent-close-todos):
+## The clean-up
 
-   ```yaml
-   closeTodos: true
-   ```
+When a Todo in the Engineering department is closed, a second hook starts the Release Engineer to clear away what it and its sub-tasks left on the machine:
 
-It is told to merge only what counts as low risk above, once your project's own checks have passed on the commit QA passed, and to leave the rest for you. To limit it for certain, protect your main
-branch on your Git host: an instruction is not a lock.
+- **A worktree** goes only if its pull request is merged and nothing in it is uncommitted or missing from that pull request.
+- **Something still running,** such as a server, is stopped only if it belongs to that task.
 
-To turn it off again, undo both changes.
+It is told to keep anything it isn't sure about, and to say in one line what it removed or kept. If there was nothing to clean up, it says nothing.
+
+Closing a Todo together with its sub-tasks starts it once. Closing a sub-task on its own doesn't start it.
+
+## Turn the hooks off
+
+Open **Hooks**. It lists each time they ran, with a link to the chat, and has a switch for each: `software-team-first-look` and `software-team-clean-up`. A switch
+takes effect at once.
+
+Both are added switched off if you already had an Engineering department, Todos in one, or an agent called `release-engineer`. They would otherwise act on
+work that has nothing to do with the team. Setup tells you when that happens. Turn them on in the same place.
 
 ## Also in the box
 
@@ -141,7 +150,7 @@ lists what it left alone. Running the command again puts back any of the team's 
 Ask your assistant: "Remove the software team." To do it yourself, first give the agents' open Todos to somebody else. Then, in
 `~/.hundredfold`:
 
-1. Remove `software-team-first-look` from `hooks` in `config.yaml`.
+1. Remove `software-team-first-look` and `software-team-clean-up` from `hooks` in `config.yaml`.
 2. Delete the agents' files in `org/engineering/`. If the department is then empty, delete its folder.
 3. Delete `skills/software-team/` and `knowledge/software-team.md`, unless you want to keep them.
 4. Remove `software-team-monday-round-up` from `cron/jobs.json`.

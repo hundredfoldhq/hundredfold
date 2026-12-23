@@ -26,7 +26,7 @@ default engine is no longer installed, it moves the home to one that is.
 | Option | What it does |
 |---|---|
 | `-p, --port <port>` | Save this port in `config.yaml` |
-| `--team software-team` | Add the [software team](software-team.md). Works on an existing home too, and never replaces your own files. Its board hook starts an agent when work is ready for you |
+| `--team software-team` | Add the [software team](software-team.md). Works on an existing home too, and never replaces your own files. Its board hooks start an agent when work is ready for you and when a Todo is closed |
 | `--force` | **Delete the whole home first**, with every chat and setting, and start again. It does not ask |
 
 ### `hundredfold start`

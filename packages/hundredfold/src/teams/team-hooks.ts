@@ -37,7 +37,7 @@ export function withHooks(text: string, added: BoardHookConfig[]): string {
   const next = patchedConfigText(text, entries).text;
   const expected = { ...before, hooks: [...present, ...added] };
   if (!isDeepStrictEqual(parseConfigYaml(next), expected) || hooksProblems(added).length > 0) {
-    throw new Error("The team's board hook could not be added to config.yaml without changing something else in it");
+    throw new Error("The team's board hooks could not be added to config.yaml without changing something else in it");
   }
   parseConfig(next);
   return next;

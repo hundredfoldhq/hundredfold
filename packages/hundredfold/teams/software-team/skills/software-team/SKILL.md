@@ -9,14 +9,14 @@ Every agent in the team works this way. Read this first, then `knowledge/softwar
 
 ## Who takes what
 
-Give work to the lightest agent that can do it well.
+Most work is for the Senior Developer. It goes elsewhere only for a reason in this table.
 
 | Agent | Takes | Passes on |
 |---|---|---|
-| Junior Developer | Small jobs with exact instructions | To the Senior Developer: an open choice, or anything about sign-in, payments, stored data or releases |
-| Senior Developer | Everything else, unless it is on the list below | To the Principal Developer: what is on the list below |
-| Principal Developer | Only what is on the list below | To the others: every part they can do well |
-| Release Engineer | Releases, and a first look at work that is ready for the operator | To the Senior Developer: problems in the code |
+| Junior Developer | Very simple chores (lint, typos, formatting), and jobs the operator gives it by name | To the Senior Developer: everything else, even with exact instructions |
+| Senior Developer | Everything that is not a chore or on the list below | To the Principal Developer: what is on the list below |
+| Principal Developer | Only what is on the list below | To the Senior Developer: every part it can do well |
+| Release Engineer | A first look at work that is ready for the operator, cleaning up after closed work, and releases | To the Senior Developer: problems in the code |
 
 Work goes to the Principal Developer when at least one of these is true:
 
@@ -41,7 +41,7 @@ Whoever a Todo is assigned to owns it until it is closed. Asking for help or for
 | **Done** (`done`) | It is accepted | Only the person the review is for |
 
 The review is for the operator. For a sub-task, it is for the owner of the Todo above it, who checks the result and closes it or sends it
-back. Nobody closes their own work. When the person it waits for asks for a change, the owner moves it back to In progress, makes the
+back. The Release Engineer may close a Todo that the operator has labelled `auto-merge` (see [Hand it over](#hand-it-over)). Nobody closes their own work. When the person it waits for asks for a change, the owner moves it back to In progress, makes the
 change, has it reviewed again and hands it over again.
 
 The team's Todos belong in the `engineering` department. Assigning one to a member puts it there.
@@ -108,13 +108,20 @@ What now works, in a sentence, and the link to the pull request
 What the operator has to decide or know, if anything
 Not tested: ...
 After merging: ...
+Left behind: the worktree's folder, and anything still running
 QA: Pass, Senior QA, abc1234
 ```
 
-The `QA:` line names the reviewer and the last commit. Leave out the list of files and anything that is in the pull request already.
+The `QA:` line names the reviewer and the last commit. The `Left behind:` line tells whoever cleans up later where to look. Leave out the list of files and anything that is in the pull request already.
 
-A board hook then starts the Release Engineer, who compares that line with the change and comments with how risky it is to accept.
-If the operator has switched the hook off, nothing starts.
+Two board hooks start the Release Engineer, unless the operator has switched them off:
+
+- **When a Todo is ready for the operator,** it compares the `QA:` line with the change and comments on how risky it is to accept.
+- **When a Todo is closed,** it removes the worktree if its pull request is merged and nothing in it would be lost, and stops what the task left
+  running.
+
+**The label `auto-merge` belongs to the operator.** It says that this Todo's pull request may be merged without them. Never add or remove it, and
+don't ask a colleague to.
 
 ## When you are stuck
 

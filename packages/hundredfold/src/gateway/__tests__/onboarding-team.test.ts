@@ -136,14 +136,14 @@ describe("starter teams on /api/onboarding", () => {
     expect(fs.readFileSync(path.join(hundredfoldHome, "org", "engineering", "senior-qa.yaml"), "utf-8")).toMatch(/^engine: opencode$/m);
     expect(fs.existsSync(path.join(hundredfoldHome, ".claude", "skills", "software-team", "SKILL.md"))).toBe(true);
     expect(reloadOrg).toHaveBeenCalled();
-    expect(currentConfig).toMatchObject({ engines: { default: "opencode" }, hooks: [{ name: "software-team-first-look" }] });
+    expect(currentConfig).toMatchObject({ engines: { default: "opencode" }, hooks: [{ name: "software-team-first-look" }, { name: "software-team-clean-up" }] });
   });
 
   it("keeps the hooks that were there beside the team's", async () => {
     const own = { name: "mine", event: "todo.created", action: { command: { run: "true" } } };
     fs.writeFileSync(path.join(hundredfoldHome, "config.yaml"), yaml.dump({ ...baseConfig(), hooks: [own] }));
     expect((await call("POST", "/api/onboarding", { team: "software-team" })).status).toBe(200);
-    expect(currentConfig.hooks).toMatchObject([own, { name: "software-team-first-look" }]);
+    expect(currentConfig.hooks).toMatchObject([own, { name: "software-team-first-look" }, { name: "software-team-clean-up" }]);
   });
 
   it("adds none when none is chosen", async () => {

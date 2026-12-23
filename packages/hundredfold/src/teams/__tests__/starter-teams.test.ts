@@ -26,7 +26,8 @@ let onTheBoard: string[] = [];
 const hasTodos = (department: string) => onTheBoard.includes(department);
 const install = (id: string, engine?: string) => installStarterTeam(id, { home, config: config(engine), hasTodos });
 const CONFIG = "# ours\nengines:\n  claude: {} # signed in\n\nconnectors:\n  slack:\n    token: ${SLACK_TOKEN}\n";
-const HOOK = "software-team-first-look";
+const HOOKS = ["software-team-first-look", "software-team-clean-up"];
+const allHooks = (enabled: boolean) => HOOKS.map((name) => ({ name, enabled }));
 const hooks = () => (yaml.load(read("config.yaml")) as { hooks?: { name: string; enabled?: boolean }[] }).hooks ?? [];
 const at = (...parts: string[]) => path.join(home, ...parts);
 const read = (...parts: string[]) => fs.readFileSync(at(...parts), "utf-8");
@@ -162,7 +163,7 @@ describe("installing a team", () => {
     expect(first.skipped).toEqual([]);
     expect(second.added).toEqual([]);
     expect(second.skipped.length).toBeGreaterThanOrEqual(first.added.length - 1);
-    expect(second.skipped).toContain(`board hook ${HOOK}`);
+    expect(second.skipped).toEqual(expect.arrayContaining(HOOKS.map((name) => `board hook ${name}`)));
     expect(snapshot()).toEqual(before);
   });
 
@@ -275,14 +276,16 @@ describe("installing a team", () => {
 
 describe("the board hook", () => {
   it("is added switched on to a home that has no such department", () => {
-    expect(install("software-team").hooks).toEqual([{ name: HOOK, enabled: true }]);
-    expect(runnableHooks({ hooks: hooks() })[0]!.hook).toMatchObject({
-      name: HOOK,
+    expect(install("software-team").hooks).toEqual(allHooks(true));
+    const [firstLook, cleanUp] = runnableHooks({ hooks: hooks() }).map(({ hook }) => hook);
+    expect(firstLook).toMatchObject({
+      name: HOOKS[0],
       event: "todo.status_changed",
       match: { to: "in_review", department: "engineering", reviewAddressee: "operator" },
       action: { spawn: { employee: "release-engineer", prompt: expect.stringContaining("{{todo.id}}") } },
     });
-    expect(hooks()[0]!.enabled).not.toBe(false);
+    expect(cleanUp).toMatchObject({ name: HOOKS[1], match: { to: "done", department: "engineering", level: "top" }, action: { spawn: { employee: "release-engineer" } } });
+    expect(hooks().some((hook) => hook.enabled === false)).toBe(false);
   });
 
   it.each([
@@ -294,8 +297,8 @@ describe("the board hook", () => {
   ])("is added switched off to a home that has %s", (_what, prepare) => {
     prepare();
     expect(offer()).toMatchObject({ installed: false, hookNote: expect.stringContaining("added switched off") });
-    expect(install("software-team").hooks).toEqual([{ name: HOOK, enabled: false }]);
-    expect(hooks()[0]).toMatchObject({ name: HOOK, enabled: false });
+    expect(install("software-team").hooks).toEqual(allHooks(false));
+    expect(hooks()).toMatchObject(allHooks(false));
   });
 
   it("goes at the end of the hooks, with every comment, reference, date and other setting as it was", () => {
@@ -304,28 +307,27 @@ describe("the board hook", () => {
     install("software-team");
     const kept = read("config.yaml");
     for (const line of own.split("\n").filter(Boolean)) expect(kept).toContain(line);
-    expect(hooks().map((hook) => hook.name)).toEqual(["mine", HOOK]);
+    expect(hooks().map((hook) => hook.name)).toEqual(["mine", ...HOOKS]);
   });
 
   it.each(["hooks:\n", "hooks: []\n", ""])("starts the list when config.yaml has %j", (block) => {
     put("config.yaml", CONFIG + block);
     install("software-team");
-    expect(hooks().map((hook) => hook.name)).toEqual([HOOK]);
+    expect(hooks().map((hook) => hook.name)).toEqual(HOOKS);
   });
 
   it("leaves a hook of the same name as it is, even one that does not work", () => {
-    put("config.yaml", `${CONFIG}hooks:\n  - name: ${HOOK}\n    enabled: false\n`);
-    const before = read("config.yaml");
+    put("config.yaml", `${CONFIG}hooks:\n  - name: ${HOOKS[0]}\n    enabled: false\n`);
     const { skipped, hooks: added } = install("software-team");
-    expect(skipped).toEqual([`board hook ${HOOK}`]);
-    expect(added).toEqual([]);
-    expect(read("config.yaml")).toBe(before);
+    expect(skipped).toEqual([`board hook ${HOOKS[0]}`]);
+    expect(added).toEqual([{ name: HOOKS[1], enabled: true }]);
+    expect(hooks()[0]).toEqual({ name: HOOKS[0], enabled: false });
   });
 
   it("comes back switched off when it was deleted and the team is added again", () => {
     install("software-team");
     put("config.yaml", CONFIG);
-    expect(install("software-team").hooks).toEqual([{ name: HOOK, enabled: false }]);
+    expect(install("software-team").hooks).toEqual(allHooks(false));
   });
 
   it.each([
@@ -383,11 +385,20 @@ describe("a file that something else saves during the install", () => {
 
 const offer = () => starterTeamsIn({ home, config: { ...config(), hooks: hooks() } as HundredfoldConfig, hasTodos })[0]!;
 
+describe("closing Todos", () => {
+  it("is granted to the agent the label is for, and to nobody else", () => {
+    install("software-team");
+    const granted = [...scanOrg(config()).values()].filter((agent) => agent.closeTodos).map((agent) => agent.name);
+    expect(granted).toEqual(["release-engineer"]);
+    expect(scanOrg(config()).get("release-engineer")!.persona).toContain("auto-merge");
+  });
+});
+
 describe("starterTeamsIn", () => {
   it("works out from the roster whether a home has the team, and from its config whether the hook runs", () => {
-    expect(offer()).toMatchObject({ installed: false, hookNote: expect.stringMatching(/^When work is ready for you.*uses your AI account/) });
+    expect(offer()).toMatchObject({ installed: false, hookNote: expect.stringMatching(/^Two board hooks start.*uses your AI account/) });
     install("software-team");
-    expect(offer()).toMatchObject({ installed: true, hookNote: expect.stringMatching(/^When work is ready for you/) });
+    expect(offer()).toMatchObject({ installed: true, hookNote: expect.stringMatching(/^Two board hooks start/) });
     put("config.yaml", CONFIG);
     expect(offer()).toMatchObject({ installed: true, hookNote: null });
   });

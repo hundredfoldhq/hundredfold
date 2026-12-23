@@ -43,7 +43,7 @@ describe("addTeam", () => {
     expect(addTeam("software-team", first.report)).toBe(true);
     expect(fs.readFileSync(path.join(ORG_DIR, "engineering", "senior-developer.yaml"), "utf-8")).toMatch(/^engine: opencode$/m);
     expect(first.text()).toContain("ok Software team: Principal Developer, ");
-    expect(first.text()).toMatch(/info Board hook software-team-first-look added, switched on\. .*uses your AI account/);
+    expect(first.text()).toMatch(/info Board hooks added, switched on: software-team-first-look, software-team-clean-up\ninfo .*uses your AI account/);
     expect(first.text()).toContain("Scheduled job added, switched off");
     expect(fs.readFileSync(CONFIG_PATH, "utf-8")).toMatch(/^ {2}- name: software-team-first-look$/m);
 
@@ -74,7 +74,7 @@ describe("addTeam on a board that has the department already", () => {
     createWorkItem({ title: "Ours", department: "engineering" });
     const { report, text } = reporter();
     expect(addTeam("software-team", report)).toBe(true);
-    expect(text()).toMatch(/Board hook software-team-first-look added, switched off\. .*already have an Engineering department/);
+    expect(text()).toMatch(/Board hooks added, switched off: .*\ninfo .*already have an Engineering department/);
   });
 });
 
@@ -94,7 +94,7 @@ describe("askForTeam", () => {
   it("says what the team starts by itself before the answer", async () => {
     const { report, text } = reporter();
     await askForTeam(async () => {
-      expect(text()).toMatch(/board hook starts the Release Engineer.*uses your AI account/);
+      expect(text()).toMatch(/board hooks start the Release Engineer.*uses your AI account/);
       return "1";
     }, report);
   });
