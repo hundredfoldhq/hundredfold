@@ -481,7 +481,8 @@ describe("formats still stored in clear", () => {
       // An escaped backslash escapes nothing after it.
       ["PASSWORD=fixture-leak\\\\ next", "PASSWORD=[REDACTED] next"],
       [encoded({ cmd: "PASSWORD=fixture-leak\\\\ next" }, 0), encoded({ cmd: "PASSWORD=[REDACTED] next" }, 0)],
-      ["PASSWORD=fixture-leak\\\nnext", "PASSWORD=[REDACTED]\nnext"],
+      // A continuation joins the next line to the word.
+      ["PASSWORD=fixture-leak\\\nnext", "PASSWORD=[REDACTED]"],
     ],
     "a quoted argument that is a whole assignment": [
       ["run -e 'PASSWORD=two fixture-leak' img", "run -e 'PASSWORD=[REDACTED]' img"],
@@ -861,6 +862,74 @@ describe("a long string that a dict prints", () => {
         // The plain text is all kept.
         for (const plain of ["some words of text", "a line", "say ", "now", "keep"]) expect(out.split(plain).length, plain).toBe(input.split(plain).length);
       }
+    }
+  });
+});
+
+describe("an option's value quoted as the string around it is, with an escaped quote inside", () => {
+  it.each([
+    [String.raw`sh -c "x --password="fixture-leak fixture-leak\"fixture-leak" y"`, String.raw`sh -c "x --password=[REDACTED]" y"`],
+    [String.raw`sh -c "x --token="fixture-leak fixture-leak\"fixture-leak" y"`, String.raw`sh -c "x --token=[REDACTED]" y"`],
+    [String.raw`sh -c "x --password "fixture-leak fixture-leak\"fixture-leak" y"`, String.raw`sh -c "x --password [REDACTED]" y"`],
+    [String.raw`["--password="fixture-leak fixture-leak\"fixture-leak"", "n"]`, String.raw`["--password=[REDACTED]"", "n"]`],
+  ])("hides all of it: %s", (input, expected) => {
+    expect(redactText(input)).toBe(expected);
+    expect(redactLargeText(input)).toBe(expected);
+  });
+});
+
+describe("a value on the line after a shell continuation", () => {
+  it.each([
+    ["cmd --token \\\n  fixture-leak --x", "cmd --token \\\n  [REDACTED] --x"],
+    ["cmd --token=\\\nfixture-leak --x", "cmd --token=\\\n[REDACTED] --x"],
+    ["cmd --password\\\n  fixture-leak --x", "cmd --password\\\n  [REDACTED] --x"],
+    ["cmd --password \\\r\n  fixture-leak --x", "cmd --password \\\r\n  [REDACTED] --x"],
+    ["cmd --token \\\n  \\\n  fixture-leak --x", "cmd --token \\\n  \\\n  [REDACTED] --x"],
+    ["cmd --token \\\n  \"fixture-leak fixture-leak\" --x", "cmd --token \\\n  [REDACTED] --x"],
+    ["cmd --token fixture-\\\nleak --x", "cmd --token [REDACTED] --x"],
+    ["API_TOKEN=\\\nfixture-leak cmd", "API_TOKEN=\\\n[REDACTED] cmd"],
+    ["API_TOKEN=fixture-\\\r\nleak cmd", "API_TOKEN=[REDACTED] cmd"],
+    ["curl -u \\\n  user:fixture-leak --x", "curl -u \\\n  [REDACTED] --x"],
+    ["Authorization: Bearer \\\n  fixture-leak", "Authorization: Bearer \\\n  [REDACTED]"],
+    ["x-api-key: \\\n  fixture-leak", "x-api-key: [REDACTED]\n  [REDACTED]"],
+  ])("is redacted: %j", (input, expected) => {
+    expect(redactText(input)).toBe(expected);
+  });
+
+  it.each(["cmd --token \\\n  fixture-leak --x", "cmd --token=\\\n\tfixture-leak --x", "API_TOKEN=\\\n  fixture-leak cmd"])(
+    "is redacted where a JSON string holds the command: %j",
+    (command) => {
+      const input = JSON.stringify({ command });
+      expect(redactText(input)).toBe(JSON.stringify({ command: command.replace("fixture-leak", "[REDACTED]") }));
+      expect(redactText(JSON.stringify({ input }))).not.toContain("fixture-leak");
+    },
+  );
+
+  it("is redacted on either side of a chunk's cut", () => {
+    for (let offset = 0; offset < 24; offset += 1) {
+      const text = `${"ab ".repeat(11_000).slice(0, 32_768 - offset)} --token \\\n  fixture-leak --x ${"cd ".repeat(2_000)}`;
+      expect(redactLargeText(text), `offset ${offset}`).not.toContain("fixture-leak");
+    }
+  });
+
+  it("leaves the next line of a value that ends before it", () => {
+    expect(redactText("cmd --token abc123 \\\n  --verbose")).toBe("cmd --token [REDACTED] \\\n  --verbose");
+    expect(redactText("cmd --token abc123\\\n  --verbose")).toContain("--verbose");
+  });
+});
+
+describe("an apostrophe before a quoted secret in a long text", () => {
+  const filler = (length: number): string => "ab cd ef ".repeat(Math.ceil(length / 9)).slice(0, length);
+
+  it.each([
+    ["it's", "API_TOKEN='"],
+    ["it's", "--password '"],
+    [String.raw`it\'s`, "API_TOKEN='"],
+    ["say", "--password b'"],
+  ])("opens no quoted run for a cut to skip: %s, then %s", (word, opening) => {
+    for (const offset of [5, 60, 1_000]) {
+      const text = `${filler(32_700 - offset)} ${word} then ${opening}${"fixture-leak ".repeat(100)}' tail ${filler(5_000)}`;
+      expect(redactLargeText(text), `offset ${offset}`).not.toContain("fixture-leak");
     }
   });
 });
