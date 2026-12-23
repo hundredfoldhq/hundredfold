@@ -89,7 +89,9 @@ The calendar's own events are in "Calendar events".
 `session_linked` rows without `detail.via` (older rows, other link paths) fire nothing, and so do `delegation_landed` rows (a brief that landed in a session already linked to the Todo, where no link changed).
 
 Closing a Todo together with its open sub-tasks writes one status change for each of them, so a hook on `to: done` fires once
-per Todo closed. `level: top` keeps it to the one that was closed.
+per Todo closed. `level: top` keeps it to the one that was closed. The level is the Todo's place when the event was written, so
+moving it under or out from under a parent afterwards changes nothing. With `department` as well, a sub-task closed with a parent
+in another department matches no `level: top` hook: the parent is in the wrong department and the sub-task is not at the top.
 
 ### Templates
 

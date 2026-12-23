@@ -9,7 +9,7 @@
     spawn:
       employee: release-engineer
       prompt: |
-        {{todo.id}} is ready for the operator. Take a first look at it, as your instructions describe: check that QA has passed the last commit, decide whether it is low risk or needs the operator, and leave one comment on the Todo. Merge only if it carries the label auto-merge and everything your instructions ask for is true. The details are below.
+        {{todo.id}} is ready for the operator. Take a first look at it, as your instructions describe: check that QA has passed the last commit, decide whether it is low risk or needs the operator, and leave one comment on the Todo. Merge only if its history shows that the operator added the label auto-merge and everything else your instructions ask for is true. The details are below.
 - name: software-team-clean-up
   event: todo.status_changed
   match:

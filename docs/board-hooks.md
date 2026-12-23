@@ -67,6 +67,8 @@ Everything under `match` is optional, and all of it must fit. Give a list to acc
 | `reviewAddressee` | Whose review it is waiting for: `operator` or `employee` |
 | `level` | `top` for a Todo of its own, `sub` for a sub-task. Closing a Todo also closes its open sub-tasks, and each one counts as a change |
 
+A sub-task can be in another department than its parent. A hook with both `department` and `level: top` then doesn't fire for it when the parent is closed.
+
 `backlog` is the column called **To do**, and `executing` is **In progress**.
 
 For calendar events, only `actor` applies.

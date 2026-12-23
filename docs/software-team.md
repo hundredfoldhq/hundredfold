@@ -93,8 +93,11 @@ QA passed the latest commit and the project's own checks are green on it. Withou
 The label covers that one Todo. To change your mind, take it off before the work is ready.
 
 - **It needs a sign-in** to your Git host on the machine it runs on.
-- **Only you should use the label.** The agents are told never to add or remove it, and the Release Engineer is told to check in the Todo's history that it was you.
-  That is an instruction, not a lock. To be certain, protect your main branch on your Git host.
+- **Add it yourself.** The Release Engineer is told to look in the Todo's history for who added the label, also when it was set as the Todo was created. If
+  that wasn't you, or it can't tell, it only advises. So a label that an agent added because you asked it to doesn't count.
+- **This is an instruction, not a lock.** The agents are told never to add or remove the label, but nothing in Hundredfold stops them. The history isn't
+  proof either: an agent that can run commands on this machine could make a change that is recorded as yours. To be certain, protect your main branch on
+  your Git host.
 - **It comes with the right to close Todos.** Its file has [`closeTodos: true`](agents.md#let-an-agent-close-todos), which lets it close any Todo that is
   **In review**, except work it had a hand in. Remove that line if you don't want this. It then can't close a Todo after merging.
 
@@ -108,7 +111,8 @@ When a Todo in the Engineering department is closed, a second hook starts the Re
 
 It is told to keep anything it isn't sure about, and to say in one line what it removed or kept. If there was nothing to clean up, it says nothing.
 
-Closing a Todo together with its sub-tasks starts it once. Closing a sub-task on its own doesn't start it.
+Closing a Todo together with its sub-tasks starts it once. Closing a sub-task on its own doesn't start it, and neither does closing an Engineering sub-task
+together with a parent in another department.
 
 ## Turn the hooks off
 
