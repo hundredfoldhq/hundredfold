@@ -1163,3 +1163,77 @@ describe("an option's value that is a word with an apostrophe", () => {
     20_000,
   );
 });
+
+describe("a secret on the far side of a line break", () => {
+  const written = [
+    ["a code object in a JSON string", JSON.stringify("{ password:\n 'aa bb'}")],
+    ["a dict in a JSON string", JSON.stringify("{'password':\n 'aa bb'}")],
+    ["a dict with the break as written", "{'password':\\n 'aa bb'}"],
+    ["a dict spliced into a shell string", "sh -c '{'\\''password'\\'':\\n '\\''aa bb'\\''}'"],
+  ];
+  const continued = [
+    ["a header", "x-api-key: abc\\\n'zz1'"],
+    ["curl's -u", "curl -u bob:pw\\\n'zz1'"],
+    ["a header in a JSON string", JSON.stringify("x-api-key: abc\\\n'zz1'")],
+    ["curl's -u in a JSON string", JSON.stringify("curl -u bob:pw\\\n'zz1'")],
+  ];
+  const secret = /aa|bb|zz1/;
+
+  it.each([...written, ...continued])("is hidden: %s", (_name, input) => {
+    expect(redactText(input)).not.toMatch(secret);
+    expect(redactText(input)).not.toContain("\u0001");
+  });
+
+  it.each([...written, ...continued])("is hidden in a long text: %s", (_name, input) => {
+    for (let offset = 0; offset < input.length + 8; offset += 1) {
+      const out = redactLargeText(`${"w".repeat(32_761 - offset)} then ${input} ${"q ".repeat(2_000)}`);
+      expect(out, `offset ${offset}`).not.toMatch(secret);
+    }
+  });
+
+  it.each([
+    ["a written break", "{'password':\\n '", "'}"],
+    ["a written break in code", "{ password:\\n '", "'}"],
+    ["a real break", "{'password':\n '", "'}"],
+    ["a real break and no indent", '{"password":\n"', '"}'],
+  ])("is not cut from its key in a long text, at %s", (_name, lead, tail) => {
+    const input = `${lead}${"aa bb ".repeat(600)}${tail}`;
+    for (let offset = 0; offset < 40; offset += 1) {
+      const out = redactLargeText(`${"w".repeat(32_761 - offset)} then ${input} ${"q ".repeat(2_000)}`);
+      expect(out, `offset ${offset}`).not.toMatch(secret);
+    }
+  });
+
+  it.each([
+    ["a header's scheme", "Authorization: Bearer abc\\\n'zz1'"],
+    ["a value continued twice", "x-api-key: abc\\\ndef\\\n'zz1'"],
+    ["quotes after letters of the continued line", "curl -u bob:pw\\\nde'zz1 zz1'"],
+    ["a double-quoted tail", 'x-api-key: abc\\\n"zz1 zz1" next'],
+    ["a -u value broken before its colon", "curl -u bo\\\nb:pw\\\n'zz1'"],
+    ["CRLF line ends", "x-api-key: abc\\\r\n'zz1'"],
+  ])("is hidden after %s", (_name, input) => {
+    expect(redactText(input)).not.toMatch(secret);
+    expect(redactText(input)).not.toContain("\u0001");
+  });
+
+  it("leaves what follows the quote that closes the string around a continued value", () => {
+    expect(redactText('sh -c "curl -H x-api-key: abc\\\n" https://example.com "next"')).toBe(
+      'sh -c "curl -H x-api-key: [REDACTED]\n" https://example.com "next"',
+    );
+  });
+
+  it("leaves what follows the quote that closes the string around a word on the continued line", () => {
+    expect(redactText('sh -c "x-api-key: abc\\\ndef";echo "kept"')).toBe('sh -c "x-api-key: [REDACTED]";echo "kept"');
+  });
+
+  it("leaves what follows the quote that closes a JSON string after a written continuation", () => {
+    const input = JSON.stringify({ command: "curl -u bob:pw\\\n", next: "kept" });
+    expect(redactText(input)).toBe('{"command":"curl -u [REDACTED]","next":"kept"}');
+  });
+
+  it("reads a value continued over many lines in linear time", () => {
+    const started = Date.now();
+    redactText("x-api-key:a\\\n".repeat(20_000) + "'zz1'");
+    expect(Date.now() - started).toBeLessThan(2_000);
+  });
+});
