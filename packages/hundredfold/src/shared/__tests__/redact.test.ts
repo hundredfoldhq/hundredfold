@@ -1211,6 +1211,8 @@ describe("a secret on the far side of a line break", () => {
     ["a double-quoted tail", 'x-api-key: abc\\\n"zz1 zz1" next'],
     ["a -u value broken before its colon", "curl -u bo\\\nb:pw\\\n'zz1'"],
     ["CRLF line ends", "x-api-key: abc\\\r\n'zz1'"],
+    // The -u rule reads this one by the colon in its second line.
+    ["a quoted -u value over two lines", "curl -u 'aa\\\nbb:zz1'"],
   ])("is hidden after %s", (_name, input) => {
     expect(redactText(input)).not.toMatch(secret);
     expect(redactText(input)).not.toContain("\u0001");
@@ -1220,6 +1222,47 @@ describe("a secret on the far side of a line break", () => {
     expect(redactText('sh -c "curl -H x-api-key: abc\\\n" https://example.com "next"')).toBe(
       'sh -c "curl -H x-api-key: [REDACTED]\n" https://example.com "next"',
     );
+  });
+
+  it.each([
+    ["a prompt in a JSON string", '{"msg":"Enter user, password:\\n","next":"kept"}'],
+    ["a prompt in a command", 'echo -e "Hi, token:\\n" && ls -la /srv && echo "done"'],
+    ["a prompt in code", `print("Value for 'token':\\n"); deploy("prod", "eu")`],
+    ["a prompt before more text", 'echo "a, secret:\\n"$NEXT "kept"'],
+    ["a prompt in a string that opens on an earlier line", 'echo "\nHi, token:\\n" && echo "done"'],
+    ["a prompt joined to more text, in a string that opens on an earlier line", 'print("\nHi, token:\\n"+"kept"'],
+  ])("leaves %s", (_name, input) => {
+    expect(redactText(input)).toBe(input);
+    expect(redactLargeText(input)).toBe(input);
+  });
+
+  it.each(['+"kept"', '$NEXT "kept"'])("leaves %s after a continued value, in a string that opens on an earlier line", (rest) => {
+    const command = `sh -c "curl \\\n -H x-api-key: abc\\\n"${rest}`;
+    expect(redactText(command)).toBe(`sh -c "curl \\\n -H x-api-key: [REDACTED]\n"${rest}`);
+    expect(redactText(JSON.stringify({ command, next: "kept" }))).toContain(`${JSON.stringify(rest).slice(1, -1)}","next":"kept"}`);
+  });
+
+  it.each(['"', "'"])("leaves what follows a %s that opens on an earlier line, after a continued value", (quote) => {
+    for (const [name, value] of [
+      ["-H x-api-key: ", "abc"],
+      ["-u ", "bob:pw"],
+      ["-H Authorization: Bearer ", "abc"],
+    ]) {
+      const tail = `${quote} https://example.com ${quote}next${quote}`;
+      expect(redactText(`sh -c ${quote}curl \\\n ${name}${value}\\\n${tail}`)).toBe(`sh -c ${quote}curl \\\n ${name}[REDACTED]\n${tail}`);
+    }
+  });
+
+  it.each(
+    ["x-api-key: abc", "curl -u bob:pw", "Authorization: Bearer abc"].flatMap((head) =>
+      ['"aa zz1"', "'aa zz1'", '$"zz1"', 'def"zz1"', "de'zz1 bb'", "'zz1'def"].map((tail) => `${head}\\\n${tail}`),
+    ),
+  )("is hidden in every written form: %j", (command) => {
+    for (const input of [command, command.replace("\n", "\r\n")]) {
+      for (const written of [input, JSON.stringify(input), JSON.stringify(JSON.stringify(input))]) {
+        expect(redactText(written), written).not.toMatch(secret);
+      }
+    }
   });
 
   it("leaves what follows the quote that closes the string around a word on the continued line", () => {
