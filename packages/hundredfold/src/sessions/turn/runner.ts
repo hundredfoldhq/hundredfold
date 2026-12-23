@@ -1,5 +1,5 @@
 import { logger } from "../../shared/logger.js";
-import { LOST_CONVERSATION_NOTICE_KIND } from "../sync-markers.js";
+import { LOST_CONVERSATION_NOTICE_KIND, UNHEARD_CONVERSATION_META_KEY } from "../sync-markers.js";
 import { lostConversationNotice } from "./lost-conversation-notice.js";
 import { detectRateLimit, isDeadSessionError, wasCharged, type RateLimitDetection } from "../../shared/rateLimit.js";
 import { observeClaudeTurnOutcome } from "../claude-auth-watch.js";
@@ -9,6 +9,7 @@ import { awaitEffortLevels } from "../../shared/effort-wait.js";
 import { completedStreamedBlockIds } from "../../gateway/streamed-blocks.js";
 import {
   deletePartialMessages,
+  getMessages,
   getPartialMessages,
   getSession,
   settlePartialMessages,
@@ -23,7 +24,7 @@ import { armTurnHeartbeat } from "./heartbeat.js";
 import { clearTurnOutput, markTurnOutput } from "./output-clock.js";
 import { preflightTurn, resolveTurnPrompt, warnIfNearUsageLimit } from "./preflight.js";
 import { withLeftBackgroundNote } from "../left-background-tasks.js";
-import { backgroundSessionMayHoldPrompt, isConversationOnAnotherAccount, isLostConversationError, isProcessStartFailure } from "../../shared/process-start.js";
+import { backgroundSessionMayHoldPrompt, isConversationOnAnotherAccount, isLostConversationError, isProcessStartFailure, missingConversationReport } from "../../shared/process-start.js";
 import { isRawEngineCommand } from "../../shared/skill-commands.js";
 import { ensureRemoteHostReady } from "./remote-ready.js";
 import { settleHundredfoldAttachGate } from "../../mcp/attachment.js";
@@ -235,10 +236,10 @@ async function runEngineOrStartAfresh(run: TurnRun): Promise<{ attempt: EngineAt
   logger.warn(
     `Session ${sessionId}: ${run.plan.engineName} `
     + (otherAccount ? `conversation ${lostId} belongs to another account than the one the session runs on now, so it cannot be resumed here` : `has no conversation ${lostId} to resume`)
-    + "; starting a fresh one with the session's recent messages",
+    + `; starting a fresh one with the session's recent messages (${lostError})`,
   );
-  clearDeadEngineSession(sessionId, run.plan.engineName, { lostConversation: true });
-  await startAfresh(run, otherAccount ? "other-account" : "gone");
+  clearDeadEngineSession(sessionId, run.plan.engineName, { lostConversation: true, cause: lostError });
+  await startAfresh(run, otherAccount ? "other-account" : "gone", missingConversationReport(lostError, lostId));
   return await runEngineWithModelFallback(run);
 }
 
@@ -246,14 +247,20 @@ async function runEngineOrStartAfresh(run: TurnRun): Promise<{ attempt: EngineAt
  * Point the turn at a fresh conversation, once the session is marked as having lost its own: the plan resumes
  * nothing and carries the lost-conversation prompt, which stays owed until a turn settles cleanly with it.
  */
-async function startAfresh(run: TurnRun, why: "gone" | "other-account"): Promise<void> {
+async function startAfresh(run: TurnRun, why: "gone" | "other-account", reported?: string): Promise<void> {
   const sessionId = run.input.session.id;
   // Say so in the chat: the engine now holds a rebuilt copy of the session, not the
   // conversation it had, and the operator should not have to infer that from the
-  // answers. The messages above stay as they are.
-  await run.surface.notice(lostConversationNotice(run.plan.engineName, why), { kind: LOST_CONVERSATION_NOTICE_KIND }).catch((err: unknown) => {
-    logger.warn(`Session ${sessionId}: could not post the lost-conversation notice: ${err instanceof Error ? err.message : String(err)}`);
-  });
+  // answers. The messages above stay as they are. Not when the engine has no such
+  // conversation and never said anything here: its first turn was ended as it began,
+  // so there was nothing to lose, and the messages it never answered are in the prompt below.
+  if (why === "other-account" || !nothingHeard(sessionId, run.plan.engineName)) {
+    await run.surface.notice(lostConversationNotice(run.plan.engineName, why, reported), { kind: LOST_CONVERSATION_NOTICE_KIND }).catch((err: unknown) => {
+      logger.warn(`Session ${sessionId}: could not post the lost-conversation notice: ${err instanceof Error ? err.message : String(err)}`);
+    });
+  } else {
+    logger.info(`Session ${sessionId}: no reply had been given in the conversation that could not be resumed, so the chat is not told`);
+  }
   deletePartialMessages(sessionId);
   updateSession(sessionId, { lastError: null });
   const session = getSession(sessionId) ?? run.input.session;
@@ -268,6 +275,16 @@ async function startAfresh(run: TurnRun, why: "gone" | "other-account"): Promise
     // with it: the plan's own is gone.
     ...withLeftBackgroundNote(session, resolveTurnPrompt(session, run.plan.engineName, run.input.prompt, false)),
   };
+}
+
+/**
+ * Whether the conversation is known to have given nothing back: every turn on it was cut off before any output, and the
+ * chat holds none either (a turn typed in the terminal leaves its rows). The rows alone cannot say so, since a cut-off
+ * turn's prose is not kept.
+ */
+function nothingHeard(sessionId: string, engineName: string): boolean {
+  if (getSession(sessionId)?.transportMeta?.[UNHEARD_CONVERSATION_META_KEY] !== engineName) return false;
+  return getMessages(sessionId).every((message) => message.role === "user" || message.role === "notification");
 }
 
 /**
@@ -456,7 +473,7 @@ async function concludeTurn(run: TurnRun, attempt: EngineAttempt, model: string 
   // A stale engine-session id can carry text like "429" that would otherwise
   // read as a rate limit, so dead sessions are cleared before that check.
   const dead = !quietPreempted && isDeadSessionError(result);
-  if (dead) clearDeadEngineSession(sessionId, run.plan.engineName, { lostConversation: Boolean(run.plan.resumeSessionId) });
+  if (dead) clearDeadEngineSession(sessionId, run.plan.engineName, { lostConversation: Boolean(run.plan.resumeSessionId), cause: result.error });
   const rateLimit = !quietPreempted && !dead ? detectRateLimit(result) : { limited: false as const };
   noteTurnOutcome(run, model, { result, silent: quietPreempted || dead || rateLimit.limited });
 

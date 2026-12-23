@@ -1,6 +1,7 @@
 import { recordRequester, type Requester } from "../calendar/privacy/requesters.js";
 import { recordWriters } from "../calendar/privacy/people-writes.js";
 import type { Behind } from "../calendar/privacy/session-people.js";
+import { SESSION_RESET_INTERRUPTION_REASON } from "./interruption-reasons.js";
 import { initDb } from "../shared/db.js";
 import fs from "node:fs";
 import { refusePersonalEmployeeSession, refuseScopedConnectorSession } from "./scoped-connector.js";
@@ -412,7 +413,7 @@ export class SessionManager {
       // Tear down any live/warm engine process before deleting or preserving the session.
       for (const engine of this.engines.values()) {
         if (isInterruptibleEngine(engine)) {
-          engine.kill(session.id, "Interrupted: session reset");
+          engine.kill(session.id, SESSION_RESET_INTERRUPTION_REASON);
         }
       }
       this.queue.clearQueue(session.sessionKey || session.sourceRef || session.id);
@@ -427,7 +428,7 @@ export class SessionManager {
           ...(unresolved ? {
             status: "interrupted" as const,
             attemptOutcome: "interrupted" as const,
-            lastError: "Interrupted: session reset",
+            lastError: SESSION_RESET_INTERRUPTION_REASON,
           } : {}),
           lastActivity: new Date().toISOString(),
         });
