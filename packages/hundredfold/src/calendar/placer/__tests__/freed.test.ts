@@ -184,6 +184,25 @@ describe("anything else that opens time", () => {
     expect([timesOf(plan, "b"), timesOf(plan, "c")]).toEqual([["4 10:00-11:00"], ["4 11:00-12:00"]])
   })
 
+  it("fills the buffer a meeting had needed, with the meeting's own time", () => {
+    const was = snapshot({ ...rest, external: [meeting("m", at(4, "10:00"), at(4, "10:50"))] })
+    const { plan } = since(was, snapshot(rest))
+    expect([timesOf(plan, "b"), timesOf(plan, "c")]).toEqual([["4 10:00-11:00"], ["4 11:00-12:00"]])
+    // The later half has only the buffer's ten minutes and what the first left: no hole is left between them.
+    const after = snapshot({ todos: [todo("p", { estimateMin: 45 }), todo("b")], blocks: [block("p1", "p", at(4, "10:00"), at(4, "10:45")), block("b1", "b", at(4, "11:40"), at(4, "12:40"))] })
+    expect(timesOf(since({ ...after, external: [meeting("m", at(4, "10:45"), at(4, "11:30"))] }, after).plan, "b")).toEqual(["4 10:45-11:45"])
+  })
+
+  it("makes one block again of work a meeting had cut in two", () => {
+    const cut = snapshot({ todos: [todo("b")], blocks: [block("b1", "b", at(4, "10:00"), at(4, "10:30")), block("b2", "b", at(4, "11:10"), at(4, "11:40"))] })
+    const { plan, result } = since({ ...cut, external: [meeting("m", at(4, "10:30"), at(4, "11:00"))] }, cut)
+    expect(timesOf(plan, "b")).toEqual(["4 10:00-11:00"])
+    expect([result.moves.map((move) => move.blockId), result.removes.map((removed) => removed.blockId)]).toEqual([["b1"], ["b2"]])
+    // Not with a part somebody pinned.
+    const pinned = { ...cut, blocks: [{ ...cut.blocks[0]!, pinned: true }, cut.blocks[1]!] }
+    expect(timesOf(since({ ...pinned, external: [meeting("m", at(4, "10:30"), at(4, "11:00"))] }, pinned).plan, "b")).toEqual(["4 10:00-10:30", "4 10:30-11:00"])
+  })
+
   it("gives the time first to work that has none, and closes up after it", () => {
     const input = { ...rest, todos: [...rest.todos, todo("late", { deadline: soft(at(4, "11:00")) })] }
     const { plan } = since(snapshot({ ...rest, busy: [busy("x", at(4, "10:00"), at(4, "11:00"), { bufferAfterMin: 0 })] }), snapshot(input))

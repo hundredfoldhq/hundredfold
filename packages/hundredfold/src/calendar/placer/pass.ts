@@ -568,7 +568,7 @@ function reconsiderAway(state: State, job: Job, work: Workload): Workload {
 function sliders(state: State, jobs: ReadonlyMap<string, Job>): Array<{ block: PlanBlock; job: Job }> {
   const movable = new Set([...state.movable.values()].flat())
   return state.kept
-    .filter((block) => block.start > state.calendar.now && (movable.has(block) || (block.id === null && block.source === "placer")))
+    .filter((block) => block.start >= state.calendar.now && (movable.has(block) || (block.id === null && block.source === "placer")))
     .flatMap((block) => {
       const job = jobs.get(block.todoId)
       return job?.schedulable && !job.preferred ? [{ block, job }] : []
@@ -577,6 +577,25 @@ function sliders(state: State, jobs: ReadonlyMap<string, Job>): Array<{ block: P
 }
 
 const SLID = "Earlier time was freed"
+
+/**
+ * Work that slid up against more of its own Todo's is one block with it, as a placement makes one of what touches. Only blocks a pass
+ * may move are joined, and not across a hard deadline, past which the rules the first was placed by stop.
+ */
+function joinSlid(state: State, slid: ReadonlySet<Job>, candidates: ReadonlySet<PlanBlock>): void {
+  const { zone, now } = state.calendar
+  for (const job of slid) {
+    const own = ownBlocks(state, job).filter((block) => block.start >= now && (block.id === null || candidates.has(block))).sort((a, b) => a.start - b.start)
+    for (let i = own.length - 1; i > 0; i--) {
+      const [first, second] = [own[i - 1], own[i]]
+      if (first.end !== second.start || (job.hard && second.start === job.dueAt) || zone.dateOf(first.start) !== zone.dateOf(second.start)) continue
+      state.kept.splice(state.kept.indexOf(second), 1)
+      if (second.id !== null) release(state, second, SLID)
+      first.end = second.end
+      first.reason ??= "Joined with the rest of its work"
+    }
+  }
+}
 
 /**
  * Fills the time that has opened since the calendar was last placed with the work after it, the next first, whatever the freeze
@@ -589,7 +608,9 @@ function fillFreed(state: State, jobs: ReadonlyMap<string, Job>, settled: Worklo
   let work = settled
   let freed = freedSince(calendar, work, options.openBefore)
   if (freed.size === 0) return work
-  for (const { block, job } of sliders(state, jobs)) {
+  const candidates = sliders(state, jobs)
+  const moved = new Set<Job>()
+  for (const { block, job } of candidates) {
     const here = freed.get(job.todo.scheduleId ?? calendar.snapshot.defaultScheduleId) ?? []
     if (!here.some((span) => span.start < block.start)) continue
     const others = state.kept.filter((other) => other !== block)
@@ -605,7 +626,9 @@ function fillFreed(state: State, jobs: ReadonlyMap<string, Job>, settled: Worklo
     }
     work = slid.work
     freed = freedAfter(calendar, freed, block, work)
+    moved.add(job)
   }
+  joinSlid(state, moved, new Set(candidates.map(({ block }) => block)))
   return work
 }
 

@@ -10,7 +10,7 @@ import type { Calendar } from "./free.js"
 import { intersect, merge, overlaps, subtract, within, without, type Span } from "./intervals.js"
 import { fill, type Filling, type Job, type Placement, type Workload } from "./order.js"
 
-/** The time nothing held in each schedule's hours, by schedule, once a calendar was placed. */
+/** The time in each schedule's hours that nothing held and no meeting's buffer kept free, by schedule, once a calendar was placed. */
 export interface OpenTime {
   /** How far it was worked out: later time was not looked at, which is not to say it was taken. */
   until: number
@@ -22,7 +22,7 @@ const ALWAYS: Span = { start: -Infinity, end: Infinity }
 export function openTime(calendar: Calendar, work: Workload): OpenTime {
   const window = { start: calendar.earliest, end: calendar.horizonEnd }
   const bySchedule = new Map(calendar.snapshot.schedules.map(({ id }) =>
-    [id, within(subtract(calendar.openSpans({ schedule: id }, false), work.spans), window)] as const))
+    [id, within(subtract(calendar.openSpans({ schedule: id }, true), work.spans), window)] as const))
   return { until: calendar.horizonEnd, bySchedule }
 }
 
@@ -83,5 +83,5 @@ export function slideForward(calendar: Calendar, { job, block, rest, used, freed
 /** The freed time once work has gone into some of it and left `from` behind. */
 export function freedAfter(calendar: Calendar, freed: ReadonlyMap<string, readonly Span[]>, from: Span, work: Workload): Map<string, Span[]> {
   return new Map([...calendar.snapshot.schedules].map(({ id }) =>
-    [id, subtract(merge([...(freed.get(id) ?? []), ...intersect(calendar.openSpans({ schedule: id }, false), [from])]), work.spans)] as const))
+    [id, subtract(merge([...(freed.get(id) ?? []), ...intersect(calendar.openSpans({ schedule: id }, true), [from])]), work.spans)] as const))
 }
