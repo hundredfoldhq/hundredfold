@@ -168,9 +168,10 @@ function requestForTurn(
 ): Omit<WebTurnRequest, "attemptToken"> {
   const parked = queueItemId ? getQueueItem(queueItemId) : undefined;
   if (!parked) return dispatched;
-  // Its text always. Its attachments only if it recorded any: the notification,
-  // workflow and plugin paths enqueue without a payload and still carry files on
-  // the closure, and overriding those with "none" would silently drop them.
+  // Its text always. Its attachments only if it recorded any. A gateway delivery
+  // with files does; other notifications and the workflow and plugin paths enqueue
+  // without a payload and still carry files on the closure, and overriding those
+  // with "none" would silently drop them.
   const prompt = withVoiceEnvelope(
     resolveMessageAudiences(parked.prompt, parked.dispatch?.speechDerived === true).engine,
     parked.dispatch?.voiceEnvelope,
