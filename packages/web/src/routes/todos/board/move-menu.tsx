@@ -2,7 +2,7 @@ import { useEffect } from "react"
 import { ArrowRightLeft, Layers } from "@/components/ui/icon"
 import type { WorkItemCompactWire, WorkItemStatusWire } from "@/lib/api"
 import { STATUS_LABEL } from "@/lib/todos"
-import { isCloseGated, legalTargets, type CloseGateCounts } from "@/lib/legal-targets"
+import { legalTargetsOnceRead, type CloseGateCounts } from "@/lib/legal-targets"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -49,13 +49,11 @@ export interface MoveToMenuProps {
  *  the same rows, so a move is offered, gated and explained identically wherever it is made. Without counts, the moves the
  *  close gate weighs are listed but cannot be chosen, and say why. */
 export function moveRows(item: WorkItemCompactWire, gate: { counts: CloseGateCounts | undefined; failed: boolean }) {
-  const targets = legalTargets(item.status, gate.counts)
-  const unread = gate.failed ? "Sub-Todos could not be read" : "Checking sub-Todos…"
+  const targets = legalTargetsOnceRead(item.status, gate)
   return COLUMN_ORDER.flatMap((status) => {
     if (status === item.status) return [{ status, disabled: false, reason: undefined, cascade: false }]
     const target = targets.find((t) => t.status === status)
     if (!target) return []
-    if (!gate.counts && isCloseGated(status)) return [{ status, disabled: true, reason: unread, cascade: false }]
     return [{ status, disabled: target.gated, reason: target.reason, cascade: target.cascade === true }]
   })
 }
