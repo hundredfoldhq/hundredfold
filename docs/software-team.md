@@ -26,6 +26,8 @@ This page is about the software team. It is a starting point: try it on real wor
 
 The same command adds the team to a home you already have, while it is running. The agents appear on the map a moment later.
 
+You can also use **Settings**, **Reset**, **Re-run Onboarding**. Saving there rewrites `config.yaml` without its comments. The command keeps them.
+
 Install an [engine](engines.md) first. The agents run on it, so the team is only added once there is one.
 
 Your assistant then introduces the team in your first chat, offers to fit it to your work, and gives one member a small job so that you can
