@@ -4,10 +4,10 @@ import { isJsonMediaType } from "../../gateway/media-type.js";
 import { badRequest, json } from "../../gateway/route-helpers.js";
 import { LIMIT_NAMES, limitProblem } from "../../shared/calendar-config.js";
 import { INSTANCE_CONFIG_PATH } from "../../shared/calendar-settings.js";
-import yaml from "js-yaml";
 import fs from "node:fs";
 import { validateConfigShape } from "../../shared/config.js";
 import { ConfigDocumentError, patchConfigFile, patchedConfigText } from "../../shared/config-document.js";
+import { parseConfigYaml } from "../../shared/config-yaml.js";
 import { unchangedDuplicates } from "../../shared/fallback-chain-load.js";
 import { initDb } from "../../shared/db.js";
 import { CONFIG_PATH } from "../../shared/paths.js";
@@ -214,8 +214,8 @@ function refuseBadResult(entries: Array<{ path: string[]; value: unknown }>): vo
     if (!(err instanceof ConfigDocumentError)) throw err;
     throw new CalendarError(422, "calendar_config_invalid", `${err.message}. Nothing was changed`);
   }
-  const existing = yaml.load(raw);
-  const problems = validateConfigShape(yaml.load(text), { tolerateDuplicates: unchangedDuplicates(existing as Record<string, unknown>) });
+  const existing = parseConfigYaml(raw);
+  const problems = validateConfigShape(parseConfigYaml(text), { tolerateDuplicates: unchangedDuplicates(existing as Record<string, unknown>) });
   if (problems.length > 0) {
     throw new CalendarError(422, "calendar_config_invalid", `config.yaml has problems, so no limit was changed: ${problems.join("; ")}`);
   }

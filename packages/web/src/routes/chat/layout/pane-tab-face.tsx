@@ -1,7 +1,7 @@
 import { splitTitleId } from '@/components/chat/chat-tabs'
 import { CircleAlert, Clock3, Pin } from '@/components/ui/icon'
 import { TERMINAL_AVATAR } from '@/components/ui/employee-avatar'
-import { emojiForName } from '@/lib/emoji-pool'
+import { useAgentEmoji } from '@/components/ui/agent-emoji'
 import { tabIcon } from '@/components/shell/tabs/registry'
 import { TabRenameInput } from './tab-rename'
 import { PaneKindTabLabel } from './pane-kind-tab-label'
@@ -34,8 +34,9 @@ function RunRing() {
   )
 }
 
-function chatEmoji(employee: string | undefined): string {
-  return employee === TERMINAL_AVATAR ? '\u{1F5A5}️' : emojiForName(employee ?? 'chat')
+function useChatEmoji(employee: string | undefined): string {
+  const emojiFor = useAgentEmoji()
+  return employee === TERMINAL_AVATAR ? '\u{1F5A5}️' : emojiFor(employee ?? 'chat')
 }
 
 /** A disc's ink: the accent on the shown tab of the focused strip, full ink on a shown one, quieter behind. */
@@ -61,9 +62,10 @@ const EMOJI_REVEAL = 'hoverable:-mr-1.5 hoverable:max-w-0 hoverable:opacity-0 ho
 
 function ChatLead({ employee, running, active, reveal }: { employee?: string; running: boolean; active: boolean; reveal: boolean }) {
   const folds = reveal && !running && !active
+  const emoji = useChatEmoji(employee)
   return (
     <span aria-hidden data-pane-tab-emoji data-tab-lead="chat" className={`relative grid size-5 shrink-0 place-items-center rounded-full ${active ? 'bg-[var(--surface-secondary)]' : 'bg-[var(--default)]'} ${folds ? EMOJI_REVEAL : ''}`}>
-      <span className="text-[12px] leading-none">{chatEmoji(employee)}</span>
+      <span className="text-[12px] leading-none">{emoji}</span>
       {running ? <RunRing /> : null}
     </span>
   )

@@ -424,6 +424,11 @@ const spending = answering('**/api/calendar/config*', (body) => ({
 
 const SETTINGS = [
   settings('settings', 'Settings → Calendar', section('Google Calendar'), { shows: 'Connected' }),
+  settings('settings-turn-off', 'Turning a calendar off: what stops', async (page) => {
+    await page.getByRole('button', { name: 'Turn calendar off' }).click()
+    await inDialog(page).waitFor()
+    await settle(page)
+  }, { root: DIALOG, shows: 'Nothing is deleted' }),
   settings('settings-rules', 'Events that become Todos', section('Events that become Todos')),
   settings('settings-time', 'Working time', section('Working time')),
   settings('settings-plan', 'Planning', section('Planning')),

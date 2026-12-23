@@ -119,7 +119,7 @@ describe("PTY WebSocket upgrade authority", () => {
       "sec-fetch-site": "same-origin",
     };
     const request = req(headers);
-    const sameOrigin = isSameOriginBrowserRequest(request, { gateway: { host: "127.0.0.1" } } as never);
+    const sameOrigin = isSameOriginBrowserRequest(request, { gateway: { host: "127.0.0.1", authDisabled: true } } as never);
     expect(sameOrigin).toBe(true);
 
     const rejected = guard(request, socket, { operatorAuthenticated: sameOrigin });
@@ -139,7 +139,7 @@ describe("PTY WebSocket upgrade authority", () => {
       "sec-fetch-site": "same-origin",
     };
     const request = req(headers);
-    const sameOrigin = isSameOriginBrowserRequest(request, { gateway: { host: "127.0.0.1" } } as never);
+    const sameOrigin = isSameOriginBrowserRequest(request, { gateway: { host: "127.0.0.1", authDisabled: true } } as never);
     expect(sameOrigin).toBe(false);
 
     const rejected = guard(request, socket, { operatorAuthenticated: sameOrigin });
@@ -150,7 +150,7 @@ describe("PTY WebSocket upgrade authority", () => {
 });
 
 describe("no-auth same-origin trust on a WebSocket handshake without fetch metadata", () => {
-  const config = { gateway: { host: "127.0.0.1" } } as never;
+  const config = { gateway: { host: "127.0.0.1", authDisabled: true } } as never;
   // What Chromium sends on a same-origin WebSocket handshake: an Origin, no Sec-Fetch-*.
   const handshake = {
     host: "127.0.0.1:7801",

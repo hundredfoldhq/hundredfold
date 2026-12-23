@@ -92,6 +92,32 @@ async function mockUsage(page: Page, withAccounts: boolean) {
   return asked
 }
 
+/** A boost on the default login, so every other account's card offers to take it over: the widest button a card holds. */
+async function mockBoost(page: Page) {
+  const accounts = [['claude', 'claude'], [FRIEND, '.claude-friend']].map(([account, label]) => ({ account, label, state: 'fresh' }))
+  const boost = {
+    account: 'claude', label: 'claude', status: 'on', endsAtSource: 'custom',
+    startedAt: new Date().toISOString(), endsAt: new Date(Date.now() + 3_600_000).toISOString(),
+  }
+  await page.route('**/api/engine-limits/boost', (route) => route.fulfill({ json: { boost, accounts } }))
+}
+
+test('no card lets a button spill out of it when its pane is narrow in a wide window', async ({ browser }) => {
+  const page = await open(browser, 'light', 'desktop')
+  await mockLimits(page, 'three')
+  await mockBoost(page)
+  await page.goto('/limits', { waitUntil: 'networkidle' })
+  await expect(page.getByText('Boost this one instead')).toBeVisible()
+  // What a chat opened beside the page does: the pane narrows and the window does not.
+  await page.getByTestId('limits-grid').evaluate((grid) => { grid.parentElement!.style.width = '340px' })
+  const spilled = await page.getByTestId('engine-card').evaluateAll((cards) => cards.flatMap((card) => {
+    const edge = card.getBoundingClientRect().right
+    return [...card.querySelectorAll('button')].filter((button) => button.getBoundingClientRect().right > edge + 0.5).map((button) => button.textContent)
+  }))
+  expect(spilled).toEqual([])
+  await page.context().close()
+})
+
 for (const theme of THEMES) {
   for (const viewport of Object.keys(VIEWPORTS) as Viewport[]) {
     for (const { state, name, text } of LIMIT_STATES) {

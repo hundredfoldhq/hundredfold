@@ -151,6 +151,8 @@ export interface OpencodeServer {
   configHandle?: OpencodeConfigHandle;
   /** A scoped server's per-session folders and what it may have loaded (opencode-scoped.ts): the terminal view starts from the same folders. */
   scoped?: { dirs: ScopedOpencodeDirs; expect: ScopedReadbackExpectation };
+  /** What a held session's server may have loaded, read back before each of its messages (opencode-held.ts). */
+  held?: { expect: ScopedReadbackExpectation };
   output: string;
 }
 
@@ -298,14 +300,26 @@ function localServerEnv(
  * servers and plugins. It gets a home and configuration folder of its own, empty, and keeps the usual data folder,
  * where its sign-in is.
  */
-function heldLocalServerEnv(sessionId: string, base: Record<string, string>, configHandle: OpencodeConfigHandle): Record<string, string> {
+function heldLocalServerEnv(dirs: ReturnType<typeof ensureHeldOpencodeDirs>, base: Record<string, string>, configHandle: OpencodeConfigHandle): Record<string, string> {
   const realHome = process.env.HOME ?? os.homedir();
   return heldServerEnvironment(
     base,
-    ensureHeldOpencodeDirs(sessionId),
+    dirs,
     { data: process.env.XDG_DATA_HOME ?? path.join(realHome, ".local", "share"), cache: process.env.XDG_CACHE_HOME ?? path.join(realHome, ".cache") },
     configHandle.staged ? configHandle.configPath : undefined,
   );
+}
+
+/** What a held server may have loaded: the gateway's staged file and its MCP servers, and its own empty config folder. No skill (but opencode's own) and no plugin. */
+function heldExpectation(configDir: string, resolvedMcp: ResolvedMcpConfig | undefined, configHandle: OpencodeConfigHandle): ScopedReadbackExpectation {
+  return {
+    held: true,
+    mcp: Object.keys(buildOpencodeSessionConfig(resolvedMcp)?.mcp ?? {}),
+    skillsDir: path.join(configDir, "opencode", "skills"),
+    skills: [],
+    configSources: [...(configHandle.staged ? [configHandle.configPath] : []), path.join(configDir, "opencode")],
+    plugins: [],
+  };
 }
 
 /** Why a server of this version cannot be used, or undefined when it can. */
@@ -392,7 +406,8 @@ function scopedSpecConfined(spec: OpencodeServerSpec): OpencodeServerSpec {
  * Distinct from a server that merely would not start, because the turn is then refused, never run another way (opencode.ts).
  */
 export class ScopedServerRefusal extends Error {
-  constructor(reason: string) {
+  /** `unread`: the server did not say what it has loaded, as opposed to having loaded something it may not. */
+  constructor(reason: string, readonly unread = false) {
     super(`a department-scoped opencode session cannot use this server: ${reason}`);
     this.name = "ScopedServerRefusal";
   }
@@ -469,6 +484,10 @@ export class OpencodeServerPool {
    *
    * `signal` ends a turn's wait for another turn's hold: the acquire then
    * fails, holding nothing.
+   *
+   * A department-scoped server that is already running is read back again for
+   * each turn, and stopped and refused if it has since loaded something else.
+   * One that does not answer is stopped and replaced.
    */
   async acquire(
     sessionId: string,
@@ -552,8 +571,8 @@ export class OpencodeServerPool {
     const fingerprint = serverFingerprint(spec, this.deps.accounts?.({ sessionId, ...(spec.model ? { model: spec.model } : {}) }), !this.disableSubagents());
     const fits = (server: OpencodeServer) => kind === "view" || server.fingerprint === fingerprint;
     for (;;) {
-      const found = await this.fittingServer(sessionId, fits);
-      if (found) return this.hold(sessionId, kind, found);
+      const running = await this.holdRunning(sessionId, kind, fits);
+      if (running) return running;
       // Every await in here lets another acquire in, so each one is followed
       // by a fresh look: another start may have begun meanwhile.
       if (this.starting.has(sessionId)) continue;
@@ -572,6 +591,25 @@ export class OpencodeServerPool {
     });
     this.starting.set(sessionId, start);
     return this.hold(sessionId, kind, await start);
+  }
+
+  /**
+   * Hold the server that is already running, if it fits. A scoped one is read back again for a turn, held first so nothing
+   * stops or replaces it meanwhile; one that does not answer is stopped, for the caller to start another.
+   */
+  private async holdRunning(sessionId: string, kind: HoldKind, fits: (server: OpencodeServer) => boolean): Promise<OpencodeServer | undefined> {
+    const server = await this.fittingServer(sessionId, fits);
+    if (!server) return undefined;
+    this.hold(sessionId, kind, server);
+    if (kind === "view") return server;
+    try {
+      await this.readBackScoped(server);
+      return server;
+    } catch (err) {
+      await this.stopRefused(sessionId, server);
+      if (err instanceof ScopedServerRefusal && err.unread) return undefined;
+      throw err;
+    }
   }
 
   /** The session's server, once any start in flight has finished, if it fits. */
@@ -674,7 +712,24 @@ export class OpencodeServerPool {
       m.info?.role === "assistant" && m.info.parentID === target.userMessageId && !m.info.time?.completed && !m.info.error);
   }
 
-  /** Send a prompt into an opencode session without waiting for the answer. */
+  /**
+   * Before a message typed in the terminal's composer: a scoped session's server is read back, against the skills the
+   * department lists now (the server takes one added to the stage directory while it runs; its rules keep it from the model
+   * until a turn starts a new server). Throws when the message may not be sent. A server that loaded something else is
+   * stopped; one that did not answer is left, for the next message to ask again.
+   */
+  async readBackBeforeMessage(sessionId: string, skills?: readonly string[]): Promise<void> {
+    const server = this.get(sessionId);
+    if (!server) throw new Error("no opencode server for this session");
+    try {
+      await this.readBackScoped(server, skills);
+    } catch (err) {
+      if (!(err instanceof ScopedServerRefusal && err.unread)) await this.stopRefused(sessionId, server);
+      throw err;
+    }
+  }
+
+  /** Send a prompt into an opencode session without waiting for the answer. The caller has read a scoped server back ({@link readBackBeforeMessage}). */
   async promptAsync(sessionId: string, engineSessionId: string, text: string): Promise<void> {
     const server = this.get(sessionId);
     if (!server) throw new Error("no opencode server for this session");
@@ -824,14 +879,25 @@ export class OpencodeServerPool {
     }
   }
 
-  /** Before a scoped server is first used: what it loaded must be the department's set, or the server is stopped and refused (opencode-scoped-readback.ts). */
-  private async readBackScoped(server: OpencodeServer): Promise<void> {
+  /**
+   * What a scoped server has loaded must be the department's set, or this throws (opencode-scoped-readback.ts). Asked at its
+   * start and again before each turn and composer message: OpenCode 2.6 asks the signed-in Console organisation for its
+   * configuration again every few minutes, so what the server loaded at its start says nothing of what it holds now. What
+   * arrives while a turn is running is found before the next one, not in that turn. `skills`: the department's, when they
+   * may have changed since the server was started.
+   */
+  private async readBackScoped(server: OpencodeServer, skills?: readonly string[]): Promise<void> {
     if (!server.scoped) return;
-    const problem = await readBackScopedOpencode(server, server.scoped.expect);
-    if (problem) {
-      logger.warn(`opencode server for session ${server.sessionId} refused: ${problem}`);
-      throw new ScopedServerRefusal(`it loaded something outside the department's set: ${problem}`);
-    }
+    const { expect } = server.scoped;
+    const fault = await readBackScopedOpencode(server, skills ? { ...expect, skills } : expect);
+    if (!fault) return;
+    logger.warn(`opencode server for session ${server.sessionId} refused: ${fault.reason}`);
+    throw new ScopedServerRefusal(fault.reason, fault.unread);
+  }
+
+  /** Stop a server that may not be used, which drops every hold on it, unless the session has another by now. */
+  private async stopRefused(sessionId: string, server: OpencodeServer): Promise<void> {
+    if (this.servers.get(sessionId) === server) await this.stop(sessionId);
   }
 
   /**
@@ -918,13 +984,16 @@ export class OpencodeServerPool {
     sessionId: string,
     spec: OpencodeServerSpec,
     from: { api: OpencodeApi; processOptions: OpencodeProcessOptions; accounts: OpencodeAccountStaging | undefined; password: string },
-  ): { configHandle: OpencodeConfigHandle; env: Record<string, string>; scoped?: OpencodeServer["scoped"] } {
+  ): { configHandle: OpencodeConfigHandle; env: Record<string, string>; scoped?: OpencodeServer["scoped"]; held?: OpencodeServer["held"] } {
     if (spec.scoped) return this.stageScopedLocalServer(sessionId, { ...spec, scoped: spec.scoped }, from);
     const { api, processOptions, accounts, password } = from;
     const plugins = spec.held ? [] : localOpencodePlugins(api, processOptions.commandTimeoutMs ?? 0);
     const configHandle = writeOpencodeSessionConfig(spec.resolvedMcp, `${sessionId}.server`, api, plugins, accounts);
     const baseEnv = localServerEnv(sessionId, { ...processOptions, ...(accounts ? { accounts } : {}) }, password, configHandle, accounts);
-    return { configHandle, env: spec.held ? heldLocalServerEnv(sessionId, baseEnv, configHandle) : baseEnv };
+    if (!spec.held) return { configHandle, env: baseEnv };
+    const dirs = ensureHeldOpencodeDirs(sessionId);
+    const held = { expect: heldExpectation(dirs.config, spec.resolvedMcp, configHandle) };
+    return { configHandle, env: heldLocalServerEnv(dirs, baseEnv, configHandle), held };
   }
 
   /**
@@ -969,7 +1038,7 @@ export class OpencodeServerPool {
     const api = await localServerApi(bin, spec, knownApi);
     const processOptions = this.processOptions();
     const accounts = this.deps.accounts?.({ sessionId, ...(spec.model ? { model: spec.model } : {}) });
-    const { configHandle, env, scoped } = this.stageLocalServer(sessionId, spec, { api, processOptions, accounts, password });
+    const { configHandle, env, scoped, held } = this.stageLocalServer(sessionId, spec, { api, processOptions, accounts, password });
     logger.info(`opencode server starting for session ${sessionId}: ${bin} serve on 127.0.0.1:${port} (hundredfold tools: ${configHandle.staged ? "on" : "off"})`);
     const proc = spawn(bin, buildOpencodeServeArgs(port), {
       cwd: spec.cwd,
@@ -993,6 +1062,7 @@ export class OpencodeServerPool {
       ready: false,
       configHandle,
       ...(scoped ? { scoped } : {}),
+      ...(held ? { held } : {}),
       ...(configHandle.staged ? { stagedApi: api } : {}),
       output: "",
     });

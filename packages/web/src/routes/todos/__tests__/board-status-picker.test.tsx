@@ -202,7 +202,7 @@ describe("a board card's status circle", () => {
     fireEvent.click(await circle())
 
     const done = await screen.findByTestId("status-option-done")
-    expect(done.textContent).toContain("also closes 1 open sub-task")
+    expect(done.textContent).toContain("also closes 1 open sub-Todo")
     fireEvent.click(done)
 
     const confirm = await screen.findByTestId("cascade-close-confirm")
@@ -219,7 +219,7 @@ describe("a board card's status circle", () => {
     fireEvent.click(await circle())
 
     const picker = await screen.findByTestId("status-picker")
-    expect(picker.textContent).toContain("Checking sub-tasks")
+    expect(picker.textContent).toContain("Checking sub-Todos")
     expect(within(picker).queryByTestId("status-option-done")).toBeNull()
 
     fail(new Error("offline"))

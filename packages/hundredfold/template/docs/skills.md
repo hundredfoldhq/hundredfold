@@ -6,6 +6,8 @@ Read the relevant playbook before acting. Keep durable procedure in the skill, s
 
 ## Shipped skills
 
+The gateway replaces these at every start, so do not edit them: a change is lost, with the previous copy kept under `$HUNDREDFOLD_HOME/.migration-backups/`. To change what one does, copy it under a new name (**Make a copy** on its page) and edit the copy.
+
 - **calendar**: Read and change a user's calendar: when Todos are worked on, unavailable time, days off.
 - **calendar-scheduler**: How a scheduler run plans one person's calendar; not for chats.
 - **create-app**: Build or change an app.

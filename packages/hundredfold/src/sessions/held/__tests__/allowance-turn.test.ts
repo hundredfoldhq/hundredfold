@@ -13,6 +13,7 @@ import { removeHeldFolders } from "../folder.js";
 import { unknownTurnsOf } from "../allowance-check.js";
 import { allowMember, turnOffMember } from "../member-allowance.js";
 import { writeGate } from "../version-gate.js";
+import { setDiscoveredClaudeModelsForTest } from "../../../shared/models.js";
 
 const config = vi.hoisted(() => ({ value: { calendar: { timeZone: "UTC" }, engines: { claude: {}, opencode: { mode: "server" } } } as unknown as HundredfoldConfig }));
 vi.mock("../../../shared/config.js", async (importOriginal) => ({ ...(await importOriginal<typeof import("../../../shared/config.js")>()), loadConfig: () => config.value }));
@@ -56,6 +57,62 @@ function spend(person: string, cost: number | null, at = Date.now()): void {
 
 beforeEach(() => { initDb().exec("DELETE FROM held_engine_checks"); writeGate("claude", "2.1.348", "passed"); told.messages.length = 0; });
 afterEach(() => { for (const id of made.splice(0)) { deleteSession(id); removeHeldFolders(id); } });
+
+describe("a turn on a family alias, which the CLI moves to newer models (the owners ticked concrete ones)", () => {
+  const cliSays = (sonnet: string, haiku?: string) => setDiscoveredClaudeModelsForTest({ models: [], aliasTargets: { sonnet, ...(haiku ? { haiku } : {}) } });
+  afterEach(() => setDiscoveredClaudeModelsForTest(null));
+
+  /** The model the engine was handed for a turn on `model`, or why the turn did not run. */
+  async function handed(ticked: string[], model: string): Promise<string | undefined> {
+    const session = chat(allowed({ models: ticked }));
+    const engine = answers();
+    const result = await timedEngine(engine).run({ ...opts(session), model });
+    return result.error ?? (engine.run.mock.calls[0]![0] as EngineRunOpts).model;
+  }
+
+  it("runs the ticked model, never the newer one the alias has moved to", async () => {
+    cliSays("claude-sonnet-5-7");
+    expect(await handed(["claude-sonnet-5-6"], "sonnet")).toBe("claude-sonnet-5-6");
+    expect(await handed(["claude-sonnet-5-6"], "claude-sonnet-5-7")).toMatch(/not allowed/);
+  });
+
+  it("refuses the alias when only a model it no longer runs was ticked, by the CLI and the price table both", async () => {
+    cliSays("claude-sonnet-5-6");
+    expect(await handed(["claude-sonnet-5-5"], "sonnet")).toMatch(/not allowed/);
+  });
+
+  it("runs what the CLI says the alias is when that was ticked", async () => {
+    cliSays("claude-sonnet-4-6");
+    expect(await handed(["claude-sonnet-4-6"], "sonnet")).toBe("claude-sonnet-4-6");
+  });
+
+  it.each(["claude-haiku-4-5-20251001", "claude-haiku-4-5[1m]"])("reads what the CLI says when it writes it as %s", async (said) => {
+    cliSays("claude-sonnet-5-6", said);
+    expect(await handed(["claude-haiku-4-5"], "haiku")).toBe("claude-haiku-4-5");
+    // The CLI's answer comes before the price table's, when both were ticked.
+    expect(await handed(["claude-haiku-5-5", "claude-haiku-4-5"], "haiku")).toBe("claude-haiku-4-5");
+  });
+
+  it("leaves the model of a scheduler run with no agent as the operator set it", async () => {
+    cliSays("claude-sonnet-5-7");
+    const person = allowed({ models: ["claude-sonnet-5-6"] });
+    const engine = answers();
+    await timedEngine(engine).run({ ...opts(chat(person, "calendar-run")), model: "sonnet" });
+    await timedEngine(engine).run({ ...opts(chat(person, "calendar-run", "some-employee")), model: "sonnet" });
+    expect(engine.run.mock.calls.map((call) => (call[0] as EngineRunOpts).model)).toEqual(["sonnet", "claude-sonnet-5-6"]);
+  });
+
+  it("refuses an alias that stands for nothing ticked", async () => {
+    cliSays("claude-sonnet-5-6");
+    expect(await handed(["claude-opus-5-5"], "sonnet")).toMatch(/not allowed/);
+  });
+
+  it("leaves an alias that was itself ticked, and a ticked concrete id, as they are", async () => {
+    cliSays("claude-sonnet-5-6");
+    expect(await handed(["sonnet"], "sonnet")).toBe("sonnet");
+    expect(await handed([MODEL], MODEL)).toBe(MODEL);
+  });
+});
 
 describe("an opencode turn that produced something and reported no usage", () => {
   const FREE = "ollama/llama3";

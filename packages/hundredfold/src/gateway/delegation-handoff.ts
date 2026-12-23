@@ -131,8 +131,8 @@ export interface LandInLiveSessionInput {
   parentSessionId: string | undefined;
   brief: string;
   title: string;
-  /** The delegation's managed file ids. The outbox carries text, so they are
-   *  re-homed to the session and the brief names their paths. */
+  /** The delegation's managed file ids, re-homed to the session. The brief's turn
+   *  runs on them as its attachments; its text names no path. */
   attachments: string[] | undefined;
   /** A retry with the same key delivers the brief once. */
   idempotencyDigest: string | undefined;
@@ -158,13 +158,11 @@ export function withNotListeningNotice(brief: string, notice: string, notListeni
 }
 
 function delegatedBrief(input: LandInLiveSessionInput): string {
-  const paths = resolveAttachmentPaths(input.attachments);
-  const files = paths.length > 0 ? `\n\nAttached files:\n${paths.map((file) => `- ${file}`).join("\n")}` : "";
   const reporting = input.notListening
     ? `You now hold the Todo. ${DELEGATOR_NOT_LISTENING_NOTICE}`
     : "You now hold the Todo, and your report goes to whoever delegated it.";
   return `📋 Todo ${input.workItem.id} has been delegated to you, in the session you already have on it. `
-    + `${reporting}\n\n${input.brief}${files}`;
+    + `${reporting}\n\n${input.brief}`;
 }
 
 /** A session that executed the Todo stays its executor: relinking it as a
@@ -224,7 +222,11 @@ function deliverLandedBrief(input: LandInLiveSessionInput, briefKey: string): vo
     sourceVersion: 1,
     deliveryKind: "todo-delegation",
     behind: input.behind,
-    payload: { message: delegatedBrief(input), displayMessage: `📋 ${workItem.id} · delegated to you\n${input.title}` },
+    payload: {
+      message: delegatedBrief(input),
+      displayMessage: `📋 ${workItem.id} · delegated to you\n${input.title}`,
+      attachments: resolveAttachmentPaths(input.attachments),
+    },
   });
   if (isTodoDetachedRefusal(delivery)) {
     logger.info(`Delegation ${workItem.id}: brief not delivered, session ${session.id} is detached from the Todo`);

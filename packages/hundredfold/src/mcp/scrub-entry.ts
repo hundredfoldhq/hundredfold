@@ -2,7 +2,10 @@
 /**
  * GRS-018 hardening (§3a) — env-scrub launcher for third-party MCP servers.
  *
- * Invoked as: node scrub-entry.js <realCommand> [realArgs...]
+ * Invoked as: node scrub-entry.js [--mcp-env-file <path>] <realCommand> [realArgs...]
+ *
+ * The file, when given, is JSON of env for the server, from an engine that cannot set it without putting the values on a
+ * command line (mcp/env-file.ts).
  *
  * Deletes HUNDREDFOLD_GATEWAY_TOKEN from this process's environment, then execs the
  * real MCP server command with the scrubbed env, wiring stdio straight through
@@ -17,11 +20,25 @@
  * so the vendor CLI's process supervision sees the true cause of death.
  */
 import { spawn } from "node:child_process";
+import fs from "node:fs";
 import { createMcpTempSandbox } from "./temp-sandbox.js";
 import { envAliases } from "../shared/codename-env.js";
 import { scrubListedEnv } from "./scrub-list-env.js";
+import { MCP_ENV_FILE_FLAG } from "./env-scrub.js";
 
-const [realCommand, ...realArgs] = process.argv.slice(2);
+let argv = process.argv.slice(2);
+// Read before the scrub below, so what the file names is held to it like any other variable.
+if (argv[0] === MCP_ENV_FILE_FLAG) {
+  try {
+    Object.assign(process.env, JSON.parse(fs.readFileSync(argv[1]!, "utf-8")));
+  } catch {
+    // The error is not repeated: a parse error quotes the file, and the file holds keys.
+    process.stderr.write("scrub-entry: could not read the server's env file\n");
+    process.exit(2);
+  }
+  argv = argv.slice(2);
+}
+const [realCommand, ...realArgs] = argv;
 
 if (!realCommand) {
   process.stderr.write("scrub-entry: no command to launch\n");

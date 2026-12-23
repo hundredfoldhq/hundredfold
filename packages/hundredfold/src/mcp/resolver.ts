@@ -5,6 +5,7 @@ import type { McpGlobalConfig, McpServerConfig, McpServerStdioConfig, McpServerU
 import { HUNDREDFOLD_HOME } from "../shared/paths.js";
 import { logger } from "../shared/logger.js";
 import { resolveEnvVar } from "../shared/env-ref.js";
+import { MCP_ENV_DIR_PREFIX } from "./env-file.js";
 import { wrapServersWithScrub } from "./env-scrub.js";
 import { decideHundredfoldAttachment } from "./attachment.js";
 import { MCP_TOOLSET_ARG } from "./identity.js";
@@ -123,6 +124,28 @@ export function buildHundredfoldServerSpec(toolset?: HundredfoldToolset): McpSer
 }
 
 /**
+ * The browser server is opt-in: it is on only when `mcp.browser` is written and is not switched off.
+ * An `mcp:` section written for something else must not start it.
+ */
+function browserServerOn(config: McpGlobalConfig): boolean {
+  const browser = config.browser as McpGlobalConfig["browser"] | null | false;
+  return browser !== undefined && browser !== false && browser?.enabled !== false;
+}
+
+/**
+ * The one line said at start when an `mcp:` section names no browser server, naming the agents that
+ * ask for one: such a config used to get it without asking. Null when there is nothing to say.
+ */
+export function browserOffNotice(globalMcp: McpGlobalConfig | undefined, employees: Iterable<Employee>): string | null {
+  if (!globalMcp || globalMcp.browser !== undefined) return null;
+  const custom = globalMcp.custom?.browser;
+  if (custom && custom.enabled !== false) return null;
+  const asking = [...employees].filter((employee) => Array.isArray(employee.mcp) && employee.mcp.includes("browser")).map((employee) => employee.name);
+  const agents = asking.length ? ` Agents that list "browser": ${asking.sort().join(", ")}.` : "";
+  return `The browser MCP server is off: the mcp: section of config.yaml has no mcp.browser. To turn it on, add "browser: { enabled: true }" under mcp:.${agents}`;
+}
+
+/**
  * Build the map of all available (enabled) MCP servers from global config.
  * `attachHundredfold` is the GRS-017e attachment decision (decideHundredfoldAttachment) —
  * hundredfold membership is decided there, never here; this function only places the
@@ -142,7 +165,7 @@ function buildAvailableServers(
   // dead spec as a per-session override that SHADOWED a working browser MCP in
   // the engine's own user config (found via FitBot QA browser-hands test,
   // 2026-07-11). @playwright/mcp is the official Playwright MCP server.
-  if (config.browser?.enabled !== false) {
+  if (browserServerOn(config)) {
     const provider = config.browser?.provider || "playwright";
     if (provider === "playwright") {
       servers.browser = {
@@ -271,9 +294,22 @@ export function cleanupMcpConfigFile(sessionId: string): void {
   }
 }
 
+/** The per-turn env directories in a session's temp MCP directory. */
+function turnEnvDirs(sessionDir: string): string[] {
+  try {
+    return fs.readdirSync(sessionDir, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && entry.name.startsWith(MCP_ENV_DIR_PREFIX))
+      .map((entry) => path.join(sessionDir, entry.name));
+  } catch {
+    return [];
+  }
+}
+
 /**
  * Sweep temp MCP config dirs left behind by sessions the gateway no longer knows
  * about. Their lifetime is owned by the PTY, so a hard kill can orphan them.
+ * A known session keeps its config but not a turn's env files (mcp/env-file.ts): at
+ * boot no turn is running, so any there were left by a gateway killed mid-turn.
  * Returns the number of directories removed.
  */
 export function sweepOrphanMcpConfigFiles(liveSessionIds: string[]): number {
@@ -281,14 +317,18 @@ export function sweepOrphanMcpConfigFiles(liveSessionIds: string[]): number {
   if (!fs.existsSync(root)) return 0;
   const keep = new Set(liveSessionIds.map((id) => id.replace(/[^A-Za-z0-9_.-]/g, "_")));
   let removed = 0;
-  for (const entry of fs.readdirSync(root)) {
-    if (keep.has(entry)) continue;
+  const remove = (dir: string) => {
     try {
-      fs.rmSync(path.join(root, entry), { recursive: true, force: true });
+      fs.rmSync(dir, { recursive: true, force: true });
       removed++;
     } catch {
       // Ignore — best effort
     }
+  };
+  for (const entry of fs.readdirSync(root)) {
+    const dir = path.join(root, entry);
+    if (keep.has(entry)) turnEnvDirs(dir).forEach(remove);
+    else remove(dir);
   }
   return removed;
 }

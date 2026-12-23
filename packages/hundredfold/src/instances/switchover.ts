@@ -3,6 +3,7 @@ import path from "node:path";
 import { Scalar, isMap, isScalar, isSeq, parseDocument, type Document } from "yaml";
 import { LEGACY_CODENAME, NAMES, type Names } from "../shared/codename.js";
 import { orgMcpKey } from "../shared/wire-names.js";
+import { writeConfigFile } from "../shared/config-document.js";
 
 /**
  * Switching one instance over to this build's codename: the part of a rename that only the operator can
@@ -250,6 +251,7 @@ function blockers(options: SwitchoverOptions, names: Names): string[] {
 }
 
 function writeAtomically(file: string, text: string): void {
+  if (path.basename(file) === "config.yaml") return writeConfigFile(file, text);
   const mode = fs.statSync(file).mode & 0o777;
   const temporary = `${file}.${process.pid}.rename-tmp`;
   try {
@@ -267,6 +269,7 @@ function keepCopies(edits: readonly Edit[], home: string, stamp: string): string
     const target = path.join(copies, inside ? path.relative(home, edit.file) : path.join("profiles", edit.file.replace(/[^a-zA-Z0-9._-]+/g, "_")));
     fs.mkdirSync(path.dirname(target), { recursive: true });
     fs.copyFileSync(edit.file, target);
+    fs.chmodSync(target, fs.statSync(target).mode & 0o700); // config.yaml is among them, and holds tokens
   }
   fs.writeFileSync(path.join(copies, "files.json"), `${JSON.stringify(edits.map((edit) => ({ file: edit.file, what: edit.what })), null, 2)}\n`);
   return copies;

@@ -360,7 +360,7 @@ describe("live frames", () => {
       expect(patSocket.frames.map((f) => f.payload)).toEqual([{ entity: "todo", action: "removed", id: t.root }]);
       patSocket.frames.length = 0;
       await h.operator("POST", `/api/work-items/${t.theirs}/comments`, { body: "after the close" });
-      expect(patSocket.frames).toEqual([]); // an operator's sub-task of a closed tree is no longer theirs
+      expect(patSocket.frames).toEqual([]); // an operator's sub-Todo of a closed tree is no longer theirs
       await h.operator("POST", `/api/work-items/${t.mine}/comments`, { body: "on their own, closed" });
       expect(patSocket.frames).toEqual([]); // later work on a Todo they have lost is not theirs to hear of
     } finally {

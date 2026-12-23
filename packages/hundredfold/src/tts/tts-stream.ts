@@ -22,6 +22,12 @@ export function getTts(opts?: KokoroOpts): Tts {
   return engine;
 }
 
+/** Gateway shutdown: stop the read-aloud sidecar, if one was started. */
+export function shutdownTts(): void {
+  engine?.shutdown();
+  engine = null;
+}
+
 /** Test seam: swap the singleton for a mock. */
 export function __setTtsForTest(tts: Tts | null): void {
   engine = tts;
@@ -104,13 +110,15 @@ export async function streamTtsSentences(
   const id = requestId ?? "-";
   logger.info(traceLine("tts_stream_start", { req: id, chars: text.length, sentences: sentences.length }));
   let count = 0;
+  // One engine for the whole message: after `shutdownTts` this one refuses, where a fresh one would start a process.
+  const tts = getTts(opts);
   for (const sentence of sentences) {
     if (isCancelled()) {
       logger.info(traceLine("tts_stream_cancelled", { req: id, before: "synth", sentence: count + 1, sentences: sentences.length, frames: count, ms: Date.now() - startedAt }));
       return count;
     }
     const synthStartedAt = Date.now();
-    const wav = await getTts(opts).synthesize(sentence);
+    const wav = await tts.synthesize(sentence);
     const synthMs = Date.now() - synthStartedAt;
     if (isCancelled()) {
       logger.info(traceLine("tts_stream_cancelled", { req: id, before: "send", sentence: count + 1, sentences: sentences.length, frames: count, synth_ms: synthMs, ms: Date.now() - startedAt }));

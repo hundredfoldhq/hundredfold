@@ -46,7 +46,7 @@ import {
   type OwnerSettingsPatch,
 } from "./store.js";
 import { canonicalTimeZone } from "./time.js";
-import { plannerState, type PlannerOutcome } from "./planner.js";
+import { plannerSetAside, plannerState, type PlannerOutcome } from "./planner.js";
 import { turnOnCalendar } from "./turn-on.js";
 import { scheduleView } from "./todo-schedule.js";
 import { nextBlocksOf } from "./planned.js";
@@ -225,7 +225,7 @@ function changeSettings(r: CalendarRequest, owner: string, patch: OwnerSettingsP
     if (err instanceof UnknownScheduleError) return { refused: err.message };
     throw err;
   }
-  return patch.enabled === true ? { planner: turnOnCalendar(r, owner, { planner: !wasOn }) } : {};
+  return patch.enabled === true ? { planner: turnOnCalendar(r, owner, { planner: !wasOn && !plannerSetAside(initDb(), owner) }) } : {};
 }
 
 /** The Todo a schedule route names, else undefined once the 404 is written. */

@@ -224,6 +224,9 @@ describe("runBackupRun", () => {
     const logged: string[] = [];
     const log = vi.spyOn(console, "log").mockImplementation((line: string) => { logged.push(line); });
     process.env.HUNDREDFOLD_INSTANCES_REGISTRY = registryPath;
+    // The command also saves the default instance, which must not be the one of whoever runs the suite.
+    vi.stubEnv("HOME", root);
+    vi.stubEnv("USERPROFILE", root);
     process.exitCode = 0;
     try {
       await runBackup({ root: backups, json: true });
@@ -234,6 +237,7 @@ describe("runBackupRun", () => {
     } finally {
       log.mockRestore();
       process.exitCode = previousExitCode;
+      vi.unstubAllEnvs();
       if (previousRegistry === undefined) delete process.env.HUNDREDFOLD_INSTANCES_REGISTRY;
       else process.env.HUNDREDFOLD_INSTANCES_REGISTRY = previousRegistry;
     }

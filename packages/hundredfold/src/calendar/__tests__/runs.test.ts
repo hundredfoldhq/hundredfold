@@ -484,6 +484,17 @@ describe("what holds one", () => {
 });
 
 describe("what closes one", () => {
+  it("changes nothing once its calendar has been turned off", async () => {
+    const todo = await placedTodo("x");
+    const [block] = await blocksOf(todo);
+    const run = await fireRun(h);
+    await expectStatus(call("PATCH", "/api/calendar/settings", { enabled: false }), 200);
+    const refused = await submitAs(run.sessionId, report([move(todo, block!.id, "14:00", "15:00")]), 409);
+    expect(refused.code).toBe("calendar_not_enabled");
+    await expectStatus(call("PATCH", "/api/calendar/settings", { enabled: true }), 200);
+    expect(spans(await blocksOf(todo))).toEqual(spans([block!]));
+  });
+
   it("is its deadline, which stops the session and takes nothing more", async () => {
     settings.calendar.runs = { deadlineMin: 0.002 };
     await placedTodo("x");
