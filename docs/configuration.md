@@ -106,7 +106,7 @@ Write these under the engine's name, such as `engines.codex.model`.
 | `effortLevel` | text | `high`, or the nearest level the model has | How hard to think, for agents that don't say. Not for opencode or Hermes |
 | `childEffortOverride` | text | not set | Force one effort level on every chat an agent starts, whatever it asks for. Not for opencode or Hermes |
 | `fallback` | list | none | What to use when this engine can't answer. See [Fallback chains](fallback-chains.md) |
-| `fallbackModelMap` | mapping | none | Which model of the fallback engine stands in for which of this one's |
+| `fallbackModelMap` | mapping | none | Which model of the fallback engine stands in for which of this engine's, for chats that started on this engine |
 
 ### Claude
 

@@ -146,17 +146,18 @@ engines:
       opus: gpt-5.5
 ```
 
-The mapping applies only to targets that don't name a model. Which map counts depends on where the chat goes:
+The mapping applies only to targets that don't name a model. It is looked up by the chat's own model, the one it had before
+it moved anywhere, whether this is its first move, a later one, or a new chat that starts elsewhere because its own engine is
+at its limit:
 
-- **To another Claude account, for a chat that started on Claude:** the map of the chat's own account, looked up by the chat's own
-  model, whatever accounts and engines it has been through. An entry that names another engine's model, or one Claude does not
-  have, is passed over, and the chat keeps its model.
-- **To another engine:** the map under `engines.<name>` for the engine the chat is leaving, looked up by the model it was
-  given there. For a chat on Claude that is `engines.claude`, the default login's map, whichever account it is on. If the chat
-  moves on to a third engine, the second engine's map is read, so these maps apply one after another. Without an entry that the
-  new engine can run, or when no model was chosen for the chat or its agent there, the new engine's default is used.
+- **To another engine:** the map under `engines.<name>` for the chat's own engine. For a chat on Claude that is
+  `engines.claude`, whichever account it is on. The maps of engines it passes through are not read. Without an entry that the
+  new engine can run, its default is used.
+- **To another Claude account, for a chat that started on Claude:** the map of the chat's own account. An entry that names
+  another engine's model, or one Claude does not have, is passed over, and the chat keeps its model.
 - **Between Claude accounts, for a chat that started on another engine:** no map. It keeps the model it was given on Claude.
-- **A new chat that starts on another engine because its own is at its limit:** no map. It uses that engine's default.
+
+A chat with no model chosen for it or its agent is not mapped. The notice of a move names the model that runs.
 
 ## Migrating a host
 
