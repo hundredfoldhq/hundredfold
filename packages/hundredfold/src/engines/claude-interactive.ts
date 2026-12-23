@@ -683,14 +683,15 @@ export function sseEventToDeltas(e: SseDataEvent): StreamDelta[] {
 /** Claude Code runs auto-compaction (and `/compact`) as an ordinary API call through
  *  this same proxy — same tools, same sentinel system prompt — so it passes every
  *  tee gate and its summarizer output used to stream into the chat as one enormous
- *  `<analysis>…</analysis><summary>This session is being continued…</summary>`
- *  bubble. The reliable marker is that this is the one assistant message that OPENS
- *  with `<analysis>`, so hold each message's first characters until that is decided
- *  and drop the whole message when it matches. */
-const COMPACTION_OPENER = "<analysis>";
+ *  `<analysis>…</analysis><summary>…</summary>` bubble. The marker is how the message
+ *  OPENS: with `<analysis>`, or with `<summary>` straight away (what 2.1.357 writes),
+ *  so hold each message's first characters until that is decided and drop the whole
+ *  message when it matches. A `/compact` turn's stream is dropped by the turn itself
+ *  (sessions/turn/compaction-stream.ts); this is for a compaction inside another turn. */
+const COMPACTION_OPENERS = ["<analysis>", "<summary>"];
 
 /** The other engine meta-tag that must never reach a transcript: a suggested next
- *  user turn (issue #102). Unlike `<analysis>` this is STRIPPED, not dropped — it is
+ *  user turn (issue #102). Unlike a summary this is STRIPPED, not dropped — it is
  *  usually fused to the front of a genuine reply, so dropping the message would lose
  *  real content. The gate only needs the head-of-message case; `last_assistant_message`
  *  is sanitized independently by sanitizeAssistantText, which handles every position. */
@@ -703,7 +704,7 @@ const SUGGESTION_CLOSE_RE = /<\s*\/\s*suggestion\s*>/i;
  *  stream deltas (`<sugg` + `estion>`). */
 function couldBeOpener(s: string): boolean {
   if (!s) return true;
-  if (COMPACTION_OPENER.startsWith(s)) return true; // case-sensitive: unchanged behaviour
+  if (COMPACTION_OPENERS.some((opener) => opener.startsWith(s))) return true; // case-sensitive: unchanged behaviour
   const lower = s.toLowerCase();
   if (SUGGESTION_TAG.startsWith(lower)) return true;
   // `<suggestion …` with attributes still arriving — not yet a prefix of any literal.
@@ -757,7 +758,7 @@ export class CompactionStreamGate {
       this.opening += String(d.content ?? "");
       this.held.push(d);
       const trimmed = this.opening.trimStart();
-      if (trimmed.startsWith(COMPACTION_OPENER)) { this.verdict = "drop"; this.held = []; continue; }
+      if (COMPACTION_OPENERS.some((opener) => trimmed.startsWith(opener))) { this.verdict = "drop"; this.held = []; continue; }
       const open = SUGGESTION_OPEN_RE.exec(trimmed);
       if (open) {
         // Discard the held opener text; keep scanning for the close tag.

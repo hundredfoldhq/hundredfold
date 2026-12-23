@@ -30,6 +30,7 @@ import { ensureRemoteHostReady } from "./remote-ready.js";
 import { settleHundredfoldAttachGate } from "../../mcp/attachment.js";
 import { runRateLimitTurn } from "./rate-limit-turn.js";
 import { settleTurn } from "./completion.js";
+import { compactionSurface, DISCARDED_STREAM } from "./compaction-stream.js";
 import {
   clearDeadEngineSession,
   markConversationOnAnotherAccount,
@@ -124,7 +125,7 @@ async function runTurnOnce(input: TurnInput, surface: TurnSurface): Promise<Turn
   logger.info(`Session ${sessionId} running engine "${plan.engineName}" (model: ${plan.model || "default"})`);
   recordEngineReached(sessionId);
   await surface.started();
-  // A compaction streams nothing the chat shows, so say what is happening.
+  // Nothing a compaction streams is shown (see compaction-stream.ts), so say what is happening.
   if (plan.compaction) surface.delta({ type: "status", content: COMPACT_STARTED_STATUS });
   await warnIfNearUsageLimit(input, plan, surface);
   await postEngineNotices(surface, sessionId, plan.heldFilesNotices);
@@ -132,9 +133,9 @@ async function runTurnOnce(input: TurnInput, surface: TurnSurface): Promise<Turn
   const run: TurnRun = {
     input,
     plan,
-    surface,
+    surface: plan.compaction ? compactionSurface(surface) : surface,
     heartbeat: armTurnHeartbeat(sessionId, input.attemptToken),
-    partialStream: createPartialStreamWriter(sessionId, input.attemptToken),
+    partialStream: plan.compaction ? DISCARDED_STREAM : createPartialStreamWriter(sessionId, input.attemptToken),
     turnStartedAt: Date.now(),
     postedNotices: new Set(),
     terminalFields,

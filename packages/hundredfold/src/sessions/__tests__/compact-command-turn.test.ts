@@ -130,6 +130,33 @@ describe("/compact through runTurn", () => {
     expect(settled.lastContextTokens).toBe(2_706);
   });
 
+  it.each([
+    ["confirmed", { compaction: { preTokens: 123_456, postTokens: 2_706 } }],
+    ["never confirmed", {}],
+    ["failed", { error: "boom" }],
+  ])("keeps the summary the engine streams out of the chat when the compaction is %s", async (outcome, ending) => {
+    const sessionId = establishedSession("claude", `web:compact-prose-${outcome}`);
+    const storedWhileRunning: string[] = [];
+    const { engine } = recordingEngine("claude", async (opts) => {
+      opts.onStream?.({ type: "context", content: "123456" });
+      opts.onStream?.({ type: "thinking", content: "what matters?" });
+      opts.onStream?.({ type: "text", content: "<summary>\n1. Primary Request and Intent: private</summary>" });
+      // A tool-shaped delta makes the stream writer flush what it holds.
+      opts.onStream?.({ type: "tool_use", content: "Read", toolName: "Read", toolId: "t1" });
+      storedWhileRunning.push(...reg.getMessages(sessionId).map((m) => m.content));
+      return { sessionId: "claude-thread-1", result: "", ...ending };
+    });
+    const { surface, seen } = recordingSurface();
+
+    await runOne("claude", engine, sessionId, "/compact", surface);
+
+    // The status and the meter still move.
+    expect(seen.deltas.map((d) => d.type)).toEqual(["status", "context"]);
+    expect(storedWhileRunning).toEqual([]);
+    expect(JSON.stringify(reg.getMessages(sessionId))).not.toContain("Primary Request");
+    expect(seen.receipts).toHaveLength(1);
+  });
+
   it("tells the surface of a confirmed compaction once the meter holds the size after it", async () => {
     const sessionId = establishedSession("claude", "web:compact-told");
     reg.updateSession(sessionId, { lastContextTokens: 123_456 });
