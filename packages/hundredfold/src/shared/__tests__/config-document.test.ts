@@ -64,6 +64,21 @@ describe("patchConfigFile", () => {
     expect(fs.readFileSync(configPath, "utf8")).toMatch(/portal:\s*\n\s*companyName: Acme/);
   });
 
+  it("keeps the comments of an empty key that gets a value or a key under it", () => {
+    fs.writeFileSync(configPath, "gateway:\n  # port: 8080\nlist: [] # none yet\nname: # mine\nlast: 1\n");
+    patchConfigFile(configPath, [{ path: ["gateway", "host"], value: "127.0.0.1" }, { path: ["list"], value: ["a"] }, { path: ["name"], value: "x" }]);
+    expect(fs.readFileSync(configPath, "utf8")).toBe("gateway:\n  # port: 8080\n  host: 127.0.0.1\nlist:\n  # none yet\n  - a\nname: x # mine\nlast: 1\n");
+  });
+
+  it("keeps CRLF line ends, and LF in a file that mixes them", () => {
+    fs.writeFileSync(configPath, SAMPLE.replaceAll("\n", "\r\n"));
+    patchConfigFile(configPath, [{ path: ["gateway", "port"], value: 8080 }]);
+    expect(fs.readFileSync(configPath, "utf8")).toBe(SAMPLE.replace(/port: \d+/, "port: 8080").replaceAll("\n", "\r\n"));
+    fs.writeFileSync(configPath, SAMPLE.replace("\n", "\r\n"));
+    patchConfigFile(configPath, [{ path: ["gateway", "port"], value: 8080 }]);
+    expect(fs.readFileSync(configPath, "utf8")).toBe(SAMPLE.replace(/port: \d+/, "port: 8080"));
+  });
+
   it("leaves the result owner-only", () => {
     fs.writeFileSync(configPath, SAMPLE, { mode: 0o644 });
     patchConfigFile(configPath, [{ path: ["gateway", "port"], value: 8080 }]);

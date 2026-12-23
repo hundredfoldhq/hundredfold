@@ -57,7 +57,7 @@ The team's rules are in one skill, `software-team`, which every member is told t
 
 - **Most work is for the Senior Developer.** The Principal Developer is for new designs, work that is hard to undo and work with several parts. The
   Junior Developer gets only very simple chores, unless you ask it yourself.
-- **One owner.** Whoever a Todo is assigned to keeps it to the end, also while others help or review.
+- **One owner.** Whoever a Todo is assigned to keeps it to the end, also while others help or review. The one exception is a Todo that is passed to a more senior developer.
 - **QA before you.** The author asks the QA at their level, in a chat of its own, and goes back to that chat until the work passes. QA is told to run the
   work as well as read it, and to name the commit it passed. Each QA starts on a model as strong as that of the developer it reviews.
 - **Up a level when it doesn't go well.** A QA who isn't sure sends the review up. Work that fails review twice goes to a more senior

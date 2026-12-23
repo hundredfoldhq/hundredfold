@@ -62,10 +62,32 @@ export function patchedConfigText(raw: string, entries: ConfigPatchEntry[], labe
     if (value === undefined) continue;
     if (document.getIn(path) === value) continue;
     fillEmptyParents(document, path);
-    document.setIn(path, value);
+    setKeepingComments(document, path, value);
     changed = true;
   }
-  return { text: changed ? document.toString({ lineWidth: 0 }) : raw, changed };
+  return { text: changed ? withLineEndsOf(raw, document.toString({ lineWidth: 0 })) : raw, changed };
+}
+
+/** The document API writes LF. A file whose lines all end in CRLF stays that way. */
+function withLineEndsOf(raw: string, text: string): string {
+  return raw.includes("\r\n") && !/(?<!\r)\n/.test(raw) ? text.replace(/\r?\n/g, "\r\n") : text;
+}
+
+/**
+ * `setIn`, except that the comments of an empty value (`key:` with only comments under it, or `key: [] # why`) move to what
+ * takes its place. The parser hangs them on the empty value, and `setIn` would drop them with it.
+ */
+function setKeepingComments(document: YAML.Document, path: (string | number)[], value: unknown): void {
+  const old = document.getIn(path, true);
+  const empty = (YAML.isScalar(old) && old.value === null) || (YAML.isCollection(old) && old.items.length === 0);
+  const comments = empty ? [old.commentBefore, old.comment].filter((comment) => comment != null) : [];
+  if (comments.length === 0 || value === null || typeof value !== "object") {
+    document.setIn(path, value);
+    return;
+  }
+  const node = document.createNode(value) as YAML.Node;
+  node.commentBefore = comments.join("\n");
+  document.setIn(path, node);
 }
 
 /** `setIn` cannot step through a key that is there with no value; a mapping takes its place. */
@@ -73,7 +95,7 @@ function fillEmptyParents(document: YAML.Document, path: (string | number)[]): v
   for (let depth = 1; depth < path.length; depth++) {
     const parent = path.slice(0, depth);
     const node = document.getIn(parent, true);
-    if (YAML.isScalar(node) && node.value === null) document.setIn(parent, document.createNode({}));
+    if (YAML.isScalar(node) && node.value === null) setKeepingComments(document, parent, {});
   }
 }
 

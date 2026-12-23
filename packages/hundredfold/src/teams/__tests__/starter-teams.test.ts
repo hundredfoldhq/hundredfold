@@ -316,6 +316,24 @@ describe("the board hook", () => {
     expect(hooks().map((hook) => hook.name)).toEqual(HOOKS);
   });
 
+  it.each([
+    ["a hook that is commented out, last in the file", "hooks:\n  # - name: tell-me\n  #   event: todo.created\n"],
+    ["the same above another key", "hooks:\n  # - name: tell-me\n\n  # - name: later\nmodels:\n  # why\n  a: 1\n"],
+    ["a comment after an empty list", "hooks: [] # my hooks\n"],
+    ["comments on and under an empty key", "# above\nhooks: # mine\n  # - name: tell-me\n\n# models\nmodels: { a: 1 } # last\n"],
+    ["a comment inside an empty list", "hooks: [\n  # none yet\n]\n"],
+  ])("keeps %s", (_, block) => {
+    for (const text of [CONFIG + block, (CONFIG + block).replaceAll("\n", "\r\n")]) {
+      put("config.yaml", text);
+      fs.rmSync(path.join(home, "org"), { recursive: true, force: true });
+      install("software-team");
+      const kept = read("config.yaml");
+      expect(kept.match(/#.*/g)).toEqual(text.match(/#.*/g));
+      expect(kept.replaceAll("\r\n", "").includes("\n")).toBe(!text.includes("\r\n"));
+      expect(hooks().map((hook) => hook.name)).toEqual(HOOKS);
+    }
+  });
+
   it("leaves a hook of the same name as it is, even one that does not work", () => {
     put("config.yaml", `${CONFIG}hooks:\n  - name: ${HOOKS[0]}\n    enabled: false\n`);
     const { skipped, hooks: added } = install("software-team");

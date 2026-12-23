@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import { isDeepStrictEqual } from "node:util";
+import YAML from "yaml";
 import { hooksProblems, type BoardHookConfig } from "../shared/board-hooks-config.js";
 import { parseConfig } from "../shared/config.js";
 import { patchedConfigText } from "../shared/config-document.js";
@@ -24,6 +25,12 @@ export function hookNamesIn(text: string): Set<unknown> {
   return new Set(hookList(parseConfigYaml(text) as Mapping).map((hook) => (hook as Mapping | null)?.name));
 }
 
+/** Every comment in the file, in order. A `#` inside a value is not one: the lexer hands a value over right after a marker. */
+function commentsIn(text: string): string[] {
+  const tokens = [...new YAML.Lexer().lex(text)];
+  return tokens.filter((token, index) => token.startsWith("#") && tokens[index - 1] !== "\u001f").map((token) => token.trimEnd());
+}
+
 /**
  * config.yaml with `added` at the end of its hooks and every comment, reference and other setting still there. The result is
  * read back the way the gateway loads it before anybody saves it: if anything else came out different, there is no result.
@@ -36,7 +43,8 @@ export function withHooks(text: string, added: BoardHookConfig[]): string {
     : added.map((hook, index) => ({ path: ["hooks", present.length + index], value: hook }));
   const next = patchedConfigText(text, entries).text;
   const expected = { ...before, hooks: [...present, ...added] };
-  if (!isDeepStrictEqual(parseConfigYaml(next), expected) || hooksProblems(added).length > 0) {
+  const same = isDeepStrictEqual(parseConfigYaml(next), expected) && isDeepStrictEqual(commentsIn(next), commentsIn(text));
+  if (!same || hooksProblems(added).length > 0) {
     throw new Error("The team's board hooks could not be added to config.yaml without changing something else in it");
   }
   parseConfig(next);

@@ -26,12 +26,13 @@ Work goes to the Principal Developer when at least one of these is true:
 - the Senior Developer passes it up.
 
 **Two failed reviews move work up.** When a reviewer sends the same work back a second time, stop. The Junior Developer passes it to the
-Senior Developer, and the Senior Developer to the Principal Developer. For the Principal Developer's own work, the Principal QA puts both
+Senior Developer, and the Senior Developer to the Principal Developer (see [Pass a Todo up](#pass-a-todo-up)). For the Principal Developer's own work, the Principal QA puts both
 views to the operator.
 
 ## One owner per Todo
 
-Whoever a Todo is assigned to owns it until it is closed. Asking for help or for QA does not change that. The owner moves it:
+Whoever a Todo is assigned to owns it until it is closed. Asking for help or for QA does not change that. The one exception is passing the
+whole Todo up. The owner moves it:
 
 | Status | Means | Who moves it there |
 |---|---|---|
@@ -43,6 +44,12 @@ Whoever a Todo is assigned to owns it until it is closed. Asking for help or for
 The review is for the operator. For a sub-task, it is for the owner of the Todo above it, who checks the result and closes it or sends it
 back. The Release Engineer may close a Todo that the operator has labelled `auto-merge` (see [Hand it over](#hand-it-over)). Nobody closes their own work. When the person it waits for asks for a change, the owner moves it back to In progress, makes the
 change, has it reviewed again and hands it over again.
+
+### Pass a Todo up
+
+Do this after two failed reviews, or when the table above gives the work to somebody else. Call `delegate_task` with the next developer
+as the employee and this Todo's id as `workItemId`. Say where the change is, what QA found and what you tried. The Todo is theirs from then on, and so is the pull request:
+stop working on it. The new owner asks the QA at their own level.
 
 The team's Todos belong in the `engineering` department. Assigning one to a member puts it there.
 
@@ -125,7 +132,8 @@ don't ask a colleague to.
 
 ## When you are stuck
 
-Comment on the Todo with what you need, from whom, and what you recommend. Then move it to Blocked. Don't guess about money, deleting
+Comment on the Todo with what you need, from whom, and what you recommend. Tag the person it waits for in that comment: the person
+responsible, if `get_work_item` shows one, and otherwise `@operator`. Without the tag the move is refused. Then move it to Blocked, without a note. Don't guess about money, deleting
 data, making something public or what the product is for.
 
 ## Work you find on the way
@@ -137,7 +145,7 @@ and how to see it again. Look first whether there is one already.
 
 For the Principal Developer. Read the code, write the plan and the hard choices into the Todo, then make a sub-task for
 each part with `create_work_item` (`parentId` is your Todo) and give it to a colleague with `delegate_task` (`workItemId` is the sub-task).
-Never pass your own Todo's id there, which would hand your work over. Say what done means for each part. End your turn while they work. Accept a part once its QA has passed, and check that the parts work together. What you write yourself goes to
+Don't pass your own Todo's id there: that would hand over the whole Todo. Say what done means for each part. End your turn while they work. Accept a part once its QA has passed, and check that the parts work together. What you write yourself goes to
 the Principal QA.
 
 ## The team's memory
