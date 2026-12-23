@@ -36,7 +36,7 @@ A reviewer never runs on a lighter model than the author. If you change somebody
 If they send the change up, ask the reviewer they name and pass on what they found.
 
 After two rounds of the same problem, stop. The Junior Developer takes it to the Senior Developer, and the Senior Developer to the
-Principal Developer.
+Principal Developer. When it is the Principal Developer's own work, the Principal QA puts both views to the operator.
 
 ## Carry out a review
 
