@@ -178,6 +178,12 @@ describe('whether anything reads the map', () => {
     expect(floor('codex')).toBe('Codex has no fallback chain, so these mappings have no effect until it does.')
   })
 
+  it("does not count a chain that only passes through this engine, since each move reads the chain's own map", async () => {
+    loadConfig({ claude: { fallback: [] }, codex: { fallback: [{ engine: 'claude' }, { engine: 'grok' }] } })
+    await renderSettings()
+    expect(floor('claude')).toBe('Claude has no fallback chain, so these mappings have no effect until it does.')
+  })
+
   it('counts the deprecated fallback setting as the chain it still writes', async () => {
     apiMocks.getConfig.mockResolvedValue({
       config: { engines: { claude: {} }, sessions: { rateLimitStrategy: 'fallback', fallbackEngine: 'codex' } },
