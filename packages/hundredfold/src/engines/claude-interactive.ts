@@ -2927,8 +2927,8 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       ...(held ? { held: true } : {}),
     };
     let turnMarkedStarted = false;
-    // Transcript text before this is not this turn's: it moves past a wait for
-    // a background re-invocation.
+    // Transcript text before this is not this turn's: it moves to the paste into
+    // a warm PTY, past whatever the turn waited for.
     let promptWrittenAt = turnStartedAt;
     let watchdog: NodeJS.Timeout | undefined;
     let nativeCommandTimer: NodeJS.Timeout | undefined;
@@ -3056,8 +3056,9 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
         // Either can have started while the files were being copied.
         if (resolver.awaitingBackgroundRerun || this.terminalTurns.has(hundredfoldSessionId)) {
           await this.holdPaste(hundredfoldSessionId, warm, entry);
-          promptWrittenAt = Date.now();
         }
+        // Nothing up to here is this turn's own: a turn can have run, and finished, during the copy or the hold.
+        promptWrittenAt = Date.now();
         if (!resolver.isSettled) {
           resolver.promptWritten();
           // Tools and dialogs counted while the paste was held were other

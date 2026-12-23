@@ -51,6 +51,30 @@ function redactSpans(text: string, spans: Span[]): string {
   return `${out}${text.slice(last, open[0])}[REDACTED]${text.slice(open[1])}`;
 }
 
+/** A shell's line continuation, as written and as a JSON string writes it. */
+const CONTINUATION = String.raw`(?:\\\r?\n|\\{3,}(?:r\\+)?n)`;
+/** The indent of a line, with tabs as a JSON string writes them. */
+const INDENT = String.raw`\s*(?:\\+t\s*)*`;
+/**
+ * A name with a value of its own: `password: x`, `"token": "x"`, `API_TOKEN= x`, `API_TOKEN='x'`. Before a `=` it must
+ * hold a secret word, since a base64 value can end in one, with a closing quote after it. Its length is bounded, or one
+ * long word would take quadratic time.
+ */
+const NAMES_VALUE = String.raw`(?:\\*["'])?[\w.-]+(?:\\*["'])?\s*:\s|\w{0,64}(?:token|secret|pass|pwd|_key)\w{0,64}\s*=(?:\s|\s*\\*["'])`;
+/**
+ * Where a value can start on a continued line: past its indent, and not at an option or a name with a value of its
+ * own. `mysql --password \` prompts for the password, and the line after it holds the next option.
+ */
+const VALUE_START = String.raw`(?!\s|\\+t|${CONTINUATION}|--[a-z]|-[a-z](?![\w-])|${NAMES_VALUE})`;
+/** Line continuations, each with the indent of its next line. What stands after them is still the value of what stands before. */
+const CONTINUATIONS = `(?:(?:${CONTINUATION}${INDENT})+${VALUE_START})?`;
+/** The space after a name, before its value: it may open with a continuation glued to the name, then an indent. */
+const SPACE = String.raw`(?:\s+${CONTINUATIONS}|${CONTINUATION}(?=\s|\\+t)${INDENT}${CONTINUATIONS}${VALUE_START})`;
+
+const SECRET_OPTION_NAME = "--(?:password|passwd|pwd|passphrase|token|secret|api-key|access-key|secret-key|secret-access-key)";
+/** What stands between an option and its value: `=` or space, which a continuation may come before or after. */
+const OPTION_SEPARATOR = `(?:=${CONTINUATIONS}|${SPACE})`;
+
 /**
  * Where a quoted run that opens just before `from` ends: at its closing quote, else at the end of
  * its line, else at `limit`. `escapes` says whether a backslash escapes a quote in it.
@@ -153,7 +177,9 @@ function isPrintedEscape(token: Quote, around: readonly string[]): boolean {
 function isLiteralQuote(text: string, token: Quote, around: readonly string[]): boolean {
   if (token.quote !== "'") return isPrintedEscape(token, around);
   if (token.backslashes > 0) return token.backslashes % 2 === 1 || escapesNext(token.backslashes, around);
-  return /[A-Za-z]/.test(text[token.end - 2] ?? "") && /[A-Za-z]/.test(text[token.end] ?? "");
+  if (!/[A-Za-z]/.test(text[token.end - 2] ?? "") || !/[A-Za-z]/.test(text[token.end] ?? "")) return false;
+  // The `n` of a line break as a string writes it is no letter of a word.
+  return !/\\[nrt]$/.test(text.slice(Math.max(0, token.end - 3), token.end - 1));
 }
 
 const QUOTE_OR_ESCAPE = /["'\\]/;
@@ -429,10 +455,13 @@ function addRun(word: Word, run: { inside: number; close: RunClose }, startsWord
   word.runsEnd = run.close.end;
 }
 
-/** Where the `token` read at `i` ends: past the space or separator it escapes, when it is backslashes that escape one. */
+/** A space or separator that backslashes escape, or a line break after which the word goes on with no space. */
+const ESCAPABLE = /^(?:[ \t;|&,]|\r?\n(?=\S))/;
+
+/** Where the `token` read at `i` ends: past what it escapes, when it is backslashes that escape something. */
 function escapeEnd(text: string, i: number, token: Quote, around: readonly string[]): number {
-  const escapable = !token.quote && /^[ \t;|&,]/.test(text.charAt(token.end));
-  return escapable && escapesNext(token.end - i, around) ? token.end + 1 : token.end;
+  const escaped = token.quote ? null : ESCAPABLE.exec(text.slice(token.end, token.end + 3));
+  return escaped && escapesNext(token.end - i, around) ? token.end + escaped[0].length : token.end;
 }
 
 /** What a word is read by: whitespace, quotes and backslashes, and past an escaped space the separators too. */
@@ -615,6 +644,8 @@ function assignedSpan(text: string, valueStart: number, argument: number | undef
   return cutShort ? [valueStart, argument] : span;
 }
 
+const ASSIGNMENT = new RegExp(String.raw`\b([A-Z0-9_]+)(\s*=\s*${CONTINUATIONS})`, "gi");
+
 /**
  * `NAME=value` where the name holds a secret word, of any length. The name is matched on its own
  * and tested in code (`[A-Z0-9_]*KEYWORD[A-Z0-9_]*` backtracks quadratically on one long word),
@@ -627,7 +658,7 @@ function assignmentSpans(text: string, outer: readonly string[]): Span[] {
   let last = 0;
   const openAt = openStrings(text, outer);
   const closeOf = closeFinder(text);
-  for (const m of text.matchAll(/\b([A-Z0-9_]+)(\s*=\s*)/gi)) {
+  for (const m of text.matchAll(ASSIGNMENT)) {
     const valueStart = m.index + m[0].length;
     if (valueStart < last || !ENV_SECRET_NAME.test(m[1])) continue;
     // A space before the `=` is code or a search pattern, not an argument.
@@ -640,10 +671,19 @@ function assignmentSpans(text: string, outer: readonly string[]): Span[] {
   return spans;
 }
 
-const SECRET_OPTION_NAME = "--(?:password|passwd|pwd|passphrase|token|secret|api-key|access-key|secret-key|secret-access-key)";
-
 /** An option that takes a secret, up to its value. */
-const SECRET_OPTION = new RegExp(`${SECRET_OPTION_NAME}(?:=|\\s+)`, "gi");
+const SECRET_OPTION = new RegExp(`${SECRET_OPTION_NAME}${OPTION_SEPARATOR}`, "gi");
+
+/**
+ * The value of an option that is quoted as the string around it is, unescaped, and holds an escaped quote:
+ * `sh -c "x --password="a b\\"c" y"`. Its quote reads as closing that string, so the word would end at its first
+ * space. It is taken up to the quote that closes it, which stays: it may be the string's own.
+ */
+function nestedQuotedSpan(text: string, from: number, around: readonly string[]): Span | undefined {
+  if (text[from] !== '"' || !around.includes('0"')) return undefined;
+  const end = quotedRunEnd(text, from + 1, '"', text.length, true);
+  return text[end] === '"' && text.slice(from + 1, end).includes('\\"') ? [from, end] : undefined;
+}
 
 /**
  * The value of every such option: a shell word, as an assignment's is. `redactText` has replaced a
@@ -658,10 +698,11 @@ function optionSpans(text: string, outer: readonly string[]): Span[] {
     const from = m.index + m[0].length;
     // An option inside the value before it: read again for each, one long word would take quadratic time.
     if (from < last) continue;
-    const span = secretSpan(text, from, openAt, closeOf);
+    const nested = nestedQuotedSpan(text, from, openAt(from));
+    const span = nested ?? secretSpan(text, from, openAt, closeOf);
     if (!span) continue;
     // A quoted value goes with its quotes, as `redactText` replaces a plain one.
-    spans.push(/["']/.test(text.charAt(from)) && span[0] > from ? [from, span[1] + 1] : span);
+    spans.push(!nested && /["']/.test(text.charAt(from)) && span[0] > from ? [from, span[1] + 1] : span);
     last = span[1];
   }
   return spans;
@@ -875,6 +916,11 @@ function outsidePairs(text: string, lines: Span[], pairs: Span[]): Span[] {
   });
 }
 
+const API_KEY_HEADER = new RegExp(String.raw`\b(x-api-key\s*:\s*${CONTINUATIONS})[^\s'"]+`, "gi");
+const PLAIN_OPTION_VALUE = new RegExp(String.raw`(${SECRET_OPTION_NAME}${OPTION_SEPARATOR})(?:"[^"]*(?<!\\)"|'[^']*'|[^\s"'\\]+)`, "gi");
+const USER_PASSWORD = new RegExp(String.raw`(\s(?:-u|--user)${SPACE})(?:"[^"]*:[^"]*"|'[^']*:[^']*'|[^\s"':]+:[^\s"']+)`, "g");
+const AUTHORIZATION_HEADER = new RegExp(String.raw`\b(Authorization\s*:\s*(?:Bearer|Basic)${SPACE})[^\s,;]+`, "gi");
+
 export function redactText(input: string): string {
   return redactPart(String(input ?? ""), []);
 }
@@ -885,14 +931,14 @@ function redactPart(text: string, outer: readonly string[]): string {
   s = s.replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g, "[REDACTED PRIVATE KEY]");
   // A body cut before its END line (a long file read) is still a key.
   s = s.replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*$/, "[REDACTED PRIVATE KEY]");
-  s = s.replace(/\b(x-api-key\s*:\s*)[^\s'"]+/gi, "$1[REDACTED]");
+  s = s.replace(API_KEY_HEADER, "$1[REDACTED]");
   // A value is taken up to its first backslash: `optionSpans` reads what that escapes.
-  s = s.replace(/(--(?:password|passwd|pwd|passphrase|token|secret|api-key|access-key|secret-key|secret-access-key)(?:=|\s+))(?:"[^"]*(?<!\\)"|'[^']*'|[^\s"'\\]+)/gi, "$1[REDACTED]");
+  s = s.replace(PLAIN_OPTION_VALUE, "$1[REDACTED]");
   // curl's `-u user:pass`; a bare `-u name` (git, sort) carries no password.
-  s = s.replace(/(\s(?:-u|--user)\s+)(?:"[^"]*:[^"]*"|'[^']*:[^']*'|[^\s"':]+:[^\s"']+)/g, "$1[REDACTED]");
+  s = s.replace(USER_PASSWORD, "$1[REDACTED]");
   s = s.replace(/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g, "[REDACTED]");
   s = s.replace(/\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g, "[REDACTED]");
-  s = s.replace(/\b(Authorization\s*:\s*(?:Bearer|Basic)\s+)[^\s,;]+/gi, "$1[REDACTED]");
+  s = s.replace(AUTHORIZATION_HEADER, "$1[REDACTED]");
   // Every rule here reads the same text, so none can remove what another goes by: a quoted assignment
   // can run over a later pair's key, a pair's value can hold the name of an assignment, and one with a
   // raw line break in it the name of a line.
@@ -946,10 +992,24 @@ interface CutPoints {
   after: number;
 }
 
+/** A line continuation, as written or as a string writes it, with the tabs that a string writes after it. */
+const CONTINUATION_BEFORE = new RegExp(String.raw`${CONTINUATION}(?:\\+t)*$`);
+const INDENT_END = /[^ \t]|$/g;
+
+/**
+ * Where the indent of a continued line ends, when the space or tab at `i` starts one, else `i`: a value of the line
+ * before can still follow it.
+ */
+function pastContinuedIndent(text: string, i: number): number {
+  if (!/[\nnt]/.test(text.charAt(i - 1))) return i;
+  return CONTINUATION_BEFORE.test(text.slice(Math.max(0, i - 32), i)) ? skipTo(text, i, INDENT_END) : i;
+}
+
 /** What kind of cut point `text[i]` is, or "" when it is none. */
 function cutKind(text: string, i: number): "nl" | "sp" | "dl" | "" {
   const c = text[i];
-  if (c === "\n") return "nl";
+  // A value can go on past a line break that a backslash escapes.
+  if (c === "\n") return /\\\r?$/.test(text.slice(Math.max(0, i - 2), i)) ? "" : "nl";
   if (c === " " || c === "\t") {
     // `name: value` and `NAME= value` keep their value with the name: a cut after the separator splits them.
     // Nor is one that a backslash escapes, which is in the value.
@@ -958,15 +1018,67 @@ function cutKind(text: string, i: number): "nl" | "sp" | "dl" | "" {
   return CUT_DELIMITERS.has(c) ? "dl" : "";
 }
 
+/** The apostrophe of a contraction or a possessive: `it's`, `don't`. */
+const APOSTROPHE = /[a-z]'(?:s|t|d|m|re|ve|ll)(?!\w)/iy;
+/** The word before a quote, when it is only a word, and the one before that. A string writes a space as `\n` or `\t`. */
+const PROSE_WORDS = /(?:^|\s|\\[nrt])(?:([^\s]*?)(?:\s|\\+[nrt])+)?([^\s'"`:=\\]*[a-z])$/i;
+/** The prefix of a Python or Rust string: `b'two words'`. */
+const STRING_PREFIX = /^[brfu]{1,2}$/i;
+/** A word that a value of any name can come after: `=`, `:`, `-u`, or one that escapes the space after it. */
+const TAKES_VALUE = /[=\\]$|^\W*:$|^\W*(?:-u|--user)\W*$/;
+/** How far back from a quote the two words before it are looked for. */
+const PROSE_REACH = 200;
+
+/**
+ * Whether the `'` at `i` is the apostrophe of a prose word and opens no quoted run. How the text goes on does not
+ * settle it, since a value can be glued to letters and start as a contraction ends (`--password Ab's words'`):
+ * the word must also stand where no secret's value can.
+ */
+function isApostrophe(text: string, i: number): boolean {
+  APOSTROPHE.lastIndex = i - 1;
+  if (i === 0 || !APOSTROPHE.test(text)) return false;
+  const start = Math.max(0, i - PROSE_REACH);
+  const words = PROSE_WORDS.exec(text.slice(start, i));
+  // Words cut short by the reach may be of an option.
+  if (!words || (words.index === 0 && start > 0)) return false;
+  const [, before = "", word] = words;
+  if (STRING_PREFIX.test(word) || TAKES_VALUE.test(before)) return false;
+  return !(/[-:=]/.test(before) && isSecretName(before));
+}
+
+/** Whether a word names a secret, as an option, an assignment or a key does. */
+function isSecretName(word: string): boolean {
+  return isSecretKey(word) || ENV_SECRET_NAME.test(word);
+}
+
+/**
+ * Whether the quote at `i` opens a quoted run that a cut must not fall in: any but a `'` that is escaped or is an
+ * apostrophe.
+ */
+function opensCutRun(text: string, i: number): boolean {
+  if (text[i] === '"') return true;
+  let at = i;
+  while (text[at - 1] === "\\") at -= 1;
+  return at < i ? !isLiteralQuote(text, readQuote(text, at), []) : !isApostrophe(text, i);
+}
+
+/** Where what starts at `i` and holds no cut point ends, the indent of a continued line or a quoted run, else `i`. */
+function pastUncut(text: string, i: number, reach: number): number {
+  const c = text[i];
+  if (c === " " || c === "\t") return pastContinuedIndent(text, i);
+  if ((c !== '"' && c !== "'") || !opensCutRun(text, i)) return i;
+  // Stop after the closing quote, or at the line break that ends an unclosed quote, which is a cut point of its own.
+  const end = quotedRunEnd(text, i + 1, c, reach, c === '"' || opensPrinted(text, i));
+  return text[end] === c ? end + 1 : end;
+}
+
 /** The cut points from `from`. A quoted run is jumped whole, so a point inside a quoted value is not one. */
 function cutPoints(text: string, from: number, limit: number, reach: number): CutPoints {
   const cuts: CutPoints = { newline: -1, space: -1, delimiter: -1, any: -1, after: -1 };
   for (let i = from; i < reach; i += 1) {
-    const c = text[i];
-    if (c === '"' || c === "'") {
-      // Stop at the closing quote, or at the line break that ends an unclosed quote, which is a cut point of its own.
-      const end = quotedRunEnd(text, i + 1, c, reach, c === '"' || opensPrinted(text, i));
-      i = text[end] === c ? end : end - 1;
+    const past = pastUncut(text, i, reach);
+    if (past > i) {
+      i = past - 1;
       continue;
     }
     const kind = cutKind(text, i);
@@ -997,10 +1109,16 @@ function lastCutBefore(text: string, from: number, limit: number): number {
   const windowStart = Math.max(from, limit - REDACT_CUT_WINDOW);
   const found = { nl: -1, sp: -1, dl: -1 };
   for (let i = windowStart; i < limit; i += 1) {
+    const past = text[i] === " " || text[i] === "\t" ? pastContinuedIndent(text, i) : i;
+    if (past > i) {
+      i = past - 1;
+      continue;
+    }
     const kind = cutKind(text, i);
     if (kind) found[kind] = i + 1;
     // The cut goes before one that a string writes, so that the next chunk sees where its line starts.
-    else if (startsWrittenBreak(text, i)) found.nl = i;
+    // One written as `\\r\\n` is a single break: a cut in its middle would hide a continuation from the next chunk.
+    else if (startsWrittenBreak(text, i) && !/\\r$/.test(text.slice(Math.max(0, i - 2), i))) found.nl = i;
   }
   return [found.nl, found.sp, found.dl].find((p) => p >= 0) ?? limit;
 }
