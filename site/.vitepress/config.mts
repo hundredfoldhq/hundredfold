@@ -38,7 +38,7 @@ function listExcluded(): string[] {
   }
   for (const dir of EXCLUDED_DOC_DIRS) excluded.push(`docs/${dir}/**`)
   // Everything under site/ except the landing page.
-  excluded.push('site/node_modules/**', 'site/public/**', 'site/README.md')
+  excluded.push('site/node_modules/**', 'site/.sst/**', 'site/public/**', 'site/README.md')
   return excluded
 }
 

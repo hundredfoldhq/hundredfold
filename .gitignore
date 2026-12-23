@@ -40,6 +40,8 @@ docker-compose.override.yml
 site/.vitepress/dist/
 site/.vitepress/cache/
 site/.vitepress/.temp/
+site/.sst/
+site/sst-env.d.ts
 
 # Python bytecode
 __pycache__/
