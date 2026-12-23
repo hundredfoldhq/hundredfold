@@ -2,6 +2,10 @@
   "id": "software-team",
   "name": "Software team",
   "summary": "For building and maintaining software. Small jobs are meant for the junior developer and hard ones for the principal. Each developer has a QA, who is told to check the work before it comes to you.",
+  "hookNote": {
+    "on": "When work is ready for you, a board hook starts the Release Engineer to take a first look. Each start uses your AI account. You can turn it off under Hooks.",
+    "off": "Its board hook, which starts the Release Engineer when work is ready for you, is added switched off, because you already have an Engineering department or a Release Engineer. Turned on under Hooks, each start uses your AI account."
+  },
   "agents": [
     { "name": "principal-developer", "does": "Plans large or risky work and hands out the parts" },
     { "name": "senior-developer", "does": "Takes most features and fixes" },
@@ -9,11 +13,11 @@
     { "name": "principal-qa", "does": "Reviews the principal's work and the riskiest changes" },
     { "name": "senior-qa", "does": "Reviews the senior developer's work" },
     { "name": "junior-qa", "does": "Reviews the junior developer's work" },
-    { "name": "release-engineer", "does": "Prepares releases and checks what went out" }
+    { "name": "release-engineer", "does": "Takes a first look at finished work, and prepares releases" }
   ],
   "tryFirst": [
     "Tell the Principal Developer where your code is and ask for a short tour of it.",
-    "Give the Senior Developer a small bug you have been putting off, and ask for a review before it comes back to you.",
+    "Give the Senior Developer a small bug you have been putting off.",
     "Ask the Release Engineer to write release notes for what changed since your last release."
   ]
 }

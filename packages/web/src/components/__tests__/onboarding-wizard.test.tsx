@@ -64,8 +64,7 @@ const REGISTRY: EnginesResponse = {
 }
 
 const TEAMS: StarterTeam[] = [
-  { id: "software-team", name: "Software team", summary: "Builds software.", agents: [{ name: "senior-qa", displayName: "Senior QA", does: "Reviews" }], tryFirst: [], installed: false },
-  { id: "research-desk", name: "Research desk", summary: "Answers questions.", agents: [{ name: "fact-checker", displayName: "Fact-checker", does: "Checks" }], tryFirst: [], installed: false },
+  { id: "software-team", name: "Software team", summary: "Builds software.", agents: [{ name: "senior-qa", displayName: "Senior QA", does: "Reviews" }], tryFirst: [], installed: false, hookNote: "A board hook starts the Release Engineer." },
 ]
 
 function renderWizard(registry: EnginesResponse = REGISTRY) {
@@ -279,22 +278,23 @@ describe("OnboardingWizard starter team", () => {
     expect((await finish()).team).toBeUndefined()
   })
 
-  it("says who is in each team, sends the one chosen, and names it in the first chat", async () => {
+  it("says who is in the team and what it starts by itself, sends it when chosen, and names it in the first chat", async () => {
     completeOnboarding.mockResolvedValue({ status: "ok" })
     await toTeamStep()
     expect((await screen.findByRole("list", { name: "Who is in the Software team" })).textContent).toContain("Senior QA")
-    fireEvent.click(screen.getByRole("radio", { name: "Research desk" }))
-    expect((await finish()).team).toBe("research-desk")
+    expect(screen.getByRole("radio", { name: "Just the assistant", description: "One general agent. Add others when you need them." })).toBeTruthy()
+    fireEvent.click(screen.getByRole("radio", { name: "Software team", description: "Builds software. A board hook starts the Release Engineer." }))
+    expect((await finish()).team).toBe("software-team")
     await waitFor(() => expect(createSession).toHaveBeenCalled())
-    expect(JSON.stringify(createSession.mock.calls[0][0])).toContain("with the Research desk")
+    expect(JSON.stringify(createSession.mock.calls[0][0])).toContain("with the Software team")
   })
 
   it("shows a team the command line added instead of asking again", async () => {
-    getOnboarding.mockResolvedValue({ needed: true, onboarded: false, starterTeams: [{ ...TEAMS[0], installed: true }, TEAMS[1]] })
+    getOnboarding.mockResolvedValue({ needed: true, onboarded: false, starterTeams: [{ ...TEAMS[0], installed: true }] })
     await toTeamStep()
     expect(await screen.findByRole("heading", { name: "Your team is ready" })).toBeTruthy()
     expect(screen.queryByRole("radio")).toBeNull()
-    expect(screen.queryByText("Research desk")).toBeNull()
+    expect(screen.getByText("A board hook starts the Release Engineer.")).toBeTruthy()
     expect((await finish()).team).toBeUndefined()
   })
 

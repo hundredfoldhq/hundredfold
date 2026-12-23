@@ -5,7 +5,7 @@ AI model and instructions that say how it should behave. You can talk to it, ass
 it work.
 
 Your main assistant is always there and sits at the top. Everyone else is a file: one that came with Hundredfold or a
-[starter team](starter-teams.md), or one that you or an agent wrote.
+[software team](software-team.md), or one that you or an agent wrote.
 
 ## See the organisation
 
@@ -22,7 +22,7 @@ instructions.
 
 ## Create an agent
 
-To begin with a whole group instead, add a [starter team](starter-teams.md).
+To begin with a whole group instead, add the [software team](software-team.md).
 
 Ask your main assistant in a chat. Say what the role is for and who it reports to:
 
@@ -140,7 +140,7 @@ See [Spending caps](spending-caps.md) for what counts towards it.
 
 ## Related
 
-- [Starter teams](starter-teams.md)
+- [The software team](software-team.md)
 - [Delegation](delegation.md)
 - [Departments](departments.md)
 - [Skills](skills.md)

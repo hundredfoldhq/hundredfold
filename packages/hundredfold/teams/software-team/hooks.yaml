@@ -1,0 +1,12 @@
+# Added to `hooks` in the home's config.yaml. The Release Engineer's own file says how to do this and whether it may merge.
+- name: software-team-first-look
+  event: todo.status_changed
+  match:
+    to: in_review
+    department: engineering
+    reviewAddressee: operator
+  action:
+    spawn:
+      employee: release-engineer
+      prompt: |
+        {{todo.id}} is ready for the operator. Take a first look at it, as your instructions describe: check that QA has passed the last commit, decide whether it is low risk or needs the operator, and leave one comment on the Todo. The details are below.

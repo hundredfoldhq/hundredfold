@@ -63,14 +63,14 @@ Check it: `hundredfold --version` prints a version.
 
 ## 3. Set up
 
-First ask the user which agents they want to start with, and wait for the answer:
+First ask the user who they want to start with, and wait for the answer:
 
 | They want | Add to the command |
 |---|---|
 | **Just the assistant:** one general agent. The default | nothing |
 | **Software team:** principal, senior and junior developers, a QA for each, and a release engineer | `--team software-team` |
-| **Product studio:** product lead, designer, developer, writer and reviewer | `--team product-studio` |
-| **Research desk:** research lead, analyst, writer and fact-checker | `--team research-desk` |
+
+Tell them this before they choose: in the software team, one thing starts by itself. Whenever work is ready for them, a board hook starts the Release Engineer to take a first look, and each start uses their AI account. They can turn it off under **Hooks** in the dashboard.
 
 Then run setup. For the assistant alone, or if nobody can answer, that is:
 
@@ -78,9 +78,9 @@ Then run setup. For the assistant alone, or if nobody can answer, that is:
 hundredfold setup
 ```
 
-They can still choose a team in the dashboard, or add one later. If they chose a team, add its option, for example `hundredfold setup --team research-desk`.
+They can still choose the team in the dashboard, or add it later. If they chose the software team, run `hundredfold setup --team software-team`.
 
-This creates `~/.hundredfold`, lists the engines it found and warns about Claude Code or Codex when it is signed out. It asks questions only in an interactive terminal; the user can choose the names in the dashboard later. If it reports no engine, help the user install one and sign in, then run `hundredfold setup` again: it moves the new home to that engine. A team is only added once there is an engine for it, so keep `--team` in the command. If the engine they want is signed out, ask them to run the sign-in command it prints. If it says port 7777 is in use, run `hundredfold setup --port <free port>` and use that port from here on.
+This creates `~/.hundredfold`, lists the engines it found and warns about Claude Code or Codex when it is signed out. It asks questions only in an interactive terminal; the user can choose the names in the dashboard later. If it reports no engine, help the user install one and sign in, then run `hundredfold setup` again: it moves the new home to that engine. The team is only added once there is an engine for it, so keep `--team` in the command. If the engine they want is signed out, ask them to run the sign-in command it prints. If it says port 7777 is in use, run `hundredfold setup --port <free port>` and use that port from here on.
 
 ## 4. Start it
 
@@ -101,7 +101,7 @@ hundredfold pair
 This prints a one-time code that lasts five minutes, so run it last. Then tell the user:
 
 1. Open the dashboard address and enter the code.
-2. A short wizard asks for a company name, a look and an engine, and for a team if you didn't add one. After it, a first chat introduces their team or helps them create an agent, shows one take a task, and offers to schedule a job.
+2. A short wizard asks for a company name, a look and an engine, and who to start with, unless you added the software team. After it, a first chat introduces the team or helps them create an agent, shows one take a task, and offers to schedule a job.
 3. If the code runs out, `hundredfold pair` prints another. `hundredfold stop` and `hundredfold start --daemon` stop and start the gateway.
 
 If the gateway is on a remote machine, they can reach it from their own with `ssh -L 7777:127.0.0.1:7777 <user>@<host>` and open `http://127.0.0.1:7777`.

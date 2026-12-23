@@ -194,10 +194,10 @@ export const SCREENS = [
     ready: 'Your AI team management portal',
   },
   {
-    // The starter team step, with the first team chosen.
+    // Who to start with, with the software team chosen.
     name: 'onboarding-team',
     onboarding: true,
-    title: 'Onboarding starter team',
+    title: 'Onboarding who to start with',
     url: () => '/',
     ready: 'Your AI team management portal',
     prepare: async (page) => {

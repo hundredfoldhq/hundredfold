@@ -3,7 +3,7 @@
 A board hook does something when a Todo changes. It can start an agent, run a command or send a message to a chat app. For example, you
 can have a reviewer start whenever work is finished, or get a Slack message when a Todo is blocked.
 
-Hooks live in `config.yaml`. There are none until you write one.
+Hooks live in `config.yaml`. A new home has none, unless you chose the [software team](software-team.md), which brings one.
 
 ## Add a hook
 

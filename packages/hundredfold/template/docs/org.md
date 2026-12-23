@@ -306,7 +306,7 @@ A new instance has three:
 - **Assistant**, a general-purpose agent, at `org/general/assistant.yaml`.
 - **Todo Dispatcher**, a built-in agent in the `system` department that hands out Todos. Its engine, model and effort can be tuned; its persona cannot.
 
-It also has the agents of a starter team, if one was chosen during setup: the Software team, the Product studio or the Research desk. Their files are ordinary ones in `org/`, to be changed or removed like any others, and each team keeps its working notes in `knowledge/<team id>.md`. `hundredfold setup --team <id>` adds a team later without replacing anything that is there.
+If the software team was chosen during setup, it also has seven agents in `org/engineering/`: a principal, a senior and a junior developer, a QA for each, and a release engineer. Their files are ordinary ones, to be changed or removed like any others. They work by the `software-team` skill and keep their notes in `knowledge/software-team.md`. The team also brings a board hook, `software-team-first-look` under `hooks` in `config.yaml`, which starts the release engineer whenever a Todo in that department is in review for the operator. `hundredfold setup --team software-team` adds the team later without replacing anything that is there.
 
 ### New Todos and the active sprint
 

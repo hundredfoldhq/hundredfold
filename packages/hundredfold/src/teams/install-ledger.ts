@@ -2,11 +2,13 @@ import fs from "node:fs";
 import path from "node:path";
 import { logger } from "../shared/logger.js";
 
-/** Writes a team's files into a home, never over one that exists, and remembers enough to take them out again. */
+/** Writes a team's files into a home, never over one that exists, and remembers enough to take everything back out. */
 export class InstallLedger {
   readonly added: string[] = [];
   readonly skipped: string[] = [];
   private readonly undoSteps: (() => void)[] = [];
+  /** Copies of the files `edit` changed, kept until the install is finished. */
+  private readonly copies: string[] = [];
 
   constructor(readonly home: string) {}
 
@@ -29,34 +31,54 @@ export class InstallLedger {
   }
 
   /**
-   * Swap in a new version of a file the caller has read and extended. This has to be the last change of an install: the old
-   * version is gone once it is made, so `undo` does not bring it back.
+   * Change a file the home may already have. `change` gets its text (undefined when there is no file) and returns the new one.
+   * Somebody else may save the same file meanwhile, a running gateway for one, so a version that is not the one read here is
+   * never replaced: not by the edit, which fails instead, and not by `undo`, which leaves it.
    */
-  replace(relative: string, content: string, entries: string[]): void {
+  edit(relative: string, change: (text: string | undefined) => string, entries: string[]): void {
     const file = path.join(this.home, relative);
+    const before = readIfThere(file);
+    const next = Buffer.from(change(before?.toString("utf-8")), "utf-8");
     this.makeFolder(path.dirname(file));
+    // The copy is made while nothing has changed yet, so that putting it back is a rename, which a full disk still allows.
+    const copy = before && this.copyOf(file);
     const draft = `${file}.tmp-${process.pid}`;
-    this.fill(draft, fs.openSync(draft, "w"), content);
+    this.fill(draft, fs.openSync(draft, "w", before ? fs.statSync(file).mode : undefined), next);
+    if (!sameBytes(readIfThere(file), before)) throw new Error(`${relative} was changed by something else just now. Add the team again`);
     fs.renameSync(draft, file);
+    this.undoSteps.push(() => {
+      if (!sameBytes(readIfThere(file), next)) throw new Error(`${relative} has been changed since, so it was left as it is`);
+      if (copy) fs.renameSync(copy, file);
+      else fs.rmSync(file, { force: true });
+    });
     this.added.push(...entries);
   }
 
+  /** The install is complete: nothing will be undone any more. */
+  finish(): void {
+    this.undoSteps.length = 0;
+    for (const copy of this.copies.splice(0)) attempt(() => fs.rmSync(copy, { force: true }));
+  }
+
   undo(): void {
-    for (const step of this.undoSteps.splice(0).reverse()) {
-      try {
-        step();
-      } catch (error) {
-        // One file that will not go must not keep the rest.
-        logger.warn(`Could not take out part of a starter team: ${error instanceof Error ? error.message : String(error)}`);
-      }
-    }
+    // One file that will not go must not keep the rest.
+    for (const step of this.undoSteps.splice(0).reverse()) attempt(step);
+  }
+
+  private copyOf(file: string): string {
+    const copy = `${file}.before-${process.pid}`;
+    this.undoSteps.push(() => fs.rmSync(copy, { force: true }));
+    this.copies.push(copy);
+    fs.copyFileSync(file, copy);
+    fs.chmodSync(copy, fs.statSync(file).mode);
+    return copy;
   }
 
   /** Write a file that was just opened. The undo step comes first, because a full disk fails here with the file already made. */
-  private fill(file: string, descriptor: number, content: string): void {
+  private fill(file: string, descriptor: number, content: string | Buffer): void {
     this.undoSteps.push(() => fs.rmSync(file, { force: true }));
     try {
-      fs.writeFileSync(descriptor, content, "utf-8");
+      fs.writeFileSync(descriptor, content);
     } finally {
       fs.closeSync(descriptor);
     }
@@ -69,4 +91,20 @@ export class InstallLedger {
     fs.mkdirSync(dir);
     this.undoSteps.push(() => fs.rmdirSync(dir));
   }
+}
+
+function attempt(step: () => void): void {
+  try {
+    step();
+  } catch (error) {
+    logger.warn(`Could not take out part of a starter team: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
+function readIfThere(file: string): Buffer | undefined {
+  return fs.existsSync(file) ? fs.readFileSync(file) : undefined;
+}
+
+function sameBytes(a: Buffer | undefined, b: Buffer | undefined): boolean {
+  return a === undefined || b === undefined ? a === b : a.equals(b);
 }

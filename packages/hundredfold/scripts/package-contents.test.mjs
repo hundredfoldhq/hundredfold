@@ -42,7 +42,7 @@ test("the notices carry the fonts' OFL texts and the bundled UI libraries' licen
   assert.match(notices, /^- workbox-core@/m);
 });
 
-test("npm pack would publish the licence, the notices and the starter teams", () => {
+test("npm pack would publish the licence, the notices and the software team", () => {
   const result = spawnSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts"], {
     cwd: packageRoot,
     encoding: "utf8",
