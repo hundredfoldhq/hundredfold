@@ -1,5 +1,5 @@
 import { initDb } from '../shared/db.js';
-import { notUndoSql } from './event-log.js';
+import { standsSql } from './event-log.js';
 import { parseTodoId } from './id.js';
 
 /**
@@ -27,7 +27,7 @@ const TERMINAL_SQL = "('done', 'cancelled')";
 export function dependencyBlockSql(row: string): string {
   return `(${row}.status = 'blocked'
     AND EXISTS (SELECT 1 FROM work_item_blocks dwb WHERE dwb.work_item_id = ${row}.id AND dwb.kind = 'dependency')
-    AND COALESCE((SELECT dwe.kind FROM work_item_events dwe WHERE dwe.work_item_id = ${row}.id AND dwe.to_status = 'blocked' AND ${notUndoSql('dwe')}
+    AND COALESCE((SELECT dwe.kind FROM work_item_events dwe WHERE dwe.work_item_id = ${row}.id AND dwe.to_status = 'blocked' AND ${standsSql('dwe')}
                   ORDER BY dwe.created_at DESC, dwe.rowid DESC LIMIT 1), '') <> 'escalated')`;
 }
 

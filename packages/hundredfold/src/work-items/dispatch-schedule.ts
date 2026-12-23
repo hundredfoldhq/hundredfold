@@ -80,6 +80,18 @@ export function armDispatchSchedule(db: DatabaseType, workItemId: string, armedB
   ).run(workItemId, armedBy, userId, now.toISOString());
 }
 
+/** Who armed a dispatch, for which account and when: the arm itself, without the start date it waits for. */
+export interface DispatchArm {
+  armedBy: string;
+  userId: string | null;
+  createdAt: string;
+}
+
+export function readDispatchArm(db: DatabaseType, workItemId: string): DispatchArm | undefined {
+  return db.prepare("SELECT armed_by AS armedBy, user_id AS userId, created_at AS createdAt FROM work_item_dispatch_schedules WHERE work_item_id = ?")
+    .get(workItemId) as DispatchArm | undefined;
+}
+
 /** Remove the arm, keeping the start date. True when there was one. */
 export function disarmDispatchSchedule(db: DatabaseType, workItemId: string): boolean {
   return db.prepare("DELETE FROM work_item_dispatch_schedules WHERE work_item_id = ?").run(workItemId).changes > 0;

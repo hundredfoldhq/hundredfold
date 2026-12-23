@@ -1,4 +1,5 @@
 import type { Database as DatabaseType } from "better-sqlite3";
+import { standsSql } from "./event-log.js";
 import { MEMBER_PREFIX } from "./member-identity.js";
 import { parseMentions } from "./mentions.js";
 import { OPERATOR_ASSIGNEE } from "./operator-assignee.js";
@@ -8,7 +9,7 @@ import { OPERATOR_ASSIGNEE } from "./operator-assignee.js";
  *
  * It is a live comment by an employee or a board member that mentions `@operator` as `parseMentions` reads it (the
  * reading the move to `blocked` is judged by, so a quoted tag is none), with no live comment from the operator after it
- * and no status move by the operator after it. The gateway's own `system` notices are nobody tagging anybody: several
+ * and no status move by the operator after it that still stands (an undone close answers nothing). The gateway's own `system` notices are nobody tagging anybody: several
  * quote other people's words, a child's blocker included.
  */
 
@@ -43,5 +44,6 @@ export function unansweredOperatorTagSql(db: DatabaseType, row: string): string 
         WHERE move.work_item_id = tag.work_item_id AND move.created_at > tag.created_at
           AND move.kind IN ('status_change', 'escalated')
           AND (move.actor IN ('operator', '${OPERATOR_ASSIGNEE}')
-            OR (json_valid(move.detail) AND json_extract(move.detail, '$.operatorLane') = 1))))`;
+            OR (json_valid(move.detail) AND json_extract(move.detail, '$.operatorLane') = 1))
+          AND ${standsSql("move")}))`;
 }

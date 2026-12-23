@@ -248,7 +248,10 @@ export function transition(id: string, to: WorkItemStatus, actor: string, opts: 
       throw new TransitionError('conflict', `work item ${id} changed concurrently (expected status ${from})`);
     }
 
-    if (closing) dropOccurrenceDispatch(db, id, actor);
+    if (closing) {
+      const dispatch = dropOccurrenceDispatch(db, id, actor);
+      if (target === 'done' && dispatch) closed.dispatch = dispatch;
+    }
     // A Todo reopened on a personal board takes the owner again: the fill leaves closed Todos as they were.
     else if (from === 'done' || from === 'cancelled') fillBoardPerson(db, [id], { setBy: actor });
     const releasedSessions = target === 'backlog' && !undone ? releaseSelfStartedLinks(db, id) : [];
@@ -278,7 +281,7 @@ export function transition(id: string, to: WorkItemStatus, actor: string, opts: 
       if (opts.stopCause?.unblockHint) writeStopCause(db, id, { unblockHint: opts.stopCause.unblockHint }, now);
     } else if (opts.stopCause) writeStopCause(db, id, opts.stopCause, now);
 
-    const restored = undone ? restoreClosed(db, id, undone, now) : undefined;
+    const restored = undone ? restoreClosed(db, id, undone, actor, now) : undefined;
     effects.reopened = restored?.reopened;
 
     const event = appendWorkItemEvent({

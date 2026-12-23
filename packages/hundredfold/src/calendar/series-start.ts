@@ -61,11 +61,14 @@ export function armOccurrence(db: DatabaseType, seriesId: string, todoId: string
 
 /** Whether something other than the series has said what happens to this Todo's start: a hand-set dispatch, a hand-cancelled one, or a start that was tried. */
 function startIsDecided(todoId: string, armer: string): boolean {
-  return listWorkItemEvents(todoId).some((event) =>
+  const events = listWorkItemEvents(todoId);
+  // A start dropped by a close that was undone was never cancelled.
+  const undone = new Set(events.map((event) => event.detail?.undoes));
+  return events.some((event) =>
     event.kind === "dispatch_schedule_fired" || event.kind === "dispatch_schedule_failed"
     // What the series itself said when a change left a start out (`leaveOpen`) decides nothing: a later change may still arm it.
     || (event.kind === "dispatch_schedule_skipped" && event.detail?.afterChange !== true)
-    || (event.kind === "dispatch_schedule_cancelled" && event.actor !== armer));
+    || (event.kind === "dispatch_schedule_cancelled" && event.actor !== armer && !undone.has(event.id)));
 }
 
 /**

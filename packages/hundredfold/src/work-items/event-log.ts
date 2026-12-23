@@ -87,16 +87,26 @@ export const WORKFLOW_RUN_ACTOR = 'workflow:run';
 /** Actors whose transitions the system derived rather than a caller declaring. */
 const DERIVED_ACTORS: ReadonlySet<string> = new Set([RECONCILER_ACTOR, WORKFLOW_RUN_ACTOR]);
 
-/** SQL: this event is not the undo of a close. An undo puts a Todo back where an earlier move had it, so a reader asking
- *  who put it there, and why, wants that move. `row` is the events table's alias, or empty. */
-export function notUndoSql(row = ''): string {
-  const detail = row ? `${row}.detail` : 'detail';
-  return `(CASE WHEN json_valid(${detail}) THEN json_extract(${detail}, '$.undoneClose') END IS NULL)`;
+/**
+ * A close the operator undid never happened, as far as anyone asking about the Todo's state is concerned: who put it
+ * where it is and why, since when, whether a person has looked at it since. Neither the undo nor the close it names
+ * (`detail.undoneClose`) stands. The trail itself keeps both, and so does whoever is told of each move as it is made.
+ */
+const undoneCloseOf = (event: Pick<WorkItemEvent, 'detail'>): string | undefined =>
+  typeof event.detail?.undoneClose === 'string' ? event.detail.undoneClose : undefined;
+
+/** One Todo's events without the closes that were undone and their undoing. */
+export function standingEvents(events: readonly WorkItemEvent[]): WorkItemEvent[] {
+  const undone = new Set(events.map(undoneCloseOf));
+  return events.filter((event) => undoneCloseOf(event) === undefined && !undone.has(event.id));
 }
 
-/** The same test on an event already read. */
-export function isUndoOfClose(event: Pick<WorkItemEvent, 'detail'>): boolean {
-  return event.detail?.undoneClose !== undefined;
+/** The same as SQL, for the event in `row`: the events table, or its alias. */
+export function standsSql(row = 'work_item_events'): string {
+  const undoes = `CASE WHEN json_valid(undo.detail) THEN json_extract(undo.detail, '$.undoneClose') END`;
+  return `NOT EXISTS (SELECT 1 FROM work_item_events undo
+    WHERE undo.work_item_id = ${row}.work_item_id AND undo.created_at >= ${row}.created_at
+      AND ${undoes} IS NOT NULL AND ${row}.id IN (undo.id, ${undoes}))`;
 }
 
 interface StatusTransitionProvenance {
@@ -113,7 +123,7 @@ function latestStatusTransition(workItemId: string, toStatus: WorkItemStatus): S
   const row = db
     .prepare(
       `SELECT from_status, actor, detail, created_at FROM work_item_events
-       WHERE work_item_id = ? AND to_status = ? AND ${notUndoSql()}
+       WHERE work_item_id = ? AND to_status = ? AND ${standsSql()}
        ORDER BY created_at DESC, rowid DESC LIMIT 1`,
     )
     .get(id, toStatus) as { from_status: WorkItemStatus | null; actor: string | null; detail: string | null; created_at: string } | undefined;
@@ -227,7 +237,7 @@ export function latestExecutingMove(workItemId: string): { sessionId: string; ha
   const move = db
     .prepare(
       `SELECT rowid AS seq, actor, created_at FROM work_item_events
-       WHERE work_item_id = ? AND to_status = 'executing' AND ${notUndoSql()}
+       WHERE work_item_id = ? AND to_status = 'executing' AND ${standsSql()}
        ORDER BY created_at DESC, rowid DESC LIMIT 1`,
     )
     .get(id) as { seq: number; actor: string | null; created_at: string } | undefined;
@@ -294,7 +304,7 @@ const EVIDENCE_FLOOR_ACTORS: readonly string[] = [HUMAN_ACTOR, PARK_EXPIRY_ACTOR
  * - the sweeps that put it back in the queue on their own: an expired park, and a
  *   dependency wait whose blockers are all done.
  * Any event carrying a `to_status` counts: a status change and an escalation are both a
- * decision about where the item belongs.
+ * decision about where the item belongs. One that was undone is not (`standsSql`).
  *
  * The reconciler reads this as an evidence floor: attempt receipts older than
  * the decision cannot describe what happened after it. Without the park half, a
@@ -307,7 +317,7 @@ export function latestEvidenceFloorAt(workItemId: string): string | undefined {
   const row = db
     .prepare(
       `SELECT created_at FROM work_item_events
-       WHERE work_item_id = ? AND to_status IS NOT NULL
+       WHERE work_item_id = ? AND to_status IS NOT NULL AND ${standsSql()}
          AND (actor IN (${EVIDENCE_FLOOR_ACTORS.map(() => '?').join(', ')}) OR CASE WHEN json_valid(detail) THEN json_extract(detail, '$.operatorLane') END = 1
               OR CASE WHEN json_valid(detail) THEN json_extract(detail, '$.memberMove') END = 1)
        ORDER BY created_at DESC, rowid DESC LIMIT 1`,

@@ -16,6 +16,7 @@ import type { PlaceMode } from "./placer/types.js";
 import type { CalendarConfigSource } from "./store.js";
 import { occurrenceOfTodo, SERIES_ACTOR, sweepOneSeries, sweepSeries } from "./series.js";
 import { CALENDAR_OF_TODO_SQL } from "./todo-schedule.js";
+import { returnBlocksOfReopened } from "./undo-change.js";
 import { sendDeadlineWarnings, type Notify } from "./warnings.js";
 
 /**
@@ -93,6 +94,7 @@ export class CalendarRepair {
   private todoChanged(event: WorkItemEvent): void {
     if (event.kind === "comment_added" || !this.enabled()) return;
     this.occurrenceChanged(event);
+    this.closeUndone(event);
     const db = initDb();
     // Sub-Todos follow their root's sprint, and may be on other calendars.
     const tree = event.kind === "sprint_changed" ? (db.prepare(TREE_OWNERS_SQL).pluck().all(event.workItemId) as string[]) : [];
@@ -117,6 +119,22 @@ export class CalendarRepair {
         if (occurrence) sweepOneSeries({ db, config: this.options.config(), now: this.options.now?.() ?? Date.now() }, occurrence.seriesId);
       } catch (error) {
         logger.warn(`[calendar] could not update the repeating Todo of ${event.workItemId}: ${message(error)}`);
+      }
+    }).unref?.();
+  }
+
+  /** A Todo's close was undone: what it took off the calendar goes back, before the repair the same event asks for. */
+  private closeUndone(event: WorkItemEvent): void {
+    const close = event.detail?.undoneClose;
+    if (typeof close !== "string") return;
+    // After the status write that raised this has committed.
+    setImmediate(() => {
+      try {
+        const db = initDb();
+        const closedAt = db.prepare("SELECT created_at FROM work_item_events WHERE id = ?").pluck().get(close) as string | undefined;
+        if (closedAt) returnBlocksOfReopened(db, event.workItemId, closedAt, { config: this.options.config(), now: this.options.now?.() ?? Date.now() });
+      } catch (error) {
+        logger.warn(`[calendar] could not put back the blocks of ${event.workItemId}: ${message(error)}`);
       }
     }).unref?.();
   }

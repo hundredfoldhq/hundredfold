@@ -1,5 +1,6 @@
 import type { Database as DatabaseType } from 'better-sqlite3';
 import { initDb } from '../shared/db.js';
+import { restoreOccurrence, type DroppedDispatch } from '../calendar/occurrence-dispatch.js';
 import { reopenDecisionOfTodo } from '../decisions/todo-hook.js';
 import type { DecisionRow } from '../decisions/types.js';
 import { DEFAULT_BLOCK_KIND, readStoredBlock, recordBlock, restoreStoredBlock, type StoredBlock } from './blocks.js';
@@ -19,8 +20,9 @@ import { transition, TransitionError } from './transitions.js';
  * when nobody presses Undo.
  *
  * The undo's event names the close it took back (`detail.undoneClose`). Readers
- * that ask how a Todo came to be blocked or executing look past it to the move
- * that really put it there (`event-log.ts`).
+ * asking about the Todo's state see neither of the two (`standingEvents`). Blocks
+ * the close took off a calendar are put back by the calendar, which follows that
+ * event (`calendar/repair-service.ts`).
  *
  * The import of `transition` is circular by design, as in `cascade.ts`.
  */
@@ -31,6 +33,8 @@ export interface CloseRecord {
   stopCause?: TodoStopCause;
   /** The open decision the close withdrew. */
   decision?: string;
+  /** The scheduled start it dropped, of a Todo a repeating one made. */
+  dispatch?: DroppedDispatch;
   /** The open descendants a cascade closed first, deepest first. */
   subTodos?: string[];
   /** The chats archived because the Todo was done. */
@@ -89,11 +93,12 @@ export function closeToUndo(db: DatabaseType, id: string, to: WorkItemStatus): C
 
 /** Put back what the close cleared, in the undo's transaction. `reopened` is the decision that is open again;
  *  `wakeDropped` says the parent's owner had not yet been told of the close, and now will not be. */
-export function restoreClosed(db: DatabaseType, id: string, { eventId, from, record }: Close, at: string): { reopened?: DecisionRow; wakeDropped: boolean } {
+export function restoreClosed(db: DatabaseType, id: string, { eventId, from, record }: Close, actor: string, at: string): { reopened?: DecisionRow; wakeDropped: boolean } {
   if (record.block) restoreStoredBlock(db, id, record.block);
   // A close recorded before closes kept their block still has to land on a stop that has a kind.
   else if (from === 'blocked') recordBlock(db, id, { kind: DEFAULT_BLOCK_KIND, recurrences: 0 }, at);
   if (record.stopCause) writeStopCause(db, id, record.stopCause, at);
+  restoreOccurrence(db, id, record.dispatch, actor);
   const reopened = record.decision ? reopenDecisionOfTodo(db, record.decision) : undefined;
   return { ...(reopened ? { reopened } : {}), wakeDropped: dropPendingChildSettle(db, eventId) };
 }

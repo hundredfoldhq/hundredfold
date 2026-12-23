@@ -11,6 +11,11 @@ let stopCause: typeof import("../stop-cause.js");
 let eventLog: typeof import("../event-log.js");
 let relations: typeof import("../relations.js");
 let waits: typeof import("../dependency-wait.js");
+let recovery: typeof import("../recovery-controller.js");
+let comments: typeof import("../comments.js");
+let blockers: typeof import("../blocker-comment.js");
+let settleMessage: typeof import("../child-settle-message.js");
+let childSettles: typeof import("../child-settles.js");
 let transition: typeof import("../transitions.js").transition;
 let db: import("better-sqlite3").Database;
 
@@ -21,6 +26,11 @@ beforeAll(async () => {
   eventLog = await import("../event-log.js");
   relations = await import("../relations.js");
   waits = await import("../dependency-wait.js");
+  recovery = await import("../recovery-controller.js");
+  comments = await import("../comments.js");
+  blockers = await import("../blocker-comment.js");
+  settleMessage = await import("../child-settle-message.js");
+  childSettles = await import("../child-settles.js");
   ({ transition } = await import("../transitions.js"));
   db = (await import("../../shared/db.js")).initDb();
 });
@@ -100,6 +110,27 @@ describe("undoing a close", () => {
     expect(waits.isDependencyWait(item.id)).toBe(false);
   });
 
+  it("changes neither when the Todo was last decided about nor when it was put to work", async () => {
+    const item = todo("backlog");
+    transition(item.id, "executing", "operator", { human: true, manual: true });
+    const read = () => [eventLog.latestEvidenceFloorAt(item.id), recovery.attemptActivity(item.id).executingSince];
+    const before = read();
+    await new Promise((resolve) => setTimeout(resolve, 3));
+    close(item.id);
+    undo(item.id, "executing");
+    expect(before).toEqual([expect.any(String), expect.any(String)]);
+    expect(read()).toEqual(before);
+  });
+
+  it("leaves a blocker posted before the close one the next move to blocked may rest on", async () => {
+    const item = todo("executing");
+    const said = comments.addComment({ workItemId: item.id, body: "Needs the vendor key.", author: "tree-worker", authorKind: "employee" });
+    await new Promise((resolve) => setTimeout(resolve, 3));
+    close(item.id);
+    undo(item.id, "executing");
+    expect(blockers.blockerCommentFor(item.id, { employee: "tree-worker" })?.id).toBe(said.id);
+  });
+
   it("is refused to any status but the one the close took the Todo from", () => {
     const item = todo("executing");
     close(item.id);
@@ -177,5 +208,17 @@ describe("the parent's owner and an undone close", () => {
     db.prepare("UPDATE work_item_child_settles SET flushed_at = '2026-01-01T00:00:00.000Z' WHERE child_id = ?").run(kid.id);
     undo(kid.id, "in_review");
     expect(settles(kid.id).map((row) => [row.to_status, row.flushed_at !== null])).toEqual([["done", true], ["in_review", false]]);
+  });
+
+  it("is told why a Todo that is blocked again was blocked", () => {
+    const parent = todo("executing");
+    const kid = todo("executing", parent.id);
+    const said = comments.addComment({ workItemId: kid.id, body: "Needs the vendor key.", author: "tree-worker", authorKind: "employee" });
+    transition(kid.id, "blocked", "session:abc", { detail: { blockerCommentId: said.id } });
+    close(kid.id);
+    db.prepare("UPDATE work_item_child_settles SET flushed_at = '2026-01-01T00:00:00.000Z' WHERE child_id = ?").run(kid.id);
+    undo(kid.id, "blocked");
+    const { message } = settleMessage.childSettlePayload(parent, childSettles.pendingChildSettles(parent.id));
+    expect(message).toMatch(/done → blocked by operator\n {2}note: Needs the vendor key\./);
   });
 });
