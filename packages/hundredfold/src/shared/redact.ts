@@ -340,7 +340,7 @@ const PAIR_HEAD = /(["'])([A-Za-z0-9_.-]{1,64})\\*\1\s*:\s*(\\*)(["'])/g;
 /** The prefix of a Python or Rust string: `b'two words'`. */
 const PREFIX = "[bBrRuUfF]{1,2}";
 /** The same head where the value has such a prefix, which stands before its quote. */
-const PREFIXED_PAIR_HEAD = new RegExp(String.raw`(["'])([A-Za-z0-9_.-]{1,64})\\*\1\s*:\s*${PREFIX}(\\*)(["'])`, "g");
+const PREFIXED_PAIR_HEAD = new RegExp(String.raw`(["'])([A-Za-z0-9_.-]{1,64})\\*\1\s*:(?:\s|\\+[nrt])*${PREFIX}(\\*)(["'])`, "g");
 
 /** What may follow the quote that closes a pair's value. */
 const AFTER_PAIR_VALUE = /^[\s,}\])\\"]?$/;
@@ -415,7 +415,7 @@ function pairSpans(text: string, reading: Reading, head: RegExp): Span[] {
  */
 const BARE_PAIR_HEAD = /[{,](?:\s|\\+[nrt])*([A-Za-z0-9_$-]{1,64})\s*:\s*(\\*)(["'])(?!\\+''|\\*"'\\*"')/g;
 /** The same head where the value has a string's prefix. */
-const PREFIXED_BARE_PAIR_HEAD = new RegExp(String.raw`[{,](?:\s|\\+[nrt])*([A-Za-z0-9_$-]{1,64})\s*:\s*${PREFIX}(\\*)(["'])`, "g");
+const PREFIXED_BARE_PAIR_HEAD = new RegExp(String.raw`[{,](?:\s|\\+[nrt])*([A-Za-z0-9_$-]{1,64})\s*:(?:\s|\\+[nrt])*${PREFIX}(\\*)(["'])`, "g");
 
 function barePairSpans(text: string, reading: Reading, head: RegExp): Span[] {
   const spans: Span[] = [];
@@ -473,6 +473,12 @@ const CONTRACTION = String.raw`[a-z]'(?:s|t|d|m|re|ve|ll)(?!\w)`;
 /** The same, also as a printed string writes it: `it\'s`. */
 const AT_CONTRACTION = new RegExp(CONTRACTION.replace("'", String.raw`\\*'`), "iy");
 
+/** Whether the quote written from `at`, backslashes first, is the apostrophe of a contraction. */
+function isContraction(text: string, at: number): boolean {
+  AT_CONTRACTION.lastIndex = at - 1;
+  return at > 0 && AT_CONTRACTION.test(text);
+}
+
 /**
  * Whether a `'` that reads as only a character opens a quoted run of a value all the same (`b'two words'`): the next
  * one closes it, unless that is the apostrophe of a contraction, as in `it's what we don't do`.
@@ -481,9 +487,9 @@ function opensGluedRun(text: string, token: Quote, around: readonly string[], cl
   if (token.quote !== "'" || !isLiteralQuote(text, token, around)) return false;
   if (token.backslashes === 0 ? around.includes(token.key) : !isPrintedEscape(token, around)) return false;
   const close = closeOf(token.end, token, around);
-  if (!close) return false;
-  AT_CONTRACTION.lastIndex = close.start - 1;
-  return !AT_CONTRACTION.test(text);
+  if (!close || isContraction(text, close.start)) return false;
+  // `isn't set, so run 'setup'`: after a contraction, a quote that a space stands before opens a word of its own.
+  return !(isContraction(text, token.end - 1 - token.backslashes) && /\s/.test(text.charAt(close.start - 1)));
 }
 
 /**
@@ -1029,16 +1035,48 @@ function outsidePairs(text: string, lines: Span[], pairs: Span[]): Span[] {
 }
 
 /**
- * A line break inside a word, which the shell joins: after an odd number of backslashes, with the next line going on
- * at once. Looked for between runs of the word's characters, so that a pattern repeats only once per line.
+ * A line break inside a word, which the shell joins: after an odd number of backslashes. The break is looked for
+ * first, or a long run of backslashes would be read back at every one of them.
  */
-const JOINED_BREAK = String.raw`(?<=(?<!\\)(?:\\\\)*\\)\r?\n`;
+const JOINED_BREAK = String.raw`(?=\r?\n)(?<=(?<!\\)(?:\\\\)*\\)\r?\n`;
 /** A word of the characters that `kind` matches, over the lines that it is continued on. */
 const joinedWord = (kind: string): string => `${kind}+(?:${JOINED_BREAK}${kind}+)*`;
-const API_KEY_HEADER = new RegExp(String.raw`\b(x-api-key\s*:\s*${CONTINUATIONS})${joinedWord(String.raw`[^\s'"]`)}`, "gi");
+const API_KEY_HEADER = new RegExp(String.raw`\b(x-api-key\s*:\s*${CONTINUATIONS})[^\s'"]+`, "gi");
 const PLAIN_OPTION_VALUE = new RegExp(String.raw`(${SECRET_OPTION_NAME}${OPTION_SEPARATOR})(?:"[^"]*(?<!\\)"|'[^']*'|[^\s"'\\]+)`, "gi");
-const USER_PASSWORD = new RegExp(String.raw`(\s(?:-u|--user)${SPACE})(?:"[^"]*:[^"]*"|'[^']*:[^']*'|${joinedWord(String.raw`[^\s"':]`)}:${joinedWord(String.raw`[^\s"']`)})`, "g");
-const AUTHORIZATION_HEADER = new RegExp(String.raw`\b(Authorization\s*:\s*(?:Bearer|Basic)${SPACE})${joinedWord(String.raw`[^\s,;]`)}`, "gi");
+const USER_PASSWORD = new RegExp(String.raw`(\s(?:-u|--user)${SPACE})(?:"[^"]*:[^"]*"|'[^']*:[^']*'|[^\s"':]+:[^\s"']+)`, "g");
+const AUTHORIZATION_HEADER = new RegExp(String.raw`\b(Authorization\s*:\s*(?:Bearer|Basic)${SPACE})[^\s,;]+`, "gi");
+
+/**
+ * Stands after a replaced header value that the shell joins to the next line, until `continuedSpans` hides the rest.
+ * No rule reads it as a space, a quote or a backslash, so each reads the next line as it would without it.
+ */
+const JOINED_MARK = "\u0001";
+const CONTINUED_VALUE = new RegExp(String.raw`\[REDACTED\]${JOINED_MARK}\r?\n${joinedWord(String.raw`[^\s"']`)}`, "g");
+/** A `-u` value whose line breaks before the colon, which `USER_PASSWORD` does not read. */
+const CONTINUED_USER = new RegExp(String.raw`(\s(?:-u|--user)${SPACE})(${joinedWord(String.raw`[^\s"':]`)}:${joinedWord(String.raw`[^\s"']`)})`, "g");
+
+/** Whether the word that ends at `end` goes on at the start of the next line. */
+function isJoinedToNextLine(text: string, end: number): boolean {
+  if (!/^\r?\n[^\s"']/.test(text.slice(end, end + 3))) return false;
+  let at = end;
+  while (text[at - 1] === "\\") at -= 1;
+  return (end - at) % 2 === 1;
+}
+
+/** Replaces the value after each name that `pattern` captures. What the value goes on with is left for `continuedSpans`. */
+function hideHeaderValue(text: string, pattern: RegExp): string {
+  return text.replace(pattern, (match: string, name: string, at: number) => `${name}[REDACTED]${isJoinedToNextLine(text, at + match.length) ? JOINED_MARK : ""}`);
+}
+
+/**
+ * The rest of each continued header value. Spans like any other rule's, since the next line can start with a name
+ * that another rule goes by.
+ */
+function continuedSpans(text: string): Span[] {
+  const rest = [...text.matchAll(CONTINUED_VALUE)].map((m): Span => [m.index, m.index + m[0].length]);
+  const user = [...text.matchAll(CONTINUED_USER)].filter((m) => m[2].includes("\n")).map((m): Span => [m.index + m[1].length, m.index + m[0].length]);
+  return [...rest, ...user];
+}
 
 export function redactText(input: string): string {
   return redactPart(String(input ?? ""), [], []);
@@ -1048,7 +1086,7 @@ export function redactText(input: string): string {
  * What a text holds where the lenient reading can find more than the strict one: a `'` after a letter that a
  * space or a letter follows, or a string's prefix before the quote of a value.
  */
-const LENIENT_MAY_FIND_MORE = /'(?:(?<=[a-z]')(?=\s|\\+[nrt])|(?<=[a-z]\\*')(?=[a-z]))|[:,]\s*[brfu]{1,2}\\*["']/i;
+const LENIENT_MAY_FIND_MORE = /'(?:(?<=[a-z]')(?=\s|\\+[nrt])|(?<=[a-z]\\*')(?=[a-z]))|[:,](?:\s|\\+[nrt])*[brfu]{1,2}\\*["']/i;
 
 /** What every rule that goes by the strings around a value finds, in one reading of them. */
 function readingSpans(text: string, reading: Reading): Span[] {
@@ -1070,14 +1108,14 @@ function redactPart(text: string, outer: readonly string[], lenientOuter: readon
   s = s.replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g, "[REDACTED PRIVATE KEY]");
   // A body cut before its END line (a long file read) is still a key.
   s = s.replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*$/, "[REDACTED PRIVATE KEY]");
-  s = s.replace(API_KEY_HEADER, "$1[REDACTED]");
+  s = hideHeaderValue(s, API_KEY_HEADER);
   // A value is taken up to its first backslash: `optionSpans` reads what that escapes.
   s = s.replace(PLAIN_OPTION_VALUE, "$1[REDACTED]");
   // curl's `-u user:pass`; a bare `-u name` (git, sort) carries no password.
-  s = s.replace(USER_PASSWORD, "$1[REDACTED]");
+  s = hideHeaderValue(s, USER_PASSWORD);
   s = s.replace(/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g, "[REDACTED]");
   s = s.replace(/\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g, "[REDACTED]");
-  s = s.replace(AUTHORIZATION_HEADER, "$1[REDACTED]");
+  s = hideHeaderValue(s, AUTHORIZATION_HEADER);
   // Every rule here reads the same text, so none can remove what another goes by: a quoted assignment
   // can run over a later pair's key, a pair's value can hold the name of an assignment, and one with a
   // raw line break in it the name of a line.
@@ -1086,7 +1124,7 @@ function redactPart(text: string, outer: readonly string[], lenientOuter: readon
   const pairs = pairSpans(s, strict, PAIR_HEAD);
   const lines = [...lineSpans(s, LINE_PAIR), ...GREP_PAIRS.flatMap((pattern) => lineSpans(s, pattern)), ...markedLineSpans(s)];
   const lenientSpans = LENIENT_MAY_FIND_MORE.test(s) ? [...readingSpans(s, lenient), ...pairSpans(s, lenient, PREFIXED_PAIR_HEAD)] : [];
-  const others = [...readingSpans(s, strict), ...lenientSpans, ...splicedPairSpans(s)];
+  const others = [...readingSpans(s, strict), ...lenientSpans, ...splicedPairSpans(s), ...continuedSpans(s)];
   s = redactSpans(s, [...others, ...pairs, ...outsidePairs(s, lines, pairs)]);
   s = s.replace(/\b((?:sk|pk|rk|xox[baprs]|gh[pousr]|glpat|hf|api)[-_][A-Za-z0-9._-]{8,})\b/g, "[REDACTED]");
   // The scheme is bounded: unbounded, a long run like `a.a.a.…` is rescanned from every `\b` in it.
@@ -1237,6 +1275,29 @@ const TAKES_VALUE = /[=\\]$|^\W*:$|^\W*(?:-u|--user)\W*$/;
 /** How far back from a quote the two words before it are looked for. */
 const PROSE_REACH = 200;
 
+const WHITESPACE = /\s/;
+const ONLY_WRITTEN_BREAKS = /^(?:\\+[nrt])+$/;
+
+/**
+ * Where to read the words before `i` from, `start` at the furthest: past the last run without a space and the one
+ * before it. `PROSE_WORDS` matches no more than that, and read over its whole reach it is tried from every character.
+ */
+function proseStart(text: string, i: number, start: number): number {
+  let at = i;
+  const back = (overSpace: boolean): void => {
+    while (at > start && WHITESPACE.test(text[at - 1]) === overSpace) at -= 1;
+  };
+  back(false);
+  let run: string;
+  do {
+    back(true);
+    const end = at;
+    back(false);
+    run = text.slice(at, end);
+  } while (at > start && ONLY_WRITTEN_BREAKS.test(run));
+  return Math.max(start, at - 1);
+}
+
 /**
  * Whether the `'` at `i` is the apostrophe of a prose word and opens no quoted run. How the text goes on does not
  * settle it, since a value can be glued to letters and start as a contraction ends (`--password Ab's words'`):
@@ -1245,9 +1306,10 @@ const PROSE_REACH = 200;
 function isApostrophe(text: string, i: number, apostrophe: RegExp = APOSTROPHE): boolean {
   if (!standsAt(apostrophe, text, i)) return false;
   const start = Math.max(0, i - PROSE_REACH);
-  const words = PROSE_WORDS.exec(text.slice(start, i));
+  const from = proseStart(text, i, start);
+  const words = PROSE_WORDS.exec(text.slice(from, i));
   // Words cut short by the reach may be of an option.
-  if (!words || (words.index === 0 && start > 0)) return false;
+  if (!words || (from + words.index === start && start > 0)) return false;
   const [, before = "", word] = words;
   if (STRING_PREFIX.test(word) || TAKES_VALUE.test(before)) return false;
   return !(/[-:=]/.test(before) && isSecretName(before));
@@ -1275,10 +1337,19 @@ function opensCutRun(text: string, i: number, apostrophe: RegExp): boolean {
   return at < i ? !isLiteralQuote(text, readQuote(text, at), []) : !isApostrophe(text, i, apostrophe);
 }
 
-/** Whether the quote at `at` stands where a value starts: after a `=`, or after an option and a space. */
+/** Whether the quote at `at` stands where a value starts, after any letters of its own: after a `=`, or after an option and a space. */
 function opensAfterName(text: string, at: number): boolean {
-  const before = text[at - 1];
-  return before === "=" || (/\s/.test(before) && followsOption(text, at - 1));
+  let start = at;
+  while (start > at - 16 && /[a-z]/i.test(text.charAt(start - 1))) start -= 1;
+  const before = text.charAt(start - 1);
+  return before === "=" || (/\s/.test(before) && followsOption(text, start - 1));
+}
+
+/** Whether the quote at `at`, which would close a run, opens a second pair inside it. */
+function opensSecondPair(text: string, at: number): boolean {
+  // `--password it's` ends in a word's apostrophe, not in the opening of a value.
+  if (text[at] === "'" && isContraction(text, at)) return false;
+  return !CLOSES_THE_STRING.test(text.slice(at + 1, at + 3)) && opensAfterName(text, at);
 }
 
 /**
@@ -1289,7 +1360,7 @@ function cutRunEnd(text: string, i: number, reach: number): number {
   const quote = text[i];
   const escapes = quote === '"' || opensPrinted(text, i);
   let end = quotedRunEnd(text, i + 1, quote, reach, escapes);
-  if (text[end] !== quote || !/[\w$]/.test(text.charAt(end + 1)) || !opensAfterName(text, end)) return end;
+  if (text[end] !== quote || !opensSecondPair(text, end)) return end;
   for (let rest = 0; rest < 2 && text[end] === quote; rest += 1) end = quotedRunEnd(text, end + 1, quote, reach, escapes);
   return end;
 }

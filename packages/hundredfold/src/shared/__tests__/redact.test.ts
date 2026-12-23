@@ -1110,3 +1110,56 @@ describe("a value that a line break, a name's apostrophe or a header's scheme st
     for (const input of atEveryCut(lead, rest)) expect(redactLargeText(input)).not.toContain("fixture-leak");
   });
 });
+
+describe("what stands next to a continued header value or a nested value", () => {
+  it.each([
+    ["-u, then a pair", "curl -u bob:pw\\\npassword: fixture-leak"],
+    ["Authorization, then a pair", "Authorization: Bearer abc\\\npassword: fixture-leak"],
+    ["x-api-key, then a pair", "x-api-key: abc\\\npassword: fixture-leak"],
+    ["-u, then a quoted assignment", "curl -u bob:pw\\\nAPI_TOKEN='a fixture-leak'"],
+    ["Authorization, then a spaced assignment", "Authorization: Bearer abc\\\nDB_PASSWORD = fixture-leak"],
+  ])("hides the value on the line after a continued one: %s", (_name, input) => {
+    expect(redactText(input)).not.toContain("fixture-leak");
+    expect(redactText(input)).not.toContain("\u0001");
+  });
+
+  it("reads a long run of backslashes in linear time", () => {
+    const started = Date.now();
+    for (const lead of ["curl -u ", "x-api-key: ", "Authorization: Bearer "]) redactText(lead + "\\".repeat(64_000));
+    expect(Date.now() - started).toBeLessThan(2_000);
+  });
+
+  it.each(['API_TOKEN="/', 'API_TOKEN="!', 'API_TOKEN=b"', '--password=b"'])("is not cut inside a second pair of quotes: x %s", (opening) => {
+    for (let offset = 0; offset < 40; offset += 1) {
+      const out = redactLargeText(`${"w".repeat(32_740 - offset)} sh -c "x ${opening}${"fixture-leak ".repeat(300)}" y"`);
+      expect(out, `offset ${offset}`).not.toContain("fixture-leak");
+    }
+  });
+
+  it.each([
+    ["a list's item", JSON.stringify(`["--password",\n b'1 fixture-leak']`)],
+    ["a dict's value", JSON.stringify(`{'password':\n b'fixture-leak fixture-leak'}`)],
+    ["a code object's value", JSON.stringify(`{ password:\n b'fixture-leak fixture-leak'}`)],
+  ])("hides a prefixed value after a written line break: %s", (_name, input) => {
+    expect(redactText(input)).not.toContain("fixture-leak");
+  });
+
+  it("does not run from a contraction to the next quoted word", () => {
+    expect(redactText("API_TOKEN=isn't set, so run the 'setup' step")).toBe("API_TOKEN=[REDACTED] set, so run the 'setup' step");
+  });
+});
+
+describe("an option's value that is a word with an apostrophe", () => {
+  it.each(["users' --password it's --v --password=\"", "secret-ish it's --password it's (don't) --password my\\ '"])(
+    "does not lead a cut into the value after it: %s",
+    (lead) => {
+      // A value that a `"` quotes holds apostrophes of its own.
+      const value = (lead.endsWith('"') ? "fixture-leak's " : "fixture-leak ").repeat(60);
+      for (let offset = 0; offset < 1_400; offset += 1) {
+        const out = redactLargeText(`${"w".repeat(32_761 - offset)} then ${lead}${value}${lead.at(-1)} ${"q ".repeat(2_000)}`);
+        expect(out, `offset ${offset}`).not.toContain("fixture-leak");
+      }
+    },
+    20_000,
+  );
+});
