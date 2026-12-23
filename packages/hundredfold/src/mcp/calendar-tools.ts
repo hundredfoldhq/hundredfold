@@ -172,6 +172,9 @@ async function workBlock(call: Call): Promise<string> {
     ? await send(call, "placing a work block", "POST", "/api/calendar/blocks", without(fields, "remove"))
     : await send(call, "changing the work block", "PATCH", `/api/calendar/blocks/${segment(fields, "id", "work_block")}`, without(fields, "id", "remove", "owner"));
   const block = reply.block as Fields;
+  if (reply.removed === true) {
+    return `Marked work block ${block.id} for ${block.todoId} done, ${minutesText(block.doneMin)}. It had not begun, so it is off the calendar, and later work may move up into its time.`;
+  }
   const done = Number(block.doneMin) > 0 ? `, ${minutesText(block.doneMin)} done` : "";
   return `${fields.id === undefined ? "Placed" : "Changed"} work block ${block.id} for ${block.todoId}: ${spanText(block)}, ${block.pinned ? "pinned" : "not pinned"}${done}.`;
 }

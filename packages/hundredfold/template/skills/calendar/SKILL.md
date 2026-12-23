@@ -52,7 +52,7 @@ fixed times are on 5-minute steps. Lengths are in minutes.
 | `op: "busy"` | `args`: `start`, `end`, and if wanted `kind`, `title`, `note`, `repeat`, `bufferBeforeMin`, `bufferAfterMin`. `kind` is `unavailable` (the default: time the person cannot work, which with no title shows as Busy), `block` or `event` (below). `note` says why it is blocked, and `null` clears it. `reason` is for the change record only, and never becomes the note. A title or note you give is shown as written, whatever you have read. With `id` it changes that one, and its kind stays; with `id` and `remove: true` it goes |
 | `op: "time_off"` | `from`, `to`: whole days off (Days off), both included, and `note` if wanted. To unmark, remove it with `op: "busy"` by its id |
 | `op: "override"` | `args`: `day`, `kind`, `ranges`. Changes one day's hours; see below |
-| `op: "work_block"` | `todoId` and `args` `start`, `end` to place a block, which is pinned. With `id`: `start`, `end`, `pinned`, `doneMin`, or `remove: true` |
+| `op: "work_block"` | `todoId` and `args` `start`, `end` to place a block, which is pinned. With `id`: `start`, `end`, `pinned`, `doneMin`, or `remove: true`. `doneMin` of the whole length before the block's end frees the rest of its time, and later work moves up |
 | `op: "repeat"` | A repeating Todo; see below. `args` with nothing to make lists them (`board` narrows it) |
 | `op: "skip"` | `todoId` of one Todo of a repeating series. It is cancelled and the next one comes as usual; see below |
 | `op: "link_event"` | `args`: `calendarId`, `eventId`. Makes the event a Todo, on `board` or the owner's personal board. `unlink: true` parts them; `ignore: true` or `false` says whether the event takes up time |
