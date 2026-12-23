@@ -17,6 +17,15 @@ export default $config({
     const domain = process.env.SITE_DOMAIN
     if (!domain) throw new Error('Set SITE_DOMAIN to the host name to serve the site from, e.g. docs.example.com')
 
+    // CloudFront fetches the 404 page without running SST's routing function, so it goes to the distribution's default origin.
+    // SST leaves a placeholder there, and every missing page would be a 502. Make it the bucket the site is in.
+    const bucket = new sst.aws.Bucket('Files', { access: 'cloudfront' })
+    const access = new aws.cloudfront.OriginAccessControl('FilesAccess', {
+      originAccessControlOriginType: 's3',
+      signingBehavior: 'always',
+      signingProtocol: 'sigv4',
+    })
+
     const site = new sst.aws.StaticSite('Site', {
       build: { command: 'pnpm site:build', output: '.vitepress/dist' },
       environment: { SITE_BASE: '/' },
@@ -28,6 +37,7 @@ export default $config({
       },
       errorPage: '404.html',
       assets: {
+        bucket: bucket.name,
         // Later entries win. Only assets/ has a content hash in its file names.
         fileOptions: [
           { files: '**', cacheControl: 'public,max-age=3600' },
@@ -36,6 +46,13 @@ export default $config({
           { files: 'assets/**/*.webm', cacheControl: 'public,max-age=31536000,immutable', contentType: 'video/webm' },
           { files: ['**/*.html', 'hashmap.json'], cacheControl: 'public,max-age=0,must-revalidate' },
         ],
+      },
+      transform: {
+        cdn: (args) => {
+          args.origins = [
+            { originId: 'default', domainName: bucket.nodes.bucket.bucketRegionalDomainName, originAccessControlId: access.id },
+          ]
+        },
       },
     })
 
