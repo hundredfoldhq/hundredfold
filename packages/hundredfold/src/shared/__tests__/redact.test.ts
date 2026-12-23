@@ -1262,7 +1262,7 @@ describe("a secret on the far side of a line break", () => {
     expect(redactText(spliced)).not.toMatch(secret);
   });
 
-  it.each([" ", ",", "}", "&&"])("is hidden where the value starts with %j and has the quotes of its key", (start) => {
+  it.each([" ", ",", "}", ")", "&&"])("is hidden where the value starts with %j and has the quotes of its key", (start) => {
     expect(redactText(JSON.stringify(`{"password":\n "${start}zz1 zz1"}`))).not.toMatch(secret);
     expect(redactText(`{'password':\\n '${start}zz1 zz1'}`)).not.toMatch(secret);
   });
