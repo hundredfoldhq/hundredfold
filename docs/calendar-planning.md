@@ -69,13 +69,14 @@ If a block passes and you did not mark it done, it does not count as progress. T
 
 Mark a block done, or close its Todo, before the block ends, and the work after it moves up at once:
 
-- The block ends now and still counts in full. If it had not started, it leaves the calendar and its progress stays on the Todo.
+- The block ends now. **Mark done** still counts its whole length as progress; closing the Todo adds none.
+- A block you mark done before it has started leaves the calendar, and its progress stays on the Todo.
 - The next work that may move takes the free time, then the work after that. This includes blocks that start within the hour.
 - Pinned blocks, fixed times, meetings, breaks, daily caps and work with a preferred time stay as they are.
 - Time that was already free stays free. To close those gaps too, use **Re-plan from now**.
 
-Press **Undo** in the notice to put it all back. If the next work has started by then, only your progress goes back, and the rest is
-planned again.
+To put it all back, press **Undo** in the notice, or open the Todo again if you closed it. If the next work has started by the time you
+press **Undo**, only your progress goes back, and the rest is planned again.
 
 The same happens when a meeting, blocked time or a day off goes: later work moves up into the time it leaves.
 

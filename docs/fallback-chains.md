@@ -155,7 +155,8 @@ at its limit:
   new engine can run, its default is used.
 - **To another Claude account, for a chat that started on Claude:** the map of the chat's own account. An entry that names
   another engine's model, or one Claude does not have, is passed over, and the chat keeps its model.
-- **Between Claude accounts, for a chat that started on another engine:** no map. It keeps the model it was given on Claude.
+- **Between Claude accounts, for a chat that started on another engine:** no map when the target names a `profile`. It keeps the
+  model it was given on Claude. A target without a `profile` follows the first rule, as a move to another engine does.
 
 A chat with no model chosen for it or its agent is not mapped. The notice of a move names the model when one is carried over or
 mapped, and only the engine or account when its default runs.
