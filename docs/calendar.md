@@ -256,7 +256,8 @@ and later work moves up into time that is freed, as above. This costs nothing an
 [sync](#what-is-read-and-written), at most about two minutes later.
 
 Three things leave the time they free open, since they choose where work goes: a scheduler run, **Move lowest-priority work** and
-**Undo**.
+**Undo**. An Undo puts back only what the calendar moved for that one change. If that work has moved again since, it stays where it is
+now, and time an undone event gives up is filled as if you had deleted the event.
 
 ### Catch up after a bad day
 

@@ -13,7 +13,8 @@ import { withItsRun } from "./runs/store.js";
  *
  * What the calendar did for a change is the one repair it wrote straight after it. A later one answers something else, which may have
  * left no row of its own: an event Google took away, a Todo closed, time passing. It goes back all together or not at all: with one of
- * the blocks begun, moved or marked since, the old plan no longer holds, and the calendar plans afresh from what the undo leaves.
+ * the blocks begun, moved or marked since, the old plan no longer holds, and the plan stays as it now is. Whether the time the undo then
+ * gives up is filled is the undo's to say (`Undone.fills`).
  */
 
 type Image = Omit<WorkBlock, "id" | "owner" | "version">;

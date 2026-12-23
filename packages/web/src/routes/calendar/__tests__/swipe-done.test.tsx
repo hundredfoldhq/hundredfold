@@ -128,9 +128,9 @@ describe("on a phone's Agenda", () => {
 
   describe("once the calendar has moved work up into its time", () => {
     /** Marked done, with the change the gateway names, and Undo pressed. */
-    async function undone() {
+    async function undone(reply: object = {}) {
       const kept = calls.patchBlock.getMockImplementation()!
-      calls.patchBlock.mockImplementation(async (...args: unknown[]) => { await kept(...args); return { changeId: "chg_1" } })
+      calls.patchBlock.mockImplementation(async (...args: unknown[]) => { await kept(...args); return { changeId: "chg_1", ...reply } })
       await showAgenda({ blocks: [work("a", "13:00", "14:00", { doneMin: 15 })] })
       swipe(await card("Todo a"), [100, 300], [260, 301], [320, 302])
       fireEvent.click(await screen.findByRole("button", { name: "Undo" }))
@@ -150,6 +150,14 @@ describe("on a phone's Agenda", () => {
       await undone()
       await waitFor(() => expect(calls.patchBlock).toHaveBeenLastCalledWith("a", { doneMin: 15 }))
       expect(screen.queryByText("Couldn't undo: Todo a")).toBeNull()
+    })
+
+    it("says why where the mark took the block off the calendar, with nothing left to write the minutes on", async () => {
+      calls.undoChange.mockRejectedValue(new ApiError(409, "What it changed has moved on since"))
+      await undone({ removed: true })
+      expect(await screen.findByText("Couldn't undo: Todo a")).toBeTruthy()
+      expect(screen.getByText(/What it changed has moved on since/)).toBeTruthy()
+      expect(calls.patchBlock).toHaveBeenCalledTimes(1)
     })
 
     it("says so when it fails any other way, and writes nothing else", async () => {

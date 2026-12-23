@@ -139,6 +139,17 @@ describe("a block marked done before its end", () => {
   });
 });
 
+/** An event of Google's, which comes and goes with no row in the calendar's log. */
+const google = (from: string, to: string) => {
+  h.db.prepare(`INSERT INTO calendar_external_events (owner, calendar_id, event_id, title, "start", "end", all_day, busy, organizer_self, attendee_count, editable, etag, updated)
+    VALUES ('@operator', 'cal', 'g1', 'Meeting', ?, ?, 0, 1, 0, 0, 0, '', '')`).run(at(MONDAY, from), at(MONDAY, to));
+  h.repair.run("@operator");
+  return () => {
+    h.db.prepare("DELETE FROM calendar_external_events WHERE event_id = 'g1'").run();
+    h.repair.run("@operator");
+  };
+};
+
 describe("a Todo closed while its block is under way", () => {
   it("ends the block, and the work after it moves up; opened again, the plan goes back", async () => {
     const { ids } = await morning();
@@ -148,6 +159,22 @@ describe("a Todo closed while its block is under way", () => {
     vi.setSystemTime(new Date(at(MONDAY, "09:19")));
     await close(ids[0], "backlog");
     expect(await plan(...ids)).toEqual(AS_IT_WAS);
+  });
+
+  it("opened again, gives back only what closing it moved, and not what the calendar did later", async () => {
+    const cancel = google("10:00", "10:50");
+    const ids = [await planned("First", { estimateMin: 60 }), await planned("Second", { estimateMin: 60 }), await planned("Third", { estimateMin: 60 })];
+    expect(await plan(...ids)).toEqual([["04 09:00-10:00"], ["04 11:00-12:00"], ["04 12:00-13:00"]]);
+    vi.setSystemTime(new Date(at(MONDAY, "08:10")));
+    await close(ids[2]!, "done");
+    vi.setSystemTime(new Date(at(MONDAY, "08:10").replace(":00.000Z", ":02.000Z")));
+    expect((await plan(ids[2]!))[0]).toEqual([]);
+    vi.setSystemTime(new Date(at(MONDAY, "08:20")));
+    cancel();
+    expect(await plan(ids[1]!)).toEqual([["04 10:00-11:00"]]);
+    vi.setSystemTime(new Date(at(MONDAY, "08:30")));
+    await close(ids[2]!, "backlog");
+    expect(await plan(...ids)).toEqual([["04 09:00-10:00"], ["04 10:00-11:00"], ["04 12:00-13:00"]]);
   });
 });
 
@@ -181,16 +208,6 @@ describe("events, busy time and Todos", () => {
     expect(await plan(...ids)).toEqual(AS_IT_WAS);
   });
 
-  /** An event of Google's, which comes and goes with no row in the calendar's log. */
-  const google = (from: string, to: string) => {
-    h.db.prepare(`INSERT INTO calendar_external_events (owner, calendar_id, event_id, title, "start", "end", all_day, busy, organizer_self, attendee_count, editable, etag, updated)
-      VALUES ('@operator', 'cal', 'g1', 'Meeting', ?, ?, 0, 1, 0, 0, 0, '', '')`).run(at(MONDAY, from), at(MONDAY, to));
-    h.repair.run("@operator");
-    return () => {
-      h.db.prepare("DELETE FROM calendar_external_events WHERE event_id = 'g1'").run();
-      h.repair.run("@operator");
-    };
-  };
   const changeTo = (id: string) => h.db.prepare("SELECT id FROM calendar_changes WHERE entity_id = ?").pluck().get(id) as string;
 
   it("undone, gives back only what the calendar did about it, and not what it did about something else later", async () => {
