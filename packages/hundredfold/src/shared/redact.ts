@@ -51,15 +51,18 @@ function redactSpans(text: string, spans: Span[]): string {
   return `${out}${text.slice(last, open[0])}[REDACTED]${text.slice(open[1])}`;
 }
 
-/**
- * A shell's line continuations, as written and as a JSON string writes them, with the indent of each next
- * line. What stands after them is still the value of what stands before them.
- */
-const CONTINUATIONS = String.raw`(?:(?:\\\r?\n|\\{3,}(?:r\\+)?n)\s*(?:\\+t\s*)*)*`;
+/** A shell's line continuation, as written and as a JSON string writes it. */
+const CONTINUATION = String.raw`(?:\\\r?\n|\\{3,}(?:r\\+)?n)`;
+/** The indent of a line, with tabs as a JSON string writes them. */
+const INDENT = String.raw`\s*(?:\\+t\s*)*`;
+/** Line continuations, each with the indent of its next line. What stands after them is still the value of what stands before. */
+const CONTINUATIONS = `(?:${CONTINUATION}${INDENT})*`;
+/** The space after a name, before its value: it may open with a continuation glued to the name, then an indent. */
+const SPACE = String.raw`(?:\s+|${CONTINUATION}(?=\s|\\+t)${INDENT})${CONTINUATIONS}`;
 
 const SECRET_OPTION_NAME = "--(?:password|passwd|pwd|passphrase|token|secret|api-key|access-key|secret-key|secret-access-key)";
 /** What stands between an option and its value: `=` or space, which a continuation may come before or after. */
-const OPTION_SEPARATOR = String.raw`(?:=|(?:\\\r?\n)?\s+)${CONTINUATIONS}`;
+const OPTION_SEPARATOR = `(?:=${CONTINUATIONS}|${SPACE})`;
 
 /**
  * Where a quoted run that opens just before `from` ends: at its closing quote, else at the end of
@@ -902,8 +905,8 @@ function outsidePairs(text: string, lines: Span[], pairs: Span[]): Span[] {
 
 const API_KEY_HEADER = new RegExp(String.raw`\b(x-api-key\s*:\s*${CONTINUATIONS})[^\s'"]+`, "gi");
 const PLAIN_OPTION_VALUE = new RegExp(String.raw`(${SECRET_OPTION_NAME}${OPTION_SEPARATOR})(?:"[^"]*(?<!\\)"|'[^']*'|[^\s"'\\]+)`, "gi");
-const USER_PASSWORD = new RegExp(String.raw`(\s(?:-u|--user)(?:\\\r?\n)?\s+${CONTINUATIONS})(?:"[^"]*:[^"]*"|'[^']*:[^']*'|[^\s"':]+:[^\s"']+)`, "g");
-const AUTHORIZATION_HEADER = new RegExp(String.raw`\b(Authorization\s*:\s*(?:Bearer|Basic)\s+${CONTINUATIONS})[^\s,;]+`, "gi");
+const USER_PASSWORD = new RegExp(String.raw`(\s(?:-u|--user)${SPACE})(?:"[^"]*:[^"]*"|'[^']*:[^']*'|[^\s"':]+:[^\s"']+)`, "g");
+const AUTHORIZATION_HEADER = new RegExp(String.raw`\b(Authorization\s*:\s*(?:Bearer|Basic)${SPACE})[^\s,;]+`, "gi");
 
 export function redactText(input: string): string {
   return redactPart(String(input ?? ""), []);
@@ -988,18 +991,23 @@ function cutKind(text: string, i: number): "nl" | "sp" | "dl" | "" {
   return CUT_DELIMITERS.has(c) ? "dl" : "";
 }
 
-/** The start of a Python string, `b'...'` or `rb'...'`: its quote stands between letters too. */
-const STRING_PREFIX = /(?:^|\W)[brfu]{1,2}'$/i;
+/**
+ * An apostrophe of English prose: `it's`, `don't`. Any other quote between letters can open a value
+ * (`Ab'two words'`, `b'two words'`), so only these are taken for no quote.
+ */
+const CONTRACTION = /[a-z]'(?:s|t|d|m|re|ve|ll)(?![a-z])/iy;
 
 /**
  * Whether the character at `i` opens a quoted run that a cut must not fall in: a quote, but for a `'` that is
- * escaped or is an apostrophe inside a word (`it's`).
+ * escaped or is the apostrophe of a contraction.
  */
 function opensCutRun(text: string, i: number): boolean {
   if (text[i] !== "'") return text[i] === '"';
   let at = i;
   while (text[at - 1] === "\\") at -= 1;
-  return !isLiteralQuote(text, readQuote(text, at), []) || STRING_PREFIX.test(text.slice(Math.max(0, i - 3), i + 1));
+  if (at < i) return !isLiteralQuote(text, readQuote(text, at), []);
+  CONTRACTION.lastIndex = i - 1;
+  return !CONTRACTION.test(text);
 }
 
 /** The cut points from `from`. A quoted run is jumped whole, so a point inside a quoted value is not one. */

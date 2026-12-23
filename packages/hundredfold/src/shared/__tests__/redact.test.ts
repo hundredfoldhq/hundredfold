@@ -905,6 +905,17 @@ describe("a value on the line after a shell continuation", () => {
     },
   );
 
+  it.each([
+    "cmd --password\\\n  fixture-leak --x",
+    "cmd --password\\\r\n  fixture-leak --x",
+    "cmd --password\\\n\tfixture-leak --x",
+    "curl -u\\\n  user:fixture-leak --x",
+    "Authorization: Bearer\\\n  fixture-leak",
+  ])("is redacted where the continuation is glued to the name, raw or in a JSON string: %j", (command) => {
+    expect(redactText(command)).not.toContain("fixture-leak");
+    expect(redactText(JSON.stringify({ command }))).not.toContain("fixture-leak");
+  });
+
   it("is redacted on either side of a chunk's cut", () => {
     for (let offset = 0; offset < 24; offset += 1) {
       const text = `${"ab ".repeat(11_000).slice(0, 32_768 - offset)} --token \\\n  fixture-leak --x ${"cd ".repeat(2_000)}`;
@@ -929,6 +940,13 @@ describe("an apostrophe before a quoted secret in a long text", () => {
   ])("opens no quoted run for a cut to skip: %s, then %s", (word, opening) => {
     for (const offset of [5, 60, 1_000]) {
       const text = `${filler(32_700 - offset)} ${word} then ${opening}${"fixture-leak ".repeat(100)}' tail ${filler(5_000)}`;
+      expect(redactLargeText(text), `offset ${offset}`).not.toContain("fixture-leak");
+    }
+  });
+
+  it.each(["--password=Ab'", "--password abc'"])("keeps a quote glued between letters as the opening of a value: %s", (opening) => {
+    for (let offset = 0; offset < 1_000; offset += 25) {
+      const text = `${filler(32_760 - offset)} x ${opening}${"fixture-leak ".repeat(70)}' --v ${"ab ".repeat(1_700)}`;
       expect(redactLargeText(text), `offset ${offset}`).not.toContain("fixture-leak");
     }
   });
