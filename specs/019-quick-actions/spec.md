@@ -55,8 +55,9 @@ A Todo offers the actions of three places, in this order:
 - **They add up.** With actions from more than one place, the list has a heading for each. With one, it
   has none.
 - **A project adjusts its department.** It can turn a department's action off, or replace it by having one
-  of the same name. The replacement counts in every status, and even when the gateway cannot use it, so a
-  mistake in the file never brings the department's version back. Switched off, it replaces nothing.
+  of the same name. The replacement counts in every status, and even when the gateway cannot use it, as long
+  as its name can be read. Switched off, it replaces nothing. When a mistake in the file brings the
+  department's version back, that version asks before it sends (FR-034).
 - **An agent only adds.** Its actions neither hide the others nor are hidden by them. If Platform and Kavya
   both have a "Merge PR", both show under their headings, because neither is a special case of the other.
 - **When a sub-Todo's own department differs from its board's, the board's applies.** The project belongs to
@@ -246,8 +247,12 @@ department and no project.
   never reopens a Todo.
 - **A Todo not started yet**: a run does not start it. Its status, its place in the queue and its
   auto-dispatch stay as they were.
-- **Personal boards**: only their owner is offered Quick actions there, and only the owner's own agents
-  can be sent to (spec 013, FR-084). With no such agents the entry is not shown.
+- **Personal boards**: the operator is offered Quick actions on their own, and only their own agents can be
+  sent to (spec 013, FR-084). With no such agents the entry is not shown. A board member's personal board
+  has none in this version (FR-030).
+- **A Todo in no department**: it offers its agent's actions only. The row that sets actions up opens the
+  agent's page, or the list of departments and agents when it has no agent. The department reads
+  "no department".
 - **Private boards**: a recipient who is not on the board cannot be sent to, and the action says so.
 - **Sub-Todos**: a sub-Todo has its board's department and project and its own agent.
 - **The Todo is assigned to a person, or to nobody**: there is no agent, so no agent's actions.
@@ -303,8 +308,9 @@ department and no project.
 
 - **FR-010**: A message MAY include the Todo's id, title, department, project and pull request. An unknown
   placeholder MUST be refused when the action is saved. An action whose message includes the pull request
-  MUST be treated as needing one. A project placeholder on a Todo in no project reads "no project".
-- **FR-011**: Every run MUST also give the recipient the Todo's id, title, department and link, and its
+  MUST be treated as needing one. On a Todo without one, the project placeholder reads "no project" and the
+  department's "no department".
+- **FR-011**: Every run MUST also give the recipient the Todo's id, title and link, and its department,
   project and pull request when there are any, so an action works with no placeholders. A branch is not
   offered: the gateway does not record one, and the pull request names it.
 - **FR-012**: Placeholders MUST be filled once. Text that came from the Todo MUST be marked to the
@@ -347,22 +353,28 @@ department and no project.
   appeared MUST ask.
 - **FR-033**: Every run MUST be recorded on the Todo with who used it, the action's name, the message
   as sent, the place it came from, the recipient, the chat, the time and how it ended. Later edits to the
-  action MUST NOT change the record. The record MUST hold departments and projects by reference, in the
-  message too, and fill in the name for each reader, or say nothing of one they may not read, as the Todo's
-  history does (spec 018). The rest of the record goes where the Todo goes, as its comments do.
+  action MUST NOT change the record. Who sees what in it is FR-036.
 - **FR-034**: An action MUST send at once only in the exact form that the person using it last saved in
   Settings or confirmed. After any other change, such as an edit to the file, its next use MUST ask,
   whatever its own setting says, and MUST say that it changed. Settings MUST mark it too. Saving,
-  reordering or turning off one action MUST NOT approve a change to another.
-- **FR-035**: Actions MUST be as private as their place. Settings, "Copy from…", menus, records, errors and
-  live updates MUST NOT show an action, a project or a department to an account that may not read it, and
-  MUST answer as if it did not exist. A personal agent's actions are its person's alone.
+  reordering or turning off one action MUST NOT approve a change to another. A department's action that a
+  project hid, and that shows there again because the file changed, MUST ask on its next use there too.
+- **FR-035**: Actions MUST be as private as their place. A department's and a project's may be read by whoever
+  may read that board, a personal agent's by its person alone, and any other agent's by whoever may read the
+  Todo. Settings, "Copy from…", menus, errors and live updates MUST NOT show an action, a project or a
+  department to anyone else, and MUST answer as if it did not exist.
+- **FR-036**: A run's record goes where its Todo goes, but MUST be shown whole only to those who may read the
+  action's place, judged each time it is read. Anyone else who may read the Todo MUST be told only that a
+  quick action ran, when, and how it ended, on the card, the Todo page, the activity and live updates alike:
+  no name, message, note, place or reply. In a record shown whole, a department or project the reader may
+  not read MUST be left out, in the message too, so the record holds them by reference, as the Todo's
+  history does (spec 018). The chat keeps its own rules on who may read it.
 
 **Feedback**
 
 - **FR-040**: A card and the Todo page MUST show the latest run as *waiting*, *working*, *replied* or
   *not finished*, in words as well as colour, updated live. A long action name is cut short before its
-  state is.
+  state is. A reader FR-036 does not show the action to sees "Quick action" in place of its name.
 - **FR-041**: "Replied" MUST mean only that the agent's turn ended. The interface MUST NOT claim that a
   merge or a deploy succeeded. It shows what the agent wrote.
 - **FR-042**: A finished run's mark MUST go when the operator opens it and closes it again, when another
@@ -413,10 +425,13 @@ department and no project.
 - **SC-006**: A Todo title written as an instruction reaches the agent only inside the part marked as
   information.
 - **SC-007**: The right-click menu opens within 100 ms on a board of 500 Todos, as today.
-- **SC-008**: In a test over two departments, two projects, two agents, a Todo in no project, one with no
-  agent and a sub-Todo in another department than its board, every list equals the one the rules above give.
-- **SC-009**: The name of a project on a private board, and of an action kept for it, is found by an account
-  that may not read the board in no list, setting, record, error or live update.
+- **SC-008**: In a test over two departments, two projects and two agents, every list equals the one the
+  rules above give. It covers a Todo in no project, one in no department, one with no agent, a sub-Todo in
+  another department than its board, and a department's action that a project turned off, replaced, replaced
+  with one the gateway cannot use, and replaced with one that is switched off.
+- **SC-009**: The name of a project on a private board, and the name and message of an action kept for it or
+  for a personal agent, are found by an account that may not read that place in no list, setting, record,
+  error or live update. The test also moves the Todo to an open board after a run.
 
 ## Open questions for the operator
 

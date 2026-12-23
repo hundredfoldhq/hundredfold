@@ -242,7 +242,7 @@ function editor(ctx, { phone = false } = {}) {
   return `<div class="h-qa-form">
 <div class="h-qa-two"><div class="h-qa-fld"><label class="h-qa-fld__l" for="qa-n-${id}">Name</label><input id="qa-n-${id}" class="input input--secondary" type="text" value="Merge PR" maxlength="40"></div>
 <div class="h-qa-fld"><span class="h-qa-fld__l">Icon</span><button class="h-qa-iconbtn" type="button" aria-haspopup="dialog" aria-label="Icon: pull request. Change">${ic("pr", 18)}${ic("chevdown", 14)}</button></div></div>
-<div class="h-qa-fld"><label class="h-qa-fld__l" for="qa-p-${id}">Message to the agent</label><textarea id="qa-p-${id}" class="textarea textarea--secondary" rows="${phone ? 6 : 4}">${esc(MERGE_PROMPT)}</textarea><div class="h-qa-vars"><span class="h-qa-quiet">Insert</span>${insert}</div><p class="h-qa-hint">The Todo's id, title, department, project and pull request are always sent with it.</p></div>
+<div class="h-qa-fld"><label class="h-qa-fld__l" for="qa-p-${id}">Message to the agent</label><textarea id="qa-p-${id}" class="textarea textarea--secondary" rows="${phone ? 6 : 4}">${esc(MERGE_PROMPT)}</textarea><div class="h-qa-vars"><span class="h-qa-quiet">Insert</span>${insert}</div><p class="h-qa-hint">The Todo's id, title and link are always sent with it, and its department, project and pull request when it has them.</p></div>
 <div class="h-qa-fld"><span class="h-qa-fld__l">Show when the Todo is</span>${statusPick(ctx, ["in_review"])}</div>
 <div class="h-qa-fld"><span class="h-qa-fld__l">Send to</span>${selectBox(ic, "The Todo's agent", "Send to")}</div>
 <div class="h-qa-sws">${k.sw(true, "Only when there is a pull request", { visible: true })}${k.sw(true, "Ask me before sending", { visible: true })}</div></div>`;

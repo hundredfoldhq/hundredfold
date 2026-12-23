@@ -5,7 +5,7 @@
 - [x] No clarification markers. Every open point is a question for the operator with a recommendation
       the spec already follows
 - [x] Each question the request listed is settled: configuration (FR-001 to FR-009), targeting
-      (FR-020 to FR-024), message content (FR-010 to FR-014), authority and record (FR-030 to FR-035),
+      (FR-020 to FR-024), message content (FR-010 to FR-014), authority and record (FR-030 to FR-036),
       feedback (FR-040 to FR-044), surfaces (FR-050 to FR-053), edge cases, and what is left out
 - [x] Each user story can be tested on its own
 - [x] How departments, projects and agents combine is one set of rules, with a test over every case (SC-008)
