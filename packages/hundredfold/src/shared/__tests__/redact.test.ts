@@ -1022,3 +1022,53 @@ describe("an apostrophe before a quoted secret in a long text", () => {
     }
   });
 });
+
+describe("a value that opens with a quote after a letter, a plural's apostrophe or a second pair of quotes", () => {
+  const long = "fixture-leak ".repeat(400);
+  /** The text so placed that a chunk of a long text ends at each offset of `lead`, and inside what follows it. */
+  const atEveryCut = (lead: string, rest: string): string[] => {
+    const offsets = [...Array.from({ length: lead.length + 8 }, (_, i) => i), 100, 2_048, 3_000];
+    return offsets.map((offset) => `${"w".repeat(32_767 - offset)} ${lead}${rest} ${"q ".repeat(2_000)}`);
+  };
+
+  it.each([
+    ["a quote after a prefix", "API_TOKEN=b'fixture-leak fixture-leak'", "API_TOKEN=[REDACTED]"],
+    ["a quote after other letters", "API_TOKEN=Ab'fixture-leak fixture-leak'", "API_TOKEN=[REDACTED]"],
+    ["a plural's apostrophe before a value", "the servers' API_TOKEN='fixture-leak fixture-leak'", "the servers' API_TOKEN=[REDACTED]'"],
+    ["a dict's value with a prefix", "{'password': b'fixture-leak fixture-leak'}", "{'password': b'[REDACTED]'}"],
+    ["a second pair of quotes", `sh -c "x API_TOKEN="fixture-leak fixture-leak" y"`, `sh -c "x API_TOKEN=[REDACTED]" y"`],
+    ["a second pair of quotes around an escaped one, in JSON", JSON.stringify(String.raw`sh -c "x --password="fixture-leak fixture-leak\"fixture-leak" y"`), JSON.stringify(`sh -c "x --password=[REDACTED]" y"`)],
+  ])("hides all of it: %s", (_name, input, expected) => {
+    expect(redactText(input)).toBe(expected);
+    expect(redactLargeText(input)).toBe(expected);
+    expect(redactText(expected)).toBe(expected);
+  });
+
+  it.each([
+    ["a code object's value with a prefix", "{ token: b'fixture-leak fixture-leak' }"],
+    ["a list's item with a prefix", `["--password", b'fixture-leak fixture-leak']`],
+    ["a printed quote after a prefix", `{'out': 'API_TOKEN=b\\'fixture-leak fixture-leak\\'', 'k': 'v'}`],
+    ["a prefix inside a second pair", `sh -c "x API_TOKEN=b"fixture-leak fixture-leak" y"`],
+    ["an option's prefix inside a second pair", `sh -c "x --password b"fixture-leak fixture-leak" y"`],
+    ["a plural's apostrophe before a prefix", "the servers' API_TOKEN=b'fixture-leak fixture-leak'"],
+    ["an earlier value with a prefix", "X_TOKEN=b'x' API_TOKEN='fixture-leak fixture-leak'"],
+  ])("hides %s", (_name, input) => {
+    expect(redactText(input)).not.toContain("fixture-leak");
+  });
+
+  it("keeps the text after a value that only holds an apostrophe", () => {
+    expect(redactText("API_TOKEN=it's what we don't show")).toBe("API_TOKEN=[REDACTED] what we don't show");
+    expect(redactText(`run("API_TOKEN=", "next")`)).toBe(`run("API_TOKEN=", "next")`);
+  });
+
+  it.each([
+    ["an option and its value", "x --password ", `'${long}' y`],
+    ["an option and a continued value", "x --password \\\n  ", `'${long}' y`],
+    ["a list's option and its value", `["--password", `, `"${long}"]`],
+    ["a plural's apostrophe and an assignment", "users' then API_TOKEN='", `${long}' y`],
+    ["a plural's apostrophe and an option", "users' --password '", `${long}' y`],
+    ["a second pair of quotes", `sh -c "x API_TOKEN="`, `${long}" y"`],
+  ])("is not cut between %s", (_name, lead, rest) => {
+    for (const input of atEveryCut(lead, rest)) expect(redactLargeText(input)).not.toContain("fixture-leak");
+  });
+});
