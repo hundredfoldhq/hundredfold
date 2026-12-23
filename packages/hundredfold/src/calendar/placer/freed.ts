@@ -66,7 +66,6 @@ export interface Slide {
  * piece shorter than the Todo's smallest block, which the next repair would only gather up again. The rules are a placement's own.
  */
 export function slideForward(calendar: Calendar, { job, block, rest, used, freed, until }: Slide): { placed: Placement[]; work: Workload } | null {
-  if (!freed.some((span) => span.start < block.start)) return null
   const avoid = merge([...job.avoid, ...without(ALWAYS, reachable(calendar, job, block, rest, freed))])
   const length = block.end - block.start
   const smallest = Math.min(job.minChunk, job.dailyCap ?? Infinity)

@@ -597,6 +597,23 @@ function joinSlid(state: State, slid: ReadonlySet<Job>, candidates: ReadonlySet<
   }
 }
 
+/** Slides one block into the freed time before it, if any suits it, and answers the workload as it is then. */
+function slideOne(state: State, job: Job, block: PlanBlock, freed: readonly Span[]): Workload | null {
+  const { calendar, options } = state
+  if (!freed.some((span) => span.start < block.start)) return null
+  const others = state.kept.filter((other) => other !== block)
+  const used = dayUse(calendar, others.filter((other) => other.todoId === job.todo.id))
+  const slid = slideForward(calendar, { job, block, rest: workOf(calendar, others), used, freed, until: options.until(job) })
+  if (!slid) return null
+  state.kept = others
+  // One placed in this pass has no row to move: it is only placed somewhere better.
+  if (block.id !== null) release(state, block, SLID)
+  for (const placed of slid.placed) {
+    state.kept.push({ start: placed.start, end: placed.end, reason: reasonFor(state, job, placed), id: null, todoId: job.todo.id, source: "placer", pinned: false, doneMin: 0 })
+  }
+  return slid.work
+}
+
 /**
  * Fills the time that has opened since the calendar was last placed with the work after it, the next first, whatever the freeze
  * window says (it is there for work not to be moved unasked, and time that opens now is only of use now). What one block leaves
@@ -611,20 +628,9 @@ function fillFreed(state: State, jobs: ReadonlyMap<string, Job>, settled: Worklo
   const candidates = sliders(state, jobs)
   const moved = new Set<Job>()
   for (const { block, job } of candidates) {
-    const here = freed.get(job.todo.scheduleId ?? calendar.snapshot.defaultScheduleId) ?? []
-    if (!here.some((span) => span.start < block.start)) continue
-    const others = state.kept.filter((other) => other !== block)
-    const rest = workOf(calendar, others)
-    const used = dayUse(calendar, others.filter((other) => other.todoId === job.todo.id))
-    const slid = slideForward(calendar, { job, block, rest, used, freed: here, until: options.until(job) })
-    if (!slid) continue
-    state.kept = others
-    // One placed in this pass has no row to move: it is only placed somewhere better.
-    if (block.id !== null) release(state, block, SLID)
-    for (const placed of slid.placed) {
-      state.kept.push({ start: placed.start, end: placed.end, reason: reasonFor(state, job, placed), id: null, todoId: job.todo.id, source: "placer", pinned: false, doneMin: 0 })
-    }
-    work = slid.work
+    const after = slideOne(state, job, block, freed.get(job.todo.scheduleId ?? calendar.snapshot.defaultScheduleId) ?? [])
+    if (!after) continue
+    work = after
     freed = freedAfter(calendar, freed, block, work)
     moved.add(job)
   }

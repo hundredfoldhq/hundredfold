@@ -5,7 +5,7 @@ import { isTodoId } from "../work-items/id.js";
 import { getWorkItem, type WorkItem } from "../work-items/store.js";
 import type { CalendarCaller } from "./caller.js";
 import { lastChangeOf } from "./change-log.js";
-import { commitChangeSet } from "./changes.js";
+import { commitChangeSet, type ChangeSet } from "./changes.js";
 import { onlyFields, readInteger, readReason, readText, readTime, type Body } from "./input.js";
 import { deleteBlock, insertBlock, readBlock, updateBlock, type WorkBlock } from "./placement-store.js";
 import { blockReason, isPrivateTodo, runNotice } from "./privacy/calendar-replies.js";
@@ -139,15 +139,21 @@ function newSpan(write: Write, block: WorkBlock): { start: string; end: string; 
   return { start, end, moved: true };
 }
 
+/** The minutes done the block will hold. One cut short when it was marked done holds more than its length, and keeps them. */
+function doneAfter(write: Write, block: WorkBlock, length: number): number {
+  const { doneMin } = write.body;
+  const done = doneMin === undefined ? block.doneMin : readInteger(doneMin, "doneMin", 0, Math.max(length, block.doneMin));
+  if (done > length && length < minutesBetween(block.start, block.end)) throw invalid("the block would be shorter than what is marked done on it");
+  return done;
+}
+
 function patchedBlock(write: Write, block: WorkBlock): WorkBlock {
   onlyFields(write.body, ["start", "end", "pinned", "doneMin", "reason"]);
-  const { pinned, doneMin } = write.body;
+  const { pinned } = write.body;
   if (pinned !== undefined && typeof pinned !== "boolean") throw invalid("pinned must be a boolean");
   const { start, end, moved } = newSpan(write, block);
   if (moved || pinned === false) refuseFixedMove(block);
-  const length = minutesBetween(start, end);
-  const done = doneMin === undefined ? block.doneMin : readInteger(doneMin, "doneMin", 0, Math.max(length, block.doneMin));
-  if (done > length && length < minutesBetween(block.start, block.end)) throw invalid("the block would be shorter than what is marked done on it");
+  const done = doneAfter(write, block, minutesBetween(start, end));
   // Moving a block pins it, unless the same request says otherwise.
   return { ...block, start, end, doneMin: done, pinned: pinned ?? (moved || block.pinned), reason: moved ? "Moved by hand" : block.reason };
 }
@@ -172,6 +178,12 @@ function doneEarly(before: WorkBlock, next: WorkBlock, now: number): DoneEarly {
 
 const DONE_AHEAD = "Done before it began";
 
+function storePatched(db: DatabaseType, set: ChangeSet, block: WorkBlock, next: WorkBlock, early: DoneEarly): WorkBlock {
+  if (early !== "gone") return updateBlock(db, set, block, early?.cut ?? next);
+  deleteBlock(db, set, block, DONE_AHEAD);
+  return next;
+}
+
 async function patchBlock(r: CalendarRequest): Promise<void> {
   const write = await writeOf(r);
   const block = write && namedBlock(write);
@@ -181,11 +193,9 @@ async function patchBlock(r: CalendarRequest): Promise<void> {
   if (write.body.doneMin !== undefined) requireTodoWrite(r, { id: block.todoId }, "fields");
   const author = authorOf(write.caller, block.owner, readReason(write.body.reason));
   const delta = next.doneMin - block.doneMin;
-  const early = write.body.doneMin === undefined ? undefined : doneEarly(block, next, Date.now());
+  const early = doneEarly(block, next, Date.now());
   const { stored, changeId } = commitChangeSet(write.db, block.owner, author, (set) => {
-    let row = next;
-    if (early === "gone") deleteBlock(write.db, set, block, DONE_AHEAD);
-    else row = updateBlock(write.db, set, block, early?.cut ?? next);
+    const row = storePatched(write.db, set, block, next, early);
     addProgress(write.db, set, block.todoId, delta, write.caller.actor);
     return { stored: row, changeId: lastChangeOf(write.db, block.id) };
   });
