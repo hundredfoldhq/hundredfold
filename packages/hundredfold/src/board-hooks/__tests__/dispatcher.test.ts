@@ -115,6 +115,18 @@ describe("spawn", () => {
     expect(allRuns()).toEqual([]);
   });
 
+  it("fires once for a Todo closed with its open sub-tasks when it matches the top level, and once for each without that", async () => {
+    const closing = (name: string, level?: string) => reviewHook({ name, match: { to: "done", ...(level ? { level } : {}) } });
+    config = { hooks: [closing("each"), closing("once", "top")] };
+    const parent = labelled();
+    for (const title of ["a", "b", "c"]) store.createWorkItem({ title, parentId: parent });
+    toReview(parent);
+    transitions.transition(parent, "done", "operator", { human: true, cascade: true });
+    await vi.waitFor(() => expect(allRuns().filter((run) => run.status === "ok")).toHaveLength(5));
+    expect(allRuns().filter((run) => run.hook === "once").map((run) => run.todoId)).toEqual([parent]);
+    expect(allRuns().filter((run) => run.hook === "each")).toHaveLength(4);
+  });
+
   it("reads hooks from the live config on every event", async () => {
     const id = labelled();
     toReview(id);

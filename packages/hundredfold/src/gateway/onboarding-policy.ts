@@ -1,9 +1,13 @@
 import fs from "node:fs";
 import path from "node:path";
 import { LEGACY_PORTAL_NAME } from "../shared/brand.js";
+import { initDb } from "../shared/db.js";
 import { logger } from "../shared/logger.js";
+import { CONFIG_PATH } from "../shared/paths.js";
 import type { HundredfoldConfig } from "../shared/types.js";
-import { installStarterTeam, UnknownStarterTeamError } from "../teams/starter-teams.js";
+import { parseConfig } from "../shared/config.js";
+import { installStarterTeam, TeamNeedsEngineError, UnknownStarterTeamError, type StarterTeamHome } from "../teams/starter-teams.js";
+import { boardKnowsDepartment } from "../work-items/departments.js";
 import { syncSkillSymlinks } from "./watcher.js";
 
 /**
@@ -79,23 +83,46 @@ export function personalizeOperatingManual(
   }
 }
 
-/**
- * Adds the starter team the wizard sent, if it sent one. Null when there is nothing to report; otherwise the answer to give
- * instead of saving, so that a team that could not be added leaves the wizard open. `config` is the one about to be saved: the
- * agents take the engine that was just chosen.
- */
-export function addChosenTeam(team: unknown, home: string, config: HundredfoldConfig): { status: number; body: { error: string; code: string } } | null {
-  if (team === undefined || team === null) return null;
+/** Link the team's skills for the first chat, which opens too soon for the file watcher. The team is in place by now, and the links are made again at every start, so a failure is only logged. */
+function linkSkillsNow(): void {
   try {
-    const { added, skipped } = installStarterTeam(team as string, { home, config });
-    // The first chat opens straight after this, too soon for the file watcher.
     syncSkillSymlinks();
-    logger.info(`Onboarding: starter team ${String(team)} added (${added.length} written, ${skipped.length} already there)`);
-    return null;
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    if (error instanceof UnknownStarterTeamError) return { status: 400, body: { error: message, code: "UNKNOWN_TEAM" } };
-    logger.error(`Onboarding: could not add the starter team ${String(team)}: ${message}`);
-    return { status: 500, body: { error: `The team could not be added: ${message}`, code: "TEAM_NOT_ADDED" } };
+    logger.warn(`Onboarding: could not link the skills yet: ${error instanceof Error ? error.message : String(error)}`);
   }
+}
+
+/** What the starter teams need to know about this home, for offering them and for adding one. */
+export function starterTeamHome(home: string, config: HundredfoldConfig): StarterTeamHome {
+  return { home, config, hasTodos: (department) => boardKnowsDepartment(initDb(), department) };
+}
+
+type TeamAnswer<T> = { config: T } | { failure: { status: number; body: { error: string; code: string } } };
+
+/**
+ * Adds the starter team the wizard sent, if it sent one, and returns the config to save. `config` is the one about to be saved:
+ * the agents take the engine that was just chosen. It was read before the team put its board hooks in config.yaml, so the hooks
+ * come from the file, or saving it would take the new ones out again. A team that could not be added is a failure to answer
+ * instead of saving, which leaves the wizard open.
+ */
+export function addChosenTeam<T extends object>(team: unknown, home: string, config: T): TeamAnswer<T> {
+  if (team === undefined || team === null) return { config };
+  try {
+    const { added, skipped } = installStarterTeam(team as string, starterTeamHome(home, config as unknown as HundredfoldConfig));
+    linkSkillsNow();
+    logger.info(`Onboarding: starter team ${String(team)} added (${added.length} written, ${skipped.length} already there)`);
+    return { config: { ...config, hooks: parseConfig(fs.readFileSync(CONFIG_PATH, "utf-8")).hooks } };
+  } catch (error) {
+    return { failure: teamFailure(team, error) };
+  }
+}
+
+function teamFailure(team: unknown, error: unknown): { status: number; body: { error: string; code: string } } {
+  const message = error instanceof Error ? error.message : String(error);
+  if (error instanceof UnknownStarterTeamError) return { status: 400, body: { error: message, code: "UNKNOWN_TEAM" } };
+  if (error instanceof TeamNeedsEngineError) {
+    return { status: 409, body: { error: `The team could not be added: ${message}, or go back and choose Just the assistant.`, code: "TEAM_NOT_ADDED" } };
+  }
+  logger.error(`Onboarding: could not add the starter team ${String(team)}: ${message}`);
+  return { status: 500, body: { error: `The team could not be added: ${message}`, code: "TEAM_NOT_ADDED" } };
 }

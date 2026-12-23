@@ -1,5 +1,5 @@
 import { useId } from "react"
-import { Check } from "@/components/ui/icon"
+import { Check, Workflow } from "@/components/ui/icon"
 import type { StarterTeam } from "@/lib/api"
 import { emojiForName } from "@/lib/emoji-pool"
 
@@ -26,16 +26,27 @@ function Members({ team }: { team: StarterTeam }) {
   )
 }
 
-function TeamCard({ name, summary, active, onChoose, children }: { name: string; summary: string; active: boolean; onChoose: () => void; children?: React.ReactNode }) {
+/** What starts without being asked and what that uses: to be read before the team is chosen, so it stands above the members, where a phone shows it. */
+function HookNote({ id, text }: { id?: string; text: string }) {
+  return (
+    <p id={id} className="mt-[var(--space-2)] flex gap-[var(--space-1)] text-[length:var(--text-footnote)] text-[var(--text-primary)]">
+      <Workflow aria-hidden size={14} className="mt-0.5 shrink-0" />
+      <span>{text}</span>
+    </p>
+  )
+}
+
+function TeamCard({ name, summary, hookNote, active, onChoose, children }: { name: string; summary: string; hookNote?: string | null; active: boolean; onChoose: () => void; children?: React.ReactNode }) {
   const id = useId()
   return (
     <label
       className={`relative flex cursor-pointer gap-[var(--space-3)] rounded-[var(--radius-md)] border px-[var(--space-4)] py-[var(--space-3)] transition-colors duration-150 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--accent)] ${active ? "border-[var(--accent)] bg-[var(--accent-fill)]" : "border-[var(--separator)] bg-surface-secondary hover:bg-surface-tertiary"}`}
     >
-      <input type="radio" name="onboarding-team" className="sr-only" checked={active} onChange={onChoose} aria-labelledby={`${id}-name`} aria-describedby={`${id}-summary`} />
+      <input type="radio" name="onboarding-team" className="sr-only" checked={active} onChange={onChoose} aria-labelledby={`${id}-name`} aria-describedby={hookNote ? `${id}-summary ${id}-hook` : `${id}-summary`} />
       <div className="min-w-0 flex-1">
         <div id={`${id}-name`} className={`text-[length:var(--text-subheadline)] font-[var(--weight-semibold)] ${active ? "text-[var(--accent-soft-foreground)]" : "text-[var(--text-primary)]"}`}>{name}</div>
         <p id={`${id}-summary`} className="mt-0.5 text-[length:var(--text-footnote)] text-[var(--text-secondary)]">{summary}</p>
+        {hookNote ? <HookNote id={`${id}-hook`} text={hookNote} /> : null}
         {children}
       </div>
       <span aria-hidden className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full ${active ? "bg-[var(--accent)]" : "border border-[var(--text-tertiary)]"}`}>
@@ -58,6 +69,7 @@ export function OnboardingTeamStep({ teams, chosen, onChoose }: OnboardingTeamSt
             <section key={team.id} aria-label={team.name} className="rounded-[var(--radius-md)] bg-surface-secondary px-[var(--space-4)] py-[var(--space-3)]">
               <h3 className="text-[length:var(--text-subheadline)] font-[var(--weight-semibold)] text-[var(--text-primary)]">{team.name}</h3>
               <p className="mt-0.5 text-[length:var(--text-footnote)] text-[var(--text-secondary)]">{team.summary}</p>
+              {team.hookNote ? <HookNote text={team.hookNote} /> : null}
               <Members team={team} />
             </section>
           ))}
@@ -67,12 +79,12 @@ export function OnboardingTeamStep({ teams, chosen, onChoose }: OnboardingTeamSt
   }
   return (
     <div className="animate-fade-in">
-      <h2 id="onboarding-team-heading" className={HEADING}>Choose a team to start with</h2>
-      <p className={LEAD}>These are examples to build on. You can change or remove any agent later.</p>
+      <h2 id="onboarding-team-heading" className={HEADING}>Who do you want to start with?</h2>
+      <p className={LEAD}>You can add, change or remove agents later.</p>
       <div role="radiogroup" aria-labelledby="onboarding-team-heading" className="flex flex-col gap-[var(--space-2)]">
         <TeamCard name="Just the assistant" summary="One general agent. Add others when you need them." active={chosen === undefined} onChoose={() => onChoose(undefined)} />
         {teams.map((team) => (
-          <TeamCard key={team.id} name={team.name} summary={team.summary} active={chosen === team.id} onChoose={() => onChoose(team.id)}>
+          <TeamCard key={team.id} name={team.name} summary={team.summary} hookNote={team.hookNote} active={chosen === team.id} onChoose={() => onChoose(team.id)}>
             <Members team={team} />
           </TeamCard>
         ))}

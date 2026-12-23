@@ -47,6 +47,7 @@ hooks:
       assignee: senior-developer  # current assignee; "operator" matches the operator
       actor: [operator, employee] # operator | system | employee | <employee slug>
       reviewAddressee: operator   # operator | employee: who the Todo's review is addressed to
+      level: top                  # top | sub: a Todo of its own, or a sub-task
     allowReentry: false           # default false; see "Loop guard"
     action:                       # at least one of spawn / command / notify
       spawn:
@@ -86,6 +87,9 @@ An edit that changes the assignee and the scheduling together fires both `todo.a
 The calendar's own events are in "Calendar events".
 
 `session_linked` rows without `detail.via` (older rows, other link paths) fire nothing, and so do `delegation_landed` rows (a brief that landed in a session already linked to the Todo, where no link changed).
+
+Closing a Todo together with its open sub-tasks writes one status change for each of them, so a hook on `to: done` fires once
+per Todo closed. `level: top` keeps it to the one that was closed.
 
 ### Templates
 

@@ -1,7 +1,7 @@
 # Software team
 
-What the software team needs to know from one chat to the next. Read it before you start. When you learn something the next person
-would otherwise have to find out again, add it here in a line or two. Correct a line that has become wrong instead of adding a second one.
+The team's shared memory: what one chat leaves for the next. Read it before you start. Add what somebody would otherwise have to find out
+again, in a line or two. When a line is wrong, correct it instead of adding a second one that disagrees.
 
 ## Where the code is
 

@@ -306,6 +306,8 @@ A new instance has three:
 - **Assistant**, a general-purpose agent, at `org/general/assistant.yaml`.
 - **Todo Dispatcher**, a built-in agent in the `system` department that hands out Todos. Its engine, model and effort can be tuned; its persona cannot.
 
+If the software team was chosen during setup, it also has seven agents in `org/engineering/`: a principal, a senior and a junior developer, a QA for each, and a release engineer. Their files are ordinary ones, to be changed or removed like any others. They work by the `software-team` skill and keep their notes in `knowledge/software-team.md`. The team also brings two board hooks, under `hooks` in `config.yaml`. `software-team-first-look` starts the release engineer when a Todo in that department is in review for the operator, and `software-team-clean-up` when a top-level Todo there is closed. The release engineer has `closeTodos: true`, to close Todos that the operator has labelled `auto-merge`. Agents never add or remove that label. `hundredfold setup --team software-team` adds the team later without replacing anything that is there.
+
 ### New Todos and the active sprint
 
 A new top-level Todo that names no sprint joins the active sprint, since new work is usually wanted right away and moving it out afterwards is one step. It applies to every way a Todo is made: the web New Todo form (which pre-selects the active sprint in its Sprint chip, where it can be changed or cleared), `create_work_item`, `POST /api/work-items`, and the Todos the gateway makes itself (a cron run, a delegation, an app, a Todo a member files). The Todo's activity shows it was placed by default.

@@ -1,18 +1,23 @@
 {
   "id": "software-team",
   "name": "Software team",
-  "summary": "Builds and maintains software. Small jobs go to a lighter model, hard ones to a stronger one, and every change is reviewed before you see it.",
+  "summary": "For building and maintaining software. Each developer has a QA, who is told to check the work before it comes to you.",
+  "hookNote": {
+    "on": "Two board hooks start the Release Engineer: when work is ready for you, to take a first look, and when a Todo is closed, to clean up. Each start uses your AI account. Turn them off under Hooks.",
+    "off": "Two board hooks can start the Release Engineer: when work is ready for you, and when a Todo is closed. They are added switched off, because you already have an Engineering department or a Release Engineer. Once you turn them on under Hooks, each start uses your AI account."
+  },
   "agents": [
     { "name": "principal-developer", "does": "Plans large or risky work and hands out the parts" },
     { "name": "senior-developer", "does": "Takes most features and fixes" },
-    { "name": "junior-developer", "does": "Takes small jobs with exact instructions" },
-    { "name": "code-reviewer", "does": "Reviews the senior and junior developers' work" },
-    { "name": "principal-reviewer", "does": "Reviews the riskiest changes" },
-    { "name": "release-engineer", "does": "Prepares releases and checks what went out" }
+    { "name": "junior-developer", "does": "Takes very simple chores, such as lint and typos" },
+    { "name": "principal-qa", "does": "Reviews the principal's work and the riskiest changes" },
+    { "name": "senior-qa", "does": "Reviews the senior developer's work" },
+    { "name": "junior-qa", "does": "Reviews the junior developer's work" },
+    { "name": "release-engineer", "does": "Takes a first look at finished work, cleans up after it, and prepares releases" }
   ],
   "tryFirst": [
     "Tell the Principal Developer where your code is and ask for a short tour of it.",
-    "Give the Senior Developer a small bug you have been putting off, and ask for a review before it comes back to you.",
+    "Give the Senior Developer a small bug you have been putting off.",
     "Ask the Release Engineer to write release notes for what changed since your last release."
   ]
 }

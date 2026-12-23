@@ -21,7 +21,7 @@ const reloadOrg = vi.fn();
 function baseConfig(): HundredfoldConfig {
   return {
     gateway: {},
-    engines: { default: "codex", claude: {} },
+    engines: { default: "codex", claude: {}, codex: { bin: process.execPath }, opencode: { bin: process.execPath }, grok: { bin: "/nowhere/grok" } },
     connectors: {},
     logging: { file: false, stdout: false, level: "info" },
     portal: { companyName: "Example Company", operatorName: "Operator", onboarded: false },
@@ -120,21 +120,30 @@ afterAll(() => {
 describe("starter teams on /api/onboarding", () => {
   const installed = async () => ((await call("GET", "/api/onboarding")).body.starterTeams as { id: string; installed: boolean }[]).filter((team) => team.installed).map((team) => team.id);
 
-  it("offers every team with its agents, none installed in a new home", async () => {
+  it("offers the team with its agents and what it starts by itself, not installed in a new home", async () => {
     const { starterTeams } = (await call("GET", "/api/onboarding")).body;
-    expect(starterTeams.map((team: { id: string }) => team.id)).toEqual(["software-team", "product-studio", "research-desk"]);
+    expect(starterTeams.map((team: { id: string }) => team.id)).toEqual(["software-team"]);
     expect(starterTeams[0].agents[0]).toMatchObject({ displayName: "Principal Developer", does: expect.any(String) });
+    expect(starterTeams[0].hookNote).toMatch(/uses your AI account/);
     expect(await installed()).toEqual([]);
   });
 
   it("adds the chosen team on the engine chosen with it, then marks onboarding done", async () => {
-    const response = await call("POST", "/api/onboarding", { operatorName: "Operator", engine: "opencode", team: "research-desk" });
+    const response = await call("POST", "/api/onboarding", { operatorName: "Operator", engine: "opencode", team: "software-team" });
     expect(response.status).toBe(200);
     expect(readPortal().onboarded).toBe(true);
-    expect(await installed()).toEqual(["research-desk"]);
-    expect(fs.readFileSync(path.join(hundredfoldHome, "org", "research", "fact-checker.yaml"), "utf-8")).toMatch(/^engine: opencode$/m);
-    expect(fs.existsSync(path.join(hundredfoldHome, ".claude", "skills", "research-desk-report", "SKILL.md"))).toBe(true);
+    expect(await installed()).toEqual(["software-team"]);
+    expect(fs.readFileSync(path.join(hundredfoldHome, "org", "engineering", "senior-qa.yaml"), "utf-8")).toMatch(/^engine: opencode$/m);
+    expect(fs.existsSync(path.join(hundredfoldHome, ".claude", "skills", "software-team", "SKILL.md"))).toBe(true);
     expect(reloadOrg).toHaveBeenCalled();
+    expect(currentConfig).toMatchObject({ engines: { default: "opencode" }, hooks: [{ name: "software-team-first-look" }, { name: "software-team-clean-up" }] });
+  });
+
+  it("keeps the hooks that were there beside the team's", async () => {
+    const own = { name: "mine", event: "todo.created", action: { command: { run: "true" } } };
+    fs.writeFileSync(path.join(hundredfoldHome, "config.yaml"), yaml.dump({ ...baseConfig(), hooks: [own] }));
+    expect((await call("POST", "/api/onboarding", { team: "software-team" })).status).toBe(200);
+    expect(currentConfig.hooks).toMatchObject([own, { name: "software-team-first-look" }, { name: "software-team-clean-up" }]);
   });
 
   it("adds none when none is chosen", async () => {
@@ -148,6 +157,25 @@ describe("starter teams on /api/onboarding", () => {
     expect(response.status).toBe(400);
     expect(response.body.code).toBe("UNKNOWN_TEAM");
     expect(readPortal().onboarded).toBe(false);
+  });
+
+  it("adds no team while its engine is missing, and says what to do; without a team the setup can be finished", async () => {
+    const refused = await call("POST", "/api/onboarding", { engine: "grok", team: "software-team" });
+    expect(refused.status).toBe(409);
+    expect(refused.body).toEqual({ code: "TEAM_NOT_ADDED", error: expect.stringMatching(/grok is not installed.*choose Just the assistant/) });
+    expect(readPortal().onboarded).toBe(false);
+    expect(fs.existsSync(path.join(hundredfoldHome, "org"))).toBe(false);
+
+    expect((await call("POST", "/api/onboarding", { engine: "grok" })).status).toBe(200);
+    expect(readPortal().onboarded).toBe(true);
+  });
+
+  it("does not report the team as missing when only its skill links fail", async () => {
+    fs.mkdirSync(path.join(hundredfoldHome, ".claude"), { recursive: true });
+    fs.writeFileSync(path.join(hundredfoldHome, ".claude", "skills"), "in the way");
+    expect((await call("POST", "/api/onboarding", { team: "software-team" })).status).toBe(200);
+    expect(readPortal().onboarded).toBe(true);
+    expect(await installed()).toEqual(["software-team"]);
   });
 
   it("leaves onboarding open and nothing behind when the team cannot be added", async () => {

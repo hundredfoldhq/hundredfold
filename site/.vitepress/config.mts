@@ -187,7 +187,7 @@ export default defineConfig({
         items: [
           { text: 'What Hundredfold is', link: '/introduction' },
           { text: 'Install and first run', link: '/install' },
-          { text: 'Starter teams', link: '/starter-teams' },
+          { text: 'The software team', link: '/software-team' },
           { text: 'Run it in Docker', link: '/docker' },
           { text: 'Upgrade', link: '/upgrading' },
         ],

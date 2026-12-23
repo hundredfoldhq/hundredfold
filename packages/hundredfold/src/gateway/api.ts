@@ -379,7 +379,7 @@ import { claudeAccountKey } from "../shared/engine-account.js";
 import { handleTtsApi } from "./tts-api.js";
 import { handleVoiceApi } from "./voice-api.js";
 import { retiredSpeakingChoice } from "../shared/voice-config.js";
-import { onboardingNeeded, addChosenTeam, applyEngineChoice, personalizeOperatingManual } from "./onboarding-policy.js";
+import { onboardingNeeded, addChosenTeam, applyEngineChoice, personalizeOperatingManual, starterTeamHome } from "./onboarding-policy.js";
 import { starterTeamsIn } from "../teams/starter-teams.js";
 import {
   CONTAINER_RESTART_UNSUPPORTED_MESSAGE,
@@ -5493,7 +5493,7 @@ export async function handleApiRequest(
         operatorName: config.portal?.operatorName ?? null,
         operatorEmoji: config.portal?.operatorEmoji ?? null,
         language: config.portal?.language ?? null,
-        starterTeams: starterTeamsIn(HUNDREDFOLD_HOME),
+        starterTeams: starterTeamsIn(starterTeamHome(HUNDREDFOLD_HOME, config)),
       });
     }
 
@@ -5544,13 +5544,13 @@ export async function handleApiRequest(
         },
       };
 
-      const teamFailure = addChosenTeam(team, HUNDREDFOLD_HOME, updated as HundredfoldConfig);
-      if (teamFailure) return json(res, teamFailure.body, teamFailure.status);
+      const withTeam = addChosenTeam(team, HUNDREDFOLD_HOME, updated);
+      if ("failure" in withTeam) return json(res, withTeam.failure.body, withTeam.failure.status);
 
       // Write updated config, then refresh the in-memory copy synchronously so
       // GET /api/onboarding reflects onboarded:true immediately (not after the
       // debounced file-watcher fires ~1s later).
-      const revision = configRevisionOf(saveConfigAtomic(updated, { lineWidth: -1 }));
+      const revision = configRevisionOf(saveConfigAtomic(withTeam.config, { lineWidth: -1 }));
       context.reloadConfig?.();
       if (team) context.reloadOrg?.();
       logger.info(`Onboarding: company configured=${companyName !== undefined}, portal name="${portalName}", operator="${operatorName}", language="${language}"`);
