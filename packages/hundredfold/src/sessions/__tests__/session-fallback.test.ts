@@ -107,6 +107,11 @@ describe("resolveSessionFallbackTarget: engine chains", () => {
     expect(resolveSessionFallbackTarget(config, registry, makeSession({ model: "opus" }))?.label).toBe("gpt-config");
   });
 
+  it("a chat with no model of its own maps nothing, as the move itself does", () => {
+    const config = cfg({ claude: { fallbackModelMap: { opus: "gpt-mapped" } } });
+    expect(resolveSessionFallbackTarget(config, registry, makeSession({ model: null }))?.label).toBe("gpt-config");
+  });
+
   it("with no model anywhere the label is the engine's name", () => {
     const bare = { ...registry, codex: { ...registry.codex, defaultModel: undefined } } as unknown as ModelRegistry;
     expect(resolveSessionFallbackTarget(cfg({ codex: { model: undefined } }), bare, makeSession())).toEqual({ engine: "codex", label: "codex" });

@@ -3460,14 +3460,15 @@ export function acceptSessionDelivery(
       `).run(queueItemId, targetSessionId, sessionKey, delivery.payload.message, position, now, filesDispatchPayload(delivery.payload.attachments));
     }
     database.prepare(`
-      INSERT INTO messages (id, session_id, role, content, timestamp, meta)
-      VALUES (?, ?, 'notification', ?, ?, ?)
+      INSERT INTO messages (id, session_id, role, content, timestamp, meta, media)
+      VALUES (?, ?, 'notification', ?, ?, ?, ?)
     `).run(
       messageId,
       targetSessionId,
       delivery.payload.displayMessage,
       Date.now(),
       delivery.payload.meta ? JSON.stringify(delivery.payload.meta) : null,
+      delivery.payload.media?.length ? JSON.stringify(delivery.payload.media) : null,
     );
     if (delivery.payload.block) applyBlockEnvelope(targetSessionId, delivery.payload.block);
     const updated = database.prepare(`

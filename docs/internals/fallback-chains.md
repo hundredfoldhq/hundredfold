@@ -59,8 +59,9 @@ An entry is a mapping `{engine, profile?, model?}`:
   account with `remoteHost` on that host (see Remote sessions below).
 - `model`: a model id the engine serves (opencode's `provider/model`). Absent
   means: on the same engine as the session, the session's own model; on
-  another engine, the `fallbackModelMap` translation of the session's model if
-  there is one, otherwise that engine's default.
+  another engine, what the session's own engine's `fallbackModelMap` makes of
+  that model, otherwise that engine's default (see the map rule under
+  [Config](#config)).
 
 The same engine may appear several times with another profile or model, so
 `claude/A/opus -> claude/B/sonnet` and `opencode-go/x -> openrouter/x` are both
@@ -253,20 +254,23 @@ A chain is resolved to its **effective** chain by expanding each string entry
 in place into the order the old walker visited it, skipping targets already in
 the list. A chain written only in strings therefore runs exactly as before.
 `fallbackModelMap` keeps working as the model rule for links without a model.
-A Claude session's move to another Claude account reads the map of the session's
-own account, by the session's own model, so the maps of the accounts and engines
-in between don't count. Any other move to another engine, Claude included, reads
-`engines.<from>.fallbackModelMap`, where `<from>` is the engine being left, by
-the model the session row holds there. For a session on Claude that is
-`engines.claude`'s, whichever account it is on. A later move reads the map of the
-engine it then leaves, so engine maps apply one after another. With no model on
-the row (the engine's default), or no entry the new engine serves, the new
-engine's default runs. A new session that starts on another engine because its
-own is at its limit reads no map and runs that engine's default (an
-[account boost](#account-boost) does read it). A session from another engine that
-moves between Claude accounts reads no map and keeps the model it has there. A
-map holds one target per model. An entry naming another engine's model does
-nothing on a move to another Claude account, which runs the session's own model.
+One rule covers the first move, a later one, a new session that starts on a
+stand-in, and the model the notices name: it starts from the session's own
+model, never from a stand-in's.
+
+- **On another engine**, the model is looked up in the map of the session's own
+  engine (`engines.<engine>.fallbackModelMap`; for a Claude session
+  `engines.claude.fallbackModelMap`, whichever account it runs on). The target
+  runs what the entry names when it lists that model, else its own default. The
+  map of an engine passed through on the way is not read.
+- **On another Claude account**, a Claude session's model is looked up in its own
+  account's map. An entry naming another engine's model applies to that engine
+  only: the other account then runs the session's own model.
+- A session with no model of its own maps nothing.
+
+A session from another engine that reaches a Claude account takes the model its
+own engine's map gives, else that account's default; moving on to a further
+account it keeps the model it is running there.
 The Settings editor shows the effective chain; saving an edited legacy chain
 writes it as explicit links.
 

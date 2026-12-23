@@ -55,6 +55,9 @@ const Face = forwardRef<HTMLButtonElement, FaceProps>(function Face({ item, room
 
 const SCROLL_SETTLE_MS = 200
 
+/** Only a phone's list row is swiped done. A card on the grid never is: a swipe across the calendar steps the day. */
+const swipes = ({ sheet, room }: Pick<ItemCardProps, "sheet" | "room">): boolean => sheet && !room
+
 /** Opens a block the rail asked the calendar to show, once, and brings it into view. */
 function useFocused(blockId: string, focusable: boolean | undefined, open: () => void) {
   const ref = useRef<HTMLButtonElement>(null)
@@ -91,7 +94,7 @@ function BlockCardBody({ item, block, parentId, data, owner, sheet, focusable, r
   const ref = useFocused(block.id, focusable, show)
   const repeat = useRepeatLook(owner, block)
   const text = cardText(item, data, { parentId, repeat, conflict: conflictsIn(data).has(block.id) })
-  const swipe = useCardSwipe(block.todoId, sheet ? blockToMark(block) : null, text.title)
+  const swipe = useCardSwipe(block.todoId, swipes({ sheet, room }) ? blockToMark(block) : null, text.title)
   const card = (
     <Face
       {...swipe.props}
@@ -167,7 +170,7 @@ function BusyCard({ item, busy, owner, data, sheet, room, now, trailing, classNa
 function ExternalCard({ item, external, owner, data, sheet, room, now, trailing, className }: ItemCardProps & { external: ExternalWire }) {
   const [open, setOpen] = useState(false)
   const text = cardText(item, data)
-  const swipe = useCardSwipe(external.todoId, sheet ? eventToMark(external) : null, text.title)
+  const swipe = useCardSwipe(external.todoId, swipes({ sheet, room }) ? eventToMark(external) : null, text.title)
   const card = <Face {...swipe.props} item={item} text={text} room={room} now={now} trailing={trailing} picked={open} className={className} />
   return (
     <>

@@ -104,14 +104,14 @@ function rerouteRecord(args: RerouteArgs, found: { own: ResolvedFallbackLink; li
 }
 
 /**
- * The model the session starts with on the link: the one its entry wrote, else on the same engine the one the session
- * was to run (on another account through the limited account's map, as a swap mid-chat does). A model inherited from
- * another engine means nothing there, so the link runs that engine's default.
+ * The model the session starts with on the link: the one its entry wrote, else what a move mid-chat would run. The
+ * resolved link already says that for every case but one: on the same engine the model the session was to run, on
+ * another engine what its own engine's `fallbackModelMap` makes of it (absent: that engine's default). Another Claude
+ * account takes the limited account's map.
  */
 function startModel(args: RerouteArgs, own: ResolvedFallbackLink, link: ResolvedFallbackLink): string | undefined {
   if (linkModelWritten(link)) return link.model;
-  if (link.engine !== args.engine) return undefined;
-  if (!swapsAccount(own, link)) return link.model;
+  if (link.engine !== args.engine || !swapsAccount(own, link)) return link.model;
   // A new session is refused a model its engine does not list, so a map naming one is passed over.
   const mapped = accountSwapPin(args.registry, fallbackModelMapOf(args.config, originalAccountOf(args, own)), link.model);
   const listed = args.registry[link.engine]?.models ?? [];

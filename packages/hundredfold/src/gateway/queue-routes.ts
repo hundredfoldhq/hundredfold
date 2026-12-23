@@ -155,15 +155,16 @@ function refusePaused(res: ServerResponse, context: ApiContext, sessionKey: stri
 /**
  * Force-send everything parked: cut the running turn and send the parked
  * messages as one turn, folded in their existing order into the first that
- * recorded its payload, as a message sent now does with them. A row with no
- * payload cannot be folded and still runs on its own, in its place.
+ * can be folded, as a message sent now does with them. A row with no recorded
+ * payload, and a session's first message (`ownTurn`), still run on their own,
+ * in their places.
  */
 function sendAllNow({ res, context, session, params }: QueueRouteArgs): void {
   const sessionKey = queueKey(session);
   if (refusePaused(res, context, sessionKey)) return;
   const parked = getQueueItems(sessionKey).filter((row) => row.status === "pending");
   const count = parked.length;
-  const into = parked.find((row) => row.dispatch !== null && !isCompactCommand(row.prompt));
+  const into = parked.find((row) => row.dispatch !== null && !row.dispatch.ownTurn && !isCompactCommand(row.prompt));
   if (into) mergePendingQueueItems(sessionKey, into.id);
   if (count > 0) interruptRunningTurn(context, session);
   context.emit("queue:updated", { sessionId: params.id, sessionKey });

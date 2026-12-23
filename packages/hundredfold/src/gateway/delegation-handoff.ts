@@ -18,7 +18,7 @@ import { reconcileWorkItem } from "../work-items/reconcile.js";
 import { openWorkItemRun } from "../work-items/runs.js";
 import { appendWorkItemEvent, getWorkItem, linkSession, type WorkItem } from "../work-items/store.js";
 import { persistAndEmitActivityBlock, type ChatActivityContext } from "./chat-activity.js";
-import { rehomeAttachmentsToSession } from "./files.js";
+import { fileIdsToMedia, rehomeAttachmentsToSession } from "./files.js";
 import { surfaceManagerVisibility } from "./manager-visibility.js";
 import type { RouteTodoClaim } from "./todo-claim.js";
 import { REPLACED_SESSION_META_KEY } from "./delegation-fresh-session.js";
@@ -226,6 +226,7 @@ function deliverLandedBrief(input: LandInLiveSessionInput, briefKey: string): vo
       message: delegatedBrief(input),
       displayMessage: `📋 ${workItem.id} · delegated to you\n${input.title}`,
       attachments: resolveAttachmentPaths(input.attachments),
+      media: fileIdsToMedia(input.attachments),
     },
   });
   if (isTodoDetachedRefusal(delivery)) {

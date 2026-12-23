@@ -164,8 +164,8 @@ export function validateNewSessionSelection(
         + `until ${reroute.until.toISOString()}`,
       );
       engine = choice.engine;
-      // `choice.model` is the model to run there: the chain's, or this one when the link stays on the
-      // engine; none on another engine, which runs its own default. The effort level is left to the turn.
+      // `choice.model` is the model to run there: the one the chain names, this one when the link stays on the
+      // engine, or what the map makes of it on another; none: that engine's default. The effort level is left to the turn.
       defaultModel = choice.model;
       defaultEffortLevel = undefined;
     }

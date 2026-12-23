@@ -93,6 +93,23 @@ describe("files delegated into a live session", () => {
     expect(runs[0].attachments).toEqual([path.join(uploadDir(session.id), "figures.csv")]);
   });
 
+  it("shows them on the brief's chat row, stored and live", async () => {
+    const runs: EngineRunOpts[] = [];
+    const events: Array<{ event: string; data: unknown }> = [];
+    const session = createParent("landed-files-chip");
+    managedFile("chip-file", "figures.csv");
+    const context = makeContext(recordingEngine(runs), new queueModule.SessionQueue(), events);
+
+    await withRouteBackedFetch(context, {}, async () => {
+      land(session.id, ["chip-file"]);
+      await eventually(() => expect(runs).toHaveLength(1));
+    });
+
+    const media = [expect.objectContaining({ type: "file", url: "/api/files/chip-file", name: "figures.csv" })];
+    expect(registry.getMessages(session.id).find((message) => message.role === "notification")?.media).toEqual(media);
+    expect(events.find((event) => event.event === "session:notification")?.data).toMatchObject({ media });
+  });
+
   it("leaves a brief without files with no attachments", async () => {
     const runs: EngineRunOpts[] = [];
     const session = createParent("landed-no-files");

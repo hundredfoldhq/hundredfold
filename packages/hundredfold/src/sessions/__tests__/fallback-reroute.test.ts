@@ -70,6 +70,20 @@ describe("rerouteAtCreation", () => {
     expect(rerouteAtCreation(args({ health: { claude: spent() } }))!.model).toBeUndefined();
   });
 
+  it("starts on another engine with the model the chat's own engine's map gives, when that engine lists it", () => {
+    const listed = (...ids: string[]) => ({ available: true, models: ids.map((id) => ({ id })) });
+    const registry = { claude: listed("opus"), codex: listed("gpt", "gpt-mapped") };
+    const start = (to: string, model: string | null = "opus") => rerouteAtCreation(args({
+      config: config({ fallback: ["codex"], fallbackModelMap: { opus: to } }), model, health: { claude: spent() }, registry,
+    }))!;
+
+    expect(start("gpt-mapped")).toMatchObject({ engine: "codex", model: "gpt-mapped", reroute: { model: "opus", target: { engine: "codex", model: "gpt-mapped" } } });
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+    expect(start("not-served").model).toBeUndefined();
+    warn.mockRestore();
+    expect(start("gpt-mapped", null).model).toBeUndefined();
+  });
+
   it("keeps the agent's model on a link on the same engine that names none, through the limited account's map", () => {
     const onWork = (claude: Record<string, unknown>) => rerouteAtCreation(args({
       config: config({ fallback: ["claude:work"], ...claude }), model: "fable", health: { claude: spent() },
