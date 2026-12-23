@@ -52,7 +52,7 @@ export function TodoActivityBurst({ blocks }: { blocks: ChatBlock[] }) {
             <span className="shrink-0 text-[var(--text-secondary)]">Todo · {rootId}</span>
           </span>
           <span className="mt-0.5 block text-[length:var(--text-caption1)] font-[var(--weight-medium)] text-[var(--text-secondary)]">
-            <span>{children.length} sub-task{children.length === 1 ? '' : 's'}</span>
+            <span>{children.length} sub-Todo{children.length === 1 ? '' : 's'}</span>
             <span> · {rootStatus}</span>
           </span>
         </span>
@@ -75,12 +75,12 @@ export function TodoActivityBurst({ blocks }: { blocks: ChatBlock[] }) {
               key={block.id}
               type="button"
               onClick={() => navigate(todoPath(todoId))}
-              aria-label={`Open ${block.title || todoId} sub-task, ${humanize(status)}`}
+              aria-label={`Open ${block.title || todoId} sub-Todo, ${humanize(status)}`}
               className="flex min-h-10 w-full min-w-0 items-center gap-[var(--space-2)] rounded-[var(--radius-md)] border-none bg-transparent px-[var(--space-2)] text-left transition-[background-color,scale] duration-150 ease-[var(--ease-smooth)] hover:bg-[var(--fill-secondary)] active:scale-[0.99] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--accent)]"
             >
               <span className="grid size-4 shrink-0 place-items-center">{statusMark(status)}</span>
               <span className="min-w-0 flex-1 truncate text-[length:var(--text-footnote)] font-[var(--weight-medium)] text-[var(--text-primary)]">
-                {block.title || 'Untitled sub-task'}
+                {block.title || 'Untitled sub-Todo'}
               </span>
               <span className="shrink-0 text-[length:var(--text-caption2)] [font-variant-numeric:tabular-nums] text-[var(--text-tertiary)]">
                 {todoId}

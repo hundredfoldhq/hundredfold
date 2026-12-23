@@ -94,7 +94,7 @@ describe("Todo tabs keep the scroll offset", () => {
 
   it("holds it for a tap, and through every tab in turn and back to the tall one", async () => {
     const { scroller } = setup(1500)
-    for (const name of ["Activity", "Files", "Sessions", "Sub-tasks", "Comments"]) {
+    for (const name of ["Activity", "Files", "Sessions", "Sub-Todos", "Comments"]) {
       fireEvent.pointerDown(screen.getByRole("tab", { name }), { pointerType: "touch" })
       await userEvent.click(screen.getByRole("tab", { name }))
       expect(scroller.scrollTop).toBe(1500)

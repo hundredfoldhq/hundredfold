@@ -57,8 +57,8 @@ so. A Todo has a fixed time or a preferred time, never both.
 - **Place something:** drag a Todo from **Unscheduled** onto a day, or press **Place** beside it.
 - **Add at a time:** click or drag on empty time, then choose what to make there. A Todo made this way gets a block at that time.
 - **Mark work done:** select the block and press **Mark done**. Its whole length counts as progress.
-- **Mark work done on a phone:** swipe the block left or right, and let go once the space behind it turns green. The notice that
-  follows has **Undo**. It works in Day, in Agenda and in Month's list for a day, and on events you turned into a Todo.
+- **Mark work done on a phone:** in Agenda, or in Month's list for a day, swipe its row left or right, and let go once the space behind it
+  turns green. The notice that follows has **Undo**. It works on events you turned into a Todo too. In Day, a swipe changes the day.
 
 A block you place or move is **pinned**: nothing moves it until you press **Unpin**. To pin a block where it is, press **Pin here**.
 

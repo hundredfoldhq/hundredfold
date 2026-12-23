@@ -5,6 +5,9 @@ An upgrade replaces the program and keeps your home folder, with your chats, Tod
 If your release still used the product's old name, read [From a release with the old name](#from-a-release-with-the-old-name)
 first.
 
+> **Plugins no longer load, and the first start deletes the data they stored.** Take a [backup](backups.md) first. See
+> [Plugins](#plugins).
+
 ## Upgrade to a new version
 
 1. [Take a backup](backups.md):

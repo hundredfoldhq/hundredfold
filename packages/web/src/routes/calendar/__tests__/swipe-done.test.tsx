@@ -17,7 +17,7 @@ import { PhoneCalendar } from "../phone/phone-calendar"
 import { doneAfter, marksDone } from "../phone/use-swipe-complete"
 import { calendarFixture, SETTINGS } from "./fixtures"
 
-/** A card swiped sideways on a phone is marked done, and can be taken back. Today is Friday 6 March 2026, 11:00 UTC. */
+/** A list's row swiped sideways on a phone is marked done, and can be taken back; the day's grid is never swiped done. Today is Friday 6 March 2026, 11:00 UTC. */
 
 const calls = vi.hoisted(() => ({ getCalendar: vi.fn(), patchBlock: vi.fn() }))
 
@@ -69,6 +69,11 @@ async function openView(name: "Agenda" | "Month") {
   await user.click(screen.getByRole("menuitemradio", { name }))
 }
 
+async function showAgenda(patch: Partial<CalendarWire>) {
+  show(patch)
+  await openView("Agenda")
+}
+
 const selectedDay = () => within(screen.getByRole("group", { name: "Day" })).getByRole("button", { pressed: true }).getAttribute("aria-label")!
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)))
 
@@ -106,15 +111,12 @@ describe("how far is far enough", () => {
   })
 })
 
-describe("on a phone's day", () => {
-  it.each([["right", 320], ["left", -120]])("marks the block done with a swipe %s, leaves the day alone, and offers Undo", async (_way, to) => {
-    show({ blocks: [work("a", "13:00", "14:00", { doneMin: 15 })] })
+describe("on a phone's Agenda", () => {
+  it.each([["right", 320], ["left", -120]])("marks the block done with a swipe %s and offers Undo", async (_way, to) => {
+    await showAgenda({ blocks: [work("a", "13:00", "14:00", { doneMin: 15 })] })
     const button = await card("Todo a")
     swipe(button, [100, 300], [Math.max(1, 100 + to / 2), 301], [100 + (to > 0 ? to - 100 : to), 302])
     await waitFor(() => expect(calls.patchBlock).toHaveBeenCalledWith("a", { doneMin: 60 }))
-    // Longer than a day takes to leave: a swipe that had also reached the day would have stepped it by now.
-    await act(() => new Promise((resolve) => setTimeout(resolve, 400)))
-    expect(selectedDay()).toMatch(/^Friday 6 Mar/)
     expect(await screen.findByText("Marked done: Todo a")).toBeTruthy()
 
     fireEvent.click(screen.getByRole("button", { name: "Undo" }))
@@ -124,14 +126,12 @@ describe("on a phone's day", () => {
   })
 
   it("shows what letting go will do as the card moves, and when it will", async () => {
-    show({ blocks: [work("a", "13:00", "14:00")] })
+    await showAgenda({ blocks: [work("a", "13:00", "14:00")] })
     const button = await card("Todo a")
     fireEvent.touchStart(button, { touches: [point(200, 300)] })
     expect(screen.queryByTestId("swipe-reveal")).toBeNull()
     fireEvent.touchMove(button, { touches: [point(240, 300)] })
     expect(button.style.transform).toBe("translateX(40px)")
-    // The day under it does not follow the same finger.
-    expect((screen.getByTestId("phone-day").firstElementChild as HTMLElement).getAttribute("style") ?? "").toBe("")
     expect(screen.getByTestId("swipe-reveal").textContent).toBe("Mark done")
     expect(screen.getByTestId("swipe-reveal").hasAttribute("data-armed")).toBe(false)
     fireEvent.touchMove(button, { touches: [point(320, 300)] })
@@ -144,15 +144,14 @@ describe("on a phone's day", () => {
     ["a scroll", [[210, 420]]],
     ["a scroll that drifts across afterwards", [[204, 340], [340, 345]]],
   ])("marks nothing for a swipe that is %s", async (_what, via) => {
-    show({ blocks: [work("a", "13:00", "14:00")] })
+    await showAgenda({ blocks: [work("a", "13:00", "14:00")] })
     swipe(await card("Todo a"), [200, 300], ...via)
     await settle()
     expect(calls.patchBlock).not.toHaveBeenCalled()
-    expect(selectedDay()).toMatch(/^Friday 6 Mar/)
   })
 
   it("marks nothing when the touch is cancelled or a second finger lands", async () => {
-    show({ blocks: [work("a", "13:00", "14:00")] })
+    await showAgenda({ blocks: [work("a", "13:00", "14:00")] })
     const button = await card("Todo a")
     fireEvent.touchStart(button, { touches: [point(100, 300)] })
     fireEvent.touchMove(button, { touches: [point(300, 300)] })
@@ -167,7 +166,7 @@ describe("on a phone's day", () => {
   })
 
   it.each([["before the first has moved", false], ["after it has gone far enough", true]])("marks nothing when a second finger lands off the card %s", async (_when, moved) => {
-    show({ blocks: [work("a", "13:00", "14:00")] })
+    await showAgenda({ blocks: [work("a", "13:00", "14:00")] })
     const button = await card("Todo a")
     fireEvent.touchStart(button, { touches: [point(100, 300)] })
     if (moved) fireEvent.touchMove(button, { touches: [point(300, 300)] })
@@ -182,14 +181,14 @@ describe("on a phone's day", () => {
   })
 
   it("leaves a touch from the screen's edge to the back gesture", async () => {
-    show({ blocks: [work("a", "13:00", "14:00")] })
+    await showAgenda({ blocks: [work("a", "13:00", "14:00")] })
     swipe(await card("Todo a"), [10, 300], [250, 300])
     await settle()
     expect(calls.patchBlock).not.toHaveBeenCalled()
   })
 
   it("does not open the card a drag ends on, and still opens it for a tap", async () => {
-    show({ blocks: [work("a", "13:00", "14:00")] })
+    await showAgenda({ blocks: [work("a", "13:00", "14:00")] })
     const button = await card("Todo a")
     swipe(button, [200, 300], [250, 300])
     fireEvent.click(button, { detail: 1 })
@@ -201,18 +200,19 @@ describe("on a phone's day", () => {
     expect(await screen.findByRole("button", { name: "Mark done" })).toBeTruthy()
   })
 
-  it("offers no swipe on what has no Mark done, and a swipe there steps the day", async () => {
-    show({ blocks: [work("done", "09:00", "10:00", { doneMin: 60 }), work("hidden", "13:00", "14:00", { todoId: undefined, title: undefined })], external: [meeting] })
+  it("offers no swipe on what has no Mark done", async () => {
+    await showAgenda({ blocks: [work("done", "09:00", "10:00", { doneMin: 60 }), work("hidden", "13:00", "14:00", { todoId: undefined, title: undefined })], external: [meeting] })
+    fireEvent.click(await screen.findByRole("button", { name: /Earlier today/ }))
     for (const title of ["Todo done", "Meeting m", "Busy"]) expect((await card(title)).hasAttribute("data-swipe-complete"), title).toBe(false)
     swipe(await card("Meeting m"), [300, 300], [100, 300])
-    await waitFor(() => expect(selectedDay()).toMatch(/^Saturday 7 Mar/))
+    await settle()
     expect(calls.patchBlock).not.toHaveBeenCalled()
   })
 
   it("marks an event that was made a Todo done, through the block that holds its time", async () => {
     const linked: ExternalWire = { ...meeting, todoId: "TSK-m", blockId: "wb_m", doneMin: 10 }
     calls.patchBlock.mockResolvedValue({})
-    show({ external: [linked] })
+    await showAgenda({ external: [linked] })
     swipe(await card("Meeting m"), [300, 300], [100, 300])
     await waitFor(() => expect(calls.patchBlock).toHaveBeenCalledWith("wb_m", { doneMin: 60 }))
     fireEvent.click(await screen.findByRole("button", { name: "Undo" }))
@@ -220,12 +220,12 @@ describe("on a phone's day", () => {
   })
 
   it("gives no swipe to a linked event that is done", async () => {
-    show({ external: [{ ...meeting, todoId: "TSK-m", blockId: "wb_m", doneMin: 60 }] })
+    await showAgenda({ external: [{ ...meeting, todoId: "TSK-m", blockId: "wb_m", doneMin: 60 }] })
     expect((await card("Meeting m")).hasAttribute("data-swipe-complete")).toBe(false)
   })
 
   it("says why when the write is refused, and offers no Undo", async () => {
-    show({ blocks: [work("a", "13:00", "14:00")] })
+    await showAgenda({ blocks: [work("a", "13:00", "14:00")] })
     calls.patchBlock.mockRejectedValue(new ApiError(403, "Not yours to change"))
     swipe(await card("Todo a"), [100, 300], [300, 300])
     expect(await screen.findByText("Couldn't mark done: Todo a")).toBeTruthy()
@@ -233,8 +233,25 @@ describe("on a phone's day", () => {
   })
 })
 
-describe("in a phone's lists", () => {
-  it("marks an Agenda row done, and keeps Undo after the row has folded away", async () => {
+describe("on a phone's day, a grid and not a list", () => {
+  const linked: ExternalWire = { ...meeting, todoId: "TSK-m", blockId: "wb_m", doneMin: 10 }
+
+  it.each<[string, string, Partial<CalendarWire>]>([
+    ["a block", "Todo a", { blocks: [work("a", "13:00", "14:00")] }],
+    ["an event that was made a Todo", "Meeting m", { external: [linked] }],
+  ])("gives %s no swipe, so a swipe across it steps the day and marks nothing", async (_what, title, patch) => {
+    show(patch)
+    const button = await card(title)
+    expect(button.hasAttribute("data-swipe-complete")).toBe(false)
+    swipe(button, [300, 300], [100, 300])
+    await waitFor(() => expect(selectedDay()).toMatch(/^Saturday 7 Mar/))
+    expect(calls.patchBlock).not.toHaveBeenCalled()
+    expect(screen.queryByTestId("swipe-reveal")).toBeNull()
+  })
+})
+
+describe("in a phone's other lists", () => {
+  it("keeps Undo after an Agenda row has folded away", async () => {
     show({ blocks: [work("early", "09:00", "10:00"), work("next", "13:00", "14:00")] })
     await openView("Agenda")
     // Ended and not done: swiped, it joins "Earlier today" as done, and its row is gone.

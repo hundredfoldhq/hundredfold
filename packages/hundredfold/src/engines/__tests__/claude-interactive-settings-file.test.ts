@@ -71,7 +71,7 @@ import { InteractiveClaudeEngine } from "../claude-interactive.js";
 import { PtyLifecycleManager } from "../pty-lifecycle.js";
 import { cleanupSessionSettings, sessionSettingsPath } from "../../shared/claude-settings.js";
 import { CLAUDE_SETTINGS_DIR } from "../../shared/paths.js";
-import { cleanupMcpConfigFile, writeMcpConfigFile } from "../../mcp/resolver.js";
+import { cleanupMcpConfigFile } from "../../mcp/resolver.js";
 
 const flush = () => new Promise((r) => setTimeout(r, 15));
 const SID = "test-settings-file-regression";
@@ -146,7 +146,6 @@ describe("InteractiveClaudeEngine — settings file survives model-switch cold r
       cwd: "/tmp",
       model: "opus",
       resolvedMcp,
-      mcpConfigPath: writeMcpConfigFile(resolvedMcp, SID),
     } as any);
     await flush();
     hookCb!({ hook_event_name: "SessionStart", session_id: "c1" });
@@ -160,7 +159,6 @@ describe("InteractiveClaudeEngine — settings file survives model-switch cold r
       cwd: "/tmp",
       model: "sonnet",
       resolvedMcp,
-      mcpConfigPath: writeMcpConfigFile(resolvedMcp, SID),
     } as any);
     await flush();
     expect(ptys.length).toBe(2);
@@ -169,6 +167,15 @@ describe("InteractiveClaudeEngine — settings file survives model-switch cold r
     hookCb!({ hook_event_name: "SessionStart", session_id: "c2" });
     hookCb!({ hook_event_name: "Stop", last_assistant_message: "done2" });
     await flush();
+  });
+
+  it("a redelivery respawn writes the MCP config it is spawned with", async () => {
+    const resolvedMcp = { mcpServers: { hundredfold: { command: "node", args: ["server.js"] } } };
+    const resolver = { isSettled: false, promptSubmittedAt: undefined, sessionId: undefined, newProcess() {}, interrupt() {} };
+
+    await (engine as any).redeliverByRespawn(SID, { resolver }, { sessionId: SID, prompt: "a", cwd: "/tmp", resolvedMcp }, Date.now(), () => {});
+
+    expect(mcpConfigExistedAtSpawn).toEqual([true]);
   });
 
   it("injects raw unchanged warm prompts and decorates only explicit dirty warm prompts", async () => {

@@ -60,7 +60,7 @@ function randomTodo(random: Random, id: string): PlacerTodo {
 function randomBlock(random: Random, id: string, todoId: string): PlacerBlock {
   const [start, end] = span(random, 9, 180)
   const pinned = random.chance(0.15)
-  const source = !pinned ? "placer" : random.pick(["person", "google"] as const)
+  const source = !pinned ? random.pick(["placer", "run"] as const) : random.pick(["person", "google"] as const)
   // Google and marked work are not held to the 5-minute grid.
   const offGrid = source === "google" ? toInstant(toMin(end) + random.int(1, 4)) : end
   return { id, todoId, start, end: offGrid, source, pinned, doneMin: random.chance(0.05) ? random.int(1, 30) : 0 }
@@ -181,15 +181,13 @@ function violations(input: PlacerSnapshot, now: string, mode: PlaceMode): string
   for (const block of input.blocks.filter((other) => !movable(other, now) && other.source !== "fixed")) {
     const closedFuture = jobs.get(block.todoId)!.todo.closed && block.start >= now
     const after = plan.blocks.find((other) => other.id === block.id)
-    // A placed block that ended unworked gives way, and only to its Todo's work placed again from now on (FR-031): the work shows
-    // as an add, or as the move of another block let go in the same pass, and the block itself as a remove or a move.
-    const lapsed = block.source === "placer" && !block.pinned && block.doneMin === 0 && block.end <= now
+    // A block the placer or a run placed that ended unworked gives way, and only to its Todo's work planned from now on (FR-031): placed
+    // again in this pass, or held already by a block that has not ended.
+    const lapsed = (block.source === "placer" || block.source === "run") && !block.pinned && block.doneMin === 0 && block.end <= now
     const move = result.moves.find((other) => other.blockId === block.id)
-    const placedAgain =
-      result.adds.some((add) => add.todoId === block.todoId && add.start >= now) ||
-      result.moves.some((other) => other.todoId === block.todoId && other.start >= now)
+    const planned = plan.blocks.some((other) => other.todoId === block.todoId && other.end > now)
     const reasons = [move?.reason, result.removes.find((other) => other.blockId === block.id)?.reason]
-    const gave = lapsed && placedAgain && reasons.some((reason) => reason?.startsWith("Ended without being worked") ?? false)
+    const gave = lapsed && planned && reasons.some((reason) => reason?.startsWith("Ended without being worked") ?? false)
     if (!closedFuture && !gave && JSON.stringify(after) !== JSON.stringify(block)) found.push(`held ${block.id} changed`)
   }
   found.push(...untouchable(input, plan, jobs, now), ...fixedTimes(input, plan, now))

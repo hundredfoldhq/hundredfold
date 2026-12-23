@@ -20,6 +20,7 @@ import { useTodoPrefixes } from "@/hooks/use-todo-prefixes"
 import { Notices } from "@/components/ui/notices"
 import { CascadeCloseHost } from "@/routes/todos/cascade-close-host"
 import { PrivateBoardMoveHost } from "@/routes/todos/private-board-move-host"
+import { AgentEmojiProvider } from "@/components/ui/agent-emoji"
 import { PageHostBridge } from "@/apps/sdk/page-host-bridge"
 import { AppsBridge } from "@/apps/apps-bridge"
 import { AppPaletteCommands } from "@/apps/palette-commands"
@@ -64,23 +65,25 @@ export function TodoMentionPrefixes({ children }: { children: ReactNode }) {
 function OperatorProviders({ children }: { children: ReactNode }) {
   return (
     <SettingsProvider>
-      <GatewayProvider>
-        {/* First, so that the calendar's reads are ahead of every other. */}
-        <FirstReadsBridge />
-        <TodoMentionPrefixes>{children}</TodoMentionPrefixes>
-        <DocumentTitle />
-        <BrandFavicon />
-        <QueryInvalidationBridge />
-        <PhoneNoticesBridge />
-        {/* Before the host bridge, so the sink is registered by the
-            time a frame can route into it. */}
-        <Notices />
-        <CascadeCloseHost />
-        <PrivateBoardMoveHost />
-        <PageHostBridge />
-        <AppsBridge />
-        <AppPaletteCommands />
-      </GatewayProvider>
+      <AgentEmojiProvider>
+        <GatewayProvider>
+          {/* First, so that the calendar's reads are ahead of every other. */}
+          <FirstReadsBridge />
+          <TodoMentionPrefixes>{children}</TodoMentionPrefixes>
+          <DocumentTitle />
+          <BrandFavicon />
+          <QueryInvalidationBridge />
+          <PhoneNoticesBridge />
+          {/* Before the host bridge, so the sink is registered by the
+              time a frame can route into it. */}
+          <Notices />
+          <CascadeCloseHost />
+          <PrivateBoardMoveHost />
+          <PageHostBridge />
+          <AppsBridge />
+          <AppPaletteCommands />
+        </GatewayProvider>
+      </AgentEmojiProvider>
     </SettingsProvider>
   )
 }

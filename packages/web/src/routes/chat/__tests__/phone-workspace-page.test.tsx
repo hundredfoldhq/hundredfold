@@ -62,7 +62,7 @@ describe('the phone holds every kind of tab in one strip', () => {
     gateway.listeners.clear()
     // The open-chats list the page restores from would pull the route to its first chat: this suite starts with none.
     chatTabsMock.tabs = []
-    apiMocks.getFeatures.mockImplementation(async () => ({ notesEnabled: true, staleChat: { enabled: false, tokenThreshold: 300000, staleAfterMinutes: 60 } }))
+    apiMocks.getFeatures.mockImplementation(async () => ({ notesEnabled: true }))
     setViewport(390, 844)
   })
 

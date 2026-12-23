@@ -82,9 +82,12 @@
 //   FAKE_V2_EVENT_STALL=<n>   every event stream after the first n opens but stays silent
 //                             (no `server.connected`)
 //   FAKE_V2_MCP_FAIL=1        no MCP server ever connects: each is listed `failed`
+//   FAKE_V2_LATE_CONFIG       a file of configuration sources (a JSON list) GET /api/config adds once it exists
+//   FAKE_V2_LATE_SKILLS       the same for GET /api/skill
 //   FAKE_V2_AGENT             an agent GET /api/agent lists, as JSON ({name, permissions}); none by default
 // GET /test/log returns the requests the server saw ({at, method, path, body}),
 // GET /test/info how it was started (argv, the OPENCODE_CONFIG file's contents).
+import "./fake-opencode-lifetime.mjs";
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
@@ -92,6 +95,8 @@ import path from "node:path";
 const argv = process.argv.slice(2);
 const verb = argv[0];
 const VERSION = process.env.FAKE_V2_VERSION ?? "2.0.29";
+/** What a test adds to a list while the server runs: the file's JSON list, nothing while there is no file. */
+const lateList = (file) => (file && fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : []);
 const [infoFailCount, infoFailStatus] = (process.env.FAKE_V2_API_INFO_FAIL ?? "0").split(":");
 const apiInfoFail = { count: Number(infoFailCount), status: Number(infoFailStatus ?? 503) };
 let apiInfoFailed = 0;
@@ -720,7 +725,7 @@ function serve() {
       const dirs = Array.isArray(config?.skills) ? config.skills : [];
       const found = dirs.flatMap((dir) => { try { return fs.readdirSync(dir).map((name) => ({ id: name, name, path: path.join(dir, name, "SKILL.md") })); } catch { return []; } });
       const builtin = ["opencode", "report"].map((id) => ({ id, name: id, path: `/builtin/${id}.md` }));
-      return data(res, [...builtin, ...found, ...(process.env.FAKE_V2_EXTRA_SKILL ? [JSON.parse(process.env.FAKE_V2_EXTRA_SKILL)] : [])]);
+      return data(res, [...builtin, ...found, ...(process.env.FAKE_V2_EXTRA_SKILL ? [JSON.parse(process.env.FAKE_V2_EXTRA_SKILL)] : []), ...lateList(process.env.FAKE_V2_LATE_SKILLS)]);
     }
     if (url.pathname === "/api/config" && req.method === "GET") {
       const home = process.env.XDG_CONFIG_HOME ?? "";
@@ -730,6 +735,7 @@ function serve() {
         ...(process.env.OPENCODE_CONFIG ? [{ type: "document", path: process.env.OPENCODE_CONFIG, info: config }] : []),
         ...inline,
         ...JSON.parse(process.env.FAKE_V2_EXTRA_CONFIG ?? "[]"),
+        ...lateList(process.env.FAKE_V2_LATE_CONFIG),
       ]);
     }
     if (url.pathname === "/api/plugin" && req.method === "GET") {

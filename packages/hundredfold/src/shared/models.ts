@@ -7,6 +7,7 @@ import type {
   EngineModelsConfig,
 } from "./types.js";
 import { logger } from "./logger.js";
+import { isPricedClaudeModelId, warnUnpricedAliasTargets } from "./model-pricing.js";
 import { logClaudeCatalogShortfall, readClaudeCredentialStatus } from "./claude-auth.js";
 import { learnedClaudeContextWindows } from "./claude-context-windows.js";
 import { resolveBin, isInstalled } from "./resolve-bin.js";
@@ -294,6 +295,8 @@ async function readClaudeModels(bin: string, current: () => boolean): Promise<vo
     discoveredClaudeEffortLevels = effortLevels;
     const discovered = await discoverClaudeModels({ bin, effortLevels: effortLevels.length > 0 ? effortLevels : undefined });
     if (!current()) return;
+    // Judged on every list the CLI gives, one not kept below included: it is what the aliases run now.
+    warnUnpricedAliasTargets(discovered.aliasTargets ?? {});
     keepOrReplaceClaudeCatalog(discovered);
   } catch (err) {
     if (!current()) return;
@@ -316,6 +319,16 @@ function keepOrReplaceClaudeCatalog(discovered: ClaudeModelDiscovery): void {
   discoveredClaudeModels = discovered;
   logger.info(`Claude model discovery: ${discovered.models.length} model(s)`);
   if (discovered.authenticated !== true) logClaudeCatalogShortfall(readClaudeCredentialStatus(), false, "reported no signed-in account");
+}
+
+/** The concrete model the Claude CLI said a family alias runs when it listed its models; undefined when it has not said. */
+export function claudeAliasTarget(alias: string): string | undefined {
+  return discoveredClaudeModels?.aliasTargets?.[alias];
+}
+
+/** Whether the engine serves this model: one its catalogue lists, or a Claude id in the price table as written, which the CLI runs whether or not it offers it in its picker. */
+export function engineServesModel(engine: string, entry: { models: readonly { id: string }[] }, modelId: string): boolean {
+  return entry.models.some((model) => model.id === modelId) || (engine === "claude" && isPricedClaudeModelId(modelId));
 }
 
 export function setDiscoveredClaudeModelsForTest(models: ClaudeModelDiscovery | null): void {

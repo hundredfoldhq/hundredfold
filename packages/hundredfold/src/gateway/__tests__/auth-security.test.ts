@@ -73,12 +73,13 @@ describe("gateway auth", () => {
     expect(authRequiredForRequest("GET", "/api/workflow-events")).toBe(true);
   });
 
-  it("requires auth for remote/network exposure but not default loopback unless explicitly enabled", () => {
+  it("requires auth on every host unless it is turned off in writing", () => {
     expect(isLoopbackHost("localhost:7777")).toBe(true);
     expect(isLoopbackHost("127.0.0.1:7777")).toBe(true);
     expect(isLoopbackHost("[::1]:7777")).toBe(true);
     expect(isLoopbackHost("100.95.1.62:7777")).toBe(false);
-    expect(shouldRequireGatewayAuth({ gateway: { host: "127.0.0.1" } } as any)).toBe(false);
+    expect(shouldRequireGatewayAuth({ gateway: { host: "127.0.0.1" } } as any)).toBe(true);
+    expect(shouldRequireGatewayAuth({ gateway: { host: "127.0.0.1", authRequired: false } } as any)).toBe(false);
     expect(shouldRequireGatewayAuth({ gateway: { host: "0.0.0.0" } } as any)).toBe(true);
     expect(shouldRequireGatewayAuth({ gateway: { host: "192.168.1.10" } } as any)).toBe(true);
     expect(shouldRequireGatewayAuth({ gateway: { host: "127.0.0.1", authRequired: true } } as any)).toBe(true);

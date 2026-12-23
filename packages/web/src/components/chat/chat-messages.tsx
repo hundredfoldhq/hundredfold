@@ -651,7 +651,7 @@ const MessageRow = React.memo(function MessageRow({ msg, index: i, showTimestamp
       {/* Notification message — centered system-style banner */}
       {hop && <FallbackHopCard hop={hop} />}
       {isNotification && !hop && (
-        <div className="flex justify-center px-[var(--space-4)] mb-[var(--space-1)]">
+        <div className="flex flex-col items-center px-[var(--space-4)] mb-[var(--space-1)]">
           <div className="notification-msg-bubble flex items-start gap-[var(--space-2)] py-[var(--space-3)] px-[var(--space-4)] rounded-[var(--radius-md)] bg-[var(--fill-secondary)] text-[var(--text-secondary)] text-[length:var(--text-caption1)] leading-[var(--leading-relaxed)] max-w-[85%]">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 mt-0.5 opacity-60">
               <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
@@ -659,6 +659,8 @@ const MessageRow = React.memo(function MessageRow({ msg, index: i, showTimestamp
             </svg>
             <span>{formattedContent}</span>
           </div>
+          {/* Files that arrived with it. Only recorded ones: a banner's text is never read for media. */}
+          {msg.media?.length ? <MessageMedia media={msg.media} isUser={false} /> : null}
         </div>
       )}
 
@@ -773,8 +775,6 @@ interface ChatMessagesProps {
   blockAnnouncement?: string
   /** Messages waiting for the running turn, in the order they will be read: shown below it, not inside it. */
   parkedMessages?: Message[]
-  /** Final in-thread object. It remains inside the transcript scroll owner. */
-  footer?: React.ReactNode
   /** Shown in place of the message list while there is nothing to show yet. */
   emptyState?: React.ReactNode
   /** Where the reader left this transcript. Opens there rather than at the bottom. */
@@ -851,7 +851,6 @@ export function ChatMessages({
   blockArrivals = new Map(),
   blockAnnouncement = '',
   parkedMessages = NO_PARKED_MESSAGES,
-  footer,
   emptyState,
   initialScrollTop,
   initialAnchor,
@@ -903,11 +902,11 @@ export function ChatMessages({
   )
 
   // Windowing. The threshold counts ROWS, not groups: three groups can be 500
-  // rows. The footer branch stays plain — no room for a total-size spacer.
+  // rows.
   const groupKeys = useMemo(() => renderGroups.map(groupKey), [renderGroups])
   const groupKeysRef = useRef(groupKeys)
   groupKeysRef.current = groupKeys
-  const virtualized = !footer && groupedMessages.length >= VIRTUALIZE_THRESHOLD
+  const virtualized = groupedMessages.length >= VIRTUALIZE_THRESHOLD
   const virtualizedRef = useRef(virtualized)
   virtualizedRef.current = virtualized
   // The block's offset goes back in as `scrollMargin`: it is the only way the
@@ -1190,7 +1189,7 @@ export function ChatMessages({
       {/* Not while hydrating: a transcript still on its way is not an empty one. */}
       {messages.length === 0 && !loading && !hydrating && <TranscriptEmptyState>{emptyState}</TranscriptEmptyState>}
       <div ref={setScrollContainerRef} style={{ overflowAnchor: 'auto' }} className="chat-messages-scroll h-full overflow-y-auto overflow-x-hidden bg-[var(--bg)] min-h-0">
-        <div className={`${CHAT_THREAD_COLUMN} pt-[var(--chat-header-band)] ${footer ? 'flex min-h-full flex-col justify-end pb-[var(--composer-overlap,0px)]' : 'pb-[calc(var(--space-6)_+_var(--composer-overlap,0px))]'}`}>
+        <div className={`${CHAT_THREAD_COLUMN} pt-[var(--chat-header-band)] pb-[calc(var(--space-6)_+_var(--composer-overlap,0px))]`}>
           {hasOlderMessages && <OlderPageRow loading={loadingOlderMessages} error={olderMessagesError} />}
           {virtualized ? (
             <div ref={virtualBlockRef} style={{ height: virtualizer.getTotalSize(), position: 'relative' }}>
@@ -1228,12 +1227,6 @@ export function ChatMessages({
           )}
 
           <ParkedMessages messages={parkedMessages} prevRole={streamingText ? 'assistant' : messages.at(-1)?.role ?? null} onRetry={onRetry} />
-
-          {footer && (
-            <div className="mt-[var(--space-5)] px-[var(--space-3)] lg:px-[var(--space-8)]">
-              {footer}
-            </div>
-          )}
 
         </div>
       </div>

@@ -10,6 +10,7 @@ import { PageLayout } from "@/components/page-layout"
 import { LargeTitleHeader } from "@/components/shell/large-title-header"
 import { PageScaffold } from "@/components/shell/page-scaffold"
 import { useTheme } from "@/routes/providers"
+import { CopySkillDialog, RemoveSkillDialog } from "./skill-dialogs"
 
 /* A skill opens as a document, not a modal: large-title header (name +
  * frontmatter description), the rendered SKILL.md as the body, and an Edit
@@ -70,9 +71,11 @@ export default function SkillDetailPage() {
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState("")
   const [saveError, setSaveError] = useState<string | null>(null)
+  const [dialog, setDialog] = useState<"copy" | "remove" | null>(null)
   const editorRef = useRef<HTMLTextAreaElement | null>(null)
 
   const content = skillQuery.data?.content ?? ""
+  const shipped = skillQuery.data?.shipped === true
   const parsed = useMemo(() => parseSkillMd(content), [content])
   const description = parsed.frontmatter.description ?? ""
   const meta = useMemo(() => extraFrontmatter(parsed.frontmatter), [parsed.frontmatter])
@@ -189,11 +192,20 @@ export default function SkillDetailPage() {
                       {save.isPending ? "Saving…" : "Save"}
                     </Button>
                   </div>
-                ) : (
-                  <Button variant="secondary" data-testid="skill-edit" onClick={beginEdit}>
-                    <PencilLine className="size-[15px]" aria-hidden />
-                    Edit
+                ) : shipped ? (
+                  <Button variant="secondary" data-testid="skill-copy" onClick={() => setDialog("copy")}>
+                    Make a copy
                   </Button>
+                ) : (
+                  <div className="flex flex-none items-center gap-2">
+                    <Button variant="ghost" data-testid="skill-remove" onClick={() => setDialog("remove")}>
+                      Remove
+                    </Button>
+                    <Button variant="secondary" data-testid="skill-edit" onClick={beginEdit}>
+                      <PencilLine className="size-[15px]" aria-hidden />
+                      Edit
+                    </Button>
+                  </div>
                 )
               ) : null
             }
@@ -221,6 +233,13 @@ export default function SkillDetailPage() {
             </div>
           ) : (
             <>
+              {shipped && (
+                <p data-testid="skill-shipped" className="mt-4 text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
+                  This skill ships with Hundredfold and is replaced at every start, so it can't be edited or removed.
+                </p>
+              )}
+              {dialog === "copy" && <CopySkillDialog name={name} onClose={() => setDialog(null)} />}
+              {dialog === "remove" && <RemoveSkillDialog name={name} onClose={() => setDialog(null)} />}
 
               {saveError && (
                 <div

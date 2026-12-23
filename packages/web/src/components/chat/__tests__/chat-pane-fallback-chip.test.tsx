@@ -21,7 +21,7 @@ vi.mock('@/lib/api', () => ({ api: apiMocks }))
 const orgResult = vi.hoisted(() => ({ data: { employees: [{ name: 'platform-lead', displayName: 'Platform Lead' }] } }))
 vi.mock('@/hooks/use-employees', () => ({ useOrg: () => orgResult }))
 vi.mock('@/hooks/use-features', () => ({
-  useFeatures: () => ({ data: { notesEnabled: false, staleChat: { enabled: true, tokenThreshold: 300_000, staleAfterMinutes: 60 } }, isPending: false }),
+  useFeatures: () => ({ data: { notesEnabled: false }, isPending: false }),
 }))
 
 let liveSessionState: Record<string, unknown>

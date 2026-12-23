@@ -15,7 +15,7 @@ import type { ClaudeCredentialStatus } from "../claude-auth.js";
  */
 
 const hoisted = vi.hoisted(() => ({
-  discovered: { models: [] as { id: string; label: string; supportsEffort: boolean; effortLevels: string[] }[] } as { models: { id: string; label: string; supportsEffort: boolean; effortLevels: string[] }[]; authenticated?: boolean },
+  discovered: { models: [] as { id: string; label: string; supportsEffort: boolean; effortLevels: string[] }[] } as { models: { id: string; label: string; supportsEffort: boolean; effortLevels: string[] }[]; authenticated?: boolean; aliasTargets?: Record<string, string> },
   status: { state: "access-expired" } as ClaudeCredentialStatus,
   windows: new Map<string, number>(),
 }));
@@ -68,6 +68,14 @@ describe("refreshClaudeModels", () => {
     await refreshClaudeModels(config);
     expect(served()).toContain("claude-sonnet-5");
     expect(logger.warn).not.toHaveBeenCalled();
+  });
+
+  it("names an alias target with no price, though the signed-out list is not kept", async () => {
+    hoisted.discovered = { models: [sonnet5], authenticated: true };
+    await refreshClaudeModels(config);
+    hoisted.discovered = { models: [sonnet5], authenticated: false, aliasTargets: { opus: "claude-opus-99" } };
+    await refreshClaudeModels(config);
+    expect(vi.mocked(logger.warn).mock.calls.map(([message]) => message)).toContainEqual(expect.stringContaining('"opus" to "claude-opus-99"'));
   });
 
   it("asks the CLI at the configured binary, never anything else", async () => {

@@ -175,7 +175,7 @@ describe("Todo detail: one tab row", () => {
     const lists = screen.getAllByRole("tablist")
     expect(lists).toHaveLength(1)
     const names = within(lists[0]).getAllByRole("tab").map((tab) => tab.querySelector("[data-tab-label]")?.textContent)
-    expect(names).toEqual(["Comments", "Activity", "Sub-tasks", "Sessions", "Files"])
+    expect(names).toEqual(["Comments", "Activity", "Sub-Todos", "Sessions", "Files"])
     expect(within(lists[0]).getByRole("tab", { name: /^Comments/ }).getAttribute("aria-selected")).toBe("true")
     expect(await screen.findByText("A comment body")).toBeTruthy()
   })
@@ -188,7 +188,7 @@ describe("Todo detail: one tab row", () => {
     expect(body.textContent).toContain("The description")
     expect(screen.queryByTestId("task-chip-cluster")).toBeNull()
     expect(body.compareDocumentPosition(tabs) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    for (const name of [/^Activity/, /^Sub-tasks/, /^Sessions/, /^Files/, /^Comments/]) {
+    for (const name of [/^Activity/, /^Sub-Todos/, /^Sessions/, /^Files/, /^Comments/]) {
       await openTab(name)
       expect(screen.getByTestId("task-body")).toBe(body)
       expect(body.textContent).toContain("The description")
@@ -230,7 +230,7 @@ describe("Todo detail: one tab row", () => {
   it("puts sub-tasks, sessions and files on their own tabs", async () => {
     renderTask()
     await screen.findByTestId("task-props-rail")
-    await openTab(/^Sub-tasks/)
+    await openTab(/^Sub-Todos/)
     expect(await screen.findByText("A sub-task")).toBeTruthy()
     await openTab(/^Sessions/)
     expect(await screen.findByTestId("session-tree")).toBeTruthy()
@@ -409,6 +409,23 @@ describe("Todo detail: a narrow pane", () => {
     expect(screen.queryByTestId("task-properties-toggle")).toBeNull()
     // With the rail beside the page there is no chip row under the title repeating it.
     expect(screen.queryByTestId("task-chip-cluster")).toBeNull()
+  })
+
+  it("folds by the scroller's width, which a scrollbar does not change, so the fold cannot feed itself", async () => {
+    // An 8px scrollbar: the scroller is over the threshold while the grid inside it is under.
+    globalThis.ResizeObserver = class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        const inlineSize = target.getAttribute("data-testid") === "task-page-scroll" ? 724 : 716
+        const entry = { target, contentRect: { width: inlineSize }, borderBoxSize: [{ inlineSize, blockSize: 900 }] }
+        this.callback([entry as unknown as ResizeObserverEntry], this as unknown as ResizeObserver)
+      }
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver
+    renderTask()
+    expect(await screen.findByTestId("task-props-rail")).toBeTruthy()
+    expect(screen.queryByTestId("task-properties-toggle")).toBeNull()
   })
 
   it("shows the chip row while the fold is shut and the rail instead of it once it is open, never both", async () => {

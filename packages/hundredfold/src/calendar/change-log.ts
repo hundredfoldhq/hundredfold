@@ -22,3 +22,7 @@ export const changeAfter = (db: DatabaseType, change: CalendarChange): CalendarC
 export const laterFor = (db: DatabaseType, { id, entity, entityId }: CalendarChange, reason: string): CalendarChange[] =>
   db.prepare(`${CHANGE_SELECT} WHERE entity = ? AND entity_id = ? AND reason = ? AND rowid > ${ROW_OF}`)
     .all(entity, entityId, reason, id).map(parseChange);
+
+/** A change that says when a block is: it was added, or its start or end changed. */
+export const SETS_TIME = `after IS NOT NULL AND (before IS NULL OR json_extract(before, '$.start') <> json_extract(after, '$.start')
+  OR json_extract(before, '$.end') <> json_extract(after, '$.end'))`;

@@ -80,6 +80,8 @@ export interface PlacerBlock {
   source: BlockSource
   pinned: boolean
   doneMin: number
+  /** Somebody put it back when it was already over: a record they asked for, which is not let go as one that ended unworked. */
+  record?: true
 }
 
 /** A timed value, or a whole day in the owner's zone (FR-010). */

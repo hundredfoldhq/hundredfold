@@ -25,7 +25,8 @@ import { buildStageTar } from "./stage-tar.js";
  * undo the scope, so a scoped session is staged differently:
  *
  *  - its `$HUNDREDFOLD_HOME` holds only what reaches the gateway: `gateway.json`, `tmp/` and the
- *    stage marker (SCOPED_FARM_SCRIPT). FARM_SCRIPT itself is untouched;
+ *    stage marker (SCOPED_FARM_SCRIPT), plus `chat-attachments/`, the copies of what was attached
+ *    to this session's own messages (remote-scoped-attachments.ts). FARM_SCRIPT itself is untouched;
  *  - its cwd is the department's stage directory on the host, a copy of the local one
  *    (the same generator), synced file by file before every scoped spawn
  *    (STAGE_SYNC_SCRIPT, the `sh` form of `department-stage/sync.ts`). No hash is cached,
@@ -188,7 +189,11 @@ export function parseScopedOpencodeDirs(stdout: string): RemoteScopedOpencodeDir
 
 /** The staged config's additions for a scoped opencode session on a host: the host's own stage directory's `CLAUDE.md` and skills, by absolute path. */
 export function scopedRemoteOpencodeConfig(department: string, realStageDir: string): ScopedOpencodeConfig {
-  return scopedOpencodeConfig(realStageDir, departmentRecord(department).definition?.skills ?? []);
+  const { definition } = departmentRecord(department);
+  // From the file set the host's copy was synced from: a remote turn prepares no stage directory here to read them in.
+  const { files } = generateStageFileSet({ home: resolveHundredfoldHome(), slug: department, definition });
+  const stagedSkills = [...files.keys()].filter((file) => path.posix.basename(file) === "SKILL.md").map((file) => path.posix.basename(path.posix.dirname(file)));
+  return scopedOpencodeConfig(realStageDir, definition?.skills ?? [], stagedSkills);
 }
 
 /**

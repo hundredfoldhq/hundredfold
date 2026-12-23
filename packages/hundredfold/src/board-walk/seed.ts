@@ -1,8 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
-import yaml from "js-yaml";
-import { CONFIG_PATH, HUNDREDFOLD_HOME, TEMPLATE_DIR } from "../shared/paths.js";
+import { HUNDREDFOLD_HOME, TEMPLATE_DIR } from "../shared/paths.js";
 import { saveConfigAtomic } from "../shared/config.js";
+import { parseConfigYaml } from "../shared/config-yaml.js";
 import { BOARD_WALK_FILE, boardWalkPath } from "./settings.js";
 import { convertLegacyBlock } from "./legacy-idle-capacity.js";
 import { describeJobSeed, seedBoardWalkJob, type JobSeedResult } from "./job.js";
@@ -56,7 +56,7 @@ export interface SeedOptions {
 
 function readConfigDocument(configPath: string): Record<string, unknown> | undefined {
   try {
-    const parsed = yaml.load(fs.readFileSync(configPath, "utf-8"));
+    const parsed = parseConfigYaml(fs.readFileSync(configPath, "utf-8"));
     return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : undefined;
   } catch {
     return undefined;
@@ -82,13 +82,7 @@ function removeBlock(configPath: string, doc: Record<string, unknown>, now: Date
   const gateway = { ...(doc.gateway as Record<string, unknown>) };
   delete gateway.idleCapacity;
   const next = { ...doc, gateway };
-  if (path.resolve(configPath) === path.resolve(CONFIG_PATH)) {
-    saveConfigAtomic(next);
-  } else {
-    const tmp = `${configPath}.tmp-${process.pid}`;
-    fs.writeFileSync(tmp, yaml.dump(next), { encoding: "utf-8", mode: 0o600 });
-    fs.renameSync(tmp, configPath);
-  }
+  saveConfigAtomic(next, configPath);
   return backupPath;
 }
 

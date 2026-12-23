@@ -36,7 +36,7 @@ const tmp = (): string => {
 /** The fake OpenCode 2 server behind a wrapper that sets its own knobs: a scoped server's environment is an allow-list, so a knob in the test's environment would not reach it. */
 function fakeBin(knobs: Record<string, string> = {}): string {
   const file = path.join(tmp(), "opencode");
-  const exports = Object.entries({ FAKE_V2_VERSION: "2.0.32", ...knobs }).map(([k, v]) => `export ${k}='${v}'`).join("\n");
+  const exports = Object.entries({ FAKE_V2_VERSION: "2.0.32", HUNDREDFOLD_TEST_OWNER_PID: String(process.pid), ...knobs }).map(([k, v]) => `export ${k}='${v}'`).join("\n");
   fs.writeFileSync(file, `#!/bin/sh\n${exports}\nexec "${process.execPath}" "${FAKE_V2}" "$@"\n`, { mode: 0o755 });
   return file;
 }
@@ -174,7 +174,7 @@ describe.skipIf(process.platform === "win32")("the read-back before a scoped ser
     ["a skill from outside the stage directory", { FAKE_V2_EXTRA_SKILL: '{"id":"home-skill","path":"/home/someone/.claude/skills/home-skill/SKILL.md"}' }, /skill "home-skill" from \/home\/someone/],
     ["a built-in skill that is not one of opencode's", { FAKE_V2_EXTRA_SKILL: '{"id":"deploy","path":"/builtin/deploy.md"}' }, /built-in skill "deploy"/],
     ["configuration from above the stage directory", { FAKE_V2_EXTRA_CONFIG: '[{"type":"document","path":"/srv/company/opencode.json"}]' }, /configuration from \/srv\/company\/opencode\.json/],
-    ["inline configuration that is not Hundredfold's deny rules", { FAKE_V2_EXTRA_CONFIG: '[{"type":"document","info":{"mcp":{"servers":{"x":{}}}}}]' }, /configuration from \{"type":"document"/],
+    ["inline configuration that is not Hundredfold's deny rules", { FAKE_V2_EXTRA_CONFIG: '[{"type":"document","info":{"mcp":{"servers":{"x":{}}}}}]' }, /a configuration with no path .*, which sets: mcp$/],
     ["a plugin Hundredfold did not stage", { FAKE_V2_EXTRA_PLUGIN: '[{"id":"company-plugin","source":{"type":"package","target":"file:/srv/company/plugin"}}]' }, /plugin "company-plugin"/],
     ["something it cannot read back", { FAKE_V2_READBACK_FAIL: "1" }, /could not be read back/],
   ])("refuses, and stops, a server that loaded %s", async (_what, knobs, reason) => {
@@ -184,6 +184,46 @@ describe.skipIf(process.platform === "win32")("the read-back before a scoped ser
     expect(pool.get("scoped-1")).toBeUndefined();
     expect(pool.hasServer("scoped-1")).toBe(false);
     expect(fs.existsSync(scopedOpencodeDirsPath("scoped-1"))).toBe(false);
+  });
+
+  /** The next `GET /api/config` answers 503, once. */
+  const failOneRead = (): void => {
+    const real = globalThis.fetch;
+    let failed = false;
+    vi.stubGlobal("fetch", (async (url, init) => {
+      if (failed || !String(url).endsWith("/api/config")) return await real(url, init);
+      failed = true;
+      return new Response("busy", { status: 503 });
+    }) as typeof fetch);
+  };
+
+  it("starts one fresh server for a turn when the running one does not say what it has loaded", async () => {
+    const spec = specFor(fakeBin(), stageDir());
+    const pool = newPool();
+    const first = await start(pool, "scoped-1", spec);
+    pool.release("scoped-1");
+    failOneRead();
+    try {
+      const second = await pool.acquire("scoped-1", spec);
+      expect(second).not.toBe(first);
+      expect(first.exited).toBe(true);
+      expect(pool.holdCount("scoped-1")).toBe(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("does not send a composer message a server's answer is missing for, says so, and keeps the server for the next one", async () => {
+    const pool = newPool();
+    const server = await start(pool, "scoped-1", specFor(fakeBin(), stageDir()));
+    failOneRead();
+    try {
+      await expect(pool.readBackBeforeMessage("scoped-1")).rejects.toThrow(/cannot use this server: what it has loaded could not be read back$/);
+      expect(server.exited).toBe(false);
+      await expect(pool.readBackBeforeMessage("scoped-1")).resolves.toBeUndefined();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("does not read an unscoped server back: its own loads are the operator's to choose", async () => {

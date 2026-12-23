@@ -37,12 +37,11 @@ trap cleanup EXIT
 
 sandbox create apps --port "$PORT" --seed
 printf '{"claudeAiOauth":{"accessToken":"fake"}}' > "$HOME_DIR/.claude-sandbox/.credentials.json"
-if [[ "$AUTH" == "on" ]]; then
-  REPO="$REPO" CONFIG="$HOME_DIR/config.yaml" node --input-type=module -e '
-    const { pathToFileURL } = await import("node:url")
-    const { patchConfigFile } = await import(pathToFileURL(process.env.REPO + "/packages/hundredfold/dist/src/shared/config-document.js").href)
-    patchConfigFile(process.env.CONFIG, [{ path: ["gateway", "authRequired"], value: true }])'
-fi
+# Written either way: a config.yaml that says nothing leaves sign-in on.
+REPO="$REPO" CONFIG="$HOME_DIR/config.yaml" AUTH="$AUTH" node --input-type=module -e '
+  const { pathToFileURL } = await import("node:url")
+  const { patchConfigFile } = await import(pathToFileURL(process.env.REPO + "/packages/hundredfold/dist/src/shared/config-document.js").href)
+  patchConfigFile(process.env.CONFIG, [{ path: ["gateway", "authRequired"], value: process.env.AUTH === "on" }])'
 sandbox start apps
 
 export HUNDREDFOLD_VERIFY_HOME="$HOME_DIR"

@@ -59,9 +59,9 @@ An entry is a mapping `{engine, profile?, model?}`:
   account with `remoteHost` on that host (see Remote sessions below).
 - `model`: a model id the engine serves (opencode's `provider/model`). Absent
   means: on the same engine as the session, the session's own model; on
-  another engine, the model the session's own engine's `fallbackModelMap`
-  gives if there is one, otherwise that engine's default
-  ([which map is read](#legacy-forms)).
+  another engine, what the session's own engine's `fallbackModelMap` makes of
+  that model, otherwise that engine's default (see the map rule under
+  [Config](#config)).
 
 The same engine may appear several times with another profile or model, so
 `claude/A/opus -> claude/B/sonnet` and `opencode-go/x -> openrouter/x` are both
@@ -270,7 +270,7 @@ model, never from a stand-in's.
 
 A session from another engine that reaches a Claude account takes the model its
 own engine's map gives, else that account's default; moving on to a further
-account it reads no map and keeps the model it is running there.
+account it keeps the model it is running there.
 The Settings editor shows the effective chain; saving an edited legacy chain
 writes it as explicit links.
 

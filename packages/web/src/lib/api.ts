@@ -13,11 +13,11 @@ import type {
 } from "@/routes/notes/types"
 import { createConfigApi } from "@/lib/api-config"
 import { createDictationApi } from "@/lib/api-dictation"
+import { createSkillsApi } from "./api-skills"
 import { createVoiceApi } from "@/lib/api-voice"
 import type { EngineLimitReadState, EngineLimitsResponse } from "@/lib/api-engine-limits"
 import type { SessionWaitsResponse } from "@/lib/session-waits"
 export type { EngineLimitAccountSnapshot, EngineLimitsResponse, EngineLogin, EngineLoginState, LoginRetry, ProviderUsage, StoppedSession } from "@/lib/api-engine-limits"
-import type { StaleChatPolicy } from "@/lib/stale-chat"
 import type { EnginesResponse, ModelInfo } from "@/lib/engine-registry"
 import {
   isPositiveTodoVersion,
@@ -198,6 +198,8 @@ export class ApiError extends Error {
   /** Operator-actionable guidance from the server, when the failure is one the
    *  operator can fix locally (e.g. a missing OS privilege). Shown verbatim. */
   readonly remedy?: string
+  /** The connector instance a refused config save is about. */
+  instanceId?: string
 
   constructor(status: number, message: string, code?: string, currentVersion?: number, remedy?: string) {
     super(message)
@@ -222,6 +224,7 @@ async function responseError(res: Response): Promise<ApiError> {
   let code: string | undefined
   let currentVersion: number | undefined
   let remedy: string | undefined
+  let instanceId: string | undefined
   try {
     const body = await res.json();
     if (body.error) message = String(body.error)
@@ -231,10 +234,11 @@ async function responseError(res: Response): Promise<ApiError> {
       currentVersion = body.currentVersion
     }
     if (typeof body.remedy === "string" && body.remedy.trim()) remedy = body.remedy.trim()
+    if (typeof body.instanceId === "string") instanceId = body.instanceId
   } catch {
     // Response wasn't JSON; status remains the typed UI-safe discriminator.
   }
-  return new ApiError(res.status, message, code, currentVersion, remedy)
+  return Object.assign(new ApiError(res.status, message, code, currentVersion, remedy), { instanceId })
 }
 
 export async function get<T>(path: string, init?: RequestInit): Promise<T> {
@@ -725,7 +729,7 @@ export const api = {
     post<NoteDocumentResponse>("/api/notes", input),
   updateNote: (input: UpdateNoteInput) =>
     put<NoteDocumentResponse>("/api/notes", input),
-  getFeatures: () => get<{ notesEnabled: boolean; calendarEnabled: boolean; staleChat: StaleChatPolicy }>("/api/features"),
+  getFeatures: () => get<{ notesEnabled: boolean; calendarEnabled: boolean }>("/api/features"),
   getStatus: () => get<Record<string, unknown>>("/api/status"),
   /** Resolved model + capability registry (engines, their models, effort levels). */
   getEngines: () => get<EnginesResponse>("/api/engines"),
@@ -829,12 +833,12 @@ export const api = {
       `/api/org/employees/${name}`,
       data,
     ),
-  getSkills: () => get<{ name: string; description?: string }[]>("/api/skills"),
-  getSkill: (name: string) =>
-    get<{ name: string; content: string }>(`/api/skills/${encodeURIComponent(name)}`),
-  updateSkill: (name: string, content: string) =>
-    put<{ status: string }>(`/api/skills/${encodeURIComponent(name)}`, { content }),
+  ...createSkillsApi({ get, post, put, del }),
   ...createConfigApi({ responseError }),
+  getConnectors: () =>
+    get<Array<{ name: string; instanceId: string; status: "running" | "stopped" | "error" | "qr_pending" }>>("/api/connectors"),
+  /** The QR code of a WhatsApp connector waiting to be linked, as a data URL. */
+  getConnectorQr: (id: string) => get<{ qr: string | null }>(`/api/connectors/${encodeURIComponent(id)}/qr`),
   reloadConnectors: () =>
     post<{ started: string[]; stopped: string[]; errors: string[] }>("/api/connectors/reload", {}),
   getLogs: (n?: number) =>

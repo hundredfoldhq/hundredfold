@@ -59,7 +59,7 @@ export interface RateLimitHandlerHooks {
    * Called when a link could not resume its thread and is about to run again in a new conversation.
    * `otherAccount`: the engine refused it as another account's, rather than no longer having it.
    */
-  onFallbackThreadLost?: (info: { engine: EngineName; otherAccount: boolean }) => void | Promise<void>;
+  onFallbackThreadLost?: (info: { engine: EngineName; otherAccount: boolean; reported?: string }) => void | Promise<void>;
 
   /**
    * Optional stream callback for the fallback engine's run (web emits deltas here).
@@ -177,8 +177,6 @@ export interface RateLimitHandlerOpts extends RemoteTarget {
   cliFlags?: string[];
   /** The limited turn was a quick side session's: its retry, and a hop to an engine that can, run the same way. */
   quick?: boolean;
-  /** Path to MCP config JSON file, if applicable to the original turn. */
-  mcpConfigPath?: string;
   /** In-memory resolved MCP server set from the original turn (preserved on retry
    *  so the payload is not silently dropped; a substitute engine resolves its own). */
   resolvedMcp?: ResolvedMcpConfig;

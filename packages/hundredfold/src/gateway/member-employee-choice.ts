@@ -15,17 +15,23 @@ export interface MemberChoices {
   engines: Array<{ engine: HeldEngine; models: string[] }>;
 }
 
-/**
- * The engine's own ids for the models the owners ticked. An owner ticks from the price table (`claude-sonnet-5-5`), and the engine names the same model
- * its own way (`sonnet`), which is the only spelling an employee can be saved with, so that is what is offered: each one once, whatever spellings the
- * engine lists it under.
- */
-function ticked(offered: readonly string[], allowed: readonly string[]): string[] {
+/** Each model once, whatever spellings of it are listed. */
+function once(models: readonly string[]): string[] {
   const kept: string[] = [];
-  for (const id of offered) {
-    if (allowed.some((one) => sameModel(id, one)) && !kept.some((have) => sameModel(have, id))) kept.push(id);
+  for (const id of models) {
+    if (!kept.some((have) => sameModel(have, id))) kept.push(id);
   }
   return kept;
+}
+
+/**
+ * What an engine offers of the models the owners ticked. Claude is offered them as ticked: its CLI runs a concrete id whether or
+ * not it lists it, and its short names move to newer models, which nobody ticked. opencode is offered those its catalogue lists.
+ */
+function offeredBy(engine: HeldEngine, listed: readonly string[], ticked: readonly string[]): string[] {
+  if (engine !== "claude") return once(listed.filter((id) => ticked.some((one) => sameModel(id, one))));
+  // The table also prices OpenAI's models, which an owner may tick and Claude does not run.
+  return once(ticked.filter((id) => !id.includes("/") && !id.startsWith("gpt-")));
 }
 
 export function memberChoices(config: HundredfoldConfig, allowance: MemberAllowance | undefined): MemberChoices {
@@ -33,7 +39,8 @@ export function memberChoices(config: HundredfoldConfig, allowance: MemberAllowa
   const registry = getModelRegistry(config);
   return {
     engines: allowance.engines.filter(isHeldEngine).flatMap((engine) => {
-      const models = ticked(registry[engine]?.models.map((model) => model.id) ?? [], allowance.models);
+      const entry = registry[engine];
+      const models = entry ? offeredBy(engine, entry.models.map((model) => model.id), allowance.models) : [];
       return models.length > 0 ? [{ engine, models }] : [];
     }),
   };
@@ -51,6 +58,7 @@ export function memberChoiceRefusal(db: DatabaseType, config: HundredfoldConfig,
   if (model === undefined) return "an agent needs a model: pick one of the models your owners allowed";
   if (!mayChoose(allowance, engine, undefined)) return "that engine is not one your owners have allowed";
   if (!mayChoose(allowance, engine, model)) return "that model is not one your owners have allowed";
-  const offered = memberChoices(config, allowance).engines.find((choice) => choice.engine === engine)?.models ?? [];
-  return offered.some((ticked) => sameModel(ticked, model)) ? undefined : `${engine} does not offer that model`;
+  const offered = memberChoices(config, allowance).engines.find((choice) => choice.engine === engine);
+  const listed = engine === "claude" || offered?.models.some((ticked) => sameModel(ticked, model));
+  return offered && listed ? undefined : `${engine} does not offer that model`;
 }

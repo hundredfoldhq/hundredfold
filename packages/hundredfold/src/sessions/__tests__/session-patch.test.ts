@@ -161,6 +161,14 @@ describe("validateNewSessionSelection", () => {
 });
 
 describe("validateSessionPatch", () => {
+  it("takes a priced Claude id the picker does not list, as a new session does, and no id that only looks priced", () => {
+    expect(validateSessionPatch(cfg(), "claude", "opus", { model: "claude-sonnet-4-5" })).toMatchObject({ ok: true, updates: { model: "claude-sonnet-4-5" } });
+    expect(validateNewSessionSelection(cfg(), { model: "claude-sonnet-4-5" })).toMatchObject({ ok: true, model: "claude-sonnet-4-5" });
+    const madeUp = { model: "claude-sonnet-4-5-20990101" };
+    expect(validateSessionPatch(cfg(), "claude", "opus", madeUp)).toMatchObject({ ok: false, error: expect.stringMatching(/unknown model/) });
+    expect(validateNewSessionSelection(cfg(), madeUp)).toMatchObject({ ok: false });
+  });
+
   it("accepts a valid model switch for the engine", () => {
     const r = validateSessionPatch(cfg(), "claude", "opus", { model: "claude-sonnet-4-6" });
     expect(r.ok).toBe(true);

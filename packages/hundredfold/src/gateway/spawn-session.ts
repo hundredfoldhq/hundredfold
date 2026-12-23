@@ -24,6 +24,7 @@ import { fileIdsToMedia, rehomeAttachmentsToSession } from "./files.js";
 import { resolveMessageAudiences, speechContextApplies } from "./speech-context.js";
 import { isRawEngineCommand } from "../shared/skill-commands.js";
 import { dispatchWebSessionRun, resolveAttachmentPaths } from "./web-session-dispatch.js";
+import { firstTurnDispatch } from "../sessions/queue-dispatch.js";
 import type { ApiContext } from "./api.js";
 import { awaitingFirstMessageMeta } from "../sessions/awaiting-first-message.js";
 import { QUICK_PRESET_META_KEY } from "../sessions/quick-preset.js";
@@ -248,7 +249,7 @@ function spawnSelectionOf(
     ...(claudeConfigDir ? { claudeConfigDir } : {}),
     ...(selection.accountPick ? { accountPick: selection.accountPick } : {}),
     ...(selection.remoteAccountPin ? { remoteAccountPin: selection.remoteAccountPin } : {}),
-    // The caller named `claude:@own`: recorded so a continuation and the chip can tell it from a session that merely has no pick.
+    // The caller named `claude:@own`: recorded so the chip can tell it from a session that merely has no pick.
     ...(named.ownLogin ? { ownLogin: true as const } : {}),
   };
 }
@@ -285,22 +286,22 @@ function startFirstTurn(
 
   const attachmentPaths = resolveAttachmentPaths(input.attachments);
   const queueSessionKey = session.sessionKey || session.sourceRef || session.id;
-  const queueItemId = enqueueQueueItem(session.id, queueSessionKey, input.prompt);
-  context.emit("queue:updated", { sessionId: session.id, sessionKey: queueSessionKey });
-
   // Speech-derived first messages carry a hidden context note to the engine
   // only; the persisted and queued prompt stays the operator's exact text.
   // Interactive dispatch pastes the prompt into the visible PTY, so the note is
   // suppressed there (ptyEngine truthy) and only rides headless dispatch.
-  const { engine: enginePrompt } = resolveMessageAudiences(
-    input.prompt,
-    speechContextApplies({
-      speech: input.speech === true,
-      isNotification: false,
-      promptRendered: !!ptyEngine,
-      rawEngineCommand: isRawEngineCommand(session.engine, input.prompt),
-    }),
-  );
+  const speechDerived = speechContextApplies({
+    speech: input.speech === true,
+    isNotification: false,
+    promptRendered: !!ptyEngine,
+    rawEngineCommand: isRawEngineCommand(session.engine, input.prompt),
+  });
+  const { engine: enginePrompt } = resolveMessageAudiences(input.prompt, speechDerived);
+
+  // The row records what the turn runs on, so a replay after a restart still has it.
+  const dispatch = firstTurnDispatch(attachmentPaths, { speechDerived, typed: input.operatorCaller === true });
+  const queueItemId = enqueueQueueItem(session.id, queueSessionKey, input.prompt, { dispatch });
+  context.emit("queue:updated", { sessionId: session.id, sessionKey: queueSessionKey });
 
   dispatchWebSessionRun(session, enginePrompt, engine, context, {
     queueItemId,

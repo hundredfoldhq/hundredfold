@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -129,5 +130,71 @@ describe("the 2.x plugin", () => {
   it("registers nothing without the ceiling", async () => {
     const { hook } = await hookWith("0");
     expect(hook).toBeUndefined();
+  });
+});
+
+/** OpenCode 2.6 moves a command that ran out of time to the background instead of stopping it. */
+describe.skipIf(process.platform === "win32")("the 2.x plugin, on a command 2.6 moved to the background", () => {
+  type After = (event: { tool: string; input: Record<string, unknown>; result: Record<string, unknown> }) => Promise<void>;
+
+  async function afterHook(): Promise<After> {
+    vi.stubEnv(COMMAND_TIMEOUT_ENV, "3000");
+    const plugin = (await v2Module()).default as { setup: (ctx: unknown) => Promise<void> };
+    let hook: After | undefined;
+    await plugin.setup({ tool: { hook: async (name: string, fn: After) => { if (name === "execute.after") hook = fn; } } });
+    return hook!;
+  }
+
+  const outOfTime = "The command did not finish within its timeout of 3 seconds and was moved to the background.";
+  const movedResult = (pid: number, ...why: string[]) => ({
+    output: { output: "moved", status: "running" },
+    content: ["Command moved to the background (shell ID: sh_test).", `PID: ${pid}`, "Output is streaming to: /tmp/sh_test.out", ...why]
+      .map((line) => ({ type: "text", text: line })),
+    metadata: { status: "running", shellID: "sh_test", pid },
+  });
+
+  /** A command in a process group of its own, as opencode starts one. */
+  function command(script: string): { pid: number; ended: Promise<NodeJS.Signals | null> } {
+    const child = spawn("sh", ["-c", script], { detached: true, stdio: "ignore" });
+    return { pid: child.pid!, ended: new Promise((resolve) => child.on("exit", (_code, signal) => resolve(signal))) };
+  }
+  const running = (pid: number) => { try { process.kill(-pid, 0); return true; } catch { return false; } };
+
+  it("stops it and tells the model, with the time it had", async () => {
+    const after = await afterHook();
+    const { pid, ended } = command("sleep 30; true");
+    const event = { tool: "shell", input: { command: "sleep 30" }, result: movedResult(pid, outOfTime) };
+    await after(event);
+    expect(await ended).toBe("SIGTERM");
+    expect(running(pid)).toBe(false);
+    expect(event.result.content).toEqual([{ type: "text", text:
+      "Command exceeded timeout of 3000 ms and was stopped. Retry with a larger timeout if the command is expected to take longer. Its output is in /tmp/sh_test.out" }]);
+    expect(event.result.output).toMatchObject({ output: expect.stringContaining("was stopped") });
+  });
+
+  it("kills one that ignores the request to stop", async () => {
+    const after = await afterHook();
+    const { pid, ended } = command("trap '' TERM; sleep 30; true");
+    await new Promise((r) => setTimeout(r, 300));
+    await after({ tool: "shell", input: {}, result: movedResult(pid, outOfTime) });
+    expect(await ended).toBe("SIGKILL");
+    expect(running(pid)).toBe(false);
+  }, 15_000);
+
+  it("leaves a background command, and one moved by hand, running", async () => {
+    const after = await afterHook();
+    const { pid, ended } = command("sleep 30; true");
+    try {
+      const asked = { tool: "shell", input: { background: true }, result: movedResult(pid, outOfTime) };
+      const byHand = { tool: "shell", input: {}, result: movedResult(pid) };
+      const before = structuredClone(byHand.result);
+      await after(asked);
+      await after(byHand);
+      expect(running(pid)).toBe(true);
+      expect(byHand.result).toEqual(before);
+    } finally {
+      process.kill(-pid, "SIGKILL");
+      await ended;
+    }
   });
 });

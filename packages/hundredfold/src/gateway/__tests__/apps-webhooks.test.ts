@@ -123,7 +123,7 @@ describe("a webhook call", () => {
   it("runs the handler with no login, even where the gateway asks for one", async () => {
     const id = await app();
     const hook = await address(id, "printed");
-    const signIn = fs.readFileSync(path.join(home, "config.yaml"), "utf-8").replace("gateway: {}", "gateway:\n  authRequired: true");
+    const signIn = fs.readFileSync(path.join(home, "config.yaml"), "utf-8").replace("authRequired: false", "authRequired: true");
     fs.writeFileSync(path.join(home, "config.yaml"), signIn);
     gateway.reload();
     expect((await send(`/api/apps/${id}/webhooks`, { method: "GET" })).status).toBe(401);

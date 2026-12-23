@@ -22,7 +22,7 @@ function detail(over: Partial<WorkItemDetailWire> & { dispatchConfig?: unknown }
 function renderRow(d: WorkItemDetailWire) {
   const qc = new QueryClient()
   render(<QueryClientProvider client={qc}><AutoStartRow detail={d} /></QueryClientProvider>)
-  return screen.getByRole("switch", { name: "Auto-start this Todo" })
+  return screen.getByRole("switch", { name: "Auto-dispatch this Todo" })
 }
 
 beforeEach(() => {

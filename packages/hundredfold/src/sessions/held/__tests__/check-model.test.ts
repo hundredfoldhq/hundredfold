@@ -9,7 +9,7 @@ vi.mock("../../../shared/models.js", () => ({
     opencode: { models: [{ id: "gpt-5.5", supportsEffort: false, effortLevels: [] }] },
   }),
   effortLevelsForModel: (_config: unknown, engine: string, model: string) =>
-    ({ claude: { sonnet: ["low", "medium", "high"], opus: ["medium", "high"] } as Record<string, string[]>, opencode: {} as Record<string, string[]> })[engine as "claude" | "opencode"]?.[model] ?? [],
+    ({ claude: { "claude-sonnet-5-6": ["low", "medium", "high"], "claude-opus-5-6": ["medium", "high"] } as Record<string, string[]>, opencode: {} as Record<string, string[]> })[engine as "claude" | "opencode"]?.[model] ?? [],
 }));
 
 const { modelForCheck } = await import("../check/model.js");
@@ -21,13 +21,13 @@ beforeEach(() => { db().exec("DELETE FROM member_employee_allowance"); });
 
 describe("the model the check's chats run on", () => {
   it("is one the owners ticked for members on that engine, at the lowest effort it takes", () => {
-    allow(1, ["claude"], ["claude-sonnet-5-5"]);
-    expect(modelForCheck(db(), {} as never, "claude")).toEqual({ model: "sonnet", effort: "low" });
+    allow(1, ["claude"], ["claude-sonnet-5-6"]);
+    expect(modelForCheck(db(), {} as never, "claude")).toEqual({ model: "claude-sonnet-5-6", effort: "low" });
   });
 
   it("takes no effort that the model does not list, and none for an engine whose models take none", () => {
-    allow(1, ["claude", "opencode"], ["claude-opus-5-5", "gpt-5.5"]);
-    expect(modelForCheck(db(), {} as never, "claude")).toEqual({ model: "opus" });
+    allow(1, ["claude", "opencode"], ["claude-opus-5-6", "gpt-5.5"]);
+    expect(modelForCheck(db(), {} as never, "claude")).toEqual({ model: "claude-opus-5-6" });
     expect(modelForCheck(db(), {} as never, "opencode")).toEqual({ model: "gpt-5.5" });
   });
 
@@ -35,7 +35,7 @@ describe("the model the check's chats run on", () => {
     expect(modelForCheck(db(), {} as never, "claude")).toEqual({});
     allow(1, ["opencode"], ["gpt-5.5"]);
     expect(modelForCheck(db(), {} as never, "claude")).toEqual({});
-    allow(2, ["claude"], ["claude-sonnet-5-5"]);
+    allow(2, ["claude"], ["claude-sonnet-5-6"]);
     turnOffMember(db(), person(2), "@operator");
     expect(modelForCheck(db(), {} as never, "claude")).toEqual({});
   });

@@ -18,7 +18,7 @@ const apiMocks = vi.hoisted(() => ({
   getSessions: vi.fn(async () => ({ sessions: [], counts: {}, perGroup: {} })),
   getOrg: vi.fn(async () => ({ employees: [] })),
   getEngines: vi.fn(async () => ({ engines: {} })),
-  getFeatures: vi.fn(async () => ({ notesEnabled: false, staleChat: { enabled: false, tokenThreshold: 300000, staleAfterMinutes: 60 } })),
+  getFeatures: vi.fn(async () => ({ notesEnabled: false })),
   getSkills: vi.fn(async () => []),
   // The queued-message cards spread this; an object here throws inside the error boundary.
   getSessionQueue: vi.fn(async () => []),

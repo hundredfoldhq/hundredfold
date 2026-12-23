@@ -41,7 +41,7 @@ const read = (member: Member) => h.as(member, "GET", `/api/calendar?${range}`);
 
 describe("a member's calendar", () => {
   it("tells the member the calendar is on", async () => {
-    expect((await h.as(mia, "GET", "/api/features")).body).toEqual({ notesEnabled: false, calendarEnabled: true, staleChat: { enabled: false } });
+    expect((await h.as(mia, "GET", "/api/features")).body).toEqual({ notesEnabled: false, calendarEnabled: true });
   });
 
   it("is their own by default, holds their blocks, and is nobody else's to name", async () => {

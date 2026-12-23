@@ -20,7 +20,7 @@ const pastTheWindow = () => act(async () => void (await vi.advanceTimersByTimeAs
 function page() {
   const onConflict = vi.fn()
   const doc = { current: file.config as Config }
-  const { result } = renderHook(() => useConfigCommit({ blocker: () => null, onSaved: () => {}, onConflict, onSectionWritten: (merge) => (doc.current = merge(doc.current)) }))
+  const { result } = renderHook(() => useConfigCommit({ blocker: () => null, outgoing: (document) => ({ document, written: () => {} }), onSaved: () => {}, onConflict, onSectionWritten: (merge) => (doc.current = merge(doc.current)) }))
   act(() => result.current.adoptRevision(String(file.revision)))
   const edit = (next: Record<string, unknown>) => act(() => {
     doc.current = { ...doc.current, ...next } as Config
@@ -29,7 +29,8 @@ function page() {
   /** Writes started together. */
   const outside = (...writes: Array<() => Promise<unknown>>) => act(async () => void (await Promise.allSettled(writes.map((write) => result.current.aroundWrite('apps', write)))))
   const brand = (patch: Record<string, string>) => result.current.savePortal(patch)
-  return { edit, outside, brand, onConflict }
+  const settle = () => result.current.settle()
+  return { edit, outside, brand, settle, onConflict }
 }
 
 beforeEach(() => {
@@ -93,8 +94,22 @@ describe('a write to the config beside the Settings page', () => {
 
   it('goes through after a Branding save on the wire, and keeps it', async () => {
     const { edit, outside, brand, onConflict } = page()
+    const land = api.savePortal.getMockImplementation()!
+    api.savePortal.mockImplementation(async (...args) => {
+      await new Promise((resolve) => setTimeout(resolve, 200))
+      return land(...args)
+    })
     const saved = brand({ portalName: 'Borealis' })
-    await outside(turnOff)
+    const write = vi.fn(async () => {
+      expect(file.config.portal).toEqual({ portalName: 'Borealis' })
+      await turnOff()
+    })
+    const written = outside(write)
+    await act(async () => void (await vi.advanceTimersByTimeAsync(100)))
+    expect(api.savePortal).toHaveBeenCalledOnce()
+    expect(write).not.toHaveBeenCalled()
+    await act(async () => void (await vi.advanceTimersByTimeAsync(150)))
+    await written
     await saved
     edit({ logging: { level: 'debug' } })
     await pastTheWindow()
@@ -110,6 +125,21 @@ describe('a write to the config beside the Settings page', () => {
     await pastTheWindow()
     expect(onConflict).not.toHaveBeenCalled()
     expect(file.config).toMatchObject({ logging: { level: 'debug' }, apps: { disabled: ['pot', 'pan'] } })
+  })
+
+  it('is waited for, with the edit it holds back, by whoever needs the file to be current', async () => {
+    const { edit, outside, settle } = page()
+    const seen: unknown[] = []
+    let landed: Promise<unknown> = Promise.resolve()
+    await outside(async () => {
+      edit({ navigation: { sidebar: ['cron'] } })
+      landed = settle().then((saved) => seen.push(saved, structuredClone(file.config)))
+      await Promise.resolve()
+      expect(seen).toEqual([])
+      await turnOff()
+    })
+    await act(async () => void (await landed))
+    expect(seen).toEqual([true, { navigation: { sidebar: ['cron'] }, apps: { disabled: ['pot'] } }])
   })
 
   it('is taken when it lands but its answer is lost', async () => {

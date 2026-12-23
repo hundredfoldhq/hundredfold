@@ -21,6 +21,8 @@ const gateway = vi.hoisted(() => ({
   loads: true,
   /** The next Branding save fails with this, and the file stays as it was. */
   brandingError: null as string | null,
+  /** The next save of the whole document fails with this. */
+  documentError: null as string | null,
   writes: [] as Array<{ path: string; body: Record<string, any>; status: number }>,
   /** While set, a write waits for it before it lands. */
   hold: null as Promise<void> | null,
@@ -46,6 +48,11 @@ vi.mock('@/lib/auth', async (importOriginal) => ({
     if (gateway.brandingError && path === '/api/onboarding') {
       const error = gateway.brandingError
       gateway.brandingError = null
+      return answer({ error }, 500)
+    }
+    if (gateway.documentError && path === '/api/config') {
+      const error = gateway.documentError
+      gateway.documentError = null
       return answer({ error }, 500)
     }
     const sent = new Headers(init?.headers).get('X-Hundredfold-Config-Revision')
@@ -122,6 +129,7 @@ beforeEach(() => {
   gateway.version = 1
   gateway.loads = true
   gateway.brandingError = null
+  gateway.documentError = null
   gateway.writes = []
   gateway.hold = null
 })
@@ -293,6 +301,20 @@ describe('a Branding save the gateway refuses', () => {
 
     await waitFor(() => expect(gateway.file.sessions.interruptOnNewMessage).toBe(false))
     await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Failed to save: disk full'))
+  })
+
+  it('does not say saved over a setting that was never written', async () => {
+    await openBranding()
+    gateway.documentError = 'read-only file'
+    await toggleInterrupt()
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Failed to save: read-only file'))
+
+    fireEvent.click(screen.getByRole('link', { name: 'Branding' }))
+    type(await screen.findByPlaceholderText('Hundredfold'), 'Borealis')
+
+    await waitFor(() => expect(gateway.file.portal.portalName).toBe('Borealis'))
+    await afterTheWindow()
+    expect(screen.getByRole('status').textContent).toBe('Failed to save: read-only file')
   })
 
   it('says saved when the save queued behind it was of the same field', async () => {

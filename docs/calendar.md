@@ -50,8 +50,8 @@ Nothing is then planned or synced. What is on each calendar is kept for when you
 
 **Today** goes back to now, and the arrows step to the next or previous stretch. Select a day's name to open that day.
 
-On a phone you have Day, Agenda and Month. Swipe the hours to change the day. A swipe that starts on work you can
-mark done [marks it done](calendar-planning.md#change-the-plan-by-hand) instead.
+On a phone you have Day, Agenda and Month. Swipe the hours to change the day. In Agenda, and in Month's
+list for a day, swiping an item [marks it done](calendar-planning.md#change-the-plan-by-hand).
 
 ## Read a block
 

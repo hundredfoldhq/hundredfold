@@ -193,6 +193,11 @@ export function pageCandidates(notesEnabled: boolean, calendarEnabled: boolean):
   }));
 }
 
+/** The filter also matches the opening prompt, which is its own field only when it is not already standing in for the title. */
+function promptFields(session: Session): EntityField[] {
+  return session.title && session.promptExcerpt ? [{ field: "prompt", value: session.promptExcerpt }] : [];
+}
+
 function sessionCandidate(session: Session): Candidate {
   const title = session.title ?? session.promptExcerpt ?? session.id;
   return {
@@ -207,6 +212,7 @@ function sessionCandidate(session: Session): Candidate {
       { field: "title" as const, value: title },
       { field: "id" as const, value: session.id },
       { field: "name" as const, value: session.employee ?? session.engine },
+      ...promptFields(session),
     ],
   };
 }
@@ -231,9 +237,11 @@ export function searchSessions(parsed: ParsedQuery, limit: number, visibility: V
   // `total` is a floor for this kind rather than an exact count.
   const rows = matchingSessions(filter, limit + 1, visibility);
   const words = textWords(parsed.freeText);
+  // A chat has no label, status or department to match, so only the assignee filter can be why it is here.
+  const applied = { ...parsed, facets: assignee ? [assignee] : [] };
   const results = rows.slice(0, limit).map((session) => {
     const candidate = sessionCandidate(session);
-    return toResult("session", candidate, reasonsFor(candidate, words) ?? facetReasons(parsed, candidate.title));
+    return toResult("session", candidate, reasonsFor(candidate, words) ?? facetReasons(applied, candidate.title));
   });
   return { results, total: rows.length };
 }

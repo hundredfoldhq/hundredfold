@@ -90,10 +90,10 @@ function ensureDir(dir: string): boolean {
   return true;
 }
 
-function ensureFile(filePath: string, content: string): boolean {
+function ensureFile(filePath: string, content: string, mode?: number): boolean {
   if (fs.existsSync(filePath)) return false;
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
-  fs.writeFileSync(filePath, content, "utf-8");
+  fs.writeFileSync(filePath, content, { encoding: "utf-8", mode });
   return true;
 }
 
@@ -313,12 +313,6 @@ portal:
 # budgets:
 #   employees:
 #     a-lead: 25.00
-# Fresh-chat suggestions for stale, context-heavy web threads.
-# sessions:
-#   staleChat:
-#     enabled: true
-#     tokenThreshold: 300000
-#     staleAfterMinutes: 60
 # Compact a long session before its next turn. Both triggers are on by default for Claude: once its context
 # reaches maxContextTokens (400000), and once its prompt cache has gone cold (idle cacheWindowSeconds, 1 h, with
 # at least minContextTokens). enabled: false turns both off; for opencode (server mode only) enabled: true turns
@@ -552,7 +546,8 @@ export async function runSetup(opts?: { force?: boolean; port?: number }): Promi
       if (/^\s*portalName:/m.test(source)) source = source.replace(/^\s*portalName:.*$/m, portalNameLine);
       else source = source.replace(/^portal:\s*$/m, `portal:\n${portalNameLine}`);
     }
-    ensureFile(CONFIG_PATH, source);
+    // Owner-only from the start, as every save leaves it: connector tokens go in it.
+    ensureFile(CONFIG_PATH, source, 0o600);
     created.push(CONFIG_PATH);
   }
   await settleGatewayPort(opts?.port, { fresh: isFreshSetup, report: { ok, warn, info } });
