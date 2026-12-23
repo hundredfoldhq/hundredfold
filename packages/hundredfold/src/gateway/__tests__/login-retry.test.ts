@@ -11,11 +11,24 @@ import type { Engine, EngineResult, EngineRunOpts, HundredfoldConfig, Session } 
  * runs under is signed in.
  */
 
-const hoisted = vi.hoisted(() => ({ remote: { ok: true } as { ok: true } | { ok: false; error: string; signedOut?: true; unreachable?: true } }));
+const hoisted = vi.hoisted(() => ({
+  remote: { ok: true } as { ok: true } | { ok: false; error: string; signedOut?: true; unreachable?: true },
+  planningThrows: false,
+}));
 vi.mock("../../sessions/turn/remote-ready.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../sessions/turn/remote-ready.js")>()),
   ensureRemoteHostReady: async () => hoisted.remote,
 }));
+vi.mock("../../sessions/engine-run-mcp.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../sessions/engine-run-mcp.js")>();
+  return {
+    ...actual,
+    resolveEngineRunMcp: (opts: Parameters<typeof actual.resolveEngineRunMcp>[0]) => {
+      if (hoisted.planningThrows) throw new Error("the turn could not be planned");
+      return actual.resolveEngineRunMcp(opts);
+    },
+  };
+});
 vi.mock("../../sessions/availability-registry.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../sessions/availability-registry.js")>()),
   engineInstalledWhereRun: () => true,
@@ -121,17 +134,13 @@ function engine(name: string): Engine {
 const engines = new Map(["claude", "opencode", "grok", "codex"].map((name) => [name, engine(name)]));
 
 type ApiContext = import("../api.js").ApiContext;
-/** While `work` runs, a turn cannot write its MCP config file: it throws before its engine starts, as on a full disk. */
-async function withUnwritableFiles(work: () => Promise<void>): Promise<void> {
-  const tmp = path.join(home, "tmp");
-  Object.assign(config.mcp!, { custom: { thing: { command: "/bin/true", enabled: true } } });
-  fs.rmSync(tmp, { recursive: true, force: true });
-  fs.writeFileSync(tmp, "");
+/** While `work` runs, a turn throws while it is being planned: before its engine starts, so no engine error settles it. */
+async function withPlanningThrows(work: () => Promise<void>): Promise<void> {
+  hoisted.planningThrows = true;
   try {
     await work();
   } finally {
-    fs.rmSync(tmp, { force: true });
-    delete (config.mcp as { custom?: unknown }).custom;
+    hoisted.planningThrows = false;
   }
 }
 
@@ -387,7 +396,7 @@ describe("the sessions a signed-out login stopped", () => {
     const sessions: Session[] = [];
     for (let i = 0; i < 4; i += 1) sessions.push(await stopped(context));
     accepts.default = true;
-    await withUnwritableFiles(async () => {
+    await withPlanningThrows(async () => {
       for (const listed of [[3, 0, 1, 2], [2, 3, 0, 1]]) {
         const run = await press(context, CLAUDE);
         expect(run).toMatchObject({ outcome: "unproven", restarted: [] });
@@ -750,7 +759,7 @@ describe("a turn with no queue row", () => {
     refusedTurn(session, "from a phone");
     const manager = new SessionManager(config, engines, "boot");
     const connector = { name: "telegram", getCapabilities: () => ({}), reconstructTarget: () => ({ channel: "42" }), replyMessage: async () => undefined, sendMessage: async () => undefined, addReaction: async () => {}, removeReaction: async () => {} };
-    await withUnwritableFiles(async () => {
+    await withPlanningThrows(async () => {
       const message = { connector: "telegram", source: "telegram", sessionKey: session.sessionKey, replyContext: { channel: "42" }, channel: "42", user: "me", userId: "me", text: "Hello?", attachments: [], raw: {} };
       await manager.route(message, connector as never).catch(() => {});
     });
