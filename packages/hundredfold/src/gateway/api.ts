@@ -119,7 +119,7 @@ import { claudeProfileForSession, findTranscriptOfSession } from "./session-clau
 import { parseProfileField, patchSessionTarget } from "./session-target-patch.js";
 import { cleanUpDeletedSession } from "./session-cleanup.js";
 import { ptySnapshotStore } from "../engines/pty-snapshot.js";
-import { configDocumentForApi, deepMerge } from "./config-payload.js";
+import { ConfigRefusal, configDocumentForApi, mergeConfigUpdate } from "./config-payload.js";
 export { isSensitiveConfigKey, sanitizeConfigForApi } from "./config-payload.js";
 import {
   CONFIG_UNLOADABLE_BODY,
@@ -133,11 +133,11 @@ import {
 import {
   CONFIG_PATH,
   ORG_DIR,
-  LOGS_DIR,
   FILES_DIR,
   resolveHomeIdentity,
 } from "../shared/paths.js";
 import { CONFIG_TOP_LEVEL_KEYS, saveConfigAtomic, gatewayEnvOverrides, validateConfigShape } from "../shared/config.js";
+import { parseConfigYaml } from "../shared/config-yaml.js";
 import { messageBodyError } from "../shared/message-body.js";
 import { logger } from "../shared/logger.js";
 import { registryStatus, reportRegistryFault } from "../shared/registry-fault.js";
@@ -162,6 +162,7 @@ import { handleFallbackChainsApi } from "./fallback-chains-api.js";
 import { handleUsageAnalyticsApi } from "./usage-analytics-api.js";
 import { unchangedDuplicates } from "../shared/fallback-chain-load.js";
 import { handleSkillsApi } from "./skills-api.js";
+import { handleLogsApi } from "./logs-api.js";
 import { handleSearchApi, type NeedsAttentionTarget } from "./search-api.js";
 import { operatorOnlyControlPlaneRoute } from "./control-plane-routes.js";
 import { handleTodoDoneArchiveApi } from "./todo-done-archive-api.js";
@@ -1133,8 +1134,8 @@ const FORWARDED_REQUEST_HEADERS = new Set([
 
 export const PROXIED_OPERATOR_AUTH_ERROR =
   "operator authentication failed: this request reached the gateway through a proxy " +
-  "(forwarded headers present) but the gateway has no auth configured, so it cannot be trusted as the operator. " +
-  "Enable gateway auth (gateway.authRequired: true) and pair your device; same-origin operator trust does not apply to proxied requests.";
+  "(forwarded headers present) but sign-in is turned off, so it cannot be trusted as the operator. " +
+  "Turn sign-in on (remove gateway.authDisabled or gateway.authRequired: false) and pair your device; same-origin operator trust does not apply to proxied requests.";
 
 function isLoopbackAuthorityHost(hostname: string): boolean {
   return isLoopback(hostname)
@@ -5354,14 +5355,20 @@ export async function handleApiRequest(
       const unreadable = `${CONFIG_PATH} could not be read as a config object; refusing to rewrite it`;
       let existing: Record<string, unknown> = {};
       try {
-        const loaded = yaml.load(fs.readFileSync(CONFIG_PATH, "utf-8")) ?? {};
+        const loaded = parseConfigYaml(fs.readFileSync(CONFIG_PATH, "utf-8")) ?? {};
         if (typeof loaded !== "object" || Array.isArray(loaded)) return serverError(res, unreadable);
         existing = loaded as Record<string, unknown>;
       } catch (err) {
         // ENOENT is the one honest "start fresh": any other failure means rewriting a file we could not read.
         if ((err as NodeJS.ErrnoException).code !== "ENOENT") return serverError(res, unreadable);
       }
-      const merged = deepMerge(existing, body);
+      let merged: Record<string, unknown>;
+      try {
+        merged = mergeConfigUpdate(existing, body);
+      } catch (err) {
+        if (!(err instanceof ConfigRefusal)) throw err;
+        return json(res, { error: err.message, code: err.code, instanceId: err.instanceId }, 400);
+      }
       // A value the shape validator would reject must not reach the file: loadConfig() then throws and the gateway cannot restart.
       const problems = validateConfigShape(merged, { tolerateDuplicates: unchangedDuplicates(existing) });
       if (problems.length > 0) return badRequest(res, `Invalid config: ${problems.join("; ")}`);
@@ -5376,23 +5383,7 @@ export async function handleApiRequest(
       return json(res, { status: "ok" });
     }
 
-    // GET /api/logs
-    if (method === "GET" && pathname === "/api/logs") {
-      const logFile = path.join(LOGS_DIR, "gateway.log");
-      if (!fs.existsSync(logFile)) return json(res, { lines: [] });
-      const n = parseInt(url.searchParams.get("n") || "100", 10);
-      // Read only the last 64KB to avoid loading the entire file into memory
-      const MAX_BYTES = 64 * 1024;
-      const stat = fs.statSync(logFile);
-      const readSize = Math.min(stat.size, MAX_BYTES);
-      const fd = fs.openSync(logFile, "r");
-      const buf = Buffer.alloc(readSize);
-      fs.readSync(fd, buf, 0, readSize, stat.size - readSize);
-      fs.closeSync(fd);
-      const allLines = redactText(buf.toString("utf-8")).split("\n").filter(Boolean);
-      const lines = allLines.slice(-n);
-      return json(res, { lines });
-    }
+    if (await handleLogsApi(req, res, { method, pathname, url })) return;
 
     // POST /api/connectors/reload — stop all instance connectors and restart from config
     if (method === "POST" && pathname === "/api/connectors/reload") {
@@ -5538,7 +5529,7 @@ export async function handleApiRequest(
       // Write updated config, then refresh the in-memory copy synchronously so
       // GET /api/onboarding reflects onboarded:true immediately (not after the
       // debounced file-watcher fires ~1s later).
-      const revision = configRevisionOf(saveConfigAtomic(updated, { lineWidth: -1 }));
+      const revision = configRevisionOf(saveConfigAtomic(updated));
       context.reloadConfig?.();
       logger.info(`Onboarding: company configured=${companyName !== undefined}, portal name="${portalName}", operator="${operatorName}", language="${language}"`);
 

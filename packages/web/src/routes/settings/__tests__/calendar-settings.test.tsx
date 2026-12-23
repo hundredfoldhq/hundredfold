@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { GoogleStatusWire } from '@/lib/google-calendar-api'
@@ -7,6 +8,7 @@ import { CalendarSettingsSection } from '../calendar/calendar-section'
 const calls = vi.hoisted(() => ({
   getCalendarSettings: vi.fn(),
   enableCalendar: vi.fn(),
+  disableCalendar: vi.fn(),
   getGoogleStatus: vi.fn(),
   startGoogle: vi.fn(),
   finishGoogle: vi.fn(),
@@ -30,11 +32,15 @@ const CONNECTED: GoogleStatusWire = {
 }
 
 const onSaveClient = vi.fn()
+let queries: QueryClient
 
 function show(status: GoogleStatusWire, { enabled = true } = {}) {
   calls.getCalendarSettings.mockResolvedValue({ owner: '@operator', enabled })
   calls.getGoogleStatus.mockResolvedValue(status)
-  return render(<CalendarSettingsSection client={{}} onSaveClient={onSaveClient} savedKey={false} />)
+  queries = new QueryClient()
+  // As the calendar's tab leaves it while it is open behind this page.
+  queries.setQueryData(['work-items', 'calendar'], {})
+  return render(<QueryClientProvider client={queries}><CalendarSettingsSection client={{}} onSaveClient={onSaveClient} savedKey={false} /></QueryClientProvider>)
 }
 
 const press = async (name: string | RegExp) => fireEvent.click(await screen.findByRole('button', { name }))
@@ -46,7 +52,7 @@ describe('Settings, the Google calendar', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }))
-    for (const call of [calls.enableCalendar, calls.finishGoogle, calls.patchGoogle, calls.syncGoogle, calls.disconnectGoogle]) {
+    for (const call of [calls.enableCalendar, calls.disableCalendar, calls.finishGoogle, calls.patchGoogle, calls.syncGoogle, calls.disconnectGoogle]) {
       call.mockResolvedValue({})
     }
   })
@@ -57,6 +63,35 @@ describe('Settings, the Google calendar', () => {
     await press('Turn calendar on')
 
     await waitFor(() => expect(calls.enableCalendar).toHaveBeenCalled())
+    await waitFor(() => expect(queries.getQueryState(['work-items', 'calendar'])?.isInvalidated).toBe(true))
+  })
+
+  it('turns a calendar off only once what stops has been confirmed', async () => {
+    show(DISCONNECTED)
+
+    await press('Turn calendar off')
+    const dialog = await screen.findByRole('dialog', { name: 'Turn calendar off' })
+    expect(dialog.textContent).toContain('Nothing is deleted.')
+    expect(dialog.textContent).toContain('No work is planned or moved, and Google Calendar is not synced.')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    expect(calls.disableCalendar).not.toHaveBeenCalled()
+
+    await press('Turn calendar off')
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Turn calendar off' })).getByRole('button', { name: 'Turn off' }))
+    await waitFor(() => expect(calls.disableCalendar).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(queries.getQueryState(['work-items', 'calendar'])?.isInvalidated).toBe(true))
+  })
+
+  it('says in the dialog why the calendar could not be turned off', async () => {
+    calls.disableCalendar.mockRejectedValue(new Error('The gateway said no'))
+    show(DISCONNECTED)
+
+    await press('Turn calendar off')
+    const dialog = await screen.findByRole('dialog', { name: 'Turn calendar off' })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Turn off' }))
+    expect((await within(dialog).findByRole('alert')).textContent).toBe('The gateway said no')
+    expect(queries.getQueryState(['work-items', 'calendar'])?.isInvalidated).toBe(false)
   })
 
   it('asks for a client before it offers to connect, and saves what is typed', async () => {

@@ -8,6 +8,7 @@ import {
 } from "../shared/template-materialization.js"
 import { matchesReceiptlessRetiredSkill, receiptlessRetiredSkillNames } from "./receiptless-retired-skills.js"
 import { stampVersionInYaml } from "./version-marker.js"
+import { writeConfigFile } from "../shared/config-document.js"
 import { LEGACY_RECEIPT_FILE, RECEIPT_FILE } from "./receipt-names.js"
 
 /** The names Hundredfold shipped the last time it synced. The template alone says which
@@ -31,7 +32,8 @@ interface PlannedWrite {
 interface PlannedFile {
   destination: string
   text: string
-  mode?: number
+  /** config.yaml is written by its own writer, which leaves it to its owner and follows a symlink. */
+  isConfig?: boolean
 }
 
 type BackupWriter = ReturnType<typeof backupWriter>
@@ -70,7 +72,7 @@ export function syncTemplateSkills(options: {
     templateSkillsRoot: path.join(options.templateDir, "skills"),
     inputs: deriveTemplateMaterializationInputs(readInstanceConfig(home)),
   }
-  const shipped = listDirectories(context.templateSkillsRoot)
+  const shipped = shippedSkillNames(options.templateDir)
 
   const plan: SyncPlan = { writes: [], deletions: [], retiredDirs: [], added: [], updated: [], removed: [] }
   for (const name of shipped) planShippedSkill(plan, context, name)
@@ -88,6 +90,11 @@ export function syncTemplateSkills(options: {
   if (stamp) writePlannedFile(stamp, backup)
 
   return { added: plan.added, updated: plan.updated, removed: plan.removed, backupDir: backup.directory() }
+}
+
+/** The skills every start brings back to the template's bytes, which is what makes one "shipped". */
+export function shippedSkillNames(templateDir: string): string[] {
+  return listDirectories(path.join(templateDir, "skills"))
 }
 
 function planShippedSkill(plan: SyncPlan, context: PlanContext, name: string): void {
@@ -227,7 +234,8 @@ function backupWriter(home: string, packageVersion: string) {
       }
       const copy = path.join(directory, path.relative(home, destination))
       fs.mkdirSync(path.dirname(copy), { recursive: true })
-      fs.writeFileSync(copy, bytes)
+      // config.yaml is among them, and holds tokens.
+      fs.writeFileSync(copy, bytes, { mode: 0o600 })
     },
   }
 }
@@ -288,13 +296,14 @@ function plannedVersionStamp(home: string, packageVersion: string): PlannedFile 
   const result = stampVersionInYaml(raw, packageVersion)
   if (!result.ok) throw new Error(result.reason)
   if (result.text === raw) return null
-  return { destination, text: result.text, mode: fs.statSync(destination).mode & 0o777 }
+  return { destination, text: result.text, isConfig: true }
 }
 
 /** config.yaml is hot-reloaded by a running gateway, so both land by rename. */
 function writePlannedFile(file: PlannedFile, backup: BackupWriter): void {
   backup.capture(file.destination)
+  if (file.isConfig) return writeConfigFile(file.destination, file.text)
   const temp = `${file.destination}.sync-${process.pid}.tmp`
-  fs.writeFileSync(temp, file.text, file.mode === undefined ? {} : { mode: file.mode })
+  fs.writeFileSync(temp, file.text)
   fs.renameSync(temp, file.destination)
 }

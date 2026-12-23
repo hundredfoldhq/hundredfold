@@ -61,7 +61,7 @@ describe("adding a sub-task", () => {
     })
 
     expect(rows().map((row) => row.title)).toEqual(["Item TSK-13"])
-    expect(announced).toEqual(["Failed to add the sub-task / Error: parent is at the depth cap"])
+    expect(announced).toEqual(["Failed to add the sub-Todo / Error: parent is at the depth cap"])
   })
 
   it("carries the child even when the tree fetch has not landed yet", async () => {

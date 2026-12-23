@@ -892,7 +892,7 @@ describe("card anatomy", () => {
     renderBoard("/todos/b/platform")
     fireEvent.click(await screen.findByTestId("board-rollup-TSK-6"))
     fireEvent.click(await screen.findByTestId("tree-add-subtask"))
-    const input = screen.getByLabelText("New sub-task title")
+    const input = screen.getByLabelText("New sub-Todo title")
     fireEvent.change(input, { target: { value: "Postal-code validation" } })
     fireEvent.keyDown(input, { key: "Enter" })
     await waitFor(() =>

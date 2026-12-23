@@ -27,7 +27,7 @@ export function localStatus(local: LocalSpeech): VoiceProviderStatus {
   const install = local.installer.status();
   if (install.state === "installing") return { available: false, reason: "Local speech is installing" };
   if (install.state === "failed") return { available: false, reason: `Local speech install failed: ${install.reason ?? "unknown error"}` };
-  if (install.state !== "ready") return { available: false, reason: "Local speech is not installed yet; install it from the voice settings or POST /api/voice/install" };
+  if (install.state !== "ready") return { available: false, reason: "Local speech is not installed yet; pressing the voice button in a chat installs it (or use POST /api/voice/install)" };
   return local.client.status();
 }
 

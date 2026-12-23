@@ -579,6 +579,7 @@ export class OpencodeEngine implements BoundaryInterruptibleEngine, SteerableEng
         return new Error(result.error ?? "the server's event stream did not connect");
       }
       if (result.error) logger.error(result.error);
+      if ("serverRefused" in turn && turn.serverRefused) retire = true;
       return withNotices(result, notices);
     } finally {
       servers.release(trackingId);

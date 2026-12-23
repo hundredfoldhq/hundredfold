@@ -1,5 +1,5 @@
 import fs from "node:fs";
-import yaml from "js-yaml";
+import { parseConfigYaml } from "./config-yaml.js";
 
 /** The gateway keys HUNDREDFOLD_HOST/HUNDREDFOLD_PORT may name. */
 export interface GatewayBinding {
@@ -16,7 +16,7 @@ export interface GatewayBinding {
  */
 export function readGatewayFileBinding(configPath: string): GatewayBinding {
   try {
-    const parsed = yaml.load(fs.readFileSync(configPath, "utf-8")) as { gateway?: unknown } | null;
+    const parsed = parseConfigYaml(fs.readFileSync(configPath, "utf-8")) as { gateway?: unknown } | null;
     const gateway = parsed?.gateway;
     if (!gateway || typeof gateway !== "object" || Array.isArray(gateway)) return {};
     const { host, port } = gateway as { host?: unknown; port?: unknown };

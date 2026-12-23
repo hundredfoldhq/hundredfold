@@ -20,6 +20,7 @@ import { useTodoPrefixes } from "@/hooks/use-todo-prefixes"
 import { Notices } from "@/components/ui/notices"
 import { CascadeCloseHost } from "@/routes/todos/cascade-close-host"
 import { PrivateBoardMoveHost } from "@/routes/todos/private-board-move-host"
+import { AgentEmojiProvider } from "@/components/ui/agent-emoji"
 import { PluginHostBridge } from "@/plugins/sdk/plugin-host-bridge"
 import { DiskPluginsBridge } from "@/plugins/disk-plugins-bridge"
 
@@ -63,24 +64,26 @@ export function TodoMentionPrefixes({ children }: { children: ReactNode }) {
 function OperatorProviders({ children }: { children: ReactNode }) {
   return (
     <SettingsProvider>
-      <GatewayProvider>
-        {/* First, so that the calendar's reads are ahead of every other. */}
-        <FirstReadsBridge />
-        <TodoMentionPrefixes>{children}</TodoMentionPrefixes>
-        <DocumentTitle />
-        <BrandFavicon />
-        <QueryInvalidationBridge />
-        <PhoneNoticesBridge />
-        {/* Before the host bridge, so the sink is registered by the
-            time a frame can route into it. */}
-        <Notices />
-        <CascadeCloseHost />
-        <PrivateBoardMoveHost />
-        <PluginHostBridge />
-        {/* After the host bridge: a plugin's module body may read
-            host state the moment it evaluates. */}
-        <DiskPluginsBridge />
-      </GatewayProvider>
+      <AgentEmojiProvider>
+        <GatewayProvider>
+          {/* First, so that the calendar's reads are ahead of every other. */}
+          <FirstReadsBridge />
+          <TodoMentionPrefixes>{children}</TodoMentionPrefixes>
+          <DocumentTitle />
+          <BrandFavicon />
+          <QueryInvalidationBridge />
+          <PhoneNoticesBridge />
+          {/* Before the host bridge, so the sink is registered by the
+              time a frame can route into it. */}
+          <Notices />
+          <CascadeCloseHost />
+          <PrivateBoardMoveHost />
+          <PluginHostBridge />
+          {/* After the host bridge: a plugin's module body may read
+              host state the moment it evaluates. */}
+          <DiskPluginsBridge />
+        </GatewayProvider>
+      </AgentEmojiProvider>
     </SettingsProvider>
   )
 }

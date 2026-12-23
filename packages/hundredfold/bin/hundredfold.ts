@@ -25,6 +25,11 @@ program
   .version(productBanner(pkg.version))
   .option("-i, --instance <name>", "Target a specific instance (default: hundredfold)");
 
+/** A `--json` answer is all there is on stdout. Imported when called: the logger reads the home's paths, settled by then. */
+async function keepStdoutForJson(command: Command): Promise<void> {
+  if (command.opts().json) (await import("../src/shared/logger.js")).logToStderr();
+}
+
 // Pre-parse to set HUNDREDFOLD_HOME before any module imports resolve paths
 program.hook("preAction", async (thisCommand, actionCommand) => {
   const opts = thisCommand.opts();
@@ -54,6 +59,7 @@ program.hook("preAction", async (thisCommand, actionCommand) => {
   // A home an older build created moves to this build's name (once, with its transcripts and stage
   // directories) before any command reads it.
   await settleHomeForCommand(command);
+  await keepStdoutForJson(actionCommand);
   // A remote session's staged home leads to the gateway's live data: refuse the
   // commands that would start, stop, migrate or snapshot it from here.
   const commandPath: string[] = [];
@@ -160,7 +166,7 @@ program
   .description("Show engine rate limits, quota windows, and model capabilities")
   .option("-e, --engine <name>", "Only show one engine")
   .option("--json", "Print raw JSON")
-  .option("--clear <key>", "Clear an engine's recorded limit (a health key such as claude or claude:<profile>) after a reset the readout cannot see, instead of showing limits")
+  .option("--clear <key>", "Clear an engine's recorded limit (claude, claude:<profile> with a name from engines.claude.accounts, or a health key) after a reset the readout cannot see, instead of showing limits")
   .action(async (opts: { engine?: string; json?: boolean; clear?: string }) => {
     const { runLimits } = await import("../src/cli/limits.js");
     await runLimits(opts);

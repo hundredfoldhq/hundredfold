@@ -59,6 +59,13 @@ describe("stampVersionInYaml: format-preserving version stamp", () => {
     expect(after).toContain("telemetry: false");
   });
 
+  it("moves nothing else, whether it replaces a marker or adds the first one", () => {
+    const rest = "gateway:\n  port: 4100        # lined up\n  host: 127.0.0.1   # by hand\n";
+    expect(okText(stampVersionInYaml(`${rest}hundredfold:\n  version: 0.20.0   # marker\n`, "0.26.0")))
+      .toBe(`${rest}hundredfold:\n  version: "0.26.0"   # marker\n`);
+    expect(okText(stampVersionInYaml(rest, "0.26.0"))).toBe(`${rest}hundredfold:\n  version: "0.26.0"\n`);
+  });
+
   it("appends version into an existing hundredfold block that lacks the key", () => {
     const before = ["hundredfold:", "  telemetry: false", "other:", "  x: 1", ""].join("\n");
     const after = okText(stampVersionInYaml(before, "0.26.0"));

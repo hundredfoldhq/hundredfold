@@ -209,7 +209,7 @@ describe("NeedsYouView", () => {
       fireEvent.pointerDown(trigger, { button: 0, pointerType: "mouse" })
       fireEvent.click(trigger)
       // The menu offers Done live, naming what it also closes, once the sub-Todos are counted.
-      await waitFor(() => expect(screen.getByTestId("needs-unblock-done").textContent).toContain("also closes 1 open sub-task"))
+      await waitFor(() => expect(screen.getByTestId("needs-unblock-done").textContent).toContain("also closes 1 open sub-Todo"))
       fireEvent.click(screen.getByTestId("needs-unblock-done"))
     }
 
@@ -253,7 +253,7 @@ describe("NeedsYouView", () => {
       expect(getWorkItemTree).not.toHaveBeenCalled()
 
       openMenu(screen.getByText("Past the cap").closest('[data-testid="needs-item"]') as HTMLElement)
-      await waitFor(() => expect(row("done").textContent).toContain("also closes 1 open sub-task"))
+      await waitFor(() => expect(row("done").textContent).toContain("also closes 1 open sub-Todo"))
       expect(isHeld("cancelled")).toBe(true)
       fireEvent.click(row("done"))
       await answerCascadeClose("confirm")
@@ -268,7 +268,7 @@ describe("NeedsYouView", () => {
 
       expect(isHeld("done")).toBe(true)
       expect(isHeld("cancelled")).toBe(true)
-      expect(row("done").textContent).toContain("Checking sub-tasks…")
+      expect(row("done").textContent).toContain("Checking sub-Todos…")
       expect(isHeld("backlog")).toBe(false)
       fireEvent.click(row("done"))
       expect(setWorkItemStatus).not.toHaveBeenCalled()
@@ -282,7 +282,7 @@ describe("NeedsYouView", () => {
       renderView([item("TSK-61", "blocked")])
       openMenu()
 
-      await waitFor(() => expect(row("done").textContent).toContain("Sub-tasks could not be read"))
+      await waitFor(() => expect(row("done").textContent).toContain("Sub-Todos could not be read"))
       expect(isHeld("done")).toBe(true)
       expect(isHeld("cancelled")).toBe(true)
     })

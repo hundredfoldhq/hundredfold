@@ -108,7 +108,7 @@ nothing.
 ids it names (`:58`). Know which way the default falls before you add one — an agent with
 no `mcp` field gets every configured server (`:77`), so a new custom server reaches the whole
 company until personas scope it out. Documented in
-`packages/hundredfold/template/docs/mcp.md:27`. Either way it costs this repo nothing: the server
+`packages/hundredfold/template/docs/mcp.md:39`. Either way it costs this repo nothing: the server
 lives outside it entirely.
 
 *Plugins now exist, but this ladder has no rung for them.* An enabled directory under

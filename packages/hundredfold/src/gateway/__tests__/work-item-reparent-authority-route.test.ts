@@ -210,7 +210,7 @@ describe("re-parenting stays bounded", () => {
     expect((await move(child.id, null, "parent-owner", "detach")).status).toBe(200);
     const refused = await move(child.id, parent.id, "parent-owner", "adopt-subtree");
     expect(refused.status).toBe(403);
-    expect(refused.body.error).toContain("open sub-tasks");
+    expect(refused.body.error).toContain("open sub-Todos");
     expect(workItems.getWorkItem(child.id)).toMatchObject({ parentId: null });
   });
 

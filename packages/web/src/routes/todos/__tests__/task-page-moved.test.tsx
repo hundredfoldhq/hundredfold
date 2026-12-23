@@ -123,7 +123,7 @@ describe("a member's Todo that left their boards", () => {
     expect(screen.getByTestId("rail-priority").closest("button")).toBeNull()
     // The board it left is not offered as where it is, and "visible to this board" would be untrue of it.
     expect(screen.queryByTestId("task-visibility-hint")).toBeNull()
-    await openTaskTab("Sub-tasks")
+    await openTaskTab("Sub-Todos")
     await waitFor(() => expect(screen.queryByTestId("subtask-row-PLT-2")).toBeTruthy())
     expect(screen.queryByTestId("subtask-add")).toBeNull()
     await openTaskTab("Comments")
@@ -278,7 +278,7 @@ describe("the operator assigning or moving a Todo a member created", () => {
   it("is told for a sub-task too, since its root is the member's", async () => {
     principal = { kind: "operator" }
     setup(full("PLT-1"), [full("PLT-2", { parentId: "PLT-1", createdBy: "operator" })])
-    await openTaskTab("Sub-tasks")
+    await openTaskTab("Sub-Todos")
     const row = await screen.findByTestId("subtask-row-PLT-2")
     fireEvent.mouseEnter(row)
     fireEvent.click(within(row).getByLabelText(/assign/i))

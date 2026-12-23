@@ -27,7 +27,7 @@ export interface WhatsAppConnectorConfig {
   id?: string;
   /** Where to store session credentials (default: HUNDREDFOLD_HOME/.whatsapp-auth) */
   authDir?: string;
-  /** Allowed phone numbers in JID format (e.g. "447700900000@s.whatsapp.net") — empty = allow all */
+  /** Who besides your own note-to-self chat may message, as JIDs (e.g. "447700900000@s.whatsapp.net") — empty = nobody else */
   allowFrom?: string[];
   ignoreOldMessagesOnBoot?: boolean;
 }
@@ -130,6 +130,7 @@ export class WhatsAppConnector implements Connector {
         const isLoggedOut = statusCode === DisconnectReason.loggedOut;
         logger.info(`WhatsApp connection closed (${statusCode}), reconnecting: ${!isLoggedOut}`);
         if (!isLoggedOut && this.connectionStatus !== "stopped") {
+          this.connectionStatus = "starting";
           this.scheduleReconnect();
         } else {
           this.connectionStatus = "stopped";
@@ -223,12 +224,13 @@ export class WhatsAppConnector implements Connector {
   }
 
   async setTypingStatus(channelId: string, _threadTs: string | undefined, status: string): Promise<void> {
-    if (!this.sock || this.connectionStatus !== "running") return;
+    // Cleared before the connection check: a turn can end while the socket is reconnecting.
     const existing = this.typingIntervals.get(channelId);
     if (existing) {
       clearInterval(existing);
       this.typingIntervals.delete(channelId);
     }
+    if (!this.sock || this.connectionStatus !== "running") return;
     if (status) {
       // Show "typing..." and refresh every 20s (WhatsApp composing expires ~25s)
       await this.sock.sendPresenceUpdate("composing", channelId).catch(() => {});
@@ -239,6 +241,35 @@ export class WhatsAppConnector implements Connector {
     } else {
       await this.sock.sendPresenceUpdate("paused", channelId).catch(() => {});
     }
+  }
+
+  private async isAllowed(message: WAMessage, jid: string): Promise<boolean> {
+    if (this.allowedJids.size === 0) return false;
+    if (this.allowedJids.has(jid)) return true;
+    // A linked ID (`@lid`) stands in for a phone number, which is what allowFrom lists.
+    if (!jid.endsWith("@lid")) return false;
+    const phone = await this.phoneJidFor(message, jid);
+    if (!phone) {
+      logger.warn(`WhatsApp message from ${jid} refused: no phone number is known for this linked ID, so it cannot be matched against allowFrom`);
+      return false;
+    }
+    return this.allowedJids.has(phone);
+  }
+
+  /** The sender's phone JID as the library reports it: beside the message, or in its stored mapping. */
+  private async phoneJidFor(message: WAMessage, lid: string): Promise<string | null> {
+    const isPhone = (jid: string | null | undefined): jid is string => Boolean(jid?.endsWith("@s.whatsapp.net"));
+    let phone: string | null | undefined = message.key.remoteJidAlt;
+    if (!isPhone(phone)) {
+      try {
+        phone = await this.sock?.signalRepository.lidMapping.getPNForLID(lid);
+      } catch (err) {
+        logger.debug(`WhatsApp linked ID lookup failed: ${err}`);
+        return null;
+      }
+    }
+    // A mapping can name one of the person's devices (`number:device@...`).
+    return isPhone(phone) ? phone.replace(/:\d+(?=@)/, "") : null;
   }
 
   private async handleMessage(message: WAMessage): Promise<void> {
@@ -270,7 +301,7 @@ export class WhatsAppConnector implements Connector {
 
     // If no allowFrom configured, only self-chat is allowed.
     // If allowFrom is set, also allow those specific JIDs.
-    if (!isSelfChat && (this.allowedJids.size === 0 || !this.allowedJids.has(jid))) return;
+    if (!isSelfChat && !(await this.isAllowed(message, jid))) return;
     if (!this.handler) return;
 
     const text =

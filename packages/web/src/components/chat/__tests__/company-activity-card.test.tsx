@@ -207,14 +207,14 @@ describe('CompanyActivityCard', () => {
       },
     }))
 
-    expect(screen.getByText('Sub-task · JIN-7')).toBeTruthy()
-    const preview = screen.getByRole('button', { name: 'Preview Prepare release sub-task' })
+    expect(screen.getByText('Sub-Todo · JIN-7')).toBeTruthy()
+    const preview = screen.getByRole('button', { name: 'Preview Prepare release sub-Todo' })
     await user.click(preview)
-    const region = screen.getByRole('region', { name: 'Prepare release sub-task details' })
+    const region = screen.getByRole('region', { name: 'Prepare release sub-Todo details' })
     expect(region.textContent).toContain('Parent')
     expect(region.textContent).toContain('JIN-1')
 
-    await user.click(screen.getByRole('button', { name: 'Open Prepare release sub-task' }))
+    await user.click(screen.getByRole('button', { name: 'Open Prepare release sub-Todo' }))
     expect(router.state.location.pathname).toBe('/todos/JIN-7')
   })
 
