@@ -263,6 +263,11 @@ describe("the model an agent gets", () => {
     expect(agent("junior-developer.yaml")).toMatchObject({ engine: "claude", model: "haiku" });
   });
 
+  it("is the same for each developer in the software team and the QA who reviews them", () => {
+    install("software-team");
+    for (const level of ["principal", "senior", "junior"]) expect(agent(`${level}-qa.yaml`).model, level).toBe(agent(`${level}-developer.yaml`).model);
+  });
+
   it("is left to the engine's own default on any other engine", () => {
     install("software-team", "codex");
     expect(agent("principal-developer.yaml").engine).toBe("codex");

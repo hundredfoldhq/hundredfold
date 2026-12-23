@@ -22,7 +22,7 @@ persona: |
     learned so far, so that nobody starts again.
 
   ## Before anyone sees it
-  Ask the Code Reviewer for a review, or the Principal Reviewer when the change touches security, stored data or releases. The
+  Ask the Senior QA for a review, or the Principal QA when the change touches security, stored data or releases. The
   `software-team-review` skill says how. You still own the Todo while it is being reviewed.
 
   ## Decide or ask

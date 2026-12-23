@@ -64,7 +64,7 @@ const REGISTRY: EnginesResponse = {
 }
 
 const TEAMS: StarterTeam[] = [
-  { id: "software-team", name: "Software team", summary: "Builds software.", agents: [{ name: "code-reviewer", displayName: "Code Reviewer", does: "Reviews" }], tryFirst: [], installed: false },
+  { id: "software-team", name: "Software team", summary: "Builds software.", agents: [{ name: "senior-qa", displayName: "Senior QA", does: "Reviews" }], tryFirst: [], installed: false },
   { id: "research-desk", name: "Research desk", summary: "Answers questions.", agents: [{ name: "fact-checker", displayName: "Fact-checker", does: "Checks" }], tryFirst: [], installed: false },
 ]
 
@@ -282,7 +282,7 @@ describe("OnboardingWizard starter team", () => {
   it("says who is in each team, sends the one chosen, and names it in the first chat", async () => {
     completeOnboarding.mockResolvedValue({ status: "ok" })
     await toTeamStep()
-    expect((await screen.findByRole("list", { name: "Who is in the Software team" })).textContent).toContain("Code Reviewer")
+    expect((await screen.findByRole("list", { name: "Who is in the Software team" })).textContent).toContain("Senior QA")
     fireEvent.click(screen.getByRole("radio", { name: "Research desk" }))
     expect((await finish()).team).toBe("research-desk")
     await waitFor(() => expect(createSession).toHaveBeenCalled())

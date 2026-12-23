@@ -3,11 +3,11 @@
 A starter team is a ready-made group of agents to begin with, so that you don't have to invent an organisation on your first day.
 Pick one while you set up, try it on real work, then change it until it is yours.
 
-There are three. You can also start with **Just the assistant**, one general agent, and add others when you need them. That is the
-default.
+There are three. If you don't want a team yet, choose **Just the assistant**. That is the default.
 
-| Team | Good for | Id |
+| Choice | Good for | Id |
 |---|---|---|
+| Just the assistant | Starting small: one general agent. Add others when you need them | None. Leave out `--team` |
 | [Software team](#software-team) | Building and looking after software | `software-team` |
 | [Product studio](#product-studio) | Taking an idea to something people can use | `product-studio` |
 | [Research desk](#research-desk) | Answers with sources you can check | `research-desk` |
@@ -35,20 +35,21 @@ Nothing in a team starts by itself. Its scheduled job, if it has one, is switche
 
 ## Software team
 
-![The organisation map with the software team: the Principal Developer above five colleagues in the Engineering department](../assets/docs/starter-team-software.png)
+![The organisation map with the software team: the Principal Developer above six colleagues in the Engineering department](../assets/docs/starter-team-software.png)
 
 | Agent | What it does | Model |
 |---|---|---|
 | Principal Developer | Leads. Plans large or risky work and hands out the parts | Strong |
 | Senior Developer | Takes most features and fixes | Standard |
 | Junior Developer | Takes small jobs with exact instructions | Light |
-| Code Reviewer | Reviews the senior and junior developers' work | Standard |
-| Principal Reviewer | Reviews the Principal Developer's work, and anything touching security, stored data or releases | Strong |
+| Principal QA | Reviews the Principal Developer's work, and anything touching security, stored data or releases | Strong |
+| Senior QA | Reviews the Senior Developer's work, and what the Junior QA is unsure about | Standard |
+| Junior QA | Reviews the Junior Developer's work | Light |
 | Release Engineer | Prepares releases and checks what went out. Told to ask before it publishes | Standard |
 
 **How it is set up.** Agents are told to give a job to the lightest agent that can do it well, and to move it up when it turns out harder than
-it looked. The author is told to keep the Todo from start to finish, and to ask a reviewer to check the work before it comes to you. Each
-reviewer starts on a model at least as strong as that of the agents it reviews.
+it looked. The author is told to keep the Todo from start to finish, and to ask the QA at their level to check the work before it comes to you.
+Each QA starts on a model as strong as that of the developer it reviews, and is told to send a change up when it isn't sure.
 
 **It also brings** a skill for asking for and doing reviews (`software-team-review`), a team note (`knowledge/software-team.md`) and a
 Monday round-up, switched off.
@@ -122,7 +123,7 @@ The files belong to you from the moment they are added. Upgrading Hundredfold ne
 
 - **Teach it your work.** Start with the team's note. Write where your code or documents are, and what has already been decided. The agents
   read it before they start and add to it as they learn.
-- **Change an agent.** Ask your assistant, or [edit it](agents.md#edit-an-agent): "The Code Reviewer should also check that every new page works
+- **Change an agent.** Ask your assistant, or [edit it](agents.md#edit-an-agent): "The Senior QA should also check that every new page works
   on a phone."
 - **Turn on the scheduled job.** Open **Cron** and use its switch. Each run uses your AI account.
 
@@ -151,7 +152,7 @@ Past chats and Todos stay.
 ## Example: start the review automatically
 
 In these teams the author is told to ask for a review. If you would rather have the board start one, add a [board hook](board-hooks.md) to
-`config.yaml`. This one is for the Software team, and starts its Principal Reviewer whenever a Todo in Engineering is ready for you:
+`config.yaml`. This one is for the Software team, and starts its Principal QA whenever a Todo in Engineering is ready for you:
 
 ```yaml
 hooks:
@@ -163,7 +164,7 @@ hooks:
       reviewAddressee: operator
     action:
       spawn:
-        employee: principal-reviewer
+        employee: principal-qa
         prompt: >
           {{todo.id}} is ready for the operator. Check it against what was asked and comment on the Todo with what you find.
           Leave its status alone.

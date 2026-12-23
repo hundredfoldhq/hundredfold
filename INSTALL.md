@@ -68,7 +68,7 @@ First ask the user which agents they want to start with, and wait for the answer
 | They want | Add to the command |
 |---|---|
 | **Just the assistant:** one general agent. The default | nothing |
-| **Software team:** developers, reviewers and a release engineer | `--team software-team` |
+| **Software team:** principal, senior and junior developers, a QA for each, and a release engineer | `--team software-team` |
 | **Product studio:** product lead, designer, developer, writer and reviewer | `--team product-studio` |
 | **Research desk:** research lead, analyst, writer and fact-checker | `--team research-desk` |
 

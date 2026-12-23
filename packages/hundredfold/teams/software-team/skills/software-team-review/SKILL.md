@@ -11,9 +11,12 @@ Every change is reviewed before the operator sees it. The author keeps the Todo 
 
 | Who wrote it | Who reviews it |
 |---|---|
-| Junior Developer or Senior Developer | Code Reviewer |
-| Principal Developer | Principal Reviewer |
-| Anyone, when it touches security, stored data or releases | Principal Reviewer |
+| Junior Developer | Junior QA |
+| Senior Developer | Senior QA |
+| Principal Developer | Principal QA |
+| Anyone, when it touches security, stored data or releases | Principal QA |
+
+A reviewer who is not sure sends the change up: the Junior QA to the Senior QA, and the Senior QA to the Principal QA.
 
 A reviewer never runs on a lighter model than the author. If you change somebody's model, check that this still holds.
 
@@ -30,7 +33,10 @@ A reviewer never runs on a lighter model than the author. If you change somebody
 5. Fix what they found, then go back to **the same chat** with `send_to_session`. Say what changed. They already know the rest.
 6. After a pass, move the Todo to review. In the note, name the reviewer and the commit they passed.
 
-After two rounds of the same problem, stop. Take it to the Principal Developer.
+If they send the change up, ask the reviewer they name and pass on what they found.
+
+After two rounds of the same problem, stop. The Junior Developer takes it to the Senior Developer, and the Senior Developer to the
+Principal Developer.
 
 ## Carry out a review
 
@@ -40,7 +46,7 @@ After two rounds of the same problem, stop. Take it to the Principal Developer.
 4. Answer in this shape:
 
 ```text
-Pass, or Changes needed (commit abc1234)
+Pass, Changes needed, or Take it to the Senior QA or Principal QA (commit abc1234)
 
 1. What goes wrong, where, and how to see it
 2. ...

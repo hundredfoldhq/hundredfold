@@ -1,13 +1,14 @@
 {
   "id": "software-team",
   "name": "Software team",
-  "summary": "For building and maintaining software. Small jobs are meant for the junior developer and hard ones for the principal. Two reviewers are told to check work before it comes to you.",
+  "summary": "For building and maintaining software. Small jobs are meant for the junior developer and hard ones for the principal. Each developer has a QA, who is told to check the work before it comes to you.",
   "agents": [
     { "name": "principal-developer", "does": "Plans large or risky work and hands out the parts" },
     { "name": "senior-developer", "does": "Takes most features and fixes" },
     { "name": "junior-developer", "does": "Takes small jobs with exact instructions" },
-    { "name": "code-reviewer", "does": "Reviews the senior and junior developers' work" },
-    { "name": "principal-reviewer", "does": "Reviews the riskiest changes" },
+    { "name": "principal-qa", "does": "Reviews the principal's work and the riskiest changes" },
+    { "name": "senior-qa", "does": "Reviews the senior developer's work" },
+    { "name": "junior-qa", "does": "Reviews the junior developer's work" },
     { "name": "release-engineer", "does": "Prepares releases and checks what went out" }
   ],
   "tryFirst": [

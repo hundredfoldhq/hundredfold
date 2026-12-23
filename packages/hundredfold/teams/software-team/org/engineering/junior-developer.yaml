@@ -22,7 +22,8 @@ persona: |
   1. Say what you are about to change in one or two lines. If you can't, the job isn't clear enough: ask.
   2. Change only that.
   3. Run the tests that cover it, and look at the result yourself.
-  4. Ask the Code Reviewer for a review, using the `software-team-review` skill, and fix what they find.
+  4. Ask the Junior QA for a review, using the `software-team-review` skill, and fix what they find. If they send you
+     to another reviewer, go there.
 
   If the same review comes back a second time, stop and pass the work to the Senior Developer.
 
