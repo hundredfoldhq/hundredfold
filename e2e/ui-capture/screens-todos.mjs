@@ -20,7 +20,54 @@ async function showLabelsField(page) {
   await page.waitForTimeout(300)
 }
 
+const REVIEWED = 'Add keyboard shortcuts to the board'
+
+/** Closes a Todo in review, one with no sub-Todos, from its card and waits for the board to say so. Every shot shares one sandbox, so it is put in review first. */
+async function closeReviewed(page) {
+  const card = page.locator('[data-board-card]').filter({ hasText: REVIEWED }).first()
+  if (!(await card.count())) await page.getByTestId('board-closed-rail').click()
+  const id = await card.getAttribute('data-board-card')
+  const reset = await page.request.put(new URL(`/api/work-items/${id}/status`, page.url()).href, { data: { status: 'in_review' } })
+  if (!reset.ok()) throw new Error(`could not put ${id} in review: ${reset.status()}`)
+  await page.reload({ waitUntil: 'networkidle' })
+  await card.scrollIntoViewIfNeeded()
+  if (page.viewportSize().width > 700) {
+    await card.click({ button: 'right' })
+    await page.getByTestId('board-card-move-done').click()
+  } else {
+    await page.getByTestId(`board-move-${id}`).click()
+    await page.getByRole('menuitemradio', { name: 'Done' }).click()
+  }
+  await page.getByText(`${id} moved to Done`).waitFor({ timeout: 10_000 })
+  return id
+}
+
 export const TODOS_SCREENS = [
+  {
+    // The message a close leaves on the board, with the way back.
+    name: 'board-done-message',
+    title: 'Todos board, a Todo moved to Done',
+    url: () => '/todos',
+    ready: 'Draft the release checklist',
+    prepare: async (page) => {
+      await closeReviewed(page)
+      await page.waitForTimeout(500)
+    },
+  },
+  {
+    // The board once Undo is pressed: the Todo is in review again.
+    name: 'board-done-undone',
+    title: 'Todos board, after Undo',
+    url: () => '/todos',
+    ready: 'Draft the release checklist',
+    prepare: async (page) => {
+      const id = await closeReviewed(page)
+      await page.getByRole('button', { name: 'Undo' }).click()
+      await page.getByText(`${id} moved to In review`).waitFor({ timeout: 10_000 })
+      await page.getByTestId('board-column-in_review').locator(`[data-board-card="${id}"]`).waitFor({ timeout: 10_000 })
+      await page.waitForTimeout(500)
+    },
+  },
   {
     // The Labels field of a Todo that has none.
     name: 'todo-labels',
