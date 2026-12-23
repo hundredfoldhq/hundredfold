@@ -936,6 +936,8 @@ describe("an apostrophe before a quoted secret in a long text", () => {
     ["it's", "API_TOKEN='"],
     ["it's", "--password '"],
     [String.raw`it\'s`, "API_TOKEN='"],
+    ["(it's)", "API_TOKEN='"],
+    ["note: it's", "API_TOKEN='"],
     ["say", "--password b'"],
   ])("opens no quoted run for a cut to skip: %s, then %s", (word, opening) => {
     for (const offset of [5, 60, 1_000]) {
@@ -944,8 +946,20 @@ describe("an apostrophe before a quoted secret in a long text", () => {
     }
   });
 
-  it.each(["--password=Ab'", "--password abc'"])("keeps a quote glued between letters as the opening of a value: %s", (opening) => {
-    for (let offset = 0; offset < 1_000; offset += 25) {
+  it.each([
+    "--password=Ab'",
+    "--password abc'",
+    "--password Ab's3cret ",
+    "--password Ab't0p ",
+    "--password Ab'm4ster ",
+    "--password Ab's ",
+    "--password=Ab's ",
+    "--password my-pass't ",
+    "--password b's ",
+    "--password b's3cret ",
+    "--password \\\n  Ab's ",
+  ])("keeps a quote glued to letters as the opening of a value: %j", (opening) => {
+    for (let offset = 0; offset < 1_000; offset += 50) {
       const text = `${filler(32_760 - offset)} x ${opening}${"fixture-leak ".repeat(70)}' --v ${"ab ".repeat(1_700)}`;
       expect(redactLargeText(text), `offset ${offset}`).not.toContain("fixture-leak");
     }

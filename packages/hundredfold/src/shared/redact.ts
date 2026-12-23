@@ -991,23 +991,48 @@ function cutKind(text: string, i: number): "nl" | "sp" | "dl" | "" {
   return CUT_DELIMITERS.has(c) ? "dl" : "";
 }
 
+/** The apostrophe of a contraction or a possessive: `it's`, `don't`. */
+const APOSTROPHE = /[a-z]'(?:s|t|d|m|re|ve|ll)(?!\w)/iy;
+/** The word before a quote, when it is only a word, and the one before that. A string writes a space as `\n` or `\t`. */
+const PROSE_WORDS = /(?:^|\s|\\[nrt])(?:([^\s]*?)(?:\s|\\+[nrt])+)?([^\s'"`:=\\]*[a-z])$/i;
+/** The prefix of a Python or Rust string: `b'two words'`. */
+const STRING_PREFIX = /^[brfu]{1,2}$/i;
+/** A word that a value of any name can come after: `=`, `:`, `-u`, or one that escapes the space after it. */
+const TAKES_VALUE = /[=\\]$|^\W*:$|^\W*(?:-u|--user)\W*$/;
+/** How far back from a quote the two words before it are looked for. */
+const PROSE_REACH = 200;
+
 /**
- * An apostrophe of English prose: `it's`, `don't`. Any other quote between letters can open a value
- * (`Ab'two words'`, `b'two words'`), so only these are taken for no quote.
+ * Whether the `'` at `i` is the apostrophe of a prose word and opens no quoted run. How the text goes on does not
+ * settle it, since a value can be glued to letters and start as a contraction ends (`--password Ab's words'`):
+ * the word must also stand where no secret's value can.
  */
-const CONTRACTION = /[a-z]'(?:s|t|d|m|re|ve|ll)(?![a-z])/iy;
+function isApostrophe(text: string, i: number): boolean {
+  APOSTROPHE.lastIndex = i - 1;
+  if (i === 0 || !APOSTROPHE.test(text)) return false;
+  const start = Math.max(0, i - PROSE_REACH);
+  const words = PROSE_WORDS.exec(text.slice(start, i));
+  // Words cut short by the reach may be of an option.
+  if (!words || (words.index === 0 && start > 0)) return false;
+  const [, before = "", word] = words;
+  if (STRING_PREFIX.test(word) || TAKES_VALUE.test(before)) return false;
+  return !(/[-:=]/.test(before) && isSecretName(before));
+}
+
+/** Whether a word names a secret, as an option, an assignment or a key does. */
+function isSecretName(word: string): boolean {
+  return isSecretKey(word) || ENV_SECRET_NAME.test(word);
+}
 
 /**
  * Whether the character at `i` opens a quoted run that a cut must not fall in: a quote, but for a `'` that is
- * escaped or is the apostrophe of a contraction.
+ * escaped or is an apostrophe.
  */
 function opensCutRun(text: string, i: number): boolean {
   if (text[i] !== "'") return text[i] === '"';
   let at = i;
   while (text[at - 1] === "\\") at -= 1;
-  if (at < i) return !isLiteralQuote(text, readQuote(text, at), []);
-  CONTRACTION.lastIndex = i - 1;
-  return !CONTRACTION.test(text);
+  return at < i ? !isLiteralQuote(text, readQuote(text, at), []) : !isApostrophe(text, i);
 }
 
 /** The cut points from `from`. A quoted run is jumped whole, so a point inside a quoted value is not one. */
