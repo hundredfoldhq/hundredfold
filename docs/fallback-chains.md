@@ -157,7 +157,8 @@ at its limit:
   another engine's model, or one Claude does not have, is passed over, and the chat keeps its model.
 - **Between Claude accounts, for a chat that started on another engine:** no map. It keeps the model it was given on Claude.
 
-A chat with no model chosen for it or its agent is not mapped. The notice of a move names the model that runs.
+A chat with no model chosen for it or its agent is not mapped. The notice of a move names the model when one is carried over or
+mapped, and only the engine or account when its default runs.
 
 ## Migrating a host
 
