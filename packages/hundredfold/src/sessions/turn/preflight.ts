@@ -25,7 +25,7 @@ import { claudeThreadOnAnotherAccount, getEngineSessionRef, getMessages } from "
 import { openTurnMessages } from "../queue-item-registry.js";
 import { isRemoteMcpSession } from "../remote-mcp-session.js";
 import { isTerminalSession, TERMINAL_REFUSES_MESSAGES } from "../../terminals/session.js";
-import { readUnseenInterruptedPrompts } from "./superseded.js";
+import { readUnseenInterrupted, unseenInterruptedAttachments, unseenInterruptedTexts } from "./superseded.js";
 import { withLeftBackgroundNote } from "../left-background-tasks.js";
 import { withInterruptedPrompts } from "../../shared/interrupted-prompts.js";
 import { resolveBoardReminder } from "./board-reminder.js";
@@ -221,12 +221,23 @@ function preflightPlan(input: TurnInput): TurnPreflight {
     resolvedMcp,
     runtimeSource,
     ...turnPrompt,
+    attachments: rawCommand ? input.attachments : turnAttachments(session, input.attachments),
     // A scheduler run's session has no Todo tools to apply it with.
     boardReminder: resolveBoardReminder(input.config, baseContextOptions.hundredfoldMcpAttached === true && !isCalendarRunSession(session)),
     ...pauseFields(takeTurnPause(session.id, input.prompt, turnPrompt.promptToRun, input.carriedPauseStamp)),
     compaction,
     prepareContext: contextPreparer(baseContextOptions, resumeRef, rawCommand),
   };
+}
+
+/**
+ * The files this turn sends the engine: those of any message an interrupt kept from the engine, which it has not
+ * read either, then this message's own. Settle clears the held ones with their text, once a turn has put them in
+ * front of the engine.
+ */
+function turnAttachments(session: Session, attachments: string[]): string[] {
+  const held = unseenInterruptedAttachments(readUnseenInterrupted(session));
+  return held.length > 0 ? [...new Set([...held, ...attachments])] : attachments;
 }
 
 /**
@@ -318,11 +329,11 @@ export function resolveTurnPrompt(
     return { ...resolveLostConversationPrompt(session, prompt), syncRequested: true };
   }
   const { promptToRun, syncRequested } = resolveSyncPrompt(session, engineName, prompt);
-  const unseen = readUnseenInterruptedPrompts(session);
+  const held = readUnseenInterrupted(session);
   return {
-    promptToRun: syncRequested ? promptToRun : withInterruptedPrompts(promptToRun, unseen),
+    promptToRun: syncRequested ? promptToRun : withInterruptedPrompts(promptToRun, unseenInterruptedTexts(held)),
     syncRequested,
-    carriedInterruptedPrompts: unseen.length > 0,
+    carriedInterruptedPrompts: held.length > 0,
   };
 }
 
@@ -388,14 +399,15 @@ export function resolveLostConversationPrompt(
   session: Session,
   prompt: string,
 ): Pick<TurnPlan, "promptToRun" | "carriedInterruptedPrompts"> {
-  const unseen = readUnseenInterruptedPrompts(session);
+  const held = readUnseenInterrupted(session);
+  const unseen = unseenInterruptedTexts(held);
   const open = openTurnMessages(session.id);
   const pending = { messageIds: open.messageIds, prompts: [prompt, ...open.prompts] };
   const lines = transcriptLines(getMessages(session.id).filter((message) => !isOpenTurnMessage(message, pending)), unseen);
-  const carriedInterruptedPrompts = unseen.length > 0;
+  const carriedInterruptedPrompts = held.length > 0;
   if (lines.length === 0) return { promptToRun: withInterruptedPrompts(prompt, unseen), carriedInterruptedPrompts };
   const intro = LOST_CONVERSATION_INTRO;
-  const current = carriedInterruptedPrompts ? withInterruptedPrompts(prompt, unseen) : prompt.trim() ? `CURRENT MESSAGE:\n${prompt}` : "";
+  const current = unseen.length > 0 ? withInterruptedPrompts(prompt, unseen) : prompt.trim() ? `CURRENT MESSAGE:\n${prompt}` : "";
   return { promptToRun: [intro, lines.join("\n\n"), current].filter(Boolean).join("\n\n"), carriedInterruptedPrompts };
 }
 

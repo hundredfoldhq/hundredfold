@@ -136,6 +136,8 @@ export interface TurnPlan {
   syncRequested: boolean;
   /** True when the prompt carries messages an interrupt kept from the engine. */
   carriedInterruptedPrompts: boolean;
+  /** The files the engine is sent: those of any message an interrupt kept from the engine, then this message's. Absent means this message's alone. */
+  attachments?: string[];
   /** Ids of the left-behind background tasks the prompt's leading note names (settle drops them once read). */
   carriedLeftBackgroundTaskIds: string[];
   /** Appended to the prompt when the engine is called (board-reminder.ts); undefined carries none. */

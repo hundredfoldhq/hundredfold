@@ -37,6 +37,12 @@ export interface EngineAttemptArgs {
   model: string | undefined;
 }
 
+/** The files the engine is called with, or undefined when there are none. */
+function filesForEngine(input: TurnInput, plan: TurnPlan): string[] | undefined {
+  const files = plan.attachments ?? input.attachments;
+  return files.length ? files : undefined;
+}
+
 /**
  * The prompt the engine is called with: the turn's message and the board reminder. If the engine
  * compacts the conversation during the turn, the reminder goes with it, so the reminder this
@@ -81,7 +87,7 @@ export async function runEngineAttempt(args: EngineAttemptArgs): Promise<EngineA
     ...sessionRemoteTarget(input.employee, remoteScopeFor(input.config.remote, input.session), input.session),
     claudeProfile: sessionClaudeProfile(input.session, input.employee),
     resolvedMcp: plan.resolvedMcp,
-    attachments: input.attachments.length ? input.attachments : undefined,
+    attachments: filesForEngine(input, plan),
     sessionId,
     source: plan.runtimeSource,
     onStream: (delta) => handleStreamDelta(args, delta),

@@ -31,6 +31,7 @@ const silentSurface: TurnSurface = {
 interface EngineCall {
   prompt: string;
   resumeSessionId?: string;
+  attachments?: string[];
 }
 
 type Behaviour = (opts: EngineRunOpts, call: number) => Promise<EngineResult>;
@@ -40,7 +41,7 @@ function recordingEngine(behaviour: Behaviour): { engine: Engine; calls: EngineC
   const engine: Engine = {
     name: ENGINE,
     async run(opts) {
-      calls.push({ prompt: opts.prompt, resumeSessionId: opts.resumeSessionId });
+      calls.push({ prompt: opts.prompt, resumeSessionId: opts.resumeSessionId, attachments: opts.attachments });
       return behaviour(opts, calls.length);
     },
   };
@@ -55,13 +56,13 @@ function config(): HundredfoldConfig {
   return { gateway: {}, engines: { default: ENGINE }, sessions: {} } as unknown as HundredfoldConfig;
 }
 
-async function runOne(engine: Engine, sessionId: string, prompt: string): Promise<void> {
+async function runOne(engine: Engine, sessionId: string, prompt: string, attachments: string[] = []): Promise<void> {
   const started = reg.beginSessionAttempt(sessionId)!;
   await runTurn({
     session: reg.getSession(sessionId)!,
     attemptToken: started.attemptToken!,
     prompt,
-    attachments: [],
+    attachments,
     config: config(),
     engines: new Map([[ENGINE, engine]]),
     gatewayBootId: "test-boot",
@@ -111,6 +112,58 @@ describe("a message interrupted before the engine read it still reaches the engi
     expect(second.prompt.indexOf("Hey")).toBeLessThan(second.prompt.indexOf("Ho"));
     // The interrupt must not orphan the thread the conversation lives in.
     expect(second.resumeSessionId).toBe(THREAD);
+  });
+
+  it("carries the files of an interrupted message into the next turn's engine call", async () => {
+    const sessionId = establishedSession("web:interrupted-files");
+    const { engine, calls } = recordingEngine(async (_opts, call) => {
+      if (call === 1) {
+        supersedeRunningTurn(reg.getSession(sessionId)!);
+        return killed();
+      }
+      return answered("ok");
+    });
+
+    await runOne(engine, sessionId, "Here is the log", ["/attachments/first/app.log"]);
+    await runOne(engine, sessionId, "Ho", ["/attachments/second/notes.md"]);
+
+    // The engine never read the first message, so its file goes out with the second turn, ahead of the second's own.
+    expect(calls[1]!.prompt).toContain("Here is the log");
+    expect(calls[1]!.attachments).toEqual(["/attachments/first/app.log", "/attachments/second/notes.md"]);
+  });
+
+  it("carries the files of a message sent with no text", async () => {
+    const sessionId = establishedSession("web:interrupted-files-only");
+    const { engine, calls } = recordingEngine(async (_opts, call) => {
+      if (call === 1) {
+        supersedeRunningTurn(reg.getSession(sessionId)!);
+        return killed();
+      }
+      return answered("ok");
+    });
+
+    await runOne(engine, sessionId, "", ["/attachments/only/screenshot.png"]);
+    await runOne(engine, sessionId, "Ho");
+
+    expect(calls[1]!.attachments).toEqual(["/attachments/only/screenshot.png"]);
+  });
+
+  it("stops sending the files once a turn has put them in front of the engine", async () => {
+    const sessionId = establishedSession("web:carried-files-once");
+    const { engine, calls } = recordingEngine(async (_opts, call) => {
+      if (call === 1) {
+        supersedeRunningTurn(reg.getSession(sessionId)!);
+        return killed();
+      }
+      return answered("ok");
+    });
+
+    await runOne(engine, sessionId, "Hey", ["/attachments/once/a.txt"]);
+    await runOne(engine, sessionId, "Ho");
+    await runOne(engine, sessionId, "And now something else");
+
+    expect(calls[1]!.attachments).toEqual(["/attachments/once/a.txt"]);
+    expect(calls[2]!.attachments ?? []).toEqual([]);
   });
 
   it("stops carrying it once a turn has put it in front of the engine", async () => {

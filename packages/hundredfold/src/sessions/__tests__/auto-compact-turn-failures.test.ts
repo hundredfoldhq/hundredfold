@@ -24,7 +24,7 @@ vi.mock("../claude-auth-watch.js", async (importOriginal) => ({
   observeClaudeTurnOutcome: () => {},
 }));
 
-const { reg, isAutoCompacting, supersedeRunningTurn, readUnseenInterruptedPrompts, recordingEngine, recordingSurface, configWith, coldSession, runOne, answered, ENABLED, MINUTE } =
+const { reg, isAutoCompacting, supersedeRunningTurn, readUnseenInterrupted, recordingEngine, recordingSurface, configWith, coldSession, runOne, answered, ENABLED, MINUTE } =
   await import("./helpers/auto-compact-harness.js");
 
 describe("auto-compaction through runTurn: when it does not succeed", () => {
@@ -124,7 +124,7 @@ describe("auto-compaction through runTurn: when it does not succeed", () => {
     expect(seen.notices).toEqual([]);
     const settled = reg.getSession(sessionId)!;
     expect(settled.status).toBe("interrupted");
-    expect(readUnseenInterruptedPrompts(settled)).toEqual(["the original message"]);
+    expect(readUnseenInterrupted(settled)).toEqual([{ text: "the original message", attachments: [] }]);
   });
 
   it("does not tell the surface of a compaction a newer message cut off, even one the engine confirmed", async () => {

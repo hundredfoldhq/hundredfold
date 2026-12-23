@@ -15,7 +15,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-auto-compact-"));
 process.env.HUNDREDFOLD_HOME = tmp;
 export const reg = await import("../../registry.js");
 const { runTurn } = await import("../../turn/runner.js");
-export const { supersedeRunningTurn, readUnseenInterruptedPrompts } = await import("../../turn/superseded.js");
+export const { supersedeRunningTurn, readUnseenInterrupted } = await import("../../turn/superseded.js");
 export const { isAutoCompacting } = await import("../../auto-compaction.js");
 
 export interface Recorded {

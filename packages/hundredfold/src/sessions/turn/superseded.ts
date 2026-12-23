@@ -42,34 +42,59 @@ export function isTurnSuperseded(sessionId: string, turnStartedAt: number): bool
 }
 
 /**
- * Prompts a newer user message displaced before the engine had begun their
+ * Messages a newer user message displaced before the engine had begun their
  * turn. The engine never recorded them, so the next turn carries them forward;
- * without this they are lost from the engine's context entirely.
+ * without this they are lost from the engine's context entirely. Each keeps the
+ * files it was sent with, which the engine has not read either.
  */
 export const UNSEEN_INTERRUPTED_PROMPTS_META_KEY = "unseenInterruptedPrompts";
 
 /** Past this many pile-ups the sender is a stuck client, not a fast typist. */
 const MAX_UNSEEN_INTERRUPTED_PROMPTS = 5;
 
-/** Hold an interrupted prompt the engine never read, for the next turn to carry. */
-export function retainUnseenInterruptedPrompt(sessionId: string, prompt: string): void {
+/** `text` is trimmed, and empty for a message sent with files only. */
+export type UnseenInterruptedPrompt = { text: string; attachments: string[] };
+
+/** Hold an interrupted message the engine never read, for the next turn to carry. */
+export function retainUnseenInterruptedPrompt(sessionId: string, prompt: string, attachments: readonly string[] = []): void {
   const text = prompt.trim();
+  const files = [...new Set(attachments)];
   const session = getSession(sessionId);
-  if (!text || !session) return;
-  const pending = [...readUnseenInterruptedPrompts(session), text].slice(-MAX_UNSEEN_INTERRUPTED_PROMPTS);
+  if ((!text && files.length === 0) || !session) return;
+  const pending = [...readUnseenInterrupted(session), { text, attachments: files }].slice(-MAX_UNSEEN_INTERRUPTED_PROMPTS);
   updateSession(sessionId, {
     transportMeta: withTransportMeta(session, { [UNSEEN_INTERRUPTED_PROMPTS_META_KEY]: pending }),
   });
 }
 
-/** The interrupted prompts still owed to the engine, oldest first. */
-export function readUnseenInterruptedPrompts(session: Session): string[] {
+/**
+ * The interrupted messages still owed to the engine, oldest first. An entry
+ * written before messages kept their files is a bare string: its text, no files.
+ */
+export function readUnseenInterrupted(session: Session): UnseenInterruptedPrompt[] {
   const held = session.transportMeta?.[UNSEEN_INTERRUPTED_PROMPTS_META_KEY];
   if (!Array.isArray(held)) return [];
-  return held.filter((entry): entry is string => typeof entry === "string" && entry.trim().length > 0);
+  return held.flatMap((entry): UnseenInterruptedPrompt[] => {
+    if (typeof entry === "string") return entry.trim() ? [{ text: entry.trim(), attachments: [] }] : [];
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) return [];
+    const { text, attachments } = entry as { text?: unknown; attachments?: unknown };
+    const files = Array.isArray(attachments) ? attachments.filter((file): file is string => typeof file === "string" && file.length > 0) : [];
+    const trimmed = typeof text === "string" ? text.trim() : "";
+    return trimmed || files.length > 0 ? [{ text: trimmed, attachments: files }] : [];
+  });
 }
 
-/** Drop the held prompts a turn has now put in front of the engine. */
+/** The texts of held messages, for the wrapper that tells the engine it was interrupted. */
+export function unseenInterruptedTexts(held: readonly UnseenInterruptedPrompt[]): string[] {
+  return held.map((entry) => entry.text).filter((text) => text.length > 0);
+}
+
+/** The files of held messages, oldest first, each once. */
+export function unseenInterruptedAttachments(held: readonly UnseenInterruptedPrompt[]): string[] {
+  return [...new Set(held.flatMap((entry) => entry.attachments))];
+}
+
+/** Drop the held messages a turn has now put in front of the engine. */
 export function withUnseenInterruptedPromptsCleared(meta: unknown): Record<string, unknown> {
   const base = meta && typeof meta === "object" && !Array.isArray(meta) ? { ...(meta as Record<string, unknown>) } : {};
   delete base[UNSEEN_INTERRUPTED_PROMPTS_META_KEY];
