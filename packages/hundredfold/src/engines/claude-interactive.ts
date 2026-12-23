@@ -535,6 +535,14 @@ export function spawnPrompt(opts: Pick<EngineRunOpts, "prompt" | "typedText" | "
   );
 }
 
+/** A signal aborted once `turn` is settled (stopped, killed or refused): what ends work still being done for it. */
+function stoppedSignal(turn: Pick<ActiveTurn, "resolver"> | undefined): AbortSignal {
+  const stopped = new AbortController();
+  if (turn?.resolver.isSettled) stopped.abort();
+  else void turn?.resolver.promise.then(() => stopped.abort());
+  return stopped.signal;
+}
+
 /** A turn on this host, not a held one, whose message waits for the gateway's server to hand its tools over: they are all it has. */
 function waitsForTools(opts: EngineRunOpts): boolean {
   return !opts.held && !isRemoteTarget(opts) && announcesTools(opts.resolvedMcp);
@@ -3992,8 +4000,9 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
     opts: EngineRunOpts,
     host: { destination: string; sessionHome: string },
   ): Promise<EngineRunOpts> {
-    const delivered = await deliverRemoteAttachments(opts, { ...host, sessionId: hundredfoldSessionId });
+    // The turn asking, read before the copy: a respawn can outlive it, and by then the map holds the next turn's.
     const entry = this.active.get(hundredfoldSessionId);
+    const delivered = await deliverRemoteAttachments(opts, { ...host, sessionId: hundredfoldSessionId, signal: stoppedSignal(entry) });
     if (entry) entry.notices = delivered.notices;
     return delivered.opts;
   }

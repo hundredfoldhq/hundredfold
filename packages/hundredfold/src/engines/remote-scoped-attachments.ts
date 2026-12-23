@@ -52,6 +52,8 @@ export interface AttachmentTarget {
   sessionHome: string;
   /** The Hundredfold session id. */
   sessionId: string;
+  /** Aborted when the turn is stopped: the copy under way ends and no more are started. */
+  signal?: AbortSignal;
 }
 
 interface AttachmentTurn {
@@ -70,11 +72,41 @@ async function sendAttachment(requested: string, target: AttachmentTarget): Prom
   const { name, content } = readScopedAttachment(requested);
   const args = [target.sessionHome, SCOPED_ATTACHMENTS_DIR, name, String(content.length)];
   const command = ["sh", "-c", shq(SCOPED_ATTACHMENT_SCRIPT), "sh", ...args.map(shq)].join(" ");
-  const res = await sshRun(target.destination, [command], { stdin: content, timeoutMs: DELIVERY_TIMEOUT_MS });
+  const res = await sshRun(target.destination, [command], { stdin: content, timeoutMs: DELIVERY_TIMEOUT_MS, signal: target.signal });
   if (res.code !== 0) {
     throw new Error(res.stderr.trim() || (res.code === null ? "the copy to the host timed out" : `the copy to the host failed (exit ${res.code})`));
   }
   return path.posix.join(target.sessionHome, SCOPED_ATTACHMENTS_DIR, name);
+}
+
+/** Copy each file in turn, one held in memory at a time, until done or the turn is stopped. */
+async function sendEach(attachments: readonly string[], target: AttachmentTarget): Promise<{ delivered: string[]; failed: string[] }> {
+  const delivered: string[] = [];
+  const failed: string[] = [];
+  for (const requested of attachments) {
+    if (target.signal?.aborted) break;
+    try {
+      delivered.push(await sendAttachment(requested, target));
+    } catch (err) {
+      const failure = `"${attachmentDisplayName(requested)}" (${err instanceof Error ? err.message : String(err)})`;
+      logger.warn(`Session ${target.sessionId}: could not deliver an attachment to ${target.destination}: ${failure}`);
+      failed.push(failure);
+    }
+  }
+  return { delivered, failed };
+}
+
+/** The turn without the files in `failed`, telling both the agent and the operator which they are. */
+function reportFailed<T extends AttachmentTurn>(opts: T, delivered: string[], failed: string[]): DeliveredAttachments<T> {
+  const list = failed.join("; ");
+  return {
+    opts: {
+      ...opts,
+      attachments: delivered,
+      prompt: `${opts.prompt}\n\n[Hundredfold: not every attached file could be delivered to this host. Not readable here: ${list}. Tell the user if you need it.]`,
+    },
+    notices: [`Could not deliver to the remote host: ${list}. The agent was told it cannot read what is missing.`],
+  };
 }
 
 /**
@@ -87,27 +119,8 @@ export async function deliverRemoteAttachments<T extends AttachmentTurn>(opts: T
   if (!opts.attachments?.length) return { opts, notices: [] };
   if (!opts.remoteDepartment) return { opts: withRemoteAttachments(opts, target.sessionHome, target.sessionId), notices: [] };
 
-  const delivered: string[] = [];
-  const failed: string[] = [];
-  // One at a time: each file is held in memory while it is sent.
-  for (const requested of opts.attachments) {
-    try {
-      delivered.push(await sendAttachment(requested, target));
-    } catch (err) {
-      const failure = `"${attachmentDisplayName(requested)}" (${err instanceof Error ? err.message : String(err)})`;
-      logger.warn(`Session ${target.sessionId}: could not deliver an attachment to ${target.destination}: ${failure}`);
-      failed.push(failure);
-    }
-  }
-  if (failed.length === 0) return { opts: { ...opts, attachments: delivered }, notices: [] };
-
-  const list = failed.join("; ");
-  return {
-    opts: {
-      ...opts,
-      attachments: delivered,
-      prompt: `${opts.prompt}\n\n[Hundredfold: not every attached file could be delivered to this host. Not readable here: ${list}. Tell the user if you need it.]`,
-    },
-    notices: [`Could not deliver to the remote host: ${list}. The agent was told it cannot read what is missing.`],
-  };
+  const { delivered, failed } = await sendEach(opts.attachments, target);
+  // A stopped turn is not sent, so there is nothing to report about it.
+  if (failed.length === 0 || target.signal?.aborted) return { opts: { ...opts, attachments: delivered }, notices: [] };
+  return reportFailed(opts, delivered, failed);
 }

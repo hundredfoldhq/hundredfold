@@ -205,6 +205,14 @@ export function attachmentDisplayName(requested: string): string {
   return withoutControls(path.basename(requested)).replace(/[\t\r\n]+/g, " ");
 }
 
+/** Why a scoped session is not given a file. A policy refusal and the size cap are fixed sentences; any other
+ *  error can quote a path on the gateway, so it is not passed on. */
+function scopedRefusal(status: number, error: string): string {
+  if (status === 404) return "it does not exist on the gateway";
+  if (status === 413 || (status === 403 && error.startsWith("Refusing "))) return error;
+  return "the gateway could not read it";
+}
+
 /**
  * The bytes of `requested` for a scoped session, and the name they are filed under
  * there. Read through the ingestion reader, since a scoped session can open nothing
@@ -213,10 +221,7 @@ export function attachmentDisplayName(requested: string): string {
  */
 export function readScopedAttachment(requested: string, gatewayHome: string = resolveHundredfoldHome()): { name: string; content: Buffer } {
   const read = readLocalFileForIngestion(requested, SCOPED_ATTACHMENT_MAX_BYTES, { hundredfoldHome: gatewayHome });
-  if (!read.ok) {
-    const reason = read.status === 404 ? "it does not exist on the gateway" : read.error.split(requested).join("the file");
-    throw new Error(reason);
-  }
+  if (!read.ok) throw new Error(scopedRefusal(read.status, read.error));
   const digest = crypto.createHash("sha256").update(read.buffer).digest("hex").slice(0, 16);
   // The end of a long name is kept: it is where the extension is.
   return { name: `${digest}-${segmentSafe(path.basename(read.realPath)).slice(-SCOPED_NAME_MAX)}`, content: read.buffer };

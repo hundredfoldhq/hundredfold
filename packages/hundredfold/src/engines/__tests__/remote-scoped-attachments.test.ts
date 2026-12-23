@@ -136,6 +136,31 @@ describe.skipIf(process.platform === "win32")("attachments for a department-scop
     expect(notices).toEqual(['Could not deliver to the remote host: "bad.txt" (No space left on device). The agent was told it cannot read what is missing.']);
   });
 
+  // The pipe breaks under a payload this size; unheard, its EPIPE ends the process.
+  it("survives a copy that fails without reading a large file", async () => {
+    const large = upload("s1", "large.bin", Buffer.alloc(5 * 1024 * 1024, 1));
+    fs.rmSync(sessionHome, { recursive: true, force: true });
+    const { opts, notices } = await deliver([large]);
+
+    expect(opts.attachments).toEqual([]);
+    expect(notices[0]).toContain('"large.bin" (remote attachment: the session\'s stage is gone)');
+  });
+
+  it("ends the copy under way when the turn is stopped, starts no other, and reports nothing", async () => {
+    const stopped = new AbortController();
+    hoisted.rewrite = () => "exec sleep 30";
+    const sent = hoisted.ssh.length;
+    const delivery = deliverRemoteAttachments(
+      { prompt: "look", remoteDepartment: "lab", attachments: [upload("s1", "a.txt"), upload("s1", "b.txt")] },
+      { destination: "box", sessionHome, sessionId: "s1", signal: stopped.signal },
+    );
+    await vi.waitFor(() => expect(hoisted.ssh).toHaveLength(sent + 1));
+    stopped.abort();
+
+    await expect(delivery).resolves.toMatchObject({ opts: { prompt: "look", attachments: [] }, notices: [] });
+    expect(hoisted.ssh).toHaveLength(sent + 1);
+  });
+
   it("does not keep a file that arrived cut short", async () => {
     hoisted.rewrite = (command) => (command.includes("remote attachment") ? `head -c 2 | ${command}` : command);
     const { opts, notices } = await deliver([upload("s1", "cut.txt", "longer than two bytes")]);

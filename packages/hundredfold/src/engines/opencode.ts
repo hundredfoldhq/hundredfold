@@ -560,7 +560,7 @@ export class OpencodeEngine implements BoundaryInterruptibleEngine, SteerableEng
     // Everything from here on is inside the try: a hold left behind would keep
     // the next turn for another spec waiting on this server for good.
     try {
-      const { opts: turnOpts, notices } = await turnForServer(server, opts, trackingId);
+      const { opts: turnOpts, notices } = await turnForServer(server, slot, opts, trackingId);
       // An interrupt that arrived during the copy: nothing has been posted yet.
       if (slot.interrupted) return interruptedBeforePost(opts, slot.interrupted);
       const turn = this.buildServerTurn(server, turnOpts, onStream, trackingId, (reason) => {
@@ -823,11 +823,15 @@ interface StagingWait {
 }
 
 /** The turn as `server`'s host can run it. A remote one cannot open the gateway's paths, so the turn names
- *  the files where its session sees them, copied there first when it is department-scoped. */
-async function turnForServer(server: OpencodeServer, opts: EngineRunOpts, sessionId: string): Promise<DeliveredAttachments<EngineRunOpts>> {
+ *  the files where its session sees them, copied there first when it is department-scoped. An interrupt of
+ *  `slot` meanwhile ends the copy. */
+async function turnForServer(server: OpencodeServer, slot: ServerTurnSlot, opts: EngineRunOpts, sessionId: string): Promise<DeliveredAttachments<EngineRunOpts>> {
   if (!server.remote) return { opts, notices: [] };
   const { destination, sessionHome } = server.remote.staging;
-  return await deliverRemoteAttachments(opts, { destination, sessionHome, sessionId });
+  const copying = new AbortController();
+  slot.wake = () => copying.abort();
+  if (slot.interrupted) copying.abort();
+  return await deliverRemoteAttachments(opts, { destination, sessionHome, sessionId, signal: copying.signal });
 }
 
 /** `result` with what the turn has to tell the operator added. */

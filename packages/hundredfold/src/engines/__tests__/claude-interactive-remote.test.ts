@@ -33,7 +33,7 @@ const hoisted = vi.hoisted(() => ({
   /** Set with `ready: false`: the host is up but the profile cannot run unattended. */
   profileProblem: false as boolean,
   /** Every attachment sent to the host, and what the copy command answered with. */
-  sent: [] as { command: string; content: string }[],
+  sent: [] as { command: string; content: string; signal?: AbortSignal }[],
   sendFails: "",
   /** Holds the copy open until resolved. */
   sendWaits: undefined as Promise<void> | undefined,
@@ -77,8 +77,8 @@ vi.mock("../remote-stage.js", async (importOriginal) => {
   return {
     ...actual,
     // Only the attachment copy is answered here; no test in this file runs ssh.
-    sshRun: vi.fn(async (_destination: string, args: string[], opts: { stdin?: Buffer } = {}) => {
-      hoisted.sent.push({ command: args.join(" "), content: String(opts.stdin) });
+    sshRun: vi.fn(async (_destination: string, args: string[], opts: { stdin?: Buffer; signal?: AbortSignal } = {}) => {
+      hoisted.sent.push({ command: args.join(" "), content: String(opts.stdin), signal: opts.signal });
       await hoisted.sendWaits;
       return hoisted.sendFails ? { code: 1, stdout: "", stderr: hoisted.sendFails } : { code: 0, stdout: "", stderr: "" };
     }),
@@ -390,6 +390,7 @@ describe("InteractiveClaudeEngine — remote branch", () => {
       await vi.waitFor(() => expect(hoisted.sent).toHaveLength(1));
 
       engine.kill(SID, "Interrupted: stopped");
+      await vi.waitFor(() => expect(hoisted.sent[0].signal?.aborted).toBe(true));
       release();
 
       await expect(run).resolves.toMatchObject({ error: "Interrupted: stopped" });
