@@ -32,12 +32,10 @@ export function isSensitiveConfigKey(key: string): boolean {
 
 /**
  * Whether this key/value pair is a secret worth replacing with the sentinel.
- * An absent or empty value has nothing to hide, and `tokenThreshold` is a count
- * that only looks like a credential to a substring match on the key.
+ * An absent or empty value has nothing to hide.
  */
 function holdsSecret(key: string, value: unknown): boolean {
   if (!isSensitiveConfigKey(key)) return false;
-  if (key === "tokenThreshold" && typeof value === "number") return false;
   return value !== undefined && value !== null && value !== "";
 }
 

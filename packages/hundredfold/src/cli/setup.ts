@@ -313,12 +313,6 @@ portal:
 # budgets:
 #   employees:
 #     a-lead: 25.00
-# Fresh-chat suggestions for stale, context-heavy web threads.
-# sessions:
-#   staleChat:
-#     enabled: true
-#     tokenThreshold: 300000
-#     staleAfterMinutes: 60
 # Compact a long session before its next turn. Both triggers are on by default for Claude: once its context
 # reaches maxContextTokens (400000), and once its prompt cache has gone cold (idle cacheWindowSeconds, 1 h, with
 # at least minContextTokens). enabled: false turns both off; for opencode (server mode only) enabled: true turns

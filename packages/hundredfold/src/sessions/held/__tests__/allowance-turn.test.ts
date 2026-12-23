@@ -71,9 +71,14 @@ describe("a turn on a family alias, which the CLI moves to newer models (the own
   }
 
   it("runs the ticked model, never the newer one the alias has moved to", async () => {
+    cliSays("claude-sonnet-5-7");
+    expect(await handed(["claude-sonnet-5-6"], "sonnet")).toBe("claude-sonnet-5-6");
+    expect(await handed(["claude-sonnet-5-6"], "claude-sonnet-5-7")).toMatch(/not allowed/);
+  });
+
+  it("refuses the alias when only a model it no longer runs was ticked, by the CLI and the price table both", async () => {
     cliSays("claude-sonnet-5-6");
-    expect(await handed(["claude-sonnet-5-5"], "sonnet")).toBe("claude-sonnet-5-5");
-    expect(await handed(["claude-sonnet-5-5"], "claude-sonnet-5-6")).toMatch(/not allowed/);
+    expect(await handed(["claude-sonnet-5-5"], "sonnet")).toMatch(/not allowed/);
   });
 
   it("runs what the CLI says the alias is when that was ticked", async () => {
@@ -89,12 +94,12 @@ describe("a turn on a family alias, which the CLI moves to newer models (the own
   });
 
   it("leaves the model of a scheduler run with no agent as the operator set it", async () => {
-    cliSays("claude-sonnet-5-6");
-    const person = allowed({ models: ["claude-sonnet-5-5"] });
+    cliSays("claude-sonnet-5-7");
+    const person = allowed({ models: ["claude-sonnet-5-6"] });
     const engine = answers();
     await timedEngine(engine).run({ ...opts(chat(person, "calendar-run")), model: "sonnet" });
     await timedEngine(engine).run({ ...opts(chat(person, "calendar-run", "some-employee")), model: "sonnet" });
-    expect(engine.run.mock.calls.map((call) => (call[0] as EngineRunOpts).model)).toEqual(["sonnet", "claude-sonnet-5-5"]);
+    expect(engine.run.mock.calls.map((call) => (call[0] as EngineRunOpts).model)).toEqual(["sonnet", "claude-sonnet-5-6"]);
   });
 
   it("refuses an alias that stands for nothing ticked", async () => {

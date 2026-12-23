@@ -287,11 +287,6 @@ export interface HundredfoldConfig {
     archiveOnDone?: boolean;
     /** Descriptive titles for new chats, from one short model call (sessions/title-generation.ts). */
     titles?: SessionTitlesConfig;
-    staleChat?: {
-      enabled?: boolean;
-      tokenThreshold?: number;
-      staleAfterMinutes?: number;
-    };
     /** Max relay hops a lateral (agent-to-agent) send chain may traverse before
      *  the gateway refuses and tells the sender to escalate. Default 12; clamped
      *  to [1, 64] (still a runaway-loop bound, never unbounded). */

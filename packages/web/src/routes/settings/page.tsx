@@ -212,7 +212,6 @@ export default function SettingsPage() {
   const claudeEffortDefaults = Array.from(new Set(claudeRegistryModels.flatMap((m) => m.effortLevels)))
   const visibleClaudeModels = claudeRegistryModels.filter((m) => !hiddenClaudeIds.includes(m.id))
   const hiddenClaudeModels = hiddenClaudeIds.map((id) => claudeRegistryModels.find((m) => m.id === id) ?? { id, label: id })
-  const staleChatEnabled = config.sessions?.staleChat?.enabled ?? true
 
   function addClaudeModel() {
     if (!claudeModelId.trim()) return
@@ -598,43 +597,6 @@ export default function SettingsPage() {
 
               {/* -- Section 5: Sessions -- */}
               {shown("sessions") && <Section title="Sessions">
-                <FieldRow label="Suggest Fresh Chats">
-                  <ToggleSwitch
-                    checked={staleChatEnabled}
-                    ariaLabel="Suggest fresh chats"
-                    onChange={(v) =>
-                      updateConfig(["sessions", "staleChat", "enabled"], v)
-                    }
-                  />
-                </FieldRow>
-                <FieldRow label="Context Token Threshold">
-                  <SettingsInput
-                    type="number"
-                    min={1000}
-                    ariaLabel="Context token threshold"
-                    disabled={!staleChatEnabled}
-                    value={String(config.sessions?.staleChat?.tokenThreshold ?? 300_000)}
-                    onChange={(v) =>
-                      updateConfig(["sessions", "staleChat", "tokenThreshold"], Number(v))
-                    }
-                  />
-                </FieldRow>
-                <FieldRow label="Idle Minutes">
-                  <SettingsInput
-                    type="number"
-                    min={1}
-                    ariaLabel="Idle minutes"
-                    disabled={!staleChatEnabled}
-                    value={String(config.sessions?.staleChat?.staleAfterMinutes ?? 60)}
-                    onChange={(v) =>
-                      updateConfig(["sessions", "staleChat", "staleAfterMinutes"], Number(v))
-                    }
-                  />
-                </FieldRow>
-                <WellHint>
-                  Suggest a clean continuation when a chat is both over the context threshold and idle past the selected window.
-                </WellHint>
-
                 <FieldRow label="Interrupt on New Message">
                   <ToggleSwitch
                     checked={config.sessions?.interruptOnNewMessage ?? true}

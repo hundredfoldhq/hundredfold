@@ -7,7 +7,7 @@ import type {
   EngineModelsConfig,
 } from "./types.js";
 import { logger } from "./logger.js";
-import { isPricedClaudeModelId } from "./model-pricing.js";
+import { isPricedClaudeModelId, warnUnpricedAliasTargets } from "./model-pricing.js";
 import { logClaudeCatalogShortfall, readClaudeCredentialStatus } from "./claude-auth.js";
 import { learnedClaudeContextWindows } from "./claude-context-windows.js";
 import { resolveBin, isInstalled } from "./resolve-bin.js";
@@ -295,6 +295,8 @@ async function readClaudeModels(bin: string, current: () => boolean): Promise<vo
     discoveredClaudeEffortLevels = effortLevels;
     const discovered = await discoverClaudeModels({ bin, effortLevels: effortLevels.length > 0 ? effortLevels : undefined });
     if (!current()) return;
+    // Judged on every list the CLI gives, one not kept below included: it is what the aliases run now.
+    warnUnpricedAliasTargets(discovered.aliasTargets ?? {});
     keepOrReplaceClaudeCatalog(discovered);
   } catch (err) {
     if (!current()) return;

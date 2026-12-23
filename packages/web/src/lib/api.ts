@@ -18,7 +18,6 @@ import { createVoiceApi } from "@/lib/api-voice"
 import type { EngineLimitReadState, EngineLimitsResponse } from "@/lib/api-engine-limits"
 import type { SessionWaitsResponse } from "@/lib/session-waits"
 export type { EngineLimitAccountSnapshot, EngineLimitsResponse, EngineLogin, EngineLoginState, LoginRetry, ProviderUsage, StoppedSession } from "@/lib/api-engine-limits"
-import type { StaleChatPolicy } from "@/lib/stale-chat"
 import type { EnginesResponse, ModelInfo } from "@/lib/engine-registry"
 import {
   isPositiveTodoVersion,
@@ -730,7 +729,7 @@ export const api = {
     post<NoteDocumentResponse>("/api/notes", input),
   updateNote: (input: UpdateNoteInput) =>
     put<NoteDocumentResponse>("/api/notes", input),
-  getFeatures: () => get<{ notesEnabled: boolean; calendarEnabled: boolean; staleChat: StaleChatPolicy }>("/api/features"),
+  getFeatures: () => get<{ notesEnabled: boolean; calendarEnabled: boolean }>("/api/features"),
   getStatus: () => get<Record<string, unknown>>("/api/status"),
   /** Resolved model + capability registry (engines, their models, effort levels). */
   getEngines: () => get<EnginesResponse>("/api/engines"),

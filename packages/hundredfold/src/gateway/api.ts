@@ -15,7 +15,6 @@ import type { GatewayEmit } from "../shared/gateway-events.js";
 import type { ChatBlockEnvelope, DelegatedActivity, Employee, Engine, HundredfoldConfig, JsonObject, Session } from "../shared/types.js";
 import { isBoundaryInterruptibleEngine, isInterruptibleEngine, isSteerableEngine, reportsTurnProgress } from "../shared/types.js";
 import { fullMessageMeta, readFullMessageMeta } from "../shared/full-message.js";
-import { resolveStaleChatPolicy } from "../shared/stale-chat.js";
 export { compactEmployeeRole } from "../shared/employee-role.js";
 import {
   getModelRegistry,
@@ -1712,7 +1711,6 @@ export async function handleApiRequest(
       return json(res, {
         notesEnabled: config.gateway.notesEnabled === true,
         calendarEnabled: calendarOn(config),
-        staleChat: resolveStaleChatPolicy(config),
       });
     }
 

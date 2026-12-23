@@ -242,7 +242,7 @@ function spawnSelectionOf(
     ...(claudeConfigDir ? { claudeConfigDir } : {}),
     ...(selection.accountPick ? { accountPick: selection.accountPick } : {}),
     ...(selection.remoteAccountPin ? { remoteAccountPin: selection.remoteAccountPin } : {}),
-    // The caller named `claude:@own`: recorded so a continuation and the chip can tell it from a session that merely has no pick.
+    // The caller named `claude:@own`: recorded so the chip can tell it from a session that merely has no pick.
     ...(named.ownLogin ? { ownLogin: true as const } : {}),
   };
 }

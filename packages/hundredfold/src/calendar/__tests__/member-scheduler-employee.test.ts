@@ -235,8 +235,8 @@ describe("what a member's calendar may name", () => {
 
 describe("the instance's own lists", () => {
   it("name a family's model by its short name too, and nothing else of the family", async () => {
-    await allow({ models: ["claude-sonnet-5-5", "claude-sonnet-4-6"] });
-    const pat = await ownEmployee("Pat", { model: "claude-sonnet-5-5" });
+    await allow({ models: ["claude-sonnet-5-6", "claude-sonnet-4-6"] });
+    const pat = await ownEmployee("Pat", { model: "claude-sonnet-5-6" });
     await nameInFile(pat);
     settings.calendar = { ...settings.calendar, runs: { allowed: { models: ["sonnet"] } } } as typeof settings.calendar;
     expect((await check()).problems).toEqual([]);

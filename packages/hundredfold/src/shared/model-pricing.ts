@@ -26,7 +26,7 @@ function claudePrice(input: number, cachedInput: number, output: number): ModelP
   return { input, cachedInput, cacheWrite: input * 1.25, cacheWrite1h: input * 2, output };
 }
 
-// USD per million tokens, verified 2026-12-15 against the providers' pricing pages:
+// USD per million tokens, verified 2026-12-22 against the providers' pricing pages:
 // https://platform.claude.com/docs/en/about-claude/pricing
 // https://developers.openai.com/api/docs/pricing (standard tier; gpt-5, gpt-5-codex and
 // gpt-5.2-codex are no longer listed there and keep the price last seen on 2026-07-30)
@@ -34,12 +34,14 @@ const MODEL_PRICES: Readonly<Record<string, ModelPrice>> = {
   "claude-fable-5-2": claudePrice(8, 0.2, 40),
   "claude-fable-5-1": claudePrice(10, 0.25, 50),
   "claude-fable-5": claudePrice(10, 1, 50),
+  "claude-opus-5-6": claudePrice(4, 0.2, 20),
   "claude-opus-5-5": claudePrice(4, 0.2, 20),
   "claude-opus-5": claudePrice(5, 0.5, 25),
   "claude-opus-4-8": claudePrice(5, 0.5, 25),
   "claude-opus-4-7": claudePrice(5, 0.5, 25),
   "claude-opus-4-6": claudePrice(5, 0.5, 25),
   "claude-opus-4-5": claudePrice(5, 0.5, 25),
+  "claude-sonnet-5-6": claudePrice(2, 0.1, 10),
   "claude-sonnet-5-5": claudePrice(2, 0.1, 10),
   "claude-sonnet-5": claudePrice(2, 0.2, 10),
   "claude-sonnet-4-6": claudePrice(3, 0.3, 15),
@@ -71,8 +73,8 @@ const MODEL_PRICES: Readonly<Record<string, ModelPrice>> = {
  *  of every request, so for one this only decides the price of a request whose entry names none. */
 const MODEL_ALIASES: Readonly<Record<string, string>> = {
   fable: "claude-fable-5-2",
-  opus: "claude-opus-5-5",
-  sonnet: "claude-sonnet-5-5",
+  opus: "claude-opus-5-6",
+  sonnet: "claude-sonnet-5-6",
   haiku: "claude-haiku-5-5",
   "gpt-5.6": "gpt-5.6-sol",
 };
@@ -127,6 +129,17 @@ function warnUnpriced(model: string | undefined): void {
   if (!model || warnedUnpriced.has(model)) return;
   warnedUnpriced.add(model);
   logger.warn(`No known price for model "${model}": its turns are recorded as cost unknown, and no spend or budget counts them.`);
+}
+
+const warnedAliasTargets = new Set<string>();
+
+/** Say once per model that an alias now runs one with no price, so it is named when the CLI lists its models rather than after a turn goes uncounted. */
+export function warnUnpricedAliasTargets(targets: Readonly<Record<string, string>>): void {
+  for (const [alias, model] of Object.entries(targets)) {
+    if (priceFor(model) || warnedAliasTargets.has(model)) continue;
+    warnedAliasTargets.add(model);
+    logger.warn(`The Claude CLI resolves "${alias}" to "${model}", which has no known price: turns on it are recorded as cost unknown, and no spend or budget counts them.`);
+  }
 }
 
 /** The prices one request pays: the long-prompt ones when the model has them and the prompt is long enough. */

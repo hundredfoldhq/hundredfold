@@ -36,7 +36,7 @@ vi.mock("@/lib/accounts-api", async (importOriginal) => {
 // calendar off, so a member does not reach the calendar yet (tasks.md T040a): "on" here only holds the route ready.
 const calendarEnabled = vi.hoisted(() => ({ current: false }))
 vi.mock("@/hooks/use-features", () => ({
-  useFeatures: () => ({ data: { notesEnabled: false, calendarEnabled: calendarEnabled.current, staleChat: { enabled: false, tokenThreshold: 300000, staleAfterMinutes: 60 } }, isPending: false }),
+  useFeatures: () => ({ data: { notesEnabled: false, calendarEnabled: calendarEnabled.current }, isPending: false }),
 }))
 
 vi.mock("@/lib/calendar-api", async (importOriginal) => (await import("@/routes/calendar/__tests__/fixtures")).calendarApiStub(importOriginal))

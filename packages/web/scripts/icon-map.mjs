@@ -101,7 +101,6 @@ export const ICON_MAP = {
   Mail: "envelope",
   MessageCircle: "chat-circle",
   MessageSquare: "chats-teardrop",
-  MessageSquarePlus: "chat-teardrop-dots",
   MessageSquareText: "chat-teardrop-text",
   Mic: "microphone",
   Minimize2: "arrows-in",

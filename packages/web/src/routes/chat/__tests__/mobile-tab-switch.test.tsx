@@ -86,7 +86,6 @@ function Phone({ ignoreSelect = false, lateTitleFor }: PhoneProps) {
         onNewChat={noop}
         onRefresh={noop}
         onContentReady={noop}
-        onStartFreshChat={async () => {}}
       />
       </div>
       <button type="button" onClick={() => openFromList(openedId)}>Reopen from list</button>
