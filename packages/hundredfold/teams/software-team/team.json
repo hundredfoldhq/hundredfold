@@ -1,9 +1,9 @@
 {
   "id": "software-team",
   "name": "Software team",
-  "summary": "For building and maintaining software. Small jobs are meant for the junior developer and hard ones for the principal. Each developer has a QA, who is told to check the work before it comes to you.",
+  "summary": "For building and maintaining software. Each developer has a QA, who is told to check the work before it comes to you.",
   "hookNote": {
-    "on": "When work is ready for you, a board hook starts the Release Engineer to take a first look. Each start uses your AI account. You can turn it off under Hooks.",
+    "on": "When work is ready for you, a board hook starts the Release Engineer to take a first look. Each start uses your AI account. Turn it off under Hooks.",
     "off": "Its board hook, which starts the Release Engineer when work is ready for you, is added switched off, because you already have an Engineering department or a Release Engineer. Turned on under Hooks, each start uses your AI account."
   },
   "agents": [

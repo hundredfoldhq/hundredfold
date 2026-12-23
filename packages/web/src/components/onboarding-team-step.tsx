@@ -26,7 +26,7 @@ function Members({ team }: { team: StarterTeam }) {
   )
 }
 
-/** What starts without being asked and what that uses: to be read before the team is chosen, so it is never folded away. */
+/** What starts without being asked and what that uses: to be read before the team is chosen, so it stands above the members, where a phone shows it. */
 function HookNote({ id, text }: { id?: string; text: string }) {
   return (
     <p id={id} className="mt-[var(--space-2)] flex gap-[var(--space-1)] text-[length:var(--text-footnote)] text-[var(--text-primary)]">
@@ -46,8 +46,8 @@ function TeamCard({ name, summary, hookNote, active, onChoose, children }: { nam
       <div className="min-w-0 flex-1">
         <div id={`${id}-name`} className={`text-[length:var(--text-subheadline)] font-[var(--weight-semibold)] ${active ? "text-[var(--accent-soft-foreground)]" : "text-[var(--text-primary)]"}`}>{name}</div>
         <p id={`${id}-summary`} className="mt-0.5 text-[length:var(--text-footnote)] text-[var(--text-secondary)]">{summary}</p>
-        {children}
         {hookNote ? <HookNote id={`${id}-hook`} text={hookNote} /> : null}
+        {children}
       </div>
       <span aria-hidden className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full ${active ? "bg-[var(--accent)]" : "border border-[var(--text-tertiary)]"}`}>
         {active ? <Check size={12} color="var(--accent-contrast)" /> : null}
@@ -69,8 +69,8 @@ export function OnboardingTeamStep({ teams, chosen, onChoose }: OnboardingTeamSt
             <section key={team.id} aria-label={team.name} className="rounded-[var(--radius-md)] bg-surface-secondary px-[var(--space-4)] py-[var(--space-3)]">
               <h3 className="text-[length:var(--text-subheadline)] font-[var(--weight-semibold)] text-[var(--text-primary)]">{team.name}</h3>
               <p className="mt-0.5 text-[length:var(--text-footnote)] text-[var(--text-secondary)]">{team.summary}</p>
-              <Members team={team} />
               {team.hookNote ? <HookNote text={team.hookNote} /> : null}
+              <Members team={team} />
             </section>
           ))}
         </div>

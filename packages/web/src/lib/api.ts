@@ -708,10 +708,7 @@ export interface ListFieldMatch {
 /** Todo list params that pass straight through as a same-named query param. */
 const TODO_LIST_PARAMS = ["status", "assignee", "humanAssignee", "department", "source", "needsAttentionFor", "since", "until", "q", "createdBy", "order", "offset", "parent", "descendantOf"] as const
 
-/**
- * A ready-made team the setup wizard offers. `installed` when this home already has all of its agents. `hookNote` says what its
- * board hook starts and uses; null when the team is here and its hook is not running.
- */
+/** A ready-made team the setup wizard offers. `installed` when this home already has all of its agents. */
 export interface StarterTeam {
   id: string
   name: string
@@ -719,6 +716,7 @@ export interface StarterTeam {
   agents: { name: string; displayName: string; does: string }[]
   tryFirst: string[]
   installed: boolean
+  /** What its board hook starts and uses; null when the team is here and its hook is not running. */
   hookNote: string | null
 }
 
