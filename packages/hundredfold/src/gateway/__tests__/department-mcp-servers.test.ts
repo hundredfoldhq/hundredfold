@@ -1,4 +1,3 @@
-import fs from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setHundredfoldAttachGate } from "../../mcp/attachment.js";
 import { createSession } from "../../sessions/registry.js";
