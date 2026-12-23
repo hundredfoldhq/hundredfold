@@ -224,8 +224,8 @@ function blockText(context: Context, value: unknown, column: number, below = fal
 function inQuotesOf(previous: unknown, value: string): string | null {
   const style = isScalar(previous) ? (previous as Scalar).type : undefined;
   if (style === "QUOTE_DOUBLE") return JSON.stringify(value);
-  // eslint-disable-next-line no-control-regex
-  return style === "QUOTE_SINGLE" && !/[\u0000-\u001f]/.test(value) ? `'${value.replaceAll("'", "''")}'` : null;
+  // Single quotes hold no control characters, which all sort before a space.
+  return style === "QUOTE_SINGLE" && [...value].every((char) => char >= " ") ? `'${value.replaceAll("'", "''")}'` : null;
 }
 
 /** A scalar (or an empty collection) as it follows a key or a dash, quoted the way the value it replaces was. */
