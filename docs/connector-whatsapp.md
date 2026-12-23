@@ -37,8 +37,9 @@ connectors:
 
 They write to your number, and the agent answers **as you**, from your account.
 
-WhatsApp identifies some contacts by an internal ID that ends in `@lid` in place of their number. Hundredfold compares the whole
-ID, so a listed number does not match those contacts and they get no answer.
+WhatsApp identifies some contacts by an internal ID that ends in `@lid` in place of their number. Hundredfold looks up the number
+behind that ID and matches it against your list. If WhatsApp has not supplied the number, the message is refused and **Activity**
+says why.
 
 ## Settings
 
@@ -52,7 +53,7 @@ ID, so a listed number does not match those contacts and they get no answer.
 
 - Groups, channels and broadcasts are ignored.
 - A message needs text. A photo or document works if it has a caption. A voice message on its own is ignored.
-- Settings shows a QR code only for the connector under `connectors.whatsapp`, not for one under `connectors.instances`.
+- Settings shows each WhatsApp connector's own QR code, under **WhatsApp** or under its instance.
 
 ## Common problems
 
@@ -60,7 +61,7 @@ ID, so a listed number does not match those contacts and they get no answer.
 |---|---|
 | No QR code | Press **Reload** and wait ten seconds. The gateway's machine needs internet access |
 | It worked, then stopped, and Activity says the connection closed with `401` | The device was unlinked. Delete the `.whatsapp-auth` folder, press **Reload** and scan again |
-| Someone you listed gets no answer | Check the number's form. If it is right, WhatsApp may be using an `@lid` ID for them |
+| Someone you listed gets no answer | Check the number's form. If it is right, look in **Activity** for a line saying no phone number is known for their linked ID |
 
 ## Related
 

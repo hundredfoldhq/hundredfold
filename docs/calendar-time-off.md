@@ -12,8 +12,8 @@ already there moves to other free time within seconds.
 | **Fixed event** | Something you go to at a set time, such as a team meeting | Yes |
 | **Days off** | Whole days, such as a holiday or every Friday | Yes |
 
-The [deadline fixes](calendar-deadlines.md#fix-a-deadline-at-risk) may offer to free a Block time or an Unavailable that is in the
-way. They never offer to remove a fixed event.
+The [deadline fixes](calendar-deadlines.md#fix-a-deadline-at-risk) may offer to free a Block time, or an Unavailable that does not
+repeat, that is in the way. They never offer to remove a fixed event.
 
 ## Add one
 

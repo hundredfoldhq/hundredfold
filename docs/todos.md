@@ -22,7 +22,7 @@ work that [needs you](needs-you.md).
 | **Closed** | Done and cancelled Todos, folded into a strip at the side. Click it to open it |
 
 Each card shows the Todo's id, the person and the agent on it, its priority, its sprint and what it has cost so far. `0/3` means
-none of its three sub-tasks is done.
+none of its three sub-Todos is done.
 
 To move a card, drag it, or click the status circle beside its title and choose a status. You can also right-click the card and choose **Move to**. On a
 phone, tap the circle or use the move button on the card. Moving a card
@@ -74,15 +74,15 @@ mark. **Dispatch** still works. Use this for work you will do yourself.
 An agent moves its finished work to **In review** and writes a comment saying what it did. You read it, then move the Todo to **Done** or
 send it back. See [Review finished work](needs-you.md#review-finished-work).
 
-If a Todo still has open sub-tasks, the menu says how many moving it to **Done** will close with it. You can't cancel a Todo until its
-sub-tasks are closed.
+If a Todo still has open sub-Todos, the menu says how many moving it to **Done** will close with it. You can't cancel a Todo until its
+sub-Todos are closed.
 
 There is no delete. Move a Todo you no longer want to **Cancelled**. To bring a closed one back, move it to **To do** or
 **In review**.
 
 ## Split a Todo into parts
 
-Open the Todo and press **+** beside **Sub-tasks**. Each part is a Todo of its own, with its own agent and status. Parts can have
+Open the Todo and press **+** beside **Sub-Todos**. Each part is a Todo of its own, with its own agent and status. Parts can have
 parts, up to three levels down. Agents split large Todos in the same way.
 
 Make a part only when somebody could take it and finish it separately. Steps belong in the description.
@@ -104,7 +104,7 @@ A sprint is a named group of Todos you plan to finish together. Sprints are opti
 3. Add Todos to it from a card's right-click menu, under **Sprint**.
 4. When it is over, press **Complete…** and choose where the unfinished Todos go: a planned sprint, a new one, or no sprint.
 
-While a sprint is running, every new top-level Todo joins it unless you choose **No sprint**. Sub-tasks follow their parent.
+While a sprint is running, every new top-level Todo joins it unless you choose **No sprint**. Sub-Todos follow their parent.
 
 ## Labels and priorities
 
@@ -121,7 +121,7 @@ To narrow the board by any of these, see [Board filters](todo-board-filters.md).
 
 - An agent can't close a top-level Todo unless you allow it to. It hands the work to you. See
   [agents](agents.md#every-setting-in-the-file).
-- An agent can't close a Todo at all while its sub-tasks are open.
+- An agent can't close a Todo at all while its sub-Todos are open.
 - Auto-Dispatch never starts work on [private boards](private-boards.md).
 
 ## Related

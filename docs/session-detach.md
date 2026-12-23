@@ -26,7 +26,7 @@ To undo it, choose **Re-attach to parent**. Updates that were missed are not sen
 
 Agents can do this themselves. Ask when you hand over the work: "Have the writer do this, and don't wait for the answer".
 
-You can't detach work that the agent above is waiting for. If its own Todo is still open and has sub-tasks being done there, the
+You can't detach work that the agent above is waiting for. If its own Todo is still open and has sub-Todos being done there, the
 detach is refused, and the message names them.
 
 ## Take a chat off a Todo

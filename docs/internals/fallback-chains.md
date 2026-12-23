@@ -647,9 +647,8 @@ boost ends.
   window (refused with `400` when none is known). One boost is on at a time; a second replaces it. A boost on an account
   at its limit is refused with `409`.
 - **Which sessions.** Every new session: chats, spawns, delegations, a Todo's Dispatcher, agents woken on a Todo,
-  cron jobs and connector conversations. An agent whose engine is not Claude moves to Claude, the way a spent
-  allowance moves one at creation: its model goes through `fallbackModelMap`, else Claude's own default runs, and it
-  leaves its effort level behind. That includes an agent whose fallback mode is auto-resume (start where it prefers and wait out a spent allowance):
+  cron jobs and connector conversations. An agent whose engine is not Claude moves to Claude: its model
+  goes through `fallbackModelMap`, else Claude's own default runs, and it leaves its effort level behind. That includes an agent whose fallback mode is auto-resume (start where it prefers and wait out a spent allowance):
   while a boost is on, its new sessions start on the boosted account instead. A session pinned to the account records `transportMeta.accountPick` with
   `reason: "boost"`, which the chat's fallback chip shows as "Chosen by the account boost".
 - **Which not.** Sessions that exist (they never move); a session whose engine, model or profile the caller named
@@ -821,7 +820,7 @@ and `retryPolicy` have no setting of their own: engine health, the
 once-per-run rule (a chain's length bounds the hops) and the return to the
 session's own target at its reset cover them. `hundredfold fallback migrate-opencode`
 lists each such key it finds, with this reason. `--write` merges only the
-engine default, and refuses when `engines.opencode.fallback` is already set. It goes through the atomic config save, so YAML comments in `config.yaml` are not kept, and an `engines.opencode` block is created when there is none.
+engine default, and refuses when `engines.opencode.fallback` is already set. It goes through the config save, which edits only what changed, so comments in `config.yaml` are kept; an `engines.opencode` block is created when there is none.
 
 ## Testing without real providers
 

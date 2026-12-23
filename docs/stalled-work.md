@@ -21,7 +21,7 @@ waiting for a background command of its own, the gateway allows an hour.
 If the Todo stays quiet after that, the gateway tells whoever is above the work, once: the agent that owns the parent Todo, or
 the one that handed the work over. When there is nobody to tell, it leaves a comment on the Todo.
 
-A Todo whose sub-tasks are still being worked on is waiting and not quiet, so it is left alone.
+A Todo whose sub-Todos are still being worked on is waiting and not quiet, so it is left alone.
 
 Each reminder uses a turn of your AI account. To change the times or turn this off:
 

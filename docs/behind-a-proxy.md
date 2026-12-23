@@ -15,8 +15,8 @@ gateway:
   authRequired: true
 ```
 
-`hundredfold setup` writes both. If `authRequired` is missing, a gateway on `127.0.0.1` lets everybody in, and that includes
-everybody who comes through the proxy. See [Security](security.md).
+`hundredfold setup` writes both. Sign-in stays on if `authRequired` is missing. Only `authRequired: false` or `authDisabled: true`
+turns it off, and then everybody who comes through the proxy gets in. See [Security](security.md).
 
 ## What the proxy must do
 

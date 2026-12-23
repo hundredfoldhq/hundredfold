@@ -5,8 +5,9 @@ run. Agents read a skill when they need it, so you explain something once and ev
 
 ## See and edit your skills
 
-Open **Skills**. Click a skill to read it, and **Edit** to change it. Press **Save** when you are done. Changes to the
-[skills that come with Hundredfold](#skills-that-come-with-hundredfold) don't last.
+Open **Skills** and click a skill to read it. On one you made or installed, **Edit** changes it (press **Save** when you are done)
+and **Remove** deletes it. The [skills that come with Hundredfold](#skills-that-come-with-hundredfold) are read-only: press
+**Make a copy** to get one you can change.
 
 Each skill is a folder in `~/.hundredfold/skills/` with a `SKILL.md` file in it, so you can edit it there too.
 
@@ -19,7 +20,7 @@ Ask an agent in a chat, ideally after you have done the job together once:
 
 > Turn what we did into a skill called weekly-report. Include the questions you had to ask me.
 
-The skill appears on the **Skills** page as soon as it is saved. There is no button for making one.
+The skill appears on the **Skills** page as soon as it is saved. Apart from **Make a copy**, there is no button for making one.
 
 A skill looks like this:
 
@@ -64,7 +65,7 @@ A skill tells your agents what to do, on your machine, with your accounts. Read 
 
 ## Remove a skill
 
-Run `hundredfold skills remove <name>`, or delete its folder. The **Skills** page has no button for it.
+Open it on the **Skills** page and press **Remove**, or run `hundredfold skills remove <name>`.
 
 ## Skills that come with Hundredfold
 
@@ -84,8 +85,8 @@ Run `hundredfold skills remove <name>`, or delete its folder. The **Skills** pag
 | `todo-handling` | Working with [Todos](todos.md) |
 
 **Don't edit these.** Each time the gateway starts, it puts them back as they were shipped, and brings back any you deleted. If you had
-changed one, your copy goes to `~/.hundredfold/.migration-backups/`. To change what one does, write a skill of your own with a
-different name.
+changed one, your copy goes to `~/.hundredfold/.migration-backups/`. To change what one does, open it, press **Make a copy** and
+edit the copy.
 
 The skills you made or installed are never touched, by a restart or by an upgrade.
 
