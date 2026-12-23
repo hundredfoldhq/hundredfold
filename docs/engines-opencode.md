@@ -467,6 +467,17 @@ An agent in a `scoped` or `dedicated` department may run on `claude` or `opencod
 
 ---
 
+## Held sessions
+
+A held session (a board member's chat with their employee, and that employee's runs) runs on opencode only in server mode, on OpenCode 2, on the gateway's own machine. Its server gets a home and config folder of its own, empty, loads no plugin, and keeps the real `XDG_DATA_HOME`, where the sign-ins are.
+
+- **Read back before each message.** The gateway asks the server what it has loaded (MCP servers, skills, configuration sources and plugins). Anything it did not stage, apart from opencode's own built-in skills and plugins, means the message is not sent: the person is told to try later, the chat stays open, the server is stopped, and the gateway's log says what was found. Then it reads the permissions, as before.
+- **An OpenCode Console organisation stops held sessions on OpenCode 2.6.** While opencode is signed in to one, 2.6 loads the organisation's configuration, instructions, skills and MCP servers into every server, a held one among them, so held sessions are refused, even when the organisation's configuration is empty. Run `opencode auth logout` on the gateway's host and give opencode its models through `engines.opencode.accounts`; or put the employee on the `claude` engine. A version of opencode cannot pass its hold check while this is so; the check is tried again later.
+- **System configuration counts too.** A system-wide or managed opencode configuration (`/etc/opencode` and its equivalents) is not the gateway's, so it refuses held sessions in the same way.
+- **Not covered.** What arrives while a turn is running is found before the next message, not in that turn.
+
+---
+
 ## Server mode and the terminal view
 
 ```yaml
