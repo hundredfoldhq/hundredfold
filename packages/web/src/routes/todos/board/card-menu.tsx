@@ -20,6 +20,7 @@ import { moveOptionsOf, moveRows, type MoveOptions } from "./move-menu"
 import { AssignMenuItems, AssignSheet, OwnAssignSheet, type CardAssign } from "./assign-menu"
 import { AssignPopover } from "./assign-popover"
 import { ParentPopover } from "./parent-popover"
+import { StatusPopover } from "./status-popover"
 import type { AssignSlot } from "../assignee-circles"
 import { canAssignFromBoard } from "./assign-triggers"
 import { heldByNoCompanyEmployee, mayGive } from "../own-employees"
@@ -32,7 +33,7 @@ import { DispatchLaterDialog, DispatchLaterItems, type CardDispatchLater } from 
  * any column the card can legally go to, keep on Home, and, on a desktop, a move
  * between sprints. "Assign to" gives the Todo an employee or a person from a flyout of each (assign-menu.tsx), and on a phone both are
  * one sheet. Each assignee circle on a card or row opens its own picker directly, with no menu between (assign-popover.tsx), and so
- * does a sub-Todo card's parent chip (parent-popover.tsx).
+ * does a sub-Todo card's parent chip (parent-popover.tsx) and a card's status circle (status-popover.tsx).
  *
  * The moves are the "Move to…" menu's own rows (moveRows, off the same
  * legalTargets() map the drag, the pickers and the Needs-you menu read), and a
@@ -63,9 +64,9 @@ interface MenuTarget {
   /** Bumped per open: each one mounts a fresh menu, measured at its own
    *  point, rather than reusing the one still anchored where the last one was. */
   seq: number
-  /** The whole card menu, one slot's picker (from a circle), the parent picker (from the parent chip), or the phone's assign sheet
-   *  (from the card menu's "Assign to…"). */
-  view: "card" | "slot" | "parent" | "sheet"
+  /** The whole card menu, one slot's picker (from a circle), the parent picker (from the parent chip), the status picker (from the
+   *  status circle), or the phone's assign sheet (from the card menu's "Assign to…"). */
+  view: "card" | "slot" | "parent" | "status" | "sheet"
   /** The circle's slot, for the slot view. */
   slot?: AssignSlot
   /** The circle or chip that opened a picker, which takes the focus back when the picker closes. */
@@ -107,18 +108,20 @@ export interface BoardCardMenuOptions {
 const ASSIGN_TRIGGER = "data-assign-trigger"
 /** The data attribute on a sub-Todo card's parent chip, which opens the parent picker (card.tsx). */
 const PARENT_TRIGGER = "data-parent-trigger"
+/** The data attribute on a card's status circle, which opens the status picker (card-status.tsx). */
+const STATUS_TRIGGER = "data-status-trigger"
 
 /** A control inside a card that opens a picker of its own. */
-type CardTrigger = { trigger: HTMLElement; view: "slot"; slot: AssignSlot } | { trigger: HTMLElement; view: "parent" }
+type CardTrigger = { trigger: HTMLElement; view: "slot"; slot: AssignSlot } | { trigger: HTMLElement; view: "parent" | "status" }
 
 type LatestOptions = React.RefObject<BoardCardMenuOptions>
 type OpenMenu = (event: Event, card: HTMLElement | null, point: (card: HTMLElement) => MenuPoint, from?: CardTrigger) => boolean
 
-/** Where the menu stays shut. The parent chip is the operator's alone, as the Todo page's Parent row is. A circle opens the assign choice only, and only where one can be made. A member's menu is for their own
+/** Where the menu stays shut. The parent chip and the status circle are the operator's alone, as the Todo page's Parent and Status rows are. An assignee circle opens the assign choice only, and only where one can be made. A member's menu is for their own
  *  personal board alone (a card on a shared board keeps the browser's), and their circle opens the employee choice only, where one
  *  can be made: the person of a personal Todo is the board's owner. */
 function menuRefused(options: BoardCardMenuOptions, item: WorkItemCompactWire, from?: CardTrigger): boolean {
-  return from?.view === "parent" ? options.ownOnly === true : cardMenuRefused(options, item, from)
+  return from && from.view !== "slot" ? options.ownOnly === true : cardMenuRefused(options, item, from)
 }
 
 function cardMenuRefused(options: BoardCardMenuOptions, item: WorkItemCompactWire, circle?: { slot: AssignSlot }): boolean {
@@ -150,16 +153,17 @@ const PARENT_PICKER_ROOM = 410
 /** The picker a press on `trigger` asks for. */
 function triggerOf(trigger: HTMLElement): CardTrigger | null {
   if (trigger.hasAttribute(PARENT_TRIGGER)) return { trigger, view: "parent" }
+  if (trigger.hasAttribute(STATUS_TRIGGER)) return { trigger, view: "status" }
   const slot = trigger.getAttribute(ASSIGN_TRIGGER)
   return slot === "employee" || slot === "person" ? { trigger, view: "slot", slot } : null
 }
 
-/** A press on one of a card's assignee circles or its parent chip (buttons inside the card, so the card's own press to open the Todo
+/** A press on one of a card's assignee circles, its status circle or its parent chip (buttons inside the card, so the card's own press to open the Todo
  *  skips them): that picker at the control, or on a phone as a sheet. Enter or Space on the focused control is a click with no pointer. */
 function useCardTriggerClick(latest: LatestOptions, open: OpenMenu, lastClosed: React.RefObject<ClosedPicker | null>) {
   return useCallback((event: React.MouseEvent) => {
     const { card: cardAttr } = latest.current.anchors ?? BOARD_ANCHORS
-    const trigger = (event.target as HTMLElement).closest<HTMLElement>(`[${ASSIGN_TRIGGER}], [${PARENT_TRIGGER}]`)
+    const trigger = (event.target as HTMLElement).closest<HTMLElement>(`[${ASSIGN_TRIGGER}], [${PARENT_TRIGGER}], [${STATUS_TRIGGER}]`)
     const from = trigger && triggerOf(trigger)
     if (!trigger || !from) return
     // A press on the control of the picker that is open closes it (the outside press does, as the press begins); the click that ends
@@ -280,10 +284,24 @@ function CardMenuHost({ target, options, onClose, onMoved, onSheet, onPickTime }
   const { item } = target
   const { assign } = options
   if (target.view === "sheet" && assign) return options.ownOnly ? <OwnAssignSheet item={item} assign={assign} onClose={onClose} /> : <AssignSheet item={item} assign={assign} onClose={onClose} />
-  if (target.view === "parent") return <ParentPopover item={item} sheet={assign?.sheet === true} point={target.point} onClose={onClose} onMoved={onMoved} />
+  const picker = controlPicker({ target, options, onClose, onMoved })
+  if (picker) return picker
   if (target.view === "slot" && assign && target.slot) return <AssignPopover item={item} slot={target.slot} assign={assign} point={target.point} onClose={onClose} />
   if (options.ownOnly) return <OwnMenu target={target} options={options} onClose={onClose} onSheet={onSheet} />
   return <BoardCardMenu target={target} options={options} onClose={onClose} onSheet={onSheet} onPickTime={onPickTime} />
+}
+
+/** The parent picker (from a card's parent chip) or the status picker (from its status circle); null for the other views. */
+function controlPicker({ target, options, onClose, onMoved }: { target: MenuTarget; options: BoardCardMenuOptions; onClose: () => void; onMoved: () => void }) {
+  const { item, point, view } = target
+  const sheet = options.assign?.sheet === true
+  if (view === "parent") return <ParentPopover item={item} sheet={sheet} point={point} onClose={onClose} onMoved={onMoved} />
+  if (view !== "status") return null
+  const move = (to: WorkItemStatusWire, moveOptions?: MoveOptions) => {
+    options.onMove(item, to, moveOptions)
+    onMoved()
+  }
+  return <StatusPopover item={item} sheet={sheet} point={point} onClose={onClose} onMove={move} />
 }
 
 /** The menu was opened from a card by the keyboard: focus goes back to that card's title, which a move has by now put in
