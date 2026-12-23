@@ -169,6 +169,15 @@ describe("InteractiveClaudeEngine — settings file survives model-switch cold r
     await flush();
   });
 
+  it("a redelivery respawn writes the MCP config it is spawned with", async () => {
+    const resolvedMcp = { mcpServers: { hundredfold: { command: "node", args: ["server.js"] } } };
+    const resolver = { isSettled: false, promptSubmittedAt: undefined, sessionId: undefined, newProcess() {}, interrupt() {} };
+
+    await (engine as any).redeliverByRespawn(SID, { resolver }, { sessionId: SID, prompt: "a", cwd: "/tmp", resolvedMcp }, Date.now(), () => {});
+
+    expect(mcpConfigExistedAtSpawn).toEqual([true]);
+  });
+
   it("injects raw unchanged warm prompts and decorates only explicit dirty warm prompts", async () => {
     const first = engine.run({
       sessionId: SID,
