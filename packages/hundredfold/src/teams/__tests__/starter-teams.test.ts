@@ -288,6 +288,14 @@ describe("the board hook", () => {
     expect(hooks().some((hook) => hook.enabled === false)).toBe(false);
   });
 
+  it("says before the choice what starts by itself, what it costs and what may be merged, whether the hooks are on or off", () => {
+    const says = (note: string | null | undefined) => [/ready for you/, /Todo is done/, /uses your AI account/, /merge and close a Todo/, /only if you label it auto-merge/].every((part) => part.test(note ?? ""));
+    expect(says(offer().hookNote)).toBe(true);
+    onTheBoard = ["engineering"];
+    expect(offer().hookNote).toContain("switched off");
+    expect(says(offer().hookNote)).toBe(true);
+  });
+
   it.each([
     ["the department's folder", () => put("org/engineering/department.yaml", "name: engineering\n")],
     ["an agent in the department, filed elsewhere", () => put("org/web/own.yaml", "name: own\ndepartment: engineering\npersona: ours\n")],

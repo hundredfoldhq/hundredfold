@@ -124,7 +124,8 @@ Only `name` and `persona` are required.
 An agent normally hands finished work to you. With `closeTodos: true`, it can close a Todo that is **In review**, giving a reason
 that is posted as a comment. It can't close its own work. Its panel on the map shows **Can close Todos**.
 
-Only you can grant this, by editing the file. In the [software team](software-team.md), the Release Engineer comes with it.
+A line in the agent's file grants this, and nothing in a chat or a Todo does. The Release Engineer in the [software team](software-team.md) comes with it, so adding that team grants it.
+To take it away, remove the line.
 
 ## Limit what an agent spends
 

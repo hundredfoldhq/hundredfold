@@ -11,7 +11,10 @@ This page is about the software team. It is a starting point: try it on real wor
 
 > [!IMPORTANT]
 > **Two things in the team start by themselves.** [Board hooks](board-hooks.md) start the Release Engineer to take a first look when a Todo is ready for
-> you, and to clean up when a Todo is closed. Each start uses your AI account. [Turn them off](#turn-the-hooks-off) under **Hooks**.
+> you, and to clean up when a Todo is done. Each start uses your AI account. [Turn them off](#turn-the-hooks-off) under **Hooks**.
+>
+> The Release Engineer can also merge a pull request and close a Todo. It is told to do that [only for a Todo you labelled `auto-merge`](#let-it-merge-one-for-you).
+> That is an instruction, not a lock.
 
 ## Add it
 
@@ -97,15 +100,15 @@ The label covers that one Todo. To change your mind, take it off before the work
 - **It needs a sign-in** to your Git host on the machine it runs on.
 - **Add it yourself.** The Release Engineer is told to look in the Todo's history for who added the label, also when it was set as the Todo was created. If
   that wasn't you, or it can't tell, it only advises. So a label that an agent added because you asked it to doesn't count.
-- **This is an instruction, not a lock.** The agents are told never to add or remove the label, but nothing in Hundredfold stops them. The history isn't
-  proof either: an agent that can run commands on this machine could make a change that is recorded as yours. To be certain, protect your main branch on
+- **This is an instruction, not a lock.** Besides you, the agent a Todo is assigned to and the one that created it can change its labels. All agents are told to
+  leave this one alone, but nothing in Hundredfold stops those two. The history isn't proof either: an agent that can run commands on this machine could make a change that is recorded as yours. To be certain, protect your main branch on
   your Git host.
 - **It comes with the right to close Todos.** Its file has [`closeTodos: true`](agents.md#let-an-agent-close-todos), which lets it close any Todo that is
-  **In review**, except work it had a hand in. Remove that line if you don't want this. It then can't close a Todo after merging.
+  **In review**, with or without the label, except work it had a hand in. Remove that line if you don't want this. It then can't close a Todo after merging.
 
 ## The clean-up
 
-When a Todo in the Engineering department is closed, a second hook starts the Release Engineer to clear away what it and its sub-tasks left on the machine:
+When a Todo in the Engineering department is **Done**, whether you or an agent closed it, a second hook starts the Release Engineer to clear away what it and its sub-tasks left on the machine:
 
 - **A worktree** goes only if its pull request is merged and nothing in it would be lost: no uncommitted work, no commit missing from that pull request, no
   private settings file.
@@ -114,7 +117,9 @@ When a Todo in the Engineering department is closed, a second hook starts the Re
 It is told to keep anything it isn't sure about, and to say in one line what it removed or kept. If there was nothing to clean up, it says nothing.
 
 Closing a Todo together with its sub-tasks starts it once. Closing a sub-task on its own doesn't start it, and neither does closing an Engineering sub-task
-together with a parent in another department.
+together with a parent in another department. Cancelling a Todo doesn't start it either: clear away what is left yourself, or ask the Release Engineer to.
+
+Like the merging, this is an instruction to an agent. Hundredfold doesn't check what it removes, so work you can't lose should be pushed.
 
 ## Turn the hooks off
 

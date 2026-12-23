@@ -70,7 +70,7 @@ First ask the user who they want to start with, and wait for the answer:
 | **Just the assistant:** one general agent. The default | nothing |
 | **Software team:** principal, senior and junior developers, a QA for each, and a release engineer | `--team software-team` |
 
-Tell them this before they choose: in the software team, two things start by themselves. A board hook starts the Release Engineer to take a first look whenever work is ready for them, and another starts it to clean up when a Todo is closed. Each start uses their AI account. They can turn both off under **Hooks** in the dashboard.
+Tell them this before they choose: in the software team, two things start by themselves. A board hook starts the Release Engineer to take a first look whenever work is ready for them, and another starts it to clean up when a Todo is closed. Each start uses their AI account. They can turn both off under **Hooks** in the dashboard. The Release Engineer is also able to merge a pull request and close a Todo. It is told to do that only for a Todo they labelled `auto-merge`, which is an instruction and not a lock.
 
 Then run setup. For the assistant alone, or if nobody can answer, that is:
 
