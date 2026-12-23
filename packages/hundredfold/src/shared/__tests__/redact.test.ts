@@ -1226,7 +1226,7 @@ describe("a secret on the far side of a line break", () => {
 
   it.each([
     ["a prompt in a JSON string", '{"msg":"Enter user, password:\\n","next":"kept"}'],
-    ["a prompt in a command", 'echo -e "Hi, token:\\n" && ls -la /srv && echo "done"'],
+    ["a prompt in a command", 'echo -e "Hi, token:\\n" && ls -la docs && echo "done"'],
     ["a prompt in code", `print("Value for 'token':\\n"); deploy("prod", "eu")`],
     ["a prompt before more text", 'echo "a, secret:\\n"$NEXT "kept"'],
     ["a prompt in a string that opens on an earlier line", 'echo "\nHi, token:\\n" && echo "done"'],
