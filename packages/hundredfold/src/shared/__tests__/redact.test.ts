@@ -1401,6 +1401,19 @@ describe("a secret in a rare quote shape", () => {
     expect(redactText(input)).toBe(expected);
   });
 
+  it.each([
+    ["a cut-off value in a printed string, after a quote left open", "{'out': 'run(\\'{user: 1, password:\\n\\'$zz1'}"],
+    ["a value that starts with an operator, after a quoted key in prose", 'title: "Setup notes\nSet the "password":\\n " && zz1"'],
+    ["what follows a comma after a quoted part", 'curl -u "bob:pa"x,zz1'],
+    ["what follows an escaped operator after a quoted part", "curl -u bob:'pa'\\;zz1"],
+  ])("is hidden: %s", (_name, input) => {
+    expect(redactText(input)).not.toMatch(secret);
+  });
+
+  it.each(["curl -u 'a:b'} rest", "[curl -u 'a:b']", "run curl -u 'a:b'."])("keeps the punctuation that trails a quoted value: %s", (input) => {
+    expect(redactText(input)).toBe(input.replace("'a:b'", "[REDACTED]"));
+  });
+
   it("takes an apostrophe after a header value for prose, not for a quote of the value", () => {
     expect(redactText("send x-api-key: abc's old value, see 'docs'")).toBe("send x-api-key: [REDACTED]'s old value, see 'docs'");
   });
