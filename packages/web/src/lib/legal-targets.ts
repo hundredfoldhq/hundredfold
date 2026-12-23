@@ -128,6 +128,18 @@ export function unreachableRule(from: WorkItemStatusWire): string | undefined {
   return `A Todo in ${from} only moves to ${[...reachable].join(", ")}.`
 }
 
+/** The targets for a menu whose counts may not have been read yet: until they are, the moves the close gate weighs are listed
+ *  but gated, and say why. An unread tree is not an empty one. */
+export function legalTargetsOnceRead(
+  from: WorkItemStatusWire,
+  gate: { counts: CloseGateCounts | undefined; failed: boolean },
+): LegalTargetOption[] {
+  const targets = legalTargets(from, gate.counts)
+  if (gate.counts) return targets
+  const reason = gate.failed ? "Sub-tasks could not be read" : "Checking sub-tasks…"
+  return targets.map((target) => (isCloseGated(target.status) ? { status: target.status, gated: true, reason } : target))
+}
+
 /** Drag convenience: a column is a live drop target only when the edge is
  *  legal AND ungated (a gated column dims like an illegal one — §5). A cascade
  *  target dims with them: a drop has no row to say it also closes the sub-tasks
