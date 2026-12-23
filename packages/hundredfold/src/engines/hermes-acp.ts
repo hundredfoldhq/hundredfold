@@ -35,6 +35,12 @@ interface HermesProc {
   marksFinal: boolean;
 }
 
+/** ACP is sent text only, so files are named by path for the agent to open. */
+function withAttachedFiles(prompt: string, attachments: string[] | undefined): string {
+  if (!attachments?.length) return prompt;
+  return `${prompt}\n\nAttached files:\n${attachments.map((file) => `- ${file}`).join("\n")}`;
+}
+
 export class HermesAcpEngine implements InterruptibleEngine {
   name = "hermes" as const;
   private procs = new Map<string, HermesProc>();
@@ -173,7 +179,7 @@ export class HermesAcpEngine implements InterruptibleEngine {
       if (handshakeWatchdog) clearTimeout(handshakeWatchdog);
     }
 
-    const rawPrompt = buildPromptWithPlatformContext(opts);
+    const rawPrompt = withAttachedFiles(buildPromptWithPlatformContext(opts), opts.attachments);
 
     let resultText = "";
     let lastContext: number | undefined;

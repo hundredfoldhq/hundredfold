@@ -33,3 +33,9 @@ export function parseDispatchPayload(raw: string | null): QueueDispatch | null {
 export function serializeDispatchPayload(dispatch: QueueDispatch | null): string | null {
   return dispatch === null ? null : JSON.stringify(dispatch);
 }
+
+/** The payload of a gateway-written row that runs with files. A row without any
+ *  records none, which leaves its attachments to the dispatch closure. */
+export function filesDispatchPayload(attachments: string[] | undefined): string | null {
+  return attachments?.length ? serializeDispatchPayload({ attachments, speechDerived: false }) : null;
+}
