@@ -106,7 +106,7 @@ type Returning = Span & Pick<WorkBlock, "todoId" | "doneMin">;
 /** How many more minutes the Todo would have planned than it has work, with `block` back. */
 function excessWith(db: DatabaseType, owner: string, block: Returning, now: number): number {
   const planned = [...listBlocks(db, owner).filter((other) => other.todoId === block.todoId && Date.parse(other.end) > now), block]
-    .reduce((sum, one) => sum + minutes(one) - one.doneMin, 0);
+    .reduce((sum, one) => sum + Math.max(0, minutes(one) - one.doneMin), 0);
   const { estimateMin, progressMin } = readScheduleFields(db, block.todoId);
   return planned - ceilGrid(Math.max(0, (estimateMin ?? ownerSettings(owner).defaultEstimateMin) - progressMin));
 }

@@ -650,8 +650,11 @@ export const resetOverride = (owner: string | undefined, date: string) =>
 
 export const createBlock = (owner: string | undefined, todoId: string, start: string, end: string) =>
   post("/api/calendar/blocks", owned(owner, { todoId, start, end }))
+/** What a write of a block answers, as far as it is used here: the change it was recorded as, which undoing takes back, and whether
+ *  that took the block off the calendar, as marking one done before it began does. */
+export interface PatchedBlockWire { changeId?: string; removed?: boolean }
 export const patchBlock = (id: string, body: { start?: string; end?: string; pinned?: boolean; doneMin?: number }) =>
-  patch(`/api/calendar/blocks/${enc(id)}`, body)
+  patch<PatchedBlockWire | undefined>(`/api/calendar/blocks/${enc(id)}`, body)
 
 export const replanFromNow = (owner?: string) => post("/api/calendar/replan-from-now", owned(owner, {}))
 export const deferDayLoad = (owner: string | undefined, date: string) =>

@@ -773,7 +773,7 @@ personal-department.md, sections 1 and 3, through the API and the tools.
   which case events read "Busy (Hundredfold)".
 - **FR-063**: The user MUST choose which of their calendars are read. Their events (title,
   time, free or busy, whether the user may edit it) are read incrementally at least before
-  every placement that a sync could affect and at the sync interval (default 15 minutes).
+  every placement that a sync could affect and at the sync interval (default 2 minutes).
   Descriptions and attendee lists are read only when an event is turned into a Todo.
 - **FR-064**: Sync MUST be two-way (Q5, option C):
   - **Hundredfold's own events.** A work block moved in Google is pinned at its new time; one
@@ -1006,7 +1006,7 @@ personal-department.md, sections 1 and 3, through the API and the tools.
 - **SC-002**: A day marked as time off is clear of movable work blocks within 1 minute, and
   re-planned by the next run within 10 minutes when a run is not already in progress.
 - **SC-003**: A change made in Hundredfold appears in Google within one sync interval
-  (default 15 minutes). A meeting added in Google is avoided after the next sync and run.
+  (default 2 minutes). A meeting added in Google is avoided after the next sync and run.
 - **SC-004**: An hour with no relevant change starts no session, so a quiet day costs no
   model usage for the hourly trigger.
 - **SC-005**: Every block the scheduler placed or moved can be traced to the run that did it

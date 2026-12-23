@@ -3,7 +3,7 @@ import { calendarOn } from "../shared/calendar-config.js";
 import type { HookActor } from "../board-hooks/types.js";
 import { announceDeadlineChanges, commitChangeSet, type ChangeAuthor, type ChangeSet, type DeadlineMove } from "./changes.js";
 import { deleteBlock, insertBlock, readBlock, updateBlock } from "./placement-store.js";
-import { place } from "./placer/place.js";
+import { placeSince, type OpenTime } from "./placer/place.js";
 import type { DeadlineStatus, PlaceMode, PlacerResult } from "./placer/types.js";
 import { buildPlanningSnapshot } from "./snapshot.js";
 import { readCalendarOwner, type CalendarConfigSource } from "./store.js";
@@ -16,6 +16,8 @@ export interface BlockMoves { added: number; moved: number; removed: number }
 
 export interface Applied extends BlockMoves {
   result: PlacerResult;
+  /** What nothing holds now, for the next repair to tell what has opened since. */
+  open: OpenTime;
 }
 
 function applyBlocks(db: DatabaseType, set: ChangeSet, result: PlacerResult, moved: ReadonlySet<string>): void {
@@ -68,6 +70,8 @@ export interface RepairOptions {
   now: number;
   /** `replan` reshuffles the movable blocks: only for a change a person asked the placer to plan again. */
   mode?: PlaceMode;
+  /** What was open once it was last placed: work slides forward into what has opened since. Absent, none does. */
+  openBefore?: OpenTime;
 }
 
 /** Whether this calendar is one the placer keeps: the instance's switch and the owner's are both on. */
@@ -81,13 +85,13 @@ export function repairCalendar(db: DatabaseType, owner: string, options: RepairO
   let moves: DeadlineMove[] = [];
   const applied = commitChangeSet(db, owner, PLACER, (set) => {
     const { snapshot, moved } = buildPlanningSnapshot(db, owner, options.config, options.now, options.mode ?? "repair");
-    const result = place(snapshot, new Date(options.now).toISOString(), options.mode ?? "repair");
+    const { open, ...result } = placeSince(snapshot, new Date(options.now).toISOString(), options.mode ?? "repair", options.openBefore);
     const before = new Map((db.prepare("SELECT todo_id AS todoId, state FROM calendar_deadline_states WHERE owner = ?").all(owner) as
       Array<{ todoId: string; state: string }>).map((row) => [row.todoId, row.state]));
     applyBlocks(db, set, result, moved);
     saveDeadlineStates(db, owner, result.deadlines, new Date(options.now).toISOString());
     moves = deadlineMoves(before, result.deadlines);
-    return { result, added: result.adds.length, moved: result.moves.length, removed: result.removes.length };
+    return { result, open, added: result.adds.length, moved: result.moves.length, removed: result.removes.length };
   });
   announceDeadlineChanges(db, owner, moves, options.causes);
   return applied;
