@@ -181,8 +181,8 @@ async function announceFallback(
 }
 
 /** Say that a link's conversation could not be resumed. The session is already on the link, so a notice that fails to post must not stop it running. */
-async function announceThreadLost(args: RateLimitTurnArgs, lost: { engine: EngineName; otherAccount: boolean }): Promise<void> {
-  const text = lostConversationNotice(lost.engine, lost.otherAccount ? "other-account" : "gone");
+async function announceThreadLost(args: RateLimitTurnArgs, lost: { engine: EngineName; otherAccount: boolean; reported?: string }): Promise<void> {
+  const text = lostConversationNotice(lost.engine, lost.otherAccount ? "other-account" : "gone", lost.reported);
   await args.surface.notice(text, { kind: LOST_CONVERSATION_NOTICE_KIND }).catch((err: unknown) => {
     logger.warn(`Session ${args.input.session.id}: could not post the lost-conversation notice: ${err instanceof Error ? err.message : String(err)}`);
   });
@@ -376,7 +376,6 @@ export async function runRateLimitTurn(args: RateLimitTurnArgs): Promise<Session
     effortLevel: plan.effortLevel,
     cliFlags: input.employee?.cliFlags,
     ...sessionRemoteTarget(input.employee, remoteScopeFor(input.config.remote, input.session), input.session),
-    mcpConfigPath: plan.mcpConfigPath,
     resolvedMcp: plan.resolvedMcp,
     attachments: input.attachments.length ? input.attachments : undefined,
     config: input.config,

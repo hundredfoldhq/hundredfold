@@ -637,8 +637,8 @@ describe("the board surface", () => {
       expect(ids("board-closed-list")).toEqual(
         ["board-card-TSK-4", "board-card-TSK-2", "board-card-TSK-3", "board-card-TSK-1", "board-card-TSK-5"],
       )
-      // The marker is on the card: its state circle names the state.
-      const marked = (id: string, state: string) => within(screen.getByTestId(`board-card-${id}`)).queryByRole("img", { name: state })
+      // The marker is on the card: its state circle, a button on this board, names the state.
+      const marked = (id: string, state: string) => within(screen.getByTestId(`board-card-${id}`)).queryByRole("button", { name: new RegExp(`^${state}\\.`) })
       expect(marked("TSK-4", "Cancelled")).toBeTruthy()
       expect(marked("TSK-4", "Done")).toBeNull()
       expect(marked("TSK-2", "Done")).toBeTruthy()

@@ -80,7 +80,6 @@ export async function runEngineAttempt(args: EngineAttemptArgs): Promise<EngineA
     // A scoped employee's remote cwd is its department's stage directory on the host.
     ...sessionRemoteTarget(input.employee, remoteScopeFor(input.config.remote, input.session), input.session),
     claudeProfile: sessionClaudeProfile(input.session, input.employee),
-    mcpConfigPath: plan.mcpConfigPath,
     resolvedMcp: plan.resolvedMcp,
     attachments: input.attachments.length ? input.attachments : undefined,
     sessionId,

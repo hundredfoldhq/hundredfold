@@ -538,6 +538,24 @@ describe.skipIf(process.platform === "win32")("a scoped remote turn and its term
     engine.killAll();
   });
 
+  it("gives the turn its attachments as copies in the session's own home", async () => {
+    const { resolveHundredfoldHome } = await import("../../shared/paths.js");
+    const upload = path.join(resolveHundredfoldHome(), "uploads", "2026-10-02", SESSION, "notes.txt");
+    fs.mkdirSync(path.dirname(upload), { recursive: true });
+    fs.writeFileSync(upload, "the notes");
+    const pool = newPool();
+    const engine = new OpencodeEngine({ mode: () => "server", servers: pool, remote: () => remote });
+    const result = await engine.run({
+      prompt: "read it", cwd: localStage, sessionId: SESSION, model: "mock/m1", resolvedMcp: MCP, attachments: [upload], ...target(),
+    });
+    expect(result.error).toBeUndefined();
+    expect(result.notices).toBeUndefined();
+    const given = /(\/\S+\/chat-attachments\/[0-9a-f]{16}-notes\.txt)/.exec(result.result)?.[1] ?? "";
+    expect(given.startsWith(path.join(hostFacts().stageDir, "sessions", `${SESSION}__opencode`))).toBe(true);
+    expect(fs.readFileSync(given, "utf-8")).toBe("the notes");
+    engine.killAll();
+  });
+
   it("starts the terminal view with the same environment as the server, over the host's own ssh", async () => {
     const viewLog = path.join(tmp, "view-env.log");
     facts.current = hostFacts({ opencodeBin: fakeBin({ FAKE_V2_VIEW_ENV_LOG: viewLog }) });

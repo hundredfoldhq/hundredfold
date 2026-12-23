@@ -222,7 +222,7 @@ function sessionSkills(session: Session): string[] {
 
 /**
  * The MCP servers the gateway attaches to the session's turns, by name. The same decision as
- * `resolveEngineRunMcp` (sessions/engine-run-mcp.ts), without writing the engine's config file:
+ * `resolveEngineRunMcp` (sessions/engine-run-mcp.ts), without binding the servers to the session:
  * a purpose-built toolset is the whole surface, otherwise the employee's servers confined to the
  * session's department.
  */

@@ -72,6 +72,9 @@ export function openDescendantsOf(node: WorkItemTreeNodeWire | undefined): WorkI
   return (node?.children ?? []).flatMap((child) => [...(isOpen(child) ? [child] : []), ...openDescendantsOf(child)])
 }
 
+/** Whether a move to `status` depends on the close gate's counts: a surface that has not read them yet cannot offer it. */
+export const isCloseGated = (status: WorkItemStatusWire): boolean => CLOSE_GATED.has(status)
+
 const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`
 
 /** The close targets when children are still open. Done is one cascade close:

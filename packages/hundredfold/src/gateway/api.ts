@@ -100,7 +100,8 @@ import { isScheduledReplay } from "../sessions/message-events-schema.js";
 import { claimIncomingTurn, IDEMPOTENCY_KEY_WINDOW_MS, isDuplicateSend, lateralSendDedupeKey, lateralSendKeyedDedupeKey } from "../sessions/incoming-turn.js";
 import { sendReceipt, supersedeRequestError, type SupersedeOutcome } from "../sessions/queued-send-supersede.js";
 import { blockFallbackText, validateBlockEnvelope } from "../shared/blocks.js";
-import { USER_MESSAGE_INTERRUPTION_REASON } from "../sessions/interruption-reasons.js";
+import { SESSION_RESET_INTERRUPTION_REASON, USER_MESSAGE_INTERRUPTION_REASON } from "../sessions/interruption-reasons.js";
+import { LOST_CONVERSATION_META_KEY, UNHEARD_CONVERSATION_META_KEY } from "../sessions/sync-markers.js";
 import { endStopOnDeliberateSend, isStoppedByUser, refuseStoppedSession, STOPPED_SESSION_NOT_DELIVERED, stopReply, stopSession } from "./session-stop.js";
 import { LEGACY_PORTAL_NAME, PRODUCT_NAME } from "../shared/brand.js";
 import { interruptSessionTurn, killSessionEngines } from "./session-interrupt.js";
@@ -113,6 +114,7 @@ import { getLiveStreamBlock } from "../sessions/partial-stream.js";
 import { forkEngineSession } from "../sessions/fork.js";
 import { spawnCwd } from "../sessions/session-cwd.js";
 import { sessionScopeDepartment } from "../sessions/session-scope.js";
+import { resumableConversationId } from "./claude-conversation-id.js";
 import { claudeProfileForSession, findTranscriptOfSession } from "./session-claude-profile.js";
 import { parseProfileField, patchSessionTarget } from "./session-target-patch.js";
 import { cleanUpDeletedSession } from "./session-cleanup.js";
@@ -2577,18 +2579,20 @@ export async function handleApiRequest(
       const session = getSession(params.id);
       if (!session) return notFound(res);
       if (isTerminalSession(session)) return json(res, { error: TERMINAL_HAS_NO_TURN }, 409);
-      killSessionEngines(context, session, "Interrupted: session reset");
+      killSessionEngines(context, session, SESSION_RESET_INTERRUPTION_REASON);
       context.sessionManager.getQueue().clearQueue(session.sessionKey || session.sourceRef || session.id);
       const meta = { ...(session.transportMeta || {}) } as Record<string, unknown>;
       delete meta["engineOverride"];
       delete meta["fallbackRun"]; // off a stand-in, so no run; the hops stay
+      delete meta[LOST_CONVERSATION_META_KEY]; // a clean start is owed nothing of what was said before
+      delete meta[UNHEARD_CONVERSATION_META_KEY];
       clearEngineSessionRefs(params.id);
       ptySnapshotStore.deleteSync(params.id);
       updateSession(params.id, {
         status: "interrupted",
         attemptOutcome: "interrupted",
         lastActivity: new Date().toISOString(),
-        lastError: "Interrupted: session reset",
+        lastError: SESSION_RESET_INTERRUPTION_REASON,
         transportMeta: meta as any,
       });
       logger.info(`Session ${params.id} reset via API (cleared engine session refs, engineOverride, engineSessionId, lastError)`);
@@ -5642,24 +5646,23 @@ export async function handleApiRequest(
       }
       await context.hookRegistry.deliver(hundredfoldSessionId, hook);
       // Central engineSessionId capture: persist claude's OWN session id the moment
-      // it reports one (SessionStart, or Stop as backup), independent of turn state.
-      // Without this, an interrupted turn or an idle CLI-view spawn never persisted
-      // the id, so the next cold respawn ran `claude` with resume:none → a fresh
-      // conversation (the convo-wipe bug). Write-once guarded so it's not chatty.
-      if (
-        (hook.hook_event_name === "SessionStart" || hook.hook_event_name === "Stop") &&
-        typeof hook.session_id === "string" &&
-        hook.session_id
-      ) {
+      // the conversation it names can be resumed (claude-conversation-id.ts),
+      // independent of turn state. Without this, an interrupted turn or a turn typed
+      // in the terminal never persisted the id, so the next cold respawn ran `claude`
+      // with resume:none → a fresh conversation (the convo-wipe bug). Write-once
+      // guarded so it's not chatty.
+      const proven = resumableConversationId(hook);
+      if (proven) {
+        const conversationId = proven.id;
         const existing = getSession(hundredfoldSessionId);
         const previous = existing ? getEngineSessionRef(existing, "claude").id : undefined;
-        if (existing && previous !== hook.session_id) {
+        if (existing && previous !== conversationId && (!proven.backup || (!previous && existing.status === "running"))) {
           // Logged because the next turn resumes this id: a conversation that
           // is later missing is traced back to the hook that filed it.
           const source = typeof hook.source === "string" ? ` (${hook.source})` : "";
           const where = hook.transcript_path ? `, transcript ${hook.transcript_path}` : "";
-          logger.info(`Session ${hundredfoldSessionId}: claude ${hook.hook_event_name}${source} filed conversation ${hook.session_id} in place of ${previous ?? "none"}${where}`);
-          recordEngineSessionId(hundredfoldSessionId, "claude", hook.session_id);
+          logger.info(`Session ${hundredfoldSessionId}: claude ${hook.hook_event_name}${source} filed conversation ${conversationId} in place of ${previous ?? "none"}${where}`);
+          recordEngineSessionId(hundredfoldSessionId, "claude", conversationId);
         }
       }
       // Claude Code runs this hook after it compacts the conversation; what the relay prints from

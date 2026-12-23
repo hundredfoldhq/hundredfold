@@ -1,6 +1,7 @@
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import type { Writable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { scopedSessionEnvShellNames } from "../shared/child-env.js";
 import { logger } from "../shared/logger.js";
@@ -114,6 +115,26 @@ interface SshRunOpts {
    *  answer — a kill sent during gateway shutdown — the 5s force-exit must
    *  not take the signal down with it. */
   outliveGateway?: boolean;
+  /** Kills the client and settles the call, for a caller that no longer wants the op. */
+  signal?: AbortSignal;
+}
+
+/** Kill `child` and call `killed` when `signal` aborts. Returns how to stop listening. */
+function killOnAbort(child: ChildProcess, signal: AbortSignal | undefined, killed: () => void): () => void {
+  const abort = () => {
+    try { child.kill("SIGKILL"); } catch { /* already gone */ }
+    killed();
+  };
+  signal?.addEventListener("abort", abort, { once: true });
+  return () => signal?.removeEventListener("abort", abort);
+}
+
+/** Send `content`, if any, and close. A command that exits without reading all of a large one breaks the pipe:
+ *  unheard, that EPIPE takes the whole process down, and the exit code and stderr already say what went wrong. */
+function endStdin(stdin: Writable, content: string | Buffer | undefined): void {
+  stdin.on("error", () => {});
+  if (content === undefined) stdin.end();
+  else stdin.end(content);
 }
 
 export async function sshRun(destination: string, args: string[], opts: SshRunOpts = {}): Promise<SshRunResult> {
@@ -138,8 +159,10 @@ export async function sshRun(destination: string, args: string[], opts: SshRunOp
     const finish = (code: number | null) => {
       if (settled) return;
       settled = true;
+      unlisten();
       resolve({ code, stdout, stderr });
     };
+    const unlisten = killOnAbort(child, opts.signal, () => finish(null));
     const timer = setTimeout(() => {
       // A control op that outlives its budget is a hung connection, not a slow
       // one; kill it so a wake/poll loop cannot stall on a half-open socket.
@@ -161,8 +184,7 @@ export async function sshRun(destination: string, args: string[], opts: SshRunOp
       clearTimeout(timer);
       finish(code);
     });
-    if (opts.stdin !== undefined) child.stdin.end(opts.stdin);
-    else child.stdin.end();
+    endStdin(child.stdin, opts.stdin);
   });
 }
 

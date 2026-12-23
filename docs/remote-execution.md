@@ -675,6 +675,11 @@ An agent in a `scoped` or `dedicated` department (see the instance's
   keys of the declared opencode accounts its session may reach are added back from the session's 0600 files. The
   folder-trust seed and `claudeMdExcludes` are not used, and the host's opencode must be 2.0.32 or newer, in server
   mode, or the turn is refused. See [opencode engine](engines-opencode.md#department-scoped-agents).
+- **Chat attachments are copied in.** With nothing linked from the mount, the files attached to a message are
+  sent over SSH into `chat-attachments/` in that session's own home before the turn starts, and the prompt names
+  them there; no other session's uploads are reachable from it. A file that cannot be delivered (the copy fails,
+  it is over 50 MB, or the file-read policy refuses it) is left out, the message tells the agent so, and the chat
+  shows a notice. The copies go when the session's home is reaped, after seven days without a turn that stages it.
 - **The scope is the gateway's**, exactly as for a local scoped session. The
   environment file carries `HUNDREDFOLD_DEPARTMENT`, and the hundredfold MCP server on the
   host attaches files only from the work area and the stage directory.
@@ -901,8 +906,6 @@ and keep the copies from step 4 for diagnosis.
 - **No status-line readings**, since the recorder would write where the gateway
   cannot read. The account's own usage reading over SSH (above) stands in for
   them; a host asleep since boot has none.
-- **Attachments are refused** on remote turns: the paths are local to the
-  gateway and would name nothing on the other machine.
 - **The write guardrail is defence in depth, not a sandbox.** The `PreToolUse`
   policy refuses writes to an instance-home-shaped path outside the verified
   mount, and understands `/`, `~/` and `$HOME/` targets. It cannot see a path

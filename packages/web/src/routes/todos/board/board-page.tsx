@@ -27,6 +27,8 @@ import { ClosedColumnHeader, ClosedColumnList, ClosedRail, mergeClosedItems } fr
 import { ArchiveDoneCommand, type ArchiveDoneScope } from "../archive-done/archive-done-command"
 import { departmentNameIn } from "@/lib/department-name"
 import { runConfirmingCascade } from "@/lib/cascade-close-confirm"
+import { closeGateCounts } from "@/lib/legal-targets"
+import { useReadCloseGate } from "../pickers/close-gate"
 import { boardDetailIds, useBoardData, useBoardScopeCount, useBoardRank, useBoardTransition, useBoardTrees, useCreateSubTask, useDispatchWorkItem, useKeepWorkItem, useScheduleDispatchWorkItem } from "./use-board"
 import { useAutoDispatchWorkItem } from "./use-auto-dispatch"
 import {
@@ -385,15 +387,16 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
     [rankEdit, announce, flat],
   )
 
-  const openChildrenOf = useCallback(
-    (id: string): number => {
+  // Held for the cards whose tree the board fetched; a card past that cap (or before the read lands) has none, and its
+  // menu or drag reads the Todo's own.
+  const closeGateOf = useCallback(
+    (id: string) => {
       const tree = trees.data?.get(id)
-      if (!tree) return 0
-      const roll = rollupOf(tree, tree.root.status)
-      return roll ? roll.total - roll.closed : 0
+      return tree && closeGateCounts(tree.root)
     },
     [trees.data],
   )
+  const readCloseGate = useReadCloseGate()
 
   // A card's sub-Todos at any level, from the roll-up the board already fetched for its cards.
   const subTodosOf = useCallback(
@@ -404,7 +407,7 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
     [trees.data],
   )
 
-  const { drag, registerColumn, liftPointerDown, reducedMotion } = useBoardDrag(itemsByStatus, openChildrenOf, {
+  const { drag, registerColumn, liftPointerDown, reducedMotion } = useBoardDrag(itemsByStatus, { held: closeGateOf, read: readCloseGate }, {
     onRank: commitRank,
     onTransition: (item, to, index) => commitTransition(item, to, index),
   })
@@ -565,7 +568,7 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
     itemsByStatus,
     enabled: cardMenuEnabled,
     ownOnly: gate.member,
-    openChildrenOf,
+    closeGateOf,
     onViewAsBoard: viewAsBoard,
     subTodosOf,
     onOpen,

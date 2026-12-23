@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import type { WorkItemCompactWire, WorkItemStatusWire } from "@/lib/api"
-import { canDropOn } from "@/lib/legal-targets"
+import { canDropOn, isCloseGated, type CloseGateCounts } from "@/lib/legal-targets"
 import { clampDropIndex, dropRankNeighbours } from "@/lib/todos"
 import { selectionFeedback } from "@/platform"
 
@@ -9,7 +9,8 @@ import { selectionFeedback } from "@/platform"
  *  - within a column: rank reorder (midpoint math, rankBetween);
  *  - across columns: a drop IS a status transition, so only edges the gateway
  *    will accept are live — illegal/gated columns recede to 38% and render no
- *    slot, which IS the affordance;
+ *    slot, which IS the affordance. Done and Cancelled stay dimmed until the
+ *    lifted card's sub-task counts are known;
  *  - lift: bg-tertiary + shadow-overlay + scale 1.02 + 1.2° tilt (no scale/
  *    tilt under reduced motion); touch lifts on a long-press. */
 
@@ -41,6 +42,18 @@ export interface BoardDragCallbacks {
   onTransition: (item: WorkItemCompactWire, to: WorkItemStatusWire, index: number) => void
 }
 
+/** Where the close gate's counts come from: what the board already holds for a card, else a read of the card's own tree. */
+export interface BoardDragCloseGate {
+  held: (id: string) => CloseGateCounts | undefined
+  read: (id: string) => Promise<CloseGateCounts>
+}
+
+/** The columns a card lifted from `from` may land in, its own included (for rank). Without counts the close-gated ones stay out:
+ *  an unread tree is not an empty one. */
+function liveColumns(from: WorkItemStatusWire, columns: WorkItemStatusWire[], counts: CloseGateCounts | undefined): Set<WorkItemStatusWire> {
+  return new Set([from, ...columns.filter((status) => (counts || !isCloseGated(status)) && canDropOn(from, status, counts))])
+}
+
 interface ColumnGeometry {
   status: WorkItemStatusWire
   rect: DOMRect
@@ -50,7 +63,7 @@ interface ColumnGeometry {
 
 export function useBoardDrag(
   itemsByStatus: Partial<Record<WorkItemStatusWire, WorkItemCompactWire[]>>,
-  openChildrenOf: (id: string) => number,
+  closeGate: BoardDragCloseGate,
   callbacks: BoardDragCallbacks,
 ) {
   const [drag, setDrag] = useState<BoardDragState | null>(null)
@@ -61,11 +74,11 @@ export function useBoardDrag(
   itemsRef.current = itemsByStatus
   const callbacksRef = useRef(callbacks)
   callbacksRef.current = callbacks
-  // Read through a ref like the callbacks above: `openChildrenOf` changes whenever the
-  // trees query lands, and a lift handler that changed with it would re-render every
+  // Read through a ref like the callbacks above: `held` changes whenever the trees
+  // query lands, and a lift handler that changed with it would re-render every
   // memoised card on the board for data none of them shows.
-  const openChildrenRef = useRef(openChildrenOf)
-  openChildrenRef.current = openChildrenOf
+  const closeGateRef = useRef(closeGate)
+  closeGateRef.current = closeGate
 
   const reducedMotion = useMemo(
     () => typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches,
@@ -132,6 +145,8 @@ export function useBoardDrag(
       const isTouch = event.pointerType === "touch"
       let lifted = false
       let holdTimer: number | null = null
+      let last = { x: startX, y: startY }
+      let released = false
 
       const lift = (x: number, y: number) => {
         lifted = true
@@ -139,11 +154,9 @@ export function useBoardDrag(
         // That silent wait is what the OS uses a haptic for.
         selectionFeedback()
         const from = item.status
-        const legal = new Set<WorkItemStatusWire>([from])
-        const ctx = { openChildren: openChildrenRef.current(item.id) }
-        for (const status of Object.keys(itemsRef.current) as WorkItemStatusWire[]) {
-          if (canDropOn(from, status, ctx)) legal.add(status)
-        }
+        const columns = Object.keys(itemsRef.current) as WorkItemStatusWire[]
+        const held = closeGateRef.current.held(item.id)
+        const legal = liveColumns(from, columns, held)
         geometryRef.current = measure(item.id)
         const fromIndex = (itemsRef.current[from] ?? []).findIndex((it) => it.id === item.id)
         const state: BoardDragState = {
@@ -161,6 +174,16 @@ export function useBoardDrag(
         }
         dragRef.current = state
         setDrag(state)
+        if (!held) {
+          // Counts landing while the card is still up open what they allow, under a pointer that may not move again. A failed
+          // read leaves those columns dimmed.
+          void closeGateRef.current.read(item.id).then((counts) => {
+            const current = dragRef.current
+            if (released || !current) return
+            dragRef.current = { ...current, legal: liveColumns(from, columns, counts) }
+            track(last.x, last.y)
+          }, () => {})
+        }
         // A legal-but-empty exception column materializes on lift (states
         // mock §6: "empty columns simply don't render — except the column a
         // drag could legally land in"). Existing columns freeze to the lifted
@@ -198,6 +221,7 @@ export function useBoardDrag(
       }
 
       const onMove = (e: PointerEvent) => {
+        last = { x: e.clientX, y: e.clientY }
         if (!lifted) {
           const travelled = Math.hypot(e.clientX - startX, e.clientY - startY)
           if (isTouch && holdTimer !== null) {
@@ -213,6 +237,7 @@ export function useBoardDrag(
       }
 
       const cleanup = () => {
+        released = true
         if (holdTimer !== null) window.clearTimeout(holdTimer)
         window.removeEventListener("pointermove", onMove)
         window.removeEventListener("pointerup", onUp)
