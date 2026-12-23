@@ -32,6 +32,8 @@ export function isFilePath(s: string): boolean {
   return SUPPORTED_VIEWER_ROOT_RE.test(trimmed) ? buildFileReadRequest(trimmed).ok : FILE_PATH_RE.test(trimmed)
 }
 
+const PATH_CLASS = 'text-[var(--system-blue)] underline decoration-[var(--system-blue)]/40 hover:decoration-[var(--system-blue)] underline-offset-2 font-[family-name:var(--font-code)] text-[0.88em]'
+
 // Render a file path as a clean clickable link, once the gateway says it opens;
 // until then, and for one that does not, `fallback` (the path as plain text). A plain click opens the file
 // inside the app — a tab beside the chat it was clicked in — when the chat page
@@ -63,7 +65,8 @@ function FileLink({ path, fallback = path, label = path }: { path: string; fallb
           navigate(href)
         }
       }}
-      className="text-[var(--system-blue)] underline decoration-[var(--system-blue)]/40 hover:decoration-[var(--system-blue)] underline-offset-2 font-[family-name:var(--font-code)] text-[0.88em]"
+      // A path reads as code; a Markdown link's own words read like any other link.
+      className={label === path ? PATH_CLASS : 'text-[var(--system-blue)] underline underline-offset-2'}
     >
       {label}
     </a>
