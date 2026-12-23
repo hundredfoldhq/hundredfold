@@ -3,7 +3,7 @@
 A board hook does something when a Todo changes. It can start an agent, run a command or send a message to a chat app. For example, you
 can have a reviewer start whenever work is finished, or get a Slack message when a Todo is blocked.
 
-Hooks live in `config.yaml`. There are none until you write one.
+Hooks live in `config.yaml`. A new home has none, unless you chose the [software team](software-team.md), which brings two.
 
 ## Add a hook
 
@@ -23,6 +23,8 @@ hooks:
 ```
 
 Save the file. The next change on the board uses it, with no restart.
+
+Every hook needs a `name` of its own, in small letters, digits and hyphens. Set `enabled: false` to keep a hook without running it.
 
 You can also ask an agent to write the hook for you.
 
@@ -63,6 +65,9 @@ Everything under `match` is optional, and all of it must fit. Give a list to acc
 | `assignee` | The agent it is assigned to, or `operator` for you |
 | `actor` | Who made the change: `operator`, `employee` (any agent), `system`, or one agent's name |
 | `reviewAddressee` | Whose review it is waiting for: `operator` or `employee` |
+| `level` | `top` for a Todo of its own, `sub` for a sub-task. Closing a Todo also closes its open sub-tasks, and each one counts as a change |
+
+A sub-task can be in another department than its parent. A hook with both `department` and `level: top` then doesn't fire for it when the parent is closed.
 
 `backlog` is the column called **To do**, and `executing` is **In progress**.
 
@@ -93,9 +98,13 @@ action:
     connector: slack
     channel: "#updates"
     text: "{{todo.id}} needs you: {{todo.title}}"
+    thread: "1712345678.123456"   # optional
 ```
 
 `connector` is the name of a [connector](connectors.md) you have set up.
+
+`thread` posts in one thread instead of the channel, on Slack and Discord. On Slack it is the timestamp of the thread's first message, and on Discord the
+thread's own ID. Keep it in quotes, or the number can be rounded.
 
 ### Run a command
 
@@ -107,7 +116,8 @@ action:
 ```
 
 The command runs with `/bin/sh` on the gateway's machine, in the instance's home folder unless you set `cwd`. It receives the details of
-the event as JSON on standard input. The Todo's id and the new status are in `HUNDREDFOLD_HOOK_TODO_ID` and `HUNDREDFOLD_HOOK_TO`.
+the event as JSON on standard input. The main ones are also in variables: `HUNDREDFOLD_HOOK_NAME`, `HUNDREDFOLD_HOOK_EVENT`,
+`HUNDREDFOLD_HOOK_TODO_ID`, `HUNDREDFOLD_HOOK_FROM`, `HUNDREDFOLD_HOOK_TO` and `HUNDREDFOLD_HOOK_ACTOR`.
 
 ## Use details of the event
 

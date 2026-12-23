@@ -18,6 +18,7 @@ let db: Db;
 let transitions: typeof import("../../work-items/transitions.js");
 let labels: typeof import("../../work-items/labels.js");
 let hooks: typeof import("../index.js");
+let reparentWorkItem: typeof import("../../work-items/reparent.js").reparentWorkItem;
 const work = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-board-hooks-cwd-"));
 const sent: Array<{ target: unknown; text: string }> = [];
 const emitted: Array<{ id: string; hook: string; status: string }> = [];
@@ -44,6 +45,7 @@ beforeAll(async () => {
   transitions = await import("../../work-items/transitions.js");
   labels = await import("../../work-items/labels.js");
   hooks = await import("../index.js");
+  ({ reparentWorkItem } = await import("../../work-items/reparent.js"));
   db = (await import("../../shared/db.js")).initDb();
   labels.createLabel({ name: "auto-merge" });
 });
@@ -113,6 +115,44 @@ describe("spawn", () => {
     await flush();
     expect(spawnMock).not.toHaveBeenCalled();
     expect(allRuns()).toEqual([]);
+  });
+
+  it("fires once for a Todo closed with its open sub-tasks when it matches the top level, and once for each without that", async () => {
+    const closing = (name: string, level?: string) => reviewHook({ name, match: { to: "done", ...(level ? { level } : {}) } });
+    config = { hooks: [closing("each"), closing("once", "top")] };
+    const parent = labelled();
+    for (const title of ["a", "b", "c"]) store.createWorkItem({ title, parentId: parent });
+    toReview(parent);
+    transitions.transition(parent, "done", "operator", { human: true, cascade: true });
+    await vi.waitFor(() => expect(allRuns().filter((run) => run.status === "ok")).toHaveLength(5));
+    expect(allRuns().filter((run) => run.hook === "once").map((run) => run.todoId)).toEqual([parent]);
+    expect(allRuns().filter((run) => run.hook === "each")).toHaveLength(4);
+  });
+
+  it("leaves a sub-task accepted on its own to a hook without a level", async () => {
+    config = { hooks: [reviewHook({ name: "each", match: { to: "done" } }), reviewHook({ name: "once", match: { to: "done", level: "top" } })] };
+    const child = store.createWorkItem({ title: "part", parentId: labelled() }).id;
+    transitions.transition(child, "executing", "operator", { human: true, manual: true });
+    toReview(child);
+    transitions.transition(child, "done", "operator", { human: true });
+    await vi.waitFor(() => expect(allRuns()).toHaveLength(1));
+    await flush();
+    expect(allRuns().map((run) => [run.hook, run.todoId])).toEqual([["each", child]]);
+  });
+
+  it("judges the level by where the Todo stood when it changed, not by a move before or right after", async () => {
+    config = { hooks: [reviewHook({ name: "top", match: { to: "in_review", level: "top" } }), reviewHook({ name: "sub", match: { to: "in_review", level: "sub" } })] };
+    const parent = store.createWorkItem({ title: "parent" }).id;
+    const [detached, attached, movedAfter] = ["detached", "attached", "moved after"].map((title) => labelled(title));
+    reparentWorkItem(detached, parent, { actor: "operator" });
+    reparentWorkItem(detached, null, { actor: "operator" });
+    reparentWorkItem(attached, parent, { actor: "operator" });
+    reparentWorkItem(movedAfter, parent, { actor: "operator" });
+    for (const id of [detached, attached, movedAfter]) toReview(id);
+    // Still in the turn of the write: the hooks have not looked yet.
+    reparentWorkItem(movedAfter, null, { actor: "operator" });
+    await vi.waitFor(() => expect(allRuns()).toHaveLength(3));
+    expect(Object.fromEntries(allRuns().map((run) => [run.todoId, run.hook]))).toEqual({ [detached]: "top", [attached]: "sub", [movedAfter]: "sub" });
   });
 
   it("reads hooks from the live config on every event", async () => {

@@ -5,7 +5,7 @@ import { realpathSync } from "node:fs";
 import os from "node:os";
 import { fileURLToPath } from "node:url";
 import pkg from "../package.json" with { type: "json" };
-import { assertNativeRuntime, repairNodePtySpawnHelper } from "../src/shared/runtime-guard.js";
+import { assertNativeRuntime } from "../src/shared/runtime-guard.js";
 import { loadInstances } from "../src/instances/directory.js";
 import { resolveInstanceHome } from "../src/instances/create.js";
 import { assertContainerPrimaryCommand } from "../src/cli/container-contract.js";
@@ -43,13 +43,10 @@ program.hook("preAction", async (thisCommand, actionCommand) => {
   ) {
     delete process.env._HUNDREDFOLD_CONTAINER_SERVICE_START;
   }
-  // Verify the native DB addon loads under this Node BEFORE any command pulls in
-  // better-sqlite3, so an ABI mismatch prints one clear instruction instead of a
+  // Verify the native addons load on this system BEFORE any command pulls one in,
+  // so a binary that does not fit prints one clear instruction instead of a
   // cryptic boot crash. Runs for real commands only (not --version/--help).
   assertNativeRuntime();
-  // Restore node-pty's spawn-helper exec bit if an --ignore-scripts install
-  // (Homebrew's default) left it at 0644. No-op on a healthy install.
-  repairNodePtySpawnHelper();
   dropInheritedBinding(process.env);
   if (opts.instance) {
     retargetInstanceEnv({
@@ -78,6 +75,7 @@ program
   .description(`Initialize ${PRODUCT_NAME} and install dependencies`)
   .option("--force", "Delete existing home dir and reinitialize from scratch")
   .option("-p, --port <port>", "Gateway port to record in this home's config.yaml", parsePortOption)
+  .option("--team <id>", "Add a ready-made team: software-team")
   .action(async (opts) => {
     const { runSetup } = await import("../src/cli/setup.js");
     await runSetup(opts);
@@ -86,13 +84,14 @@ program
 program
   .command("start")
   .description("Start the gateway daemon")
-  .option("--daemon", "Run in background")
+  .option("--daemon", "Run in background, and return once the dashboard answers")
+  .option("--no-wait", "With --daemon, return at once: for a service or script that does its own waiting")
   .option("-p, --port <port>", "Override the gateway port from config")
   .option("--take-port", "Take over a port owned by another Hundredfold instance")
-  .option("--if-stopped", "Run in background, and do nothing if the gateway is already running or starting")
+  .option("--if-stopped", "Run in background without waiting, and do nothing if the gateway is already running or starting")
   .action(async (opts) => {
     const { runStart } = await import("../src/cli/start.js");
-    await runStart({ daemon: opts.daemon, port: opts.port ? parseInt(opts.port, 10) : undefined, takePort: opts.takePort, ifStopped: opts.ifStopped });
+    await runStart({ daemon: opts.daemon, wait: opts.wait, port: opts.port ? parseInt(opts.port, 10) : undefined, takePort: opts.takePort, ifStopped: opts.ifStopped });
   });
 
 program

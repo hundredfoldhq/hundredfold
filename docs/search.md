@@ -53,6 +53,7 @@ Some commands have no shortcut and are only here:
 | **Todo: Archive Done Sessions…** | Archives the chats of finished Todos. Shown while the board is open |
 | **Cron: Run Now…** | Runs a [cron job](cron.md) straight away |
 | **Close Other Tabs** | Closes every tab except the one in front and pinned ones |
+| **Switch Gateway** | Opens the list of gateways to change to. Desktop app only |
 
 ## Limits
 

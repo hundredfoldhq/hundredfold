@@ -64,7 +64,7 @@ function setAt(target: Record<string, unknown>, keys: (string | number)[], value
 }
 
 /** Where a write to `file` lands: at the end of its symlinks, whether or not anything is there yet. */
-function linkTarget(file: string): string {
+export function linkTarget(file: string): string {
   let current = file;
   for (let hop = 0; hop < 40; hop++) {
     let link: string;

@@ -6,7 +6,7 @@ The calendar plans your Todos into your week. It works around your busy time, wa
 plans again when something changes. Connecting Google Calendar lets your meetings keep work out of their time, and shows
 your work blocks in Google beside them.
 
-![The calendar's week view, with work blocks, a fixed time, busy time and a deadline that will be missed](../../assets/docs/calendar-week.png)
+![The calendar's week view, with work blocks, a fixed time, busy time and a deadline that will be missed](../../assets/screenshots/calendar-week-light.webp)
 
 - [Turn it on](#turn-it-on)
 - [Plan your week](#plan-your-week)

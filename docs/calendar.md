@@ -6,7 +6,7 @@ plans again when something changes.
 It is off until you turn it on, and you can use it without Google. Turning it on also makes an agent called Planner and starts an
 hourly job that uses your AI account. See [what it costs](calendar-scheduler.md#what-it-costs).
 
-![The week view: work blocks in their board's colour, a meeting, blocked time, and the deadlines above the hours](../assets/docs/calendar-week.png)
+![The week view: work blocks in their board's colour, meetings in outline, unavailable time in grey, and the deadlines above the hours](../assets/screenshots/calendar-week-light.webp)
 
 ## Turn it on
 

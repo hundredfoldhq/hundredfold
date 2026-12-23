@@ -27,6 +27,8 @@ export interface HookMatch {
   label?: string | string[]
   assignee?: string | string[]
   actor?: string | string[]
+  reviewAddressee?: string | string[]
+  level?: string | string[]
 }
 
 export type HookRunStatus = "running" | "ok" | "error" | "suppressed" | "interrupted"

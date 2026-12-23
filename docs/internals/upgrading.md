@@ -100,7 +100,7 @@ the old name keep working. To switch cleanly, remove the old global package firs
 
 ```bash
 npm uninstall -g <old package>
-npm install -g --allow-scripts=better-sqlite3,node-pty hundredfold
+npm install -g hundredfold
 ```
 
 Installing the new package while the old one is still there fails with `EEXIST` on the old command's link (npm's own message), and nothing is changed; uninstall the old package and run the install again.

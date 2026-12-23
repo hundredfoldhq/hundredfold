@@ -4,7 +4,8 @@ An agent is a role you give work to: a writer, a reviewer, a developer. Each one
 AI model and instructions that say how it should behave. You can talk to it, assign it [Todos](todos.md) and let other agents hand
 it work.
 
-Your main assistant is always there and sits at the top. Everyone else is a file you or an agent wrote.
+Your main assistant is always there and sits at the top. Everyone else is a file: one that came with Hundredfold or a
+[software team](software-team.md), or one that you or an agent wrote.
 
 ## See the organisation
 
@@ -20,6 +21,8 @@ The **System** department holds the Todo Dispatcher, the built-in agent that han
 instructions.
 
 ## Create an agent
+
+To begin with a whole group instead, add the [software team](software-team.md).
 
 Ask your main assistant in a chat. Say what the role is for and who it reports to:
 
@@ -121,7 +124,8 @@ Only `name` and `persona` are required.
 An agent normally hands finished work to you. With `closeTodos: true`, it can close a Todo that is **In review**, giving a reason
 that is posted as a comment. It can't close its own work. Its panel on the map shows **Can close Todos**.
 
-Only you can grant this, by editing the file.
+A line in the agent's file grants this, and nothing in a chat or a Todo does. The Release Engineer in the [software team](software-team.md) comes with it, so adding that team grants it.
+To take it away, remove the line.
 
 ## Limit what an agent spends
 
@@ -137,6 +141,7 @@ See [Spending caps](spending-caps.md) for what counts towards it.
 
 ## Related
 
+- [The software team](software-team.md)
 - [Delegation](delegation.md)
 - [Departments](departments.md)
 - [Skills](skills.md)

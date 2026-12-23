@@ -21,7 +21,8 @@ To give agents other tools, such as a web browser, see [Extra tools for agents](
 | Files and messages | Show you a file in the chat, post through a [connector](connectors.md) |
 | Heartbeats | [Wake its own chat](heartbeats.md) later |
 
-Agents get the [Notes](notes.md) and [calendar](calendar.md) tools only when you have turned those features on.
+Agents get the [Notes](notes.md) tools only when you have turned Notes on. They have the [calendar](calendar.md) tool unless you take
+the calendar out of the app, but can change nothing on a calendar until its owner turns it on.
 
 An agent in a [scoped department](departments.md) reaches only that department with these tools. Private boards stay out of its
 reach unless it is on them. See [Private boards](private-boards.md).

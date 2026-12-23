@@ -64,6 +64,12 @@ describe("patchConfigFile", () => {
     expect(fs.readFileSync(configPath, "utf8")).toMatch(/portal:\s*\n\s*companyName: Acme/);
   });
 
+  it("writes several keys under a key that has nothing under it", () => {
+    fs.writeFileSync(configPath, "calendar:\nlast: 1\n");
+    patchConfigFile(configPath, [{ path: ["calendar", "runs", "limit"], value: 5 }, { path: ["calendar", "zone"], value: "UTC" }]);
+    expect(fs.readFileSync(configPath, "utf8")).toBe("calendar:\n  runs:\n    limit: 5\n  zone: UTC\nlast: 1\n");
+  });
+
   it("leaves the file to its owner alone, however it was", () => {
     fs.writeFileSync(configPath, SAMPLE);
     fs.chmodSync(configPath, 0o644);

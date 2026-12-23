@@ -381,7 +381,8 @@ import { claudeAccountKey } from "../shared/engine-account.js";
 import { handleTtsApi } from "./tts-api.js";
 import { handleVoiceApi } from "./voice-api.js";
 import { retiredSpeakingChoice } from "../shared/voice-config.js";
-import { onboardingNeeded, applyEngineChoice, personalizeOperatingManual } from "./onboarding-policy.js";
+import { onboardingNeeded, addChosenTeam, applyEngineChoice, personalizeOperatingManual, starterTeamHome } from "./onboarding-policy.js";
+import { starterTeamsIn } from "../teams/starter-teams.js";
 import {
   CONTAINER_RESTART_UNSUPPORTED_MESSAGE,
   restartDetached,
@@ -5487,6 +5488,8 @@ export async function handleApiRequest(
         portalName: config.portal?.portalName ?? null,
         operatorName: config.portal?.operatorName ?? null,
         operatorEmoji: config.portal?.operatorEmoji ?? null,
+        language: config.portal?.language ?? null,
+        starterTeams: starterTeamsIn(starterTeamHome(HUNDREDFOLD_HOME, config)),
       });
     }
 
@@ -5495,7 +5498,7 @@ export async function handleApiRequest(
       const _parsed = await readJsonBody(req, res);
       if (!_parsed.ok) return;
       const body = _parsed.body as any;
-      const { companyName, companyPrefix, portalName, operatorName, operatorEmoji, language, engine, model, effortLevel } = body;
+      const { companyName, companyPrefix, portalName, operatorName, operatorEmoji, language, engine, model, effortLevel, team } = body;
       // The whole document is written back, so it starts from the file: the in-memory one can be behind a hand edit.
       const { config, revision: current, loads } = readConfigSnapshot(context.getConfig);
       if (!loads) return json(res, CONFIG_UNLOADABLE_BODY, 409);
@@ -5537,11 +5540,15 @@ export async function handleApiRequest(
         },
       };
 
+      const withTeam = addChosenTeam(team, HUNDREDFOLD_HOME, updated);
+      if ("failure" in withTeam) return json(res, withTeam.failure.body, withTeam.failure.status);
+
       // Write updated config, then refresh the in-memory copy synchronously so
       // GET /api/onboarding reflects onboarded:true immediately (not after the
       // debounced file-watcher fires ~1s later).
-      const revision = configRevisionOf(saveConfigAtomic(updated));
+      const revision = configRevisionOf(saveConfigAtomic(withTeam.config));
       context.reloadConfig?.();
+      if (team) context.reloadOrg?.();
       logger.info(`Onboarding: company configured=${companyName !== undefined}, portal name="${portalName}", operator="${operatorName}", language="${language}"`);
 
       // Partial posts (e.g. just an operator emoji) must not rewrite the manual:
