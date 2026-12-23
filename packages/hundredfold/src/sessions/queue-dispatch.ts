@@ -15,9 +15,9 @@ export interface QueueDispatch {
 
 /**
  * Null and empty are NOT the same thing here, and conflating them drops files.
- * Null means no payload was ever recorded for this row - the notification,
- * workflow and plugin paths never record one - so the dispatch closure still
- * decides. An empty recorded payload means "this row runs with nothing extra",
+ * Null means no payload was ever recorded for this row - a gateway delivery that
+ * carries files records one, other notifications and the workflow and plugin
+ * paths do not - so the dispatch closure still decides. An empty recorded payload means "this row runs with nothing extra",
  * which is what a message sent without a file must say, so that it never falls back
  * to whatever the dispatch closure captured.
  */
@@ -32,4 +32,10 @@ export function parseDispatchPayload(raw: string | null): QueueDispatch | null {
 
 export function serializeDispatchPayload(dispatch: QueueDispatch | null): string | null {
   return dispatch === null ? null : JSON.stringify(dispatch);
+}
+
+/** The payload of a gateway-written row that runs with files. A row without any
+ *  records none, which leaves its attachments to the dispatch closure. */
+export function filesDispatchPayload(attachments: string[] | undefined): string | null {
+  return attachments?.length ? serializeDispatchPayload({ attachments, speechDerived: false }) : null;
 }
