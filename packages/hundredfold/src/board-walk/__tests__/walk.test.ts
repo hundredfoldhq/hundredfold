@@ -47,6 +47,7 @@ const m = {} as {
   comments: typeof import("../../work-items/comments.js");
   stopCause: typeof import("../../work-items/stop-cause.js");
   parkExpiry: typeof import("../../work-items/park-expiry.js");
+  board: typeof import("../board.js");
   boardStore: typeof import("../store.js");
   registry: typeof import("../../sessions/registry.js");
   db: import("better-sqlite3").Database;
@@ -63,6 +64,7 @@ beforeAll(async () => {
   m.comments = await import("../../work-items/comments.js");
   m.stopCause = await import("../../work-items/stop-cause.js");
   m.parkExpiry = await import("../../work-items/park-expiry.js");
+  m.board = await import("../board.js");
   m.boardStore = await import("../store.js");
   m.registry = await import("../../sessions/registry.js");
   m.db = (await import("../../shared/db.js")).initDb();
@@ -931,12 +933,22 @@ describe("a release is checked against the gates it cites", () => {
     expect(status(item.id)).toBe("blocked");
   });
 
-  it("never releases an approval question carried over from the retired approvals, even with a met gate", async () => {
+  it.each([
+    ["even with a met gate", false],
+    ["nor after a close that was undone, which leaves its status as old as it was", true],
+  ])("never releases an approval question carried over from the retired approvals, %s", async (_when, closedAndUndone) => {
     // The exact shape the retired-approvals migration leaves: needs_input,
     // the original (non-operator) assignee kept, no unblock hint.
     const item = todo("Merge the fix or request changes", { body: "not before 2026-09-30", assignee: "senior-developer" });
     m.transitions.transition(item.id, "blocked", "migration", { blockKind: "needs_input", detail: { reason: "retired-approval", declared: true, blockKind: "needs_input" } });
     expect(m.stopCause.readStopCause(m.db, item.id, NOW)).toBeUndefined();
+    if (closedAndUndone) {
+      const since = m.board.statusSince(m.store.getWorkItem(item.id)!);
+      await new Promise((resolve) => setTimeout(resolve, 3));
+      m.transitions.transition(item.id, "done", "operator", { human: true, manual: true });
+      m.transitions.transition(item.id, "blocked", "operator", { human: true, manual: true, undoClose: true });
+      expect(m.board.statusSince(m.store.getWorkItem(item.id)!)).toBe(since);
+    }
     const tick = await open({ reply: releaseReply(item.id, [{ kind: "date", date: "2026-09-30", quote: "not before 2026-09-30" }]) }).walk.tick();
     expect(status(item.id)).toBe("blocked");
     expect(m.store.getWorkItem(item.id)!.assignee).toBe("senior-developer");

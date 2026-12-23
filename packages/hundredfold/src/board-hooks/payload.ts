@@ -1,6 +1,6 @@
 import { findLinks } from "../board-walk/pr-state.js";
 import type { BoardHookEvent } from "../shared/board-hooks-config.js";
-import { moveBlockerText } from "../work-items/block-reason.js";
+import { toldMoveText } from "../work-items/block-reason.js";
 import { commentsTail, getComment, type WorkItemComment } from "../work-items/comments.js";
 import { getWorkItemLabels } from "../work-items/labels.js";
 import { reviewAddressee } from "../work-items/review-addressee.js";
@@ -25,12 +25,14 @@ function commentOf(event: WorkItemEvent): WorkItemComment | undefined {
   return event.kind === "comment_added" && typeof id === "string" ? getComment(id) : undefined;
 }
 
-/** The comment body, or the note on the event; a move to blocked with no note carries its blocker comment. */
+const isMove = (event: WorkItemEvent): boolean => event.kind === "status_change" || event.kind === "escalated";
+
+/** The comment body, or the note on the event; a move to blocked with no note carries why it is blocked. */
 function textOf(event: WorkItemEvent, comment: WorkItemComment | undefined): string | null {
   if (comment) return comment.body;
   const note = event.detail?.note;
   if (typeof note === "string" && note) return note;
-  return (event.kind === "status_change" || event.kind === "escalated") && event.toStatus === "blocked" ? moveBlockerText(event.workItemId, event.detail) ?? null : null;
+  return isMove(event) && event.toStatus === "blocked" ? toldMoveText(event) ?? null : null;
 }
 
 /** The first pull-request URL in the event's text, the latest comments (newest first), then the Todo body. */

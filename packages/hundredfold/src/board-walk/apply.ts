@@ -15,7 +15,7 @@ import { namesDate } from "./dates.js";
 import { startDateHold, startDateName } from "../work-items/start-date.js";
 import { listComments, tombstoneComment, type WorkItemComment } from "../work-items/comments.js";
 import { listRelations } from "../work-items/relations.js";
-import { listWorkItemEvents } from "../work-items/event-log.js";
+import { listWorkItemEvents, standingEvents } from "../work-items/event-log.js";
 import { OPEN_STATUSES, noAutoStartReason, statusSince, walkableTodo } from "./board.js";
 import type { BoardWalkState, TickEntry } from "./store.js";
 
@@ -69,7 +69,7 @@ function comment(settings: BoardWalkSettings, item: WorkItem, body: string): Wor
  *  retired approvals feature: a question a person was asked and has not
  *  answered (work-items/retired-approvals.ts). */
 function heldByRetiredApproval(item: WorkItem): boolean {
-  const events = listWorkItemEvents(item.id);
+  const events = standingEvents(listWorkItemEvents(item.id));
   for (let i = events.length - 1; i >= 0; i--) {
     if (events[i].kind !== "status_change") continue;
     return events[i].toStatus === item.status && events[i].detail?.reason === "retired-approval";

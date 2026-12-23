@@ -8,9 +8,10 @@ import { clearWorkItemRecovery } from './recovery-rows.js';
 import { isChildSettle, recordChildSettle } from './child-settles.js';
 import { clearBlockRecord, DEFAULT_BLOCK_KIND, recordBlock, resolveBlock, restateBlockKind, type BlockKind } from './blocks.js';
 import { cascadeCloseDescendants } from './cascade.js';
+import { closeToUndo, readCloseRecord, restoreClosed, undoCascade, type CloseRecord } from './undo-close.js';
 import { holdLiveSignalsUntilCommit, notifyTodoChanged, notifyTodoCommittedStatus, notifyTodoStatusChange, runAfterCommit } from './live-events.js';
 import { withdrawOpenDecisionOfTodo } from '../decisions/todo-hook.js';
-import { announceResolvedDecision } from '../decisions/announce.js';
+import { announceDecision } from '../decisions/announce.js';
 import { clearStopCause, writeStopCause, type TodoStopCause } from './stop-cause.js';
 import { changedStopCause, restateStopCause } from './stop-cause-restate.js';
 export { changedStopCause } from './stop-cause-restate.js';
@@ -101,6 +102,12 @@ export interface TransitionOptions {
    * looked at.
    */
   cascade?: boolean;
+  /**
+   * Take back the close this Todo stands on. Legal from `done` to the status that close took it from, and to nothing
+   * else; brings back what the close cleared and the descendants it cascaded to (`undo-close.ts`). Needs `human`, as
+   * every exit from a sticky terminal does.
+   */
+  undoClose?: boolean;
   /** Why this stop will end: the moment a clock-wait is over, or what
    *  has to happen and who has to do it. Stored only when the move lands in
    *  `blocked`; leaving it deletes whatever was stored. */
@@ -152,12 +159,12 @@ export function todoProvenanceSnapshot(
  */
 export function transition(id: string, to: WorkItemStatus, actor: string, opts: TransitionOptions = {}): TransitionResult {
   const db = initDb();
-  const effects: { withdrawn?: ReturnType<typeof withdrawOpenDecisionOfTodo> } = {};
+  const effects: { withdrawn?: ReturnType<typeof withdrawOpenDecisionOfTodo>; reopened?: ReturnType<typeof restoreClosed>['reopened'] } = {};
   const txn = db.transaction((): TransitionResult => {
     const item = getWorkItem(id);
     if (!item) throw new TransitionError('not-found', `work item ${id} not found`);
     const from = item.status;
-    const blockKind: BlockKind | null = to === 'blocked' ? (opts.blockKind ?? DEFAULT_BLOCK_KIND) : null;
+    const blockKind: BlockKind | null = to === 'blocked' && !opts.undoClose ? (opts.blockKind ?? DEFAULT_BLOCK_KIND) : null;
     if (from === to) {
       // An explicit kind that differs from the one on record is the same stop
       // understood differently: the record follows it, with no status event.
@@ -175,12 +182,13 @@ export function transition(id: string, to: WorkItemStatus, actor: string, opts: 
         `work item ${id} is ${from} — leaving a sticky terminal is a human decision (operator surface only)`,
       );
     }
+    const undone = opts.undoClose ? closeToUndo(db, id, to) : undefined;
     // The operator sending work back from review is the review bounce (below).
     const bounce = opts.bounce || (opts.human === true && opts.manual === true && from === 'in_review' && to === 'executing');
-    if (!opts.agent && !bounce && opts.manual && to === 'executing' && from !== 'backlog' && from !== 'blocked') {
+    if (!opts.agent && !bounce && !undone && opts.manual && to === 'executing' && from !== 'backlog' && from !== 'blocked') {
       throw new TransitionError('illegal-edge', `illegal manual transition ${from} → ${to} for work item ${id}: ${illegalEdgeRule(from, to)}`);
     }
-    if (!EDGES[from].has(to)) {
+    if (!undone && !EDGES[from].has(to)) {
       throw new TransitionError('illegal-edge', `illegal transition ${from} → ${to} for work item ${id}: ${illegalEdgeRule(from, to)}`);
     }
     if (to === 'done' && opts.callerSessionId && !opts.ancestorOwnerClose) {
@@ -198,9 +206,7 @@ export function transition(id: string, to: WorkItemStatus, actor: string, opts: 
     // The authorized cascade runs FIRST, so the gate below meets a tree
     // whose children are already closed. Without the flag nothing changes: the
     // gate's refusal stays the default answer, word for word.
-    if (to === 'done' && opts.cascade && opts.human) {
-      cascadeCloseDescendants(db, item, actor);
-    }
+    const subTodos = to === 'done' && opts.cascade && opts.human ? cascadeCloseDescendants(db, item, actor) : [];
 
     // Roll-up gate (Todos v2): a container cannot be closed over open children.
     if (to === 'done' || to === 'cancelled') {
@@ -232,6 +238,7 @@ export function transition(id: string, to: WorkItemStatus, actor: string, opts: 
     // this write (cross-process only — better-sqlite3 calls are synchronous).
     const now = new Date().toISOString();
     const closing = target === 'done' || target === 'cancelled';
+    const closed: CloseRecord = target === 'done' ? { ...readCloseRecord(db, id, from), ...(subTodos.length > 0 ? { subTodos } : {}) } : {};
     const result = db
       .prepare(`UPDATE work_items SET status = ?, rounds = ?, updated_at = ?, version = version + 1${
         closing ? ', closed_at = COALESCE(closed_at, ?)' : ', closed_at = NULL'
@@ -241,10 +248,13 @@ export function transition(id: string, to: WorkItemStatus, actor: string, opts: 
       throw new TransitionError('conflict', `work item ${id} changed concurrently (expected status ${from})`);
     }
 
-    if (closing) dropOccurrenceDispatch(db, id, actor);
+    if (closing) {
+      const dispatch = dropOccurrenceDispatch(db, id, actor);
+      if (target === 'done' && dispatch) closed.dispatch = dispatch;
+    }
     // A Todo reopened on a personal board takes the owner again: the fill leaves closed Todos as they were.
     else if (from === 'done' || from === 'cancelled') fillBoardPerson(db, [id], { setBy: actor });
-    const releasedSessions = target === 'backlog' ? releaseSelfStartedLinks(db, id) : [];
+    const releasedSessions = target === 'backlog' && !undone ? releaseSelfStartedLinks(db, id) : [];
     // The operator resuming stopped work, or sending it back from review,
     // answers the incident the recovery sweep classified before it (the sweep
     // reads only runs that ended after this move, `latestOperatorResumeAt`, so
@@ -258,6 +268,7 @@ export function transition(id: string, to: WorkItemStatus, actor: string, opts: 
     // A decision the Todo was blocked on is withdrawn with the wait, in this transaction, unless the move is the decision's own.
     if (from === 'blocked' && target !== 'blocked' && !opts.decision) {
       effects.withdrawn = withdrawOpenDecisionOfTodo(db, id, closing ? 'todo-closed' : 'todo-moved', now);
+      if (target === 'done' && effects.withdrawn) closed.decision = effects.withdrawn.id;
     }
     // The stop's cause belongs to the stop, so it is written with the
     // status that made it true and deleted the moment the Todo is no longer
@@ -270,6 +281,9 @@ export function transition(id: string, to: WorkItemStatus, actor: string, opts: 
       if (opts.stopCause?.unblockHint) writeStopCause(db, id, { unblockHint: opts.stopCause.unblockHint }, now);
     } else if (opts.stopCause) writeStopCause(db, id, opts.stopCause, now);
 
+    const restored = undone ? restoreClosed(db, id, undone, actor, now) : undefined;
+    effects.reopened = restored?.reopened;
+
     const event = appendWorkItemEvent({
       workItemId: id,
       kind: escalated ? 'escalated' : 'status_change',
@@ -280,6 +294,8 @@ export function transition(id: string, to: WorkItemStatus, actor: string, opts: 
         ...(opts.detail ?? {}),
         ...(bounce ? { bounce: true, rounds } : {}),
         ...(releasedSessions.length > 0 ? { releasedSessions } : {}),
+        ...(Object.keys(closed).length > 0 ? { closed } : {}),
+        ...(undone ? { undoneClose: undone.eventId } : {}),
         ...(block?.escalated ? { reason: 'block_loop_detected', blockKind, recurrences: block.recurrences } : {}),
         // An escalation stops the Todo for the operator: recovery must read it
         // as a declared block, whoever the actor was.
@@ -292,15 +308,16 @@ export function transition(id: string, to: WorkItemStatus, actor: string, opts: 
     // woken for it (child-settle-wake.ts): a rollback drops the row with the
     // move, and a crash after the commit leaves it for the sweep.
     // A board member's close never queues a parent wake, whatever the tree: members start, wake and
-    // steer no agent.
-    if (!isMemberIdentity(actor) && isChildSettle(item.parentId, from, target)) recordChildSettle(db, item.parentId!, event);
+    // steer no agent. Nor does an undo that came before anyone was told of the close: for them nothing happened.
+    if (!isMemberIdentity(actor) && !restored?.wakeDropped && isChildSettle(item.parentId, from, target)) recordChildSettle(db, item.parentId!, event);
+    if (undone) undoCascade(db, id, undone.record, actor);
 
     return { item: getWorkItem(id)!, escalated, event };
   });
   const result = holdLiveSignalsUntilCommit(txn);
-  // The resolved card reaches the asker's chat once the move has committed (a rollback of an enclosing transaction drops it).
-  const withdrawn = effects.withdrawn;
-  if (withdrawn) runAfterCommit(() => announceResolvedDecision(withdrawn));
+  // The card, resolved or open again, reaches the asker's chat once the move has committed (a rollback of an enclosing transaction drops it).
+  const decision = effects.withdrawn ?? effects.reopened;
+  if (decision) runAfterCommit(() => announceDecision(decision));
   // The board's live signal belongs to the status write, not to the HTTP
   // routes. The reconciler, a cascade and the recovery controller all commit
   // here with no route to announce them, so the dashboard stayed stale until a

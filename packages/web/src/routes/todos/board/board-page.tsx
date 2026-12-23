@@ -58,6 +58,7 @@ import type { MoveOptions } from "./move-menu"
 import { useCardSubBoard } from "./use-card-sub-board"
 import { GroupSkeleton } from "./group-skeleton"
 import { requestComposerFocus } from "../task-page/composer-focus"
+import { BoardCallout, canUndoDone, useBoardCallout } from "./board-callout"
 
 /* Todos v2 slice 6 — the board surface (design contract:
  * docs/superpowers/design/todos-v2-board — board.html is the visual truth).
@@ -67,6 +68,12 @@ import { requestComposerFocus } from "../task-page/composer-focus"
  * The task-page takeover is stage B; mobile polish + cutover are stage C. */
 
 const NOOP = () => {}
+
+interface CommitOptions {
+  announceMove?: boolean
+  cascade?: boolean
+  undoOn?: string
+}
 
 /** What the board sits in: the app shell at its route, or nothing but the tab's own column. */
 const ROUTE_FRAME: ComponentType<{ children: ReactNode }> = PageLayout
@@ -154,16 +161,7 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
    *  the board that made it is the only one that may draw it. */
   const [moves, setMoves] = useState<Map<string, { status: WorkItemStatusWire; index: number; item: WorkItemCompactWire; board: string }>>(new Map())
   const [rankOverrides, setRankOverrides] = useState<Map<string, number>>(new Map())
-  const [callout, setCallout] = useState<string | null>(null)
-  const calloutTimer = useRef<number | null>(null)
-  const announce = useCallback((message: string) => {
-    setCallout(message)
-    if (calloutTimer.current !== null) window.clearTimeout(calloutTimer.current)
-    calloutTimer.current = window.setTimeout(() => setCallout(null), 6000)
-  }, [])
-  useEffect(() => () => {
-    if (calloutTimer.current !== null) window.clearTimeout(calloutTimer.current)
-  }, [])
+  const { callout, announce, retractUndo } = useBoardCallout()
 
   /** Effective per-status card lists: server data + optimistic moves/ranks. */
   const { itemsByStatus, countByStatus } = useMemo(() => {
@@ -295,22 +293,27 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
     [createSubTaskMutate, announce],
   )
 
+  /** `undoOn` marks a move that takes a close back, and names the board it was made on: the card returns to its own place there
+   *  (closing left its rank alone), so no rank is written. */
   const commitTransition = useCallback(
-    (item: WorkItemCompactWire, to: WorkItemStatusWire, dropIndex: number, { announceMove = false, cascade = false } = {}) => {
+    (item: WorkItemCompactWire, to: WorkItemStatusWire, dropIndex: number, { announceMove = false, cascade = false, undoOn }: CommitOptions = {}) => {
+      retractUndo(item.id)
       // A card entering Done or Cancelled is the newest closed: it lands on top and takes no manual rank.
       const closing = isClosedStatus(to)
       // A pinned card stays among the pinned ones of its new column, an unpinned one after them.
       const kept = item.kept === true
       const columnSiblings = (itemsByStatus[to] ?? []).filter((it) => it.id !== item.id)
-      const index = closing ? 0 : clampDropIndex(columnSiblings, kept, dropIndex)
+      const index = closing ? 0
+        : undoOn ? columnSiblings.filter((it) => compareBoardOrder(it, item) < 0).length
+        : clampDropIndex(columnSiblings, kept, dropIndex)
       // The drop position is a promise: once the status PUT lands, write the
       // rank at the landing slot too (Stage-A review F3) so the next refetch
       // never reorders a drop the gateway accepted. A flat sub-board is the
       // exception — its columns mix sibling groups, so no slot there names a
       // sibling rank (see commitRank).
-      const neighbours = closing || flat ? null : dropRankNeighbours(columnSiblings, kept, index)
+      const neighbours = closing || flat || undoOn ? null : dropRankNeighbours(columnSiblings, kept, index)
       const rank = neighbours === null ? null : rankBetween(neighbours.before, neighbours.after)
-      setMoves((prev) => new Map(prev).set(item.id, { status: to, index, item, board: key }))
+      setMoves((prev) => new Map(prev).set(item.id, { status: to, index, item, board: undoOn ?? key }))
       if (rank !== null) setRankOverrides((prev) => new Map(prev).set(item.id, rank))
       const clearRankOverride = () =>
         setRankOverrides((prev) => {
@@ -319,14 +322,18 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
           return next
         })
       transition.mutate(
-        { id: item.id, status: to, ...(cascade ? { cascade } : {}) },
+        { id: item.id, status: to, ...(cascade ? { cascade } : {}), ...(undoOn && !gate.member ? { undoClose: true } : {}) },
         {
           onSuccess: (result) => {
             // A tick later: setting the callout inside this callback took the card off the board for a frame.
-            if (announceMove) window.setTimeout(() => announce(`${item.id} moved to ${STATUS_LABEL[to]}`), 0)
+            const undo = to === "done" && canUndoDone(item.status, { member: gate.member })
+              ? { todoId: item.id, run: () => commitTransitionRef.current(item, item.status, 0, { announceMove: true, undoOn: key }) }
+              : undefined
+            if (announceMove) window.setTimeout(() => announce(`${item.id} moved to ${STATUS_LABEL[to]}`, undo), 0)
             // A drop into Blocked commits immediately, with no reason: the blocker is a
-            // comment, so the Todo opens with its composer focused for it.
-            if (to === "blocked") {
+            // comment, so the Todo opens with its composer focused for it. An undone
+            // close goes back to a stop that already has one.
+            if (to === "blocked" && !undoOn) {
               requestComposerFocus(item.id)
               openTodo(item.id, { fromBoard: key })
             }
@@ -357,8 +364,10 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
         },
       )
     },
-    [transition, rankEdit, announce, itemsByStatus, openTodo, key, flat],
+    [transition, rankEdit, announce, retractUndo, itemsByStatus, openTodo, key, flat, gate.member],
   )
+  const commitTransitionRef = useRef(commitTransition)
+  commitTransitionRef.current = commitTransition
 
   const commitRank = useCallback(
     (item: WorkItemCompactWire, beforeRank: number | null, afterRank: number | null) => {
@@ -415,8 +424,6 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
   // A phone moves a card from its "Move to…" menu (the card lands at the top of the
   // column), and does not lift it: the strip would have to scroll itself under a held card.
   const phoneMoves = mobile && PHONE_CARD_MOVE === "menu"
-  const commitTransitionRef = useRef(commitTransition)
-  commitTransitionRef.current = commitTransition
   const moveCard = useCallback(
     (item: WorkItemCompactWire, to: WorkItemStatusWire, options?: MoveOptions) => {
       // Said once the gateway has agreed: a refused move says only why.
@@ -896,16 +903,8 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
         </div>
       )}
 
-      {/* Transient refusal callout — the gateway's words. */}
-      {callout && (
-        <div
-          role="status"
-          data-testid="board-callout"
-          className={`${embedded ? "absolute" : "fixed"} bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-[var(--radius-lg)] bg-overlay px-4 py-2.5 shadow-overlay text-[length:var(--text-footnote)] text-[var(--text-primary)]`}
-        >
-          {callout}
-        </div>
-      )}
+      {/* What a move did, or the gateway's words when it refused one. */}
+      <BoardCallout callout={callout} embedded={embedded} />
       <span ref={liveRef} aria-live="polite" className="sr-only" />
 
       {creating && (

@@ -48,8 +48,8 @@ async function morning(): Promise<{ ids: [string, string, string]; first: Block;
 const mark = async (block: Pick<Block, "id">, doneMin: number) => expectStatus(call("PATCH", `/api/calendar/blocks/${block.id}`, { doneMin }, sized), 200);
 const undo = (id: string) => expectStatus(call("POST", `/api/calendar/changes/${id}/undo`, {}, sized), 200);
 const progress = async (id: string) => (await expectStatus(call("GET", `/api/work-items/${id}/schedule`), 200)).progressMin;
-const close = async (id: string, status: "done" | "backlog") =>
-  (await import("../../work-items/transitions.js")).transition(id, status, "operator", { human: true, manual: true });
+const close = async (id: string, status: "done" | "backlog", how: { undoClose?: boolean } = {}) =>
+  (await import("../../work-items/transitions.js")).transition(id, status, "operator", { human: true, manual: true, ...how });
 const MOVED_UP = [["04 09:00-09:20"], ["04 09:20-10:20"], ["04 10:20-11:20"]];
 const AS_IT_WAS = [["04 09:00-10:00"], ["04 10:00-11:00"], ["04 11:00-12:00"]];
 
@@ -161,6 +161,18 @@ describe("a Todo closed while its block is under way", () => {
     expect(await plan(...ids)).toEqual(AS_IT_WAS);
   });
 
+  it.each([["opened again", {}], ["its close undone", { undoClose: true }]])("%s, goes back even when a repair comes first", async (_, how) => {
+    const { ids } = await morning();
+    await close(ids[0], "done");
+    vi.setSystemTime(new Date(at(MONDAY, "09:18").replace(":00.000Z", ":02.000Z")));
+    expect(await plan(...ids)).toEqual(MOVED_UP);
+    vi.setSystemTime(new Date(at(MONDAY, "09:19")));
+    await close(ids[0], "backlog", how);
+    // Before the put-back has had its turn, as a repair already waiting can be.
+    h.repair.run("@operator");
+    expect(await plan(...ids)).toEqual(AS_IT_WAS);
+  });
+
   it("opened again, gives back only what closing it moved, and not what the calendar did later", async () => {
     const cancel = google("10:00", "10:50");
     const ids = [await planned("First", { estimateMin: 60 }), await planned("Second", { estimateMin: 60 }), await planned("Third", { estimateMin: 60 })];
@@ -206,6 +218,15 @@ describe("events, busy time and Todos", () => {
     await plan();
     await undo(h.db.prepare("SELECT id FROM calendar_changes WHERE entity_id = ?").pluck().get(id) as string);
     expect(await plan(...ids)).toEqual(AS_IT_WAS);
+  });
+
+  it("puts the plan back when a block placed by hand is undone", async () => {
+    const { ids } = await morning();
+    const other = await createTodo({ title: "By hand" });
+    const { block } = await expectStatus(call("POST", "/api/calendar/blocks", { todoId: other, start: at(MONDAY, "10:00"), end: at(MONDAY, "11:00") }, sized), 201);
+    expect(await plan(ids[1])).not.toEqual([AS_IT_WAS[1]]);
+    await undo(h.db.prepare("SELECT id FROM calendar_changes WHERE entity_id = ?").pluck().get(block.id) as string);
+    expect(await plan(...ids, other)).toEqual([...AS_IT_WAS, []]);
   });
 
   const changeTo = (id: string) => h.db.prepare("SELECT id FROM calendar_changes WHERE entity_id = ?").pluck().get(id) as string;
