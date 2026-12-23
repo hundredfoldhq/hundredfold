@@ -43,7 +43,7 @@ import {
 import { postEngineNotices } from "./engine-notices.js";
 import { COMPACT_STARTED_STATUS } from "../compact-command.js";
 import { clearSupersededTurnMeta, heldFiles, isTurnSuperseded, removeSpentDownloads } from "./superseded.js";
-import type { TurnInput, TurnRun, TurnSurface } from "./types.js";
+import type { TurnInput, TurnPlan, TurnRun, TurnSurface } from "./types.js";
 import { confineRunEmployee } from "../../calendar/runs/confine.js";
 import { recordEngineReached } from "../engine-reach.js";
 import { noteTurnServed } from "./served-health.js";
@@ -133,9 +133,8 @@ async function runTurnOnce(input: TurnInput, surface: TurnSurface): Promise<Turn
   const run: TurnRun = {
     input,
     plan,
-    surface: plan.compaction ? compactionSurface(surface) : surface,
+    ...streamDestinations(input, plan, surface),
     heartbeat: armTurnHeartbeat(sessionId, input.attemptToken),
-    partialStream: plan.compaction ? DISCARDED_STREAM : createPartialStreamWriter(sessionId, input.attemptToken),
     turnStartedAt: Date.now(),
     postedNotices: new Set(),
     terminalFields,
@@ -143,6 +142,12 @@ async function runTurnOnce(input: TurnInput, surface: TurnSurface): Promise<Turn
   markTurnOutput(sessionId, run.turnStartedAt);
 
   return await runPlannedTurn(run);
+}
+
+/** Where what the engine streams goes: the chat and its stored rows, or nowhere for a compaction's summary. */
+function streamDestinations(input: TurnInput, plan: TurnPlan, surface: TurnSurface): Pick<TurnRun, "surface" | "partialStream"> {
+  if (plan.compaction) return { surface: compactionSurface(surface), partialStream: DISCARDED_STREAM };
+  return { surface, partialStream: createPartialStreamWriter(input.session.id, input.attemptToken) };
 }
 
 /**
