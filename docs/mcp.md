@@ -34,11 +34,9 @@ For everyone, in `config.yaml`:
 mcp:
   gateway:
     enabled: false
-  browser:
-    enabled: false
 ```
 
-An `mcp:` section turns on the [browser tool](mcp-servers.md#give-agents-a-browser), so turn that off too if you don't want it.
+The [browser tool](mcp-servers.md#give-agents-a-browser) is separate, and off unless you turned it on.
 
 For one engine:
 

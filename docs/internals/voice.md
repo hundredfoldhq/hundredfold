@@ -8,7 +8,7 @@ Voice mode replaces the old hold-to-talk microphone that sat in the chat compose
 
 Voice mode is **off by default**. With no `voice:` block, or `enabled: false`, the chat shows no voice control, the gateway accepts no voice connection and contacts no speech provider.
 
-The speech itself runs on the gateway's machine by default (Parakeet for speech-to-text, in one of two versions you can choose between, Kokoro for text-to-speech, Silero for voice activity detection), costs nothing and needs no key. OpenAI and any server that speaks the OpenAI audio API can be used instead, per direction.
+The speech itself runs on the gateway's machine by default (Parakeet for speech-to-text, in one of two versions you can choose between, Kokoro for text-to-speech, Silero for voice activity detection), costs nothing and needs no key. Any server that speaks the OpenAI audio API can be used instead, per direction, and OpenAI itself for speech-to-text.
 
 Voice mode is for the operator. Board members do not have it, in the chats with their own agents either: the voice routes answer them "Not available to board members", and a member sees no voice control.
 
@@ -351,7 +351,7 @@ The gateway keeps a voice conversation for ten minutes after its client vanishes
 
 The dictation microphone in Notes, and the voice notes the Telegram connector transcribes, use voice mode's speech-to-text. There is no second speech engine to install or configure: whichever provider `voice.stt` names (the local Parakeet, OpenAI, or an OpenAI-compatible server) transcribes them, in `voice.language`.
 
-- **Voice mode must be set up.** While `voice.enabled` is off, or the speech-to-text provider is not ready (for example the local models are still installing), a dictation mic says so and links to Settings. It does not need the gateway restarted the way starting a voice conversation does, and it works while only the speech half of voice mode is ready.
+- **Voice mode must be set up.** While `voice.enabled` is off, or the speech-to-text provider is not ready (for example the local models are still installing), a dictation mic says so. Where local speech only needs installing, the dialog installs it. It does not need the gateway restarted the way starting a voice conversation does, and it works while only the speech half of voice mode is ready.
 - **How it works.** The browser decodes its recording to 16 kHz mono 16-bit audio and posts it to `POST /api/voice/transcribe` (optional `?language=`; at most 20 minutes). The gateway cuts a long recording into segments of about a minute, at the quietest moment near each cut, and joins the text. The reply is `{ "text": "…" }`; it answers 409 with the reason while voice mode is off or not ready.
 - **Telegram voice notes** arrive as Ogg/Opus, so decoding them needs `ffmpeg` on the gateway machine. It is optional: without it, the bot replies that it cannot decode the audio. Voice mode itself never needs it.
 - **Removed:** the separate whisper.cpp engine (`whisper-cli`, a downloaded ggml model, the Settings "Dictation" section and its language list) and `/api/stt/*`. A `stt:` block in `config.yaml` is ignored. Model files already downloaded stay under `~/.hundredfold/models/whisper/` and can be deleted by hand.

@@ -11,10 +11,10 @@ These come on top of the [company tools](mcp.md), which every agent has already.
 |---|---|---|
 | Claude, opencode, Muse Code | Yes | Yes |
 | Hermes | Yes | No |
-| Codex | Yes, but without the variables under `env` | No |
+| Codex | Yes | No |
 | Grok, Pi, Antigravity | No | No |
 
-So web search, which needs a key in `env`, does not work on Codex. An engine with web tools of its own keeps those either way.
+An engine with web tools of its own keeps those either way.
 
 ## Give agents a browser
 
@@ -27,8 +27,7 @@ mcp:
 This runs [Playwright's MCP server](https://github.com/microsoft/playwright-mcp) through `npx`, which downloads it on first use.
 Set `provider: puppeteer` to use Puppeteer instead.
 
-> The browser is on as soon as `config.yaml` has an `mcp:` section, even one that is about something else. To add other tools without it,
-> set `browser.enabled` to `false`.
+> The browser is off until you write `mcp.browser`, as above. Other keys under `mcp:` don't turn it on.
 
 ## Add web search
 

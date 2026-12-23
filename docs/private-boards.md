@@ -63,7 +63,8 @@ personal board only. They use the company's AI account, and you set what they ma
 
 1. In **Settings > People**, press **Agents** beside the person.
 2. Enter a limit in US dollars for each month. There is no default.
-3. Tick the engines and models they may use, and choose the Claude account they run on.
+3. Tick the engines and models they may use, and choose the Claude account they run on. They are offered the models you tick (for
+   opencode, those of them it lists). An agent saved with a short name such as `sonnet` runs as one you ticked, or not at all.
 4. Press **Allow their agents**.
 
 They then add up to ten agents under **Your agents** in their account menu, chat with them, and start them on Todos on their personal

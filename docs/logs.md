@@ -11,8 +11,8 @@ Open **Activity**.
 
 - **All**, **Info**, **Warn** and **Errors** filter the list, and **Search logs** finds words in it.
 - Select a line with an arrow to read all of it.
-- The page refreshes every 30 seconds. **Open Live Stream** opens a small window with the last 50 lines, which you can copy. It does
-  not add new lines while it is open.
+- The page refreshes every 30 seconds. **Open Live Stream** opens a small window that adds lines as they are
+  written. Scroll up to read without the view moving, and press **Scroll to bottom** to follow again. You can copy what it shows.
 
 The page shows the last 500 lines at most. For older ones, open the file.
 
@@ -54,14 +54,14 @@ hundredfold start
 | `does not exist. Run "hundredfold setup" first` | There is no instance here yet. Run `hundredfold setup`, or add `-i <name>` if you meant [another instance](instances.md) |
 | `Invalid YAML in ...` | A typing mistake in `config.yaml`, often indentation. The line number is at the end of the message |
 | `Invalid config at ...` | The file is readable but a value is wrong. Each problem is listed with its key |
-| `Cannot read properties of undefined (reading 'level')` | `config.yaml` has no `logging` section. Add the one above |
 | `Refusing network-exposed gateway without auth` | `gateway.host` opens the gateway to your network while `gateway.authDisabled` is on. Remove `authDisabled`. See [Security](security.md) |
 | `its native database module (better-sqlite3) ...` | The install is incomplete, or Node.js changed since. The message gives the command that repairs it |
 
 ## The port is taken
 
-`port 7777 is owned by another hundredfold instance` appears for any program on that port, not only Hundredfold. The part in
-brackets says who has it: a path is another instance, and `unknown` is another program.
+`port 7777 is owned by another hundredfold instance` means another instance has it, and the message names it.
+`port 7777 is in use by another program` gives the program and its process id.
+Where the gateway can't read what the program is, the message is `port 7777 is in use by pid <n>`.
 
 Give this instance a different port, then start it:
 

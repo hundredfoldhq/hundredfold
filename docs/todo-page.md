@@ -48,24 +48,27 @@ A file can be up to 25 MB, and one Todo can hold 200 MB.
 |---|---|
 | **Properties** | Status, priority, agent and person |
 | **Labels** | The Todo's labels |
-| **Dispatch** | **Dispatch** starts an agent now. **Auto-start** says whether [Auto-Dispatch](auto-dispatch.md) may start it |
+| **Dispatch** | **Dispatch** starts an agent now. **Auto-dispatch** says whether [Auto-Dispatch](auto-dispatch.md) may start it |
 | **Schedule** | Start date and due date, and the [calendar](calendar.md) settings |
 | **Details** | Department, parent, sprint, who created it and what it has cost |
 
 The start date is the day before which no agent is started on it. The due date is when it should be finished.
 
-To make a Todo part of another one, set its **Parent** under **Details**. Its own sub-tasks move with it. Take a Todo out of its sprint
+To make a Todo part of another one, set its **Parent** under **Details**. Its own sub-Todos move with it. Take a Todo out of its sprint
 first.
 
 ## See its parts
 
-The **Sub-tasks** tab lists the Todos below this one. Press **+** to add one. With the [calendar](calendar.md) on, the repeat
+The **Sub-Todos** tab lists the Todos below this one. Press **+** to add one. With the [calendar](calendar.md) on, the repeat
 button adds one that comes back on a schedule. **View as board** opens them as a board. See [Split a Todo into parts](todos.md#split-a-todo-into-parts).
 
 ## Link it to other Todos
 
-Ask an agent to link two Todos: "This is blocked by the pricing Todo". A link can say that one Todo blocks, duplicates or relates to
-another. There is no control for this on the page.
+Open the **⋯** menu and choose **Add relation**. Choose **Blocks**, **Blocked by**, **Relates to** or **Duplicates**, then search for
+the other Todo. The link shows on the page, where you can also remove it. A linked Todo is listed, but you can't click through to
+it yet.
+
+You can also ask an agent: "This is blocked by the pricing Todo".
 
 A blocking link is the useful one. When a Todo is blocked because it waits for others, its card lists them, and it returns to
 **To do** by itself once they are all done.

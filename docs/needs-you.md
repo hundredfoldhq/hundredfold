@@ -19,7 +19,8 @@ wait comes first in each group.
 The list holds:
 
 - Todos waiting for a decision from you;
-- blocked Todos that are assigned to you or to nobody;
+- blocked Todos that are assigned to you or to nobody, and blocked Todos with an `@operator` tag that you have not answered with
+  a comment or a move;
 - **Manager attention:** an agent's attempt failed, or a Todo has been in progress for over four hours with nothing running;
 - **Recovering automatically:** work held up by a usage limit or an outage at the AI provider;
 - **Deadline at risk:** Todos that no longer fit before their due date, when you use the [calendar](calendar-deadlines.md).
@@ -27,7 +28,7 @@ The list holds:
 Two things are not on it, so check their columns on the board as well:
 
 - finished work, which waits in **In review**;
-- a Todo that is assigned to an agent and blocked with an ordinary comment, which waits in **Blocked**.
+- a Todo that is assigned to an agent and blocked with no `@operator` tag for you to answer, which waits in **Blocked**.
 
 ## Answer a decision
 
@@ -77,9 +78,9 @@ You can also tell your main assistant to close a Todo that you are happy with.
 
 Every top-level Todo comes to you.
 
-A sub-task goes to the agent assigned to the Todo directly above it, as long as that Todo is in progress or blocked. That agent
+A sub-Todo goes to the agent assigned to the Todo directly above it, as long as that Todo is in progress or blocked. That agent
 accepts the work or sends it back, and the card says whose review it is waiting for. In any other case, such as when the parent Todo is assigned to
-you, the sub-task comes to you.
+you, the sub-Todo comes to you.
 
 This follows the Todos and not the org chart. An agent's manager doesn't review its work unless the manager owns the parent
 Todo.

@@ -23,7 +23,7 @@ It never touches:
 
 - Todos on [private boards](private-boards.md);
 - Todos assigned to you, apart from flagging one that is stuck;
-- Todos with **Auto-start** off, or whose start date hasn't come. It never starts these.
+- Todos with **Auto-dispatch** off, or whose start date hasn't come. It never starts these.
 
 ## When it starts work
 
@@ -98,7 +98,7 @@ If the file has a mistake in it, nothing runs. The Auto-Dispatch page says what 
 
 ## Turn it off
 
-- **For one Todo:** turn off **Auto-start** on its page, or right-click its card and choose **Turn auto-dispatch off**.
+- **For one Todo:** turn off **Auto-dispatch** on its page, or right-click its card and choose **Turn auto-dispatch off**.
 - **Only the starting of work:** set `dispatch: false` under `actions`. It still releases, parks and flags.
 - **Completely:** open **Cron** and switch off the **Board walk** job.
 

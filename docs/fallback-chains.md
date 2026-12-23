@@ -38,9 +38,9 @@ engines:
 | `profile` | A Claude account, by its name under `engines.claude.accounts`. Without it, the default login |
 | `model` | The model to use there |
 
-Name the model when it matters. Without one, a chat that moves to another account of the same engine keeps its model, and a
-new chat that starts there can get the engine's default model instead. On a different engine, a target without a model uses
-that engine's default.
+Name the model when it matters. Without one, a chat that moves to, or starts on, another account of
+the same engine keeps its model, unless `fallbackModelMap` maps it. On a different engine, a target without a model uses
+that engine's default, unless a [mapping](#carry-a-model-across) gives another.
 
 An opencode account has no `profile` here. Name it through the provider in the model, such as `opencode-go/glm-5`.
 
@@ -146,7 +146,19 @@ engines:
       opus: gpt-5.5
 ```
 
-The mapping applies only to targets that don't name a model.
+The mapping applies only to targets that don't name a model. It is looked up by the chat's own model, the one it had before
+it moved anywhere, whether this is its first move, a later one, or a new chat that starts elsewhere because its own engine is
+at its limit:
+
+- **To another engine:** the map under `engines.<name>` for the chat's own engine. For a chat on Claude that is
+  `engines.claude`, whichever account it is on. The maps of engines it passes through are not read. Without an entry that the
+  new engine can run, its default is used.
+- **To another Claude account, for a chat that started on Claude:** the map of the chat's own account. An entry that names
+  another engine's model, or one Claude does not have, is passed over, and the chat keeps its model.
+- **Between Claude accounts, for a chat that started on another engine:** no map. It keeps the model it was given on Claude.
+
+A chat with no model chosen for it or its agent is not mapped. The notice of a move names the model when one is carried over or
+mapped, and only the engine or account when its default runs.
 
 ## Migrating a host
 
@@ -155,7 +167,7 @@ models without the gateway knowing, so your chain and the notices in the chat no
 chain:
 
 1. Run `hundredfold fallback migrate-opencode`. It reads the plugin's `rate-limit-fallback.json` and prints the same thing as a
-   chain. Add `--write` to save the default chain to `config.yaml`. That does not keep the comments in the file, and it refuses
+   chain. Add `--write` to save the default chain to `config.yaml`. That keeps the comments in the file, and it refuses
    if opencode already has a chain.
 2. Remove the plugin from opencode's config: the `plugin` entry in `opencode.json`, or `model-fallback.js` in the plugin folder.
    Delete `rate-limit-fallback.json`.

@@ -1,6 +1,6 @@
 # Sign-in
 
-Hundredfold asks every browser to prove who it is before it opens. Setup turns this on. When you run `hundredfold start`, the browser it
+Hundredfold asks every browser to prove who it is before it opens. It is on unless `config.yaml` turns it off. When you run `hundredfold start`, the browser it
 opens is signed in for you. Pair any other browser with a one-time code, or sign in there with an email and password.
 
 ## Pair another browser
@@ -101,15 +101,16 @@ All of these are under `gateway` in `config.yaml`:
 | Key | What it does | Default |
 |---|---|---|
 | `host` | The address the gateway listens on. `127.0.0.1` means this machine only | `127.0.0.1` |
-| `authRequired` | Asks for sign-in even when only this machine can connect | `true`, written by setup |
+| `authRequired` | Set to `false` to turn sign-in off when only this machine can connect | `true` |
 | `authDisabled` | Turns sign-in off | `false` |
 | `insecureAllowUnauthenticatedNetwork` | Lets the gateway start with sign-in off on an address other machines can reach | `false` |
 | `userHeader` | The header above | Not set |
 
 Two things to watch:
 
-- `authRequired` is on because setup writes it. If you delete the line and the gateway listens on this machine only, sign-in is off. Any
-  program on the machine can then use Hundredfold as you.
+- Deleting `authRequired`, or leaving it empty, keeps sign-in on. With `authRequired: false` on a gateway that listens on this
+  machine only, any program on the machine, and anyone who comes through a proxy or tunnel, can use Hundredfold as you. The
+  gateway warns about this when it starts.
 - With sign-in off there are no accounts, so nothing can be shared or confirmed. The gateway refuses to start with sign-in off on an
   address other machines can reach, unless you set `insecureAllowUnauthenticatedNetwork`. Don't.
 

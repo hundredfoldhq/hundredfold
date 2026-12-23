@@ -86,8 +86,8 @@ to carry on. You don't need to mention it again.
 
 Two things to know before you add it to a busy channel:
 
-- **It answers every reply in every thread** in a channel it has joined, not only the threads it started. `allowFrom` limits this
-  to replies from the people you list.
+- **It joins only its own threads.** A reply that does not mention it is answered when it has already been mentioned or has
+  posted in that thread, or already has a chat for it. `allowFrom` limits this to the people you list.
 - **A reaction is an instruction.** When an allowed person adds an emoji to a message, the agent is given that message and asked to
   act on the reaction. To turn this off, remove the `reaction_added` event from the Slack app.
 
@@ -106,8 +106,6 @@ conversation you type them in, so this manages your direct message, not a channe
 | Mentions work, thread replies don't | The `message.channels` event or `channels:history` scope is missing. Reinstall the app after you change either |
 | You can't type a direct message to the app | Allow messages in the app's **App Home** settings, under the messages tab |
 | Files are ignored | Add the `files:read` scope and reinstall the app |
-
-**Share Session in Channel** in Settings has no effect at present.
 
 ## Related
 

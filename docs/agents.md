@@ -14,7 +14,7 @@ Open **Organization**. The map shows your main assistant at the top, a box for e
 
 - Click an agent to see its engine, instructions and recent chats.
 - Click a department's box to see its members, its Todo count and what it has spent.
-- To change an agent's emoji, open it and click the emoji.
+- An agent shows the `emoji` from its file. To use another, open it and click the emoji; **Use the default** goes back.
 
 The **System** department holds the Todo Dispatcher, the built-in agent that hands out Todos. You can change its model but not its
 instructions.
@@ -101,6 +101,7 @@ Only `name` and `persona` are required.
 | `name` | Short id in lower case with hyphens. Used in mentions and other files | Required |
 | `persona` | The agent's instructions | Required |
 | `displayName` | The name shown in the app | `name` |
+| `emoji` | Its picture in the app, unless you pick another there | One made from its name |
 | `department` | Its department | The folder the file is in |
 | `rank` | `executive`, `manager`, `senior` or `employee` | `employee` |
 | `reportsTo` | Its manager's `name` | Worked out from rank |

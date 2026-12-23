@@ -23,7 +23,7 @@ alone. This page says what the gateway enforces about a private board, and what 
 
 Nothing on a personal board is given to an agent outside it, by any route; only [its person's own
 agents](#a-persons-own-agents) take them. Its Todos carry `personalBoard`, by the board of their
-root. The app offers an **Agent** field and **Dispatch** on them for the person's own agents only; Dispatch later, auto-start and
+root. The app offers an **Agent** field and **Dispatch** on them for the person's own agents only; Dispatch later, auto-dispatch and
 mention are still not offered on them, and a board member's Todo offers none. An agent a Todo had before it moved there can still be taken off it.
 
 ## A person's own agents
@@ -52,7 +52,7 @@ given to a whole team (a fallback) skips them. One whose file changed outside th
   a personal board lends none.
 - **What starts it:** its person (Dispatch, a dispatch set for later, a mention, a reply to its comment) and their other
   personal agents, directly, with no Todo Dispatcher between; a board hook on its person's personal board. The board walk,
-  auto-start, every sweep, every cron job and every connector never do, and no other person, owner or agent does, whatever
+  auto-dispatch, every sweep, every cron job and every connector never do, and no other person, owner or agent does, whatever
   the route: assigning, delegating, tagging, answering, messaging its chat and a new chat are all refused, or kept and wake
   nobody. A cron job that names one is not saved, and one written by hand is refused when it fires, before it makes anything.
   An agent whose person is not an active owner account is started by no route, judged live from the account's role.

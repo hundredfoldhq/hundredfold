@@ -80,8 +80,7 @@ connectors:
 A connector written directly under `connectors`, such as `connectors.slack`, has its type as its name. You can use both forms
 together.
 
-**Settings > Connectors > Add Instance** does the same for Slack, Discord and WhatsApp. Add a second Telegram bot in
-`config.yaml`.
+**Settings > Connectors > Add Instance** does the same for all four apps.
 
 ## How a conversation maps to a chat
 
@@ -145,8 +144,9 @@ The connectors in `config.yaml` hold live tokens. Keep that file private. See [S
 ## When it doesn't answer
 
 1. Open **Activity** and look for the connector's name. A wrong token is logged there when the connector starts.
-2. Check that your own ID is in `allowFrom`, written the way the table above shows. An ignored message is not reported anywhere
-   you would see it.
+2. Check that your own ID is in `allowFrom`, written the way the table above shows. An ignored message is not answered in the
+   chat. Some are reported in **Activity**, such as a [WhatsApp](connector-whatsapp.md) sender whose number is unknown or a
+   [Slack](connector-slack.md) thread that can't be read.
 3. Press **Reload** in **Settings > Connectors** after any change.
 4. From another connected app, send `/doctor` to see the state of each connector.
 
