@@ -2884,9 +2884,8 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
     // system prompt + main-agent sentinel go via the --append-system-prompt CLI flag at
     // spawn() (the settings-file appendSystemPrompt KEY is ignored by claude ≥2.1.x).
     const settingsPath = writeClaudeSessionSettings(hundredfoldSessionId, opts.claudeProfile, localClaudeBin(opts), this.readThinkingSummaries() && !isRemoteTarget(opts), !!held);
-    // A cold-respawn release cleans the per-session MCP file. Materialize the
-    // already-resolved config again at the boundary where Claude will read it.
-    // A remote session gets its MCP config staged on the other host instead
+    // The per-session MCP file is written here, at the boundary where Claude will
+    // read it (after any cold-respawn release, which deletes it). A remote session gets its MCP config staged on the other host instead
     // (remapped for that install's node and entrypoints), so materializing the
     // gateway-local file here would only write a config naming paths the remote
     // claude cannot open — and it would carry any MCP server API keys with it.

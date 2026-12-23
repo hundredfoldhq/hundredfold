@@ -377,7 +377,6 @@ export async function runRateLimitTurn(args: RateLimitTurnArgs): Promise<Session
     cliFlags: input.employee?.cliFlags,
     quick: plan.quick,
     ...sessionRemoteTarget(input.employee, remoteScopeFor(input.config.remote, input.session), input.session),
-    mcpConfigPath: plan.mcpConfigPath,
     resolvedMcp: plan.resolvedMcp,
     attachments: input.attachments.length ? input.attachments : undefined,
     config: input.config,
