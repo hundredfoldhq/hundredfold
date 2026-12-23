@@ -53,14 +53,14 @@ function redactSpans(text: string, spans: Span[]): string {
 
 /**
  * Where a quoted run that opens just before `from` ends: at its closing quote, else at the end of
- * its line, else at `limit`.
+ * its line, else at `limit`. `escapes` says whether a backslash escapes a quote in it.
  */
-function quotedRunEnd(text: string, from: number, quote: string, limit: number): number {
+function quotedRunEnd(text: string, from: number, quote: string, limit: number, escapes: boolean): number {
   let i = from;
   while (i < limit) {
     const c = text[i];
     if (c === quote || c === "\n") return i;
-    i += c === "\\" && quote === '"' ? 2 : 1;
+    i += c === "\\" && escapes ? 2 : 1;
   }
   return limit;
 }
@@ -101,6 +101,11 @@ function readQuote(text: string, i: number): Quote {
 const PRINTED = "printed";
 /** What stands before such a string: `{'out': '...'}`, `run('...')`. A shell's `'...'` follows a space or a `=`. */
 const BEFORE_PRINTED = /[:,[({]\s{0,4}$/;
+
+/** Whether a `'` whose backslashes, or the quote itself, start at `i` opens such a string. */
+function opensPrinted(text: string, i: number): boolean {
+  return BEFORE_PRINTED.test(text.slice(Math.max(0, i - 5), i));
+}
 
 /**
  * Whether `count` backslashes escape the character after them. Inside a double-quoted string each
@@ -169,7 +174,8 @@ function closeFrom(open: string[], depth: number): void {
 }
 
 /**
- * Reads the strings open around a position from the start of its line. Quotes nest (`"run 'a b'"`).
+ * Reads the strings open around a position from the start of its line. Quotes nest (`"run 'a b'"`),
+ * and a line break written inside a string (`\\n`) ends what was opened in it, as a real one ends all.
  * `at` only grows from one call to the next, so the text is read once. `outer` are the strings open
  * where the text starts, when it is a part of a longer one.
  */
@@ -187,13 +193,34 @@ function openStrings(text: string, outer: readonly string[]): OpenStrings {
       const depth = open.indexOf(token.key);
       if (depth >= 0 && !isPrintedEscape(token, open)) closeFrom(open, depth);
       else if (token.quote && !isLiteralQuote(text, token, open)) {
-        if (token.quote === "'" && BEFORE_PRINTED.test(text.slice(Math.max(0, i - 5), i))) open.push(PRINTED);
+        if (token.quote === "'" && opensPrinted(text, i)) open.push(PRINTED);
         open.push(token.key);
-      }
+      } else if (isWrittenBreak(text, token)) closeInnerLine(open, token.backslashes);
       i = token.end;
     }
     return open;
   };
+}
+
+/** Whether `token` is the backslashes of a line break as some string writes one: `\\n`. */
+function isWrittenBreak(text: string, token: Quote): boolean {
+  return !token.quote && token.backslashes > 0 && /[nr]/.test(text.charAt(token.end));
+}
+
+/** The level of the string that writes a line break with so many backslashes: one more than its closing quote has. */
+function breakLevel(backslashes: number, around: readonly string[]): number {
+  const unit = printedUnit(around);
+  if (unit === undefined) return escapeLevel(backslashes - 1);
+  // The printed string doubles the backslashes of a line break inside it. Its own has one more than the text before it.
+  const printed = Math.floor(backslashes / unit);
+  return printed % 2 === 1 || printed === 0 ? PRINTED_LEVEL : escapeLevel(printed / 2 - 1);
+}
+
+/** Closes the strings opened inside the one that a line break with so many backslashes belongs to, when that one is open. */
+function closeInnerLine(open: string[], backslashes: number): void {
+  const level = breakLevel(backslashes, open);
+  const at = level === PRINTED_LEVEL ? open.lastIndexOf(PRINTED) + 1 : open.indexOf(`${level}"`);
+  if (at >= 0) open.length = Math.min(open.length, at + 1);
 }
 
 /** Where a run opened by `opening` closes: the closing quote's first backslash and the end of it. */
@@ -204,6 +231,20 @@ type CloseFinder = (from: number, opening: Quote, around: readonly string[]) => 
 function endsOuterString(token: Quote, opening: Quote, around: readonly string[]): boolean {
   if (!token.quote || isPrintedEscape(token, around)) return false;
   return around.includes(token.key) || (token.quote === opening.quote && token.level < opening.level);
+}
+
+/** The level of the innermost JSON string around, or `PRINTED_LEVEL` where there is none. */
+function innermostLevel(around: readonly string[]): number {
+  const string = around.filter((key) => key.endsWith('"')).at(-1);
+  return string === undefined ? PRINTED_LEVEL : Number.parseInt(string, 10);
+}
+
+/** Whether `token` is a line break of a string further out than the one that the run `opening` started is in, so the run cannot go past it. */
+function endsOuterLine(text: string, token: Quote, opening: Quote, around: readonly string[]): boolean {
+  if (!isWrittenBreak(text, token)) return false;
+  // A `"` is escaped once deeper than the string it stands in. One not escaped stands in the printed string itself, or in none.
+  const holder = opening.quote === '"' ? Math.floor((quoteLevel(opening.backslashes, around) - 1) / 2) : innermostLevel(around);
+  return breakLevel(token.backslashes, around) < holder;
 }
 
 /**
@@ -225,7 +266,7 @@ function closeFinder(text: string): CloseFinder {
     while (i < text.length && text[i] !== "\n") {
       const token = readQuote(text, i);
       if (token.quote && runKind(token, around) === kind) return { start: i, end: token.end };
-      if (endsOuterString(token, opening, around)) break;
+      if (endsOuterString(token, opening, around) || endsOuterLine(text, token, opening, around)) break;
       i = skipTo(text, token.end, QUOTE_ESCAPE_OR_BREAK);
     }
     noneBefore.set(kind, i);
@@ -406,9 +447,14 @@ function stopsAfterSpace(text: string, token: Quote, backslashes: number, around
   return token.quote ? around.includes(token.key) : isInnerBreak(text, token, backslashes, around);
 }
 
-/** Whether the word ends at a line break that stands right after a quoted run. After anything else the value may go on. */
-function isRunBreak(text: string, token: Quote, backslashes: number, around: readonly string[], afterRun: boolean): boolean {
-  return afterRun && isInnerBreak(text, token, backslashes, around);
+/**
+ * Whether the word ends at what stands right after a quoted run: a line break, or the quote that closes a
+ * string open around it (`"NAME='a b'","next"`). After anything else the value may go on.
+ */
+function stopsAfterRun(text: string, token: Quote, backslashes: number, around: readonly string[], afterRun: boolean): boolean {
+  if (!afterRun) return false;
+  if (!token.quote) return isInnerBreak(text, token, backslashes, around);
+  return around.includes(token.key) && !isLiteralQuote(text, token, around) && AFTER_CLOSING_QUOTE.test(text.charAt(token.end));
 }
 
 /** Whether `token` is the backslashes of a line break as the string around it writes one. */
@@ -433,7 +479,7 @@ function readWord(text: string, valueStart: number, openAt: OpenStrings, closeOf
   while (QUOTE_OR_ESCAPE.test(text.charAt(i))) {
     const token = readQuote(text, i);
     const around = openAt(i);
-    const stops = stop === WORD_BREAK_PAST_SPACE ? stopsAfterSpace : isRunBreak;
+    const stops = stop === WORD_BREAK_PAST_SPACE ? stopsAfterSpace : stopsAfterRun;
     if (stops(text, token, token.end - i, around, i === word.runsEnd && i > valueStart)) break;
     const close = opensRun(text, valueStart, i, token, around) ? closeOf(token.end, token, around) : undefined;
     if (close) addRun(word, { inside: token.end, close }, i === valueStart);
@@ -594,8 +640,10 @@ function assignmentSpans(text: string, outer: readonly string[]): Span[] {
   return spans;
 }
 
+const SECRET_OPTION_NAME = "--(?:password|passwd|pwd|passphrase|token|secret|api-key|access-key|secret-key|secret-access-key)";
+
 /** An option that takes a secret, up to its value. */
-const SECRET_OPTION = /--(?:password|passwd|pwd|passphrase|token|secret|api-key|access-key|secret-key|secret-access-key)(?:=|\s+)/gi;
+const SECRET_OPTION = new RegExp(`${SECRET_OPTION_NAME}(?:=|\\s+)`, "gi");
 
 /**
  * The value of every such option: a shell word, as an assignment's is. `redactText` has replaced a
@@ -616,6 +664,39 @@ function optionSpans(text: string, outer: readonly string[]): Span[] {
     spans.push(/["']/.test(text.charAt(from)) && span[0] > from ? [from, span[1] + 1] : span);
     last = span[1];
   }
+  return spans;
+}
+
+/** What may stand between two items of a list, where a string around it may write a line break as `\n`. */
+const LIST_COMMA = "(?:\\s|\\\\+[nrt]){0,200},(?:\\s|\\\\+[nrt]){0,200}";
+/** Such an option as an item of a list, up to the text of the item after it: `["--password", "`. */
+const SECRET_OPTION_ITEM = new RegExp(`(["'])${SECRET_OPTION_NAME}\\\\*\\1${LIST_COMMA}(\\\\*)(["'])`, "gi");
+/** The same inside a single-quoted shell string, which writes each `'` of the list as `'\\''`. */
+const SPLICED_OPTION_ITEM = new RegExp(`('\\\\+''|'\\\\*"'\\\\*"')${SECRET_OPTION_NAME}\\1${LIST_COMMA}\\1`, "gi");
+/** An item that is an option of its own: the secret one before it has no value. */
+const OPTION_ITEM = /^(?:--[a-z][\w-]*(?:=.*)?|-[a-z]{1,3})$/i;
+/** A call that names the option as its first argument defines or looks it up: `option("--token", "help text")`. */
+const BEFORE_DEFINED_OPTION = /\w\(\s{0,4}\\*$/;
+/** What follows an item that is the key of the next pair, no value: `{"flag": "--token", "about": "..."}`. */
+const AFTER_KEY = /^[\\"']+\s*:/;
+
+/** The item after every such option, in a list written in JSON or in code. */
+function optionItemSpans(text: string, outer: readonly string[]): Span[] {
+  const spans: Span[] = [];
+  const openAt = openStrings(text, outer);
+  const add = (pattern: RegExp, valueEnd: (m: RegExpExecArray, from: number) => number): void => {
+    pattern.lastIndex = 0;
+    for (let m = pattern.exec(text); m; m = pattern.exec(text)) {
+      const from = m.index + m[0].length;
+      const to = BEFORE_DEFINED_OPTION.test(text.slice(Math.max(0, m.index - 16), m.index)) ? from : valueEnd(m, from);
+      const hasValue = to > from && !OPTION_ITEM.test(text.slice(from, Math.min(to, from + 100))) && !AFTER_KEY.test(text.slice(to, to + 32));
+      if (hasValue) spans.push([from, to]);
+      // An item that is no value can be a secret's option itself, so it is read again from its quote.
+      pattern.lastIndex = hasValue ? to : from - (m[3] ?? m[1]).length;
+    }
+  };
+  add(SECRET_OPTION_ITEM, (m, from) => pairValueEnd(text, from, { quote: m[3], backslashes: m[2].length, around: () => openAt(m.index) }, true));
+  if (SPLICE.test(text)) add(SPLICED_OPTION_ITEM, (m, from) => splicedValueEnd(text, from, m[1]));
   return spans;
 }
 
@@ -717,15 +798,6 @@ const INNER_LINE_START = /\n|(?<!\\)(\\+)[nr]|"\s*:\s*(\\*)"/g;
 /** A tab as a JSON string writes it. */
 const ESCAPED_TAB = /(?<!\\)\\+t/g;
 
-/** The level of the string that writes a line break with so many backslashes: one more than its closing quote has. */
-function breakLevel(backslashes: number, around: readonly string[]): number {
-  const unit = printedUnit(around);
-  if (unit === undefined) return escapeLevel(backslashes - 1);
-  // The printed string doubles the backslashes of a line break inside it. Its own has one more than the text before it.
-  const printed = Math.floor(backslashes / unit);
-  return printed % 2 === 1 || printed === 0 ? PRINTED_LEVEL : escapeLevel(printed / 2 - 1);
-}
-
 function innerLines(text: string): InnerLine[] {
   const lines: InnerLine[] = [];
   let open: InnerLine | undefined;
@@ -826,7 +898,7 @@ function redactPart(text: string, outer: readonly string[]): string {
   // raw line break in it the name of a line.
   const pairs = pairSpans(s, outer);
   const lines = [...lineSpans(s, LINE_PAIR), ...GREP_PAIRS.flatMap((pattern) => lineSpans(s, pattern)), ...markedLineSpans(s)];
-  const others = [...assignmentSpans(s, outer), ...optionSpans(s, outer), ...barePairSpans(s, outer), ...splicedPairSpans(s), ...innerLineSpans(s, outer)];
+  const others = [...assignmentSpans(s, outer), ...optionSpans(s, outer), ...optionItemSpans(s, outer), ...barePairSpans(s, outer), ...splicedPairSpans(s), ...innerLineSpans(s, outer)];
   s = redactSpans(s, [...others, ...pairs, ...outsidePairs(s, lines, pairs)]);
   s = s.replace(/\b((?:sk|pk|rk|xox[baprs]|gh[pousr]|glpat|hf|api)[-_][A-Za-z0-9._-]{8,})\b/g, "[REDACTED]");
   // The scheme is bounded: unbounded, a long run like `a.a.a.…` is rescanned from every `\b` in it.
@@ -893,7 +965,7 @@ function cutPoints(text: string, from: number, limit: number, reach: number): Cu
     const c = text[i];
     if (c === '"' || c === "'") {
       // Stop at the closing quote, or at the line break that ends an unclosed quote, which is a cut point of its own.
-      const end = quotedRunEnd(text, i + 1, c, reach);
+      const end = quotedRunEnd(text, i + 1, c, reach, c === '"' || opensPrinted(text, i));
       i = text[end] === c ? end : end - 1;
       continue;
     }
@@ -912,6 +984,14 @@ function cutPoints(text: string, from: number, limit: number, reach: number): Cu
   return cuts;
 }
 
+const WRITTEN_BREAK = /(?<!\\)\\+[nr]/y;
+
+/** Whether a line break as a string writes it starts at `i`, with all its backslashes. */
+function startsWrittenBreak(text: string, i: number): boolean {
+  WRITTEN_BREAK.lastIndex = i;
+  return text[i] === "\\" && WRITTEN_BREAK.test(text);
+}
+
 /** The last line break, space or delimiter before `limit`, quoted or not, else `limit` itself. */
 function lastCutBefore(text: string, from: number, limit: number): number {
   const windowStart = Math.max(from, limit - REDACT_CUT_WINDOW);
@@ -919,28 +999,36 @@ function lastCutBefore(text: string, from: number, limit: number): number {
   for (let i = windowStart; i < limit; i += 1) {
     const kind = cutKind(text, i);
     if (kind) found[kind] = i + 1;
+    // The cut goes before one that a string writes, so that the next chunk sees where its line starts.
+    else if (startsWrittenBreak(text, i)) found.nl = i;
   }
   return [found.nl, found.sp, found.dl].find((p) => p >= 0) ?? limit;
 }
 
+/** Where the outermost of the strings `open` at `from` ends, else `limit`. */
+function outerStringEnd(text: string, from: number, open: readonly string[], limit: number): number {
+  const isPrinted = open[0] === PRINTED;
+  const quote = open[isPrinted ? 1 : 0].slice(-1);
+  return Math.min(limit, quotedRunEnd(text, from, quote, limit, isPrinted || quote === '"') + 1);
+}
+
 /**
- * Where a chunk ends: after a line break, a space or a delimiter, the nearest to its end. A cut is
- * not taken inside a quoted value, since the seam sees only the redacted half of a value it splits.
- * Where there is no such point before the end, the first one after it is taken. Where there is none
- * at all, as in one long quoted string, the last one inside the quotes serves, so no word is split:
- * `inString` then says that the next chunk starts in that string.
+ * Where a chunk that starts inside the strings `open` ends: after a line break, a space or a delimiter, the
+ * nearest to its end. A cut is not taken inside a quoted value, since the seam sees only the redacted half
+ * of a value it splits. Where there is no such point before the end, the first one after it is taken. Where
+ * there is none at all, as in one long quoted string, the last one inside the quotes serves, so no word is split.
  */
-function cutAt(text: string, from: number): { to: number; inString: boolean } {
+function cutAt(text: string, from: number, open: readonly string[]): number {
   const limit = Math.min(from + REDACT_CHUNK, text.length);
-  if (limit === text.length) return { to: limit, inString: false };
+  if (limit === text.length) return limit;
   const reach = Math.min(text.length, from + REDACT_CUT_REACH);
-  const cuts = cutPoints(text, from, limit, reach);
+  const cuts = cutPoints(text, open.length > 0 ? outerStringEnd(text, from, open, reach) : from, limit, reach);
   const windowStart = limit - REDACT_CUT_WINDOW;
   // Compact JSON, minified output and base64 have neither a line break nor a space: a delimiter serves.
-  for (const p of [cuts.newline, cuts.space, cuts.delimiter]) if (p >= windowStart) return { to: p, inString: false };
-  if (cuts.any >= 0) return { to: cuts.any, inString: false };
-  if (cuts.after >= 0) return { to: cuts.after, inString: false };
-  return reach === text.length ? { to: text.length, inString: false } : { to: lastCutBefore(text, from, limit), inString: true };
+  for (const p of [cuts.newline, cuts.space, cuts.delimiter]) if (p >= windowStart) return p;
+  if (cuts.any >= 0) return cuts.any;
+  if (cuts.after >= 0) return cuts.after;
+  return reach === text.length ? text.length : lastCutBefore(text, from, limit);
 }
 
 /**
@@ -955,16 +1043,15 @@ export function redactLargeText(input: string): string {
   if (text.length <= REDACT_CHUNK) return redactText(text);
   const withoutKeys = text.includes("PRIVATE KEY-----") ? redactPrivateKeys(text) : text;
   const pieces: string[] = [];
-  // Once a cut has fallen inside a string, how that string escapes is known only from its start. Read only then: most texts have no such cut.
+  // A cut can fall inside a string, and the text kept before a cut can start in one. How that string escapes is
+  // known only from its start.
   const openAt = openStrings(withoutKeys, []);
-  let inString = false;
   let carry = "";
   for (let from = 0; from < withoutKeys.length;) {
-    const cut = cutAt(withoutKeys, from);
-    const { to } = cut;
-    const aroundSeam = inString ? [...openAt(Math.max(0, from - REDACT_SEAM))] : [];
-    const chunk = redactPart(withoutKeys.slice(from, to), inString ? openAt(from) : []);
-    inString ||= cut.inString;
+    const aroundSeam = [...openAt(Math.max(0, from - REDACT_SEAM))];
+    const aroundChunk = openAt(from);
+    const to = cutAt(withoutKeys, from, aroundChunk);
+    const chunk = redactPart(withoutKeys.slice(from, to), aroundChunk);
     const current = redactPart(carry + chunk.slice(0, REDACT_SEAM), aroundSeam) + chunk.slice(REDACT_SEAM);
     from = to;
     if (from >= withoutKeys.length) {
