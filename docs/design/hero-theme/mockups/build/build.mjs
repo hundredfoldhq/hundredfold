@@ -10,6 +10,7 @@ export const SCREENS = ["chat", "chat-solo", "viewer", "console", "board", "todo
   "m-chat", "m-board", "m-todo", "m-calendar", "m-viewer", "m-console",
   // calendar states (spec 013) the first 18 screens do not draw
   "cal-side", "cal-risk", "cal-moved", "cal-google", "cal-series", "cal-dayoff", "board-private", "m-cal-home", "m-cal-sheet", "m-cal-risk"];
+SCREENS.push("qa-menu", "qa-inline", "qa-runner", "qa-unavailable", "qa-confirm", "qa-sent", "qa-result", "qa-failed", "qa-settings", "qa-edit", "qa-project", "qa-agent", "qa-where", "m-qa-sheet", "m-qa-confirm", "m-qa-result", "m-qa-edit");
 // A concept may draw its own set of screens (`screenLabels`) at its own sizes (`sizes`); the rest draw the ones above.
 export const screensOf = c => c.meta.screenLabels ? Object.keys(c.meta.screenLabels) : SCREENS;
 const isMobile = s => s.startsWith("m-");
