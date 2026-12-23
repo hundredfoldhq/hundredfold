@@ -128,7 +128,6 @@ export interface TurnPlan {
    *  account's slot (the account changed outside the override machinery). The turn starts a fresh conversation
    *  handed the session so far, with a notice, rather than resume a thread this login will refuse. */
   threadOnAnotherAccount?: string;
-  mcpConfigPath?: string;
   resolvedMcp?: import("../../shared/types.js").ResolvedMcpConfig;
   runtimeSource: string;
   /** Prompt actually sent — may carry a synthesized engine-switch transcript. */

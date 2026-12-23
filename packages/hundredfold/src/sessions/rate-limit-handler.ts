@@ -84,7 +84,7 @@ function withLimitedOpencodeThread(session: Session, originalResult: EngineResul
 export async function handleRateLimit(opts: RateLimitHandlerOpts): Promise<RateLimitOutcome> {
   const {
     session, attemptToken, prompt, systemPrompt, platformContextRefresh, engineConfig, effortLevel, cliFlags,
-    mcpConfigPath, resolvedMcp, attachments, employee, engine,
+    resolvedMcp, attachments, employee, engine,
     rateLimit, originalResult, hooks,
   } = opts;
 
@@ -332,7 +332,6 @@ export async function handleRateLimit(opts: RateLimitHandlerOpts): Promise<RateL
           // account retries on that account's directory, as `claudeProfile` follows a local one.
           ...withStandingRemoteAccount(remoteTarget, session),
           claudeProfile,
-          mcpConfigPath,
           resolvedMcp,
           attachments: attachments?.length ? attachments : undefined,
           sessionId: session.id,

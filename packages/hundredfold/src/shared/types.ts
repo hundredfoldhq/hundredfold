@@ -374,7 +374,8 @@ export interface EngineRunOpts extends SessionRemoteTarget {
   attachments?: string[];
   /** Extra CLI flags to pass to the engine binary (e.g. ["--chrome"]) */
   cliFlags?: string[];
-  /** Path to MCP config JSON file (passed as --mcp-config to Claude Code) */
+  /** Path to the MCP config JSON file passed as `--mcp-config` to Claude Code. The Claude engine sets it from
+   *  {@link resolvedMcp} when it starts a process on this machine; callers of `run` pass `resolvedMcp` alone. */
   mcpConfigPath?: string;
   /** In-memory resolved MCP server set for this session's employee, threaded to
    *  ALL MCP-capable engines (Tier 1: claude/codex/hermes). Claude also consumes

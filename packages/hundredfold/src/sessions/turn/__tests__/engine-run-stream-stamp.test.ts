@@ -21,7 +21,7 @@ vi.mock("../../../shared/models.js", async (importOriginal) => ({
   effortLevelsForModel: vi.fn(() => []),
 }));
 vi.mock("../../engine-run-mcp.js", () => ({
-  resolveEngineRunMcp: vi.fn(() => ({ mcpConfigPath: undefined, resolvedMcp: { mcpServers: { hundredfold: {} } } })),
+  resolveEngineRunMcp: vi.fn(() => ({ resolvedMcp: { mcpServers: { hundredfold: {} } } })),
 }));
 
 import { initDb } from "../../../shared/db.js";
