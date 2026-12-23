@@ -11,8 +11,8 @@ import type { GateRequest } from "./gate.js";
  * FR-018 for managed files named by id (`attachments` on a spawn, a message or a delegation).
  * The route hands the receiving session the file itself, so a scoped caller may name only a file
  * its department already holds: one a session bound to D has on a message (its own published
- * files, and whatever was attached to it), or one stored under such a session's upload directory
- * (the pictures its tool calls returned).
+ * files, and those attached to a message stored with them, which an agent's send is not), or one
+ * stored under such a session's upload directory (the pictures its tool calls returned).
  */
 
 interface Holder {

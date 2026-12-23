@@ -130,6 +130,11 @@ describe("what else a department holds", () => {
     expect((await reply([await published(child)])).status).toBe(200);
   });
 
+  it("leaves a long message as long as the route allows", async () => {
+    const sent = await as(dev)("POST", `/api/sessions/${qa}/message`, { message: "x".repeat(5 * 1024 * 1024) });
+    expect(sent.status).toBe(200);
+  });
+
   it("does not take a file from a session of the department that the caller may not read", async () => {
     const closed = (await sessionOf("side-qa")).id;
     const file = await published(closed);

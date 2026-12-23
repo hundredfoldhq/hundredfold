@@ -120,7 +120,8 @@ function serveChildren(g: GateRequest): boolean {
 /** FR-013: a live reply to the caller's own requester is the one send outside D; it too attaches only D's files. */
 async function sendInDepartment(g: GateRequest): Promise<boolean> {
   if (g.rule.params.id !== g.caller.session.parentSessionId && refuseSessionOutside(g, g.rule.params.id)) return true;
-  const body = await peekJsonObject(g.req, g.res);
+  // No cap: the message routes set none, and reading the body here must not shorten what a scoped session may send.
+  const body = await peekJsonObject(g.req, g.res, Infinity);
   if (body === null) return true;
   return !!body && refuseForeignAttachments(g, body);
 }

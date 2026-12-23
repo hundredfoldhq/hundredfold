@@ -568,7 +568,7 @@ scoped agent; D is that session's binding)
     the bytes (`packages/hundredfold/src/mcp/file-tools.ts:98`,
     `packages/hundredfold/src/mcp/work-item-attachments.ts:103`). They never use the JSON `{path}`
     route. So the check runs **in each tool**, with the allowed roots taken from the scoped
-    session's MCP config. The gate checks only the JSON `{path}` route.
+    session's MCP config. For path-based reads, the gate checks only the JSON `{path}` route.
 - **FR-019**: **Tool profile.** A scoped session's MCP manifest omits every tool whose routes
   are all refused. Unscoped manifests are unchanged.
 
