@@ -1,5 +1,6 @@
 import "@/test/preload-menus"
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { fireEvent, render as rtlRender, screen, waitFor } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 import type { WorkItemCompactWire, WorkItemStatusWire } from "@/lib/api"
 import { MoveToMenu } from "../board/move-menu"
@@ -26,6 +27,12 @@ function item(status: WorkItemStatusWire): WorkItemCompactWire {
   }
 }
 
+const render = (ui: React.ReactNode) =>
+  rtlRender(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{ui}</QueryClientProvider>)
+
+const NONE = { openChildren: 0, openDescendants: 0 }
+const TWO = { openChildren: 2, openDescendants: 2 }
+
 /** A touch tap: the pointer sequence a finger makes, then the click the browser follows with. */
 function tap(element: Element) {
   fireEvent.pointerDown(element, { pointerType: "touch", button: 0, pointerId: 1 })
@@ -41,7 +48,7 @@ const rowsOf = () => screen.getAllByRole("menuitemradio").map((row) => row.textC
 
 describe("the card's Move to… menu", () => {
   it("lists the columns left to right, the current one marked, and only the moves the card can make", async () => {
-    render(<MoveToMenu item={item("in_review")} openChildren={0} onMove={vi.fn()} />)
+    render(<MoveToMenu item={item("in_review")} held={NONE} onMove={vi.fn()} />)
     await open()
 
     // From In review: To do is not a legal manual move; In progress, Blocked, Done and Cancelled are.
@@ -52,7 +59,7 @@ describe("the card's Move to… menu", () => {
 
   it("moves the card on a tap of a column, and nothing for the column it is in", async () => {
     const onMove = vi.fn()
-    render(<MoveToMenu item={item("executing")} openChildren={0} onMove={onMove} />)
+    render(<MoveToMenu item={item("executing")} held={NONE} onMove={onMove} />)
     await open()
 
     tap(screen.getByRole("menuitemradio", { name: "In progress" }))
@@ -67,7 +74,7 @@ describe("the card's Move to… menu", () => {
 
   it("offers a close over open sub-tasks naming how many it also closes, and asks for the cascade when chosen", async () => {
     const onMove = vi.fn()
-    render(<MoveToMenu item={item("executing")} openChildren={2} onMove={onMove} />)
+    render(<MoveToMenu item={item("executing")} held={TWO} onMove={onMove} />)
     await open()
 
     const done = screen.getByRole("menuitemradio", { name: /Done/ })
@@ -81,7 +88,7 @@ describe("the card's Move to… menu", () => {
 
   it("keeps Cancelled gated over open sub-tasks", async () => {
     const onMove = vi.fn()
-    render(<MoveToMenu item={item("executing")} openChildren={2} onMove={onMove} />)
+    render(<MoveToMenu item={item("executing")} held={TWO} onMove={onMove} />)
     await open()
     const cancelled = screen.getByRole("menuitemradio", { name: /Cancelled/ })
     expect(cancelled.getAttribute("aria-disabled")).toBe("true")
@@ -93,7 +100,7 @@ describe("the card's Move to… menu", () => {
     const onCardClick = vi.fn()
     render(
       <div onClick={onCardClick}>
-        <MoveToMenu item={item("executing")} openChildren={0} onMove={vi.fn()} />
+        <MoveToMenu item={item("executing")} held={NONE} onMove={vi.fn()} />
       </div>,
     )
     await open()
