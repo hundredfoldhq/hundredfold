@@ -289,7 +289,7 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
     (parentId: string, title: string) => {
       createSubTaskMutate(
         { parentId, title },
-        { onError: (error) => announce(operatorSafeTodoError(error, "Failed to add the sub-task")) },
+        { onError: (error) => announce(operatorSafeTodoError(error, "Failed to add the sub-Todo")) },
       )
     },
     [createSubTaskMutate, announce],

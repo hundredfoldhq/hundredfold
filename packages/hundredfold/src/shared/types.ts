@@ -710,6 +710,9 @@ export interface SessionDeliveryPayload {
   displayMessage: string;
   meta?: JsonObject;
   block?: ChatBlockEnvelope;
+  /** Gateway paths the turn runs on, as a message's attachments do, so that an engine
+   *  on another host is given them there. Set only by the gateway's own writers. */
+  attachments?: string[];
   /** The operator asked for this one (their `@employee` on a Todo): a turn
    *  running when it arrives takes it at its next step when its engine can, and
    *  otherwise it runs next, ahead of anything queued earlier, without cutting
@@ -977,7 +980,7 @@ export interface WhatsAppConnectorConfig {
   employee?: string;
   /** Where to store session credentials (default: HUNDREDFOLD_HOME/.whatsapp-auth) */
   authDir?: string;
-  /** Allowed phone numbers in JID format (e.g. "447700900000@s.whatsapp.net") — empty = allow all */
+  /** Who besides your own note-to-self chat may message, as JIDs (e.g. "447700900000@s.whatsapp.net") — empty = nobody else */
   allowFrom?: string[];
   ignoreOldMessagesOnBoot?: boolean;
 }

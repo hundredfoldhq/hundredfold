@@ -119,8 +119,8 @@ export async function runStart(opts: StartOptions): Promise<void> {
     if (opts.wait === false) console.log("Gateway started in background.");
     else await reportDaemonStart(config, daemon);
   } else {
-    const url = gatewayBaseUrl({ host: config.gateway.host, port: config.gateway.port });
-    console.log(`Starting gateway on ${config.gateway.host}:${config.gateway.port}...`);
+    const url = gatewayBaseUrl({ host: config.gateway.host, port });
+    console.log(`Starting gateway on ${config.gateway.host || "127.0.0.1"}:${port}...`);
     // Open the dashboard once the server is up. Interactive foreground only, so
     // it never fires for the detached daemon child or in CI; opt out via
     // HUNDREDFOLD_NO_OPEN=1. The timer fires after startForeground yields to the loop.

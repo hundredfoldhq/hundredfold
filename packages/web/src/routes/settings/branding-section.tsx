@@ -152,25 +152,6 @@ function NameField({ label, placeholder, field, portal, saving, save }: StoredFi
   )
 }
 
-/** Kept by this browser, not by config.yaml. */
-function SubtitleField() {
-  const { settings, setPortalSubtitle } = useSettings()
-  const draft = useDraft(settings.portalSubtitle ?? "")
-  return (
-    <FieldBlock>
-      <label className={LABEL_CLASS}>Portal Subtitle</label>
-      <Input
-        type="text"
-        className={FIELD_CLASS}
-        placeholder="Command Centre"
-        value={draft.value}
-        onChange={(e) => draft.set(e.target.value)}
-        onBlur={() => setPortalSubtitle(draft.value || null)}
-      />
-    </FieldBlock>
-  )
-}
-
 function LanguageField({ portal, saving, save }: StoredFieldProps) {
   const stored = portal.language || "English"
   const draft = useDraft(stored, saving)
@@ -210,7 +191,6 @@ export function BrandingSection({ portal, saving, save }: {
       <div>
         <CompanyFields {...stored} />
         <NameField label="Portal Name" placeholder={PRODUCT_NAME} field="portalName" {...stored} />
-        <SubtitleField />
         <NameField label="Operator Name" placeholder="Your Name" field="operatorName" {...stored} />
         <OperatorEmojiRow stored={portal.operatorEmoji} save={saveAndAdopt} />
         <PortalEmojiRow />

@@ -26,7 +26,8 @@ takes a few minutes longer.
 
 ## Your first few minutes
 
-1. Open the link, and enter the code if the page asks for one. A new code comes from `hundredfold pair`.
+1. Open the link and enter the code. A new code comes from `hundredfold pair`. If you start Hundredfold yourself with `hundredfold start`, the browser it
+   opens is signed in already.
 2. Answer the short wizard: a company name, a look, the engine to use, and whether to start with the [software team](software-team.md) or just the assistant.
 3. Your assistant starts a chat. It asks what you do. If you chose the team, it introduces them and offers to fit them to your work. If not,
    it suggests a first agent to create. Then it gives one of them a small task so you can watch the work being handed over, and offers to

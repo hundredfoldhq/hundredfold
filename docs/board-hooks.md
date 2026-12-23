@@ -98,9 +98,13 @@ action:
     connector: slack
     channel: "#updates"
     text: "{{todo.id}} needs you: {{todo.title}}"
+    thread: "1712345678.123456"   # optional
 ```
 
 `connector` is the name of a [connector](connectors.md) you have set up.
+
+`thread` posts in one thread instead of the channel, on Slack and Discord. On Slack it is the timestamp of the thread's first message, and on Discord the
+thread's own ID. Keep it in quotes, or the number can be rounded.
 
 ### Run a command
 

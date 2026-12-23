@@ -3,7 +3,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { textWithoutKey, writeConfigAtomic } from "./config-document.js";
+import { textWithoutKey, writeConfigFile } from "./config-document.js";
 import { logger } from "./logger.js";
 
 export const APPS_DOCS_URL = "https://github.com/hundredfoldhq/hundredfold/blob/main/docs/apps.md";
@@ -26,7 +26,7 @@ export function retirePlugins(home: string): void {
     }
     // The record first: a crash between the two must not lose the notice along with the section that caused it.
     if (without !== null || holdsAFolder(path.join(home, "plugins"))) recordFound(home);
-    if (without !== null) writeConfigAtomic(configPath, without);
+    if (without !== null) writeConfigFile(configPath, without);
   } catch (error) {
     logger.warn(`Could not finish removing plugins: ${(error as Error).message}`);
   }

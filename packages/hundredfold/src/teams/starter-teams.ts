@@ -8,6 +8,7 @@ import { employeeYamlPaths } from "../gateway/org-yaml-files.js";
 import { isSystemEmployeeName } from "../gateway/system-employees.js";
 import { engineAvailable, getModelRegistry, isKnownEngine } from "../shared/models.js";
 import { deriveTemplateMaterializationInputs, materializeTemplateContent } from "../shared/template-materialization.js";
+import { keepToOwner } from "../shared/config-document.js";
 import { runnableHooks, type BoardHookConfig } from "../shared/board-hooks-config.js";
 import type { CronJob, HundredfoldConfig } from "../shared/types.js";
 import { InstallLedger } from "./install-ledger.js";
@@ -244,7 +245,11 @@ function addHooks(ledger: InstallLedger, hooks: BoardHookConfig[]): StarterTeamI
   const taken = hookNamesIn(fs.readFileSync(path.join(ledger.home, "config.yaml"), "utf-8"));
   const missing = hooks.filter((hook) => !taken.has(hook.name));
   for (const hook of hooks) if (taken.has(hook.name)) ledger.skip(`board hook ${hook.name}`);
-  if (missing.length > 0) ledger.edit("config.yaml", (text) => withHooks(text ?? "", missing), missing.map((hook) => `board hook ${hook.name}`));
+  if (missing.length > 0) {
+    ledger.edit("config.yaml", (text) => withHooks(text ?? "", missing), missing.map((hook) => `board hook ${hook.name}`));
+    // As after any other save of this file, which holds tokens.
+    keepToOwner(path.join(ledger.home, "config.yaml"));
+  }
   return missing.map((hook) => ({ name: hook.name, enabled: hook.enabled !== false }));
 }
 

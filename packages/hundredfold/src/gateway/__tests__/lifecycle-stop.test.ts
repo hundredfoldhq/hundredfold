@@ -233,6 +233,8 @@ describe("stop / stopAndWait PID-file race", { timeout: PORT_PROBE_TIMEOUT_MS },
     children.push(child);
     await waitForSpawn(child);
     await waitForListening(port);
+    // A running gateway records itself in its own home, which is how it is told from a program that inherited that home.
+    fs.writeFileSync(path.join(foreignHome, "gateway.json"), JSON.stringify({ port, pid: child.pid, secret: "s" }));
 
     const expected = `port ${port} is owned by another hundredfold instance (HUNDREDFOLD_HOME=${foreignHome}); give this instance its own port (hundredfold setup --port <port>, or edit ${CONFIG_PATH}). --take-port would stop that instance and take its port.`;
     try {
@@ -401,6 +403,7 @@ describe("foreground gateway ownership (no HUNDREDFOLD_HOME in env)", { timeout:
       await waitForSpawn(child);
       await waitForListening(port);
       writeGatewayJson(port, child.pid!);
+      fs.writeFileSync(path.join(foreignHome, "gateway.json"), JSON.stringify({ port, pid: child.pid, secret: "s" }));
 
       expect(() => stop(port)).toThrow(/owned by another hundredfold instance/i);
     } finally {
@@ -416,7 +419,19 @@ describe("foreground gateway ownership (no HUNDREDFOLD_HOME in env)", { timeout:
     await waitForListening(port);
     writeGatewayJson(port + 1, child.pid!);
 
-    expect(() => stop(port)).toThrow(/owned by another hundredfold instance/i);
+    expect(() => stop(port)).toThrow(/in use by another program/);
+    expect(() => process.kill(child.pid!, 0)).not.toThrow();
+  });
+
+  it("says another program has the port when the listener is no gateway", async () => {
+    const port = await freePort();
+    const child = spawnForegroundGatewayChild(port);
+    children.push(child);
+    await waitForSpawn(child);
+    await waitForListening(port);
+
+    expect(() => stop(port)).toThrow(new RegExp(`port ${port} is in use by another program \\(.*pid ${child.pid}\\), not by a hundredfold instance`));
+    expect(() => stop(port)).not.toThrow(/--take-port/);
   });
 
 });

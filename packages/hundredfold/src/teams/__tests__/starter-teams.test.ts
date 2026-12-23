@@ -7,6 +7,7 @@ import { validateCronSchedule } from "../../cron/validation.js";
 import { resolveOrgHierarchy } from "../../gateway/org-hierarchy.js";
 import { scanOrg } from "../../gateway/org.js";
 import { syncTemplateSkills } from "../../migrations/sync-template-skills.js";
+import { expectPosixMode } from "../../shared/test-support/posix-mode.js";
 import { hooksProblems, runnableHooks } from "../../shared/board-hooks-config.js";
 import { logger } from "../../shared/logger.js";
 import { HUNDREDFOLD_HOME } from "../../shared/paths.js";
@@ -329,7 +330,6 @@ describe("the board hook", () => {
     ["the same above another key", "hooks:\n  # - name: tell-me\n\n  # - name: later\nmodels:\n  # why\n  a: 1\n"],
     ["a comment after an empty list", "hooks: [] # my hooks\n"],
     ["comments on and under an empty key", "# above\nhooks: # mine\n  # - name: tell-me\n\n# models\nmodels: { a: 1 } # last\n"],
-    ["a comment inside an empty list", "hooks: [\n  # none yet\n]\n"],
   ])("keeps %s", (_, block) => {
     for (const text of [CONFIG + block, (CONFIG + block).replaceAll("\n", "\r\n")]) {
       put("config.yaml", text);
@@ -340,6 +340,25 @@ describe("the board hook", () => {
       expect(kept.replaceAll("\r\n", "").includes("\n")).toBe(!text.includes("\r\n"));
       expect(hooks().map((hook) => hook.name)).toEqual(HOOKS);
     }
+  });
+
+  it("writes through a symlinked config.yaml, which stays one, and leaves the file to its owner alone", () => {
+    const real = path.join(home, "kept-elsewhere.yaml");
+    fs.writeFileSync(real, CONFIG);
+    fs.chmodSync(real, 0o644);
+    fs.rmSync(path.join(home, "config.yaml"));
+    fs.symlinkSync(real, path.join(home, "config.yaml"));
+    install("software-team");
+    expect(fs.lstatSync(path.join(home, "config.yaml")).isSymbolicLink()).toBe(true);
+    expect(fs.readFileSync(real, "utf-8")).toContain(HOOKS[0]);
+    expectPosixMode(real, 0o600);
+  });
+
+  it("leaves another key that shares the hooks saying what it said", () => {
+    put("config.yaml", `${CONFIG}hooks: &all [{ name: a }]\nnavigation: *all\n`);
+    install("software-team");
+    expect(hooks().map((hook) => hook.name)).toEqual(["a", ...HOOKS]);
+    expect((yaml.load(read("config.yaml")) as { navigation: unknown }).navigation).toEqual([{ name: "a" }]);
   });
 
   it("leaves a hook of the same name as it is, even one that does not work", () => {
@@ -358,7 +377,8 @@ describe("the board hook", () => {
 
   it.each([
     ["hooks: { a: 1 }\n", /hooks in config\.yaml is not a list/],
-    ["hooks: &all [{ name: a }]\nnavigation: *all\n", /without changing something else/],
+    // The config writer has no place for this comment, so nothing is written.
+    ["hooks: [\n  # none yet\n]\n", /without changing something else/],
   ])("adds nothing at all when config.yaml has %j", (block, reason) => {
     put("config.yaml", CONFIG + block);
     const before = snapshot();

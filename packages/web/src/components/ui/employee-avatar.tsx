@@ -1,6 +1,6 @@
 
 import { useSettings } from "@/routes/settings-provider"
-import { emojiForName } from "@/lib/emoji-pool"
+import { useDefaultAgentEmoji } from "@/components/ui/agent-emoji"
 import type { HundredfoldSettings } from "@/lib/settings"
 
 /** The operator's icon before they pick one in Settings. Every install has been
@@ -13,7 +13,7 @@ export const TERMINAL_AVATAR = "__terminal__"
 
 interface EmployeeAvatarProps {
   name: string
-  /** Shown when this name has no chosen emoji. Defaults to the name's pool entry. */
+  /** Shown when this name has no chosen emoji. Defaults to the agent's YAML emoji, else the name's pool entry. */
   fallback?: string
   size?: number
   fontSize?: number
@@ -22,11 +22,11 @@ interface EmployeeAvatarProps {
   onClick?: () => void
 }
 
-function emojiFor(name: string, fallback: string | undefined, settings: HundredfoldSettings): string {
+function emojiFor(name: string, fallback: string | undefined, settings: HundredfoldSettings, standard: (name: string) => string): string {
   // "operator" is the reserved actor kind on the wire, not an employee name, so
   // it resolves from the operator's own setting instead of the employee overrides.
   const chosen = name === "operator" ? settings.operatorEmoji : settings.employeeOverrides[name]?.emoji
-  return chosen || fallback || (name === TERMINAL_AVATAR ? "\u{1F5A5}\uFE0F" : emojiForName(name))
+  return chosen || fallback || (name === TERMINAL_AVATAR ? "\u{1F5A5}\uFE0F" : standard(name))
 }
 
 export function EmployeeAvatar({
@@ -39,7 +39,8 @@ export function EmployeeAvatar({
   onClick,
 }: EmployeeAvatarProps) {
   const { settings } = useSettings()
-  const emoji = emojiFor(name, fallback, settings)
+  const standard = useDefaultAgentEmoji()
+  const emoji = emojiFor(name, fallback, settings, standard)
   const fontSize = fontSizeOverride ?? Math.round(size * 0.6)
 
   return (

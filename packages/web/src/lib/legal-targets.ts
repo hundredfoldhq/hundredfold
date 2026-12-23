@@ -83,12 +83,12 @@ const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ?
  *  no such lane. */
 function closeTarget(to: WorkItemStatusWire, ctx: LegalTargetsContext): LegalTargetOption {
   const openChildren = ctx.openChildren ?? 0
-  if (to !== "done") return { status: to, gated: true, reason: `${plural(openChildren, "sub-task")} still open` }
+  if (to !== "done") return { status: to, gated: true, reason: `${plural(openChildren, "sub-Todo")} still open` }
   return {
     status: to,
     gated: false,
     cascade: true,
-    reason: `also closes ${plural(ctx.openDescendants ?? openChildren, "open sub-task")}`,
+    reason: `also closes ${plural(ctx.openDescendants ?? openChildren, "open sub-Todo")}`,
   }
 }
 
@@ -126,6 +126,18 @@ export function unreachableRule(from: WorkItemStatusWire): string | undefined {
   const missing = (Object.keys(FIXTURE.edges) as WorkItemStatusWire[]).filter((s) => s !== from && !reachable.has(s))
   if (missing.length === 0) return undefined
   return `A Todo in ${from} only moves to ${[...reachable].join(", ")}.`
+}
+
+/** The targets for a menu whose counts may not have been read yet: until they are, the moves the close gate weighs are listed
+ *  but gated, and say why. An unread tree is not an empty one. */
+export function legalTargetsOnceRead(
+  from: WorkItemStatusWire,
+  gate: { counts: CloseGateCounts | undefined; failed: boolean },
+): LegalTargetOption[] {
+  const targets = legalTargets(from, gate.counts)
+  if (gate.counts) return targets
+  const reason = gate.failed ? "Sub-Todos could not be read" : "Checking sub-Todos…"
+  return targets.map((target) => (isCloseGated(target.status) ? { status: target.status, gated: true, reason } : target))
 }
 
 /** Drag convenience: a column is a live drop target only when the edge is

@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { linkTarget } from "../shared/config-document.js";
 import { logger } from "../shared/logger.js";
 
 /** Writes a team's files into a home, never over one that exists, and remembers enough to take everything back out. */
@@ -33,10 +34,10 @@ export class InstallLedger {
   /**
    * Change a file the home may already have. `change` gets its text (undefined when there is no file) and returns the new one.
    * Somebody else may save the same file meanwhile, a running gateway for one, so a version that is not the one read here is
-   * never replaced: not by the edit, which fails instead, and not by `undo`, which leaves it.
+   * never replaced: not by the edit, which fails instead, and not by `undo`, which leaves it. A symlink stays one.
    */
   edit(relative: string, change: (text: string | undefined) => string, entries: string[]): void {
-    const file = path.join(this.home, relative);
+    const file = linkTarget(path.join(this.home, relative));
     const before = readIfThere(file);
     const next = Buffer.from(change(before?.toString("utf-8")), "utf-8");
     this.makeFolder(path.dirname(file));

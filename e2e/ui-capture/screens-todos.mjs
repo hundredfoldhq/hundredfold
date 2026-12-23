@@ -145,10 +145,10 @@ export const TODOS_SCREENS = [
   },
   {
     name: 'todo-subtasks',
-    title: 'Todo page, Sub-tasks',
+    title: 'Todo page, Sub-Todos',
     url: (f) => `/todos/${f.todos[0]}`,
     ready: TODO_READY,
-    prepare: (page) => openTodoTab(page, 'Sub-tasks'),
+    prepare: (page) => openTodoTab(page, 'Sub-Todos'),
   },
   {
     // "View as board": the sub-board opens as a tab beside the Todo's own, in the Todo's run.
@@ -158,7 +158,7 @@ export const TODOS_SCREENS = [
     url: (f) => `/todos/${f.todos[0]}`,
     ready: TODO_READY,
     prepare: async (page) => {
-      await openTodoTab(page, 'Sub-tasks')
+      await openTodoTab(page, 'Sub-Todos')
       await page.getByTestId('subtasks-view-board').locator('visible=true').first().click()
       await page.waitForTimeout(1500)
     },

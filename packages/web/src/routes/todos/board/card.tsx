@@ -113,7 +113,7 @@ const PARENT_CHIP = "flex h-5 min-w-0 items-center gap-1.5 rounded-[10px] bg-[va
 /** Which Todo a sub-Todo's card hangs from. Where it `opens`, a press is its own (it neither lifts the card nor opens the Todo) and
  *  the board's click handler opens the parent picker, found by `data-parent-trigger` (card-menu.tsx). */
 function ParentChip({ itemId, parentId, title, opens }: { itemId: string; parentId: string; title: string | undefined; opens: boolean }) {
-  const words = title ? `Sub-task of ${parentId} ${title}` : `Sub-task of ${parentId}`
+  const words = title ? `Sub-Todo of ${parentId} ${title}` : `Sub-Todo of ${parentId}`
   const face = (
     <>
       <CornerDownRight size={11} aria-hidden className="flex-none text-[var(--text-quaternary)]" />
@@ -310,7 +310,7 @@ export const BoardCard = memo(function BoardCard({
         {rollup && flat && (
           <span
             data-testid={`board-rollup-${item.id}`}
-            aria-label={`${rollup.closed} of ${rollup.total} sub-tasks done`}
+            aria-label={`${rollup.closed} of ${rollup.total} sub-Todos done`}
             className="flex h-5 flex-none items-center rounded-[10px] bg-[var(--fill-tertiary)] px-2 text-[calc(11px*var(--text-scale))] font-medium tabular-nums text-[var(--text-secondary)]"
           >
             {rollup.closed}/{rollup.total}
@@ -321,7 +321,7 @@ export const BoardCard = memo(function BoardCard({
             type="button"
             data-testid={`board-rollup-${item.id}`}
             aria-expanded={expanded}
-            aria-label={`${rollup.closed} of ${rollup.total} sub-tasks done — ${expanded ? "collapse" : "expand"}`}
+            aria-label={`${rollup.closed} of ${rollup.total} sub-Todos done — ${expanded ? "collapse" : "expand"}`}
             onClick={(e) => {
               e.stopPropagation()
               onToggleTree(item.id)

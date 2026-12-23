@@ -13,6 +13,7 @@ import { loadConfig } from "../shared/config.js";
 import { gatewayBaseUrl, readGatewayInfo, recordedByAnotherHome } from "./gateway-info.js";
 import { ensureGatewayAuthToken } from "./auth.js";
 import { buildRestartEntryArgv } from "./restart-entry-options.js";
+import { describePortHolder, formatPortHeldError, formatPortUncheckedError } from "./port-holder.js";
 import { syncShippedSkills } from "../migrations/sync-on-boot.js";
 import { pidBelongsToAnotherHome, readProcessHundredfoldHome } from "./process-home.js";
 import { withOpencodeAccountKeys } from "../shared/child-env.js";
@@ -220,8 +221,8 @@ export function selectPortOwnerPid(
 }
 
 export class PortOwnershipError extends Error {
-  constructor(port: number, ownerHundredfoldHome: string) {
-    super(formatPortOwnedByAnotherInstanceError(port, ownerHundredfoldHome));
+  constructor(message: string) {
+    super(message);
     this.name = "PortOwnershipError";
   }
 }
@@ -241,10 +242,6 @@ function assertContainerTakeoverSafe(options: LifecycleKillOptions): void {
   }
 }
 
-export function formatPortOwnedByAnotherInstanceError(port: number, ownerHundredfoldHome: string): string {
-  return `port ${port} is owned by another hundredfold instance (HUNDREDFOLD_HOME=${ownerHundredfoldHome}); give this instance its own port (hundredfold setup --port <port>, or edit ${CONFIG_PATH}). --take-port would stop that instance and take its port.`;
-}
-
 export function shouldSignalPidFileProcess(
   pid: number,
   portOwner: PortOwnerLookup,
@@ -260,7 +257,7 @@ export function assertPortTakeoverAllowed(port: number, options: LifecycleKillOp
 
   const portOwner = lookupPidOnPort(port);
   if (portOwner.status === "none") return;
-  if (portOwner.status === "unknown") throw new PortOwnershipError(port, "unknown");
+  if (portOwner.status === "unknown") throw new PortOwnershipError(formatPortUncheckedError(port));
 
   assertPidBelongsToThisInstance(portOwner.pid, port, options);
 }
@@ -291,8 +288,8 @@ function assertPidBelongsToThisInstance(
   if (recordsThisPid && !recordedByAnotherHome(info, HUNDREDFOLD_HOME_IDENTITY)) return;
 
   if (!pidIsAlive(pid)) return;
-  const ownerHome = owner.status === "found" ? owner.hundredfoldHome : recordsThisPid && info?.home ? info.home : "unknown";
-  throw new PortOwnershipError(port, ownerHome);
+  const holder = describePortHolder({ pid, port, env: owner, copiedFrom: recordsThisPid ? info?.home : undefined });
+  throw new PortOwnershipError(formatPortHeldError(port, holder, CONFIG_PATH));
 }
 
 /**

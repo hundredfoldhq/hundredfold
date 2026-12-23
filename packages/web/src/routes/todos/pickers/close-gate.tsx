@@ -44,8 +44,8 @@ export function CloseGateNote({ failed }: { failed: boolean }) {
   return (
     <PickerNote>
       {failed
-        ? "This Todo's sub-tasks could not be read, so its moves cannot be checked against the close gate. Close the picker to try again, or open the Todo full to move it."
-        : "Checking sub-tasks…"}
+        ? "This Todo's sub-Todos could not be read, so its moves cannot be checked against the close gate. Close the picker to try again, or open the Todo full to move it."
+        : "Checking sub-Todos…"}
     </PickerNote>
   )
 }

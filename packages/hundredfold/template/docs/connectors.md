@@ -99,30 +99,44 @@ connectors:
     botToken: xoxb-...    # Bot user OAuth token
 ```
 
+### Which messages are answered
+
+- Every direct message.
+- In a channel, a message that mentions the app.
+- In a channel thread, a reply without a mention only when the app is already part of the thread: it
+  was mentioned there, it posted there, or a session exists for the thread. This holds across a restart.
+- Other channel messages are ignored.
+
 ### Thread Mapping
 
-Slack messages are mapped to sessions based on conversation context:
+Slack messages are mapped to sessions based on conversation context. `slack` in the key is the
+connector instance id.
 
-| Slack Context | Source Ref Format | Session Behavior |
+| Slack Context | Session Key | Session Behavior |
 |---|---|---|
 | Direct message | `slack:dm:<userId>` | One session per DM user |
-| Channel root message | `slack:<channelId>` | One session per channel |
-| Thread reply | `slack:<channelId>:<threadTs>` | One session per thread |
+| Mention in a channel | `slack:<channelId>:<messageTs>` | The answer starts a thread under the message |
+| Reply in that thread | `slack:<channelId>:<threadTs>` | One session per thread |
+| Reaction on a message | `slack:reaction:<channelId>:<messageTs>` | One session per reacted-to message |
 
-### Reaction Workflow
+### Reactions
 
-Reactions provide visual feedback during processing:
+While it works on a message, the app marks it:
 
-1. Message received → add :eyes: reaction (acknowledged)
-2. Engine processing...
-3. On success → remove :eyes:, add :white_check_mark:
-4. On error → remove :eyes:, add :x:
+- :eyes: while the turn runs, removed when the turn ends
+- :hourglass_flowing_sand: instead, while the turn waits for a usage limit to reset
+- :clock1: on a message that arrived while an earlier one was still being worked on
+
+There is no reaction for success or failure.
+
+A reaction an allowed user adds to a message is an instruction: the agent is given the message and the
+emoji, and acts on it.
 
 ### Agent Routing
 
-- Default: messages route to the default agent ({{portalName}})
-- `@mention`: messages mentioning a specific agent name route to that agent
-- Thread continuity: replies in a thread continue with the same agent
+A connector hands all its messages to one agent: the `employee` it names, or {{portalName}} when it names
+none. Naming an agent inside a message does not route it. To give two agents a bot each, use named
+instances.
 
 ## Named Instances
 
@@ -150,7 +164,8 @@ entry missing `id` or `type`.
 
 Connector ids are what the rest of the gateway addresses:
 
-- `POST /api/connectors/<id>/send` and the `send_connector_message` company tool
+- `POST /api/connectors/<id>/send` and the `send_connector_message` company tool. Their optional
+  `thread` posts into a thread: the first message's `ts` on Slack, the thread's channel id on Discord
 - the `## Available connectors` list in every session's context
 - `POST /api/connectors/reload`, which stops every running connector and restarts it
   from the current `config.yaml` — regardless of which form declared it

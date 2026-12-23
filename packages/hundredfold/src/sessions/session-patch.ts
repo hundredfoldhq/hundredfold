@@ -1,6 +1,6 @@
 import type { Employee, HundredfoldConfig } from "../shared/types.js";
 import { isRemoteTarget, sshDestination } from "../shared/remote-target.js";
-import { getModelRegistry, effortLevelsForModel, hasDynamicModelCatalog, isKnownEngine } from "../shared/models.js";
+import { engineServesModel, getModelRegistry, effortLevelsForModel, hasDynamicModelCatalog, isKnownEngine } from "../shared/models.js";
 import { effortLevelsPending } from "../shared/opencode-catalogue.js";
 import { readEngineHealth } from "../shared/engine-health.js";
 import { availabilityRegistry } from "./availability-registry.js";
@@ -164,9 +164,8 @@ export function validateNewSessionSelection(
         + `until ${reroute.until.toISOString()}`,
       );
       engine = choice.engine;
-      // The model and effort level came with the engine we just moved off and
-      // mean nothing on this one; the substitute runs on its own configured
-      // defaults (or the model its chain link names), the way a mid-turn fallback already does.
+      // `choice.model` is the model to run there: the chain's, or this one when the link stays on the
+      // engine; none on another engine, which runs its own default. The effort level is left to the turn.
       defaultModel = choice.model;
       defaultEffortLevel = undefined;
     }
@@ -184,7 +183,7 @@ export function validateNewSessionSelection(
       return { ok: false, error: "model must be a non-empty string" };
     }
     model = requestedModel.trim();
-    if (!entry.models.some((m) => m.id === model)) {
+    if (!engineServesModel(engine, entry, model)) {
       if (hasDynamicModelCatalog(engine)) {
         // Discovered-only catalog; tolerate an id the snapshot hasn't caught yet
         // (e.g. just after a restart, before discovery completes).
@@ -281,7 +280,7 @@ export function validateSessionPatch(
       return { ok: false, error: "model must be a non-empty string" };
     }
     const modelId = body.model.trim();
-    if (entry && !entry.models.some((m) => m.id === modelId)) {
+    if (entry && !engineServesModel(engine, entry, modelId)) {
       if (hasDynamicModelCatalog(engine)) {
         // Discovered-only catalog; tolerate an id the snapshot hasn't caught yet
         // (e.g. just after a restart, before discovery completes).

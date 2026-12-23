@@ -325,7 +325,6 @@ describe("the stored display settings", () => {
     accentColor: "#336699",
     companyName: "Alpha Works",
     portalName: "Alpha",
-    portalSubtitle: "Alpha subtitle",
     portalEmoji: "🅰️",
     operatorName: "Alpha Operator",
     operatorEmoji: "🦊",
