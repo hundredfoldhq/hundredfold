@@ -991,11 +991,15 @@ function cutKind(text: string, i: number): "nl" | "sp" | "dl" | "" {
 /** The start of a Python string, `b'...'` or `rb'...'`: its quote stands between letters too. */
 const STRING_PREFIX = /(?:^|\W)[brfu]{1,2}'$/i;
 
-/** Whether the `'` at `i` opens no quoted run: it is escaped, or an apostrophe inside a word (`it's`). */
-function isApostrophe(text: string, i: number): boolean {
+/**
+ * Whether the character at `i` opens a quoted run that a cut must not fall in: a quote, but for a `'` that is
+ * escaped or is an apostrophe inside a word (`it's`).
+ */
+function opensCutRun(text: string, i: number): boolean {
+  if (text[i] !== "'") return text[i] === '"';
   let at = i;
   while (text[at - 1] === "\\") at -= 1;
-  return isLiteralQuote(text, readQuote(text, at), []) && !STRING_PREFIX.test(text.slice(Math.max(0, i - 3), i + 1));
+  return !isLiteralQuote(text, readQuote(text, at), []) || STRING_PREFIX.test(text.slice(Math.max(0, i - 3), i + 1));
 }
 
 /** The cut points from `from`. A quoted run is jumped whole, so a point inside a quoted value is not one. */
@@ -1003,7 +1007,7 @@ function cutPoints(text: string, from: number, limit: number, reach: number): Cu
   const cuts: CutPoints = { newline: -1, space: -1, delimiter: -1, any: -1, after: -1 };
   for (let i = from; i < reach; i += 1) {
     const c = text[i];
-    if (c === '"' || (c === "'" && !isApostrophe(text, i))) {
+    if (opensCutRun(text, i)) {
       // Stop at the closing quote, or at the line break that ends an unclosed quote, which is a cut point of its own.
       const end = quotedRunEnd(text, i + 1, c, reach, c === '"' || opensPrinted(text, i));
       i = text[end] === c ? end : end - 1;
