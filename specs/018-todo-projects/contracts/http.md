@@ -24,18 +24,17 @@ name. What that means depends on who asks, because registering one must never st
 | A request names it for a Todo | Read as a ref (step 3), never made |
 | Boot repair finds Todos already in it (`reconcileDepartmentRegistry`) | Registered, as today. It is old data, and the boot must succeed |
 | An org file, the config or a board role names it, and a listing would register it | Skipped and logged. The rest is listed |
-| A Todo is assigned to an employee whose department it is | The Todo stays in its department |
-| Work is delegated to that employee with a new Todo | The Todo is made in no department, as for an archived one |
+| A Todo is assigned to an agent whose department it is | The Todo stays in its department |
+| Work is delegated to that agent with a new Todo | The Todo is made in no department, as for an archived one |
 
 If an older build ran in between and made such a department, it wins over a project with the same ref,
 and boot logs the clash.
 
-**One place splits refs.** `gateway/project-ref-request.ts` runs before every gate (privacy, private
-marks, department scope) on the routes that take a ref. It turns the value into a plain department and
-a separate project, and everything after it sees only those. No later check parses a ref. For a list
-filter, a project ref's department is matched through the root and not as the Todo's own department,
-so sub-Todos in other departments stay in. A `project`
-key sent by a client is refused as an unsupported field.
+**One place splits refs.** `gateway/project-ref-request.ts` runs before every gate (private boards, department
+scope, and the router of a board member's agent) on the routes that take a ref. It turns the value into a
+plain department and a separate project, and everything after it sees only those. No later check parses a
+ref. For a list, a project ref becomes `rootDepartment` and the project, so sub-Todos in other departments
+stay in. A `project` key in a request body is refused as an unsupported field.
 
 ## Projects
 
@@ -54,13 +53,16 @@ key sent by a client is refused as an unsupported field.
 ```
 
 The write routes join `control-plane-routes.ts:51`, so a session cannot call them. On a private
-department they take its owner, as the privacy routes of spec 013 do.
+department they take its owner, as the privacy routes of spec 013 do. On a personal board that is its person alone.
 
 `GET /api/departments` and `/api/departments/:slug` rows gain
 `projects: [{ ref, name, description, openTodos }]`, without archived ones. A reader who may not
 read a private department gets no `projects` key on its row. Neither does a session that may read
 it: a listing nobody narrowed must not hand a session private content and mark it for life (spec
-013 FR-073). The row says `projectsHidden: true` instead, and only to a session on that board.
+013 FR-073). The row says `projectsHidden: true` instead, and only to a session on that board. The one
+exception is a person's own agent and that person's personal board, whose projects it gets: its sessions
+carry that board's mark from the start, and its plain lists show the board's Todos already
+(`Visibility.hiddenBoards`, which decides both).
 
 A Todo list that names exactly one department, or projects of exactly one, carries that department's
 `projects` beside the page. That is how a session reads a private board's projects: by naming it.
@@ -93,20 +95,40 @@ A Todo list that names exactly one department, or projects of exactly one, carri
 - `GET /api/work-items` and `GET /api/search/work-items`:
   - `department` takes one ref. A plain department keeps its meaning, the Todo's own department. A
     project ref matches through the root, so sub-Todos are included unless `rootsOnly`.
-  - `board` is new, takes refs and may repeat up to 20 times; more is 400. Entries combine as OR, and
-    all match through the root, departments too (FR-021). The web's boards use it.
-  - `board` entries that do not resolve, or that the caller may not read, match nothing and are
-    counted together in `unavailable: <n>` on the page. The two cases are not told apart.
-  - For spec 013, naming a board in `department` or `board` is naming it.
+  - `is.project` and `not.project` join the list's other multi-value filters
+    (`work-items/list-match-filters.ts`): refs, repeated for several, at most 50, matched through the
+    root. `platform:-` is Platform's Todos in no project.
+  - A ref that does not resolve, or that the caller may not read, matches nothing. They are counted
+    together in `unavailable: <n>` on the page, and the two cases are not told apart. An `is.project` whose
+    refs all fail returns no Todos.
+  - `rootDepartment`, which exists, is what a department's board on the web now sends (FR-021).
+  - For spec 013, a ref in `department` or `is.project` names its board. One in `not.project` does not.
 
 ## Repeating Todos (spec 013)
 
 The series routes take the project as a ref in `board`, split like every other ref, so their own check of
 `board` sees a plain department. The project must be open, in that board, and readable by the caller;
 otherwise the answers are the ones above (`project_archived`, `project_unknown`). It is stored as
-`projectId` in the series' `template`, which clients cannot send themselves; an edit that sends a new
-`template` keeps it. As for a Todo, the series' own board without a project leaves the project as it
-is, `<department>:-` clears it, and another board clears it. A series' answer carries `project` like a Todo's.
+`projectId` in the series' `template`, whose reader refuses fields it does not list, so a client cannot send
+one; an edit that sends a new `template` keeps it. As for a Todo, the series' own board without a project
+leaves the project as it is, `<department>:-` clears it, and another board clears it.
+
+A series with a `parentId` holds no project: its Todos follow the parent's root. Giving it a parent clears
+`projectId`, and a project ref sent beside a parent is refused with `project_on_subtask`, naming the root.
+Taking it off its parent leaves it in no project. A series' answer carries `project` like a Todo's, the root's when it
+has a parent.
+
+## The calendar (spec 013)
+
+- `GET /api/calendar` gives each row that carries `board` a `project` beside it, `{ ref, name }`, when there is
+  one. It is added where the board is (`calendar/board-hues.ts`, `withBoards`), after the reply has been
+  narrowed to its reader, so a row that names no board names no project. The Planned line's `board`
+  (`calendar/schedule-reply.ts`) gains the same.
+- A scheduler run's context (`calendar/runs/context.ts`) gives each of its `todos` `board` and `project`, by
+  name. It lists only Todos the calendar's person may read, and the run's session is that person's alone.
+  Neither is in the plan's fingerprint, so filing a Todo starts no run.
+- A change to a series that moved it between projects names both in the changes list, by the rule in
+  data-model.md, Events.
 
 ## Members
 
@@ -114,8 +136,12 @@ is, `<department>:-` clears it, and another board clears it. A series' answer ca
 |---|---|
 | `GET /api/member/projects` | Any member: projects of the departments they hold |
 | `POST /api/member/boards/:department/projects`, `PATCH /api/member/projects/:id`, `POST /api/member/projects/:id/archive`, `…/unarchive` | A member with the owner role on it |
-| `GET` and `POST /api/member/boards/:department/todos` | Today's roles. The list takes `board` refs, several of them, into that department only. A create takes one in `department`. A ref into another department is 404 |
+| `GET` and `POST /api/member/boards/:department/todos` | Today's roles. The list takes `is.project` refs of that department. A create takes one ref in `department`. A ref into another department is 404 |
 | `PUT /api/member/todos/:id/project { project: <ref> }` | A member who may edit the Todo, within its department |
+
+A member's own agent (a held session) has the tools and routes `mcp/held-chat-tools.ts` lists. It files a new Todo by
+ref, and lists by one, on the boards its person holds. It has no department move, so it does not refile a
+Todo, and it makes no project.
 
 ## Scoped sessions
 
@@ -130,4 +156,6 @@ in silence.
 Reads go through the same visibility check as Todos. `GET /api/projects` without a `department` leaves
 private ones out for a session. A successful answer that gives a session a project of a private
 department is recorded as received private content, like a Todo of that department. The recorder finds
-Todos and sessions by their ids today, so it learns `prj_` ids.
+Todos and sessions by their ids and repeating Todos by their board today, so it learns `prj_` ids. The mark
+decides who may read that session from then on. It no longer holds back what the session writes, so no
+write needs a new rule.

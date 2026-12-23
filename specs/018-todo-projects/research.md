@@ -1,7 +1,23 @@
 # Research: projects inside departments
 
-Decisions, with what was rejected and why. Line references are on `main` at b5320883d unless a
-row says *calendar*, which is `feat/todo-calendar` at 57709c0f9.
+Decisions, with what was rejected and why. Line references are on `main` at 754e44d1e.
+
+## R0. What changed between the first version and this one
+
+The first version was written on 2026-12-15, hours before the calendar reached `main`. Read again on 2026-12-23:
+
+| What `main` has now | What changed here |
+|---|---|
+| A Department filter that takes several departments, on every board that can | Several projects are a filter beside it, and not a new kind of board chosen with tick boxes (R5). One of two new board kinds, the `~` links, the `board` list parameter and the tick-box picker are gone |
+| The calendar: it names and colours the board of everything on it | It names the project too (FR-032, R11) |
+| A scheduler that follows a person's own written rules, and is told no board | It is told the board and the project (FR-033, R11) |
+| Repeats that make their Todos under a Todo | Those take the project from it, and hold none (FR-015) |
+| Personal agents, started on a personal board's Todos | Story 5 said nothing could be started there |
+| Sessions that have read something private write as others do | The rows about refused writes are gone, with their module |
+| No quick capture; the product says "agent" where it said "employee" | Wording |
+| A tool manifest at 4,960 tokens, still with no headroom | Counted again: still no token added |
+
+The data model, the rule that keeps it right, refs, and privacy on the department did not change.
 
 ## R1. A project is a row, not a file
 
@@ -49,8 +65,8 @@ goes through one visibility check. Nothing here makes it harder.
 
 ## R4. One `department:project` form everywhere, and no new tool parameter
 
-The tool manifest is at its ceiling: 4,760 of 4,760 tokens for the Pi wrapper
-(`mcp/__tests__/tool-manifest-budget.test.ts:11` and `:367`). A `project` string on the four Todo
+The tool manifest is at its ceiling: 4,960 of 4,960 tokens for the Pi wrapper
+(`mcp/__tests__/tool-manifest-budget.test.ts:11` and `:386`). A `project` string on the four Todo
 tools that need it would have to be paid for by cutting something else.
 
 **Decision**: the existing `department` values also accept a ref, `platform:website` or
@@ -78,20 +94,31 @@ error, where a mistyped department still makes one, as today.
 text. A ref that got that far would be refused on a private board, or skip a check on a personal
 one. So one function splits refs before any of them runs.
 
-## R5. A scope is projects or departments, never a mix
+## R5. A project is a board; several projects are a filter
 
-**Decision**: as the operator put it: "exactly one of". It also keeps the title and picker simple.
-A several-project scope may cross departments (spec A3), because the query is the same.
+**Decision**: one project has a board, in the title menu under its department. Several projects are ticked
+in a Project filter, which sits beside Department and works the same way.
 
-**Rejected**: treating projects as a filter on a department board. It cannot show projects from
-two departments, and filters are remembered per browser and follow the reader from board to board
-(`packages/web/src/routes/todos/board/use-board-filters.ts:17`), so a forgotten filter would hide
-Todos on the next board.
+The first version made "several projects" and "several departments" boards of their own, ticked in the
+title menu. It rejected a filter for two reasons:
 
-## R6. Scopes live in links and tabs, not on the gateway
+- *It cannot show projects from two departments.* It can now: on Everything, as several departments do.
+- *Filters are remembered and follow the reader from board to board, so a forgotten one would hide
+  Todos on the next board.* `main` settled this for departments: a department's board never applies a
+  Department filter. The same rule holds here. A department's board applies only the projects that are its
+  own, and shows the chip when it does.
 
-**Decision**: the link holds the whole scope, and a tab of its own keeps it. One tab per scope,
-built like the sub-Todo board's tab (`routes/chat/layout/tab-kind.ts:24`).
+What the filter gives over the tick boxes: one way to choose several of something and not two; "is not";
+the phone's sheet, links and memory without new code; and room for a mix that the first version had to refuse.
+
+**Rejected**: only a filter, with no board per project. A project then has no short link, no place in the
+menu, and "New Todo" does not know where to start.
+
+## R6. What a board shows lives in links and tabs, not on the gateway
+
+**Decision**: the link holds the board and its filters, and a tab of its own keeps them. One tab for each
+combination of board, departments and projects, built like the sub-Todo board's tab
+(`routes/chat/layout/tab-kind.ts:25`).
 
 **Rejected for now**: named boards saved on the gateway. They need an owner, sharing, privacy and
 a screen to manage them. A pinned tab covers the operator's own use and a link covers sharing.
@@ -105,7 +132,7 @@ soon as it did. There are also only so many three-letter prefixes.
 ## R8. Assignment does not pull a Todo out of its project
 
 On an instance without a fixed list of departments, assigning a Todo moves it to the assignee's
-department (`work-items/assignment.ts:89`). With projects, that would silently undo a person's
+department (`work-items/assignment.ts:98`). With projects, that would silently undo a person's
 filing each time work is delegated across departments.
 
 **Decision**: a Todo in a project stays in its department when assigned, as one in a scoped
@@ -118,9 +145,9 @@ privacy, members' boards and scoped sessions all go by the root's. A project can
 With both rules on one board, a Website sub-Todo assigned to Growth would be on Website's board and
 missing from Platform's.
 
-**Decision**: every board goes by the root. A sub-Todo in another department than its root therefore
+**Decision**: every board goes by the root, with the `rootDepartment` filter the list route has. A sub-Todo in another department than its root therefore
 moves from that department's board to its root's when "Show sub-Todos" is on. The `department` filter
-that tools use keeps its meaning.
+that tools and the board's Department chip use keeps its meaning.
 
 ## R9. Older builds and rollback
 
@@ -129,8 +156,28 @@ another department and leave its membership behind, so boot repairs instead of r
 Todo is no longer a root, or whose project is in another department, are dropped and the count is
 logged. Reads also check that the two agree, so a stale row never shows in between.
 
-## R10. What a several-part column costs
+## R10. What a several-project column costs
 
-A column is one query with an exact count (`packages/web/src/routes/todos/board/use-board.ts:64`
-onward). Parts become one `OR` inside that query and not one query each, so a board of 20 parts
-makes as many requests as a board of one. SC-007 sets the limit and the plan has a benchmark.
+A column is one query with an exact count (`packages/web/src/routes/todos/board/use-board.ts:117`
+onward). Refs become one `OR` inside that query and not one query each, so ticking 20 projects
+makes as many requests as ticking one. SC-007 sets the limit and the plan has a benchmark.
+
+## R11. What the calendar does with a project
+
+**Decision**: it says the project's name wherever it says the board's, and tells the scheduler both.
+
+The scheduler is the stronger half. A person writes rules in their own words ("Deep work in the
+morning"), and a run applies them by judgement. Today it is given titles, estimates and deadlines
+(`calendar/runs/context.ts:24`), and neither board nor project, so "Website before 11:00" cannot be
+followed however it is written. Two names per Todo fix that with no setting and no change to the placer.
+
+**Rejected**: a colour per project. The colour says whose board it is (`docs/design/hero-theme/CALENDAR-LOOK.md`), there
+are five shared hues, and two boards share one already past that.
+
+**Rejected for now**: work hours or a daily cap per project. A Todo and a repeat each have their own
+schedule and cap. A default taken from the project would need a settings screen, a rule for what a move
+between projects does to a Todo already planned, and a place in the placer. The written rule covers the case
+until somebody finds that it does not.
+
+**Rejected**: filtering the calendar by project. It has no filter by board either, and hiding planned work on a
+calendar makes a full day look free.
