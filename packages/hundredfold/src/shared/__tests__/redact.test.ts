@@ -916,12 +916,53 @@ describe("a value on the line after a shell continuation", () => {
     expect(redactText(JSON.stringify({ command }))).not.toContain("fixture-leak");
   });
 
-  it("is redacted on either side of a chunk's cut", () => {
-    for (let offset = 0; offset < 24; offset += 1) {
-      const text = `${"ab ".repeat(11_000).slice(0, 32_768 - offset)} --token \\\n  fixture-leak --x ${"cd ".repeat(2_000)}`;
+  it.each([
+    "--token \\\n  fixture-leak --x",
+    "--token abc\\\nfixture-leak --x",
+    "--token \\\r\n  fixture-leak --x",
+    "API_TOKEN=abc\\\nfixture-leak cmd",
+    "API_TOKEN=abc\\\r\nfixture-leak cmd",
+    "Authorization: Bearer \\\n  fixture-leak",
+    "x-api-key: \\\n  fixture-leak",
+  ])("is redacted on either side of a chunk's cut: %j", (command) => {
+    for (let offset = 0; offset < 48; offset += 1) {
+      const text = `${"ab ".repeat(11_000).slice(0, 32_768 - offset)} ${command} ${"cd ".repeat(2_000)}`;
       expect(redactLargeText(text), `offset ${offset}`).not.toContain("fixture-leak");
     }
   });
+
+  it("is redacted on either side of a cut inside one long string", () => {
+    for (let offset = 0; offset < 32; offset += 4) {
+      const command = `${"ab ".repeat(11_000).slice(0, 32_768 - offset)} --token \\\r\n  fixture-leak --x ${"cd ".repeat(100_000)}`;
+      expect(redactLargeText(JSON.stringify({ command })), `offset ${offset}`).not.toContain("fixture-leak");
+    }
+  });
+
+  it.each([
+    "mysql --password \\\n  --token fixture-leak",
+    "mysql --password\\\n  --token fixture-leak",
+    "mysql --password \\\n\t--token fixture-leak",
+    "cmd --password \\\n  -u root:fixture-leak",
+    "cmd --password \\\n  --api-key 'fixture-leak fixture-leak'",
+    "cmd --password \\\n  password: fixture-leak",
+    "cmd --password \\\n  API_TOKEN= fixture-leak",
+    "cmd --password \\\n  API_TOKEN='fixture-leak fixture-leak'",
+  ])("is not the name of the next credential, raw or in a JSON string: %j", (command) => {
+    expect(redactText(command)).not.toContain("fixture-leak");
+    expect(redactText(JSON.stringify({ command }))).not.toContain("fixture-leak");
+  });
+
+  it.each(["-fixture-leak", "ZmluLWxlYWs=", "fixture:leak"])("is hidden where it looks a little like a name: %s", (value) => {
+    expect(redactText(`cmd --token \\\n  ${value} --x`)).toBe("cmd --token \\\n  [REDACTED] --x");
+  });
+
+  it.each(["API_TOKEN=\\\n'fixture-leak fixture-leak' cmd", "API_TOKEN=\\\n\t'fixture-leak fixture-leak' cmd"])(
+    "is redacted whole where a string's own escape comes before its quote: %j",
+    (command) => {
+      expect(redactText(command)).not.toContain("fixture-leak");
+      expect(redactText(JSON.stringify({ command }))).not.toContain("fixture-leak");
+    },
+  );
 
   it("leaves the next line of a value that ends before it", () => {
     expect(redactText("cmd --token abc123 \\\n  --verbose")).toBe("cmd --token [REDACTED] \\\n  --verbose");

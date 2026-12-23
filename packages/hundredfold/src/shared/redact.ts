@@ -55,10 +55,17 @@ function redactSpans(text: string, spans: Span[]): string {
 const CONTINUATION = String.raw`(?:\\\r?\n|\\{3,}(?:r\\+)?n)`;
 /** The indent of a line, with tabs as a JSON string writes them. */
 const INDENT = String.raw`\s*(?:\\+t\s*)*`;
+/** A name with a value of its own: `password: x`, `"token": "x"`, `API_TOKEN= x`, `NAME='x'`. A lone `=` can end a base64 value. */
+const NAMES_VALUE = String.raw`(?:\\*["'])?[\w.-]+(?:\\*["'])?\s*(?::\s|=\s*\\*["'])|\w*(?:token|secret|pass|pwd|_key)\w*\s*=\s`;
+/**
+ * Where a value can start on a continued line: past its indent, and not at an option or a name with a value of its
+ * own. `mysql --password \` prompts for the password, and the line after it holds the next option.
+ */
+const VALUE_START = String.raw`(?!\s|\\+t|${CONTINUATION}|--[a-z]|-[a-z](?![\w-])|${NAMES_VALUE})`;
 /** Line continuations, each with the indent of its next line. What stands after them is still the value of what stands before. */
-const CONTINUATIONS = `(?:${CONTINUATION}${INDENT})*`;
+const CONTINUATIONS = `(?:(?:${CONTINUATION}${INDENT})+${VALUE_START})?`;
 /** The space after a name, before its value: it may open with a continuation glued to the name, then an indent. */
-const SPACE = String.raw`(?:\s+|${CONTINUATION}(?=\s|\\+t)${INDENT})${CONTINUATIONS}`;
+const SPACE = String.raw`(?:\s+${CONTINUATIONS}|${CONTINUATION}(?=\s|\\+t)${INDENT}${CONTINUATIONS}${VALUE_START})`;
 
 const SECRET_OPTION_NAME = "--(?:password|passwd|pwd|passphrase|token|secret|api-key|access-key|secret-key|secret-access-key)";
 /** What stands between an option and its value: `=` or space, which a continuation may come before or after. */
@@ -166,7 +173,9 @@ function isPrintedEscape(token: Quote, around: readonly string[]): boolean {
 function isLiteralQuote(text: string, token: Quote, around: readonly string[]): boolean {
   if (token.quote !== "'") return isPrintedEscape(token, around);
   if (token.backslashes > 0) return token.backslashes % 2 === 1 || escapesNext(token.backslashes, around);
-  return /[A-Za-z]/.test(text[token.end - 2] ?? "") && /[A-Za-z]/.test(text[token.end] ?? "");
+  if (!/[A-Za-z]/.test(text[token.end - 2] ?? "") || !/[A-Za-z]/.test(text[token.end] ?? "")) return false;
+  // The `n` of a line break as a string writes it is no letter of a word.
+  return !/\\[nrt]$/.test(text.slice(Math.max(0, token.end - 3), token.end - 1));
 }
 
 const QUOTE_OR_ESCAPE = /["'\\]/;
@@ -979,10 +988,21 @@ interface CutPoints {
   after: number;
 }
 
+/** A line continuation, as written or as a string writes it, with the tabs that a string writes after it. */
+const CONTINUATION_BEFORE = new RegExp(String.raw`${CONTINUATION}(?:\\+t)*$`);
+const INDENT_END = /[^ \t]|$/g;
+
+/** Where the indent of a continued line ends, when it starts at `i`, else `i`: a value of the line before can still follow it. */
+function pastContinuedIndent(text: string, i: number): number {
+  if ((text[i] !== " " && text[i] !== "\t") || !/[\nnt]/.test(text.charAt(i - 1))) return i;
+  return CONTINUATION_BEFORE.test(text.slice(Math.max(0, i - 32), i)) ? skipTo(text, i, INDENT_END) : i;
+}
+
 /** What kind of cut point `text[i]` is, or "" when it is none. */
 function cutKind(text: string, i: number): "nl" | "sp" | "dl" | "" {
   const c = text[i];
-  if (c === "\n") return "nl";
+  // A value can go on past a line break that a backslash escapes.
+  if (c === "\n") return /\\\r?$/.test(text.slice(Math.max(0, i - 2), i)) ? "" : "nl";
   if (c === " " || c === "\t") {
     // `name: value` and `NAME= value` keep their value with the name: a cut after the separator splits them.
     // Nor is one that a backslash escapes, which is in the value.
@@ -1038,7 +1058,7 @@ function opensCutRun(text: string, i: number): boolean {
 /** The cut points from `from`. A quoted run is jumped whole, so a point inside a quoted value is not one. */
 function cutPoints(text: string, from: number, limit: number, reach: number): CutPoints {
   const cuts: CutPoints = { newline: -1, space: -1, delimiter: -1, any: -1, after: -1 };
-  for (let i = from; i < reach; i += 1) {
+  for (let i = pastContinuedIndent(text, from); i < reach; i = pastContinuedIndent(text, i + 1)) {
     const c = text[i];
     if (opensCutRun(text, i)) {
       // Stop at the closing quote, or at the line break that ends an unclosed quote, which is a cut point of its own.
@@ -1073,11 +1093,12 @@ function startsWrittenBreak(text: string, i: number): boolean {
 function lastCutBefore(text: string, from: number, limit: number): number {
   const windowStart = Math.max(from, limit - REDACT_CUT_WINDOW);
   const found = { nl: -1, sp: -1, dl: -1 };
-  for (let i = windowStart; i < limit; i += 1) {
+  for (let i = pastContinuedIndent(text, windowStart); i < limit; i = pastContinuedIndent(text, i + 1)) {
     const kind = cutKind(text, i);
     if (kind) found[kind] = i + 1;
     // The cut goes before one that a string writes, so that the next chunk sees where its line starts.
-    else if (startsWrittenBreak(text, i)) found.nl = i;
+    // One written as `\\r\\n` is a single break: a cut in its middle would hide a continuation from the next chunk.
+    else if (startsWrittenBreak(text, i) && !/\\r$/.test(text.slice(Math.max(0, i - 2), i))) found.nl = i;
   }
   return [found.nl, found.sp, found.dl].find((p) => p >= 0) ?? limit;
 }
