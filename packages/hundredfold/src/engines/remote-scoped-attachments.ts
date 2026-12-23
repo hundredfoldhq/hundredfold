@@ -1,7 +1,7 @@
 import path from "node:path";
 import { logger } from "../shared/logger.js";
 import { attachmentDisplayName, readScopedAttachment, SCOPED_ATTACHMENTS_DIR, withRemoteAttachments } from "../shared/remote-attachments.js";
-import { shq, sshRun } from "./remote-stage.js";
+import { shq, SSH_CONNECTION_FAILED, sshRun } from "./remote-stage.js";
 
 /**
  * A remote turn's attachments, put where the remote session can open them.
@@ -72,7 +72,10 @@ export interface DeliveredAttachments<T> {
   notices: string[];
 }
 
-/** The copy ended without an exit code: its budget ran out, or ssh died. The next file would likely wait as long. */
+/**
+ * The copy ended without an exit code (its budget ran out, or ssh was killed) or with ssh's own for a connection that
+ * failed. The next file would likely wait as long.
+ */
 class CopyUnfinished extends Error {}
 
 async function sendAttachment(requested: string, target: AttachmentTarget): Promise<string> {
@@ -81,6 +84,7 @@ async function sendAttachment(requested: string, target: AttachmentTarget): Prom
   const command = ["sh", "-c", shq(SCOPED_ATTACHMENT_SCRIPT), "sh", ...args.map(shq)].join(" ");
   const res = await sshRun(target.destination, [command], { stdin: content, timeoutMs: DELIVERY_TIMEOUT_MS, signal: target.signal });
   if (res.code === null) throw new CopyUnfinished(res.stderr.trim() || "the copy to the host timed out");
+  if (res.code === SSH_CONNECTION_FAILED) throw new CopyUnfinished(res.stderr.trim() || "the connection to the host failed");
   if (res.code !== 0) throw new Error(res.stderr.trim() || `the copy to the host failed (exit ${res.code})`);
   return path.posix.join(target.sessionHome, SCOPED_ATTACHMENTS_DIR, name);
 }

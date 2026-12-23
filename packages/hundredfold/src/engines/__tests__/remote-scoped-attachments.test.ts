@@ -173,6 +173,17 @@ describe.skipIf(process.platform === "win32")("attachments for a department-scop
     expect(notices[0]).toContain('"a.txt" (the copy to the host timed out); "b.txt" (not sent: the copy before it did not finish); "c.txt" (not sent: the copy before it did not finish)');
   });
 
+  it("sends nothing more once the connection to the host fails, and reports every file it did not get", async () => {
+    const sent = hoisted.ssh.length;
+    // ssh's own exit status for a connection it could not make, or lost.
+    hoisted.rewrite = () => "cat >/dev/null; echo 'ssh: connect to host box port 22: No route to host' >&2; exit 255";
+    const { opts, notices } = await deliver([upload("s1", "a.txt"), upload("s1", "b.txt"), upload("s1", "c.txt")]);
+
+    expect(hoisted.ssh).toHaveLength(sent + 1);
+    expect(opts.attachments).toEqual([]);
+    expect(notices[0]).toContain('"a.txt" (ssh: connect to host box port 22: No route to host); "b.txt" (not sent: the copy before it did not finish); "c.txt" (not sent: the copy before it did not finish)');
+  });
+
   it("replaces a link planted under the partial file's name instead of writing through it", async () => {
     const elsewhere = path.join(tmp, "elsewhere.txt");
     fs.writeFileSync(elsewhere, "untouched");
