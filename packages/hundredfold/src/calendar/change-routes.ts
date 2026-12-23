@@ -51,12 +51,13 @@ function undo(r: CalendarRequest): void {
   if (!ownerFor(r, caller, change.owner)) return;
   const todoId = todoOfChange(change);
   if (todoId !== undefined && r.deps.refuseDetached(todoId)) return;
-  const item = undoChange(db, change, {
+  const { item, fills } = undoChange(db, change, {
     author: authorOf(caller, change.owner), actor: caller.actor, placing: { config: r.deps.getConfig(), now: Date.now() },
     schedule: (version) => scheduleWriteFor(db, r.deps.getConfig(), caller, version),
   });
-  // The undo says where work goes. Time it gives up, such as that of what stood in for a block put back, is not filled again.
-  r.deps.repair().settle(change.owner);
+  // An undo mostly says where work goes, and the time it gives up is not filled again.
+  if (fills) r.deps.repair().run(change.owner);
+  else r.deps.repair().settle(change.owner);
   if (item) r.deps.announce(item);
   json(r.res, { undone: true, id: change.id, entity: change.entity, entityId: change.entityId });
 }

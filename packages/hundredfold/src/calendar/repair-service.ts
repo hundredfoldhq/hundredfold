@@ -14,7 +14,7 @@ import { onCalendarChanges } from "./changes.js";
 import { causeOfEvent, causeOfSet } from "./hooks/actor.js";
 import type { OpenTime } from "./placer/place.js";
 import type { PlaceMode } from "./placer/types.js";
-import { lastRowBy, putPlanBack } from "./plan-back.js";
+import { endOfLogAt, putPlanBack } from "./plan-back.js";
 import type { CalendarConfigSource } from "./store.js";
 import { occurrenceOfTodo, SERIES_ACTOR, sweepOneSeries, sweepSeries } from "./series.js";
 import { CALENDAR_OF_TODO_SQL } from "./todo-schedule.js";
@@ -151,7 +151,7 @@ export class CalendarRepair {
         if (closedAt === undefined) return;
         const now = this.options.now?.() ?? Date.now();
         for (const owner of db.prepare(CLOSED_ON_SQL).pluck().all(event.workItemId, closedAt) as string[]) {
-          if (putPlanBack(db, owner, lastRowBy(db, owner, closedAt), now)) this.settle(owner);
+          if (putPlanBack(db, owner, endOfLogAt(db, owner, closedAt), now) === "back") this.settle(owner);
         }
       } catch (error) {
         logger.warn(`[calendar] could not put back the plan of ${event.workItemId}: ${message(error)}`);

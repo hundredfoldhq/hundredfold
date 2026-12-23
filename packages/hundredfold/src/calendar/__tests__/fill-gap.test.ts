@@ -20,6 +20,7 @@ afterAll(() => stopRuns(h));
 beforeEach(async () => {
   vi.setSystemTime(new Date(at(MONDAY, "08:00")));
   emptyCalendar(h.db);
+  h.db.exec("DELETE FROM calendar_external_events");
   clearPrivacy(h.db);
   emptyRuns(h);
   resetSettings();
@@ -178,6 +179,50 @@ describe("events, busy time and Todos", () => {
     await plan();
     await undo(h.db.prepare("SELECT id FROM calendar_changes WHERE entity_id = ?").pluck().get(id) as string);
     expect(await plan(...ids)).toEqual(AS_IT_WAS);
+  });
+
+  /** An event of Google's, which comes and goes with no row in the calendar's log. */
+  const google = (from: string, to: string) => {
+    h.db.prepare(`INSERT INTO calendar_external_events (owner, calendar_id, event_id, title, "start", "end", all_day, busy, organizer_self, attendee_count, editable, etag, updated)
+      VALUES ('@operator', 'cal', 'g1', 'Meeting', ?, ?, 0, 1, 0, 0, 0, '', '')`).run(at(MONDAY, from), at(MONDAY, to));
+    h.repair.run("@operator");
+    return () => {
+      h.db.prepare("DELETE FROM calendar_external_events WHERE event_id = 'g1'").run();
+      h.repair.run("@operator");
+    };
+  };
+  const changeTo = (id: string) => h.db.prepare("SELECT id FROM calendar_changes WHERE entity_id = ?").pluck().get(id) as string;
+
+  it("undone, gives back only what the calendar did about it, and not what it did about something else later", async () => {
+    const cancel = google("09:00", "10:50");
+    const work = await planned("Work", { estimateMin: 60 });
+    expect(await plan(work)).toEqual([["04 11:00-12:00"]]);
+    // In nothing's way, so the calendar has nothing to do about it.
+    const id = await event("15:00", "15:50");
+    await plan();
+    vi.setSystemTime(new Date(at(MONDAY, "08:10")));
+    cancel();
+    expect(await plan(work)).toEqual([["04 09:00-10:00"]]);
+    vi.setSystemTime(new Date(at(MONDAY, "08:20")));
+    await undo(changeTo(id));
+    expect(await plan(work)).toEqual([["04 09:00-10:00"]]);
+  });
+
+  it("undone once the plan has moved on, has its time filled as a deleted one has", async () => {
+    const cancel = google("09:00", "10:00");
+    await event("10:00", "10:50");
+    const work = await planned("Work", { estimateMin: 60 });
+    const next = await planned("Next", { estimateMin: 60 });
+    expect(await plan(work, next)).toEqual([["04 11:00-12:00"], ["04 12:00-13:00"]]);
+    // Pushes work on, and Google's going then brings some of it forward: the plan from before this change is no more.
+    const visit = await event("11:00", "11:50");
+    expect((await plan(work, next)).flat().sort()).toEqual(["04 12:00-13:00", "04 13:00-14:00"]);
+    vi.setSystemTime(new Date(at(MONDAY, "08:10")));
+    cancel();
+    expect((await plan(work, next)).flat()).toContain("04 09:00-10:00");
+    vi.setSystemTime(new Date(at(MONDAY, "08:20")));
+    await undo(changeTo(visit));
+    expect((await plan(work, next)).flat().sort()).toEqual(["04 09:00-10:00", "04 11:00-12:00"]);
   });
 
   it("fills the time of a Todo taken off the calendar, and of one that needs less", async () => {
