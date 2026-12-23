@@ -198,7 +198,7 @@ type OpenStrings = (at: number) => readonly string[];
 type NeverOpens = (text: string, at: number) => boolean;
 
 /** A `'` after a letter and before a space: a plural's apostrophe (`the users' keys`), or the end of `b'two words'`. */
-const WORD_ENDS_IN_QUOTE = /(?<=[a-z])'(?=\s|\\+[nrt])/i;
+const WORD_ENDS_IN_QUOTE = /'(?<=[a-z]')(?=\s|\\+[nrt])/i;
 const AT_WORD_END = new RegExp(WORD_ENDS_IN_QUOTE.source, "iy");
 
 /** The lenient reading of the quotes around a value: a `'` that ends a word opens no string. */
@@ -1028,10 +1028,17 @@ function outsidePairs(text: string, lines: Span[], pairs: Span[]): Span[] {
   });
 }
 
-const API_KEY_HEADER = new RegExp(String.raw`\b(x-api-key\s*:\s*${CONTINUATIONS})[^\s'"]+`, "gi");
+/**
+ * A line break inside a word, which the shell joins: after an odd number of backslashes, with the next line going on
+ * at once. Looked for between runs of the word's characters, so that a pattern repeats only once per line.
+ */
+const JOINED_BREAK = String.raw`(?<=(?<!\\)(?:\\\\)*\\)\r?\n`;
+/** A word of the characters that `kind` matches, over the lines that it is continued on. */
+const joinedWord = (kind: string): string => `${kind}+(?:${JOINED_BREAK}${kind}+)*`;
+const API_KEY_HEADER = new RegExp(String.raw`\b(x-api-key\s*:\s*${CONTINUATIONS})${joinedWord(String.raw`[^\s'"]`)}`, "gi");
 const PLAIN_OPTION_VALUE = new RegExp(String.raw`(${SECRET_OPTION_NAME}${OPTION_SEPARATOR})(?:"[^"]*(?<!\\)"|'[^']*'|[^\s"'\\]+)`, "gi");
-const USER_PASSWORD = new RegExp(String.raw`(\s(?:-u|--user)${SPACE})(?:"[^"]*:[^"]*"|'[^']*:[^']*'|[^\s"':]+:[^\s"']+)`, "g");
-const AUTHORIZATION_HEADER = new RegExp(String.raw`\b(Authorization\s*:\s*(?:Bearer|Basic)${SPACE})[^\s,;]+`, "gi");
+const USER_PASSWORD = new RegExp(String.raw`(\s(?:-u|--user)${SPACE})(?:"[^"]*:[^"]*"|'[^']*:[^']*'|${joinedWord(String.raw`[^\s"':]`)}:${joinedWord(String.raw`[^\s"']`)})`, "g");
+const AUTHORIZATION_HEADER = new RegExp(String.raw`\b(Authorization\s*:\s*(?:Bearer|Basic)${SPACE})${joinedWord(String.raw`[^\s,;]`)}`, "gi");
 
 export function redactText(input: string): string {
   return redactPart(String(input ?? ""), [], []);
@@ -1041,7 +1048,7 @@ export function redactText(input: string): string {
  * What a text holds where the lenient reading can find more than the strict one: a `'` after a letter that a
  * space or a letter follows, or a string's prefix before the quote of a value.
  */
-const LENIENT_MAY_FIND_MORE = /[a-z](?:'(?=\s|\\+[nrt])|\\*'[a-z])|[:,]\s*[brfu]{1,2}\\*["']/i;
+const LENIENT_MAY_FIND_MORE = /'(?:(?<=[a-z]')(?=\s|\\+[nrt])|(?<=[a-z]\\*')(?=[a-z]))|[:,]\s*[brfu]{1,2}\\*["']/i;
 
 /** What every rule that goes by the strings around a value finds, in one reading of them. */
 function readingSpans(text: string, reading: Reading): Span[] {
@@ -1127,22 +1134,33 @@ interface CutPoints {
   after: number;
 }
 
-const ENDS_IN_OPTION = new RegExp(`${SECRET_OPTION_NAME}$`, "i");
+/** A secret's option, or what else a secret follows after a space: `-u`, and a header's scheme. */
+const ENDS_IN_OPTION = new RegExp(String.raw`(?:${SECRET_OPTION_NAME}|\s(?:-u|--user)|Authorization\s*:\s*(?:Bearer|Basic))$`, "i");
 
 /** What may stand between a secret's option and a cut that would still part it from its value. A set: it is read at every space. */
 const AFTER_OPTION = new Set([" ", "\t", "\r", "\n", "\\", '"', "'", ","]);
 /** How far back through those an option is looked for, and how long its name can be. */
 const OPTION_GAP = 64;
-const OPTION_LENGTH = 24;
-/** The letters that a secret option's name can end in: most places are told apart by this one character. */
-const OPTION_END = new Set("denty" + "DENTY");
+const OPTION_LENGTH = 40;
+/** The letters that such a name can end in: most places are told apart by this one character. */
+const OPTION_END = new Set("cdenrtuy" + "CDENRTUY");
+
+/**
+ * Runs that fill the whole gap, and so name no option within it. Told apart in one go: walking such a run back at every
+ * character of it would add up.
+ */
+const FILLED_WITH_BREAKS = "\n".repeat(OPTION_GAP);
+const FILLED_WITH_SPACES = " ".repeat(OPTION_GAP);
+/** A gap shorter than this is walked back without looking for such a run first. */
+const SHORT_GAP = 8;
 
 /** Where what may stand between an option and `i` starts. */
 function optionGapStart(text: string, i: number): number {
-  // Looked for first in one go: in a long run of blank lines, the walk back would be made at every one.
-  if (!text.slice(Math.max(0, i - OPTION_GAP - OPTION_LENGTH), i).includes("--")) return i;
   const reach = Math.max(0, i - OPTION_GAP);
   let end = i;
+  while (end > reach && i - end < SHORT_GAP && AFTER_OPTION.has(text[end - 1])) end -= 1;
+  if (i - end < SHORT_GAP) return end;
+  if (text.startsWith(FILLED_WITH_BREAKS, reach) || text.startsWith(FILLED_WITH_SPACES, reach)) return reach;
   while (end > reach && AFTER_OPTION.has(text[end - 1])) end -= 1;
   return end;
 }
@@ -1169,6 +1187,19 @@ function pastContinuedIndent(text: string, i: number): number {
   return CONTINUATION_BEFORE.test(text.slice(Math.max(0, i - 32), i)) ? skipTo(text, i, INDENT_END) : i;
 }
 
+/** `-u`, which is told from a flag within a word by the space before it: a cut must leave it that space. */
+const AT_USER_OPTION = /(?:-u|--user)(?=\s|\\)/y;
+
+function precedesUserOption(text: string, i: number): boolean {
+  AT_USER_OPTION.lastIndex = i + 1;
+  return text[i + 1] === "-" && AT_USER_OPTION.test(text);
+}
+
+/** Whether a cut after `text[i]` would hide from the next chunk what a secret is told by. */
+function partsSecret(text: string, i: number): boolean {
+  return followsOption(text, i) || precedesUserOption(text, i);
+}
+
 type CutKind = "nl" | "sp" | "dl" | "";
 
 /** What kind of cut point `text[i]` is, or "" when it is none. */
@@ -1176,7 +1207,7 @@ function cutKind(text: string, i: number): CutKind {
   const kind = separatorKind(text, i);
   // Of the delimiters only a comma can stand between an option and its value.
   if (!kind || (kind === "dl" && text[i] !== ",")) return kind;
-  return followsOption(text, i) ? "" : kind;
+  return partsSecret(text, i) ? "" : kind;
 }
 
 /** The same by the character and what stands right before it. */
@@ -1192,8 +1223,12 @@ function separatorKind(text: string, i: number): CutKind {
   return CUT_DELIMITERS.has(c) ? "dl" : "";
 }
 
-/** A contraction's apostrophe, or that of a plural's possessive: `the users' keys`. */
-const APOSTROPHE = new RegExp(String.raw`${CONTRACTION}|s'(?=\s|\\+[nrt])`, "iy");
+/** A contraction's apostrophe, that of a plural's possessive (`the users' keys`), or of a name such as `O'Brien`. */
+const APOSTROPHE = new RegExp(String.raw`${CONTRACTION}|s'(?=\s|\\+[nrt])|(?<![a-z])[a-z]'(?=[a-z]{2})`, "iy");
+/** A contraction's alone, which is all that the first reading of a cut takes for one. */
+const CONTRACTION_APOSTROPHE = new RegExp(CONTRACTION, "iy");
+/** What a text holds where those two can differ. */
+const MORE_THAN_CONTRACTIONS = /'(?:(?<=s')(?=\s|\\+[nrt])|(?<=(?<![a-z])[a-z]')(?=[a-z]{2}))/i;
 /** The word before a quote, when it is only a word, and the one before that. A string writes a space as `\n` or `\t`. */
 const PROSE_WORDS = /(?:^|\s|\\[nrt])(?:([^\s]*?)(?:\s|\\+[nrt])+)?([^\s'"`:=\\]*[a-z])$/i;
 const STRING_PREFIX = new RegExp(`^${PREFIX}$`);
@@ -1207,9 +1242,8 @@ const PROSE_REACH = 200;
  * settle it, since a value can be glued to letters and start as a contraction ends (`--password Ab's words'`):
  * the word must also stand where no secret's value can.
  */
-function isApostrophe(text: string, i: number): boolean {
-  APOSTROPHE.lastIndex = i - 1;
-  if (i === 0 || !APOSTROPHE.test(text)) return false;
+function isApostrophe(text: string, i: number, apostrophe: RegExp = APOSTROPHE): boolean {
+  if (!standsAt(apostrophe, text, i)) return false;
   const start = Math.max(0, i - PROSE_REACH);
   const words = PROSE_WORDS.exec(text.slice(start, i));
   // Words cut short by the reach may be of an option.
@@ -1217,6 +1251,12 @@ function isApostrophe(text: string, i: number): boolean {
   const [, before = "", word] = words;
   if (STRING_PREFIX.test(word) || TAKES_VALUE.test(before)) return false;
   return !(/[-:=]/.test(before) && isSecretName(before));
+}
+
+/** Whether `apostrophe`, a sticky pattern that starts with the letter before its quote, matches the `'` at `i`. */
+function standsAt(apostrophe: RegExp, text: string, i: number): boolean {
+  apostrophe.lastIndex = i - 1;
+  return i > 0 && apostrophe.test(text);
 }
 
 /** Whether a word names a secret, as an option, an assignment or a key does. */
@@ -1228,11 +1268,17 @@ function isSecretName(word: string): boolean {
  * Whether the quote at `i` opens a quoted run that a cut must not fall in: any but a `'` that is escaped or is an
  * apostrophe.
  */
-function opensCutRun(text: string, i: number): boolean {
+function opensCutRun(text: string, i: number, apostrophe: RegExp): boolean {
   if (text[i] === '"') return true;
   let at = i;
   while (text[at - 1] === "\\") at -= 1;
-  return at < i ? !isLiteralQuote(text, readQuote(text, at), []) : !isApostrophe(text, i);
+  return at < i ? !isLiteralQuote(text, readQuote(text, at), []) : !isApostrophe(text, i, apostrophe);
+}
+
+/** Whether the quote at `at` stands where a value starts: after a `=`, or after an option and a space. */
+function opensAfterName(text: string, at: number): boolean {
+  const before = text[at - 1];
+  return before === "=" || (/\s/.test(before) && followsOption(text, at - 1));
 }
 
 /**
@@ -1243,26 +1289,46 @@ function cutRunEnd(text: string, i: number, reach: number): number {
   const quote = text[i];
   const escapes = quote === '"' || opensPrinted(text, i);
   let end = quotedRunEnd(text, i + 1, quote, reach, escapes);
-  if (text[end] !== quote || !/[\w$]/.test(text.charAt(end + 1)) || !(text[end - 1] === "=" || followsOption(text, end - 1))) return end;
+  if (text[end] !== quote || !/[\w$]/.test(text.charAt(end + 1)) || !opensAfterName(text, end)) return end;
   for (let rest = 0; rest < 2 && text[end] === quote; rest += 1) end = quotedRunEnd(text, end + 1, quote, reach, escapes);
   return end;
 }
 
 /** Where what starts at `i` and holds no cut point ends, the indent of a continued line or a quoted run, else `i`. */
-function pastUncut(text: string, i: number, reach: number): number {
+function pastUncut(text: string, i: number, reach: number, apostrophe: RegExp): number {
   const c = text[i];
   if (c === " " || c === "\t") return pastContinuedIndent(text, i);
-  if ((c !== '"' && c !== "'") || !opensCutRun(text, i)) return i;
+  if ((c !== '"' && c !== "'") || !opensCutRun(text, i, apostrophe)) return i;
   // Stop after the closing quote, or at the line break that ends an unclosed quote, which is a cut point of its own.
   const end = cutRunEnd(text, i, reach);
   return text[end] === c ? end + 1 : end;
 }
 
+/** The first position from `i` that may hold a cut point, `i` itself when it may. `i` only grows. */
+type Skip = (i: number) => number;
+
+/**
+ * Skips what holds no cut point in two readings of the quotes, from where each starts. The second takes more of them
+ * for apostrophes, and a point is one only outside the quoted runs of both: two quotes that either of them misreads
+ * can cancel out.
+ */
+function skipBoth(text: string, reach: number, from: number, secondFrom: number): Skip {
+  let end = from;
+  let secondEnd = secondFrom;
+  return (i) => {
+    if (i >= end) end = pastUncut(text, i, reach, CONTRACTION_APOSTROPHE);
+    if (i >= secondEnd) secondEnd = pastUncut(text, i, reach, APOSTROPHE);
+    const both = Math.min(end, secondEnd);
+    if (both > i) return both;
+    return Math.max(end, secondEnd) > i ? i + 1 : i;
+  };
+}
+
 /** The cut points from `from`. A quoted run is jumped whole, so a point inside a quoted value is not one. */
-function cutPoints(text: string, from: number, limit: number, reach: number): CutPoints {
+function cutPoints(text: string, from: number, limit: number, reach: number, skip?: Skip): CutPoints {
   const cuts: CutPoints = { newline: -1, space: -1, delimiter: -1, any: -1, after: -1 };
   for (let i = from; i < reach; i += 1) {
-    const past = pastUncut(text, i, reach);
+    const past = skip ? skip(i) : pastUncut(text, i, reach, APOSTROPHE);
     if (past > i) {
       i = past - 1;
       continue;
@@ -1322,11 +1388,14 @@ function outerStringEnd(text: string, from: number, open: readonly string[], lim
  * of a value it splits. Where there is no such point before the end, the first one after it is taken. Where
  * there is none at all, as in one long quoted string, the last one inside the quotes serves, so no word is split.
  */
-function cutAt(text: string, from: number, open: readonly string[]): number {
+function cutAt(text: string, from: number, open: readonly string[], secondOpen: readonly string[] | undefined): number {
   const limit = Math.min(from + REDACT_CHUNK, text.length);
   if (limit === text.length) return limit;
   const reach = Math.min(text.length, from + REDACT_CUT_REACH);
-  const cuts = cutPoints(text, open.length > 0 ? outerStringEnd(text, from, open, reach) : from, limit, reach);
+  const startOf = (strings: readonly string[]): number => (strings.length > 0 ? outerStringEnd(text, from, strings, reach) : from);
+  const cuts = secondOpen
+    ? cutPoints(text, from, limit, reach, skipBoth(text, reach, startOf(open), startOf(secondOpen)))
+    : cutPoints(text, startOf(open), limit, reach);
   const windowStart = limit - REDACT_CUT_WINDOW;
   // Compact JSON, minified output and base64 have neither a line break nor a space: a delimiter serves.
   for (const p of [cuts.newline, cuts.space, cuts.delimiter]) if (p >= windowStart) return p;
@@ -1355,12 +1424,13 @@ export function redactLargeText(input: string): string {
   const differs = WORD_ENDS_IN_QUOTE.test(withoutKeys);
   const lenientAt = differs ? openStrings(withoutKeys, [], endsWord) : openAt;
   const openForCutAt = differs ? openStrings(withoutKeys, [], isApostrophe) : openAt;
+  const twoCutReadings = MORE_THAN_CONTRACTIONS.test(withoutKeys);
   let carry = "";
   for (let from = 0; from < withoutKeys.length;) {
     const seam = Math.max(0, from - REDACT_SEAM);
     const aroundSeam = [...openAt(seam)];
     const lenientAroundSeam = [...lenientAt(seam)];
-    const to = cutAt(withoutKeys, from, openForCutAt(from));
+    const to = cutAt(withoutKeys, from, openAt(from), twoCutReadings ? openForCutAt(from) : undefined);
     const chunk = redactPart(withoutKeys.slice(from, to), openAt(from), lenientAt(from));
     const current = redactPart(carry + chunk.slice(0, REDACT_SEAM), aroundSeam, lenientAroundSeam) + chunk.slice(REDACT_SEAM);
     from = to;

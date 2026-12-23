@@ -1072,3 +1072,41 @@ describe("a value that opens with a quote after a letter, a plural's apostrophe 
     for (const input of atEveryCut(lead, rest)) expect(redactLargeText(input)).not.toContain("fixture-leak");
   });
 });
+
+describe("a value that a line break, a name's apostrophe or a header's scheme stands in", () => {
+  it.each([
+    ["-u", "curl -u bob:fixture\\\nfixture-leak x", "curl -u [REDACTED] x"],
+    ["-u before its colon", "curl -u bo\\\nb:fixture-leak x", "curl -u [REDACTED] x"],
+    ["--user with a CRLF", "curl --user bob:fixture\\\r\nfixture-leak x", "curl --user [REDACTED] x"],
+    ["Authorization", "Authorization: Bearer abc\\\nfixture-leak x", "Authorization: Bearer [REDACTED] x"],
+    ["x-api-key", `curl -H "x-api-key: abc\\\nfixture-leak" x`, `curl -H "x-api-key: [REDACTED]" x`],
+  ])("hides a continued value: %s", (_name, input, expected) => {
+    expect(redactText(input)).toBe(expected);
+    expect(redactLargeText(input)).toBe(expected);
+  });
+
+  it("keeps the next line after a backslash that escapes no break", () => {
+    expect(redactText("x-api-key: abc\\\\\nkeep")).toBe("x-api-key: [REDACTED]\nkeep");
+  });
+
+  /** A long text in which a chunk ends at each offset of `lead`, and inside what follows it. */
+  const atEveryCut = (lead: string, rest: string): string[] => {
+    const offsets = [...Array.from({ length: lead.length + 8 }, (_, i) => i), 100, 2_048, 3_000];
+    // Words before the lead: a quote is told an apostrophe by the words that stand before it.
+    return offsets.map((offset) => `${"w".repeat(32_761 - offset)} then ${lead}${rest} ${"q ".repeat(2_000)}`);
+  };
+  const long = "fixture-leak".repeat(300);
+  const words = "fixture-leak ".repeat(300);
+
+  it.each([
+    ["a header's scheme and its value", "Authorization: Bearer ", long],
+    ["-u and its value", "curl -u ", `bob:${long}`],
+    ["a name's apostrophe and a pair", "O'Brien said {password: '", `${words}'} y`],
+    ["a name's apostrophe and an assignment", "O'Brien then API_TOKEN='", `${words}' y`],
+    ["two unpaired apostrophes and an option", "my key's users' --password='", `${words}' y`],
+    // One of the two is read as a plural's: the other one must not shift the pairs of quotes onto the value.
+    ["a plural, such a contraction and a second option", "password's users' then secret-ish it's --password=$'", `${words}' y`],
+  ])("is not cut between %s", (_name, lead, rest) => {
+    for (const input of atEveryCut(lead, rest)) expect(redactLargeText(input)).not.toContain("fixture-leak");
+  });
+});
