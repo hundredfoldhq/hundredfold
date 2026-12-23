@@ -12,25 +12,38 @@ process.env.HUNDREDFOLD_HOME = tmp;
 const reg = await import("../registry.js");
 const { runTurn } = await import("../turn/runner.js");
 const { supersedeRunningTurn } = await import("../turn/superseded.js");
+const { lostConversationFailure } = await import("../../shared/process-start.js");
+const { nameRemoteAttachments, withNotices } = await import("../../shared/remote-attachments.js");
 
 const ENGINE = "claude";
 const THREAD = "engine-thread-1";
 /** The thread a fresh session's first turn mints on the engine. */
 const MINTED_THREAD = "engine-thread-minted";
 
+/** What the chat was told. */
+const notices: string[] = [];
 const silentSurface: TurnSurface = {
   started: async () => {},
   delta: () => {},
-  notice: async () => {},
+  notice: async (text) => { notices.push(text); },
   reply: async () => {},
   waiting: async () => {},
   settled: async () => {},
 };
 
+/** A file on disk under the test home, as an attachment or a connector download is. */
+function fileAt(...segments: string[]): string {
+  const file = path.join(tmp, ...segments);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, "contents");
+  return file;
+}
+
 /** What each engine invocation saw, and what it did before answering. */
 interface EngineCall {
   prompt: string;
   resumeSessionId?: string;
+  attachments?: string[];
 }
 
 type Behaviour = (opts: EngineRunOpts, call: number) => Promise<EngineResult>;
@@ -40,7 +53,7 @@ function recordingEngine(behaviour: Behaviour): { engine: Engine; calls: EngineC
   const engine: Engine = {
     name: ENGINE,
     async run(opts) {
-      calls.push({ prompt: opts.prompt, resumeSessionId: opts.resumeSessionId });
+      calls.push({ prompt: opts.prompt, resumeSessionId: opts.resumeSessionId, attachments: opts.attachments });
       return behaviour(opts, calls.length);
     },
   };
@@ -55,13 +68,13 @@ function config(): HundredfoldConfig {
   return { gateway: {}, engines: { default: ENGINE }, sessions: {} } as unknown as HundredfoldConfig;
 }
 
-async function runOne(engine: Engine, sessionId: string, prompt: string): Promise<void> {
+async function runOne(engine: Engine, sessionId: string, prompt: string, attachments: string[] = []): Promise<void> {
   const started = reg.beginSessionAttempt(sessionId)!;
   await runTurn({
     session: reg.getSession(sessionId)!,
     attemptToken: started.attemptToken!,
     prompt,
-    attachments: [],
+    attachments,
     config: config(),
     engines: new Map([[ENGINE, engine]]),
     gatewayBootId: "test-boot",
@@ -87,6 +100,7 @@ describe("a message interrupted before the engine read it still reaches the engi
   beforeEach(async () => {
     const db = (await import("../../shared/db.js")).initDb();
     db.exec("DELETE FROM messages; DELETE FROM queue_items; DELETE FROM sessions;");
+    notices.length = 0;
   });
 
   it("carries the interrupted prompt into the next turn, on the same engine thread", async () => {
@@ -111,6 +125,174 @@ describe("a message interrupted before the engine read it still reaches the engi
     expect(second.prompt.indexOf("Hey")).toBeLessThan(second.prompt.indexOf("Ho"));
     // The interrupt must not orphan the thread the conversation lives in.
     expect(second.resumeSessionId).toBe(THREAD);
+  });
+
+  it("carries the files of an interrupted message into the next turn's engine call", async () => {
+    const sessionId = establishedSession("web:interrupted-files");
+    const { engine, calls } = recordingEngine(async (_opts, call) => {
+      if (call === 1) {
+        supersedeRunningTurn(reg.getSession(sessionId)!);
+        return killed();
+      }
+      return answered("ok");
+    });
+
+    const log = fileAt("uploads", "first", "app.log");
+    const notes = fileAt("uploads", "second", "notes.md");
+    await runOne(engine, sessionId, "Here is the log", [log]);
+    await runOne(engine, sessionId, "Ho", [notes]);
+
+    // The engine never read the first message, so its file goes out with the second turn, ahead of the second's own.
+    expect(calls[1]!.prompt).toContain("Here is the log");
+    expect(calls[1]!.attachments).toEqual([log, notes]);
+    // An upload is not a temporary download: it stays.
+    expect(fs.existsSync(log)).toBe(true);
+  });
+
+  it("carries the files of a message sent with no text", async () => {
+    const sessionId = establishedSession("web:interrupted-files-only");
+    const { engine, calls } = recordingEngine(async (_opts, call) => {
+      if (call === 1) {
+        supersedeRunningTurn(reg.getSession(sessionId)!);
+        return killed();
+      }
+      return answered("ok");
+    });
+
+    const shot = fileAt("uploads", "only", "screenshot.png");
+    await runOne(engine, sessionId, "", [shot]);
+    await runOne(engine, sessionId, "Ho");
+
+    expect(calls[1]!.attachments).toEqual([shot]);
+  });
+
+  it("stops sending the files once a turn has put them in front of the engine", async () => {
+    const sessionId = establishedSession("web:carried-files-once");
+    const { engine, calls } = recordingEngine(async (_opts, call) => {
+      if (call === 1) {
+        supersedeRunningTurn(reg.getSession(sessionId)!);
+        return killed();
+      }
+      return answered("ok");
+    });
+
+    // A connector's download: the turn that carried it removes it, whichever transport runs that turn.
+    const download = fileAt("tmp", "a.txt");
+    await runOne(engine, sessionId, "Hey", [download]);
+    await runOne(engine, sessionId, "Ho");
+    await runOne(engine, sessionId, "And now something else");
+
+    expect(calls[1]!.attachments).toEqual([download]);
+    expect(calls[2]!.attachments ?? []).toEqual([]);
+    expect(fs.existsSync(download)).toBe(false);
+  });
+
+  it("leaves out a held file that is gone, and tells the engine", async () => {
+    const sessionId = establishedSession("web:carried-file-gone");
+    const { engine, calls } = recordingEngine(async (_opts, call) => {
+      if (call === 1) {
+        supersedeRunningTurn(reg.getSession(sessionId)!);
+        return killed();
+      }
+      return answered("ok");
+    });
+
+    const log = fileAt("uploads", "gone", "app.log");
+    await runOne(engine, sessionId, "Here is the log", [log]);
+    fs.rmSync(log);
+    await runOne(engine, sessionId, "Ho");
+    await runOne(engine, sessionId, "And now something else");
+
+    expect(calls[1]!.attachments).toBeUndefined();
+    expect(calls[1]!.prompt).toContain("Here is the log");
+    expect(calls[1]!.prompt).toContain("no longer available: app.log.");
+    expect(calls[2]!.prompt).not.toContain("no longer available");
+    expect(notices).toEqual(["Not sent to the agent: attached to an earlier message and no longer available: app.log. The agent was told."]);
+  });
+
+  it("keeps a held download until neither the chat nor a copy of it is owed the file", async () => {
+    const sessionId = establishedSession("web:held-then-duplicated");
+    const { engine, calls } = recordingEngine(async (_opts, call) => {
+      if (call === 1) {
+        supersedeRunningTurn(reg.getSession(sessionId)!);
+        return killed();
+      }
+      return answered("ok");
+    });
+
+    const download = fileAt("tmp", "report.pdf");
+    await runOne(engine, sessionId, "Here is the report", [download]);
+    const copy = reg.duplicateSession(sessionId).session.id;
+    await runOne(engine, copy, "Ho from the copy");
+    expect(fs.existsSync(download)).toBe(true);
+    await runOne(engine, sessionId, "Ho");
+
+    expect(calls.slice(1).map((call) => call.attachments)).toEqual([[download], [download]]);
+    expect(notices).toEqual([]);
+    expect(fs.existsSync(download)).toBe(false);
+  });
+
+  it("does not fail a turn over a held file the remote host cannot be given", async () => {
+    const sessionId = establishedSession("web:carried-file-refused");
+    const received: string[] = [];
+    // As a remote engine does: the files are renamed for the host, which throws for one it cannot be given.
+    const { engine, calls } = recordingEngine(async (opts, call) => {
+      if (call === 1) {
+        supersedeRunningTurn(reg.getSession(sessionId)!);
+        return killed();
+      }
+      const named = nameRemoteAttachments(opts, "/remote/home", sessionId);
+      received.push(named.opts.prompt);
+      return withNotices(answered("ok"), named.notices);
+    });
+
+    // It exists, so it is sent; the read policy refuses to copy a file of this name.
+    await runOne(engine, sessionId, "Here is the token", [fileAt("tmp", "token.txt")]);
+    await runOne(engine, sessionId, "Ho");
+    expect(reg.getSession(sessionId)).toMatchObject({ status: "idle", lastError: null });
+    await runOne(engine, sessionId, "And now something else");
+
+    expect(calls).toHaveLength(3);
+    expect(received[0]).toContain("Here is the token");
+    expect(received[0]).toContain('Not readable here: "token.txt"');
+    expect(received[1]).toBe("And now something else");
+    expect(notices).toEqual([expect.stringContaining('Could not deliver to the remote host: "token.txt"')]);
+  });
+
+  it("still fails a turn over a file of its own the remote host cannot be given", async () => {
+    const sessionId = establishedSession("web:own-file-refused");
+    const { engine } = recordingEngine(async (opts) => {
+      nameRemoteAttachments(opts, "/remote/home", sessionId);
+      return answered("ok");
+    });
+
+    await runOne(engine, sessionId, "Here is the token", [fileAt("tmp", "token.txt")]);
+
+    expect(reg.getSession(sessionId)).toMatchObject({ status: "error", lastError: expect.stringContaining('cannot give "token.txt"') });
+  });
+
+  it("keeps the files, and the note on one that is gone, when the conversation has to start afresh", async () => {
+    const sessionId = establishedSession("web:carried-files-afresh");
+    const { engine, calls } = recordingEngine(async (_opts, call) => {
+      if (call === 1) {
+        supersedeRunningTurn(reg.getSession(sessionId)!);
+        return killed();
+      }
+      if (call === 2) return { sessionId: "", result: "", error: lostConversationFailure(ENGINE, THREAD) };
+      return answered("ok");
+    });
+
+    const gone = fileAt("uploads", "afresh", "app.log");
+    const kept = fileAt("uploads", "afresh", "notes.md");
+    await runOne(engine, sessionId, "Here are the files", [gone, kept]);
+    fs.rmSync(gone);
+    await runOne(engine, sessionId, "Ho");
+
+    expect(calls).toHaveLength(3);
+    expect(calls[2]!.resumeSessionId).toBeUndefined();
+    expect(calls[2]!.attachments).toEqual([kept]);
+    expect(calls[2]!.prompt).toContain("no longer available: app.log.");
+    expect(notices.filter((text) => text.includes("app.log"))).toHaveLength(1);
   });
 
   it("stops carrying it once a turn has put it in front of the engine", async () => {

@@ -228,7 +228,7 @@ function answeredMessageMeta(run: TurnRun, attempt: EngineAttempt) {
  */
 function holdPromptTheEngineNeverRead(run: TurnRun, verdict: TurnVerdict): void {
   if (!verdict.superseded || verdict.enginePromptRead) return;
-  retainUnseenInterruptedPrompt(run.input.session.id, run.input.prompt);
+  retainUnseenInterruptedPrompt(run.input.session.id, run.input.prompt, run.input.attachments);
 }
 
 /** The engine's own account of an interruption, for the session's last error.

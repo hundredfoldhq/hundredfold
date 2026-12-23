@@ -473,7 +473,7 @@ export async function settlePreemptedBeforeEngine(run: TurnRun): Promise<void> {
     notifyParent: false,
     surface: run.surface,
   });
-  if (superseded) retainUnseenInterruptedPrompt(sessionId, run.input.prompt);
+  if (superseded) retainUnseenInterruptedPrompt(sessionId, run.input.prompt, run.input.attachments);
   clearSupersededTurnMeta(sessionId);
   logger.info(`Session ${sessionId} interrupted before its engine run`);
 }

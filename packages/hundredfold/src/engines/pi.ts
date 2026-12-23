@@ -1,4 +1,4 @@
-import { withRemoteAttachments } from "../shared/remote-attachments.js";
+import { nameRemoteAttachments, withNotices } from "../shared/remote-attachments.js";
 import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -340,13 +340,15 @@ export class PiEngine implements InterruptibleEngine {
       pidFile: agent.pidFile,
     });
 
+    // Attachments named as the remote session's staged home sees them.
+    const turn = nameRemoteAttachments(opts, staging.sessionHome, trackingId);
     logger.info(
       `Pi engine starting REMOTE on ${staging.destination}:${opts.remoteCwd} — ${describePiLaunch(opts)} `
       + `(resume: ${opts.resumeSessionId || "none"}, tunnel: ${staging.tunnelPort}→${this.readGatewayPort()}, `
       + `hundredfold tools: ${staging.piExtensionPath ? "on" : "off"})`,
     );
 
-    return await this.launch({
+    const result = await this.launch({
       trackingId,
       sessionIdOut: piSessionId,
       bin: resolveBin("ssh"),
@@ -358,11 +360,11 @@ export class PiEngine implements InterruptibleEngine {
       // The ssh client's own cwd, irrelevant to the session: the remote command
       // opens with a `cd` into remoteCwd.
       cwd: HUNDREDFOLD_HOME,
-      // Attachments named as the remote session's staged home sees them.
-      prompt: buildPiPrompt(withRemoteAttachments(opts, staging.sessionHome, trackingId)),
+      prompt: buildPiPrompt(turn.opts),
       onStream: opts.onStream || null,
       remote: agent,
     });
+    return withNotices(result, turn.notices);
   }
 
   /** Spawn one pi run — local or over ssh — and resolve when it settles.
