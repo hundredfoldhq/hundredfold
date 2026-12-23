@@ -177,7 +177,7 @@ describe.skipIf(process.platform === "win32")("attachments for a department-scop
   it("a cut-short copy ending during a second copy of the same file leaves that one alone", async () => {
     const dir = path.join(sessionHome, "chat-attachments");
     const start = () => {
-      const child = spawn("sh", ["-c", SCOPED_ATTACHMENT_SCRIPT, "sh", sessionHome, "chat-attachments", "same.txt", "8"], { stdio: ["pipe", "ignore", "ignore"] });
+      const child = spawn("sh", ["-c", SCOPED_ATTACHMENT_SCRIPT, "sh", sessionHome, "chat-attachments", "same.txt", "8"], { stdio: ["pipe", "ignore", "pipe"] });
       child.stdin!.write("half");
       return { child, exit: new Promise<number | null>((resolve) => child.on("close", resolve)) };
     };
@@ -190,6 +190,8 @@ describe.skipIf(process.platform === "win32")("attachments for a department-scop
     const second = start();
     await arrived(2);
 
+    // The client is gone, so saying what went wrong breaks a pipe; the partial file goes all the same.
+    first.child.stderr!.destroy();
     first.child.stdin!.end();
     expect(await first.exit).toBe(1);
     second.child.stdin!.end("full");

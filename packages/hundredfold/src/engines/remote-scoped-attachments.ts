@@ -41,7 +41,8 @@ if [ -L "$dest" ]; then rm -f "$dest"; fi
 # Named for this run: a stopped copy can still be draining here when the same file is sent again.
 part="$dest.$$.part"
 trap 'rm -f "$part"' EXIT
-trap 'exit 1' HUP INT TERM
+# PIPE too: with the client gone, reporting a failure would otherwise end the shell before that cleanup.
+trap 'exit 1' HUP INT PIPE TERM
 (umask 077; cat > "$part")
 [ "$(wc -c < "$part")" -eq "$size" ] || fail "the file arrived incomplete"
 mv -f "$part" "$dest"
