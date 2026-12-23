@@ -106,6 +106,7 @@ function placerTodo(row: TodoRow, owner: string, schedules: ReadonlySet<string>,
     id: row.id,
     // A Todo that moved to another calendar gives up its future blocks here, as a closed one does: it is planned there.
     closed: isClosed(row.status) || row.calendar !== owner,
+    ...(isClosed(row.status) ? { finished: true as const } : {}),
     // The operator's own account hands its Todos to `@operator`, but what a person placed by hand stays where it is.
     ...handsOver(row, ownName),
     autoSchedule: row.autoSchedule === 1,

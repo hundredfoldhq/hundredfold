@@ -10,6 +10,10 @@ const parsed = (row: unknown): CalendarChange | undefined => (row === undefined 
 export const readChange = (db: DatabaseType, id: string): CalendarChange | undefined =>
   parsed(db.prepare(`${CHANGE_SELECT} WHERE id = ?`).get(id));
 
+/** The latest change to a block, which taking back undoes. */
+export const lastChangeOf = (db: DatabaseType, blockId: string): string =>
+  db.prepare("SELECT id FROM calendar_changes WHERE entity = 'block' AND entity_id = ? ORDER BY rowid DESC LIMIT 1").pluck().get(blockId) as string;
+
 const ROW_OF = "(SELECT rowid FROM calendar_changes WHERE id = ?)";
 
 export const changeBefore = (db: DatabaseType, change: CalendarChange): CalendarChange | undefined =>
@@ -17,6 +21,10 @@ export const changeBefore = (db: DatabaseType, change: CalendarChange): Calendar
 
 export const changeAfter = (db: DatabaseType, change: CalendarChange): CalendarChange | undefined =>
   parsed(db.prepare(`${CHANGE_SELECT} WHERE rowid > ${ROW_OF} ORDER BY rowid LIMIT 1`).get(change.id));
+
+/** Whether two changes were written together, as one change set. */
+export const ofOneSet = (one: CalendarChange, other: CalendarChange): boolean =>
+  one.owner === other.owner && one.at === other.at && one.actor === other.actor && one.source === other.source;
 
 /** What was changed on the same thing since, for one reason. */
 export const laterFor = (db: DatabaseType, { id, entity, entityId }: CalendarChange, reason: string): CalendarChange[] =>

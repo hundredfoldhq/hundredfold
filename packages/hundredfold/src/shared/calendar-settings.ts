@@ -32,7 +32,7 @@ export const FILE_SETTINGS: readonly CalendarSetting[] = [
   { key: "bufferBetweenBlocksMin", where: "file", label: "Buffer between blocks", meaning: `Time kept free between two blocks of work (${MIN})`, values: "a whole number from 0 to 240" },
   { key: "breakAfterMin", where: "file", label: "Break after", meaning: `A break is planned after this long without one (${MIN}); null is no breaks`, values: "a whole number from 15 to 1440, or null" },
   { key: "breakMin", where: "file", label: "Break length", meaning: `How long a planned break is (${MIN}); null is none`, values: "a whole number from 5 to 240, or null" },
-  { key: "freezeWindowMin", where: "file", label: "Freeze window", meaning: `A block that starts within this long is never moved (${MIN})`, values: "a whole number from 0 to 1440" },
+  { key: "freezeWindowMin", where: "file", label: "Freeze window", meaning: `A scheduler run does not move a block that starts within this long (${MIN})`, values: "a whole number from 0 to 1440" },
   { key: "horizonDays", where: "file", label: "Plan ahead", meaning: "How far ahead work is planned, in days", values: "a whole number from 1 to 60" },
   { key: "warnMarginDays.soft", where: "file", label: "Warn on soft deadlines", meaning: "Working days before a soft deadline at which it is warned of", values: "a whole number from 0 to 30" },
   { key: "warnMarginDays.hard", where: "file", label: "Warn on hard deadlines", meaning: "Working days before a hard deadline at which it is warned of", values: "a whole number from 0 to 30" },

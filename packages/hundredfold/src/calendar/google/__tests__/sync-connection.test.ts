@@ -85,14 +85,15 @@ describe("settings", () => {
 });
 
 describe("when Google fails", () => {
-  it("says why, backs off, tells the owner once after three in a row, and recovers", async () => {
+  it("says why, backs off, tells the owner once after five in a row, and recovers", async () => {
     const usual = h.fake.handler;
     h.fake.handler = (sent) => (sent.url.hostname === "www.googleapis.com" ? { status: 500 } : usual(sent));
     await h.sync();
     expect(await status()).toMatchObject({ status: "error", lastError: "Google is unavailable" });
     expect((await readCalendar()).sync).toMatchObject({ connected: true, status: "error" });
+    for (let again = 2; again <= 4; again++) await h.sync();
+    await settle();
     expect(h.told).toEqual([]);
-    await h.sync();
     await h.sync();
     await h.sync();
     await settle();

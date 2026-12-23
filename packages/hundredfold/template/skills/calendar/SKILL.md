@@ -147,7 +147,7 @@ words, which you do not write.
 | `bufferBetweenBlocksMin` | Time kept free between two blocks of work (minutes). | a whole number from 0 to 240 |
 | `breakAfterMin` | A break is planned after this long without one (minutes); null is no breaks. | a whole number from 15 to 1440, or null |
 | `breakMin` | How long a planned break is (minutes); null is none. | a whole number from 5 to 240, or null |
-| `freezeWindowMin` | A block that starts within this long is never moved (minutes). | a whole number from 0 to 1440 |
+| `freezeWindowMin` | A scheduler run does not move a block that starts within this long (minutes). | a whole number from 0 to 1440 |
 | `horizonDays` | How far ahead work is planned, in days. | a whole number from 1 to 60 |
 | `warnMarginDays.soft` | Working days before a soft deadline at which it is warned of. | a whole number from 0 to 30 |
 | `warnMarginDays.hard` | Working days before a hard deadline at which it is warned of. | a whole number from 0 to 30 |

@@ -55,6 +55,8 @@ function undo(r: CalendarRequest): void {
     author: authorOf(caller, change.owner), actor: caller.actor, placing: { config: r.deps.getConfig(), now: Date.now() },
     schedule: (version) => scheduleWriteFor(db, r.deps.getConfig(), caller, version),
   });
+  // The undo says where work goes. Time it gives up, such as that of what stood in for a block put back, is not filled again.
+  r.deps.repair().settle(change.owner);
   if (item) r.deps.announce(item);
   json(r.res, { undone: true, id: change.id, entity: change.entity, entityId: change.entityId });
 }

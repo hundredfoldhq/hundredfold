@@ -12,7 +12,9 @@ import { readZoneConfig } from "./start-instant.js";
 import { CauseLedger } from "./causes.js";
 import { onCalendarChanges } from "./changes.js";
 import { causeOfEvent, causeOfSet } from "./hooks/actor.js";
+import type { OpenTime } from "./placer/place.js";
 import type { PlaceMode } from "./placer/types.js";
+import { lastRowBy, putPlanBack } from "./plan-back.js";
 import type { CalendarConfigSource } from "./store.js";
 import { occurrenceOfTodo, SERIES_ACTOR, sweepOneSeries, sweepSeries } from "./series.js";
 import { CALENDAR_OF_TODO_SQL } from "./todo-schedule.js";
@@ -23,9 +25,9 @@ import { sendDeadlineWarnings, type Notify } from "./warnings.js";
  * and on a sweep for what only time changes (a block starting, a deadline passing).
  */
 
-export const REPAIR_DEBOUNCE_MS = 2_000;
-/** The longest a steady run of changes may put a repair off (SC-002 allows a minute). */
-export const REPAIR_MAX_WAIT_MS = 20_000;
+export const REPAIR_DEBOUNCE_MS = 300;
+/** The longest a steady run of changes may put a repair off: the plan answers any change within about two seconds. */
+export const REPAIR_MAX_WAIT_MS = 1_500;
 export const REPAIR_SWEEP_MS = 5 * 60_000;
 
 export interface CalendarRepairOptions {
@@ -56,6 +58,16 @@ const SPRINT_OWNERS_SQL = `
    WHERE work_items.root_id IN (SELECT work_item_id FROM work_item_sprints WHERE sprint_id IN (SELECT value FROM json_each(?)))
      AND work_items.status NOT IN ('done', 'cancelled')`;
 
+/** When a Todo was closed, for the event that opened it again. */
+const CLOSED_AT_SQL = `
+  SELECT created_at FROM work_item_events WHERE work_item_id = ? AND kind = 'status_change' AND to_status IN ('done', 'cancelled')
+     AND rowid < (SELECT rowid FROM work_item_events WHERE id = ?) ORDER BY rowid DESC LIMIT 1`;
+
+/** The calendars a Todo's blocks were let go or cut on when it was closed. */
+const CLOSED_ON_SQL = `
+  SELECT DISTINCT owner FROM calendar_changes
+   WHERE entity = 'block' AND source = 'placer' AND json_extract(before, '$.todoId') = ? AND at >= ?`;
+
 const message = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 export class CalendarRepair {
@@ -67,6 +79,11 @@ export class CalendarRepair {
   private readonly unsubscribe: Array<() => void>;
   private sweeping: NodeJS.Timeout | undefined;
   private readonly causes = new CauseLedger("repair");
+  /**
+   * What each calendar had open once it was last placed, which tells the next repair what has opened since. Kept in memory: after a
+   * restart the first sweep takes it down afresh, and time that opened while the gateway was down stays open until a re-plan.
+   */
+  private readonly open = new Map<string, OpenTime>();
 
   constructor(private readonly options: CalendarRepairOptions) {
     readAttentionSwitch(() => this.enabled());
@@ -93,6 +110,7 @@ export class CalendarRepair {
   private todoChanged(event: WorkItemEvent): void {
     if (event.kind === "comment_added" || !this.enabled()) return;
     this.occurrenceChanged(event);
+    this.reopened(event);
     const db = initDb();
     // Sub-Todos follow their root's sprint, and may be on other calendars.
     const tree = event.kind === "sprint_changed" ? (db.prepare(TREE_OWNERS_SQL).pluck().all(event.workItemId) as string[]) : [];
@@ -117,6 +135,26 @@ export class CalendarRepair {
         if (occurrence) sweepOneSeries({ db, config: this.options.config(), now: this.options.now?.() ?? Date.now() }, occurrence.seriesId);
       } catch (error) {
         logger.warn(`[calendar] could not update the repeating Todo of ${event.workItemId}: ${message(error)}`);
+      }
+    }).unref?.();
+  }
+
+  /** A Todo opened again soon after it was closed: what the calendar moved into its time goes back, as an undo puts it. */
+  private reopened(event: WorkItemEvent): void {
+    const closed = (status: string | null) => status === "done" || status === "cancelled";
+    if (event.kind !== "status_change" || !closed(event.fromStatus) || closed(event.toStatus)) return;
+    // After the status write that raised this has committed.
+    setImmediate(() => {
+      try {
+        const db = initDb();
+        const closedAt = db.prepare(CLOSED_AT_SQL).pluck().get(event.workItemId, event.id) as string | undefined;
+        if (closedAt === undefined) return;
+        const now = this.options.now?.() ?? Date.now();
+        for (const owner of db.prepare(CLOSED_ON_SQL).pluck().all(event.workItemId, closedAt) as string[]) {
+          if (putPlanBack(db, owner, lastRowBy(db, owner, closedAt), now)) this.settle(owner);
+        }
+      } catch (error) {
+        logger.warn(`[calendar] could not put back the plan of ${event.workItemId}: ${message(error)}`);
       }
     }).unref?.();
   }
@@ -153,19 +191,33 @@ export class CalendarRepair {
     }
   }
 
-  /** Repair (or plan again) now, then warn of the deadlines that came out at risk. */
+  /**
+   * Repair now, and leave the time that has opened open: for a change that chose where work goes, such as a scheduler run, a
+   * lightened day or an undo. Sliding work into the time it left would be undoing it.
+   */
+  settle(owner: string): Applied | undefined {
+    this.open.delete(owner);
+    return this.run(owner);
+  }
+
+  /** Repair (or plan again) now, filling the time that has opened, then warn of the deadlines that came out at risk. */
   run(owner: string, mode: PlaceMode = "repair"): Applied | undefined {
     this.cancel(owner);
     const db = initDb();
     const config = this.options.config();
     const now = this.options.now?.() ?? Date.now();
-    const applied = repairCalendar(db, owner, { config, now, mode, causes: this.causes.held(owner) });
+    const applied = repairCalendar(db, owner, { config, now, mode, causes: this.causes.held(owner), openBefore: this.open.get(owner) });
     // Only now: a repair that fails is tried again for the same people.
     this.causes.clear(owner);
-    if (applied) this.warnSoon(owner);
+    if (applied) {
+      this.open.set(owner, applied.open);
+      this.warnSoon(owner);
+      return applied;
+    }
+    this.open.delete(owner);
     // A calendar turned off raises no attention.
-    else db.prepare("DELETE FROM calendar_deadline_states WHERE owner = ?").run(owner);
-    return applied;
+    db.prepare("DELETE FROM calendar_deadline_states WHERE owner = ?").run(owner);
+    return undefined;
   }
 
   /** Warnings place many copies of the calendar to find fixes, so whoever asked for the repair is answered first. */
