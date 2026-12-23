@@ -5,7 +5,7 @@ import { boardParts, settingsTab } from "./pages.mjs";
 
 // Hero · Advanced: quick actions on a Todo (spec 019-quick-actions).
 // Screens: qa-menu (concept A, the flyout), qa-inline (concept B), qa-runner (concept C), qa-unavailable,
-// qa-confirm, qa-sent, qa-result, qa-failed, qa-settings, qa-edit, qa-project, m-qa-sheet, m-qa-confirm, m-qa-result, m-qa-edit.
+// qa-confirm, qa-sent, qa-result, qa-failed, qa-settings, qa-edit, qa-project, qa-agent, qa-where, m-qa-sheet, m-qa-confirm, m-qa-result, m-qa-edit.
 // Sample data only: the kit's departments, people and Todo ids, plus invented actions and a placeholder repository.
 
 // ---------------------------------------------------------------- sample data
@@ -16,6 +16,10 @@ const ACTIONS = [
   { id: "where", icon: "comment", name: "Where does this stand?", when: "Any status", needs: "", to: "The Todo's agent", asks: false },
   { id: "plan", icon: "listChecks", name: "Write a plan first", when: "To do", needs: "", to: "The Todo's agent", asks: false },
 ];
+// The project's own action and the agent's own, for the Todos that have them (PLT-228 is in Integrations, held by Kavya).
+const SYNC = { id: "sync", icon: "refresh", name: "Re-run the carrier sync", when: "In review, Done", needs: "", to: "The Todo's agent", asks: true };
+const EXPLAIN = { id: "explain", icon: "notes", name: "Explain the change", when: "In review, Done", needs: "a pull request", to: "The Todo's agent", asks: false };
+const RELEASE = { id: "release", icon: "listChecks", name: "Draft the release note", when: "Done", needs: "", to: "The Todo's agent", asks: true };
 const by = id => ACTIONS.find(a => a.id === id);
 const MERGE_PROMPT = "Merge the pull request for this Todo, then watch the build on the main branch until it passes. If a check is failing or there are conflicts, stop and tell me. Do not fix them first.";
 const REPLY = "Merged #412 into main. The main build passed in 6 minutes. Nothing else was deployed.";
@@ -50,6 +54,13 @@ ${moves.map(([s, l]) => item(`Move to ${l}`, { icon: k.glyph(s, 16) })).join("")
 const quickRow = (ic, open) => item("Quick actions", { icon: ic("quick", 16), cls: open ? "is-open" : "", trail: ic("chevron", 14), attrs: `aria-haspopup="menu" aria-expanded="${open}"` });
 const actionItem = (ic, a, { sub = "", off = false, cls = "" } = {}) => item(a.asks && !off ? `${a.name}…` : a.name, { icon: ic(a.icon, 16), sub, off, cls });
 
+const EDIT = "Edit quick actions";
+const place = t => `<p class="h-qa-lbl">${esc(t)}</p>`;
+// Everything PLT-228 offers, by place: its project, its department, its agent.
+const placed = ic => `${place("Integrations")}${actionItem(ic, SYNC, { sub: "To Kavya" })}${sep}
+${place("Platform")}${actionItem(ic, by("merge-pr"), { sub: `To Kavya · ${PR}`, cls: "is-hot" })}${actionItem(ic, by("deploy-staging"), { sub: "To Tomas" })}${actionItem(ic, by("where"), { sub: "To Kavya" })}${sep}
+${place("Kavya")}${actionItem(ic, EXPLAIN, { sub: "To Kavya" })}`;
+
 // ---------------------------------------------------------------- the board behind
 const tile = id => new RegExp(`<article class="h-card([^"]*)" aria-label="${id} [^"]*">([\\s\\S]*?)</article>`);
 function board(ctx, { target = "", chip = null, after = "", body2 } = {}) {
@@ -71,10 +82,8 @@ const PT = { x: 800, y: 318 };
 function flyout(ctx, { left, top }) {
   const { ic } = helpers(ctx);
   return menu("Quick actions for PLT-228", `left:${left}px;top:${top}px;width:296px`, `
-${actionItem(ic, by("merge-pr"), { sub: `To Kavya · ${PR}`, cls: "is-hot" })}
-${actionItem(ic, by("deploy-staging"), { sub: "To Tomas" })}
-${actionItem(ic, by("where"), { sub: "To Kavya" })}
-${sep}${item("Edit Platform's quick actions", { icon: ic("settings", 16) })}`);
+${placed(ic)}
+${sep}${item(EDIT, { icon: ic("settings", 16) })}`);
 }
 export function qaMenuScreen(ctx) {
   const { ic } = helpers(ctx);
@@ -86,7 +95,7 @@ export function qaMenuScreen(ctx) {
 export function qaInlineScreen(ctx) {
   const { ic } = helpers(ctx);
   const root = menu("PLT-228 actions", `left:${PT.x}px;top:${PT.y - 60}px;width:272px`, `<p class="h-qa-lbl">PLT-228</p>
-${actionItem(ic, by("merge-pr"), { sub: `To Kavya · ${PR}`, cls: "is-hot" })}${actionItem(ic, by("deploy-staging"), { sub: "To Tomas" })}
+${actionItem(ic, SYNC, { sub: "To Kavya" })}${actionItem(ic, by("merge-pr"), { sub: `To Kavya · ${PR}`, cls: "is-hot" })}
 ${item("More quick actions", { icon: ic("quick", 16), trail: ic("chevron", 14), attrs: 'aria-haspopup="menu"' })}${sep}${cardMenuRest(ctx, { id: "PLT-228", status: "in_review" })}`);
   return board(ctx, { target: "PLT-228", after: root });
 }
@@ -97,7 +106,7 @@ export function qaRunnerScreen(ctx) {
   const row = (a, { on = false, sub }) => `<li><button class="h-qa-run__i ${on ? "is-on" : ""}" role="option" aria-selected="${on}" type="button">${ic(a.icon, 16)}<span class="h-qa-item__b"><span class="h-qa-item__t">${esc(a.name)}</span><span class="h-qa-item__s">${esc(sub)}</span></span></button></li>`;
   const dlg = `<div class="modal__backdrop modal__backdrop--opaque h-qa-back"><div class="h-qa-run" role="dialog" aria-modal="true" aria-label="Quick actions for PLT-228">
 <header class="h-qa-run__q">${k.search("Find a quick action", { label: "Find a quick action" })}<span class="h-id">PLT-228</span></header>
-<div class="h-qa-run__b"><ul class="h-qa-run__l" role="listbox" aria-label="Quick actions">${row(by("merge-pr"), { on: true, sub: "To Kavya" })}${row(by("deploy-staging"), { sub: "To Tomas" })}${row(by("where"), { sub: "To Kavya" })}</ul>
+<div class="h-qa-run__b"><ul class="h-qa-run__l" role="listbox" aria-label="Quick actions">${row(SYNC, { sub: "Integrations · to Kavya" })}${row(by("merge-pr"), { on: true, sub: "Platform · to Kavya" })}${row(by("deploy-staging"), { sub: "Platform · to Tomas" })}${row(by("where"), { sub: "Platform · to Kavya" })}${row(EXPLAIN, { sub: "Kavya's own · to Kavya" })}</ul>
 <div class="h-qa-run__p">${facts(ctx)}${message(ctx)}${note("qa-note-r")}</div></div>
 <footer class="h-qa-run__f"><span class="h-sub">Nothing is sent until you press the button.</span><span class="h-grow"></span>${k.btn("Cancel", { v: "tertiary", sm: false })}${k.btn("Merge PR", { v: "primary", sm: false, icon: ic("pr", 16) })}</footer></div></div>`;
   return `<div class="h-behind" aria-hidden="true" inert>${board(ctx, { target: "PLT-228" })}</div>${dlg}`;
@@ -112,7 +121,7 @@ export function qaUnavailableScreen(ctx) {
 <p class="h-qa-note">${ic("user", 16)}<span>PLT-223 has no agent, so there is nobody to send these to.</span></p>
 ${item("Assign an agent", { icon: ic("plus", 16), cls: "is-link", trail: ic("chevron", 14), attrs: 'aria-haspopup="menu"' })}${sep}
 ${actionItem(ic, by("plan"), { off: true, sub: "Needs an agent" })}${actionItem(ic, by("where"), { off: true, sub: "Needs an agent" })}
-${sep}${item("Edit Platform's quick actions", { icon: ic("settings", 16) })}`);
+${sep}${item(EDIT, { icon: ic("settings", 16) })}`);
   return board(ctx, { target: "PLT-223", after: root + fly });
 }
 
@@ -121,8 +130,9 @@ function facts(ctx) {
   const { k } = helpers(ctx);
   return `<dl class="h-qa-facts"><div><dt>To</dt><dd><span class="h-who">${k.circle("kavya", "Kavya Nair")}<span>Kavya Nair</span></span><span class="h-qa-quiet">Idle, starts now</span></dd></div>
 <div><dt>Todo</dt><dd><span class="h-id">PLT-228</span><span>Rate-limit headers on public endpoints</span></dd></div>
-<div><dt>Department</dt><dd>Platform</dd></div>
-<div><dt>Pull request</dt><dd><a class="h-link h-qa-pr" href="#">${PR}</a></dd></div></dl>`;
+<div><dt>Project</dt><dd>Platform / Integrations</dd></div>
+<div><dt>Pull request</dt><dd><a class="h-link h-qa-pr" href="#">${PR}</a></dd></div>
+<div><dt>Action from</dt><dd>Platform</dd></div></dl>`;
 }
 function message() {
   return `<div class="h-qa-fld"><h3 class="h-qa-fld__l">What Kavya will be told</h3><p class="h-qa-msg">${esc(MERGE_PROMPT)}</p></div>`;
@@ -192,17 +202,34 @@ const actionRow = (ctx, a, { from = "", on = true, own = true } = {}) => {
 export function qaSettingsScreen(ctx) {
   const { k, ic } = helpers(ctx);
   return settings(ctx, `<section class="h-qa-set"><p class="h-sub h-qa-lead">A quick action sends a message you wrote earlier to the agent on a Todo. It shows when you right-click a Todo.</p>
-<div class="h-qa-bar"><span class="h-qa-bar__l" aria-hidden="true">Department</span>${selectBox(ic, "Platform", "Department")}<span class="h-grow"></span>${k.btn("Copy from…", { v: "tertiary" })}${k.btn("New action", { v: "primary", icon: ic("plus", 16) })}</div>
+<div class="h-qa-bar"><span class="h-qa-bar__l" aria-hidden="true">Actions for</span>${selectBox(ic, "Platform", "Actions for", "h-qa-wide")}<span class="h-grow"></span>${k.btn("Copy from…", { v: "tertiary" })}${k.btn("New action", { v: "primary", icon: ic("plus", 16) })}</div>
 <ul class="h-inset h-qa-list" aria-label="Platform's quick actions">${ACTIONS.map(a => actionRow(ctx, a)).join("")}</ul>
-<p class="h-qa-hint">The menu lists them in this order. Saved in <code class="h-mono">org/platform/department.yaml</code>.</p></section>`);
+<p class="h-qa-hint">These show on every Todo in Platform. A project can turn one off or add its own. Saved in <code class="h-mono">org/platform/department.yaml</code>.</p></section>`);
 }
 export function qaProjectScreen(ctx) {
   const { k, ic } = helpers(ctx);
-  const own = { icon: "refresh", name: "Re-run the carrier sync", when: "In review, Done", needs: "", to: "The Todo's agent", asks: true };
   return settings(ctx, `<section class="h-qa-set"><p class="h-sub h-qa-lead">Integrations has everything Platform has, plus its own. Turn off one it should not offer.</p>
-<div class="h-qa-bar"><span class="h-qa-bar__l" aria-hidden="true">Project</span>${selectBox(ic, "Platform / Integrations", "Department or project", "h-qa-wide")}<span class="h-grow"></span>${k.btn("New action", { v: "primary", icon: ic("plus", 16) })}</div>
-<ul class="h-inset h-qa-list" aria-label="Integrations quick actions">${actionRow(ctx, own)}${ACTIONS.map(a => actionRow(ctx, a, { from: "Platform", own: false, on: a.id !== "deploy-staging" })).join("")}</ul>
+<div class="h-qa-bar"><span class="h-qa-bar__l" aria-hidden="true">Actions for</span>${selectBox(ic, "Platform / Integrations", "Actions for", "h-qa-wide")}<span class="h-grow"></span>${k.btn("Copy from…", { v: "tertiary" })}${k.btn("New action", { v: "primary", icon: ic("plus", 16) })}</div>
+<ul class="h-inset h-qa-list" aria-label="Integrations quick actions">${actionRow(ctx, SYNC)}${ACTIONS.map(a => actionRow(ctx, a, { from: "Platform", own: false, on: a.id !== "plan" })).join("")}</ul>
 <p class="h-qa-hint">Edit an action marked From Platform in Platform. Changes there show here too.</p></section>`);
+}
+const agentBody = (ctx, open = "") => {
+  const { k, ic } = helpers(ctx);
+  return `<section class="h-qa-set"><p class="h-sub h-qa-lead">These show on every Todo Kavya holds, in any department, after the project's and the department's.</p>
+<div class="h-qa-bar"><span class="h-qa-bar__l" aria-hidden="true">Actions for</span><span class="h-qa-anchor">${selectBox(ic, "Kavya Nair", "Actions for", "h-qa-wide")}${open}</span><span class="h-grow"></span>${k.btn("Copy from…", { v: "tertiary" })}${k.btn("New action", { v: "primary", icon: ic("plus", 16) })}</div>
+<ul class="h-inset h-qa-list" aria-label="Kavya's quick actions">${[EXPLAIN, RELEASE].map(a => actionRow(ctx, a)).join("")}</ul>
+<p class="h-qa-hint">Give Kavya a Todo and they show on it. Give it to somebody else and they go. Saved in Kavya's own file.</p></section>`;
+};
+export const qaAgentScreen = ctx => settings(ctx, agentBody(ctx));
+// The "Actions for" list, open: departments with their projects beneath, then agents.
+export function qaWhereScreen(ctx) {
+  const { k, ic } = helpers(ctx);
+  const opt = (label, n, { on = false, sub = false, pic = "" } = {}) => `<li class="h-qa-opt ${sub ? "is-sub" : ""} ${on ? "is-on" : ""}" role="option" aria-selected="${on}">${pic}<span class="h-qa-opt__n">${esc(label)}</span>${on ? ic("check", 14) : ""}<span class="h-qa-quiet">${n || "None"}</span></li>`;
+  const group = (label, rows) => `<ul role="group" aria-label="${label}"><li class="h-qa-lbl" role="presentation">${label}</li>${rows}</ul>`;
+  const list = `<div class="h-qa-where popover"><div class="popover__dialog">${k.search("Find a department, project or agent", { label: "Find a department, project or agent" })}<div class="h-qa-where__l" role="listbox" aria-label="Actions for">
+${group("Departments and projects", `${opt("Platform", 4)}${opt("Integrations", 1, { sub: true })}${opt("Exports", 0, { sub: true })}${opt("Support", 2)}${opt("Macros", 0, { sub: true })}`)}
+${group("Agents", ["kavya", "tomas", "lena"].map(id => opt(k.P[id].name, id === "kavya" ? 2 : 0, { on: id === "kavya", pic: k.circle(id, "") })).join(""))}</div></div></div>`;
+  return settings(ctx, agentBody(ctx, list));
 }
 const statusPick = (ctx, on) => {
   const { k, ic } = helpers(ctx);
@@ -211,11 +238,11 @@ const statusPick = (ctx, on) => {
 function editor(ctx, { phone = false } = {}) {
   const { k, ic } = helpers(ctx);
   const id = phone ? "m" : "d";
-  const insert = [["Todo id", "todo.id"], ["Title", "todo.title"], ["Department", "todo.department"], ["Pull request", "pr"]].map(([l, v]) => `<button class="h-qa-var" type="button" title="Insert {{${v}}}">${ic("plus", 12)}<span>${l}</span></button>`).join("");
+  const insert = [["Todo id", "todo.id"], ["Title", "todo.title"], ["Department", "todo.department"], ["Project", "todo.project"], ["Pull request", "pr"]].map(([l, v]) => `<button class="h-qa-var" type="button" title="Insert {{${v}}}">${ic("plus", 12)}<span>${l}</span></button>`).join("");
   return `<div class="h-qa-form">
 <div class="h-qa-two"><div class="h-qa-fld"><label class="h-qa-fld__l" for="qa-n-${id}">Name</label><input id="qa-n-${id}" class="input input--secondary" type="text" value="Merge PR" maxlength="40"></div>
 <div class="h-qa-fld"><span class="h-qa-fld__l">Icon</span><button class="h-qa-iconbtn" type="button" aria-haspopup="dialog" aria-label="Icon: pull request. Change">${ic("pr", 18)}${ic("chevdown", 14)}</button></div></div>
-<div class="h-qa-fld"><label class="h-qa-fld__l" for="qa-p-${id}">Message to the agent</label><textarea id="qa-p-${id}" class="textarea textarea--secondary" rows="${phone ? 6 : 4}">${esc(MERGE_PROMPT)}</textarea><div class="h-qa-vars"><span class="h-qa-quiet">Insert</span>${insert}</div><p class="h-qa-hint">The Todo's id, title, department and pull request are always sent with it.</p></div>
+<div class="h-qa-fld"><label class="h-qa-fld__l" for="qa-p-${id}">Message to the agent</label><textarea id="qa-p-${id}" class="textarea textarea--secondary" rows="${phone ? 6 : 4}">${esc(MERGE_PROMPT)}</textarea><div class="h-qa-vars"><span class="h-qa-quiet">Insert</span>${insert}</div><p class="h-qa-hint">The Todo's id, title, department, project and pull request are always sent with it.</p></div>
 <div class="h-qa-fld"><span class="h-qa-fld__l">Show when the Todo is</span>${statusPick(ctx, ["in_review"])}</div>
 <div class="h-qa-fld"><span class="h-qa-fld__l">Send to</span>${selectBox(ic, "The Todo's agent", "Send to")}</div>
 <div class="h-qa-sws">${k.sw(true, "Only when there is a pull request", { visible: true })}${k.sw(true, "Ask me before sending", { visible: true })}</div></div>`;
@@ -247,7 +274,7 @@ const sheet = (ctx, title, body, { foot = "", sub = "", back = false, cls = "" }
 };
 export function mQaSheetScreen(ctx) {
   const { ic } = helpers(ctx);
-  return phone(ctx, { overlay: sheet(ctx, "Quick actions", `<div role="menu" aria-label="Quick actions for PLT-228">${actionItem(ic, by("merge-pr"), { sub: `To Kavya · ${PR}` })}${actionItem(ic, by("deploy-staging"), { sub: "To Tomas" })}${actionItem(ic, by("where"), { sub: "To Kavya" })}${sep}${item("Edit Platform's quick actions", { icon: ic("settings", 16) })}</div>`, { sub: "PLT-228 · Rate-limit headers on public endpoints", back: true }) });
+  return phone(ctx, { overlay: sheet(ctx, "Quick actions", `<div role="menu" aria-label="Quick actions for PLT-228">${placed(ic).replace("is-hot", "")}${sep}${item(EDIT, { icon: ic("settings", 16) })}</div>`, { sub: "PLT-228 · Rate-limit headers on public endpoints", back: true }) });
 }
 export function mQaConfirmScreen(ctx) {
   const { k, ic } = helpers(ctx);
@@ -340,6 +367,14 @@ const css = px(String.raw`
 .h-qa-bar__l{font-size:.8125rem;font-weight:600;margin-right:var(--s1)}
 .h-qa-sel{min-width:200px;justify-content:space-between}
 .h-qa-wide .h-qa-sel{min-width:240px}
+.h-qa-anchor{position:relative}
+.h-qa-where{position:absolute;z-index:20;left:0;top:calc(100% + 6px);width:320px;color:var(--foreground)}
+.h-qa-where .popover__dialog{display:flex;flex-direction:column;gap:var(--s1);padding:var(--s2)}
+.h-qa-where__l{display:flex;flex-direction:column;gap:var(--s1)}
+.h-qa-opt{display:flex;align-items:center;gap:var(--s2);min-height:32px;padding:0 var(--s2);border-radius:var(--r-sm);font-size:.8125rem;font-weight:500;cursor:pointer}
+.h-qa-opt.is-sub{padding-left:var(--s6);font-weight:400}
+.h-qa-opt:hover,.h-qa-opt.is-on{background:var(--default)}
+.h-qa-opt__n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .h-qa-list{overflow:hidden}
 .h-qa-row{display:flex;align-items:center;gap:var(--s2);min-height:64px;padding:var(--s2) var(--s4) var(--s2) var(--s2)}
 .h-qa-row+.h-qa-row{border-top:1px solid var(--separator)}
@@ -411,6 +446,8 @@ export const screens = {
   "qa-settings": own(qaSettingsScreen),
   "qa-edit": own(qaEditScreen),
   "qa-project": own(qaProjectScreen),
+  "qa-agent": own(qaAgentScreen),
+  "qa-where": own(qaWhereScreen),
   "m-qa-sheet": own(mQaSheetScreen),
   "m-qa-confirm": own(mQaConfirmScreen),
   "m-qa-result": own(mQaResultScreen),
