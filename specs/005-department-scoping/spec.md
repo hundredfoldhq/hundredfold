@@ -558,6 +558,12 @@ scoped agent; D is that session's binding)
   path-based `attach_to_work_item` and the JSON `{path}` attachment route accept only
   realpaths inside D's working directories or D's stage dir. `list_files` and `read_file` are
   refused. Unscoped callers are unchanged (Q6-b).
+  - Managed files named by id (`attachments` on a spawn, a message or a delegation) hand the
+    receiving session the file, so a scoped caller may name only a file D holds: one a session
+    bound to D has on a message, or one stored under such a session's upload directory, and in
+    either case a session the caller may read. Any other id, unknown ones included, is refused
+    with the same 400 and nothing is sent. The gate checks it
+    (`gateway/department-scope/attachments.ts`).
   - The two MCP tools read the file themselves, in the session's hundredfold MCP server, and upload
     the bytes (`packages/hundredfold/src/mcp/file-tools.ts:98`,
     `packages/hundredfold/src/mcp/work-item-attachments.ts:103`). They never use the JSON `{path}`
