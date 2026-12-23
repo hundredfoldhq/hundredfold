@@ -70,6 +70,12 @@ describe("patchConfigFile", () => {
     expect(fs.readFileSync(configPath, "utf8")).toBe("gateway:\n  # port: 8080\n  host: 127.0.0.1\nlist:\n  # none yet\n  - a\nname: x # mine\nlast: 1\n");
   });
 
+  it("writes several keys under a key that has nothing under it", () => {
+    fs.writeFileSync(configPath, "calendar:\nlast: 1\n");
+    patchConfigFile(configPath, [{ path: ["calendar", "runs", "limit"], value: 5 }, { path: ["calendar", "zone"], value: "UTC" }]);
+    expect(fs.readFileSync(configPath, "utf8")).toBe("calendar:\n  runs:\n    limit: 5\n  zone: UTC\nlast: 1\n");
+  });
+
   it("keeps CRLF line ends, and LF in a file that mixes them", () => {
     fs.writeFileSync(configPath, SAMPLE.replaceAll("\n", "\r\n"));
     patchConfigFile(configPath, [{ path: ["gateway", "port"], value: 8080 }]);

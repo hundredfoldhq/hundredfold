@@ -3,8 +3,8 @@
   "name": "Software team",
   "summary": "For building and maintaining software. Each developer has a QA, who is told to check the work before it comes to you.",
   "hookNote": {
-    "on": "Two board hooks start the Release Engineer: for a first look when work is ready for you, and to clean up when a Todo is done. Each start uses your AI account. It can merge and close a Todo, and is told to do so only if you label it auto-merge. Turn the hooks off under Hooks.",
-    "off": "Two board hooks can start the Release Engineer: when work is ready for you, and when a Todo is done. They are added switched off, because you already have an Engineering department or a Release Engineer. Once you turn them on under Hooks, each start uses your AI account. It can merge and close a Todo, and is told to do so only if you label it auto-merge."
+    "on": "Two board hooks start the Release Engineer: to look at work that is ready for you, and to clean up when a Todo is done. Each start uses your AI account. It can merge and close Todos, but is told to only with your label auto-merge. Turn the hooks off under Hooks.",
+    "off": "Two board hooks can start the Release Engineer: when work is ready for you, and when a Todo is done. They are added switched off, because you already have an Engineering department or a Release Engineer. Once you turn them on under Hooks, each start uses your AI account. It can merge and close Todos, but is told to only with your label auto-merge."
   },
   "agents": [
     { "name": "principal-developer", "does": "Plans large or risky work and hands out the parts" },

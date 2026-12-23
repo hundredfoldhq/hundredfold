@@ -80,13 +80,14 @@ function withLineEndsOf(raw: string, text: string): string {
 function setKeepingComments(document: YAML.Document, path: (string | number)[], value: unknown): void {
   const old = document.getIn(path, true);
   const empty = (YAML.isScalar(old) && old.value === null) || (YAML.isCollection(old) && old.items.length === 0);
-  const comments = empty ? [old.commentBefore, old.comment].filter((comment) => comment != null) : [];
-  if (comments.length === 0 || value === null || typeof value !== "object") {
+  if (!empty || value === null || typeof value !== "object") {
     document.setIn(path, value);
     return;
   }
+  // A node and not the plain value: the next entry may have to step through it.
   const node = document.createNode(value) as YAML.Node;
-  node.commentBefore = comments.join("\n");
+  const comments = [old.commentBefore, old.comment].filter((comment) => comment != null);
+  if (comments.length > 0) node.commentBefore = comments.join("\n");
   document.setIn(path, node);
 }
 

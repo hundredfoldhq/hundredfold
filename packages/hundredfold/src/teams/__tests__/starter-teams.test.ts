@@ -289,7 +289,7 @@ describe("the board hook", () => {
   });
 
   it("says before the choice what starts by itself, what it costs and what may be merged, whether the hooks are on or off", () => {
-    const says = (note: string | null | undefined) => [/ready for you/, /Todo is done/, /uses your AI account/, /merge and close a Todo/, /only if you label it auto-merge/].every((part) => part.test(note ?? ""));
+    const says = (note: string | null | undefined) => [/ready for you/, /Todo is done/, /uses your AI account/, /merge and close Todos/, /only with your label auto-merge/].every((part) => part.test(note ?? ""));
     expect(says(offer().hookNote)).toBe(true);
     onTheBoard = ["engineering"];
     expect(offer().hookNote).toContain("switched off");
