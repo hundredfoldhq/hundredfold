@@ -113,7 +113,8 @@ describe("a department-scoped session's local claude environment", () => {
     expect(spawns).toHaveLength(1);
     expectScopedEnv(spawns[0]!.options.env, sid);
     expect(spawns[0]!.options.env.ANTHROPIC_BASE_URL).toBe("http://127.0.0.1:41300");
-    const written = fs.readFileSync(mcp.mcpConfigPath!, "utf-8");
+    const args = spawns[0]!.args;
+    const written = fs.readFileSync(args[args.indexOf("--mcp-config") + 1]!, "utf-8");
     expect(written).toContain(ALLOWED_SECRET);
     expect(written).not.toContain(OTHER_SECRET);
   });

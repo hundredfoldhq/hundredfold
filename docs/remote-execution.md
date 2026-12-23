@@ -163,6 +163,8 @@ The remount command must mount the filtered export, not the home folder. Opening
   reading is refreshed only while the host is awake.
 - **Cost** is read from the host after each Claude reply. If the host can't be reached then, that reply has no known cost and
   does not count towards a [spending cap](spending-caps.md).
+- **Files you attach** can be opened on the host. For an agent in a [closed department](departments.md), they are copied there
+  first. If one can't be copied, the chat tells you and the agent carries on without it.
 - **Your Claude hooks stay behind.** If you rely on one as a safeguard, add it to the Claude settings on the host.
 
 If the host's Claude account reaches its limit, the agent can fall back to another engine or account on the same host. See

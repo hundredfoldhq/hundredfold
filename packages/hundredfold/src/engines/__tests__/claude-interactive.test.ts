@@ -179,6 +179,34 @@ describe("TurnResolver", () => {
     expect(v.error).toMatch(/^Interrupted/);
   });
 
+  it("does not report a new conversation that was cut off before it took a prompt", async () => {
+    const r = new TurnResolver({ fallbackSessionId: undefined });
+    r.onHook({ hook_event_name: "SessionStart", source: "startup", session_id: "announced" });
+    r.interrupt("Interrupted: new message received");
+    expect(await r.promise).toMatchObject({ sessionId: "", error: "Interrupted: new message received" });
+  });
+
+  it("reports the conversation once a prompt was taken, and a resumed one at once", async () => {
+    const fresh = new TurnResolver({ fallbackSessionId: undefined });
+    fresh.onHook({ hook_event_name: "SessionStart", source: "startup", session_id: "minted" });
+    fresh.onHook({ hook_event_name: "UserPromptSubmit", prompt: "hi", session_id: "minted" });
+    fresh.interrupt("Interrupted: new message received");
+    expect((await fresh.promise).sessionId).toBe("minted");
+
+    const resumed = new TurnResolver({ fallbackSessionId: "kept" });
+    resumed.onHook({ hook_event_name: "SessionStart", source: "resume", session_id: "kept" });
+    resumed.interrupt("Interrupted: new message received");
+    expect((await resumed.promise).sessionId).toBe("kept");
+  });
+
+  it("does not take an earlier process's buffered start for its own, so a refused resume still says why", async () => {
+    const r = new TurnResolver({ fallbackSessionId: "gone" });
+    expect(r.onHook({ hook_event_name: "SessionStart", source: "startup", session_id: "gone" }, { replayed: true })).toBe("foreign");
+    expect(r.started).toBe(false);
+    r.processExited({ exitCode: 1, signal: 0 }, "No conversation found with session ID: gone");
+    expect((await r.promise).error).toContain("claude did not start");
+  });
+
   it("treats a missing session id as a hard error", async () => {
     const r = new TurnResolver({ fallbackSessionId: undefined });
     r.onHook({ hook_event_name: "SessionStart" }); // no session_id

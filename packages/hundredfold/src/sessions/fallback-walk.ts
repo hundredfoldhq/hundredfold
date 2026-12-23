@@ -14,7 +14,7 @@ import { abandonEngineSubstitution, beginEngineSubstitution, standingOverrideUnt
 import { chooseSubstituteOrReason, type SubstituteDecision } from "./rate-limit-substitute.js";
 import type { RateLimitHandlerOpts } from "./rate-limit-contract.js";
 import { getSession, nextEngineSessionFields, updateSessionForAttempt, withoutEngineThread } from "./registry.js";
-import { isConversationOnAnotherAccount, isLostConversationError } from "../shared/process-start.js";
+import { isConversationOnAnotherAccount, isLostConversationError, missingConversationReport } from "../shared/process-start.js";
 import { isRawEngineCommand } from "../shared/skill-commands.js";
 import { LOST_CONVERSATION_META_KEY } from "./sync-markers.js";
 import { withLeftBackgroundTasksNote, withLeftBackgroundTasksOf } from "./left-background-tasks.js";
@@ -246,8 +246,9 @@ async function runOnThread(w: Walk, choice: Found["choice"], substitution: Engin
   if (!lost || !result.error || !isLostConversationError(result.error, lost) || isRawEngineCommand(choice.engine, opts.prompt)) return result;
   // Fenced: a turn stopped or superseded while the link was starting is not run again.
   if (!updateSessionForAttempt(opts.session.id, opts.attemptToken, (current) => withoutEngineThread(current, choice.engine, lost))) return result;
-  logger.warn(`Session ${opts.session.id}: ${choice.engine} cannot resume conversation ${lost}; starting a new one with the session's recent messages`);
-  await opts.hooks.onFallbackThreadLost?.({ engine: choice.engine, otherAccount: isConversationOnAnotherAccount(result.error, lost) });
+  logger.warn(`Session ${opts.session.id}: ${choice.engine} cannot resume conversation ${lost}; starting a new one with the session's recent messages (${result.error})`);
+  const reported = missingConversationReport(result.error, lost);
+  await opts.hooks.onFallbackThreadLost?.({ engine: choice.engine, otherAccount: isConversationOnAnotherAccount(result.error, lost), ...(reported ? { reported } : {}) });
   return await run({ ...substitution, resumeSessionId: undefined, syncedThrough: undefined });
 }
 

@@ -971,7 +971,12 @@ is staged differently. Unscoped remote sessions are unchanged.
     closed: if the facts are missing, the spawn is refused.
 - **FR-062**: **No company home on the remote host.** A scoped remote session's `$HUNDREDFOLD_HOME`
   MUST hold only what reaches the gateway: `gateway.json`, `tmp/` (settings, MCP config and the
-  environment file) and the stage marker. The farm links to the company home are not made, and
+  environment file) and the stage marker; and `chat-attachments/`, the files attached to this
+  session's own turns. Those are copied in one by one over ssh, at most 50 MB each and only when
+  the gateway's file-read policy allows the file; `uploads/`, which holds every session's files,
+  is never linked or copied whole. A file that cannot be delivered does not fail the turn: the
+  agent and the operator are both told. The folder (0700, files 0600) lasts as long as the
+  session's stage. The farm links to the company home are not made, and
   the company `CLAUDE.md` is not linked into any cwd. The scoped variant of the farm script
   keeps the rest:
   - reaping old session stages;
