@@ -442,7 +442,7 @@ describe("a member's sync failing", () => {
     await sync.exclusive("@operator", async () => undefined);
     await connect(mia);
     outage = true;
-    for (let attempt = 0; attempt < 4; attempt++) {
+    for (let attempt = 0; attempt < 6; attempt++) {
       await sync.sync(ownerOf(mia));
       await sync.sync("@operator");
     }

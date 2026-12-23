@@ -109,7 +109,7 @@ function Actions({ block, sheet = false, onClose, actions, owner }: BlockDetailP
   const openTodo = () => { onClose(); void navigate(`/todos/${encodeURIComponent(block.todoId!)}`) }
   return (
     <>
-      {isDone(block) && <p className="cal-said2">Done: {formatMinutes(actions.length)} counted</p>}
+      {isDone(block) && <p className="cal-said2">Done: {formatMinutes(block.doneMin)} counted</p>}
       <ActionList actions={actionsFor(block, actions, skippable, pieceMin)} sheet={sheet} disabled={actions.pending} />
       {movable && moving && <Move block={block} actions={actions} onClose={onClose} />}
       <div className="cal-pop__f">

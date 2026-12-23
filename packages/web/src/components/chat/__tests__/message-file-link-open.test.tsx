@@ -5,6 +5,9 @@ import { inFileLinkSession } from "../file-link-session-context"
 import { MemoryRouter, useLocation } from "react-router-dom"
 import { FileOpenContext, type OpenFile } from "../file-open-context"
 
+// Every path opens here: whether one does is file-link-reachability.test.tsx's to say.
+vi.mock("@/lib/file-reachability", () => ({ useFileReachable: (path: string | null) => path !== null }))
+
 function renderLink(openFile: OpenFile | null) {
   render(
     <FileOpenContext.Provider value={openFile}>

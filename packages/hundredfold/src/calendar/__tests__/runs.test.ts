@@ -719,6 +719,8 @@ describe("private boards (FR-073)", () => {
     h.db.prepare("DELETE FROM calendar_work_blocks WHERE todo_id = ?").run(secret);
     h.db.prepare("DELETE FROM calendar_changes WHERE entity_id <> ?").run(a!.id);
     h.db.prepare("UPDATE work_items SET status = 'cancelled' WHERE id = ?").run(secret);
+    // Its time was never open as far as these tests go: the run's block stays where the run put it.
+    h.repair.settle("@operator");
     expect(JSON.stringify(await readCalendar(MONDAY, "2027-01-17"))).not.toContain(secret);
     return { open, blockId: a!.id as string, runId: run.runId as string, words };
   }

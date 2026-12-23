@@ -106,7 +106,7 @@ type Returning = Span & Pick<WorkBlock, "todoId" | "doneMin">;
 /** How many more minutes the Todo would have planned than it has work, with `block` back. */
 function excessWith(db: DatabaseType, owner: string, block: Returning, now: number): number {
   const planned = [...listBlocks(db, owner).filter((other) => other.todoId === block.todoId && Date.parse(other.end) > now), block]
-    .reduce((sum, one) => sum + minutes(one) - one.doneMin, 0);
+    .reduce((sum, one) => sum + Math.max(0, minutes(one) - one.doneMin), 0);
   const { estimateMin, progressMin } = readScheduleFields(db, block.todoId);
   return planned - ceilGrid(Math.max(0, (estimateMin ?? ownerSettings(owner).defaultEstimateMin) - progressMin));
 }
@@ -146,6 +146,18 @@ function standIns(db: DatabaseType, owner: string, block: Returning, since: numb
     excess -= minutes(other);
   }
   return going;
+}
+
+/**
+ * Whether the time any of these spans take is held by something else now: a block that is not one of `besides`, whether or
+ * not it could move (the next repair might move the one put back instead), a meeting or time off.
+ */
+export function timeTaken(db: DatabaseType, owner: string, spans: readonly Span[], besides: ReadonlySet<string>, { config, now }: Placing): boolean {
+  const others = listBlocks(db, owner).filter((block) => !besides.has(block.id));
+  if (spans.some((span) => others.some((other) => overlaps(other, span)))) return true;
+  if (!isPlaced(db, owner, config)) return false;
+  const calendar = buildCalendar(buildSnapshot(db, owner, config, undefined, now).snapshot, Math.ceil(now / 60_000));
+  return spans.some(({ start, end }) => overlapsCommitment(calendar, { start: toMin(start), end: toMin(end) }));
 }
 
 export interface Room extends Placing {

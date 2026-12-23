@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest"
 import { buildCalendar, type Calendar } from "../free.js"
 import { covers, overlaps, type Span } from "../intervals.js"
 import { makeJob, type Job } from "../order.js"
-import { place } from "../place.js"
+import { place, placeSince } from "../place.js"
 import type { PlaceMode, PlacerBlock, PlacerSnapshot, PlacerTodo } from "../types.js"
 import { toInstant, toMin } from "../../time.js"
 import { applied, busy, meeting, snapshot, todo } from "./fixtures.js"
@@ -229,4 +229,55 @@ describe("hard rules on random calendars", () => {
     }
     expect(failures.slice(0, 12)).toEqual([])
   })
+})
+
+/** What a repair that fills freed time does wrong: a rule broken by what it moved, work moved later or lost, or a second look that moves more. */
+function slideFaults(before: PlacerSnapshot, input: PlacerSnapshot, now: string): string[] {
+  const calendar = buildCalendar(input, toMin(now))
+  const jobs = new Map(input.todos.map((item) => [item.id, makeJob(calendar, item)]))
+  const still = applied(input, place(input, now, "repair"))
+  const result = placeSince(input, now, "repair", placeSince(before, now, "repair", undefined).open)
+  const plan = applied(input, result)
+  const found: string[] = []
+  const ahead = (blocks: readonly PlacerBlock[], todoId: string) => blocks.filter((block) => block.todoId === todoId && block.end > now).map(asSpan)
+  const total = (spans: readonly Span[]) => spans.reduce((sum, span) => sum + span.end - span.start, 0)
+  // Each five minutes of a Todo's work, in time order: none is later for the time having been filled.
+  const steps = (spans: readonly Span[]) => spans.flatMap(({ start, end }) => Array.from({ length: Math.ceil((end - start) / 5) }, (_, i) => start + i * 5)).sort((a, b) => a - b)
+  for (const { id } of input.todos) {
+    const [was, is] = [ahead(still.blocks, id), ahead(plan.blocks, id)]
+    if (total(was) !== total(is)) found.push(`${id} had ${total(was)} min and has ${total(is)}`)
+    const old = steps(was)
+    if (steps(is).some((step, index) => step > old[index]!)) found.push(`${id} has work later than it was`)
+  }
+  for (const block of input.blocks.filter((other) => !movable(other, now) && other.source !== "fixed")) {
+    const [was, is] = [still, plan].map((one) => JSON.stringify(one.blocks.find((other) => other.id === block.id)))
+    if (was !== is) found.push(`held ${block.id} changed`)
+  }
+  const placed = plan.blocks.filter((block) => movable(block, now) && !still.blocks.some((other) => other.todoId === block.todoId && other.start === block.start && other.end === block.end))
+  for (const block of placed) {
+    found.push(...brokenByPlacement(calendar, jobs.get(block.todoId)!, asSpan(block)).map((name) => `${block.todoId} ${block.start} is ${name}`))
+    const taken = [...calendar.meetings, ...calendar.away, ...plan.blocks.filter((other) => other !== block && other.end > now).map(asSpan)]
+    if (taken.some((span) => overlaps(span, asSpan(block)))) found.push(`${block.todoId} ${block.start} overlaps what is taken`)
+  }
+  const again = placeSince(plan, now, "repair", result.open)
+  // Work aimed at a time of day has its own rule for moving nearer it, which may see room only now.
+  if (!input.todos.some((item) => item.preferred)) {
+    for (const change of [...again.adds, ...again.moves, ...again.removes]) found.push(`second run changes ${change.todoId}: ${change.reason}`)
+  }
+  return found
+}
+
+it("fills time that opens without breaking a rule, moving work later or losing any", { timeout: 60_000 }, () => {
+  const failures: string[] = []
+  let slid = 0
+  for (let seed = 1; seed <= 400; seed++) {
+    const { input, now } = randomCalendar(seed)
+    const planned = applied(input, place(input, now, "repair"))
+    // Everything that held time from outside goes at once: the meetings, the busy time and the short day.
+    const opened = { ...planned, external: [], busy: [], overrides: [] }
+    failures.push(...slideFaults(planned, opened, now).map((line) => `seed ${seed}: ${line}`))
+    slid += placeSince(opened, now, "repair", placeSince(planned, now, "repair", undefined).open).moves.filter((move) => move.reason.startsWith("Earlier time was freed")).length
+  }
+  expect(failures.slice(0, 12)).toEqual([])
+  expect(slid).toBeGreaterThan(100)
 })

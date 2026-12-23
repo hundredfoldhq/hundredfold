@@ -5,7 +5,7 @@ import { readChange } from "../calendar/change-log.js";
 import type { CalendarChange } from "../calendar/changes.js";
 import { EVENT_PATH, EVENT_TODO_PATH } from "../calendar/google/event-routes.js";
 import { readBlock } from "../calendar/placement-store.js";
-import { todoOfChange } from "../calendar/undo-change.js";
+import { countsProgress, todoOfChange } from "../calendar/undo-change.js";
 import { peekJsonObject } from "../gateway/department-scope/body.js";
 import { json, matchRoute } from "../gateway/route-helpers.js";
 import { employeesOf } from "../gateway/todo-board-move.js";
@@ -145,9 +145,9 @@ async function mayRecordProgress(ctx: MemberRouteContext): Promise<boolean> {
   return false;
 }
 
-/** Whether putting the change back writes the Todo's own fields. */
-const writesTodo = ({ entity, before, after }: CalendarChange): boolean =>
-  entity === "todo_schedule" || (before?.doneMin ?? 0) !== (after?.doneMin ?? 0);
+/** Whether putting the change back writes the Todo's own fields: time counted on a block taken off the calendar as done included. */
+const writesTodo = (change: CalendarChange): boolean =>
+  change.entity === "todo_schedule" || (change.before?.doneMin ?? 0) !== (change.after?.doneMin ?? 0) || countsProgress(initDb(), change);
 
 /** Putting back a change that was the Todo's own, or done time with it, takes that role too. */
 function mayUndo(ctx: MemberRouteContext): boolean {

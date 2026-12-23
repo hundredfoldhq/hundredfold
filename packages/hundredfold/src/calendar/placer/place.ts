@@ -6,12 +6,14 @@
 
 import { buildCalendar, type Calendar } from "./free.js"
 import type { Job } from "./order.js"
+import type { OpenTime } from "./freed.js"
 import { runPass, type Pass, type PlanBlock } from "./pass.js"
 import { atRiskList, dayLoads, deadlineStatuses, hardAtRisk, unplacedWork } from "./risk.js"
 import type { Instant, PlaceMode, PlacerAdd, PlacerBlock, PlacerMove, PlacerRemove, PlacerResult, PlacerSnapshot } from "./types.js"
 import { toInstant, toMin } from "../time.js"
 
 export { expandBusy } from "./repeat.js"
+export type { OpenTime } from "./freed.js"
 export type * from "./types.js"
 
 /**
@@ -89,10 +91,15 @@ function changesFrom(before: readonly PlacerBlock[], pass: Pass): Changes {
   return { ...changes, moves: [...changedInPlace(before, after), ...changes.moves] }
 }
 
-export function place(snapshot: PlacerSnapshot, now: Instant, mode: PlaceMode): PlacerResult {
+export interface Placed extends PlacerResult {
+  open: OpenTime
+}
+
+/** `place`, for a caller that keeps the calendar: work slides forward into what has opened since `openBefore`, and it is told what is open now. */
+export function placeSince(snapshot: PlacerSnapshot, now: Instant, mode: PlaceMode, openBefore: OpenTime | undefined): Placed {
   const calendar = buildCalendar(snapshot, Math.ceil(Date.parse(now) / 60_000))
   const dry = dryRun(calendar)
-  const actual = runPass(calendar, { mode, urgent: dry.urgent, until: () => calendar.horizonEnd })
+  const actual = runPass(calendar, { mode, urgent: dry.urgent, until: () => calendar.horizonEnd, openBefore })
   const deadlines = deadlineStatuses(calendar, dry.pass)
   const unplaced = unplacedWork(calendar, actual)
   return {
@@ -101,7 +108,13 @@ export function place(snapshot: PlacerSnapshot, now: Instant, mode: PlaceMode): 
     deadlines,
     unplaced,
     days: dayLoads(calendar, actual),
+    open: actual.open,
   }
+}
+
+export function place(snapshot: PlacerSnapshot, now: Instant, mode: PlaceMode): PlacerResult {
+  const { open: _open, ...result } = placeSince(snapshot, now, mode, undefined)
+  return result
 }
 
 /**

@@ -49,7 +49,7 @@ export function PlanningRules({ settings, locked, onChange }: Props) {
         <NumberRow label="Buffer after meetings" value={settings.bufferAfterMeetingMin} choices={BUFFERS} onChange={(value) => onChange({ bufferAfterMeetingMin: value })} />
         <NumberRow label="Buffer between blocks" value={settings.bufferBetweenBlocksMin} choices={BUFFERS} onChange={(value) => onChange({ bufferBetweenBlocksMin: value })} />
         <Breaks settings={settings} onChange={onChange} />
-        <NumberRow label="Freeze window" hint="Blocks starting sooner are never moved" value={settings.freezeWindowMin} choices={[0, 15, 30, 60, 120, 240, 480, 1440]} onChange={(value) => onChange({ freezeWindowMin: value })} />
+        <NumberRow label="Freeze window" hint="A scheduler run leaves blocks starting sooner" value={settings.freezeWindowMin} choices={[0, 15, 30, 60, 120, 240, 480, 1440]} onChange={(value) => onChange({ freezeWindowMin: value })} />
         <NumberRow label="Plan ahead" value={settings.horizonDays} choices={[7, 14, 21, 28, 42, 60]} say={days} onChange={(value) => onChange({ horizonDays: value })} />
         <NumberRow label="Warn on soft deadlines" hint="Counted in working days" value={settings.warnMarginDays.soft} choices={[0, 1, 2, 3, 5]} say={beforeDays} onChange={(value) => onChange({ warnMarginDays: { soft: value } })} />
         <NumberRow label="Warn on hard deadlines" hint="Counted in working days" value={settings.warnMarginDays.hard} choices={[0, 1, 2, 3, 5]} say={beforeDays} onChange={(value) => onChange({ warnMarginDays: { hard: value } })} />

@@ -2,7 +2,8 @@ import { describe, it, expect, vi } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { assessFileRead, readLocalFileForIngestion } from "../file-read-policy.js";
+import { execFileSync, spawn } from "node:child_process";
+import { assessFileRead, readLocalFileForIngestion, vetLocalFileForIngestion } from "../file-read-policy.js";
 import { protectedEntryCandidates } from "../protected-home-entries.js";
 
 /**
@@ -207,5 +208,23 @@ describe("shared file-read policy", () => {
     fs.writeFileSync(file, Buffer.alloc(11));
     expect(readLocalFileForIngestion(file, 10, { hundredfoldHome: dir })).toMatchObject({ ok: false, status: 413 });
     expect(readLocalFileForIngestion(path.join(dir, "nope"), 10, { hundredfoldHome: dir })).toMatchObject({ ok: false, status: 404 });
+  });
+
+  it.skipIf(process.platform === "win32")("refuses a FIFO with no writer as not a file, without blocking", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "file-policy-fifo-"));
+    const fifo = path.join(dir, "pipe.log");
+    execFileSync("mkfifo", [fifo]);
+    // A blocking open would freeze this thread, where no test timeout can reach.
+    // A late writer, held open, releases it so a regression fails instead of hanging.
+    const rescue = spawn("sh", ["-c", 'sleep 5; exec 3<>"$1"; exec sleep 60', "sh", fifo], { stdio: "ignore" });
+    try {
+      const started = Date.now();
+      const refusal = { ok: false, status: 400, error: `not a file: ${fifo}` };
+      expect(vetLocalFileForIngestion(fifo, 1024, { hundredfoldHome: dir })).toEqual(refusal);
+      expect(readLocalFileForIngestion(fifo, 1024, { hundredfoldHome: dir })).toEqual(refusal);
+      expect(Date.now() - started).toBeLessThan(4000);
+    } finally {
+      rescue.kill();
+    }
   });
 });

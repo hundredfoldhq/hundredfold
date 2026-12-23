@@ -1,9 +1,11 @@
 import { sessionFallbackChain, type SessionFallbackChainOptions } from "../shared/fallback-chain.js";
+import { linkModelWritten } from "../shared/fallback-chain-links.js";
 import { effectivePosition, nextFallbackLink } from "../shared/fallback-chain-next.js";
-import type { AccountPick, FallbackChainSource, ResolvedFallbackLink, SessionFallbackChainView } from "../shared/fallback-chain-wire.js";
+import { fallbackLinkLabel, type AccountPick, type FallbackChainSource, type ResolvedFallbackLink, type SessionFallbackChainView } from "../shared/fallback-chain-wire.js";
 import type { Session } from "../shared/types.js";
 import { readAccountPick } from "./account-pick-meta.js";
 import { metaOf, readFallbackHops, readFallbackRun, sessionAtOwnTarget } from "./fallback-run.js";
+import { linkRunModel } from "./substitute-model.js";
 
 /**
  * A session's chain as `GET /api/sessions/:id` reports it (`fallback.chain`): the
@@ -33,6 +35,24 @@ function followedPick(meta: Session["transportMeta"], source: FallbackChainSourc
   return recorded?.source === source && links.some((link) => link.group) ? recorded : undefined;
 }
 
+/**
+ * The links with the model a move from where the session stands would run, in place of the one a link inherits: an
+ * account's `fallbackModelMap` or a stand-in's own model changes it. The link the session stands on has the model it is
+ * running (none, when the chain was edited and that link is gone). Keys stay as resolved, since a run is recorded by key; the own target and a model an entry wrote stand.
+ */
+function linksAsRun({ config, registry, session, employee }: SessionFallbackChainOptions, links: readonly ResolvedFallbackLink[], position: number): ResolvedFallbackLink[] {
+  const standing = sessionAtOwnTarget(session) !== session;
+  const stoodOn = readFallbackRun(metaOf(session))?.at;
+  return links.map((link, at) => {
+    if (at === 0 || linkModelWritten(link)) return link;
+    const here = standing && at === position && link.engine === session.engine && (stoodOn === undefined || stoodOn === link.key);
+    const runs = here ? session.model ?? undefined : linkRunModel(config, registry, session, employee, link);
+    const { model: _inherited, ...rest } = link;
+    const shown = { ...rest, ...(runs === undefined ? {} : { model: runs }) };
+    return { ...shown, label: fallbackLinkLabel(shown) };
+  });
+}
+
 export function sessionFallbackChainView(options: SessionFallbackChainOptions): SessionFallbackChainView {
   // A session standing on a stand-in has the chain of the target it was moved off: resolve against that.
   const { source, origin, links } = sessionFallbackChain({ ...options, session: sessionAtOwnTarget(options.session) });
@@ -47,7 +67,7 @@ export function sessionFallbackChainView(options: SessionFallbackChainOptions): 
   return {
     source,
     origin,
-    links,
+    links: linksAsRun(options, links, position),
     position,
     servedBy: servedKeyOf(meta),
     next: ranOut ? null : nextFallbackLink(links, { position, tried }, options.health, options.now)?.link.key ?? null,

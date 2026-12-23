@@ -64,7 +64,7 @@ export const READ_RULES: Readonly<Record<string, ReadRule>> = Object.fromEntries
     "/api/sprints*", "/api/sprints/:id", "/api/status", "/api/usage/analytics", "/api/terminals", "/api/terminals*", "/api/terminals/hosts",
     "/api/voice*", "/api/voice/*", "/api/voice/config"),
   ...rules("not-enforced",
-    "/api/files", "/api/files*", "/api/files/", "/api/files/read", "/api/knowledge/read", "/api/knowledge/search",
+    "/api/files", "/api/files*", "/api/files/", "/api/files/probe", "/api/files/read", "/api/knowledge/read", "/api/knowledge/search",
     "/api/logs", "/api/logs/tail", "/api/notes", "/api/notes/read", "/api/plugins", "/api/plugins*", "/api/plugins/"),
   ...rules("write-only",
     "/api/board-walk/tick", "/api/board-walk/turn/", "/api/boards", "/api/boards/:department/employees/:employee",
