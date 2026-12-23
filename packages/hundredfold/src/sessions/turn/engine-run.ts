@@ -5,7 +5,7 @@ import { logger } from "../../shared/logger.js";
 import { postEngineNotices } from "./engine-notices.js";
 import { selectClaudeModelFallback } from "../../shared/model-fallback.js";
 import { getModelRegistry, refreshClaudeModels } from "../../shared/models.js";
-import type { EngineResult, StreamDelta } from "../../shared/types.js";
+import type { EngineResult, EngineRunOpts, StreamDelta } from "../../shared/types.js";
 import { getSession, insertMessage, updateSessionForAttempt } from "../registry.js";
 import { normalizeBlockDeltaForTurn, type PartialStreamWriter } from "../partial-stream.js";
 import { settleTurn } from "./completion.js";
@@ -37,10 +37,11 @@ export interface EngineAttemptArgs {
   model: string | undefined;
 }
 
-/** The files the engine is called with, or undefined when there are none. */
-function filesForEngine(input: TurnInput, plan: TurnPlan): string[] | undefined {
-  const files = plan.attachments ?? input.attachments;
-  return files.length ? files : undefined;
+/** The files the engine is called with, held ones first, and which of them were held. */
+function filesForEngine(input: TurnInput, plan: TurnPlan): Pick<EngineRunOpts, "attachments" | "heldAttachments"> {
+  const held = plan.heldAttachments ?? [];
+  const files = [...held, ...input.attachments];
+  return { attachments: files.length ? files : undefined, ...(held.length ? { heldAttachments: held } : {}) };
 }
 
 /**
@@ -87,7 +88,7 @@ export async function runEngineAttempt(args: EngineAttemptArgs): Promise<EngineA
     ...sessionRemoteTarget(input.employee, remoteScopeFor(input.config.remote, input.session), input.session),
     claudeProfile: sessionClaudeProfile(input.session, input.employee),
     resolvedMcp: plan.resolvedMcp,
-    attachments: filesForEngine(input, plan),
+    ...filesForEngine(input, plan),
     sessionId,
     source: plan.runtimeSource,
     onStream: (delta) => handleStreamDelta(args, delta),

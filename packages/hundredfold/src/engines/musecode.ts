@@ -57,8 +57,8 @@ const TURN_TIMEOUT_MS = 14 * 24 * 60 * 60 * 1000;
 interface MuseHost {
   proc: MspProcess;
   opts: EngineRunOpts;
-  /** Attachment paths (the gateway's) as the host names them in the prompt. */
-  attachmentPaths: (files: string[]) => string[];
+  /** A turn with its attachments (the gateway's paths) as the host names them in the prompt. */
+  nameAttachments: (turn: EngineRunOpts) => EngineRunOpts;
 }
 
 export type { MusecodeEngineOptions } from "./musecode-options.js";
@@ -187,7 +187,7 @@ export class MusecodeEngine implements InterruptibleEngine {
     live.turn = turn;
     if (session.projectionUnavailable) opts.onStream?.({ type: "status", content: "Muse Code could not read this conversation's history (projectionUnavailable); the turn may not start" });
     await this.syncModel(client, session, opts);
-    const started = await this.startTurn(client, turn, opts, live, host.attachmentPaths);
+    const started = await this.startTurn(client, turn, opts, live, host.nameAttachments);
     if (started) return started;
     return await this.awaitTurn(turn, session, live, opts);
   }
@@ -217,7 +217,7 @@ export class MusecodeEngine implements InterruptibleEngine {
   /** The turn's host: `muse serve` here, or on the session's remote host over ssh. */
   private async startHost(opts: EngineRunOpts, trackingId: string, live: LiveTurn): Promise<MuseHost> {
     if (isRemoteTarget(opts)) return await this.spawnRemoteHost(opts, trackingId, live);
-    return { proc: this.spawnHost(opts, trackingId, live), opts, attachmentPaths: (files) => files };
+    return { proc: this.spawnHost(opts, trackingId, live), opts, nameAttachments: (turn) => turn };
   }
 
   /**
@@ -272,7 +272,7 @@ export class MusecodeEngine implements InterruptibleEngine {
       proc,
       opts: { ...rest, cwd: opts.remoteCwd!, ...(staging.resolvedMcp ? { resolvedMcp: staging.resolvedMcp } : {}) },
       // Attachments named in the prompt as the remote session's staged home sees them; images go inline and are read here.
-      attachmentPaths: (files) => withRemoteAttachments({ attachments: files }, staging.sessionHome, trackingId).attachments ?? files,
+      nameAttachments: (turn) => withRemoteAttachments(turn, staging.sessionHome, trackingId),
     };
   }
 
@@ -376,11 +376,11 @@ export class MusecodeEngine implements InterruptibleEngine {
 
   /** `turn/start`. Returns a result only when the turn could not be started. */
   private async startTurn(
-    client: MspClient, turn: MuseTurn, opts: EngineRunOpts, live: LiveTurn, attachmentPaths: MuseHost["attachmentPaths"],
+    client: MspClient, turn: MuseTurn, opts: EngineRunOpts, live: LiveTurn, nameAttachments: MuseHost["nameAttachments"],
   ): Promise<EngineResult | undefined> {
     const sessionId = live.sessionId!;
     const { images, remaining } = loadMuseAttachments(opts.attachments);
-    const text = buildMusecodePrompt({ ...opts, attachments: attachmentPaths(remaining) });
+    const text = buildMusecodePrompt(nameAttachments({ ...opts, attachments: remaining }));
     const effort = museTurnEffort(opts, this.options.effortLevels?.());
     try {
       const ack = await client.request("turn/start", {

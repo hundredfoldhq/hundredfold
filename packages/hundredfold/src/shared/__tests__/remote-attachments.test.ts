@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { mapAttachmentsForRemote, REMOTE_COPY_MAX_BYTES, remoteAttachmentsDir } from "../remote-attachments.js";
+import { mapAttachmentsForRemote, nameRemoteAttachments, REMOTE_COPY_MAX_BYTES, remoteAttachmentsDir } from "../remote-attachments.js";
 
 const SESSION_HOME = "/home/builder/.hundredfold-remote-stage/sessions/sess-1__claude";
 
@@ -178,6 +178,56 @@ describe("mapAttachmentsForRemote", () => {
     write(dir, `${crypto.createHash("sha256").update("pdf").digest("hex").slice(0, 16)}-report.pdf/occupied`);
     expect(() => mapAttachmentsForRemote([file], opts())).toThrow(/report\.pdf/);
     expect(fs.readdirSync(dir).filter((n) => n.endsWith(".part"))).toEqual([]);
+  });
+
+  // A held file stays held through a failed turn, so a refusal that threw would fail every turn after it.
+  describe("a file held from an interrupted message", () => {
+    let previousHome: string | undefined;
+    beforeEach(() => {
+      previousHome = process.env.HUNDREDFOLD_HOME;
+      process.env.HUNDREDFOLD_HOME = home;
+    });
+    afterEach(() => {
+      if (previousHome === undefined) delete process.env.HUNDREDFOLD_HOME;
+      else process.env.HUNDREDFOLD_HOME = previousHome;
+    });
+
+    const refusals: [string, () => string, RegExp][] = [
+      ["the policy hides", () => write(home, "tmp/token.txt", "0123456789"), /"token\.txt" \(Refusing/],
+      ["over the cap", () => write(home, "tmp/video.mp4", "x".repeat(REMOTE_COPY_MAX_BYTES + 1)), /"video\.mp4" \(attachment exceeds the 25 MB/],
+      ["that is missing", () => path.join(home, "uploads/nope.png"), /"nope\.png" \(it does not exist/],
+      ["that is not a file", () => path.dirname(write(home, "uploads/dir/a.png")), /"dir" \(it is not a regular file/],
+      ["that cannot be written", () => {
+        write(home, "uploads/x");
+        fs.symlinkSync(elsewhere, path.dirname(path.join(home, remoteAttachmentsDir("sess-1"))));
+        return write(home, "tmp/tg.jpg");
+      }, /"tg\.jpg" \(.*not a plain directory/],
+    ];
+
+    it.each(refusals)("is left out, and both sides told, when it is one %s", (_why, make, reason) => {
+      const held = make();
+      const own = write(home, "uploads/2026-10-02/sess-1/a.png");
+      const { opts: turn, notices } = nameRemoteAttachments({ prompt: "look", attachments: [held, own], heldAttachments: [held] }, SESSION_HOME, "sess-1");
+      expect(turn.attachments).toEqual([`${SESSION_HOME}/uploads/2026-10-02/sess-1/a.png`]);
+      expect(turn.prompt).toMatch(/^look\n\n\[Hundredfold: not every attached file/);
+      expect(turn.prompt).toMatch(reason);
+      expect(notices).toEqual([expect.stringMatching(reason)]);
+    });
+
+    it("does not excuse one of the message's own", () => {
+      const held = write(home, "tmp/token.txt");
+      const own = write(home, "tmp/credentials.json", "{}");
+      expect(() => nameRemoteAttachments({ prompt: "look", attachments: [held, own], heldAttachments: [held] }, SESSION_HOME, "sess-1"))
+        .toThrow(/cannot give "credentials\.json" to the remote session/);
+    });
+
+    it("is named like any other when it can be given", () => {
+      const held = write(home, "uploads/2026-10-02/sess-1/a.png");
+      expect(nameRemoteAttachments({ prompt: "look", attachments: [held], heldAttachments: [held] }, SESSION_HOME, "sess-1")).toMatchObject({
+        opts: { prompt: "look", attachments: [`${SESSION_HOME}/uploads/2026-10-02/sess-1/a.png`] },
+        notices: [],
+      });
+    });
   });
 
   it("scopes copies by session and sanitises the segments", () => {

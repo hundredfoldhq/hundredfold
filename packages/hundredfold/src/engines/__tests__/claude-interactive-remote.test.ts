@@ -491,6 +491,18 @@ describe("InteractiveClaudeEngine — remote branch", () => {
       expect(result.notices).toEqual([expect.stringContaining('Could not deliver to the remote host: "f.png" (No space left on device).')]);
     });
 
+    it("runs without a refused file held from an interrupted message, and tells the agent", async () => {
+      const secret = path.join(HUNDREDFOLD_HOME, "tmp", "token.txt");
+      fs.mkdirSync(path.dirname(secret), { recursive: true });
+      fs.writeFileSync(secret, "0123456789");
+
+      void engine.run({ sessionId: SID, prompt: "x", cwd: "/tmp", ...TARGET, attachments: [secret], heldAttachments: [secret] } as any).catch(() => {});
+      await vi.waitFor(() => expect(hoisted.spawns).toHaveLength(1));
+      const cmd = remoteCommandOf(hoisted.spawns[0].args);
+      expect(cmd).toContain('Not readable here: "token.txt"');
+      expect(cmd).not.toContain("Attached files:");
+    });
+
     it("rejects the turn, spawning nothing, for a copied attachment the file-read policy refuses", async () => {
       const secret = path.join(HUNDREDFOLD_HOME, "tmp", "mcp", "sess-1.json");
       fs.mkdirSync(path.dirname(secret), { recursive: true });

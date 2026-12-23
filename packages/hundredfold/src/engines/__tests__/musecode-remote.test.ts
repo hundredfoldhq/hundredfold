@@ -175,6 +175,16 @@ describe("a remote agent's turn", () => {
     expect(input[1]).toMatchObject({ type: "image", mediaType: "image/png" });
   });
 
+  it("runs without a refused file held from an interrupted message, and tells the agent", async () => {
+    const secret = path.join(process.env.HUNDREDFOLD_HOME!, "tmp", "token.txt");
+    fs.mkdirSync(path.dirname(secret), { recursive: true });
+    fs.writeFileSync(secret, "0123456789");
+    await engine.run(remoteOpts({ prompt: "look", attachments: [secret], heldAttachments: [secret] }));
+    const { text } = sent("turn/start")[0]!.input[0];
+    expect(text).toContain('Not readable here: "token.txt"');
+    expect(text).not.toContain("Attached files:");
+  });
+
   it("ends a host that ignores the interrupt on its own machine, then lets the client go", async () => {
     const run = engine.run(remoteOpts({ prompt: "work\n\n---\n\nSTUCK" }));
     const pidFile = path.join(hoisted.stage.sessionHome, "tmp", "engine.pid");

@@ -22,7 +22,7 @@ import { runEngineAttempt, resolveModelFallback, type EngineAttempt } from "./en
 import { compactColdSessionFirst, settlePreemptedBeforeEngine } from "./auto-compact.js";
 import { armTurnHeartbeat } from "./heartbeat.js";
 import { clearTurnOutput, markTurnOutput } from "./output-clock.js";
-import { preflightTurn, resolveTurnPrompt, warnIfNearUsageLimit } from "./preflight.js";
+import { preflightTurn, resolveTurnPrompt, warnIfNearUsageLimit, withHeldFiles } from "./preflight.js";
 import { withLeftBackgroundNote } from "../left-background-tasks.js";
 import { backgroundSessionMayHoldPrompt, isConversationOnAnotherAccount, isLostConversationError, isProcessStartFailure, missingConversationReport } from "../../shared/process-start.js";
 import { isRawEngineCommand } from "../../shared/skill-commands.js";
@@ -274,9 +274,9 @@ async function startAfresh(run: TurnRun, why: "gone" | "other-account", reported
     resumeRefused: undefined,
     threadOnAnotherAccount: undefined,
     // The session is marked as having lost the conversation, so this is the
-    // lost-conversation prompt. The note about tasks left behind is recomposed
-    // with it: the plan's own is gone.
-    ...withLeftBackgroundNote(session, resolveTurnPrompt(session, run.plan.engineName, run.input.prompt, false)),
+    // lost-conversation prompt. The notes about tasks left behind and held files
+    // that are gone are recomposed with it: the plan's own are gone.
+    ...withHeldFiles(session, run.input.attachments, withLeftBackgroundNote(session, resolveTurnPrompt(session, run.plan.engineName, run.input.prompt, false))),
   };
 }
 

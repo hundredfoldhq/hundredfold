@@ -1,5 +1,6 @@
 import { isHeldSession } from "../sessions/held/held-sessions.js";
-import { deliverRemoteAttachments, type DeliveredAttachments } from "./remote-scoped-attachments.js";
+import type { DeliveredAttachments } from "../shared/remote-attachments.js";
+import { deliverRemoteAttachments } from "./remote-scoped-attachments.js";
 import { spawn, type ChildProcess } from "node:child_process";
 import readline from "node:readline";
 import type { BoundaryInterruptibleEngine, EngineRunOpts, EngineResult, ForegroundWork, SteerableEngine, SteerOutcome, StreamDelta, ToolBoundaryOutcome } from "../shared/types.js";

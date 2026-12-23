@@ -1,6 +1,14 @@
 import path from "node:path";
 import { logger } from "../shared/logger.js";
-import { attachmentDisplayName, readScopedAttachment, SCOPED_ATTACHMENTS_DIR, withRemoteAttachments } from "../shared/remote-attachments.js";
+import {
+  attachmentDisplayName,
+  type AttachmentTurn,
+  type DeliveredAttachments,
+  nameRemoteAttachments,
+  readScopedAttachment,
+  reportUndelivered,
+  SCOPED_ATTACHMENTS_DIR,
+} from "../shared/remote-attachments.js";
 import { shq, SSH_CONNECTION_FAILED, sshRun } from "./remote-stage.js";
 
 /**
@@ -60,16 +68,8 @@ export interface AttachmentTarget {
   signal?: AbortSignal;
 }
 
-interface AttachmentTurn {
-  prompt: string;
-  attachments?: string[];
+interface RemoteTurn extends AttachmentTurn {
   remoteDepartment?: string;
-}
-
-/** The turn as the remote session can run it, and what to tell the operator. */
-export interface DeliveredAttachments<T> {
-  opts: T;
-  notices: string[];
 }
 
 /**
@@ -112,31 +112,18 @@ async function sendEach(attachments: readonly string[], target: AttachmentTarget
   return { delivered, failed };
 }
 
-/** The turn without the files in `failed`, telling both the agent and the operator which they are. */
-function reportFailed<T extends AttachmentTurn>(opts: T, delivered: string[], failed: string[]): DeliveredAttachments<T> {
-  const list = failed.join("; ");
-  return {
-    opts: {
-      ...opts,
-      attachments: delivered,
-      prompt: `${opts.prompt}\n\n[Hundredfold: not every attached file could be delivered to this host. Not readable here: ${list}. Tell the user if you need it.]`,
-    },
-    notices: [`Could not deliver to the remote host: ${list}. The agent was told it cannot read what is missing.`],
-  };
-}
-
 /**
  * `opts` with its attachments named as the remote session can open them (a copy;
  * `opts` is untouched), having copied them there for a department-scoped session.
- * An unscoped session's are renamed, and a refusal throws, as
- * {@link withRemoteAttachments} does.
+ * An unscoped session's are renamed, and a refusal handled, as
+ * {@link nameRemoteAttachments} does.
  */
-export async function deliverRemoteAttachments<T extends AttachmentTurn>(opts: T, target: AttachmentTarget): Promise<DeliveredAttachments<T>> {
+export async function deliverRemoteAttachments<T extends RemoteTurn>(opts: T, target: AttachmentTarget): Promise<DeliveredAttachments<T>> {
   if (!opts.attachments?.length) return { opts, notices: [] };
-  if (!opts.remoteDepartment) return { opts: withRemoteAttachments(opts, target.sessionHome, target.sessionId), notices: [] };
+  if (!opts.remoteDepartment) return nameRemoteAttachments(opts, target.sessionHome, target.sessionId);
 
   const { delivered, failed } = await sendEach(opts.attachments, target);
   // A stopped turn is not sent, so there is nothing to report about it.
   if (failed.length === 0 || target.signal?.aborted) return { opts: { ...opts, attachments: delivered }, notices: [] };
-  return reportFailed(opts, delivered, failed);
+  return reportUndelivered(opts, delivered, failed);
 }

@@ -12,6 +12,8 @@ process.env.HUNDREDFOLD_HOME = tmp;
 const reg = await import("../registry.js");
 const { runTurn } = await import("../turn/runner.js");
 const { supersedeRunningTurn } = await import("../turn/superseded.js");
+const { lostConversationFailure } = await import("../../shared/process-start.js");
+const { withRemoteAttachments } = await import("../../shared/remote-attachments.js");
 
 const ENGINE = "claude";
 const THREAD = "engine-thread-1";
@@ -202,6 +204,66 @@ describe("a message interrupted before the engine read it still reaches the engi
     expect(calls[1]!.prompt).toContain("Here is the log");
     expect(calls[1]!.prompt).toContain("no longer available: app.log.");
     expect(calls[2]!.prompt).not.toContain("no longer available");
+  });
+
+  it("does not fail a turn over a held file the remote host cannot be given", async () => {
+    const sessionId = establishedSession("web:carried-file-refused");
+    const received: string[] = [];
+    // As a remote engine does: the files are renamed for the host, which throws for one it cannot be given.
+    const { engine, calls } = recordingEngine(async (opts, call) => {
+      if (call === 1) {
+        supersedeRunningTurn(reg.getSession(sessionId)!);
+        return killed();
+      }
+      received.push(withRemoteAttachments(opts, "/remote/home", sessionId).prompt);
+      return answered("ok");
+    });
+
+    // It exists, so it is sent; the read policy refuses to copy a file of this name.
+    await runOne(engine, sessionId, "Here is the token", [fileAt("tmp", "token.txt")]);
+    await runOne(engine, sessionId, "Ho");
+    expect(reg.getSession(sessionId)).toMatchObject({ status: "idle", lastError: null });
+    await runOne(engine, sessionId, "And now something else");
+
+    expect(calls).toHaveLength(3);
+    expect(received[0]).toContain("Here is the token");
+    expect(received[0]).toContain('Not readable here: "token.txt"');
+    expect(received[1]).toBe("And now something else");
+  });
+
+  it("still fails a turn over a file of its own the remote host cannot be given", async () => {
+    const sessionId = establishedSession("web:own-file-refused");
+    const { engine } = recordingEngine(async (opts) => {
+      withRemoteAttachments(opts, "/remote/home", sessionId);
+      return answered("ok");
+    });
+
+    await runOne(engine, sessionId, "Here is the token", [fileAt("tmp", "token.txt")]);
+
+    expect(reg.getSession(sessionId)).toMatchObject({ status: "error", lastError: expect.stringContaining('cannot give "token.txt"') });
+  });
+
+  it("keeps the files, and the note on one that is gone, when the conversation has to start afresh", async () => {
+    const sessionId = establishedSession("web:carried-files-afresh");
+    const { engine, calls } = recordingEngine(async (_opts, call) => {
+      if (call === 1) {
+        supersedeRunningTurn(reg.getSession(sessionId)!);
+        return killed();
+      }
+      if (call === 2) return { sessionId: "", result: "", error: lostConversationFailure(ENGINE, THREAD) };
+      return answered("ok");
+    });
+
+    const gone = fileAt("uploads", "afresh", "app.log");
+    const kept = fileAt("uploads", "afresh", "notes.md");
+    await runOne(engine, sessionId, "Here are the files", [gone, kept]);
+    fs.rmSync(gone);
+    await runOne(engine, sessionId, "Ho");
+
+    expect(calls).toHaveLength(3);
+    expect(calls[2]!.resumeSessionId).toBeUndefined();
+    expect(calls[2]!.attachments).toEqual([kept]);
+    expect(calls[2]!.prompt).toContain("no longer available: app.log.");
   });
 
   it("stops carrying it once a turn has put it in front of the engine", async () => {

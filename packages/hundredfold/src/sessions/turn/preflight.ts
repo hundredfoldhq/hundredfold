@@ -4,6 +4,7 @@ import { buildPlatformContextRefresh, fingerprintPlatformContext } from "../../e
 import { expandPath } from "../../shared/file-read-policy.js";
 import { isBudgetExhausted } from "../../gateway/budgets.js";
 import { refuseScopedTurn } from "./scoped-turn.js";
+import { attachmentDisplayName } from "../../shared/remote-attachments.js";
 import { isRemoteTarget, sshDestination } from "../../shared/remote-target.js";
 import { refuseClaudeLogin } from "./claude-login-refusal.js";
 import { resolveEffort } from "../../shared/effort.js";
@@ -235,20 +236,20 @@ function preflightPlan(input: TurnInput): TurnPreflight {
 }
 
 /**
- * The resolved turn with the files of any message an interrupt kept from the engine put ahead of its own: the engine
+ * The resolved turn with the files of any message an interrupt kept from the engine, less its own: the engine
  * has not read those either. One that is gone is left out and the agent told, since sending it could fail the turn,
  * and every turn after it. Settle clears the held ones with their text, once a turn has put them in front of the engine.
  */
-function withHeldFiles<T extends Pick<TurnPlan, "promptToRun">>(session: Session, attachments: string[], resolved: T): T & Pick<TurnPlan, "attachments"> {
+export function withHeldFiles<T extends Pick<TurnPlan, "promptToRun">>(session: Session, attachments: string[], resolved: T): T & Pick<TurnPlan, "heldAttachments"> {
   const held = unseenInterruptedAttachments(readUnseenInterrupted(session));
   if (held.length === 0) return resolved;
   const present = held.filter(isReadableFile);
-  const gone = held.filter((file) => !present.includes(file)).map((file) => path.basename(file));
+  const gone = held.filter((file) => !present.includes(file)).map(attachmentDisplayName);
   const note = `[Hundredfold: attached to an earlier message and no longer available: ${gone.join(", ")}. Tell the user if you need it.]`;
   return {
     ...resolved,
     promptToRun: gone.length > 0 ? [resolved.promptToRun, note].filter(Boolean).join("\n\n") : resolved.promptToRun,
-    attachments: [...new Set([...present, ...attachments])],
+    heldAttachments: present.filter((file) => !attachments.includes(file)),
   };
 }
 
