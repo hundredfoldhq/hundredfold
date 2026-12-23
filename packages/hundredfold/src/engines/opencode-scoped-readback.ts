@@ -9,7 +9,8 @@ import { SCOPED_OPENCODE_BUILTIN_SKILLS } from "./opencode-scoped.js";
  * The read-back of a department-scoped opencode server (the analogue of the held sessions' read-back in
  * opencode-held.ts). A switch in the loader's environment and a config file are not a boundary Hundredfold owns, so before
  * each message to a scoped server the gateway asks it what it loaded and refuses it, failing closed, when anything is outside
- * the department's set. An answer that cannot be read is a refusal too.
+ * the department's set. An answer that cannot be read is a refusal too. A held session's server is read back the same way,
+ * against what the gateway staged for it (opencode-held.ts).
  *
  * Read back (routes of OpenCode 2.0.32 and 2.6.6):
  *  - `GET /api/mcp`: the MCP servers it knows, which must all be in the staged set;
@@ -27,8 +28,10 @@ import { SCOPED_OPENCODE_BUILTIN_SKILLS } from "./opencode-scoped.js";
  * checked against the real binary by the live probe.
  */
 
-/** What a scoped server is allowed to have loaded. */
+/** What a scoped or held server is allowed to have loaded. */
 export interface ScopedReadbackExpectation {
+  /** Whose set this is, for the words of a refusal: a department's (the default), or what the gateway gave a held session. */
+  held?: boolean;
   /** The MCP server names the staged config carries. */
   mcp: readonly string[];
   /** The stage directory's skills folder, as the staged config names it. */
@@ -76,10 +79,13 @@ function realpathOr(file: string): string {
   }
 }
 
+/** How a refusal speaks of something outside the set. */
+const unlisted = (expect: ScopedReadbackExpectation): string => (expect.held ? "which the gateway did not give it" : "which the department does not list");
+
 function mcpViolations(body: unknown, expect: ScopedReadbackExpectation): string[] {
   const list = entries(body);
   if (!list) return ["its MCP servers could not be read"];
-  return list.map((entry) => str(entry.name) ?? "(unnamed)").filter((name) => !expect.mcp.includes(name)).map((name) => `it loaded the MCP server "${name}", which the department does not list`);
+  return list.map((entry) => str(entry.name) ?? "(unnamed)").filter((name) => !expect.mcp.includes(name)).map((name) => `it loaded the MCP server "${name}", ${unlisted(expect)}`);
 }
 
 /**
@@ -103,7 +109,7 @@ function skillViolation(entry: Record<string, unknown>, expect: ScopedReadbackEx
     return SCOPED_OPENCODE_BUILTIN_SKILLS.includes(id) ? undefined : `it loaded the built-in skill "${id}", which is not one of opencode's own`;
   }
   const folder = stagedSkillFolder(expect.skillsDir, file, expect.resolvePath);
-  return folder !== undefined && expect.skills.includes(folder) ? undefined : `it loaded the skill "${id}" from ${file || "an unknown place"}, which the department does not list`;
+  return folder !== undefined && expect.skills.includes(folder) ? undefined : `it loaded the skill "${id}" from ${file || "an unknown place"}, ${unlisted(expect)}`;
 }
 
 function skillViolations(body: unknown, expect: ScopedReadbackExpectation): string[] {
@@ -189,9 +195,10 @@ export async function readBackScopedOpencode(server: V2Endpoint, expect: ScopedR
   try {
     const [mcp, skills, config, plugins] = await Promise.all(["/api/mcp", "/api/skill", "/api/config", "/api/plugin"].map((route) => v2Request(server, "GET", route)));
     const violations = scopedReadbackViolations({ mcp, skills, config, plugins }, expect);
-    return violations.length > 0 ? { reason: `it loaded something outside the department's set: ${violations.join("; ")}`, unread: false } : undefined;
+    const outside = expect.held ? "it loaded something the gateway did not give it" : "it loaded something outside the department's set";
+    return violations.length > 0 ? { reason: `${outside}: ${violations.join("; ")}`, unread: false } : undefined;
   } catch (err) {
-    logger.warn(`Scoped opencode server: what it loaded could not be read back: ${err instanceof Error ? err.message : String(err)}`);
+    logger.warn(`${expect.held ? "Held" : "Scoped"} opencode server: what it loaded could not be read back: ${err instanceof Error ? err.message : String(err)}`);
     return { reason: "what it has loaded could not be read back", unread: true };
   }
 }

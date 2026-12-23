@@ -151,6 +151,8 @@ export interface OpencodeServer {
   configHandle?: OpencodeConfigHandle;
   /** A scoped server's per-session folders and what it may have loaded (opencode-scoped.ts): the terminal view starts from the same folders. */
   scoped?: { dirs: ScopedOpencodeDirs; expect: ScopedReadbackExpectation };
+  /** What a held session's server may have loaded, read back before each of its messages (opencode-held.ts). */
+  held?: { expect: ScopedReadbackExpectation };
   output: string;
 }
 
@@ -298,14 +300,26 @@ function localServerEnv(
  * servers and plugins. It gets a home and configuration folder of its own, empty, and keeps the usual data folder,
  * where its sign-in is.
  */
-function heldLocalServerEnv(sessionId: string, base: Record<string, string>, configHandle: OpencodeConfigHandle): Record<string, string> {
+function heldLocalServerEnv(dirs: ReturnType<typeof ensureHeldOpencodeDirs>, base: Record<string, string>, configHandle: OpencodeConfigHandle): Record<string, string> {
   const realHome = process.env.HOME ?? os.homedir();
   return heldServerEnvironment(
     base,
-    ensureHeldOpencodeDirs(sessionId),
+    dirs,
     { data: process.env.XDG_DATA_HOME ?? path.join(realHome, ".local", "share"), cache: process.env.XDG_CACHE_HOME ?? path.join(realHome, ".cache") },
     configHandle.staged ? configHandle.configPath : undefined,
   );
+}
+
+/** What a held server may have loaded: the gateway's staged file and its MCP servers, and its own empty config folder. No skill (but opencode's own) and no plugin. */
+function heldExpectation(configDir: string, resolvedMcp: ResolvedMcpConfig | undefined, configHandle: OpencodeConfigHandle): ScopedReadbackExpectation {
+  return {
+    held: true,
+    mcp: Object.keys(buildOpencodeSessionConfig(resolvedMcp)?.mcp ?? {}),
+    skillsDir: path.join(configDir, "opencode", "skills"),
+    skills: [],
+    configSources: [...(configHandle.staged ? [configHandle.configPath] : []), path.join(configDir, "opencode")],
+    plugins: [],
+  };
 }
 
 /** Why a server of this version cannot be used, or undefined when it can. */
@@ -970,13 +984,16 @@ export class OpencodeServerPool {
     sessionId: string,
     spec: OpencodeServerSpec,
     from: { api: OpencodeApi; processOptions: OpencodeProcessOptions; accounts: OpencodeAccountStaging | undefined; password: string },
-  ): { configHandle: OpencodeConfigHandle; env: Record<string, string>; scoped?: OpencodeServer["scoped"] } {
+  ): { configHandle: OpencodeConfigHandle; env: Record<string, string>; scoped?: OpencodeServer["scoped"]; held?: OpencodeServer["held"] } {
     if (spec.scoped) return this.stageScopedLocalServer(sessionId, { ...spec, scoped: spec.scoped }, from);
     const { api, processOptions, accounts, password } = from;
     const plugins = spec.held ? [] : localOpencodePlugins(api, processOptions.commandTimeoutMs ?? 0);
     const configHandle = writeOpencodeSessionConfig(spec.resolvedMcp, `${sessionId}.server`, api, plugins, accounts);
     const baseEnv = localServerEnv(sessionId, { ...processOptions, ...(accounts ? { accounts } : {}) }, password, configHandle, accounts);
-    return { configHandle, env: spec.held ? heldLocalServerEnv(sessionId, baseEnv, configHandle) : baseEnv };
+    if (!spec.held) return { configHandle, env: baseEnv };
+    const dirs = ensureHeldOpencodeDirs(sessionId);
+    const held = { expect: heldExpectation(dirs.config, spec.resolvedMcp, configHandle) };
+    return { configHandle, env: heldLocalServerEnv(dirs, baseEnv, configHandle), held };
   }
 
   /**
@@ -1021,7 +1038,7 @@ export class OpencodeServerPool {
     const api = await localServerApi(bin, spec, knownApi);
     const processOptions = this.processOptions();
     const accounts = this.deps.accounts?.({ sessionId, ...(spec.model ? { model: spec.model } : {}) });
-    const { configHandle, env, scoped } = this.stageLocalServer(sessionId, spec, { api, processOptions, accounts, password });
+    const { configHandle, env, scoped, held } = this.stageLocalServer(sessionId, spec, { api, processOptions, accounts, password });
     logger.info(`opencode server starting for session ${sessionId}: ${bin} serve on 127.0.0.1:${port} (hundredfold tools: ${configHandle.staged ? "on" : "off"})`);
     const proc = spawn(bin, buildOpencodeServeArgs(port), {
       cwd: spec.cwd,
@@ -1045,6 +1062,7 @@ export class OpencodeServerPool {
       ready: false,
       configHandle,
       ...(scoped ? { scoped } : {}),
+      ...(held ? { held } : {}),
       ...(configHandle.staged ? { stagedApi: api } : {}),
       output: "",
     });
