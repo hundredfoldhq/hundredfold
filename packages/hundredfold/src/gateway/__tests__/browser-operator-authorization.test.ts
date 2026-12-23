@@ -261,7 +261,7 @@ describe("browser operator authorization", () => {
     expect(result.status).toBe(403);
   });
 
-  it("diagnoses a proxied scoped write when gateway auth is not configured", async () => {
+  it("diagnoses a proxied scoped write when sign-in is turned off", async () => {
     const result = await createSessionViaHttp({
       ...sameOriginFetchHeaders(),
       "x-forwarded-for": "198.51.100.20",
@@ -272,8 +272,8 @@ describe("browser operator authorization", () => {
     expect(result.status).toBe(403);
     expect(result.body.error).toMatch(/operator authentication failed/i);
     expect(result.body.error).toMatch(/forwarded headers present/i);
-    expect(result.body.error).toMatch(/gateway has no auth configured/i);
-    expect(result.body.error).toMatch(/gateway\.authRequired: true/i);
+    expect(result.body.error).toMatch(/sign-in is turned off/i);
+    expect(result.body.error).toMatch(/remove gateway\.authDisabled or gateway\.authRequired: false/i);
     expect(result.body.error).toMatch(/pair your device/i);
     expect(result.body.error).not.toMatch(/HUNDREDFOLD_SESSION_ID|HUNDREDFOLD_SESSION_CAPABILITY/);
   });
@@ -289,7 +289,7 @@ describe("browser operator authorization", () => {
     expect(result.body.error).toMatch(/caller identity unavailable/i);
     expect(result.body.error).toMatch(/HUNDREDFOLD_SESSION_ID/);
     expect(result.body.error).toMatch(/HUNDREDFOLD_SESSION_CAPABILITY/);
-    expect(result.body.error).not.toMatch(/gateway has no auth configured/i);
+    expect(result.body.error).not.toMatch(/sign-in is turned off/i);
   });
 
   it.each([

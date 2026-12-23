@@ -48,6 +48,7 @@ import { useOpenRepeat } from "./schedule/repeat-line"
 import { useSubBoardView } from "./use-sub-board-view"
 import { LazySubBoardDialog } from "../board/sub-board-dialog-lazy"
 import { useSubTaskMutations } from "./use-subtask-mutations"
+import { useTaskRelations } from "./use-task-relations"
 import { AttachmentDropSurface, AttachmentsSection, currentFileCount } from "./attachments"
 import { useTaskAttachments } from "./use-task-attachments"
 import { CommentsSection } from "./activity"
@@ -198,7 +199,8 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
 
   const rowFor = useMemo(() => restrictRows(pickers.rowFor, caps), [pickers.rowFor, caps])
   const properties = useFoldedProperties(id, narrow && !mobile && pickers.openPicker !== null, () => pickers.setOpenPicker(null))
-  // A phone's comment bar is fixed over the page's bottom edge: it stands aside while the description is typed in.
+  // A phone's comment bar is fixed over the page's bottom edge: it stands aside while the description is typed in,
+  // and while a relation is being searched for.
   const [describing, setDescribing] = useState(false)
 
   // ── Section mutations (sub-tasks; attachments have their own hook) ──
@@ -230,6 +232,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
     void pickers.patchField({ startAt: null }).then((saved) => { if (saved) announce("Start date cleared") })
   }, [pickers, announce])
   const { childStatus, childAssign, addSubTask } = useSubTaskMutations({ id, rootId, item, failWith })
+  const relations = useTaskRelations({ detail, editable: caps.operatorControls, failWith })
   const attachments = useTaskAttachments({ id, enabled: !!item, onError: failWith, onUploadFailures: (filenames) => announce(`Couldn't attach ${filenames.join(", ")}`), onRefused: announce })
 
   // ── Board context (the crumb's back affordance) ───────────────────────────
@@ -384,6 +387,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
             title={item?.title ?? ""}
             onOpenAncestor={openTodo}
             onCopyId={copyId}
+            onAddRelation={relations.startAdding}
             mobile={mobile}
             mobileBackLabel={routeState.returnBack ? "Back" : "Todos"}
           />
@@ -453,6 +457,8 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
                 />
               )}
 
+              {relations.section}
+
               {detail && item && (
                 <TaskTabs
                   value={tab}
@@ -465,7 +471,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
                         detail={detail}
                         byName={withMentionRootByName(byName, org.data?.virtualRoot)}
                         mobile={mobile}
-                        barHidden={describing}
+                        barHidden={describing || relations.adding}
                         isDark={isDark}
                         announce={announce}
                         visibleToMembers={visibleToMembers}

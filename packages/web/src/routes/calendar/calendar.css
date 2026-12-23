@@ -342,8 +342,6 @@ button.cal-ghost { display: flex; align-items: flex-start; }
 /* Over what it uncovers by coming after it, and by no level of its own: a row with one would be painted over the day's name that stays in view. */
 .cal .cal-pl__r[data-swipe-complete] { position: relative; }
 .cal .cal-pl__r[data-swiping] { background: var(--surface); }
-/* On the grid, where cards lie over one another, the one being swiped and what it uncovers are over its neighbours. */
-.cal .cal-slot:has(> [data-swiping]) { z-index: 4; }
 .cal-swipe { position: absolute; inset: 0; display: flex; align-items: center; gap: 6px; overflow: hidden; padding: 0 12px; border-radius: 8px; font-size: 13px; font-weight: 600; white-space: nowrap; pointer-events: none; background: color-mix(in oklab, var(--foreground) 9%, var(--surface)); color: var(--cal-ink2); }
 .cal-swipe svg { flex: none; }
 .cal-swipe[data-way="left"] { justify-content: flex-end; }

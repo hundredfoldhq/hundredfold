@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from "react"
 import { api } from "@/lib/api"
 import type { PortalConfig, PortalPatch } from "@/lib/api-config"
 import type { Config } from "./config-shape"
+import type { Outgoing } from "./use-instance-identity"
 
 /**
  * How long an edit waits before it is written. One value for the whole page: a
@@ -14,11 +15,14 @@ export type ConfigSaveState =
   | { phase: "idle" }
   | { phase: "saving" }
   | { phase: "saved" }
-  | { phase: "failed"; message: string }
+  /** `instanceId` names the connector instance a refusal is about. */
+  | { phase: "failed"; message: string; instanceId?: string }
 
 export interface ConfigCommitOptions {
   /** Why this document cannot be saved yet, or null — asked before the wire. */
   blocker: (config: Config) => string | null
+  /** The document as it is sent, asked for when it is its turn to go. */
+  outgoing: (config: Config) => Outgoing
   onSaved: () => void
   onConflict: (conflict: { message: string; remedy?: string }) => void
   /** A section was written through its own route: `merge` brings a document up to date with it. */
@@ -35,17 +39,18 @@ interface CommitQueue {
   pending: Config | null
   /** Branding edits, each a patch of its own, in the order they were made. */
   portalSaves: PortalSave[]
-  inFlight: boolean
+  /** The write on the wire, or null when it is free. */
+  sending: Promise<void> | null
+  /** An edit to the document did not land, so config.yaml is behind what the page shows. */
+  documentUnsaved: boolean
   /** What failed while other writes were still queued, by subject, so that a later "Saved" does not hide it. */
   failures: Map<string, ConfigSaveState>
   revision: string
   timer: ReturnType<typeof setTimeout> | null
-  /** The write on the wire, settled either way. */
-  sent: Promise<void>
 }
 
 /** What a refused write means for the status, and whether it also needs a notice. */
-function failureFor(err: { code?: string; message: string; remedy?: string }) {
+function failureFor(err: { code?: string; message: string; remedy?: string; instanceId?: string }) {
   // A conflict is not a failed save, it is a save that has not happened yet: it
   // gets its own notice with the way out, and deliberately no retry.
   if (err?.code === "CONFIG_CONFLICT") {
@@ -56,6 +61,8 @@ function failureFor(err: { code?: string; message: string; remedy?: string }) {
       conflict: { message: err.message, remedy: err.remedy },
     }
   }
+  // A refusal that names an instance is a whole sentence already, and is shown beside its field too.
+  if (err.instanceId !== undefined) return { state: { phase: "failed", message: err.message, instanceId: err.instanceId } as const }
   return { state: { phase: "failed", message: `Failed to save: ${err.message}` } as const }
 }
 
@@ -75,10 +82,11 @@ function send<T extends { revision: string }>(
   options: ConfigCommitOptions,
   setSaveState: SetSaveState,
 ): void {
-  queue.inFlight = true
   setSaveState({ phase: "saving" })
-  queue.sent = request
+  const isDocument = subjects.includes("document")
+  queue.sending = request
     .then((result) => {
+      if (isDocument) queue.documentUnsaved = false
       queue.revision = result?.revision ?? ""
       for (const subject of subjects) queue.failures.delete(subject)
       setSaveState([...queue.failures.values()].at(-1) ?? { phase: "saved" })
@@ -86,17 +94,21 @@ function send<T extends { revision: string }>(
     })
     .catch((err) => {
       const failure = failureFor(err)
+      // A conflict on any write drops the queued document with it.
+      if (isDocument || failure.conflict) queue.documentUnsaved = true
       if (failure.conflict) {
         // Sending the queued edit anyway is exactly the clobber being refused.
         queue.pending = null
         options.onConflict(failure.conflict)
       }
       for (const subject of subjects) queue.failures.set(subject, failure.state)
+      // A conflict on a Branding save drops the queued document too, which then has a failure of its own.
+      if (queue.documentUnsaved && !queue.failures.has("document")) queue.failures.set("document", failure.state)
       setSaveState(failure.state)
       onFailed?.(err)
     })
     .finally(() => {
-      queue.inFlight = false
+      queue.sending = null
       drain(queue, options, setSaveState)
     })
 }
@@ -126,10 +138,9 @@ interface BesideWrite<T> {
  * is taken, and the next edit is refused as it should be.
  */
 async function writeBeside<T>(queue: CommitQueue, { section, write, onWritten, resume }: BesideWrite<T>): Promise<T> {
-  while (queue.inFlight) await queue.sent
-  queue.inFlight = true
+  while (queue.sending) await queue.sending
   let done = () => {}
-  queue.sent = new Promise((resolve) => (done = resolve))
+  queue.sending = new Promise((resolve) => (done = resolve))
   const before = await readConfig()
   try {
     return await write()
@@ -142,24 +153,11 @@ async function writeBeside<T>(queue: CommitQueue, { section, write, onWritten, r
       if (queue.pending) queue.pending = merge(queue.pending)
       onWritten(merge)
     }
-    queue.inFlight = false
+    queue.sending = null
     done()
     // A Branding save, or an edit whose wait ended meanwhile, goes out now; an edit still waiting has its timer.
     if (!queue.timer || queue.portalSaves.length > 0) resume()
   }
-}
-
-/** Leaving the page inside the debounce window would drop the edit silently, and
- *  there is no longer a Save button whose idleness would have given it away. */
-function useFlushOnLeave(queue: RefObject<CommitQueue>, flush: () => void): void {
-  useEffect(
-    () => () => {
-      if (!queue.current.timer) return
-      clearTimeout(queue.current.timer)
-      flush()
-    },
-    [queue, flush],
-  )
 }
 
 /**
@@ -169,7 +167,7 @@ function useFlushOnLeave(queue: RefObject<CommitQueue>, flush: () => void): void
  * Branding saves share the wire for the same reason: they rewrite the same file.
  */
 function drain(queue: CommitQueue, options: ConfigCommitOptions, setSaveState: SetSaveState): void {
-  if (queue.inFlight) return
+  if (queue.sending) return
   const revision = queue.revision || undefined
 
   const portalSave = queue.portalSaves.shift()
@@ -186,15 +184,30 @@ function drain(queue: CommitQueue, options: ConfigCommitOptions, setSaveState: S
 
   const blocker = options.blocker(next)
   if (blocker) {
-    setSaveState({ phase: "failed", message: blocker })
+    queue.documentUnsaved = true
+    const refused = { phase: "failed", message: blocker } as const
+    queue.failures.set("document", refused)
+    setSaveState(refused)
     return
   }
-  send({ subjects: ["document"], request: api.updateConfig(next, revision), onSaved: options.onSaved }, queue, options, setSaveState)
+  const { document, written } = options.outgoing(next)
+  const onSaved = () => {
+    written()
+    options.onSaved()
+  }
+  send({ subjects: ["document"], request: api.updateConfig(document, revision), onSaved }, queue, options, setSaveState)
 }
 
-/** Drain for a new edit. With the wire idle, what failed before it has had its time on screen. */
+/**
+ * Drain for a new edit. With the wire idle, what failed before it has had its time on screen, except a
+ * document that never landed: a Branding save going through afterwards does not save it.
+ */
 function drainForEdit(queue: CommitQueue, options: ConfigCommitOptions, setSaveState: SetSaveState): void {
-  if (!queue.inFlight) queue.failures.clear()
+  if (!queue.sending) {
+    const unsaved = queue.documentUnsaved ? queue.failures.get("document") : undefined
+    queue.failures.clear()
+    if (unsaved) queue.failures.set("document", unsaved)
+  }
   drain(queue, options, setSaveState)
 }
 
@@ -208,8 +221,33 @@ function rebase(queue: CommitQueue, revision: string): void {
   if (queue.timer) clearTimeout(queue.timer)
   queue.timer = null
   queue.pending = null
+  queue.documentUnsaved = false
   for (const { reject } of queue.portalSaves.splice(0)) reject(new Error("The config was reloaded before this was saved"))
   queue.revision = revision
+}
+
+/** Send what is queued now and wait for the wire: true once config.yaml holds the last edit. */
+async function settled(queue: CommitQueue, flush: () => void): Promise<boolean> {
+  if (queue.timer) {
+    clearTimeout(queue.timer)
+    flush()
+  }
+  // One write can be followed by the edit made while it was out.
+  while (queue.sending) await queue.sending
+  return !queue.documentUnsaved
+}
+
+/** Leaving the page inside the debounce window would drop the edit silently, and
+ *  there is no longer a Save button whose idleness would have given it away. */
+function useFlushOnLeave(queue: RefObject<CommitQueue>, flush: () => void): void {
+  useEffect(
+    () => () => {
+      if (!queue.current.timer) return
+      clearTimeout(queue.current.timer)
+      flush()
+    },
+    [queue, flush],
+  )
 }
 
 /**
@@ -225,7 +263,7 @@ export function useConfigCommit(options: ConfigCommitOptions) {
   })
 
   const [saveState, setSaveState] = useState<ConfigSaveState>({ phase: "idle" })
-  const queue = useRef<CommitQueue>({ pending: null, portalSaves: [], inFlight: false, failures: new Map(), revision: "", timer: null, sent: Promise.resolve() })
+  const queue = useRef<CommitQueue>({ pending: null, portalSaves: [], sending: null, documentUnsaved: false, failures: new Map(), revision: "", timer: null })
 
   const flush = useCallback(() => {
     queue.current.timer = null
@@ -262,7 +300,8 @@ export function useConfigCommit(options: ConfigCommitOptions) {
       resume: () => drain(queue.current, latest.current, setSaveState),
     }), [])
 
+  const settle = useCallback(() => settled(queue.current, flush), [flush])
   useFlushOnLeave(queue, flush)
 
-  return { saveState, commit, savePortal, adoptRevision, aroundWrite }
+  return { saveState, commit, savePortal, adoptRevision, settle, aroundWrite }
 }

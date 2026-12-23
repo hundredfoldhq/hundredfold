@@ -116,7 +116,7 @@ describe("which model may be chosen", () => {
     expect(sameModel("ollama/llama3", "ollama/llama3")).toBe(true);
     expect(sameModel("ollama/llama3", "ollama/other")).toBe(false);
     // Claude's dated and aliased spellings are still one model.
-    expect(sameModel("sonnet", "claude-sonnet-5-5")).toBe(true);
+    expect(sameModel("sonnet", "claude-sonnet-5-6")).toBe(true);
   });
 
   it("lets an employee on opencode run on a ticked opencode model and on no other", () => {

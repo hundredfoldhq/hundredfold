@@ -1,7 +1,9 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { declaredClaudeAccounts } from "../../shared/claude-accounts-config.js";
 import { DEFAULT_CLAUDE_ACCOUNT } from "../../shared/engine-account.js";
-import { priceFor, pricedModels } from "../../shared/model-pricing.js";
+import { CLAUDE_ALIAS_IDS } from "../../shared/claude-models.js";
+import { bareModelId, priceFor, pricedAliasTarget, pricedModels } from "../../shared/model-pricing.js";
+import { claudeAliasTarget } from "../../shared/models.js";
 import { opencodeModelCost, opencodePricedCatalogue } from "../../shared/opencode-catalogue.js";
 import type { HundredfoldConfig } from "../../shared/types.js";
 import { HELD_ENGINES, isHeldEngine, type HeldEngine } from "./flags.js";
@@ -185,15 +187,45 @@ export function turnOffMember(db: DatabaseType, person: string, by: string, now:
 /** Whether an engine and model may be chosen for the member's employee now: the ones their owners ticked, while they are on. */
 export function mayChoose(allowance: MemberAllowance | undefined, engine: string, model: string | undefined): boolean {
   if (!allowance?.on) return false;
-  return allowance.engines.includes(engine as HeldEngine) && (model === undefined || allowance.models.some((ticked) => sameModel(ticked, model)));
+  return allowance.engines.includes(engine as HeldEngine) && (model === undefined || grantedModel(allowance.models, model) !== undefined);
 }
 
-/** Two spellings of one model (a dated name, an alias) are one: the price table says which. An opencode id (`provider/model`) is one spelling only. */
+const isClaudeAlias = (model: string): boolean => (CLAUDE_ALIAS_IDS as readonly string[]).includes(model);
+
+/** What the CLI says a family alias runs, in the price table's spelling: the CLI may write it dated or with its context size. */
+function saidAliasTarget(alias: string): string | undefined {
+  const said = claudeAliasTarget(alias);
+  return said === undefined ? undefined : bareModelId(said);
+}
+
+/** A family alias as the concrete model it runs: what the CLI says, else what the price table took it to run. */
+function concreteModel(model: string): string {
+  const bare = bareModelId(model);
+  return (isClaudeAlias(bare) ? saidAliasTarget(bare) : undefined) ?? pricedAliasTarget(bare) ?? bare;
+}
+
+/** Two spellings of one model (a dated name, an alias) are one. An opencode id (`provider/model`) is one spelling only. */
 export function sameModel(a: string, b: string): boolean {
   if (a === b) return true;
   if (isOpencodeId(a) || isOpencodeId(b)) return false;
-  const [pa, pb] = [priceFor(a), priceFor(b)];
-  return pa !== undefined && pa === pb;
+  return concreteModel(a) === concreteModel(b);
+}
+
+/**
+ * What a turn asked to run on `model` is to run on, from what the owners ticked, or undefined when they gave nothing for it.
+ *
+ * A family alias (`sonnet`) moves with the CLI, to models no owner has seen, so it is run as it is only when it was itself
+ * ticked. Otherwise the turn is pinned to a ticked model: the one the CLI says the alias runs, else the one the price table
+ * took it to run.
+ */
+export function grantedModel(ticked: readonly string[], model: string): string | undefined {
+  const bare = bareModelId(model);
+  const given = (one: string) => ticked.some((have) => sameModel(have, one));
+  if (!isClaudeAlias(bare)) return given(model) ? model : undefined;
+  if (ticked.includes(bare)) return model;
+  // The tick is what runs, as the owner spelled it.
+  const tickOf = (target: string | undefined) => (target === undefined ? undefined : ticked.find((have) => bareModelId(have) === target));
+  return tickOf(saidAliasTarget(bare)) ?? tickOf(pricedAliasTarget(bare));
 }
 
 /**

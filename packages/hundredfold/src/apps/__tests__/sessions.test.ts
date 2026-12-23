@@ -124,7 +124,6 @@ describe("a quick side session", () => {
     await until(() => getSession(sessionId)?.archivedAt !== null);
     expect(runs[0]).toMatchObject({ quick: true, systemPrompt: QUICK_SYSTEM_PROMPT, model: "haiku" });
     expect(runs[0]!.resolvedMcp).toBeUndefined();
-    expect(runs[0]!.mcpConfigPath).toBeUndefined();
     expect(runs[0]!.prompt).toBe("Suggest a swap for lemon");
     expect(getSession(sessionId)).toMatchObject({ source: "app", sourceRef: "pot", employee: null });
     expect(resultFor(sessionId)).toEqual({

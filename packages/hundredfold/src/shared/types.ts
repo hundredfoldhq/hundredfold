@@ -7,6 +7,7 @@ export type { NoteDocument, NoteFolder, NoteStoreResult, NoteSummary } from "./n
 import type { SessionFallbackMode, StoredFallbackTarget } from "./session-fallback-config.js";
 import type { ToolDetail, ToolFull } from "./tool-detail.js";
 import type { ToolImage } from "./tool-images.js";
+import type { MessageMedia } from "../sessions/message-row.js";
 
 /** Generous but bounded body size for durable communication-card metadata. */
 export const STRUCTURED_MESSAGE_BODY_MAX_CHARS = 16_000;
@@ -376,7 +377,8 @@ export interface EngineRunOpts extends SessionRemoteTarget {
   attachments?: string[];
   /** Extra CLI flags to pass to the engine binary (e.g. ["--chrome"]) */
   cliFlags?: string[];
-  /** Path to MCP config JSON file (passed as --mcp-config to Claude Code) */
+  /** Path to the MCP config JSON file passed as `--mcp-config` to Claude Code. The Claude engine sets it from
+   *  {@link resolvedMcp} when it starts a process on this machine; callers of `run` pass `resolvedMcp` alone. */
   mcpConfigPath?: string;
   /** In-memory resolved MCP server set for this session's employee, threaded to
    *  ALL MCP-capable engines (Tier 1: claude/codex/hermes). Claude also consumes
@@ -709,6 +711,11 @@ export interface SessionDeliveryPayload {
   displayMessage: string;
   meta?: JsonObject;
   block?: ChatBlockEnvelope;
+  /** Gateway paths the turn runs on, as a message's attachments do, so that an engine
+   *  on another host is given them there. Set only by the gateway's own writers. */
+  attachments?: string[];
+  /** The same files as the chat row shows them. Set by the writer of `attachments`. */
+  media?: MessageMedia[];
   /** The operator asked for this one (their `@employee` on a Todo): a turn
    *  running when it arrives takes it at its next step when its engine can, and
    *  otherwise it runs next, ahead of anything queued earlier, without cutting
@@ -976,7 +983,7 @@ export interface WhatsAppConnectorConfig {
   employee?: string;
   /** Where to store session credentials (default: HUNDREDFOLD_HOME/.whatsapp-auth) */
   authDir?: string;
-  /** Allowed phone numbers in JID format (e.g. "447700900000@s.whatsapp.net") — empty = allow all */
+  /** Who besides your own note-to-self chat may message, as JIDs (e.g. "447700900000@s.whatsapp.net") — empty = nobody else */
   allowFrom?: string[];
   ignoreOldMessagesOnBoot?: boolean;
 }

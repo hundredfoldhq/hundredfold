@@ -1,4 +1,3 @@
-import fs from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setHundredfoldAttachGate } from "../../mcp/attachment.js";
 import { createSession } from "../../sessions/registry.js";
@@ -77,14 +76,14 @@ describe("the mcp allow-list in department.yaml", () => {
 });
 
 describe("a department-scoped session's MCP servers", () => {
-  it("are the hundredfold server alone when its department allow-lists none, and the written config holds no other server's credentials", () => {
+  it("are the hundredfold server alone when its department allow-lists none, and the config holds no other server's credentials", () => {
     loadOrg();
     const session = createSession({ engine: "claude", source: "web", sourceRef: "web:scoped", employee: "side-dev" });
     const result = run("side-dev", "side-project", session.id);
     expect(serverNames(result)).toEqual(["hundredfold"]);
-    const written = fs.readFileSync(result.mcpConfigPath!, "utf-8");
-    expect(written).not.toContain(SECRET);
-    expect(written).not.toContain("playwright");
+    const config = JSON.stringify(result.resolvedMcp);
+    expect(config).not.toContain(SECRET);
+    expect(config).not.toContain("playwright");
   });
 
   it("add the servers its department allow-lists, and only those", () => {
@@ -92,7 +91,7 @@ describe("a department-scoped session's MCP servers", () => {
     const session = createSession({ engine: "claude", source: "web", sourceRef: "web:allow", employee: "side-dev" });
     const result = run("side-dev", "side-project", session.id);
     expect(serverNames(result)).toEqual(["alpha", "hundredfold"]);
-    expect(fs.readFileSync(result.mcpConfigPath!, "utf-8")).not.toContain("beta.invalid");
+    expect(JSON.stringify(result.resolvedMcp)).not.toContain("beta.invalid");
   });
 
   it("are confined for every MCP-capable engine, not just claude", () => {

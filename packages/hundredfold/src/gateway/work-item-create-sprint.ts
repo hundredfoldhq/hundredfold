@@ -17,6 +17,6 @@ export function readCreateSprint(body: Record<string, unknown>, parentId: string
   // `none` is the same opt-out as null, so on a sub-task it is no opinion too.
   if (isNoSprint(body.sprint)) return parentId === null ? { sprint: body.sprint.trim() } : {};
   const parent = parentId === null ? undefined : getWorkItem(parentId);
-  if (parent) return { error: subTaskSprintRefusal("a new sub-task cannot take its own sprint", parent.rootId) };
+  if (parent) return { error: subTaskSprintRefusal("a new sub-Todo cannot take its own sprint", parent.rootId) };
   return { sprint: body.sprint.trim() };
 }

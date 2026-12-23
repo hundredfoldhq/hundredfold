@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from "react"
 import { RefreshCw, Radio } from "@/components/ui/icon"
 import { api } from "@/lib/api"
+import { openLiveStream } from "@/lib/live-stream-event"
 import { Button } from "@/components/ui/button"
 import { PageLayout } from "@/components/page-layout"
 import { LargeTitleHeader } from "@/components/shell/large-title-header"
@@ -119,7 +120,7 @@ export default function LogsPage() {
                   variant="secondary"
                   size="sm"
                   aria-label="Open live stream"
-                  onClick={() => window.dispatchEvent(new CustomEvent("open-live-stream"))}
+                  onClick={openLiveStream}
                 >
                   <Radio size={14} />
                   <span className="max-sm:hidden">Open Live Stream</span>

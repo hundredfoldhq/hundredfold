@@ -179,5 +179,5 @@ export function resolveSubtaskDepartment(
 function boundaryRefusal(root: WorkItem, named: string | null): DepartmentBoundaryError {
   const where = root.department ? `department "${root.department}"` : 'the company';
   const target = named ? `department "${named}"` : 'the company';
-  return new DepartmentBoundaryError(`a sub-task of ${root.id} stays in ${where}: it cannot be created in ${target} because one of them is scoped`);
+  return new DepartmentBoundaryError(`a sub-Todo of ${root.id} stays in ${where}: it cannot be created in ${target} because one of them is scoped`);
 }

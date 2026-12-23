@@ -85,6 +85,11 @@ vi.mock("node:child_process", () => ({
   }),
 }));
 
+vi.mock("../remote-scoped-attachments.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../remote-scoped-attachments.js")>();
+  return { ...actual, deliverRemoteAttachments: vi.fn(actual.deliverRemoteAttachments) };
+});
+
 vi.mock("../remote-stage.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../remote-stage.js")>();
   return {
@@ -126,6 +131,7 @@ vi.mock("../../shared/logger.js", () => ({
 import { OpencodeEngine } from "../opencode.js";
 import { OpencodeServerPool } from "../opencode-server.js";
 import { forgetRemoteFacts } from "../remote-stage.js";
+import { deliverRemoteAttachments } from "../remote-scoped-attachments.js";
 import { enforcePtyIdleCap, ptyIdleCapForHost, PtyLifecycleManager } from "../pty-lifecycle.js";
 import { HUNDREDFOLD_HOME } from "../../shared/paths.js";
 import type { OpencodeServerConfig } from "../../shared/config-types.js";
@@ -366,6 +372,27 @@ describe("opencode server mode on a remote host", () => {
     await expect(engine.run(runOpts({ attachments: [missing] }))).rejects.toThrow();
     expect(pool.get("sess-1")).toBeDefined();
     // A hold left behind would keep the next turn for another spec waiting.
+    expect(pool.holdCount("sess-1", "turn")).toBe(0);
+  });
+
+  // A copy that only its abort signal ends.
+  it("an interrupt during an attachment copy ends the turn with nothing posted", async () => {
+    const file = path.join(HUNDREDFOLD_HOME, "uploads", "2026-10-02", "sess-1", "slow.png");
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, "png");
+
+    const { engine, pool } = setup();
+    let copying = false;
+    vi.mocked(deliverRemoteAttachments).mockImplementationOnce((opts, target) => new Promise((resolve) => {
+      copying = true;
+      target.signal!.addEventListener("abort", () => resolve({ opts, notices: [] }));
+    }));
+    const run = engine.run(runOpts({ attachments: [file] }));
+    await vi.waitFor(() => expect(copying).toBe(true));
+    engine.kill("sess-1", "Interrupted: stopped");
+
+    await expect(run).resolves.toMatchObject({ error: "Interrupted: stopped" });
+    expect(hoisted.fetches.filter((f) => f.url.endsWith("/prompt_async"))).toEqual([]);
     expect(pool.holdCount("sess-1", "turn")).toBe(0);
   });
 

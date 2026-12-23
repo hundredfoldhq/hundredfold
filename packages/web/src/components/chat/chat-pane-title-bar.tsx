@@ -6,7 +6,7 @@ import type { PaneSessionActions } from '@/components/chat/pane-session-actions'
 import { splitTitleId } from '@/components/chat/chat-tabs'
 import type { Session } from '@/components/chat/session-signals'
 import type { BackgroundActivity, DelegatedActivity, EnginesResponse } from '@/lib/api'
-import { emojiForName } from '@/lib/emoji-pool'
+import { useAgentEmoji } from '@/components/ui/agent-emoji'
 import { engineDisplayName } from '@/lib/engine-names'
 import { isTerminalSession } from '@/lib/terminal-session'
 import { TERMINAL_AVATAR } from '@/components/ui/employee-avatar'
@@ -151,6 +151,7 @@ function PaneTitleActions({ title, session, onClose, sessionActions, onRenamed, 
 /** The label of a pane that has no strip, where a strip's tab would be: its employee's emoji and its title. */
 function LonePaneLabel({ active, employee, title }: { active: boolean; employee: string; title: string }) {
   const { id, rest } = splitTitleId(title)
+  const emojiFor = useAgentEmoji()
   return (
     <>
       <span
@@ -158,7 +159,7 @@ function LonePaneLabel({ active, employee, title }: { active: boolean; employee:
         data-chat-pane-emoji
         className={`shrink-0 leading-none transition-opacity duration-[var(--duration-fast)] ${active ? 'opacity-100' : 'opacity-50'}`}
       >
-        {employee === TERMINAL_AVATAR ? '\u{1F5A5}\uFE0F' : emojiForName(employee)}
+        {employee === TERMINAL_AVATAR ? '\u{1F5A5}\uFE0F' : emojiFor(employee)}
       </span>
       <span
         title={title}

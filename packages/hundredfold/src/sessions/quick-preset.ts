@@ -29,7 +29,6 @@ export function quickPlan(session: Session, engine: Engine, plan: TurnPlan): Tur
   return {
     ...plan,
     quick: true,
-    mcpConfigPath: undefined,
     resolvedMcp: undefined,
     boardReminder: undefined,
     prepareContext: () => ({ fingerprint: "", refresh: undefined, systemPrompt: QUICK_SYSTEM_PROMPT }),

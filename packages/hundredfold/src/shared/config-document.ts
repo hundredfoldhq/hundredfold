@@ -1,11 +1,16 @@
-// Surgical edits to config.yaml, through the YAML document API. One implementation
+// Surgical edits to config.yaml, and the one place it is written. One implementation
 // because there were two — instances/create.ts and scripts/docker-configure.mjs — which
 // had drifted on how the result is persisted, leaving config.yaml's permissions dependent
 // on which path last touched it. The container no longer patches config.yaml at all.
 
 import fs from "node:fs";
 import { isDeepStrictEqual } from "node:util";
+import path from "node:path";
 import YAML from "yaml";
+import { asWritten, ConfigDocumentError, rewriteConfigText } from "./config-splice.js";
+import { parseConfigYaml } from "./config-yaml.js";
+
+export { asWritten, ConfigDocumentError, rewriteConfigText };
 
 export interface ConfigPatchEntry {
   /** Key path into the document, e.g. ["gateway", "host"]. */
@@ -15,23 +20,10 @@ export interface ConfigPatchEntry {
   value: unknown;
 }
 
-/** Distinguishable from a programming error so callers can report it to the operator
- *  rather than crash. `code` carries the fs errno when the read is what failed, which
- *  is how a caller tells "no config yet" (ENOENT) from "cannot read it" (EACCES). */
-export class ConfigDocumentError extends Error {
-  readonly code?: string;
-  constructor(message: string, code?: string) {
-    super(message);
-    this.name = "ConfigDocumentError";
-    this.code = code;
-  }
-}
-
 /**
- * Apply `entries` to the config at `configPath`, returning whether anything changed. The
- * document API rather than parse/dump, which would reformat a hand-edited, comment-heavy
- * file to change one key. No-op entries are skipped and writes are atomic and 0600: the
- * running gateway watches this file, and the auth token lives beside these keys.
+ * Apply `entries` to the config at `configPath`, returning whether anything changed. Only the
+ * named keys are edited (config-splice.ts), so a hand-edited, comment-heavy file keeps its
+ * shape. No-op entries are skipped.
  */
 export function patchConfigFile(configPath: string, entries: ConfigPatchEntry[]): boolean {
   let raw: string;
@@ -42,7 +34,8 @@ export function patchConfigFile(configPath: string, entries: ConfigPatchEntry[])
     throw new ConfigDocumentError(`cannot read ${configPath}: ${(err as Error).message}`, code);
   }
   const { text, changed } = patchedConfigText(raw, entries, configPath);
-  if (changed) writeConfigAtomic(configPath, text);
+  if (changed) writeConfigFile(configPath, text);
+  else keepToOwner(configPath);
   return changed;
 }
 
@@ -52,28 +45,46 @@ export function patchConfigFile(configPath: string, entries: ConfigPatchEntry[])
  * given a mapping to hold it, as an absent parent is.
  */
 export function patchedConfigText(raw: string, entries: ConfigPatchEntry[], label = "config.yaml"): { text: string; changed: boolean } {
-  const document = YAML.parseDocument(raw);
-  if (document.errors.length) {
-    throw new ConfigDocumentError(`${label} is not valid YAML: ${document.errors[0].message}`);
+  const errors = YAML.parseDocument(raw).errors;
+  if (errors.length) throw new ConfigDocumentError(`${label} is not valid YAML: ${errors[0]!.message}`);
+  // A copy with nothing shared: the loader hands an alias the very object its anchor made.
+  const target = (asWritten(parseConfigYaml(raw)) ?? {}) as Record<string, unknown>;
+  for (const { path: keys, value } of entries) {
+    if (value !== undefined) setAt(target, keys, value);
   }
-
-  let changed = false;
-  for (const { path, value } of entries) {
-    if (value === undefined) continue;
-    if (document.getIn(path) === value) continue;
-    fillEmptyParents(document, path);
-    document.setIn(path, value);
-    changed = true;
-  }
-  return { text: changed ? document.toString({ lineWidth: 0 }) : raw, changed };
+  const text = rewriteConfigText(raw, target, label);
+  return { text, changed: text !== raw };
 }
 
-/** `setIn` cannot step through a key that is there with no value; a mapping takes its place. */
-function fillEmptyParents(document: YAML.Document, path: (string | number)[]): void {
-  for (let depth = 1; depth < path.length; depth++) {
-    const parent = path.slice(0, depth);
-    const node = document.getIn(parent, true);
-    if (YAML.isScalar(node) && node.value === null) document.setIn(parent, document.createNode({}));
+/** A key whose parent is missing, or there with no value, is given a mapping to hold it. */
+function setAt(target: Record<string, unknown>, keys: (string | number)[], value: unknown): void {
+  let holder: any = target;
+  for (const key of keys.slice(0, -1)) holder = holder[key] ??= {};
+  holder[keys.at(-1)!] = value;
+}
+
+/** Where a write to `file` lands: at the end of its symlinks, whether or not anything is there yet. */
+function linkTarget(file: string): string {
+  let current = file;
+  for (let hop = 0; hop < 40; hop++) {
+    let link: string;
+    try {
+      link = fs.readlinkSync(current);
+    } catch {
+      return current;
+    }
+    current = path.resolve(fs.realpathSync(path.dirname(current)), link);
+  }
+  throw new ConfigDocumentError(`${file} is a loop of symlinks, so it was not written`, "ELOOP");
+}
+
+/** The owner's own permissions, and nobody else's: tokens are kept in this file, and an older setup left it readable by all. */
+function modeOf(file: string): number {
+  try {
+    return fs.statSync(file).mode & 0o700;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+    return 0o600;
   }
 }
 
@@ -130,11 +141,30 @@ function meansTheSame(text: string, expected: Record<string, unknown>): boolean 
   }
 }
 
-export function writeConfigAtomic(configPath: string, contents: string): void {
-  const tmp = `${configPath}.tmp-${process.pid}`;
-  fs.writeFileSync(tmp, contents, { mode: 0o600 });
-  fs.renameSync(tmp, configPath);
-  // rename carries the temp file's mode, but if the destination already existed with
-  // broader permissions some filesystems keep the old inode's — be explicit.
-  fs.chmodSync(configPath, 0o600);
+/** For a save that had nothing to write: the file is still left to its owner alone. One that belongs to someone else is let be. */
+export function keepToOwner(configPath: string): void {
+  try {
+    if (fs.statSync(configPath).mode & 0o077) fs.chmodSync(configPath, modeOf(configPath));
+  } catch (err) {
+    if (!["EPERM", "EROFS"].includes((err as NodeJS.ErrnoException).code ?? "")) throw err;
+  }
+}
+
+/**
+ * The one way config.yaml is written. The running gateway watches the file, so a torn write
+ * would be consumed mid-write: the text goes to a temporary file beside the real one, which
+ * is then renamed over it. A symlink stays a symlink, and the file is left readable by its owner alone.
+ */
+export function writeConfigFile(configPath: string, contents: string): void {
+  const file = linkTarget(configPath);
+  const mode = modeOf(file);
+  const tmp = `${file}.tmp-${process.pid}`;
+  try {
+    fs.writeFileSync(tmp, contents, { encoding: "utf-8", mode: 0o600 });
+    fs.chmodSync(tmp, mode);
+    fs.renameSync(tmp, file);
+  } catch (error) {
+    fs.rmSync(tmp, { force: true });
+    throw error;
+  }
 }

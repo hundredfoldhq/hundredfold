@@ -19,6 +19,7 @@ import { badRequest, json, notFound } from "../route-helpers.js";
 import { messageSearchFilter, sessionSearchFilter } from "../search-api.js";
 import { readIdPrefixQuery } from "../sessions-list-api.js";
 import { readCleanSearchParam } from "../work-item-query.js";
+import { refuseForeignAttachments } from "./attachments.js";
 import { peekJsonObject } from "./body.js";
 import { dropParentOutside, forbid, isMember, type GateRequest } from "./gate.js";
 import type { ScopedRouteKind } from "./rules.js";
@@ -116,10 +117,13 @@ function serveChildren(g: GateRequest): boolean {
   return true;
 }
 
-/** FR-013: a live reply to the caller's own requester is the one send outside D. */
-function sendInDepartment(g: GateRequest): boolean {
-  if (g.rule.params.id === g.caller.session.parentSessionId) return false;
-  return refuseSessionOutside(g, g.rule.params.id);
+/** FR-013: a live reply to the caller's own requester is the one send outside D; it too attaches only D's files. */
+async function sendInDepartment(g: GateRequest): Promise<boolean> {
+  if (g.rule.params.id !== g.caller.session.parentSessionId && refuseSessionOutside(g, g.rule.params.id)) return true;
+  // No cap: the message routes set none, and reading the body here must not shorten what a scoped session may send.
+  const body = await peekJsonObject(g.req, g.res, Infinity);
+  if (body === null) return true;
+  return !!body && refuseForeignAttachments(g, body);
 }
 
 /** A scheduled message is the scheduling session's own: another sender's reads as unknown (an unknown id is left to the route). */
@@ -138,6 +142,7 @@ async function spawnInDepartment(g: GateRequest): Promise<boolean> {
     const who = typeof body.employee === "string" && body.employee ? body.employee : "a session with no agent";
     return forbid(g, `${who} is not a member of department "${g.caller.department}"; a department-scoped session can spawn only its own department's members`);
   }
+  if (refuseForeignAttachments(g, body)) return true;
   // A parent outside D reads as unknown, which the route answers by using the caller itself.
   dropParentOutside(g, body);
   return false;

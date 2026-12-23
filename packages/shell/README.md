@@ -217,11 +217,9 @@ The window has no OS frame on Windows and Linux, so what a frame would do is spl
 
 Differences from macOS to know about:
 
-- Credentials live in memory off Apple platforms (see the voice section below), so on Windows
-  and Linux a pairing lasts until the app process ends and the next launch pairs again (the
-  list of paired gateways is kept; the credential is not). That is not secure storage and must
-  not be described as such; an OS-backed store (Windows Credential Manager, the Secret
-  Service on Linux) is a separate security change.
+- Credentials are kept in Credential Manager on Windows and in the Secret Service on Linux, so a
+  pairing survives a restart as it does in the macOS Keychain. On Linux with no Secret Service they
+  are held in memory and the next launch pairs again (see [Security boundary](#security-boundary)).
 - Native voice mode is mobile only; on the desktop the web client uses the browser's audio.
 - Voice mode on the desktop asks the web view for the microphone. macOS shows its own prompt (the usage text is
   `src-tauri/Info.plist`) and Windows asks through WebView2; on Linux WebKitGTK refuses unless the shell answers, so
@@ -331,14 +329,12 @@ Now Playing stop command on a locked device. The emulator has no
 acoustic echo canceller (`AcousticEchoCanceler.isAvailable()` is false there), so
 echo cancellation is only exercised on a real phone.
 
-Credentials: the keyring build enables the Apple backend only, so on Android there
-is no OS-backed store. Off Apple platforms the shell therefore keeps the pairing
-credential in a process-lifetime, in-memory store (compiled only for non-Apple
-targets; the Apple build is unchanged). It is never written to disk, a pairing lasts
-until the app process ends and the user then pairs again (while voice runs the
-foreground service keeps the process alive), and it is **not** secure storage and
-must not be described as such. Persistent Android Keystore storage is a separate
-security change, not part of this feature.
+Credentials: the keyring build has no Android backend, so there is no OS-backed
+store there. The shell keeps the pairing credential in a process-lifetime, in-memory
+store: it is never written to disk, a pairing lasts until the app process ends and
+the user then pairs again (while voice runs the foreground service keeps the process
+alive), and it is **not** secure storage and must not be described as such. Persistent
+Android Keystore storage is a separate security change, not part of this feature.
 
 ### Diagnostic logs
 

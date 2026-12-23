@@ -48,7 +48,7 @@ describe("a hop to a thread that cannot be resumed", () => {
     const outcome = await handleRateLimit(turn.opts);
 
     expect(calls.map((call) => [call.profileDir, call.resume])).toEqual([[DIR_B, "b-gone"], [DIR_B, undefined]]);
-    expect(turn.seen.threadsLost).toEqual([{ engine: "claude", otherAccount: false }]);
+    expect(turn.seen.threadsLost).toEqual([{ engine: "claude", otherAccount: false, reported: "No conversation found with session ID: b-gone" }]);
     expect(calls[1]!.prompt).toMatch(/^Continue this conversation and respond to the current message\./);
     expect(calls[1]!.prompt).toContain("ASSISTANT: drafted on A");
     expect(outcome).toMatchObject({ kind: "fallback", result: { result: "on B" } });

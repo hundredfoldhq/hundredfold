@@ -61,7 +61,7 @@ beforeAll(async () => {
   port = await freePort();
   origin = `http://127.0.0.1:${port}`;
   fs.writeFileSync(path.join(home, "config.yaml"), yaml.dump({
-    gateway: { port, host: "127.0.0.1" },
+    gateway: { port, host: "127.0.0.1", authRequired: false },
     engines: { default: "claude", claude: { bin: "claude", model: "sonnet" } },
     portal: { portalName: "Shared data", setupComplete: true },
     connectors: {}, mcp: {}, sessions: {}, logging: { level: "error", stdout: false },

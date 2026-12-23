@@ -45,3 +45,18 @@ export function isOldSlackMessage(ts: string | undefined, bootTimeMs: number): b
   if (!Number.isFinite(secs)) return false;
   return secs * 1000 < bootTimeMs;
 }
+
+/** Whether `text` mentions this user, as `<@U1>` or `<@U1|name>`. */
+export function mentionsUser(text: string | undefined, userId: string): boolean {
+  return Boolean(text && (text.includes(`<@${userId}>`) || text.includes(`<@${userId}|`)));
+}
+
+/** `text` without the mentions of `userId`, so the other people it names stay. Without an id, without any mention. */
+export function stripMentions(text: string, userId: string | null): string {
+  return text.replace(new RegExp(`<@${userId ?? "[A-Z0-9]+"}(\\|[^>]*)?>`, "g"), "").trim();
+}
+
+/** A gateway command such as `/new` or `/model opus`; a path (`/var/log`) is not one. */
+export function isCommand(text: string): boolean {
+  return /^\/[a-z][\w-]*(\s|$)/i.test(text);
+}

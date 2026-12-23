@@ -108,7 +108,7 @@ function notTheOperatorTalking(
   }
   if (isCoordinatorSession(caller.session)) {
     return refuse(403, `asOperator is reserved for the operator's coordinator session, on a turn the operator's own message started: this turn was started by something else `
-      + `(a message from another session, a delegation brief or a sub-task's report), so ask the operator to close Todo ${item.id}; it can stay in review until they do`);
+      + `(a message from another session, a delegation brief or a sub-Todo's report), so ask the operator to close Todo ${item.id}; it can stay in review until they do`);
   }
   const who = caller.session.employee ? `agent "${caller.session.employee}"` : `session ${caller.callerId}`;
   return refuse(403, `asOperator is reserved for the operator's coordinator session, on a turn the operator's own message started, and for a closeTodos agent in a chat the operator opened with it; ${who} moves Todo ${item.id} as itself`);

@@ -15,6 +15,7 @@ import { isClaudeAccount } from "../shared/engine-account.js";
 import { metaWithRemoteAccountPin, type RemoteAccountPin } from "./remote-account-pin.js";
 import { legacyThreadRef, threadSlot, withLegacySlotMoved, withoutAccountOverride } from "./session-account.js";
 export { coalescePendingParentCompletionQueueItems } from "./completion-batching.js";
+import { filesDispatchPayload } from './queue-dispatch.js';
 export { shouldHoldParentCompletionQueueDispatch, listReleasableParentCompletionQueuesForSource } from "./completion-drain.js";
 import { randomUUID } from 'node:crypto';
 import Database from 'better-sqlite3';
@@ -3454,19 +3455,20 @@ export function acceptSessionDelivery(
       ).get(sessionKey) as { pos: number }).pos;
       database.prepare(`
         INSERT INTO queue_items (
-          id, session_id, session_key, prompt, status, internal, position, created_at
-        ) VALUES (?, ?, ?, ?, 'pending', 1, ?, ?)
-      `).run(queueItemId, targetSessionId, sessionKey, delivery.payload.message, position, now);
+          id, session_id, session_key, prompt, status, internal, position, created_at, dispatch_payload
+        ) VALUES (?, ?, ?, ?, 'pending', 1, ?, ?, ?)
+      `).run(queueItemId, targetSessionId, sessionKey, delivery.payload.message, position, now, filesDispatchPayload(delivery.payload.attachments));
     }
     database.prepare(`
-      INSERT INTO messages (id, session_id, role, content, timestamp, meta)
-      VALUES (?, ?, 'notification', ?, ?, ?)
+      INSERT INTO messages (id, session_id, role, content, timestamp, meta, media)
+      VALUES (?, ?, 'notification', ?, ?, ?, ?)
     `).run(
       messageId,
       targetSessionId,
       delivery.payload.displayMessage,
       Date.now(),
       delivery.payload.meta ? JSON.stringify(delivery.payload.meta) : null,
+      delivery.payload.media?.length ? JSON.stringify(delivery.payload.media) : null,
     );
     if (delivery.payload.block) applyBlockEnvelope(targetSessionId, delivery.payload.block);
     const updated = database.prepare(`

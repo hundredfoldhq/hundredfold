@@ -5,6 +5,8 @@ import type { Command } from "commander";
 import yaml from "js-yaml";
 import { parseJsonc } from "../shared/jsonc.js";
 import type { FallbackLink } from "../shared/fallback-chain-wire.js";
+import { asWritten } from "../shared/config-splice.js";
+import { parseConfigYaml } from "../shared/config-yaml.js";
 import type { OpencodeEmployee, OpencodeMigration } from "./opencode-fallback-migration.js";
 
 /** `hundredfold fallback migrate-opencode [--file <path>] [--write]` (docs/fallback-chains.md, "Migrating a host"). */
@@ -88,7 +90,8 @@ export type WriteOutcome = { written: true } | { written: false; reason: string 
 export function writeEngineChain(chain: FallbackLink[], configPath: string, save: (config: unknown) => void): WriteOutcome {
   if (chain.length === 0) return { written: false, reason: "there is no engine-wide chain to write" };
   if (!fs.existsSync(configPath)) return { written: false, reason: `no config at ${configPath}; run \`hundredfold setup\` first` };
-  const config = (yaml.load(fs.readFileSync(configPath, "utf-8")) ?? {}) as Record<string, any>;
+  // Unshared, so that the chain does not reach whatever else an alias makes of the same mapping.
+  const config = (asWritten(parseConfigYaml(fs.readFileSync(configPath, "utf-8"))) ?? {}) as Record<string, any>;
   const engines = (config.engines ??= {});
   const opencode = (engines.opencode ??= {});
   if (opencode.fallback !== undefined) {
@@ -160,7 +163,7 @@ export function registerFallbackCommand(program: Command): void {
     .command("migrate-opencode")
     .description("Print the gateway fallback chain equivalent to this host's opencode rate-limit-fallback.json")
     .option("--file <path>", "Read this settings file instead of searching the plugin's paths")
-    .option("--write", "Add the engine default chain to config.yaml, creating engines.opencode if needed (refuses when engines.opencode.fallback is already set; YAML comments in config.yaml are not kept)")
+    .option("--write", "Add the engine default chain to config.yaml, creating engines.opencode if needed (refuses when engines.opencode.fallback is already set)")
     .action(async (opts) => {
       await runMigrateOpencode({ file: opts.file, write: opts.write });
     });

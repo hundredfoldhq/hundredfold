@@ -145,7 +145,7 @@ function readTodo(block: string): ShownTodo {
     title,
     status: /^status (\S+) since /m.exec(block)![1],
     body: body.map((line) => line.slice(2)).join("\n"),
-    noAutoStart: /^no auto-start: /m.test(block),
+    noAutoStart: /^no auto-dispatch: /m.test(block),
     flaggedStuck: /^already flagged stuck: yes/m.test(block),
     relations: [...block.matchAll(/^relation: (blocked by|blocks|duplicated by|duplicates|relates to) (\S+) \((\w+)\): (.*)$/gm)]
       .map(([, verb, other, status, otherTitle]) => ({ verb, id: other, status, title: otherTitle })),

@@ -31,7 +31,8 @@ export function matchAppSharedPath(pathname: string): string | null {
 
 export interface AppSharedChannel {
   wss: WebSocketServer;
-  handleUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer, id: string): void;
+  /** `stillAdmitted` is asked once the app has been read: whether the gate would still have let this socket through. */
+  handleUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer, id: string, stillAdmitted: () => boolean): void;
   close(): Promise<void>;
 }
 
@@ -80,7 +81,7 @@ export function createAppSharedChannel(operatorAuthenticated: (req: IncomingMess
   const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 });
   return {
     wss,
-    handleUpgrade(req, socket, head, id) {
+    handleUpgrade(req, socket, head, id, stillAdmitted) {
       if (!mayRead(req, operatorAuthenticated(req))) return refuse(socket, "403 Forbidden");
       // Without a listener, a peer that resets while the app is being read would end the process.
       socket.on("error", () => socket.destroy());
@@ -88,6 +89,7 @@ export function createAppSharedChannel(operatorAuthenticated: (req: IncomingMess
         const runtime = appRuntime();
         if (!runtime) return refuse(socket, "404 Not Found");
         const store = await runtime.sharedFor(id);
+        if (!stillAdmitted()) return refuse(socket, "401 Unauthorized");
         wss.handleUpgrade(req, socket, head, (ws) => {
           trackHeartbeat(ws);
           attachShared(ws, store, id);

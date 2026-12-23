@@ -55,7 +55,7 @@ describe("createSnapshot", () => {
     for (const directory of ["org", "knowledge", "skills", "cron", "docs", "secrets"]) {
       expect(entries, directory).toContain(`${directory}/`);
     }
-    for (const excluded of ["node_modules", "tmp", "uploads", ".git", ".venv", "__pycache__"]) {
+    for (const excluded of ["node_modules", "tmp", ".git", ".venv", "__pycache__"]) {
       const leaked = entries.filter((entry) => entry.split("/").includes(excluded));
       expect(leaked, excluded).toEqual([]);
     }

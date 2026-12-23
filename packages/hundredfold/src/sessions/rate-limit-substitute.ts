@@ -2,11 +2,13 @@ import { isConfinedTurn } from "../calendar/runs/confine.js";
 import { isHeldSession } from "./held/held-sessions.js";
 import type { ClaudeProfile } from "../shared/claude-profile.js";
 import { engineHealthForTarget, readEngineHealth } from "../shared/engine-health.js";
+import { linkModelWritten } from "../shared/fallback-chain-links.js";
 import { effectivePosition, linksLeftOver, nextFallbackLink, type FallbackRunCursor, type NextFallbackLink } from "../shared/fallback-chain-next.js";
-import type { FallbackHopSkip } from "../shared/fallback-chain-wire.js";
+import { fallbackLinkLabel, type FallbackHopSkip, type ResolvedFallbackLink } from "../shared/fallback-chain-wire.js";
 import type { EngineHealthReading } from "../shared/engine-health.js";
 import type { EngineName } from "../shared/models.js";
 import type { Employee, HundredfoldConfig, RemoteTarget, Session, SessionRemoteTarget } from "../shared/types.js";
+import { derivedSubstituteModel } from "./engine-override.js";
 import { metaOf, readFallbackRun, sessionAtOwnTarget } from "./fallback-run.js";
 import { chooseTargetSubstitute } from "./fallback-target.js";
 import { isAutoResume } from "./session-fallback.js";
@@ -88,21 +90,35 @@ function chainPosition(chain: SubstituteChain, input: ChooseSubstituteInput): nu
   return input.run || stored ? effectivePosition(chain.links, input.run ?? stored) : standingPosition(chain, input);
 }
 
+/**
+ * A link that names no model, labelled with the one it runs, so the notices name what ran: the chain's own label carries
+ * what the link inherits, which a swap does not always take. Its model and key stay as resolved: a run is recorded by key.
+ */
+function labelledWith(link: ResolvedFallbackLink, model: string | null | undefined): ResolvedFallbackLink {
+  return linkModelWritten(link) ? link : { ...link, label: fallbackLinkLabel({ ...link, model: model ?? undefined }) };
+}
+
+/** The chain with the stand-in the session is on labelled with the model it is running. */
+function labelledAsStanding(input: ChooseSubstituteInput, chain: SubstituteChain, position: number): SubstituteChain {
+  if (sessionAtOwnTarget(input.session) === input.session) return chain;
+  const links = chain.links.map((link, at) => (at > 0 && at === position && link.engine === input.session.engine ? labelledWith(link, input.session.model) : link));
+  return { ...chain, links };
+}
+
 /** The next link of the chain after where the session stands, as the walk takes it. */
 function chainDecision(input: ChooseSubstituteInput, chain: SubstituteChain, health: EngineHealthReading): SubstituteDecision {
   const position = chainPosition(chain, input);
   const tried = [...(input.run?.tried ?? readFallbackRun(metaOf(input.session))?.tried ?? []), chain.links[0]!.key, chain.links[position]!.key];
   const cursor = { position, tried };
   const next = nextFallbackLink(chain.links, cursor, health);
-  if (!next) return { chain, position, left: linksLeftOver(chain.links, cursor, health) };
+  const standing = labelledAsStanding(input, chain, position);
+  if (!next) return { chain: standing, position, left: linksLeftOver(chain.links, cursor, health) };
   // Only a model the chain names is a choice; one it leaves to the stand-in is derived when the swap is made, as it always was.
   const model = chain.namedModel(next.link);
-  return {
-    chain,
-    position,
-    next,
-    choice: { engine: next.link.engine as EngineName, ...(model === undefined ? {} : { model }), ...launchFor(input, chain.accountMode, next.link) },
-  };
+  const choice = { engine: next.link.engine as EngineName, ...(model === undefined ? {} : { model }), ...launchFor(input, chain.accountMode, next.link) };
+  // The swap's own derivation, asked here so the hop names the model it will run.
+  const runs = model ?? derivedSubstituteModel(input.config, input.session, choice.engine, choice.accounts);
+  return { chain: standing, position, next: { ...next, link: labelledWith(next.link, runs) }, choice };
 }
 
 /**

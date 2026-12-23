@@ -18,6 +18,11 @@ import { FieldBlock, FieldRow, SettingsSelect } from "../../shared"
 
 const NOTE = "text-[length:var(--text-footnote)] text-[var(--text-secondary)]"
 
+/** A link in a line of text, and on a phone tall enough to press. */
+const YourAgents = () => (
+  <Link to="/employees" className="text-[var(--accent)] underline underline-offset-2 max-md:inline-flex max-md:min-h-11 max-md:items-center">Your agents</Link>
+)
+
 /** Why none may be made now, in words. */
 const UNAVAILABLE: Record<NonNullable<PlannerWire["unavailable"]>, string> = {
   operator_account_unset: "Agents of your own wait until it is settled which owner account is the operator. Choose it above.",
@@ -111,7 +116,7 @@ function MemberRow({ member, settings, locked, onChange }: { member: MemberPlann
       <FieldBlock>
         <p className={NOTE} data-testid="planner-unavailable">
           {member.allowance === "never" ? MEMBER_NEVER : MEMBER_OFF}
-          {" "}<Link to="/employees" className="text-[var(--accent)] underline underline-offset-2">Your agents</Link>.
+          {" "}<YourAgents />.
         </p>
       </FieldBlock>
     )
@@ -139,7 +144,7 @@ function MemberRow({ member, settings, locked, onChange }: { member: MemberPlann
       {member.choices.length === 0 && (
         <FieldBlock>
           <p className={NOTE} data-testid="planner-unavailable">
-            You have no agents of your own to choose from yet. <Link to="/employees" className="text-[var(--accent)] underline underline-offset-2">Your agents</Link>.
+            You have no agents of your own to choose from yet. <YourAgents />.
           </p>
         </FieldBlock>
       )}
@@ -174,7 +179,7 @@ export function PlannerRow({ planner, owner, settings, locked = false, onChange 
       <FieldBlock>
         <p className={NOTE} data-testid="planner-unavailable">
           {UNAVAILABLE[planner.unavailable]}
-          {planner.unavailable === "board_member" && <>{" "}<Link to="/employees" className="text-[var(--accent)] underline underline-offset-2">Your agents</Link>.</>}
+          {planner.unavailable === "board_member" && <>{" "}<YourAgents />.</>}
         </p>
       </FieldBlock>
     )

@@ -29,7 +29,8 @@ let markMore: (session: string, board: string) => void;
 beforeAll(async () => {
   port = await freePort();
   fs.writeFileSync(path.join(tmpHome, "config.yaml"), yaml.dump({
-    gateway: { port, host: "127.0.0.1" },
+    // The sockets here are a browser's with no credential, which only a gateway with sign-in off admits.
+    gateway: { port, host: "127.0.0.1", authRequired: false },
     engines: { default: "claude", claude: { bin: "claude", model: "sonnet" } },
     portal: { portalName: "Private sockets", setupComplete: true },
     connectors: {}, mcp: {}, sessions: {}, voice: { enabled: true }, logging: { level: "error", stdout: false },

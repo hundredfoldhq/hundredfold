@@ -91,7 +91,7 @@ describe("a turn whose agent names the walk's toolset", () => {
   } as unknown as HundredfoldConfig;
 
   it("gets the hundredfold server serving that toolset, bound to its session, and no other server", () => {
-    const { resolvedMcp, mcpConfigPath } = m.runMcp.resolveEngineRunMcp({
+    const { resolvedMcp } = m.runMcp.resolveEngineRunMcp({
       config, engine: "claude", sessionId: "walk-session",
       employee: { name: "walker", persona: "", toolset: "board-walk", mcp: false, hundredfoldMcp: false } as never,
     });
@@ -102,7 +102,6 @@ describe("a turn whose agent names the walk's toolset", () => {
     // What the server reads back from that spec at startup.
     expect(m.bootstrap.resolveMcpServerBootstrap(server.args.slice(1))).toMatchObject({ toolset: "board-walk", callerSessionId: "walk-session" });
     expect(server.env.HUNDREDFOLD_SESSION_CAPABILITY).toBe(m.identity.ensureSessionCapability("walk-session"));
-    expect(JSON.parse(fs.readFileSync(mcpConfigPath!, "utf-8"))).toEqual(resolvedMcp);
   });
 
   it("leaves every other agent's servers as they were", () => {

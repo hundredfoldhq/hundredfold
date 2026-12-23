@@ -64,9 +64,14 @@ describe("patchConfigFile", () => {
     expect(fs.readFileSync(configPath, "utf8")).toMatch(/portal:\s*\n\s*companyName: Acme/);
   });
 
-  it("leaves the result owner-only", () => {
-    fs.writeFileSync(configPath, SAMPLE, { mode: 0o644 });
+  it("leaves the file to its owner alone, however it was", () => {
+    fs.writeFileSync(configPath, SAMPLE);
+    fs.chmodSync(configPath, 0o644);
     patchConfigFile(configPath, [{ path: ["gateway", "port"], value: 8080 }]);
+    expectPosixMode(configPath, 0o600);
+
+    fs.chmodSync(configPath, 0o644);
+    expect(patchConfigFile(configPath, [{ path: ["gateway", "port"], value: 8080 }])).toBe(false);
     expectPosixMode(configPath, 0o600);
   });
 

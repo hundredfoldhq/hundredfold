@@ -3,13 +3,11 @@
 `hundredfold backup` copies your instance into a dated folder, checks the copy, and can rebuild the instance from it. Run it every
 night, and before anything risky.
 
-A snapshot leaves out some things you may care about, including attached files and custom apps. Read
-[what is in a snapshot](#what-is-in-a-snapshot) before you rely on it.
+[What is in a snapshot](#what-is-in-a-snapshot) lists what is saved and what is not.
 
 ## Take a backup
 
 ```bash
-hundredfold list          # the first time only
 hundredfold backup run
 ```
 
@@ -18,11 +16,22 @@ ok  hundredfold  1.4 MB
 retention: removed 0, keeping 1.4 MB in /home/you/Backups/hundredfold-homes
 ```
 
-`backup run` covers every instance that `hundredfold list` shows. On a new machine that list is empty until you have run
-`hundredfold list` once, and `backup run` then saves nothing and reports no error. Look for an `ok` line for each instance.
+`backup run` covers every instance that `hundredfold list` shows, and always your default instance. With `-i`, it covers the
+instance you name too. If there is nothing to save, it says why and exits with an error.
+
+Each instance gets one of three results:
+
+| Result | What it means | Exit code |
+|---|---|---|
+| `ok` | The snapshot is saved | `0` |
+| `INCOMPLETE` | The snapshot is saved, but the files it names are missing from it or may be damaged. It can still be restored, though you may be asked to move a file aside first | `3` |
+| `FAILED` | There is no snapshot | `1` |
+
+If one instance fails and another is incomplete, the code is `1`.
 
 You can run it while the gateway is working. Each instance gets one snapshot a day, in
 `~/Backups/hundredfold-homes/<instance>/<date>`. A second run on the same day replaces the first. The date is in UTC.
+An incomplete snapshot goes in `<date>-incomplete`, so it never replaces a complete one from the same day.
 
 | Option | What it does | Default |
 |---|---|---|
@@ -32,7 +41,7 @@ You can run it while the gateway is working. Each instance gets one snapshot a d
 | `--without-calendar-secrets` | Leave out the calendar's access to Google | included |
 | `--json` | Print the result as JSON | off |
 
-The newest snapshot of each instance is never deleted, whatever its age or size.
+The newest snapshot of each instance, and its newest complete one, are never deleted, whatever their age or size.
 
 > **Treat a snapshot like a password.** It holds the tokens in `config.yaml`, the `secrets` folder and every chat. By default it
 > also holds access to the Google calendars people have connected. Snapshots are not encrypted.
@@ -41,24 +50,16 @@ The newest snapshot of each instance is never deleted, whatever its age or size.
 
 | Saved | Not saved |
 |---|---|
-| `config.yaml` | Files attached to chats and Todos, and uploads |
-| Chats, Todos, calendars, people and boards (the database) | Custom apps (`apps`) and the files they write (`app-data`) |
-| Agents (`org`) | `CLAUDE.md`, the instructions your main assistant reads |
-| Skills | `board-walk.md`, the rules for [Auto-Dispatch](auto-dispatch.md) |
-| Cron jobs and their run history | Paired browsers, and the WhatsApp login |
-| Notes (`knowledge`) and `docs` | Engine sign-ins, and the engines' own copies of conversations |
-| `secrets` | Logs |
+| `config.yaml` and `secrets` | Paired browsers, and the WhatsApp login |
+| Chats, Todos, calendars, people and boards (the database) | Engine sign-ins, and most engines' own copies of conversations |
+| Agents, skills, notes, `docs` and cron jobs | Logs and caches |
+| Files attached to chats and Todos, and uploads | Temporary files |
+| Custom apps (`apps`) and their files (`app-data`) | Downloaded speech models |
+| `CLAUDE.md`, and your Auto-Dispatch and scheduling rules | |
+| Plugins, scripts and connector files | |
 
-Folders called `node_modules`, `.git`, `.venv`, `tmp` and `uploads` are skipped wherever they are.
-
-To keep the rest, copy those files from the home as well:
-
-```bash
-cd ~/.hundredfold
-tar -czf ~/Backups/hundredfold-extra.tar.gz CLAUDE.md board-walk.md apps app-data files attachments uploads
-```
-
-Leave out any name that doesn't exist in your home.
+Folders called `node_modules`, `.git`, `.venv`, `tmp` and `__pycache__` are skipped, except among attached files and apps' data.
+The run lists anything else in your home that it did not save.
 
 ## Run it every night
 
@@ -69,7 +70,7 @@ Use your machine's own scheduler, so the backup runs even when the gateway is st
 30 3 * * * /usr/local/bin/hundredfold backup run >> $HOME/hundredfold-backup.log 2>&1
 ```
 
-The command exits with an error if any instance could not be saved. If cron can't find `node`, add a `PATH=` line above the job
+The command exits with an error if any instance was not saved in full. If cron can't find `node`, add a `PATH=` line above the job
 that includes the folder `which node` prints.
 
 Snapshots on the same disk don't survive losing the disk. Point `--root` at another one, or copy the folder elsewhere.
@@ -103,16 +104,19 @@ To put your instance back to a snapshot:
 
 3. Start it: `hundredfold start --daemon`.
 
-**Anything newer than the snapshot is lost.** The restore deletes and replaces everything in the "Saved" column. It leaves
-everything in the "Not saved" column as it is. A snapshot that fails its check is refused before anything is deleted.
+**Newer chats, Todos and settings are lost.** The restore replaces `config.yaml`, `secrets`, chats and Todos, agents, skills,
+notes, `docs` and cron jobs. Other saved files are written over, and ones added since stay.
+
+A restore needs free space for the unpacked snapshot. A snapshot that fails its check is refused before anything is changed, and
+a restore that fails leaves the home as it was. Older versions of Hundredfold can't restore a snapshot that is incomplete or
+holds an app's database.
 
 ### On a new machine
 
 1. [Install Hundredfold](install.md), then install your engines and sign in to them.
 2. Copy the snapshot over, and restore it with `--home ~/.hundredfold`. If a home is already there, stop it and add `--force`.
-3. Unpack your extra files into `~/.hundredfold`, if you kept them.
-4. Run `hundredfold setup`. It keeps what you restored and creates what is missing, such as a default `CLAUDE.md`.
-5. Run `hundredfold start --daemon`, and [pair your browsers](sign-in.md) again.
+3. Run `hundredfold setup`. It keeps what you restored and creates what is missing, such as a default `CLAUDE.md`.
+4. Run `hundredfold start --daemon`, and [pair your browsers](sign-in.md) again.
 
 ## Related
 

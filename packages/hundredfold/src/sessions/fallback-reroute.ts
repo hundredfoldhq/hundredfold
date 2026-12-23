@@ -6,12 +6,14 @@ import { sessionFallbackChain } from "../shared/fallback-chain.js";
 import { linkModelWritten } from "../shared/fallback-chain-links.js";
 import { isLinkExhausted, linkHealthKey } from "../shared/fallback-chain-health.js";
 import type { AccountPick, FallbackChainSource, ResolvedFallbackLink } from "../shared/fallback-chain-wire.js";
+import { logger } from "../shared/logger.js";
 import type { EngineName } from "../shared/models.js";
 import type { Employee, HundredfoldConfig, ModelRegistry, Session } from "../shared/types.js";
 import type { SessionReroute } from "./engine-override-window.js";
 import { targetOfLink } from "./fallback-run.js";
 import type { RemoteAccountPin } from "./remote-account-pin.js";
 import { ownClaudeAccountOf } from "./session-account.js";
+import { accountSwapPin, fallbackModelMapOf } from "./substitute-filters.js";
 
 /**
  * Where a NEW session starts when the target it would run on is out of
@@ -42,7 +44,7 @@ export interface RerouteArgs {
 
 export interface RerouteChoice {
   engine: EngineName;
-  /** The model the chain names for the link; absent: the engine's own default. */
+  /** The model the session starts with: the chain's for the link, or its own on the same engine; absent: the engine's own default. */
   model?: string;
   reroute: SessionReroute;
 }
@@ -101,6 +103,23 @@ function rerouteRecord(args: RerouteArgs, found: { own: ResolvedFallbackLink; li
   };
 }
 
+/**
+ * The model the session starts with on the link: the one its entry wrote, else what a move mid-chat would run. The
+ * resolved link already says that for every case but one: on the same engine the model the session was to run, on
+ * another engine what its own engine's `fallbackModelMap` makes of it (absent: that engine's default). Another Claude
+ * account takes the limited account's map.
+ */
+function startModel(args: RerouteArgs, own: ResolvedFallbackLink, link: ResolvedFallbackLink): string | undefined {
+  if (linkModelWritten(link)) return link.model;
+  if (link.engine !== args.engine || !swapsAccount(own, link)) return link.model;
+  // A new session is refused a model its engine does not list, so a map naming one is passed over.
+  const mapped = accountSwapPin(args.registry, fallbackModelMapOf(args.config, originalAccountOf(args, own)), link.model);
+  const listed = args.registry[link.engine]?.models ?? [];
+  if (mapped === link.model || listed.length === 0 || listed.some((model) => model.id === mapped)) return mapped;
+  logger.warn(`fallbackModelMap turns ${link.model} into ${mapped}, which ${link.engine} does not list; the new session starts on ${link.model}`);
+  return link.model;
+}
+
 export function rerouteAtCreation(args: RerouteArgs): RerouteChoice | undefined {
   const { config, employee, health, scope, registry } = args;
   const now = args.now ?? new Date();
@@ -111,7 +130,6 @@ export function rerouteAtCreation(args: RerouteArgs): RerouteChoice | undefined 
   const index = links.findIndex((link, at) => at > 0 && link.skip === undefined && !isLinkExhausted(health, link, now));
   if (index < 1) return undefined;
   const link = links[index]!;
-  // A model the entry wrote is the session's; one it inherits is the target left's, and means nothing on the link.
-  const model = linkModelWritten(link) ? link.model : undefined;
+  const model = startModel(args, own, link);
   return { engine: link.engine as EngineName, ...(model === undefined ? {} : { model }), reroute: rerouteRecord(args, { own, link, index, source }) };
 }

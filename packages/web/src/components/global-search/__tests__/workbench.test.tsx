@@ -182,7 +182,7 @@ describe("the search workbench", () => {
     await openPicker("status")
     const inTheOverlay = screen.getByTestId("status-option-cancelled")
 
-    expect(fromModule?.reason).toMatch(/sub-tasks? still open$/)
+    expect(fromModule?.reason).toMatch(/sub-Todos? still open$/)
     expect(fromModule?.gated).toBe(true)
     expect(inTheOverlay.textContent).toBe(pageText)
     expect(inTheOverlay.textContent).toContain(fromModule?.reason)

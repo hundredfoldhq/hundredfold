@@ -1,5 +1,5 @@
 import { isHeldSession } from "../sessions/held/held-sessions.js";
-import { withRemoteAttachments } from "../shared/remote-attachments.js";
+import { deliverRemoteAttachments, type DeliveredAttachments } from "./remote-scoped-attachments.js";
 import { spawn, type ChildProcess } from "node:child_process";
 import readline from "node:readline";
 import type { BoundaryInterruptibleEngine, EngineRunOpts, EngineResult, ForegroundWork, SteerableEngine, SteerOutcome, StreamDelta, ToolBoundaryOutcome } from "../shared/types.js";
@@ -560,9 +560,9 @@ export class OpencodeEngine implements BoundaryInterruptibleEngine, SteerableEng
     // Everything from here on is inside the try: a hold left behind would keep
     // the next turn for another spec waiting on this server for good.
     try {
-      // A remote server's session sees the gateway's files through its staged
-      // home, so the turn names them there rather than by their gateway paths.
-      const turnOpts = server.remote ? withRemoteAttachments(opts, server.remote.staging.sessionHome, trackingId) : opts;
+      const { opts: turnOpts, notices } = await turnForServer(server, slot, opts, trackingId);
+      // An interrupt that arrived during the copy: nothing has been posted yet.
+      if (slot.interrupted) return interruptedBeforePost(opts, slot.interrupted);
       const turn = this.buildServerTurn(server, turnOpts, onStream, trackingId, (reason) => {
         retire = true;
         servers.markUnsupported(server.hostKey, `opencode ${server.hostKey} server API drift: ${reason}`);
@@ -579,7 +579,8 @@ export class OpencodeEngine implements BoundaryInterruptibleEngine, SteerableEng
         return new Error(result.error ?? "the server's event stream did not connect");
       }
       if (result.error) logger.error(result.error);
-      return result;
+      if ("serverRefused" in turn && turn.serverRefused) retire = true;
+      return withNotices(result, notices);
     } finally {
       servers.release(trackingId);
       // A plain `run` resumes the same opencode session, so no server may still hold it.
@@ -820,6 +821,23 @@ interface StagingWait {
   abort: AbortController;
   /** A server-mode turn waiting to start: a new message may cut it, as it may one waiting for its server. */
   cuttable?: boolean;
+}
+
+/** The turn as `server`'s host can run it. A remote one cannot open the gateway's paths, so the turn names
+ *  the files where its session sees them, copied there first when it is department-scoped. An interrupt of
+ *  `slot` meanwhile ends the copy. */
+async function turnForServer(server: OpencodeServer, slot: ServerTurnSlot, opts: EngineRunOpts, sessionId: string): Promise<DeliveredAttachments<EngineRunOpts>> {
+  if (!server.remote) return { opts, notices: [] };
+  const { destination, sessionHome } = server.remote.staging;
+  const copying = new AbortController();
+  slot.wake = () => copying.abort();
+  if (slot.interrupted) copying.abort();
+  return await deliverRemoteAttachments(opts, { destination, sessionHome, sessionId, signal: copying.signal });
+}
+
+/** `result` with what the turn has to tell the operator added. */
+function withNotices(result: EngineResult, notices: string[]): EngineResult {
+  return notices.length ? { ...result, notices: [...(result.notices ?? []), ...notices] } : result;
 }
 
 /** A server-mode turn from its start: the interrupt that arrived before it had

@@ -103,7 +103,7 @@ function Runner({ settings, allowed, onChange }: { settings: PlanSettings; allow
       <NameRow label="Effort" none="The model's default" value={settings.effort} names={efforts} onChange={(effort) => onChange({ effort })} />
       <NameRow
         label="Agent"
-        hint="Who runs the scheduler. None: a plain session. Lists the agents calendar.runs.allowed.employees permits"
+        hint="Who runs the scheduler. None: a plain session. Other agents are offered once calendar.runs.allowed.employees lists them"
         none="None"
         value={settings.employee}
         names={allowed.employees}
@@ -112,8 +112,10 @@ function Runner({ settings, allowed, onChange }: { settings: PlanSettings; allow
       {allowed.employees.length === 0 && (
         <FieldBlock>
           <p className="text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
-            No agent is allowed to run the scheduler, so runs are plain sessions. To allow one, add their name under
-            calendar.runs.allowed.employees in config.yaml; it then appears in the list above.
+            {settings.employee === null
+              ? "No agent is allowed to run the scheduler, so runs are plain sessions. To allow one, "
+              : "No other agent is allowed to run the scheduler than the one named above. To allow one, "}
+            add their name under calendar.runs.allowed.employees in config.yaml; it then appears in the list above.
           </p>
         </FieldBlock>
       )}

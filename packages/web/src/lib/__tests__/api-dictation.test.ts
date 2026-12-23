@@ -17,8 +17,8 @@ describe("transcribeRecording", () => {
   })
 
   it("rejects with the gateway's own message when voice mode cannot transcribe", async () => {
-    const authFetch = vi.fn(async () => new Response(JSON.stringify({ error: "Dictation uses voice mode's speech engine; turn voice mode on in Settings first" }), { status: 409 }))
-    await expect(createDictationApi({ authFetch }).transcribeRecording(PCM)).rejects.toThrow("turn voice mode on in Settings first")
+    const authFetch = vi.fn(async () => new Response(JSON.stringify({ error: "Dictation uses voice mode's speech engine, which is off. Set voice.enabled: true in config.yaml and restart the gateway" }), { status: 409 }))
+    await expect(createDictationApi({ authFetch }).transcribeRecording(PCM)).rejects.toThrow("Set voice.enabled: true in config.yaml")
   })
 
   it("falls back to the status code when the error body is not JSON", async () => {
