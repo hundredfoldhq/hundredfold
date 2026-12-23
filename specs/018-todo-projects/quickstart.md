@@ -13,6 +13,7 @@ api "$G/api/work-items?department=platform:website&rootsOnly=true"
 api "$G/api/work-items?is.project=platform:website&is.project=growth:launch"    # several projects
 api "$G/api/work-items?department=platform:-"                                   # in no project
 api -X POST "$G/api/work-items" -d '{"title":"x","department":"platform:nope"}' # 400 project_unknown
+api "$G/api/work-items?department=platform:nope"                                # 400 project_unknown, not an empty list
 ```
 
 Then check:

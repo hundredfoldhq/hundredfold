@@ -52,7 +52,7 @@ stay in. A `project` key in a request body is refused as an unsupported field.
   "openTodos": 12, "todos": 40 }
 ```
 
-The write routes join `control-plane-routes.ts:51`, so a session cannot call them. On a private
+The write routes join `control-plane-routes.ts:54`, so a session cannot call them. On a private
 department they take its owner, as the privacy routes of spec 013 do. On a personal board that is its person alone.
 
 `GET /api/departments` and `/api/departments/:slug` rows gain
@@ -94,13 +94,15 @@ A Todo list that names exactly one department, or projects of exactly one, carri
 - The answer's `project: { from, to }` hides what data-model.md, Events, hides.
 - `GET /api/work-items` and `GET /api/search/work-items`:
   - `department` takes one ref. A plain department keeps its meaning, the Todo's own department. A
-    project ref matches through the root, so sub-Todos are included unless `rootsOnly`.
+    project ref matches through the root, so sub-Todos are included unless `rootsOnly`. A ref with a colon that
+    does not resolve, or that the caller may not read, is refused with the same `project_unknown` as above: an
+    agent that mistypes one must not read the empty page as "no Todos".
   - `is.project` and `not.project` join the list's other multi-value filters
     (`work-items/list-match-filters.ts`): refs, repeated for several, at most 50, matched through the
     root. `platform:-` is Platform's Todos in no project.
-  - A ref that does not resolve, or that the caller may not read, matches nothing. They are counted
-    together in `unavailable: <n>` on the page, and the two cases are not told apart. An `is.project` whose
-    refs all fail returns no Todos.
+  - In `is.project` and `not.project` only, a ref that does not resolve, or that the caller may not read,
+    matches nothing: a kept link must still show the rest. They are counted together in `unavailable: <n>` on
+    the page, and the two cases are not told apart. An `is.project` whose refs all fail returns no Todos.
   - `rootDepartment`, which exists, is what a department's board on the web now sends (FR-021).
   - For spec 013, a ref in `department` or `is.project` names its board. One in `not.project` does not.
 
@@ -110,7 +112,9 @@ The series routes take the project as a ref in `board`, split like every other r
 `board` sees a plain department. The project must be open, in that board, and readable by the caller;
 otherwise the answers are the ones above (`project_archived`, `project_unknown`). It is stored as
 `projectId` in the series' `template`, whose reader refuses fields it does not list, so a client cannot send
-one; an edit that sends a new `template` keeps it. As for a Todo, the series' own board without a project
+one; an edit that sends a new `template` keeps it. A series' answer leaves `projectId` out of its `template`
+(`calendar/series.ts`, `seriesView`, returns the whole template today), because `project` beside it already says it.
+So a client can read a series, change the title and send the `template` back. As for a Todo, the series' own board without a project
 leaves the project as it is, `<department>:-` clears it, and another board clears it.
 
 A series with a `parentId` holds no project: its Todos follow the parent's root. Giving it a parent clears
@@ -147,14 +151,15 @@ Todo, and it makes no project.
 
 `GET /api/projects` is listed in `gateway/department-scope/rules.ts` as kind `departments`: only the
 session's own. The write routes are listed as refused. A create is put in the session's department
-whatever it names, as today (`department-scope/gate.ts:124`), and keeps its project when the ref is into
+whatever it names, as today (`department-scope/gate.ts:123`), and keeps its project when the ref is into
 that department. A project ref into any other is refused as unknown, so a project is never dropped
 in silence.
 
 ## Privacy (spec 013)
 
 Reads go through the same visibility check as Todos. `GET /api/projects` without a `department` leaves
-private ones out for a session. A successful answer that gives a session a project of a private
+out, for a session, the private departments that `Visibility.hiddenBoards` hides from it: all of them, except that a
+person's own agent gets the projects of that person's personal board, as in `GET /api/departments`. A successful answer that gives a session a project of a private
 department is recorded as received private content, like a Todo of that department. The recorder finds
 Todos and sessions by their ids and repeating Todos by their board today, so it learns `prj_` ids. The mark
 decides who may read that session from then on. It no longer holds back what the session writes, so no

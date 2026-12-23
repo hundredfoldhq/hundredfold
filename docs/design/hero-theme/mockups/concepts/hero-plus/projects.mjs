@@ -119,8 +119,8 @@ function cardWithProject(ctx, t, { project = false, dept = false } = {}, { mobil
   return html.replace('<div class="h-card__r1">', `${line}<div class="h-card__r1">`);
 }
 
-// Share gives a role on a department, so only a department's board has it. A project board has Copy link (spec FR-028).
-function boardBody(ctx, { todos, title, sub, chip = "", wide = "project", menu = "", own = false, pmenu = false, keep = false, filters, expanded = false }) {
+// Share gives a role on a department, so only a department's board has it. Every other board has Copy link (spec FR-029).
+function boardBody(ctx, { todos, title, sub, chip = "", wide = "project", menu = "", own = false, inTab = false, pmenu = false, keep = false, filters, expanded = false }) {
   const { k, ic } = helpers(ctx);
   const { data } = ctx;
   const { btn, sw, search } = k;
@@ -129,7 +129,7 @@ function boardBody(ctx, { todos, title, sub, chip = "", wide = "project", menu =
   const header = `<header class="h-boardhead">
 <div class="h-boardhead__t"><h1 class="h-h1"><button class="h-switcher" type="button" aria-haspopup="tree" aria-expanded="${expanded}" aria-label="Board: ${esc(title)}. Switch board or project">${esc(title)}${ic("chevdown", 20)}</button></h1>${chip}
 <p class="h-sub h-num">${sub}</p></div>
-<div class="h-pagehead__a">${own ? btn("Copy link", { v: "tertiary", icon: ic("link", 16) }) : btn("Share", { v: "tertiary", icon: ic("share", 16) })}${pmenu ? btn("Project menu", { v: "tertiary", only: true, icon: ic("more", 16) }) : own ? "" : btn("Open in its own tab", { v: "tertiary", only: true, icon: ic("open", 16) })}${btn("New Todo", { v: "primary", icon: ic("plus", 16) })}</div>
+<div class="h-pagehead__a">${own ? btn("Copy link", { v: "tertiary", icon: ic("link", 16) }) : btn("Share", { v: "tertiary", icon: ic("share", 16) })}${pmenu ? btn("Project menu", { v: "tertiary", only: true, icon: ic("more", 16) }) : inTab ? "" : btn("Open in its own tab", { v: "tertiary", only: true, icon: ic("open", 16) })}${btn("New Todo", { v: "primary", icon: ic("plus", 16) })}</div>
 </header>`;
   void keep;
   const bar = `<div class="h-filterbar" role="toolbar" aria-label="Filters">${fparts.map(([a, b]) => filt(a, b)).join("")}<button class="button button--tertiary button--sm h-filter" type="button">${ic("filter", 14)}<span>Filter</span>${ic("chevdown", 14)}</button><span class="h-grow"></span>${search("Search", { kb: "/", label: "Search Todos", cls: "h-filterbar__search" })}${sw(false, "Show sub-Todos", { visible: true })}</div>`;
@@ -143,7 +143,7 @@ function boardBody(ctx, { todos, title, sub, chip = "", wide = "project", menu =
   return `<div class="h-page h-page--board h-intab h-pj">${header}${bar}<div class="h-board">${cols}${closed}</div>${menu}</div>`;
 }
 
-// A scope tab sits beside the Todos tab (spec FR-028): one tab per scope, named after it. The Todos tab keeps working.
+// A scope tab sits beside the Todos tab (spec FR-029): one tab per scope, named after it. The Todos tab keeps working.
 function withScopeTab(ctx, html, title, icon = "folder") {
   const { k, ic } = helpers(ctx);
   void ic;
@@ -190,7 +190,7 @@ export function projBoardScreen(ctx) {
 export function projBoardSeveralScreen(ctx) {
   const { data } = ctx;
   const todos = data.todos.filter(t => ["integrations", "macros"].includes(PROJECT_OF[t.id]));
-  const body1 = boardBody(ctx, { todos, title: "Everything", sub: `5 open · 1 blocked`, wide: "both", own: true, filters: SEVERAL });
+  const body1 = boardBody(ctx, { todos, title: "Everything", sub: `5 open · 1 blocked`, wide: "both", own: true, inTab: true, filters: SEVERAL });
   return withScopeTab(ctx, shell(ctx, { rail: "todos", a1: "scope", focus: 1, label1: "Everything board, Integrations and Macros", body1 }), "Integrations + Macros", "layers");
 }
 

@@ -218,6 +218,8 @@ calendar, its lists and a scheduler run's context. Make a repeat in a project an
   available. When none of them resolves, the board is empty and says so. It never shows everything.
 - **A Project filter remembered from another board**: a department's board applies the part of it that
   is in that department, and ignores the rest, as it ignores a remembered Department filter.
+- **"Archive Done Sessions…" on a project's board**: not offered, as on a sub-Todo board. It covers a whole
+  department, or everything, whatever the filters say, so on a project's board it would reach too far.
 - **An older build is run and then upgraded again**: it ignores projects and may move Todos
   between departments. The next boot drops memberships that no longer fit, logs the count, and
   starts.
@@ -291,7 +293,9 @@ calendar, its lists and a scheduler run's context. Make a repeat in a project an
   are ticked, it MUST offer only theirs; ticking departments MUST drop projects outside them.
 - **FR-025**: On a project's board the Department and Project chips MUST read what the board is.
   Another choice of project opens the department's board with it, and another choice of department opens
-  Everything with it, as the Department chip does on a department's board today.
+  Everything with it, as the Department chip does on a department's board today. Choosing departments from a
+  project's board MUST clear the Project filter, and from a department's board MUST drop any remembered project
+  that board was not applying.
 - **FR-026**: Cards and list rows MUST name their project wherever the board is wider than one
   project, and their department wherever it spans several, in text and not by colour alone. A Todo in no
   project shows no project line.
@@ -345,8 +349,8 @@ calendar, its lists and a scheduler run's context. Make a repeat in a project an
 **Existing data**
 
 - **FR-060**: Every existing Todo MUST start in no project, and nothing existing is rewritten.
-  With no projects, every screen, link, tool and API answer MUST read as today, with three
-  exceptions: the way to make a project; a sub-Todo in another
+  With no projects, every screen, link, tool and API answer MUST read as today, with four
+  exceptions: the way to make a project; a scheduler run is told each Todo's board (FR-033); a sub-Todo in another
   department than its root, which "Show sub-Todos" now shows on its root's board (FR-021); and
   text with a colon, which can no longer make a new department.
 - **FR-061**: An older build MUST start on a database that has projects and ignore them.
@@ -407,6 +411,7 @@ sections named.
    first version. A role on the department covers its projects. (FR-040, FR-041)
 3. **May agents create projects?** Recommended: not yet. They can use the ones you make. A
    later version can allow it in a chat where you asked for it. (FR-009)
+
 The build can start once these are answered: the calendar release it waited for is on `main`.
 
 ## Assumptions

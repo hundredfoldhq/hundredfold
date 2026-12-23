@@ -54,7 +54,8 @@ suite once at the end, with workers capped; screenshots of every changed screen 
 - [ ] T011 `gateway/project-ref-request.ts`, before every gate, on `POST` and `PATCH /api/work-items`, the
   department move route, both list routes and the held router. The `is.project` / `not.project` filters with
   `unavailable`. Tests: whoever may change labels moves a Todo between projects and not between departments,
-  and an agent who may not is refused; a filter whose refs all fail returns nothing; `platfrom:website` makes no
+  and an agent who may not is refused; a filter whose refs all fail returns nothing, while
+  `department=platform:nope` on both list routes is refused; `platfrom:website` makes no
   department; `project_unknown` is word for word the same for an unknown project, an unknown department
   and an unreadable one.
 - [ ] T012 `project` on compact, full and tree payloads; `projects` on department rows, and on a Todo
@@ -67,7 +68,7 @@ suite once at the end, with workers capped; screenshots of every changed screen 
   for a member's own agent.
 - [ ] T015 Project reads and errors go through spec 013's visibility check, and the mark recorder
   learns the project answers. Tests: FR-042, US5 scenarios 1 to 3 (a
-  person's own agent among them), and that neither listing departments nor a `project_unknown` error gives a session a private project or marks it.
+  person's own agent among them, through `GET /api/projects` as well as `/api/departments`), and that neither listing departments nor a `project_unknown` error gives a session a private project or marks it.
 - [ ] T015a One test per row of the tables "What keeps project names private" and "No edit, but a test" in
   changes-to-other-specs.md.
 - [ ] T015b Event reads look up project names for the reader, for the operator, members and sessions.
@@ -87,13 +88,19 @@ suite once at the end, with workers capped; screenshots of every changed screen 
 - [ ] T020 A project in `board-route.ts`: key, link and the "not available" page (contracts/board-link.md). Tests for
   every row of its two tables and for today's links.
 - [ ] T021 A department's board queries by `rootDepartment` (R8a), and `BoardId`'s new kind goes through
-  `use-board.ts`, scroll memory and the optimistic move. Correct the comments this makes false.
+  `use-board.ts`, scroll memory and the optimistic move. Correct the comments this makes false. The types do not catch
+  a place that treats every board but a department's as Everything, so check each `kind === "department"` and
+  `kind !== "department"` in `packages/web/src`. Known: "Archive Done Sessions…" (`board-page.tsx:116`), which is not
+  registered on a project's board; the people the Person filter offers (`:484`) and a member's abilities
+  (`use-board-member-view.ts:19`), which are the project's department's; and the member route (`member-routes.tsx:23`).
+  A test for each, the first being that the command is absent.
 - [ ] T022 `hooks/use-projects.ts` and `lib/project-api.ts`.
 - [ ] T023 The title menu as a tree: projects under departments, search, counts and keyboard, as in mock-up
   `proj-picker`. Personal, Yours, archived, Attention, Everything and New board keep their places.
 - [ ] T024 The phone sheet (mock-up `m-proj-picker`).
 - [ ] T025 `project` as a filter field: groups by department, chip, phone sheet, link, memory, how it follows the
-  Department filter, and both chips on a project's board (FR-024, FR-025; mock-up `proj-filter`). The note that part
+  Department filter, and both chips on a project's board (FR-024, FR-025; mock-up `proj-filter`). A test for each row
+  of "Leaving a board by a chip" (contracts/board-link.md), with a project remembered from Everything. The note that part
   of the board is not available (FR-030). `docs/todo-board-filters.md`.
 - [ ] T026 [P] Project and department names on cards and list rows (FR-026).
 
@@ -128,7 +135,8 @@ suite once at the end, with workers capped; screenshots of every changed screen 
 - [ ] T070 Repeats keep a project (FR-015): the template, the routes (contracts/http.md, Repeating Todos), the
   occurrences, and `op: "repeat"`. A repeat whose project is archived shows a problem, as one whose board cannot
   be read does. Tests: changing the title keeps the project; changing the board clears it; giving it a parent clears it;
-  a parent moved between projects takes the next occurrence with it; a client that sends `projectId` is refused.
+  a parent moved between projects takes the next occurrence with it; a client that sends `projectId` is refused; a
+  series' answer with its title changed can be sent back, and keeps its project.
 - [ ] T071 [P] The project beside the board on calendar rows and the Planned line (FR-032). Tests: a reader off the
   board gets neither; a preview of a repeat under a Todo names that Todo's project.
 - [ ] T072 The project in block details, the Agenda, the lists and accessible names, desktop and phone.

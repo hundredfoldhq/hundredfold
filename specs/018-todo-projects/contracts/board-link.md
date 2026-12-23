@@ -38,6 +38,17 @@
 Setting the Department filter to "is" some departments drops the project refs outside them; to "is not"
 some, the refs inside them.
 
+**Leaving a board by a chip.** The board that opens has the other filters as they are, and these two:
+
+| From | Choice | Opens | Project filter there |
+|---|---|---|---|
+| A project's board | Another choice of departments, or none | Everything, with that choice | Cleared |
+| A project's board | Another choice of projects | Its department's board | Exactly that choice |
+| A department's board | Another choice of departments, or none | Everything, with that choice | The refs that board was applying, less any the choice rules out. Remembered refs it was not applying are dropped |
+
+So a filter the reader could not see never decides what the next board shows. The new filters replace the
+remembered ones, as they do today (`packages/web/src/routes/todos/board/use-board-department.ts`).
+
 **Tabs.** A board in a tab of its own has the tab id `board:<key>`. The key is the board's link segment,
 then its `department` and `project` filters when it sends any, sorted, so two people who tick the same
 things in another order get the same tab. One tab per key. The tab keeps all its filters in its own state,

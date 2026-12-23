@@ -6,7 +6,7 @@ No tool and no parameter is added. `department` takes a ref wherever it is taken
 |---|---|
 | `list_departments` | Each row carries `projects: [{ ref, name, description, openTodos }]`. A private department's row says only that its projects are hidden until it is named, except to its person's own agent on their personal board |
 | `create_work_item` | `department: "platform:website"` files it there. An unknown project is refused, with the department's projects when it is not private and the caller may read it |
-| `list_work_items`, `search_work_items` | `department` takes a ref. Rows carry `project` (its ref) when there is one. A list naming one department also carries its `projects` |
+| `list_work_items`, `search_work_items` | `department` takes a ref. One that names no project the caller may read is refused, as on a create, and is never an empty list. Rows carry `project` (its ref) when there is one. A list naming one department also carries its `projects` |
 | `get_work_item` | Carries `project` |
 | `move_work_item_department` | A ref into the Todo's own department is open to whoever may change the Todo's labels. Description below |
 | `edit_work_item` | Unchanged. It takes no department today |
