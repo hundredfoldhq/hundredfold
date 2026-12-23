@@ -27,7 +27,8 @@ vi.mock("@/lib/api", async (importOriginal) => {
       listWorkItems: (...args: unknown[]) => listWorkItems(...args),
       setWorkItemStatus: (...args: unknown[]) => setWorkItemStatus(...args),
       updateWorkItem: (...args: unknown[]) => updateWorkItem(...args),
-      getWorkItemTree: vi.fn().mockRejectedValue(new Error("no tree")),
+      // A card the board holds no tree for has its menu read the Todo's own: these have no sub-Todos.
+      getWorkItemTree: vi.fn((id: string) => Promise.resolve({ tree: { root: { id, children: [] }, totals: {}, spendUsd: 0 } })),
       getWorkItemTrees: vi.fn().mockResolvedValue({ trees: {} }),
       getWorkItem: vi.fn().mockRejectedValue(Object.assign(new Error("nf"), { status: 404 })),
       getWorkItems: vi.fn().mockResolvedValue({ workItems: [] }),
@@ -254,6 +255,7 @@ describe("moving a card on a phone", () => {
 
     tap(screen.getByTestId("board-move-TSK-3"))
     await screen.findByRole("menu")
+    await waitFor(() => expect(screen.getByRole("menuitemradio", { name: "Done" }).getAttribute("aria-disabled")).toBeNull())
     tap(screen.getByRole("menuitemradio", { name: "Done" }))
 
     await waitFor(() => expect(setWorkItemStatus).toHaveBeenCalledWith("TSK-3", "done"))

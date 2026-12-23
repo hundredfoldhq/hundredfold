@@ -122,7 +122,7 @@ async function orgStub(): Promise<Response> {
   })
 }
 
-const NO_FEATURES = { notesEnabled: false, calendarEnabled: false, staleChat: { enabled: false } }
+const NO_FEATURES = { notesEnabled: false, calendarEnabled: false }
 
 /** The gateway says whether the calendar is on; anything it will not say is off. */
 async function featuresStub(): Promise<Response> {

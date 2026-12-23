@@ -35,6 +35,8 @@ afterAll(() => {
 // OpenCode Go for usage, so a suite on a machine signed in to opencode would otherwise make a real request with
 // the operator's key. Pointing the data directory into the isolated home leaves no credential to find.
 process.env.XDG_DATA_HOME = `${process.env.HUNDREDFOLD_HOME}/xdg-data`;
+// The fake opencode servers are spawned detached; each exits once this worker is gone (fixtures/fake-opencode-lifetime.mjs).
+process.env.HUNDREDFOLD_TEST_OWNER_PID = String(process.pid);
 
 /**
  * Scrub gateway/engine env that leaks in when the suite runs from inside a live

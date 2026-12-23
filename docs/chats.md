@@ -139,7 +139,6 @@ These are under **Settings > Sessions**.
 
 | Setting | Key in `config.yaml` | What it does | Default |
 |---|---|---|---|
-| **Suggest Fresh Chats** | `sessions.staleChat.enabled` | Suggests a clean chat when this one is both long and idle | on |
 | **Interrupt on New Message** | `sessions.interruptOnNewMessage` | What a new message does to a running reply when the sender doesn't say. Messages from a [connected chat app](connectors.md) always queue. The **Queue** or **Send now** choice in the app overrides it | on |
 | **Archive Sessions When Done** | `sessions.archiveOnDone` | Archives the chats that worked on a Todo when the Todo is done | on |
 

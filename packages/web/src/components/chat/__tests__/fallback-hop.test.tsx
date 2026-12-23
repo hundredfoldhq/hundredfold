@@ -52,12 +52,12 @@ describe('parseFallbackHop', () => {
 
 describe('hopSentence', () => {
   it('says where it fell back from and to, why, and when the limit resets', () => {
-    expect(hopSentence(HOP)).toBe('Fell back from claude · A · opus to claude · B · sonnet: usage limit, resets 16:00')
+    expect(hopSentence(HOP)).toMatch(/^Fell back from claude · A · opus to claude · B · sonnet: usage limit, resets (16:00|4:00\sPM)$/)
   })
 
   it('says the chain ran out, and that the session waits, when there was nowhere to go', () => {
-    expect(hopSentence({ ...HOP, to: null, toLabel: null })).toBe(
-      "Fallback chain ran out at claude · A · opus: usage limit, resets 16:00. Waiting for this session's own target to reset.",
+    expect(hopSentence({ ...HOP, to: null, toLabel: null })).toMatch(
+      /^Fallback chain ran out at claude · A · opus: usage limit, resets (16:00|4:00\sPM)\. Waiting for this session's own target to reset\.$/,
     )
   })
 

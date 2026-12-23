@@ -927,4 +927,36 @@ describe("the task page", () => {
     expect(screen.getByTestId("composer-send").className).toContain("size-11")
     expect(screen.queryByTestId("task-composer")).toBeNull()
   })
+
+  it("on a phone, dispatches from under the chips without opening All properties", async () => {
+    stubMobileViewport()
+    getWorkItem.mockResolvedValue(detailOf(full("TSK-12", { status: "backlog" }), { dispatch: { allowed: true } }))
+    renderTask()
+
+    fireEvent.click(await screen.findByTestId("task-dispatch"))
+    await waitFor(() => expect(dispatchTodo).toHaveBeenCalledWith("TSK-12"))
+
+    // Open, the rail has its own button: the page never shows two.
+    fireEvent.click(screen.getByTestId("task-properties-toggle"))
+    expect(screen.queryByTestId("task-dispatch")).toBeNull()
+    expect(screen.getByTestId("rail-dispatch")).toBeTruthy()
+  })
+
+  it("offers no Dispatch under the chips where the gateway would refuse it", async () => {
+    stubMobileViewport()
+    getWorkItem.mockResolvedValue(detailOf(full("TSK-12"), { dispatch: HELD as never }))
+    getSessionTree.mockResolvedValue(emptyTree(HELD))
+    renderTask()
+
+    await screen.findByTestId("task-chip-cluster")
+    expect(screen.queryByTestId("task-dispatch")).toBeNull()
+  })
+
+  it("leaves a wide page to the rail's own Dispatch", async () => {
+    getWorkItem.mockResolvedValue(detailOf(full("TSK-12", { status: "backlog" }), { dispatch: { allowed: true } }))
+    renderTask()
+
+    await screen.findByTestId("rail-dispatch")
+    expect(screen.queryByTestId("task-dispatch")).toBeNull()
+  })
 })

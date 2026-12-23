@@ -85,7 +85,7 @@ export const server = {
 - The first line of the doc comment is the function's command-line help. The input type you wrote is printed as its input shape.
 - The names `help`, `state`, `timers`, `webhooks` and `purge` are reserved for the command line: a function with one fails to load the app.
 - The page calls `server.freeze({ meal, portions })` and gets a promise, whether or not the function is `async`. A thrown error rejects with an `AppCallError` carrying `app`, `fn` and `message`; the stack stays in the gateway log.
-- A call times out after 30 seconds (`code: 'timeout'`). Put long work in a timer or a side session.
+- A call times out after 30 seconds (`code: 'timeout'`). Timers, webhooks and callbacks have the same limit. Put long work in the [background task](#background-task) or a side session.
 - `internal(fn)` marks a function that only timers, callbacks and other server functions can call. The page gets no stub for it, and the call route refuses it.
 
 ### `ctx`
@@ -121,7 +121,9 @@ export const settings = {
 // In gateway code: ctx.settings.printerUrl
 ```
 
-A setting's `type` is `text`, `url`, `number` (with optional `min` and `max`), `boolean` or `secret`; each has a `label` and may have `help`, and all but `secret` may have a `default`. **Settings > Apps** draws the form and stores the values under `apps.settings.<id>` in `config.yaml`. A secret may be written as `${ENV_VAR}` and is never sent back to the browser.
+A setting's `type` is `text`, `url`, `number` (with optional `min` and `max`), `boolean` or `secret`; each has a `label` and may have `help`, and all but `secret` may have a `default`. **Settings > Apps** draws the form and stores the values under `apps.settings.<id>` in `config.yaml`. A secret is never sent back to the browser.
+
+Any value may be written as `"${ENV_VAR}"` instead: the app gets the variable's value as the setting's type (`true` or `false` for a `boolean`). If the variable is unset, or does not fit the setting, `ctx.settings` leaves that setting out, even if it has a `default`.
 
 ## Shared data
 

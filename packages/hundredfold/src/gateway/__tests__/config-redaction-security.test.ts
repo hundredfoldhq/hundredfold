@@ -58,12 +58,4 @@ describe("GET /api/config redaction", () => {
 
     expect(sanitized.realtime.apiKey).toBe("***");
   });
-
-  it("preserves the numeric stale-chat token threshold", () => {
-    const sanitized = sanitizeConfigForApi({
-      sessions: { staleChat: { tokenThreshold: 1_500 } },
-    });
-
-    expect(sanitized.sessions.staleChat.tokenThreshold).toBe(1_500);
-  });
 });

@@ -10,6 +10,7 @@ import { logger } from "./logger.js";
 import { logClaudeCatalogShortfall, readClaudeCredentialStatus } from "./claude-auth.js";
 import { learnedClaudeContextWindows } from "./claude-context-windows.js";
 import { resolveBin, isInstalled } from "./resolve-bin.js";
+import { warnUnpricedAliasTargets } from "./model-pricing.js";
 import { discoverPiModels } from "./pi-models.js";
 import { withConfiguredOverrides } from "./opencode-models.js";
 import { beginOpencodeRefresh, opencodeCatalogue, opencodeClones, opencodeDefaultModel, opencodeLocalApi, refreshOpencodeCatalogue, setOpencodeLocalApi } from "./opencode-catalogue.js";
@@ -299,6 +300,8 @@ async function readClaudeModels(bin: string, current: () => boolean): Promise<vo
     discoveredClaudeEffortLevels = effortLevels;
     const discovered = await discoverClaudeModels({ bin, effortLevels: effortLevels.length > 0 ? effortLevels : undefined });
     if (!current()) return;
+    // Judged on every list the CLI gives, one not kept below included: it is what the aliases run now.
+    warnUnpricedAliasTargets(discovered.aliasTargets ?? {});
     keepOrReplaceClaudeCatalog(discovered);
   } catch (err) {
     if (!current()) return;

@@ -1,6 +1,5 @@
 import { useState, useCallback, useEffect, useRef, useMemo, Suspense } from 'react'
 import { useLocation, useNavigate, useNavigationType } from 'react-router-dom'
-import { api } from '@/lib/api'
 import { isTabLayoutWidth } from '@/lib/tab-layout-width'
 import {
   initialMobileView,
@@ -18,7 +17,6 @@ import { ChatSidebar, type SidebarOrder } from '@/components/chat/chat-sidebar'
 import { newestVisibleSessionId, opensByItself } from '@/components/chat/session-sources'
 import { NavRibbon } from '@/components/pill-nav'
 import { MobileTabBar } from '@/components/chat/mobile-tab-bar'
-import type { FreshChatSourceSession } from '@/components/chat/chat-pane'
 import { readAnchorFromDom, type ReadAnchor } from '@/components/chat/transcript-virtualizer'
 import { cliUnavailableTitle, viewSwitchLockedEngine, viewSwitchLockedTitle } from '@/components/chat/chat-pane-title-bar'
 import type { CommsPeekData } from '@/components/chat/thread-peek'
@@ -78,9 +76,6 @@ import { cn } from '@/lib/utils'
 import type { ViewMode } from '@/lib/view-mode'
 import type { GatewayEvent } from '@hundredfold/gateway-events'
 import { shareDebugLog, clearDebugLog } from '@/lib/debug-log'
-import { buildFreshChatParams, continuationProfile } from '@/components/chat/new-chat-helpers'
-import { fetchFallbackChains } from '@/lib/api-fallback-chains'
-import { buildContinuationPrompt } from '@/lib/stale-chat'
 import { PRODUCT_NAME } from "@/lib/brand"
 import { hasCalendarOpenIntent, hasTodosOpenIntent, todoBoardOpenIntent } from '@/lib/todos-tab-entry'
 import { setTodosTabFocused } from '@/lib/todos-tab-focus'
@@ -663,38 +658,6 @@ function ChatPage() {
     qc.invalidateQueries({ queryKey: queryKeys.sessions.all })
   }, [chatTabs, qc])
   const paneSessionActions = usePaneSessionActions({ archive: handleArchiveSession, unarchive: handleUnarchiveSession, delete: handleDeleteSession, copyId: (sessionId) => copyToClipboard(sessionId, 'id', sessionId), duplicate: handleDuplicate, openBeside: gridPicker.open, setViewMode: paneState.setViewModeFor, copyCliResume: (sessionId, command) => copyToClipboard(command, 'cli', sessionId), shareDebugLog, clearDebugLog })
-
-  const handleStartFreshChat = useCallback(async (previous: FreshChatSourceSession) => {
-    const prompt = buildContinuationPrompt(previous.id)
-    const employeeRemote = Boolean(previous.employee && orgQuery.data?.employees.find((e) => e.name === previous.employee)?.remoteHost)
-    // Continue on the same Claude account, but only one confirmed still declared: a read that fails stops
-    // the fresh chat rather than silently moving it to another login. A session the operator started on Main
-    // login (own login, never balanced) continues there, where its chain would otherwise balance the new chat.
-    let profile = previous.profile
-    if ((profile || previous.ownLogin) && !employeeRemote) {
-      const chains = await qc.fetchQuery({ queryKey: queryKeys.fallbackChains(previous.employee), queryFn: () => fetchFallbackChains(previous.employee), staleTime: 15_000 })
-      profile = continuationProfile(previous, chains)
-    }
-    const result = await api.createSession(buildFreshChatParams({
-      message: prompt,
-      previous: { ...previous, profile },
-      employeeRemote,
-    }))
-    const newSessionId = typeof result.id === 'string' ? result.id : ''
-    if (!newSessionId) throw new Error('The gateway did not return a new session id')
-
-    chatTabs.openTab({
-      sessionId: newSessionId,
-      label: typeof result.title === 'string' && result.title ? result.title : 'Continued Chat',
-      status: 'running',
-      unread: false,
-      pinned: true,
-      employeeName: previous.employee,
-    })
-    pendingNavRef.current = newSessionId
-    navigate(sessionPath(newSessionId))
-    qc.invalidateQueries({ queryKey: queryKeys.sessions.all })
-  }, [chatTabs, navigate, qc, orgQuery.data])
 
   // ChatPane callbacks
   const handleSessionCreated = useCallback((newId: string, pending?: Message, history: 'replace' | 'push' = 'replace') => {
@@ -1282,7 +1245,6 @@ function ChatPage() {
                 onPeek={requestThreadPreview}
                 onNewChat={handleNewChat}
                 onRefresh={handleRefresh}
-                onStartFreshChat={handleStartFreshChat}
                 pickerPane={pickerPane}
                 newChat={newChatTabsWithPick}
               />

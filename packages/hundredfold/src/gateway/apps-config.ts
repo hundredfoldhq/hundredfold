@@ -1,7 +1,8 @@
 import fs from "node:fs";
-import yaml from "js-yaml";
 import { decidedAppLists } from "../apps/config.js";
-import { saveConfigAtomic } from "../shared/config.js";
+import { saveConfigAtomic, validateConfigShape } from "../shared/config.js";
+import { parseConfigYaml } from "../shared/config-yaml.js";
+import { unchangedDuplicates } from "../shared/fallback-chain-load.js";
 import { CONFIG_PATH } from "../shared/paths.js";
 import type { HundredfoldConfig } from "../shared/types.js";
 
@@ -11,7 +12,7 @@ import type { HundredfoldConfig } from "../shared/types.js";
 function readConfigFile(): Record<string, unknown> | null {
   let loaded: unknown;
   try {
-    loaded = yaml.load(fs.readFileSync(CONFIG_PATH, "utf-8"));
+    loaded = parseConfigYaml(fs.readFileSync(CONFIG_PATH, "utf-8"));
   } catch {
     return null;
   }
@@ -24,17 +25,28 @@ export function readAppsConfig(): AppsConfig {
   return (readConfigFile()?.apps ?? {}) as AppsConfig;
 }
 
-function write(change: (apps: AppsConfig) => AppsConfig): boolean {
-  const existing = readConfigFile();
-  if (!existing) return false;
-  saveConfigAtomic({ ...existing, apps: change((existing.apps ?? {}) as AppsConfig) });
-  return true;
+/** Why nothing was written: the file could not be read, or the gateway would not load it as it would become. */
+export interface ConfigRefusal {
+  status: 400 | 500;
+  error: string;
 }
 
-export function writeAppEnabled(id: string, enabled: boolean): boolean {
+function write(change: (apps: AppsConfig) => AppsConfig): ConfigRefusal | null {
+  const existing = readConfigFile();
+  if (!existing) return { status: 500, error: "config.yaml could not be read as a config object; refusing to rewrite it" };
+  const next = { ...existing, apps: change((existing.apps ?? {}) as AppsConfig) };
+  // A setting can clash with the rest of the file (a `${NAME}` that an engine account keeps to itself), and a file the
+  // loader refuses stops the gateway from starting again.
+  const problems = validateConfigShape(next, { tolerateDuplicates: unchangedDuplicates(existing) });
+  if (problems.length > 0) return { status: 400, error: `Invalid config: ${problems.join("; ")}` };
+  saveConfigAtomic(next);
+  return null;
+}
+
+export function writeAppEnabled(id: string, enabled: boolean): ConfigRefusal | null {
   return write((apps) => ({ ...apps, ...decidedAppLists(apps, id, enabled) }));
 }
 
-export function writeAppSettings(id: string, settings: Record<string, unknown>): boolean {
+export function writeAppSettings(id: string, settings: Record<string, unknown>): ConfigRefusal | null {
   return write((apps) => ({ ...apps, settings: { ...(apps.settings as Record<string, unknown> | undefined), [id]: settings } }) as AppsConfig);
 }

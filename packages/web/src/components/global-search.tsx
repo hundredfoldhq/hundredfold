@@ -75,8 +75,13 @@ function VerbNote({ verb }: { verb: Verb }) {
   )
 }
 
-/** The longest a pick waits for the dialog's focus to come back before it navigates regardless. */
+/** The longest a pick waits for the dialog's focus to come back, once its frames have been drawn, before it navigates
+ *  regardless. */
 const FOCUS_RETURN_WAIT_MS = 150
+
+/** The longest a run waits for the dialog to report its exit. Only for a report that never comes: the exit and the
+ *  unmount make their own, and a run made while the box is still up is undone by the focus that returns after it. */
+const EXIT_WAIT_MS = 5_000
 
 /** Runs `run` once the dialog's return of focus has happened, if one is coming. React Aria hands focus back to what had
  *  it before, a frame or two after the box is gone (a frame, not a callback, so it cannot be waited on directly), and
@@ -89,10 +94,12 @@ function afterFocusReturn(run: () => void, returnExpected: boolean): void {
   }
   let ran = false
   let focusTimer: ReturnType<typeof setTimeout> | undefined
+  let waitTimer: ReturnType<typeof setTimeout> | undefined
   const finish = () => {
     if (ran) return
     ran = true
-    clearTimeout(timer)
+    cancelAnimationFrame(frame)
+    clearTimeout(waitTimer)
     clearTimeout(focusTimer)
     document.removeEventListener("focusin", onFocusIn, true)
     run()
@@ -101,8 +108,12 @@ function afterFocusReturn(run: () => void, returnExpected: boolean): void {
   const onFocusIn = () => {
     if (focusTimer === undefined) focusTimer = setTimeout(finish, 0)
   }
-  const timer = setTimeout(finish, FOCUS_RETURN_WAIT_MS)
   document.addEventListener("focusin", onFocusIn, true)
+  // The return takes a frame, or two for a press React Aria reads as virtual (a screen reader's, a scripted one), so
+  // the wait starts after them: timed from the close, it runs out before a busy page has drawn, and the pick is undone.
+  let frame = requestAnimationFrame(() => {
+    frame = requestAnimationFrame(() => { waitTimer = setTimeout(finish, FOCUS_RETURN_WAIT_MS) })
+  })
 }
 
 export function GlobalSearch({ initialOpen = false, initialMode, initialScope, initialQuery, onClosed }: GlobalSearchProps) {
@@ -222,7 +233,7 @@ export function GlobalSearch({ initialOpen = false, initialMode, initialScope, i
     clearTimeout(pendingTimer.current)
     pendingRun.current = run
     // Closing reports through `onExited`; the timer is for a close that never does.
-    pendingTimer.current = setTimeout(runPending, 600)
+    pendingTimer.current = setTimeout(runPending, EXIT_WAIT_MS)
     changeOpen(false)
   }, [changeOpen, runPending])
 

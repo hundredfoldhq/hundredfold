@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import yaml from "js-yaml";
 import { CONFIG_PATH } from "./paths.js";
+import { parseConfigYaml } from "./config-yaml.js";
 import { applyLegacyFallbackMigration, validateEngineFallbackChains, validateEngineFallbackModelMaps } from "./engine-fallback.js";
 import { validateClaudeAccounts } from "./claude-accounts-config.js";
 import { warnDuplicates, type DuplicateTolerance } from "./fallback-chain-load.js";
@@ -22,6 +23,7 @@ import { remoteMcpProblems } from "./remote-mcp-config.js";
 import { proxyTrustProblems } from "./proxy-trust-config.js";
 import { warnAboutHookProblems } from "./board-hooks-config.js";
 import { nameAliases } from "./codename.js";
+import { readGatewayFileBinding, type GatewayBinding } from "./gateway-file-binding.js";
 
 type ClaudeEngineConfig = HundredfoldConfig["engines"]["claude"];
 
@@ -156,7 +158,7 @@ export function loadConfig(): HundredfoldConfig {
 export function parseConfig(raw: string): HundredfoldConfig {
   let parsed: unknown;
   try {
-    parsed = yaml.load(raw);
+    parsed = parseConfigYaml(raw);
   } catch (err) {
     throw new Error(`Invalid YAML in ${CONFIG_PATH}: ${(err as Error).message}`);
   }
@@ -187,12 +189,6 @@ function warnAboutRemovedEngineBlocks(config: HundredfoldConfig): void {
   if (engines.freebuff === undefined || warnedRemovedEngineBlocks.has("freebuff")) return;
   warnedRemovedEngineBlocks.add("freebuff");
   console.warn("Ignoring engines.freebuff in config.yaml: the Freebuff engine was removed in 0.34.0. Delete the block.");
-}
-
-/** The gateway keys HUNDREDFOLD_HOST/HUNDREDFOLD_PORT may name. */
-export interface GatewayBinding {
-  host?: string;
-  port?: number;
 }
 
 // Warn once per bad value: gatewayEnvOverrides() is reached from loadConfig(), which
@@ -232,21 +228,9 @@ export function applyGatewayEnvOverrides(config: HundredfoldConfig, env: NodeJS.
   config.gateway = { ...config.gateway, ...overrides };
 }
 
-/** The binding config.yaml itself records, ignoring the environment. Only well-typed
- *  values are returned, so a hand-broken file cannot be written back verbatim. */
+/** The binding this instance's config.yaml itself records, ignoring the environment. */
 export function gatewayFileBinding(configPath = CONFIG_PATH): GatewayBinding {
-  try {
-    const parsed = yaml.load(fs.readFileSync(configPath, "utf-8")) as { gateway?: unknown } | null;
-    const gateway = parsed?.gateway;
-    if (!gateway || typeof gateway !== "object" || Array.isArray(gateway)) return {};
-    const { host, port } = gateway as { host?: unknown; port?: unknown };
-    return {
-      ...(typeof host === "string" && host.trim() ? { host } : {}),
-      ...(typeof port === "number" && Number.isInteger(port) ? { port } : {}),
-    };
-  } catch {
-    return {};
-  }
+  return readGatewayFileBinding(configPath);
 }
 
 /**

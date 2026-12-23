@@ -16,7 +16,7 @@ export interface MemberChoices {
 }
 
 /**
- * The engine's own ids for the models the owners ticked. An owner ticks from the price table (`claude-sonnet-5-5`), and the engine names the same model
+ * The engine's own ids for the models the owners ticked. An owner ticks from the price table (`claude-sonnet-5-6`), and the engine names the same model
  * its own way (`sonnet`), which is the only spelling an employee can be saved with, so that is what is offered: each one once, whatever spellings the
  * engine lists it under.
  */

@@ -172,13 +172,10 @@ models:
 
 ## Chats
 
-**Settings > Sessions** has the first five. A chat is called a session in the config.
+**Settings > Sessions** has the first two. A chat is called a session in the config.
 
 | Key | Type | Default | What it does |
 |---|---|---|---|
-| `sessions.staleChat.enabled` | true/false | `true` | Suggest a fresh chat when one is both long and idle |
-| `sessions.staleChat.tokenThreshold` | number | `300000` | How long, in tokens |
-| `sessions.staleChat.staleAfterMinutes` | number | `60` | How idle |
 | `sessions.interruptOnNewMessage` | true/false | `true` | A new message stops the agent and starts at once. `false` queues it. The choice in the chat box wins over this |
 | `sessions.archiveOnDone` | true/false | `true` | Archive a Todo's chats when it is done |
 | `sessions.fallbackMode` | `fallback`, `fallback-children`, `auto-resume` | `fallback` | What a chat does at a usage limit. See [Fallback mode](session-fallback-mode.md) |

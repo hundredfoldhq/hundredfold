@@ -275,7 +275,9 @@ the value, or for a `secret` only `{ set: boolean, envRef?: "VAR" }`; a save tha
 `GET /api/config` **omits** `apps.settings` from the document it serves: its key-name redaction (`config-payload.ts:13`)
 would miss a secret called `printerPin`, and a redacted value would be written back as `"***"` by the next whole-document
 save (`deepMerge`, `config-payload.ts:107`, keeps stored values only for secret-looking keys). An omitted subtree is kept
-as stored. Workers get resolved values (`${VAR}` expanded, `G/shared/env-ref.ts:20`).
+as stored. Workers get resolved values (`${VAR}` expanded, `G/shared/env-ref.ts:20`). A setting of any type may be stored as
+`${VAR}`: a save accepts it unchecked, and the variable is converted to the declared type and checked when it is read; one
+that does not fit is left out, as an unset one is.
 
 **Delete data** (`DELETE /api/apps/<id>/data`, `hundredfold app <id> purge --yes`) deletes the app's rows in every
 `app_*` table and its data directory; it does not touch the folder or config.

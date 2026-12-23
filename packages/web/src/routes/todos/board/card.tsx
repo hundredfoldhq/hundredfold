@@ -1,11 +1,10 @@
 import { memo, useCallback, useMemo } from "react"
 import { ChevronRight, Clock, CornerDownRight, Flag } from "@/components/ui/icon"
 import type { Employee, WorkItemCompactWire, WorkItemOpenDetailWire, WorkItemStatusWire, WorkItemTreeWire } from "@/lib/api"
-import { stateKeyOf } from "@/lib/todos"
 import { formatTodoDate, isOverdue, startsLater as startIsAhead } from "@/lib/todo-dates"
 import { useTimeZone } from "@/hooks/use-time-zone"
 import { formatDispatch, formatFullDispatch, startsWords } from "@/lib/schedule-time"
-import { StateCircle } from "../state-glyph"
+import { CardStatus } from "./card-status"
 import { AssigneeCircles } from "../assignee-circles"
 import { canAssignFromBoard, circleHasChoice, useAssignTriggers } from "./assign-triggers"
 import { AutoDispatchStateMark } from "../auto-dispatch-mark"
@@ -15,6 +14,7 @@ import { CardTree } from "./card-tree"
 import { hasStopLead, StopCauseLead, stopLeadKey } from "./stop-cause"
 import { KeepToggle } from "./keep-control"
 import { MoveToMenu } from "./move-menu"
+import { closeGateCounts } from "@/lib/legal-targets"
 import { useMember } from "@/hooks/use-principal"
 import { DecisionStatusRow } from "@/components/decisions/decision-status"
 import { MovedLabel } from "../moved-label"
@@ -32,8 +32,8 @@ import { MovedLabel } from "../moved-label"
  * The card is a plain container, not a control: a button holding buttons is one control whose inside a screen reader
  * cannot reach. The title is its one primary control (it opens the Todo), and its hit area is stretched over the whole
  * card by a pseudo-element, so a press anywhere on the card still opens it. The pin, the "Move to…" menu, the roll-up and
- * the tray are siblings of it, raised above that layer (CARD_CONTROL), each with its own focus stop, and so is a sub-Todo's parent
- * chip where it opens the parent picker. The ring on a
+ * the tray are siblings of it, raised above that layer (CARD_CONTROL), each with its own focus stop, and so are the status
+ * circle where it opens the status picker and a sub-Todo's parent chip where it opens the parent picker. The ring on a
  * focused title is drawn round the card (globals.css, `[data-board-card]:has(...)`). What carries a native tooltip
  * (the person and agent circles, the state glyph, the sprint chip and a passive parent chip) is raised too, or the stretched layer
  * would take the hover; a click on it reaches the card's own handler and opens the Todo. */
@@ -257,13 +257,13 @@ export const BoardCard = memo(function BoardCard({
           {/* The label gives way before the name: it shortens to an ellipsis, the chip keeps its width. */}
           {item.movedToAnotherBoard && <MovedLabel testId={`board-moved-${item.id}`} className="min-w-0 shrink" />}
           <AssigneeCircles assignee={item.assignee} humanAssignee={item.humanAssignee} byName={byName} assignId={assignTriggers && !ghost && canAssignFromBoard(item) && circleHasChoice(item, byName, member) ? item.id : undefined} personOwned={item.personalBoard === true} />
-          {onMove && !ghost && <MoveToMenu item={item} openChildren={rollup ? rollup.total - rollup.closed : 0} onMove={onMove} onViewAsBoard={rollup ? onViewAsBoard : undefined} />}
+          {onMove && !ghost && <MoveToMenu item={item} held={tree && closeGateCounts(tree.root)} onMove={onMove} onViewAsBoard={rollup ? onViewAsBoard : undefined} />}
         </span>
       </div>
 
       {/* Row 2 — the state, then the only primary ink on the card. */}
       <div className="flex items-start gap-2">
-        <StateCircle keyOf={stateKeyOf(item.status)} size={16} className="mt-[2px] flex-none" />
+        <CardStatus item={item} opens={assignTriggers && !ghost && !member} />
         {/* The primary control. Not positioned itself: its pseudo-element is placed against the card, and a clamped
          *  title's own `overflow: hidden` would otherwise clip the stretch to the text. */}
         {ghost ? (

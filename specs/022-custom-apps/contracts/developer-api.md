@@ -245,7 +245,7 @@ Rules:
   booleans parsed) or given whole with `--json '{...}'`.
 - In the page, `server.fn(input)` returns a promise of the result; a thrown error rejects with
   `AppCallError { app, fn, message }`. The stack stays in the gateway log.
-- Calls time out after 30 seconds (`AppCallError` with `code: 'timeout'`). Long work goes in a timer or a side session.
+- Calls time out after 30 seconds (`AppCallError` with `code: 'timeout'`). Timers have the same limit. Long work goes in the background task or a side session.
 - `ctx` is never sent by a caller; the host fills it.
 - The first line of a function's doc comment is its CLI help line; its input type, where the file is TypeScript, is printed
   as the input shape.

@@ -219,7 +219,7 @@ const mayWrite = async (ctx: MemberRouteContext): Promise<boolean> =>
 
 /** The one switch a member's pages ask about; notes and chat are not theirs. */
 function features(ctx: MemberRouteContext): void {
-  json(ctx.res, { notesEnabled: false, calendarEnabled: calendarOn(ctx.deps.getConfig()), staleChat: { enabled: false } });
+  json(ctx.res, { notesEnabled: false, calendarEnabled: calendarOn(ctx.deps.getConfig()) });
 }
 
 export async function runMemberCalendar(ctx: MemberRouteContext): Promise<boolean> {

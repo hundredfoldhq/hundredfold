@@ -339,7 +339,7 @@ describe("member request source", () => {
 
 describe("the calendar for a member", () => {
   it("asks the gateway whether the calendar is on, and takes anything else as off", async () => {
-    request.mockImplementation(async () => ok({ notesEnabled: false, calendarEnabled: true, staleChat: { enabled: false } }))
+    request.mockImplementation(async () => ok({ notesEnabled: false, calendarEnabled: true }))
     expect(await (await source("/api/features")).json()).toMatchObject({ calendarEnabled: true })
     request.mockImplementation(async () => ok({ error: "nope" }, 403))
     expect(await (await source("/api/features")).json()).toMatchObject({ calendarEnabled: false })
