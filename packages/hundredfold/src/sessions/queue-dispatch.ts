@@ -11,6 +11,8 @@ export interface QueueDispatch {
   voiceEnvelope?: string;
   /** The other operator messages a send-now folded into this row (queue-merge.ts). */
   foldedMessageIds?: string[];
+  /** A new session's first message: send-now never folds it into another, nor another into it. */
+  ownTurn?: boolean;
 }
 
 /**
@@ -27,7 +29,8 @@ export function parseDispatchPayload(raw: string | null): QueueDispatch | null {
   const folded = parsed.foldedMessageIds?.length ? { foldedMessageIds: parsed.foldedMessageIds } : {};
   const voice = typeof parsed.voiceEnvelope === "string" && parsed.voiceEnvelope ? { voiceEnvelope: parsed.voiceEnvelope } : {};
   const typed = typeof parsed.typed === "boolean" ? { typed: parsed.typed } : {};
-  return { attachments: parsed.attachments ?? [], speechDerived: parsed.speechDerived === true, ...typed, ...voice, ...folded };
+  const ownTurn = parsed.ownTurn === true ? { ownTurn: true } : {};
+  return { attachments: parsed.attachments ?? [], speechDerived: parsed.speechDerived === true, ...typed, ...voice, ...folded, ...ownTurn };
 }
 
 export function serializeDispatchPayload(dispatch: QueueDispatch | null): string | null {
@@ -38,4 +41,11 @@ export function serializeDispatchPayload(dispatch: QueueDispatch | null): string
  *  records none, which leaves its attachments to the dispatch closure. */
 export function filesDispatchPayload(attachments: string[] | undefined): string | null {
   return attachments?.length ? serializeDispatchPayload({ attachments, speechDerived: false }) : null;
+}
+
+/** What a new session's first message records, so that a replay after a restart runs
+ *  on what the first dispatch held. With nothing to carry it records none. */
+export function firstTurnDispatch(attachments: string[], extra: { speechDerived?: boolean; typed?: boolean } = {}): QueueDispatch | undefined {
+  if (attachments.length === 0 && !extra.speechDerived) return undefined;
+  return { attachments, speechDerived: false, ...extra, ownTurn: true };
 }
