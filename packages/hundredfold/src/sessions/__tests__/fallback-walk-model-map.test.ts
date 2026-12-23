@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { HundredfoldConfig } from "../../shared/types.js";
 import { answer, catalogue, config, employee, handleRateLimit, hopsOf, limited, limitedTurn, newSession, reg, scripted, useWalkHarness, who } from "./fallback-walk-harness.js";
 
@@ -83,5 +83,30 @@ describe("the notice of a later turn's move", () => {
     await handleRateLimit({ ...limitedTurn(id, worker, engines).opts, config: cfg });
     expect(calls.map(who)).toEqual(["B/sonnet", "C/sonnet"]);
     expect(hopsOf(id)[0]).toMatchObject({ fromLabel: "claude \u00b7 B \u00b7 sonnet", toLabel: "claude \u00b7 C \u00b7 sonnet" });
+  });
+});
+
+describe("a chain that ran out over several turns", () => {
+  it("names each link it tried by the model that ran there", async () => {
+    listModels();
+    const { claude } = config.engines;
+    const accounts = { ...claude.accounts, A: { ...claude.accounts!.A, fallbackModelMap: { opus: "sonnet" } } };
+    const cfg = { ...config, engines: { ...config.engines, claude: { ...claude, accounts } } } as HundredfoldConfig;
+    const worker = employee({ fallback: [{ engine: "claude", profile: "B" }, { engine: "claude", profile: "C" }] });
+    // B and C each serve a turn and are limited on the next.
+    const { engines, calls } = scripted((_call, n) => (n > 2 ? limited() : answer("served")));
+    const id = newSession();
+    await handleRateLimit({ ...limitedTurn(id, worker, engines).opts, config: cfg });
+    await handleRateLimit({ ...limitedTurn(id, worker, engines).opts, config: cfg });
+    // The third turn has nowhere left to go, and waits for the chat's own target.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
+    const third = limitedTurn(id, worker, engines);
+    const outcome = handleRateLimit({ ...third.opts, config: cfg });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls.map(who)).toEqual(["B/sonnet", "C/sonnet"]);
+    expect(third.seen.waiting[0]!.exhausted!.tried).toEqual(["claude \u00b7 B \u00b7 sonnet", "claude \u00b7 C \u00b7 sonnet"]);
+    reg.updateSession(id, { status: "idle" } as never);
+    await vi.advanceTimersByTimeAsync(10_000);
+    await outcome;
   });
 });

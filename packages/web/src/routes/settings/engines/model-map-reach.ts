@@ -1,7 +1,6 @@
 import { fallbackGroupOf, fallbackLinkOf, type FallbackLink } from "@hundredfold/fallback-chain-wire"
 import type { Employee } from "@/lib/api"
 import { accountEntriesFor, accountNames, chainEntriesFor, type EnginesConfig, type SessionsFallbackConfig } from "./chain-model"
-import { engineDisplayName } from "@/lib/engine-names"
 
 /**
  * Which hops read `engines.<engine>.fallbackModelMap`, as the gateway makes them:
@@ -72,8 +71,6 @@ export interface MapReach {
 export interface MapReachInputs {
   engines: EnginesConfig | undefined
   sessions: SessionsFallbackConfig | undefined
-  /** Every engine the gateway knows. */
-  engineNames: string[]
   employees: Employee[]
   /** An account boost is on and not paused. */
   boosted: boolean
@@ -93,10 +90,8 @@ function engineMapChain(inputs: MapReachInputs, engine: string): MapChain {
   return { engine, entries: engineEntries(inputs, engine), accountSwapsReadMap: engine === "claude" }
 }
 
-/** Every chain but `engine`'s own, with the words for whose it is. */
-function otherChains(inputs: MapReachInputs, engine: string): { by: string; chain: MapChain }[] {
-  const engines = inputs.engineNames.filter((name) => name !== engine)
-    .map((name) => ({ by: `the ${engineDisplayName(name)} chain`, chain: engineMapChain(inputs, name) }))
+/** The chains of accounts and agents, with the words for whose each is. Another engine's chain never reads this engine's map. */
+function otherChains(inputs: MapReachInputs): { by: string; chain: MapChain }[] {
   const accounts = accountNames(inputs.engines).map((name) => ({
     by: "an account's chain",
     chain: { engine: "claude", entries: accountEntriesFor(inputs.engines, name), accountSwapsReadMap: false },
@@ -105,11 +100,11 @@ function otherChains(inputs: MapReachInputs, engine: string): { by: string; chai
     by: "an agent's own chain",
     chain: { engine: agent.engine, entries: agent.fallback, accountSwapsReadMap: agent.engine === "claude" && !agent.claudeProfile && !agent.remoteHost },
   }))
-  return [...engines, ...accounts, ...agents]
+  return [...accounts, ...agents]
 }
 
 function elsewhere(inputs: MapReachInputs, engine: string): MapReach["elsewhere"] {
-  for (const { by, chain } of otherChains(inputs, engine)) {
+  for (const { by, chain } of otherChains(inputs)) {
     const use = mapUses(chain).find((candidate) => candidate.from === engine)
     if (use) return { by, landing: use.landing }
   }

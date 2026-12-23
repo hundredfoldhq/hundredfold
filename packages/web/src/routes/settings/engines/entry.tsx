@@ -138,14 +138,13 @@ function useRevealedChain(settled: boolean) {
 }
 
 /** The agents and the account boost, for the chains off this page that read a model map. Both are advisory: unread, they count as none. */
-function useMapReachInputs({ engines, sessions }: Pick<EnginesSectionProps, "engines" | "sessions">, registry: EnginesResponse): MapReachInputs {
+function useMapReachInputs({ engines, sessions }: Pick<EnginesSectionProps, "engines" | "sessions">): MapReachInputs {
   // The app's own client, named outright: the Settings page also renders where no provider is mounted around it.
   const { data: org } = useQuery({ queryKey: queryKeys.org.all, queryFn: () => api.getOrg(), staleTime: 60_000 }, queryClient)
   const boost = useAccountBoost().data?.boost
   return {
     engines,
     sessions,
-    engineNames: Object.keys(registry.engines),
     employees: org?.employees ?? [],
     boosted: Boolean(boost) && boost?.status !== "paused",
   }
@@ -155,7 +154,7 @@ function useMapReachInputs({ engines, sessions }: Pick<EnginesSectionProps, "eng
 function EnginesBody({ engines, sessions, onChange, registry }: EnginesSectionProps & { registry: EnginesResponse }) {
   const { data: chains, isError: chainsFailed } = useFallbackChains()
   const section = useRevealedChain(chains !== undefined || chainsFailed)
-  const reach = useMapReachInputs({ engines, sessions }, registry)
+  const reach = useMapReachInputs({ engines, sessions })
   const ctx: SectionContext = { engines, registry, chains, chainsFailed, onChange, reach }
   const legacy = legacyFallbackEngine(sessions)
   const accountLabels = useMemo(
