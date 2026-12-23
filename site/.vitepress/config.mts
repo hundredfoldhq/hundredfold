@@ -17,6 +17,8 @@ const RAW = 'https://raw.githubusercontent.com/hundredfoldhq/hundredfold/main'
 // Served from https://hundredfoldhq.github.io/hundredfold/ today. A custom domain
 // serves from the root, so set SITE_BASE=/ for that build (and add the domain in Settings > Pages).
 const base = normaliseBase(process.env.SITE_BASE || '/hundredfold/')
+// Link previews need a full address for their picture.
+const origin = process.env.SITE_ORIGIN || 'https://hundredfoldhq.github.io'
 
 function normaliseBase(value: string): string {
   const trimmed = value.replace(/^\/+|\/+$/g, '')
@@ -155,6 +157,7 @@ export default defineConfig({
   // Local addresses in the quickstart are for the reader's own machine, not pages of this site.
   ignoreDeadLinks: [/^https?:\/\/localhost(:\d+)?/],
   lastUpdated: false,
+  transformHead: ({ page }) => (page === 'index.md' ? [['meta', { property: 'og:image', content: `${origin}${base}share.jpg` }]] : []),
   head: [
     ['link', { rel: 'icon', type: 'image/svg+xml', href: `${base}favicon.svg` }],
     ['meta', { name: 'theme-color', content: '#0A1233' }],

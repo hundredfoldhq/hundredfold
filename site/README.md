@@ -28,7 +28,7 @@ pnpm site:preview   # serve the build
 - **Look:** `.vitepress/theme/style.css` gives the docs the landing page's colours. Headings are Gabarito, in `site/fonts`;
   code is Geist Mono, from `packages/web/src/fonts`.
 - **Base path:** `/hundredfold/` for `hundredfoldhq.github.io/hundredfold/`. Build with
-  `SITE_BASE=/` for a custom domain.
+  `SITE_BASE=/` for a custom domain, and `SITE_ORIGIN=https://docs.example.com` so link previews find their picture.
 - **Deploy to GitHub Pages:** `.github/workflows/pages.yml`.
 - **Deploy to AWS:** `sst.config.ts` puts the site in S3 behind CloudFront with [SST](https://sst.dev), on a domain whose DNS is
   in Cloudflare. It builds the site itself. From `site/`, with AWS credentials and `CLOUDFLARE_API_TOKEN` and

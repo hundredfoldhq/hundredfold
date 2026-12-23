@@ -28,7 +28,7 @@ export default $config({
 
     const site = new sst.aws.StaticSite('Site', {
       build: { command: 'pnpm site:build', output: '.vitepress/dist' },
-      environment: { SITE_BASE: '/' },
+      environment: { SITE_BASE: '/', SITE_ORIGIN: `https://${domain}` },
       domain: {
         name: domain,
         // SST would also manage CAA records on the parent domain, which other sites share, and could delete them with this
