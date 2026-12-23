@@ -956,6 +956,22 @@ describe("a value on the line after a shell continuation", () => {
     expect(redactText(`cmd --token \\\n  ${value} --x`)).toBe("cmd --token \\\n  [REDACTED] --x");
   });
 
+  it.each(["cmd --token \\\n  ", "cmd --token=\\\n", "API_TOKEN=\\\n", "curl -H Authorization: Bearer \\\n  ", "curl -H x-api-key: \\\n  "])(
+    "is hidden where it ends in one = and a quote closes after it: %j",
+    (opening) => {
+      const command = `${opening}fixture-leakAbc=`;
+      for (const input of [`sh -c "${command}" x`, `sh -c '${command}' x`, JSON.stringify({ command })]) {
+        expect(redactText(input), input).not.toContain("fixture-leak");
+      }
+    },
+  );
+
+  it("takes no quadratic time on one long word", () => {
+    const started = Date.now();
+    redactLargeText(`A_TOKEN= \\\n${"token".repeat(40_000)}`);
+    expect(Date.now() - started).toBeLessThan(2_000);
+  });
+
   it.each(["API_TOKEN=\\\n'fixture-leak fixture-leak' cmd", "API_TOKEN=\\\n\t'fixture-leak fixture-leak' cmd"])(
     "is redacted whole where a string's own escape comes before its quote: %j",
     (command) => {

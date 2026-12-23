@@ -55,8 +55,12 @@ function redactSpans(text: string, spans: Span[]): string {
 const CONTINUATION = String.raw`(?:\\\r?\n|\\{3,}(?:r\\+)?n)`;
 /** The indent of a line, with tabs as a JSON string writes them. */
 const INDENT = String.raw`\s*(?:\\+t\s*)*`;
-/** A name with a value of its own: `password: x`, `"token": "x"`, `API_TOKEN= x`, `NAME='x'`. A lone `=` can end a base64 value. */
-const NAMES_VALUE = String.raw`(?:\\*["'])?[\w.-]+(?:\\*["'])?\s*(?::\s|=\s*\\*["'])|\w*(?:token|secret|pass|pwd|_key)\w*\s*=\s`;
+/**
+ * A name with a value of its own: `password: x`, `"token": "x"`, `API_TOKEN= x`, `API_TOKEN='x'`. Before a `=` it must
+ * hold a secret word, since a base64 value can end in one, with a closing quote after it. Its length is bounded, or one
+ * long word would take quadratic time.
+ */
+const NAMES_VALUE = String.raw`(?:\\*["'])?[\w.-]+(?:\\*["'])?\s*:\s|\w{0,64}(?:token|secret|pass|pwd|_key)\w{0,64}\s*=(?:\s|\s*\\*["'])`;
 /**
  * Where a value can start on a continued line: past its indent, and not at an option or a name with a value of its
  * own. `mysql --password \` prompts for the password, and the line after it holds the next option.
