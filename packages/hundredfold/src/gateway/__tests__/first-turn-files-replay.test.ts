@@ -9,7 +9,6 @@ import { Readable } from "node:stream";
 // A new session's first message is queued before its turn starts. A restart in
 // between replays the queue row, which has to carry what the first dispatch held.
 const { spawnSession } = await import("../spawn-session.js");
-const { mergePendingQueueItems } = await import("../../sessions/queue-merge.js");
 const { uploadDir } = await import("../files.js");
 const { FILES_DIR } = await import("../../shared/paths.js");
 
@@ -37,15 +36,20 @@ function managedFile(id: string, filename: string): void {
   registry.insertFile({ id, filename, size: 7, mimetype: "text/plain", path: null });
 }
 
-async function delegate(context: ApiContext, body: Record<string, unknown>): Promise<string> {
+async function post(context: ApiContext, url: string, body: Record<string, unknown>) {
   const req = Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]), {
     method: "POST",
-    url: "/api/delegations",
+    url,
     headers: { host: "gateway.test", authorization: "Bearer test-token", "content-type": "application/json" },
   });
   const captured = makeResponse();
   await api.handleApiRequest(req as never, captured.res, context);
   expect(captured.body).not.toHaveProperty("error");
+  return captured;
+}
+
+async function delegate(context: ApiContext, body: Record<string, unknown>): Promise<string> {
+  const captured = await post(context, "/api/delegations", body);
   expect(captured.status).toBe(201);
   return captured.body.sessionId;
 }
@@ -80,14 +84,20 @@ describe.each(Object.entries(starts))("the first turn of a %s with files", (kind
     expect(turn.attachments).toEqual([path.join(uploadDir(sessionId), "figures.csv")]);
   });
 
-  it("stays a turn of its own when a message is sent now ahead of it", async () => {
+  it("stays a turn of its own when everything parked is sent now", async () => {
     managedFile(`${kind}-merge-file`, "figures.csv");
-    const sessionId = await start(gateway(recordingEngine([]), acceptWithoutExecuting()), [`${kind}-merge-file`]);
+    const context = gateway(recordingEngine([]), { ...acceptWithoutExecuting(), isPaused: () => false });
+    const sessionId = await start(context, [`${kind}-merge-file`]);
     const lane = registry.getSession(sessionId)!.sessionKey!;
-    const typed = registry.enqueueQueueItem(sessionId, lane, "and be quick", { dispatch: { attachments: [], speechDerived: false } });
+    const typed = ["one", "two"].map((text) =>
+      registry.enqueueQueueItem(sessionId, lane, text, { dispatch: { attachments: [], speechDerived: false } }));
 
-    expect(mergePendingQueueItems(lane, typed)).toEqual([]);
-    expect(registry.getQueueItems(lane).map((row) => row.prompt)).toHaveLength(2);
+    await post(context, `/api/sessions/${sessionId}/queue/send-now`, {});
+
+    // The typed messages fold into one sent row, which leaves the brief as the only parked one.
+    expect(registry.getQueueItem(typed[0])!.prompt).toBe("one\n\ntwo");
+    expect(registry.getQueueItems(lane).filter((row) => row.status === "pending").map((row) => row.prompt))
+      .toEqual(["Read the attached figures."]);
     dropQueued();
   });
 });
@@ -109,6 +119,6 @@ describe("the first turn of a spoken spawn", () => {
 
     expect(live).not.toBe("open the ledger");
     expect(live).toContain("open the ledger");
-    expect(replayed.prompt).toContain(live.slice(live.indexOf("open the ledger")));
+    expect(replayed.prompt).toBe(live);
   });
 });
