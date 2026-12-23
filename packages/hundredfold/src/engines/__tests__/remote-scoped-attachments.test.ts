@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -25,7 +26,7 @@ vi.mock("node:child_process", async (importOriginal) => {
   };
 });
 
-const { deliverRemoteAttachments } = await import("../remote-scoped-attachments.js");
+const { deliverRemoteAttachments, SCOPED_ATTACHMENT_SCRIPT } = await import("../remote-scoped-attachments.js");
 const { rebuildScopedHome } = await import("../remote-department-stage.js");
 const { SCOPED_ATTACHMENT_MAX_BYTES } = await import("../../shared/remote-attachments.js");
 const { resolveHundredfoldHome } = await import("../../shared/paths.js");
@@ -159,6 +160,42 @@ describe.skipIf(process.platform === "win32")("attachments for a department-scop
 
     await expect(delivery).resolves.toMatchObject({ opts: { prompt: "look", attachments: [] }, notices: [] });
     expect(hoisted.ssh).toHaveLength(sent + 1);
+  });
+
+  it("sends nothing more to a host that stopped answering, and reports every file it did not get", async () => {
+    const sent = hoisted.ssh.length;
+    // Killed, as a copy that outlives its budget is: no exit code.
+    hoisted.rewrite = () => "kill -9 $$";
+    const { opts, notices } = await deliver([upload("s1", "a.txt"), upload("s1", "b.txt"), upload("s1", "c.txt")]);
+
+    expect(hoisted.ssh).toHaveLength(sent + 1);
+    expect(opts.attachments).toEqual([]);
+    expect(notices[0]).toContain('"a.txt" (the copy to the host timed out); "b.txt" (not sent: the host stopped answering); "c.txt" (not sent: the host stopped answering)');
+  });
+
+  // A stopped copy's command can still be reading on the host when the message is sent again.
+  it("a cut-short copy ending during a second copy of the same file leaves that one alone", async () => {
+    const dir = path.join(sessionHome, "chat-attachments");
+    const start = () => {
+      const child = spawn("sh", ["-c", SCOPED_ATTACHMENT_SCRIPT, "sh", sessionHome, "chat-attachments", "same.txt", "8"], { stdio: ["pipe", "ignore", "ignore"] });
+      child.stdin!.write("half");
+      return { child, exit: new Promise<number | null>((resolve) => child.on("close", resolve)) };
+    };
+    const arrived = (count: number) => vi.waitFor(() => {
+      const parts = fs.readdirSync(dir).filter((name) => fs.statSync(path.join(dir, name)).size === 4);
+      expect(parts).toHaveLength(count);
+    }, 10_000);
+    const first = start();
+    await arrived(1);
+    const second = start();
+    await arrived(2);
+
+    first.child.stdin!.end();
+    expect(await first.exit).toBe(1);
+    second.child.stdin!.end("full");
+    expect(await second.exit).toBe(0);
+    expect(fs.readdirSync(dir)).toEqual(["same.txt"]);
+    expect(fs.readFileSync(path.join(dir, "same.txt"), "utf-8")).toBe("halffull");
   });
 
   it("does not keep a file that arrived cut short", async () => {

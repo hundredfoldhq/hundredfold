@@ -38,7 +38,7 @@ import { extractActivityReceiptId } from "../shared/activity-receipts.js";
 import { toolEndParts, toolStartParts } from "../shared/tool-detail.js";
 import { extractToolImages } from "../shared/tool-images.js";
 import { claudeResetsAtSeconds, type ClaudeResetSource } from "../shared/engine-reset-times.js";
-import { writeMcpConfigFile } from "../mcp/resolver.js";
+import { cleanupMcpConfigFile, writeMcpConfigFile } from "../mcp/resolver.js";
 import { findBuiltinMcp } from "../mcp/builtin-name.js";
 import { parsePermissionPrompt, chooseApproval, keystrokesToSelect } from "./claude-permission-prompt.js";
 import { USER_MESSAGE_INTERRUPTION_REASON, USER_STOP_INTERRUPTION_REASON } from "../sessions/interruption-reasons.js";
@@ -3037,8 +3037,9 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
         entry.boundProc = (warm as any)._proc as pty.IPty | undefined;
         // What is pasted names a remote session's files as it can open them.
         // A respawn starts from `opts` again and delivers them itself.
-        const pasted = isRemoteTarget(opts) && opts.attachments?.length ? await this.warmTurnOpts(hundredfoldSessionId, opts) : opts;
-        if (resolver.awaitingBackgroundRerun) {
+        const pasted = isRemoteTarget(opts) && opts.attachments?.length ? await this.warmTurnOpts(hundredfoldSessionId, opts, entry) : opts;
+        // Either can have started while the files were being copied.
+        if (resolver.awaitingBackgroundRerun || this.terminalTurns.has(hundredfoldSessionId)) {
           await this.holdPaste(hundredfoldSessionId, warm, entry);
           promptWrittenAt = Date.now();
         }
@@ -3287,7 +3288,12 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       // the next turn must not take that re-run's Stop either.
       if (resolver.awaitingBackgroundRerun && this.lifecycle.getWarm(hundredfoldSessionId)) this.backgroundReruns.add(hundredfoldSessionId);
       if (turnMarkedStarted) this.lifecycle.turnEnded(hundredfoldSessionId); // manager decides kill vs keep-warm
-      else cleanupSessionSettings(CLAUDE_SETTINGS_DIR, hundredfoldSessionId);
+      // Both files go with the PTY that reads them (the lifecycle's cleanup). A turn that leaves none, because it
+      // was stopped or failed before its process started, removes them itself: the MCP one can hold server keys.
+      if (!this.lifecycle.getWarm(hundredfoldSessionId)) {
+        cleanupSessionSettings(CLAUDE_SETTINGS_DIR, hundredfoldSessionId);
+        cleanupMcpConfigFile(hundredfoldSessionId);
+      }
       // Only the process this turn ran on: a respawn may already have replaced it.
       if (releaseAfter && entry.boundProc && (this.lifecycle.getWarm(hundredfoldSessionId) as any)?._proc === entry.boundProc) {
         logger.info(`InteractiveClaudeEngine: releasing ${hundredfoldSessionId}'s PTY rather than keeping it warm (${releaseAfter})`);
@@ -4009,12 +4015,18 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
 
   /** {@link deliverAttachments} for a warm PTY. It was staged by an earlier spawn,
    *  so its home is recomputed from the host's cached facts rather than asked of
-   *  the host again. */
-  private async warmTurnOpts(hundredfoldSessionId: string, opts: EngineRunOpts & { remoteHost: string }): Promise<EngineRunOpts> {
+   *  the host again. The paste is held meanwhile: a prompt submitted during the
+   *  copy was typed into the terminal, and is tracked as such (observeHook). */
+  private async warmTurnOpts(hundredfoldSessionId: string, opts: EngineRunOpts & { remoteHost: string }, entry: ActiveTurn): Promise<EngineRunOpts> {
     const destination = sshDestination(opts);
     const facts = cachedRemoteFacts(destination);
     if (!facts) throw new Error("cannot give attachments to the remote session: the host has not been staged this gateway boot");
-    return await this.deliverAttachments(hundredfoldSessionId, opts, { destination, sessionHome: remoteSessionHome(facts, hundredfoldSessionId, "claude") });
+    entry.holdingPaste = true;
+    try {
+      return await this.deliverAttachments(hundredfoldSessionId, opts, { destination, sessionHome: remoteSessionHome(facts, hundredfoldSessionId, "claude") });
+    } finally {
+      entry.holdingPaste = false;
+    }
   }
 
   /** Inject a follow-up prompt into a warm PTY via bracketed-paste + CR. */
@@ -4083,6 +4095,12 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
     }
     // Nor does a stop cut off the operator's turn when nothing was waiting behind it.
     if (reason === USER_STOP_INTERRUPTION_REASON && !this.active.has(sessionId) && this.typedTurnIsWorking(sessionId)) return;
+    // Nor a stop of a turn still copying its attachments while the operator's runs: that ends the copy alone.
+    const copying = held && !abortWait ? this.active.get(sessionId)?.resolver : undefined;
+    if (copying && !copying.awaitingBackgroundRerun && WAIT_ONLY_INTERRUPTS.has(reason) && this.typedTurnIsWorking(sessionId)) {
+      copying.interrupt(reason.startsWith("Interrupted") ? reason : `Interrupted: ${reason}`);
+      return;
+    }
     const stopping = this.backgroundStops.get(sessionId);
     if (stopping) stopping.reason = reason.startsWith("Interrupted") ? reason : `Interrupted: ${reason}`;
     this.cancelLateRecovery(sessionId);

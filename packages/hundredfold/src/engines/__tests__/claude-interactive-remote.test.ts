@@ -142,6 +142,8 @@ vi.mock("../sse-pty-proxy.js", () => ({
 import { InteractiveClaudeEngine } from "../claude-interactive.js";
 import { RemoteProfileNotReadyError } from "../../shared/remote-profile-error.js";
 import { PtyLifecycleManager } from "../pty-lifecycle.js";
+import { HookRegistry } from "../../gateway/hook-registry.js";
+import { USER_STOP_INTERRUPTION_REASON } from "../../sessions/interruption-reasons.js";
 import { CLAUDE_SETTINGS_DIR, HUNDREDFOLD_HOME } from "../../shared/paths.js";
 import { cleanupSessionSettings } from "../../shared/claude-settings.js";
 
@@ -380,6 +382,67 @@ describe("InteractiveClaudeEngine — remote branch", () => {
       expect(hoisted.sent).toHaveLength(1);
       expect(hoisted.writes.join("")).toMatch(scopedCopy(`${REMOTE_STAGE}/sessions/${SID}__claude`, "w\.csv"));
       expect(hoisted.spawns).toHaveLength(spawnsBefore);
+    });
+
+    describe("with the copy for a warm PTY held open", () => {
+      let registry: HookRegistry;
+      let release!: () => void;
+      const hook = (name: string, extra: Record<string, unknown> = {}) => registry.deliver(SID, { hook_event_name: name, ...extra } as any);
+      const pasted = () => hoisted.writes.join("");
+
+      beforeEach(() => {
+        registry = new HookRegistry(30_000, 5_000, 2_000);
+        engine = new InteractiveClaudeEngine(lifecycle, registry, { remote: () => REMOTE_CONFIG, gatewayPort: () => 8722 });
+        hoisted.sendWaits = new Promise<void>((resolve) => { release = resolve; });
+      });
+      afterEach(() => { release(); registry.dispose?.(); });
+
+      /** A chat turn on a warm PTY, up to its attachment's copy. */
+      async function copying(): Promise<{ turn: Promise<any> }> {
+        const resumed = { ...TARGET, ...SCOPED };
+        engine.ensureIdleSpawn(SID, { engineSessionId: "eng-1", cols: 80, rows: 24, ...resumed } as any);
+        await vi.waitFor(() => expect(engine.hasWarmPty(SID)).toBe(true));
+        (engine as any).spawnParams.set(SID, { model: undefined, effortLevel: undefined, appendApplied: true });
+        const turn = engine.run({ sessionId: SID, prompt: "from the chat", resumeSessionId: "eng-1", cwd: "/tmp", ...resumed, attachments: [uploadedFile("h.csv")] } as any);
+        await vi.waitFor(() => expect(hoisted.sent).toHaveLength(1));
+        return { turn };
+      }
+
+      it("waits for a turn typed in the terminal meanwhile, and answers with its own reply", async () => {
+        const { turn } = await copying();
+        expect(engine.turnProgress(SID)?.awaitingSubmit).toBe(false);
+        hook("UserPromptSubmit", { prompt: "typed" });
+        release();
+        await flush();
+        expect(pasted()).not.toContain("from the chat");
+
+        hook("Stop", { last_assistant_message: "typed answer" });
+        await vi.waitFor(() => expect(pasted()).toContain("from the chat"), 5_000);
+        hook("UserPromptSubmit", { prompt: "from the chat" });
+        hook("Stop", { last_assistant_message: "chat answer" });
+        expect(await turn).toMatchObject({ result: "chat answer" });
+      });
+
+      it("ends only the copy when stopped while a typed turn runs", async () => {
+        const { turn } = await copying();
+        hook("UserPromptSubmit", { prompt: "typed" });
+        engine.kill(SID, USER_STOP_INTERRUPTION_REASON);
+        expect(hoisted.sent[0].signal).toBeDefined();
+        await vi.waitFor(() => expect(hoisted.sent[0].signal!.aborted).toBe(true));
+        release();
+
+        expect((await turn).error).toMatch(/^Interrupted/);
+        expect(engine.hasWarmPty(SID)).toBe(true);
+        expect(pasted()).not.toContain("from the chat");
+      });
+
+      it("releases the PTY when stopped with nothing typed", async () => {
+        const { turn } = await copying();
+        engine.kill(SID, USER_STOP_INTERRUPTION_REASON);
+        release();
+        expect((await turn).error).toMatch(/^Interrupted/);
+        expect(engine.hasWarmPty(SID)).toBe(false);
+      });
     });
 
     it("spawns nothing for a turn stopped while its attachment was being sent", async () => {
