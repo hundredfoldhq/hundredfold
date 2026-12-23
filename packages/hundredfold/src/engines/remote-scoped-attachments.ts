@@ -88,6 +88,8 @@ async function sendEach(attachments: readonly string[], target: AttachmentTarget
     try {
       delivered.push(await sendAttachment(requested, target));
     } catch (err) {
+      // A copy the stop cut off did not fail.
+      if (target.signal?.aborted) break;
       const failure = `"${attachmentDisplayName(requested)}" (${err instanceof Error ? err.message : String(err)})`;
       logger.warn(`Session ${target.sessionId}: could not deliver an attachment to ${target.destination}: ${failure}`);
       failed.push(failure);
