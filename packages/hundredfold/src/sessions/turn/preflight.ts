@@ -348,6 +348,11 @@ function syncSince(session: Session, engineName: string): { sinceMs: number; eng
   return undefined;
 }
 
+/** Whether the next turn on `engineName` already carries a catch-up of its own: a pasted transcript or a history pointer. */
+export function owesCatchUp(session: Session, engineName: string): boolean {
+  return syncSince(session, engineName) !== undefined;
+}
+
 /**
  * A session that switched engines mid-conversation resumes on the new engine
  * with no memory of what came before, so the prompt carries a transcript of the
