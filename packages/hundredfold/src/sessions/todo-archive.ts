@@ -3,7 +3,8 @@ import type { GatewayEmit } from '../shared/gateway-events.js';
 import type { Session } from '../shared/types.js';
 import { getWorkItem } from '../work-items/store.js';
 import { employeeSessionsTable } from '../work-items/employee-sessions.js';
-import { archiveSession, getSession, listHeldInterimReplySessionIds, listSessions } from './registry.js';
+import { chatsArchivedWithClose, noteChatsArchivedWithClose } from '../work-items/undo-close.js';
+import { archiveSession, getSession, listHeldInterimReplySessionIds, listSessions, unarchiveSession } from './registry.js';
 import { reportedSessionStatus } from './background-work.js';
 import { addPendingArchive, deletePendingArchive, getPendingArchive, listPendingArchives } from './todo-archive-pending.js';
 import {
@@ -183,9 +184,20 @@ export function applyTodoArchive(plan: TodoArchivePlan, env: TodoArchiveEnv): { 
 /** A top-level Todo just became done: archive its tree. Never throws into the write that made it so. */
 export function archiveDoneTodoTree(rootId: string, env: TodoArchiveEnv): void {
   try {
-    applyTodoArchive(planTodoArchive([rootId], env), env);
+    noteChatsArchivedWithClose(rootId, applyTodoArchive(planTodoArchive([rootId], env), env).archived);
   } catch {
     // A failed archive leaves the sessions where they were; the bulk action finds them later.
+  }
+}
+
+/** The close that archived these chats was undone: bring them back. Never throws into the write that undid it. */
+export function unarchiveClosedChats(closeEventId: string, emit: GatewayEmit): void {
+  try {
+    for (const sessionId of chatsArchivedWithClose(closeEventId)) {
+      if (unarchiveSession(sessionId)) emit('session:updated', { sessionId });
+    }
+  } catch {
+    // The Todo is open again either way; a chat left archived is unarchived by hand.
   }
 }
 
@@ -210,7 +222,7 @@ export function archivePendingSession(
   if (verdict === 'deferred') return 'busy';
   if (verdict !== 'archive') return dropPending(sessionId);
   deletePendingArchive(sessionId);
-  archiveForTodoDone(sessionId, env.emit);
+  if (archiveForTodoDone(sessionId, env.emit)) noteChatsArchivedWithClose(root.id, [sessionId]);
   return 'archived';
 }
 

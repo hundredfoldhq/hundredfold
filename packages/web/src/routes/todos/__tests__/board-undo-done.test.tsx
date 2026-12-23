@@ -11,8 +11,8 @@ import TodoBoardPage from "../board/board-page"
 import { clearBoardScrollCache } from "../board/board-route"
 import { CascadeCloseHost } from "../cascade-close-host"
 
-/* The board's "moved to Done" message takes the close back: Undo puts the Todo in the status it had, through the same
- * status write as any other move, and is offered only where the gateway reopens a done Todo to that status. */
+/* The board's "moved to Done" message takes the close back: Undo puts the Todo in the status it had, whichever that was,
+ * through the same status write as any other move, marked as the undo of a close. */
 
 vi.mock("@/routes/auth-provider", () => ({
   useAuthOptional: () => ({ principal: { kind: "operator" }, authState: { accountsEnabled: true, hasAccounts: true, principal: { kind: "operator" } } }),
@@ -110,22 +110,25 @@ describe("Undo on the board's moved to Done message", () => {
 
     fireEvent.click(undoButton()!)
 
-    await waitFor(() => expect(setWorkItemStatus).toHaveBeenLastCalledWith("TSK-5", "in_review"))
+    await waitFor(() => expect(setWorkItemStatus).toHaveBeenLastCalledWith("TSK-5", "in_review", undefined, { undoClose: true }))
     await screen.findByText("TSK-5 moved to In review")
     expect(cardsIn("in_review")).toEqual(["TSK-4", "TSK-5", "TSK-6"])
     expect(undoButton()).toBeNull()
     expect(updateWorkItem).not.toHaveBeenCalled()
   })
 
-  it("puts a Todo closed from To do back in To do", async () => {
+  it.each([
+    ["TSK-1", "backlog", "To do"], ["TSK-3", "executing", "In progress"], ["TSK-8", "blocked", "Blocked"],
+  ] as const)("puts %s, closed from %s, back in %s and stays on the board", async (id, status, label) => {
     renderBoard()
-    await moveFromMenu("TSK-1", "done")
-    await screen.findByText("TSK-1 moved to Done")
+    await moveFromMenu(id, "done")
+    await screen.findByText(`${id} moved to Done`)
 
     fireEvent.click(undoButton()!)
 
-    await waitFor(() => expect(setWorkItemStatus).toHaveBeenLastCalledWith("TSK-1", "backlog"))
-    await waitFor(() => expect(cardsIn("backlog")).toEqual(["TSK-1"]))
+    await waitFor(() => expect(setWorkItemStatus).toHaveBeenLastCalledWith(id, status, undefined, { undoClose: true }))
+    await screen.findByText(`${id} moved to ${label}`)
+    expect(cardsIn(status)).toEqual([id])
   })
 
   it("leaves the Todo done and says why when the gateway refuses the undo", async () => {
@@ -149,13 +152,6 @@ describe("Undo on the board's moved to Done message", () => {
     expect(setWorkItemStatus.mock.calls).toEqual([["TSK-5", "done"]])
   })
 
-  it.each([["TSK-3", "in progress"], ["TSK-8", "blocked"]])("does not offer it for %s, closed from %s", async (id) => {
-    renderBoard()
-    await moveFromMenu(id, "done")
-    await screen.findByText(`${id} moved to Done`)
-    expect(undoButton()).toBeNull()
-  })
-
   it("does not offer it on a move to any other status", async () => {
     renderBoard()
     await moveFromMenu("TSK-1", "in_review")
@@ -163,7 +159,7 @@ describe("Undo on the board's moved to Done message", () => {
     expect(undoButton()).toBeNull()
   })
 
-  it("does not offer it when the close took open sub-Todos with it", async () => {
+  it("offers it when the close took open sub-Todos with it", async () => {
     getWorkItemTrees.mockResolvedValue({
       trees: { "TSK-5": { root: { id: "TSK-5", status: "in_review", children: [{ id: "TSK-9", status: "backlog", children: [] }] }, totals: { in_review: 1, backlog: 1 }, spendUsd: 0 } },
     })
@@ -172,7 +168,8 @@ describe("Undo on the board's moved to Done message", () => {
     await moveFromMenu("TSK-5", "done")
     await answerCascadeClose("confirm")
     await screen.findByText("TSK-5 moved to Done")
-    expect(undoButton()).toBeNull()
+    fireEvent.click(undoButton()!)
+    await waitFor(() => expect(setWorkItemStatus).toHaveBeenLastCalledWith("TSK-5", "in_review", undefined, { undoClose: true }))
   })
 
   it("goes once the same Todo is moved again, so it cannot override the later move", async () => {
@@ -188,8 +185,8 @@ describe("Undo on the board's moved to Done message", () => {
 
 describe("canUndoDone", () => {
   it("gives a board member only the reopen the gateway allows them, to backlog", () => {
-    expect(canUndoDone("backlog", { cascade: false, member: true })).toBe(true)
-    expect(canUndoDone("in_review", { cascade: false, member: true })).toBe(false)
-    expect(canUndoDone("in_review", { cascade: false, member: false })).toBe(true)
+    expect(canUndoDone("backlog", { member: true })).toBe(true)
+    expect(canUndoDone("in_review", { member: true })).toBe(false)
+    expect(canUndoDone("in_review", { member: false })).toBe(true)
   })
 })

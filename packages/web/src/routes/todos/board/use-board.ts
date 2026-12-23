@@ -344,14 +344,14 @@ export function useBoardTrees(ids: string[]) {
 
 // ── Mutations (drag commits) ────────────────────────────────────────────────
 
-/** Cross-column drop (or a card menu's move, which may be a cascade close) = a status transition on the operator PUT lane. The UI
+/** Cross-column drop (or a card menu's move, which may be a cascade close, or that close's Undo) = a status transition on the operator PUT lane. The UI
  *  pre-checked legality; a runtime refusal surfaces the gateway's words. */
 export function useBoardTransition() {
   const qc = useQueryClient()
   return useMutation(todoStatusMutationOptions(
     qc,
-    ({ id, status, cascade }) =>
-      cascade ? api.setWorkItemStatus(id, status, undefined, { cascade }) : api.setWorkItemStatus(id, status),
+    ({ id, status, cascade, undoClose }) =>
+      cascade || undoClose ? api.setWorkItemStatus(id, status, undefined, { cascade, undoClose }) : api.setWorkItemStatus(id, status),
   ))
 }
 

@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { legalTargets } from "@/lib/legal-targets"
 import type { WorkItemStatusWire } from "@/lib/api"
 
 const CALLOUT_MS = 6_000
@@ -16,15 +15,10 @@ interface Callout {
   undo?: Undo
 }
 
-/**
- * Whether closing a Todo as done can be taken back in one move. It can when the gateway reopens a done Todo straight to
- * the status it had: from in progress or blocked it does not, and Undo would leave the Todo somewhere else. A board
- * member reopens to backlog alone. A close that took open sub-Todos with it is not one move to take back either.
- */
-export function canUndoDone(from: WorkItemStatusWire, { cascade, member }: { cascade: boolean; member: boolean }): boolean {
-  if (cascade) return false
-  if (member) return from === "backlog"
-  return legalTargets("done").some((target) => target.status === from)
+/** Whether this viewer can take back a close from `from`. The gateway undoes any close for the operator; a board member has
+ *  only their ordinary reopen, which goes to backlog. */
+export function canUndoDone(from: WorkItemStatusWire, { member }: { member: boolean }): boolean {
+  return !member || from === "backlog"
 }
 
 /** The board's one line of news. A new message replaces the last, and `retractUndo` takes an Undo back once its Todo has moved again. */

@@ -1,6 +1,6 @@
 import { getSession, isCoordinatorSession, isOperatorCoordinatorTurn, isOperatorEmployeeTurn, listSessionsByWorkItem } from "../sessions/registry.js";
 import { awaitsRestartResume } from "../sessions/restart-resume-window.js";
-import { listWorkItemEvents } from "../work-items/event-log.js";
+import { isUndoOfClose, listWorkItemEvents } from "../work-items/event-log.js";
 import { listWorkItemRuns } from "../work-items/runs.js";
 import { isExecutionAttempt, toWorkItemLinkRole } from "../work-items/link-role.js";
 import { STICKY_STATUSES, type WorkItem, type WorkItemEvent, type WorkItemStatus } from "../work-items/store.js";
@@ -153,7 +153,7 @@ function moveEmployee(event: WorkItemEvent): string | undefined {
 function closerHandIn(employee: string, item: WorkItem, { producedElsewhere = false } = {}): string | undefined {
   const events = listWorkItemEvents(item.id);
   if (events.some((event) => workedBy(event, employee))) return `a session of ${employee} was linked to work on it`;
-  const handoff = events.filter((event) => event.toStatus === "in_review" && event.fromStatus !== "in_review").at(-1);
+  const handoff = events.filter((event) => event.toStatus === "in_review" && event.fromStatus !== "in_review" && !isUndoOfClose(event)).at(-1);
   const handedOff = handoff !== undefined && moveEmployee(handoff) === employee;
   if (producedElsewhere) {
     const tookBack = events.some((event) => movedToExecutingBy(event, employee));

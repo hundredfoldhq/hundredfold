@@ -16,7 +16,9 @@ export const EDGES: Readonly<Record<WorkItemStatus, ReadonlySet<WorkItemStatus>>
   // straight to `in_review` (it was closed too soon: look at it again). Nothing
   // else is a reopen: `executing` is a start that dispatches an agent, which the
   // review bounce (`in_review → executing`) already covers one move later, and
-  // `blocked` would stop work that is not running.
+  // `blocked` would stop work that is not running. Undoing a close is not a
+  // reopen and is not an edge: it returns the Todo to where that close took it
+  // from (`undo-close.ts`).
   done: new Set(['backlog', 'in_review']),
   cancelled: new Set(['backlog', 'in_review']),
 };

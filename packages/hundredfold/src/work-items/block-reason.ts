@@ -1,6 +1,7 @@
 import { getComment, type WorkItemComment } from './comments.js';
 import type { WorkItem, WorkItemEvent } from './store.js';
 import { operatorCommentAfter } from './blocker-comment.js';
+import { isUndoOfClose } from './event-log.js';
 import { initDb } from '../shared/db.js';
 import { decisionOfComment, decisionsTableExists } from '../decisions/store.js';
 
@@ -64,6 +65,9 @@ function isMove(event: WorkItemEvent): boolean {
   return event.kind === 'status_change' || event.kind === 'escalated';
 }
 
+/** Whether the event is what put the Todo in `status`: the undo of a close only returned it there. */
+const putIn = (event: WorkItemEvent, status: string): boolean => event.toStatus === status && !isUndoOfClose(event);
+
 /** The status a boot migration moved this stop out of, when the event is one. */
 function retiredFrom(event: WorkItemEvent): string | null {
   return event.detail?.reason === 'retired-status' ? event.fromStatus : null;
@@ -74,7 +78,8 @@ function retiredFrom(event: WorkItemEvent): string | null {
  * newest event landing on it, read through a boot migration out of a retired
  * status (an escalation the migration rewrote as a block) to the move that
  * really entered it. A same-status `note` event that carries a note, written
- * when the banner annotated a stop, is newer than that move and wins.
+ * when the banner annotated a stop, is newer than that move and wins. The undo of a
+ * close states nothing of its own: the stop it brought back does.
  */
 export function blockReasonOf(
   item: Pick<WorkItem, 'id' | 'status'>,
@@ -86,7 +91,7 @@ export function blockReasonOf(
   let status: string = item.status;
   for (let i = events.length - 1; i >= 0; i--) {
     const event = events[i];
-    if (event.toStatus !== status) continue;
+    if (!putIn(event, status)) continue;
     if (event.kind === 'note') {
       const annotation = noteReason(event);
       if (annotation) return annotation;

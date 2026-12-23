@@ -322,17 +322,18 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
           return next
         })
       transition.mutate(
-        { id: item.id, status: to, ...(cascade ? { cascade } : {}) },
+        { id: item.id, status: to, ...(cascade ? { cascade } : {}), ...(undoOn && !gate.member ? { undoClose: true } : {}) },
         {
           onSuccess: (result) => {
             // A tick later: setting the callout inside this callback took the card off the board for a frame.
-            const undo = to === "done" && canUndoDone(item.status, { cascade, member: gate.member })
+            const undo = to === "done" && canUndoDone(item.status, { member: gate.member })
               ? { todoId: item.id, run: () => commitTransitionRef.current(item, item.status, 0, { announceMove: true, undoOn: key }) }
               : undefined
             if (announceMove) window.setTimeout(() => announce(`${item.id} moved to ${STATUS_LABEL[to]}`, undo), 0)
             // A drop into Blocked commits immediately, with no reason: the blocker is a
-            // comment, so the Todo opens with its composer focused for it.
-            if (to === "blocked") {
+            // comment, so the Todo opens with its composer focused for it. An undone
+            // close goes back to a stop that already has one.
+            if (to === "blocked" && !undoOn) {
               requestComposerFocus(item.id)
               openTodo(item.id, { fromBoard: key })
             }

@@ -93,6 +93,11 @@ export function recordChildSettle(db: DatabaseType, parentId: string, event: Wor
   ).run(parentId, event.workItemId, event.id, event.fromStatus, event.toStatus, event.actor ?? "system", event.createdAt);
 }
 
+/** Forget a settle nobody has been told of yet, because the move that made it was taken back. Returns whether there was one. */
+export function dropPendingChildSettle(db: DatabaseType, eventId: string): boolean {
+  return db.prepare("DELETE FROM work_item_child_settles WHERE event_id = ? AND flushed_at IS NULL").run(eventId).changes > 0;
+}
+
 /** The parent's rows that have not been flushed, oldest first. */
 export function pendingChildSettles(parentId: string, db: DatabaseType = initDb()): ChildSettleRow[] {
   return (db.prepare("SELECT * FROM work_item_child_settles WHERE parent_id = ? AND flushed_at IS NULL ORDER BY id")

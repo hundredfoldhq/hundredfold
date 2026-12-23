@@ -1,5 +1,5 @@
 import type { Database as DatabaseType } from "better-sqlite3";
-import { decisionsTableExists, markWithdrawn, openDecisionOfTodo } from "./store.js";
+import { decisionsTableExists, markReopened, markWithdrawn, openDecisionOfTodo } from "./store.js";
 import type { DecisionRow, DecisionWithdrawReason } from "./types.js";
 
 /**
@@ -23,4 +23,9 @@ export function withdrawOpenDecisionOfTodo(
   const open = openDecisionOfTodo(db, workItemId);
   if (!open || !markWithdrawn(db, open.id, reason, at)) return undefined;
   return { ...open, state: "withdrawn", withdrawnReason: reason, withdrawnAt: at, version: open.version + 1 };
+}
+
+/** The way back: the close that withdrew this decision was undone, so the Todo waits on it again. */
+export function reopenDecisionOfTodo(db: DatabaseType, decisionId: string): DecisionRow | undefined {
+  return decisionsTableExists(db) ? markReopened(db, decisionId) : undefined;
 }

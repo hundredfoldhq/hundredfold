@@ -87,6 +87,18 @@ export const WORKFLOW_RUN_ACTOR = 'workflow:run';
 /** Actors whose transitions the system derived rather than a caller declaring. */
 const DERIVED_ACTORS: ReadonlySet<string> = new Set([RECONCILER_ACTOR, WORKFLOW_RUN_ACTOR]);
 
+/** SQL: this event is not the undo of a close. An undo puts a Todo back where an earlier move had it, so a reader asking
+ *  who put it there, and why, wants that move. `row` is the events table's alias, or empty. */
+export function notUndoSql(row = ''): string {
+  const detail = row ? `${row}.detail` : 'detail';
+  return `(CASE WHEN json_valid(${detail}) THEN json_extract(${detail}, '$.undoneClose') END IS NULL)`;
+}
+
+/** The same test on an event already read. */
+export function isUndoOfClose(event: Pick<WorkItemEvent, 'detail'>): boolean {
+  return event.detail?.undoneClose !== undefined;
+}
+
 interface StatusTransitionProvenance {
   fromStatus: WorkItemStatus | null;
   actor: string | null;
@@ -101,7 +113,7 @@ function latestStatusTransition(workItemId: string, toStatus: WorkItemStatus): S
   const row = db
     .prepare(
       `SELECT from_status, actor, detail, created_at FROM work_item_events
-       WHERE work_item_id = ? AND to_status = ?
+       WHERE work_item_id = ? AND to_status = ? AND ${notUndoSql()}
        ORDER BY created_at DESC, rowid DESC LIMIT 1`,
     )
     .get(id, toStatus) as { from_status: WorkItemStatus | null; actor: string | null; detail: string | null; created_at: string } | undefined;
@@ -215,7 +227,7 @@ export function latestExecutingMove(workItemId: string): { sessionId: string; ha
   const move = db
     .prepare(
       `SELECT rowid AS seq, actor, created_at FROM work_item_events
-       WHERE work_item_id = ? AND to_status = 'executing'
+       WHERE work_item_id = ? AND to_status = 'executing' AND ${notUndoSql()}
        ORDER BY created_at DESC, rowid DESC LIMIT 1`,
     )
     .get(id) as { seq: number; actor: string | null; created_at: string } | undefined;

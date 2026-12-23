@@ -261,7 +261,7 @@ describe("moving a card on a phone", () => {
     await waitFor(() => expect(setWorkItemStatus).toHaveBeenCalledWith("TSK-3", "done"))
     const done = screen.getByTestId("board-closed-list")
     await waitFor(() => expect(done.querySelectorAll("[data-board-card]")[0]?.getAttribute("data-board-card")).toBe("TSK-3"))
-    await waitFor(() => expect(screen.getByTestId("board-callout").textContent).toBe("TSK-3 moved to Done"))
+    expect(await screen.findByText("TSK-3 moved to Done")).toBeTruthy()
     expect(updateWorkItem).not.toHaveBeenCalled()
   })
 
