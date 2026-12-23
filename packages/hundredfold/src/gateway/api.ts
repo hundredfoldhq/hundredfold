@@ -409,6 +409,7 @@ import { interruptsAtToolBoundary, messageDeliveryError, resolveMessageDelivery,
 import { interruptForLateralSend, type LateralInterruptOutcome } from "./lateral-interrupt.js";
 import { registerSteeredDelivery } from "../sessions/steered-deliveries.js";
 import { mergePendingQueueItems } from "../sessions/queue-merge.js";
+import { firstTurnDispatch } from "../sessions/queue-dispatch.js";
 import { compactionInFlight } from "../sessions/compaction-in-flight.js";
 import { isCompactCommand, isRawEngineCommand } from "../shared/skill-commands.js";
 import { handleTerminalApi, type TerminalApiOptions } from "./terminal-api.js";
@@ -4507,9 +4508,9 @@ export async function handleApiRequest(
       }
       logger.info(`Delegation ${workItem.id}: session ${session.id} linked + dispatching for ${employeeName ?? engineName}`);
       const delegationQueueKey = session.sessionKey || session.sourceRef || session.id;
-      const delegationQueueItemId = enqueueQueueItem(session.id, delegationQueueKey, spawnBrief);
-      context.emit("queue:updated", { sessionId: session.id, sessionKey: delegationQueueKey });
       const attachmentPaths = resolveAttachmentPaths(attachments);
+      const delegationQueueItemId = enqueueQueueItem(session.id, delegationQueueKey, spawnBrief, { dispatch: firstTurnDispatch(attachmentPaths) });
+      context.emit("queue:updated", { sessionId: session.id, sessionKey: delegationQueueKey });
       dispatchWebSessionRun(session, spawnBrief, engine as Engine, context, {
         queueItemId: delegationQueueItemId,
         attachments: attachmentPaths.length > 0 ? attachmentPaths : undefined,
@@ -5135,6 +5136,7 @@ export async function handleApiRequest(
           message: displayMessage,
           messageId: incomingMessageId,
           ...(notificationMeta ? { meta: notificationMeta } : {}),
+          ...(callbackDelivery?.payload.media?.length ? { media: callbackDelivery.payload.media } : {}),
         });
       }
       // Note: notification-role messages (e.g. child session callbacks) fall
