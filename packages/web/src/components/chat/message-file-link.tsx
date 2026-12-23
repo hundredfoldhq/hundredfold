@@ -4,6 +4,7 @@ import { useFileLinkSession } from '@/components/chat/file-link-session-context'
 import { useOpenFile } from '@/components/chat/file-open-context'
 import { useOptionalNavigate } from '@/hooks/use-optional-navigate'
 import { isInstalledApp, wantsBrowserTab } from '@/lib/app-shell'
+import { useFileReachable } from '@/lib/file-reachability'
 
 // Bare paths stay deliberately narrow: optional ~/ or / prefix, ≥1
 // slash-separated segment, and a short extension. Backticked paths may use the
@@ -31,19 +32,21 @@ export function isFilePath(s: string): boolean {
   return SUPPORTED_VIEWER_ROOT_RE.test(trimmed) ? buildFileReadRequest(trimmed).ok : FILE_PATH_RE.test(trimmed)
 }
 
-// Render a file path as a clean clickable link. A plain click opens the file
+// Render a file path as a clean clickable link, once the gateway says it opens;
+// until then, and for one that does not, `fallback` (the path as plain text). A plain click opens the file
 // inside the app — a tab beside the chat it was clicked in — when the chat page
 // provides an opener, and otherwise as the /file page in this window (a history
 // entry, so back returns). A modified or middle click on a browser takes the
 // href to a new browser tab, so the chat stays where it is; an installed app has
 // no browser tab to give, so there it stays in the app too.
 // Monospace + blue underline (no code-box background — that looked like an empty highlight).
-function FileLink({ path }: { path: string }) {
+function FileLink({ path, fallback = path, label = path }: { path: string; fallback?: React.ReactNode; label?: React.ReactNode }) {
   const sessionId = useFileLinkSession()
   const openFile = useOpenFile()
   const navigate = useOptionalNavigate()
   const link = buildChatFileLink(path, sessionId)
-  if (!link) return path
+  const reachable = useFileReachable(link?.trimmed ?? null, sessionId)
+  if (!link || !reachable) return fallback
   const { trimmed, href } = link
   return (
     <a
@@ -62,11 +65,22 @@ function FileLink({ path }: { path: string }) {
       }}
       className="text-[var(--system-blue)] underline decoration-[var(--system-blue)]/40 hover:decoration-[var(--system-blue)] underline-offset-2 font-[family-name:var(--font-code)] text-[0.88em]"
     >
-      {path}
+      {label}
     </a>
   )
 }
 
-export function renderPathLink(p: string, key: React.Key): React.ReactNode {
-  return <FileLink key={key} path={p} />
+export function renderPathLink(p: string, key: React.Key, fallback?: React.ReactNode): React.ReactNode {
+  return <FileLink key={key} path={p} fallback={fallback} />
+}
+
+/** A Markdown link whose target is a file path, not an address: a file link when it opens, else its words. */
+export function renderFileTargetLink(href: string, label: React.ReactNode): React.ReactNode | null {
+  let path: string
+  try {
+    path = decodeURIComponent(href)
+  } catch {
+    return null
+  }
+  return isFilePath(path) ? <FileLink path={path} label={label} fallback={label} /> : null
 }

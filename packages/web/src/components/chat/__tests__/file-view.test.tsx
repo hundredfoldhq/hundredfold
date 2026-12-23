@@ -6,6 +6,9 @@ import { FileView } from "../file-view";
 import { ChatMessages } from "../chat-messages";
 import { createBrowserGatewayTransport, installGatewayTransport } from "@/lib/gateway-transport";
 
+// Every path opens here: whether one does is file-link-reachability.test.tsx's to say.
+vi.mock("@/lib/file-reachability", () => ({ useFileReachable: (path: string | null) => path !== null }))
+
 vi.mock("@/routes/providers", () => ({
   useTheme: () => ({ theme: "light" }),
 }));
