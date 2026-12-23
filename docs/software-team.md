@@ -102,7 +102,8 @@ The label covers that one Todo. To change your mind, take it off before the work
 
 When a Todo in the Engineering department is closed, a second hook starts the Release Engineer to clear away what it and its sub-tasks left on the machine:
 
-- **A worktree** goes only if its pull request is merged and nothing in it is uncommitted or missing from that pull request.
+- **A worktree** goes only if its pull request is merged and nothing in it would be lost: no uncommitted work, no commit missing from that pull request, no
+  private settings file.
 - **Something still running,** such as a server, is stopped only if it belongs to that task.
 
 It is told to keep anything it isn't sure about, and to say in one line what it removed or kept. If there was nothing to clean up, it says nothing.
