@@ -79,6 +79,21 @@ describe("a chat whose account maps its model", () => {
   });
 });
 
+describe("a chain edited so the link the chat stands on is gone", () => {
+  it("does not list the running model on the link that took its place", async () => {
+    listModels();
+    const cfg = mappedOnA();
+    const chain = [{ engine: "claude", profile: "B", model: "opus" }, { engine: "claude", profile: "C" }];
+    const { engines } = scripted(() => answer("served"));
+    const id = newSession();
+    await handleRateLimit({ ...limitedTurn(id, employee({ fallback: chain }), engines).opts, config: cfg });
+    expect(reg.getSession(id)!.model).toBe("opus");
+
+    const edited = view(cfg, id, employee({ fallback: chain.slice(1) }));
+    expect(edited.chain.links.map((link) => link.label)).toEqual(["claude \u00b7 A \u00b7 opus", "claude \u00b7 C \u00b7 sonnet"]);
+  });
+});
+
 describe("a member of an opencode account group", () => {
   it("is previewed and listed with the member's model, which the move runs", async () => {
     listModels();

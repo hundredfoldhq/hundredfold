@@ -38,13 +38,15 @@ function followedPick(meta: Session["transportMeta"], source: FallbackChainSourc
 /**
  * The links with the model a move from where the session stands would run, in place of the one a link inherits: an
  * account's `fallbackModelMap` or a stand-in's own model changes it. The link the session stands on has the model it is
- * running. Keys stay as resolved, since a run is recorded by key; the own target and a model an entry wrote stand.
+ * running (none, when the chain was edited and that link is gone). Keys stay as resolved, since a run is recorded by key; the own target and a model an entry wrote stand.
  */
 function linksAsRun({ config, registry, session, employee }: SessionFallbackChainOptions, links: readonly ResolvedFallbackLink[], position: number): ResolvedFallbackLink[] {
   const standing = sessionAtOwnTarget(session) !== session;
+  const stoodOn = readFallbackRun(metaOf(session))?.at;
   return links.map((link, at) => {
     if (at === 0 || linkModelWritten(link)) return link;
-    const runs = standing && at === position && link.engine === session.engine ? session.model ?? undefined : linkRunModel(config, registry, session, employee, link);
+    const here = standing && at === position && link.engine === session.engine && (stoodOn === undefined || stoodOn === link.key);
+    const runs = here ? session.model ?? undefined : linkRunModel(config, registry, session, employee, link);
     const { model: _inherited, ...rest } = link;
     const shown = { ...rest, ...(runs === undefined ? {} : { model: runs }) };
     return { ...shown, label: fallbackLinkLabel(shown) };
