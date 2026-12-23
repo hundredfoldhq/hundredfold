@@ -21,7 +21,7 @@ import { collectClaudeLimits } from "./engine-limits-claude.js";
 import { collectMusecodeLimits } from "./engine-limits-musecode.js";
 import { collectOpencodeLimits, meteringConfigured, OPENCODE_UNMETERED_REASON } from "./engine-limits-opencode.js";
 import { collectOpencodeAccounts } from "./engine-limits-opencode-accounts.js";
-import { collectGoUsage, goProvidersInUse, providerHealthBuckets, withEngineUsage } from "./engine-limits-opencode-usage.js";
+import { collectGoUsage, collectOpenrouterUsage, goProvidersInUse, openrouterProvidersInUse, providerHealthBuckets, withEngineUsage } from "./engine-limits-opencode-usage.js";
 import { recordMeteredExhaustion } from "./engine-health-meter.js";
 import { recordOpencodeAccountSamples } from "./opencode-usage-history.js";
 import {
@@ -42,6 +42,8 @@ export interface CollectEngineLimitsOptions {
   fresh?: boolean;
   /** Test seam: replaces the OpenCode Go usage reader. */
   goUsage?: typeof collectGoUsage;
+  /** OpenRouter's reading: replaceable in tests, like `goUsage`. */
+  openrouterUsage?: typeof collectOpenrouterUsage;
 }
 
 const LIVE_LIMIT_ENGINES = new Set(["codex", "claude"]);
@@ -351,29 +353,34 @@ function collectAntigravity(config: HundredfoldConfig, name: string): EngineLimi
   };
 }
 
-/** OpenCode Go's own usage reading for this request's providers; empty when none is in use. Never rejects. */
+/** The providers' own usage readings (OpenCode Go's, OpenRouter's) for this request's providers; empty when none is in use. Never rejects. */
 export function collectProviderUsage(
   config: HundredfoldConfig,
   names: readonly string[],
-  opts: Pick<CollectEngineLimitsOptions, "fresh" | "goUsage"> = {},
+  opts: Pick<CollectEngineLimitsOptions, "fresh" | "goUsage" | "openrouterUsage"> = {},
 ): Promise<Map<string, ProviderUsage>> {
   const defaultModel = getModelRegistry(config).opencode?.defaultModel;
-  if (!names.includes("opencode") || goProvidersInUse(config, { defaultModel }).length === 0) return Promise.resolve(new Map());
-  return (opts.goUsage ?? collectGoUsage)(config, { fresh: opts.fresh === true, defaultModel }).catch(() => new Map());
+  if (!names.includes("opencode")) return Promise.resolve(new Map());
+  const deps = { fresh: opts.fresh === true, defaultModel };
+  const readers = [
+    ...(goProvidersInUse(config, { defaultModel }).length > 0 ? [(opts.goUsage ?? collectGoUsage)(config, deps)] : []),
+    ...(openrouterProvidersInUse(config, { defaultModel }).length > 0 ? [(opts.openrouterUsage ?? collectOpenrouterUsage)(config, deps)] : []),
+  ].map((read) => read.catch(() => new Map<string, ProviderUsage>()));
+  return Promise.all(readers).then((maps) => new Map(maps.flatMap((map) => [...map])));
 }
 
-async function readEngine(config: HundredfoldConfig, name: string, goUsage: Promise<Map<string, ProviderUsage>>): Promise<EngineLimitEngineSnapshot> {
-  if (name === "claude") return collectClaudeLimits(config);
+async function readEngine(config: HundredfoldConfig, name: string, providerUsage: Promise<Map<string, ProviderUsage>>, fresh: boolean): Promise<EngineLimitEngineSnapshot> {
+  if (name === "claude") return collectClaudeLimits(config, null, { fresh });
   if (name === "codex") return collectCodexLimits(config);
   if (name === "musecode") return collectMusecodeLimits(config);
   if (name === "antigravity") return collectAntigravity(config, name);
   if (name === "opencode" && meteringConfigured(config)) {
     const metered = collectOpencodeLimits(config) ?? collectUnsupported(config, name, UNSUPPORTED_REASONS.opencode);
-    return withEngineUsage(metered, config, await goUsage);
+    return withEngineUsage(metered, config, await providerUsage);
   }
   if (!UNSUPPORTED_REASONS[name]) return collectUnsupported(config, name, "No limit collector is registered for this engine.");
   const snap = collectUnsupported(config, name, UNSUPPORTED_REASONS[name]);
-  return name === "opencode" ? withEngineUsage(snap, config, await goUsage) : snap;
+  return name === "opencode" ? withEngineUsage(snap, config, await providerUsage) : snap;
 }
 
 /**
@@ -383,16 +390,17 @@ async function readEngine(config: HundredfoldConfig, name: string, goUsage: Prom
 export async function collectEngineSnapshot(
   config: HundredfoldConfig,
   name: string,
-  goUsage: Promise<Map<string, ProviderUsage>>,
+  providerUsage: Promise<Map<string, ProviderUsage>>,
+  opts: { fresh?: boolean } = {},
 ): Promise<EngineLimitEngineSnapshot> {
   if (!getModelRegistry(config)[name]) return unknownEngine(name, nowIso());
-  const snap = await readEngine(config, name, goUsage);
+  const snap = await readEngine(config, name, providerUsage, opts.fresh === true);
   if (!LIVE_LIMIT_ENGINES.has(name) && snap.status === "live") snap.status = "snapshot";
   // Only a Claude reading carries every bucket the account is limited on (codex's leaves out all but its main
   // bucket), so only it may clear a record; the others record a spent window and nothing more.
   // opencode's readings are metered per provider and recorded under `opencode/<provider>`, never the engine's own key.
   if (name === "claude") noteLimitReading(name, snap);
-  else if (name === "opencode") recordOpencodeReadings(config, providerHealthBuckets(snap.buckets, await goUsage));
+  else if (name === "opencode") recordOpencodeReadings(config, providerHealthBuckets(snap.buckets, await providerUsage));
   else recordExhaustedWindows(name, snap.windows);
   return snap;
 }
@@ -405,16 +413,16 @@ export async function collectEngineLimits(
   const names = opts.engine ? [opts.engine] : Object.keys(registry);
   const generatedAt = nowIso();
   const engines: Record<string, EngineLimitEngineSnapshot> = {};
-  // OpenCode Go's own usage, asked for alongside the other engines' reads: its request is the slowest thing here.
-  const goUsage = collectProviderUsage(config, names, opts);
+  // The providers' own usage, asked for alongside the other engines' reads: its requests are the slowest thing here.
+  const providerUsage = collectProviderUsage(config, names, opts);
 
-  for (const name of names) engines[name] = await collectEngineSnapshot(config, name, goUsage);
+  for (const name of names) engines[name] = await collectEngineSnapshot(config, name, providerUsage, { fresh: opts.fresh });
 
   // Every other Claude account, beside the default one (FR-073). Omitted with a
   // single account, so that response is unchanged (FR-078).
-  const claudeAccounts = engines.claude ? await collectClaudeAccounts(config, engines.claude) : undefined;
+  const claudeAccounts = engines.claude ? await collectClaudeAccounts(config, engines.claude, undefined, { fresh: opts.fresh }) : undefined;
   // And each declared opencode account, read after the meter has written its health.
-  const opencodeAccounts = engines.opencode ? collectOpencodeAccounts(config, engines.opencode, { providerUsage: await goUsage }) : undefined;
+  const opencodeAccounts = engines.opencode ? collectOpencodeAccounts(config, engines.opencode, { providerUsage: await providerUsage }) : undefined;
   const accounts = { ...(claudeAccounts ? { claude: claudeAccounts } : {}), ...(opencodeAccounts ? { opencode: opencodeAccounts } : {}) };
   // Each engine's login, read from its own store without a turn; an engine that is not in the registry has none.
   const logins = await collectEngineLogins(config, Object.keys(engines).filter((name) => registry[name]));

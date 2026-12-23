@@ -23,7 +23,7 @@ import {
   workingSetFromLayout,
   type SplitLayout,
 } from '../split-layout'
-import { canCloseTab, closeAllUnpinned, closeOtherUnpinned, closeUserTab, hasOtherUnpinnedTabs, isPinned, pinTab, pinnedChats, unpinTab } from '../pinned-tabs'
+import { canCloseTab, closeAllUnpinned, closeOtherUnpinned, closeUserTab, hasOtherUnpinnedTabs, isPinned, pinTab, pinnedChats, tabBesidePinned, unpinTab } from '../pinned-tabs'
 
 const docA = todoTabId('T-1')
 const docB = todoTabId('T-2')
@@ -156,11 +156,11 @@ describe('standalone tabs and the chat invariant', () => {
     expect(groupsOf(normalizeLayout(pinnedOnly)).map((g) => g.tabs)).toEqual([[docA]])
   })
 
-  it('does not take the Todos tab or a pinned document along when its chat closes', () => {
+  it('closes only its chat, leaving the Todos tab, a pinned document and a plain one', () => {
     let layout = openDocTab(openDocTab(openDocTab(createSplitLayout(['a'], 'a'), 'a', TODOS_TAB_ID), 'a', docA), 'a', docB)
     layout = pinTab(layout, docB)
     layout = closeSession(layout, 'a')
-    expect(groupsOf(layout).map((g) => g.tabs)).toEqual([[docB, TODOS_TAB_ID]])
+    expect(groupsOf(layout).map((g) => g.tabs)).toEqual([[docB, docA, TODOS_TAB_ID]])
     expect(layout.pinned).toEqual([docB])
   })
 
@@ -178,14 +178,14 @@ describe('standalone tabs and the chat invariant', () => {
     expect(canCloseTab(withTodos, 'a')).toBe(true)
     const withPinned = pinTab(openDocTab(createSplitLayout(['a'], 'a'), 'a', docA), docA)
     expect(canCloseTab(openDocTab(withPinned, 'a', docB), 'a')).toBe(true)
-    expect(groupsOf(closeSession(openDocTab(withPinned, 'a', docB), 'a')).map((g) => g.tabs)).toEqual([[docA]])
+    expect(groupsOf(closeSession(openDocTab(withPinned, 'a', docB), 'a')).map((g) => g.tabs)).toEqual([[docA, docB]])
   })
 
-  it('closes a pinned chat along with the documents it owns, but not its standalone ones', () => {
+  it('closes a pinned chat alone, leaving its documents and its standalone ones', () => {
     let layout = openDocTab(openDocTab(createSplitLayout(['a'], 'a'), 'a', docA), 'a', TODOS_TAB_ID)
     layout = pinTab(layout, 'a')
     layout = closeSession(layout, 'a')
-    expect(groupsOf(layout).map((g) => g.tabs)).toEqual([[TODOS_TAB_ID]])
+    expect(groupsOf(layout).map((g) => g.tabs)).toEqual([[TODOS_TAB_ID, docA]])
     expect(layout.pinned).toEqual([])
   })
 })
@@ -197,7 +197,7 @@ describe('closing', () => {
     expect(canCloseTab(layout, docA)).toBe(false)
     expect(canCloseTab(layout, docB)).toBe(true)
     expect(groupOfSession(closeUserTab(layout, docB), docB)).toBeNull()
-    // The only chat beside plain documents closes too: they go with it, the layout's other panes stay.
+    // The only chat beside plain documents closes too: they stay, as does every other pane.
     expect(canCloseTab(layout, 'a')).toBe(true)
   })
 
@@ -327,5 +327,15 @@ describe('closeOtherUnpinned: close others', () => {
     expect(hasOtherUnpinnedTabs(createSplitLayout(['a'], 'a'))).toBe(false)
     const pinnedRest = pinTab(pinTab(createSplitLayout(['a', 'b'], 'a'), 'b'), 'a')
     expect(hasOtherUnpinnedTabs(pinnedRest)).toBe(false)
+  })
+})
+
+describe('tabBesidePinned', () => {
+  it('is the tab after the pinned one, the one before when it is last, and none when it is alone', () => {
+    expect(tabBesidePinned(['p', 'x', 'y'], 'p')).toBe('x')
+    expect(tabBesidePinned(['p', 'q', 'x'], 'p')).toBe('q')
+    expect(tabBesidePinned(['p', 'q'], 'q')).toBe('p')
+    expect(tabBesidePinned(['p'], 'p')).toBeNull()
+    expect(tabBesidePinned(['x'], 'p')).toBeNull()
   })
 })

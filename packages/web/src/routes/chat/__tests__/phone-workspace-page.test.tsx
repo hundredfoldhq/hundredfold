@@ -62,7 +62,7 @@ describe('the phone holds every kind of tab in one strip', () => {
     gateway.listeners.clear()
     // The open-chats list the page restores from would pull the route to its first chat: this suite starts with none.
     chatTabsMock.tabs = []
-    apiMocks.getFeatures.mockImplementation(async () => ({ notesEnabled: true, staleChat: { enabled: false, tokenThreshold: 300000, staleAfterMinutes: 60 } }))
+    apiMocks.getFeatures.mockImplementation(async () => ({ notesEnabled: true }))
     setViewport(390, 844)
   })
 
@@ -278,7 +278,7 @@ describe('the phone holds every kind of tab in one strip', () => {
     expect(document.querySelector('[data-chat-mobile-header]')!.textContent).toContain('New chat')
   })
 
-  it('names the employee picked in a new chat tab under the header, as the route composer does', async () => {
+  it('names the agent picked in a new chat tab under the header, as the route composer does', async () => {
     apiMocks.getOrg.mockResolvedValue({
       employees: [{ name: 'lead-developer', displayName: 'Lead Developer', department: 'platform', rank: 'senior', engine: 'claude', model: 'opus', persona: 'Builds the platform.' }],
     } as never)

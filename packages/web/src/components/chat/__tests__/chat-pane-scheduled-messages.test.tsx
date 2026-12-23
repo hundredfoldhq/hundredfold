@@ -15,7 +15,7 @@ const apiMocks = vi.hoisted(() => ({
   updateSession: vi.fn(() => Promise.resolve({})),
   sendMessage: vi.fn(() => Promise.resolve({})),
 }))
-vi.mock('@/components/chat/session-detach-panel', () => ({ ParentDetachedNotice: () => null, ChildSessionsList: () => null, useSessionChildren: () => ({ detachments: [], parentDetached: null, byId: new Map(), hasChildren: false }) }))
+vi.mock('@/components/chat/session-detach-panel', () => ({ ParentDetachedNotice: () => null, useSessionChildren: () => ({ detachments: [], parentDetached: null, children: [] }) }))
 vi.mock('@/lib/api', () => ({ api: apiMocks }))
 vi.mock('@/components/chat/use-voice', () => ({
   useVoice: () => ({
@@ -28,7 +28,7 @@ const principal = vi.hoisted(() => ({ value: null as unknown }))
 vi.mock('@/hooks/use-principal', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/hooks/use-principal')>()), usePrincipal: () => principal.value }))
 vi.mock('@/hooks/use-employees', () => ({ useOrg: () => ({ data: { employees: [] } }) }))
 vi.mock('@/hooks/use-features', () => ({
-  useFeatures: () => ({ data: { notesEnabled: false, staleChat: { enabled: false, tokenThreshold: 300_000, staleAfterMinutes: 60 } }, isPending: false }),
+  useFeatures: () => ({ data: { notesEnabled: false }, isPending: false }),
 }))
 const liveSession = vi.hoisted(() => ({
   messages: [], streamingText: '', loading: false, hydrating: false, session: null, error: null, liveContextTokens: null,

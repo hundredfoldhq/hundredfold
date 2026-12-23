@@ -1,5 +1,8 @@
 // The operator surface over a session's durable turn queue. Split out of
 // api.ts, which carries these routes' history and is at its size baseline.
+import { recordWriters } from "../calendar/privacy/people-writes.js";
+import type { Behind } from "../calendar/privacy/session-people.js";
+import { initDb } from "../shared/db.js";
 import type { IncomingMessage as HttpRequest, ServerResponse } from "node:http";
 import {
   withdrawAllPendingQueueItems,
@@ -32,6 +35,8 @@ interface QueueRouteArgs {
   context: ApiContext;
   session: Session;
   params: Record<string, string>;
+  /** Who is behind this write, as `session_people` keeps them (call C85). */
+  behind: () => Behind;
 }
 
 /**
@@ -97,7 +102,7 @@ function resume({ res, context, session, params }: QueueRouteArgs): void {
   return json(res, { status: "resumed", sessionId: params.id });
 }
 
-async function editItem({ req, res, context, session, params }: QueueRouteArgs): Promise<void> {
+async function editItem({ req, res, context, session, params, behind }: QueueRouteArgs): Promise<void> {
   const parsed = await readJsonBody(req, res);
   if (!parsed.ok) return;
   const body = (parsed.body ?? {}) as Record<string, unknown>;
@@ -110,6 +115,8 @@ async function editItem({ req, res, context, session, params }: QueueRouteArgs):
   // The item can leave `pending` between the check and the write; the edit
   // refuses rather than rewriting text an engine has already been handed.
   if (!updated) return json(res, { error: "Only a pending message can be edited" }, 409);
+  // The words are now theirs: whoever edited the message is behind the chat (call C85).
+  recordWriters(initDb(), session.id, behind());
   context.emit("queue:updated", { sessionId: params.id, sessionKey: queueKey(session) });
   return json(res, { status: "updated", item: updated });
 }
@@ -192,11 +199,11 @@ const QUEUE_ROUTES: Array<{ method: string; pattern: string; run: (args: QueueRo
 
 /** Returns false when the request is not a queue route, so api.ts keeps matching. */
 export async function handleSessionQueueRoute(
-  method: string,
-  pathname: string,
+  { method, pathname }: { method: string; pathname: string },
   req: HttpRequest,
   res: ServerResponse,
   context: ApiContext,
+  behind: () => Behind,
 ): Promise<boolean> {
   for (const route of QUEUE_ROUTES) {
     if (route.method !== method) continue;
@@ -204,7 +211,7 @@ export async function handleSessionQueueRoute(
     if (!params) continue;
     const session = getSession(params.id);
     if (!session) notFound(res);
-    else await route.run({ req, res, context, session, params });
+    else await route.run({ req, res, context, session, params, behind });
     return true;
   }
   return false;

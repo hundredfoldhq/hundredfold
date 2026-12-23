@@ -3,7 +3,8 @@ import { parseTodoId } from "../work-items/id.js";
 import { SPRINT_FILTER_ALL } from "../work-items/sprint-model.js";
 import { stripControlChars } from "../shared/sanitize.js";
 import type { SearchWorkItemsFilter, WorkItemSource, WorkItemStatus } from "../work-items/store.js";
-import { isDate, isLocalDateTime, ISO_DATE_OR_INSTANT, readDateInput } from "../calendar/time.js";
+import { addDays, canonicalTimeZone, hostTimeZone, isDate, isLocalDateTime, ISO_DATE_OR_INSTANT, localDate, readDateInput, startOfDay } from "../calendar/time.js";
+import { MATCH_FIELDS, type DateFilter, type DateWindow, type MatchField, type MatchFilter } from "../work-items/list-match-filters.js";
 
 /**
  * Reading the Todo list/search surface off a URL: every query parameter the
@@ -237,6 +238,133 @@ const readSprintFilter: FilterReader = (url, filter) => {
   return undefined;
 };
 
+const MATCH_LIMIT_VALUES = 50;
+const MATCH_LIMIT_CHARS = 200;
+
+type ValueRead = { ok: true; value: string } | { ok: false; error: string };
+const asIs = (value: string): ValueRead => ({ ok: true, value });
+const refusing = (error: string): ValueRead => ({ ok: false, error });
+
+function readLabelValue(value: string): ValueRead {
+  if (value === '@none' || /^lbl_[0-9a-f]{12}$/.test(value)) return asIs(value);
+  try {
+    return asIs(normalizeLabelName(value));
+  } catch {
+    return refusing('must be a label ID (lbl_…), a name with at least one letter or digit, or @none');
+  }
+}
+
+function readSprintValue(value: string): ValueRead {
+  const word = value.toLowerCase();
+  if (word === SPRINT_FILTER_ALL) return refusing('must be a sprint ID, a sprint name, active or none');
+  return asIs(word === 'active' || word === 'none' ? word : value);
+}
+
+/** How each field's values are checked and normalised. */
+const MATCH_VALUE_READERS: Record<MatchField, (value: string) => ValueRead> = {
+  assignee: asIs,
+  humanAssignee: asIs,
+  department: asIs,
+  source: (value) => ((WORK_ITEM_SOURCES as readonly string[]).includes(value) ? asIs(value) : refusing(`must be one of ${WORK_ITEM_SOURCES.join(', ')}`)),
+  priority: (value) => (/^[0-3]$/.test(value) ? asIs(value) : refusing('must be 0, 1, 2 or 3')),
+  sprint: readSprintValue,
+  label: readLabelValue,
+};
+
+/** The values of one `is.<field>` / `not.<field>` param, or the reason one is unusable. */
+function readMatchValues(url: URL, name: string, field: MatchField): string[] | string {
+  const values: string[] = [];
+  for (const raw of url.searchParams.getAll(name)) {
+    const value = stripControlChars(raw).trim();
+    if (!value) return `${name} must not be empty`;
+    if (value.length > MATCH_LIMIT_CHARS) return `${name} values are at most ${MATCH_LIMIT_CHARS} characters`;
+    const read = MATCH_VALUE_READERS[field](value);
+    if (!read.ok) return `${name} ${read.error}`;
+    if (!values.includes(read.value)) values.push(read.value);
+  }
+  return values.length > MATCH_LIMIT_VALUES ? `${name} takes at most ${MATCH_LIMIT_VALUES} values` : values;
+}
+
+/** The `is.<field>` / `not.<field>` filters: repeated values, any-of / none-of, one `match` entry per param name. */
+const readMatchFilters: FilterReader = (url, filter) => {
+  const match: MatchFilter[] = [];
+  const names = [...new Set([...url.searchParams.keys()].filter((key) => key.startsWith('is.') || key.startsWith('not.')))];
+  for (const name of names) {
+    const not = name.startsWith('not.');
+    const field = name.slice(not ? 4 : 3);
+    if (!(MATCH_FIELDS as readonly string[]).includes(field)) return `${name} is not a filter: the fields are ${MATCH_FIELDS.join(', ')}`;
+    const values = readMatchValues(url, name, field as MatchField);
+    if (typeof values === 'string') return values;
+    match.push({ field: field as MatchField, values, not });
+  }
+  if (match.length > 0) filter.match = match;
+  return undefined;
+};
+
+/** Days in a window: `week` is today and the next 6, `month` today and the next 29. */
+const WEEK_DAYS = 7;
+const MONTH_DAYS = 30;
+
+function dayWindow(from: string | undefined, to: string | undefined, zone: string): DateWindow {
+  const window: DateWindow = {};
+  if (from !== undefined) { window.minDay = from; window.minInstant = new Date(startOfDay(from, zone)).toISOString(); }
+  if (to !== undefined) {
+    window.maxDay = to;
+    // The last day a four-digit year has no day after it to stop at: nothing is later, so a time needs no upper bound.
+    if (to < '9999-12-31') window.maxInstant = new Date(startOfDay(addDays(to, 1), zone)).toISOString();
+  }
+  return window;
+}
+
+/** A `<from>..<to>` range of days, either end optional. */
+function readDayRange(field: string, raw: string, zone: string, words: string): DateFilter | string {
+  const range = /^(\d{4}-\d{2}-\d{2})?\.\.(\d{4}-\d{2}-\d{2})?$/.exec(raw);
+  if (!range || (range[1] === undefined && range[2] === undefined)) return `${field} must be one of ${words} or a range <from>..<to> of YYYY-MM-DD days`;
+  const [, from, to] = range;
+  const ends = [from, to].filter((end): end is string => end !== undefined);
+  if (!ends.every(isDate)) return `${field} range ends must be real YYYY-MM-DD days`;
+  if (ends.length === 2 && ends[0]! > ends[1]!) return `${field} range must not end before it starts`;
+  return { kind: 'within', window: dayWindow(from, to, zone) };
+}
+
+/** The `start` or `due` word or range as the plain bounds the store compares. `now` and `zone` fix where days begin. */
+export function readDateFilterValue(field: 'start' | 'due', raw: string, zone: string, now: number): DateFilter | string {
+  const today = localDate(now, zone);
+  // Later and overdue: a time against now, a whole day against today.
+  const after: DateWindow = { minDay: addDays(today, 1), minInstant: new Date(now + 1).toISOString() };
+  const before: DateWindow = { maxDay: addDays(today, -1), maxInstant: new Date(now).toISOString() };
+  const known: Record<string, DateFilter> = {
+    none: { kind: 'none' },
+    today: { kind: 'within', window: dayWindow(today, today, zone) },
+    week: { kind: 'within', window: dayWindow(today, addDays(today, WEEK_DAYS - 1), zone) },
+    month: { kind: 'within', window: dayWindow(today, addDays(today, MONTH_DAYS - 1), zone) },
+    ...(field === 'start' ? { later: { kind: 'within', window: after }, ready: { kind: 'ready', ahead: after } } as const : { overdue: { kind: 'within', window: before } } as const),
+  };
+  const word = Object.hasOwn(known, raw) ? known[raw] : undefined;
+  if (word) return word;
+  const words = field === 'start' ? 'today, week, month, none, ready, later' : 'today, week, month, none, overdue';
+  return readDayRange(field, raw, zone, words);
+}
+
+/** `start` and `due`: a word or a day range, read in `zone` (an IANA name, the host's when left out). */
+const readDateFilters: FilterReader = (url, filter) => {
+  const asked = (['start', 'due'] as const).filter((name) => url.searchParams.has(name));
+  if (asked.length === 0) return undefined;
+  const rawZone = readCleanSearchParam(url, 'zone');
+  const zone = rawZone === null ? hostTimeZone() : canonicalTimeZone(rawZone);
+  if (!zone) return 'zone must be an IANA time zone name';
+  const now = Date.now();
+  for (const name of asked) {
+    const given = url.searchParams.getAll(name);
+    if (given.length > 1) return `${name} takes one value`;
+    const raw = stripControlChars(given[0] ?? '').trim();
+    const read = readDateFilterValue(name, raw, zone, now);
+    if (typeof read === 'string') return read;
+    filter[name] = read;
+  }
+  return undefined;
+};
+
 const readWindowFilters: FilterReader = (url, filter) => {
   for (const name of ['since', 'until'] as const) {
     const bound = readWorkItemDateParam(url, name);
@@ -249,11 +377,15 @@ const readWindowFilters: FilterReader = (url, filter) => {
   return undefined;
 };
 
-/** `order=closed`: newest-closed first, for the done and cancelled lists. */
+/** `order=closed`: newest-closed first, for the done and cancelled lists. `order=kept`: manual order with the kept (pinned) Todos in front. */
 const readOrderFilter: FilterReader = (url, filter) => {
   const order = readCleanSearchParam(url, 'order');
   if (!order) return undefined;
-  if (order !== 'closed') return 'order must be closed';
+  if (order === 'kept') {
+    filter.order = order;
+    return undefined;
+  }
+  if (order !== 'closed') return 'order must be closed or kept';
   // Only done and cancelled have no manual order; elsewhere it would silently drop rank ordering.
   if (filter.status !== 'done' && filter.status !== 'cancelled') return 'order=closed needs status=done or status=cancelled';
   filter.order = order;
@@ -261,7 +393,7 @@ const readOrderFilter: FilterReader = (url, filter) => {
 };
 
 const FILTER_READERS: readonly FilterReader[] = [
-  readEnumFilters, readNameFilters, readTextFilter, readTreeFilters, readBoardScopeFilters, readLabelFilter, readSprintFilter, readWindowFilters, readOrderFilter,
+  readEnumFilters, readNameFilters, readTextFilter, readTreeFilters, readBoardScopeFilters, readLabelFilter, readSprintFilter, readMatchFilters, readDateFilters, readWindowFilters, readOrderFilter,
 ];
 
 export function readWorkItemQueryParams(url: URL): { ok: true; value: WorkItemQueryParams } | { ok: false; error: string } {

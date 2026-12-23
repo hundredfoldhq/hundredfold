@@ -7,6 +7,8 @@ import { privateBoardsCarried } from "./detect.js";
 import { recordMarks } from "./marks.js";
 import { PRIVATE_NOTICE_KEY, privateNotice } from "./notice.js";
 import { readsExternalEvents, type Visibility } from "./readable.js";
+import { heardBoards, hearWords, liveWords, liveWordsOf, type WordSet } from "./words.js";
+import type { BusyBlock, DayOverride } from "../placement-store.js";
 
 /**
  * Private boards on what the calendar answers (FR-073, call C23). A calendar holds every Todo of its owner and the
@@ -39,10 +41,40 @@ export function hearRunSession(
   return true;
 }
 
-/** What a reply that hands a session a run's words opens with, when those carry private content. */
+/**
+ * What a reply that hands a session a run's words, or private words kept on a calendar, opens with: those carry private
+ * content. `heard` holds the runs' sessions, and `hearWords` notes the boards of the words beside it.
+ */
 export function runNotice(db: DatabaseType, heard: ReadonlySet<string>): { [PRIVATE_NOTICE_KEY]?: string } {
-  const notice = privateNotice(db, { sessions: [...heard].map((id) => ({ id })) });
+  const notice = privateNotice(db, { sessions: [...heard].map((id) => ({ id })), boards: heardBoards(heard) });
   return notice ? { [PRIVATE_NOTICE_KEY]: notice } : {};
+}
+
+/** A field of a thing's private words as this reader may have it (C56.3), or undefined. */
+const shown = (db: DatabaseType, visibility: Visibility, set: WordSet | undefined, field: string, heard: Set<string>): string | undefined =>
+  hearWords(db, visibility, set?.get(field), heard);
+
+/**
+ * The busy time a write answers with, as its caller may have it: its title and note are the words the block holds, or
+ * the private ones when the caller may read them (and then is marked with their boards, as a read marks it).
+ */
+export function busyReply(db: DatabaseType, visibility: Visibility, block: BusyBlock, version: number) {
+  const heard = new Set<string>();
+  const words = liveWords(db, "busy", block.id);
+  const { createdBy: _createdBy, noted: _noted, ...row } = block;
+  const busy = {
+    ...row, title: shown(db, visibility, words, "title", heard) ?? row.title, note: shown(db, visibility, words, "note", heard) ?? row.note,
+  };
+  return { ...runNotice(db, heard), busy, version };
+}
+
+/** The same for a day's change. */
+export function overrideReply(db: DatabaseType, visibility: Visibility, override: DayOverride, version: number) {
+  const heard = new Set<string>();
+  const words = liveWords(db, "override", `${override.owner}/${override.date}`);
+  const { date, kind, ranges } = override;
+  const reason = shown(db, visibility, words, "reason", heard) ?? override.reason;
+  return { ...runNotice(db, heard), override: { date, kind, ranges, reason }, version };
 }
 
 /** On whatever a run's words were kept from, so that a reader can be told so and not that there were none. */
@@ -63,7 +95,7 @@ const RUN_OF_BLOCK_SQL = "SELECT run_id FROM calendar_work_blocks WHERE id = ?";
 function blockReply(db: DatabaseType, visibility: Visibility, block: CalendarView["blocks"][number], heard: Set<string>) {
   const marked = { ...block, private: isPrivateTodo(db, visibility, block.todoId) };
   if (visibility.canReadTodo(block.todoId)) return { ...marked, ...blockReason(db, visibility, block.id, block.reason, heard) };
-  const { todoId: _todoId, title: _title, estimateMin: _estimateMin, estimateKind: _estimateKind, ...busy } = marked;
+  const { todoId: _todoId, title: _title, estimateMin: _estimateMin, estimateKind: _estimateKind, preferredTime: _preferredTime, ...busy } = marked as typeof marked & { preferredTime?: string };
   // The reason can name the deadline, so it goes with the rest.
   return { ...busy, doneMin: 0, deadlineState: null, reason: "" };
 }
@@ -109,11 +141,12 @@ function atRiskReply(db: DatabaseType, visibility: Visibility, items: CalendarVi
  */
 function externalReply(db: DatabaseType, visibility: Visibility, owner: string, events: CalendarView["external"]) {
   const mine = events.length > 0 && readsExternalEvents(db, visibility.reader, owner);
-  return events.map(({ calendarId, eventId, title, todoId, calendarIgnored, ...times }) => {
+  return events.map(({ calendarId, eventId, title, todoId, blockId, doneMin, calendarIgnored, ...times }) => {
     if (!mine) return times;
     // A Todo made from it on a board the reader is not on carries its title.
     if (todoId && !visibility.canReadTodo(todoId)) return { ...times, calendarId, eventId, calendarIgnored };
-    return { ...times, calendarId, eventId, calendarIgnored, title, ...(todoId ? { todoId } : {}) };
+    // Which block holds a linked Todo's time, and how much is done, go with the Todo's id and no further.
+    return { ...times, calendarId, eventId, calendarIgnored, title, ...(todoId ? { todoId, ...(blockId ? { blockId, doneMin } : {}) } : {}) };
   });
 }
 
@@ -123,8 +156,45 @@ function lastRunReply(db: DatabaseType, visibility: Visibility, lastRun: Calenda
   return changes ? { ...lastRun, changeCount: changes.filter((change) => visibility.canReadTodo(change.todoId)).length } : lastRun;
 }
 
+/** The busy time and day changes of a calendar, with the private words the reader may have put on them (C56). */
+function withWords(db: DatabaseType, visibility: Visibility, view: CalendarView, heard: Set<string>) {
+  const busyWords = liveWordsOf(db, view.owner, "busy");
+  const dayWords = liveWordsOf(db, view.owner, "override");
+  return {
+    busy: view.busy.map((row) => ({
+      ...row, title: shown(db, visibility, busyWords.get(row.id), "title", heard) ?? row.title,
+      note: shown(db, visibility, busyWords.get(row.id), "note", heard) ?? row.note,
+    })),
+    overrides: view.overrides.map((row) => ({
+      ...row, reason: shown(db, visibility, dayWords.get(`${view.owner}/${row.date}`), "reason", heard) ?? row.reason,
+    })),
+  };
+}
+
+/**
+ * A repeat's occurrences to come, as this reader may have them. One on a board the reader may not read is there, and
+ * what day and hour it takes is told, but not what it is: it has no title, as a repeat does for its owner who lost the
+ * board (`withheldSeries`), and `private` says so. Nothing says which board it is on. A session that is given the title
+ * of one on a private board takes the board's mark, as it does for a Todo's (FR-078).
+ */
+function previewsReply(db: DatabaseType, visibility: Visibility, previews: CalendarView["previews"]) {
+  const shown = previews.filter(({ board }) => visibility.canReadBoard(board));
+  if (visibility.reader.kind === "session" && shown.length > 0) {
+    recordMarks(db, visibility.reader.sessionId, privateBoardsCarried(db, { boards: shown.map(({ board }) => board) }));
+  }
+  return previews.map(({ board, ...preview }) => {
+    if (visibility.canReadBoard(board)) return { ...preview, private: false };
+    // The instant a private repeat starts its employee is not told: it takes no time, so there is no busy hour to show.
+    const { startsAt: _withheld, ...rest } = preview;
+    return { ...rest, title: "", private: true };
+  });
+}
+
 export function calendarReply(db: DatabaseType, visibility: Visibility, calendar: CalendarView) {
-  const view = { ...calendar, external: externalReply(db, visibility, calendar.owner, calendar.external) };
+  const view = {
+    ...calendar, external: externalReply(db, visibility, calendar.owner, calendar.external),
+    previews: previewsReply(db, visibility, calendar.previews),
+  };
   if (!visibility.active) return view;
   const readable = (row: { todoId: string }) => visibility.canReadTodo(row.todoId);
   const heard = new Set<string>();
@@ -135,10 +205,13 @@ export function calendarReply(db: DatabaseType, visibility: Visibility, calendar
       ? { ...entry, reason: null, reasonWithheld: true } : entry;
   });
   return {
-    ...runNotice(db, heard),
     ...view,
+    ...withWords(db, visibility, calendar, heard),
+    ...runNotice(db, heard),
     blocks,
     deadlines: view.deadlines.filter(readable),
+    overdue: view.overdue.filter(readable),
+    starts: view.starts.filter(readable),
     unscheduled: view.unscheduled.filter(readable),
     atRisk: atRiskReply(db, visibility, view.atRisk),
     lastRun: lastRunReply(db, visibility, view.lastRun),

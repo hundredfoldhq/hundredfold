@@ -4,9 +4,10 @@ import { mcpClient, type McpClient } from "../../__tests__/mcp-client.js";
 import { at, call, choose, createTodo, expectStatus, freshGoogle, MONDAY, startSync, stopSync, timed, WORK, type SyncHarness } from "./sync-harness.js";
 
 /**
- * Plan call C44: a session that has read private content, a calendar's event titles included, may still keep busy time.
- * Words go on a member's calendar as they would on that member's personal board, and never on the operator's, which any
- * employee reads; there busy time goes without any.
+ * Plan call C44: a session that has read private content, a calendar's event titles included, keeps busy time like any other.
+ * Words go on a calendar as written, on the operator's and on a member's: no write keeps new private words (see
+ * private-words.test.ts for who is shown the ones kept before). What a session reads of a member's calendar still marks it
+ * with their board, so that what it hands on stays readable by those who may read it.
  */
 
 const TUESDAY = "2027-01-05";
@@ -46,7 +47,7 @@ beforeEach(async () => {
   await freshGoogle();
   clearPrivacy(h.db);
   for (const table of ["calendar_busy_blocks", "calendar_day_overrides", "calendar_schedules", "calendar_changes"]) h.db.exec(`DELETE FROM ${table} WHERE owner <> '@operator'`);
-  h.db.exec("DELETE FROM calendar_busy_blocks; DELETE FROM calendar_work_blocks");
+  h.db.exec("DELETE FROM calendar_busy_blocks; DELETE FROM calendar_work_blocks; DELETE FROM calendar_private_words");
   h.db.exec("DELETE FROM calendar_owners WHERE owner <> '@operator'");
   const { updateOwnerSettings } = await import("../../store.js");
   // A session writes only on a calendar that is turned on.
@@ -65,6 +66,7 @@ const titles = (owner: string) => h.db.prepare("SELECT title FROM calendar_busy_
 const marks = (agent: Agent) => h.db.prepare("SELECT department FROM session_private_marks WHERE session_id = ? ORDER BY department").pluck().all(agent.id);
 const send = (agent: Agent, method: string, url: string, body: Record<string, unknown> = {}) =>
   call(method, url, body, { ...agent.headers, "content-length": String(JSON.stringify(body).length) });
+/** Whether the mark held the write back: it no longer holds any, so this is for the tests to say so. */
 const refusal = async (pending: ReturnType<typeof call>): Promise<string | undefined> => {
   const { body } = await pending;
   return body?.code === "private_mark" ? body.error as string : undefined;
@@ -75,7 +77,7 @@ describe("busy time with no title", () => {
     const agent = await session();
     const added = await busy(agent, "@operator");
     const id = /busy_\w+/.exec(added)![0];
-    expect(added).toBe(`Added busy time ${id}: Busy, ${SPAN.start} to ${SPAN.end}.`);
+    expect(added).toBe(`Added Unavailable ${id}: Busy, ${SPAN.start} to ${SPAN.end}.`);
     expect(titles("@operator")).toEqual([null]);
     expect(await read(agent, "@operator")).toContain(`Tue ${TUESDAY} 09:00–10:00 Busy [busy ${id}]`);
     const listed = (await expectStatus(call("GET", "/api/calendar/changes?owner=@operator"), 200)).changes[0];
@@ -104,14 +106,14 @@ describe("busy time with no title", () => {
     const { runContext } = await import("../../runs/context.js");
     const sessionId = (await session()).id;
     const context = runContext({ db: h.db, owner: "@operator", runId: "run_1", sessionId, config: {}, now: Date.now() });
-    expect(context.busy).toEqual([{ title: "Busy", ...SPAN, allDay: false }]);
+    expect(context.busy).toEqual([{ title: "Busy", ...SPAN, kind: "unavailable", allDay: false }]);
     const { fixText } = await import("../../fixes.js");
     expect(fixText({ kind: "free_block", busyId: "busy_1", state: "on_track", shortfallMin: 0 }, "UTC")).toBe("free “Busy”");
   });
 });
 
 describe("the operator's calendar, once its events are read", () => {
-  it("takes busy time without a title, and refuses one with, saying so", async () => {
+  it("takes busy time with a title as written, and says what a schedule needs", async () => {
     grantEmployee(h.db, "den", "route-worker");
     h.google.userAdds(WORK, "m1", timed(MONDAY, "11:00", "12:00", "Client call"));
     await choose({ id: WORK });
@@ -119,18 +121,47 @@ describe("the operator's calendar, once its events are read", () => {
     expect(await read(agent, "@operator")).toContain("Client call");
     expect(marks(agent)).toEqual(["den"]);
 
-    expect(await busy(agent, "@operator", { title: "After the client call" })).toContain("put a title or reason on a calendar, which people off the private board read; send the change without it");
-    expect(titles("@operator")).toEqual([]);
-    expect(await busy(agent, "@operator")).toMatch(/^(?:.*\n)*Added busy time busy_\w+: Busy/);
-    expect(titles("@operator")).toEqual([null]);
+    // Its words go on the row as it wrote them, and nothing is kept apart.
+    expect(await busy(agent, "@operator", { title: "After the client call" })).toContain("After the client call");
+    expect(titles("@operator")).toEqual(["After the client call"]);
+    expect(await busy(agent, "@operator")).toMatch(/^(?:.*\n)*Added Unavailable busy_\w+: Busy/);
+    expect(titles("@operator")).toEqual(["After the client call", null]);
+    expect(h.db.prepare("SELECT COUNT(*) FROM calendar_private_words").pluck().get()).toBe(0);
   });
 
-  it("says a schedule cannot go without its name, and offers no way to send one", async () => {
+  it("leaves a schedule's name to the route's own rule about who writes it", async () => {
     const agent = await session({ mark: "den" });
     const { schedules: [schedule] } = await expectStatus(call("GET", `/api/calendar?from=${MONDAY}&to=2027-01-10`), 200);
-    const error = await refusal(send(agent, "PUT", `/api/calendar/schedules/${schedule.id}`, { name: "Client hours", weekly: schedule.weekly }));
-    expect(error).toContain("a schedule has to have one; leave that to the calendar's owner");
-    expect(error).not.toContain("without it");
+    const reply = await send(agent, "PUT", `/api/calendar/schedules/${schedule.id}`, { name: "Client hours", weekly: schedule.weekly });
+    // The route's own rule about who writes a calendar's schedules is all that answers: the mark has no say.
+    expect(reply.body?.code).not.toBe("private_mark");
+  });
+});
+
+describe("a session that has read a private board and a Google event", () => {
+  it("then changes a shared Todo's title, notes and priority, comments, makes a Todo, and gives calendar titles that others read as written", async () => {
+    grantEmployee(h.db, "den", "route-worker");
+    grantEmployee(h.db, "vault", "route-worker");
+    h.google.userAdds(WORK, "m1", timed(MONDAY, "11:00", "12:00", "Client call"));
+    await choose({ id: WORK });
+    const agent = await session({ mark: "vault" });
+    expect(await read(agent, "@operator")).toContain("Client call");
+    expect(marks(agent)).toEqual(["den", "vault"]);
+
+    const todoId = await createTodo({ title: "Release", department: "platform" });
+    const version = (await expectStatus(call("GET", `/api/work-items/${todoId}`), 200)).workItem.version as number;
+    const edited = await send(agent, "PATCH", `/api/work-items/${todoId}`, { title: "Release after the client call", body: "Moved for the call", priority: 2, expectedVersion: version });
+    expect(edited.status, JSON.stringify(edited.body)).toBe(200);
+    expect((await expectStatus(call("GET", `/api/work-items/${todoId}`), 200)).workItem)
+      .toMatchObject({ title: "Release after the client call", body: "Moved for the call", priority: 2 });
+    expect((await send(agent, "POST", `/api/work-items/${todoId}/comments`, { body: "Client call at eleven" })).status).toBe(201);
+    expect((await send(agent, "POST", "/api/work-items", { title: "Prepare for the client call", department: "platform" })).status).toBe(201);
+
+    // Its calendar titles and reasons are the row's own: anyone who reads the calendar reads them as written.
+    expect(await busy(agent, "@operator", { title: "After the client call" })).toContain("After the client call");
+    expect(titles("@operator")).toEqual(["After the client call"]);
+    const bystander = await session();
+    expect(await read(bystander, "@operator")).toContain("After the client call");
   });
 });
 
@@ -155,28 +186,28 @@ describe("when a Todo on an open board is worked on, once the calendar is read",
     expect(marks(agent)).toEqual(["den"]);
   });
 
-  it("is changed without a reason, and refused with one, saying so", async () => {
+  it("is changed with a reason or without one", async () => {
     expect(await setTodo({ estimateMin: 90, deadlineKind: "hard" })).toContain("estimate 1h 30m");
     expect(await schedule()).toMatchObject({ estimateMin: 90, deadlineKind: "hard" });
 
-    const before = await version();
-    expect(await setTodo({ estimateMin: 120 }, "after the client call")).toContain("put a reason on a Todo whose board has readers who are not members of the private board; send the change without it");
-    expect(await refusal(patch({ estimateMin: 120, reason: "after the client call" }))).toContain("send the change without it");
-    // However the path writes the id, and whatever the reason is.
-    expect(await refusal(patch({ estimateMin: 120, reason: "surgery" }, `/api/work-items/${encodedId(todoId)}/schedule`))).toBeDefined();
-    expect(await refusal(patch({ estimateMin: 120, reason: { why: "surgery" } }))).toBeDefined();
-    expect(await version()).toBe(before);
-    expect((await patch({ estimateMin: 120 }, `/api/work-items/${encodedId(todoId)}/schedule`)).status).toBe(200);
+    expect(await setTodo({ estimateMin: 120 }, "after the client call")).toContain("estimate 2h");
+    expect(await refusal(patch({ estimateMin: 150, reason: "after the client call" }))).toBeUndefined();
+    // However the path writes the id.
+    expect((await patch({ estimateMin: 60, reason: "after the client call" }, `/api/work-items/${encodedId(todoId)}/schedule`)).status).toBe(200);
+    expect(await schedule()).toMatchObject({ estimateMin: 60 });
   });
 
-  it("is all that opens: its other edits, comments and new Todos stay refused", async () => {
-    expect(await agent.tool("comment_work_item", { id: todoId, body: "Client call at eleven" })).toContain("may not write to a board whose readers are not all members");
+  it("is not all that opens: its comments, edits and new Todos go through as well", async () => {
+    expect(await agent.tool("comment_work_item", { id: todoId, body: "Client call at eleven" })).not.toContain("may not write");
     for (const [method, url, body] of [
-      ["POST", `/api/work-items/${todoId}/comments`, { body: "Client call" }],
-      ["PATCH", `/api/work-items/${todoId}`, { title: "Client call", expectedVersion: await version() }],
-      ["PATCH", `/api/work-items/${todoId}`, { estimateMin: 60, expectedVersion: await version() }],
-      ["POST", "/api/work-items", { title: "Client call", department: "platform" }],
-    ] as const) expect(await refusal(send(agent, method, url, body)), `${method} ${url}`).toBeDefined();
+      ["POST", `/api/work-items/${todoId}/comments`, async () => ({ body: "Client call" })],
+      ["PATCH", `/api/work-items/${todoId}`, async () => ({ title: "Client call", expectedVersion: (await expectStatus(call("GET", `/api/work-items/${todoId}`), 200)).workItem.version })],
+      ["POST", "/api/work-items", async () => ({ title: "Client call", department: "platform" })],
+    ] as const) {
+      const sent = await send(agent, method, url, await body());
+      expect(sent.status, `${method} ${url} ${JSON.stringify(sent.body)}`).toBeLessThan(300);
+      expect(sent.body?.code).not.toBe("private_mark");
+    }
   });
 
   it("is not changed on a calendar the session may not use, nor put on one", async () => {
@@ -217,19 +248,18 @@ describe("when a Todo on an open board is worked on, once the calendar is read",
   });
 });
 
-describe("a repeating Todo made on an open board", () => {
-  it("is refused without offering to send it without the title it must have", async () => {
+describe("a repeating Todo made on an open board by a session that has read a private board", () => {
+  it("is made as one by a session that has read nothing is", async () => {
     const body = { board: "platform", template: { title: "Surgery check" }, rule: { freq: "daily", interval: 1 }, kind: "must_do", startsOn: TUESDAY };
-    const error = await refusal(send(await session({ actsFor: "@operator", mark: "den" }), "POST", "/api/calendar/series", body));
-    expect(error).toContain("make it on the private board instead");
-    expect(error).not.toContain("without");
+    const made = await send(await session({ actsFor: "@operator", mark: "den" }), "POST", "/api/calendar/series", body);
+    expect([made.status, made.body?.code]).toEqual([201, undefined]);
   });
 });
 
 describe("a member's calendar", () => {
   const kinds: Array<[string, () => Promise<Agent>]> = [
     ["their own session", () => session({ employee: null, actsFor: bob })],
-    ["an employee they granted", async () => { grantEmployee(h.db, "attic", "route-worker"); return session(); }],
+    ["an agent they granted", async () => { grantEmployee(h.db, "attic", "route-worker"); return session(); }],
   ];
 
   it.each(kinds)("takes titles and reasons from %s after it has read the calendar", async (_who, open) => {
@@ -249,7 +279,7 @@ describe("a member's calendar", () => {
     expect(await agent.calendar({ op: "busy", reason: "moved", args: { id, remove: true } })).toContain("Removed");
   });
 
-  it("holds a question to their board once its words are read, and asks none nobody could answer (C47)", async () => {
+  it("asks on any board once its words are read, and none that nobody could answer (C47)", async () => {
     const { createWorkItem, linkSession } = await import("../../../work-items/store.js");
     grantEmployee(h.db, "attic", "route-worker");
     const ask = async (agent: Agent, department?: string) => {
@@ -265,58 +295,47 @@ describe("a member's calendar", () => {
     h.db.prepare("UPDATE calendar_busy_blocks SET title = 'Surgery' WHERE owner = ?").run(bob);
     expect(await read(after, bob)).toContain("Surgery");
     expect(marks(after)).toEqual(["attic"]);
-    expect(await ask(after, "platform")).toEqual([403, "private_mark"]);
+    expect(await ask(after, "platform")).toEqual([201, undefined]);
     expect(await ask(after)).toEqual([403, "decision_operator_only"]);
     expect(await ask(after, "attic")).toEqual([201, undefined]);
   });
 
-  it("is refused words from a session that carries another private board, which it still names nothing of", async () => {
+  it("puts the words of a session that carries another private board on the row as written", async () => {
     grantEmployee(h.db, "attic", "route-worker");
     grantEmployee(h.db, "vault", "route-worker");
     const agent = await session({ mark: "vault" });
-    expect(await busy(agent, bob, { title: "The will" })).toContain("send the change without it");
-    expect(titles(bob)).toEqual([]);
+    expect(await busy(agent, bob, { title: "The will" })).toContain("The will");
+    expect(titles(bob)).toEqual(["The will"]);
+    // The member reads what it wrote, as they read anyone's.
+    const mine = await session({ employee: null, actsFor: bob });
+    expect(await read(mine, bob)).toContain("The will");
     expect(await busy(agent, bob)).toContain(": Busy,");
-    expect(titles(bob)).toEqual([null]);
+    expect(titles(bob)).toEqual(["The will", null]);
   });
 
-  it("names and changes a schedule that is there, and makes none under an id of its own", async () => {
+  it("names and changes a schedule, whatever it has read", async () => {
     const agent = await session({ employee: null, actsFor: bob, mark: "attic" });
     const weekly = { mon: [["09:00", "12:00"]] };
     h.db.prepare("INSERT INTO calendar_schedules (id, owner, name, time_zone, weekly, created_at, updated_at) VALUES ('sch_bob', ?, 'Mornings', NULL, ?, '', '')").run(bob, JSON.stringify(weekly));
     await expectStatus(send(agent, "PUT", "/api/calendar/schedules/sch_bob", { name: "Recovery", weekly }), 200);
-    // The id is on every Todo planned in it, whatever board that is on.
-    expect(await refusal(send(agent, "PUT", "/api/calendar/schedules/surgery-week", { owner: bob, name: "Recovery 2", weekly }))).toContain("whose id is shown");
+    // A schedule made under an id of its own is written as any other.
+    expect(await refusal(send(agent, "PUT", "/api/calendar/schedules/surgery-week", { owner: bob, name: "Recovery 2", weekly }))).toBeUndefined();
   });
 
-  it("does not lend its board to a write on another calendar", async () => {
+  it("does not lend its board to a write on another calendar: busy time goes on the calendar its row is on", async () => {
     const agent = await session({ actsFor: bob, mark: "attic" });
     const { busy: { id } } = await expectStatus(call("POST", "/api/calendar/busy", { ...SPAN, title: "Standup" }), 201);
-    await expectStatus(call("PUT", `/api/calendar/overrides/${TUESDAY}`, { kind: "off" }), 200);
-    const todoId = await createTodo({ title: "Release", department: "platform" });
-    const { block } = await expectStatus(call("POST", "/api/calendar/blocks", { todoId, ...SPAN }), 201);
-    const attempts: Array<[string, string, Record<string, unknown>]> = [
-      ["PATCH", `/api/calendar/blocks/${block.id}`, { owner: bob, pinned: false, reason: "surgery" }],
-      // The block's own calendar counts, not the one named beside it.
-      ["DELETE", `/api/calendar/busy/${id}`, { owner: bob, reason: "surgery" }],
-      ["PATCH", `/api/calendar/busy/${id}`, { owner: bob, title: "Surgery" }],
-      // Only the body names the calendar of a write that has one, and this names the operator's.
-      ["POST", `/api/calendar/busy?owner=${bob}`, { owner: "@operator", ...SPAN, title: "Surgery" }],
-      ["DELETE", `/api/calendar/overrides/${TUESDAY}?owner=${bob}`, { owner: "@operator", reason: "surgery" }],
-      ["DELETE", `/api/calendar/overrides/${TUESDAY}?owner=@operator&reason=surgery`, {}],
-      ["DELETE", "/api/calendar/events/work/m1/todo?owner=@operator&reason=surgery", {}],
-      ["PATCH", "/api/calendar/events/work/m1?owner=@operator", { ignored: true, reason: "surgery" }],
-    ];
-    for (const [method, url, body] of attempts) expect(await refusal(send(agent, method, url, body)), `${method} ${url}`).toBeDefined();
-    expect(titles("@operator")).toEqual(["Standup"]);
-    // And one that does read it is: the same session may say why on the calendar of the member whose board it is.
-    grantEmployee(h.db, "attic", "route-worker");
-    const granted = await session({ actsFor: "@operator", mark: "attic" });
-    await expectStatus(call("PUT", `/api/calendar/overrides/${TUESDAY}`, { kind: "off" }), 200);
-    expect(await refusal(send(granted, "DELETE", `/api/calendar/overrides/${TUESDAY}?owner=${bob}&reason=surgery`))).toBeUndefined();
-    // A route that reads only the body is not judged by the query.
+    // The calendar judged is the row's, not the one named beside it: the operator's, which any employee reads.
+    await expectStatus(send(agent, "DELETE", `/api/calendar/busy/${id}`, { owner: bob, reason: "surgery" }), 200);
+    expect(await refusal(send(agent, "POST", `/api/calendar/busy?owner=${bob}`, { owner: "@operator", ...SPAN, title: "Surgery" }))).toBeUndefined();
+    expect(titles("@operator")).toEqual(["Surgery"]);
+    expect(titles(bob)).toEqual([]);
+    expect(h.db.prepare("SELECT COUNT(*) FROM calendar_private_words").pluck().get()).toBe(0);
+    expect((await send(agent, "PATCH", `/api/calendar/busy/${id}`, { owner: bob, title: "Surgery" })).status).toBe(404);
+    // A route that reads only the body is not judged by the query: this one is about the operator's calendar.
     const operators = await session({ actsFor: "@operator", mark: "attic" });
-    expect(await refusal(send(operators, "POST", `/api/calendar/busy?owner=${bob}`, { ...SPAN, title: "Surgery" }))).toBeDefined();
+    await expectStatus(send(operators, "POST", `/api/calendar/busy?owner=${bob}`, { ...SPAN, title: "Surgery" }), 201);
+    expect(titles(bob)).toEqual([]);
   });
 
   it("is the one its row is on however the path writes the id, as the route reads it", async () => {
@@ -341,10 +360,17 @@ describe("a member's calendar", () => {
     };
     const agent = await session({ employee: null, actsFor: bob, mark: "attic" });
     try {
-      // Naming their own calendar beside it does not move the operator's row onto it.
+      // Naming their own calendar beside it does not move the operator's row onto it, whichever way the id is written.
       for (const [method, url, body] of await setUp("@operator")) {
-        const error = await refusal(send(agent, method, url, { owner: bob, ...body }));
-        expect(error, `${method} ${url}`).toContain(url.includes("schedules") ? "write a schedule's name" : "send the change without it");
+        const own = url.includes("/busy/") || url.includes("/overrides/");
+        const sent = await send(agent, method, url, { owner: bob, ...body });
+        if (!own) {
+          expect(sent.body?.code, `${method} ${url}`).not.toBe("private_mark");
+        } else {
+          // The calendar judged is the row's, and this session acts for no employee, so it may not use the operator's.
+          expect(sent.status, `${method} ${url}`).toBe(403);
+          expect(sent.body?.code, `${method} ${url}`).toBe("calendar_owner_forbidden");
+        }
       }
       for (const [method, url, body] of await setUp(bob)) expect((await send(agent, method, url, body)).status, `${method} ${url}`).toBe(200);
     } finally {
@@ -362,10 +388,11 @@ describe("a member's calendar", () => {
     }
   });
 
-  it("is not an instance owner's own, which hooks are told of as the operator's", async () => {
+  it("is not an instance owner's own, which hooks are told of as the operator's, so its words go on the row as written", async () => {
     makePrivate(h.db, "study", { personalOwner: boss });
     const agent = await session({ employee: null, actsFor: boss, mark: "study" });
-    expect(await busy(agent, boss, { title: "Merger" })).toContain("send the change without it");
+    expect(await busy(agent, boss, { title: "Merger" })).toContain("Merger");
+    expect(titles(boss)).toEqual(["Merger"]);
   });
 
   it("is not one whose account was turned off either, as hooks are still told of it", async () => {
@@ -374,8 +401,9 @@ describe("a member's calendar", () => {
     const agent = await session({ mark: "study" });
     h.db.prepare("UPDATE users SET status = 'disabled' WHERE id = ?").run(boss.slice("user:".length));
     try {
-      expect(await refusal(send(agent, "POST", "/api/calendar/busy", { owner: boss, ...SPAN, title: "Merger" }))).toBeDefined();
-      expect(titles(boss)).toEqual([]);
+      // Words are the row's own, whatever has become of the board's account.
+      await expectStatus(send(agent, "POST", "/api/calendar/busy", { owner: boss, ...SPAN, title: "Merger" }), 201);
+      expect(titles(boss)).toEqual(["Merger"]);
     } finally {
       h.db.prepare("UPDATE users SET status = 'active' WHERE id = ?").run(boss.slice("user:".length));
     }
@@ -401,13 +429,13 @@ describe("reading the words on a member's calendar", () => {
   };
   const views = () => [`/api/calendar?owner=${bob}&from=${MONDAY}&to=2027-01-10`, `/api/calendar/changes?owner=${bob}`];
 
-  it("marks a session, so that what one that was marked wrote there goes no further", async () => {
+  it("marks a session, so that what it hands on stays with the board's readers", async () => {
     const writer = await session({ employee: null, actsFor: bob, mark: "attic" });
     await busy(writer, bob, { title: "Surgery" });
     for (const url of views()) expect(await marksAfter(url), url).toEqual(["attic"]);
     const reader = await session({ employee: null, actsFor: bob });
     await read(reader, bob);
-    expect(await refusal(send(reader, "POST", "/api/work-items", { title: "Surgery", department: "platform" }))).toBeDefined();
+    expect(await refusal(send(reader, "POST", "/api/work-items", { title: "Surgery", department: "platform" }))).toBeUndefined();
   });
 
   it("marks none when there are no words but the calendar's own, nor for the operator's", async () => {
@@ -451,7 +479,7 @@ describe("reading the words on a member's calendar", () => {
     expect(told).toContain("Biopsy results");
     expect(told).toContain('PRIVATE BOARD "attic"');
     expect(marks(agent)).toEqual(["attic"]);
-    expect(await refusal(send(agent, "POST", "/api/work-items", { title: "Biopsy results", department: "platform" }))).toBeDefined();
+    expect(await refusal(send(agent, "POST", "/api/work-items", { title: "Biopsy results", department: "platform" }))).toBeUndefined();
   });
 
   it("marks one told a reason that way, or a schedule's name by a block's", async () => {
@@ -516,7 +544,7 @@ describe("reading the words on a member's calendar", () => {
     // The same row naming a schedule somebody named does.
     change("employee:route-worker", null, { entity: "schedule", before: { name: "Chemo weeks" }, after: null });
     h.db.exec("UPDATE calendar_changes SET at = '2020' WHERE entity = 'schedule'");
-    change("placer", "Overlapped time off; earliest free time in Chemo weeks", { entity: "block", after: { ...moved, todoId } });
+    change("placer", "Overlapped days off; earliest free time in Chemo weeks", { entity: "block", after: { ...moved, todoId } });
     expect(await marksAfter(`${views()[1]!}&limit=1`)).toEqual(["attic"]);
   });
 

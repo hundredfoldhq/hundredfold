@@ -29,6 +29,7 @@ import {
   SESSION_MENU_CONTENT_CLASS,
   SessionRowMenu,
   SessionSelectCheckbox,
+  type RowDetach,
 } from "@/components/chat/session-row-menu"
 import { chatSessionDragProps } from "@/routes/chat/chat-session-dnd"
 import { TreeCollapsedCount, TreeLead, TreeMarker, treeRowPadding, type TreeRowMeta } from "@/components/chat/session-tree-row"
@@ -53,6 +54,8 @@ export interface FlatSessionRowProps {
   hidePin?: boolean
   /** Tree view only: indent, fold toggle and root marker. */
   tree?: TreeRowMeta
+  /** Tree view only: the menu item that detaches the session from the one above it, or re-attaches it. */
+  detach?: RowDetach
   selectedId: string | null
   readSessions: Set<string>
   pinnedSessions: ReadonlySet<string>
@@ -104,7 +107,7 @@ function useRowFacts({ session, selectedId, readSessions, pinnedSessions, renami
 type RowPieceProps = FlatSessionRowProps & { facts: RowFacts }
 
 /** The row's menu, as the "…" dropdown or the right-click menu: one list of actions for both. */
-function RowMenu({ variant, session, facts, renameCancelledRef, setRenamingSessionId, togglePin, handleDuplicate, handleArchive, handleStop, setDeleteTarget }: RowPieceProps & { variant: "dropdown" | "context" }) {
+function RowMenu({ variant, session, facts, renameCancelledRef, setRenamingSessionId, togglePin, handleDuplicate, handleArchive, handleStop, setDeleteTarget, detach }: RowPieceProps & { variant: "dropdown" | "context" }) {
   return (
     <SessionRowMenu
       variant={variant}
@@ -116,6 +119,7 @@ function RowMenu({ variant, session, facts, renameCancelledRef, setRenamingSessi
       onDuplicate={() => handleDuplicate(session.id)}
       onArchive={() => handleArchive(session)}
       onStop={() => handleStop(session.id)}
+      detach={detach}
       onDelete={() => setDeleteTarget({ type: "session", id: session.id, label: facts.displayTitle })}
     />
   )

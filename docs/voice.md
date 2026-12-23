@@ -2,13 +2,13 @@
 
 Voice mode is a spoken conversation with a chat. You talk, the gateway turns your speech into text and sends it to the session as an ordinary message, and the session's reply is turned back into speech, sentence by sentence, while it is still being written. Every spoken turn is stored and shown in the chat like a typed one, marked as spoken.
 
-Voice mode replaces the old hold-to-talk microphone that sat in the chat composer: the composer has no dictation mic any more, and speaking to a chat is voice mode. The dictation microphones in Notes and Todo quick capture stay, and now run on voice mode's speech-to-text (see [Dictation](#dictation)).
+Voice mode replaces the old hold-to-talk microphone that sat in the chat composer: the composer has no dictation mic any more, and speaking to a chat is voice mode. The dictation microphone in Notes stays, and now runs on voice mode's speech-to-text (see [Dictation](#dictation)).
 
 Voice mode is **off by default**. With no `voice:` block, or `enabled: false`, the chat shows no voice control, the gateway accepts no voice connection and contacts no speech provider.
 
 The speech itself runs on the gateway's machine by default (Parakeet for speech-to-text, in one of two versions you can choose between, Kokoro for text-to-speech, Silero for voice activity detection), costs nothing and needs no key. OpenAI and any server that speaks the OpenAI audio API can be used instead, per direction.
 
-Voice mode is for the operator. Board members cannot message sessions yet, so they have no chat to speak into: the voice routes answer them "Not available to board members", and a member sees no voice control. It will be offered to members when they can chat with sessions.
+Voice mode is for the operator. Board members do not have it, in the chats with their own agents either: the voice routes answer them "Not available to board members", and a member sees no voice control.
 
 ## Pre-installation steps
 
@@ -253,9 +253,9 @@ The gateway does not ship the models; it downloads them on first use.
 
 ## Starting voice on a new chat
 
-The voice control is on a new chat too, before anything is typed. Tapping it asks for the microphone, creates the chat with the composer's current employee, engine, model and effort, opens it, and attaches voice to it. The first thing you say becomes the chat's first message, and names it the way a typed first message would (a first message typed instead names it the same way); nothing is sent to the engine until you speak.
+The voice control is on a new chat too, before anything is typed. Tapping it asks for the microphone, creates the chat with the composer's current agent, engine, model and effort, opens it, and attaches voice to it. The first thing you say becomes the chat's first message, and names it the way a typed first message would (a first message typed instead names it the same way); nothing is sent to the engine until you speak.
 
-The web does this with `POST /api/sessions` and `{ "speech": true }` and no `prompt`. The gateway accepts that form only from the operator: it creates the chat idle (same employee, engine, model, effort and fallback resolution and the same permission checks as a prompted create, but no message and no turn) and answers `201` with the usual session body. Any other caller, and any request without `speech: true`, still gets `400 prompt or message is required`.
+The web does this with `POST /api/sessions` and `{ "speech": true }` and no `prompt`. The gateway accepts that form only from the operator: it creates the chat idle (same agent, engine, model, effort and fallback resolution and the same permission checks as a prompted create, but no message and no turn) and answers `201` with the usual session body. Any other caller, and any request without `speech: true`, still gets `400 prompt or message is required`.
 
 A voice conversation that ends on such a chat before a message was spoken (hang up, a clean close, the ten-minute resume window running out, voice turned off) deletes the empty chat on the gateway, so nothing is left behind. A chat that never gets a voice connection at all (the tab closed between the two requests) stays as an empty chat and can be deleted like any other.
 
@@ -349,7 +349,7 @@ The gateway keeps a voice conversation for ten minutes after its client vanishes
 
 ## Dictation
 
-The dictation microphones in Notes and Todo quick capture, and the voice notes the Telegram connector transcribes, use voice mode's speech-to-text. There is no second speech engine to install or configure: whichever provider `voice.stt` names (the local Parakeet, OpenAI, or an OpenAI-compatible server) transcribes them, in `voice.language`.
+The dictation microphone in Notes, and the voice notes the Telegram connector transcribes, use voice mode's speech-to-text. There is no second speech engine to install or configure: whichever provider `voice.stt` names (the local Parakeet, OpenAI, or an OpenAI-compatible server) transcribes them, in `voice.language`.
 
 - **Voice mode must be set up.** While `voice.enabled` is off, or the speech-to-text provider is not ready (for example the local models are still installing), a dictation mic says so and links to Settings. It does not need the gateway restarted the way starting a voice conversation does, and it works while only the speech half of voice mode is ready.
 - **How it works.** The browser decodes its recording to 16 kHz mono 16-bit audio and posts it to `POST /api/voice/transcribe` (optional `?language=`; at most 20 minutes). The gateway cuts a long recording into segments of about a minute, at the quietest moment near each cut, and joins the text. The reply is `{ "text": "…" }`; it answers 409 with the reason while voice mode is off or not ready.

@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useState, useRef, useEffect, useCallback, useMemo } from 'react'
+import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react'
 import { keyboardOnTabStrip } from './strip-keyboard-focus'
 import { useDepartmentName } from '@/hooks/use-department-name'
 import type { MediaAttachment } from '@/lib/conversations'
@@ -8,22 +8,25 @@ import { useSkills } from '@/hooks/use-skills'
 import { EmployeeAvatar } from '@/components/ui/employee-avatar'
 import { CHAT_COMPOSER_MEASURE } from './chat-composer-presentation'
 import {
-  COMPOSER_ATTACH_BUTTON_CLASS, COMPOSER_PLUS_GLYPH, COMPOSER_SEND_ARROW, COMPOSER_SEND_BASE_CLASS, COMPOSER_SEND_IDLE_CLASS,
+  COMPOSER_ATTACH_BUTTON_CLASS, COMPOSER_PLUS_GLYPH, COMPOSER_SEND_ARROW, COMPOSER_SEND_BASE_CLASS, InterruptGlyph, SendLaterGlyph, COMPOSER_SEND_IDLE_CLASS,
   COMPOSER_SEND_READY_CLASS, COMPOSER_TEXTAREA_CLASS, COMPOSER_TOOLBAR_CLASS, ComposerCard,
 } from './composer-parts'
 import { useChatDraft } from './use-chat-draft'
 import { isCoarsePointer } from '@/lib/terminal-input'
-import { ChevronUp, Clock, Send, X } from '@/components/ui/icon'
+import { refuseOversizeAttachments } from '@/lib/native-attachment-limit'
+import { mdMinWidth } from '@/lib/tab-layout-width'
+import { Queue } from '@/components/ui/icon'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { canScheduleSend, scheduleHint, SCHEDULE_LONG_PRESS_MS, SCHEDULE_NEEDS_TEXT, SEND_BUTTON_HINT, SEND_BUTTON_LABEL, sendButtonMode, type SendButtonMode } from './send-button-mode'
 import { DeliverySelect } from './delivery-select'
 import { isPlainlyImage, pastedFileCandidates, resolvePastedImages } from './pasted-images'
+import { readUnreportedImages } from '@/platform'
 import { readSendDelivery, writeSendDelivery, type SendDelivery } from './send-delivery'
 
-// The calendar and the picker load when the first one is opened, not with every chat.
-const SchedulePopoverBody = lazy(() => import('./schedule-surfaces').then((m) => ({ default: m.SchedulePopoverBody })))
-const ScheduleSheet = lazy(() => import('./schedule-surfaces').then((m) => ({ default: m.ScheduleSheet })))
+// The calendar and the picker are their own chunk, fetched once Schedule is available and the page is idle (see schedule-surfaces-load).
+import { useIdlePreload } from '@/components/ui/lazy-overlay'
+import { loadedScheduleSurfaces, preloadScheduleSurfaces, preloadScheduleSurfacesQuietly, type ScheduleSurfacesModule } from './schedule-surfaces-load'
 
 /** The Schedule segment attached to Send (the mock-up's split button): where the row has room for it. The model chip and the status
  *  line now live in the inspector, so the row is +, Send and this (and voice or terminal keys when on); below 220px it is hidden
@@ -212,6 +215,10 @@ export function ChatInput({
   // The schedule picker: a popover from the chevron on a pointer device, a sheet from a long press or the + menu on touch.
   const [scheduleShell, setScheduleShell] = useState<'popover' | 'sheet' | null>(null)
   const [scheduleError, setScheduleError] = useState<string | null>(null)
+  // The calendar and picker are their own chunk. A surface is drawn only once it is in hand, so it opens whole, never as an empty shell.
+  const [fetchedSurfaces, setScheduleSurfaces] = useState<ScheduleSurfacesModule | null>(null)
+  // Fetched ahead of any press (idle, hover), it is already in hand when one comes, so the surface opens on that press.
+  const scheduleSurfaces = fetchedSurfaces ?? loadedScheduleSurfaces()
   const [plusMenuOpen, setPlusMenuOpen] = useState(false)
   const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const longPressed = useRef(false)
@@ -258,7 +265,7 @@ export function ChatInput({
   useEffect(() => {
     if (!isActive || !focusTrigger || focusTrigger <= handledFocusTriggerRef.current) return
     handledFocusTriggerRef.current = focusTrigger
-    if (window.innerWidth < 768) return
+    if (window.innerWidth < mdMinWidth()) return
     // A remounted composer replays its chat's last request; the keyboard walking a tab strip keeps the focus.
     const raf = requestAnimationFrame(() => { if (!keyboardOnTabStrip(document.activeElement)) textareaRef.current?.focus() })
     return () => cancelAnimationFrame(raf)
@@ -277,10 +284,11 @@ export function ChatInput({
     consumedRef.current = droppedFiles
     ;(async () => {
       const newAttachments: MediaAttachment[] = []
-      for (const file of droppedFiles) {
+      const { accepted, error } = refuseOversizeAttachments(droppedFiles)
+      for (const file of accepted) {
         newAttachments.push(await fileToAttachment(file))
       }
-      setAttachError(null)
+      setAttachError(error)
       setPendingAttachments((prev) => [...prev, ...newAttachments])
       onDroppedFilesConsumed?.()
     })()
@@ -549,16 +557,39 @@ export function ChatInput({
     longPressTimer.current = null
   }
   useEffect(() => cancelLongPress, [])
+  // An open request that finds the chunk not yet loaded waits for it; one that cannot be loaded is dropped, and the next press asks again.
+  useEffect(() => {
+    if (!scheduleShell || scheduleSurfaces) return
+    let live = true
+    preloadScheduleSurfaces().then(
+      (module) => { if (live) setScheduleSurfaces(module) },
+      () => { if (live) setScheduleShell(null) },
+    )
+    return () => { live = false }
+  }, [scheduleShell, scheduleSurfaces])
+  // While it waits nothing is drawn, so the surface's own dismissal is not there to cancel it: an Escape, or a press anywhere but on
+  // the button that asked, withdraws the request, and it does not open over wherever the person has gone once the chunk lands.
+  useEffect(() => {
+    if (!scheduleShell || scheduleSurfaces) return
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') closeSchedule() }
+    const onPress = (event: PointerEvent) => {
+      if (event.target instanceof Element && event.target.closest('[data-testid="schedule-chevron"],[data-testid="schedule-clock"]')) return
+      closeSchedule()
+    }
+    document.addEventListener('keydown', onKey, true)
+    document.addEventListener('pointerdown', onPress, true)
+    return () => { document.removeEventListener('keydown', onKey, true); document.removeEventListener('pointerdown', onPress, true) }
+  }, [scheduleShell, scheduleSurfaces])
   // Escape on the popover hands focus back to the chevron it opened from (the keyboard user is not left on the body). Heard in
   // capture on the document and acted on after the popover has closed; an outside press or a pick closes without it.
   useEffect(() => {
-    if (scheduleShell !== 'popover') return
+    if (scheduleShell !== 'popover' || !scheduleSurfaces) return
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') queueMicrotask(() => chevronRef.current?.focus())
     }
     document.addEventListener('keydown', onKey, true)
     return () => document.removeEventListener('keydown', onKey, true)
-  }, [scheduleShell])
+  }, [scheduleShell, scheduleSurfaces])
   // The draft is gone (sent, or edited away) with the schedule picker open: nothing left to schedule.
   const draftEmpty = value.trim().length === 0 && pendingAttachments.length === 0
   useEffect(() => { if (draftEmpty) { setScheduleShell(null); setPlusMenuOpen(false) } }, [draftEmpty])
@@ -568,10 +599,11 @@ export function ChatInput({
     if (!files || files.length === 0) return
 
     const newAttachments: MediaAttachment[] = []
-    for (let i = 0; i < files.length; i++) {
-      newAttachments.push(await fileToAttachment(files[i]))
+    const { accepted, error } = refuseOversizeAttachments(Array.from(files))
+    for (const file of accepted) {
+      newAttachments.push(await fileToAttachment(file))
     }
-    setAttachError(null)
+    setAttachError(error)
     setPendingAttachments((prev) => [...prev, ...newAttachments])
     e.target.value = ''
   }
@@ -583,15 +615,17 @@ export function ChatInput({
   async function handlePaste(e: React.ClipboardEvent<HTMLTextAreaElement>) {
     // The clipboard is only readable during the event: take the files now, decode them after.
     const candidates = pastedFileCandidates(e.clipboardData)
-    if (candidates.length === 0) return
+    const unreported = candidates.length === 0 ? readUnreportedImages(e.clipboardData, e.currentTarget) : null
+    if (candidates.length === 0 && !unreported) return
     if (candidates.some(isPlainlyImage)) e.preventDefault()
     try {
-      const images = await resolvePastedImages(candidates)
+      const images = unreported ? await unreported : await resolvePastedImages(candidates)
       if (images.length === 0) return
       // A file the browser says is an image but cannot decode is refused as a whole, never half attached.
       const attachments: MediaAttachment[] = []
-      for (const image of images) attachments.push(await fileToAttachment(image))
-      setAttachError(null)
+      const { accepted, error } = refuseOversizeAttachments(images)
+      for (const image of accepted) attachments.push(await fileToAttachment(image))
+      setAttachError(error)
       setPendingAttachments((prev) => [...prev, ...attachments])
     } catch {
       setAttachError('An image could not be attached. Try the attach button instead.')
@@ -619,6 +653,8 @@ export function ChatInput({
   const sendMode = sendButtonMode({ running: loading, canInterrupt: !!onInterrupt, hasContent, delivery: sendDelivery })
   const hasText = value.trim().length > 0
   const canSchedule = !!onSchedule && !disabled && canScheduleSend({ mode: sendMode, hasSession: !!sessionId, clientCommand: resolveClientCommand(value.trim()) !== null, hasText })
+  // Once Schedule is available and the page is idle, fetch the picker, so the first press finds it loaded.
+  useIdlePreload(useCallback(() => { if (canSchedule) preloadScheduleSurfacesQuietly() }, [canSchedule]))
   const scheduleBlockedHint = scheduleHint({ hasText, hasAttachments: pendingAttachments.length > 0 })
   const touch = isCoarsePointer()
 
@@ -704,10 +740,8 @@ export function ChatInput({
 
       {/* The schedule sheet (touch): a sibling of the card, so the card's click-to-focus does not swallow its presses. The
           popover is the app's, beside the chevron below; the + menu is the app's menu, on the + button. */}
-      {scheduleShell === 'sheet' && onSchedule && (
-        <Suspense fallback={null}>
-          <ScheduleSheet error={scheduleError} onPick={(at) => void scheduleText(at)} onClose={closeSchedule} />
-        </Suspense>
+      {scheduleShell === 'sheet' && onSchedule && scheduleSurfaces && (
+        <scheduleSurfaces.ScheduleSheet error={scheduleError} onPick={(at) => void scheduleText(at)} onClose={closeSchedule} />
       )}
 
       {/* Composer card — borderless: soft fill + shadow do the separating, no
@@ -843,7 +877,7 @@ export function ChatInput({
                 • idle      — empty field, nothing running (muted, inert)
                 • send      — a draft, nothing running (solid accent arrow)
                 • queue     — a draft while a turn runs, delivery `queue`
-                              (accent-tinted clock: waits, never red)
+                              (accent-tinted queue list: waits, never red)
                 • interrupt — a draft while a turn runs, delivery `now`
                               (red-ringed plane with a cross: cancels the turn)
                 • stop      — no draft, a turn running (solid red square)
@@ -920,22 +954,17 @@ export function ChatInput({
                     <rect x="4" y="4" width="16" height="16" rx="2" />
                   </svg>
                 </span>
-                {/* Queue: a clock, "this goes after the running turn" */}
+                {/* Queue: a list with a play mark, "this waits in line behind the running turn" (a clock is Send later's) */}
                 <span {...glyph('queue', ['queue'])}>
-                  <Clock size={24} />
+                  <Queue size={24} />
                 </span>
                 {/* Interrupt: the send plane with a cross badge, "cancel, then send" */}
                 <span {...glyph('interrupt', ['interrupt'])}>
-                  <span className="relative flex">
-                    <Send size={22} />
-                    <span className="absolute -bottom-1 -right-1.5 flex h-[14px] w-[14px] items-center justify-center rounded-full bg-[var(--danger)] text-[var(--danger-foreground)]">
-                      <X size={11} />
-                    </span>
-                  </span>
+                  <InterruptGlyph />
                 </span>
               </button>
-              {/* Schedule: the segment beside Send. A popover from the chevron on a pointer device, the sheet from the clock on
-                  touch (which also has the long press on Send and the + menu). */}
+              {/* Schedule: the segment beside Send. A popover from it on a pointer device, the sheet on
+                  touch; the same Send later glyph on both (touch also has the long press on Send and the + menu). */}
               {onSchedule && (touch ? (
                 <button
                   type="button"
@@ -943,16 +972,16 @@ export function ChatInput({
                   aria-label="Schedule message…"
                   title={scheduleTitle}
                   aria-haspopup="dialog"
-                  aria-expanded={scheduleShell === 'sheet'}
+                  aria-expanded={scheduleShell === 'sheet' && !!scheduleSurfaces}
                   disabled={!canSchedule}
                   onPointerDown={(e) => e.stopPropagation()}
                   onClick={() => openSchedule('sheet')}
                   className={segmentClass}
                 >
-                  <Clock size={16} aria-hidden />
+                  <SendLaterGlyph />
                 </button>
               ) : (
-                <Popover open={scheduleShell === 'popover'} onOpenChange={(next) => (next ? openSchedule('popover') : closeSchedule())}>
+                <Popover open={scheduleShell === 'popover' && !!scheduleSurfaces} onOpenChange={(next) => (next ? openSchedule('popover') : closeSchedule())}>
                   <PopoverTrigger asChild>
                     <button
                       type="button"
@@ -962,9 +991,11 @@ export function ChatInput({
                       title={scheduleTitle}
                       disabled={!canSchedule}
                       onPointerDown={(e) => e.stopPropagation()}
+                      onPointerEnter={preloadScheduleSurfacesQuietly}
+                      onFocus={preloadScheduleSurfacesQuietly}
                       className={segmentClass}
                     >
-                      <ChevronUp size={15} aria-hidden />
+                      <SendLaterGlyph size={18} />
                     </button>
                   </PopoverTrigger>
                   <PopoverContent
@@ -977,9 +1008,7 @@ export function ChatInput({
                     onPointerDown={(e) => e.stopPropagation()}
                     className="max-h-[min(640px,calc(100dvh-96px))] w-[328px] max-w-[calc(100vw-16px)] overflow-y-auto p-3"
                   >
-                    <Suspense fallback={null}>
-                      <SchedulePopoverBody error={scheduleError} onPick={(at) => void scheduleText(at)} onClose={closeSchedule} />
-                    </Suspense>
+                    {scheduleSurfaces && <scheduleSurfaces.SchedulePopoverBody error={scheduleError} onPick={(at) => void scheduleText(at)} onClose={closeSchedule} />}
                   </PopoverContent>
                 </Popover>
               ))}

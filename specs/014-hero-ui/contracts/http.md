@@ -5,7 +5,7 @@ The inspector reads three routes. Two exist and are used unchanged:
 - `GET /api/sessions/:id/context-usage` (`packages/hundredfold/src/gateway/session-context-api.ts:29,199`;
   client `packages/web/src/lib/api-context-usage.ts:47`): the context meter and Compact now,
   including its availability and refusal reasons.
-- `GET /api/sessions/:id/children` (`packages/hundredfold/src/gateway/api.ts:2400-2401`): teammates.
+- `GET /api/sessions/:id/children` (`packages/hundredfold/src/gateway/api.ts:2400-2401`): the session tree.
 
 `GET /api/sessions/:id/context` is **not** this route: it is the message window around a search hit
 (`api.ts:2409-2414`) and keeps its meaning.

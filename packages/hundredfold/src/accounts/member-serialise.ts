@@ -1,4 +1,5 @@
 import type { Database as DatabaseType } from "better-sqlite3";
+import { heldAuthorLabel, heldCreatorLabel, heldEventLabel } from "../gateway/held/annotation.js";
 import { compactWorkItem, personalBoardOf, visibleEvents, visibleRelations, workItemTreePayload, type CanSee, type WorkItemTreeNodePayload } from "../gateway/work-item-payload.js";
 import { personSlots, Visibility } from "../calendar/privacy/readable.js";
 import { listAttachments, type WorkItemAttachment } from "../work-items/attachments.js";
@@ -7,6 +8,7 @@ import { commentsTail, type WorkItemComment } from "../work-items/comments.js";
 import { recoveryByItem } from "../work-items/recovery-rows.js";
 import { dependencyWaitOn, dependencyWaitsFor } from "../work-items/dependency-wait.js";
 import { getWorkItemLabels, labelSets, type Label } from "../work-items/labels.js";
+import type { MatchFilter } from "../work-items/list-match-filters.js";
 import { memberDisplayName, memberIdOf, outwardComment, isMemberIdentity } from "../work-items/member-identity.js";
 import { blockedSet, type WorkItemRelationView } from "../work-items/relations.js";
 import { reviewAddressee } from "../work-items/review-addressee.js";
@@ -19,6 +21,7 @@ import { initDb } from "../shared/db.js";
 import { readDateOnlyOf, withDateOnly } from "../calendar/precision.js";
 import { onPersonalBoards } from "../calendar/privacy/todo-boards.js";
 import { TODO_ID_PATTERN } from "../work-items/id.js";
+import { MEMBER_NAME_PREFIX } from "../gateway/own-employee-words.js";
 import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
 import { boardOfTodo, creatorAccess, isClosedStatus, roleAtLeast } from "./member-access.js";
 import { openDecisionField } from "../gateway/work-item-payload.js";
@@ -36,6 +39,37 @@ import { getGrant } from "./board-members.js";
 /** Whether a name is an employee on the roster, as this instance is configured. */
 function isEmployee(name: string): boolean {
   return orgRegistry().has(name);
+}
+
+/** A value no Todo stores: what a filter asks for when it names something the viewer may not be told about. */
+const NO_SUCH_VALUE = "\0";
+
+/**
+ * A list filter read the way the viewer reads the rows, so that asking for a value their rows hide answers the same as asking
+ * for one that does not exist. Without this a filter could tell the viewer who holds or made a Todo, or that another board is
+ * there. Every list a member or their held employee reads goes through it.
+ * - People: the operator, none, or a user they share a board with by name; anyone else is the generic `member`, which no Todo
+ *   stores. The single `humanAssignee` param is a comma-separated list, each name judged on its own, so a known name cannot
+ *   carry an unknown one past the check. Every `humanAssignee` entry of `match` is read the same, "is" and "is not" alike.
+ * - Creator: only a name their rows would show as it is stored.
+ * - Department: the single param only for a board they hold. A sub-Todo in a department they do not hold reads as having none,
+ *   which neither "is", "is not" nor the none choice can say of the stored row, so `department` is dropped from `match`.
+ */
+export function readFilterAsViewer<T extends { humanAssignee?: string; createdBy?: string; department?: string; match?: readonly MatchFilter[] }>(filter: T, viewer: Viewer): T {
+  const readAs = (person: string) => {
+    const personId = memberIdOf(person.trim());
+    return personId !== undefined && !viewer.knows(personId) ? "member" : person;
+  };
+  const out = { ...filter };
+  if (out.humanAssignee !== undefined) out.humanAssignee = out.humanAssignee.split(",").map(readAs).join(",");
+  if (out.createdBy !== undefined && memberWho(out.createdBy, viewer) !== out.createdBy) out.createdBy = NO_SUCH_VALUE;
+  if (out.department !== undefined && !viewer.holdsBoard(out.department)) out.department = NO_SUCH_VALUE;
+  if (out.match !== undefined) {
+    out.match = out.match
+      .filter((entry) => entry.field !== "department")
+      .map((entry) => entry.field === "humanAssignee" ? { ...entry, values: [...new Set(entry.values.map(readAs))] } : entry);
+  }
+  return out;
 }
 
 /**
@@ -192,13 +226,29 @@ export function memberHuman(person: string | null, viewer: Viewer): string | nul
   return memberIdOf(person) !== undefined ? memberWho(person, viewer) : null;
 }
 
+/**
+ * The employee a Todo is given to as a member reads it. A member's own employee that they removed, whose Todo in review or done keeps it, is
+ * no one: the app names an employee by what the roster says, and would show the file's name where its name was. Anything else is as it was.
+ */
+function memberAgent(assignee: string | null): string | null {
+  return assignee !== null && assignee.startsWith(MEMBER_NAME_PREFIX) && !isEmployee(assignee) ? null : assignee;
+}
+
 /** A Todo as a member reads it: the operator's row without the session-bearing `sourceRef`, budget, session creator or another board's name. */
 export function memberWorkItem<T extends WorkItem>(item: T, viewer: Viewer): T {
   return {
     ...item, sourceRef: null, budgetUsd: null, createdBy: memberWho(item.createdBy, viewer), department: memberDepartment(item.department, viewer),
+    assignee: memberAgent(item.assignee),
     humanAssignee: memberHuman(item.humanAssignee, viewer),
+    ...creatorLabelOf(item),
     ...movedMarker(item, viewer),
   };
+}
+
+/** A Todo a board member's employee made: what it is shown as made by, beside the member it is the Todo of. */
+function creatorLabelOf(item: Pick<WorkItem, "sourceRef">): { createdByLabel?: string } {
+  const label = heldCreatorLabel(initDb(), item);
+  return label ? { createdByLabel: label } : {};
 }
 
 /**
@@ -232,11 +282,13 @@ function memberCompact(item: WorkItem, extras: CompactExtras, viewer: Viewer): R
     ...memberWaitingOn(waitingOn as string[] | undefined, viewer),
     labels: memberLabels(row.labels as Label[], viewer),
     createdBy: memberWho(item.createdBy, viewer),
+    assignee: memberAgent(item.assignee),
     humanAssignee: memberHuman(item.humanAssignee, viewer),
     department: memberDepartment(item.department, viewer),
     sourceRef: null,
     kept: false,
     attentionLane: null,
+    ...creatorLabelOf(item),
     ...movedMarker(item, viewer),
   };
 }
@@ -283,8 +335,10 @@ export function memberTreePayload(payload: ReturnType<typeof workItemTreePayload
 
 /** A comment as a member reads it: the member kind derived from the stored author (before it is mapped), and no session behind it. */
 export function memberComment(comment: WorkItemComment, viewer: Viewer): ReturnType<typeof outwardComment<WorkItemComment>> {
-  const { sessionId: _sessionId, ...rest } = comment;
-  return { ...outwardComment(rest as WorkItemComment), author: memberWho(comment.author, viewer) };
+  const { sessionId: _sessionId, editedBy, ...rest } = comment;
+  const label = heldAuthorLabel(initDb(), comment.sessionId);
+  // Who edited it, when that was not the one who wrote it: read as an author is (a person this reader does not know is the generic member).
+  return { ...outwardComment(rest as WorkItemComment), author: memberWho(comment.author, viewer), ...(label ? { authorLabel: label } : {}), ...(editedBy ? { editedBy: memberWho(editedBy, viewer) } : {}) };
 }
 
 export function memberCommentPage(page: { comments: WorkItemComment[]; total: number }, viewer: Viewer, item?: Pick<WorkItem, "id" | "rootId" | "department">): { comments: Array<ReturnType<typeof memberComment> & { decision?: DecisionWire }>; total: number } {
@@ -399,16 +453,23 @@ function memberEventDetail(event: WorkItemEvent, viewer: Viewer): WorkItemEvent[
   return memberDetailValue(picked, viewer) as WorkItemEvent["detail"];
 }
 
-/** An event as a member reads it, built field by field: nothing the operator's row carries passes unless it is named here. */
-function memberEvent(event: WorkItemEvent, createdBy: string, viewer: Viewer): WorkItemEvent {
+/**
+ * An event as a member reads it, built field by field: nothing the operator's row carries passes unless it is named here.
+ * A write by a board member's employee is stored as the member's, but one that goes through the calendar names the employee
+ * by its slug, as any employee's is: the words are the label, and the actor is the generic `agent`, never a slug the reader has no use for.
+ */
+function memberEvent(event: WorkItemEvent, createdBy: string, viewer: Viewer, creatorLabel?: string): WorkItemEvent {
+  const label = event.kind === "created" ? creatorLabel : heldEventLabel(initDb(), event);
   return {
     id: event.id, workItemId: event.workItemId, kind: event.kind, fromStatus: event.fromStatus, toStatus: event.toStatus,
-    actor: memberEventActor(event, createdBy, viewer), detail: memberEventDetail(event, viewer), createdAt: event.createdAt,
-  };
+    actor: label && event.kind !== "created" && event.actor && !isMemberIdentity(event.actor) ? "agent" : memberEventActor(event, createdBy, viewer),
+    detail: memberEventDetail(event, viewer), createdAt: event.createdAt,
+    ...(label ? { actorLabel: label } : {}),
+  } as WorkItemEvent;
 }
 
-export function memberEvents(events: WorkItemEvent[], createdBy: string, viewer: Viewer): WorkItemEvent[] {
-  return events.filter((event) => !INTERNAL_EVENT_KINDS.has(event.kind)).map((event) => memberEvent(event, createdBy, viewer));
+export function memberEvents(events: WorkItemEvent[], createdBy: string, viewer: Viewer, creatorLabel?: string): WorkItemEvent[] {
+  return events.filter((event) => !INTERNAL_EVENT_KINDS.has(event.kind)).map((event) => memberEvent(event, createdBy, viewer, creatorLabel));
 }
 
 /** An attachment as a member reads it: where it sits on the gateway's disk is not theirs to know. */
@@ -441,7 +502,7 @@ function memberBlockReason(item: WorkItem, viewer: Viewer): TodoBlockReason | nu
 
 /** `GET /api/member/todos/:id`: the operator's detail shape (comments and events included) minus the session fields. */
 export function memberDetailPayload(viewer: Viewer, item: WorkItem): Record<string, unknown> {
-  const events = visibleEvents(memberEvents(listWorkItemEvents(item.id), item.createdBy, viewer), viewer.canSeePrivate);
+  const events = visibleEvents(memberEvents(listWorkItemEvents(item.id), item.createdBy, viewer, heldCreatorLabel(initDb(), item)), viewer.canSeePrivate);
   const comments = memberCommentPage(commentsTail(item.id), viewer, item);
   const workItem = { ...memberWorkItem(withDateOnly(initDb(), item), viewer), ...personalBoardOf(item) };
   const members = membersNamed([workItem.createdBy, workItem.humanAssignee, ...events.map((event) => event.actor), ...comments.comments.map((comment) => comment.author)]);

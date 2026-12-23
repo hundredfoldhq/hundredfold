@@ -10,7 +10,7 @@ import { deleteBlock, insertBlock, readBlock, updateBlock, type WorkBlock } from
 import { blockReason, isPrivateTodo, runNotice } from "./privacy/calendar-replies.js";
 import { addProgress } from "./progress.js";
 import {
-  authorOf, CalendarError, invalid, missing, ownerFor, readCalendarBody, readOptionalBody, type CalendarRequest, type CalendarRoute,
+  authorOf, CalendarError, invalid, missing, ownerFor, readCalendarBody, readOptionalBody, requireTodoWrite, type CalendarRequest, type CalendarRoute,
 } from "./request.js";
 import { ownerTimeZone } from "./store.js";
 import { isOnGrid, MINUTE_MS } from "./time.js";
@@ -109,10 +109,21 @@ function namedBlock(write: Write): WorkBlock | undefined {
 }
 
 /** A fixed block is its Todo's fixed time: placed by repair, so only the Todo's own field moves it. */
-function refuseFixed(block: WorkBlock): void {
+function refuseFixedMove(block: WorkBlock): void {
   if (block.source === "fixed") {
     throw new CalendarError(409, "calendar_fixed_block", "That block is the Todo's fixed time: change fixedStart on the Todo");
   }
+}
+
+/**
+ * Removing a fixed block is refused only while it is the block of the Todo's current fixed time. One the Todo no longer
+ * stands on (its fixed time was cleared or moved on) is a leftover, and a person may remove it.
+ */
+function refuseFixedRemoval(db: DatabaseType, block: WorkBlock): void {
+  if (block.source !== "fixed") return;
+  const { fixedStart } = readScheduleFields(db, block.todoId);
+  if (fixedStart === null || Date.parse(fixedStart) !== Date.parse(block.start)) return;
+  refuseFixedMove(block);
 }
 
 /** Where the body puts the block: a start alone keeps the length, an end alone resizes. */
@@ -131,7 +142,7 @@ function patchedBlock(write: Write, block: WorkBlock): WorkBlock {
   const { pinned, doneMin } = write.body;
   if (pinned !== undefined && typeof pinned !== "boolean") throw invalid("pinned must be a boolean");
   const { start, end, moved } = newSpan(write, block);
-  if (moved || pinned === false) refuseFixed(block);
+  if (moved || pinned === false) refuseFixedMove(block);
   const length = minutesBetween(start, end);
   const done = doneMin === undefined ? block.doneMin : readInteger(doneMin, "doneMin", 0, length);
   if (done > length) throw invalid("the block would be shorter than what is marked done on it");
@@ -144,6 +155,8 @@ async function patchBlock(r: CalendarRequest): Promise<void> {
   const block = write && namedBlock(write);
   if (!write || !block) return;
   const next = patchedBlock(write, block);
+  // Time done is the Todo's own field: it takes the role a scheduling change does.
+  if (write.body.doneMin !== undefined) requireTodoWrite(r, { id: block.todoId }, "fields");
   const author = authorOf(write.caller, block.owner, readReason(write.body.reason));
   const delta = next.doneMin - block.doneMin;
   const stored = commitChangeSet(write.db, block.owner, author, (set) => {
@@ -160,7 +173,7 @@ async function removeBlock(r: CalendarRequest): Promise<void> {
   const write = await writeOf(r, true);
   const block = write && namedBlock(write);
   if (!write || !block) return;
-  refuseFixed(block);
+  refuseFixedRemoval(write.db, block);
   const reason = readReason(write.body.reason ?? r.route.url.searchParams.get("reason"));
   commitChangeSet(write.db, block.owner, authorOf(write.caller, block.owner, reason), (set) => deleteBlock(write.db, set, block));
   json(r.res, { deleted: true, version: block.version + 1 });

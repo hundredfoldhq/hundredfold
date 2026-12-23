@@ -1,16 +1,16 @@
 # MCP Integration
 
-{{portalName}} attaches configured Model Context Protocol servers to supported engine sessions so employees can use typed tools without manual per-session setup.
+{{portalName}} attaches configured Model Context Protocol servers to supported engine sessions so agents can use typed tools without manual per-session setup.
 
 ## Resolution
 
 1. Servers are declared under `mcp:` in `config.yaml`.
-2. At session start, the gateway resolves global, engine, and employee settings.
+2. At session start, the gateway resolves global, engine, and agent settings.
 3. It verifies that the built-in company server can authenticate.
 4. It passes the resolved servers through the selected engine's supported MCP integration.
 5. Any temporary integration files live under `$HUNDREDFOLD_HOME/tmp/mcp/` and are cleaned after use.
 
-The built-in server is named `hundredfold`. It exposes the company operating surface for employees, sessions, delegation, Todos, cron reads, Notes, reference data, and managed files.
+The built-in server is named `hundredfold`. It exposes the company operating surface for agents, sessions, delegation, Todos, cron reads, Notes, reference data, and managed files.
 
 ## Built-in company tools
 
@@ -22,7 +22,7 @@ mcp:
       grok: false
 ```
 
-The gateway toolset attaches by default on MCP-capable engines. `enabled: false` is the global kill switch. Per-engine opt-outs apply next; an employee's `hundredfoldMcp` override is most specific but cannot defeat the global kill switch or an engine that lacks MCP support. If the authentication smoke check fails, the session starts without the toolset and the gateway logs the reason.
+The gateway toolset attaches by default on MCP-capable engines. `enabled: false` is the global kill switch. Per-engine opt-outs apply next; an agent's `hundredfoldMcp` override is most specific but cannot defeat the global kill switch or an engine that lacks MCP support. If the authentication smoke check fails, the session starts without the toolset and the gateway logs the reason.
 
 ## Custom servers
 
@@ -36,4 +36,4 @@ mcp:
         PROJECT_TOKEN: ${PROJECT_TOKEN}
 ```
 
-Employees may opt out of every server with `mcp: false` or select server ids with an `mcp:` list. An employee in a scoped or dedicated department gets only `hundredfold` and the servers its department's `mcp` list names, whatever its own list says (see `org.md`). Use environment-variable references for secrets; never put literal credentials in this file or `config.yaml`.
+Agents may opt out of every server with `mcp: false` or select server ids with an `mcp:` list. An agent in a scoped or dedicated department gets only `hundredfold` and the servers its department's `mcp` list names, whatever its own list says and on either engine it may use, `claude` or `opencode` (see `org.md`). Use environment-variable references for secrets; never put literal credentials in this file or `config.yaml`.

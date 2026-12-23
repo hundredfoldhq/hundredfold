@@ -13,9 +13,11 @@ export const TIME_STEP_MINUTES = 15
 const DAY_MS = 86_400_000
 
 export interface SchedulePreset {
-  id: "hour" | "evening" | "tomorrow" | "monday"
+  id: "hour" | "evening" | "tomorrow" | "monday" | "midnight" | "1am"
   label: string
   at: Date
+  /** The row's second line says which night it is (`Thu 17 Dec, 01:00`) rather than the bare clock. */
+  night?: boolean
 }
 
 /** `YYYY-MM-DD` as whole days since 1970, and back: a day is a calendar day, whatever the zone. */
@@ -38,8 +40,27 @@ export function formatClock(date: Date, zone = browserTimeZone()): string {
   return wallClockIn(date.getTime(), zone).time
 }
 
+/** The next time `zone`'s clock reads `time` (`HH:MM`) that is still ahead of `now`: today's if it has not come, else tomorrow's.
+ *  A reading that is exactly now has come. A reading a clock change skips lands where the gateway would put it (forward by the
+ *  gap), and one it repeats is the first of the two. */
+export function nextClockTime(now: Date, time: string, zone = browserTimeZone()): Date {
+  const today = dayIn(now, zone)
+  const first = atIn(today, time, zone)
+  return first.getTime() > now.getTime() ? first : atIn(dayPlus(today, 1), time, zone)
+}
+
+const WEEKDAY_SHORT = new Intl.DateTimeFormat("en-GB", { weekday: "short", timeZone: "UTC" })
+const DAY_MONTH = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" })
+
+/** A night preset's second line: the day and the clock it lands on in `zone`, `Thu 17 Dec, 01:00`. */
+export function formatNight(at: Date, zone = browserTimeZone()): string {
+  const { day, time } = wallClockIn(at.getTime(), zone)
+  const date = new Date(dayNumber(day) * DAY_MS)
+  return `${WEEKDAY_SHORT.format(date)} ${DAY_MONTH.format(date)}, ${time}`
+}
+
 /** The quick choices: In 1 hour, This evening 18:00 (gone from 17:00 on), Tomorrow 09:00, Monday 09:00 (gone when Monday
- *  is tomorrow, which the row above already says). */
+ *  is tomorrow, which the row above already says), then the two overnight ones, Midnight and 1am, each the next such time. */
 export function schedulePresets(now: Date, zone = browserTimeZone()): SchedulePreset[] {
   const today = wallClockIn(now.getTime(), zone)
   const presets: SchedulePreset[] = [
@@ -49,6 +70,8 @@ export function schedulePresets(now: Date, zone = browserTimeZone()): SchedulePr
   presets.push({ id: "tomorrow", label: "Tomorrow 09:00", at: atIn(dayPlus(today.day, 1), "09:00", zone) })
   const untilMonday = ((8 - weekdayOf(today.day)) % 7) || 7 // days to the next Monday, never today
   if (untilMonday > 1) presets.push({ id: "monday", label: "Monday 09:00", at: atIn(dayPlus(today.day, untilMonday), "09:00", zone) })
+  presets.push({ id: "midnight", label: "Midnight", at: nextClockTime(now, "00:00", zone), night: true })
+  presets.push({ id: "1am", label: "1am", at: nextClockTime(now, "01:00", zone), night: true })
   return presets
 }
 

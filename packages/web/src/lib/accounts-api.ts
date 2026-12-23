@@ -155,11 +155,14 @@ export class AccountsError extends Error {
   readonly status: number
   /** Seconds to wait, from a 429's Retry-After header. */
   readonly retryAfterSeconds?: number
-  constructor(status: number, message: string, retryAfterSeconds?: number) {
+  /** The gateway's own name for the refusal, where it gave one. */
+  readonly code?: string
+  constructor(status: number, message: string, retryAfterSeconds?: number, code?: string) {
     super(message)
     this.name = "AccountsError"
     this.status = status
     this.retryAfterSeconds = retryAfterSeconds
+    this.code = code
   }
 }
 
@@ -175,14 +178,16 @@ export function parseRetryAfter(value: string | null, now = Date.now()): number 
 
 async function failure(res: Response): Promise<AccountsError> {
   let message = `Request failed (${res.status})`
+  let code: string | undefined
   try {
     const body = await res.json()
     if (body?.error) message = String(body.error)
     else if (body?.message) message = String(body.message)
+    if (typeof body?.code === "string") code = body.code
   } catch {
     /* keep the status message */
   }
-  return new AccountsError(res.status, message, parseRetryAfter(res.headers.get("Retry-After")))
+  return new AccountsError(res.status, message, parseRetryAfter(res.headers.get("Retry-After")), code)
 }
 
 async function send<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -197,6 +202,267 @@ async function send<T>(method: string, path: string, body?: unknown): Promise<T>
   if (res.status === 204) return undefined as T
   const text = await res.text()
   return (text ? JSON.parse(text) : undefined) as T
+}
+
+/** A person's own employee, as `GET /api/personal-employees` gives it. */
+export interface OwnEmployeeWire {
+  name: string
+  displayName: string
+  department: string
+  persona: string
+  engine: string
+  /** What its file names, null for none. Its chats load a Claude employee that names none with an alias, which is not this. */
+  model: string | null
+  /** The model its scheduler runs use, where a calendar names it as the scheduler's employee: null follows the default. */
+  runModel?: string | null
+  createdAt?: string
+  /** Its file is not what the person last saved there. */
+  changedOutside?: true
+  file?: { persona: string; engine: string; model: string | null }
+}
+
+/** What a new or changed own employee is made of. */
+export interface OwnEmployeeFields {
+  displayName?: string
+  persona?: string
+  engine?: string
+  model?: string
+}
+
+
+// ── Board members' own employees (spec 013, personal-department.md section 6; calls C95 to C97) ─────────────────
+
+/** One of a member's own employees, as `GET /api/member/chats` offers it to start a chat with. */
+export interface MemberEmployeeWire {
+  name: string
+  displayName: string
+  engine: string
+  model: string | null
+}
+
+/** Why a member may not make an employee now, as the gateway says it: the code names which, the words are for the screen. */
+export interface MemberMakeRefusalWire {
+  code: "employees_not_allowed" | "employees_off" | "operator_account_unset" | "employees_being_checked" | "employees_at_limit"
+  message: string
+}
+
+/** What a member may make an employee of: the engines their owners ticked, each with its ticked models. No prices, no accounts. */
+export interface MemberChoicesWire {
+  engines: Array<{ engine: string; models: string[] }>
+}
+
+/** What `GET /api/member/employee-allowance` says of the member's own use: theirs alone. A member never allowed has `allowed: false` and nothing else. */
+export type MemberAllowanceWire =
+  | { allowed: false }
+  | {
+      allowed: true
+      on: boolean
+      limitUsd: number
+      costUsd: number
+      /** The date (YYYY-MM-DD) the month's count starts again, in `timeZone`. */
+      startsAgain: string
+      since: string
+      timeZone: string
+      /** What stops their next turn for money, in the refusal's own words, or null. */
+      hold: { reason: string; message: string } | null
+    }
+
+/** A member's own employee as `GET /api/member/employees` gives it: with the persona, which is theirs alone. */
+export interface MemberOwnEmployeeWire {
+  name: string
+  displayName: string
+  persona: string
+  engine: string
+  model: string | null
+  createdAt?: string
+  /** Its file is not what they last saved there. */
+  changedOutside?: true
+  file?: { persona: string; engine: string; model: string | null }
+}
+
+/** One of theirs whose file can no longer be read (gone, broken or moved): only its id, which counts towards the most they may have, and Remove. */
+export interface MemberUnreadableEmployeeWire {
+  name: string
+  unreadable: true
+}
+
+/** Their employees, whether they may make one (and if not why), the most they may have, and what they may make one of. */
+export interface MemberEmployeesWire {
+  employees: Array<MemberOwnEmployeeWire | MemberUnreadableEmployeeWire>
+  mayMakeEmployees: boolean
+  makeRefusal?: MemberMakeRefusalWire
+  max: number
+  choices: MemberChoicesWire
+}
+
+/** All four make an employee; any of them changes one. */
+export interface MemberEmployeeFields {
+  displayName: string
+  persona: string
+  engine: string
+  model: string
+}
+
+/** Who ended a chat, and why: an owner or the member, and one of a short list. */
+export type MemberChatStopReason = "stopped" | "turned-off" | "disabled" | "removed" | "role-changed"
+export interface MemberChatStopWire {
+  by: "owner" | "you"
+  reason: MemberChatStopReason
+  at: string
+}
+
+/** A chat with one of the member's own employees, or the work such an employee does on a Todo. Of how it runs, nothing is said. */
+export interface MemberChatWire {
+  id: string
+  employee: string
+  employeeName: string
+  engine: string
+  model: string | null
+  createdAt: string
+  title: string | null
+  status: "idle" | "running" | "waiting" | "error" | "interrupted"
+  lastActivity: string
+  archived: boolean
+  stopped: MemberChatStopWire | null
+  /** It is closed for good: the hold on it failed, or its employee was removed. */
+  closed: boolean
+  /** Its employee was removed: the chat is kept and read, and takes no more words. */
+  employeeRemoved?: boolean
+  /** Its employee is still theirs but its file can no longer be read: the chat is kept and read, and takes no more words. */
+  employeeUnreadable?: boolean
+  error?: string
+  kind: "chat" | "todo-work"
+  /** The Todo the work is on; its title only where the member may read the Todo. */
+  todo?: { id: string; title: string | null }
+}
+
+export interface MemberChatListWire {
+  chats: MemberChatWire[]
+  hasMore: boolean
+  next: { before: string; beforeId: string } | null
+  employees: MemberEmployeeWire[]
+  /** What the gateway says of a member making an employee of their own: the button follows it and nothing else. */
+  mayMakeEmployees: boolean
+  /** Why not, when not: the same answer as `GET /api/member/employees`. */
+  makeRefusal?: MemberMakeRefusalWire
+}
+
+export interface MemberChatMessageWire {
+  id: string
+  role: "user" | "assistant" | "notification"
+  content: string
+  timestamp: number | string
+  queued?: true
+  /** An answer its turn did not finish: the employee was removed while it was being written. */
+  cutOff?: true
+}
+
+/**
+ * The words a running turn has written so far, when a read is made while it runs. `block` and `text` are the text block being written, whole,
+ * to be joined with `chat:delta` by `streamBlock` and `offset`; `before` is the turn's earlier text blocks, oldest first.
+ */
+export interface MemberChatLiveWire {
+  block: number
+  text: string
+  before?: string[]
+}
+
+export interface MemberChatOpenWire {
+  chat: MemberChatWire
+  messages: MemberChatMessageWire[]
+  hasOlder: boolean
+  liveStream?: MemberChatLiveWire
+}
+
+/** A refusal the gateway words for the member: the limit reached, their employees off, and the like. `code` says which. */
+export interface MemberChatRefusalWire {
+  error: string
+  code?: string
+}
+
+/** What an owner has allowed a member's employees (`GET /api/people/:id/employee-allowance`). */
+export interface EmployeeAllowanceWire {
+  limitUsd: number
+  engines: string[]
+  models: string[]
+  account: string | null
+  /** False once an owner has turned it off. */
+  on: boolean
+  allowedAt: string
+  turnedOffAt: string | null
+}
+
+export interface EmployeeAllowanceViewWire {
+  person: string
+  allowance: EmployeeAllowanceWire | null
+  month: {
+    /** What stops their next turn for money, if anything. */
+    hold: { reason: string; message: string } | null
+    since: string
+    startsAgain: string
+    timeZone: string
+    costUsd: number
+    runsCostUsd: number
+    chatsCostUsd: number
+    chats: number
+    runs: number
+    costUnknownTurns: number
+  }
+  choices: {
+    engines: string[]
+    /** Every model that may be ticked, Claude's first. */
+    models: string[]
+    /** The same by engine: Claude's from the gateway's price table, opencode's from opencode's own list of models. */
+    modelsByEngine: Record<string, string[]>
+    /** False when opencode's list of models could not be read, so none is offered. */
+    opencodeCatalogue: boolean
+    accounts: string[]
+  }
+}
+
+/** What an owner puts in the allowance: every field, the limit with no default. */
+export interface EmployeeAllowanceInput {
+  limitUsd: number
+  engines: string[]
+  models: string[]
+  account: string | null
+}
+
+/** What an owner sees of one of a member's employees: its name, engine and model, and its use. Never what is said. */
+export interface EmployeeUseWire {
+  name: string
+  displayName: string
+  engine: string | null
+  model: string | null
+  removed: boolean
+  chats: number
+  todoWork: number
+  lastUsed: string | null
+  running: boolean
+  costUsd: number
+  holdFailures: number
+}
+
+/** One chat, or one piece of Todo work, of a member's: when, whether it runs, what it cost, whether its hold failed and who stopped it. No title, no words, no Todo. */
+export interface EmployeeUseChatWire {
+  id: string
+  kind: "chat" | "todo-work"
+  employee: string
+  lastUsed: string
+  createdAt: string
+  running: boolean
+  archived: boolean
+  costUsd: number
+  hold: { failed: true; reason: string | null; at: string } | null
+  stopped: { by: "owner" | "member"; reason: MemberChatStopReason; at: string } | null
+}
+
+export interface EmployeeUseViewWire {
+  person: string
+  since: string
+  startsAgain: string
+  employees: EmployeeUseWire[]
+  chats: EmployeeUseChatWire[]
 }
 
 const enc = encodeURIComponent
@@ -232,6 +498,20 @@ export const accountsApi = {
     send<{ person?: PersonWire }>("POST", "/api/account/setup", input),
   changeOwnerPassword: (currentPassword: string, newPassword: string) =>
     send<void>("POST", "/api/account/password", { currentPassword, newPassword }),
+  // The person's own employees, on their personal board. The operator's surface: the gateway refuses it to anyone else.
+  listOwnEmployees: async () => (await send<{ employees: OwnEmployeeWire[] }>("GET", "/api/personal-employees")).employees,
+  makeOwnEmployee: (fields: Required<Pick<OwnEmployeeFields, "displayName" | "persona">> & OwnEmployeeFields) =>
+    send<OwnEmployeeWire>("POST", "/api/personal-employees", fields),
+  changeOwnEmployee: (name: string, fields: OwnEmployeeFields) => send<OwnEmployeeWire>("PATCH", `/api/personal-employees/${enc(name)}`, fields),
+  removeOwnEmployee: (name: string) => send<{ deleted: string }>("DELETE", `/api/personal-employees/${enc(name)}`),
+  // A member's allowance, and what an owner sees of the use of their employees. The operator's surface: the gateway refuses it to a member.
+  getEmployeeAllowance: (id: string) => send<EmployeeAllowanceViewWire>("GET", `/api/people/${enc(id)}/employee-allowance`),
+  putEmployeeAllowance: (id: string, input: EmployeeAllowanceInput) => send<EmployeeAllowanceViewWire>("PUT", `/api/people/${enc(id)}/employee-allowance`, input),
+  turnOffEmployees: (id: string) => send<EmployeeAllowanceViewWire>("DELETE", `/api/people/${enc(id)}/employee-allowance`),
+  getEmployeeUse: (id: string) => send<EmployeeUseViewWire>("GET", `/api/people/${enc(id)}/employee-chats`),
+  stopEmployeeChat: (id: string, chat: string) =>
+    send<{ status: "stopped" | "nothing-running"; id: string; wasStopped: boolean }>("POST", `/api/people/${enc(id)}/employee-chats/${enc(chat)}/stop`, {}),
+  stopAllEmployeeChats: (id: string) => send<{ status: "stopped"; stopped: number }>("POST", `/api/people/${enc(id)}/employee-chats/stop`, {}),
   getBoardRoster: (department: string) => send<BoardRosterWire>("GET", `/api/boards/${enc(department)}/members`),
   inviteToBoard: (department: string, email: string, role: BoardRole) =>
     send<InviteResultWire>("POST", `/api/boards/${enc(department)}/invites`, { email, role }),
@@ -265,6 +545,27 @@ export const accountsApi = {
     send<void>("PATCH", `/api/member/boards/${enc(department)}/members/${enc(userId)}`, { role }),
   memberRemoveBoardMember: (department: string, userId: string) =>
     send<void>("DELETE", `/api/member/boards/${enc(department)}/members/${enc(userId)}`),
+  // The member's own employees' chats (call C95). Everything a member's employee does is held to the gateway's own tools; these are the whole of what the screen asks.
+  listMemberChats: (params: { employee?: string; archived?: boolean; before?: { before: string; beforeId: string } } = {}) => {
+    const query = new URLSearchParams()
+    if (params.employee) query.set("employee", params.employee)
+    if (params.archived) query.set("archived", "1")
+    if (params.before) { query.set("before", params.before.before); query.set("beforeId", params.before.beforeId) }
+    const text = query.toString()
+    return send<MemberChatListWire>("GET", `/api/member/chats${text ? `?${text}` : ""}`)
+  },
+  openMemberChat: (id: string, before?: string) => send<MemberChatOpenWire>("GET", `/api/member/chats/${enc(id)}${before ? `?before=${enc(before)}` : ""}`),
+  startMemberChat: (employee: string, prompt: string) => send<{ chat: MemberChatWire }>("POST", "/api/member/chats", { employee, prompt }),
+  writeInMemberChat: (id: string, message: string) =>
+    send<{ status: "queued"; messageId: string; chat: MemberChatWire }>("POST", `/api/member/chats/${enc(id)}/message`, { message }),
+  stopMemberChat: (id: string) => send<{ status: "stopped"; wasRunning: boolean; cancelledMessages: number }>("POST", `/api/member/chats/${enc(id)}/stop`, {}),
+  archiveMemberChat: (id: string) => send<{ chat: MemberChatWire }>("POST", `/api/member/chats/${enc(id)}/archive`, {}),
+  getMemberAllowance: () => send<MemberAllowanceWire>("GET", "/api/member/employee-allowance"),
+  listMemberEmployees: () => send<MemberEmployeesWire>("GET", "/api/member/employees"),
+  makeMemberEmployee: (fields: MemberEmployeeFields) => send<MemberEmployeesWire & { employee: MemberOwnEmployeeWire }>("POST", "/api/member/employees", fields),
+  changeMemberEmployee: (name: string, fields: Partial<MemberEmployeeFields>) =>
+    send<{ employee: MemberOwnEmployeeWire }>("PATCH", `/api/member/employees/${enc(name)}`, fields),
+  removeMemberEmployee: (name: string) => send<{ deleted: string; todos: string[]; chatsKept: true }>("DELETE", `/api/member/employees/${enc(name)}`),
   getMemberBoardEmployees: (department: string) => employeesOf("GET", `/api/member/boards/${enc(department)}/employees`),
   memberAddBoardEmployee: (department: string, employee: string) => employeesOf("PUT", `/api/member/boards/${enc(department)}/employees/${enc(employee)}`),
   memberRemoveBoardEmployee: (department: string, employee: string) => employeesOf("DELETE", `/api/member/boards/${enc(department)}/employees/${enc(employee)}`),

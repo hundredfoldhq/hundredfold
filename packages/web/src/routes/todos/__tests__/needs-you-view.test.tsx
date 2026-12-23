@@ -17,6 +17,11 @@ import "@/test/preload-dialogs"
 vi.mock("@/routes/settings-provider", () => ({
   useSettings: () => ({ settings: { employeeOverrides: {} } }),
 }))
+vi.mock("@/routes/auth-provider", () => ({ useAuthOptional: () => ({ principal: null, authState: { accountsEnabled: true, hasAccounts: true } }) }))
+vi.mock("@/lib/accounts-api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/accounts-api")>()
+  return { ...actual, accountsApi: { ...actual.accountsApi, listPeople: async () => [{ id: "mia1", displayName: "Mia Member", initials: "MM", email: "m@example.test", instanceRole: "member", status: "active", boards: [] }] } }
+})
 
 const getWorkItem = vi.fn()
 const getWorkItemTree = vi.fn()
@@ -111,6 +116,19 @@ afterEach(() => {
 })
 
 describe("NeedsYouView", () => {
+  it("names a Todo's creator as the member's agent when it made it, in the gateway's words, and as the member when the member did", async () => {
+    renderView([
+      item("wi_private_pat", "in_review", { title: "Made by Pat", source: "connector", sourceRef: null, createdBy: "user:mia1", createdByLabel: "Pat (for Mia Member, a board member)" }),
+      item("wi_private_mia", "in_review", { title: "Made by Mia", source: "connector", sourceRef: null, createdBy: "user:mia1" }),
+    ])
+    const pat = screen.getByText("Made by Pat").closest('[data-testid="needs-item"]') as HTMLElement
+    const mia = screen.getByText("Made by Mia").closest('[data-testid="needs-item"]') as HTMLElement
+    expect(pat.textContent).toContain("Pat (for Mia Member, a board member)")
+    expect(pat.querySelector('[data-testid="human-avatar"], [data-testid="human-avatar-pending"]')).toBeNull()
+    await waitFor(() => expect(mia.textContent).toContain("Mia Member"))
+    expect(mia.textContent).not.toContain("Pat")
+  })
+
   it("shows the All quiet. zero state when nothing needs the caller (states mock §6)", () => {
     renderView([])
     expect(screen.getByTestId("needs-you-empty")).toBeTruthy()

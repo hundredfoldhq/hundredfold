@@ -85,7 +85,7 @@ describe("a Dispatcher the gateway started on a private Todo", () => {
     await expectOneTodo(await start(todos.own), todos);
   });
 
-  it("cannot hand it to an employee who is not on the board", async () => {
+  it("cannot hand it to an agent who is not on the board", async () => {
     const todos = family();
     const dispatcher = (await call("POST", `/api/work-items/${todos.own}/dispatch`, {})).body.sessionId as string;
     const reply = await call("POST", "/api/delegations", { workItemId: todos.own, employee: "route-worker", task: "do it" }, as(dispatcher));
@@ -93,7 +93,7 @@ describe("a Dispatcher the gateway started on a private Todo", () => {
     expect(registry.listSessionsByWorkItem(todos.own).map((s) => s.employee)).toEqual(["todo-dispatcher"]);
   });
 
-  it("hands it to an employee on the board", async () => {
+  it("hands it to an agent on the board", async () => {
     grantEmployee(db, "household", "insider");
     const { own } = family();
     const dispatcher = (await call("POST", `/api/work-items/${own}/dispatch`, {})).body.sessionId as string;
@@ -118,7 +118,6 @@ describe("a Dispatcher the gateway started on a private Todo", () => {
     const spawned = registry.createSession({ engine: "codex", source: "web", sourceRef: "web:spawned", employee: "route-worker", parentSessionId: dispatcher } as never).id;
     for (const [url, body] of [
       [`/api/work-items/${own}/status`, { status: "executing" }],
-      [`/api/work-items/${own}/capture-landing`, {}],
       [`/api/work-items/${own}/sessions/${spawned}/reattach`, {}],
     ] as const) {
       expect([url, await status(spawned, url, "POST", body)]).toEqual([url, 404]);

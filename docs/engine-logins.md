@@ -2,7 +2,7 @@
 
 Every engine that signs in has a login that can end: a refresh token that expires, a key that is revoked, a
 profile that was never signed in. The gateway tracks each one, tells the operator before or when it stops
-working, and shows them all on the **Limits** page under **Logins**.
+working, and shows them all on the **Engines** page under **Logins**.
 
 It reads status the way the engines keep it: files and the credential table, over SSH for remote hosts. It
 never runs a model turn to find out, and it never refreshes a token (a second refresher racing the engine's own
@@ -11,23 +11,23 @@ sent in an alert.
 
 ## Which engines are listed
 
-The Limits page (usage cards and Logins) and the alerts cover an engine only when both hold:
+The Engines page (usage cards and Logins) and the alerts cover an engine only when both hold:
 
-- **It is installed**, on the gateway or on a remote host employees run on. A block under `engines` in
+- **It is installed**, on the gateway or on a remote host agents run on. A block under `engines` in
   `config.yaml` is not enough.
-- **It is in use or signed in.** In use means the default engine, an employee's engine or a fallback chain names it;
+- **It is in use or signed in.** In use means the default engine, an agent's engine or a fallback chain names it;
   such an engine is listed whatever its login says, so a missing, expired or refused one still shows. An installed
   engine nothing uses is listed only once something shows a sign-in: a stored Claude, Codex or opencode
   credential, a declared opencode account whose key is set, `XAI_API_KEY` (Grok) or `META_API_KEY` (Muse Code), a
   quota reading (opencode's metered estimate apart), or a refused request. The other engines' stored logins are not read, so signing in to one that nothing uses does not list it.
 
 An engine nobody uses still needs its block under `engines` to be listed, as before. Installing or signing in
-needs no config change. A host that does not answer keeps the engines employees run there, and what it last
+needs no config change. A host that does not answer keeps the engines agents run there, and what it last
 reported, installed and signed in; that memory is lost when the gateway restarts. An engine with no remote support
 never counts as on a remote host through a fallback chain.
 
 The engine pickers offer what the gateway has installed. Fallback-chain rows also offer what a remote host has (or
-may have, until it has been read), except in the chain of an employee who runs on the gateway. **Settings >
+may have, until it has been read), except in the chain of an agent who runs on the gateway. **Settings >
 Engines** still lists every engine, marked "Not installed", so one can be set up. `?engine=` and
 `hundredfold limits` show engines whatever their state.
 
@@ -35,7 +35,7 @@ Engines** still lists every engine, marked "Not installed", so one can be set up
 
 | Engine | Where the login lives | What the gateway can say |
 |---|---|---|
-| Claude Code | `$CLAUDE_CONFIG_DIR/.credentials.json` (default `~/.claude`), or the macOS Keychain item for the profile (a remote host's file or Keychain, over SSH) | Signed in or not, and **when the refresh token expires** (weeks out): the one expiry that is stated and fatal. The access token's hours-long expiry is routine and not shown as a date. One login per profile, declared account and remote account. The default login on a gateway where no employee runs on it is listed as unknown when it is not signed in, not as a fault. A remote host with no credentials file reads unknown too: it may authenticate by an environment token, which cannot be read from there. |
+| Claude Code | `$CLAUDE_CONFIG_DIR/.credentials.json` (default `~/.claude`), or the macOS Keychain item for the profile (a remote host's file or Keychain, over SSH) | Signed in or not, and **when the refresh token expires** (weeks out): the one expiry that is stated and fatal. The access token's hours-long expiry is routine and not shown as a date. One login per profile, declared account and remote account. The default login on a gateway where no agent runs on it is listed as unknown when it is not signed in, not as a fault. A remote host with no credentials file reads unknown too: it may authenticate by an environment token, which cannot be read from there. |
 | Codex | `$CODEX_HOME/auth.json` (default `~/.codex`) | ChatGPT sign-in or API key, signed in or out. No login expiry is stated, so none is shown. With Codex's keyring storage there is no file: the login reads unknown. |
 | opencode | the `credential` table of `opencode.db` (2.x) or `auth.json` (1.x), beside it | One login per stored provider: OAuth or API key. opencode renews OAuth access tokens itself and states no login expiry; an API key has none. A key the provider refused (a 401, recorded by the health store) shows as refused. |
 | Pi, Grok, Hermes, Muse Code, Antigravity | not read | Unknown, with the reason. They are flagged only if a turn on them is refused as unauthenticated. |
@@ -54,7 +54,7 @@ An **expiry date appears only when the engine states one.** Where there is none,
 
 ## Remote hosts
 
-A remote employee signs its engines in on its own host. For each host an employee runs on (and each remote
+A remote agent signs its engines in on its own host. For each host an agent runs on (and each remote
 account under `engines.claude.accounts`), the gateway runs one small script over SSH under the host's own Node.
 It prints which engine CLIs are installed there and, per login, whether a token is present and the expiry dates
 the credentials state, and nothing else: no token crosses the network. A host that does not answer a probe is not woken; it reads
@@ -152,7 +152,7 @@ whatever its engine. Sessions the reader may not open are left out of both, and 
 retry says so.
 
 `POST /api/engine-limits/logins/retry` with `{ "key": "<login key>" }` is the button. It answers at once (202) with the run,
-and the GET above carries its progress. Only the operator may call it: a session, a department-scoped employee and a board
+and the GET above carries its progress. Only the operator may call it: a session, a department-scoped agent and a board
 member are refused.
 
 ## Renewing

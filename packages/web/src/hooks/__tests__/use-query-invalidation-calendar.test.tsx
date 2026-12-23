@@ -19,12 +19,16 @@ vi.mock('@/hooks/use-gateway', () => ({
 
 const KEYS = [['@operator'], ['user:ada'], [null]].map(([owner]) => ['work-items', 'calendar', owner, 'from', 'to'])
 
+const TODO_KEYS = [['work-item', 'TSK-1', 'schedule', 3], ['work-item', 'TSK-1'], ['work-item', 'TSK-2', 'comments']]
+
 function setup() {
   const client = new QueryClient()
-  for (const key of KEYS) client.setQueryData(key, {})
+  for (const key of [...KEYS, ...TODO_KEYS]) client.setQueryData(key, {})
   const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>
   renderHook(() => useQueryInvalidation(), { wrapper })
-  return () => KEYS.map((key) => client.getQueryState(key)?.isInvalidated)
+  const invalidated = () => KEYS.map((key) => client.getQueryState(key)?.isInvalidated)
+  invalidated.todos = () => TODO_KEYS.map((key) => client.getQueryState(key)?.isInvalidated)
+  return invalidated
 }
 
 describe('a calendar frame', () => {
@@ -36,5 +40,12 @@ describe('a calendar frame', () => {
     act(() => listener?.('company:changed', { entity: 'calendar', owner: '@operator', kind: 'block' }))
     await act(async () => vi.advanceTimersByTimeAsync(1_000))
     expect(invalidated()).toEqual([true, false, true])
+  })
+
+  it('reads again what an open Todo says of when it is planned, whoever\'s calendar it was, and no other read of the Todo', async () => {
+    const invalidated = setup()
+    act(() => listener?.('company:changed', { entity: 'calendar', owner: 'user:ada', kind: 'block' }))
+    await act(async () => vi.advanceTimersByTimeAsync(1_000))
+    expect(invalidated.todos()).toEqual([true, false, false])
   })
 })

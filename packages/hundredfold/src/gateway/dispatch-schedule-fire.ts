@@ -1,7 +1,9 @@
+import { behindRequest, behindSession } from "../calendar/privacy/session-people.js";
 import { MarkedSession } from "../calendar/privacy/mark-readers.js";
-import { boardsOfSession } from "../calendar/privacy/marks.js";
-import { getUserById } from "../accounts/users.js";
-import { personSlots, Visibility } from "../calendar/privacy/readable.js";
+import { boardsHeldBack } from "../calendar/privacy/marks.js";
+import { isHeldSession } from "../sessions/held/held-sessions.js";
+import { Visibility } from "../calendar/privacy/readable.js";
+import { NO_ACCOUNT_MARK, personRecorded, slotsOfPerson } from "../calendar/privacy/request-person.js";
 import { initDb } from "../shared/db.js";
 import type { Session } from "../shared/types.js";
 import { boardOfTodo } from "../work-items/board-of.js";
@@ -14,7 +16,11 @@ import {
   listDueDispatchSchedules,
   type DueDispatchSchedule,
 } from "../work-items/dispatch-schedule.js";
+import { seriesOfArm } from "../calendar/series-start.js";
 import { orgRegistry } from "./org-registry.js";
+import { readSeries } from "../calendar/series.js";
+import { seriesStartOptions, seriesStartRefusal } from "./series-start.js";
+import { starterOfSession } from "./starter.js";
 import { openTodoDetachmentByAncestor } from "../work-items/todo-detachments.js";
 import type { WorkItemEventKind } from "../work-items/event-log.js";
 import { appendWorkItemEvent, getWorkItem, type WorkItem } from "../work-items/store.js";
@@ -73,9 +79,9 @@ type ArmingCaller = { ok: true; caller: WorkItemCaller } | { ok: false; reason: 
 /** The operator, while they may still read the Todo: it may have moved to a private board they are not on (FR-073). */
 function armingOperator(row: DueDispatchSchedule, item: WorkItem): ArmingCaller {
   const db = initDb();
-  // An identity with no account here is the operator's own, as it is when they press Dispatch.
-  const account = row.userId && getUserById(db, row.userId) ? row.userId : undefined;
-  const seen = new Visibility(db, { kind: "person", slots: personSlots(db, account) });
+  // No record is the gateway's own token, which stands for the operator as it does when they press Dispatch. One set from a
+  // browser with no account, or by an account since deleted, stands for the operator only until theirs is confirmed.
+  const seen = new Visibility(db, { kind: "person", slots: slotsOfPerson(db, personRecorded(db, row.userId)), owner: true });
   return seen.canReadTodo(item.id) ? { ok: true, caller: { kind: "operator" } } : { ok: false, reason: OFF_BOARD };
 }
 
@@ -86,7 +92,9 @@ function privacyRefusal(session: Session, item: WorkItem, employees: () => Itera
   const db = initDb();
   const reader = { kind: "session" as const, sessionId: session.id, employee: session.employee ?? null };
   if (!new Visibility(db, reader).canReadTodo(item.id)) return OFF_BOARD;
-  const marks = boardsOfSession(db, session.id);
+  // Only a held session (a scheduler run, a member's chat) is held to what it carries; an ordinary session that has read something
+  // private writes as it could before, so its press is judged by who it is and what it may read, not by what it has read.
+  const marks = isHeldSession(session.id) ? boardsHeldBack(db, session.id) : [];
   if (marks.length === 0 || new MarkedSession(db, session.id, marks, employees).mayWrite(boardOfTodo(item))) return undefined;
   return `the session that armed it (${session.id}) may no longer write to this Todo's board`;
 }
@@ -110,8 +118,12 @@ function armingCaller(row: DueDispatchSchedule, item: WorkItem, employees: () =>
 function startOptions(row: DueDispatchSchedule, caller: WorkItemCaller, emitProjectionEvent: FireOptions["emitProjectionEvent"]): Parameters<typeof startTodoDispatcher>[2] {
   return {
     actor: row.armedBy,
+    // Who armed it: a personal employee is started only for that person or their other employees, judged now (call C83).
+    // Whoever armed it is behind the Dispatcher it starts: the session's own people, or the person the operator armed it as.
+    behind: caller.kind === "session" ? behindSession(initDb(), caller.session.id) : behindRequest(personRecorded(initDb(), row.userId)),
+    by: caller.kind === "session" ? starterOfSession(initDb(), caller.session) : { kind: "person", slots: slotsOfPerson(initDb(), personRecorded(initDb(), row.userId)) },
     // The Dispatcher is a root: it carries the arming session's own account, or the one the operator armed it under.
-    userId: (caller.kind === "session" ? getSession(caller.callerId)?.userId : undefined) ?? row.userId ?? undefined,
+    userId: (caller.kind === "session" ? getSession(caller.callerId)?.userId : undefined) ?? (row.userId === NO_ACCOUNT_MARK ? undefined : row.userId) ?? undefined,
     // The Dispatcher hands the Todo on with the presser's standing.
     ...(caller.kind === "session" ? { transportMeta: { [DISPATCH_PRESSED_BY_META_KEY]: caller.callerId } } : {}),
     promptSuffix: `This start was scheduled for ${row.named}.`,
@@ -128,6 +140,8 @@ function fireClaimed(row: DueDispatchSchedule, context: ApiContext, opts: Requir
     record(item, "dispatch_schedule_skipped", row, { status: item.status, reason: `the Todo is ${item.status}, not backlog, so nothing was started` }, now);
     return "skipped";
   }
+  const seriesId = seriesOfArm(row.armedBy);
+  if (seriesId !== undefined) return fireSeriesStart(row, item, seriesId, context, opts);
   const arming = armingCaller(row, item, () => orgRegistry(context.getConfig()).keys());
   if (!arming.ok) {
     record(item, "dispatch_schedule_skipped", row, { reason: arming.reason }, now);
@@ -139,6 +153,25 @@ function fireClaimed(row: DueDispatchSchedule, context: ApiContext, opts: Requir
     return "failed";
   }
   record(item, "dispatch_schedule_fired", row, { sessionId: started.body.sessionId }, now);
+  return "fired";
+}
+
+/**
+ * A dispatch a repeating Todo armed (call C89): judged as it is now (`gateway/series-start.ts`), and started for nobody. When
+ * something no longer holds the Todo is left as it was made, with the reason on it.
+ */
+function fireSeriesStart(row: DueDispatchSchedule, item: WorkItem, seriesId: string, context: ApiContext, opts: Required<Pick<FireOptions, "now" | "start">> & FireOptions): DispatchScheduleOutcome {
+  const refused = seriesStartRefusal(initDb(), context.getConfig(), item, seriesId);
+  if (refused) {
+    record(item, "dispatch_schedule_skipped", row, { reason: refused }, opts.now);
+    return "skipped";
+  }
+  const started = opts.start(item, context, seriesStartOptions(row.armedBy, row.named, readSeries(initDb(), seriesId)!.owner, opts.emitProjectionEvent));
+  if (!started.ok) {
+    record(item, "dispatch_schedule_failed", row, { error: started.body.error, httpStatus: started.status, ...(started.body.code ? { code: started.body.code } : {}) }, opts.now);
+    return "failed";
+  }
+  record(item, "dispatch_schedule_fired", row, { sessionId: started.body.sessionId }, opts.now);
   return "fired";
 }
 

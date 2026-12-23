@@ -5,7 +5,11 @@ import {
   TOOL_CALL_HEADER_VALUE,
   ensureSessionCapability,
 } from "../mcp/identity.js";
+import { personRecorded } from "../calendar/privacy/request-person.js";
+import { ACT_AS_HEADER } from "../gateway/auth.js";
+import { initDb } from "../shared/db.js";
 import { internalGatewayConnection, internalGatewayHeaders } from "./callback-connection.js";
+import { SCHEDULED_REPLAY_HEADER } from "./message-events-schema.js";
 import { getSession, unarchiveSession } from "./registry.js";
 import { deletePendingArchive } from "./todo-archive-pending.js";
 import { isStoppedByUser } from "./stopped-marker.js";
@@ -59,8 +63,9 @@ export interface ScheduledMessageFireResult {
 }
 
 function replayHeaders(message: ScheduledMessage, gateway: { token?: string }, deps: ScheduledMessageFireDeps): Record<string, string> {
-  const headers = internalGatewayHeaders(gateway);
-  if (message.sender.kind !== "session") return headers;
+  const headers = { ...internalGatewayHeaders(gateway), [SCHEDULED_REPLAY_HEADER]: "1" };
+  // A message set from the app goes as whoever set it: the gateway's own bearer, naming that account or none.
+  if (message.sender.kind !== "session") return { ...headers, ...actingAsHeader(message) };
   const sessionId = message.sender.sessionId;
   return {
     ...headers,
@@ -68,6 +73,12 @@ function replayHeaders(message: ScheduledMessage, gateway: { token?: string }, d
     [CALLER_SESSION_HEADER]: sessionId,
     [CALLER_SESSION_CAPABILITY_HEADER]: (deps.capability ?? ensureSessionCapability)(sessionId),
   };
+}
+
+function actingAsHeader(message: ScheduledMessage): Record<string, string> {
+  const person = personRecorded(initDb(), message.userId);
+  if (person.kind === "gateway") return {};
+  return { [ACT_AS_HEADER]: person.kind === "account" ? `user:${person.userId}` : "none" };
 }
 
 function replayBody(message: ScheduledMessage): Record<string, unknown> {

@@ -6,7 +6,9 @@ import {
   type PlatformContextSnapshot,
 } from "../sessions/context.js";
 
-export const PLATFORM_CONTEXT_REFRESH_HEADING = "## Hundredfold platform context refresh";
+import { PLATFORM_CONTEXT_REFRESH_HEADING } from "../shared/platform-context-refresh.js";
+
+export { PLATFORM_CONTEXT_REFRESH_HEADING };
 
 export function buildPromptWithPlatformContext(
   opts: Pick<EngineRunOpts, "prompt" | "systemPrompt" | "resumeSessionId" | "platformContextRefresh">,

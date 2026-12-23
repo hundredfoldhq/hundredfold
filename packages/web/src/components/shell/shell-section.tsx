@@ -41,6 +41,23 @@ export function useShellSection(): ShellSection | null {
   return useContext(ShellSectionContext)
 }
 
+/** Whether `section`'s own sidebar is showing right now: the rail is on that section and the sidebar is not folded.
+ *  `chatsOpen` is the chat list's fold, which the workspace keeps. */
+export function sectionSidebarShowing(shell: ShellSection, section: string, chatsOpen: boolean): boolean {
+  if (shell.section !== section) return false
+  if (section === CONSOLES_SECTION) return shell.consolesOpen !== false
+  if (section === CALENDAR_SECTION) return shell.calendarOpen !== false
+  return chatsOpen
+}
+
+/** A press on a rail item that owns a sidebar (Chats, Consoles, Calendar). It folds the sidebar when that item's is
+ *  already showing, through `toggleSidebar` (the workspace's one toggle, the shortcut's too); otherwise it picks the
+ *  section, which opens its sidebar, so a folded one unfolds and another item's is switched to and kept open. */
+export function activateRailSection(shell: ShellSection, section: string, chatsOpen: boolean, toggleSidebar: (() => void) | undefined): void {
+  if (toggleSidebar && sectionSidebarShowing(shell, section, chatsOpen)) toggleSidebar()
+  else shell.pick(section)
+}
+
 /** The section a link's history state asks the workspace to open on: the rail's Consoles or Calendar item, pressed on
  *  a page outside the workspace (or More's Consoles row). */
 export function sectionAsked(state: unknown): string | null {
@@ -68,3 +85,6 @@ export function rememberSidebarSection(section: string): void {
 export function sectionForPath(pathname: string): string {
   return pathname.replace(/^\/+/, '').split('/')[0] ? lastSidebarSection() : CHATS_SECTION
 }
+
+/** Whether the page at `pathname` draws the calendar as it opens: its tab, or its sidebar beside another page. */
+export const opensOnCalendar = (pathname: string): boolean => pathname === '/calendar' || sectionForPath(pathname) === CALENDAR_SECTION

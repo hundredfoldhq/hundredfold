@@ -14,7 +14,7 @@ import {
   switchProfileBoundStorage,
 } from "../native-gateway-layout"
 import { noteDraftKey } from "@/routes/notes/note-content"
-import { BOARD_FILTERS_STORAGE_KEY } from "../todos"
+import { BOARD_FILTERS_STORAGE_KEY } from "../todo-filters"
 import { TAB_UNREAD_STORAGE_KEY } from "@/routes/chat/layout/tab-unread"
 import { INSPECTOR_STORAGE_KEY } from "@/components/chat/inspector/inspector-store"
 import { TODOS_TAB_LOCATION_KEY } from "@/routes/todos/board/todos-tab-location"
@@ -215,6 +215,8 @@ describe("what the app really writes", () => {
       "hundredfold-board-show-sub-todos", "hundredfold.chatSendDelivery", "hundredfold:voice-debug",
       // Whether the chat inspector's session tree shows the whole tree or the chat's children: a view choice that names no session.
       "hundredfold-inspector-sessions-scope",
+      // Day, Agenda or Month in the calendar's sidebar: how the person likes to look at any calendar.
+      "hundredfold-calendar-sidebar-view",
       // Which commands the person ran last: command ids name no gateway.
       "hundredfold-command-mru",
       // Drafts are kept under the origin of the gateway they were written for.
@@ -224,6 +226,8 @@ describe("what the app really writes", () => {
       "hundredfold.native.gateway-profiles.v1",
       "hundredfold.native.gateway-notice",
       "hundredfold.native.gateway-layout",
+      // The numbers of the notifications this phone holds: the phone's, whichever gateway is open, so a switch must not hide them from the next sync that takes them back.
+      "hundredfold.phone-notice-ids",
     ]
     const sessionBound: readonly string[] = SESSION_BOUND_KEYS
     const accounted = (literal: string) =>

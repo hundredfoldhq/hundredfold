@@ -140,13 +140,12 @@ describe("a decision on a private board's Todo", () => {
 });
 
 describe("a session with a private board's content", () => {
-  it("asks on that board's Todo, and not on an open board's", async () => {
+  it("asks on that board's Todo, and on an open board's as well", async () => {
     const [priv, open] = [executing("home"), executing("platform")];
     for (const { session } of [priv, open]) markSession(db, session, "home");
-    const refused = await ask(open.session, { workItemId: open.todo });
-    expect(refused.status).toBe(403);
-    expect(refused.body.code).toBe("private_mark");
-    expect(workItems.getWorkItem(open.todo)!.status).toBe("executing");
+    const asked = await ask(open.session, { workItemId: open.todo });
+    expect(asked.status, JSON.stringify(asked.body)).toBe(201);
+    expect(asked.body.code).not.toBe("private_mark");
     expect((await ask(priv.session, { workItemId: priv.todo })).status).toBe(201);
   });
 
@@ -241,7 +240,7 @@ describe("an answer that reaches nobody at once", () => {
     const second = newSession("insider");
     workItems.linkSession(todo, second, null);
     db.prepare("INSERT INTO work_item_session_detachments (id, work_item_id, session_id, role, created_at, created_by) VALUES (?, ?, ?, 'execute', '', 'operator')").run(`cut-${second}`, todo, second);
-    expect(service.deliverAnswerToOwner(context as never, row)).toBeUndefined();
+    expect(service.deliverAnswerToOwner(context as never, row, { kind: "nobody" })).toBeUndefined();
     expect(transcript(second)).not.toContain("Ask for more");
     expect(db.prepare("SELECT delivered_to FROM decisions WHERE id = ?").pluck().get(id)).toBeNull();
   });

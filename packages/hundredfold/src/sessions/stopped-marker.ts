@@ -15,8 +15,14 @@ export function stoppedMarkerKey(sessionId: string): string {
   return `${KEY_PREFIX}${sessionId}`;
 }
 
+/** How many times each session was stopped since the gateway started. A later send clears the mark, never this, so a turn that
+ *  was waiting when the stop came can tell it was stopped even after the person has sent something else. */
+const stops = new Map<string, number>();
+export const stopCountOf = (sessionId: string): number => stops.get(sessionId) ?? 0;
+
 /** Record that `sessionId` was stopped on purpose. A stop also ends any pause the gateway stamped on it. */
 export function markSessionStopped(sessionId: string): void {
+  stops.set(sessionId, stopCountOf(sessionId) + 1);
   initDb().prepare("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)").run(stoppedMarkerKey(sessionId), new Date().toISOString());
   clearSessionPause(sessionId);
 }

@@ -2,6 +2,7 @@
  *  untrusted frame's payload against the shape ./index.js declares for it. Kept
  *  beside the map rather than in it so the protocol reads as a list of events. */
 import type { GatewayEventMap, GatewayEventName } from "./index.js"
+import { CHAT_CHANGE_ACTIONS, CHAT_DELTA_TYPES, CHAT_STATUSES, CHAT_STOP_REASONS } from "./chat-frames.js"
 import type { CompanyChangedEvent, JsonValue, MessageMediaWire } from "./payloads.js"
 
 type WireRecord = Record<string, unknown>
@@ -166,6 +167,47 @@ function isBackgroundActivity(value: unknown): boolean {
     && isString(value.lastActivityAt)
 }
 
+/** A record with these keys and no others: a frame that carries anything more is not one the gateway built. */
+function hasOnly(value: WireRecord, keys: readonly string[]): boolean {
+  return Object.keys(value).every((key) => keys.includes(key))
+}
+
+const isMember = <T extends string>(list: readonly T[], value: unknown): value is T => isString(value) && (list as readonly string[]).includes(value)
+
+const CHAT_STATE_KEYS = ["id", "action", "title", "status", "lastActivity", "archived", "stopped", "closed", "error"]
+
+function isChatStop(value: unknown): boolean {
+  return value === null
+    || (isRecord(value) && hasOnly(value, ["by", "reason", "at"]) && (value.by === "you" || value.by === "owner")
+      && isMember(CHAT_STOP_REASONS, value.reason) && isString(value.at))
+}
+
+function isChatState(value: WireRecord): boolean {
+  return hasOnly(value, CHAT_STATE_KEYS)
+    && isNullableString(value.title)
+    && isMember(CHAT_STATUSES, value.status)
+    && isString(value.lastActivity)
+    && typeof value.archived === "boolean"
+    && isChatStop(value.stopped)
+    && typeof value.closed === "boolean"
+    && isOptionalString(value.error)
+}
+
+function isChatChanged(value: unknown): boolean {
+  if (!isRecord(value) || !isString(value.id) || !isMember(CHAT_CHANGE_ACTIONS, value.action)) return false
+  return value.action === "deleted" ? hasOnly(value, ["id", "action"]) : isChatState(value)
+}
+
+function isChatDelta(value: unknown): boolean {
+  return isRecord(value)
+    && hasOnly(value, ["id", "type", "content", "streamBlock", "offset"])
+    && isString(value.id)
+    && isMember(CHAT_DELTA_TYPES, value.type)
+    && isString(value.content)
+    && isOptionalNumber(value.streamBlock)
+    && isOptionalNumber(value.offset)
+}
+
 type PayloadGuard = (value: unknown) => boolean
 
 /**
@@ -202,6 +244,8 @@ export const payloadGuards: Record<GatewayEventName, PayloadGuard> = {
       && isOptionalStringArray(value.withdrawnMessageIds),
   "scheduled-messages:updated": isSessionIdPayload,
   "hooks:run": (value) => isRecord(value) && isString(value.id) && isString(value.hook) && isString(value.status),
+  "chat:changed": isChatChanged,
+  "chat:delta": isChatDelta,
   "company:changed": isCompanyChangedEvent,
   "pins:changed": isEmptyPayload,
   "notes:changed": (value) =>
@@ -209,11 +253,6 @@ export const payloadGuards: Record<GatewayEventName, PayloadGuard> = {
       && isString(value.path)
       && isString(value.revision)
       && (value.action === "created" || value.action === "updated"),
-  "todo-capture:stage": (value) =>
-    isRecord(value)
-      && isString(value.captureId)
-      && isString(value.stage)
-      && (value.workItemId === null || isString(value.workItemId)),
   "org:changed": isEmptyPayload,
   "config:reloaded": isEmptyPayload,
   "skills:changed": isEmptyPayload,

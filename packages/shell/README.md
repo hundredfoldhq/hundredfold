@@ -36,10 +36,12 @@ so any remote document fails closed; the desktop-only `report` command confines
 itself to the probe window the same way. Tauri capabilities contain no `remote`
 grants.
 
-The strict CSP permits no remote origin: script and connect sources are the
-bundled assets and Tauri IPC, alongside `data:`/`blob:` media and inline styles.
-Gateway REST and WebSocket traffic runs in Rust, so gateway origins do not appear
-in `connect-src`. External HTTP(S) links open in the system browser.
+The strict CSP permits no remote origin: script sources are the bundled assets, and
+connect sources are the shell's own app origin (`'self'`, so the page can read its
+bundled data files, such as the PDF viewer's CMaps and fonts, with `fetch()`) and
+Tauri IPC, alongside `data:`/`blob:` media and inline styles. Gateway REST and
+WebSocket traffic runs in Rust, so gateway origins do not appear in `connect-src`.
+External HTTP(S) links open in the system browser.
 
 ## Build
 
@@ -125,6 +127,49 @@ Initialization does not prove device execution: Apple device builds still need
 a development team, while Android requires a supported JDK/SDK/NDK toolchain
 and a real credential-store backend before release.
 
+## Starting the gateway on this computer
+
+When the desktop app opens and its saved gateway does not answer, it starts that gateway if it is on this
+computer (`src-tauri/src/local_gateway`), by running `hundredfold start --daemon --if-stopped`, and connects once it is up.
+The gateway keeps running after the app is closed. The screen says it is starting; when it cannot, it says why
+and offers **Try again**. There is one attempt per launch or press.
+
+It starts nothing unless all of these hold:
+
+- the saved origin is plain HTTP on loopback;
+- nothing is listening on that port;
+- an install on this computer holds **this app's paired device** (`auth-devices.json`) and is configured for
+  that port. A loopback address can be a tunnel to another machine, and an install that is not the paired one
+  is left alone. It cannot tell a copy apart: if the paired gateway's home was copied from this computer to
+  another and is now reached through a tunnel on the same port, a dropped tunnel starts the old copy here;
+- the last launch of that home was on this computer (see below);
+- no gateway process for that home is alive. One that is running or still starting is waited for and, if it
+  does not answer, reported; it is never restarted. A gateway names its process in its home as it begins to start,
+  and `--if-stopped` looks again just before the new one boots.
+
+An app opened from the OS launcher has no shell `PATH`. Each gateway therefore records, on every start, the Node
+and CLI entry point that launched it, with its `PATH`, in `launches/` beside the instances registry
+(`~/.config/hundredfold` on Linux, `~/Library/Application Support/Hundredfold` on macOS,
+`%APPDATA%\Hundredfold` on Windows). The app runs exactly that, with the recorded `PATH`, so engine CLIs are
+found as before. Other variables exported in a shell profile are not carried over. When the recorded Node or entry
+point is gone (an upgraded version manager), the usual nvm, nvm-windows, fnm, volta, asdf, mise, nodenv, Homebrew,
+system, npm and pnpm locations are searched. The start command's output is kept in the home's `logs/app-start.log`.
+
+The home itself never says what to run. It can be shared with a container, and a home whose files an agent in a
+container wrote (its `config.yaml` names engine programs) must not reach this computer because the app opened.
+So each start also leaves a random mark in the home, `launch.json`, and keeps a copy in the record. The app starts
+a home only while the two match, that is, while its last launch was the recorded one. A launch in a container
+replaces the mark and cannot write the record, and deleting, editing or linking the file does not make them match.
+Of a home that does not match, only the mark and the paired devices are read. Such a home, one restored from a
+backup, or one whose gateway is older than these records has to be started once from a terminal, which is the
+person's own decision to run it here; the app shows the command for that home.
+
+This rests on the mark being replaced and not being known. It does not protect a home that a container shares when:
+
+- the container runs a version older than the marks, which does not replace them;
+- something in the container is still running while this computer runs the same home, and reads the mark then;
+- a copy of the home, with the mark of its latest launch here, is kept where the container can read it.
+
 ## Desktop app
 
 The desktop shell is the same bundled dashboard in one native window, and it drives its
@@ -134,7 +179,7 @@ Linux**; the shell tells the page which OS it is (`window.__HUNDREDFOLD_NATIVE__
 
 | Keys | Does |
 |---|---|
-| Mod+T | a new chat in a new tab (an empty new-chat tab already open is shown instead) |
+| Mod+N | a new chat in a new tab (an empty new-chat tab already open is shown instead) |
 | Mod+W | closes the current tab; it never closes the window |
 | Mod+Shift+T | reopens the last closed tab (newest first, kept for the page's life) |
 | Ctrl+Tab, Ctrl+Shift+Tab | next, previous tab (Ctrl on macOS too) |
@@ -154,8 +199,21 @@ it to the web view, so `src/linux_keys.rs` takes that one chord on the window.
 
 The terminal tab keeps its own Ctrl keys for every shortcut a browser could already reach
 (Ctrl+\ is SIGQUIT there), and the desktop's tab keys win in it, as in a browser's tab strip:
-on Windows and Linux the menu takes Ctrl+W, Ctrl+T, Ctrl+1-9 before the terminal sees them, so a
+on Windows and Linux the menu takes Ctrl+W, Ctrl+N, Ctrl+1-9 before the terminal sees them, so a
 shell's delete-word is Alt+Backspace or Ctrl+Backspace there.
+
+The window has no OS frame on Windows and Linux, so what a frame would do is split between the OS, the shell and the page:
+
+- **Resizing.** On Linux the outer 6px of the window resize it, 18px along each edge from a corner for the corner's own
+  two-way resize (`src/linux_resize.rs`). The shell reads the press before the web view does, shows the edge's cursor and
+  keeps the press from the page, whose top row would otherwise move the window. Windows keeps its own sizing border.
+- **Corners.** Rounded while the window is not maximised, full screen or snapped to a part of the screen. macOS and
+  Windows 11 do it themselves. On Linux the window is transparent and the page clips itself (`window-chrome.css`); the
+  shell tells it when the window manager snaps the window (`src/linux_snap.rs`; KDE does not report a snap to its custom
+  grid, so there it is read from the window's sizes). On an X11 session with no compositor, where a transparent corner
+  would be black, the corners stay square.
+- **Layout.** The panes and their dividers stay down to a 701px window, and the phone layout is for narrower ones (the
+  smallest window is 390px), drawn as one card on the window's canvas. A browser switches at 1024px (`packages/web/src/lib/tab-layout-width.ts`).
 
 Differences from macOS to know about:
 
@@ -169,6 +227,15 @@ Differences from macOS to know about:
   `src-tauri/Info.plist`) and Windows asks through WebView2; on Linux WebKitGTK refuses unless the shell answers, so
   `src-tauri/src/linux_media.rs` turns media capture on and allows a microphone-only request from the window (a camera
   or screen request stays refused). A refusal from the system reaches the person as a message naming the OS setting.
+- Download/Save on the desktop writes the file to the person's Downloads folder; it never raises the OS share sheet
+  (which a macOS web view offers, and which the phone shells keep using). The page calls `saveToDownloads`
+  (`src-tauri/src/download.rs`) with a gateway path and a name; the shell fetches the file itself with the pairing's
+  credential (never in a URL) and streams it to disk, so no file size is refused (the 32 MB response limit of
+  `request` does not apply) and nothing passes through the page. The folder is the OS's own Downloads folder, or
+  `~/Downloads` for a Linux account with no user-dirs setting. A name already taken is kept and the new file becomes
+  `name (1).ext`; the name is cleaned (one path segment, no reserved characters or device names) and the bytes land
+  under a `.part` name (hidden on macOS and Linux by its leading dot), so a failed or cancelled save leaves nothing behind; only a process killed outright can leave an empty claimed name and its `.part`. A shell that predates the command keeps the share sheet (the page checks for it). Why not a save dialog: it needs a window-modal
+  OS prompt per file, which a Save on a chat card should not interrupt with, and Downloads is where a browser puts it.
 
 ## Android system bars
 
@@ -317,6 +384,26 @@ The Kotlin onset detector, playback ledger and interrupt guard have JVM unit tes
 ```sh
 cd src-tauri/gen/android && ./gradlew :app:testUniversalDebugUnitTest
 ```
+
+## Calendar notifications on the phone
+
+The phone shows calendar notices (a block starting, the day's plan) by itself, with the app in the background. The
+page sets each one ahead of time through `phoneNotices` on the native bridge (mobile only), which is the notification
+plugin's local, scheduled notifications behind `capabilities/phone-notices.json`. There is no push service, and no Apple
+or Google account or key. The page takes back and sets again everything it holds each time it reads the calendar, and
+takes it all back on sign-out, unpairing, removing the gateway and turning notices off.
+
+- **Exact alarms.** `AndroidManifest.xml` declares `USE_EXACT_ALARM` (granted automatically on Android 13 and later), so a
+  notice comes at its minute. Without it the phone may deliver it inside a window of several minutes (seen on the
+  emulator). On an Android version where exact alarms are not granted the notice still comes, perhaps late, and nothing
+  fails. **Google Play allows this permission only for alarm and calendar apps, and asks for a declaration, so it has to
+  be looked at again if the app ever goes on Play.**
+- **A new native plugin:** people need a new build of the app. An older build shows notices on the page, as before.
+- **iOS is untested:** nothing here has been run on an iPhone or the iOS simulator. The plugin supports local scheduled
+  notifications there, and the lock screen shows what the phone's preview setting allows.
+- The notification plugin keeps a tap listener for the life of the page (no `remove_listener` permission exists in the
+  pinned version), and its list of pending notifications comes back empty on Android, so the page keeps the numbers it
+  set (`hundredfold.phone-notice-ids`) to take them back.
 
 ## Android toolchain (no root, nothing system-wide)
 

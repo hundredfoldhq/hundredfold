@@ -5,7 +5,7 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { WorkItemCompactWire, WorkItemStatusWire, WorkItemTreeNodeWire, WorkItemTreeWire } from "@/lib/api"
 import type { BoardRole } from "@/lib/accounts-api"
-import { BOARD_FILTERS_STORAGE_KEY } from "@/lib/todos"
+import { BOARD_FILTERS_STORAGE_KEY } from "@/lib/todo-filters"
 import { TodoBoard } from "../board/board-page"
 import { clearBoardScrollCache, type BoardId } from "../board/board-route"
 import { SubBoardLocationProvider } from "../board/sub-board-location"
@@ -170,19 +170,18 @@ describe("the sub-board's chrome", () => {
     expect(screen.getByTestId("todo-board-scroll").getAttribute("data-board-surface")).toBe("tab")
   })
 
-  it("is headed by the root Todo, with no board switcher, quick capture or New Todo button", async () => {
+  it("is headed by the root Todo, with no board switcher or New Todo button", async () => {
     renderSubBoard()
     await screen.findByTestId("board-card-TSK-2")
     await waitFor(() => expect(screen.getByTestId("sub-board-root-title").textContent).toBe("Ship the importer"))
     expect(screen.getByTestId("sub-board-root-id").textContent).toBe("TSK-1")
     expect(screen.getByTestId("sub-board-rollup").textContent).toBe("0/3 done")
     expect(screen.queryByTestId("board-switcher")).toBeNull()
-    expect(screen.queryByTestId("todo-quick-capture")).toBeNull()
     expect(screen.queryByTestId("todo-new")).toBeNull()
     expect(screen.queryByTestId("board-card-TSK-1")).toBeNull()
   })
 
-  it("has no department filter, and a remembered main-board filter does not narrow it", async () => {
+  it("is not narrowed by a remembered main-board filter", async () => {
     localStorage.setItem(BOARD_FILTERS_STORAGE_KEY, "agent=scout&department=platform")
     renderSubBoard()
     await screen.findByTestId("board-card-TSK-2")
@@ -191,6 +190,15 @@ describe("the sub-board's chrome", () => {
       expect(params.department).toBeUndefined()
     }
     expect(localStorage.getItem(BOARD_FILTERS_STORAGE_KEY)).toBe("agent=scout&department=platform")
+  })
+
+  it("filters its sub-Todos by a department picked on it, leaving the remembered main-board filters alone", async () => {
+    renderSubBoard()
+    await screen.findByTestId("board-card-TSK-2")
+    fireEvent.click(screen.getByTestId("filter-chip-department"))
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Platform" }))
+    await waitFor(() => expect(statusCalls().at(-1)).toMatchObject({ parent: "TSK-1", match: [{ field: "department", values: ["platform"] }] }))
+    expect(localStorage.getItem(BOARD_FILTERS_STORAGE_KEY)).toBeNull()
   })
 
   it("opens the root Todo from the header", async () => {

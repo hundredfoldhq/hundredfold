@@ -4,6 +4,9 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { context, home, startScopedHarness } from "./department-scope-harness.js";
 import { departmentScopeSections } from "../../sessions/context/department-scope.js";
 
+/** The configuration the dispatch gates read: opencode in server mode, so a scoped opencode override is runnable. */
+const SERVER_MODE_CONFIG = { engines: { opencode: { mode: "server" } } };
+
 /**
  * FR-027: a scoped department's skill allow-list applies to a Todo's `dispatchConfig.skills`
  * (set time and dispatch time) and to the prompt. The harness installs `dev-workflow` and
@@ -48,17 +51,17 @@ describe("dispatching a Todo's skills", () => {
     const unscoped = workItems.createWorkItem({ title: "dispatch-unscoped", department: "side-project", assignee: "eng-dev" });
     set(scoped.id, ["dev-workflow"]);
     set(unscoped.id, ["dev-workflow"]);
-    const prefix = (id: string) => (dispatch.resolveTodoDispatch(id) as { ok: true; preamble: { prefix: string } }).preamble.prefix;
+    const prefix = (id: string) => (dispatch.resolveTodoDispatch(id, SERVER_MODE_CONFIG) as { ok: true; preamble: { prefix: string } }).preamble.prefix;
     expect(prefix(scoped.id)).toBe("Read and follow .claude/skills/dev-workflow/SKILL.md before you start.\n\n");
     expect(prefix(unscoped.id)).toBe("Read and follow skills/dev-workflow/SKILL.md before you start.\n\n");
   });
 
-  it("reads the skills from where the employee the session is for runs, not where the Todo's holder does (a delegation)", () => {
+  it("reads the skills from where the agent the session is for runs, not where the Todo's holder does (a delegation)", () => {
     const heldByUnscoped = workItems.createWorkItem({ title: "delegated-in", department: "side-project", assignee: "eng-dev" });
     const heldByScoped = workItems.createWorkItem({ title: "delegated-out", department: "side-project", assignee: "side-dev" });
     set(heldByUnscoped.id, ["dev-workflow"]);
     set(heldByScoped.id, ["dev-workflow"]);
-    const prefix = (id: string, employee?: string | null) => (dispatch.resolveTodoDispatch(id, employee) as { ok: true; preamble: { prefix: string } }).preamble.prefix;
+    const prefix = (id: string, employee?: string | null) => (dispatch.resolveTodoDispatch(id, SERVER_MODE_CONFIG, employee) as { ok: true; preamble: { prefix: string } }).preamble.prefix;
     expect(prefix(heldByUnscoped.id, "side-dev")).toContain(".claude/skills/dev-workflow/SKILL.md");
     expect(prefix(heldByScoped.id, "eng-dev")).toContain("Read and follow skills/dev-workflow/SKILL.md");
     expect(prefix(heldByScoped.id, null)).toContain("Read and follow skills/dev-workflow/SKILL.md");
@@ -73,7 +76,7 @@ describe("dispatching a Todo's skills", () => {
     fs.writeFileSync(path.join(home, "org", "side-project", "department.yaml"), "name: side-project\nscope: scoped\nskills: []\n");
     return import("../department-registry.js").then(({ refreshDepartments }) => {
       refreshDepartments();
-      expect(dispatch.resolveTodoDispatch(todo.id)).toMatchObject({
+      expect(dispatch.resolveTodoDispatch(todo.id, SERVER_MODE_CONFIG)).toMatchObject({
         ok: false,
         error: expect.stringContaining("this Todo's department offers no skills"),
       });
@@ -90,7 +93,7 @@ describe("the prompt of a scoped session", () => {
     expect(line("side-project")).toContain("Company skills available to you: dev-workflow (in `.claude/skills/`). No other company skill is offered.");
   });
 
-  it("is empty for an unscoped employee", () => {
+  it("is empty for an unscoped agent", () => {
     expect(line("engineering")).toBeUndefined();
   });
 });

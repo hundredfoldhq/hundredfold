@@ -35,8 +35,8 @@ Where a scenario restarts the gateway in the middle of an opencode conversation 
 ids of the sessions it creates in a file (`h.keepOpencodeSessions()`, `FAKE_OPENCODE_SESSIONS_FILE`), as opencode keeps its
 sessions in its data directory, so a restarted server still finds the session a turn resumes. Every other scenario starts each
 server with no sessions, as before.
-A remote employee runs on a "host" that is this machine, reached through a stand-in `ssh` (see
-[Remote employees](#remote-employees-and-the-stand-in-ssh)): there is no sshd, no key and no network.
+A remote agent runs on a "host" that is this machine, reached through a stand-in `ssh` (see
+[Remote agents](#remote-agents-and-the-stand-in-ssh)): there is no sshd, no key and no network.
 
 The script refuses to start when the port is below 8060 or one of the live gateway ports, or
 when any path (instance home, host home, profile directory) is outside its temporary root or
@@ -51,7 +51,7 @@ inside an operator home. It tears everything down on exit.
 | a | claude/A/opus → claude/B/sonnet → opencode/X → opencode/Y walks hop by hop; each hop's profile directory and model, the recorded hops and `servedBy` |
 | b | every link limited: each target tried once, then the session waits on its own target |
 | c | loop guard: legacy entries that form a cycle never retry a target |
-| d | an employee chain overrides the engine default |
+| d | an agent chain overrides the engine default |
 | e | a legacy string-only config behaves as on main |
 | f | `PUT /api/config` refuses a duplicate target (and a link equal to its own target) with the clear sentence |
 | g | a profile hop starts a fresh run carrying the conversation, with no `--resume` of A's session id under B; a model hop on the same thread resumes it |
@@ -63,11 +63,12 @@ inside an operator home. It tears everything down on exit.
 | m | a message from another session (sent as `send_to_session` sends it) whose turn hits a limit on A reaches B, which starts fresh, in full |
 | n | a Monitor armed on the own account when a limit moves the session is named in the stand-in's first prompt (the ledger keeps the note as `gatewayNote`), with no separate nudge turn, and is not owed afterwards |
 | o | a Monitor armed on the stand-in is named in the prompt of the turn that goes back to the own account once its target is cleared |
+| w | a hop back to a profile whose parked conversation was deleted: the refused `--resume` is followed by a fresh run on the same link, carrying the conversation |
 
 ### Account groups
 
 `group-scenarios.mjs` drives a chain whose first entry is a group of the two fake accounts
-(`{ group: [A, B] }`, then an opencode link) on the employee that runs as A. Usage is seeded the way
+(`{ group: [A, B] }`, then an opencode link) on the agent that runs as A. Usage is seeded the way
 the gateway reads it: `h.seedUsage(accountKey, usedPercent)` writes one fresh sample to that account's
 usage history file under the instance's engine-limits directory (`h.useGroup()` puts the chain in place
 and returns the accounts' store keys). No provider is called. Each scenario reads `fallback.chain.pick`
@@ -97,10 +98,10 @@ Every scenario runs and counts: the default `--pending` list is empty.
 `opencode-group-scenarios.mjs` runs the counterparts of p to v for a group of two opencode accounts
 (`{ group: [{ engine: opencode, profile: oc-a }, { engine: opencode, profile: oc-b }] }`, then an opencode link as the
 rest of the chain). An opencode account is a provider id, so the two accounts are two fake providers that the fake
-`opencode models` lists with one model key: account A is the opencode employee's own provider
+`opencode models` lists with one model key: account A is the opencode agent's own provider
 (`own-provider/model-own`) and B is `group-b-provider/model-own`. `h.useOpencodeGroup()` declares them under
 `engines.opencode.accounts` and puts the group at the head of `engines.opencode.fallback`, or, with `{ on: "employee" }`,
-of the opencode employee's own `fallback`; `reset` takes both away. Headroom is seeded the way the gateway reads it: one
+of the opencode agent's own `fallback`; `reset` takes both away. Headroom is seeded the way the gateway reads it: one
 sample in the history keyed `opencode/<provider>` (`h.seedUsage("opencode/group-b-provider", 40)`).
 
 Every scenario asserts that three things agree for each session it starts: the pick (`transportMeta.accountPick`, also
@@ -115,15 +116,15 @@ fake opencode ran each turn on (the ledger's `model`). They run in both opencode
 | os | the same walk from the other side: a session the pick put on B moves to A, then to the next link |
 | ot | stickiness: a session pinned to A, and one pinned to B, each take five turns and a turn after a gateway restart while the other account's usage drops below it; every turn on the pinned model, no hop, the pick unchanged |
 | ou | return: pinned to B, moved to A by B's limit; once B is cleared the next turn is back on B's model |
-| ov | start paths: new chat (no engine, `engine: "opencode"`, no employee, the employee's own model), spawn, delegate and a Todo wake each get a pick; a model named on the other account's provider gets none; the Todo Dispatcher (the instance's default engine) none; a board walk tick runs |
+| ov | start paths: new chat (no engine, `engine: "opencode"`, no agent, the agent's own model), spawn, delegate and a Todo wake each get a pick; a model named on the other account's provider gets none; the Todo Dispatcher (the instance's default engine) none; a board walk tick runs |
 
-### Remote employees and the stand-in ssh
+### Remote agents and the stand-in ssh
 
 `remote-group-scenarios.mjs` runs the remote counterparts of p, r, t and u on the instance itself, where part G's tests
-answered ssh with a local shell inside a SessionManager. The remote employee (`dev-remote`) has the target
+answered ssh with a local shell inside a SessionManager. The remote agent (`dev-remote`) has the target
 `harness@127.0.0.1` and runs as remote account A (its `remoteClaudeConfigDir`); the scenarios declare two remote accounts
 (`remote-a`, `remote-b`, directories under the remote home) and put them in a group as its chain.
-The real gateway stages the host, opens its tunnel and runs the fake `claude` there; a pick of A is the employee's own login
+The real gateway stages the host, opens its tunnel and runs the fake `claude` there; a pick of A is the agent's own login
 and writes no pin, a pick of B is recorded in `transportMeta.remoteAccountPin` (`{ account, configDir }`), and each turn's
 `CLAUDE_CONFIG_DIR` is what the host ran with, read back from the ledger's profile directory.
 
@@ -162,7 +163,7 @@ instance `main`, to confirm scenario e passes there too), set `HUNDREDFOLD_VERIF
 
 ### Sign-outs
 
-`login-scenarios.mjs` signs logins out (the fakes refuse a turn as the real CLIs do) and drives the Limits page's "I've logged
+`login-scenarios.mjs` signs logins out (the fakes refuse a turn as the real CLIs do) and drives the Engines page's "I've logged
 in, try again" through its API ([`docs/engine-logins.md`](../../docs/engine-logins.md), "Signing in again").
 
 | id | |
@@ -242,7 +243,7 @@ logs.
    (`lib.mjs`): `h.putConfig(...)` writes config through the real API, `h.writeScenario(...)`
    scripts the fakes, `h.startSession({ employee, tag })` and `h.settled(id)` drive a session,
    `h.rowsFor(tag)` reads the ledger, and `expectEqual` / `expectTrue` assert. The seeded
-   employees and models are in `seed.mjs` (`h.layout`).
+   agents and models are in `seed.mjs` (`h.layout`).
 2. Reset is automatic before each scenario (sessions, engine health, chains, scenario file).
 3. If it needs runtime work that is not merged, add its id to `--pending` in the script's
    default.

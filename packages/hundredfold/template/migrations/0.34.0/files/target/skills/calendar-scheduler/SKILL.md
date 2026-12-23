@@ -11,7 +11,7 @@ what the person's own rules ask for.
 You have two tools and nothing else.
 
 1. Call `calendar_run_context` once. It gives the Todos with their remaining time, deadlines and
-   limits, the blocks now on the calendar, busy time, the schedules, the rules your changes are
+   limits, the blocks now on the calendar, unavailable time, the schedules, the rules your changes are
    checked against, and `proposal`: the placer's plan if it started over.
 2. Call `calendar_run_submit` once, last, with your changes and a short summary. Call it even when
    you change nothing.

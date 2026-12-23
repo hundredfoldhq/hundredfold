@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   CALLER_SESSION_CAPABILITY_HEADER,
@@ -6,7 +8,12 @@ import {
   TOOL_CALL_HEADER_VALUE,
   ensureSessionCapability,
 } from "../../mcp/identity.js";
-import { call, startRouteHarness, stopRouteHarness, unavailableEngines, type Registry, type WorkItems } from "./todo-route-harness.js";
+import { call, home, startRouteHarness, stopRouteHarness, unavailableEngines, type Registry, type WorkItems } from "./todo-route-harness.js";
+
+fs.writeFileSync(
+  path.join(home, "org", "planner.yaml"),
+  ["name: planner", "displayName: Planner", "department: platform", "rank: employee", "engine: codex", "model: gpt-5.6-sol", "persona: Plans work", ""].join("\n"),
+);
 
 /**
  * Scheduling a dispatch over REST: `POST /api/work-items/:id/dispatch {at}` writes the Todo's start date and an arm in one
@@ -29,8 +36,8 @@ function callerHeaders(sessionId: string): Record<string, string> {
   };
 }
 
-function shaper(sourceRef: string) {
-  return registry.createSession({ engine: "codex", source: "web", sourceRef, connector: "web", employee: "todo-shaper", prompt: "capture" });
+function creator(sourceRef: string) {
+  return registry.createSession({ engine: "codex", source: "web", sourceRef, connector: "web", employee: "planner", prompt: "scheduled dispatch" });
 }
 
 function stranger() {
@@ -188,16 +195,16 @@ describe("POST /api/work-items/:id/dispatch with `at` at or before now", () => {
 
 describe("who may schedule", () => {
   it("lets a session with standing arm it, and records the session as the one who armed it", async () => {
-    const creator = shaper("todo-shaper:sched-1");
-    const item = todoOf(creator.id);
+    const session = creator("planner:sched-1");
+    const item = todoOf(session.id);
     const at = inFuture(2 * HOUR);
-    const response = await call("POST", `/api/work-items/${item.id}/dispatch`, { at }, callerHeaders(creator.id));
+    const response = await call("POST", `/api/work-items/${item.id}/dispatch`, { at }, callerHeaders(session.id));
     expect(response.status).toBe(200);
-    expect(schedule.scheduledDispatchOf(db, item.id)).toEqual({ at, by: `session:${creator.id}` });
-    expect(events(item.id).find((entry) => entry.kind === "dispatch_scheduled")?.actor).toBe(`session:${creator.id}`);
+    expect(schedule.scheduledDispatchOf(db, item.id)).toEqual({ at, by: `session:${session.id}` });
+    expect(events(item.id).find((entry) => entry.kind === "dispatch_scheduled")?.actor).toBe(`session:${session.id}`);
   });
 
-  it("refuses a session with no standing, naming the employee, and arms nothing", async () => {
+  it("refuses a session with no standing, naming the agent, and arms nothing", async () => {
     const outsider = stranger();
     const item = todoOf();
     const response = await call("POST", `/api/work-items/${item.id}/dispatch`, { at: inFuture(2 * HOUR) }, callerHeaders(outsider.id));
@@ -208,12 +215,12 @@ describe("who may schedule", () => {
   });
 
   it("refuses a session the operator detached from the Todo", async () => {
-    const creator = shaper("todo-shaper:sched-2");
-    const item = todoOf(creator.id);
-    workItems.linkSession(item.id, creator.id, "operator", "execute");
-    const detached = await call("POST", `/api/work-items/${item.id}/sessions/${creator.id}/detach`, {});
+    const session = creator("planner:sched-2");
+    const item = todoOf(session.id);
+    workItems.linkSession(item.id, session.id, "operator", "execute");
+    const detached = await call("POST", `/api/work-items/${item.id}/sessions/${session.id}/detach`, {});
     expect(detached.status).toBe(200);
-    const response = await call("POST", `/api/work-items/${item.id}/dispatch`, { at: inFuture(2 * HOUR) }, callerHeaders(creator.id));
+    const response = await call("POST", `/api/work-items/${item.id}/dispatch`, { at: inFuture(2 * HOUR) }, callerHeaders(session.id));
     expect(response.status).toBe(403);
     expect(response.body.code).toBe("SESSION_DETACHED_FROM_TODO");
     expect(schedule.scheduledDispatchOf(db, item.id)).toBeUndefined();
@@ -312,24 +319,24 @@ describe("DELETE /api/work-items/:id/dispatch-schedule", () => {
   });
 
   it("refuses a session the operator detached from the Todo, leaving the arm", async () => {
-    const creator = shaper("todo-shaper:sched-4");
-    const item = todoOf(creator.id);
+    const session = creator("planner:sched-4");
+    const item = todoOf(session.id);
     const at = inFuture(2 * HOUR);
-    await call("POST", `/api/work-items/${item.id}/dispatch`, { at }, callerHeaders(creator.id));
-    workItems.linkSession(item.id, creator.id, "operator", "execute");
-    expect((await call("POST", `/api/work-items/${item.id}/sessions/${creator.id}/detach`, {})).status).toBe(200);
-    const response = await call("DELETE", `/api/work-items/${item.id}/dispatch-schedule`, undefined, callerHeaders(creator.id));
+    await call("POST", `/api/work-items/${item.id}/dispatch`, { at }, callerHeaders(session.id));
+    workItems.linkSession(item.id, session.id, "operator", "execute");
+    expect((await call("POST", `/api/work-items/${item.id}/sessions/${session.id}/detach`, {})).status).toBe(200);
+    const response = await call("DELETE", `/api/work-items/${item.id}/dispatch-schedule`, undefined, callerHeaders(session.id));
     expect(response.status).toBe(403);
     expect(response.body.code).toBe("SESSION_DETACHED_FROM_TODO");
-    expect(schedule.scheduledDispatchOf(db, item.id)).toEqual({ at, by: `session:${creator.id}` });
+    expect(schedule.scheduledDispatchOf(db, item.id)).toEqual({ at, by: `session:${session.id}` });
     expect(kinds(item.id)).not.toContain("dispatch_schedule_cancelled");
   });
 
   it("lets the session that armed it cancel it", async () => {
-    const creator = shaper("todo-shaper:sched-3");
-    const item = todoOf(creator.id);
-    await call("POST", `/api/work-items/${item.id}/dispatch`, { at: inFuture(2 * HOUR) }, callerHeaders(creator.id));
-    const response = await call("DELETE", `/api/work-items/${item.id}/dispatch-schedule`, undefined, callerHeaders(creator.id));
+    const session = creator("planner:sched-3");
+    const item = todoOf(session.id);
+    await call("POST", `/api/work-items/${item.id}/dispatch`, { at: inFuture(2 * HOUR) }, callerHeaders(session.id));
+    const response = await call("DELETE", `/api/work-items/${item.id}/dispatch-schedule`, undefined, callerHeaders(session.id));
     expect(response.body).toEqual({ scheduled: false });
     expect(schedule.scheduledDispatchOf(db, item.id)).toBeUndefined();
   });

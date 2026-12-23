@@ -9,6 +9,8 @@ import {
   appendSession,
   canOpenNewChatTab,
   closeSession,
+  closeVanishedChat,
+  isRouteChat,
   createPreviewLayout,
   createSplitLayout,
   emptySplitLayout,
@@ -348,6 +350,8 @@ function useSplitControls(
   layout: SplitLayout,
   setLayout: Dispatch<SetStateAction<SplitLayout>>,
   project: (layout: SplitLayout) => SplitLayout,
+  /** Keeps a closed route chat out of the shown layout until the route moves on (useReleasedCommitted). */
+  release: (sessionId: string) => void,
 ): SplitLayoutControls {
   const resize = useCallback((columns: number, splitId: string, childIds: string[], sizes: number[]) => {
     setLayout((current) => setVisibleSplitSizes(materializeLayout(current, columns), splitId, childIds, sizes))
@@ -360,9 +364,12 @@ function useSplitControls(
     setLayout((current) => placeTab(project(current), groupId, sessionId, index))
   }, [project, setLayout])
   const close = useCallback((sessionId: string) => {
-    if (groupOfSession(layout, sessionId) && !isPinned(layout, sessionId)) closedTabs.remember(sessionId)
+    if (groupOfSession(layout, sessionId) && !isPinned(layout, sessionId)) {
+      closedTabs.remember(sessionId)
+      release(sessionId)
+    }
     setLayout((current) => closeUserTab(current, sessionId))
-  }, [layout, setLayout])
+  }, [layout, release, setLayout])
   // A bulk close remembers what it took out, the tab in front last, so reopening brings that one back first.
   const closeWith = useCallback((close: (layout: SplitLayout) => SplitLayout) => {
     rememberClosedBy(layout, close(layout))
@@ -478,6 +485,39 @@ function useClosedTabControls(shown: SplitLayout, project: (layout: SplitLayout)
 }
 
 /**
+ * How a tab leaves the layout: a close the user asked for (`remove`), or a chat that is gone (`vanish`). Either
+ * releases the route's chat when it moves the route off it (`release`, which the tab strip's close uses too).
+ */
+function useCloseControls(
+  committedId: string | null,
+  shown: SplitLayout,
+  releaseCommitted: (sessionId: string) => void,
+  setLayout: Dispatch<SetStateAction<SplitLayout>>,
+) {
+  // The route's chat, closed: until the route names the chat that takes over, projecting it would open it again in the
+  // focused group for a commit, laying the closed chat over the survivor and remounting the survivor after (MAR-734).
+  // Only a close that moves the route off it: one that leaves the route on it (it was not the chat in front) releases
+  // nothing, or the address would go on naming a chat the layout never opens again, and choosing it would do nothing.
+  const release = useCallback((sessionId: string) => {
+    const owner = groupOfSession(shown, sessionId)
+    if (sessionId === committedId && owner && isRouteChat(shown, owner, sessionId)) releaseCommitted(sessionId)
+  }, [committedId, releaseCommitted, shown])
+  /** A close the user asked for, that tab alone; or, with `replacementId`, a new chat's tab handing its slot to the
+   *  chat its first send created. */
+  const remove = useCallback((sessionId: string, replacementId?: string | null) => {
+    release(sessionId)
+    setLayout((current) => (replacementId ? replaceSession(current, sessionId, replacementId) : closeSession(current, sessionId)))
+  }, [release, setLayout])
+  /** A chat that is gone (deleted, archived): it leaves with the documents beside it, as hydration drops them
+   *  (closeVanishedChat), or gives its slot to `replacementId`. */
+  const vanish = useCallback((sessionId: string, replacementId?: string | null) => {
+    release(sessionId)
+    setLayout((current) => (replacementId ? replaceSession(current, sessionId, replacementId) : closeVanishedChat(current, sessionId)))
+  }, [release, setLayout])
+  return { release, remove, vanish }
+}
+
+/**
  * useChatWorkingSet's contract ({ state, add, focus, remove }) over the split layout, plus its
  * own controls, so the page's URL sync, eviction and phone path keep reading a working set
  * while the layout owns it.
@@ -492,16 +532,14 @@ export function useSplitWorkingSet(
     committedId ? createPreviewLayout(committedId) : emptySplitLayout()
   ))
   const { shown, state, project, hydrated, adoptRouteChat, releaseCommitted } = useLayoutSync(committedId, heldId, sessions, layout, setLayout)
-  const split = useSplitControls(shown, setLayout, project)
+  const { release, remove, vanish } = useCloseControls(committedId, shown, releaseCommitted, setLayout)
+  const split = useSplitControls(shown, setLayout, project, release)
 
   const add = useCallback((sessionId: string) => {
     setLayout((current) => evictToCap(appendSession(current, sessionId), viewportCap()))
   }, [])
   const focus = useCallback((sessionId: string) => {
     setLayout((current) => focusSession(current, sessionId))
-  }, [])
-  const remove = useCallback((sessionId: string, replacementId?: string | null) => {
-    setLayout((current) => (replacementId ? replaceSession(current, sessionId, replacementId) : closeSession(current, sessionId)))
   }, [])
   const drop = useCallback((sessionId: string, hit: SplitDropHit, context: SplitDropContext) => {
     setLayout((current) => applySplitDrop(current, sessionId, hit, context))
@@ -516,5 +554,5 @@ export function useSplitWorkingSet(
   const adoptTabs = useCallback((edit: (layout: SplitLayout) => SplitLayout) => setLayout(edit), [])
   const { noteClosed, reopenClosed } = useClosedTabControls(shown, project, setLayout)
 
-  return { state, add, focus, remove, drop, split, afterRemove, openFile, openView, openTodo, openSubagent, openNewChat, openTodosTab, openTodoBoard, openRoute, setTabState, adoptRouteChat, adoptTabs, noteClosed, reopenClosed, releaseCommitted, hydrated }
+  return { state, add, focus, remove, vanish, drop, split, afterRemove, openFile, openView, openTodo, openSubagent, openNewChat, openTodosTab, openTodoBoard, openRoute, setTabState, adoptRouteChat, adoptTabs, noteClosed, reopenClosed, releaseCommitted, hydrated }
 }

@@ -1,6 +1,7 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { personSlots, Visibility } from "../calendar/privacy/readable.js";
 import { listGrantsForUser } from "./board-members.js";
+import { chatFrameFor, readChatEvent } from "./member-chat-feed.js";
 import { memberFrameFor, readCalendarChange, readTodoChange, type TodoChange } from "./member-feed.js";
 import { Viewer } from "./member-serialise.js";
 import { getUserSession } from "./user-sessions.js";
@@ -101,6 +102,11 @@ function frameFor(deps: RegistryDeps, userId: string, offer: Offer): string | un
 
 /** What each member is sent of one broadcast, or undefined when no member hears of it. */
 function framesOf(deps: RegistryDeps, event: string, payload: unknown): ((userId: string) => string | undefined) | undefined {
+  const chat = readChatEvent(event, payload);
+  if (chat) return (userId) => {
+    const frame = chatFrameFor(deps.getDb(), userId, chat);
+    return frame ? JSON.stringify({ ...frame, ts: (deps.now ?? Date.now)() }) : undefined;
+  };
   const calendar = readCalendarChange(event, payload);
   if (calendar) return (userId) => calendarFrameFor(deps, userId, calendar);
   const change = readTodoChange(event, payload);
@@ -123,7 +129,8 @@ function bell(): { ring(): void; on(listener: () => void): () => void } {
 /**
  * Member `/ws` sockets, each tied to its user session. They are not in the general broadcast's client set:
  * the broadcast hands every event to `publish`, which sends a socket only the re-serialised Todo frames
- * for its member's boards and calendar (`member-feed.ts`). A socket dies with its session.
+ * for its member's boards and calendar (`member-feed.ts`), and the frames of their own chats (`member-chat-feed.ts`).
+ * A socket dies with its session.
  */
 export function createMemberSocketRegistry(deps: RegistryDeps): MemberSocketRegistry {
   const sockets = new Map<MemberSocketLike, string>();

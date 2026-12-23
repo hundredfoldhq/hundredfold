@@ -18,7 +18,7 @@ beforeAll(async () => {
 const shape = (sql: string | undefined) =>
   (sql ?? "").replace(/\bIF\s+NOT\s+EXISTS\b/gi, "").replace(/\s+/g, " ").replace(/;\s*$/, "").trim().toLowerCase();
 
-const TABLES = ["board_privacy", "board_employee_grants", "session_requesters", "session_private_marks"];
+const TABLES = ["board_privacy", "board_employee_grants", "session_requesters", "session_private_marks", "personal_employees", "removed_member_employees", "personal_employee_sessions", "session_people"];
 const AT = "2026-01-01T00:00:00.000Z";
 
 function freshDatabase(name: string) {
@@ -61,6 +61,32 @@ describe("the private-board tables are additive", () => {
     healed.close();
   });
 
+  it("give a home made before the removed-employees table that table on start, and keep every row it had", () => {
+    const { file, db } = freshDatabase("before-marks.db");
+    db.prepare("INSERT INTO personal_employees (employee, department, person, fingerprint, created_at) VALUES ('kept-one', 'personal-1', 'user:u1', 'f', ?)").run(AT);
+    db.exec("DROP TABLE removed_member_employees");
+    db.close();
+    expect(migrate.preflightWorkItemsDatabase(file)).toBe("current");
+    const healed = new Database(file);
+    expect(migrate.migrateWorkItemsSchema(healed, "current").rebuilt).toBe(false);
+    expect(shape(storedSql(healed, "removed_member_employees"))).toBe(shape(schema.REMOVED_MEMBER_EMPLOYEES_TABLE_DDL));
+    expect(healed.prepare("SELECT employee FROM personal_employees").pluck().all()).toEqual(["kept-one"]);
+    healed.close();
+  });
+
+  it("keep a mark across a restart: the boot that runs again leaves it as it was", () => {
+    const { file, db } = freshDatabase("restart-marks.db");
+    db.prepare("INSERT INTO removed_member_employees (employee, department, removed_at) VALUES ('gone-one', 'personal-1', ?)").run(AT);
+    db.close();
+    for (let boot = 0; boot < 2; boot++) {
+      expect(migrate.preflightWorkItemsDatabase(file)).toBe("current");
+      const again = new Database(file);
+      migrate.migrateWorkItemsSchema(again, "current");
+      expect(again.prepare("SELECT employee, department, removed_at FROM removed_member_employees").all()).toEqual([{ employee: "gone-one", department: "personal-1", removed_at: AT }]);
+      again.close();
+    }
+  });
+
   it("refuse at preflight when one is present at another shape", () => {
     const { file, db } = freshDatabase("drift.db");
     db.exec("DROP TABLE board_privacy");
@@ -87,6 +113,32 @@ describe("the private-board rows", () => {
     expect(() => requester(db, "s1", "@operator", "dispatch", null)).toThrow(/CHECK/);
     requester(db, "s1", "@operator", "dispatch", "ops");
     db.close();
+  });
+
+  it("open the database with every token a session's people may be, a connector's email included", async () => {
+    // A slip in what the boot check lets through would stop the gateway opening its own database, so each token the
+    // writers store is written here by the writer and the whole check is run on it.
+    const { BEHIND_EMAIL_PREFIX, addPeople, startPeople } = await import("../../calendar/privacy/session-people.js");
+    const { db } = freshDatabase("people-tokens.db");
+    startPeople(db, "s1", ["@operator", "user:abc", "unknown", "unrecorded", "nobody", `${BEHIND_EMAIL_PREFIX}rae@example.test`]);
+    addPeople(db, "s2", [`${BEHIND_EMAIL_PREFIX}Rae.Lee+x@example.test`]);
+    const stored = db.prepare("SELECT person FROM session_people").pluck().all() as string[];
+    expect(stored).toEqual(expect.arrayContaining(["@operator", "user:abc", "unknown", "unrecorded", "nobody", `${BEHIND_EMAIL_PREFIX}rae@example.test`, `${BEHIND_EMAIL_PREFIX}Rae.Lee+x@example.test`]));
+    expect(schema.privacyRowsAreSound(db)).toBe(true);
+    expect(() => migrate.verifyCurrentWorkItemSchema(db)).not.toThrow();
+    db.close();
+  });
+
+  it("refuse a session's person that is neither a slot, one of the named tokens nor an email", () => {
+    const people = (db: import("better-sqlite3").Database, person: string) =>
+      db.prepare("INSERT INTO session_people (session_id, person, added_at) VALUES ('s1', ?, ?)").run(person, AT);
+    for (const [index, person] of ["somebody", "email", "Email:rae@example.test", " email:rae@example.test", "user:", "nobody2", ""].entries()) {
+      const { db } = freshDatabase(`people-bad-${index}.db`);
+      people(db, person);
+      expect(schema.privacyRowsAreSound(db), JSON.stringify(person)).toBe(false);
+      expect(() => migrate.verifyCurrentWorkItemSchema(db), JSON.stringify(person)).toThrow();
+      db.close();
+    }
   });
 
   it("refuse to verify a person that is no person slot", () => {

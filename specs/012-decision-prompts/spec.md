@@ -399,7 +399,7 @@ withdrawn everywhere, and the Todo is `executing` again.
 
 ### Key Entities
 
-- **Decision**: id; asker session (and its employee); target (chat, or Todo id plus comment id);
+- **Decision**: id; asker session (and its agent); target (chat, or Todo id plus comment id);
   question; options (id, label, detail); recommended option; allow-other flag; context; state
   (`open`, `answered`, `withdrawn`); answer (option id or text, answerer, time, surface);
   withdrawal (reason, time); created time.

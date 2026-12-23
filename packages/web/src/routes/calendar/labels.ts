@@ -1,4 +1,4 @@
-import type { AtRiskWire, BlockChangeWire, DeadlineStateWire, DeadlineWire, FixWire, UnplacedWhy } from "@/lib/calendar-api"
+import type { AtRiskWire, BlockChangeWire, BusyKindWire, BusyWire, DeadlineStateWire, DeadlineWire, FixWire, UnplacedWhy } from "@/lib/calendar-api"
 import { formatMinutes } from "@/routes/todos/task-page/schedule/duration"
 import { clock, clockRange, dayMonth, dayShort, dueLabel, todayIn, weekdayShort, zoned } from "./time"
 
@@ -16,10 +16,40 @@ export const UNPLACED_WHY: Record<UnplacedWhy, string> = {
   beyond_horizon: "Further out than the plan reaches",
   no_schedule: "Its schedule has no hours",
   no_single_slot: "No single gap is long enough",
+  sprint_not_started: "Its sprint hasn't started",
 }
 
 /** What is shown where time has no title, or none its reader may have. */
 export const UNTITLED = "Busy"
+
+/** What each kind of blocked time is called. All-day ones, of any kind, are Days off. */
+export const DAYS_OFF = "Days off"
+export const BUSY_KIND_LABEL: Record<BusyKindWire, string> = { unavailable: "Unavailable", block: "Block time", event: "Fixed event" }
+
+type Named = Pick<BusyWire, "kind" | "title" | "allDay">
+
+/** What a kind of blocked time is called, wherever it is told apart: the grid's sub-line, the editor's heading. */
+export const busyKindName = (busy: Pick<BusyWire, "kind" | "allDay">): string => (busy.allDay ? DAYS_OFF : BUSY_KIND_LABEL[busy.kind])
+
+/**
+ * What blocked time is called on a card or a chip: its title, or with none (or none its reader is shown) what it is.
+ * A whole day an earlier release called "Time off" is Days off.
+ */
+export function busyName(busy: Named): string {
+  if (busy.allDay && (busy.title === null || busy.title === "Time off")) return DAYS_OFF
+  return busy.title ?? (busy.kind === "block" ? BUSY_KIND_LABEL.block : UNTITLED)
+}
+
+/** What a day off is called, by each of the Days off it is in; undefined when it is off by a change of the day, which has no name. */
+export const offName = (timeOff: readonly Named[]): string | undefined => [...new Set(timeOff.map(busyName))].join(", ") || undefined
+
+/** What a day says that is off by a change of the day. */
+export const NO_TASKS = "No tasks"
+
+const NAMELESS: ReadonlySet<string | undefined> = new Set([undefined, DAYS_OFF, NO_TASKS])
+
+/** A day off in a date's spoken name. */
+export const offSpoken = (name: string | undefined): string => (NAMELESS.has(name) ? "day off" : `day off: ${name}`)
 
 const CONFLICT_WITH = { todo: "another block", busy: "busy time", external: "a meeting", override: "time you closed" } as const
 
@@ -55,10 +85,11 @@ export function deadlineHeading(deadline: DeadlineWire, zone: string): string {
 
 export const deadlineDue = (deadline: DeadlineWire, zone: string): string => dueLabel(deadline.dueAt, deadline.dateOnly, zone)
 
+/** `Wed 7 Oct, 13:30–15:30`. */
 export const when = (span: { start: string; end: string }, zone: string): string => {
   const start = zoned(span.start, zone)
   const end = zoned(span.end, zone)
-  return `${dayShort(start.day)} ${clockRange(start.minute, end.day === start.day ? end.minute : 24 * 60)}`
+  return `${weekdayShort(start.day)} ${dayMonth(start.day)}, ${clockRange(start.minute, end.day === start.day ? end.minute : 24 * 60)}`
 }
 
 export interface Clock { zone: string; now: number }
@@ -88,14 +119,6 @@ export const CHANGE_GROUPS: { kind: BlockChangeWire["kind"]; label: string }[] =
   { kind: "added", label: "Added" },
   { kind: "removed", label: "Removed" },
 ]
-
-/** The banner's line: what moved, else what was added or removed. */
-export function changesTitle(changes: BlockChangeWire[]): string {
-  const verbs = { moved: "moved", added: "added", removed: "removed" } as const
-  const kind = CHANGE_GROUPS.find((group) => changes.some((change) => change.kind === group.kind))!.kind
-  const count = changes.filter((change) => change.kind === kind).length
-  return `Scheduler ${verbs[kind]} ${count} ${count === 1 ? "block" : "blocks"}`
-}
 
 /** What a quick fix would do, and where it leaves the deadline. */
 export function fixLabel(fix: FixWire, zone: string): string {

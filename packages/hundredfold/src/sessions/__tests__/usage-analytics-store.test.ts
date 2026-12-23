@@ -37,7 +37,7 @@ function run(query: Query = {}, pace: import("../usage-analytics-pace.js").PaceO
   return store.readUsageAnalytics(db, { from, to, timeZone: tz, bucket, buckets: plan, filters, departments: DEPARTMENTS }, pace);
 }
 
-const wipe = () => db.exec("DELETE FROM turn_usage; DELETE FROM messages; DELETE FROM sessions; DELETE FROM engine_spend");
+const wipe = () => db.exec("DELETE FROM turn_usage; DELETE FROM messages; DELETE FROM sessions; DELETE FROM engine_spend; DELETE FROM message_events; DELETE FROM work_item_comments");
 
 /** The sums of the buckets, the engines and the models each equal the totals, kind by kind. */
 function expectReconciled({ totals, buckets: rows, byEngine, byModel }: UsageAnalytics): void {
@@ -74,7 +74,11 @@ describe("an empty database", () => {
     expect(answer.buckets).toHaveLength(7);
     const zero = { tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 }, cost: null, turns: 0, turnsWithoutTokens: 0, sessions: 0, activeMs: 0, messages: { toAgents: 0, fromAgents: 0 } };
     for (const bucket of answer.buckets) expect(bucket).toMatchObject(zero);
-    expect(answer.totals).toEqual(zero);
+    expect(answer.totals).toMatchObject(zero);
+    expect(answer.messageKindsSince).toBeNull();
+    expect(answer.totals.messageKinds).toEqual({ operatorToAgent: 0, agentToOperator: 0, agentToAgent: 0, systemToAgent: 0, unrecorded: 0 });
+    expect(answer.totals.problems).toEqual({ notDelivered: 0, turnError: 0, limitStop: 0 });
+    expect(answer.totals.comments).toEqual({ byOperator: 0, byAgents: 0 });
     expect(answer.byEngine).toEqual([]);
     expect(answer.byModel).toEqual([]);
     expect(answer.options).toEqual({ engine: [], account: [], model: [], employee: [], department: [], source: [] });
@@ -279,6 +283,109 @@ describe("messages", () => {
   });
 });
 
+describe("message kinds, problems and comments", () => {
+  beforeEach(wipe);
+
+  const event = (sessionId: string, kind: string, when: string) => db.prepare("INSERT INTO message_events (at_ms, session_id, kind) VALUES (?, ?, ?)").run(at(when), sessionId, kind);
+  const comment = (n: number, authorKind: string, author: string, when: string, deleted: string | null = null) =>
+    db.prepare("INSERT INTO work_item_comments (id, work_item_id, author_kind, author, body, created_at, deleted_at) VALUES (?, 'wi_x', ?, ?, 'x', ?, ?)")
+      .run(`wic_${String(n).padStart(12, "0")}`, authorKind, author, when, deleted);
+  const kinds = (answer: UsageAnalytics) => answer.buckets.map((b) => b.messageKinds);
+
+  it("counts each kind and each problem on the day it happened, in the zone too", async () => {
+    const s = seedSession(db, { employee: "alice", createdAt: "2025-03-10T08:00:00Z" });
+    event(s, "operatorToAgent", "2025-03-10T09:00:00Z");
+    event(s, "operatorToAgent", "2025-03-10T09:01:00Z");
+    event(s, "agentToOperator", "2025-03-10T09:02:00Z");
+    event(s, "agentToAgent", "2025-03-11T09:00:00Z");
+    event(s, "systemToAgent", "2025-03-11T09:01:00Z");
+    event(s, "notDelivered", "2025-03-11T10:00:00Z");
+    event(s, "turnError", "2025-03-12T10:00:00Z");
+    event(s, "limitStop", "2025-03-12T10:01:00Z");
+    event(s, "somethingElse", "2025-03-12T10:02:00Z");
+    const answer = await run();
+    expect(kinds(answer).map((k) => [k.operatorToAgent, k.agentToOperator, k.agentToAgent, k.systemToAgent])).toEqual([[2, 1, 0, 0], [0, 0, 1, 1], [0, 0, 0, 0]]);
+    expect(answer.buckets.map((b) => [b.problems.notDelivered, b.problems.turnError, b.problems.limitStop])).toEqual([[0, 0, 0], [1, 0, 0], [0, 1, 1]]);
+    expect(answer.totals.messageKinds).toEqual({ operatorToAgent: 2, agentToOperator: 1, agentToAgent: 1, systemToAgent: 1, unrecorded: 0 });
+    expect(answer.totals.problems).toEqual({ notDelivered: 1, turnError: 1, limitStop: 1 });
+    expect(answer.messageKindsSince).toBe("2025-03-10T09:00:00.000Z");
+    // A zone a day ahead puts the 22:30 event of the 10th on the 11th.
+    event(s, "agentToOperator", "2025-03-10T22:30:00Z");
+    const ahead = await run({ tz: "Pacific/Auckland", from: "2025-03-10", to: "2025-03-12" });
+    expect(ahead.totals.messageKinds.agentToOperator).toBe(2);
+    expect(ahead.buckets[0]!.messageKinds.agentToOperator).toBe(1);
+  });
+
+  it("shows the messages sent before kinds were written down as unrecorded, and only those", async () => {
+    const s = seedSession(db, { createdAt: "2025-03-09T08:00:00Z" });
+    seedMessage(db, { sessionId: s, role: "user", at: at("2025-03-10T09:00:00Z") });
+    seedMessage(db, { sessionId: s, role: "assistant", at: at("2025-03-10T09:01:00Z") });
+    // Recording began at noon on the 11th: the message before it is unrecorded, the one after is a kind.
+    seedMessage(db, { sessionId: s, role: "user", at: at("2025-03-11T09:00:00Z") });
+    seedMessage(db, { sessionId: s, role: "user", at: at("2025-03-11T13:00:00Z") });
+    event(s, "operatorToAgent", "2025-03-11T12:00:00Z");
+    event(s, "operatorToAgent", "2025-03-11T13:00:00Z");
+    const answer = await run();
+    expect(answer.buckets.map((b) => [b.messageKinds.unrecorded, b.messageKinds.operatorToAgent])).toEqual([[2, 0], [1, 2], [0, 0]]);
+    expect(answer.totals.messageKinds.unrecorded).toBe(3);
+    // `messages` keeps counting every row, as before.
+    expect(answer.totals.messages).toEqual({ toAgents: 3, fromAgents: 1 });
+  });
+
+  it("counts the first message of a new install by its kind alone, though its event is written just after it", async () => {
+    event("", "recordingStarted", "2025-03-10T08:00:00Z");
+    const s = seedSession(db, { createdAt: "2025-03-10T08:30:00Z" });
+    seedMessage(db, { sessionId: s, role: "user", at: at("2025-03-10T09:00:00.000Z") });
+    event(s, "operatorToAgent", "2025-03-10T09:00:00.004Z");
+    const answer = await run();
+    expect(answer.totals.messageKinds).toEqual({ operatorToAgent: 1, agentToOperator: 0, agentToAgent: 0, systemToAgent: 0, unrecorded: 0 });
+    expect(answer.messageKindsSince).toBe("2025-03-10T08:00:00.000Z");
+  });
+
+  it("counts nothing but unrecorded messages while nothing has been recorded", async () => {
+    const s = seedSession(db, { createdAt: "2025-03-09T08:00:00Z" });
+    seedMessage(db, { sessionId: s, role: "user", at: at("2025-03-10T09:00:00Z") });
+    seedMessage(db, { sessionId: s, role: "assistant", at: at("2025-03-11T09:00:00Z") });
+    const answer = await run();
+    expect(answer.totals.messageKinds).toEqual({ operatorToAgent: 0, agentToOperator: 0, agentToAgent: 0, systemToAgent: 0, unrecorded: 2 });
+    expect(answer.messageKindsSince).toBeNull();
+  });
+
+  it("filters kinds and problems by the session they happened in, and leaves out a session that is gone", async () => {
+    const a = seedSession(db, { employee: "alice", engine: "claude", createdAt: "2025-03-10T08:00:00Z" });
+    const b = seedSession(db, { employee: "bob", engine: "codex", createdAt: "2025-03-10T08:00:00Z" });
+    event(a, "operatorToAgent", "2025-03-10T09:00:00Z");
+    event(b, "operatorToAgent", "2025-03-10T09:00:00Z");
+    event(b, "turnError", "2025-03-10T09:05:00Z");
+    event("gone", "turnError", "2025-03-10T09:06:00Z");
+    expect((await run()).totals.problems.turnError).toBe(1);
+    const bob = await run({ filters: { employee: ["bob"] } });
+    expect([bob.totals.messageKinds.operatorToAgent, bob.totals.problems.turnError]).toEqual([1, 1]);
+    const claude = await run({ filters: { engine: ["claude"] } });
+    expect([claude.totals.messageKinds.operatorToAgent, claude.totals.problems.turnError]).toEqual([1, 0]);
+    const ops = await run({ filters: { department: ["design"] } });
+    expect(ops.totals.messageKinds.operatorToAgent).toBe(1);
+  });
+
+  it("counts Todo comments by who wrote them, leaves out system and deleted ones, and follows the agent and department filters", async () => {
+    db.pragma("foreign_keys = OFF");
+    comment(1, "operator", "operator", "2025-03-10T09:00:00.000Z");
+    comment(2, "employee", "alice", "2025-03-10T10:00:00.000Z");
+    comment(3, "employee", "bob", "2025-03-11T10:00:00.000Z");
+    comment(4, "system", "system", "2025-03-11T10:00:00.000Z");
+    comment(5, "employee", "alice", "2025-03-11T11:00:00.000Z", "2025-03-11T12:00:00.000Z");
+    comment(6, "operator", "operator", "2025-03-13T00:00:00.000Z");
+    const answer = await run();
+    expect(answer.buckets.map((b) => [b.comments.byOperator, b.comments.byAgents])).toEqual([[1, 1], [0, 1], [0, 0]]);
+    expect(answer.totals.comments).toEqual({ byOperator: 1, byAgents: 2 });
+    expect((await run({ filters: { employee: ["alice"] } })).totals.comments).toEqual({ byOperator: 0, byAgents: 1 });
+    expect((await run({ filters: { department: ["design"] } })).totals.comments).toEqual({ byOperator: 0, byAgents: 1 });
+    expect((await run({ filters: { employee: [USAGE_NONE] } })).totals.comments).toEqual({ byOperator: 1, byAgents: 0 });
+    // Engine, model, login and source say nothing about a comment, so they leave the count alone.
+    expect((await run({ filters: { engine: ["claude"] } })).totals.comments).toEqual({ byOperator: 1, byAgents: 2 });
+  });
+});
+
 describe("rows of the sessions table that no engine runs in", () => {
   beforeEach(wipe);
 
@@ -437,16 +544,16 @@ describe("the seed the filters are judged against", () => {
     ["source", { source: ["cron"] }],
     ["source todo", { source: ["todo"] }],
     ["repeated engine values, OR-ed", { engine: ["claude", "opencode"] }],
-    ["repeated employee values, OR-ed", { employee: ["alice", "bob"] }],
+    ["repeated agent values, OR-ed", { employee: ["alice", "bob"] }],
     ["repeated department values, OR-ed", { department: ["ops", "design"] }],
-    ["no employee", { employee: [USAGE_NONE] }],
-    ["no employee or alice", { employee: [USAGE_NONE, "alice"] }],
+    ["no agent", { employee: [USAGE_NONE] }],
+    ["no agent or alice", { employee: [USAGE_NONE, "alice"] }],
     ["no department", { department: [USAGE_NONE] }],
     ["no department or ops", { department: [USAGE_NONE, "ops"] }],
     ["no model", { model: [USAGE_NONE] }],
     ["no model or opus", { model: [USAGE_NONE, "opus"] }],
     ["engine and source, AND-ed", { engine: ["claude"], source: ["web"] }],
-    ["model and employee", { model: ["sonnet"], employee: ["alice", "carol"] }],
+    ["model and agent", { model: ["sonnet"], employee: ["alice", "carol"] }],
     ["department and engine", { department: ["ops"], engine: ["codex", "opencode"] }],
     ["a value that matches nothing", { engine: ["no-such-engine"] }],
     ["two filters that match nothing together", { engine: ["opencode"], department: ["ops"] }],
@@ -510,12 +617,16 @@ describe("the seed the filters are judged against", () => {
     const answer = await run();
     const keys = (value: object) => Object.keys(value).sort();
     const spend = ["cost", "tokens", "turns", "turnsWithoutTokens"];
-    expect(keys(answer)).toEqual(["accounts", "buckets", "byAccount", "byEngine", "byModel", "options", "range", "tokensSince", "totals"]);
+    expect(keys(answer)).toEqual(["accounts", "buckets", "byAccount", "byEngine", "byModel", "messageKindsSince", "options", "range", "tokensSince", "totals"]);
     expect(keys(answer.range)).toEqual(["bucket", "from", "timeZone", "to"]);
-    expect(keys(answer.totals)).toEqual([...spend, "sessions", "activeMs", "messages"].sort());
+    const activity = ["sessions", "activeMs", "messages", "messageKinds", "problems", "comments"];
+    expect(keys(answer.totals)).toEqual([...spend, ...activity].sort());
     expect(keys(answer.totals.messages)).toEqual(["fromAgents", "toAgents"]);
+    expect(keys(answer.totals.messageKinds)).toEqual(["agentToAgent", "agentToOperator", "operatorToAgent", "systemToAgent", "unrecorded"]);
+    expect(keys(answer.totals.problems)).toEqual(["limitStop", "notDelivered", "turnError"]);
+    expect(keys(answer.totals.comments)).toEqual(["byAgents", "byOperator"]);
     expect(keys(answer.totals.tokens)).toEqual(["cacheRead", "cacheWrite", "input", "output", "total"]);
-    for (const bucket of answer.buckets) expect(keys(bucket)).toEqual([...spend, "sessions", "activeMs", "messages", "start", "end"].sort());
+    for (const bucket of answer.buckets) expect(keys(bucket)).toEqual([...spend, ...activity, "start", "end"].sort());
     for (const group of [...answer.byEngine, ...answer.byModel] as UsageGroup[]) expect(keys(group)).toEqual([...spend, "key", "perBucket"].sort());
     for (const group of answer.byAccount) {
       expect(keys(group)).toEqual([...spend, "key", "perBucket", "engine", "byModel"].sort());
@@ -733,7 +844,7 @@ describe("query plans", () => {
     expect(plan.join(" | ")).not.toMatch(/SCAN s/);
   });
 
-  it("finds the employees and sources of the range by hopping an index, not by reading the ledger", async () => {
+  it("finds the agents and sources of the range by hopping an index, not by reading the ledger", async () => {
     for (const [sql, index] of [
       ["SELECT MIN(employee) AS value FROM turn_usage WHERE employee > ?", "idx_turn_usage_employee_at"],
       ["SELECT 1 FROM turn_usage WHERE employee = ? AND at_ms >= ? AND at_ms < ? LIMIT 1", "idx_turn_usage_employee_at"],

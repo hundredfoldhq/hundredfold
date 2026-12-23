@@ -7,7 +7,7 @@ import { MemoryRouter } from "react-router-dom"
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import type { WorkItemListWire, WorkItemStatusWire } from "@/lib/api"
 import type { SprintWire } from "@/lib/sprint-api"
-import { filtersToSearchParams } from "@/lib/todos"
+import { filtersToSearchParams } from "@/lib/todo-filters"
 import { TabHostContext, TabStateContext } from "@/components/shell/tabs/tab-state"
 import { TODOS_TAB_ID, todoBoardTabId } from "@/routes/chat/layout/core-tab-ids"
 import { clearBoardScrollCache } from "../board/board-route"
@@ -95,7 +95,7 @@ async function manageSprints() {
   const chip = await screen.findByTestId("filter-chip-sprint")
   fireEvent.pointerDown(chip, { button: 0, pointerType: "mouse" })
   fireEvent.click(chip)
-  fireEvent.click(await screen.findByTestId("filter-sprint-manage"))
+  fireEvent.click(await screen.findByTestId("filter-panel-manage"))
 }
 
 beforeEach(() => {
@@ -144,7 +144,7 @@ describe("the sprint planner in the Todos tab", () => {
   })
 
   it("Complete sprint on the strip opens the planner on that sprint's complete step", async () => {
-    seedTodosTabLocation({ kind: "everything" }, filtersToSearchParams({ status: "open", sprints: [ACTIVE.id] }).toString())
+    seedTodosTabLocation({ kind: "everything" }, filtersToSearchParams({ status: "open", fields: { sprint: { values: [ACTIVE.id] } } }).toString())
     mount()
     const actions = await screen.findByTestId("sprint-strip-actions")
     fireEvent.pointerDown(actions, { button: 0, pointerType: "mouse" })
@@ -191,7 +191,7 @@ describe("the sprint planner in a sub-board tab", () => {
     const chip = await within(view).findByTestId("filter-chip-sprint")
     fireEvent.pointerDown(chip, { button: 0, pointerType: "mouse" })
     fireEvent.click(chip)
-    fireEvent.click(await screen.findByTestId("filter-sprint-manage"))
+    fireEvent.click(await screen.findByTestId("filter-panel-manage"))
     await waitFor(() => expect(setTabState).toHaveBeenCalledWith(boardTab, expect.objectContaining({ planner: {} })))
     expect(setTabState.mock.calls.every(([tabId]) => tabId === boardTab)).toBe(true)
     expect(screen.queryByRole("dialog")).toBeNull()

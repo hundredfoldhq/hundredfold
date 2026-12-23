@@ -63,7 +63,7 @@ function renderBoard(path: string) {
 
 async function expandClosed() {
   fireEvent.click(await screen.findByTestId("board-closed-rail"))
-  await screen.findByTestId("board-closed-group-done")
+  await screen.findByTestId("board-closed-list")
 }
 
 beforeEach(() => {
@@ -87,7 +87,7 @@ describe("Archive Done Sessions on the board", () => {
     renderBoard("/todos/b/platform")
     await expandClosed()
     expect(screen.queryByTestId("archive-done-button")).toBeNull()
-    expect(screen.getByTestId("board-closed-group-done").textContent).not.toContain("Archive all")
+    expect(screen.getByTestId("board-closed-list").textContent).not.toContain("Archive all")
   })
 
   it("runs from the command on a department board, and archives that board", async () => {

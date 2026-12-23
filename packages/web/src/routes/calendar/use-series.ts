@@ -1,5 +1,5 @@
 import { useMemo } from "react"
-import { keepPreviousData, useQuery } from "@tanstack/react-query"
+import { keepPreviousData, queryOptions, useQuery } from "@tanstack/react-query"
 import { getSeries, type OccurrenceWire, type SeriesWire } from "@/lib/calendar-api"
 import { TODO_QUERY_FRESHNESS } from "@/lib/query-keys"
 import { CALENDAR_KEY } from "./use-calendar"
@@ -9,16 +9,35 @@ type SeriesReply = Awaited<ReturnType<typeof getSeries>>
 const seriesOf = (reply: SeriesReply) => reply.series
 const boardsOf = (reply: SeriesReply) => reply.boards ?? []
 
-/** The reply, under the calendar's key so a change to a Todo or a series reads it again. */
+/** The read of an owner's repeating Todos, under the calendar's key so a change to a Todo or a series reads it again. */
+export const seriesRead = (owner: string | undefined) => queryOptions({
+  queryKey: [...CALENDAR_KEY, owner ?? null, "series"],
+  queryFn: () => getSeries(owner),
+  ...TODO_QUERY_FRESHNESS,
+})
+
 function useSeriesReply<T>(owner: string | undefined, select: (reply: SeriesReply) => T, enabled = true) {
   return useQuery({
-    queryKey: [...CALENDAR_KEY, owner ?? null, "series"],
-    queryFn: () => getSeries(owner),
+    ...seriesRead(owner),
     select,
-    ...TODO_QUERY_FRESHNESS,
     enabled,
     placeholderData: keepPreviousData,
     // Periods start and fall due as time passes, with nothing written to say so.
+    refetchInterval: 5 * 60_000,
+  })
+}
+
+/**
+ * The caller's own repeating Todos that make theirs under one Todo, for its page. Under the calendar's key, so a change to a
+ * series reads it again; off while the Todo has no page to show them on.
+ */
+export function useSeriesUnder(parentId: string, enabled = true) {
+  return useQuery({
+    queryKey: [...CALENDAR_KEY, null, "series", "under", parentId],
+    queryFn: () => getSeries(undefined, parentId),
+    select: seriesOf,
+    ...TODO_QUERY_FRESHNESS,
+    enabled,
     refetchInterval: 5 * 60_000,
   })
 }

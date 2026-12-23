@@ -1,11 +1,12 @@
 import { useEffect, useRef } from "react"
 import { useNavigate } from "react-router-dom"
 import { eventRef, makeEventTodo, setEventIgnored, unlinkEventTodo, type EventRef } from "@/lib/calendar-events-api"
-import type { ExternalWire } from "@/lib/calendar-api"
-import { Button } from "@/components/ui/button"
-import { ExternalLink, Eye, EyeOff, ListTodo, Unlink } from "@/components/ui/icon"
+import { patchBlock, type ExternalWire } from "@/lib/calendar-api"
+import { Check, Eye, EyeOff, ListTodo, Unlink, X } from "@/components/ui/icon"
 import { useTimeZone } from "@/hooks/use-time-zone"
 import { when } from "../labels"
+import { formatMinutes } from "@/routes/todos/task-page/schedule/duration"
+import { eventToMark } from "../model"
 import { dayShort, zoned } from "../time"
 import { useCalendarWrite } from "../use-calendar"
 import { ActionList, type BlockAction } from "./action-list"
@@ -41,6 +42,15 @@ function noteOn(event: ExternalWire): string | null {
 
 type Write = ReturnType<typeof useCalendarWrite>
 
+const lengthOf = (event: ExternalWire): number => Math.round((Date.parse(event.end) - Date.parse(event.start)) / 60_000)
+
+/** Done, as it is on a block: the whole of its time counts. The Todo's time is held by a block this event stands in for. */
+function doneAction(event: ExternalWire, write: Write): BlockAction | null {
+  const target = eventToMark(event)
+  if (!target) return null
+  return { icon: Check, label: "Mark done", hint: `Counts the full ${formatMinutes(target.length)}`, run: () => write.run(() => patchBlock(target.blockId, { doneMin: target.length })) }
+}
+
 function todoAction(event: ExternalWire, ref: EventRef, write: Write): BlockAction | null {
   // With no title it is a Todo's event whose Todo this person may not read: not theirs to make one of, or unlink.
   if (event.title === undefined) return null
@@ -63,7 +73,7 @@ function ignoreAction(event: ExternalWire, ref: EventRef, write: Write): BlockAc
 
 /** Only what this event allows, and nothing on a calendar whose events this person may not read. */
 const actionsOn = (event: ExternalWire, ref: EventRef | null, write: Write): BlockAction[] =>
-  (ref ? [todoAction(event, ref, write), ignoreAction(event, ref, write)] : []).filter((action) => action !== null)
+  [doneAction(event, write), ...(ref ? [todoAction(event, ref, write), ignoreAction(event, ref, write)] : [])].filter((action) => action !== null)
 
 /** An action that changes what the event is takes its own button away. Focus then stays here, so Escape still closes this. */
 function useKeptFocus(state: string) {
@@ -77,31 +87,40 @@ function useKeptFocus(state: string) {
   return ref
 }
 
+const SAID = "cal-said2"
+
+/** What the event does to the plan, how much of it is done, and why a Todo cannot be made of it. */
+function Notes({ event, note }: { event: ExternalWire; note: string | null }) {
+  const done = event.todoId && event.blockId && (event.doneMin ?? 0) >= lengthOf(event)
+  return (
+    <>
+      {note && <p className={SAID}>{note}</p>}
+      {done && <p className={SAID}>Done: {formatMinutes(lengthOf(event))} counted</p>}
+      {event.allDay && !event.todoId && <p className={SAID}>An all-day event has no time for a Todo to take.</p>}
+    </>
+  )
+}
+
 /** One event read from Google: what it is, what it does to the plan, and what its owner can do with it (FR-064, FR-069). */
 export function EventDetail({ event, owner, calendarZone, sheet, onClose }: EventDetailProps) {
   const zone = useTimeZone()
   const navigate = useNavigate()
   const write = useCalendarWrite(event.todoId)
   const note = noteOn(event)
-  const ref = useKeptFocus(`${event.todoId ?? ""} ${event.ignored}`)
+  const ref = useKeptFocus(`${event.todoId ?? ""} ${event.ignored} ${event.doneMin ?? 0}`)
   const openTodo = () => { onClose(); void navigate(`/todos/${encodeURIComponent(event.todoId!)}`) }
   return (
-    <div ref={ref} tabIndex={-1} className="flex flex-col gap-2.5 outline-none" data-testid="event-detail">
-      <div className="min-w-0">
-        <p className="text-[11.5px] text-[var(--text-secondary)]">{["Google Calendar", event.todoId].filter(Boolean).join(" · ")}</p>
-        <h3 className="break-words text-[15px] font-semibold text-[var(--text-primary)]">{event.title === undefined ? "Busy" : event.title.trim() || "(No title)"}</h3>
-        <p className="text-[12px] tabular-nums text-[var(--text-secondary)]">{eventWhen(event, zone, calendarZone)}</p>
+    <div ref={ref} tabIndex={-1} className="cal cal-pop outline-none" data-testid="event-detail">
+      <div className="cal-pop__h">
+        <h3>{event.title === undefined ? "Busy" : event.title.trim() || "(No title)"}</h3>
+        <button type="button" aria-label="Close" onClick={onClose} className="cal-bt cal-bt--quiet cal-bt--sm cal-bt--icon max-[700px]:!size-11"><X size={14} aria-hidden /></button>
       </div>
-      {note && <p className="text-[12px] text-[var(--text-secondary)]">{note}</p>}
-      {event.allDay && !event.todoId && <p className="text-[12px] text-[var(--text-secondary)]">An all-day event has no time for a Todo to take.</p>}
+      <p className="cal-whose"><b className="cal-dot" data-event="" aria-hidden /><b>Google Calendar</b><span>{event.todoId}</span></p>
+      <dl className="cal-facts"><dt>When</dt><dd>{eventWhen(event, zone, calendarZone)}</dd></dl>
+      <Notes event={event} note={note} />
       <ActionList actions={actionsOn(event, eventRef(event, owner), write)} sheet={sheet} disabled={write.pending} />
-      {event.todoId && (
-        <Button variant="secondary" onClick={openTodo} className="w-full max-[700px]:!h-11">
-          <ExternalLink aria-hidden />
-          Open Todo
-        </Button>
-      )}
-      {write.error && <p role="alert" className="text-[12px] text-[var(--system-red)]">{write.error}</p>}
+      {event.todoId && <div className="cal-pop__f"><span className="cal-grow" /><button type="button" className="cal-bt cal-bt--quiet max-[700px]:!h-11 max-[700px]:flex-1" onClick={openTodo}>Open Todo</button></div>}
+      {write.error && <p role="alert" className="cal-err">{write.error}</p>}
     </div>
   )
 }

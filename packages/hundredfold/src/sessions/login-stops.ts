@@ -16,7 +16,7 @@ import type { TurnInput } from "./turn/types.js";
 /**
  * Which turns a signed-out login stopped.
  *
- * A turn refused for its login is written down against that exact login (the key the Limits page
+ * A turn refused for its login is written down against that exact login (the key the Engines page
  * lists it under), so that signing in can be followed by one press rather than a visit to every
  * session. Only a refusal of the login is recorded: a usage limit waits and resumes by itself.
  */
@@ -188,7 +188,11 @@ export function takeLoginStops(session: Pick<Session, "id" | "sessionKey" | "sou
     const stops = (db.prepare("SELECT * FROM login_stops WHERE session_id = ? AND restarted = 0 ORDER BY id").all(session.id) as LoginStopRow[]).map(toLoginStop);
     const rows = stops.flatMap((stop): string[] => {
       if (stop.queueItemId !== null && rearm.run(lane, stop.queueItemId).changes !== 1) return [];
-      const row = stop.queueItemId ?? enqueueQueueItem(session.id, lane, stop.prompt ?? "", { internal: true });
+      const row = stop.queueItemId ?? enqueueQueueItem(session.id, lane, stop.prompt ?? "", {
+        internal: true,
+        // Its record does not say which of the words the sender wrote.
+        dispatch: { attachments: stop.attachments, speechDerived: false, typed: false },
+      });
       restart.run(row, now.toISOString(), stop.id);
       return [row];
     });

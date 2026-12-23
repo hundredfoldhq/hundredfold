@@ -68,14 +68,17 @@ export function mergePendingQueueItems(sessionKey: string, intoId: string): stri
     const dispatch: QueueDispatch = {
       attachments: [...new Set(dispatches.flatMap((parsed) => parsed.attachments))],
       speechDerived: dispatches.every((parsed) => parsed.speechDerived),
+      typed: dispatches.every((parsed) => parsed.typed === true),
       // The first spoken row's instructions stay with the merged text, so a send-now never drops them.
       ...firstVoiceEnvelope(dispatches),
       foldedMessageIds: folded.flatMap((row) => (row.message_id ? [row.message_id] : [])),
     };
     db.prepare("UPDATE queue_items SET prompt = ?, dispatch_payload = ?, position = ?, internal = 1 WHERE id = ? AND status = 'pending'")
       .run(rows.map((row) => row.prompt).join(MERGED_MESSAGE_SEPARATOR), serializeDispatchPayload(dispatch), rows[0].position, intoId);
-    const cancel = db.prepare("UPDATE queue_items SET status = 'cancelled' WHERE id = ? AND status = 'pending'");
-    for (const row of folded) cancel.run(row.id);
+    // Folded, not lost: the merged row's turn answers them, so they are stamped as handed over and never counted as not delivered.
+    const cancel = db.prepare("UPDATE queue_items SET status = 'cancelled', completed_at = ? WHERE id = ? AND status = 'pending'");
+    const handedOver = new Date().toISOString();
+    for (const row of folded) cancel.run(handedOver, row.id);
     return folded.map((row) => row.id);
   }).immediate();
 }

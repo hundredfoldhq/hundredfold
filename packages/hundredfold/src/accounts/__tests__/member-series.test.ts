@@ -46,6 +46,33 @@ describe("a member's repeating Todos", () => {
     expect((await h.as(mia, "POST", "/api/calendar/series", series("ops", { template: { title: "x", assignee: "route-worker" } }))).status).toBe(400);
   });
 
+  it("lets a collaborator repeat under a Todo of their board, and refuses a viewer, and a Todo of a board they are not on", async () => {
+    const own = store.createWorkItem({ title: "Garden", department: "ops" });
+    const elsewhere = store.createWorkItem({ title: "Design review", department: "design" });
+    const made = await h.as(mia, "POST", "/api/calendar/series", { ...series("ops"), board: undefined, parentId: own.id });
+    expect(made.status, made.text).toBe(201);
+    expect(made.body.series).toMatchObject({ parentId: own.id, board: "ops" });
+    expect(store.getWorkItem(made.body.series.occurrences[0].todoId)).toMatchObject({ parentId: own.id, department: "ops" });
+    // Unknown to them, as the Todo's own page is.
+    expect((await h.as(mia, "POST", "/api/calendar/series", { ...series("ops"), board: undefined, parentId: elsewhere.id })).status).toBe(404);
+    expect((await h.as(vic, "POST", "/api/calendar/series", { ...series("ops"), board: undefined, parentId: own.id })).status).toBe(403);
+  });
+
+  it("stops a member's repeat under a Todo once they lose the board, and says why", async () => {
+    const kim = await h.join("kim@example.test", "collaborator", "ops", "Kim");
+    await h.as(kim, "PATCH", "/api/calendar/settings", { enabled: true });
+    const own = store.createWorkItem({ title: "Orchard", department: "ops" });
+    const id = (await h.as(kim, "POST", "/api/calendar/series", { ...series("ops"), board: undefined, parentId: own.id })).body.series.id as string;
+    expect((await h.operator("DELETE", `/api/boards/ops/members/${kim.userId}`)).status).toBe(200);
+    const { readSeries, seriesView } = await import("../../calendar/series.js");
+    const config = { calendar: { enabled: true, timeZone: "Europe/London" } };
+    expect(seriesView(h.db, readSeries(h.db, id)!, config, Date.now()).problem).toMatchObject({ code: "parent_unreadable" });
+    const before = h.db.prepare("SELECT COUNT(*) FROM calendar_occurrences WHERE series_id = ?").pluck().get(id);
+    // Only this repeat is swept, so what the other tests made is not skipped under them.
+    (await import("../../calendar/series.js")).sweepOneSeries({ db: h.db, config, now: Date.now() + 3 * 24 * 60 * 60_000 }, id);
+    expect(h.db.prepare("SELECT COUNT(*) FROM calendar_occurrences WHERE series_id = ?").pluck().get(id)).toBe(before);
+  });
+
   it("lets a member take off their series an assignee an agent of theirs put on it, and put none on", async () => {
     const made = (await h.as(mia, "POST", "/api/calendar/series", series("ops"))).body.series;
     h.db.prepare("UPDATE calendar_series SET template = json_set(template, '$.assignee', 'route-worker') WHERE id = ?").run(made.id);
@@ -163,7 +190,7 @@ describe("a member's way back from a skip (plan call C40)", () => {
     expect(h.db.prepare("SELECT auto_start FROM work_item_auto_start WHERE work_item_id = ?").pluck().get(todoId)).toBe(0);
   });
 
-  it("is closed to one assigned to an employee, whose reopening is the operator's and starts nobody either", async () => {
+  it("is closed to one assigned to an agent, whose reopening is the operator's and starts nobody either", async () => {
     const { member, todoId } = await ownerOf("assigned");
     await skip(member, todoId);
     h.db.prepare("UPDATE work_items SET assignee = 'alice' WHERE id = ?").run(todoId);

@@ -1,8 +1,10 @@
+import type { PlannerWire } from "@/lib/calendar-api"
 import type { CalendarConfigWire, PlanChange, PlanSettings } from "@/lib/calendar-config-api"
 import { engineDisplayName } from "@/lib/engine-names"
 import { useModelRegistry } from "@/hooks/use-model-registry"
 import { formatMinutes } from "@/routes/todos/task-page/schedule/duration"
 import { FieldBlock, Section } from "../../shared"
+import { PlannerRow } from "./planner-row"
 import { NameRow, NumberRow, SwitchRow } from "./rows"
 
 /* The form over the config file's settings. `locked` while the file has problems or is being edited as text. */
@@ -99,21 +101,52 @@ function Runner({ settings, allowed, onChange }: { settings: PlanSettings; allow
       />
       <NameRow label="Model" none="The engine's default" value={settings.model} names={allowed.models} say={(id) => models.find((model) => model.id === id)?.label ?? id} onChange={(model) => onChange({ model })} />
       <NameRow label="Effort" none="The model's default" value={settings.effort} names={efforts} onChange={(effort) => onChange({ effort })} />
-      <NameRow label="Employee" hint="None: runs as a plain session" none="None" value={settings.employee} names={allowed.employees} onChange={(employee) => onChange({ employee })} />
+      <NameRow
+        label="Agent"
+        hint="Who runs the scheduler. None: a plain session. Lists the agents calendar.runs.allowed.employees permits"
+        none="None"
+        value={settings.employee}
+        names={allowed.employees}
+        onChange={(employee) => onChange({ employee })}
+      />
+      {allowed.employees.length === 0 && (
+        <FieldBlock>
+          <p className="text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
+            No agent is allowed to run the scheduler, so runs are plain sessions. To allow one, add their name under
+            calendar.runs.allowed.employees in config.yaml; it then appears in the list above.
+          </p>
+        </FieldBlock>
+      )}
     </>
   )
 }
 
 /** What runs, and when. A member is not shown what the operator allows: their file may name it, and says if it may not. */
-export function Scheduler({ settings, locked, onChange, allowed }: Props & { allowed: CalendarConfigWire["allowed"] }) {
+export function Scheduler({ settings, locked, onChange, allowed, planner }: Props & { allowed: CalendarConfigWire["allowed"]; planner?: PlannerWire }) {
   return (
     <Section title="Scheduler">
+      <PlannerRow planner={planner} settings={settings} locked={locked} onChange={onChange} />
       <fieldset disabled={locked} className="contents">
-        <SwitchRow label="Run every hour" hint="Only when something has changed. Time off and busy time start a run either way" checked={settings.runs.hourly} disabled={locked} onChange={(hourly) => onChange({ runs: { hourly } })} />
+        <SwitchRow
+          label="AI runs"
+          hint="Off stops every scheduler run, so nothing is spent. Your calendar keeps placing work by your settings"
+          checked={settings.runs.enabled}
+          disabled={locked}
+          onChange={(enabled) => onChange({ runs: { enabled } })}
+        />
+        <SwitchRow
+          label="Run every hour"
+          hint={settings.runs.enabled ? "Only when something has changed. Days off and blocked time start a run either way" : "Has no effect while AI runs are off"}
+          checked={settings.runs.hourly}
+          disabled={locked || !settings.runs.enabled}
+          onChange={(hourly) => onChange({ runs: { hourly } })}
+        />
         {allowed ? <Runner settings={settings} allowed={allowed} onChange={onChange} /> : (
           <FieldBlock>
             <p className="text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
-              Runs use the engine and model your operator has set. If they have agreed another with you, name it in the config file below.
+              {planner?.member?.allowance === "on" && !locked && settings.employee !== null && planner.member.notUsed === null
+                ? "Runs use the engine and model of the agent you chose, and count against your monthly limit."
+                : "Runs use the engine and model your operator has set. If they have agreed another with you, name it in the config file below."}
             </p>
           </FieldBlock>
         )}

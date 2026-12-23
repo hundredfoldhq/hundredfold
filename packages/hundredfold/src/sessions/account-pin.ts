@@ -14,7 +14,7 @@ import type { Employee, HundredfoldConfig, JsonObject } from "../shared/types.js
 import { OWN_LOGIN_META_KEY } from "./account-pick-meta.js";
 import { availabilityRegistry, engineInstalledWhereRun } from "./availability-registry.js";
 import { metaWithRemoteAccountPin, type RemoteAccountPin } from "./remote-account-pin.js";
-import { runsOnlyOnClaude } from "./scoped-engine.js";
+import { isDepartmentScopedEmployee } from "./scoped-engine.js";
 
 /**
  * Where a new session's account is chosen: the one function every start
@@ -143,7 +143,7 @@ function homeOf(args: AccountPinArgs): FoundHome | undefined {
 
 /** Where the pick's candidates are judged: on the gateway, or on the employee's host (a profile there only on its own `user@host`). */
 function scopeOf(employee: Employee | undefined): FallbackChainSpec["scope"] {
-  const scoped = runsOnlyOnClaude(employee?.name);
+  const scoped = isDepartmentScopedEmployee(employee?.name);
   return isRemoteTarget(employee) ? { scoped, remote: true, host: sshDestination(employee) } : { scoped, remote: false };
 }
 
@@ -233,7 +233,8 @@ export function metaWithAccountPick(
 
 /** Charges a start that really happened to the account it picked. Call it once, right after the session row was created; never for a validation or a preview. */
 export function chargeAccountStart(pin: Pick<AccountPin, "accountPick"> | undefined): void {
-  if (pin?.accountPick) recordAccountStart(pin.accountPick);
+  // A boosted start belongs to no group's rotation: nothing was weighed against it, so nothing is owed.
+  if (pin?.accountPick && pin.accountPick.reason !== "boost") recordAccountStart(pin.accountPick);
 }
 
 /** The groups a config writes in the chains it holds (the Claude engine's, each declared Claude account's and the opencode engine's), as one comparable string. */

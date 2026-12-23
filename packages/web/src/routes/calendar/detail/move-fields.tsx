@@ -37,7 +37,7 @@ export function MoveFields({ today, day, minute, action, disabled, onMove }: {
           <Button variant="ghost" size="icon" aria-label="Later" onClick={() => step(STEP)} className="max-[700px]:!size-11">+</Button>
         </div>
       </div>
-      <Button disabled={disabled} onClick={() => onMove(at.day, at.minute)} className="w-full max-[700px]:!h-11">{action}</Button>
+      <button type="button" disabled={disabled} onClick={() => onMove(at.day, at.minute)} className="cal-bt cal-bt--main self-end max-[700px]:!h-11 max-[700px]:self-stretch">{action}</button>
     </div>
   )
 }

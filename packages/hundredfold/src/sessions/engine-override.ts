@@ -16,7 +16,8 @@ import { isSpellableModelId } from "../shared/model-id.js";
 import { standingOverride } from "./engine-override-revert.js";
 import { effortLevelsForModel, getModelRegistry } from "../shared/models.js";
 import type { Employee, HundredfoldConfig, Session } from "../shared/types.js";
-import { getEngineSessionRef, getSession, nextEngineSessionFields, updateSessionForAttempt } from "./registry.js";
+import { getEngineSessionRef, getSession, nextEngineSessionFields, updateSessionForAttempt, withoutEngineThread } from "./registry.js";
+import { threadSlot } from "./session-account.js";
 import type { FallbackHop } from "../shared/fallback-chain-wire.js";
 import { withHop, withRun, type FallbackRunState } from "./fallback-run.js";
 
@@ -151,7 +152,21 @@ export function beginEngineSubstitution(opts: BeginSubstitutionOpts): EngineSubs
     lastActivity: new Date().toISOString(),
     lastError,
   });
-  return started ? substitutionOf(opts, { engineConfig, model, started }) : undefined;
+  return started ? substitutionOf(opts, { engineConfig, model, started: withoutLeftThread(opts, started) }) : undefined;
+}
+
+/**
+ * A swap onto another Claude account never takes the thread it leaves: that
+ * conversation is filed under the account it ran on, and the other login cannot
+ * resume it. A slot of the target account that names it is wrong, so it is
+ * dropped and the stand-in starts a new conversation.
+ */
+function withoutLeftThread(opts: BeginSubstitutionOpts, flipped: Session): Session {
+  const { session, attemptToken, substitute } = opts;
+  if (substitute !== "claude" || session.engine !== "claude" || threadSlot(session, "claude") === threadSlot(flipped, "claude")) return flipped;
+  const left = getEngineSessionRef(session, "claude").id;
+  if (!left || getEngineSessionRef(flipped, "claude").id !== left) return flipped;
+  return updateSessionForAttempt(session.id, attemptToken, (current) => withoutEngineThread(current, "claude", left)) ?? flipped;
 }
 
 /** What the stand-in runs as, read off the row the swap flipped. */

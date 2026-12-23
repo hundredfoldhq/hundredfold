@@ -43,6 +43,10 @@ const silentLogger = {
   error: () => {},
 };
 
+function isForwarded({ message }: WAMessage): boolean {
+  return [message?.extendedTextMessage, message?.imageMessage, message?.documentMessage].some((part) => part?.contextInfo?.isForwarded === true);
+}
+
 export class WhatsAppConnector implements Connector {
   name = "whatsapp";
   id: string;
@@ -317,6 +321,8 @@ export class WhatsAppConnector implements Connector {
       user: jid.replace("@s.whatsapp.net", ""),
       userId: jid,
       text,
+      // A forwarded message is somebody else's words.
+      typedText: isForwarded(message) ? undefined : text,
       attachments,
       replyContext,
       messageId: message.key.id ?? undefined,

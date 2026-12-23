@@ -13,7 +13,7 @@ const SETTINGS: Settings = {
   employee: null, engine: null, model: null, effort: null, defaultEstimateMin: 30, defaultMinChunkMin: 30,
   bufferBeforeMeetingMin: 0, bufferAfterMeetingMin: 10, bufferBetweenBlocksMin: 0, breakAfterMin: null, breakMin: null,
   freezeWindowMin: 60, horizonDays: 14, warnMarginDays: { soft: 1, hard: 2 }, stackLimit: 5, autoScheduleNewPersonalTodos: false,
-  runs: { hourly: true }, dayLoadWarnPercent: 85, notify: { blockStart: false, leadMin: 5, dailyPlan: false },
+  runs: { enabled: true, hourly: true }, dayLoadWarnPercent: 85, notify: { blockStart: false, leadMin: 5, dailyPlan: false },
 }
 const TEXT = '---\nfreezeWindowMin: 60\nhorizonDays: 14\n---\n- Rules\n'
 
@@ -81,6 +81,8 @@ beforeEach(() => {
   file = {
     owner: '@operator', text: TEXT, version: 'v1', problems: [], issues: [], warnings: [], settings: SETTINGS,
     caps: { runsPerDay: { used: 3, limit: 30 }, monthlyUsd: { used: 1.5, limit: 10 } },
+    spend: [{ owner: '@operator', name: 'You', runs: 3, costUsd: 1.5, costUnknownRuns: 0 }],
+    file: 'calendar/operator.md', may: { changeSettings: true, changeLimits: true },
     allowed: { engines: ['claude'], models: ['opus'], employees: [] },
   }
   gateway.handle.mockImplementation(async (url: string, init?: RequestInit) => {
@@ -331,12 +333,12 @@ describe('limits and the runner', () => {
     expect(screen.queryByRole('switch', { name: 'Allow models without a known price' })).toBeNull()
   })
 
-  it('shows a member no engine, model or employee to pick, and no limit to change', async () => {
+  it('shows a member no engine, model or agent to pick, and no limit to change', async () => {
     const { allowed: _allowed, ...own } = file
     file = own as CalendarConfigWire
     show({ member: true })
     expect(await screen.findByText(/Runs use the engine and model your operator has set/)).toBeTruthy()
-    for (const name of ['Engine', 'Model', 'Employee', 'Time zone']) expect(screen.queryByRole('combobox', { name }), name).toBeNull()
+    for (const name of ['Engine', 'Model', 'Agent', 'Time zone']) expect(screen.queryByRole('combobox', { name }), name).toBeNull()
     expect(screen.queryByRole('spinbutton')).toBeNull()
   })
 })

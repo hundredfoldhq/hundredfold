@@ -33,7 +33,7 @@ export function useScrollEdgeFade(ref: RefObject<HTMLElement | null>): void {
     update()
     el.addEventListener('scroll', update, { passive: true })
     window.addEventListener('resize', update)
-    // A tab widening (a title arriving, the pin and close buttons shown on hover) or a tab coming or going moves the ends.
+    // A tab widening (a title arriving, the close button shown on hover) or a tab coming or going moves the ends.
     const sizes = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update)
     const watch = () => {
       sizes?.disconnect()

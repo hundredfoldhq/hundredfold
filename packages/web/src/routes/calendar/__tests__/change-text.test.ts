@@ -16,6 +16,10 @@ describe("a change in words", () => {
     ["an added block", { before: null, after: block }, { title: "Write the plan", to: "Added · Fri 6 Mar, 08:00–09:00" }],
     ["a removed block", { before: block, after: null }, { title: "Write the plan", from: "Fri 6 Mar, 08:00–09:00", to: "Removed" }],
     ["renamed busy time", { entity: "busy", before: busy, after: { ...busy, title: "Plumber", bufferAfterMin: 15 } }, { title: "Plumber", to: "Was “Roofer” · Buffers changed" }],
+    ["a note added to a Block time", { entity: "busy", before: { ...busy, kind: "block", title: null, note: null }, after: { ...busy, kind: "block", title: null, note: "deep work" } }, { title: "Block time", to: "Note added" }],
+    ["a note changed", { entity: "busy", before: { ...busy, note: "a" }, after: { ...busy, note: "b" } }, { title: "Roofer", to: "Note changed" }],
+    ["a note cleared", { entity: "busy", before: { ...busy, note: "a" }, after: { ...busy, note: null } }, { title: "Roofer", to: "Note removed" }],
+    ["whole days an earlier release called Time off", { entity: "busy", before: null, after: { ...busy, title: "Time off", allDay: true, start: "2026-03-08T23:00:00.000Z", end: "2026-03-09T23:00:00.000Z" } }, { title: "Days off", to: "Added · Mon 9 Mar, all day" }],
     ["busy time with no title", { entity: "busy", before: null, after: { ...busy, title: null } }, { title: "Busy", to: "Added · Fri 6 Mar, 08:00–09:00" }],
     ["busy time given a title", { entity: "busy", before: { ...busy, title: null }, after: busy }, { title: "Roofer", to: "Was “Busy”" }],
     // Midnight to midnight where the calendar is, which is not where the reader is.
@@ -25,6 +29,10 @@ describe("a change in words", () => {
     ["a schedule's hours", { entity: "schedule", before: { name: "Work", timeZone: null, weekly: {} }, after: { name: "Work", timeZone: null, weekly: { mon: [["09:00", "10:00"]] } } }, { title: "Schedule “Work”", to: "Hours changed" }],
     ["a Todo's fields", { entity: "todo_schedule", before: { estimateMin: 30, estimateKind: "default", fixedStart: null }, after: { estimateMin: 90, estimateKind: "confirmed", fixedStart: "2026-03-09T09:00:00.000Z" } },
       { title: "Write the plan", to: "Estimate ~30m → 1h 30m · Fixed time none → Mon 9 Mar, 09:00" }],
+    ["a preferred time given", { entity: "todo_schedule", before: { preferredTime: null, preferredFlexMin: null }, after: { preferredTime: "12:30", preferredFlexMin: 120 } },
+      { title: "Write the plan", to: "Preferred time none → around 12:30 · Preferred time may move by none → 2 hours" }],
+    ["a preferred time that replaces a fixed one", { entity: "todo_schedule", before: { fixedStart: "2026-03-09T09:00:00.000Z", preferredTime: null }, after: { fixedStart: null, preferredTime: "12:30" } },
+      { title: "Write the plan", to: "Fixed time Mon 9 Mar, 09:00 → none · Preferred time none → around 12:30" }],
     ["a Todo a repeating one made", { entity: "todo_schedule", actor: "calendar", source: "api", before: null, after: { seriesId: "ser_1", autoSchedule: true, fixedStart: null } }, { title: "Write the plan", to: "Added by its repeating Todo" }],
     ["one made at a fixed time", { entity: "todo_schedule", actor: "calendar", source: "api", before: null, after: { seriesId: "ser_1", autoSchedule: true, fixedStart: "2026-03-09T09:00:00.000Z" } }, { title: "Write the plan", to: "Added by its repeating Todo · Fixed time Mon 9 Mar, 09:00" }],
     ["one made from a Google event", { entity: "todo_schedule", before: null, after: { fixedStart: "2026-03-09T09:00:00.000Z", fixedDurationMin: 30, fromEvent: true } }, { title: "Write the plan", to: "Made from a Google event · Fixed time Mon 9 Mar, 09:00" }],
@@ -44,7 +52,7 @@ describe("a change in words", () => {
   ])("says %s", (_name, patch, said) => expect(words(patch)).toEqual(said))
 })
 
-it("names the calendar for what it did with a repeating Todo, and leaves a person or employee to be named", () => {
+it("names the calendar for what it did with a repeating Todo, and leaves a person or agent to be named", () => {
   expect(namedWho(recentChange({ actor: "calendar", source: "api" }))).toBe("The calendar")
   expect(namedWho(recentChange({ actor: "placer", source: "placer" }))).toBe("The planner")
   expect(namedWho(recentChange())).toBeNull()

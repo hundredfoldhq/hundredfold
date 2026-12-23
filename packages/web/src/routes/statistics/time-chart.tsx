@@ -2,7 +2,7 @@ import { useRef, type PointerEvent, type RefObject } from "react"
 import type { UsageBucket, UsageBucketSize } from "@hundredfold/usage-analytics-wire"
 import { cn } from "@/lib/utils"
 import { CHART_SURFACE, ChartTooltip, PLOT_HEIGHT, segmentExtents, tooltipPosition, useActiveMark, type Series } from "./chart-parts"
-import { bucketLabel, bucketTick, formatTick, niceScale } from "./format"
+import { bucketLabel, bucketTick, formatFigure, formatTick, niceScale } from "./format"
 
 /** Beyond this many buckets the 2px gap between columns would take more than the columns themselves. */
 const GAP_BELOW = 120
@@ -127,16 +127,21 @@ function Column({ props, marks, index, ceiling, active, dense, name }: { props: 
   )
 }
 
+/** A series' figure in a bucket: "n/a" for a cache write its provider never reported. */
+function figureAt({ format, valueOf }: ChartProps, index: number, key: string): string {
+  return formatFigure(format, key, (kind) => valueOf(index, kind))
+}
+
 function bucketName(props: ChartProps, total: number, index: number): string {
-  const { buckets, bucket, series, valueOf, format, unit, withTotal } = props
-  const parts = series.map((item) => `${item.label} ${format(valueOf(index, item.key))}`)
+  const { buckets, bucket, series, format, unit, withTotal } = props
+  const parts = series.map((item) => `${item.label} ${figureAt(props, index, item.key)}`)
   const all = withTotal ? `, ${format(total)} in all` : ""
   return `${bucketLabel(buckets[index]!.start, buckets[index]!.end, bucket)}: ${parts.join(", ")}${all} ${unit}`.trim()
 }
 
 function BucketTooltip({ props, index, total }: { props: ChartProps; index: number; total: number }) {
-  const { buckets, bucket, series, valueOf, format, withTotal } = props
-  const rows = [...series].reverse().map((item) => ({ label: item.label, value: format(valueOf(index, item.key)), color: item.color }))
+  const { buckets, bucket, series, format, withTotal } = props
+  const rows = [...series].reverse().map((item) => ({ label: item.label, value: figureAt(props, index, item.key), color: item.color }))
   return (
     <ChartTooltip
       title={bucketLabel(buckets[index]!.start, buckets[index]!.end, bucket)}

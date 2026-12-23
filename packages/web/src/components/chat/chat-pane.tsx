@@ -37,12 +37,11 @@ import { FallbackModeChip } from './fallback-mode-chip'
 import { SessionFallback } from './inspector/session-fallback'
 import { parseFallbackView, servedByInfoLine } from './fallback-mode-model'
 import { newChatFallbackParams, useNewChatFallback } from './use-new-chat-fallback'
-import { ModelSelectorRow, type SelectorValue } from '@/components/chat/model-selector-row'
+import { ModelSelectorRow, selectionLine, type SelectorValue } from '@/components/chat/model-selector-row'
 import { NewChatStart } from '@/components/chat/new-chat-start'
 import { useLiveSession } from '@/hooks/use-live-session'
 import { SessionLoadNotice } from './session-load-notice'
 import type { Session } from '@/components/chat/session-signals'
-import { useStaleChatNotice, type FreshChatSourceSession } from '@/components/chat/use-stale-chat-notice'
 import { useFileDrop } from '@/hooks/use-file-drop'
 import { FileDropOverlay } from '@/components/ui/file-drop-overlay'
 import { ChatPaneTitleBar, paneTitleBarState, paneViewControls } from '@/components/chat/chat-pane-title-bar'
@@ -114,8 +113,6 @@ interface ChatPaneProps {
   /** Live list-derived descendant activity. `null` is authoritative rest;
    *  `undefined` falls back to the session detail payload. */
   delegatedActivity?: DelegatedActivity | null
-  /** Create and navigate to a continuation of the current session. */
-  onStartFreshChat?: (session: FreshChatSourceSession) => Promise<void>
   newChatEmptyState?: ReactNode
   /** Pane-owned identity chrome appears only when the desktop grid has siblings. */
   multiPane?: boolean
@@ -128,7 +125,6 @@ interface ChatPaneProps {
   closeOffered?: boolean
   onClose?: () => void; sessionActions?: PaneSessionActions; paneBackTo?: { label: string; onClick: () => void }; copyNotice?: boolean
 }
-export type { FreshChatSourceSession }
 export function ChatPane({
   sessionId, isActive, onFocus,
   onSessionCreated,
@@ -149,7 +145,6 @@ export function ChatPane({
   initialScrollTop,
   initialAnchor,
   delegatedActivity,
-  onStartFreshChat,
   newChatEmptyState,
   multiPane = false,
   terminal = false,
@@ -218,15 +213,6 @@ export function ChatPane({
   // A message waiting for the running turn sits below it, in queue order, not inside it.
   const { thread: threadMessages, parked: parkedMessages } = useMemo(
     () => splitParkedMessages(shownMessages, sessionQueue.byMessageId), [shownMessages, sessionQueue.byMessageId])
-  const { notice: staleChatNotice, answerBySending: answerStaleChatBySending } = useStaleChatNotice({
-    sessionId,
-    session: currentSession,
-    viewMode,
-    liveContextTokens,
-    turnRunning: loading || turnPending,
-    onStartFreshChat,
-  })
-
   // Kept local for handleSelectorChange so it stays a stable ([]) callback that
   // reads the current session id at call time (mirrors the previous behaviour).
   const sessionIdRef = useRef(sessionId)
@@ -427,7 +413,6 @@ export function ChatPane({
       // Optimistic append + arm loading + mark activity (for the watchdog). Sent
       // while a turn runs, it waits below that turn until the turn reading it starts.
       beginSend(userMsg, { behindTurn: Boolean(sessionId) && turnRunningRef.current })
-      answerStaleChatBySending()
 
       try {
         // Upload any attached files to the server in parallel and collect file IDs
@@ -479,8 +464,8 @@ export function ChatPane({
         return false
       }
     },
-    // Keep viewMode and stale-notice handling fresh across chat↔CLI sends.
-    [sessionId, selectedEmployee, onSessionCreated, onRefresh, viewMode, selector, effectiveProfile, currentSession?.engine, engineRegistry, beginSend, adoptSent, failSend, answerStaleChatBySending, sessionQueue, keepPaneTab]
+    // Keep viewMode fresh across chat↔CLI sends.
+    [sessionId, selectedEmployee, onSessionCreated, onRefresh, viewMode, selector, effectiveProfile, currentSession?.engine, engineRegistry, beginSend, adoptSent, failSend, sessionQueue, keepPaneTab]
   )
 
   // Send later: the files go up first, as a send's do, then the message is scheduled. Nothing is added to the thread: it
@@ -543,7 +528,7 @@ export function ChatPane({
         '**Session Info**',
         `ID: \`${session.id}\``,
         `Status: ${session.status || 'unknown'}`,
-        session.employee ? `Employee: ${session.employee}` : null,
+        session.employee ? `Agent: ${session.employee}` : null,
         session.engine ? `Engine: ${session.engine}` : null,
         session.model ? `Model: ${session.model}` : null,
         servedByInfoLine(session.fallback),
@@ -656,7 +641,7 @@ export function ChatPane({
   // The overlay (a narrow pane) and the sheet (a phone) are open only while asked for; the column's state is stored.
   const [inspectorTransient, setInspectorTransient] = useState(false)
   useEffect(() => { setInspectorTransient(false) }, [inspectorKey, narrowPane, phone])
-  // A section asked for from a menu (Teammates), a header's "+N" or its Sessions button opens the overlay or the sheet too; the column opens through the store.
+  // A section asked for from a menu (Sessions), a header's "+N" or its Sessions button opens the overlay or the sheet too; the column opens through the store.
   const inspectorReveal = useInspectorReveal(inspectorKey)
   useEffect(() => { if (inspectorReveal && (narrowPane || phone)) setInspectorTransient(true) }, [inspectorReveal, narrowPane, phone])
   const inspectorTopInset = floatingHeader ? 'var(--chat-header-band)' : undefined
@@ -707,7 +692,6 @@ export function ChatPane({
       sessionId={inspectorSessionId}
       layout={narrowPane ? 'overlay' : 'column'}
       topInset={inspectorTopInset}
-      onClose={closeInspector}
     />
   ) : inspectorSessionId ? (
     <ChatInspector
@@ -729,7 +713,6 @@ export function ChatPane({
       topInset={inspectorTopInset}
       modelControl={modelControl}
       fallbackControl={fallbackControl}
-      onClose={closeInspector}
     />
   ) : null : null
   const phoneInspector = inspectorSessionId && phone && !terminalPane ? inspectorSessionId : null
@@ -799,7 +782,6 @@ export function ChatPane({
             onOpenSubagent={subagentView.open}
             blockArrivals={blockArrivals}
             blockAnnouncement={blockAnnouncement}
-            footer={staleChatNotice}
             backgroundActivity={backgroundActivity}
             delegatedActivity={paneDelegatedActivity}
             emptyState={sessionId ? undefined : newChatEmptyState ?? (
@@ -852,7 +834,7 @@ export function ChatPane({
         <PhoneNewChatInspector
           open={inspectorTransient}
           onOpenChange={setInspectorTransient}
-          label={selector.model || 'Model'}
+          label={selectionLine(engineRegistry, selector)}
           modelControl={modelControl}
           fallbackControl={fallbackControl}
         />

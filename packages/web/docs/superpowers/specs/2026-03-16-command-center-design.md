@@ -7,11 +7,11 @@
 
 ## Problem
 
-The current chat sidebar is a flat chronological list of 172+ sessions grouped by Direct/Employee/Cron. As sessions accumulate from web conversations, cron jobs, Slack, and employee delegations, the list becomes overwhelming. There is no concept of "projects," no priority system, no way to distinguish what needs attention from noise. The COO (Jimbo) handles complexity behind the scenes, but the operator still needs a way to see what matters at a glance and act on it.
+The current chat sidebar is a flat chronological list of 172+ sessions grouped by Direct/Employee/Cron. As sessions accumulate from web conversations, cron jobs, Slack, and agent delegations, the list becomes overwhelming. There is no concept of "projects," no priority system, no way to distinguish what needs attention from noise. The COO (Jimbo) handles complexity behind the scenes, but the operator still needs a way to see what matters at a glance and act on it.
 
 ## Solution
 
-A new **Command Center** page (`/command`) with three complementary views - Graph, Dashboard, and Timeline - organized around **projects** (not employees or sources). A per-session attention and priority system ensures only what matters surfaces. A smart decay filter hides old noise automatically.
+A new **Command Center** page (`/command`) with three complementary views - Graph, Dashboard, and Timeline - organized around **projects** (not agents or sources). A per-session attention and priority system ensures only what matters surfaces. A smart decay filter hides old noise automatically.
 
 ## Design Decisions
 
@@ -19,7 +19,7 @@ A new **Command Center** page (`/command`) with three complementary views - Grap
 |----------|--------|-----------|
 | Views | 3 tabs: Graph, Dashboard, Timeline | Each serves a different mental mode: spatial overview, operational detail, temporal context |
 | Organization | Flexible project tags | Sessions can belong to multiple projects; projects are user-defined, not locked to departments |
-| Session → Project mapping | Auto-tag (employee dept + parent/child inheritance + keyword inference) + manual override | Covers COO sessions that are cross-cutting; manual override as escape hatch |
+| Session → Project mapping | Auto-tag (agent dept + parent/child inheritance + keyword inference) + manual override | Covers COO sessions that are cross-cutting; manual override as escape hatch |
 | Time management | Smart decay with adjustable filter | Auto-hides old sessions; attention-required items always visible |
 | Attention system | Per-session `attentionRequired` flag + `priority` (urgent/normal/low) + auto-escalation on errors | Cron jobs set attention at definition time; COO sets it at delegation time; user can always toggle |
 | Graph library | React Flow | Handles drag/zoom/persist/animated-edges out of the box; ~45KB bundle |
@@ -93,13 +93,13 @@ Runs as a **one-shot operation** on session create/update via a `project-tagger`
 Triggered by: `POST /api/sessions` handler and `session:started` / `session:completed` WebSocket events.
 
 1. If session has manual project tags → skip (manual takes precedence)
-2. Look up `session.employee` → find employee's department in org registry → map department to project
+2. Look up `session.employee` → find agent's department in org registry → map department to project
 3. Check parent session's project tags → inherit (read-only, does not re-tag parent)
 4. Check child sessions' project tags → inherit (read-only, does not re-tag children; only applies when steps 1-3 yielded no tags)
 5. Scan `session.title` for known project name keywords → auto-tag matches
 6. If no match after all steps → tag as `"general"` (the catch-all Inbox project)
 
-Priority: manual > child inheritance > parent inheritance > employee dept > keyword inference
+Priority: manual > child inheritance > parent inheritance > agent dept > keyword inference
 
 ## Views
 
@@ -167,7 +167,7 @@ Temporal perspective - what happened when, across all projects.
 - Color by status: blue (running), green (completed), red (error), gray (idle)
 - Attention marker: Orange diamond on bar if `attentionRequired: true`
 - Priority: Urgent sessions get thicker bar + subtle glow
-- Hover: Tooltip with session title, employee, status, duration
+- Hover: Tooltip with session title, agent, status, duration
 
 **Task overlays:**
 - Translucent overlay bars spanning across linked sessions' time range

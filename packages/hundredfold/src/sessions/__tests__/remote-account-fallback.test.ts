@@ -61,7 +61,7 @@ function useRemoteAccounts(): void {
   registerEmployeeAccountResolver((name) => (name === "worker-a" ? OWN_KEY : undefined));
 }
 
-describe("a scoped remote employee rate-limited on its own account", () => {
+describe("a scoped remote agent rate-limited on its own account", () => {
   it("moves to the declared remote account, on its directory on the host, and never takes a non-Claude link", async () => {
     useRemoteAccounts();
     setEmployeeDepartmentResolver(() => "ops");
@@ -190,7 +190,7 @@ describe("a remote session moving on from its substitute account", () => {
 });
 
 describe("a remote session's other readers", () => {
-  it("keep the employee's own directory with no override, and ignore an override onto a gateway profile", () => {
+  it("keep the agent's own directory with no override, and ignore an override onto a gateway profile", () => {
     useRemoteAccounts();
     const who = remoteEmployee();
     const plain = reg.getSession(newSession())!;

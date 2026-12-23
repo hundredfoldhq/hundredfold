@@ -50,11 +50,11 @@ function liveSession(overrides: Partial<LiveSessionMockState> = {}): LiveSession
 // Query data is hoisted, not rebuilt per render: react-query hands back a stable
 // reference, and a fresh object here re-fires the pane's effects forever.
 const orgData = { employees: [] }
-const featuresData = { notesEnabled: false, staleChat: { enabled: false } }
+const featuresData = { notesEnabled: false }
 
 // The inspector reads its own queries; these tests are about the pane around it, so it shows only the controls the pane gives it.
 vi.mock('@/components/chat/inspector/chat-inspector', () => ({ ChatInspector: ({ modelControl, fallbackControl }: { modelControl?: import('react').ReactNode; fallbackControl?: import('react').ReactNode }) => <aside aria-label="Context inspector">{modelControl}{fallbackControl}</aside> }))
-vi.mock('@/components/chat/session-detach-panel', () => ({ ParentDetachedNotice: () => null, ChildSessionsList: () => null, useSessionChildren: () => ({ detachments: [], parentDetached: null, byId: new Map(), hasChildren: false }) }))
+vi.mock('@/components/chat/session-detach-panel', () => ({ ParentDetachedNotice: () => null, useSessionChildren: () => ({ detachments: [], parentDetached: null, children: [] }) }))
 vi.mock('@/hooks/use-live-session', () => ({ useLiveSession: () => liveSessionState }))
 vi.mock('@/lib/api', () => ({ api: { updateSession: vi.fn(() => Promise.resolve({})) } }))
 vi.mock('@/hooks/use-employees', () => ({ useOrg: () => ({ data: orgData }) }))

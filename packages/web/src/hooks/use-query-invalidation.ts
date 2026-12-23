@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useGateway } from '@/hooks/use-gateway'
 import { queryKeys, TODO_WRITE_KEY } from '@/lib/query-keys'
 import { forgetTodoPreview } from '@/lib/todo-preview'
+import { detachReadsNaming, dropFromChildren } from '@/lib/session-detach-cache'
 import { patchSessionTagStatus, refreshSessionTagOn } from '@/lib/session-tag-query'
 import { patchSessionBackgroundActivity, removeFromSessionsCache } from '@/hooks/use-sessions'
 import { mergeTodoIntoCaches } from '@/routes/todos/todo-edit-request'
@@ -68,6 +69,8 @@ function invalidateCalendar(qc: ReturnType<typeof useQueryClient>, owner: string
     queryKey: ['work-items', 'calendar'],
     predicate: (query) => owner === '' || query.queryKey[2] === owner || query.queryKey[2] === null,
   })
+  // An open Todo says whether and when it is planned, which the calendar's change may have moved: its page reads that again.
+  void qc.invalidateQueries({ queryKey: ['work-item'], predicate: (query) => query.queryKey[2] === 'schedule' })
 }
 
 /**
@@ -127,6 +130,10 @@ export function useQueryInvalidation() {
         }
         if (key.startsWith('calendar:')) {
           invalidateCalendar(qc, key.slice('calendar:'.length))
+          continue
+        }
+        if (key.startsWith('session-detach:')) {
+          qc.invalidateQueries({ queryKey: queryKeys.sessionDetach(key.slice('session-detach:'.length)) })
           continue
         }
         if (key.startsWith('cron-run:')) {
@@ -224,6 +231,8 @@ export function useQueryInvalidation() {
           pendingRef.current.add('work-item-sessions')
           if (p?.sessionId) {
             qc.invalidateQueries({ queryKey: queryKeys.sessions.detail(p.sessionId as string) })
+            // A detach is told this way too. Only a chat on screen that names the session reads its children again.
+            for (const chat of detachReadsNaming(qc, p.sessionId as string)) pendingRef.current.add(`session-detach:${chat}`)
           }
           break
         case GATEWAY_EVENTS.scheduledMessagesUpdated:
@@ -238,14 +247,20 @@ export function useQueryInvalidation() {
           return
         case 'session:archived':
           // The gateway archived it on its own (a Todo finished): leave the merged list now, as after a manual archive.
-          if (p?.sessionId) removeFromSessionsCache(qc, [p.sessionId as string])
+          if (p?.sessionId) {
+            removeFromSessionsCache(qc, [p.sessionId as string])
+            for (const chat of detachReadsNaming(qc, p.sessionId as string)) pendingRef.current.add(`session-detach:${chat}`)
+          }
           pendingRef.current.add('sessions')
           pendingRef.current.add('work-item-sessions')
           break
         case 'session:deleted':
           // Drop it from the merged list now; merge-on-refetch would otherwise
           // keep it as a previously-loaded extra.
-          if (p?.sessionId) removeFromSessionsCache(qc, [p.sessionId as string])
+          if (p?.sessionId) {
+            removeFromSessionsCache(qc, [p.sessionId as string])
+            dropFromChildren(qc, [p.sessionId as string])
+          }
           pendingRef.current.add('sessions')
           pendingRef.current.add('work-item-sessions')
           if (p?.sessionId) {

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { initDb } from '../shared/db.js';
+import { logger } from '../shared/logger.js';
 import { holdLiveSignalsUntilCommit } from './live-events.js';
 import type { WriteOrigin } from './origin.js';
 import { moveInTxn } from './sprint-membership.js';
@@ -60,6 +61,29 @@ export { getWorkItemSprint, setWorkItemSprint, sprintRefs, subTaskSprintRefusal 
  * - Sprints scope what the operator SEES. They do not scope what the board walk
  *   or the Dispatcher pick up.
  */
+
+type SprintListener = (sprintIds: readonly string[]) => void;
+
+const sprintListeners = new Set<SprintListener>();
+
+/**
+ * Hear when a sprint starts, or closes and carries its work on: the calendar places work only while its sprint runs, so
+ * the Todos in these sprints are to be planned again now. Called once the change has committed. Returns the way to stop.
+ */
+export function onSprintChange(listener: SprintListener): () => void {
+  sprintListeners.add(listener);
+  return () => void sprintListeners.delete(listener);
+}
+
+function sprintChanged(sprintIds: readonly string[]): void {
+  for (const listener of sprintListeners) {
+    try {
+      listener(sprintIds);
+    } catch (err) {
+      logger.warn(`[sprints] a change listener failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+}
 
 /** One sprint by id or name, or undefined. */
 export function getSprint(ref: string): Sprint | undefined {
@@ -172,7 +196,12 @@ function startInTxn(db: Db, sprint: Sprint): Sprint {
 /** Start a planned sprint. Starting the active one again is a no-op. */
 export function startSprint(ref: string): Sprint {
   const db = initDb();
-  return db.transaction((): Sprint => startInTxn(db, requireSprint(db, ref))).immediate();
+  const { sprint, started } = db.transaction((): { sprint: Sprint; started: boolean } => {
+    const current = requireSprint(db, ref);
+    return { sprint: startInTxn(db, current), started: current.status !== 'active' };
+  }).immediate();
+  if (started) sprintChanged([sprint.id]);
+  return sprint;
 }
 
 export interface CompleteSprintResult {
@@ -213,7 +242,9 @@ export function completeSprint(
     const carriedTo = target && options.startNext ? startInTxn(db, target) : target;
     return { sprint: { ...sprint, status: 'closed', closedAt }, carried, carriedTo };
   });
-  return holdLiveSignalsUntilCommit(() => txn.immediate());
+  const result = holdLiveSignalsUntilCommit(() => txn.immediate());
+  sprintChanged([result.sprint.id, ...(result.carriedTo ? [result.carriedTo.id] : [])]);
+  return result;
 }
 
 /** Where a completing sprint's unfinished work goes: a planned sprint, or null for none. */

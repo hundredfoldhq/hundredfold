@@ -1,10 +1,12 @@
+import { pageTransitions } from "@/lib/page-transitions"
 import { Link, useLocation } from "react-router-dom"
 import { isNavItemActive, isNavLinkActive, openTabFromLink, useNavSurface, useShowChatFromLink, type NavSurface } from "@/components/nav-surface"
 import { useOpenTodosTab } from "@/components/chat/file-open-context"
-import { MORE_NAV_ITEM } from "@/lib/nav"
+import { CALENDAR_NAV_ITEM, MORE_NAV_ITEM } from "@/lib/nav"
 import { useNavigation } from "@/lib/use-navigation"
 import { cn } from "@/lib/utils"
 import { useFeatures } from "@/hooks/use-features"
+import { useCalendarWarmAfterLoad } from "@/hooks/use-calendar-warm"
 
 // ---------------------------------------------------------------------------
 // MobileTabBar — GRS-022. The SOLE mobile nav: an icon-only bottom tab bar
@@ -20,7 +22,7 @@ import { useFeatures } from "@/hooks/use-features"
 // bar stays fully accessible and thumb-friendly.
 //
 // The More tab stays lit while the operator is on any of its overflow children
-// (Org/Cron/Skills/Activity/Limits/Statistics/Settings), and while the chat route shows a
+// (Org/Cron/Skills/Activity/Engines/Statistics/Settings), and while the chat route shows a
 // More destination of its own (the consoles list), so the bar always shows
 // where you are.
 // ---------------------------------------------------------------------------
@@ -48,12 +50,14 @@ export function MobileTabBar({ showing }: { showing?: MobileTabBarShowing } = {}
   const showChatFromLink = useShowChatFromLink()
   const { data: features } = useFeatures()
   const navigation = useNavigation(features?.notesEnabled === true, features?.calendarEnabled === true)
+  useCalendarWarmAfterLoad(navigation.mobileItems.some((item) => item.href === CALENDAR_NAV_ITEM.href))
 
   return (
     <nav
       aria-label="Primary"
       className={cn(
-        "fixed inset-x-0 bottom-0 z-40 lg:hidden",
+        // To the card's edges in the desktop app's narrow window, to the screen's everywhere else (window-chrome.css).
+        "fixed inset-x-[var(--window-card-inset)] bottom-[var(--window-card-inset)] z-40 rounded-b-[var(--window-card-radius)] lg:hidden",
         "flex items-stretch",
         // Named so a route change snapshots the bar on its own rather than
         // cross-fading the one surface that is on both sides of every tap.
@@ -69,7 +73,7 @@ export function MobileTabBar({ showing }: { showing?: MobileTabBarShowing } = {}
           <Link
             key={item.href}
             to={item.to ?? item.href}
-            viewTransition
+            viewTransition={pageTransitions()}
             aria-label={item.label}
             aria-current={isActive ? "page" : undefined}
             onClick={(event) => {

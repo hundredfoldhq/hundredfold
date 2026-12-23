@@ -29,6 +29,13 @@ const changes = (entity: string) =>
   db.prepare("SELECT actor, source, before, after, reason FROM calendar_changes WHERE entity = ? ORDER BY rowid").all(entity) as
     Array<{ actor: string; source: string; before: string | null; after: string | null; reason: string | null }>;
 
+/** A block a scheduler run placed, as it is stored. */
+const storeRunBlock = (id: string, todoId: string, start: string, end: string) =>
+  db.prepare(
+    `INSERT INTO calendar_work_blocks (id, todo_id, owner, "start", "end", source, pinned, done_min, run_id, reason, version, created_at, updated_at)
+     SELECT ?, todo_id, owner, ?, ?, 'run', 0, 0, NULL, reason, 1, created_at, updated_at FROM calendar_work_blocks WHERE todo_id = ? LIMIT 1`,
+  ).run(id, start, end, todoId);
+
 async function toolCaller(employee = "route-worker") {
   const identity = await import("../../mcp/identity.js");
   const session = registry.createSession({ engine: "codex", source: "web", sourceRef: `web:${Math.random()}`, employee } as never);
@@ -52,7 +59,19 @@ describe("repair with no session", () => {
     expect(block!.reason).toContain("Work hours");
   });
 
-  it("clears a day marked as time off, without anybody reading the calendar (SC-002)", async () => {
+  it("clears the lapsed blocks of a scheduler run already stored beside the block that holds the work", async () => {
+    const id = await planned("short", { estimateMin: 20 });
+    await settle();
+    const [live] = await blocksOf(id);
+    for (const [index, from] of ["06:00", "06:30", "07:00", "07:30"].entries()) {
+      storeRunBlock(`wbk_run${index}`, id, at(MONDAY, from), at(MONDAY, from.replace(/0$/, "5")));
+    }
+    expect(stored()).toHaveLength(5);
+    repair.run("@operator");
+    expect(stored()).toEqual([{ todoId: id, start: live!.start, end: live!.end }]);
+  });
+
+  it("clears days marked off, without anybody reading the calendar (SC-002)", async () => {
     await planned("first", { estimateMin: 120 });
     await planned("second", { estimateMin: 90 });
     await settle();
@@ -61,7 +80,7 @@ describe("repair with no session", () => {
     vi.setSystemTime(new Date(at(MONDAY, "08:01")));
 
     const reply = await expectStatus(call("POST", "/api/calendar/time-off", { from: MONDAY, to: MONDAY, reason: "ill" }), 201);
-    expect(reply.busy).toMatchObject({ title: "Time off", allDay: true, start: at(MONDAY, "00:00"), end: at("2027-01-05", "00:00") });
+    expect(reply.busy).toMatchObject({ title: "Days off", allDay: true, start: at(MONDAY, "00:00"), end: at("2027-01-05", "00:00") });
     await settle();
     expect(stored().filter((block) => block.start.startsWith(MONDAY))).toEqual([]);
     expect(spans(stored())).toEqual(["05 09:00-11:00", "05 11:00-12:30"]);
@@ -156,7 +175,7 @@ describe("busy time", () => {
     expect((await call("PATCH", `/api/calendar/busy/${made.busy.id}`, { owner: "user:other", title: "y" })).status).toBe(400);
   });
 
-  it("applies the calendar's owner rules, and records a session's writes as its employee's", async () => {
+  it("applies the calendar's owner rules, and records a session's writes as its agent's", async () => {
     const mine = { title: "x", start: at(MONDAY, "09:00"), end: at(MONDAY, "10:00") };
     const agent = await toolCaller();
     expect((await call("POST", "/api/calendar/busy", mine, agent)).body.code).toBe("calendar_owner_required");
@@ -267,6 +286,48 @@ describe("blocks", () => {
     ]) expect(reply.body.code).toBe("calendar_fixed_block");
   });
 
+  it("drops a fixed time's missed block once the fixed time is cleared, so the Todo has only its planned block", async () => {
+    const id = await createTodo({ title: "standup" });
+    await schedule(id, { fixedStart: at(MONDAY, "08:30"), fixedDurationMin: 45 });
+    expect(spans(await blocksOf(id))).toEqual(["04 08:30-09:15"]);
+
+    // The fixed time has passed with nothing done on it, then the Todo is switched to a preferred time.
+    vi.setSystemTime(new Date(at(MONDAY, "10:00")));
+    await schedule(id, { fixedStart: null, preferredTime: "14:00", preferredFlexMin: 30, autoSchedule: true });
+    await settle();
+
+    const blocks = await blocksOf(id);
+    expect(blocks.filter((block) => block.source === "fixed")).toEqual([]);
+    expect(blocks.length).toBeGreaterThan(0);
+  });
+
+  it("lets a person remove a fixed block its Todo no longer stands on, but not move it", async () => {
+    const id = await createTodo({ title: "worked" });
+    await schedule(id, { fixedStart: at(MONDAY, "08:30"), fixedDurationMin: 60 });
+    const [block] = await blocksOf(id);
+    // Work done on it keeps it as a record, past the fixed time.
+    await expectStatus(call("PATCH", `/api/calendar/blocks/${block!.id}`, { doneMin: 30 }), 200);
+    vi.setSystemTime(new Date(at(MONDAY, "10:00")));
+    await schedule(id, { fixedStart: null, autoSchedule: false });
+    await settle();
+    expect(await blocksOf(id)).toEqual([expect.objectContaining({ id: block!.id, source: "fixed", doneMin: 30 })]);
+
+    expect((await call("PATCH", `/api/calendar/blocks/${block!.id}`, { start: at(MONDAY, "15:00") })).body.code).toBe("calendar_fixed_block");
+    expect(await expectStatus(call("DELETE", `/api/calendar/blocks/${block!.id}`), 200)).toMatchObject({ deleted: true });
+    expect(await blocksOf(id)).toEqual([]);
+
+    // A leftover of an earlier fixed time is removable while the Todo's current one stays refused.
+    const other = await createTodo({ title: "moved on" });
+    await schedule(other, { fixedStart: at("2027-01-05", "09:00"), fixedDurationMin: 30 });
+    const [current] = await blocksOf(other);
+    db.prepare(
+      `INSERT INTO calendar_work_blocks (id, todo_id, owner, "start", "end", source, pinned, done_min, reason, version, created_at, updated_at)
+       SELECT ?, todo_id, owner, ?, ?, 'fixed', 1, 0, reason, 1, created_at, updated_at FROM calendar_work_blocks WHERE id = ?`,
+    ).run("leftover-block", at(MONDAY, "08:00"), at(MONDAY, "08:30"), current!.id);
+    expect((await call("DELETE", `/api/calendar/blocks/${current!.id}`)).body.code).toBe("calendar_fixed_block");
+    await expectStatus(call("DELETE", "/api/calendar/blocks/leftover-block"), 200);
+  });
+
   it("deletes a block", async () => {
     const id = await createTodo({ title: "by hand" });
     const made = await expectStatus(
@@ -292,7 +353,7 @@ describe("what moved since seen", () => {
     await expectStatus(call("PUT", `/api/calendar/overrides/${MONDAY}`, { kind: "off" }), 200);
     expect((await readCalendar()).changedSinceSeen).toEqual([expect.objectContaining({
       kind: "moved", from: { start: at(MONDAY, "11:00"), end: at(MONDAY, "12:00") }, start: at("2027-01-05", "09:00"), actor: "placer",
-      reason: expect.stringContaining("time off"),
+      reason: expect.stringContaining("days off"),
     })]);
     expect((await call("POST", "/api/calendar/changes/seen", { owner: "@operator" }, await toolCaller())).status).toBe(403);
   });
@@ -378,6 +439,20 @@ describe("lightening a day", () => {
     await expectStatus(call("POST", `/api/calendar/day-load/${MONDAY}/defer`, {}), 200);
     await settle();
     expect(spans(await blocksOf(todo))).toEqual(["05 09:00-11:15"]);
+  });
+
+  it.each(["07:19:30", "08:00:00"])("moves work whose earlier block, over at 07:20, has not been cleared yet at %s", async (clock) => {
+    const todo = await planned("slid", { estimateMin: 480 });
+    await settle();
+    expect(spans(await blocksOf(todo))).toEqual(["04 09:00-17:00"]);
+    storeRunBlock("wbk_lapsed", todo, at(MONDAY, "07:00"), at(MONDAY, "07:20"));
+    vi.setSystemTime(new Date(`${MONDAY}T${clock}.000Z`));
+
+    const reply = await expectStatus(call("POST", `/api/calendar/day-load/${MONDAY}/defer`, {}), 200);
+    expect(reply.moved.map((move: { todoId: string }) => move.todoId)).toEqual([todo]);
+    vi.setSystemTime(new Date(at(MONDAY, "08:05")));
+    repair.run("@operator");
+    expect(spans(stored())).toEqual(["05 09:00-17:00"]);
   });
 
   it("records the caller's reason on each change, and its own only when none is given", async () => {

@@ -9,14 +9,36 @@ import { ORG_SCREENS } from './screens-org.mjs'
 import { PAGE_SCREENS } from './screens-pages.mjs'
 import { CHAT_SCREENS } from './screens-chat.mjs'
 import { FALLBACK_SCREENS } from './screens-fallback.mjs'
+import { BOOST_LIMITS_SCREENS, BOOST_SCREENS } from './screens-boost.mjs'
 import { TODOS_TAB_SCREENS } from './screens-todos-tab.mjs'
 import { ADMIN_SCREENS } from './screens-admin.mjs'
+import { MEMBER_EMPLOYEE_SCREENS } from './screens-member-employees.mjs'
 import { SHELL_SCREENS } from './screens-shell.mjs'
 import { TODOS_SCREENS } from './screens-todos.mjs'
-import { CALENDAR_SCREENS } from './screens-calendar.mjs'
+import { CALENDAR_SCREENS, GRID_SCREENS } from './screens-calendar.mjs'
+import { CALENDAR_LOOK_SCREENS } from './screens-calendar-look.mjs'
+import { PLANNED_SCREENS } from './screens-planned.mjs'
 import { CONTROL_SCREENS } from './screens-controls.mjs'
 import { USAGE_SCREENS } from './screens-usage.mjs'
 
+/**
+ * One screen to photograph. Said here because the list is too long for TypeScript to work out by itself.
+ * @typedef {object} Screen
+ * @property {string} name
+ * @property {string} title
+ * @property {(fixtures: any) => string} url
+ * @property {string} [ready]
+ * @property {(page: any) => any} [readyLocator]
+ * @property {(page: any, fixtures?: any) => Promise<void>} [setup]
+ * @property {(page: any, fixtures?: any) => Promise<void>} [prepare]
+ * @property {string[]} [viewports]
+ * @property {boolean} [longThread]
+ * @property {boolean} [calendar]
+ * @property {any} [waitUntil]
+ * @property {any} [serviceWorkers]
+ */
+
+/** @type {Screen[]} */
 export const SCREENS = [
   {
     name: 'chat',
@@ -172,6 +194,22 @@ export const SCREENS = [
     ready: 'Your AI team management portal',
   },
   {
+    // The final overview step: the feature cards, reached by stepping through the wizard.
+    name: 'onboarding-features',
+    onboarding: true,
+    title: 'Onboarding feature list',
+    url: () => '/',
+    ready: 'Your AI team management portal',
+    prepare: async (page) => {
+      await page.locator('#onboarding-company-name').fill('Example Labs')
+      for (let step = 2; step <= 5; step += 1) {
+        await page.getByRole('button', { name: 'Next', exact: true }).click()
+        await page.getByText(`Step ${step} of 5`).waitFor({ timeout: 5_000 })
+      }
+      await page.waitForTimeout(400)
+    },
+  },
+  {
     name: 'settings',
     title: 'Settings',
     url: () => '/settings',
@@ -214,6 +252,32 @@ export const SCREENS = [
       await page.mouse.move(700, 450)
       await page.keyboard.press('Tab')
       await page.locator('nav[aria-label="Primary"] a[aria-label="Todos"]').focus()
+      await page.waitForTimeout(500)
+    },
+  },
+  {
+    // The Engines rail row's label, revealed by the pointer. The rail is desktop only.
+    name: 'rail-tooltip-engines',
+    viewports: ['desktop'],
+    title: 'Nav rail label, Engines, hover',
+    url: (f) => `/?session=${f.chatSession}`,
+    ready: 'Add a step for the changelog',
+    prepare: async (page) => {
+      await page.locator('nav[aria-label="Primary"] a[href="/limits"]').hover()
+      await page.waitForTimeout(500)
+    },
+  },
+  {
+    // The Engines rail row's label, revealed by keyboard focus.
+    name: 'rail-tooltip-keyboard-engines',
+    viewports: ['desktop'],
+    title: 'Nav rail label, Engines, keyboard focus',
+    url: (f) => `/?session=${f.chatSession}`,
+    ready: 'Add a step for the changelog',
+    prepare: async (page) => {
+      await page.mouse.move(700, 450)
+      await page.keyboard.press('Tab')
+      await page.locator('nav[aria-label="Primary"] a[href="/limits"]').focus()
       await page.waitForTimeout(500)
     },
   },
@@ -312,9 +376,15 @@ export const SCREENS = [
   ...PAGE_SCREENS,
   ...CHAT_SCREENS,
   ...FALLBACK_SCREENS,
+  ...BOOST_SCREENS,
+  ...BOOST_LIMITS_SCREENS,
   ...TODOS_TAB_SCREENS,
   ...ADMIN_SCREENS,
+  ...MEMBER_EMPLOYEE_SCREENS,
   ...CALENDAR_SCREENS,
+  ...GRID_SCREENS,
+  ...CALENDAR_LOOK_SCREENS,
+  ...PLANNED_SCREENS,
   ...CONTROL_SCREENS,
   ...SHELL_SCREENS,
   ...TODOS_SCREENS,

@@ -6,6 +6,30 @@
 /* A mouse or trackpad: hover exists and the pointer is precise. Touchscreens (and hybrids whose primary input is touch) do not match. */
 @custom-variant hoverable (@media (hover: hover) and (pointer: fine));
 
+/* Where the phone layout ends. In a browser md and lg are Tailwind's own 48rem and 64rem, so a tablet held upright keeps
+   the phone layout. In the desktop app's window (data-window-chrome, window-chrome.css) both start at 701px: it has a
+   mouse, and only a window as narrow as a phone is laid out as one. lib/tab-layout-width.ts is the same rule in script.
+   Where two variants set one property the later in the stylesheet wins. md and lg keep Tailwind's place. A max- step has
+   none of its own to keep, so these come after every built-in variant, widest first: max-md beats sm, pointer-coarse and
+   the container steps, which in stock Tailwind beat it. max-sm is restated only to stay after max-md. */
+@custom-variant max-lg {
+  @media (width < 701px) { @slot; }
+  @media (width >= 701px) and (width < 64rem) { &:not(:where([data-window-chrome] *)) { @slot; } }
+}
+@custom-variant max-md {
+  @media (width < 701px) { @slot; }
+  @media (width >= 701px) and (width < 48rem) { &:not(:where([data-window-chrome] *)) { @slot; } }
+}
+@custom-variant max-sm (@media (width < 40rem));
+@custom-variant md {
+  @media (width >= 48rem) { @slot; }
+  @media (width >= 701px) and (width < 48rem) { &:where([data-window-chrome] *) { @slot; } }
+}
+@custom-variant lg {
+  @media (width >= 64rem) { @slot; }
+  @media (width >= 701px) and (width < 64rem) { &:where([data-window-chrome] *) { @slot; } }
+}
+
 @theme inline {
   --color-background: var(--bg);
   --color-foreground: var(--text-primary);
@@ -262,9 +286,12 @@
   --text-scale: 1;
 }
 
-/* Tailwind's lg breakpoint (64rem), the transcript's old lg:pt-[88px] step. */
+/* The lg step (see its variant above), the transcript's old lg:pt-[88px] step. */
 @media (min-width: 64rem) {
   :root { --chat-header-band: 88px; }
+}
+@media (min-width: 701px) {
+  :root[data-window-chrome] { --chat-header-band: 88px; }
 }
 
 /* ============================================
@@ -354,6 +381,32 @@
   --viz-series-7: #9887ef;
   --viz-other: #b8b8bd;
 }
+/* Board colours on the calendar (docs/design/hero-theme/CALENDAR-LOOK.md, rule 15). --board-0 is the personal one; the
+   others go to boards in the order they were made, by the number the gateway sends (calendar/board-hues.ts). White text
+   sits on each at 4.5:1 or better, and any two are told apart in normal sight and in both kinds of red-green colour
+   blindness: they differ in lightness as well as hue. board-hues.test.ts holds them to it. --board-none is a Todo on no
+   board. --board-lift is what a small dot of one is mixed with to show on the surface. */
+[data-theme="light"] {
+  --board-0: oklch(55% 0.2 302);
+  --board-1: oklch(38% 0.17 270);
+  --board-2: oklch(52% 0.095 178);
+  --board-3: oklch(41% 0.17 340);
+  --board-4: oklch(55% 0.14 128);
+  --board-5: oklch(41% 0.11 148);
+  --board-none: oklch(46% 0.01 286);
+  --board-lift: 0%;
+}
+[data-theme="dark"] {
+  --board-0: oklch(56% 0.2 302);
+  --board-1: oklch(43% 0.17 270);
+  --board-2: oklch(52% 0.095 178);
+  --board-3: oklch(42% 0.17 338);
+  --board-4: oklch(55% 0.14 128);
+  --board-5: oklch(44% 0.12 150);
+  --board-none: oklch(46% 0.01 286);
+  --board-lift: 30%;
+}
+
 /* A picked accent swatch is written inline on <html> under the product's names
    (hooks/use-root-css-variables.ts); HeroUI's controls read its own name for
    the text on it. Its hover is darker in both themes: a swatch light enough for
@@ -474,7 +527,7 @@ html {
    which makes a zoom on focus something the reader cannot undo. Above the floor
    the size still follows the setting, which a flat 16px would not. */
 @media screen and (max-width: 768px) {
-  input, select, textarea, .apple-input {
+  html:not([data-window-chrome]) :is(input, select, textarea, .apple-input) {
     font-size: max(1rem, var(--text-body)) !important;
   }
 }
@@ -564,6 +617,11 @@ h1, h2, h3, h4, h5, h6 {
 @keyframes skeletonPulse {
   0%, 100% { opacity: 0.55; }
   50% { opacity: 1; }
+}
+
+/* A skeleton that shows itself only after its delay: an answer that comes before it leaves nothing to flash. */
+@keyframes skeletonArrive {
+  from { opacity: 0; }
 }
 
 @keyframes slideUp {
@@ -751,6 +809,11 @@ h1, h2, h3, h4, h5, h6 {
    resting state, so the transform is gone once it finishes and the transcript's
    ancestor is not left promoted underneath a scroll. */
 [data-chat-pane-session] { animation: hundredfold-chat-open var(--duration-base) var(--ease-smooth); }
+/* A pane that mounted beside others appears where it is: a tab dropped into another pane never fades or lifts its
+   chat. The mark (data-pane-still) is latched when the pane mounts, never read from the live pane count: a close
+   that leaves one pane must not switch its animation back on, which would play the fade on the survivor. Only a
+   lone chat opening plays the animation. */
+[data-pane-still] [data-chat-pane-session] { animation: none; }
 
 @keyframes hundredfold-mobile-chat-crossfade { from { opacity: 0; } }
 
@@ -758,8 +821,8 @@ h1, h2, h3, h4, h5, h6 {
    the committed pane and so replays once per switch. Leaving the pane's own
    open animation underneath would fade the same pixels a second time, and
    slide them while it did. */
-@media (max-width: 1023px) {
-  .mobile-working-set-thread [data-chat-pane-session] { animation: none; }
+.mobile-working-set-thread [data-chat-pane-session] {
+  @variant max-lg { animation: none; }
 }
 @keyframes hundredfold-chat-open { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) {
@@ -802,8 +865,8 @@ h1, h2, h3, h4, h5, h6 {
   padding-top: var(--hundredfold-scrollport-top);
 }
 
-@media (min-width: 48rem) {
-  .hundredfold-scrollport {
+.hundredfold-scrollport {
+  @variant md {
     --hundredfold-gutter: max(var(--space-10), (100% - var(--hundredfold-content-width, 100%)) / 2);
   }
 }
@@ -858,9 +921,11 @@ h1, h2, h3, h4, h5, h6 {
   .hundredfold-inline-title { opacity: 1; animation: none; }
 }
 
-@media (min-width: 64rem) {
-  .hundredfold-large-title { animation: none; display: block; opacity: 1; transform: none; }
-  .hundredfold-inline-title { display: none; animation: none; }
+.hundredfold-large-title {
+  @variant lg { animation: none; display: block; opacity: 1; transform: none; }
+}
+.hundredfold-inline-title {
+  @variant lg { display: none; animation: none; }
 }
 
 /* A tool call joining a live turn — the group's pill when the group is new, and
@@ -1369,7 +1434,7 @@ h1, h2, h3, h4, h5, h6 {
    token), so the HeroUI classes are left out. So is a menu's list: a click puts
    focus on the list itself, where a ring would go round the whole menu and be
    cut off by its surface; the item an arrow key moves to draws the ring. */
-:where(a, summary, button, [tabindex], [role="button"], [role="tab"], [role="menuitem"], [role="option"]):focus-visible:not(.button, .tabs__tab, .menu) {
+:where(a, summary, button, [tabindex], [role="button"], [role="tab"], [role="menuitem"], [role="option"]):focus-visible:not(.button, .tabs__tab, .menu, [data-focus-quiet]) {
   outline: 2px solid var(--focus);
 }
 /* The offset is layered for the same reason as .focus-outline's: utilities
@@ -1395,14 +1460,16 @@ body { background: var(--background); }
   --material-thick-opaque: var(--surface);
   background: var(--bg);
 }
-@media (min-width: 64rem) {
-  [data-shell="sheet"], [data-shell="panel"] {
+[data-shell="sheet"], [data-shell="panel"] {
+  @variant lg {
     margin: 8px 8px 8px 0;
     border-radius: var(--radius-lg);
     box-shadow: var(--surface-shadow);
     overflow: hidden;
   }
-  [data-shell="panel"] {
+}
+[data-shell="panel"] {
+  @variant lg {
     height: calc(100% - 16px);
     background: var(--surface);
     /* The list paints its rows and header in this colour; inside the panel
@@ -1415,15 +1482,15 @@ body { background: var(--background); }
    with the chat list's. --bg stays the surface, which the panes paint, and
    nothing around the grid clips, or the outer panes lose their rings and
    shadows. Two or more panes only: a lone pane is the sheet. */
-@media (min-width: 64rem) {
-  [data-shell="sheet"]:has([data-split-layout][data-single-pane="false"]) {
+[data-shell="sheet"]:has([data-split-layout][data-single-pane="false"]) {
+  @variant lg {
     background: transparent;
     box-shadow: none;
     overflow: visible;
   }
-  [data-shell="sheet"] [data-chat-grid-drop-surface]:has([data-split-layout][data-single-pane="false"]) {
-    overflow: visible;
-  }
+}
+[data-shell="sheet"] [data-chat-grid-drop-surface]:has([data-split-layout][data-single-pane="false"]) {
+  @variant lg { overflow: visible; }
 }
 
 /* The board drops the sheet: its columns sit on the canvas as panels of their

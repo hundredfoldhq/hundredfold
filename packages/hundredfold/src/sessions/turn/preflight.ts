@@ -8,6 +8,11 @@ import { isCompactCommand, isRawEngineCommand } from "../../shared/skill-command
 import { opencodeMode } from "../../engines/opencode-server.js";
 import { compactCommandRefusal } from "../compact-command.js";
 import { isCalendarRunSession } from "../../calendar/runs/confine.js";
+import { heldTurnGate } from "../held/turn-gate.js";
+import { heldMessage } from "../held/line.js";
+import { heldPlan } from "../held/plan.js";
+import { personalEmployeeBrief } from "../../calendar/privacy/notice.js";
+import { initDb } from "../../shared/db.js";
 import { isWalkEngine } from "../../board-walk/settings.js";
 import { logger } from "../../shared/logger.js";
 import { effortLevelsForModel, engineSupportsRemote, engineUnavailableMessage, isKnownEngine } from "../../shared/models.js";
@@ -22,15 +27,18 @@ import { isRemoteMcpSession } from "../remote-mcp-session.js";
 import { isTerminalSession, TERMINAL_REFUSES_MESSAGES } from "../../terminals/session.js";
 import { readUnseenInterruptedPrompts } from "./superseded.js";
 import { withLeftBackgroundNote } from "../left-background-tasks.js";
+import { withInterruptedPrompts } from "../../shared/interrupted-prompts.js";
 import { resolveBoardReminder } from "./board-reminder.js";
 import { takeTurnPause } from "../pause-notice.js";
 import { findBuiltinMcp } from "../../mcp/builtin-name.js";
 import type { TurnAbort, TurnHierarchy, TurnInput, TurnPlan, TurnPreflight } from "./types.js";
 export { warnIfNearUsageLimit } from "./usage-warning.js";
 
-import { FROM_ANOTHER_SESSION, SYNC_TRANSCRIPT_MESSAGES, TRANSCRIPT_MAX_BYTES, TRANSCRIPT_MESSAGE_MAX_BYTES, clipToBytes, engineText, syncTranscriptPrompt } from "./sync-transcript.js";
+import { FROM_ANOTHER_SESSION, SYNC_TRANSCRIPT_MESSAGES, TRANSCRIPT_MAX_BYTES, TRANSCRIPT_MESSAGE_MAX_BYTES, engineText, syncTranscriptPrompt } from "./sync-transcript.js";
+import { clipToBytes } from "./clip-to-bytes.js";
 import { LOST_CONVERSATION_META_KEY, LOST_CONVERSATION_NOTICE_KIND, SYNC_MODE_META_KEY, withoutCatchUpMarkers } from "../sync-markers.js";
 import { historyPointerPrompt } from "./history-pointer.js";
+import { ACCOUNT_SWAP_INTRO, ENGINE_SWAP_INTRO, ENGINE_SWITCH_INTRO, LOST_CONVERSATION_INTRO } from "./catch-up-framing.js";
 
 /**
  * Marks a session whose conversation on this engine was found gone: its next
@@ -50,7 +58,9 @@ export async function resolveTurnHierarchy(
     const { resolveOrgHierarchy } = await import("../../gateway/org-hierarchy.js");
     const { registry, error } = readOrg(config);
     if (error) return { unavailable: error };
-    return { hierarchy: resolveOrgHierarchy(registry) };
+    // A board member's own employees are not on the roster of a turn that is not held: its words are theirs and its callers are theirs alone (call C94).
+    const { withoutMemberEmployees } = await import("../../shared/personal-persona.js");
+    return { hierarchy: resolveOrgHierarchy(withoutMemberEmployees(registry)) };
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
     logger.warn(`Org hierarchy resolution failed — the turn will report it: ${reason}`);
@@ -72,6 +82,14 @@ function refuseSessionKind(session: Session): string | undefined {
   return undefined;
 }
 
+/** A held session runs only while its person is a member, on a version that has passed the check, on this machine, and takes no attachment. */
+function refuseHeld(input: TurnInput): Refusal | undefined {
+  const held = heldTurnGate(input.session, input.employee, input.config);
+  if (!held.held) return undefined;
+  if (!held.ok) return { error: held.error };
+  return input.attachments.length > 0 ? { error: "This chat takes no attachments." } : undefined;
+}
+
 /**
  * The gates a turn must clear before an engine is worth spawning, in the order
  * that spends the least on a turn destined to fail: is the engine registered,
@@ -85,10 +103,12 @@ function refuseTurn(input: TurnInput): Refusal | undefined {
   if (!input.engineOverride && !input.engines.has(session.engine)) {
     return { error: `Engine "${session.engine}" not available` };
   }
+  const heldRefusal = refuseHeld(input);
+  if (heldRefusal) return heldRefusal;
   const missing = missingEngineMessage(input);
   if (missing) return { error: missing };
   if (session.employee && isBudgetExhausted(session.employee, input.config.budgets?.employees)) {
-    return { error: `Budget limit exceeded for employee "${session.employee}". Session blocked.` };
+    return { error: `Budget limit exceeded for agent "${session.employee}". Session blocked.` };
   }
   return refuseScopedOrLogin(input);
 }
@@ -152,18 +172,28 @@ function contextOptionsFor(
   };
 }
 
-/** Resolve everything `engine.run` needs, or the reason the turn cannot run. */
+/**
+ * Resolve everything `engine.run` needs, or the reason the turn cannot run. A held session's turn is planned as any
+ * other's on a message that starts with the gateway's line, so that what its person wrote is words, whatever it starts
+ * with, and is then given nothing of the company's (sessions/held/plan.ts).
+ */
 export function preflightTurn(input: TurnInput): TurnPreflight {
   const refusal = refuseTurn(input);
   if (refusal) return { ok: false, ...refusal };
+  const held = heldTurnGate(input.session, input.employee, input.config);
+  if (!held.held || !held.ok) return preflightPlan(input);
+  const plan = preflightPlan({ ...input, prompt: heldMessage(input.prompt) });
+  return plan.ok ? heldPlan(plan, input.employee, held.turn.tools, input.employee ? personalEmployeeBrief(initDb(), input.employee.name) : undefined) : plan;
+}
 
+function preflightPlan(input: TurnInput): TurnPreflight {
   const session = input.session;
   const engineName = session.engine;
   const resumeRef = getEngineSessionRef(session, engineName);
   const compaction = isCompactCommand(input.prompt);
   const declined = commandRefusal(input, engineName, compaction, Boolean(resumeRef.id));
   if (declined) return { ok: false, error: declined, declined: true };
-  const { mcpConfigPath, resolvedMcp } = resolveEngineRunMcp({
+  const { resolvedMcp } = resolveEngineRunMcp({
     config: input.config,
     employee: input.employee,
     engine: engineName,
@@ -188,7 +218,6 @@ export function preflightTurn(input: TurnInput): TurnPreflight {
     effortLevel,
     model: session.model ?? engineConfig.model,
     ...resumeFields(session, resumeRef),
-    mcpConfigPath,
     resolvedMcp,
     runtimeSource,
     ...turnPrompt,
@@ -297,19 +326,6 @@ export function resolveTurnPrompt(
   };
 }
 
-/**
- * A newer message can cut a turn off before the engine ever read its prompt, so
- * that prompt is missing from the engine's transcript and only this turn can put
- * it back. It leads, oldest first, with the current message last.
- */
-function withInterruptedPrompts(prompt: string, unseen: string[]): string {
-  if (unseen.length === 0) return prompt;
-  const intro = `You were interrupted before reading ${unseen.length === 1 ? "this message" : "these messages"}, so respond to ${unseen.length === 1 ? "it" : "them"} too, not only to the current one.`;
-  const earlier = unseen.map((text) => `EARLIER MESSAGE:\n${text}`).join("\n\n");
-  const current = prompt.trim() ? `CURRENT MESSAGE:\n${prompt}` : "";
-  return [intro, earlier, current].filter(Boolean).join("\n\n");
-}
-
 /** The instant a pending engine-switch transcript should start from, if any. */
 function syncSince(session: Session, engineName: string): { sinceMs: number; engineSwitch: boolean; accountSwap?: boolean } | undefined {
   const meta = (session.transportMeta || {}) as Record<string, unknown>;
@@ -323,6 +339,11 @@ function syncSince(session: Session, engineName: string): { sinceMs: number; eng
     return { sinceMs: claudeSinceMs, engineSwitch: false, ...(meta.claudeSyncAccount === true ? { accountSwap: true } : {}) };
   }
   return undefined;
+}
+
+/** Whether the next turn on `engineName` already carries a catch-up of its own: a pasted transcript or a history pointer. */
+export function owesCatchUp(session: Session, engineName: string): boolean {
+  return syncSince(session, engineName) !== undefined;
 }
 
 /**
@@ -344,13 +365,9 @@ export function resolveSyncPrompt(
   }
 
   const recentMessages = getMessages(session.id).filter((message) => message.timestamp >= sync.sinceMs);
-  const intro = sync.engineSwitch
-    ? "We switched engines in this Hundredfold session. Sync your context with this transcript (most recent last), then respond to the current message."
-    : sync.accountSwap
-      ? "We temporarily ran this session on another Claude account due to a usage limit. Sync your context with this transcript (most recent last), then respond to the current message."
-      : "We temporarily ran this session on another engine due to a Claude usage limit. Sync your context with this transcript (most recent last), then respond to the current message.";
+  const intro = sync.engineSwitch ? ENGINE_SWITCH_INTRO : sync.accountSwap ? ACCOUNT_SWAP_INTRO : ENGINE_SWAP_INTRO;
 
-  return { promptToRun: syncTranscriptPrompt({ recentMessages, prompt, intro }), syncRequested: true };
+  return { promptToRun: syncTranscriptPrompt({ sessionId: session.id, recentMessages, prompt, intro }), syncRequested: true };
 }
 
 /**
@@ -377,8 +394,7 @@ export function resolveLostConversationPrompt(
   const lines = transcriptLines(getMessages(session.id).filter((message) => !isOpenTurnMessage(message, pending)), unseen);
   const carriedInterruptedPrompts = unseen.length > 0;
   if (lines.length === 0) return { promptToRun: withInterruptedPrompts(prompt, unseen), carriedInterruptedPrompts };
-  const intro = "The conversation this Hundredfold session was running could not be resumed, so this is a new one. "
-    + "Sync your context with this transcript of the session (most recent last), then respond to the current message.";
+  const intro = LOST_CONVERSATION_INTRO;
   const current = carriedInterruptedPrompts ? withInterruptedPrompts(prompt, unseen) : prompt.trim() ? `CURRENT MESSAGE:\n${prompt}` : "";
   return { promptToRun: [intro, lines.join("\n\n"), current].filter(Boolean).join("\n\n"), carriedInterruptedPrompts };
 }

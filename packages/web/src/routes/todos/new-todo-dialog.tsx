@@ -31,9 +31,10 @@ import { TodoDialog } from "./todo-dialog"
 import {
   AssigneePickerContent,
   DepartmentPickerContent,
-  LabelsPickerContent,
   PriorityPickerContent,
 } from "./pickers/picker-contents"
+import { LabelsPickerContent } from "./pickers/labels-picker-content"
+import { useDraftLabels } from "./use-draft-labels"
 import { PersonPickerContent } from "./pickers/person-picker-content"
 import { PickerPopover, PickerSheet } from "./pickers/picker-shell"
 import { SprintPickerContent } from "./pickers/sprint-picker-content"
@@ -52,10 +53,13 @@ function useForPersonalBoard(parentId: string, department: string | null, depart
 export function NewTodoDialog({
   onClose,
   onCreated,
+  onTodoMade,
   defaults,
 }: {
   onClose: () => void
   onCreated: () => void
+  /** Told the id of each Todo as it is made (and its agent and person are set, or have failed to be), before the dialog closes. */
+  onTodoMade?: (todoId: string) => void
   defaults?: {
     /** Seeds the title, so a create started from the palette keeps its words. */
     title?: string
@@ -83,11 +87,12 @@ export function NewTodoDialog({
   const personal = useForPersonalBoard(parentId.trim(), department, defaults?.departments)
   const assignee = personal ? null : chosenAgent
   const [person, setPerson] = useState<string | null>(null)
-  const operatorSelf = useOperatorSelf(person === OPERATOR_ASSIGNEE)
+  // On a personal board the person is its owner, the operator here, whatever the form says: it is shown, never chosen or sent.
+  const operatorSelf = useOperatorSelf(personal || person === OPERATOR_ASSIGNEE)
   const [priority, setPriority] = useState(0)
   const [due, setDue] = useState<TodoDateValue | null>(null)
   const zone = useTimeZone()
-  const [labelIds, setLabelIds] = useState<string[]>([])
+  const { ids: labelIds, commit: commitLabel, track: trackLabel, settled: settledLabels, clear: clearLabels } = useDraftLabels()
   // The sprint choice: undefined is untouched (the active sprint, pre-selected), null is "No sprint", a string is a sprint id.
   const [sprintChoice, setSprintChoice] = useState<string | null | undefined>(undefined)
   const [picker, setPicker] = useState<CreatePicker | null>(null)
@@ -135,12 +140,12 @@ export function NewTodoDialog({
     setPerson(null)
     setPriority(0)
     setDue(null)
-    setLabelIds([])
+    clearLabels()
     setSprintChoice(undefined)
     setPicker(null)
     setShowParent(false)
     setError(null)
-  }, [seededDepartment, seededParent])
+  }, [clearLabels, seededDepartment, seededParent])
 
   /** A board member is a person only on a board they can reach, so moving the draft to another board lets them go. */
   const commitDepartment = useCallback((next: string | null) => {
@@ -151,7 +156,7 @@ export function NewTodoDialog({
   const create = useCallback(async (keepOpen: boolean) => {
     const nextTitle = title.trim()
     if (!nextTitle || busy) return
-    if (defaults?.askAssignee && !assignee && !person) {
+    if (defaults?.askAssignee && !assignee && !person && !personal) {
       setError("Pick who this is assigned to")
       setPicker(personal ? "person" : "assignee")
       return
@@ -159,6 +164,12 @@ export function NewTodoDialog({
     setBusy(true)
     setError(null)
     try {
+      const labels = await settledLabels()
+      if (!labels) {
+        setBusy(false)
+        setError("A label couldn't be created, so the Todo wasn't either. Try again, with or without it.")
+        return
+      }
       const created = await api.createWorkItem({
         title: nextTitle,
         ...(body.trim() ? { body: body.trim() } : {}),
@@ -166,20 +177,23 @@ export function NewTodoDialog({
         ...(department ? { department } : {}),
         ...(priority ? { priority } : {}),
         ...(due ? { dueAt: wireDate(due) } : {}),
-        ...(labelIds.length ? { labels: labelIds } : {}),
+        ...(labels.length ? { labels } : {}),
         // What the chip shows is what is sent, so a cleared sprint (null) is told apart from one left alone.
         // With no active sprint and nothing chosen there is nothing to say, and the gateway applies its default.
         ...(hasParent ? {} : sprintChoice !== undefined || sprintId !== null ? { sprint: sprintId } : {}),
       })
       try {
-        await assignOnCreate(created.workItem, { assignee, person })
+        // Naming the operator here would make the Todo wait on them: the gateway sets the board's owner as the person itself.
+        await assignOnCreate(created.workItem, { assignee, person: personal ? null : person })
       } catch (caught) {
         // The Todo exists: clear the form so another click cannot create it again, and say which slot is still unset.
+        onTodoMade?.(created.workItem.id)
         reset()
         setBusy(false)
         setError(`Created ${created.workItem.id}, but couldn't set the ${caught instanceof AssignOnCreateError ? caught.slots.join(" and ") : "agent or person"}. Set it on the Todo.`)
         return
       }
+      onTodoMade?.(created.workItem.id)
       if (keepOpen) {
         reset()
         setBusy(false)
@@ -191,7 +205,7 @@ export function NewTodoDialog({
       setBusy(false)
       setError(operatorSafeTodoError(caught, "Failed to create"))
     }
-  }, [assignee, person, body, busy, department, due, labelIds, parentId, priority, reset, title, defaults?.askAssignee, hasParent, personal, sprintChoice, sprintId])
+  }, [assignee, person, body, busy, department, due, settledLabels, parentId, priority, reset, title, defaults?.askAssignee, hasParent, personal, sprintChoice, sprintId, onTodoMade])
 
   const closePicker = () => setPicker(null)
   const togglePicker = (next: CreatePicker) => setPicker((current) => current === next ? null : next)
@@ -218,14 +232,14 @@ export function NewTodoDialog({
       case "due":
         return <DatePickerContent {...common} commit={setDue} />
       case "labels":
-        return <LabelsPickerContent {...common} commit={setLabelIds} />
+        return <LabelsPickerContent {...common} commit={commitLabel} onCreating={trackLabel} />
       case "sprint":
         return <SprintPickerContent sprints={sprints ?? []} selectedId={sprintId} commit={setSprintChoice} sheet={sheet} onDone={closePicker} />
     }
   }
   const desktopPicker = (kind: CreatePicker, currentIndex = 0) =>
     picker === kind && !mobile ? (
-      <PickerPopover label={pickerTitle[kind]} onClose={closePicker} currentIndex={currentIndex} testId={`todo-new-${kind}-picker`}>
+      <PickerPopover label={pickerTitle[kind]} onClose={closePicker} currentIndex={currentIndex} {...(kind === "labels" ? { role: "dialog", autoFocusFirst: false } : {})} testId={`todo-new-${kind}-picker`}>
         {pickerContent(kind, false)}
       </PickerPopover>
     ) : null
@@ -295,12 +309,13 @@ export function NewTodoDialog({
           </PropertyChip>}
           <PropertyChip
             icon={<UserRound size={13} aria-hidden />}
-            label={person ? (person === OPERATOR_ASSIGNEE ? operatorSelf.label : <MemberName identity={person} />) : "Person"}
+            label={personal ? operatorSelf.label : person ? (person === OPERATOR_ASSIGNEE ? operatorSelf.label : <MemberName identity={person} />) : "Person"}
             testId="todo-new-person-chip"
             active={picker === "person"}
+            readOnly={personal}
             onClick={() => togglePicker("person")}
           >
-            {desktopPicker("person")}
+            {!personal && desktopPicker("person")}
           </PropertyChip>
           {!underSeededParent && <PropertyChip
             icon={<Building2 size={13} aria-hidden />}

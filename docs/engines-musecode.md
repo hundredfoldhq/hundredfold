@@ -2,7 +2,7 @@
 
 [Muse Code](https://dev.meta.ai) is Meta's terminal coding agent (the `muse` CLI). Hundredfold drives it as a batch engine over Muse's own session protocol: one `muse serve` per turn, JSON-RPC on stdio, no PTY for turns. The dashboard's CLI view is a separate, view-only TUI (see [Terminal view](#terminal-view)).
 
-> **Metered or subscription.** What a turn costs depends on how Muse is signed in. A Muse subscription has a five-hour window and a weekly block, which the [Limits page](#usage-limits) shows. An API key created outside onboarding bills pay-as-you-go. Check which one you are on before running Muse Code on high-volume work.
+> **Metered or subscription.** What a turn costs depends on how Muse is signed in. A Muse subscription has a five-hour window and a weekly block, which the [Engines page](#usage-limits) shows. An API key created outside onboarding bills pay-as-you-go. Check which one you are on before running Muse Code on high-volume work.
 
 ---
 
@@ -42,7 +42,7 @@ engines:
     fallback: [claude]         # chain targets to try when Muse Code cannot serve a turn (docs/fallback-chains.md)
 ```
 
-An employee can carry `cliFlags` in its YAML. They are appended to `muse serve` after Hundredfold's own flags, so `cliFlags: ["-c", "run.reminder_roster=[]"]` reaches every turn that employee runs.
+An agent can carry `cliFlags` in its YAML. They are appended to `muse serve` after Hundredfold's own flags, so `cliFlags: ["-c", "run.reminder_roster=[]"]` reaches every turn that agent runs.
 
 **Effort levels** come from the model: `muse-spark` rows list the tiers they accept (`minimal` to `xhigh`), `none` is never offered because the provider rejects it, and a model whose host reports no list gets no effort picker. A turn sends its effort only when the model it runs on lists that level, so a model the registry does not list gets none. An `engines.musecode.model` pin the catalog lacks is listed with every default tier; if it accepts fewer, narrow its `effortLevels` in `models.musecode`.
 
@@ -70,7 +70,7 @@ There is no pool of hosts: a turn owns its process, so nothing leaks between ses
 
 What the turn streams: `agentMessage` text (the final answer, as `finalAnswer` items), tool calls with their visible output, and one status line per model retry. Reasoning is never shown.
 
-**Prompt.** Hundredfold's system prompt is prefixed to the user input on a fresh session only. Muse's own system and developer prompts are never replaced. `context.foreign_personal_*` stop Muse loading the operator's own `~/.claude` and Codex rules and skills, so an employee's instructions come from Hundredfold and nothing else.
+**Prompt.** Hundredfold's system prompt is prefixed to the user input on a fresh session only. Muse's own system and developer prompts are never replaced. `context.foreign_personal_*` stop Muse loading the operator's own `~/.claude` and Codex rules and skills, so an agent's instructions come from Hundredfold and nothing else.
 
 **Approvals.** Sessions run in `allowAll`, so approvals are not asked for. If an `approval/request` arrives anyway it is allowed; a question for the user is declined, because either left unanswered holds the turn open.
 
@@ -129,11 +129,11 @@ A subscription that runs out ends the turn with a typed error carrying `quota` a
 
 A transient 429 is different. Muse retries in place (up to ten attempts) and reports each as a retry; Hundredfold shows it as a status line ("Muse Code rate limited (HTTP 429); retry 2/10 in 1s") and the turn completes normally.
 
-### The Limits page
+### The Engines page
 
 Muse reports subscription usage as `usage/changed` during a turn: the plan tier, a window (five hours) and a weekly block, each with a percent used and a reset. Hundredfold writes the latest one to `tmp/musecode-usage.json` in the instance home (owner-only, written atomically, and a turn that observed an older state never replaces a newer one).
 
-The Limits page and `hundredfold limits` read it:
+The Engines page and `hundredfold limits` read it:
 
 | Field | From |
 | --- | --- |
@@ -143,7 +143,7 @@ The Limits page and `hundredfold limits` read it:
 
 The snapshot is the only source: its status is `snapshot`, and it is `stale` when the window has since reset or the reading is more than six hours old. With no snapshot yet, the card says usage appears after the first Muse Code turn.
 
-Muse Code also has a `usage/read` method, which answers only for usage the host process has itself observed. A host started just to be asked has observed none (checked on 1.4.8), so Hundredfold does not ask. Whether it answers against real credentials is unverified, and a live read is a follow-up; until it is checked, Muse Code is not one of the engines the Limits page treats as live.
+Muse Code also has a `usage/read` method, which answers only for usage the host process has itself observed. A host started just to be asked has observed none (checked on 1.4.8), so Hundredfold does not ask. Whether it answers against real credentials is unverified, and a live read is a follow-up; until it is checked, Muse Code is not one of the engines the Engines page treats as live.
 
 A window at 100% or more counts as spent until its reset, as it does for Claude and Codex. Hundredfold records Muse Code as exhausted, and a new session that would have started on it starts on the first healthy link of its chain instead, until the window reopens.
 
@@ -151,7 +151,7 @@ A window at 100% or more counts as spent until its reset, as it does for Claude 
 
 ## Terminal view
 
-The chat pane's **CLI** toggle opens Muse's own TUI on the session's conversation: `muse resume <session id> --disable-sandbox --trust-workspace`, in the session's working directory. A session with no conversation yet gets a fresh `muse`. The view carries the same credentials as a turn (the gateway's scrubbed environment and the session's identity variables), the same `context.foreign_personal_*` settings, the configured `--model`, and the employee's `cliFlags`, last.
+The chat pane's **CLI** toggle opens Muse's own TUI on the session's conversation: `muse resume <session id> --disable-sandbox --trust-workspace`, in the session's working directory. A session with no conversation yet gets a fresh `muse`. The view carries the same credentials as a turn (the gateway's scrubbed environment and the session's identity variables), the same `context.foreign_personal_*` settings, the configured `--model`, and the agent's `cliFlags`, last.
 
 **The view is view-only.** Muse allows one owner per session. Checked on `muse` 1.4.8:
 
@@ -166,7 +166,7 @@ So work turns never run in the view (a message sent while the view is the active
 
 Other behaviour:
 
-- **Workspace trust.** Hundredfold trusts the session's workspace, for turns and for the view alike (`--trust-workspace`: for that run only, nothing is saved), so the workspace's own rules (`AGENTS.md`, else `CLAUDE.md`), skills and hooks load, as Claude's project settings do. Without it a headless host loads none of them, which silently drops an employee's project instructions, and the terminal stops at Muse's "Do you trust this workspace?" prompt. The session's working directory is treated as trusted by the operator, so keep untrusted repositories out of employees' working directories.
+- **Workspace trust.** Hundredfold trusts the session's workspace, for turns and for the view alike (`--trust-workspace`: for that run only, nothing is saved), so the workspace's own rules (`AGENTS.md`, else `CLAUDE.md`), skills and hooks load, as Claude's project settings do. Without it a headless host loads none of them, which silently drops an agent's project instructions, and the terminal stops at Muse's "Do you trust this workspace?" prompt. The session's working directory is treated as trusted by the operator, so keep untrusted repositories out of agents' working directories.
 - **Approvals** are Muse's own (`on-request`): a person is at the terminal to answer them. Turns run with approvals allowed, as before.
 - **Company tools.** The TUI takes MCP servers from `-c mcpServers.<name>=<json>`, one flag per server, the same set a turn gets. Muse refuses a literal value for a server's `env` or `headers` on a command line, so each `env` and `headers` value is passed as a whole-value `${<CODENAME>_MCP_n}` reference and travels in the terminal's environment (with `$` doubled, because Muse expands a value a second time). A server's `command`, `args` and `url` are not secret leaves to Muse and are on the command line as given, so keep credentials in `env` or `headers`. Empty values are dropped. A server whose name cannot be addressed that way is left out with a warning in the gateway log.
 - **A fresh view is its own conversation.** A conversation started by typing in a view that had no resume id is not linked to the session: the next turn starts a new one. Open the CLI view after the first turn to continue the session's conversation. A view opened before the session had a conversation is reopened on the real one the next time it is opened.
@@ -175,11 +175,11 @@ Other behaviour:
 
 ## Known limits
 
-- **Remote hosts: headless turns only.** An employee with a `remoteHost` runs its turns' `muse serve` on that host over `ssh -T`, signed in there (see [remote-execution.md](remote-execution.md#running-muse-code-remotely)). Its conversation lives in that host's Muse store, so the dashboard terminal view does not open for it.
-- **No department-scoped sessions.** Employees in a scoped or dedicated department run on Claude only.
+- **Remote hosts: headless turns only.** An agent with a `remoteHost` runs its turns' `muse serve` on that host over `ssh -T`, signed in there (see [remote-execution.md](remote-execution.md#running-muse-code-remotely)). Its conversation lives in that host's Muse store, so the dashboard terminal view does not open for it.
+- **No department-scoped sessions.** Agents in a scoped or dedicated department run on `claude` or `opencode` only.
 - **A session log Muse cannot read.** A killed host can leave a torn or empty `session.jsonl`. On 1.4.8 an empty log (or one whose permission frame is unreadable) makes `session/resume` fail with `resume_refused_class_c` and the remedy "start a new session"; Hundredfold reads any `resume_refused*` as a lost conversation, so the next turn starts afresh with the session so far. A torn tail is worse: the host resumes (`history.noneReason: projectionUnavailable`), accepts `turn/start` and then never sends anything. Hundredfold says so in the stream and, if the host does not announce `turn/started` for an accepted (`disposition: started`) turn within 120 seconds, stops it (nothing later counts, since a retrying provider announces the start and can then go quiet for a long time): a lost conversation when the history was unreadable at resume, otherwise a failed turn ("Muse Code accepted the turn but never started it") on a conversation that is kept. The bound is `firstEventTimeoutMs` on the engine's options.
 - **Workspace trust is on.** Hundredfold passes `--trust-workspace` (this run only, nothing saved), so the working directory's rules, skills and hooks load and its `CLAUDE.md` or `AGENTS.md` reaches the model.
 - **Muse's OS sandbox is off.** Hundredfold passes `--disable-sandbox`, as the host's sandbox needs a capability many machines lack, and it runs its other unattended engines unsandboxed too.
 - **An MCP server that cannot start is skipped without a sign.** This covers every server, the company toolset included. Muse Code drops it and reports nothing: no notification, no item and no status, and the turn completes normally. A session can therefore run without its tools, and the model will not say so. To check, ask the session to list its MCP tools, or look at what the host sends the model: start the gateway with `MUSE_TRANSPORT_TRACE=1` in its environment and the log level at `debug`. Muse then writes each provider request to stderr, which Hundredfold logs as `[muse stderr]`. The request's `tools` array has one `mcp__<server>` namespace per server that started (for the company toolset, `mcp__hundredfold`); a server that failed has no namespace. The trace includes the full prompt, so turn it off again when you are done.
-- **Reminder agents add provider calls.** With them on (Muse's default), every turn makes two or three extra calls, and `turn/foregroundCompleted` arrives before the blocking reminders finish. Hundredfold waits for `turn/completed`. To turn them off, give the employee `cliFlags: ["-c", "run.reminder_roster=[]"]`.
-- **No usage until a turn has run.** The Limits card is empty until the first Muse Code turn reports usage.
+- **Reminder agents add provider calls.** With them on (Muse's default), every turn makes two or three extra calls, and `turn/foregroundCompleted` arrives before the blocking reminders finish. Hundredfold waits for `turn/completed`. To turn them off, give the agent `cliFlags: ["-c", "run.reminder_roster=[]"]`.
+- **No usage until a turn has run.** The Engines card is empty until the first Muse Code turn reports usage.

@@ -74,13 +74,13 @@ const openAccountFilter = async () => {
 const group = (name: string) => within(screen.getByRole("group", { name }))
 
 describe("the account filter", () => {
-  it("lists the logins under their engine, named as Limits names them", async () => {
+  it("lists the logins under their engine, named as Engines names them", async () => {
     renderAt("")
     await ready()
     const popover = await openAccountFilter()
     expect(within(popover).getByRole("searchbox").className).toContain("h-11") // the list is long enough to search
     for (const engine of ["Claude", "Codex", "opencode", "Not recorded"]) expect(within(popover).getByRole("group", { name: engine })).toBeTruthy()
-    expect(group("Claude").getAllByRole("checkbox").map((box) => box.parentElement?.textContent)).toEqual(["All Claude accounts", "CI runner on build-host.example", "Gateway's own login", "Work"])
+    expect(group("Claude").getAllByRole("checkbox").map((box) => box.closest("label")?.textContent)).toEqual(["All Claude accounts", "CI runner on build-host.example", "Gateway's own login", "Work"])
     expect(group("Codex").getByRole("checkbox", { name: "Gateway's own login" })).toBeTruthy()
     expect(group("Codex").getByRole("checkbox", { name: "Login on ann@build-host.example" })).toBeTruthy()
     expect(group("Not recorded").getByRole("checkbox", { name: "Login not recorded" })).toBeTruthy()

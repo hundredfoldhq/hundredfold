@@ -35,7 +35,6 @@ export const PROFILE_BOUND_KEYS = [
   "hundredfold-tab-unread",
   "hundredfold-mobile-session-tabs",
   "hundredfold-read-sessions",
-  "hundredfold-stale-chat-dismissals",
   "hundredfold-sidebar-collapsed",
   "hundredfold-sidebar-expanded",
   "hundredfold-sidebar-tree-collapsed",

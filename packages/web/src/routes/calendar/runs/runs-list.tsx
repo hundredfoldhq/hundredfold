@@ -32,7 +32,7 @@ function SkipsRow({ row }: { row: Extract<HistoryRow, { kind: "skips" }> }) {
   const at = useToday()
   const [from, to] = [whenText(row.from, at), whenText(row.to, at)]
   const span = from === to ? to : `${from} to ${to}`
-  return <p className="px-2.5 py-1 text-[12px] tabular-nums text-[var(--text-secondary)]">Skipped {span} · {skipText(row.reason, row.count)}</p>
+  return <p className="px-2.5 py-1 text-[12px] tabular-nums text-[var(--text-secondary)]">Skipped {span} · {skipText(row.reason, row.count, row.words)}</p>
 }
 
 /** What the scheduler has done, newest first. */

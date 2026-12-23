@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type DragEvent, type Keyboard
 import { useScrollEdgeFade } from '@/hooks/use-scroll-edge-fade'
 import { handKeyboardOn } from '@/components/chat/strip-keyboard-focus'
 import { activeChatSessionDrag, hasChatSessionDrag, readChatSessionDrop } from '../chat-session-dnd'
-import { useInlineRename } from './tab-rename'
+import { focusAfterKeyboardEdit, useInlineRename } from './tab-rename'
 import { PaneTabFace } from './pane-tab-face'
 import { PaneTabMenu, TAB_FACE_CLASS, TabControls, endsPinnedRun, menuActions, sidewaysWheel, tabClassName, tabTooltip } from './pane-tab-controls'
 import type { PaneTabKind } from './tab-kind'
@@ -34,7 +34,8 @@ export interface PaneTabItem {
   filePath?: string
   /** False for a tab that cannot be closed: no close button, and middle-click and Delete do nothing. */
   closable?: boolean
-  /** A pinned tab: full width like the rest, its unpin X shown on hover or touch, and never closed by the user. */
+  /** A pinned tab: full width like the rest, its pin mark at rest turning into the unpin X on hover or focus (the X
+   *  shown outright on touch), and never closed by the user. */
   pinned?: boolean
   /** The tooltip, when it says more than the title (a chat's, with its employee). */
   tooltip?: string
@@ -59,7 +60,7 @@ export interface PaneTabStripProps {
   onDropSession?: (sessionId: string, toIndex: number) => void
   /** Double-click keeps a preview tab (it stops being replaced by the next preview open). */
   onKeep?: (tabId: string) => void
-  /** Pin or unpin a tab: the buttons on it and its context menu. Without them the strip offers neither. */
+  /** Pin or unpin a tab: its context menu pins and unpins, and a pinned tab also carries the unpin X button. Without them the strip offers neither. */
   onPin?: (tabId: string) => void
   onUnpin?: (tabId: string) => void
   /** Saves a new title for a chat tab (its session's); documents and new chats have none to change. Without it the strip offers no Rename. */
@@ -389,7 +390,7 @@ function middleClickCloses(tab: PaneTabItem, onClose: () => void) {
 }
 
 /**
- * One tab of a strip. The pill is a presentational cell holding the tab and, beside it, its pin and close buttons: a
+ * One tab of a strip. The pill is a presentational cell holding the tab and, beside it, its unpin and close buttons: a
  * tab's children are presentational, so a button inside one would be focusable and still unnamed to assistive tech
  * (as the mock-ups draw it). The cell takes the pointer (click, drag, middle-click, right-click) and carries the flags
  * it is drawn by; the tab takes the keyboard, the name and the tooltip.
@@ -398,7 +399,7 @@ function PaneTab({ tab, groupId, active, focused, tabStop, dropEdge, dividerAfte
   const tabRef = useRef<HTMLDivElement>(null)
   const actions = menuActions(tab, { onPin, onUnpin, onClose, onRename })
   // Ending an edit hands focus back to the tab, whose arrows and menu key the keyboard goes on with.
-  const edit = useInlineRename(actions?.rename, () => tabRef.current?.focus())
+  const edit = useInlineRename(actions?.rename, () => focusAfterKeyboardEdit(tabRef.current))
   const onTabKeyDown = (event: KeyboardEvent) => {
     if (event.key === 'F2' && edit.start && event.target === event.currentTarget) { event.preventDefault(); edit.start() }
     else onKeyDown(event)
@@ -434,10 +435,10 @@ function PaneTab({ tab, groupId, active, focused, tabStop, dropEdge, dividerAfte
               onKeyDown={onTabKeyDown}
               className={TAB_FACE_CLASS}
             >
-              <PaneTabFace tab={tab} active={active} focused={focused} rename={edit.input} titleId={titleId} nameSuffix={nameSuffixOf(tab)} />
+              <PaneTabFace tab={tab} active={active} focused={focused} rename={edit.input} titleId={titleId} nameSuffix={nameSuffixOf(tab)} pinFades={Boolean(tab.pinned && onUnpin)} />
             </div>
           </TabPreviewTrigger>
-          <TabControls tab={tab} active={active} onClose={onClose} onPin={onPin} onUnpin={onUnpin} />
+          <TabControls tab={tab} active={active} onClose={onClose} onUnpin={onUnpin} />
         </div>
       </PaneTabMenu>
     </TabPreview>

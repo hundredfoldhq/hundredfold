@@ -18,7 +18,7 @@ assertNativeRuntime();
 repairNodePtySpawnHelper();
 
 const { loadConfig } = await import("../shared/config.js");
-const { startForeground } = await import("./lifecycle.js");
+const { daemonGivesWay, startForeground } = await import("./lifecycle.js");
 const { logger } = await import("../shared/logger.js");
 const { reportRegistryFault } = await import("../shared/registry-fault.js");
 
@@ -38,6 +38,10 @@ process.on("unhandledRejection", (reason) => {
 });
 
 const config = loadConfig();
+if (daemonGivesWay()) {
+  logger.info("Another start of this gateway is under way; leaving it to that one.");
+  process.exit(0);
+}
 startForeground(config).catch((err) => {
   console.error("Daemon failed to start:", err);
   process.exit(1);

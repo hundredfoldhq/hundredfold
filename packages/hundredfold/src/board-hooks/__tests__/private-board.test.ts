@@ -69,7 +69,7 @@ describe("board hooks and private boards", () => {
     expect([spawnMock.mock.calls.length, ran(), sent]).toEqual([0, [], []]);
   });
 
-  it("spawn only an employee on a private board, told that it is private", async () => {
+  it("spawn only an agent on a private board, told that it is private", async () => {
     makePrivate(db, "household");
     grantEmployee(db, "household", "insider");
     await review();
@@ -88,5 +88,33 @@ describe("board hooks and private boards", () => {
     await review();
     spawned()[1].onCreated("on-private-board");
     expect([marks("on-open-board"), marks("on-private-board")]).toEqual([[], ["household"]]);
+  });
+
+  it("start a person's own agent on that person's personal board, and nowhere else", async () => {
+    const { setEmployeeDepartmentResolver } = await import("../../work-items/department-scope.js");
+    const { recordPersonalEmployee } = await import("../../calendar/privacy/personal-employees.js");
+    setEmployeeDepartmentResolver((name) => (name === "planner" ? "household" : undefined));
+    try {
+      makePrivate(db, "household", { personalOwner: "@operator" });
+      recordPersonalEmployee(db, { employee: "planner", department: "household", person: "@operator", fingerprint: "f" });
+      config = { hooks: [spawn("own", "planner"), spawn("outsider", "route-worker")] };
+      hooks.installBoardHooks(context);
+      await review();
+      expect(ran()).toEqual(["own"]);
+      expect(spawned().map((call) => call.employee)).toEqual(["planner"]);
+      // On a Todo of an open board the same hook starts nobody: it would hand the person's employee to whoever wrote the hook.
+      clearPrivacy(db);
+      db.prepare("DELETE FROM board_hook_runs").run();
+      spawnMock.mockClear();
+      recordPersonalEmployee(db, { employee: "planner", department: "household", person: "@operator", fingerprint: "f" });
+      makePrivate(db, "household", { personalOwner: "@operator" });
+      const open = store.createWorkItem({ title: "open", department: "platform" }).id;
+      transitions.transition(open, "executing", "operator", { human: true, manual: true });
+      transitions.transition(open, "in_review", "operator");
+      await new Promise<void>((resolve) => setImmediate(() => setImmediate(resolve)));
+      expect(ran()).toEqual(["outsider"]);
+    } finally {
+      setEmployeeDepartmentResolver(null);
+    }
   });
 });

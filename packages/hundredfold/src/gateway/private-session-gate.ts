@@ -1,12 +1,15 @@
-import { Visibility, type Reader } from "../calendar/privacy/readable.js";
-import { isMemberRun } from "../calendar/privacy/run-sessions.js";
+import { reachRefusalFor } from "../calendar/privacy/dispatch-refusal.js";
+import { personalEmployeeStanding, writtenIntoRefusal } from "../calendar/privacy/personal-employees.js";
+import { readerIsOwner, starterOfReader, Visibility, type Reader } from "../calendar/privacy/readable.js";
+import { isRun } from "../calendar/privacy/run-sessions.js";
+import { isHeldSession } from "../sessions/held/held-sessions.js";
+import { endedHeldChatRefusal, unheldTurnRefusal } from "../sessions/held/unheld-refusal.js";
 import { canReadSession, isClosedRun } from "../calendar/privacy/session-access.js";
 import { sessionOpenTo } from "../calendar/privacy/session-watch.js";
 import { getSession } from "../sessions/registry.js";
 import { reportingParentSessionId } from "../work-items/employee-session-delegation.js";
 import type { Session } from "../shared/types.js";
 import { initDb } from "../shared/db.js";
-import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
 import { matchRoute, type ParsedRoute } from "./route-helpers.js";
 
 /**
@@ -35,37 +38,120 @@ const NO_SESSION = "00000000-0000-4000-8000-000000000000";
 
 /**
  * Whether a session may be sent something. Its answer goes back to the sender, so one carrying private content takes
- * nothing from a session off its boards, save the one it reports to and its own children (FR-078). What people and the
- * gateway deliver is not a session asking.
+ * nothing from a session off its boards, save the one it reports to and its own children (FR-078). A person may write only
+ * into a chat they may read.
  */
+/**
+ * A closed run, a chat with a person's own employee that was not made held and takes no turn once its person is not an owner (part of call C91),
+ * and a held chat whose person is no longer the member it was made for: an owner made from a member reads their old chats and writes in none.
+ */
+function takesNoMessage(seen: Visibility, target: Session): boolean {
+  return isClosedRun(seen, target.id) || unheldTurnRefusal(initDb(), target) !== undefined || endedHeldChatRefusal(initDb(), target.id) !== undefined;
+}
+
 export function mayMessageSession(seen: Visibility, target: Session): boolean {
-  if (isClosedRun(seen, target.id)) return false;
+  if (takesNoMessage(seen, target)) return false;
+  // A person's own employee is messaged only by that person and their other personal employees, whatever else the sender is
+  // to the chat: not its parent, not a child that names it as its parent (call C83).
+  if (reachRefusalFor(initDb(), target.employee, starterOfReader(seen.reader))) return false;
+  // And a person's own employee writes into no chat with somebody else behind it, its own children included: the chat is closed to
+  // the employee that started it, which still gets the reply (call C85).
+  if (seen.reader.kind === "session" && sentByPersonalEmployee(seen.reader, target)) return false;
+  // A person may write into a chat they may read, and into no other: they would write blind into one that has read
+  // something private, and have it change what they cannot see (call C78). The gateway's own delivery is the gateway's.
+  if (seen.reader.kind === "person") return canReadSession(seen, target);
   if (seen.reader.kind !== "session" || canReadSession(seen, target)) return true;
   const asker = seen.reader.sessionId;
   return asker === reportingParentSessionId(target) || getSession(asker)?.parentSessionId === target.id;
 }
 
+/**
+ * Why a person's own employee may not write into this chat, said to it when the chat is one it may read (its own child's, a
+ * colleague's it was told of): it has somebody else behind it. A chat it may not read is not there for it, and the answer stays
+ * "not found". The route and the delegation both ask.
+ */
+export function closedToItsSender(seen: Visibility, target: Session): string | undefined {
+  if (seen.reader.kind !== "session" || !sentByPersonalEmployee(seen.reader, target)) return undefined;
+  if (reachRefusalFor(initDb(), target.employee, starterOfReader(seen.reader)) || !canReadSession(seen, target)) return undefined;
+  const why = writtenIntoRefusal(initDb(), personalEmployeeStanding(initDb(), seen.reader.employee)!.person, target);
+  return why ? `${why}. Start a new chat for it, which is free` : undefined;
+}
+
+/** The message routes, asked before the gate that would answer "not found": the reason, where the sender may be told it. */
+export function messageClosedToSender(route: ParsedRoute, seen: () => Visibility): string | undefined {
+  if (!MESSAGE_WRITES.some((write) => isPost(route, write))) return undefined;
+  const id = matchRoute("/api/sessions/:id/message", route.pathname)?.id ?? matchRoute("/api/sessions/:id/scheduled-messages", route.pathname)?.id;
+  const target = id ? getSession(id) : undefined;
+  if (!target) return undefined;
+  const visibility = seen();
+  return !isClosedRun(visibility, target.id) ? closedToItsSender(visibility, target) : undefined;
+}
+
+/** Whether a person's own employee is the one writing, and the chat has somebody else behind it. */
+function sentByPersonalEmployee(reader: Extract<Reader, { kind: "session" }>, target: Session): boolean {
+  const db = initDb();
+  const sender = personalEmployeeStanding(db, reader.employee);
+  if (!sender?.activeOwner) return false;
+  return writtenIntoRefusal(db, sender.person, target) !== undefined;
+}
+
 const isPost = ({ method, pathname }: ParsedRoute, route: string): boolean => method === "POST" && matchRoute(route, pathname) !== null;
 
-const isOperator = ({ reader }: Visibility): boolean => reader.kind === "person" && reader.slots.includes(OPERATOR_ASSIGNEE);
+/** Stopping a run is a power over the company, which every owner holds: not "holds the `@operator` slot". */
+const isOwner = ({ reader }: Visibility): boolean => readerIsOwner(reader);
 
-function mayUse(route: ParsedRoute, seen: Visibility, session: Session): boolean {
-  if (isClosedRun(seen, session.id)) return isPost(route, "/api/sessions/:id/stop") && isOperator(seen);
-  // A copy would be no run's session, and so open to everyone.
-  if (isPost(route, "/api/sessions/:id/duplicate") && isMemberRun(initDb(), session.id)) return false;
+/** A copy would be no run's session and not held, and so open to everyone. */
+function isCopyOfAClosedChat(route: ParsedRoute, session: Session): boolean {
+  return isPost(route, "/api/sessions/:id/duplicate") && (isRun(initDb(), session.id) || isHeldSession(session.id));
+}
+
+function mayUse(route: ParsedRoute, seen: Visibility, session: Session, ownDelivery: OwnDelivery): boolean {
+  // The gateway's own delivery into this chat, a scheduler run's included: whoever made it was judged when it was made.
+  if (isPost(route, "/api/sessions/:id/message") && ownDelivery(session.id)) return true;
+  if (isClosedRun(seen, session.id)) return isPost(route, "/api/sessions/:id/stop") && isOwner(seen);
+  if (isCopyOfAClosedChat(route, session)) return false;
   if (MESSAGE_WRITES.some((write) => isPost(route, write))) return mayMessageSession(seen, session);
+  // A chat a person can't read is not there for them on any route or method: stopping, resetting, compacting, the queue,
+  // attachments, detaching and deleting included, or they could write blind into it or end its work (call C78).
+  if (seen.reader.kind === "person") return canReadSession(seen, session);
   return !answersWithContent(route) || canReadSession(seen, session);
 }
 
-export function hidePrivateSession(route: ParsedRoute, visibility: () => Visibility): void {
+/** Whether this request is the gateway making a delivery it claimed into the named chat (the ledger says so, not the request). */
+export type OwnDelivery = (sessionId: string) => boolean;
+
+export function hidePrivateSession(route: ParsedRoute, visibility: () => Visibility, ownDelivery: OwnDelivery = () => false): void {
   if (!route.pathname.startsWith("/api/sessions/")) return;
-  const id = matchRoute("/api/sessions/:id", route.pathname.split("/").slice(0, 4).join("/"))?.id;
+  const at = 3;
+  const named = route.pathname.split("/")[at];
+  let id: string | undefined;
+  try {
+    id = named ? decodeURIComponent(named) : undefined;
+  } catch {
+    return; // not a well-formed id: the route's own guards refuse it
+  }
   const session = id ? getSession(id) : undefined;
   if (!session) return;
-  if (mayUse(route, visibility(), session)) return;
+  if (mayUse(route, visibility(), session, ownDelivery)) return;
   const parts = route.url.pathname.split("/");
-  parts[3] = NO_SESSION;
+  parts[at] = NO_SESSION;
   route.url.pathname = parts.join("/");
+}
+
+/**
+ * Whether a request may name this chat: as the parent of a new chat, delegation or terminal, in a `~` tag, or in a list of
+ * ids to delete. One the caller may not read is an id that doesn't exist (call C78), as a run they may not open already is.
+ * An id that names no session is left for the route to answer.
+ */
+export function mayNameSession(seen: Visibility, id: string): boolean {
+  const session = getSession(id);
+  // A person's own employee's chat is named as a parent only by those who reach it: a child's reply is a message into it.
+  return !session || (mayDeleteInBulk(seen, session) && !reachRefusalFor(initDb(), session.employee, starterOfReader(seen.reader)));
+}
+
+/** Bulk delete leaves out every chat the caller may not read, as it does a run they may not open (call C78). */
+export function mayDeleteInBulk(seen: Visibility, session: Session): boolean {
+  return seen.reader.kind === "person" ? canReadSession(seen, session) : !isClosedRun(seen, session.id);
 }
 
 /** The session a streaming socket (`/ws/pty/:id`, `/ws/voice/:id`) is about. */

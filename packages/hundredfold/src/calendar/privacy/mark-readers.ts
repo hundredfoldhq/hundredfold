@@ -3,8 +3,9 @@ import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js";
 import { personSlots, privateBoards, Visibility, type Reader } from "./readable.js";
 
 /**
- * Where a marked session may write (FR-078): only where everyone who can read is also on every private board the
- * session carries. Membership is `Visibility`'s answer, here as everywhere.
+ * Where a held session may write, as a scheduled dispatch it armed is judged when it fires (FR-078): only where everyone
+ * who can read is also on every private board the session carries. Membership is `Visibility`'s answer, here as everywhere.
+ * No other write is held to this.
  */
 
 export class MarkedSession {
@@ -20,14 +21,6 @@ export class MarkedSession {
   isMember(reader: Reader): boolean {
     const visibility = new Visibility(this.db, reader);
     return this.marks.every((board) => visibility.canReadBoard(board));
-  }
-
-  /**
-   * Whether an employee's session is: the employee themself, or acting for the person this session acts for, which a
-   * session it spawns or delegates inherits.
-   */
-  mayHandTo(employee: string | null): boolean {
-    return this.isMember({ kind: "session", sessionId: this.sessionId, employee });
   }
 
   private everyone(): Reader[] {

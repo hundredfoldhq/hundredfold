@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react"
 import { CHART_SURFACE, ChartTooltip, useActiveMark, type Series } from "./chart-parts"
+import { formatFigure } from "./format"
 
 export interface RankedRow {
   key: string
@@ -26,6 +27,8 @@ export function useElementWidth() {
   return [ref, width] as const
 }
 
+/** One series' figure on a row: "n/a" for a cache write its provider never reported. */
+export const figureOf = (format: (value: number) => string, key: string, row: RankedRow): string => formatFigure(format, key, (kind) => row.values[kind] ?? 0)
 export const totalOf = (row: RankedRow, series: Series[]) => series.reduce((sum, item) => sum + (row.values[item.key] ?? 0), 0)
 
 /** One row's bar: a segment per kind, 2px apart where there is room, the last end rounded. */
@@ -69,7 +72,7 @@ interface RowProps {
 }
 
 function nameOfRow({ row, series, format, unit }: RowProps): string {
-  return `${row.label}: ${series.map((item) => `${item.label} ${format(row.values[item.key] ?? 0)}`).join(", ")}, ${format(totalOf(row, series))} in all ${unit}`
+  return `${row.label}: ${series.map((item) => `${item.label} ${figureOf(format, item.key, row)}`).join(", ")}, ${format(totalOf(row, series))} in all ${unit}`
 }
 
 function Row(props: RowProps) {
@@ -97,7 +100,7 @@ function Row(props: RowProps) {
         <ChartTooltip
           title={row.label}
           style={{ left: 0, top: "calc(100% - 2px)" }}
-          rows={[{ label: "In all", value: format(total), plain: true }, ...[...series].reverse().map((item) => ({ label: item.label, value: format(row.values[item.key] ?? 0), color: item.color }))]}
+          rows={[{ label: "In all", value: format(total), plain: true }, ...[...series].reverse().map((item) => ({ label: item.label, value: figureOf(format, item.key, row), color: item.color }))]}
         />
       ) : null}
     </div>

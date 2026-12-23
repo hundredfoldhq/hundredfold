@@ -115,6 +115,56 @@ CREATE INDEX IF NOT EXISTS idx_calendar_changes_entity ON calendar_changes(entit
   },
 ];
 
+/**
+ * Words a session carrying private content gave on a calendar others read (plan call C56), kept apart from the row they
+ * belong to, which holds null. `live` is what a thing says now; `before` and `after` are what a change record's two
+ * images said (the ones that let it be undone); `reason` is the change's own. `boards` are the private boards the words
+ * came from: only a reader of every one of them is shown the words. `entity` and `field` are open on purpose, so that a
+ * new kind of words is added in code (`PRIVATE_FIELDS`) and not by changing this table.
+ */
+export const CALENDAR_PRIVATE_WORDS_TABLE_DDL = `
+CREATE TABLE IF NOT EXISTS calendar_private_words (
+  id         TEXT PRIMARY KEY,
+  owner      TEXT NOT NULL,
+  entity     TEXT NOT NULL,
+  entity_id  TEXT NOT NULL,
+  field      TEXT NOT NULL,
+  side       TEXT NOT NULL CHECK (side IN ('live', 'before', 'after', 'reason')),
+  change_id  TEXT,
+  words      TEXT NOT NULL,
+  boards     TEXT NOT NULL CHECK (json_valid(boards) AND json_type(boards) = 'array'),
+  created_at TEXT NOT NULL,
+  CHECK ((side = 'live') = (change_id IS NULL))
+)`;
+
+/** Added after every table before it, so it goes at the very end of `V2_ADDITIVE_TABLES`. */
+export const PRIVATE_WORDS_TABLES: ReadonlyArray<{ name: string; tableDdl: string; ddl: string }> = [
+  {
+    name: "calendar_private_words",
+    tableDdl: CALENDAR_PRIVATE_WORDS_TABLE_DDL,
+    ddl: `${CALENDAR_PRIVATE_WORDS_TABLE_DDL};
+CREATE UNIQUE INDEX IF NOT EXISTS idx_calendar_private_words_live ON calendar_private_words(entity, entity_id, field) WHERE side = 'live';
+CREATE UNIQUE INDEX IF NOT EXISTS idx_calendar_private_words_held ON calendar_private_words(change_id, side, field) WHERE side <> 'live';
+CREATE INDEX IF NOT EXISTS idx_calendar_private_words_owner ON calendar_private_words(owner, entity) WHERE side = 'live'`,
+  },
+];
+
+/**
+ * Which kind of busy time a row is (plan call C68). No row means an Unavailable made before kinds existed: its `reason`
+ * column is an old reason, never a note. A row means the row's `reason` column is its note, and `kind` says whether it
+ * is Unavailable, a Block time or a Fixed event. New side table: `calendar_busy_blocks` does not change shape.
+ */
+export const CALENDAR_BUSY_KINDS_TABLE_DDL = `
+CREATE TABLE IF NOT EXISTS calendar_busy_kinds (
+  busy_id TEXT PRIMARY KEY,
+  kind    TEXT NOT NULL CHECK (kind IN ('unavailable', 'block', 'event'))
+)`;
+
+/** Added after every table before it, so it goes at the very end of `V2_ADDITIVE_TABLES`. */
+export const BUSY_KIND_TABLES: ReadonlyArray<{ name: string; tableDdl: string; ddl: string }> = [
+  { name: "calendar_busy_kinds", tableDdl: CALENDAR_BUSY_KINDS_TABLE_DDL, ddl: `${CALENDAR_BUSY_KINDS_TABLE_DDL};` },
+];
+
 const isInstant = (value: string): boolean => Number.isFinite(Date.parse(value));
 
 const CLOCK = /^(([01]\d|2[0-3]):[0-5]\d|24:00)$/;

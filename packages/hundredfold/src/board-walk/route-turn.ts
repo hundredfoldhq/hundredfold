@@ -4,6 +4,7 @@ import { readEngineHealth } from "../shared/engine-health.js";
 import { engineAvailable } from "../shared/models.js";
 import { getMessages, getSession } from "../sessions/registry.js";
 import { orgRegistry } from "../gateway/org-registry.js";
+import { NOBODY_BEHIND } from "../calendar/privacy/session-people.js";
 import { CronConnector } from "../connectors/cron/index.js";
 import { CLAUDE_WALK_FLAGS, OPENCODE_WALK_FLAGS } from "./confinement-flags.js";
 import { isWalkEngine, WALK_ENGINES, type BoardWalkSettings } from "./settings.js";
@@ -95,7 +96,7 @@ export function routeTurn(deps: Pick<BoardWalkDeps, "getConfig" | "context">): (
     const configured = orgRegistry(config).get(settings.employee);
     const refusal = runnerRefusal(settings, config, configured ? lockedDownEmployee(configured, settings, config) : undefined);
     if (refusal) return { error: refusal };
-    if (!configured) return { error: `employee ${settings.employee} named in board-walk.md does not exist` };
+    if (!configured) return { error: `agent ${settings.employee} named in board-walk.md does not exist` };
     const employee = lockedDownEmployee(configured, settings, config);
     const connector = new CronConnector(new Map());
     const routed = await deps.context.sessionManager.route(
@@ -123,6 +124,8 @@ export function routeTurn(deps: Pick<BoardWalkDeps, "getConfig" | "context">): (
         ...(settings.model ? { model: settings.model } : {}),
         ...(settings.effortLevel ? { effortLevel: settings.effortLevel } : {}),
         title: turn.title,
+        // The gateway starts it by itself.
+        behind: NOBODY_BEHIND,
       },
     );
     return routed?.sessionId ? settledTurn(routed.sessionId) : { error: "the walk's session was not started" };

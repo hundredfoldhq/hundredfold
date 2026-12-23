@@ -26,6 +26,16 @@ function AccountLabel({ name, email }: { name: string; email: string }) {
   )
 }
 
+/** Their own employees and the chats with them: always there, with nothing in it until an owner has allowed them. */
+function EmployeesEntry() {
+  const navigate = useNavigate()
+  return (
+    <DropdownMenuItem className={SESSION_MENU_ITEM_CLASS} data-testid="account-employees" onSelect={() => void navigate("/employees")}>
+      Your agents
+    </DropdownMenuItem>
+  )
+}
+
 /** Their own calendar's settings and time zone, where the calendar is on. */
 function CalendarEntries({ onTimeZone }: { onTimeZone: () => void }) {
   const navigate = useNavigate()
@@ -43,7 +53,7 @@ function CalendarEntries({ onTimeZone }: { onTimeZone: () => void }) {
   )
 }
 
-/** Name, change password, sessions, calendar, sign out: the whole of a member's account. */
+/** Name, change password, sessions, their employees, calendar, sign out: the whole of a member's account. */
 export function AccountMenu() {
   const member = useMember()
   const { logout } = useAuth()
@@ -74,6 +84,7 @@ export function AccountMenu() {
           <DropdownMenuItem className={SESSION_MENU_ITEM_CLASS} data-testid="account-sessions" onSelect={() => setOpen("sessions")}>
             Sessions…
           </DropdownMenuItem>
+          <EmployeesEntry />
           <CalendarEntries onTimeZone={() => setOpen("time-zone")} />
           <DropdownMenuSeparator />
           <DropdownMenuItem className={SESSION_MENU_ITEM_CLASS} data-testid="account-sign-out" onSelect={() => void logout()}>

@@ -17,7 +17,7 @@ export default function StatisticsPage() {
               <>
                 What agents used, not what is left of an allowance. For that, see{" "}
                 <Link to="/limits" className="text-[var(--accent-soft-foreground)] underline underline-offset-2">
-                  Limits
+                  Engines
                 </Link>
                 .
               </>

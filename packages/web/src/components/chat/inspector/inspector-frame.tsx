@@ -1,6 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { Button } from '@/components/ui/button'
-import { ChevronRight, PanelRightOpen } from '@/components/ui/icon'
+import { ChevronRight } from '@/components/ui/icon'
 import { cn } from '@/lib/utils'
 import { takeInspectorReveal, type InspectorSection, type InspectorTab, type useInspectorReveal } from './inspector-store'
 
@@ -53,9 +52,8 @@ function InspectorTabs({ active, onSelect }: InspectorTabsProps) {
   )
 }
 
-export function InspectorFrame({ layout, onClose, topInset, title = 'Context', tabs, children }: {
+export function InspectorFrame({ layout, topInset, title = 'Context', tabs, children }: {
   layout: InspectorLayout
-  onClose: () => void
   /** Space kept clear at the top for a header floating over the pane. */
   topInset?: string
   /** The view shown, named in the header beside the pane; the rail's icons choose it. */
@@ -79,11 +77,8 @@ export function InspectorFrame({ layout, onClose, topInset, title = 'Context', t
       style={topInset ? { paddingTop: topInset } : undefined}
     >
       {layout !== 'sheet' && (
-        <header className="flex h-11 shrink-0 items-center gap-2 border-b border-[var(--separator)] pl-4 pr-1.5">
+        <header className="flex h-11 shrink-0 items-center gap-2 border-b border-[var(--separator)] px-4">
           <h2 className="text-[length:var(--text-subheadline)] font-[var(--weight-semibold)] text-[var(--text-primary)]">{title}</h2>
-          <Button variant="ghost" size="icon-sm" className="ml-auto" aria-label={`Hide ${title}`} title={`Hide ${title}`} onClick={onClose}>
-            <PanelRightOpen aria-hidden />
-          </Button>
         </header>
       )}
       {layout === 'sheet' && tabs ? <div className="shrink-0 px-2 pb-1"><InspectorTabs {...tabs} /></div> : null}

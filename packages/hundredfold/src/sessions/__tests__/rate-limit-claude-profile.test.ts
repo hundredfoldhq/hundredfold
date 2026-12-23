@@ -120,7 +120,7 @@ describe("a local named profile hits its limit", () => {
   });
 });
 
-describe("the default profile and remote employees keep main's behaviour", () => {
+describe("the default profile and remote agents keep main's behaviour", () => {
   it("a default-profile session records under `claude` and falls back down the chain", async () => {
     const codex = vi.fn(async () => ({ result: "from-codex", sessionId: "c1" }) as EngineResult);
     const outcome = await handleRateLimit(opts({}, vi.fn(), { codex }));
@@ -130,7 +130,7 @@ describe("the default profile and remote employees keep main's behaviour", () =>
     expect(outcome.kind).toBe("fallback");
   });
 
-  it("a remote employee with remoteClaudeConfigDir still inherits the chain, limited to engines its host can run", async () => {
+  it("a remote agent with remoteClaudeConfigDir still inherits the chain, limited to engines its host can run", async () => {
     const codex = vi.fn(async () => ({ result: "from-codex", sessionId: "c1" }) as EngineResult);
     const pi = vi.fn(async () => ({ result: "from-pi", sessionId: "p1" }) as EngineResult);
     const outcome = await handleRateLimit(opts(
@@ -146,10 +146,10 @@ describe("the default profile and remote employees keep main's behaviour", () =>
   });
 });
 
-describe("a substitute that lands on claude, for an employee on a named profile", () => {
+describe("a substitute that lands on claude, for an agent on a named profile", () => {
   const hourAhead = () => new Date(Date.now() + 3600_000).toISOString();
 
-  it("runs on the employee's profile", async () => {
+  it("runs on the agent's profile", async () => {
     let seen: EngineRunOpts | undefined;
     const claude = vi.fn(async (o: EngineRunOpts) => { seen = o; return { result: "ok", sessionId: "c1" } as EngineResult; });
     const outcome = await handleRateLimit(opts({ claudeConfigDir: FRIEND }, vi.fn(), { claude }, "codex"));
@@ -157,7 +157,7 @@ describe("a substitute that lands on claude, for an employee on a named profile"
     expect(seen?.claudeProfile).toEqual(friendProfile);
   });
 
-  it("is judged on the employee's own account, not the default account's", async () => {
+  it("is judged on the agent's own account, not the default account's", async () => {
     // The operator's account is out; the employee's own is not, so claude is still a good substitute.
     healthReading = { claude: { state: "exhausted", until: hourAhead(), recheckAt: hourAhead() } };
     const claude = vi.fn(async () => ({ result: "ok", sessionId: "c1" }) as EngineResult);
@@ -169,7 +169,7 @@ describe("a substitute that lands on claude, for an employee on a named profile"
     expect(pi).not.toHaveBeenCalled();
   });
 
-  it("skips claude when the employee's own account is the one that is out", async () => {
+  it("skips claude when the agent's own account is the one that is out", async () => {
     healthReading = { [`claude:${friendProfile.key}`]: { state: "exhausted", until: hourAhead(), recheckAt: hourAhead() } };
     const claude = vi.fn(async () => ({ result: "ok", sessionId: "c1" }) as EngineResult);
     const pi = vi.fn(async () => ({ result: "ok", sessionId: "p1" }) as EngineResult);
@@ -180,7 +180,7 @@ describe("a substitute that lands on claude, for an employee on a named profile"
     expect(pi).toHaveBeenCalledTimes(1);
   });
 
-  it("a default-profile employee's claude substitute carries no profile", async () => {
+  it("a default-profile agent's claude substitute carries no profile", async () => {
     let seen: EngineRunOpts | undefined;
     const claude = vi.fn(async (o: EngineRunOpts) => { seen = o; return { result: "ok", sessionId: "c1" } as EngineResult; });
     await handleRateLimit(opts({}, vi.fn(), { claude }, "codex"));

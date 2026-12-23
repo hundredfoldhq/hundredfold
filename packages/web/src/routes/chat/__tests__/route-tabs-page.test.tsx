@@ -104,7 +104,7 @@ describe('addresses and tabs in the workspace', () => {
     go('/limits')
     await waitFor(() => expect(focusedGroup(stored())!.activeTab).toBe('app:limits'))
 
-    fireEvent.click(tabButton(/Close tab Limits/))
+    fireEvent.click(tabButton(/Close tab Engines/))
     await waitFor(() => expect(groupOfSession(stored(), 'app:limits')).toBeNull())
     await waitFor(() => expect(address()).not.toBe('/limits'))
     const left = focusedGroup(stored())!.activeTab
@@ -185,9 +185,13 @@ describe('addresses and tabs in the workspace', () => {
     expect(railLink('Settings').getAttribute('href')).toBe('/settings/voice')
     expect(chatList()).toBe('open')
 
+    // Chats is a section, not an address: pressing it moves no tab. It folds the list that shows, and shows it again.
     fireEvent.click(railLink('Chat'))
-    await waitFor(() => expect(railLink('Chat').getAttribute('aria-current')).toBe('page'))
-    expect(chatList()).toBe('open')
+    await waitFor(() => expect(chatList()).toBe('closed'))
+    expect(railLink('Chat').getAttribute('aria-current')).toBe('page')
+    expect(address()).toBe(`/?session=${other}`)
+    fireEvent.click(railLink('Chat'))
+    await waitFor(() => expect(chatList()).toBe('open'))
     expect(address()).toBe(`/?session=${other}`)
   })
 })

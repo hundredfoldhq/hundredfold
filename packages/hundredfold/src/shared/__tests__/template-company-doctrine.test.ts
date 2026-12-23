@@ -131,7 +131,7 @@ describe("template company doctrine", () => {
     expect(template).not.toContain("/api/connectors/<name>/send");
     expect(template).not.toContain("/api/sessions/<your-session-id>/attachments");
     expect(template).not.toContain("HUNDREDFOLD_GATEWAY_TOKEN");
-    expect(template).not.toContain("Employees are YAML persona files");
+    expect(template).not.toContain("Agents are YAML persona files");
     expect(template).not.toContain("editing YAML");
     expect(template).not.toContain("hand-editing roster files");
     expect(template).not.toContain("~/.hundredfold/org/");
@@ -166,7 +166,7 @@ describe("template company doctrine", () => {
 
   it("ships exactly four public blocks", () => {
     for (const rel of ["CLAUDE.md", "docs/company-doctrine.md", "docs/overview.md"]) {
-      expect(readTemplate(rel), rel).toContain("Employees, Todos, Chats, and Notes");
+      expect(readTemplate(rel), rel).toContain("Agents, Todos, Chats, and Notes");
     }
     const notesSkill = readTemplate("skills/notes/SKILL.md");
     expect(notesSkill).toContain("read it before updating and pass its returned revision as expectedRevision");
@@ -184,7 +184,7 @@ describe("template company doctrine", () => {
     expect(template).toContain("Delegate through Hundredfold, never through the engine's own sub-agents");
     expect(template).toContain("`delegate_task`");
     expect(template).toContain("`spawn_session`");
-    expect(delegation).toContain("spawning another session of your own employee");
+    expect(delegation).toContain("spawning another session of your own agent");
     expect(delegation).toContain("Select by role and persona fit");
     expect(delegation).toContain("The child's reply wakes the parent session");
     expect(delegation).toContain("Delegate through the relevant manager");
@@ -379,5 +379,14 @@ describe("template company doctrine", () => {
     expect(report).toContain("skills/onboarding/SKILL.md");
     expect(report).toContain("skills/sync/SKILL.md");
     expect(report).toContain("talk/card-reference.md");
+  });
+
+  it("tells every agent to use ask_decision for an operator choice, and keeps comment + blocked for the rest", () => {
+    const skill = readTemplate("skills/todo-handling/SKILL.md");
+    expect(readTemplate("CLAUDE.md")).toContain("`ask_decision`");
+    expect(skill).toContain("## Ask the operator to choose: `ask_decision`");
+    expect(skill).toContain("Only the session executing the Todo can ask on it");
+    expect(skill).toContain("Keep comment + `blocked` for a blocker that is not a choice");
+    expect(skill).not.toContain("comment what is needed and the options, then stop it in blocked");
   });
 });

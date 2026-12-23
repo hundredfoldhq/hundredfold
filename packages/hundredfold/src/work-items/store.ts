@@ -15,8 +15,10 @@ import { actorSession, createdEventDetail, onBehalfOf, type WriteOrigin } from '
 import { HOME_SCOPE_SQL, KEPT_EXISTS_SQL } from './kept.js';
 import { sprintFilterCondition } from './sprints-schema.js';
 import { isNoSprint, placeNewTodoInTxn, subTaskSprintRefusal } from './sprint-membership.js';
+import { dateCondition, matchConditions, type DateFilter, type MatchFilter } from './list-match-filters.js';
 import { HUMAN_ASSIGNEE_COLUMN_SQL, HUMAN_ASSIGNEE_EXPR_SQL, storedTodoPerson } from './todo-people.js';
 import { planOwnership, writeOwnership } from './person-write.js';
+import { boardPersonRefusal, fillBoardPerson, landingOwner, treeOf } from './board-person.js';
 import { applyStartAtEdit, assertTodoDateOrder, START_AT_COLUMN_SQL, startAtInstant, writeWorkItemStartAt } from './start-date.js';
 import { toWorkItemLinkRole, type WorkItemLinkRole } from './link-role.js';
 import { searchWorkItemIds, workItemMatchReasons, type WorkItemMatch } from './search.js';
@@ -75,7 +77,7 @@ export const STICKY_STATUSES: ReadonlySet<WorkItemStatus> = new Set<WorkItemStat
 
 /** Whether a clean settle closes the item without operator review. Machine
  *  pulses (one cron fire each) are trusted; everything a mind delegates or
- *  captures goes to the operator, legacy `workflow` provenance included. */
+ *  Todos goes to the operator, legacy `workflow` provenance included. */
 export function autoClosesOnSuccess(item: Pick<WorkItem, 'source'>): boolean {
   return item.source === 'cron';
 }
@@ -157,6 +159,8 @@ export interface CreateWorkItemInput {
   origin?: WriteOrigin;
   /** The board a board member filed a root Todo on, kept on its `created` event: where a board member's creator access is anchored. */
   createdOnBoard?: string;
+  /** The session behind the write, when the actor is not the session's own name (a board member's employee writes as its member): kept beside the actor on the events this create causes on other Todos. */
+  actorSessionId?: string;
 }
 
 export interface ListWorkItemsFilter {
@@ -195,6 +199,12 @@ export interface ListWorkItemsFilter {
   /** Items in this sprint (a sub-task reads its root's): id, name, `active` or `none`. A list matches
    *  an item in any of them (OR); an empty list is no filter. */
   sprint?: string | readonly string[];
+  /** Several values per field, each entry any-of (or none-of with `not`); entries AND with each other and with
+   *  every other filter. */
+  match?: readonly MatchFilter[];
+  /** Where the start date or due date falls, already resolved to plain bounds (list-match-filters.ts). */
+  start?: DateFilter;
+  due?: DateFilter;
   /** Free text, matched by the FTS5 indexes over title, body and comments. Relevance-ordered, exact Todo id first. */
   text?: string;
   /** Inclusive ISO timestamp bounds over `updated_at`. */
@@ -202,8 +212,10 @@ export interface ListWorkItemsFilter {
   until?: string;
   /** `closed`: newest-closed first (the time each Todo entered its current status, `updated_at` when the
    *  log has none), ignoring manual rank. For done and cancelled lists, where a leftover rank from the
-   *  Todo's open days and a later comment must not bury recently closed work. */
-  order?: 'closed';
+   *  Todo's open days and a later comment must not bury recently closed work.
+   *  `kept`: the manual order, with the Todos the operator kept (pinned) in front of the rest, so a
+   *  board column pages pinned-first. Rank orders each of the two groups on its own. */
+  order?: 'closed' | 'kept';
   /** Cap rows in SQL (LIMIT) instead of the caller slicing after a full-table load. */
   limit?: number;
   /** Zero-based row offset, applied after the canonical ordering. */
@@ -467,6 +479,8 @@ export function createWorkItem(input: CreateWorkItemInput): WorkItem {
     }
     if (startAt) writeWorkItemStartAt(db, id, startAt);
     applyDateOnly(db, id, input);
+    // On a personal board the owner is the person from the start, before the `created` event that calendars react to.
+    fillBoardPerson(db, [id], { setBy: createdBy });
     appendWorkItemEvent({ workItemId: id, kind: 'created', toStatus: status, actor: source, detail: createdEventDetail(sourceRef, input.origin, input.createdOnBoard) });
     // Only a Todo this call inserted is placed: the early returns above hand back an existing one untouched.
     if (!parent) placeNewTodoInTxn(db, id, input.sprint, todoDefaultSprintEnabled, { actor: input.sprintActor ?? input.createdBy ?? source, origin: input.origin });
@@ -478,7 +492,7 @@ export function createWorkItem(input: CreateWorkItemInput): WorkItem {
         workItemId: parent.id,
         kind: 'child_created',
         actor: input.createdBy ?? source,
-        detail: { childId: id },
+        detail: { childId: id, ...actorSession(input.actorSessionId) },
         versionEffect: 'state',   // bump the parent so tree views resort
       });
     }
@@ -628,9 +642,20 @@ function workItemWhere(filter: ListWorkItemsFilter, textIds?: readonly string[])
     conditions.push(sprint.sql);
     values.push(...sprint.values);
   }
+  for (const condition of matchConditions(filter.match ?? [])) {
+    conditions.push(condition.sql);
+    values.push(...condition.values);
+  }
+  for (const field of ['start', 'due'] as const) {
+    const date = filter[field];
+    if (!date) continue;
+    const condition = dateCondition(field, date);
+    conditions.push(condition.sql);
+    values.push(...condition.values);
+  }
   if (filter.needsAttentionFor) {
     // A blocked Todo held by the caller, or one recovery routed to a human; the operator's own queue
-    // adds blocked Todos held by @operator or by nobody (a Dispatcher or Shaper dead end). An unexpired
+    // adds blocked Todos held by @operator or by nobody (a Dispatcher dead end). An unexpired
     // park is a clock-wait and leaves this set outright; an unreadable one is not a park.
     // A review addressed to an employee (the parent's owner) waits on that employee, not on a person's inbox: its row is left out, and the parent surfaces if its owner never acts.
     // A recovery row only counts while the Todo is in a status the sweep visits — the sweep
@@ -680,7 +705,9 @@ export function queryWorkItems(filter: ListWorkItemsFilter = {}): WorkItemPage {
   // Relevance leads only when text was given; otherwise the order is byte-identical to before, and it still breaks relevance ties.
   const relevance = textIds ? '(SELECT key FROM json_each(?) WHERE value = work_items.id) ASC, ' : '';
   const orderValues = textIds ? [JSON.stringify(textIds)] : [];
-  const order = filter.order === 'closed' ? CLOSED_ORDER_SQL : '(rank IS NULL) ASC, rank ASC, updated_at DESC';
+  const order = filter.order === 'closed'
+    ? CLOSED_ORDER_SQL
+    : `${filter.order === 'kept' ? `${KEPT_EXISTS_SQL} DESC, ` : ''}(rank IS NULL) ASC, rank ASC, updated_at DESC`;
   const rows = db
     .prepare(`SELECT work_items.*, ${START_AT_COLUMN_SQL}, ${HUMAN_ASSIGNEE_COLUMN_SQL} FROM work_items ${where} ORDER BY ${relevance}${order}, created_at DESC, id ASC LIMIT ? OFFSET ?`)
     .all(...values, ...orderValues, limit, offset) as Record<string, unknown>[];
@@ -890,7 +917,11 @@ export function updateWorkItemConditional(
     let item = current;
     if (updateChangesItem(current, input) || dateOnlyChanges(db, id, input)) {
       // Both slots move by the ownership rules (person-write.ts): an edit of one can move the other, never by a second writer.
-      const plan = planOwnership(current, storedTodoPerson(db, id), input);
+      // On a personal board the person is the owner and stays so: a change of it is refused, the agent slot moves alone.
+      const refusal = boardPersonRefusal(db, current, input);
+      if (refusal) throw refusal;
+      const owner = landingOwner(db, current, input.department);
+      const plan = planOwnership(current, storedTodoPerson(db, id), input, owner);
       const assignee = plan.assignee !== current.assignee ? plan.assignee : undefined;
       const owned: UpdateWorkItemInput = { ...input, assignee };
       const fields = (Object.keys(UPDATE_FIELD_COLUMNS) as Array<keyof typeof UPDATE_FIELD_COLUMNS>)
@@ -915,6 +946,10 @@ export function updateWorkItemConditional(
       const clearedByPerson = input.assignee === undefined && owned.assignee !== undefined && owned.assignee !== OPERATOR_ASSIGNEE;
       const updatedFields = [...fields.map((field) => field.name).filter((name) => !(name === 'assignee' && clearedByPerson)), ...(startDateEdit.edited ? ['startAt'] : [])];
       writeOwnership(db, current, plan, { actor: opts.actor ?? 'operator', effect: 'companion', append: appendWorkItemEvent });
+      // A root moved onto a personal board brings its whole tree with it: every Todo in it takes the owner as its person.
+      if (owner !== null && typeof input.department === 'string' && input.department !== current.department) {
+        fillBoardPerson(db, treeOf(db, id), { setBy: opts.actor ?? 'operator', skipClosed: true, bumpVersion: true, except: id });
+      }
       // Clearing the start date took a scheduled dispatch with it: say so, since nothing will start the Todo now.
       if (startDateEdit.disarmed) {
         appendWorkItemEvent({
@@ -971,7 +1006,8 @@ export function updateWorkItem(id: string, input: UpdateWorkItemInput, actor?: s
     const current = getWorkItem(id);
     if (!current) return undefined;
     // The agent slot's change settles the person with it (person-write.ts).
-    const plan = planOwnership(current, storedTodoPerson(db, id), { assignee: input.assignee });
+    const owner = landingOwner(db, current, input.department);
+    const plan = planOwnership(current, storedTodoPerson(db, id), { assignee: input.assignee }, owner);
     const changedFields = fields
       .map((field) => (field.name === 'assignee' ? { ...field, value: plan.assignee } : field))
       .filter((field) => current[field.name] !== field.value);
@@ -987,6 +1023,9 @@ export function updateWorkItem(id: string, input: UpdateWorkItemInput, actor?: s
     if (result.changes === 0) return undefined;
     const releasedSessions = releaseOnOwnerChange(db, current, input.assignee !== undefined ? plan.assignee : undefined);
     writeOwnership(db, current, plan, { actor: actor ?? 'operator', effect: 'companion', append: appendWorkItemEvent });
+    if (owner !== null && changedFields.some((field) => field.name === 'department')) {
+      fillBoardPerson(db, treeOf(db, id), { setBy: actor ?? 'operator', skipClosed: true, bumpVersion: true, except: id });
+    }
     appendWorkItemEvent({
       workItemId: id,
       kind: 'note',
@@ -1039,7 +1078,7 @@ export function linkSession(
   sessionId: string,
   actor?: string | null,
   role: WorkItemLinkRole = 'execute',
-  opts: { selfStarted?: boolean; via?: 'delegation' | 'dispatch' | 'hook'; hook?: string } = {},
+  opts: { selfStarted?: boolean; via?: 'delegation' | 'dispatch' | 'hook'; hook?: string; actorSessionId?: string } = {},
 ): boolean {
   const db = initDb();
   const todoId = parseTodoId(workItemId);
@@ -1069,7 +1108,7 @@ export function linkSession(
       workItemId: todoId,
       kind: 'session_linked',
       actor,
-      detail: { sessionId, role, ...(session.employee ? { employee: session.employee } : {}), ...(opts.selfStarted ? { selfStarted: true } : {}), ...(opts.via ? { via: opts.via } : {}), ...(opts.hook ? { hook: opts.hook } : {}) },
+      detail: { sessionId, role, ...(session.employee ? { employee: session.employee } : {}), ...(opts.selfStarted ? { selfStarted: true } : {}), ...(opts.via ? { via: opts.via } : {}), ...(opts.hook ? { hook: opts.hook } : {}), ...actorSession(opts.actorSessionId) },
     });
     return true;
   });

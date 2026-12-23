@@ -1,3 +1,4 @@
+import { employeeStanding } from '../calendar/privacy/personal-employees.js';
 import { isPrivateBoard } from '../calendar/privacy/private-board.js';
 import { initDb } from '../shared/db.js';
 import { isNonOpenDepartment, scopeDepartmentOfItem } from './department-scope.js';
@@ -5,7 +6,8 @@ import { assertMayHold } from './department-guard.js';
 import { isDepartmentArchived, usableDefaultDepartment } from './department-archive.js';
 import { departmentBefore } from './board-of.js';
 import { notifyTodoChanged } from './live-events.js';
-import type { WriteOrigin } from './origin.js';
+import { announceTreeBelow } from './tree-announce.js';
+import { actorSession, type WriteOrigin } from './origin.js';
 import {
   appendWorkItemEvent,
   ensureDepartmentRegistered,
@@ -17,6 +19,7 @@ import {
   type WorkItem,
 } from './store.js';
 import { planOwnership, writeOwnership } from './person-write.js';
+import { fillBoardPerson, landingOwner, treeOf } from './board-person.js';
 import { storedTodoPerson } from './todo-people.js';
 import { todoProvenanceSnapshot, TransitionError, type TransitionResult } from './transitions.js';
 
@@ -36,6 +39,8 @@ interface Assignment {
   actor?: string | null;
   /** The employee behind a `session:` actor, when the caller knows it. */
   actorEmployee?: string;
+  /** The session behind the write, when the actor is not its own name (a board member's employee writes as its member). */
+  actorSessionId?: string;
   origin?: WriteOrigin;
   /** Self-started sessions the reassignment took off the Todo. */
   releasedSessions?: string[];
@@ -45,7 +50,7 @@ interface Assignment {
  *  a status change. */
 function assignmentEvent(
   item: WorkItem,
-  { assignee, department, actor, actorEmployee, origin, releasedSessions = [] }: Assignment,
+  { assignee, department, actor, actorEmployee, actorSessionId, origin, releasedSessions = [] }: Assignment,
 ): AppendWorkItemEventInput {
   return {
     workItemId: item.id,
@@ -57,6 +62,7 @@ function assignmentEvent(
       assignee,
       department,
       ...(actorEmployee ? { actorEmployee } : {}),
+      ...actorSession(actorSessionId),
       ...(origin ? { origin } : {}),
       ...(releasedSessions.length > 0 ? { releasedSessions } : {}),
       todoProvenance: todoProvenanceSnapshot({ source: item.source, department, assignee }),
@@ -73,6 +79,8 @@ export interface AssignWorkItemOptions {
   origin?: WriteOrigin;
   /** The employee behind a `session:` actor, when the caller knows it. */
   actorEmployee?: string;
+  /** The session behind the write, when `actor` is not its own name (a board member's employee writes as its member): kept on the audit row. */
+  actorSessionId?: string;
   /** The caller announces the Todo's change itself, with where its board was (the assign route does), so the move is not announced twice. */
   announcesMove?: boolean;
 }
@@ -87,7 +95,7 @@ export interface AssignWorkItemOptions {
  *  non-open department's boundary: a Todo whose ROOT sits in one keeps its
  *  department, for an employee elsewhere, `@operator` and an engine-only delegate
  *  alike. */
-function departmentAfterAssignment(item: WorkItem, assigneeDepartment: string | null): string | null {
+export function departmentAfterAssignment(item: WorkItem, assigneeDepartment: string | null, assignee?: string | null): string | null {
   const rootDepartment = scopeDepartmentOfItem(item, getWorkItem);
   // FR-003: never move a Todo across a non-open boundary, in either direction. A root in a
   // non-open department keeps its Todo there; an open root keeps its Todo out of the
@@ -97,6 +105,9 @@ function departmentAfterAssignment(item: WorkItem, assigneeDepartment: string | 
   const db = initDb();
   // A private board's Todo stays on it (FR-073): following an assignee granted on it would move it off.
   if (isPrivateBoard(db, rootDepartment)) return item.department;
+  // A Todo given to a person's own employee stays where it is: the employee's board is the person's, and nobody else's Todo
+  // follows it there (call C83). The same for a file in a personal department that no row backs, which moves nothing in.
+  if (assignee && employeeStanding(db, assignee).kind !== 'ordinary') return item.department;
   const policy = resolveTodoDepartments();
   // An archived department takes no Todos, so assignment never carries one into it: the
   // Todo stays where it is, and the assignee works it from there.
@@ -120,12 +131,26 @@ function assertAssignable(item: WorkItem, assignee: string | null): void {
   }
 }
 
+/**
+ * The agent slot's change settles the person with it: the operator kept as the person when an agent is set over
+ * `@operator`, and an `@operator` row dropped when the Todo goes back to the operator; a user's row stays (person-write.ts).
+ * Assigning can move a root onto another board, and its tree with it; a personal board's owner is every person on it.
+ */
+function settleOwnershipAfterAssign(db: ReturnType<typeof initDb>, item: WorkItem, assignee: string | null, department: string | null, actorName: string | null | undefined): void {
+  const actor = actorName ?? 'operator';
+  const owner = landingOwner(db, item, department);
+  writeOwnership(db, item, planOwnership(item, storedTodoPerson(db, item.id), { assignee }, owner), { actor, effect: 'companion', append: appendWorkItemEvent });
+  if (owner !== null && department !== item.department) {
+    fillBoardPerson(db, treeOf(db, item.id), { setBy: actor, skipClosed: true, bumpVersion: true, except: item.id });
+  }
+}
+
 export function assignWorkItem(
   id: string,
   assignee: string | null,
   assigneeDepartment: string | null,
   actor?: string | null,
-  { origin, actorEmployee, announcesMove }: AssignWorkItemOptions = {},
+  { origin, actorEmployee, actorSessionId, announcesMove }: AssignWorkItemOptions = {},
 ): WorkItem | undefined {
   const db = initDb();
   /** The department a root's board was in before this assignment moved it, for a board member's feed. */
@@ -137,7 +162,7 @@ export function assignWorkItem(
       throw new TransitionError('illegal-edge', `cannot assign work item ${id} while it is in terminal state ${item.status}`);
     }
     assertAssignable(item, assignee);
-    const department = departmentAfterAssignment(item, assigneeDepartment);
+    const department = departmentAfterAssignment(item, assigneeDepartment, assignee);
     if (item.assignee === assignee && item.department === department) {
       return { item, escalated: false };
     }
@@ -152,11 +177,9 @@ export function assignWorkItem(
     // A chat that started this Todo for its own employee stops being its
     // executor once the Todo is somebody else's: left linked, its turns would
     // keep the new owner's dispatch refused and keep deriving the Todo's status.
-    // The agent slot's change settles the person with it: the operator kept as the person when an agent is set over
-    // `@operator`, and an `@operator` row dropped when the Todo goes back to the operator; a user's row stays (person-write.ts).
-    writeOwnership(db, item, planOwnership(item, storedTodoPerson(db, id), { assignee }), { actor: actor ?? 'operator', effect: 'companion', append: appendWorkItemEvent });
+    settleOwnershipAfterAssign(db, item, assignee, department, actor);
     const releasedSessions = releaseSelfStartedLinks(db, id, { exceptEmployee: assignee ?? undefined });
-    const event = appendWorkItemEvent(assignmentEvent(item, { assignee, department, actor, actorEmployee, origin, releasedSessions }));
+    const event = appendWorkItemEvent(assignmentEvent(item, { assignee, department, actor, actorEmployee, actorSessionId, origin, releasedSessions }));
     leftBoard = departmentBefore(item) !== department ? departmentBefore(item) : undefined;
     return { item: getWorkItem(id)!, escalated: false, event };
   });
@@ -164,5 +187,7 @@ export function assignWorkItem(
   // Whichever writer reached the assignment (the route, delegation), a card that left its board is announced
   // as having done so: the route's own event carries the same fact for the operator's browsers.
   if (result && leftBoard !== undefined && !announcesMove) notifyTodoChanged(result, 'board-moved', undefined, leftBoard);
+  // The Todos below a root that changed board read differently too, and their pages are told by an event naming them.
+  if (result && leftBoard !== undefined) announceTreeBelow(result.id, leftBoard);
   return result;
 }

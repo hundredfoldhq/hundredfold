@@ -5,9 +5,8 @@ import { ChatPane } from '../chat-pane'
 import { PaneTabsContext, type PaneTabsBinding } from '../pane-tabs-context'
 import { CHAT_SESSION_DND_MIME } from '@/routes/chat/chat-session-dnd'
 
-let featuresState = {
+const featuresState = {
   notesEnabled: false,
-  staleChat: { enabled: true, tokenThreshold: 300_000, staleAfterMinutes: 60 },
 }
 
 const apiMocks = vi.hoisted(() => ({
@@ -20,8 +19,7 @@ const detachState = vi.hoisted(() => ({ parentDetached: null as { createdAt: str
 vi.mock('@/components/chat/inspector/chat-inspector', () => ({ ChatInspector: ({ modelControl, fallbackControl, statusControl }: { modelControl?: import('react').ReactNode; fallbackControl?: import('react').ReactNode; statusControl?: import('react').ReactNode }) => <aside aria-label="Context inspector">{statusControl}{modelControl}{fallbackControl}</aside> }))
 vi.mock('@/components/chat/session-detach-panel', () => ({
   ParentDetachedNotice: ({ at, belowFloatingHeader }: { at: string; belowFloatingHeader?: boolean }) => <div data-testid="detached-notice-stub" data-below-header={String(Boolean(belowFloatingHeader))}>{at}</div>,
-  ChildSessionsList: () => null,
-  useSessionChildren: (sessionId: string | null) => { detachState.lastArg = sessionId; return { detachments: [], parentDetached: detachState.parentDetached, byId: new Map(), hasChildren: false } },
+  useSessionChildren: (sessionId: string | null) => { detachState.lastArg = sessionId; return { detachments: [], parentDetached: detachState.parentDetached, children: [] } },
 }))
 vi.mock('@/lib/api', () => ({ api: apiMocks }))
 
@@ -148,10 +146,6 @@ describe('ChatPane', () => {
   beforeEach(() => {
     detachState.parentDetached = null
     liveSessionState = { ...liveSessionDefaults }
-    featuresState = {
-      notesEnabled: false,
-      staleChat: { enabled: true, tokenThreshold: 300_000, staleAfterMinutes: 60 },
-    }
     apiMocks.updateSession.mockClear()
     apiMocks.sendMessage.mockReset()
     apiMocks.sendMessage.mockResolvedValue({})
@@ -161,8 +155,8 @@ describe('ChatPane', () => {
     localStorage.clear()
   })
 
-  describe('new chat employee, reported for the page header', () => {
-    it('reports the employee the picker chooses', () => {
+  describe('new chat agent, reported for the page header', () => {
+    it('reports the agent the picker chooses', () => {
       const onNewChatEmployeeChange = vi.fn()
       renderPane({ sessionId: null, onNewChatEmployeeChange })
       expect(onNewChatEmployeeChange).not.toHaveBeenCalled()
@@ -367,7 +361,7 @@ describe('ChatPane', () => {
     }
   })
 
-  it('passes parent delegated activity and employee display names to the inspector status', () => {
+  it('passes parent delegated activity and agent display names to the inspector status', () => {
     renderPane({
       delegatedActivity: { activeSessions: 1, employees: ['platform-lead'] },
     })

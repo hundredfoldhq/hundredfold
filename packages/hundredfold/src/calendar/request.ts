@@ -4,12 +4,13 @@ import { isJsonMediaType } from "../gateway/media-type.js";
 import { badRequest, json, type ParsedRoute } from "../gateway/route-helpers.js";
 import type { HookActor } from "../board-hooks/types.js";
 import { initDb } from "../shared/db.js";
-import { CALENDAR_FORBIDDEN, resolveCalendarOwner, type CalendarCaller } from "./caller.js";
+import { CALENDAR_FORBIDDEN, mayChangeSettings, resolveCalendarOwner, type CalendarCaller } from "./caller.js";
 import type { ChangeAuthor } from "./changes.js";
 import { actorOfChange } from "./hooks/actor.js";
 import { ownerIsActive } from "./owner-active.js";
 import type { CalendarApiDeps } from "./routes.js";
 import { readCalendarOwner } from "./store.js";
+import { getWorkItem } from "../work-items/store.js";
 
 /** What every calendar route does with a request: its body, its caller, the calendar it names, and its refusals. */
 
@@ -67,6 +68,16 @@ function refuseTurnedOff(r: CalendarRequest, caller: CalendarCaller, owner: stri
 }
 
 /**
+ * A write to a calendar's settings (its zone, its default schedule, its schedules) is its owner's, or a session acting for them:
+ * not one an owner granted, one that acts for nobody, or a scheduler run (call 12). Whoever may use the calendar may read them.
+ */
+export function refuseSettingsWrite(caller: CalendarCaller, owner: string): void {
+  if (!mayChangeSettings(caller, owner)) {
+    throw new CalendarError(403, "calendar_config_forbidden", "Only the calendar's owner, or a session acting for them, may change its settings");
+  }
+}
+
+/**
  * The calendar a request names (`owner`), if this caller may use it; else undefined once answered. A person whose
  * account went while their request was still arriving has no calendar any more, and nothing is written for them.
  */
@@ -101,4 +112,11 @@ export function authorOf(caller: CalendarCaller, owner: string, reason?: string)
 export function causeOf(caller: CalendarCaller, owner: string): HookActor {
   const { actor, sessionId } = authorOf(caller, owner);
   return actorOfChange(actor, { sessionId });
+}
+
+/** Stop a write of a Todo's own fields, or of its close, that the caller's role does not take: thrown as the refusal's own answer. */
+export function requireTodoWrite(r: CalendarRequest, item: { id: string }, what: "fields" | "close"): void {
+  const current = getWorkItem(item.id);
+  const refusal = current && r.deps.todoWrites?.[what](current);
+  if (refusal) throw new CalendarError(refusal.status, refusal.code, refusal.error);
 }

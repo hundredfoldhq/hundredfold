@@ -12,10 +12,10 @@ import { CommentBody } from "./comment-body"
  * for it, so it has no reply, edit or delete. */
 
 /** The comment-shaped reading of an event's actor, so its author renders exactly as a comment's does. */
-function authorOf(event: WorkItemEventWire, viewer: ReturnType<typeof useViewer>): Pick<WorkItemCommentWire, "authorKind" | "author" | "sessionId"> {
+function authorOf(event: WorkItemEventWire, viewer: ReturnType<typeof useViewer>): Pick<WorkItemCommentWire, "authorKind" | "author" | "sessionId" | "authorLabel"> {
   const actor = event.actor
   if (actor === "operator") return { authorKind: "operator", author: "operator" }
-  if (actor && isMemberIdentity(actor, viewer)) return { authorKind: "member", author: actor }
+  if (actor && isMemberIdentity(actor, viewer)) return { authorKind: "member", author: actor, ...(event.actorLabel ? { authorLabel: event.actorLabel } : {}) }
   const sessionId = sessionIdFromActor(actor)
   if (!actor || actor === "system" || sessionId) return { authorKind: "system", author: actor ?? "system", ...(sessionId ? { sessionId } : {}) }
   return { authorKind: "employee", author: actor }

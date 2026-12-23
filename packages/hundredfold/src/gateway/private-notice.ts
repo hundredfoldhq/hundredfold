@@ -12,7 +12,7 @@ import { matchRoute, type ParsedRoute, type ResWithEncoding } from "./route-help
  * answer opens with the notice; a list answer cannot, so it carries the notice in a header.
  */
 
-const TODO_ROUTES = ["/api/work-items", "/api/delegations", "/api/calendar", "/api/todo-captures"];
+const TODO_ROUTES = ["/api/work-items", "/api/delegations", "/api/calendar"];
 /** Answers that carry what sessions hold: their transcripts, titles and excerpts. */
 const SESSION_ROUTES = ["/api/sessions", "/api/search/"];
 
@@ -40,12 +40,12 @@ function sessionsNamed(ids: Set<string>): Array<{ id: string; workItemId: string
     .all(JSON.stringify([...ids])) as Array<{ id: string; workItemId: string | null }>;
 }
 
-function noticeFor(data: unknown, pathIds: PathIds, withSessions: boolean): string | undefined {
+function noticeFor(data: unknown, pathIds: PathIds, withSessions: boolean, viewer: string | undefined): string | undefined {
   const carried: Carried = { todos: new Set(pathIds.todo ? [pathIds.todo] : []), sessions: new Set(pathIds.session ? [pathIds.session] : []) };
   collect(data, carried, "");
   return privateNotice(initDb(), {
     todos: carried.todos, eventsOf: calendarsNamedIn(initDb(), data), boards: seriesBoardsIn(data), sessions: withSessions ? sessionsNamed(carried.sessions) : [],
-  });
+  }, viewer);
 }
 
 interface PathIds {
@@ -60,12 +60,13 @@ function idsInPath(pathname: string): PathIds {
   return { todo: todo && isTodoId(todo) ? todo : undefined, session: matchRoute("/api/sessions/:id", head)?.id };
 }
 
-export function armPrivateNotice(res: ServerResponse, route: ParsedRoute): void {
+/** `viewer` is the session the tool call is made from, which is told what it carries as that session is (a person's own employee: its person's board is its to speak of). */
+export function armPrivateNotice(res: ServerResponse, route: ParsedRoute, viewer?: string): void {
   const withSessions = SESSION_ROUTES.some((prefix) => route.pathname.startsWith(prefix));
   if (!withSessions && !TODO_ROUTES.some((prefix) => route.pathname.startsWith(prefix))) return;
   const pathIds = idsInPath(route.pathname);
   (res as ResWithEncoding).__annotate = (data) => {
-    const notice = data && typeof data === "object" ? noticeFor(data, pathIds, withSessions) : undefined;
+    const notice = data && typeof data === "object" ? noticeFor(data, pathIds, withSessions, viewer) : undefined;
     if (!notice) return data;
     if (!Array.isArray(data)) return { [PRIVATE_NOTICE_KEY]: notice, ...(data as object) };
     res.setHeader(PRIVATE_NOTICE_HEADER, encodeURIComponent(notice));

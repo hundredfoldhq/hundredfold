@@ -53,6 +53,7 @@ import { OlderPageRow } from './older-page-row'
 import { useVirtualBlockOffset } from './virtual-block-offset'
 import { captureVisibleAnchor, OLDER_LOAD_THRESHOLD_PX, type ScrollAnchor } from '@/lib/scroll-anchor'
 import { formatTimestamp, shouldShowTimestamp, TimestampDivider } from './message-timestamps'
+import { tabLayoutMinWidth } from '@/lib/tab-layout-width'
 
 export { formatMessage, isFilePath, parseFenceLang } from './message-markdown'
 export { TimestampDivider } from './message-timestamps'
@@ -772,8 +773,6 @@ interface ChatMessagesProps {
   blockAnnouncement?: string
   /** Messages waiting for the running turn, in the order they will be read: shown below it, not inside it. */
   parkedMessages?: Message[]
-  /** Final in-thread object. It remains inside the transcript scroll owner. */
-  footer?: React.ReactNode
   /** Shown in place of the message list while there is nothing to show yet. */
   emptyState?: React.ReactNode
   /** Where the reader left this transcript. Opens there rather than at the bottom. */
@@ -850,7 +849,6 @@ export function ChatMessages({
   blockArrivals = new Map(),
   blockAnnouncement = '',
   parkedMessages = NO_PARKED_MESSAGES,
-  footer,
   emptyState,
   initialScrollTop,
   initialAnchor,
@@ -902,11 +900,11 @@ export function ChatMessages({
   )
 
   // Windowing. The threshold counts ROWS, not groups: three groups can be 500
-  // rows. The footer branch stays plain — no room for a total-size spacer.
+  // rows.
   const groupKeys = useMemo(() => renderGroups.map(groupKey), [renderGroups])
   const groupKeysRef = useRef(groupKeys)
   groupKeysRef.current = groupKeys
-  const virtualized = !footer && groupedMessages.length >= VIRTUALIZE_THRESHOLD
+  const virtualized = groupedMessages.length >= VIRTUALIZE_THRESHOLD
   const virtualizedRef = useRef(virtualized)
   virtualizedRef.current = virtualized
   // The block's offset goes back in as `scrollMargin`: it is the only way the
@@ -1189,7 +1187,7 @@ export function ChatMessages({
       {/* Not while hydrating: a transcript still on its way is not an empty one. */}
       {messages.length === 0 && !loading && !hydrating && <TranscriptEmptyState>{emptyState}</TranscriptEmptyState>}
       <div ref={setScrollContainerRef} style={{ overflowAnchor: 'auto' }} className="chat-messages-scroll h-full overflow-y-auto overflow-x-hidden bg-[var(--bg)] min-h-0">
-        <div className={`${CHAT_THREAD_COLUMN} pt-[var(--chat-header-band)] ${footer ? 'flex min-h-full flex-col justify-end pb-[var(--composer-overlap,0px)]' : 'pb-[calc(var(--space-6)_+_var(--composer-overlap,0px))]'}`}>
+        <div className={`${CHAT_THREAD_COLUMN} pt-[var(--chat-header-band)] pb-[calc(var(--space-6)_+_var(--composer-overlap,0px))]`}>
           {hasOlderMessages && <OlderPageRow loading={loadingOlderMessages} error={olderMessagesError} />}
           {virtualized ? (
             <div ref={virtualBlockRef} style={{ height: virtualizer.getTotalSize(), position: 'relative' }}>
@@ -1228,12 +1226,6 @@ export function ChatMessages({
 
           <ParkedMessages messages={parkedMessages} prevRole={streamingText ? 'assistant' : messages.at(-1)?.role ?? null} onRetry={onRetry} />
 
-          {footer && (
-            <div className="mt-[var(--space-5)] px-[var(--space-3)] lg:px-[var(--space-8)]">
-              {footer}
-            </div>
-          )}
-
         </div>
       </div>
 
@@ -1263,7 +1255,7 @@ export function ChatMessages({
         .user-msg-bubble { max-width: 90%; overflow-wrap: break-word; word-break: break-word; }
         .notification-msg-bubble { overflow-wrap: break-word; word-break: break-word; white-space: pre-wrap; }
         .assistant-msg-row { padding: 0 var(--space-3) !important; }
-        @media (min-width: 1024px) {
+        @media (min-width: ${tabLayoutMinWidth()}px) {
           .assistant-msg-bubble { max-width: 100%; }
           .user-msg-bubble { max-width: 82%; }
           .assistant-msg-row { padding: 0 var(--space-8) !important; }

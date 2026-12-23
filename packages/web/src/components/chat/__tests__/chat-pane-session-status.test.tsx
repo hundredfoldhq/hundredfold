@@ -3,17 +3,18 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import { inspectorTabOf, revealInspectorSection, resetInspectorStoreForTest, setInspectorOpen } from '@/components/chat/inspector/inspector-store'
 import type { PaneSessionActions } from '@/components/chat/pane-session-actions'
 import { useEffect, type ReactNode } from 'react'
+import type { EnginesResponse } from '@/lib/api'
 import { ChatPane } from '../chat-pane'
 
 const apiMocks = vi.hoisted(() => ({
   updateSession: vi.fn(() => Promise.resolve({})),
   sendMessage: vi.fn(() => Promise.resolve({})),
 }))
-vi.mock('@/components/chat/session-detach-panel', () => ({ ParentDetachedNotice: () => null, ChildSessionsList: () => null, useSessionChildren: () => ({ detachments: [], parentDetached: null, byId: new Map(), hasChildren: false }) }))
+vi.mock('@/components/chat/session-detach-panel', () => ({ ParentDetachedNotice: () => null, useSessionChildren: () => ({ detachments: [], parentDetached: null, children: [] }) }))
 vi.mock('@/lib/api', () => ({ api: apiMocks }))
 // Stable references: a fresh object per render would re-trigger the pane's effects.
 const orgResult = { data: { employees: [] } }
-const featuresResult = { data: { notesEnabled: false, staleChat: { enabled: false } }, isPending: false }
+const featuresResult = { data: { notesEnabled: false }, isPending: false }
 vi.mock('@/hooks/use-employees', () => ({ useOrg: () => orgResult }))
 vi.mock('@/hooks/use-features', () => ({ useFeatures: () => featuresResult }))
 
@@ -29,7 +30,10 @@ vi.mock('@/components/chat/chat-input', () => ({
   },
 }))
 vi.mock('@/components/chat/new-chat-start', () => ({ NewChatStart: () => null }))
-vi.mock('@/components/chat/model-selector-row', () => ({ ModelSelectorRow: () => null }))
+vi.mock('@/components/chat/model-selector-row', async (importActual) => ({
+  ...(await importActual<typeof import('@/components/chat/model-selector-row')>()),
+  ModelSelectorRow: () => null,
+}))
 vi.mock('@/components/chat/chat-messages', () => ({ ChatMessages: () => <div data-testid="messages" /> }))
 vi.mock('@/components/chat/chat-employee-picker', () => ({ ChatEmployeePicker: () => null }))
 vi.mock('@/components/chat/background-activity-status', () => ({ BackgroundActivityStatus: () => null }))
@@ -172,7 +176,7 @@ describe('the context inspector on a phone (T407)', () => {
     expect(screen.getByTestId('inspector-sheet').getAttribute('data-session')).toBe('s1')
   })
 
-  it('opens the sheet when a section is asked for (a header\'s +N, the Teammates menu entry)', () => {
+  it('opens the sheet when a section is asked for (a header\'s +N, the Sessions menu entry)', () => {
     renderPane('s1')
     act(() => { revealInspectorSection('s1', 'todos') })
     expect(screen.getByTestId('inspector-sheet')).toBeTruthy()
@@ -184,5 +188,15 @@ describe('the context inspector on a phone (T407)', () => {
     expect(screen.queryByTestId('new-chat-sheet')).toBeNull()
     fireEvent.click(screen.getByTestId('new-chat-line'))
     expect(screen.getByTestId('new-chat-sheet')).toBeTruthy()
+  })
+
+  it('names the model and the effort a new chat will run at on that line, before anything is sent', () => {
+    localStorage.setItem('hundredfold-chat-new-session-selector', JSON.stringify({ engine: 'claude', model: 'sonnet-5', effortLevel: 'high' }))
+    const registry = {
+      default: 'claude',
+      engines: { claude: { name: 'claude', available: true, defaultModel: 'sonnet-5', effortMechanism: 'claude-flag', models: [{ id: 'sonnet-5', label: 'Sonnet 5.5', supportsEffort: true, effortLevels: ['low', 'medium', 'high'] }] } },
+    } as unknown as EnginesResponse
+    render(<ChatPane sessionId={null} isActive onFocus={() => {}} subscribe={() => () => {}} engineRegistry={registry} />)
+    expect(screen.getByTestId('new-chat-line').getAttribute('aria-label')).toBe('Model and fallback: Sonnet 5.5 · High. Open the context sheet')
   })
 })

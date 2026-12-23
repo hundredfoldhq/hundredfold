@@ -15,7 +15,15 @@ use crate::{
     stream::{close_origin_streams, StreamRegistry},
 };
 
-const MAX_REQUEST_BYTES: usize = 8 * 1024 * 1024;
+/// The largest file the native bridge uploads. The web app refuses a bigger attachment when it is attached, naming this
+/// number (`NATIVE_MAX_UPLOAD_BYTES` in `native-bridge.ts`; a test keeps the two equal). It is below the gateway's own
+/// 50 MB because the body crosses to this side as one base64 string in one IPC message, so the whole file is held in
+/// memory more than once, which a phone cannot afford.
+const MAX_UPLOAD_BYTES: usize = 8 * 1024 * 1024;
+/// Room for the multipart framing around an upload (boundaries, field names, the file name), so a file of exactly
+/// `MAX_UPLOAD_BYTES` still fits in the request.
+const MAX_REQUEST_FRAMING_BYTES: usize = 64 * 1024;
+const MAX_REQUEST_BYTES: usize = MAX_UPLOAD_BYTES + MAX_REQUEST_FRAMING_BYTES;
 const MAX_RESPONSE_BYTES: usize = 32 * 1024 * 1024;
 
 fn append_bounded(body: &mut Vec<u8>, chunk: &[u8], limit: usize) -> Result<(), NativeError> {
@@ -99,6 +107,12 @@ impl NativeError {
     pub(crate) fn invalid_request() -> Self {
         Self::new("invalid-request", "The gateway request is not allowed")
     }
+    fn request_too_large() -> Self {
+        Self::new(
+            "request-too-large",
+            "The request body is larger than the native bridge sends",
+        )
+    }
     fn response_too_large() -> Self {
         Self::new(
             "response-too-large",
@@ -114,7 +128,7 @@ impl NativeError {
     fn pair_rejected() -> Self {
         Self::new("pair-rejected", "The pairing code is invalid or expired")
     }
-    fn redirect_denied() -> Self {
+    pub(crate) fn redirect_denied() -> Self {
         Self::new("redirect-denied", "Gateway redirects are not followed")
     }
     pub(crate) fn permission_denied() -> Self {
@@ -147,6 +161,21 @@ impl NativeError {
             "Voice mode was stopped before it started",
         )
     }
+    /// The OS has no Downloads folder for this person, or it cannot be made.
+    #[cfg(desktop)]
+    pub(crate) fn downloads_unavailable() -> Self {
+        Self::new("downloads-unavailable", "The Downloads folder is not available")
+    }
+    /// The gateway answered the file's address with something other than the file.
+    #[cfg(desktop)]
+    pub(crate) fn download_refused() -> Self {
+        Self::new("download-refused", "The gateway did not serve the file")
+    }
+    /// The file could not be written to the Downloads folder.
+    #[cfg(desktop)]
+    pub(crate) fn download_failed() -> Self {
+        Self::new("download-failed", "The file could not be saved to the Downloads folder")
+    }
     pub(crate) fn unknown_stream() -> Self {
         Self::new("unknown-stream", "The native gateway stream is not open")
     }
@@ -154,6 +183,10 @@ impl NativeError {
 
 pub struct NativeState {
     pub client: reqwest::Client,
+    /// For saving a file to disk (download.rs): no limit on the whole transfer, which the 15 s of `client` would cut,
+    /// only on how long the gateway may stay silent, so a large file that keeps arriving is never abandoned.
+    #[cfg(desktop)]
+    pub download_client: reqwest::Client,
     pub credentials: SharedCredentialStore,
     /// The same store as `credentials`, kept to ask whether it survives the app being
     /// closed. Chosen off the startup path: see [`DeferredStore`].
@@ -169,9 +202,18 @@ impl NativeState {
             .timeout(std::time::Duration::from_secs(15))
             .build()
             .map_err(|_| NativeError::transport())?;
+        #[cfg(desktop)]
+        let download_client = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .connect_timeout(std::time::Duration::from_secs(3))
+            .read_timeout(crate::download::STALL_TIMEOUT)
+            .build()
+            .map_err(|_| NativeError::transport())?;
         let credential_choice = Arc::new(DeferredStore::start(crate::credentials::os_store()));
         Ok(Self {
             client,
+            #[cfg(desktop)]
+            download_client,
             credentials: credential_choice.clone(),
             credential_choice,
             streams: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
@@ -360,7 +402,7 @@ fn decode_request(input: &RequestInput) -> Result<(Method, Vec<u8>), NativeError
         .transpose()?
         .unwrap_or_default();
     if body.len() > MAX_REQUEST_BYTES {
-        return Err(NativeError::invalid_request());
+        return Err(NativeError::request_too_large());
     }
     Ok((method, body))
 }
@@ -508,9 +550,11 @@ pub async fn forget(
 mod tests {
     use super::{
         append_bounded, decode_request, forbidden_header, pair_status_error, parse_pair_parts,
-        trusted_document, CredentialStoreStatus, HeaderPair, RequestInput,
+        trusted_document, CredentialStoreStatus, HeaderPair, RequestInput, BASE64,
+        MAX_REQUEST_FRAMING_BYTES, MAX_UPLOAD_BYTES,
     };
     use crate::origin::GatewayTarget;
+    use base64::Engine as _;
     use reqwest::header::{HeaderMap, HeaderValue, SET_COOKIE};
     use url::Url;
 
@@ -594,6 +638,24 @@ mod tests {
         assert!(decode_request(&request("GET", None)).is_ok());
         assert!(decode_request(&request("CONNECT", None)).is_err());
         assert!(decode_request(&request("POST", Some("not-base64".into()))).is_err());
+    }
+
+    #[test]
+    fn a_request_body_over_the_upload_limit_is_refused_with_its_own_code() {
+        let request = |bytes: usize| RequestInput {
+            target: GatewayTarget {
+                origin: "http://127.0.0.1:7779".into(),
+            },
+            method: "POST".into(),
+            path: "/api/files".into(),
+            headers: vec![],
+            body_base64: Some(BASE64.encode(vec![0u8; bytes])),
+        };
+        // A file of exactly the limit fits with its multipart framing; one byte past the framing room does not.
+        let at_limit = MAX_UPLOAD_BYTES + MAX_REQUEST_FRAMING_BYTES;
+        assert!(decode_request(&request(at_limit)).is_ok());
+        let error = decode_request(&request(at_limit + 1)).unwrap_err();
+        assert_eq!(error.code, "request-too-large");
     }
 
     #[test]

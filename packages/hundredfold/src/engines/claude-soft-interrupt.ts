@@ -148,6 +148,39 @@ export function viewportShowsTurnRunning(viewport: readonly string[]): boolean {
   return viewport.some((row) => /esc to interrupt/i.test(row));
 }
 
+/** Letters and digits only: how the terminal wraps, indents or styles a message does not matter. */
+const lettersOf = (text: string): string => text.replace(/[^\p{L}\p{N}]+/gu, "");
+
+/** The message without the language a code block names ("```bash"), which Claude Code does not draw. */
+const withoutFenceLanguage = (text: string): string => text.replace(/^([ \t]*(?:`{3,}|~{3,})).*$/gm, "$1");
+
+/**
+ * Whether Claude Code shows `message`, sent while a turn runs, as being in its queue. It draws the message from a "❯"
+ * row, a long one cut short with "… +N lines", and "⎿  Queued" right under it (2.1.353); while the message's
+ * UserPromptSubmit hook runs that line is not there. A command's output is drawn with the same "⎿", so a line like it
+ * counts only under this message, all of it that is drawn: two messages can begin alike.
+ */
+export function viewportShowsQueued(viewport: readonly string[], message: string): boolean {
+  const rows = viewport.filter((row) => row.trim());
+  const sent = [message, withoutFenceLanguage(message)].map(lettersOf);
+  return rows.some((row, end) => {
+    if (!/^\s*⎿\s+Queued\b/.test(row)) return false;
+    const above = rows.slice(0, end);
+    const cutShort = /^\s*… \+\d+ lines?\b/.test(above.at(-1) ?? "");
+    if (cutShort) above.pop();
+    const startsMessage = (r: string | undefined) => r?.trimStart().startsWith("❯") === true;
+    // Its first rows have scrolled off a small screen.
+    const rest = startsMessage(above[0]) ? "" : lettersOf(above.join(""));
+    if (rest && sent.some((letters) => (cutShort ? letters.includes(rest) : letters.endsWith(rest)))) return true;
+    // A "❯" can also be a line of the message.
+    return above.some((r, start) => {
+      if (!startsMessage(r)) return false;
+      const shown = lettersOf(above.slice(start).join(""));
+      return shown !== "" && sent.some((letters) => (cutShort ? letters.startsWith(shown) : letters === shown));
+    });
+  });
+}
+
 /** What the composer needs to be emptied of a turn's prompt put back there: Ctrl+U per line, twice over. */
 export function composerClearKeys(promptLines: number): string {
   return "\x15".repeat(2 * Math.max(1, promptLines));

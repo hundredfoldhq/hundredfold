@@ -24,11 +24,26 @@ export interface ProviderUsage {
   monthlyLimitUsd?: number
   consumedUsd?: number
   remainingUsd?: number
+  /** A provider that meters credit instead of percentages (OpenRouter) reports money here and has no windows. */
+  credit?: ProviderCredit
   unavailable?: { code: string; message: string }
 }
 
+/** What a credit-metered provider reports, in dollars. */
+export interface ProviderCredit {
+  /** What this key has spent. */
+  keyUsedUsd: number
+  /** The spending limit set on the key, when it has one, and what is left of it. */
+  keyLimitUsd?: number
+  keyRemainingUsd?: number
+  /** The account's credits as bought, used and left; absent when the provider would not say. */
+  totalUsd?: number
+  usedUsd?: number
+  remainingUsd?: number
+}
+
 /**
- * One account's snapshot on the Limits page, for an engine with more than one
+ * One account's snapshot on the Engines page, for an engine with more than one
  * account. A leaf beside `api.ts`, which is at its size budget. Mirrors the
  * gateway's `accounts` block on `GET /api/engine-limits`.
  */
@@ -65,7 +80,7 @@ export interface EngineLimitAccountSnapshot extends EngineLimitEngineSnapshot {
 export type EngineLoginState = "ok" | "expiring" | "expired" | "refused" | "unknown"
 
 /**
- * One engine login on the Limits page: the engine, the profile or account it runs as, the host it
+ * One engine login on the Engines page: the engine, the profile or account it runs as, the host it
  * is signed in on, its state and, only when the engine itself states one, when it ends. Mirrors the
  * gateway's `logins` list; it carries no credential material.
  */

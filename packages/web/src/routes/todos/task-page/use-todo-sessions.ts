@@ -18,6 +18,8 @@ const LIVE_SESSION_STATES = new Set(["running", "waiting"])
 export interface TodoSessions {
   sessions: LinkedSessionWire[] | undefined
   tree: SessionTreeWire | undefined
+  /** The tree is on its way: whether a session has worked on the Todo is not known yet. */
+  treePending: boolean
   hasLiveSession: boolean
   /** The session to offer in the rail. The live Todo Dispatcher wins because it
    *  is the durable thread for the Todo, but any linked session is reachable —
@@ -101,7 +103,10 @@ export function useTodoSessions(id: string | null | undefined, item?: { status: 
     enabled: !!id,
     staleTime: 10_000,
   })
-  const { data: tree } = useQuery({
+  const { data: tree, isPending: treePending } = useQuery({
+    // One key for every reader of a Todo's tree (the comment composer's session picker shares it), so opening a Todo reads
+    // it once. Whom the Todo is given to still moves the Dispatch verdict, but that verdict now rides on the Todo itself
+    // (`freshestDispatch`), so the tree is not read again for it.
     queryKey: sessionTreeQueryKey(id ?? ""),
     queryFn: () => getWorkItemSessionTree(id!),
     enabled: !!id,
@@ -111,6 +116,7 @@ export function useTodoSessions(id: string | null | undefined, item?: { status: 
   return {
     sessions,
     tree,
+    treePending,
     hasLiveSession: hasLiveWorker(all),
     railSession: pickRailSession(all),
     idleSession: item ? idleBetweenTurnsSession(item, all) : undefined,

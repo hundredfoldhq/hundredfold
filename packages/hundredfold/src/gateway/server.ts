@@ -1,3 +1,5 @@
+import { resumeHoldChecks, startHoldCheck } from "../sessions/held/check/start.js";
+import { setHoldCheckStarter } from "../sessions/held/turn-gate.js";
 import http from "node:http";
 import { resetCreditsOnGroupChange } from "../sessions/account-pin.js";
 import { spawn, type ChildProcess } from "node:child_process";
@@ -29,7 +31,7 @@ import { handleLostBackgroundTasks } from "../sessions/lost-background-tasks.js"
 import { releaseEngineOnMove } from "../sessions/engine-move-release.js";
 import { acknowledgeRestartRequesters, backgroundWorkAtShutdown, interruptRunningSessionsForShutdown, recordSessionsRunningAtBoot, resumeRestartInterruptedSessions } from "../sessions/restart-resume.js";
 import { initDb } from "../shared/db.js";
-import { SessionManager, type RouteOptions } from "../sessions/manager.js";
+import { SessionManager } from "../sessions/manager.js";
 import { notifyOperatorChannel, recoverSessionDeliveryStateOnStartup } from "../sessions/callbacks.js";
 import { operatorHears } from "../shared/operator-notification-target.js";
 import { reviewHeldInterimRepliesOnTodoStatusChange, reviewHeldInterimReply } from "../sessions/held-replies.js";
@@ -41,6 +43,7 @@ import { CodexInteractiveEngine } from "../engines/codex-interactive.js";
 import { createAntigravityEnginePair } from "../engines/antigravity-runtime.js";
 import { PiEngine } from "../engines/pi.js";
 import { OpencodeEngine } from "../engines/opencode.js";
+import { OpencodeSupportInstall } from "../engines/opencode-support-install.js";
 import { createMusecodeEnginePair } from "./musecode-view.js";
 import { OpencodeServerPool, opencodeMode } from "../engines/opencode-server.js";
 import { resolveCommandTimeoutMs } from "../engines/opencode-command-timeout.js";
@@ -58,6 +61,7 @@ import { boardWalkCronHandler } from "../board-walk/job.js";
 import { setCronActionHandler } from "../cron/actions.js";
 import { describeSeed, seedBoardWalk } from "../board-walk/seed.js";
 import { installTodoCommentRouting } from "./todo-comment-routing.js";
+import { installPersonalEmployeeGuard } from "./org-personal.js";
 import { installBoardHooks, stopBoardHooks } from "../board-hooks/index.js";
 import { HookRegistry } from "./hook-registry.js";
 import { writeGatewayInfo, readGatewayInfo, updateGatewayPtyPids, recordedByAnotherHome, gatewayBaseUrl } from "./gateway-info.js";
@@ -77,6 +81,7 @@ import { enforceOwnerOnlyDirectory, pathIsOwnerOnly } from "../shared/owner-only
 import { calendarServices, emitTodoProjectionEvent, interruptSessionTurn, isSameOriginBrowserRequest, resumePendingWebQueueItems, sessionsHoldingEngineCapacity, type ApiContext } from "./api.js";
 import { startTodoSweeps } from "./todo-sweeps.js";
 import { CalendarRepair } from "../calendar/repair-service.js";
+import { startOperatorAccountSync } from "../calendar/operator-account-sync.js";
 import { startCalendarRealtime } from "./calendar-realtime.js";
 import { hidesSessionSocket } from "./private-session-gate.js";
 import { calendarCronHandler } from "../calendar/runs/job.js";
@@ -90,9 +95,10 @@ import { startLateralSendWatch } from "./lateral-send-watch.js";
 import { createGatewayRequestHandler } from "./request-handler.js";
 import { sessionCommGuards, LATERAL_MAX_HOPS } from "./session-comm-guards.js";
 import { rejectCrossOriginUpgrade, rejectPtyUpgrade, rejectUnverifiedIdentifiedUpgradeCaller } from "./upgrade-guards.js";
-import { requestAccountId } from "../accounts/request-account.js";
+import { requestPerson } from "../accounts/request-account.js";
 import { isReadBy, operatorMessages, socketReader } from "../calendar/privacy/feed.js";
-import { CONNECTOR_REQUESTER } from "../calendar/privacy/requesters.js";
+import { routeConnectorMessage } from "./connector-route.js";
+import { behindRequest } from "../calendar/privacy/session-people.js";
 import { CALLER_SESSION_HEADER, TOOL_CALL_HEADER } from "../mcp/identity.js";
 import { cleanupMcpConfigFile, sweepOrphanMcpConfigFiles } from "../mcp/resolver.js";
 import { startStatusReconciler } from "./status-reconciler.js";
@@ -606,6 +612,9 @@ export async function startGateway(
   }
 
   bootClaudeProfiles(() => currentConfig);
+  // A version of an engine nobody has tried is tried before a held turn runs on it (sessions/held/check).
+  resumeHoldChecks();
+  setHoldCheckStarter((engine, version) => startHoldCheck(engine, version));
 
   // Orphan-PTY tracking spans all interactive engines.
   // Declared as a hoisted function so the lifecycle callbacks below can reference
@@ -723,6 +732,8 @@ export async function startGateway(
     commandTimeoutMs: () => resolveCommandTimeoutMs(currentConfig.engines.opencode),
     accounts: opencodeAccountsReaderFor(() => currentConfig),
   });
+  // opencode 1.x's first-use install, run ahead of the first turn (engines/opencode-support-install.ts).
+  const opencodeSupport = new OpencodeSupportInstall({ config: () => currentConfig });
   const opencodeEngine = new OpencodeEngine({
     // The same two live readers, for the same reason: opencode is the third
     // engine that can relocate a turn over SSH.
@@ -737,6 +748,7 @@ export async function startGateway(
     // A model's variants are its effort levels, and only those are ever sent.
     effortLevels: () => (model) => exactEffortLevelsForModel(currentConfig, "opencode", model),
     servers: opencodeServers,
+    support: opencodeSupport,
   });
   const opencodeInteractiveEngine = new OpencodeInteractiveEngine(opencodeEngine, opencodeServers, {
     mode: () => opencodeMode(currentConfig.engines.opencode),
@@ -797,7 +809,7 @@ export async function startGateway(
 
   // Build employee registry
   let employeeRegistry = orgRegistry(config);
-  logger.info(`Loaded ${employeeRegistry.size} employee(s) from org directory`);
+  logger.info(`Loaded ${employeeRegistry.size} agent(s) from org directory`);
   const sessionManager = new SessionManager(config, engines, bootId);
 
   // Start connectors — one normalized list covers both config forms.
@@ -811,13 +823,8 @@ export async function startGateway(
   const initConnector = (instance: NormalizedConnector): Promise<void> => {
     const connector = createConnector(instance);
     connector.onMessage((msg) => {
-      // Connectors are the operator's, so a session they open acts for the operator.
-      const routeOpts: RouteOptions = { requester: CONNECTOR_REQUESTER };
-      if (instance.employee) {
-        const emp = employeeRegistry.get(instance.employee);
-        if (emp) routeOpts.employee = emp;
-      }
-      sessionManager.route(msg, connector, routeOpts).catch((err) => {
+      const emp = instance.employee ? employeeRegistry.get(instance.employee) : undefined;
+      routeConnectorMessage(sessionManager, msg, connector, emp).catch((err) => {
         reportRegistryFault(err, `connector ${instance.id}`);
         logger.error(`${instance.id} route error: ${err instanceof Error ? err.message : err}`);
       });
@@ -876,6 +883,7 @@ export async function startGateway(
     operatorAuthenticated: (req) =>
       verifyGatewayAuth(req.headers, gatewayAuthToken, HUNDREDFOLD_HOME) || (!authRequiredNow() && isSameOriginBrowserRequest(req, currentConfig, { upgradeHandshake: true })),
     readerOf: (req) => readerOfUpgrade(req),
+    behindOf: (req) => () => behindRequest(requestPerson(req, HUNDREDFOLD_HOME, accounts, gatewayAuthToken)),
   });
   const emit = voice ? voice.wrapEmit(broadcast) : broadcast;
   sessionManager.setGatewayEmitter(emit);
@@ -887,14 +895,14 @@ export async function startGateway(
   // The listener is a single slot: a second user takes `addTodoStatusChangeListener` instead.
   setTodoStatusChangeListener(reviewHeldInterimRepliesOnTodoStatusChange);
 
-  const backgroundRefreshes = startBackgroundRefreshes(() => currentConfig, emit);
+  const backgroundRefreshes = startBackgroundRefreshes(() => currentConfig, emit, opencodeSupport.prepare());
 
   // Synchronously re-scan org/ into the in-memory registry. Shared by the API
   // employee-update handler (immediate refresh, no watcher lag) and the chokidar
   // onOrgChange watcher.
   const reloadOrg = () => {
     employeeRegistry = refreshOrg(currentConfig).registry;
-    logger.info(`Org directory changed, reloaded ${employeeRegistry.size} employee(s)`);
+    logger.info(`Org directory changed, reloaded ${employeeRegistry.size} agent(s)`);
     // GRS-017e-fix (finding 1): an employee YAML gaining/losing `hundredfoldMcp: true`
     // changes whether the hundredfold-attachment smoke gate must be armed — re-arm on
     // every org reload. Fail-closed while the probe is in flight (finding 2),
@@ -1010,6 +1018,8 @@ export async function startGateway(
   // Comment routing wakes a mentioned employee; like the walk, it starts
   // sessions through apiContext.
   const stopCommentRouting = installTodoCommentRouting(apiContext);
+  // The file of a person's own employee is written by that person's route and no other writer (call C81).
+  installPersonalEmployeeGuard();
   installBoardHooks(apiContext);
   // Decisions: the card is put in the asker's chat through the same broadcast; an answer for a Todo's owner (its asker gone)
   // starts or wakes a session through apiContext, and one whose wake was cut short by a stop is delivered now.
@@ -1043,7 +1053,7 @@ export async function startGateway(
       sessionManager.setConfig(currentConfig);
       applyLateralHopConfig(currentConfig);
       invalidateModelRegistry(); // rebuild the model/capability registry from the new config
-      backgroundRefreshes.refreshModels(); // engine bins/auth may have changed
+      backgroundRefreshes.refreshModels(opencodeSupport.prepare()); // engine bins/auth may have changed
       // GRS-017e: re-arm (or disarm) the hundredfold-attachment smoke gate for the new
       // config, so the operator's one-line `mcp.gateway.enabled: true` flip in
       // config.yaml gets its authed smoke check without a gateway restart.
@@ -1092,6 +1102,10 @@ export async function startGateway(
   accounts.memberSockets.onJoined(() => calendarNotices.plan());
   const calendarRepair = (apiContext.calendarRepair = new CalendarRepair({ config: () => apiContext.getConfig(), onSweep: () => calendarNotices.plan() }));
   calendarRepair.start();
+  const stopOperatorAccount = startOperatorAccountSync({
+    db: () => initDb(), config: () => apiContext.getConfig(),
+    repair: { repair: (owner) => void calendarRepair.run(owner), request: (owner) => calendarRepair.request(owner) },
+  });
   const calendarRuns = calendarRunsOf(apiContext, (todoId) => emitTodoProjectionEvent(apiContext, todoId, "metadata-updated"));
   calendarRuns.start();
   setCronActionHandler("calendar", calendarCronHandler(calendarRuns));
@@ -1120,7 +1134,7 @@ export async function startGateway(
     const identified = req.headers[TOOL_CALL_HEADER] !== undefined || req.headers[CALLER_SESSION_HEADER] !== undefined;
     const trusted = !identified && (authRequiredNow() || verifyGatewayAuth(req.headers, gatewayAuthToken, HUNDREDFOLD_HOME)
       || isSameOriginBrowserRequest(req, currentConfig, { upgradeHandshake: true }));
-    return socketReader(initDb, trusted, requestAccountId(req, HUNDREDFOLD_HOME, accounts));
+    return socketReader(initDb, trusted, requestPerson(req, HUNDREDFOLD_HOME, accounts, gatewayAuthToken));
   };
 
   const server = http.createServer(createGatewayRequestHandler({
@@ -1267,7 +1281,10 @@ export async function startGateway(
       ptyWss.handleUpgrade(req, socket, head, (ws) => {
         trackHeartbeat(ws);
         try {
-          attachPtyWebSocket(ws, sessionId, ptyEngine, { getConfig: () => currentConfig, reader: readerOfUpgrade(req) });
+          attachPtyWebSocket(ws, sessionId, ptyEngine, {
+            getConfig: () => currentConfig, reader: readerOfUpgrade(req),
+            behind: () => behindRequest(requestPerson(req, HUNDREDFOLD_HOME, accounts, gatewayAuthToken)),
+          });
         } catch (err) {
           logger.warn(`PTY websocket attach failed for ${sessionId}: ${err instanceof Error ? err.message : err}`);
           ws.close();
@@ -1282,7 +1299,7 @@ export async function startGateway(
   // Sync skill symlinks to .claude/skills/ and .agents/skills/
   syncSkillSymlinks();
 
-  // Dictation (the Notes and Todo mics, Telegram voice notes) runs on voice mode's speech-to-text provider.
+  // Dictation (the Notes mic, Telegram voice notes) runs on voice mode's speech-to-text provider.
   setDictationConfig(() => currentConfig);
 
   // Start file watchers
@@ -1437,7 +1454,7 @@ export async function startGateway(
     shuttingDown = true;
 
     // Stop the periodic sweeps before we start marking sessions interrupted below — a mid-shutdown sweep must not race the teardown.
-    registerLiveSessionQueue(undefined); stopStatusReconciler(); stopWorkItemReconciler(); stopTodoSweeps(); calendarRepair.stop(); calendarNotices.stop(); stopCalendarHooks(); stopCalendarRealtime(); calendarRuns.stop(); googleSync.stop(); stopTodoTreeWake(); stopTodoQuietWatch(); stopLateralSendWatch(); stopSessionSchedulers(); stopScheduledMessages(); stopTodoDoneArchive();
+    registerLiveSessionQueue(undefined); stopStatusReconciler(); stopWorkItemReconciler(); stopTodoSweeps(); calendarRepair.stop(); stopOperatorAccount(); calendarNotices.stop(); stopCalendarHooks(); stopCalendarRealtime(); calendarRuns.stop(); googleSync.stop(); stopTodoTreeWake(); stopTodoQuietWatch(); stopLateralSendWatch(); stopSessionSchedulers(); stopScheduledMessages(); stopTodoDoneArchive();
     backgroundRefreshes.stop(); stopCommentRouting(); stopBoardHooks();
 
     // Stop caffeinate
@@ -1463,6 +1480,7 @@ export async function startGateway(
     hermesEngine.killAll();
     hermesInteractiveEngine.killAll();
     piEngine.killAll();
+    opencodeSupport.stop();
     opencodeEngine.killAll();
     opencodeInteractiveEngine.killAll();
     musecodeEngine.killAll();

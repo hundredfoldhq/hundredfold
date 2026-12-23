@@ -4,16 +4,17 @@ import { Plus, X } from "@/components/ui/icon"
 import { Input } from "@/components/ui/input"
 import type { ScheduleWire, WallRange, Weekday } from "@/lib/calendar-api"
 import { CalendarDialog, EditorError, Field } from "@/routes/calendar/editors/calendar-dialog"
+import { TimeField } from "@/routes/todos/pickers/time-field"
 import { SettingsSelect } from "../../shared"
-import { DAYS, endFromField, endToField, hoursLike, hoursProblem, rangesOf, tidyHours, type Weekly } from "./schedule-form"
+import { DAYS, hoursLike, hoursProblem, rangesOf, tidyHours, type Weekly } from "./schedule-form"
 import { zoneLabel, zoneNames } from "./time-zones"
 
 function RangeFields({ day, range, onChange, onRemove }: { day: string; range: WallRange; onChange: (range: WallRange) => void; onRemove?: () => void }) {
   return (
     <div className="flex items-center gap-1.5">
-      <Input type="time" aria-label={`${day} from`} value={range[0]} onChange={(event) => onChange([event.target.value, range[1]])} className="h-[40px] min-w-0 flex-1 md:h-[34px]" />
+      <TimeField aria-label={`${day} from`} value={range[0]} onChange={(from) => onChange([from, range[1]])} className="h-[40px] min-w-0 flex-1 md:h-[34px]" />
       <span aria-hidden className="text-[var(--text-tertiary)]">–</span>
-      <Input type="time" aria-label={`${day} until`} value={endToField(range[1])} onChange={(event) => onChange([range[0], endFromField(event.target.value)])} className="h-[40px] min-w-0 flex-1 md:h-[34px]" />
+      <TimeField end after={range[0]} aria-label={`${day} until`} value={range[1]} onChange={(until) => onChange([range[0], until])} className="h-[40px] min-w-0 flex-1 md:h-[34px]" />
       {onRemove && (
         <Button type="button" variant="ghost" size="icon-sm" aria-label={`Remove these ${day} hours`} onClick={onRemove}>
           <X size={14} />

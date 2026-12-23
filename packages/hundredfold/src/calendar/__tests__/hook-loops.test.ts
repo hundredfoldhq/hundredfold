@@ -11,6 +11,8 @@ import { clearPrivacy, grantEmployee, makePrivate } from "./private-boards-fixtu
 const spawnMock = vi.fn();
 vi.mock("../../gateway/spawn-session.js", () => ({ spawnSession: (...args: unknown[]) => spawnMock(...args) }));
 vi.mock("../../shared/models.js", async (original) => ({ ...await original<object>(), engineAvailable: () => true }));
+// A run on a member's calendar waits for the check of its engine's version (sessions/held); these tests are about what makes one.
+vi.mock("../../sessions/held/turn-gate.js", async (original) => ({ ...await original<object>(), heldEngineMayRun: () => true, heldRunVerdict: () => ({ ok: true }) }));
 
 let h: RunsHarness;
 let hookConfig: unknown[] = [];
@@ -69,7 +71,7 @@ async function editAs(id: string, fields: Record<string, unknown>, headers?: Rec
   return expectStatus(call("PATCH", `/api/work-items/${id}`, { expectedVersion: version, ...fields }, headers), 200);
 }
 
-describe("what a hook's session writes as an employee does not fire the hook again", () => {
+describe("what a hook's session writes as an agent does not fire the hook again", () => {
   it("when it moves a work block", async () => {
     const [block] = await blocksOf(await guessed());
     hookConfig = [hook("calendar.block_changed")];
@@ -91,7 +93,7 @@ describe("what a hook's session writes as an employee does not fire the hook aga
     expect(statuses("calendar_hook_runs")).toEqual(["ok", "suppressed"]);
   });
 
-  it("when it edits a Todo's scheduling, by either route, and the hook is told which employee did", async () => {
+  it("when it edits a Todo's scheduling, by either route, and the hook is told which agent did", async () => {
     const id = await guessed();
     hookConfig = [hook("todo.scheduling_changed")];
     await schedule(id, { estimateMin: 45 });
@@ -384,7 +386,7 @@ describe("what a repeating Todo makes and closes by itself is the doing of whoev
 
   it.each([
     ["by themselves", (owner: string) => ({ actor: owner, source: "web" as const })],
-    ["for them by an employee", () => ({ actor: "employee:route-worker", source: "tool" as const, sessionId: "someone" })],
+    ["for them by an agent", () => ({ actor: "employee:route-worker", source: "tool" as const, sessionId: "someone" })],
   ])("a member: nothing their calendar then makes or skips fires one, set up %s", async (how, by) => {
     const { owner } = await memberWithWork(`repeats-${how.replaceAll(" ", "-")}@example.test`);
     const series = await import("../series.js");
@@ -392,7 +394,7 @@ describe("what a repeating Todo makes and closes by itself is the doing of whoev
     const author = by(owner);
     const now = new Date().toISOString();
     commitChangeSet(h.db, owner, author, (set) => series.writeSeries(h.db, set, {
-      ...REPEATS, kind: "skippable", id: series.newSeriesId(), owner, rule: { freq: "daily", interval: 1 }, fixedTime: null, stackLimit: 5, endsOn: null,
+      ...REPEATS, parentId: null, kind: "skippable", id: series.newSeriesId(), owner, rule: { freq: "daily", interval: 1 }, fixedTime: null, stackLimit: 5, endsOn: null,
       owedFrom: MONDAY, paused: false, endedAt: null, createdBy: author.actor, createdAt: now, updatedAt: now,
     }));
     await settle();

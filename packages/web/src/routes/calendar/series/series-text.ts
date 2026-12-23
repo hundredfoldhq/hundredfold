@@ -1,4 +1,5 @@
 import type { SeriesKindWire, SeriesRuleWire, SeriesWire, Weekday } from "@/lib/calendar-api"
+import { isAnyTime } from "@/lib/preferred-time"
 import { formatMinutes } from "@/routes/todos/task-page/schedule/duration"
 import { dayMonth, weekdayShort } from "../time"
 
@@ -44,7 +45,7 @@ export function ruleText({ freq, interval, days, monthDay }: SeriesRuleWire): st
 /** The line under a series' title: how often, when, how long, and what becomes of a missed one. */
 export function seriesDetail(series: SeriesWire): string {
   const estimate = series.template.estimateMin ? formatMinutes(series.template.estimateMin) : ""
-  return [ruleText(series.rule), series.fixedTime && `at ${series.fixedTime}`, estimate, series.paused && "Paused", series.endsOn && `until ${dayMonth(series.endsOn)}`]
+  return [ruleText(series.rule), series.fixedTime ? `at ${series.fixedTime}` : series.template.preferredTime && (isAnyTime(series.template.preferredFlexMin) ? "any time that day" : `around ${series.template.preferredTime}`), estimate, series.paused && "Paused", series.endsOn && `until ${dayMonth(series.endsOn)}`]
     .filter(Boolean).join(" · ")
 }
 
@@ -58,6 +59,9 @@ export function stackText(overdue: number): string {
 export const seriesTitle = (series: SeriesWire): string => (series.private ? "Private repeating Todo" : series.template.title)
 
 const PROBLEM: Record<NonNullable<SeriesWire["problem"]>["code"], string> = {
+  parent_closed: "Paused: its parent Todo is closed, so it makes nothing",
+  parent_unreadable: "Paused: its parent Todo can no longer be read, so it makes nothing",
+  parent_too_deep: "Paused: its parent Todo is now too deep to take sub-Todos, so it makes nothing",
   board_unreadable: "Its board is no longer readable, so it makes nothing",
   board_read_only: "You can no longer add to its board, so it makes nothing",
   board_archived: "Its board is archived, so it makes nothing",

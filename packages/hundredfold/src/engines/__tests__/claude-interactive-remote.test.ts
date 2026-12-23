@@ -32,6 +32,11 @@ const hoisted = vi.hoisted(() => ({
   ready: true as boolean,
   /** Set with `ready: false`: the host is up but the profile cannot run unattended. */
   profileProblem: false as boolean,
+  /** Every attachment sent to the host, and what the copy command answered with. */
+  sent: [] as { command: string; content: string; signal?: AbortSignal }[],
+  sendFails: "",
+  /** Holds the copy open until resolved. */
+  sendWaits: undefined as Promise<void> | undefined,
 }));
 
 // ── node-pty ─────────────────────────────────────────────────────────────────
@@ -71,6 +76,12 @@ vi.mock("../remote-stage.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../remote-stage.js")>();
   return {
     ...actual,
+    // Only the attachment copy is answered here; no test in this file runs ssh.
+    sshRun: vi.fn(async (_destination: string, args: string[], opts: { stdin?: Buffer; signal?: AbortSignal } = {}) => {
+      hoisted.sent.push({ command: args.join(" "), content: String(opts.stdin), signal: opts.signal });
+      await hoisted.sendWaits;
+      return hoisted.sendFails ? { code: 1, stdout: "", stderr: hoisted.sendFails } : { code: 0, stdout: "", stderr: "" };
+    }),
     ensureRemoteReady: vi.fn(async (target: any, remote: any, opts: any) => {
       hoisted.ensureCalls.push({ target, remote, opts });
       if (!hoisted.ready) {
@@ -131,6 +142,8 @@ vi.mock("../sse-pty-proxy.js", () => ({
 import { InteractiveClaudeEngine } from "../claude-interactive.js";
 import { RemoteProfileNotReadyError } from "../../shared/remote-profile-error.js";
 import { PtyLifecycleManager } from "../pty-lifecycle.js";
+import { HookRegistry } from "../../gateway/hook-registry.js";
+import { USER_STOP_INTERRUPTION_REASON } from "../../sessions/interruption-reasons.js";
 import { CLAUDE_SETTINGS_DIR, HUNDREDFOLD_HOME } from "../../shared/paths.js";
 import { cleanupSessionSettings } from "../../shared/claude-settings.js";
 
@@ -167,6 +180,9 @@ describe("InteractiveClaudeEngine — remote branch", () => {
     hoisted.ensureCalls.length = 0;
     hoisted.proxyConstructions = 0;
     hoisted.writes.length = 0;
+    hoisted.sent.length = 0;
+    hoisted.sendFails = "";
+    hoisted.sendWaits = undefined;
     hoisted.ready = true;
     lifecycle = new PtyLifecycleManager({ maxLivePtys: 10 });
     // No turn here is ever settled by hooks — every assertion is made at the
@@ -185,7 +201,7 @@ describe("InteractiveClaudeEngine — remote branch", () => {
 
   // ── run() ──────────────────────────────────────────────────────────────────
 
-  describe("a turn for a remote employee", () => {
+  describe("a turn for a remote agent", () => {
     /** Kick off a remote turn and let it reach pty.spawn. The turn itself never
      *  settles (no hooks are fired); afterEach tears it down. */
     async function startRemoteTurn(extra: Record<string, unknown> = {}): Promise<void> {
@@ -336,6 +352,145 @@ describe("InteractiveClaudeEngine — remote branch", () => {
       expect(hoisted.spawns).toHaveLength(spawnsBefore);
     });
 
+    const SCOPED = { remoteDepartment: "lab", remoteWorkArea: "/srv/agents/work" };
+    const scopedCopy = (home: string, name: string) => new RegExp(`${home}/chat-attachments/[0-9a-f]{16}-${name}`);
+
+    // A department-scoped session's home links nothing from the gateway's, so
+    // the file has to be put there.
+    it("sends a department-scoped session its attachment on a cold spawn, and names the copy", async () => {
+      const file = uploadedFile("s.png");
+      await startRemoteTurn({ ...SCOPED, attachments: [file] });
+      await vi.waitFor(() => expect(hoisted.spawns).toHaveLength(1));
+
+      expect(hoisted.sent.map((s) => s.content)).toEqual(["bytes"]);
+      const cmd = remoteCommandOf(hoisted.spawns[0].args);
+      expect(cmd).toMatch(scopedCopy(REMOTE_HOME, "s\.png"));
+      expect(cmd).not.toContain("uploads/2026-10-02");
+    });
+
+    it("sends it on a resumed turn pasted into a warm PTY too", async () => {
+      const resumed = { ...TARGET, ...SCOPED };
+      engine.ensureIdleSpawn(SID, { engineSessionId: "eng-1", cols: 80, rows: 24, ...resumed } as any);
+      await vi.waitFor(() => expect(engine.hasWarmPty(SID)).toBe(true));
+      (engine as any).spawnParams.set(SID, { model: undefined, effortLevel: undefined, appendApplied: true });
+      const spawnsBefore = hoisted.spawns.length;
+      const file = uploadedFile("w.csv");
+
+      void engine.run({ sessionId: SID, prompt: "two", resumeSessionId: "eng-1", cwd: "/tmp", ...resumed, attachments: [file] } as any).catch(() => {});
+      await vi.waitFor(() => expect(hoisted.writes.join("")).toContain("Attached files:"));
+
+      expect(hoisted.sent).toHaveLength(1);
+      expect(hoisted.writes.join("")).toMatch(scopedCopy(`${REMOTE_STAGE}/sessions/${SID}__claude`, "w\.csv"));
+      expect(hoisted.spawns).toHaveLength(spawnsBefore);
+    });
+
+    describe("with the copy for a warm PTY held open", () => {
+      let registry: HookRegistry;
+      let release!: () => void;
+      const hook = (name: string, extra: Record<string, unknown> = {}) => registry.deliver(SID, { hook_event_name: name, ...extra } as any);
+      const pasted = () => hoisted.writes.join("");
+
+      beforeEach(() => {
+        registry = new HookRegistry(30_000, 5_000, 2_000);
+        engine = new InteractiveClaudeEngine(lifecycle, registry, { remote: () => REMOTE_CONFIG, gatewayPort: () => 8722 });
+        hoisted.sendWaits = new Promise<void>((resolve) => { release = resolve; });
+      });
+      afterEach(() => { release(); registry.dispose?.(); });
+
+      /** A chat turn on a warm PTY, up to its attachment's copy. */
+      async function copying(prompt = "from the chat"): Promise<{ turn: Promise<any> }> {
+        const resumed = { ...TARGET, ...SCOPED };
+        engine.ensureIdleSpawn(SID, { engineSessionId: "eng-1", cols: 80, rows: 24, ...resumed } as any);
+        await vi.waitFor(() => expect(engine.hasWarmPty(SID)).toBe(true));
+        (engine as any).spawnParams.set(SID, { model: undefined, effortLevel: undefined, appendApplied: true });
+        const turn = engine.run({ sessionId: SID, prompt, resumeSessionId: "eng-1", cwd: "/tmp", ...resumed, attachments: [uploadedFile("h.csv")] } as any);
+        await vi.waitFor(() => expect(hoisted.sent).toHaveLength(1));
+        return { turn };
+      }
+
+      it("waits for a turn typed in the terminal meanwhile, and answers with its own reply", async () => {
+        const { turn } = await copying();
+        expect(engine.turnProgress(SID)?.awaitingSubmit).toBe(false);
+        hook("UserPromptSubmit", { prompt: "typed" });
+        release();
+        await flush();
+        expect(pasted()).not.toContain("from the chat");
+        expect(engine.turnProgress(SID)?.waitingForTerminalTurn).toBe(true);
+
+        hook("Stop", { last_assistant_message: "typed answer" });
+        await vi.waitFor(() => expect(pasted()).toContain("from the chat"), 5_000);
+        hook("UserPromptSubmit", { prompt: "from the chat" });
+        hook("Stop", { last_assistant_message: "chat answer" });
+        expect(await turn).toMatchObject({ result: "chat answer" });
+      });
+
+      it("still sends a slash command when a typed turn ends during the copy", async () => {
+        const { turn } = await copying("/compact");
+        hook("UserPromptSubmit", { prompt: "typed" });
+        hook("Stop", { last_assistant_message: "typed answer" });
+        release();
+
+        await vi.waitFor(() => expect(pasted()).toContain("/compact"), 5_000);
+        hook("PostCompact", { trigger: "manual" });
+        expect((await turn).error).toBeUndefined();
+      });
+
+      it("ends only the copy when stopped while a typed turn runs", async () => {
+        const { turn } = await copying();
+        hook("UserPromptSubmit", { prompt: "typed" });
+        engine.kill(SID, USER_STOP_INTERRUPTION_REASON);
+        expect(hoisted.sent[0].signal).toBeDefined();
+        await vi.waitFor(() => expect(hoisted.sent[0].signal!.aborted).toBe(true));
+        release();
+
+        expect((await turn).error).toMatch(/^Interrupted/);
+        expect(engine.hasWarmPty(SID)).toBe(true);
+        expect(pasted()).not.toContain("from the chat");
+      });
+
+      it("releases the PTY when stopped with nothing typed", async () => {
+        const { turn } = await copying();
+        engine.kill(SID, USER_STOP_INTERRUPTION_REASON);
+        release();
+        expect((await turn).error).toMatch(/^Interrupted/);
+        expect(engine.hasWarmPty(SID)).toBe(false);
+      });
+    });
+
+    it("spawns nothing for a turn stopped while its attachment was being sent", async () => {
+      let release!: () => void;
+      hoisted.sendWaits = new Promise<void>((resolve) => { release = resolve; });
+      const file = uploadedFile("x.png");
+      const run = engine.run({ sessionId: SID, prompt: "look", cwd: "/tmp", ...TARGET, ...SCOPED, attachments: [file] } as any);
+      await vi.waitFor(() => expect(hoisted.sent).toHaveLength(1));
+
+      engine.kill(SID, "Interrupted: stopped");
+      await vi.waitFor(() => expect(hoisted.sent[0].signal?.aborted).toBe(true));
+      release();
+
+      await expect(run).resolves.toMatchObject({ error: "Interrupted: stopped" });
+      expect(hoisted.spawns).toHaveLength(0);
+    });
+
+    it("says so in the turn's notices and in the message when the copy fails", async () => {
+      let onHook: ((hook: Record<string, unknown>) => unknown) | undefined;
+      const hookRegistry = { register: (_id: string, cb: typeof onHook) => { onHook = cb; }, unregister: () => {} } as any;
+      engine = new InteractiveClaudeEngine(lifecycle, hookRegistry, { remote: () => REMOTE_CONFIG, gatewayPort: () => 8722 });
+      hoisted.sendFails = "No space left on device";
+      const file = uploadedFile("f.png");
+      const run = engine.run({ sessionId: SID, prompt: "look", cwd: "/tmp", ...TARGET, ...SCOPED, attachments: [file] } as any);
+      await vi.waitFor(() => expect(hoisted.spawns).toHaveLength(1));
+
+      const cmd = remoteCommandOf(hoisted.spawns[0].args);
+      expect(cmd).toContain("Not readable here:");
+      expect(cmd).not.toContain("Attached files:");
+
+      onHook!({ hook_event_name: "SessionStart", session_id: "eng-1" });
+      onHook!({ hook_event_name: "Stop", session_id: "eng-1", last_assistant_message: "done" });
+      const result = await run;
+      expect(result.notices).toEqual([expect.stringContaining('Could not deliver to the remote host: "f.png" (No space left on device).')]);
+    });
+
     it("rejects the turn, spawning nothing, for a copied attachment the file-read policy refuses", async () => {
       const secret = path.join(HUNDREDFOLD_HOME, "tmp", "mcp", "sess-1.json");
       fs.mkdirSync(path.dirname(secret), { recursive: true });
@@ -390,7 +545,7 @@ describe("InteractiveClaudeEngine — remote branch", () => {
       }
     });
 
-    it("a purely local employee is unaffected — local claude, with a proxy", async () => {
+    it("a purely local agent is unaffected — local claude, with a proxy", async () => {
       void engine.run({ sessionId: "local-sess", prompt: "hi", cwd: "/tmp" } as any).catch(() => {});
       await flush();
       expect(hoisted.spawns).toHaveLength(1);
@@ -404,7 +559,7 @@ describe("InteractiveClaudeEngine — remote branch", () => {
   // ── ensureIdleSpawn() ──────────────────────────────────────────────────────
 
   describe("the dashboard's idle PTY", () => {
-    it("goes over SSH for a remote employee — it must not relocate the session to the gateway", async () => {
+    it("goes over SSH for a remote agent — it must not relocate the session to the gateway", async () => {
       // The invisible regression this guards: a locally-spawned idle PTY is
       // adopted as the warm PTY, so the NEXT real turn pastes its prompt into a
       // gateway-local claude and the employee quietly runs here after all.
@@ -481,7 +636,7 @@ describe("InteractiveClaudeEngine — remote branch", () => {
       expect(lifecycle.getWarm(SID)).toBeUndefined();
     });
 
-    it("a local employee's idle PTY still spawns claude locally", async () => {
+    it("a local agent's idle PTY still spawns claude locally", async () => {
       engine.ensureIdleSpawn("local-idle", { cwd: "/tmp" } as any);
       await flush();
       expect(hoisted.spawns).toHaveLength(1);
@@ -542,7 +697,7 @@ describe("InteractiveClaudeEngine — claude profile", () => {
     expect(cmd).toContain("CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=");
   });
 
-  it("lets the employee's own profile win", async () => {
+  it("lets the agent's own profile win", async () => {
     const cmd = await remoteCommandFor(
       { ...REMOTE_CONFIG, claudeConfigDir: "/home/u/.claude-profiles/personal" },
       { remoteClaudeConfigDir: "/home/u/.claude-profiles/alt" },

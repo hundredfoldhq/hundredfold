@@ -1,11 +1,12 @@
-import { Bot, Calendar, FileText, Image, Layers, ListChecks, ListTodo, Settings, SquarePen, type IconComponent } from '@/components/ui/icon'
+import { Bot, Calendar, FileText, Layers, ListChecks, ListTodo, Settings, SquarePen, type IconComponent } from '@/components/ui/icon'
 import { useTodoPreview } from '@/lib/todo-preview'
 import type { PaneTabKind } from './tab-kind'
-import { tabIconComponent } from './tab-icons'
+import { fileTabIconComponent, tabIconComponent } from './tab-icons'
 
 type KindOfTab = Exclude<PaneTabKind, 'chat'>
 
-const ICONS: Record<KindOfTab, IconComponent> = { app: Settings, unknown: FileText, file: FileText, todo: ListTodo, 'new-chat': SquarePen, subagent: Bot, view: Image, todos: ListChecks, calendar: Calendar, 'todo-board': Layers }
+/** The glyph of each kind that has one of its own; a `file` and a `view` tab are drawn by the file's type instead (`kindIcon`). */
+const ICONS: Record<Exclude<KindOfTab, 'file' | 'view'>, IconComponent> = { app: Settings, unknown: FileText, todo: ListTodo, 'new-chat': SquarePen, subagent: Bot, todos: ListChecks, calendar: Calendar, 'todo-board': Layers }
 
 /** The label of a tab that is no chat: its kind's glyph and its title (a file's basename in code type,
  * a Todo's id, then its title once the preview cache has it). A page's glyph is its own, from the registry
@@ -26,7 +27,7 @@ export function PaneKindTabLabel(props: {
   nameSuffix?: string
 }) {
   const { kind, title, active, focused = false, tabId, iconOnly = false, groupHead = false, titleId, nameSuffix } = props
-  const Icon = kindIcon(kind, tabId)
+  const Icon = kindIcon(kind, tabId, title)
   const collapsed = kind === 'app' && !active
   return (
     <>
@@ -58,9 +59,11 @@ function titleClass({ kind, active, focused, iconOnly, preview, groupHead, colla
 }
 
 /** A page's name folded away until its tab is hovered or keyboard-focused, on a pointer that can hover. */
-const APP_NAME_FOLD = 'transition-[max-width,margin] hoverable:-ml-1.5 hoverable:max-w-0 hoverable:group-hover/pane-tab:ml-0 hoverable:group-hover/pane-tab:max-w-[160px] hoverable:group-has-[[role=tab]:focus-visible]/pane-tab:ml-0 hoverable:group-has-[[role=tab]:focus-visible]/pane-tab:max-w-[160px]'
+const APP_NAME_FOLD = 'hoverable:-ml-1.5 hoverable:max-w-0 hoverable:group-hover/pane-tab:ml-0 hoverable:group-hover/pane-tab:max-w-[160px] hoverable:group-has-[[role=tab]:focus-visible]/pane-tab:ml-0 hoverable:group-has-[[role=tab]:focus-visible]/pane-tab:max-w-[160px]'
 
-function kindIcon(kind: KindOfTab, tabId: string | undefined): IconComponent {
+/** A file or view tab's title is the file's name, so its glyph is that file type's, the one a comment or attachment shows for it. */
+function kindIcon(kind: KindOfTab, tabId: string | undefined, title: string): IconComponent {
+  if (kind === 'file' || kind === 'view') return fileTabIconComponent(tabId, title)
   return kind === 'app' && tabId ? tabIconComponent(tabId) : ICONS[kind]
 }
 

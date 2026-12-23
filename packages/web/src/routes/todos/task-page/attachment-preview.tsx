@@ -5,6 +5,7 @@ import { VideoPlayer } from "@/components/ui/video-player"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { api, type WorkItemAttachmentWire } from "@/lib/api"
 import { gatewayFileRef } from "@/lib/gateway-file"
+import { rememberGallery } from "@/lib/gateway-gallery"
 import { useOpenGatewayFile } from "@/components/chat/file-open-context"
 import { useGatewayMediaSrc } from "@/lib/use-gateway-media-src"
 
@@ -12,8 +13,9 @@ import { useGatewayMediaSrc } from "@/lib/use-gateway-media-src"
  * download: ONE thumbnail tile shared by the item-level grid (attachments.tsx)
  * and the comment chip row (activity.tsx). A tap opens the attachment in the
  * in-app viewer, never a modal: a `view:` tab beside the chat where the layout
- * has one, else the viewer's full-screen route. The viewer shows one file, so
- * each tile is its own tap and the gallery has no previous/next. The dialogs
+ * has one, else the viewer's full-screen route. The images shown together are
+ * filed with the opener, so the viewer steps through them (previous/next) from
+ * the one tapped; other attachment types open alone. The dialogs
  * below remain only for a place with no router to open the viewer in. A URL
  * that fails to decode drops out of `canPreview`, so the call site falls back
  * to its row treatment instead of parking a broken-image glyph in the page. */
@@ -59,7 +61,11 @@ export function useAttachmentPreview(): AttachmentPreview {
   return {
     canPreview: (attachment) => isVideoMime(attachment.mime) || (isImageMime(attachment.mime) && !broken.has(attachment.id)),
     open: (attachment, gallery, target) => {
-      const file = gatewayFileRef(api.workItemAttachmentUrl(attachment.workItemId, attachment.id), attachment.filename)
+      const file = gatewayFileRef(api.workItemAttachmentUrl(attachment.workItemId, attachment.id), attachment.filename, attachment.mime)
+      if (file && isImageMime(attachment.mime)) {
+        // Only pictures join the slideshow, in the order shown, whatever else the group holds (a video opens alone).
+        rememberGallery(gallery.filter((member) => isImageMime(member.mime)).flatMap((member) => gatewayFileRef(api.workItemAttachmentUrl(member.workItemId, member.id), member.filename, member.mime) ?? []))
+      }
       if (file && openFile(file)) return
       opener.current = target
       setActive({ attachment, gallery })
@@ -84,6 +90,7 @@ export function AttachmentTile({
   meta,
   action,
   dense,
+  fill,
   testId,
 }: {
   attachment: WorkItemAttachmentWire
@@ -95,6 +102,8 @@ export function AttachmentTile({
   action?: ReactNode
   /** Feed chips are fixed-width and caption-light; item tiles fill their cell. */
   dense?: boolean
+  /** The Files tab's card: the picture fills whatever box the card gives it, and the card draws the title and controls over it, so the tile adds no caption. */
+  fill?: boolean
   testId?: string
 }) {
   const url = api.workItemAttachmentUrl(attachment.workItemId, attachment.id)
@@ -108,21 +117,22 @@ export function AttachmentTile({
     if (thumb.failed) failThumb.current()
   }, [thumb.failed])
   return (
-    <div className={`group/tile relative ${dense ? "w-[118px]" : ""}`}>
+    <div className={`group/tile relative ${fill ? "h-full w-full" : dense ? "w-[118px]" : ""}`}>
       <button
         type="button"
         data-testid={testId ?? `attachment-tile-${attachment.id}`}
+        data-file-card-open={fill || undefined}
         aria-label={`${video ? "Play" : "Preview"} ${attachment.filename}`}
         onClick={(event) => preview.open(attachment, gallery, event.currentTarget)}
-        className={`focus-outline block w-full overflow-hidden rounded-[14px] bg-[var(--fill-tertiary)] text-left outline-none transition-colors hover:bg-[var(--fill-secondary)] ${
-          dense ? "shadow-[var(--shadow-ambient)]" : ""
+        className={`focus-outline block w-full overflow-hidden bg-[var(--fill-tertiary)] text-left outline-none transition-colors hover:bg-[var(--fill-secondary)] ${
+          fill ? "h-full rounded-none" : `rounded-[14px] ${dense ? "shadow-[var(--shadow-ambient)]" : ""}`
         }`}
       >
         {video && posterFailed ? (
           <span
             role="img"
             aria-label={`${attachment.filename} preview unavailable`}
-            className={`grid w-full place-items-center bg-[var(--bg-tertiary)] text-[var(--text-secondary)] ${dense ? "h-[70px]" : "aspect-[3/2]"}`}
+            className={`grid w-full place-items-center ${fill ? "h-full bg-neutral-800 text-white/80" : `bg-[var(--bg-tertiary)] text-[var(--text-secondary)] ${dense ? "h-[70px]" : "aspect-[3/2]"}`}`}
           >
             <Play size={dense ? 20 : 26} filled aria-hidden className="ml-0.5" />
           </span>
@@ -133,7 +143,7 @@ export function AttachmentTile({
             loading="lazy"
             decoding="async"
             onError={() => video ? setPosterFailed(true) : preview.fail(attachment)}
-            className={`block w-full object-cover ${dense ? "h-[70px]" : "aspect-[3/2]"}`}
+            className={`block w-full object-cover ${fill ? "h-full" : dense ? "h-[70px]" : "aspect-[3/2]"}`}
           />
         )}
         {video && !posterFailed && (
@@ -141,7 +151,7 @@ export function AttachmentTile({
             <Play size={16} filled aria-hidden className="ml-0.5" />
           </span>
         )}
-        <span
+        {!fill && <span
           data-testid={`attachment-caption-${attachment.id}`}
           aria-hidden
           className={`pointer-events-none absolute inset-x-0 bottom-0 flex flex-col bg-gradient-to-t from-[var(--overlay)] to-transparent opacity-0 transition-opacity duration-150 group-focus-within/tile:opacity-100 [@media(hover:hover)]:group-hover/tile:opacity-100 ${
@@ -156,7 +166,7 @@ export function AttachmentTile({
               {meta}
             </span>
           )}
-        </span>
+        </span>}
       </button>
       {action}
     </div>

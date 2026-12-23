@@ -12,10 +12,17 @@ import { zoned } from "@/routes/calendar/time"
 import { useCalendar, useToday } from "@/routes/calendar/use-calendar"
 import { useReadsCalendar } from "./use-reads-calendar"
 
-/** The next block of the Todo still to come on its calendar, else one of today's already gone. */
-function useFirstBlock(view: TodoScheduleWire): BlockWire | undefined {
+/**
+ * The next block of the Todo still to come on its calendar, else one of today's already gone. The fields name the first, so the
+ * whole calendar is read only when they have none. One with no id is a fixed time the calendar has yet to make a block of, and
+ * one may have ended since the fields were read, on a page left open.
+ */
+function useFirstBlock(view: TodoScheduleWire): Pick<BlockWire, "id" | "start"> | undefined {
   const { today, now, zone } = useToday()
-  const read = useCalendar(view.owner, today, useReadsCalendar(view.owner))
+  const reads = useReadsCalendar(view.owner)
+  const planned = reads && view.planned?.state === "planned" ? view.planned.blocks.find((block) => block.id !== "" && Date.parse(block.end) > now) : undefined
+  const read = useCalendar(view.owner, today, reads && !planned)
+  if (planned) return planned
   const own = (read.data?.blocks ?? []).filter((block) => block.todoId === view.todoId).sort((a, b) => a.start.localeCompare(b.start))
   // The read reaches a week back, and a block from before today is history.
   return own.find((block) => Date.parse(block.end) > now) ?? own.find((block) => zoned(block.start, zone).day === today)

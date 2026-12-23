@@ -38,10 +38,12 @@ const PALETTE = [
   "flex flex-col overflow-hidden p-0 gap-0 border-0",
   // `sm:max-w-lg` is in the dialog's own base class, so the wide cap needs the
   // same breakpoint to win — a bare max-width loses to it above 640px.
-  "top-[88px] translate-y-0 w-[880px] max-w-[calc(100%-2rem)] sm:max-w-[880px] h-[560px]",
+  "top-[88px] translate-y-0 w-[880px] max-w-[calc(100%-2rem)] sm:max-w-[min(880px,calc(100%-2rem))] h-[560px]",
   "rounded-[var(--radius-2xl)]",
   "max-[480px]:top-0 max-[480px]:left-0 max-[480px]:translate-x-0",
   "max-[480px]:h-[100dvh] max-[480px]:w-full max-[480px]:max-w-full max-[480px]:rounded-none",
+  // It fills the window there, so it clears what is over the window's top: a notch, or the desktop app's buttons.
+  "max-[480px]:pt-[var(--safe-top)]",
 ].join(" ")
 
 const SCRIM = "bg-[var(--scrim)]"
@@ -73,8 +75,13 @@ function VerbNote({ verb }: { verb: Verb }) {
   )
 }
 
-/** The longest a pick waits for the dialog's focus to come back before it navigates regardless. */
+/** The longest a pick waits for the dialog's focus to come back, once its frames have been drawn, before it navigates
+ *  regardless. */
 const FOCUS_RETURN_WAIT_MS = 150
+
+/** The longest a run waits for the dialog to report its exit. Only for a report that never comes: the exit and the
+ *  unmount make their own, and a run made while the box is still up is undone by the focus that returns after it. */
+const EXIT_WAIT_MS = 5_000
 
 /** Runs `run` once the dialog's return of focus has happened, if one is coming. React Aria hands focus back to what had
  *  it before, a frame or two after the box is gone (a frame, not a callback, so it cannot be waited on directly), and
@@ -87,10 +94,12 @@ function afterFocusReturn(run: () => void, returnExpected: boolean): void {
   }
   let ran = false
   let focusTimer: ReturnType<typeof setTimeout> | undefined
+  let waitTimer: ReturnType<typeof setTimeout> | undefined
   const finish = () => {
     if (ran) return
     ran = true
-    clearTimeout(timer)
+    cancelAnimationFrame(frame)
+    clearTimeout(waitTimer)
     clearTimeout(focusTimer)
     document.removeEventListener("focusin", onFocusIn, true)
     run()
@@ -99,8 +108,12 @@ function afterFocusReturn(run: () => void, returnExpected: boolean): void {
   const onFocusIn = () => {
     if (focusTimer === undefined) focusTimer = setTimeout(finish, 0)
   }
-  const timer = setTimeout(finish, FOCUS_RETURN_WAIT_MS)
   document.addEventListener("focusin", onFocusIn, true)
+  // The return takes a frame, or two for a press React Aria reads as virtual (a screen reader's, a scripted one), so
+  // the wait starts after them: timed from the close, it runs out before a busy page has drawn, and the pick is undone.
+  let frame = requestAnimationFrame(() => {
+    frame = requestAnimationFrame(() => { waitTimer = setTimeout(finish, FOCUS_RETURN_WAIT_MS) })
+  })
 }
 
 export function GlobalSearch({ initialOpen = false, initialMode, initialScope, initialQuery, onClosed }: GlobalSearchProps) {
@@ -144,8 +157,8 @@ export function GlobalSearch({ initialOpen = false, initialMode, initialScope, i
   const typing = !commandsMode && query.trim().length > 0
   const search = useGlobalSearch({ query: commandsMode ? "" : query, scope, literal })
   const rows = useMemo(
-    () => (typing ? resultRows(search.data?.results) : recentRows(recents)),
-    [typing, search.data, recents],
+    () => (typing ? resultRows(search.data?.results) : recentRows(scope ? recents.filter(item => item.type === scope) : recents)),
+    [typing, search.data, recents, scope],
   )
   const available = useAvailableCommands()
   // A search over everything lists the commands it names above its results. One narrowed to a kind is over that kind.
@@ -220,7 +233,7 @@ export function GlobalSearch({ initialOpen = false, initialMode, initialScope, i
     clearTimeout(pendingTimer.current)
     pendingRun.current = run
     // Closing reports through `onExited`; the timer is for a close that never does.
-    pendingTimer.current = setTimeout(runPending, 600)
+    pendingTimer.current = setTimeout(runPending, EXIT_WAIT_MS)
     changeOpen(false)
   }, [changeOpen, runPending])
 

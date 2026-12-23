@@ -11,6 +11,18 @@ function node(partial: Partial<WorkItemTreeNodeWire> & { id: string }, children:
 }
 
 describe("member-only trees", () => {
+  it("lets a member give, take off and start their own agent on their personal board only, where they collaborate", () => {
+    for (const role of ["collaborator", "owner"] as const) {
+      expect(memberCapabilities(role, true, true).employee).toBe(true)
+      expect(memberCapabilities(role, true, false).employee).toBe(false)
+      // A company employee elsewhere in the tree: the gateway lets them only comment.
+      expect(memberCapabilities(role, false, true).employee).toBe(false)
+    }
+    expect(memberCapabilities("viewer", true, true).employee).toBe(false)
+    expect(movedCapabilities(true).employee).toBe(false)
+    expect(OPERATOR_CAPABILITIES.employee).toBe(true)
+  })
+
   it("holds when every Todo is person-made, unassigned and not worked", () => {
     expect(isMemberOnlyTree(node({ id: "A-1" }, [node({ id: "A-2", status: "done" }), node({ id: "A-3" })]))).toBe(true)
   })
@@ -20,9 +32,18 @@ describe("member-only trees", () => {
     expect(isMemberOnlyTree(node({ id: "A-1" }, [node({ id: "A-2", createdBy: "agent" })]))).toBe(false)
   })
 
-  it("fails on one Todo the operator or an employee made, however deep", () => {
+  it("fails on one Todo the operator or an agent made, however deep", () => {
     expect(isMemberOnlyTree(node({ id: "A-1" }, [node({ id: "A-2" }, [node({ id: "A-3", createdBy: "operator" })])]))).toBe(false)
     expect(isMemberOnlyTree(node({ id: "A-1", createdBy: "hundredfold-dev" }))).toBe(false)
+  })
+
+  it("on their own personal board keeps counting while every assignee is one of their own, whatever status their agent reached", () => {
+    const own = (name: string) => name === "mine"
+    const tree = node({ id: "A-1", assignee: "mine", status: "executing" }, [node({ id: "A-2", status: "in_review" }), node({ id: "A-3", assignee: "mine", status: "blocked" })])
+    expect(isMemberOnlyTree(tree, own)).toBe(true)
+    expect(isMemberOnlyTree(tree)).toBe(false)
+    expect(isMemberOnlyTree(node({ id: "A-1" }, [node({ id: "A-2", assignee: "company-dev" })]), own)).toBe(false)
+    expect(isMemberOnlyTree(node({ id: "A-1" }, [node({ id: "A-2", createdBy: "operator" })]), own)).toBe(false)
   })
 
   it("fails on an assignee anywhere in the tree", () => {
@@ -95,8 +116,8 @@ describe("capabilities", () => {
 
 describe("a tree the member created that left their boards", () => {
   it("reads, and comments only where a role of theirs allows it, and never edits, closes or adds a sub-task", () => {
-    expect(movedCapabilities(true)).toEqual({ memberMode: true, comment: true, attach: true, create: false, edit: false, close: false, person: false, schedule: false, operatorControls: false })
-    expect(movedCapabilities(false)).toEqual({ memberMode: true, comment: false, attach: false, create: false, edit: false, close: false, person: false, schedule: false, operatorControls: false })
+    expect(movedCapabilities(true)).toEqual({ memberMode: true, comment: true, attach: true, create: false, edit: false, close: false, person: false, schedule: false, employee: false, operatorControls: false })
+    expect(movedCapabilities(false)).toEqual({ memberMode: true, comment: false, attach: false, create: false, edit: false, close: false, person: false, schedule: false, employee: false, operatorControls: false })
   })
 
   it("lets them edit and delete only their own comments", () => {

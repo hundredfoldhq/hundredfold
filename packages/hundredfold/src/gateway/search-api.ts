@@ -16,6 +16,7 @@ import type { ListWorkItemsFilter } from "../work-items/store.js";
 
 /** Whose attention queue a list reads, as the route resolved it. */
 export type NeedsAttentionTarget = Pick<ListWorkItemsFilter, "needsAttentionFor" | "needsAttentionOperator">;
+import { personaReaderOfReader } from "../calendar/privacy/persona-reader.js";
 import type { ApiContext } from "./api.js";
 import { badRequest, json, type ParsedRoute } from "./route-helpers.js";
 import { workItemPageFor } from "./work-item-sprint-scope.js";
@@ -233,6 +234,8 @@ function searchGlobalRoute(res: ServerResponse, url: URL, options: SearchApiOpti
     config: options.context.getConfig(),
     home: options.context.hundredfoldHome ?? HUNDREDFOLD_HOME,
     visibility: options.visibility(),
+    mayReadPersona: personaReaderOfReader(options.visibility().reader),
+    showsMemberEmployees: options.visibility().reader.kind === "person",
   });
   if (!outcome.ok) return badRequest(res, outcome.error);
   return json(res, outcome.value);

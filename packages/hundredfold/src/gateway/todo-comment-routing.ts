@@ -1,3 +1,4 @@
+import { heldAuthorLabel } from "./held/annotation.js";
 import { logger } from "../shared/logger.js";
 import { scopedMentionRefusal, scopedReplyAllowed } from "./department-scope/comments.js";
 import type { Employee, Session } from "../shared/types.js";
@@ -14,6 +15,11 @@ import { isHumanTag } from "../work-items/blocker-addressee.js";
 import { getUserById } from "../accounts/users.js";
 import { owningEmployeeSession } from "../work-items/todo-owner-session.js";
 import { orgRegistry } from "./org-registry.js";
+import { reachRefusalFor } from "../calendar/privacy/dispatch-refusal.js";
+import { personalSenderRefusal } from "../calendar/privacy/personal-employees.js";
+import { Visibility } from "../calendar/privacy/readable.js";
+import { mayNameSession } from "./private-session-gate.js";
+import { behindOfComment, readerOfComment, starterOfComment } from "./starter.js";
 import { authorIsOperator, deliverSessionTag, resolveSessionTags } from "./todo-session-tags.js";
 import { deliverIntoSessionOutcome, wakeEmployeeOnTodo, wakeRefusal, wakeRootOnTodo, type WakeEmployeeResult } from "./todo-employee-session.js";
 import { virtualRootMention, type RootMention } from "./work-item-owner.js";
@@ -57,7 +63,7 @@ export interface CommentWake {
 
 /** A comment's author as an agent should read them: a board member as "<name> (board member)", never as the operator. */
 function authorLabel(comment: WorkItemComment): string {
-  return isMemberIdentity(comment.author) ? memberLabel(comment.author) : comment.author;
+  return isMemberIdentity(comment.author) ? heldAuthorLabel(initDb(), comment.sessionId) ?? memberLabel(comment.author) : comment.author;
 }
 
 /** Whether the operator wrote the comment. The remote MCP connector is the operator's own door, though its comments carry its session. */
@@ -71,7 +77,7 @@ function commentAccountOf(comment: WorkItemComment): string | undefined {
 
 function threadHint(comment: WorkItemComment): string {
   return `Reply on the thread with comment_work_item { id: "${comment.workItemId}", body: "<reply>", `
-    + `parentCommentId: "${comment.id}" }. Mention @<employee> in a comment to bring someone else in.`;
+    + `parentCommentId: "${comment.id}" }. Mention @<agent> in a comment to bring someone else in.`;
 }
 
 function mentionPrompt(item: WorkItem, comment: WorkItemComment): string {
@@ -100,11 +106,19 @@ export const MAX_AGENT_REPLIES_PER_TODO = 20;
  *  still be messaged. Never the author's own session or employee, and never a
  *  system employee's, which a mention cannot wake either. */
 function answeredSession(comment: WorkItemComment, authorEmployee: string | undefined, roster: Roster): Session | undefined {
+  const session = answeredCommentSession(comment);
+  if (!session || session.id === comment.sessionId || !scopedReplyAllowed(comment, session)) return undefined;
+  if (answersItself(session, authorEmployee, roster) || silencedByDetachment(comment, session)) return undefined;
+  // A reply is a start like a mention: a person's own employee answers only its person and their other personal employees.
+  if (reachRefusalFor(initDb(), session.employee, starterOfComment(initDb(), comment))) return undefined;
+  return session;
+}
+
+/** The session that wrote the comment this one replies to, when it can be messaged. */
+function answeredCommentSession(comment: WorkItemComment): Session | undefined {
   const answered = comment.repliedToId ? getComment(comment.repliedToId) : undefined;
   const session = answered?.sessionId ? getSession(answered.sessionId) : undefined;
-  if (!session || !canMessageSession(session) || session.id === comment.sessionId || !scopedReplyAllowed(comment, session)) return undefined;
-  if (answersItself(session, authorEmployee, roster) || silencedByDetachment(comment, session)) return undefined;
-  return session;
+  return session && canMessageSession(session) ? session : undefined;
 }
 
 /**
@@ -161,6 +175,9 @@ function wakeTarget(context: ApiContext, item: WorkItem, comment: WorkItemCommen
     actor: comment.sessionId ? `session:${comment.sessionId}` : comment.author,
     title: `Tagged on ${item.id}: ${item.title}`,
     userId: commentAccountOf(comment),
+    by: starterOfComment(initDb(), comment),
+    behind: behindOfComment(initDb(), comment),
+    from: comment.sessionId,
     sourceAttempt: `mention:${comment.id}`,
     silencedFor: (session: Session) => silencedByDetachment(comment, session),
     deliveryKind: "todo-mention",
@@ -170,11 +187,14 @@ function wakeTarget(context: ApiContext, item: WorkItem, comment: WorkItemCommen
     ...(writtenByOperator(comment) ? { reachRunningTurn: true as const } : {}),
   };
   if (!employee) return wakeRootOnTodo(context, input);
-  const barred = wakeRefusal(item.id, employee.name);
+  const barred = wakeRefusal(item.id, employee.name, input.by);
   if (barred) return { ok: false, error: barred };
   const owner = owningEmployeeSession(item, employee.name);
   if (!owner || !scopedReplyAllowed(comment, owner)) return wakeEmployeeOnTodo(context, { ...input, employee });
   if (silencedByDetachment(comment, owner)) return { ok: true, session: owner, started: false, silenced: true };
+  // A person's own employee writes into no chat with somebody else behind it, a mention of its owner included.
+  const closed = personalSenderRefusal(initDb(), comment.sessionId, owner);
+  if (closed) return { ok: false, error: closed };
   if (deliverIntoSessionOutcome(owner, input) === "detached") return { ok: true, session: owner, started: false, silenced: true };
   return { ok: true, session: owner, started: false };
 }
@@ -204,7 +224,7 @@ function namesKnownPerson(name: string): boolean {
 function wakeUnrostered(context: ApiContext, item: WorkItem, comment: WorkItemComment, name: string, root: RootMention | null): CommentWake | undefined {
   const byOperator = writtenByOperator(comment);
   if (root?.mention !== name) {
-    if (byOperator && !namesKnownPerson(name)) reportFailedWake(comment, name, `No employee or org root is named "${name}".`);
+    if (byOperator && !namesKnownPerson(name)) reportFailedWake(comment, name, `No agent or org root is named "${name}".`);
     return undefined;
   }
   if (!byOperator) {
@@ -259,7 +279,11 @@ function reportFailedTag(comment: WorkItemComment, prefix: string, error: string
  */
 function wakeTagged(item: WorkItem, comment: WorkItemComment, already: CommentWake[]): CommentWake[] {
   const wakes: CommentWake[] = [];
-  for (const tag of resolveSessionTags(comment.body, comment)) {
+  // The tag is judged by who wrote the comment, as the route judged it before storing it: a chat its author may not read, or
+  // may not reach, is named by nobody, so it wakes nobody and puts nothing on the thread, whoever else wrote it.
+  const seen = new Visibility(initDb(), readerOfComment(initDb(), comment));
+  const mayName = (session: Session): boolean => mayNameSession(seen, session.id);
+  for (const tag of resolveSessionTags(comment.body, { ...comment, mayName })) {
     if (tag.refusal) {
       reportFailedTag(comment, tag.prefix, tag.refusal.error);
       continue;
@@ -286,6 +310,8 @@ function deliverReply(item: WorkItem, comment: WorkItemComment, session: Session
     workItemId: item.id,
     sourceAttempt: `reply:${comment.id}`,
     deliveryKind: comment.authorKind === "employee" ? "todo-agent-reply" : "todo-reply",
+    behind: behindOfComment(initDb(), comment),
+    from: comment.sessionId,
     message: replyPrompt(item, comment),
     displayMessage: `💬 ${item.id} · ${authorLabel(comment)}\n${comment.body}`,
   }, comment.authorKind === "employee" ? MAX_AGENT_REPLIES_PER_TODO : undefined);
@@ -304,6 +330,20 @@ function deliverReply(item: WorkItem, comment: WorkItemComment, session: Session
   return outcome === "delivered";
 }
 
+/** The reply to a session's comment, delivered where it may be: a personal employee's own reply into a chat with somebody else behind it is not, and the thread says why. */
+function repliedTo(item: WorkItem, comment: WorkItemComment, answered: Session | undefined, wakes: readonly CommentWake[]): CommentWake | undefined {
+  if (!answered || wakes.some((wake) => wake.sessionId === answered.id)) return undefined;
+  const closed = personalSenderRefusal(initDb(), comment.sessionId, answered);
+  if (closed) {
+    addComment({
+      workItemId: item.id, parentCommentId: comment.id, author: "hundredfold", authorKind: "system",
+      body: `**Reply not delivered.** ${closed}.`, idempotencyKey: `reply-closed:${comment.id}`,
+    });
+    return undefined;
+  }
+  return deliverReply(item, comment, answered) ? { employee: answered.employee ?? null, sessionId: answered.id, kind: "reply", started: false } : undefined;
+}
+
 export function routeTodoComment(context: ApiContext, comment: WorkItemComment): CommentWake[] {
   if (comment.authorKind === "system" || comment.deletedAt) return [];
   const item = getWorkItem(comment.workItemId);
@@ -315,10 +355,8 @@ export function routeTodoComment(context: ApiContext, comment: WorkItemComment):
   try {
     const wakes = wakeMentioned(context, item, comment, authorEmployee, roster);
     wakes.push(...wakeTagged(item, comment, wakes));
-    const answered = answeredSession(comment, authorEmployee, roster);
-    if (answered && !wakes.some((wake) => wake.sessionId === answered.id) && deliverReply(item, comment, answered)) {
-      wakes.push({ employee: answered.employee ?? null, sessionId: answered.id, kind: "reply", started: false });
-    }
+    const reply = repliedTo(item, comment, answeredSession(comment, authorEmployee, roster), wakes);
+    if (reply) wakes.push(reply);
     return wakes;
   } finally {
     silencedInRouting = undefined;

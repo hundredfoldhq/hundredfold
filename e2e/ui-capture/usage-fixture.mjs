@@ -55,9 +55,20 @@ function bucketRows(from, to, bucket, empty) {
       sessions: wave * 2,
       activeMs: wave * 14 * 60_000,
       messages: { toAgents: wave * 6, fromAgents: wave * 5 },
+      messageKinds: kindCounts(wave, start < KINDS_SINCE.slice(0, 10)),
+      problems: { notDelivered: wave % 3, turnError: wave % 4, limitStop: wave % 2 },
+      comments: { byOperator: wave, byAgents: wave * 3 },
     }
   })
 }
+
+/** When message kinds began to be recorded; the days before it have only messages of no known kind. */
+const KINDS_SINCE = '2026-12-05T09:00:00.000Z'
+const kindCounts = (wave, before) => before
+  ? { operatorToAgent: 0, agentToOperator: 0, agentToAgent: 0, systemToAgent: 0, unrecorded: wave * 11 }
+  : { operatorToAgent: wave * 3, agentToOperator: wave * 3, agentToAgent: wave * 4, systemToAgent: wave, unrecorded: 0 }
+/** The sum of every field of one group of counts. */
+const summed = (rows, group) => Object.fromEntries(Object.keys(rows[0][group]).map((key) => [key, rows.reduce((total, row) => total + row[group][key], 0)]))
 
 function totalsOf(rows, empty) {
   const sum = (pick) => rows.reduce((total, row) => total + pick(row), 0)
@@ -69,6 +80,9 @@ function totalsOf(rows, empty) {
     sessions: sum((r) => r.sessions),
     activeMs: sum((r) => r.activeMs),
     messages: { toAgents: sum((r) => r.messages.toAgents), fromAgents: sum((r) => r.messages.fromAgents) },
+    messageKinds: summed(rows, 'messageKinds'),
+    problems: summed(rows, 'problems'),
+    comments: summed(rows, 'comments'),
   }
 }
 
@@ -81,14 +95,15 @@ function groupsOf(keys, totals, buckets) {
 }
 
 const MAX_SERIES = 7
-const spendOf = (totals, share) => {
+// `writes` false is an engine whose provider reports cache hits only (opencode on DeepSeek): its cache writes are 0.
+const spendOf = (totals, share, writes = true) => {
   const part = (value) => Math.round(value * share)
   const { input, output, cacheRead, cacheWrite } = totals.tokens
-  return { tokens: kinds(part(input), part(output), part(cacheRead), part(cacheWrite)), cost: Number(part(totals.cost ?? 0).toFixed(2)), turns: part(totals.turns), turnsWithoutTokens: 0 }
+  return { tokens: kinds(part(input), part(output), part(cacheRead), writes ? part(cacheWrite) : 0), cost: Number(part(totals.cost ?? 0).toFixed(2)), turns: part(totals.turns), turnsWithoutTokens: 0 }
 }
 const perBucketOf = (buckets, share, rank) => (rank >= MAX_SERIES ? null : buckets.map((row) => kinds(...['input', 'output', 'cacheRead', 'cacheWrite'].map((kind) => Math.round(row.tokens[kind] * share)))))
 
-/** Every login: engine, key, share of everything, what Limits calls it (name, host) and the models it ran. Ten, so the split has an Other. */
+/** Every login: engine, key, share of everything, what Engines calls it (name, host) and the models it ran. Ten, so the split has an Other. */
 const LONG_NAME = 'Analytics team shared workstation login with an unreasonably long display name'
 const LONG_HOST = 'analyst@build-runner-number-seven.internal.example.invalid'
 /** @typedef {[engine: string, key: string, share: number, name: string | null, host: string | null, models: [string, number][]]} Login */
@@ -141,18 +156,19 @@ export function usageAnswer(url, scenario = 'data') {
   return {
     range: { from, to, timeZone: params.get('tz') || 'UTC', bucket },
     tokensSince: empty ? null : '2026-12-01T09:00:00.000Z',
+    messageKindsSince: KINDS_SINCE,
     totals,
     buckets,
-    byEngine: empty ? [] : engineShares.map(([key, share], rank) => ({ key, ...spendOf(totals, share), perBucket: perBucketOf(buckets, share, rank) })),
+    byEngine: empty ? [] : engineShares.map(([key, share], rank) => ({ key, ...spendOf(totals, share, key !== 'opencode'), perBucket: perBucketOf(buckets, share, rank) })),
     byModel: empty ? [] : groupsOf(models, totals, buckets),
     byAccount: empty
       ? []
       : logins.map(([engine, key, share, , , byModel], rank) => ({
           engine,
           key,
-          ...spendOf(totals, share),
+          ...spendOf(totals, share, engine !== 'opencode'),
           perBucket: perBucketOf(buckets, share, rank),
-          byModel: byModel.map(([model, part]) => ({ key: model, ...spendOf(totals, share * part) })),
+          byModel: byModel.map(([model, part]) => ({ key: model, ...spendOf(totals, share * part, engine !== 'opencode') })),
         })),
     accounts: empty ? [] : logins.filter(([, key]) => key !== '__none__').map(([engine, key, , name, host]) => ({ key, engine, name, host })),
     options: optionsOf(empty, logins, models),

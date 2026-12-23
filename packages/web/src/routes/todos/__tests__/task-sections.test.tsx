@@ -370,8 +370,9 @@ describe("attachments + activity", () => {
     // Files holds the Todo's own files and its comments': the description sits above the tabs, and no sub-tasks come beside them.
     expect(screen.getByTestId("task-tab-files").contains(screen.getByTestId("task-body"))).toBe(false)
     expect(screen.queryByTestId("task-subtasks")).toBeNull()
-    expect(screen.getByTestId("attachment-caption-wia_1").textContent).toBe("checkout-flow.png")
-    expect(screen.getByTestId("attachment-chip-wia_3").textContent).toBe("release-notes.pdf")
+    expect(screen.getByTestId("attachment-title-wia_1").textContent).toBe("checkout-flow.png")
+    expect(screen.getByTestId("attachment-title-wia_3").textContent).toBe("release-notes.pdf")
+    expect(screen.getByTestId("attachment-chip-wia_3").getAttribute("aria-label")).toBe("Open release-notes.pdf")
     // The comment-level attachment is listed too, apart from the item row, and says where it came from.
     expect(within(screen.getByTestId("attachment-strip")).queryByTestId("attachment-tile-wia_2")).toBeNull()
     expect(within(screen.getByTestId("attachment-comment-files")).getByTestId("attachment-tile-wia_2")).toBeTruthy()
@@ -380,6 +381,8 @@ describe("attachments + activity", () => {
     fireEvent.change(screen.getByTestId("attachment-file-input"), { target: { files: [file] } })
     await waitFor(() => expect(uploadWorkItemAttachment).toHaveBeenCalledWith("TSK-12", file))
     fireEvent.click(screen.getByTestId("attachment-remove-wia_3"))
+    expect(deleteWorkItemAttachment).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByTestId("attachment-remove-confirm"))
     await waitFor(() => expect(deleteWorkItemAttachment).toHaveBeenCalledWith("TSK-12", "wia_3"))
   })
 
@@ -446,7 +449,7 @@ describe("attachments + activity", () => {
   it("renders comments in the delegation grammar with their attachment chips, keeps field changes on Activity, and sends with pending files", async () => {
     getWorkItem.mockResolvedValue(detailOf(full("TSK-12"), {
       events: [
-        event("e1", "created", "2026-07-20T08:00:00.000Z"),
+        event("e1", "created", "2026-07-20T08:00:00.000Z", { actor: "human" }),
         event("e2", "metadata_edited", "2026-07-20T08:10:00.000Z"),
         event("e3", "label_changed", "2026-07-20T08:20:00.000Z"),
         event("e4", "relation_added", "2026-07-20T08:30:00.000Z"),
@@ -478,7 +481,7 @@ describe("attachments + activity", () => {
     // The comment's attachment renders as a chip under its message.
     expect(await screen.findByTestId("comment-attachment-wia_9")).toBeTruthy()
     // Field changes are Activity's, not the thread's.
-    expect(thread.textContent).not.toContain("created this todo")
+    expect(thread.textContent).not.toContain("created this Todo")
 
     // Send with a staged file: the comment posts first, the file attaches to it.
     const staged = new File(["img"], "shot.png", { type: "image/png" })
@@ -492,7 +495,7 @@ describe("attachments + activity", () => {
     await openTaskTab("Activity")
     const history = screen.getByTestId("task-activity")
     fireEvent.click(within(history).getByRole("button", { name: /field changes/ }))
-    expect(history.textContent).toContain("created this todo")
+    expect(history.textContent).toContain("You created this Todo")
     expect(history.textContent).toContain("changed the labels")
   })
 
@@ -528,7 +531,7 @@ describe("attachments + activity", () => {
   it("shows threads newest first with replies newest first under their root, and the history oldest first, every change listed", async () => {
     getWorkItem.mockResolvedValue(detailOf(full("TSK-12"), {
       events: [
-        event("e1", "created", "2026-07-20T08:00:00.000Z"),
+        event("e1", "created", "2026-07-20T08:00:00.000Z", { actor: "human" }),
         event("e2", "metadata_edited", "2026-07-20T09:00:00.000Z"),
         event("e3", "label_changed", "2026-07-20T10:00:00.000Z"),
         event("e4", "relation_added", "2026-07-20T11:00:00.000Z"),
@@ -567,7 +570,7 @@ describe("attachments + activity", () => {
 
   it("places the desktop composer above the thread, and a newer comment lands at the top, just under it", async () => {
     const events = [
-      event("e1", "created", "2026-07-20T08:00:00.000Z"),
+      event("e1", "created", "2026-07-20T08:00:00.000Z", { actor: "human" }),
       event("e2", "metadata_edited", "2026-07-20T09:00:00.000Z"),
       event("e3", "label_changed", "2026-07-20T10:00:00.000Z"),
       event("e4", "relation_added", "2026-07-20T11:00:00.000Z"),

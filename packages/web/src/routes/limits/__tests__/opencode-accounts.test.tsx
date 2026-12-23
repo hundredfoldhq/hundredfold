@@ -1,4 +1,4 @@
-/** Limits page — one card per opencode account, with a window row per metered model. */
+/** Engines page — one card per opencode account, with a window row per metered model. */
 import { describe, it, expect, vi } from "vitest"
 import { render, screen, within } from "@testing-library/react"
 import type { EngineLimitAccountSnapshot, EngineLimitEngineSnapshot, EngineLimitsResponse } from "@/lib/api"
@@ -46,7 +46,7 @@ const GO_A = account("go-a", "go-a", { provider: "opencode-go", buckets: [] })
 describe("LimitsPage — opencode accounts", () => {
   it("renders one card per account, a window row per window of each metered model, and the key state", () => {
     show([GO_A, GO_B])
-    expect(screen.getAllByTestId("engine-card")).toHaveLength(3)   // the engine's own card, then one per account
+    expect(screen.getAllByTestId("engine-card")).toHaveLength(2)   // one per account; the engine's own has nothing of its own to say
     const b = card("Go (second workspace)")
     const buckets = Array.from(b.querySelectorAll("[data-bucket]"))
     expect(buckets.map((s) => s.getAttribute("data-bucket"))).toEqual(["opencode-go-b/deepseek-v4.1-flash", "opencode-go-b/mimo-v2.6-pro"])
@@ -176,7 +176,7 @@ describe("LimitsPage — opencode accounts", () => {
     expect(own.textContent).not.toContain("2999")
   })
 
-  it("shows no figures on the engine card when every metered bucket is an account's", () => {
+  it("renders no engine card when every metered bucket is an account's", () => {
     state = {
       phase: "ready", refreshing: false, error: null, now, refresh: () => {},
       data: { generatedAt: iso(0), default: "claude", accounts: { opencode: [GO_A, GO_B] }, engines: { opencode: engine("opencode", {
@@ -189,12 +189,22 @@ describe("LimitsPage — opencode accounts", () => {
       }) } },
     }
     render(<LimitsPage />)
-    const own = screen.getAllByTestId("engine-card")[0]
-    expect(within(own).getByRole("heading", { level: 2 }).textContent).toBe("opencode")
-    expect(own.querySelectorAll("[data-bucket]")).toHaveLength(0)
-    expect(own.textContent).toContain("Nothing metered outside the accounts.")
-    expect(own.textContent).not.toContain("2999")
-    expect(own.textContent).not.toContain("$0.30/month")
+    const cards = screen.getAllByTestId("engine-card")
+    expect(cards).toHaveLength(2)
+    expect(screen.queryByRole("heading", { level: 2, name: "opencode" })).toBeNull()
+    expect(cards.map((c) => within(c).getByRole("heading", { level: 2 }).textContent)).toEqual(["go-a", "Go (second workspace)"])
+    expect(screen.queryByText("Nothing metered outside the accounts.")).toBeNull()
+    expect(screen.queryByText("No quota windows observed yet.")).toBeNull()
+  })
+
+  it("renders no engine card for an out-of-date engine with no figures beside its accounts", () => {
+    state = {
+      phase: "ready", refreshing: false, error: null, now, refresh: () => {},
+      data: { generatedAt: iso(0), default: "claude", accounts: { opencode: [GO_A] }, engines: { opencode: engine("opencode", { status: "snapshot", outOfDate: "Still reading: the engine is slow to answer.", refreshedAt: iso(-5 * 60_000) }) } },
+    }
+    render(<LimitsPage />)
+    expect(screen.getAllByTestId("engine-card")).toHaveLength(1)
+    expect(screen.queryByText(/slow to answer/)).toBeNull()
   })
 
   it("reads a card with nothing metered as Not metered", () => {

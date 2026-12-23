@@ -67,7 +67,7 @@ describe("GET /api/fallback-chains with an opencode group", () => {
     expect(opencode.startPick.candidates.map((c: any) => [c.account, c.sharePercent])).toEqual([["opencode/opencode-go", 60], ["opencode/opencode-go-b", 40]]);
   });
 
-  it("is unknown for an account with no reading, and an employee of its own on opencode has a pick", async () => {
+  it("is unknown for an account with no reading, and an agent of its own on opencode has a pick", async () => {
     setConfig(opencodeConfig());
     fs.writeFileSync(WORKER_FILE, yaml.dump({ name: "a-worker", displayName: "A Worker", department: "platform", rank: "employee", engine: "opencode", model: "opencode-go-b/glm-5", persona: "Fallback mode fixture" }));
     const noReadings = subject((await call("GET", "/api/fallback-chains?employee=a-worker")).body, "employee", "a-worker");

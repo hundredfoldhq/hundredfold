@@ -40,33 +40,8 @@ export function ParentRailRow({ detail }: { detail: WorkItemDetailWire }) {
   const rootId = item.rootId ?? item.id
   const mobile = useIsTaskMobile()
   const [open, setOpen] = useState(false)
-  const move = useReparentWorkItem()
-  // The same tree the page reads for its breadcrumb, so the title and the sub-tasks cost no request of their own.
-  const tree = useQuery({
-    queryKey: ["work-item-tree", rootId],
-    queryFn: () => api.getWorkItemTree(rootId),
-    staleTime: 10_000,
-  })
-  const root = tree.data?.tree.root
-  const below = idsBelow(nodeOf(root, item.id))
-  const { reset } = move
-
-  const close = () => {
-    reset()
-    setOpen(false)
-  }
-  const choose = (next: string | null) => move.mutate({ id: item.id, parentId: next }, { onSuccess: close })
-  const content = (
-    <ParentPicker
-      itemId={item.id}
-      parentId={parentId}
-      below={below}
-      pending={move.isPending}
-      error={move.isError ? reparentErrorMessage(move.error, "Couldn't move the Todo") : null}
-      sheet={mobile}
-      onChoose={choose}
-    />
-  )
+  const root = useRootTree(rootId)
+  const close = () => setOpen(false)
 
   return (
     <div className="relative">
@@ -74,8 +49,46 @@ export function ParentRailRow({ detail }: { detail: WorkItemDetailWire }) {
         <CornerDownRight size={14} aria-hidden className="flex-none text-[var(--text-quaternary)]" />
         <ParentValue parentId={parentId} root={root} />
       </RailRow>
-      {open && <ParentShell mobile={mobile} onClose={close}>{content}</ParentShell>}
+      {open && (
+        <ParentShell mobile={mobile} onClose={close}>
+          <ParentMover itemId={item.id} parentId={parentId} rootId={rootId} sheet={mobile} onMoved={close} />
+        </ParentShell>
+      )}
     </div>
+  )
+}
+
+/** The same tree the Todo page reads for its breadcrumb, so a title and the sub-tasks cost no request of their own there. */
+function useRootTree(rootId: string): WorkItemTreeNodeWire | undefined {
+  const tree = useQuery({
+    queryKey: ["work-item-tree", rootId],
+    queryFn: () => api.getWorkItemTree(rootId),
+    staleTime: 10_000,
+  })
+  return tree.data?.tree.root
+}
+
+/** The picker wired to the move, for whatever shell holds it: the rail's Parent row and a board card's parent chip.
+ *  A refusal lives as long as this is mounted, so closing the shell forgets it. */
+export function ParentMover({ itemId, parentId, rootId, sheet, onMoved }: {
+  itemId: string
+  parentId: string | null
+  rootId: string
+  sheet: boolean
+  onMoved: () => void
+}) {
+  const move = useReparentWorkItem()
+  const below = idsBelow(nodeOf(useRootTree(rootId), itemId))
+  return (
+    <ParentPicker
+      itemId={itemId}
+      parentId={parentId}
+      below={below}
+      pending={move.isPending}
+      error={move.isError ? reparentErrorMessage(move.error, "Couldn't move the Todo") : null}
+      sheet={sheet}
+      onChoose={(next) => move.mutate({ id: itemId, parentId: next }, { onSuccess: onMoved })}
+    />
   )
 }
 
@@ -122,14 +135,24 @@ function useParentSearch(itemId: string, query: string): Search {
   return state
 }
 
-function ParentPicker({ itemId, parentId, below, pending, error, sheet, onChoose }: {
+/** A refusal lands under the list, which in a popover short of room is out of sight: the popover scrolls to it. */
+const bringIntoView = (el: HTMLElement | null): void => { el?.scrollIntoView?.({ block: "nearest" }) }
+
+/**
+ * The search and the list of Todos that can be a parent. The rail's Parent row and the repeating Todo editor's "Sub-Todo of" field
+ * both use it: `itemId` is the Todo being moved ("" for none), `detachLabel` is what taking it off is called, and `depthCap`, when
+ * given, disables a Todo too deep to take another level of sub-Todos.
+ */
+export function ParentPicker({ itemId, parentId, below, pending, error, sheet, onChoose, detachLabel = "Move to top level", depthCap }: {
   itemId: string
   parentId: string | null
-  below: Set<string>
+  below: ReadonlySet<string>
   pending: boolean
   error: string | null
   sheet: boolean
-  onChoose: (parentId: string | null) => void
+  onChoose: (parentId: string | null, candidate?: WorkItemCompactWire) => void
+  detachLabel?: string
+  depthCap?: number
 }) {
   const [query, setQuery] = useState("")
   const { results, failed } = useParentSearch(itemId, query)
@@ -145,7 +168,7 @@ function ParentPicker({ itemId, parentId, below, pending, error, sheet, onChoose
         className="mb-1 w-full rounded-full bg-[var(--fill-quaternary)] px-3 py-1.5 text-[13px] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-quaternary)]"
       />
       {parentId !== null && (
-        <PickerRow testId="parent-detach" sheet={sheet} disabled={pending} label="Move to top level" onSelect={() => onChoose(null)} />
+        <PickerRow testId="parent-detach" sheet={sheet} disabled={pending} label={detachLabel} onSelect={() => onChoose(null)} />
       )}
       {results.map((candidate) => (
         <CandidateRow
@@ -153,15 +176,16 @@ function ParentPicker({ itemId, parentId, below, pending, error, sheet, onChoose
           candidate={candidate}
           sheet={sheet}
           current={candidate.id === parentId}
-          disabled={pending || candidate.id === parentId || isClosed(candidate.status)}
+          tooDeep={depthCap !== undefined && (candidate.depth ?? 0) >= depthCap}
+          disabled={pending || candidate.id === parentId || isClosed(candidate.status) || (depthCap !== undefined && (candidate.depth ?? 0) >= depthCap)}
           underItem={below.has(candidate.id)}
-          onPick={() => onChoose(candidate.id)}
+          onPick={() => onChoose(candidate.id, candidate)}
         />
       ))}
       {failed && <PickerNote>Couldn't search Todos. Try again.</PickerNote>}
-      {below.size > 0 && <PickerNote>Its sub-tasks move with it.</PickerNote>}
+      {itemId !== "" && below.size > 0 && <PickerNote>Its sub-tasks move with it.</PickerNote>}
       {error && (
-        <div role="alert" data-testid="rail-parent-error" className="px-2.5 pb-1 pt-1 text-[length:var(--text-caption1)] text-[var(--system-red)]">
+        <div ref={bringIntoView} role="alert" data-testid="rail-parent-error" className="px-2.5 pb-1 pt-1 text-[length:var(--text-caption1)] text-[var(--system-red)]">
           {error}
         </div>
       )}
@@ -169,11 +193,13 @@ function ParentPicker({ itemId, parentId, below, pending, error, sheet, onChoose
   )
 }
 
-function CandidateRow({ candidate, sheet, current, disabled, underItem, onPick }: {
+function CandidateRow({ candidate, sheet, current, disabled, tooDeep, underItem, onPick }: {
   candidate: WorkItemCompactWire
   sheet: boolean
   current: boolean
   disabled: boolean
+  /** Too deep to take a sub-Todo: said as the reason it cannot be picked. */
+  tooDeep: boolean
   /** The candidate sits below the Todo being moved: picking it asks the gateway, which refuses the loop. */
   underItem: boolean
   onPick: () => void
@@ -184,7 +210,7 @@ function CandidateRow({ candidate, sheet, current, disabled, underItem, onPick }
       sheet={sheet}
       checked={current}
       disabled={disabled}
-      reason={isClosed(candidate.status) ? "Closed" : undefined}
+      reason={isClosed(candidate.status) ? "Closed" : tooDeep ? "Too deep" : undefined}
       onSelect={onPick}
       glyph={<StatusCircle status={candidate.status} size={16} />}
       label={<><span className="mr-1.5 whitespace-nowrap text-[11px] text-[var(--text-tertiary)]" style={MONO}>{candidate.id}</span>{candidate.title}</>}

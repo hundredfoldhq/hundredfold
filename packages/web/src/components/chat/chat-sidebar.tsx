@@ -73,9 +73,14 @@ import {
   SessionSelectCheckbox,
 } from "@/components/chat/session-row-menu"
 import { chatSessionDragProps } from "@/routes/chat/chat-session-dnd"
+import { NEW_CHAT_DRAG_TAB_ID } from "@/routes/chat/layout/core-tab-ids"
+import { openTabDragProps } from "@/routes/chat/layout/pane-tab-dnd"
 import { hiddenTreeSignal, isCronSession, isDirectSession, isDispatchedRoot, resolveRowIdentity, titleCase } from "@/components/chat/session-row-identity"
 export { hiddenTreeSignal, isDirectSession, isDispatchedRoot, resolveRowIdentity }
 import { FlatSessionRow, fixSessionTitle } from "@/components/chat/flat-session-row"
+import { DetachRefusal } from "@/components/chat/session-detach-row"
+import { detachedSentence } from "@/components/chat/session-detach-state"
+import { useSessionDetach } from "@/components/chat/use-session-detach"
 import type { HiddenTreeSignal } from "@/components/chat/session-tree-row"
 import type { ChatSidebarProps } from "@/components/chat/chat-sidebar-types"
 import { PRODUCT_NAME, LEGACY_PORTAL_NAME } from "@/lib/brand"
@@ -524,7 +529,7 @@ const EmployeeRow = React.memo(function EmployeeRow({
               <DropdownMenuTrigger asChild>
                 <button
                   onClick={(e) => e.stopPropagation()}
-                  aria-label="Employee chat actions"
+                  aria-label="Agent chat actions"
                   className="absolute right-1 top-1/2 flex size-9 shrink-0 -translate-y-1/2 items-center justify-center rounded-[var(--radius-sm)] text-muted-foreground transition-colors hover:text-foreground lg:right-2 lg:size-7 lg:hidden group-hover/emp:lg:flex group-has-[[data-menu-open]]/emp:lg:flex"
                 >
                   <EllipsisVertical className="size-3.5" />
@@ -636,6 +641,8 @@ export function ChatSidebar({
     filtered.sort(compareByRecency)
     return filtered
   }, [rawSessions, pinnedSessionRows])
+
+  const detach = useSessionDetach(sessions)
 
   const [search, setSearch] = useState("")
   // Search spans ALL sessions server-side (the loaded page is only a subset).
@@ -1467,24 +1474,32 @@ export function ChatSidebar({
         const Row = variant === "mobile" ? MobileSessionRow : FlatSessionRow
         const { row, tree, hiddenSignal } = vi.visible
         const { node, depth, collapsed } = tree
+        const state = detach.states.get(row.session.id)
         return (
-          <Row
-            session={row.session}
-            avatarName={row.avatarName}
-            displayName={row.displayName}
-            tree={{
-              depth,
-              collapsed,
-              hasChildren: node.children.length > 0,
-              descendantCount: node.descendantCount,
-              rootKind: depth === 0 ? node.rootKind : undefined,
-              dispatchedRoot: depth === 0 && node.rootKind === "root" && isDispatchedRoot(row.session, employeeData),
-              hiddenSignal,
-              onToggle: toggleTreeCollapsed,
-            }}
-            {...sharedRowProps}
-            onToggleSelect={toggleSelectTreeRow}
-          />
+          <div data-detach-row>
+            <Row
+              session={row.session}
+              avatarName={row.avatarName}
+              displayName={row.displayName}
+              tree={{
+                depth,
+                collapsed,
+                hasChildren: node.children.length > 0,
+                descendantCount: node.descendantCount,
+                rootKind: depth === 0 ? node.rootKind : undefined,
+                dispatchedRoot: depth === 0 && node.rootKind === "root" && isDispatchedRoot(row.session, employeeData),
+                hiddenSignal,
+                detached: state?.detached ? detachedSentence({ detached: state.detached, parentLabel: state.parentLabel }) : undefined,
+                onToggle: toggleTreeCollapsed,
+              }}
+              detach={detach.menuFor(row.session.id)}
+              {...sharedRowProps}
+              onToggleSelect={toggleSelectTreeRow}
+            />
+            {detach.refusal?.childId === row.session.id ? (
+              <DetachRefusal message={detach.refusal.message} depth={depth} variant={variant} onDismiss={detach.dismissRefusal} />
+            ) : null}
+          </div>
         )
       }
       case "older-line":
@@ -1662,8 +1677,9 @@ export function ChatSidebar({
             <div className="ml-auto flex items-center gap-2">
               <button
                 onClick={onNewChat}
-                title="New chat"
+                title={variant === "mobile" ? "New chat" : "New chat, or drag it to a place in the tabs"}
                 aria-label="New chat"
+                {...(variant === "mobile" ? null : openTabDragProps(NEW_CHAT_DRAG_TAB_ID))}
                 className="inline-flex size-11 lg:size-9 shrink-0 items-center justify-center rounded-full text-[var(--text-secondary)] transition-colors hover:bg-[var(--fill-secondary)] hover:text-foreground"
               >
                 <SquarePen className="size-[18px]" />

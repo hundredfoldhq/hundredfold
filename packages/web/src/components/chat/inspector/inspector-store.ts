@@ -7,7 +7,7 @@ import { onGatewayLayoutSwitch } from '@/lib/native-gateway-layout'
  * in its own key, and every pane showing that session agrees. A session with no entry shows it open. The map
  * keeps the most recently changed sessions only, so the key cannot grow without end.
  *
- * Beside the open state, a request to show one section (the chat menu's Teammates entry, say) is held
+ * Beside the open state, a request to show one section (a Todo chip's "+N", say) is held
  * in memory for the inspector to take: it opens the inspector, expands that section and scrolls it in.
  * The inspector has two tabs, Context and Sessions; which one a session shows is held in memory beside them.
  */
@@ -15,7 +15,7 @@ import { onGatewayLayoutSwitch } from '@/lib/native-gateway-layout'
 export const INSPECTOR_STORAGE_KEY = 'hundredfold-chat-inspector'
 export const INSPECTOR_STORE_MAX = 200
 
-export type InspectorSection = 'console' | 'todos' | 'model' | 'sessions' | 'context' | 'teammates' | 'attachments' | 'tools' | 'spend' | 'scheduled'
+export type InspectorSection = 'console' | 'todos' | 'model' | 'sessions' | 'context' | 'attachments' | 'tools' | 'spend' | 'scheduled'
 
 /** The inspector's tabs: the session's context, or the tree of sessions it sits in. */
 export type InspectorTab = 'context' | 'sessions'

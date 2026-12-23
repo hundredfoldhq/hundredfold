@@ -72,6 +72,27 @@ describe("loading a config with an invalid voice block", () => {
   });
 });
 
+describe("loading an old config that speaks with OpenAI", () => {
+  it("starts, warns once that speaking is off and the listening model is going, and leaves the file alone", async () => {
+    writeConfig({ enabled: true, stt: { provider: "openai", model: "whisper-1" }, tts: { provider: "openai" } });
+    const before = fs.readFileSync(path.join(tmpHome, "config.yaml"), "utf8");
+    const { logger } = await import("../logger.js");
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+    const { loadConfig } = await import("../config.js");
+    const { resolveVoiceConfig } = await import("../voice-config.js");
+
+    const loaded = loadConfig();
+    loadConfig();
+
+    expect(resolveVoiceConfig(loaded)?.stt.model).toBe("whisper-1");
+    expect(warn.mock.calls.map((call) => String(call[0]))).toEqual([
+      expect.stringContaining("config voice: Speaking is off: OpenAI is retiring"),
+      expect.stringContaining("whisper-1 on 26 February 2027"),
+    ]);
+    expect(fs.readFileSync(path.join(tmpHome, "config.yaml"), "utf8")).toBe(before);
+  });
+});
+
 describe("the voice provider key", () => {
   const VAR = "VOICE_BLOCK_TEST_KEY";
   const KEY = "sk-voice-block-test-0123456789";
@@ -79,7 +100,7 @@ describe("the voice provider key", () => {
 
   it("leaves every engine child's environment and still authenticates the gateway's own providers", async () => {
     process.env[VAR] = KEY;
-    writeConfig({ enabled: true, stt: { provider: "openai", apiKey: `\${${VAR}}` }, tts: { provider: "openai", apiKey: `\${${VAR}}` } });
+    writeConfig({ enabled: true, stt: { provider: "openai", apiKey: `\${${VAR}}` }, tts: { provider: "openai-compatible", baseUrl: "http://speech.example", apiKey: `\${${VAR}}` } });
     const { loadConfig } = await import("../config.js");
     const { buildEngineChildEnv, voiceKeyEnvironment } = await import("../child-env.js");
     const { resolveVoiceConfig } = await import("../voice-config.js");

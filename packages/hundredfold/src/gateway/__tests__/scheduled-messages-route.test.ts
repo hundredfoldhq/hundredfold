@@ -102,7 +102,7 @@ describe("POST /api/sessions/:id/scheduled-messages", () => {
     expect(readSendAt("2028-02-30T12:00:00Z", now).ok).toBe(false);
   });
 
-  it("schedules as a session, naming it and its employee in `from`", async () => {
+  it("schedules as a session, naming it and its agent in `from`", async () => {
     const made = await as(eng.id)("POST", `/api/sessions/${target.id}/scheduled-messages`, { message: "remind me", sendAt: inAnHour() });
     expect(made.status).toBe(201);
     expect(made.body.scheduledMessage.from).toEqual({ kind: "session", sessionId: eng.id, employee: "eng-dev" });
@@ -361,6 +361,43 @@ describe("the fire judges the send as it stands then, as /message would", () => 
     expect(failed.error).toBe(direct.body.error);
     expect(delivered(qa, "after the move")).toBe(false);
     initDb().prepare("UPDATE sessions SET scope_department = 'side-project' WHERE id = ?").run(qa.id);
+  });
+
+  it("counts a send the stopped-session guard refuses as not delivered once, whether the route or the scheduled row reports it", async () => {
+    const { markSessionStopped, clearSessionStopped } = await import("../../sessions/stopped-marker.js");
+    const count = () => (initDb().prepare("SELECT COUNT(*) AS n FROM message_events WHERE kind = 'notDelivered' AND session_id = ?").get(target.id) as { n: number }).n;
+    markSessionStopped(target.id);
+    try {
+      // A session's send to a session the operator stopped is refused; the operator's own send restarts it, so only the session's is.
+      const before = count();
+      const made = row({ sender: eng, message: "refused by the stopped guard" });
+      dueNow(made.id);
+      await sweepScheduledMessages();
+      expect(getScheduledMessage(made.id)?.status).toBe("failed");
+      expect(count() - before).toBe(1);
+      // The same refusal asked for directly is counted by the route, once.
+      const direct = await as(eng.id)("POST", `/api/sessions/${target.id}/message`, { message: "directly" });
+      expect(direct.status).toBe(409);
+      expect(count() - before).toBe(2);
+    } finally {
+      clearSessionStopped(target.id);
+    }
+  });
+
+  it("counts a send the message guards refuse as not delivered once, whether the route or the scheduled row reports it", async () => {
+    const count = () => (initDb().prepare("SELECT COUNT(*) AS n FROM message_events WHERE kind = 'notDelivered' AND session_id = ?").get(eng.id) as { n: number }).n;
+    // Scheduling to yourself is refused up front, so the row is written directly: the fire then meets the guards.
+    const before = count();
+    const made = row({ sender: eng, target: eng, message: "refused by the guards" });
+    dueNow(made.id);
+    await sweepScheduledMessages();
+    expect(getScheduledMessage(made.id)?.status).toBe("failed");
+    expect(count() - before).toBe(1);
+    // The same refusal asked for directly is counted by the route, once.
+    const direct = await as(eng.id)("POST", `/api/sessions/${eng.id}/message`, { message: "directly" });
+    expect(direct.status).toBeGreaterThanOrEqual(400);
+    expect(getScheduledMessage(made.id)?.error).toBe(direct.body.error);
+    expect(count() - before).toBe(2);
   });
 
   it("sends the same message when the target is still inside the department", async () => {

@@ -134,7 +134,8 @@ describe("operator emoji on /api/onboarding", () => {
   });
 
   it("returns the configured operator emoji", async () => {
-    currentConfig = { ...baseConfig(), portal: { ...baseConfig().portal, operatorEmoji: "🦊" } } as HundredfoldConfig;
+    const config = { ...baseConfig(), portal: { ...baseConfig().portal, operatorEmoji: "🦊" } } as HundredfoldConfig;
+    fs.writeFileSync(path.join(hundredfoldHome, "config.yaml"), yaml.dump(config));
 
     const response = await call("GET", "/api/onboarding");
 

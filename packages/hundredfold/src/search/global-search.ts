@@ -34,6 +34,10 @@ export interface GlobalSearchRequest {
   home?: string;
   /** What the private boards let the searcher see. */
   visibility: Visibility;
+  /** Whose persona the searcher may read; absent, everybody's. */
+  mayReadPersona?: (employee: string) => boolean;
+  /** Whether a board member's own employees are found: by a person in the app, never by a session. */
+  showsMemberEmployees?: boolean;
 }
 
 export type GlobalSearchOutcome =
@@ -51,7 +55,7 @@ function resultsForKind(kind: SearchKind, parsed: ParsedQuery, request: GlobalSe
   if (kind === "todo") return searchTodos(parsed, limit, request.visibility);
   if (kind === "session") return searchSessions(parsed, limit, request.visibility);
   if (kind === "note") return searchEntities(kind, noteCandidates(request.home), words, limit);
-  if (kind === "employee") return searchEntities(kind, employeeCandidates(config), words, limit);
+  if (kind === "employee") return searchEntities(kind, employeeCandidates(config, request.mayReadPersona, request.showsMemberEmployees === true), words, limit);
   if (kind === "cron") return searchEntities(kind, cronCandidates(), words, limit);
   if (kind === "skill") return searchEntities(kind, skillCandidates(), words, limit);
   return searchEntities(kind, pageCandidates(config.gateway.notesEnabled === true, calendarOn(config)), words, limit);

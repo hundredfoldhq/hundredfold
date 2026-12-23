@@ -25,7 +25,7 @@ import type { CallerIdentity } from "./session-comm-guards.js";
 /**
  * `GET /api/sessions/:id/inspector`: what the chat's context inspector shows that no other route
  * serves (specs/014-hero-ui/contracts/http.md). The context meter reads `context-usage` and the
- * teammates read `children`; this route never repeats them. `/context` is a different route (the
+ * session tree reads `children`; this route never repeats them. `/context` is a different route (the
  * message window around a search hit).
  *
  * Who may read it is who may read `GET /api/sessions/:id`: the member router refuses members before
@@ -222,7 +222,7 @@ function sessionSkills(session: Session): string[] {
 
 /**
  * The MCP servers the gateway attaches to the session's turns, by name. The same decision as
- * `resolveEngineRunMcp` (sessions/engine-run-mcp.ts), without writing the engine's config file:
+ * `resolveEngineRunMcp` (sessions/engine-run-mcp.ts), without binding the servers to the session:
  * a purpose-built toolset is the whole surface, otherwise the employee's servers confined to the
  * session's department.
  */

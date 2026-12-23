@@ -6,7 +6,9 @@ import {
 } from "./gateway-transport"
 import { GuardedSocket, StaleGatewayGenerationError, quietSocket } from "./native-gateway-socket"
 import { nativeErrorMessage } from "./native-error"
+import { canStartLocally, reviveLocalGateway } from "./native-local-gateway"
 import { gatewayAddressCandidates } from "./gateway-address"
+import { endPhoneNotices } from "@/platform/phone-notices"
 import { createNativeGatewayTransport, pairNativeGateway } from "./native-gateway-transport"
 import {
   loadNativeGatewayProfiles,
@@ -33,7 +35,7 @@ export { StaleGatewayGenerationError } from "./native-gateway-socket"
 /** What asking a paired gateway whether it answers found. `unpaired`: it answers but no longer accepts this app. */
 export type NativeGatewayProbe = "online" | "offline" | "unpaired"
 
-export type NativeGatewayStatus = "ready" | "checking" | "switching" | "unreachable"
+export type NativeGatewayStatus = "ready" | "checking" | "starting" | "switching" | "unreachable"
 
 export interface NativeGatewayProfilesSnapshot {
   profiles: NativeGatewayProfile[]
@@ -45,6 +47,8 @@ export interface NativeGatewayProfilesSnapshot {
   /** The profile the last failure was about, whichever kind. Whether the ACTIVE gateway answers is `activeReachable`, never this. */
   failedProfileId?: string
   error?: string
+  /** Why the active gateway, which is on this computer, was not started. */
+  startError?: string
   /**
    * Something the app did to the selection that the person did not directly ask
    * for, said once so it is never a silent switch. Cleared by the next selection
@@ -234,6 +238,9 @@ export class NativeGatewayProfiles {
     // gateway: picking A again while a switch to B is still running has to come back to A.
     if (id === this.#endOfQueue()) return
     const profile = this.#profile(id)
+    // What the phone holds was set for the gateway now in use, and a read of its calendar still coming must not set it after.
+    // Not waited on: the selection must not change order because of the phone.
+    if (this.#snapshot.activeId && this.#snapshot.activeId !== id) void endPhoneNotices(this.options.bridge.phoneNotices)
     this.#update({ ...this.#snapshot, status: "switching", switchingProfileId: id, failedProfileId: undefined, error: undefined, notice: undefined })
     // The generation this selection created, taken before any await: a later
     // selection that commits meanwhile must not be mistaken for this one.
@@ -264,17 +271,35 @@ export class NativeGatewayProfiles {
     const id = this.#snapshot.activeId
     if (!id) return
     const generation = this.#snapshot.generation
-    this.#update({ ...this.#snapshot, status: "checking", switchingProfileId: undefined, failedProfileId: undefined, error: undefined })
+    this.#update({ ...this.#snapshot, status: "checking", switchingProfileId: undefined, failedProfileId: undefined, error: undefined, startError: undefined })
+    let failure = await this.#ask(id)
+    let startError: string | undefined
+    // A gateway on this computer that does not answer is started, then asked once more.
+    if (failure && !stale(this, generation)) {
+      const revival = await reviveLocalGateway(this.options.bridge, this.#profile(id), () => {
+        if (!stale(this, generation)) this.#update({ ...this.#snapshot, status: "starting" })
+      })
+      startError = revival.reason
+      if (revival.answers && !stale(this, generation)) failure = await this.#ask(id)
+    }
+    // The answer is about the gateway that was active when it was asked. If the
+    // selection moved on meanwhile, it says nothing about the one now active.
+    if (stale(this, generation)) return
+    if (!failure) {
+      this.#update({ ...this.#snapshot, status: "ready", failedProfileId: undefined, error: undefined, activeReachable: true })
+      return
+    }
+    const reason = nativeErrorMessage(failure.error, "Gateway is unreachable")
+    this.#update({ ...this.#snapshot, status: "unreachable", failedProfileId: id, error: reason, startError, activeReachable: false })
+  }
+
+  /** Asks a paired gateway whether it lets this app in: nothing when it does, what went wrong when it does not. */
+  async #ask(id: string): Promise<{ error: unknown } | undefined> {
     try {
       await this.#authState(createNativeGatewayTransport(this.#profile(id).origin, this.options.bridge))
-      // The answer is about the gateway that was active when it was asked. If the
-      // selection moved on meanwhile, it says nothing about the one now active.
-      if (stale(this, generation)) return
-      this.#update({ ...this.#snapshot, status: "ready", failedProfileId: undefined, error: undefined, activeReachable: true })
+      return undefined
     } catch (error) {
-      if (stale(this, generation)) return
-      const reason = nativeErrorMessage(error, "Gateway is unreachable")
-      this.#update({ ...this.#snapshot, status: "unreachable", failedProfileId: id, error: reason, activeReachable: false })
+      return { error }
     }
   }
 
@@ -300,6 +325,8 @@ export class NativeGatewayProfiles {
     })
     await this.#flushDurable()
     this.options.forgetProfile?.(id)
+    // Notifications the phone holds were set for this gateway's calendar.
+    if (wasActive) await endPhoneNotices(this.options.bridge.phoneNotices)
     await this.options.bridge.forget({ target: { origin: profile.origin } })
   }
 
@@ -311,6 +338,8 @@ export class NativeGatewayProfiles {
     const id = this.#snapshot.activeId
     if (!id) return
     const profile = this.#profile(id)
+    // On this computer a retry is the whole check again, a start included.
+    if (canStartLocally(this.options.bridge, profile.origin)) return this.verifyActive()
     await this.#authState(createNativeGatewayTransport(profile.origin, this.options.bridge))
     this.#update({ ...this.#snapshot, status: "ready", failedProfileId: undefined, error: undefined, activeReachable: true })
   }
@@ -464,6 +493,7 @@ export class NativeGatewayProfiles {
       // A new selection answers whatever the old one left unsaid.
       notice: undefined,
       status: activeId !== undefined && !activeReachable ? "switching" : "ready",
+      startError: undefined,
       switchingProfileId: activeReachable ? undefined : activeId,
       failedProfileId: undefined,
       error: undefined,

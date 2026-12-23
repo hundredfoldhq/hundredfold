@@ -1,7 +1,7 @@
 import { authFetch } from "@/lib/auth"
 import { cleanFileName, type GatewayFileRef } from "@/lib/gateway-file"
 import { gatewayFileKind, TEXT_LIMIT_BYTES, type GatewayFileKind } from "@/lib/gateway-file-kind"
-import { canSaveFiles } from "@/lib/save-gateway-file"
+import { canSaveFiles, shellSavesFiles } from "@/lib/save-gateway-file"
 import { NATIVE_MAX_RESPONSE_BYTES, nativeBridge } from "@/platform/native-bridge"
 
 /** A file's bytes past this are not held in memory for a Save: the save fetches them when asked. */
@@ -10,9 +10,16 @@ const HOLD_LIMIT_BYTES = 50 * 1024 * 1024
 export type GatewayFileProbe =
   | { status: "loading" }
   | { status: "error"; message: string }
-  | { status: "ready"; kind: GatewayFileKind; mime: string; size: number | null; text?: string; bytes?: Blob; name?: string }
+  | { status: "ready"; kind: GatewayFileKind; mime: string; size: number | null; text?: string; bytes?: Blob; name?: string; ranges?: RangeSupport }
 
 type Ready = Extract<GatewayFileProbe, { status: "ready" }>
+
+/**
+ * Whether the server reads a file by byte range, from `Accept-Ranges`: true for `bytes`, false for `none`, null when
+ * it said nothing. Only a PDF's probe carries it: the renderer reads a PDF by range, and picks its fallback from this
+ * and the size.
+ */
+export type RangeSupport = boolean | null
 
 const failure = (message: string): GatewayFileProbe => ({ status: "error", message })
 
@@ -35,8 +42,14 @@ export function dispositionName(header: string | null): string | null {
   return cleanFileName(quoted ? quoted[1].replace(/\\(.)/g, "$1") : bare?.[1])
 }
 
+function declaredRanges(headers: Headers): RangeSupport {
+  const unit = headers.get("accept-ranges")?.trim().toLowerCase()
+  if (!unit) return null
+  return unit === "none" ? false : unit.includes("bytes") ? true : null
+}
+
 function isTextKind(kind: GatewayFileKind): boolean {
-  return kind === "text" || kind === "markdown"
+  return kind === "text" || kind === "markdown" || kind === "html"
 }
 
 function kindFor(mime: string, name: string, size: number | null): GatewayFileKind {
@@ -45,7 +58,7 @@ function kindFor(mime: string, name: string, size: number | null): GatewayFileKi
 }
 
 /** Past this a file's bytes are not read here: the browser's hold limit, and in the shell also what its bridge can return. */
-function holdLimit(): number {
+export function holdLimit(): number {
   return nativeBridge() ? Math.min(HOLD_LIMIT_BYTES, NATIVE_MAX_RESPONSE_BYTES) : HOLD_LIMIT_BYTES
 }
 
@@ -53,13 +66,16 @@ function isMedia(kind: GatewayFileKind): boolean {
   return kind === "image" || kind === "video" || kind === "audio"
 }
 
-/** Whether a file card's bytes are worth reading: only to hold them for a Save, so not where nothing can save them. */
+/**
+ * Whether a file card's bytes are worth reading: only to hold them for a Save, so not where nothing can save them, nor
+ * in the desktop shell, whose Save fetches the file itself and streams it to disk (so a file of any size can be saved).
+ */
 function holds(size: number | null): boolean {
-  return size !== null && size <= holdLimit() && canSaveFiles()
+  return size !== null && size <= holdLimit() && canSaveFiles() && !shellSavesFiles()
 }
 
 function settledByHeaders(kind: GatewayFileKind, size: number | null): boolean {
-  if (isMedia(kind)) return true
+  if (isMedia(kind) || kind === "pdf") return true
   return kind === "file" && (size === null ? !canSaveFiles() : !holds(size))
 }
 
@@ -68,21 +84,21 @@ function kindFromHeaders(res: Response, name: string, mime: string, size: number
   const kind = kindFor(mime, name, size)
   if (!settledByHeaders(kind, size)) return null
   void res.body?.cancel().catch(() => {})
-  return { status: "ready", kind, mime, size }
+  return { status: "ready", kind, mime, size, ...(kind === "pdf" ? { ranges: declaredRanges(res.headers) } : {}) }
 }
 
 /**
  * What a HEAD told. `gone`: the file does not exist. null: it told nothing (a 405, a network error, or a 404 that a
  * one-byte read does not repeat: a gateway older than its HEAD route answers 404 to a HEAD for a file it has).
  */
-type HeadAnswer = { gone: true } | { gone?: false; mime: string; size: number | null; served: string | null } | null
+type HeadAnswer = { gone: true } | { gone?: false; mime: string; size: number | null; served: string | null; ranges: RangeSupport } | null
 
 async function headOf(file: GatewayFileRef, signal: AbortSignal): Promise<HeadAnswer> {
   try {
     const res = await authFetch(file.url, { method: "HEAD", signal })
     if (res.status === 404) return await stillThere(file, signal) ? null : { gone: true }
     if (!res.ok) return null
-    return { mime: res.headers.get("content-type") ?? "", size: declaredSize(res), served: dispositionName(res.headers.get("content-disposition")) }
+    return { mime: res.headers.get("content-type") ?? "", size: declaredSize(res), served: dispositionName(res.headers.get("content-disposition")), ranges: declaredRanges(res.headers) }
   } catch {
     if (signal.aborted) throw new Error("aborted")
     return null
@@ -114,9 +130,11 @@ function playableThroughBridge(kind: GatewayFileKind, size: number | null): Gate
 async function probeNative(file: GatewayFileRef, signal: AbortSignal): Promise<GatewayFileProbe> {
   const head = await headOf(file, signal)
   if (head?.gone) return failure("This file no longer exists.")
-  const known = head ?? { mime: "", size: null, served: null }
+  const known = head ?? { mime: "", size: null, served: null, ranges: null }
   const { mime, size, served } = known
   const kind = kindFor(mime, served ?? file.name, size)
+  // A PDF is read by range by its renderer, whatever its size: never here, so past the bridge limit it is still a PDF.
+  if (kind === "pdf") return named({ status: "ready", kind, mime, size, ranges: known.ranges }, served)
   if (isMedia(kind)) return named({ status: "ready", kind: playableThroughBridge(kind, size), mime, size }, served)
   if (isTextKind(kind)) return readText(file, signal, kind, mime, served)
   // A file is read once only to hold it for a Save: not when its size is unknown or too big, nor when nothing here saves.
@@ -139,7 +157,7 @@ async function readText(file: GatewayFileRef, signal: AbortSignal, kind: Gateway
 }
 
 /** The whole file's size from a `Content-Range: bytes a-b/total` header, when there is one. */
-function totalOf(res: Response): number | null {
+export function totalOf(res: Response): number | null {
   const total = /\/(\d+)\s*$/.exec(res.headers.get("content-range") ?? "")
   return total ? Number(total[1]) : null
 }
@@ -161,8 +179,8 @@ async function fromBlob(bytes: Blob, mime: string, kind: GatewayFileKind): Promi
 
 /**
  * What the file is, from the type it is served with: text is read (up to the limit), media is left to its own element
- * (the request is dropped once the headers are in, or in the native shell never made as a GET), and anything else is
- * held for Save.
+ * and a PDF to its renderer (the request is dropped once the headers are in, or in the native shell never made as a
+ * GET), and anything else is held for Save.
  */
 export async function probeGatewayFile(file: GatewayFileRef, signal: AbortSignal): Promise<GatewayFileProbe> {
   try {

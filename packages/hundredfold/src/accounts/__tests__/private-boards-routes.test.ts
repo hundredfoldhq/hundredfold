@@ -160,7 +160,7 @@ describe("a board a person makes", () => {
   });
 });
 
-describe("employees on a private board", () => {
+describe("agents on a private board", () => {
   it("are granted and removed by its owner, and only on a private board", async () => {
     const slug = (await h.operator("POST", "/api/boards", { name: "Granting" })).body.department as string;
     expect((await h.operator("PUT", `/api/boards/${slug}/employees/nobody`)).status).toBe(404);
@@ -179,9 +179,23 @@ describe("employees on a private board", () => {
     expect((await h.as(member, "GET", `/api/member/boards/${slug}/employees`)).body).toEqual({ employees: ["alice"] });
   });
 
-  it("are never one of the gateway's own, whoever asks, and one already there can be taken off", async () => {
+  it("are never lent to a personal board, and one lent before can be taken off", async () => {
     const slug = (await h.as(member, "GET", "/api/member/boards/personal")).body.department as string;
     const mine = (await h.operator("GET", "/api/boards/personal")).body.department as string;
+    for (const reply of [
+      await h.as(member, "PUT", `/api/member/boards/${slug}/employees/alice`),
+      await h.operator("PUT", `/api/boards/${mine}/employees/alice`),
+    ]) expect([reply.status, reply.body.code]).toEqual([409, "personal_board"]);
+    expect((await h.as(member, "GET", `/api/member/boards/${slug}/employees`)).body).toEqual({ employees: [] });
+    const { initDb } = await import("../../shared/db.js");
+    initDb().prepare("INSERT INTO board_employee_grants (department, employee, granted_by, granted_at) VALUES (?, 'alice', 'x', 'x')").run(slug);
+    expect((await h.as(member, "GET", `/api/member/boards/${slug}/employees`)).body).toEqual({ employees: ["alice"] });
+    expect((await h.as(member, "DELETE", `/api/member/boards/${slug}/employees/alice`)).body).toEqual({ employees: [] });
+  });
+
+  it("are never one of the gateway's own, whoever asks, and one already there can be taken off", async () => {
+    const slug = (await h.as(member, "POST", "/api/member/boards", { name: "Sys grants" })).body.department as string;
+    const mine = (await h.operator("POST", "/api/boards", { name: "Sys grants" })).body.department as string;
     for (const reply of [
       await h.as(member, "PUT", `/api/member/boards/${slug}/employees/todo-dispatcher`),
       await h.operator("PUT", `/api/boards/${mine}/employees/todo-dispatcher`),
@@ -192,7 +206,7 @@ describe("employees on a private board", () => {
     expect((await h.as(member, "DELETE", `/api/member/boards/${slug}/employees/todo-dispatcher`)).body).toEqual({ employees: [] });
   });
 
-  it("are held to the same rules however the path writes the board and the employee", async () => {
+  it("are held to the same rules however the path writes the board and the agent", async () => {
     const slug = (await h.as(member, "POST", "/api/member/boards", { name: "Mel encodes" })).body.department as string;
     const mine = (await h.operator("POST", "/api/boards", { name: "Encoding" })).body.department as string;
     const grant = (board: string, employee: string) => `boards/${encodedId(board)}/employees/${encodedId(employee)}`;

@@ -8,6 +8,8 @@ row-soundness check. No existing table changes shape. No foreign keys to `work_i
 
 Conventions:
 - **owner**: a person slot, `@operator` (the operator's calendar, signed in or not) or `user:<id>`.
+  *(Proposed, call C78: `@operator` is the account chosen as the operator's, and the gateway's own
+  token. Another owner account holds only its `user:<id>`.)*
 - **instants**: ISO-8601 UTC text, minute precision, multiples of 5 minutes for placed blocks.
 - **zones**: IANA names. **dates**: `YYYY-MM-DD` in the owner's zone.
 - **json** columns hold small validated documents; their shapes are below.
@@ -96,10 +98,16 @@ Seeded per owner on enable: "Work hours" (Mon–Fri 09:00–17:30, the default) 
 | owner | text | |
 | title | text null | null = none given: it reads as "Busy" (call C44) |
 | start, end | text | instants; all-day blocks cover whole days in the owner's zone |
-| all_day | int 0/1 | an all-day busy block is time off |
+| all_day | int 0/1 | an all-day busy block is Days off |
 | repeat | json null | `{ "freq": "daily"\|"weekly"\|"monthly", "interval": n, "days": [...], "until": date? }` |
 | buffer_before_min, buffer_after_min | int null | null = the config's buffers (FR-025) |
-| created_by, reason, created_at, updated_at | text | |
+| created_by, reason, created_at, updated_at | text | `reason` is the block's note (call C69) when `calendar_busy_kinds` has a row for it, and an earlier release's reason, never shown, when it has none |
+
+### `calendar_busy_kinds` (calls C68, C69)
+| column | type | notes |
+|---|---|---|
+| busy_id | text PK | The busy block. No foreign key: a row without a block is ignored |
+| kind | text | `unavailable`, `block` (a Block time) or `event` (a Fixed event). A row says the block's `reason` column is its note. No row: an Unavailable from before kinds, whose `reason` is not a note |
 
 ### `calendar_work_blocks`
 | column | type | notes |
@@ -154,6 +162,14 @@ succeeds (the "told once" marker is released on failure).
 | paused | int 0/1 | a paused series creates no occurrences (FR-048) |
 | ended_at | text null | a deleted series ends; open occurrences stay (edge case) |
 | created_by, created_at, updated_at | text | |
+
+### `calendar_series_parents`
+The Todo a series makes its occurrences under (G10.2); no row means none. A side table, so `calendar_series` keeps its shape: a home released without it gains the empty table at boot and every repeat reads as before. With a row, the series' board is the parent's board as it is now (its root's department), computed on read, so a parent moved to another board takes the repeat with it; the `board` column keeps what was last saved and is what the series falls back to when the parent is gone.
+
+| column | type | notes |
+|---|---|---|
+| series_id | text PK | |
+| parent_id | text | the Todo each occurrence is made as a sub-Todo of. Closed, gone or unreadable to the owner: the series has a problem (`parent_closed`, `parent_unreadable`) and makes none |
 
 ### `calendar_occurrences`
 | column | type | notes |
@@ -236,7 +252,7 @@ config key, redacted on read and withheld from child processes.
 | column | type | notes |
 |---|---|---|
 | owner, calendar_id, event_id | text | PK |
-| title | text | readable only by the owner and granted employees |
+| title | text | readable only by the owner and granted agents |
 | start, end | text | |
 | all_day, busy | int 0/1 | |
 | organizer_self | int 0/1 | the user organises the event |
@@ -277,11 +293,16 @@ A personal board is always private (soundness check). A board with no row is not
 ### `board_employee_grants`
 | column | type | notes |
 |---|---|---|
-| department, employee | text | PK |
+| department, agent | text | PK |
 | granted_by, granted_at | text | |
 
-Members of a private board: users with a `board_members` row on it, employees whose
-department is the board, employees granted here, and the scheduler acting for a member.
+Members of a private board: users with a `board_members` row on it, agents whose
+department is the board, agents granted here, and the scheduler acting for a member.
+
+*(Proposed, calls C81 and C82.)* A personal board's own department counts too: an agent in it is a
+personal agent of `personal_owner`, and is on exactly the private boards that person is on. That is
+worked out from the roster and `board_privacy` on each request and stored nowhere. No new row here may
+name a personal board; those that do keep working until removed.
 
 ### `session_requesters`
 | column | type | notes |
@@ -293,8 +314,10 @@ department is the board, employees granted here, and the scheduler acting for a 
 | created_at | text | |
 
 No row = no requester (cron, hooks, board walk). A session is a member of a private board
-if its employee is a member, or its requester is and `scope_board` is null or that board.
-Department scope limits a scoped employee's session whatever its requester.
+if its agent is a member, or its requester is and `scope_board` is null or that board.
+Department scope limits a scoped agent's session whatever its requester. *(Proposed, calls C82 and
+C84: a personal agent's session acts for its person whatever its row says, and one it starts for an
+agent outside the department gets no row.)*
 
 ### `session_private_marks` (FR-078)
 | column | type | notes |
@@ -305,6 +328,27 @@ Department scope limits a scoped employee's session whatever its requester.
 
 Written when the gateway returns private-board content to an identified session: a Todo,
 comment, attachment, calendar title or brief, or the words on a member's calendar (call C44). Never removed during the session's life.
+
+*(Proposed, call C84.)* A personal agent's session gets its own personal board's mark in the
+transaction that inserts the session. No column changes: whether a mark holds a write back or travels
+is decided from the agent when asked, not stored.
+
+### `calendar_private_words` (calls C56, C57)
+| column | type | notes |
+|---|---|---|
+| id | text | PK |
+| owner | text | The calendar |
+| entity, entity_id, field | text | What the words are on: `busy` or `override`, its id (an override's is `owner/date`), and `title` or `note` of a busy block, or the `reason` of an override. Open on purpose: a new field is one entry in `PRIVATE_FIELDS`, not a new column |
+| side | text | `live` (what the thing says now), `before` or `after` (what a change's two images left out), `reason` (the change's own reason) |
+| change_id | text | Null for `live`, the change for every other side |
+| words | text | |
+| boards | text | JSON list of the private boards the words came from: the writing session's marks. Only a reader of every one is shown them |
+| created_at | text | |
+
+A session carrying private content that gives a title or reason on a calendar others read has them kept here, and the row and
+the change log hold null. At most one live row per thing and field, and one held row per change, side and field. Deleting the
+thing removes its live rows and leaves the change's `before` rows, which are removed when the change is undone. No existing table
+changes shape.
 
 ## Hooks
 
@@ -340,3 +384,17 @@ Instance (`config.yaml`): `calendar.enabled` (default true, call C51), `calendar
 `calendar.runs.allowed` (`{engines, models, employees}`; default: only the instance defaults).
 
 Per user: the config file (contracts/config-file.md).
+
+## One operator, personal departments and recurring work (proposed)
+
+Three new tables and no changed one. What each part stores:
+
+| Part | Where |
+|---|---|
+| The operator's account, who chose it and when, and when that was confirmed (C79) | The setting's own small table, which the calendar's alias brings. Its row stays when the account stops being an active owner, so "never chosen", "unset on purpose" and "no longer valid" can be told apart. `confirmed_at` is null until somebody has been shown what closes, and again whenever the account changes without that |
+| Personal agents (C81) | Their files, `org/<personal board>/<name>.yaml`, like any agent's, and new `personal_employees`: `employee` (key), `department`, `person`, `fingerprint` of what the person last saved, `created_at`. Only the person's route writes it |
+| Who is behind a session (C85) | New `session_people`: `session_id`, `person`, `added_at`, keyed on the first two. `person` is `user:<id>` whenever the account is known, `@operator` for the gateway's own token and messaging connectors only, `unknown`, or `nobody`. Rows are only added, and who stands for the operator is resolved when read |
+| Each choice, confirmation, hand-over, unset and use of `recover` (C79) | New `calendar_operator_events`: `id`, `at`, `kind`, `by`, `account_id`, `detail`. Rows are only added; the setting shows the latest beside who chose and when. Account ids only, no emails. It is not a `calendar_changes` row: every agent reads those for the calendar, they fire hooks and they offer undo, and none of that belongs to who the operator is |
+| What Bring over moved (C80) | One `calendar_changes` row: entity `config`, id `bring-over`, `after` the ids by table and what was left, no words. The rule for each table is in personal-department.md, section 2 |
+| A repeating Todo that starts its agent (C89) | `autoStart: true` in `calendar_series.template`, beside `assignee`. An older build ignores it, and starts nobody |
+| A cron job that keeps no Todo (C90) | `todo: false` on the job in `cron/jobs.json`. Absent means it keeps one. An older build ignores it, and makes one |

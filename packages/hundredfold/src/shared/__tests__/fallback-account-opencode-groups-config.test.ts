@@ -9,7 +9,7 @@ import type { HundredfoldConfig } from "../types.js";
 
 const MIXED = "a group's members all run on one engine";
 const NO_PROFILE = "an opencode group member names its account with profile";
-const WRONG_PLACE = "an opencode group balances an opencode session's own model; put it in an opencode employee's chain or engines.opencode.fallback";
+const WRONG_PLACE = "an opencode group balances an opencode session's own model; put it in an opencode agent's chain or engines.opencode.fallback";
 
 const ctx = (extra: Partial<FallbackChainContext> = {}): FallbackChainContext => ({
   engines: ["claude", "codex", "opencode"],
@@ -121,7 +121,7 @@ describe("where an opencode group may be written", () => {
   });
 });
 
-describe("an opencode employee's chain", () => {
+describe("an opencode agent's chain", () => {
   const config = {
     engines: {
       default: "claude",
@@ -139,7 +139,7 @@ describe("an opencode employee's chain", () => {
     expect(employeeFallbackUpdate(config, onOpencode, chain)).toEqual({ ok: true, value: chain });
   });
 
-  it("refuses the group on a Claude employee, an undeclared account and a missing profile, with the wire sentences", () => {
+  it("refuses the group on a Claude agent, an undeclared account and a missing profile, with the wire sentences", () => {
     expect(employeeFallbackProblems(config, onClaude, bare)).toEqual([`fallback[0].group: ${WRONG_PLACE}`]);
     expect(employeeFallbackProblems(config, onOpencode, [{ group: [GO_A, { engine: "opencode", profile: "ghost" }] }])).toEqual(['fallback[0].group[1]: profile "ghost" names no account under engines.opencode.accounts']);
     expect(employeeFallbackProblems(config, onOpencode, [{ group: [GO_A, { engine: "opencode" }] }])).toEqual([`fallback[0].group[1]: ${NO_PROFILE}`]);
@@ -151,14 +151,14 @@ describe("an opencode employee's chain", () => {
     expect(employeeFallbackProblems(undefined, onClaude, bare)).toEqual([`fallback[0].group: ${WRONG_PLACE}`]);
   });
 
-  it("loads from an employee file whole, and an invalid one is left out with its problems", () => {
+  it("loads from an agent file whole, and an invalid one is left out with its problems", () => {
     expect(loadEmployeeFallback(chain, { ...onOpencode, name: "dev" }, config, "dev.yaml")).toEqual({ fallback: chain });
     const bad = loadEmployeeFallback(bare, { ...onClaude, name: "dev" }, config, "dev.yaml");
     expect(bad.fallback).toBeUndefined();
     expect(bad.problems).toEqual([`fallback[0].group: ${WRONG_PLACE}`]);
   });
 
-  it("rechecks a stored opencode group when the employee moves to another engine", () => {
+  it("rechecks a stored opencode group when the agent moves to another engine", () => {
     const stored = { ...onOpencode, fallback: [{ group: [GO_A, GO_B] }] };
     expect(storedFallbackProblems(config, stored, { engine: "opencode", model: "opencode-go-b/glm-5" })).toEqual([]);
     expect(storedFallbackProblems(config, stored, { engine: "claude", model: "opus" })).toEqual([`fallback[0].group: ${WRONG_PLACE}`]);

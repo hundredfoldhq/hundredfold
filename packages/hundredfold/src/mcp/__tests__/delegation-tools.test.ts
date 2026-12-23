@@ -90,10 +90,10 @@ describe("delegate_task — registry + schema", () => {
     expect(d).toMatch(/role\/persona fit/);
   });
 
-  it("teaches employee selection in the compact employee schema field", () => {
+  it("teaches agent selection in the compact agent schema field", () => {
     const props = delegateTool().inputSchema.properties as Record<string, { description?: string }>;
     expect(props.employee.description).toBe(
-      "Employee slug; choose by role/persona fit from list_employees/find_employees. Provide this or engine.",
+      "Agent slug; choose by role/persona fit from list_employees/find_employees. Provide this or engine.",
     );
   });
 });
@@ -177,9 +177,9 @@ describe("delegate_task — unit (stub gateway)", () => {
   });
 
   it("maps a structured 400 readably (self-correction) and surfaces the preserved intent on a 502", async () => {
-    const bad = stub(() => ({ status: 400, body: { error: 'unknown employee "ghost" — GET /api/org lists employees' } }), "c");
+    const bad = stub(() => ({ status: 400, body: { error: 'unknown agent "ghost" — GET /api/org lists agents' } }), "c");
     await expect(delegateTool().handler({ task: "t", employee: "ghost" }, bad.ctx)).rejects.toThrow(
-      /rejected \(400\).*unknown employee/i,
+      /rejected \(400\).*unknown agent/i,
     );
 
     const spawnFail = stub(

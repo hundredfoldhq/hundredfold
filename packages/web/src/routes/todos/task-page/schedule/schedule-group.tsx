@@ -4,6 +4,7 @@ import { useTimeZone } from "@/hooks/use-time-zone"
 import { useTodoCapabilities } from "@/hooks/use-todo-capabilities"
 import type { WorkItemDetailWire } from "@/lib/api"
 import type { FixWire } from "@/lib/calendar-api"
+import { preferredValue } from "@/lib/preferred-time"
 import { formatTodoDate } from "@/lib/todo-dates"
 import type { TodoScheduleWire } from "@/lib/todo-schedule-api"
 import { ToggleSwitch } from "@/routes/settings/shared"
@@ -11,8 +12,11 @@ import { RailKicker } from "../rail-rows"
 import { CalendarAction, DeadlineState } from "./deadline-rail"
 import { useIsTaskMobile } from "../use-task-mobile"
 import { formatMinutes } from "./duration"
-import { ChoiceEditor, FixedTimeEditor } from "./editors"
+import { ChoiceEditor, FixedTimeEditor, PreferredTimeEditor } from "./editors"
 import { FieldRow } from "./field-row"
+import { FieldsPending } from "./fields-pending"
+import { PlannedLine } from "./planned-line"
+import { RepeatLine } from "./repeat-line"
 import { scheduleFields } from "./fields"
 import { useCalendarEnabled } from "./use-calendar-enabled"
 import { useReadsCalendar } from "./use-reads-calendar"
@@ -91,6 +95,8 @@ function Fields({ detail, view, schedule }: { detail: WorkItemDetailWire; view: 
   }
   return (
     <>
+      {/* First of the rows, under the dates: the rail scrolls, and a line below Auto-schedule and Planned was off the screen of a short window. */}
+      {view.repeat && <RepeatLine repeat={view.repeat} />}
       {scheduleFields(view, schedule.schedules, Boolean(detail.workItem.dueAt)).map((field) => (
         <div key={field.key}>
           <FieldRow {...row(field.key)} label={field.label} value={field.value} mark={field.mark} readOnly={!editable || field.readOnly}>
@@ -102,12 +108,16 @@ function Fields({ detail, view, schedule }: { detail: WorkItemDetailWire; view: 
       <FieldRow {...row("fixed")} label="Fixed time" value={fixedValue(view, zone)} readOnly={!editable} autoFocusFirst={false}>
         <FixedTimeEditor view={view} zone={zone} sheet={mobile} onPick={pick} />
       </FieldRow>
+      <FieldRow {...row("preferred")} label="Preferred time" value={preferredValue(view.preferredTime, view.preferredFlexMin)} readOnly={!editable} autoFocusFirst={false} wrap>
+        <PreferredTimeEditor view={view} zone={zone} sheet={mobile} onPick={pick} />
+      </FieldRow>
       {editable
         ? <AutoSchedule view={view} schedule={schedule} />
         : <FieldRow {...row("auto")} label="Auto-schedule" value={view.autoSchedule ? "On" : "Off"} readOnly>{null}</FieldRow>}
+      <PlannedLine view={view} schedule={schedule} editable={editable} />
       <DeadlineState view={view} mayFix={mayFix} />
-      {/* Auto-scheduling on and nothing else (plan call C25). */}
-      <CalendarAction view={view} saving={schedule.saving} onAdd={editable ? () => schedule.save({ autoSchedule: true }) : undefined} />
+      {/* Auto-scheduling on and nothing else (plan call C25); the Planned line has its own Schedule it. */}
+      <CalendarAction view={view} saving={schedule.saving} onAdd={editable && !view.planned ? () => schedule.save({ autoSchedule: true }) : undefined} />
     </>
   )
 }
@@ -118,8 +128,9 @@ export function ScheduleGroup({ detail, children }: { detail: WorkItemDetailWire
   return (
     <>
       <RailKicker later aside={schedule.view && <State view={schedule.view} />}>Schedule</RailKicker>
-      <div data-testid="rail-schedule">
+      <div data-testid="rail-schedule" aria-busy={schedule.pending || undefined}>
         {children}
+        {schedule.pending && <FieldsPending detail={detail} />}
         {schedule.view && <Fields detail={detail} view={schedule.view} schedule={schedule} />}
         {schedule.error && <p role="alert" className="mt-1 text-[11.5px] text-[var(--system-red)]">{schedule.error}</p>}
       </div>

@@ -2204,6 +2204,14 @@ window.addEventListener("message",function(e){if(e.data&&e.data.theme){document.
 .h-qa-bar__l{font-size:.8125rem;font-weight:600;margin-right:4px}
 .h-qa-sel{min-width:200px;justify-content:space-between}
 .h-qa-wide .h-qa-sel{min-width:240px}
+.h-qa-anchor{position:relative}
+.h-qa-where{position:absolute;z-index:20;left:0;top:calc(100% + 6px);width:320px;color:var(--foreground)}
+.h-qa-where .popover__dialog{display:flex;flex-direction:column;gap:4px;padding:8px}
+.h-qa-where__l{display:flex;flex-direction:column;gap:4px}
+.h-qa-opt{display:flex;align-items:center;gap:8px;min-height:32px;padding:0 8px;border-radius:var(--r-sm);font-size:.8125rem;font-weight:500;cursor:pointer}
+.h-qa-opt.is-sub{padding-left:24px;font-weight:400}
+.h-qa-opt:hover,.h-qa-opt.is-on{background:var(--default)}
+.h-qa-opt__n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .h-qa-list{overflow:hidden}
 .h-qa-row{display:flex;align-items:center;gap:8px;min-height:64px;padding:8px 16px 8px 8px}
 .h-qa-row+.h-qa-row{border-top:1px solid var(--separator)}

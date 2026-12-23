@@ -86,6 +86,23 @@ function findEmployeeYamlPath(name: string): string | undefined {
   });
 }
 
+/**
+ * Whether an employee is one of a person's own, whose file only that person's route writes (call C81). Installed at boot
+ * by `org-personal.ts`, which reads the database this module does not; with none installed nothing is guarded.
+ */
+let isPersonalEmployeeName: ((name: string) => boolean) | undefined;
+
+export function setPersonalEmployeeGuard(guard: ((name: string) => boolean) | undefined): void {
+  isPersonalEmployeeName = guard;
+}
+
+/** The organisation's route and every write to many files at once leave a person's own employees alone. */
+function refusedAsPersonal(name: string, byPersonalRoute: boolean): boolean {
+  if (byPersonalRoute || !isPersonalEmployeeName?.(name)) return false;
+  logger.warn(`Agent YAML for ${name} was not written: it is one of a person's own agents`);
+  return true;
+}
+
 /** Fields of an employee YAML that may be mutated via the update API.
  *  `name` is intentionally excluded — it is the immutable identity/lookup key. */
 export interface EmployeeUpdate {
@@ -139,7 +156,13 @@ function employeeYamlFor(name: string): string | undefined {
 export function updateEmployeeYaml(
   name: string,
   updates: EmployeeUpdate,
+  /** `personal`: the person's own route, the only writer of a personal employee's file. */
+  options: { personal?: boolean } = {},
 ): boolean {
+  return !refusedAsPersonal(name, options.personal === true) && writeEmployeeYaml(name, updates);
+}
+
+function writeEmployeeYaml(name: string, updates: EmployeeUpdate): boolean {
   const filePath = employeeYamlFor(name);
   if (!filePath) return false;
   const systemEmployee = isSystemEmployeeName(name);
@@ -163,7 +186,7 @@ export function updateEmployeeYaml(
     fs.writeFileSync(filePath, yaml.dump(data, { lineWidth: -1 }), "utf-8");
     return true;
   } catch (err) {
-    logger.warn(`Failed to update employee YAML for ${name}: ${err}`);
+    logger.warn(`Failed to update agent YAML for ${name}: ${err}`);
     return false;
   }
 }

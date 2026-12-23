@@ -8,13 +8,18 @@ import { confineRunEmployee } from "../calendar/runs/confine.js";
 import { sessionScopeDepartment } from "./session-scope.js";
 import { scopedDepartmentOf } from "../work-items/department-scope.js";
 import { builtinMcpServerName } from "../mcp/builtin-name.js";
-import { buildHundredfoldServerSpec, isMcpCapableEngine, resolveMcpServers, writeMcpConfigFile } from "../mcp/resolver.js";
+import { isHeldSession } from "./held/held-sessions.js";
+import { ANNOUNCE_TOOLS_ENV } from "../mcp/held-handover.js";
+import { buildHundredfoldServerSpec, isMcpCapableEngine, resolveMcpServers } from "../mcp/resolver.js";
 
 export interface EngineRunMcp {
-  mcpConfigPath?: string;
   resolvedMcp?: ResolvedMcpConfig;
 }
 
+/**
+ * The MCP set a turn runs with. Nothing is written to disk here: the Claude engine writes its `--mcp-config` file when
+ * it starts a process on this machine, so a turn refused before that leaves no server keys behind.
+ */
 export function resolveEngineRunMcp(opts: {
   config: HundredfoldConfig;
   employee?: Employee;
@@ -37,11 +42,13 @@ export function resolveEngineRunMcp(opts: {
   if (Object.keys(mcpConfig.mcpServers).length === 0) return {};
 
   // A department-scoped session's server offers the scoped tool profile and holds file paths to its roots.
-  const resolvedMcp = attachSessionIdentity(mcpConfig, opts.sessionId, departmentMcpEnv(opts.sessionId));
-  return {
-    resolvedMcp,
-    ...(opts.engine === "claude" ? { mcpConfigPath: writeMcpConfigFile(resolvedMcp, opts.sessionId) } : {}),
-  };
+  return { resolvedMcp: attachSessionIdentity(mcpConfig, opts.sessionId, { ...departmentMcpEnv(opts.sessionId), ...announceEnv(opts) }) };
+}
+
+/** Has the server say when the engine has its tools, for a session whose message waits for them (sessions/held/handover.ts). */
+function announceEnv({ sessionId, engine, employee }: { sessionId: string; engine: string; employee?: Employee }): Record<string, string> {
+  const waits = isHeldSession(sessionId) || (engine === "claude" && employee?.toolset !== undefined);
+  return waits ? { [ANNOUNCE_TOOLS_ENV]: "1" } : {};
 }
 
 /** Confine to the department, naming any server the employee's own `mcp` list asked for that the department does not allow. */
@@ -50,7 +57,7 @@ function confinedForDepartment(resolved: ResolvedMcpConfig, department: string |
   if (department && Array.isArray(employee?.mcp)) {
     for (const name of employee.mcp) {
       if (resolved.mcpServers[name] && !confined.mcpServers[name]) {
-        logger.warn(`Employee ${employee.name} requests MCP server "${name}" but department "${department}" does not allow it (add it to the department's mcp list)`);
+        logger.warn(`Agent ${employee.name} requests MCP server "${name}" but department "${department}" does not allow it (add it to the department's mcp list)`);
       }
     }
   }

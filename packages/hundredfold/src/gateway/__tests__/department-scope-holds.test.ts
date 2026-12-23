@@ -81,7 +81,7 @@ describe("a sub-task is judged by its root", () => {
     ["updateWorkItem", (id: string) => updateWorkItem(id, { assignee: "side-dev" }, "operator")],
     ["updateWorkItemConditional", (id: string) => updateWorkItemConditional(id, { assignee: "side-dev" }, { expectedVersion: getWorkItem(id)!.version, actor: "operator" })],
     ["assignWorkItem", (id: string) => assignWorkItem(id, "side-dev", null, "operator")],
-  ])("%s refuses a scoped employee on a sub-task whose root is elsewhere", (_name, write) => {
+  ])("%s refuses a scoped agent on a sub-task whose root is elsewhere", (_name, write) => {
     const child = subtask();
     expect(() => write(child.id)).toThrow(DepartmentBoundaryError);
     expect(getWorkItem(child.id)?.assignee).toBeNull();

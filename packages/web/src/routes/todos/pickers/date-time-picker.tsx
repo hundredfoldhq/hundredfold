@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import { ChevronLeft, ChevronRight, ChevronDown, ChevronUp } from "@/components/ui/icon"
-import { formatClock, formatWhen, schedulePresets, scheduleRefusal } from "@/lib/schedule-time"
+import { formatClock, formatNight, formatWhen, schedulePresets, scheduleRefusal, type SchedulePreset } from "@/lib/schedule-time"
 import { PickerRow } from "./picker-shell"
 import { browserTimeZone } from "@/lib/todo-dates"
 import { dayText, inMonth, monthDays, partsOf, useCalendar, useTimeDraft, type TimeDraft, type View, type Ymd } from "./date-time-picker-model"
@@ -33,7 +33,7 @@ export interface DateTimePickerProps {
   time?: boolean
   /** With `time`: the zone its days and times are read in; the browser's by default. */
   zone?: string
-  /** With `time`: the quick choices (In 1 hour, This evening, Tomorrow, Monday). */
+  /** With `time`: the quick choices (In 1 hour, This evening, Tomorrow, Monday, Midnight, 1am). */
   presets?: boolean
   /** With `time`: the confirm button's words, e.g. "Schedule". */
   confirmLabel?: string
@@ -61,6 +61,12 @@ function dayClass(opts: { time: boolean; picked: boolean; current: boolean; shee
   return `grid ${sheet ? "h-11" : "h-8"} place-items-center rounded-lg text-[12.5px] tabular-nums outline-none focus-visible:bg-[var(--fill-tertiary)] ${time ? dim : ""} ${tone}`
 }
 
+/** What a preset says beside its label: the clock for In 1 hour, the night (`Thu 17 Dec, 01:00`) for the overnight ones. */
+function presetTrailing(preset: SchedulePreset, zone: string): React.ReactNode {
+  const words = preset.id === "hour" ? formatClock(preset.at, zone) : preset.night ? formatNight(preset.at, zone) : null
+  return words ? <span className="tabular-nums text-[12px] text-[var(--text-tertiary)]">{words}</span> : undefined
+}
+
 function PresetList(props: Pick<DateTimePickerProps, "sheet" | "testPrefix" | "onCommit" | "onDone" | "max"> & { clock: () => Date; zone: string }) {
   const { sheet, testPrefix, onCommit, onDone, max, clock, zone } = props
   const [, refresh] = useState(0)
@@ -74,7 +80,7 @@ function PresetList(props: Pick<DateTimePickerProps, "sheet" | "testPrefix" | "o
           role="button"
           sheet={sheet}
           label={preset.label}
-          trailing={preset.id === "hour" ? <span className="tabular-nums text-[12px] text-[var(--text-tertiary)]">{formatClock(preset.at, zone)}</span> : undefined}
+          trailing={presetTrailing(preset, zone)}
           onSelect={() => {
             // The list was drawn a while ago: a choice that has gone by since (This evening, once it is evening) is judged by the clock
             // now, dropped from the list, and not committed.
@@ -125,7 +131,8 @@ function DayGrid(props: {
           <span key={d}>{d.charAt(0)}</span>
         ))}
       </div>
-      <div className="grid grid-cols-7 gap-px px-0.5 pb-1">
+      {/* Room for six weeks, as in month-grid.tsx: the arrows stay where they are pressed. */}
+      <div className={`grid grid-cols-7 content-start gap-px px-0.5 pb-1 ${sheet ? "min-h-[273px]" : "min-h-[201px]"}`}>
         {monthDays(view.year, view.month).map((day, i) =>
           day === null ? (
             <span key={`pad-${i}`} />

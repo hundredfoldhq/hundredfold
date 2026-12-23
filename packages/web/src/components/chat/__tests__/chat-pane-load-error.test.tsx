@@ -9,10 +9,10 @@ const apiMocks = vi.hoisted(() => ({
 }))
 // The inspector reads its own queries; these tests are about the pane around it, so it shows only the controls the pane gives it.
 vi.mock('@/components/chat/inspector/chat-inspector', () => ({ ChatInspector: ({ modelControl, fallbackControl }: { modelControl?: import('react').ReactNode; fallbackControl?: import('react').ReactNode }) => <aside aria-label="Context inspector">{modelControl}{fallbackControl}</aside> }))
-vi.mock('@/components/chat/session-detach-panel', () => ({ ParentDetachedNotice: () => null, ChildSessionsList: () => null, useSessionChildren: () => ({ detachments: [], parentDetached: null, byId: new Map(), hasChildren: false }) }))
+vi.mock('@/components/chat/session-detach-panel', () => ({ ParentDetachedNotice: () => null, useSessionChildren: () => ({ detachments: [], parentDetached: null, children: [] }) }))
 vi.mock('@/lib/api', () => ({ api: apiMocks }))
 const orgResult = { data: { employees: [] } }
-const featuresResult = { data: { notesEnabled: false, staleChat: { enabled: false } }, isPending: false }
+const featuresResult = { data: { notesEnabled: false }, isPending: false }
 vi.mock('@/hooks/use-employees', () => ({ useOrg: () => orgResult }))
 vi.mock('@/hooks/use-features', () => ({ useFeatures: () => featuresResult }))
 

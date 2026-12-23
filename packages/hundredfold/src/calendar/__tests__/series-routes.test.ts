@@ -164,7 +164,7 @@ describe("making a series", () => {
     ["a start more than a year back", { startsOn: "2025-01-01" }, 400],
     ["an end before the start", { endsOn: "2026-12-01" }, 400],
     ["a template with no title", { template: { body: "x" } }, 400],
-    ["an assignee the owner is not (a session's, here an employee)", { template: { title: "x", scheduleId: "sch_nope" } }, 400],
+    ["an assignee the owner is not (a session's, here an agent)", { template: { title: "x", scheduleId: "sch_nope" } }, 400],
     ["a board that does not exist", { board: "nowhere" }, 404],
   ])("refuses %s", async (_, extra, status) => {
     expect((await call("POST", "/api/calendar/series", body(extra))).status).toBe(status);
@@ -217,7 +217,7 @@ describe("private boards on the series routes (FR-073)", () => {
     expect(await expectStatus(call("POST", `/api/calendar/occurrences/${todoId}/skip`, { owner: "@operator" }, insider), 200)).toMatchObject({ skipped: true });
   });
 
-  it("marks a session that is handed a private series, so its writes are held (FR-078)", async () => {
+  it("marks a session that is handed a private series, so what it hands on stays private (FR-078)", async () => {
     await expectStatus(call("POST", "/api/calendar/series", secret()), 201);
     const insider = callerOf("insider");
     expect(boardsOfSession(db, insider.id)).toEqual([]);
@@ -226,42 +226,44 @@ describe("private boards on the series routes (FR-073)", () => {
   });
 });
 
-describe("the mark gate on series writes (FR-078)", () => {
-  it("refuses a marked session a repeating Todo's words on a board whose readers are not all members", async () => {
+describe("a session that has read a private board and its series writes (FR-078)", () => {
+  it("writes a repeating Todo's words on any board, as one that has read nothing does", async () => {
     const marked = callerOf("insider");
     markSession(db, marked.id, "home");
     const open = await call("POST", "/api/calendar/series", { ...body(), owner: "@operator" }, marked.headers);
-    expect([open.status, open.body.code]).toEqual([403, "private_mark"]);
-    expect(db.prepare("SELECT COUNT(*) FROM calendar_series").pluck().get()).toBe(0);
-    // On the private board itself the words stay among its members.
+    expect(open.status, JSON.stringify(open.body)).toBe(201);
     const inside = await call("POST", "/api/calendar/series", { ...secret(), owner: "@operator" }, marked.headers);
     expect(inside.status, JSON.stringify(inside.body)).toBe(201);
+    expect(db.prepare("SELECT COUNT(*) FROM calendar_series").pluck().get()).toBe(2);
   });
 
-  it("reads an encoded Todo id on a skip as the route does: its reason goes to the board that Todo is on", async () => {
-    const marked = callerOf("insider");
-    markSession(db, marked.id, "home");
+  it("gives a reason on a skip, moves a series to other readers' words, and gives it an assignee off the private board", async () => {
     const daily = { rule: { freq: "daily", interval: 1 }, leadMin: 0 };
-    const skip = async (series: Record<string, unknown>) => {
-      const made = (await expectStatus(call("POST", "/api/calendar/series", series), 201)).series;
-      return call("POST", `/api/calendar/occurrences/${encodedId(made.occurrences[0].todoId)}/skip`, { owner: "@operator", reason: "zebrafish" }, marked.headers);
-    };
-    const open = await skip(body(daily));
-    expect([open.status, open.body.code]).toEqual([403, "private_mark"]);
-    expect(await expectStatus(skip({ ...secret(), ...daily }), 200)).toMatchObject({ skipped: true });
-  });
-
-  it("refuses moving a series to a board of other readers, and a reason on a skip, but not a pause", async () => {
-    const created = (await expectStatus(call("POST", "/api/calendar/series", body({ rule: { freq: "daily", interval: 1 }, leadMin: 0 })), 201)).series;
-    const todoId = created.occurrences[0].todoId as string;
+    const created = (await expectStatus(call("POST", "/api/calendar/series", body(daily)), 201)).series;
     const marked = callerOf("insider");
     markSession(db, marked.id, "home");
+    const skip = await call("POST", `/api/calendar/occurrences/${encodedId(created.occurrences[0].todoId)}/skip`, { owner: "@operator", reason: "zebrafish" }, marked.headers);
+    expect(skip.status, JSON.stringify(skip.body)).toBe(200);
     const move = await call("PATCH", `/api/calendar/series/${created.id}`, { owner: "@operator", template: { title: "zebrafish ledger" } }, marked.headers);
-    expect([move.status, move.body.code]).toEqual([403, "private_mark"]);
-    const skip = await call("POST", `/api/calendar/occurrences/${todoId}/skip`, { owner: "@operator", reason: "zebrafish" }, marked.headers);
-    expect([skip.status, skip.body.code]).toEqual([403, "private_mark"]);
-    const pause = await call("PATCH", `/api/calendar/series/${created.id}`, { owner: "@operator", paused: true }, marked.headers);
+    expect(move.status, JSON.stringify(move.body)).toBe(200);
+    const assigned = await call("POST", "/api/calendar/series", { ...secret({ template: { title: "x", assignee: "route-worker" } }), owner: "@operator" }, marked.headers);
+    expect(assigned.status, JSON.stringify(assigned.body)).toBe(201);
+    const pause = await call("PATCH", `/api/calendar/series/${created.id}`, { owner: "@operator", paused: true, reason: "holiday" }, marked.headers);
     expect(pause.status, JSON.stringify(pause.body)).toBe(200);
+    expect((await call("DELETE", `/api/calendar/series/${created.id}?reason=holiday`, undefined, marked.headers)).status).toBe(200);
+  });
+
+  it("puts a repeat under a parent Todo on any board, as one that has read nothing does", async () => {
+    const { series: kept } = await expectStatus(call("POST", "/api/calendar/series", body({ rule: { freq: "daily", interval: 1 } })), 201);
+    const elsewhere = await createTodo({ title: "Q1 reporting", department: "platform" });
+    const inside = await createTodo({ title: "Home chores", department: "home" });
+    const marked = callerOf("insider");
+    markSession(db, marked.id, "home");
+    const out = await call("PATCH", `/api/calendar/series/${kept.id}`, { owner: "@operator", parentId: elsewhere }, marked.headers);
+    expect(out.status, JSON.stringify(out.body)).toBe(200);
+    expect(out.body.series).toMatchObject({ parentId: elsewhere, board: "platform" });
+    const within = await call("PATCH", `/api/calendar/series/${kept.id}`, { owner: "@operator", parentId: inside }, marked.headers);
+    expect(within.status, JSON.stringify(within.body)).toBe(200);
   });
 });
 
@@ -317,49 +319,11 @@ describe("a fixed time of a daily series", () => {
 });
 
 describe("who a series hands its Todos to", () => {
-  it("refuses an employee nobody knows, when made and when changed", async () => {
+  it("refuses an agent nobody knows, when made and when changed", async () => {
     const template = { title: "x", assignee: "nobody-here" };
     expect((await call("POST", "/api/calendar/series", body({ template }))).status).toBe(400);
     const made = (await expectStatus(call("POST", "/api/calendar/series", body({ template: { title: "x", assignee: "route-worker" } })), 201)).series;
     expect((await call("PATCH", `/api/calendar/series/${made.id}`, { template })).status).toBe(400);
-  });
-
-  it("refuses a marked session an assignee who is not on the private board (FR-078)", async () => {
-    const marked = callerOf("insider");
-    markSession(db, marked.id, "home");
-    const make = (assignee: string) => call("POST", "/api/calendar/series", { ...secret({ template: { title: "x", assignee } }), owner: "@operator" }, marked.headers);
-    const refused = await make("route-worker");
-    expect([refused.status, refused.body.code]).toEqual([403, "private_mark"]);
-    expect((await make("insider")).status).toBe(201);
-  });
-
-  it("refuses it new words for a series that already goes to one, unless it hands that on too (FR-078)", async () => {
-    const marked = callerOf("insider");
-    markSession(db, marked.id, "home");
-    const made = (await expectStatus(call("POST", "/api/calendar/series", secret({ template: { title: "x", assignee: "route-worker" } })), 201)).series;
-    const patch = (template: Record<string, unknown>) => call("PATCH", `/api/calendar/series/${made.id}`, { owner: "@operator", template }, marked.headers);
-    const refused = await patch({ title: "zebrafish ledger" });
-    expect([refused.status, refused.body.code]).toEqual([403, "private_mark"]);
-    // Nor by writing the id another way: the route reads an encoded one as the same series.
-    const encoded = `%${made.id.charCodeAt(0).toString(16)}${made.id.slice(1)}`;
-    const sly = await call("PATCH", `/api/calendar/series/${encoded}`, { owner: "@operator", board: made.board, template: { title: "zebrafish ledger" } }, marked.headers);
-    expect([sly.status, sly.body.code]).toEqual([403, "private_mark"]);
-    expect((await patch({ title: "zebrafish ledger", assignee: "insider" })).status).toBe(200);
-    expect((await patch({ title: "zebrafish ledger 2" })).status).toBe(200);
-  });
-
-  it("lets it pause or delete such a series with a reason, which hands that assignee nothing, though not one off the board (FR-078)", async () => {
-    const marked = callerOf("insider");
-    markSession(db, marked.id, "home");
-    const made = async (of: typeof secret) => (await expectStatus(call("POST", "/api/calendar/series", of({ template: { title: "x", assignee: "route-worker" } })), 201)).series.id as string;
-    const pause = (id: string) => call("PATCH", `/api/calendar/series/${id}`, { owner: "@operator", paused: true, reason: "holiday" }, marked.headers);
-    const remove = (id: string) => call("DELETE", `/api/calendar/series/${id}?reason=holiday`, undefined, marked.headers);
-    const [inside, outside] = [await made(secret), await made(body)];
-    for (const write of [pause, remove]) {
-      const refused = await write(outside);
-      expect([refused.status, refused.body.code]).toEqual([403, "private_mark"]);
-      await expectStatus(write(inside), 200);
-    }
   });
 
   describe("confined to a department since", () => {
@@ -544,11 +508,11 @@ describe("an agent session and live work (call C39)", () => {
     await expectStatus(skip(todoId, own.headers), 200);
   });
 
-  it("counts no link a session can get by itself: landing on the Todo, or handing it on to itself", async () => {
+  it("counts no link a session can get by itself: self-starting the Todo, or handing it on to itself", async () => {
     const todoId = (await made()).occurrences[0]!.todoId;
     setStatus(todoId, "executing");
     const caller = callerOf("route-worker");
-    await expectStatus(call("POST", `/api/work-items/${todoId}/capture-landing`, {}, caller.headers), 200);
+    link(caller.id, todoId, { selfStarted: true });
     expect(registry.getSession(caller.id)?.workItemId).toBe(todoId);
     expect((await skip(todoId, caller.headers)).body.code).toBe("calendar_occurrence_executing");
     // A brief that lands in the session already linked is recorded like this (delegation-handoff.ts).
@@ -565,7 +529,7 @@ describe("an agent session and live work (call C39)", () => {
     const other = await createTodo({ title: "other", department: "platform" });
     const caller = callerOf("route-worker");
     link(caller.id, todoId, { via: "dispatch" });
-    for (const id of [other, todoId]) await expectStatus(call("POST", `/api/work-items/${id}/capture-landing`, {}, caller.headers), 200);
+    for (const id of [other, todoId]) link(caller.id, id, {});
     setStatus(todoId, "executing");
     expect((await skip(todoId, caller.headers)).body.code).toBe("calendar_occurrence_executing");
   });
@@ -625,7 +589,7 @@ describe("recent changes (FR-072)", () => {
     (await expectStatus(call("GET", "/api/calendar/changes?owner=@operator", undefined, headers), 200)).changes as Array<{ todoId?: string; title?: string; undoable: boolean; after: { skipped?: string } | null }>;
   const skips = (list: Awaited<ReturnType<typeof changes>>) => list.filter((change) => change.after?.skipped !== undefined);
 
-  it("tells the owner of an employee's skip, and nobody who is off the private board it was on", async () => {
+  it("tells the owner of an agent's skip, and nobody who is off the private board it was on", async () => {
     const made = (await expectStatus(call("POST", "/api/calendar/series", secret(daily)), 201)).series;
     await expectStatus(call("POST", `/api/calendar/occurrences/${made.occurrences[0].todoId}/skip`, { owner: "@operator" }, callerOf("insider").headers), 200);
     // Named as the Todo it skipped, and by who did it in the change's actor alone, which is what a member's reply rewords.
@@ -653,5 +617,120 @@ describe("recent changes (FR-072)", () => {
     db.prepare("UPDATE work_items SET department = 'home' WHERE id = ?").run(made.occurrences[0].todoId);
     expect(skips(await changes(callerOf("route-worker").headers))).toEqual([]);
     expect(skips(await changes())).toHaveLength(1);
+  });
+});
+
+describe("the repeat a Todo was made by, on its page (plan call C64)", () => {
+  const repeatOf = async (todoId: string, headers?: Record<string, string>) =>
+    (await expectStatus(call("GET", `/api/work-items/${todoId}/schedule`, undefined, headers), 200)).repeat;
+  const daily = (extra: Record<string, unknown> = {}) => body({ rule: { freq: "daily", interval: 1 }, fixedTime: "09:00", leadMin: 0, ...extra });
+
+  it("says that it repeats, how and when, and which repeat", async () => {
+    const made = (await expectStatus(call("POST", "/api/calendar/series", daily()), 201)).series;
+    expect(await repeatOf(made.occurrences[0].todoId)).toEqual({
+      seriesId: made.id, title: "Weekly review", owner: "@operator", rule: { freq: "daily", interval: 1 }, fixedTime: "09:00", preferredTime: null, preferredFlexMin: null, paused: false, endsOn: null,
+    });
+  });
+
+  it("says nothing of a Todo that no repeat made, or of a repeat that was deleted", async () => {
+    const plain = await createTodo({ title: "Plain", department: "platform" });
+    expect(await repeatOf(plain)).toBeNull();
+    const made = (await expectStatus(call("POST", "/api/calendar/series", daily()), 201)).series;
+    await expectStatus(call("DELETE", `/api/calendar/series/${made.id}`, { owner: "@operator" }, { "content-length": "1" }), 200);
+    expect(await repeatOf(made.occurrences[0].todoId)).toBeNull();
+  });
+
+  it("says nothing to a reader who may not read the repeat's board, though they read the Todo", async () => {
+    const made = (await expectStatus(call("POST", "/api/calendar/series", secret({ rule: { freq: "daily", interval: 1 }, leadMin: 0 })), 201)).series;
+    const todoId = made.occurrences[0].todoId as string;
+    const insider = callerOf("insider").headers;
+    expect(await repeatOf(todoId, insider)).toMatchObject({ seriesId: made.id });
+    // The Todo is moved to a board anyone reads; the repeat stays on the private one.
+    db.prepare("UPDATE work_items SET department = 'platform' WHERE id = ?").run(todoId);
+    const outsider = callerOf("route-worker").headers;
+    const reply = await expectStatus(call("GET", `/api/work-items/${todoId}/schedule`, undefined, outsider), 200);
+    expect([reply.repeat, reply.seriesId]).toEqual([null, null]);
+    expect(JSON.stringify(reply)).not.toContain("zebrafish");
+    expect(JSON.stringify(reply)).not.toContain(made.id);
+  });
+
+  it("says nothing to a session that may not read the calendar the repeat is on", async () => {
+    const made = (await expectStatus(call("POST", "/api/calendar/series", daily()), 201)).series;
+    const stranger = registry.createSession({ engine: "codex", source: "web", sourceRef: "web:stranger-repeat" } as never);
+    const headers = {
+      [identity.TOOL_CALL_HEADER]: identity.TOOL_CALL_HEADER_VALUE,
+      [identity.CALLER_SESSION_HEADER]: stranger.id,
+      [identity.CALLER_SESSION_CAPABILITY_HEADER]: identity.ensureSessionCapability(stranger.id),
+    };
+    expect(await repeatOf(made.occurrences[0].todoId, headers)).toBeNull();
+  });
+});
+
+describe("a preferred time of a series (plan call G10.5)", () => {
+  const everyDay = (extra: Record<string, unknown> = {}, template: Record<string, unknown> = {}) =>
+    body({ rule: { freq: "daily", interval: 1 }, template: { title: "Walk the dog", estimateMin: 30, ...template }, ...extra });
+  const make = async (extra: Record<string, unknown> = {}, template: Record<string, unknown> = {}) =>
+    (await expectStatus(call("POST", "/api/calendar/series", everyDay(extra, template)), 201)).series;
+  const todoOf = async (todoId: string) => expectStatus(call("GET", `/api/work-items/${todoId}/schedule`), 200);
+
+  it("is given to each Todo it makes, which the calendar places like any other", async () => {
+    const made = await make({}, { preferredTime: "12:30" });
+    expect(made.template).toMatchObject({ preferredTime: "12:30", preferredFlexMin: 60 });
+    expect(await todoOf(made.occurrences[0].todoId)).toMatchObject({
+      preferredTime: "12:30", preferredFlexMin: 60, fixedStart: null, autoSchedule: true, seriesId: made.id,
+    });
+  });
+
+  it("takes how far it may move, and says both on the repeat a Todo was made by", async () => {
+    const made = await make({}, { preferredTime: "12:30", preferredFlexMin: 120 });
+    const reply = await todoOf(made.occurrences[0].todoId);
+    expect(reply).toMatchObject({ preferredTime: "12:30", preferredFlexMin: 120 });
+    expect(reply.repeat).toMatchObject({ preferredTime: "12:30", preferredFlexMin: 120, fixedTime: null });
+  });
+
+  it("is left out of a series that has none", async () => {
+    const made = await make();
+    expect(made.template).not.toHaveProperty("preferredTime");
+    expect(await todoOf(made.occurrences[0].todoId)).toMatchObject({ preferredTime: null, preferredFlexMin: null });
+    expect((await todoOf(made.occurrences[0].todoId)).repeat).toMatchObject({ preferredTime: null, preferredFlexMin: null });
+  });
+
+  it("is never given beside a fixed time: a body that sends both is refused", async () => {
+    expect((await call("POST", "/api/calendar/series", everyDay({ fixedTime: "09:00" }, { preferredTime: "12:30" }))).status).toBe(400);
+    const made = await make();
+    expect((await call("PATCH", `/api/calendar/series/${made.id}`, { fixedTime: "09:00", template: { preferredTime: "12:30" } })).status).toBe(400);
+  });
+
+  it("clears the fixed time when it is set, and is cleared by one", async () => {
+    const fixed = await make({ fixedTime: "09:00" });
+    const around = (await expectStatus(call("PATCH", `/api/calendar/series/${fixed.id}`, { template: { preferredTime: "12:30" } }), 200)).series;
+    expect([around.fixedTime, around.template.preferredTime, around.template.preferredFlexMin]).toEqual([null, "12:30", 60]);
+    const back = (await expectStatus(call("PATCH", `/api/calendar/series/${around.id}`, { fixedTime: "10:00" }), 200)).series;
+    expect([back.fixedTime, back.template.preferredTime]).toEqual(["10:00", null]);
+    expect(back.template).not.toHaveProperty("preferredFlexMin");
+  });
+
+  it("is cleared with null, taking how far it may move with it, and a change leaves the Todos already made", async () => {
+    const made = await make({}, { preferredTime: "12:30", preferredFlexMin: 30 });
+    const cleared = (await expectStatus(call("PATCH", `/api/calendar/series/${made.id}`, { template: { preferredTime: null } }), 200)).series;
+    expect(cleared.template).toMatchObject({ preferredTime: null });
+    expect(cleared.template).not.toHaveProperty("preferredFlexMin");
+    expect(await todoOf(made.occurrences[0].todoId)).toMatchObject({ preferredTime: "12:30", preferredFlexMin: 30 });
+  });
+
+  it.each([
+    ["a time off the 5-minute step", { preferredTime: "12:32" }],
+    ["a time that is not a time", { preferredTime: "noon" }],
+    ["a flex that is not one of the four", { preferredTime: "12:30", preferredFlexMin: 45 }],
+    ["a flex with no time", { preferredFlexMin: 60 }],
+  ])("refuses %s", async (_, template) => {
+    const reply = await call("POST", "/api/calendar/series", everyDay({}, template));
+    expect(reply.status, JSON.stringify(reply.body)).toBe(400);
+  });
+
+  it("is left alone by a template change that does not name it", async () => {
+    const made = await make({}, { preferredTime: "12:30", preferredFlexMin: 120 });
+    const renamed = (await expectStatus(call("PATCH", `/api/calendar/series/${made.id}`, { template: { title: "Walk Rex" } }), 200)).series;
+    expect(renamed.template).toMatchObject({ title: "Walk Rex", preferredTime: "12:30", preferredFlexMin: 120 });
   });
 });

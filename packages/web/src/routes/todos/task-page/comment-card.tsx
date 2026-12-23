@@ -3,7 +3,7 @@ import { ChevronDown } from "@/components/ui/icon"
 import type { Employee, WorkItemCommentWire } from "@/lib/api"
 import { threadReplies, type CommentThreadNode, type ThreadReply } from "../comment-thread"
 import { formatRelativeTime } from "../util"
-import { CommentAvatar } from "../attribution"
+import { CommentAvatar, shownAuthorOf } from "../attribution"
 import { CommentAuthorName } from "./comment-author-name"
 import { AVATAR_SIZE, AVATAR_TOP, indentOf, replyLines, stepStopped, type ReplyLines, type ThreadGeometry } from "./thread-geometry"
 import { JoinLine, PassingLine, StartLine } from "./thread-lines"
@@ -99,9 +99,9 @@ function RepliesToggle({ rootId, byName, replies, open, onToggle, geometry }: {
 }) {
   // The newest reply, whatever order the thread lists them in (the Comments tab runs newest first).
   const last = replies.reduce((newest, reply) => (reply.createdAt > newest.createdAt ? reply : newest))
-  // One face per author, the most recent voices first.
+  // One face per author as shown (a member and their employee are two), the most recent voices first.
   const recent = [...replies].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-  const faces = [...new Map(recent.map((reply) => [reply.author, reply])).values()].slice(0, 3)
+  const faces = [...new Map(recent.map((reply) => [shownAuthorOf(reply), reply])).entries()].slice(0, 3)
   const count = `${replies.length} ${replies.length === 1 ? "reply" : "replies"}`
   return (
     <div className="relative pt-0.5" style={{ paddingLeft: indentOf(1, geometry) }}>
@@ -116,7 +116,7 @@ function RepliesToggle({ rootId, byName, replies, open, onToggle, geometry }: {
         className="focus-outline flex min-h-10 max-w-full items-center gap-2 rounded-[var(--radius-md)] pr-3 text-left text-[12px] font-semibold text-[var(--text-primary)] outline-none hover:bg-[var(--fill-tertiary)]"
       >
         <span aria-hidden className="flex flex-none -space-x-1">
-          {faces.map((reply) => <CommentAvatar key={reply.author} comment={reply} />)}
+          {faces.map(([shown, reply]) => <CommentAvatar key={shown} comment={reply} />)}
         </span>
         <span data-testid={`comment-replies-summary-${rootId}`} className="min-w-0">
           {count} · last by <CommentAuthorName comment={last} byName={byName} /> {formatRelativeTime(last.createdAt)}

@@ -1,13 +1,16 @@
 import { useEffect, useMemo, useRef, type ClipboardEvent, type KeyboardEvent, type RefObject } from "react"
-import { FileText, Image as ImageIcon, X } from "@/components/ui/icon"
+import { X } from "@/components/ui/icon"
+import { FileTypeIcon } from "@/lib/file-type-icon"
+import { refuseOversizeAttachments } from "@/lib/native-attachment-limit"
 import { COMPOSER_TEXTAREA_CLASS, COMPOSER_TOOLBAR_CLASS, ComposerAttachButton, ComposerCard, ComposerSendButton } from "@/components/chat/composer-parts"
 import { useCommentPicker } from "@/components/comment-picker"
 import { useTodoCapabilities } from "@/hooks/use-todo-capabilities"
 import type { Employee, WorkItemCommentWire } from "@/lib/api"
 import { operatorSafeTodoError } from "@/lib/todos"
+import { readUnreportedImages } from "@/platform"
 import { CommentAuthor } from "../attribution"
 import { useAddTodoComment } from "../use-todo-comment"
-import { VisibleToCreatorHint, VisibleToMembersHint } from "../visibility-hint"
+import { VisibleToCreatorHint, VisibleToMembersHint, type CreatorReader } from "../visibility-hint"
 import { useCommentDraft } from "./comment-draft"
 
 /* The box a comment or a reply is written in. The Comments tab has one for new comments (at the
@@ -27,7 +30,7 @@ interface ComposerProps {
   byName: Map<string, Employee>
   announce: (message: string) => void
   visibleToMembers: boolean
-  creatorReader: string | null
+  creatorReader: CreatorReader | null
   /** The Todo is on a personal board, where nobody can be started on it. */
   personal: boolean
   /** The box under the comment it answers, on desktop. */
@@ -73,7 +76,10 @@ function useComposer({ workItemId, replyTo, announce, onSent, onRestored }: Comp
     setPending((current) => [...pending, ...current])
     onRestored(replyTo)
   }
-  const stage = (files: File[]) => {
+  const stage = (attached: File[]) => {
+    // The native app cannot send a file over its upload cap: say so now, not when the comment fails to post.
+    const { accepted: files, error } = refuseOversizeAttachments(attached)
+    if (error) announce(error)
     if (files.length === 0) return
     setPending((current) => [...current, ...files.map((file) => ({ key: `${file.name}-${file.size}-${crypto.randomUUID()}`, file }))])
   }
@@ -99,9 +105,12 @@ function sendOnEnter(event: KeyboardEvent, submit: () => void) {
   submit()
 }
 
-function stagePasted(event: ClipboardEvent, stage: (files: File[]) => void) {
+function stagePasted(event: ClipboardEvent<HTMLTextAreaElement>, stage: (files: File[]) => void, announce: (message: string) => void) {
   const files = [...event.clipboardData.files]
-  if (files.length === 0) return
+  if (files.length === 0) {
+    readUnreportedImages(event.clipboardData, event.currentTarget)?.then(stage).catch(() => announce("Couldn't read the image on the clipboard"))
+    return
+  }
   event.preventDefault()
   stage(files)
 }
@@ -130,7 +139,7 @@ export function CommentComposer(props: ComposerProps) {
           onKeyDown={(event) => {
             if (!picker.onKeyDown(event)) sendOnEnter(event, submit)
           }}
-          onPaste={(event) => stagePasted(event, stage)}
+          onPaste={(event) => stagePasted(event, stage, props.announce)}
           onPointerDown={(event) => event.stopPropagation()}
           aria-label={replyTo ? "Reply" : "Add a comment"}
           data-testid={`${testId}-input`}
@@ -166,7 +175,7 @@ function ReaderHints({ visibleToMembers, creatorReader }: Pick<ComposerProps, "v
   return (
     <div data-composer-keep className="flex flex-col gap-0.5 px-1 pb-0.5">
       {visibleToMembers && <VisibleToMembersHint testId="composer-visibility-hint" />}
-      {creatorReader && <VisibleToCreatorHint identity={creatorReader} testId="composer-creator-hint" />}
+      {creatorReader && <VisibleToCreatorHint reader={creatorReader} testId="composer-creator-hint" />}
     </div>
   )
 }
@@ -180,7 +189,7 @@ function PendingFiles({ testId, pending, onRemove }: { testId: string; pending: 
           className="relative flex h-10 items-center gap-2 rounded-[10px] bg-[var(--fill-secondary)] pl-2 pr-3 text-[12.5px] font-medium text-[var(--text-primary)] shadow-[var(--shadow-ambient)]"
         >
           <span className="grid size-6 place-items-center rounded-[7px] bg-[var(--fill-tertiary)] text-[var(--text-tertiary)]">
-            {entry.file.type.startsWith("image/") ? <ImageIcon size={12} aria-hidden /> : <FileText size={12} aria-hidden />}
+            <FileTypeIcon mime={entry.file.type} name={entry.file.name} size={12} aria-hidden />
           </span>
           <span className="max-w-40 truncate">{entry.file.name}</span>
           <button

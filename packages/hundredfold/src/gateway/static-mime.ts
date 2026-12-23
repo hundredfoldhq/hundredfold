@@ -14,4 +14,6 @@ export const MIME_TYPES: Record<string, string> = {
   ".ico": "image/x-icon",
   ".woff": "font/woff",
   ".woff2": "font/woff2",
+  // pdf.js's image decoders: streamed into the engine only when the file is served as Wasm.
+  ".wasm": "application/wasm",
 };

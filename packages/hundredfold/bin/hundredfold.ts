@@ -82,9 +82,10 @@ program
   .option("--daemon", "Run in background")
   .option("-p, --port <port>", "Override the gateway port from config")
   .option("--take-port", "Take over a port owned by another Hundredfold instance")
+  .option("--if-stopped", "Run in background, and do nothing if the gateway is already running or starting")
   .action(async (opts) => {
     const { runStart } = await import("../src/cli/start.js");
-    await runStart({ daemon: opts.daemon, port: opts.port ? parseInt(opts.port, 10) : undefined, takePort: opts.takePort });
+    await runStart({ daemon: opts.daemon, port: opts.port ? parseInt(opts.port, 10) : undefined, takePort: opts.takePort, ifStopped: opts.ifStopped });
   });
 
 program
@@ -131,6 +132,28 @@ program
     const { runUnpair } = await import("../src/cli/pair.js");
     await runUnpair(deviceId, opts);
   });
+
+const operatorAccount = program.command("operator-account").description("Show or change which account is the operator's, from the gateway's machine");
+const operatorAccountAction = (run: () => void | Promise<void>) => async () => {
+  try {
+    await run();
+  } catch (err) {
+    console.error(err instanceof Error ? err.message : String(err));
+    process.exitCode = 1;
+  }
+};
+operatorAccount.command("show").description("Show the operator's account, who chose it and when, and what was done to it")
+  .option("--json", "Print raw JSON")
+  .action(async (opts: { json?: boolean }) => operatorAccountAction(async () => (await import("../src/cli/operator-account.js")).runOperatorAccountShow(opts))());
+operatorAccount.command("set <email>").description("Make an owner account the operator's, and confirm it where sign-in is on")
+  .option("--yes", "Go ahead after the list of what closes without asking")
+  .action(async (email: string, opts: { yes?: boolean }) => operatorAccountAction(async () => (await import("../src/cli/operator-account.js")).runOperatorAccountSet(email, opts))());
+operatorAccount.command("unset").description("Share everything personal with every owner account again")
+  .option("--yes", "Go ahead without asking")
+  .action(async (opts: { yes?: boolean }) => operatorAccountAction(async () => (await import("../src/cli/operator-account.js")).runOperatorAccountUnset(opts))());
+operatorAccount.command("recover [email]").description("Get the operator's account back in: make it an active owner again and print a one-time sign-in link")
+  .option("--yes", "Go ahead without asking")
+  .action(async (email: string | undefined, opts: { yes?: boolean }) => operatorAccountAction(async () => (await import("../src/cli/operator-account.js")).runOperatorAccountRecover(email, opts))());
 
 program
   .command("limits")
@@ -194,10 +217,10 @@ registerFallbackCommand(program);
 {
   const remoteCmd = program
     .command("remote")
-    .description("Inspect and wake hosts that run remote employees");
+    .description("Inspect and wake hosts that run remote agents");
 
   remoteCmd
-    .command("status [employee]")
+    .command("status [agent]")
     .description("Report what a turn would find on each remote host (never wakes one)")
     .action(async (employee?: string) => {
       const { remoteStatus } = await import("../src/cli/remote.js");
@@ -205,7 +228,7 @@ registerFallbackCommand(program);
     });
 
   remoteCmd
-    .command("wake [employee]")
+    .command("wake [agent]")
     .description("Bring a remote host up and wait for it, without queueing work")
     .action(async (employee?: string) => {
       const { remoteWake } = await import("../src/cli/remote.js");

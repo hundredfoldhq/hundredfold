@@ -61,7 +61,7 @@ describe("the file", () => {
     [front("colour: red"), "unknown setting: colour"],
     [front("horizonDays: 900"), "horizonDays must be a whole number from 1 to 60"],
     [front("runs: { hourly: sometimes }"), "runs.hourly must be true or false"],
-    [front("runs: hourly"), "runs must be a list of its own settings, indented under it: hourly"],
+    [front("runs: hourly"), "runs must be a list of its own settings, indented under it: enabled, hourly"],
     [front("warnMarginDays: { soft: 1, firm: 2 }"), "unknown setting: warnMarginDays.firm"],
   ])("reports %j", (text, problem) => {
     expect(parseRunConfig(text).problems.join(" ")).toContain(problem);
@@ -156,7 +156,7 @@ describe("GET and PUT /api/calendar/config", () => {
     expect(await check("engine: codex")).toEqual([expect.stringContaining("cannot be confined")]);
     expect(await check("employee: route-worker")).toEqual([expect.stringContaining("cannot be confined")]);
     expect(await check("employee: route-worker\nengine: claude")).toEqual([]);
-    expect(await check("employee: ghost")).toEqual(["employee ghost does not exist"]);
+    expect(await check("employee: ghost")).toEqual(["agent ghost does not exist"]);
   });
 });
 
@@ -276,11 +276,13 @@ describe("PATCH /api/calendar/config", () => {
     expect(fs.readFileSync(file(), "utf-8")).toBe(text);
   });
 
-  it("is for a person only, never a session", async () => {
-    const session = h.registry.createSession({ engine: "claude", source: "web", sourceRef: "web:cfg-patch" } as never);
+  it("is not for a session that acts for nobody, which has to name a calendar and then may not change it (call 12)", async () => {
+    const session = h.registry.createSession({ engine: "claude", source: "web", sourceRef: "web:cfg-patch", employee: "route-worker" } as never);
     const { version } = await read();
-    const reply = await patch({ set: { horizonDays: 9 }, expectedVersion: version }, 403, await asSession(session.id));
-    expect(reply.code).toBe("calendar_config_forbidden");
+    const headers = await asSession(session.id);
+    expect((await patch({ set: { horizonDays: 9 }, expectedVersion: version }, 400, headers)).code).toBe("calendar_owner_required");
+    const named = await patch({ owner: "@operator", set: { horizonDays: 9 }, expectedVersion: version }, 403, headers);
+    expect(named.code).toBe("calendar_config_forbidden");
   });
 });
 

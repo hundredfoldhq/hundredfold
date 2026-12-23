@@ -6,6 +6,7 @@ import { listSkills } from "../gateway/skills-api.js";
 import { listNotes } from "../notes/store.js";
 import { searchSessionsFiltered, type SearchSessionsFilter } from "../sessions/registry.js";
 import { initDb } from "../shared/db.js";
+import { memberEmployeeIsHidden } from "../shared/personal-persona.js";
 import type { HundredfoldConfig, NoteSummary, Session } from "../shared/types.js";
 import { facetReasons, snippetAround, withoutMarks } from "./match-reason.js";
 import type { GlobalSearchResult, ParsedQuery, SearchKind, SearchMatchField, SearchMatchReason } from "./types.js";
@@ -90,8 +91,10 @@ export function searchEntities(
   return { results: matched.slice(0, limit), total: matched.length };
 }
 
-export function employeeCandidates(config?: HundredfoldConfig): Candidate[] {
-  return [...orgRegistry(config).values()].map((employee) => ({
+/** `mayReadPersona` is asked per employee: a person's own employee is found by name, never by what its persona says. */
+export function employeeCandidates(config?: HundredfoldConfig, mayReadPersona: (employee: string) => boolean = () => true, showsMemberEmployees = false): Candidate[] {
+  // A board member's own employees are found by nobody but a person in the app: the member chose their names (call C94).
+  return [...orgRegistry(config).values()].filter((employee) => showsMemberEmployees || !memberEmployeeIsHidden(employee.name)).map((employee) => ({
     id: employee.name,
     title: employee.displayName,
     url: "/org",
@@ -100,7 +103,7 @@ export function employeeCandidates(config?: HundredfoldConfig): Candidate[] {
     fields: [
       { field: "name" as const, value: `${employee.displayName} (${employee.name})` },
       { field: "department" as const, value: employee.department },
-      { field: "persona" as const, value: employee.persona },
+      { field: "persona" as const, value: mayReadPersona(employee.name) ? employee.persona : "" },
     ],
   }));
 }
@@ -166,9 +169,9 @@ const NAV_PAGES: readonly { id: string; title: string; url: string; keywords: st
   { id: "page-todos", title: "Todos", url: "/todos", keywords: "todos work items board kanban ledger" },
   { id: "page-calendar", title: "Calendar", url: "/calendar", keywords: "calendar schedule day week plan deadlines" },
   { id: "page-notes", title: "Notes", url: "/notes", keywords: "notes knowledge documents" },
-  { id: "page-org", title: "Organization", url: "/org", keywords: "org employees roster people departments" },
+  { id: "page-org", title: "Organization", url: "/org", keywords: "org agents employees roster people departments" },
   { id: "page-cron", title: "Cron", url: "/cron", keywords: "cron schedule jobs" },
-  { id: "page-limits", title: "Limits", url: "/limits", keywords: "limits usage quota" },
+  { id: "page-limits", title: "Engines", url: "/limits", keywords: "engines limits usage quota" },
   { id: "page-statistics", title: "Statistics", url: "/statistics", keywords: "statistics usage tokens spend cost analytics accounts" },
   { id: "page-logs", title: "Activity", url: "/logs", keywords: "logs activity events" },
   { id: "page-skills", title: "Skills", url: "/skills", keywords: "skills playbooks" },

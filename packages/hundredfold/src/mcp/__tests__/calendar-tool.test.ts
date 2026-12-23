@@ -46,7 +46,7 @@ describe("read", () => {
     const [block] = await blocksOf(report);
     expect(text).toContain(`Write report [block ${block!.id}, ${report}]`);
     expect(text).toMatch(/Mon 2027-01-04 15:00–15:30 School run \[busy busy_\w+, repeats\]/);
-    expect(text).toMatch(/Thu 2027-01-07 to Fri 2027-01-08 all day Time off \[busy busy_\w+\]/);
+    expect(text).toMatch(/Thu 2027-01-07 to Fri 2027-01-08 all day Days off \[busy busy_\w+\]/);
     expect(text).toContain("Changed hours:\n- 2027-01-06 no work 13:00–15:00");
     // A title holds no line of its own.
     expect(text).toContain(`Deadlines:\n- 2027-01-05 Tax - return [${late}, soft, will miss]`);
@@ -75,7 +75,7 @@ describe("set_todo", () => {
     expect(await agent.calendar({
       op: "set_todo", todoId: id, reason: "as asked",
       args: { estimateMin: 90, progressMin: 30, autoSchedule: true, minChunkMin: 45, dailyCapMin: 60, schedule: any, deadlineKind: "hard" },
-    })).toBe(`${id} on the calendar of @operator: estimate 1h 30m (suggested), 30m done, 1h left, auto-scheduled, blocks of at least 45m, at most 1h a day, schedule ${any}, hard deadline`);
+    })).toBe(`${id} on the calendar of @operator: estimate 1h 30m (suggested), 30m done, 1h left, auto-scheduled, blocks of at least 45m, at most 1h a day, schedule ${any}, hard deadline. Not scheduled: it is being planned now`);
     expect(await agent.calendar({ op: "set_todo", todoId: id, args: { confirm: true } })).toContain("estimate 1h 30m (confirmed)");
     expect(await agent.calendar({ op: "set_todo", todoId: id, args: { fixedStart: "2027-01-05T09:00", fixedDurationMin: 60, noChunks: true } }))
       .toContain(`fixed at ${at(TUESDAY, "09:00")} for 1h, in one block`);
@@ -83,6 +83,29 @@ describe("set_todo", () => {
       .toContain("no estimate, 30m done, not auto-scheduled, in one block");
     expect(h.db.prepare("SELECT actor, reason FROM calendar_changes WHERE entity = 'todo_schedule' AND source = 'tool' ORDER BY rowid LIMIT 1").get())
       .toEqual({ actor: "employee:route-worker", reason: "as asked" });
+  });
+
+  it("sets, reads and clears a preferred time, which a fixed time replaces", async () => {
+    const id = await createTodo({ title: "Walk the dog" });
+    const set = await agent.calendar({ op: "set_todo", todoId: id, args: { estimateMin: 30, autoSchedule: true, preferredTime: "12:30" } });
+    expect(set).toContain("preferred time around 12:30, give or take 1 hour");
+    expect(await agent.calendar({ op: "set_todo", todoId: id, args: { preferredFlexMin: 1440 } })).toContain("preferred time any time that day");
+    const any = await agent.calendar({ op: "set_todo", todoId: await createTodo({ title: "Stretch" }), args: { estimateMin: 30, autoSchedule: true, preferredFlexMin: 1440 } });
+    expect(any).toContain("preferred time any time that day");
+    expect(any).not.toContain("around");
+    expect(await agent.calendar({ op: "set_todo", todoId: id, args: { fixedStart: "2027-01-05T09:00", fixedDurationMin: 30 } }))
+      .toMatch(/fixed at \S+ for 30m(?!.*preferred time)/);
+    expect(await agent.calendar({ op: "set_todo", todoId: id, args: { preferredTime: "12:30", preferredFlexMin: 30 } }))
+      .toMatch(/preferred time around 12:30, give or take 30 minutes(?!.*fixed at)/);
+    expect(await agent.calendar({ op: "set_todo", todoId: id, args: { preferredTime: null } })).not.toContain("preferred time");
+  });
+
+  it("refuses a preferred time that is not a time of day, and a fixed time sent with one", async () => {
+    const id = await createTodo({ title: "Plan" });
+    expect(await agent.calendar({ op: "set_todo", todoId: id, args: { preferredTime: "12:32" } })).toMatch(/rejected \(400\): preferredTime must be a time of day/);
+    expect(await agent.calendar({ op: "set_todo", todoId: id, args: { preferredTime: "12:30", preferredFlexMin: 45 } })).toMatch(/preferredFlexMin must be 30, 60, 120 or 1440/);
+    expect(await agent.calendar({ op: "set_todo", todoId: id, args: { preferredTime: "12:30", fixedStart: "2027-01-05T09:00", fixedDurationMin: 30 } }))
+      .toMatch(/fixed time or a preferred time, not both/);
   });
 
   it("passes on what the gateway refuses, by field", async () => {
@@ -117,29 +140,113 @@ describe("set_todo", () => {
   });
 });
 
+describe("a Todo's Planned line, taken off the calendar and put back (plan calls C62 and C63)", () => {
+  const blocksIn = (id: string) => h.db.prepare("SELECT COUNT(*) FROM calendar_work_blocks WHERE todo_id = ?").pluck().get(id) as number;
+
+  it("says where the Todo is on the calendar, in its zone, and why it is not", async () => {
+    const plain = await createTodo({ title: "Plain" });
+    expect(await agent.calendar({ op: "set_todo", todoId: plain, args: { estimateMin: 30 } })).toContain("Not scheduled: Auto-schedule is off");
+    await expectStatus(call("POST", "/api/calendar/busy", { start: at(MONDAY, "10:00"), end: at(MONDAY, "10:30") }), 201);
+    await expectStatus(call("POST", "/api/calendar/busy", { start: at(MONDAY, "11:30"), end: at(MONDAY, "12:00") }), 201);
+    const id = await planned("Report", { estimateMin: 180, minChunkMin: 30 });
+    expect(await agent.calendar({ op: "set_todo", todoId: id, args: { estimateMin: 180 } }))
+      .toContain("Planned: Mon 2027-01-04 09:00–10:00 and 2 more (Mon 2027-01-04 10:40–11:30, Mon 2027-01-04 12:10–13:20)");
+  });
+
+  it("says why a Todo in the not scheduled list has no time", async () => {
+    const id = await planned("Long", { estimateMin: 900, noChunks: true });
+    expect(await read()).toContain(`Long [${id}] 15h left: no single slot is long enough`);
+  });
+
+  it("turns Auto-schedule off and takes the blocks that have not started, as one change", async () => {
+    const id = await planned("Report", { estimateMin: 60 });
+    await blocksOf(id);
+    expect(blocksIn(id)).toBe(1);
+    const text = await agent.calendar({ op: "set_todo", todoId: id, args: { autoSchedule: false } });
+    expect(text).toContain("not auto-scheduled");
+    expect(text).toContain("Not scheduled: Auto-schedule is off");
+    expect(blocksIn(id)).toBe(0);
+  });
+
+  it("takes a Todo off the calendar, pinned blocks too, and Schedule it brings it back", async () => {
+    const id = await planned("Report", { estimateMin: 60 });
+    const [block] = await blocksOf(id);
+    await expectStatus(call("PATCH", `/api/calendar/blocks/${block!.id}`, { pinned: true }, { "content-length": "1" }), 200);
+    const removed = await agent.calendar({ op: "set_todo", todoId: id, reason: "not this week", args: { removeFromCalendar: true } });
+    expect(removed).toContain("not auto-scheduled");
+    expect(removed).toContain("Not scheduled: Auto-schedule is off");
+    expect(blocksIn(id)).toBe(0);
+    expect(h.db.prepare("SELECT reason FROM calendar_changes WHERE entity = 'block' AND entity_id = ?").pluck().all(block!.id).at(-1)).toBe("not this week");
+    const back = await agent.calendar({ op: "set_todo", todoId: id, args: { autoSchedule: true } });
+    expect(back).toContain("auto-scheduled");
+    expect(spans(await blocksOf(id))).toEqual(["04 09:00-10:00"]);
+  });
+
+  it("is refused, naming where to change it, for a Todo at its fixed time", async () => {
+    const id = await createTodo({ title: "Meeting" });
+    expect(await agent.calendar({ op: "set_todo", todoId: id, args: { fixedStart: "2027-01-05T09:00", fixedDurationMin: 30 } }))
+      .toContain("At its fixed time: Tue 2027-01-05 09:00–09:30");
+    expect(await agent.calendar({ op: "set_todo", todoId: id, args: { removeFromCalendar: true } }))
+      .toMatch(/conflicted \(409\): That Todo is at a fixed time: change or clear the fixed time instead/);
+    expect(await agent.calendar({ op: "set_todo", todoId: id, args: { removeFromCalendar: true, estimateMin: 5 } })).toContain("with nothing else");
+  });
+});
+
 describe("busy and time_off", () => {
   it("adds, changes and removes busy time", async () => {
     const added = await agent.calendar({ op: "busy", reason: "booked", args: { title: "Dentist", start: "2027-01-05T09:00", end: "2027-01-05T10:00", bufferAfterMin: 15 } });
     const id = idIn(added, "busy");
-    expect(added).toBe(`Added busy time ${id}: Dentist, ${at(TUESDAY, "09:00")} to ${at(TUESDAY, "10:00")}.`);
+    expect(added).toBe(`Added Unavailable ${id}: Dentist, ${at(TUESDAY, "09:00")} to ${at(TUESDAY, "10:00")}.`);
     expect(await agent.calendar({ op: "busy", args: { id, title: "Doctor", repeat: { freq: "weekly", days: ["tue"] } } }))
-      .toBe(`Changed busy time ${id}: Doctor, ${at(TUESDAY, "09:00")} to ${at(TUESDAY, "10:00")}, repeating.`);
+      .toBe(`Changed Unavailable ${id}: Doctor, ${at(TUESDAY, "09:00")} to ${at(TUESDAY, "10:00")}, repeating.`);
     expect(await agent.calendar({ op: "busy", args: { id, remove: true } })).toBe(`Removed busy time ${id}.`);
     expect(h.db.prepare("SELECT COUNT(*) FROM calendar_busy_blocks").pluck().get()).toBe(0);
     expect(await agent.calendar({ op: "busy", args: { title: "No time" } })).toBe("Error: adding busy time rejected (400): start is required");
     expect(await agent.calendar({ op: "busy", args: { remove: true } })).toBe("Error: busy needs id to remove one");
   });
 
-  it("marks time off and unmarks it", async () => {
+  it("marks days off and unmarks them", async () => {
     const text = await agent.calendar({ op: "time_off", from: "2027-01-07", to: "2027-01-08", reason: "away" });
     const id = idIn(text, "busy");
-    expect(text).toContain(`Marked time off ${id}, 2027-01-07 to 2027-01-08.`);
+    expect(text).toContain(`Marked days off ${id}, 2027-01-07 to 2027-01-08.`);
     expect(await agent.calendar({ op: "busy", args: { id, remove: true } })).toBe(`Removed busy time ${id}.`);
     expect(await agent.calendar({ op: "time_off", from: "Thursday", to: "2027-01-08" })).toContain("from must be a date, YYYY-MM-DD");
   });
 });
 
+describe("each kind of blocked time", () => {
+  it("is made with `kind` on the busy op, with a note, and is told apart when the calendar is read", async () => {
+    const block = await agent.calendar({ op: "busy", args: { kind: "block", note: "deep work", start: "2027-01-05T13:00", end: "2027-01-05T15:00" } });
+    const blockId = idIn(block, "busy");
+    expect(block).toBe(`Added Block time ${blockId}: Block time, ${at(TUESDAY, "13:00")} to ${at(TUESDAY, "15:00")}. Note: deep work.`);
+    const event = await agent.calendar({ op: "busy", args: { kind: "event", title: "Standup", repeat: { freq: "daily" }, start: "2027-01-05T09:00", end: "2027-01-05T09:15" } });
+    expect(event).toMatch(/^Added Fixed event busy_\w+: Standup, .+, repeating\.$/);
+    const text = await read();
+    expect(text).toMatch(new RegExp(`Block time \\[busy ${blockId}, block time\\] \\(deep work\\)`));
+    expect(text).toMatch(/Standup \[busy busy_\w+, fixed event, repeats\]/);
+    expect(await agent.calendar({ op: "busy", args: { id: blockId, note: null } })).toMatch(/^Changed Block time /);
+    expect(await read()).not.toContain("deep work");
+  });
+
+  it("is refused with the gateway's own words when it asks for what the kind does not allow", async () => {
+    expect(await agent.calendar({ op: "busy", args: { kind: "event", start: "2027-01-05T09:00", end: "2027-01-05T10:00" } })).toMatch(/^Error: adding busy time rejected \(400\): A fixed event needs a title/);
+    expect(await agent.calendar({ op: "busy", args: { kind: "block", repeat: { freq: "daily" }, start: "2027-01-05T09:00", end: "2027-01-05T10:00" } })).toMatch(/does not repeat/);
+  });
+
+  it("keeps the reason for the change log, and Days off take a note too", async () => {
+    const added = await agent.calendar({ op: "busy", reason: "asked by Sam", args: { note: "crown", title: "Dentist", start: "2027-01-05T09:00", end: "2027-01-05T10:00" } });
+    expect(added).toContain("Note: crown.");
+    const off = await agent.calendar({ op: "time_off", from: "2027-01-07", to: "2027-01-08", args: { note: "away" } });
+    expect(await read()).toMatch(/Days off \[busy busy_\w+\] \(away\)/);
+    expect(off).toContain("Marked days off");
+  });
+});
+
 describe("override", () => {
+  it("lightens a day with the page's own route, which is an op's kind and not a new op", async () => {
+    expect(await agent.calendar({ op: "override", args: { day: TUESDAY, kind: "lighten" } })).toBe(`No block needed to move off ${TUESDAY}.`);
+  });
+
   const stored = () => h.db.prepare("SELECT kind, ranges FROM calendar_day_overrides").get() as { kind: string; ranges: string } | undefined;
 
   it.each([
@@ -266,7 +373,7 @@ describe("link_event", () => {
     expect(await agent.calendar({ op: "link_event", args: { calendarId: WORK } })).toBe("Error: link_event needs eventId");
   });
 
-  it("is refused an employee who may not read the calendar's events, who sees them as busy", async () => {
+  it("is refused an agent who may not read the calendar's events, who sees them as busy", async () => {
     const { client } = await session();
     expect(await read(client, { owner: "@operator" })).toMatch(/Mon 2027-01-04 11:00–12:00 Busy \[event\]/);
     expect(await client.calendar({ op: "link_event", owner: "@operator", args: event })).toMatch(/refused \(403\)/);
@@ -350,13 +457,22 @@ describe("a private board's Todo", () => {
     expect(await outsider.calendar({ op: "work_block", owner: "@operator", todoId: id, args: { start: "2027-01-05T14:00", end: "2027-01-05T15:00" } })).toContain("failed (404)");
   });
 
-  it("holds the reader to the write gate afterwards", async () => {
+  it("writes afterwards as it could before, and what it says of busy time is shown as written", async () => {
     makePrivate(h.db, "home");
     await planned("zebrafish deed", { estimateMin: 60 }, { department: "home" });
-    const write = { op: "busy", args: { title: "zebrafish", start: "2027-01-05T07:00", end: "2027-01-05T08:00" } };
-    expect(await agent.calendar(write)).toMatch(/^Added/);
+    const open = await planned("open deed", { estimateMin: 60 });
+    const write = (hour: string) => ({
+      op: "work_block", owner: "@operator", todoId: open, reason: "zebrafish", args: { start: `2027-01-05T${hour}:00`, end: `2027-01-05T${hour}:30` },
+    });
+    expect(await agent.calendar(write("07"))).toMatch(/^Placed/);
     await read();
-    expect(await agent.calendar(write)).toMatch(/refused \(403\): This session has received content from a private board/);
+    expect(await agent.calendar(write("08"))).toMatch(/^Placed/);
+    // Its words on the calendar are the row's own, and everyone who reads the calendar reads them.
+    const busy = await agent.calendar({ op: "busy", args: { title: "zebrafish", start: "2027-01-05T10:00", end: "2027-01-05T11:00" } });
+    expect(busy).toMatch(/Added Unavailable \w+: zebrafish,/);
+    expect(h.db.prepare("SELECT title FROM calendar_busy_blocks WHERE owner = '@operator' ORDER BY rowid DESC").pluck().get()).toBe("zebrafish");
+    expect(await read((await session()).client, { owner: "@operator" })).toContain("zebrafish");
+    expect(h.db.prepare("SELECT COUNT(*) FROM calendar_private_words").pluck().get()).toBe(0);
   });
 });
 
@@ -377,18 +493,18 @@ describe("the remote connector", () => {
     expect(await read(theirs, { owner: "@operator" })).toContain("refused (403)");
   });
 
-  it("may not write words for an hour after it read private content, and may again after", async () => {
+  it("writes words at any hour after it read private content, inside the connector's window or after it", async () => {
     makePrivate(h.db, "home");
     await planned("zebrafish deed", { estimateMin: 60 }, { department: "home" });
     const remote = await connector("nobody@example.test");
-    const write = { op: "busy", args: { title: "Roofer", start: "2027-01-05T07:00", end: "2027-01-05T08:00" } };
+    const open = await planned("open deed", { estimateMin: 60 });
+    const write = (hour: string) => ({ op: "work_block", owner: "@operator", todoId: open, reason: "Roofer", args: { start: `2027-01-05T${hour}:00`, end: `2027-01-05T${hour}:30` } });
     expect(await read(remote)).toMatch(/^PRIVATE BOARD "home":/);
     vi.setSystemTime(new Date(at(MONDAY, "08:59")));
-    expect(await remote.calendar(write)).toContain(`Writing opens again at ${at(MONDAY, "09:00")}`);
-    // What carries no words goes through all the same.
+    expect(await remote.calendar(write("07"))).toMatch(/^Placed/);
     expect(await remote.calendar({ op: "override", args: { day: TUESDAY, kind: "off" } })).toBe(`${TUESDAY} is a day off.`);
     vi.setSystemTime(new Date(at(MONDAY, "09:01")));
-    expect(await remote.calendar(write)).toMatch(/^Added/);
+    expect(await remote.calendar(write("08"))).toMatch(/^Placed/);
   });
 });
 

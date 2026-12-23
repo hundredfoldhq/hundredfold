@@ -118,11 +118,23 @@ function checkContrast(el, found) {
   if (ratio < (isLarge ? LARGE_RATIO : RATIO)) found.contrast.push(`${ratio.toFixed(2)} at ${size}px: ${nameOf(el)}`)
 }
 
+/** What gives up whole lines when there is no room for them, all of which are in its name. Half a line is still a fault. */
+const SHEDS_LINES = '.cal-ev__in, .cal-ev__meta, .cal-hd__load'
+
+/** Whether a box cuts through a line of its words, at its foot or its side, and does not only leave lines out. */
+function cutsALine(el) {
+  const { bottom: foot, right: side } = el.getBoundingClientRect()
+  const range = document.createRange()
+  range.selectNodeContents(el)
+  return [...range.getClientRects()].some((line) => line.top < foot - 2 && (line.bottom > foot + 2 || line.right > side + 1))
+}
+
 const hides = (value) => value === 'hidden' || value === 'clip'
 
 /** Words cut off by their own box: without a sign of it, or to an ellipsis where the mock-ups draw none. */
 function checkClipped(el, found, ellipsis) {
   if (!wordsOf(el)) return
+  if (el.matches(SHEDS_LINES) && !cutsALine(el)) return
   const style = getComputedStyle(el)
   const [across, down] = [el.scrollWidth - el.clientWidth, el.scrollHeight - el.clientHeight]
   if (hides(style.overflowX) && across > 1) {
@@ -189,6 +201,13 @@ function checkTarget(el, found, touch) {
   if (!isCut && !isThumbSized(el, box, touch)) found.targets.push(`${Math.round(box.width)}×${Math.round(box.height)}: ${nameOf(el)}`)
 }
 
+/** A control past the edge of the dialog it is in, over whatever is behind. */
+function checkHeld(el, found) {
+  const dialog = el.closest('[role=dialog], [role=alertdialog]')
+  const by = dialog ? el.getBoundingClientRect().right - dialog.getBoundingClientRect().right : 0
+  if (by > 1) found.overflow.push(`out of its dialog by ${Math.round(by)}px: ${nameOf(el)}`)
+}
+
 function checkPage(found) {
   const page = document.scrollingElement ?? document.documentElement
   if (page.scrollWidth > page.clientWidth) found.overflow.push(`the page scrolls sideways by ${page.scrollWidth - page.clientWidth}px`)
@@ -198,12 +217,12 @@ function checkPage(found) {
 const CONTROLS = 'button,a[href],input,select,textarea,[role=button],[role=switch],[role=tab],[role=menuitem]'
 
 /**
- * @param {{ root: string, touch: number | null, ellipsis: string[], allowTargets: string[], allowContrast: string[], floats: string[] }} options `root` narrows the
+ * @param {{ root: string, touch: number | null, blockTouch: number, blocks: string, ellipsis: string[], allowTargets: string[], allowContrast: string[], floats: string[] }} options `root` narrows the
  *  check to one element; `ellipsis` are the selectors whose text the mock-ups cut short; `floats` those with a label that
  *  is drawn outside them.
  */
 // oxlint-disable-next-line no-unused-vars -- rules.mjs calls it, in the page
-function inspect({ root, touch, ellipsis, allowTargets, allowContrast, floats }) {
+function inspect({ root, touch, blockTouch, blocks, ellipsis, allowTargets, allowContrast, floats }) {
   const scope = document.querySelector(root)
   if (!scope) throw new Error(`nothing on the page matches ${root}`)
   const found = { contrast: [], clipped: [], ellipsis: [], overflow: [], covered: [], targets: [], unchecked: [] }
@@ -214,7 +233,8 @@ function inspect({ root, touch, ellipsis, allowTargets, allowContrast, floats })
   }
   for (const el of [...scope.querySelectorAll(CONTROLS)].filter((one) => isSeen(one) && !one.closest(':disabled'))) {
     checkCovered(el, found)
-    if (touch !== null && !allowTargets.some((selector) => el.matches(selector))) checkTarget(el, found, touch)
+    checkHeld(el, found)
+    if (touch !== null && !allowTargets.some((selector) => el.matches(selector))) checkTarget(el, found, el.matches(blocks) ? Math.min(touch, blockTouch) : touch)
   }
   checkPage(found)
   return Object.fromEntries(Object.entries(found).map(([rule, items]) => [rule, [...new Set(items)]]))

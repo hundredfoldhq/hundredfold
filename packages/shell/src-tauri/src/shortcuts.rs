@@ -39,7 +39,7 @@ pub const CLOSE_OTHER_TABS: &str = "close-other-tabs";
 pub const KEYBOARD_SHORTCUTS: &str = "keyboard-shortcuts";
 
 pub const MENU_SHORTCUTS: &[MenuShortcut] = &[
-    MenuShortcut { id: NEW_TAB, label: "New Chat in New Tab", accelerator: Some("CmdOrCtrl+T") },
+    MenuShortcut { id: NEW_TAB, label: "New Chat in New Tab", accelerator: Some("CmdOrCtrl+N") },
     MenuShortcut { id: REOPEN_TAB, label: "Reopen Closed Tab", accelerator: Some("CmdOrCtrl+Shift+T") },
     MenuShortcut { id: CLOSE_TAB, label: "Close Tab", accelerator: Some("CmdOrCtrl+W") },
     MenuShortcut { id: "next-tab-ctrl", label: "Next Tab", accelerator: Some("Ctrl+Tab") },
@@ -127,7 +127,7 @@ mod tests {
     #[test]
     fn the_primary_modifier_is_the_platform_one_and_ctrl_tab_is_literal_control() {
         // CmdOrCtrl is Command on macOS and Control on Windows and Linux; Ctrl+Tab is Control on all three.
-        assert_eq!(accelerator(NEW_TAB), Some("CmdOrCtrl+T"));
+        assert_eq!(accelerator(NEW_TAB), Some("CmdOrCtrl+N"));
         assert_eq!(accelerator(CLOSE_TAB), Some("CmdOrCtrl+W"));
         assert_eq!(accelerator(REOPEN_TAB), Some("CmdOrCtrl+Shift+T"));
         assert_eq!(accelerator("next-tab-ctrl"), Some("Ctrl+Tab"));

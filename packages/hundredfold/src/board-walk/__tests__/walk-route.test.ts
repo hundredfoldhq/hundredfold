@@ -115,7 +115,7 @@ function bigBoard(): number {
 }
 
 describe("the board walk's turn through the session layer", () => {
-  it("goes through a big board one Todo at a time for an opencode-native employee, on Claude with only the walk's tools", async () => {
+  it("goes through a big board one Todo at a time for an opencode-native agent, on Claude with only the walk's tools", async () => {
     const raw = bigBoard();
     expect(raw).toBeGreaterThan(131_072 * 4);
     let walk: ReturnType<typeof walkWith> | undefined;
@@ -150,7 +150,6 @@ describe("the board walk's turn through the session layer", () => {
     const server = run.resolvedMcp!.mcpServers.hundredfold as { args: string[]; env: Record<string, string> };
     expect(server.args).toEqual(expect.arrayContaining(["--hundredfold-toolset", "board-walk"]));
     expect(server.env).toMatchObject({ HUNDREDFOLD_SESSION_ID: run.sessionId });
-    expect(JSON.parse(fs.readFileSync(run.mcpConfigPath!, "utf-8"))).toEqual(run.resolvedMcp);
     // The board is not in the prompt, so a big board leaves it the same size.
     expect(run.prompt).not.toContain("Long description of the work");
     expect(Buffer.byteLength(run.prompt, "utf8")).toBeLessThan(20_000);

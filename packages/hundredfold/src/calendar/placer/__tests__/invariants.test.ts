@@ -29,6 +29,12 @@ function span(random: Random, days: number, longest: number) {
   return [toInstant(start), toInstant(start + random.int(1, longest / 5) * 5)] as const
 }
 
+/** A time of day to aim at, for about a quarter of the Todos that have no fixed time: every rule holds for them as for the rest. */
+function randomPreferred(random: Random): Pick<PlacerTodo, "preferred"> {
+  if (!random.chance(0.25)) return {}
+  return { preferred: { time: `${String(random.int(7, 21)).padStart(2, "0")}:${random.pick(["00", "30", "45"])}`, flexMin: random.pick([30, 60, 120, 1440]) } }
+}
+
 function randomTodo(random: Random, id: string): PlacerTodo {
   // Some deadlines fall past the horizon.
   const deadline = random.chance(0.6)
@@ -47,13 +53,14 @@ function randomTodo(random: Random, id: string): PlacerTodo {
     closed: random.chance(0.05),
     fixed: random.chance(0.07) ? { start: toInstant(when(random, 9)), durationMin: random.pick([30, 60, 120]) } : null,
     deadline,
+    ...randomPreferred(random),
   })
 }
 
 function randomBlock(random: Random, id: string, todoId: string): PlacerBlock {
   const [start, end] = span(random, 9, 180)
   const pinned = random.chance(0.15)
-  const source = !pinned ? "placer" : random.pick(["person", "google"] as const)
+  const source = !pinned ? random.pick(["placer", "run"] as const) : random.pick(["person", "google"] as const)
   // Google and marked work are not held to the 5-minute grid.
   const offGrid = source === "google" ? toInstant(toMin(end) + random.int(1, 4)) : end
   return { id, todoId, start, end: offGrid, source, pinned, doneMin: random.chance(0.05) ? random.int(1, 30) : 0 }
@@ -115,15 +122,16 @@ function brokenByPlacement(calendar: Calendar, job: Job, block: Span): string[] 
   return found.filter(([, broken]) => broken).map(([name]) => name)
 }
 
-/** A Todo that is not auto-scheduled keeps each block nothing fixed in place collides with. */
-function untouchable(calendar: Calendar, input: PlacerSnapshot, plan: PlacerSnapshot, jobs: Map<string, Job>, now: string): string[] {
+/**
+ * A Todo that is not auto-scheduled keeps each block that no block fixed in place or hand-kept lies over. A meeting, busy time
+ * or time off is no reason to let one go: it stays and is listed as a clash (call C63).
+ */
+function untouchable(input: PlacerSnapshot, plan: PlacerSnapshot, jobs: Map<string, Job>, now: string): string[] {
   const manual = (block: PlacerBlock) => {
     const { todo: item } = jobs.get(block.todoId)!
     return !item.autoSchedule && !item.closed && !item.fixed && movable(block, now)
   }
   const inTheWay = (block: PlacerBlock) => [
-    ...calendar.meetings,
-    ...calendar.away,
     ...plan.blocks.filter((other) => other.id !== block.id && !movable(other, now)).map(asSpan),
     ...input.blocks.filter((other) => other.id !== block.id && manual(other)).map(asSpan),
   ]
@@ -173,11 +181,21 @@ function violations(input: PlacerSnapshot, now: string, mode: PlaceMode): string
   for (const block of input.blocks.filter((other) => !movable(other, now) && other.source !== "fixed")) {
     const closedFuture = jobs.get(block.todoId)!.todo.closed && block.start >= now
     const after = plan.blocks.find((other) => other.id === block.id)
-    if (!closedFuture && JSON.stringify(after) !== JSON.stringify(block)) found.push(`held ${block.id} changed`)
+    // A block the placer or a run placed that ended unworked gives way, and only to its Todo's work planned from now on (FR-031): placed
+    // again in this pass, or held already by a block that has not ended.
+    const lapsed = (block.source === "placer" || block.source === "run") && !block.pinned && block.doneMin === 0 && block.end <= now
+    const move = result.moves.find((other) => other.blockId === block.id)
+    const planned = plan.blocks.some((other) => other.todoId === block.todoId && other.end > now)
+    const reasons = [move?.reason, result.removes.find((other) => other.blockId === block.id)?.reason]
+    const gave = lapsed && planned && reasons.some((reason) => reason?.startsWith("Ended without being worked") ?? false)
+    if (!closedFuture && !gave && JSON.stringify(after) !== JSON.stringify(block)) found.push(`held ${block.id} changed`)
   }
-  found.push(...untouchable(calendar, input, plan, jobs, now), ...fixedTimes(input, plan, now))
+  found.push(...untouchable(input, plan, jobs, now), ...fixedTimes(input, plan, now))
   for (const block of plan.blocks.filter((other) => movable(other, now))) {
-    const hit = [...calendar.meetings, ...calendar.away].some((taken) => overlaps(taken, asSpan(block)))
+    // A block of a Todo nothing plans again stays under a meeting, and the clash is listed (C63).
+    const kept = jobs.get(block.todoId)?.todo
+    const stays = kept !== undefined && !kept.autoSchedule && !kept.closed
+    const hit = !stays && [...calendar.meetings, ...calendar.away].some((taken) => overlaps(taken, asSpan(block)))
     const clash = plan.blocks.some((other) => other !== block && other.end > now && overlaps(asSpan(other), asSpan(block)))
     if (hit || clash) found.push(`${block.id} ${block.start} overlaps ${hit ? "busy time" : "a block"}`)
   }

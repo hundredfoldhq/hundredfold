@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { Check } from "@/components/ui/icon"
 import DialogPopup from "@/components/ui/dialog-popup"
 import { fitPopover, type PopoverBox, type PopoverFit } from "./popover-fit"
+import { inAnOverlay } from "@/components/ui/popover"
 
 /* Todos v2 slice 6 — the picker shells (design-doc §7.3, polish laws 1–4, 22).
  *
@@ -21,11 +22,18 @@ import { fitPopover, type PopoverBox, type PopoverFit } from "./popover-fit"
 
 const ROW_H = 36
 
+/** Whether a time or a date field of this picker has its list or its month open: that is over the picker, and is still part of it. */
+const fieldOpen = (picker: HTMLElement | null): boolean =>
+  picker?.querySelector('[data-slot="time-field"] [aria-expanded="true"], [data-slot="date-field"][aria-expanded="true"]') != null
+
+/** Closes a picker, told when it was by Escape: what was typed in it and not set is then not wanted. */
+export type PickerClose = (by?: "escape") => void
+
 /** Popover keyboard contract (§7.3): ↑↓ moves among focusable option rows
  *  (disabled rows are focusable so screen readers hear the reason — skipped by
  *  Enter, which each row enforces via aria-disabled); Esc closes and returns
  *  focus to the anchor row. */
-function usePickerKeyboard(containerRef: React.RefObject<HTMLElement | null>, onClose: () => void) {
+function usePickerKeyboard(containerRef: React.RefObject<HTMLElement | null>, onClose: PickerClose) {
   // Esc is heard on the document, in capture, rather than on the picker: the
   // sheet shell takes no focus of its own, so on the phone the key never enters
   // the picker's subtree and a container listener never fires. Capture also puts
@@ -33,14 +41,15 @@ function usePickerKeyboard(containerRef: React.RefObject<HTMLElement | null>, on
   // thing on screen is the one Escape closes.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return
+      // A field's own list or month closes first. One elsewhere on the page has nothing to do with this.
+      if (event.key !== "Escape" || fieldOpen(containerRef.current)) return
       event.preventDefault()
       event.stopPropagation()
-      onClose()
+      onClose("escape")
     }
     document.addEventListener("keydown", onKey, true)
     return () => document.removeEventListener("keydown", onKey, true)
-  }, [onClose])
+  }, [containerRef, onClose])
 
   usePickerArrows(containerRef)
 }
@@ -56,6 +65,8 @@ export function usePickerArrows(containerRef: React.RefObject<HTMLElement | null
       // A text field in the picker owns its arrows (the time row steps with them). This listener is native, on the container, so it
       // runs before any React handler on the field and cannot be stopped by one: the field is left out here instead.
       if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return
+      // So do the days of a month.
+      if (event.target instanceof HTMLElement && event.target.dataset.day) return
       const rows = [...container.querySelectorAll<HTMLElement>("[data-picker-row]")]
       if (rows.length === 0) return
       event.preventDefault()
@@ -74,7 +85,9 @@ function useDismissOutside(containerRef: React.RefObject<HTMLElement | null>, on
   useEffect(() => {
     const onPointerDown = (event: PointerEvent) => {
       const container = containerRef.current
-      if (container && !container.contains(event.target as Node)) onClose()
+      if (!container || container.contains(event.target as Node)) return
+      // A field's own list or month is drawn on a layer of its own, and is still this picker.
+      if (!(fieldOpen(container) && inAnOverlay(event.target as Node))) onClose()
     }
     // Capture phase so a click that also toggles the anchor row still closes.
     document.addEventListener("pointerdown", onPointerDown, true)
@@ -97,6 +110,33 @@ function clippingBox(el: HTMLElement): PopoverBox {
   return box
 }
 
+/** Where the popover is drawn, from its height at first and again whenever its content outgrows the tallest it has been: a list that
+ *  arrives after the picker opened, or a row that typing adds, would otherwise be squeezed into the room its first height left.
+ *  It does not follow content that shrinks, so a filtered list does not move the box being typed in. */
+function usePopoverFit(popover: React.RefObject<HTMLElement | null>, content: React.RefObject<HTMLElement | null>): PopoverFit {
+  const [fit, setFit] = useState<PopoverFit>({ shift: 0, shiftLeft: 0 })
+  useLayoutEffect(() => {
+    const el = popover.current
+    if (!el || !content.current) return
+    let drawn: PopoverFit = { shift: 0, shiftLeft: 0 }
+    let tallest = 0
+    const refit = () => {
+      const rect = el.getBoundingClientRect()
+      const height = Math.max(rect.height, el.scrollHeight)
+      if (rect.height === 0 || height <= tallest) return // no height: unmeasured layout (jsdom), which keeps the law's offsets
+      tallest = height
+      const top = rect.top - drawn.shift
+      drawn = fitPopover({ top, bottom: top + height, right: rect.right + drawn.shiftLeft }, clippingBox(el))
+      setFit(drawn)
+    }
+    refit()
+    const observer = new ResizeObserver(refit)
+    observer.observe(content.current)
+    return () => observer.disconnect()
+  }, [popover, content])
+  return fit
+}
+
 export function PickerPopover({
   onClose,
   currentIndex = 0,
@@ -106,7 +146,7 @@ export function PickerPopover({
   label,
   role = "menu",
 }: {
-  onClose: () => void
+  onClose: PickerClose
   /** `dialog` for a picker that holds more than option rows (the calendar's days, a time field): a menu may hold only items. */
   role?: "menu" | "dialog"
   /** Index of the current value's option row — the one that superimposes the
@@ -119,17 +159,10 @@ export function PickerPopover({
   label: string
 }) {
   const ref = useRef<HTMLDivElement>(null)
-  const [fit, setFit] = useState<PopoverFit>({ shift: 0, shiftLeft: 0 })
+  const content = useRef<HTMLDivElement>(null)
+  const fit = usePopoverFit(ref, content)
   usePickerKeyboard(ref, onClose)
   useDismissOutside(ref, onClose)
-
-  useLayoutEffect(() => {
-    const el = ref.current
-    if (!el) return
-    const rect = el.getBoundingClientRect()
-    if (rect.height === 0) return // unmeasured layout (jsdom) — keep the law's offsets
-    setFit(fitPopover(rect, clippingBox(el)))
-  }, [])
 
   useEffect(() => {
     if (!autoFocusFirst) return
@@ -147,7 +180,7 @@ export function PickerPopover({
       className="absolute z-30 w-[314px] cursor-default overflow-y-auto rounded-[var(--radius-md)] bg-overlay p-1.5 shadow-overlay"
       style={{ top: -7 - currentIndex * ROW_H + fit.shift, left: -6 - fit.shiftLeft, maxHeight: fit.maxHeight }}
     >
-      {children}
+      <div ref={content}>{children}</div>
     </div>
   )
 }
@@ -159,7 +192,7 @@ export function PickerSheet({
   testId,
 }: {
   title: string
-  onClose: () => void
+  onClose: PickerClose
   children: React.ReactNode
   testId?: string
 }) {
@@ -268,11 +301,11 @@ export function PickerRow({
   checked?: boolean
   disabled?: boolean
   reason?: string
-  onSelect?: () => void
+  onSelect?: (event: React.MouseEvent) => void
   testId?: string
   trailing?: React.ReactNode
   sheet?: boolean
-  /** `button` for a row that is not inside a menu (the quick times in a popover or sheet). */
+  /** `button` for a row that is not inside a menu (the quick times in a popover or sheet, a label). It says whether it is checked. */
   role?: "menuitem" | "button"
 }) {
   return (
@@ -281,11 +314,12 @@ export function PickerRow({
       role={role}
       data-picker-row
       data-testid={testId}
+      aria-pressed={role === "button" ? checked : undefined}
       aria-disabled={disabled || undefined}
       aria-description={disabled && reason ? reason : undefined}
-      onClick={() => {
+      onClick={(event) => {
         if (disabled) return
-        onSelect?.()
+        onSelect?.(event)
       }}
       className={`flex w-full items-center gap-2.5 rounded-[9px] px-2.5 py-[5px] text-left text-[13.5px] font-medium text-[var(--text-primary)] outline-none focus-visible:bg-[var(--fill-tertiary)] ${
         sheet ? "min-h-11" : "min-h-9"

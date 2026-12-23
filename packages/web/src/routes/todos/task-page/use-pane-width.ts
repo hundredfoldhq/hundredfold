@@ -9,6 +9,10 @@ export const RAIL_FOLD_WIDTH = 720
  * it has been measured; a zero width (a hidden tab, a test DOM) counts as not measured, so a hidden
  * pane keeps the last layout it had rather than folding. The width is the border box: the page's
  * side padding is part of the pane, so it must not count against the threshold.
+ *
+ * Where the folded layout is the shorter one, attach it to the scroll container rather than to content
+ * inside it: a vertical scrollbar narrows the content, so the unfolded page would scroll and fold, the
+ * folded one would not and unfold, every frame.
  */
 export function usePaneWidth(): [(element: HTMLElement | null) => void, number | null] {
   const [element, setElement] = useState<HTMLElement | null>(null)

@@ -1,23 +1,21 @@
 /**
- * OpenAI speech providers (specs/009-voice-mode/contracts/providers.md, `openai` row).
+ * OpenAI speech to text (specs/009-voice-mode/contracts/providers.md, `openai` row). OpenAI is not
+ * offered for speaking: it is retiring the models behind its speech endpoint.
  *
- * STT streams over a Realtime transcription session; TTS streams `POST /v1/audio/speech`
- * as raw PCM. The API shapes follow the OpenAI developer docs as read on 2026-11-22:
+ * STT streams over a Realtime transcription session. The API shape follows the OpenAI developer
+ * docs as read on 2026-11-22:
  *  - Realtime transcription guide: https://developers.openai.com/api/docs/guides/realtime-transcription
  *    (`wss://api.openai.com/v1/realtime?intent=transcription`, a `session.update` with
  *    `session.type: "transcription"`, `audio.input.format {type: "audio/pcm", rate: 24000}`,
  *    `input_audio_buffer.append` / `.commit`, `conversation.item.input_audio_transcription.delta`
  *    and `.completed`)
- *  - Text to speech: https://developers.openai.com/api/docs/guides/text-to-speech
- *    (`response_format: "pcm"` is 24 kHz, 16-bit signed little-endian, headerless)
  * The key comes from the environment at construction and lives only in this closure.
  */
 import WebSocket from "ws";
 import { resolveEnvVar } from "../../shared/env-ref.js";
 import type { ResolvedVoiceSide } from "../../shared/voice-config.js";
-import type { SttEvent, SttProvider, SttStream, SttStreamOptions, TtsProvider, TtsSynthesisOptions, VoiceProviderStatus } from "../provider.js";
+import type { SttEvent, SttProvider, SttStream, SttStreamOptions, VoiceProviderStatus } from "../provider.js";
 import { envNameOf, iso6391, redact, resamplePcm16 } from "./audio.js";
-import { streamSpeech } from "./speech-http.js";
 
 export interface OpenAiEndpoints { http: string; ws: string }
 export const OPENAI_ENDPOINTS: OpenAiEndpoints = { http: "https://api.openai.com", ws: "wss://api.openai.com" };
@@ -199,39 +197,5 @@ class OpenAiSttStream implements SttStream {
     socket?.removeAllListeners("close");
     socket?.on("error", () => undefined);
     if (socket && socket.readyState !== WebSocket.CLOSED) socket.close();
-  }
-}
-
-export class OpenAiTtsProvider implements TtsProvider {
-  readonly id = "openai";
-  readonly sampleRate = 24_000;
-  readonly #key: string | undefined;
-  private readonly endpoints: OpenAiEndpoints;
-
-  constructor(private readonly side: ResolvedVoiceSide & { voice: string; speed: number }, deps: OpenAiDeps = {}) {
-    this.#key = resolveEnvVar(side.apiKeyRef ?? undefined, deps.env);
-    this.endpoints = deps.endpoints ?? OPENAI_ENDPOINTS;
-  }
-
-  get defaultVoice(): string {
-    return this.side.voice;
-  }
-
-  /** The `gpt-…-tts` models accept `speed` and ignore it; `tts-1` and `tts-1-hd` apply it. */
-  get honoursSpeed(): boolean {
-    return !/^gpt-.*tts/i.test(this.side.model);
-  }
-
-  status(): VoiceProviderStatus {
-    return keyStatus(this.side, this.#key);
-  }
-
-  async *synthesize(text: string, options: TtsSynthesisOptions): AsyncGenerator<Buffer> {
-    const status = this.status();
-    if (!status.available) throw new Error(status.reason);
-    const body = { model: this.side.model, input: text, voice: options.voice ?? this.side.voice, speed: options.speed ?? this.side.speed, response_format: "pcm" };
-    yield* streamSpeech({
-      url: `${this.endpoints.http}/v1/audio/speech`, key: this.#key, body, signal: options.signal, who: "OpenAI speech",
-    });
   }
 }

@@ -1,6 +1,5 @@
 import { useMemo, useState } from "react"
 import {
-  ContextMenuContent,
   ContextMenuItem,
   ContextMenuLabel,
   ContextMenuSub,
@@ -18,15 +17,17 @@ import type { Employee, WorkItemCompactWire, WorkItemDetailWire } from "@/lib/ap
 import { agentOf, OperatorSelfAvatar, PersonName, personChoiceHints } from "../assignee-circles"
 import { useViewer } from "../attribution"
 import { AssigneePickerContent } from "../pickers/picker-contents"
+import { offeredEmployees } from "../own-employees"
+import { NoneOfYourOwn } from "../none-of-your-own"
 import { PersonPickerContent } from "../pickers/person-picker-content"
 import { PickerRow, PickerSheet } from "../pickers/picker-shell"
 import { MENU_ITEM_CLASS, MENU_LABEL_CLASS } from "../sprints/sprint-card-menu"
 import { MenuCheck } from "../filter-chips"
 import { OPERATOR_ASSIGNEE } from "../util"
 
-/* "Assign to" in the board card's and the list row's menu, and the same choice from the assignee circle on a card: two
- * separate entries, Employee (the agent slot) and Person (who is responsible), each opening a flyout beside the menu with
- * its own list. Choosing writes through the board's assign lane (use-assign-todo.ts), which is the Todo page's own, and starts
+/* "Assign to" in the board card's and the list row's menu: two separate entries, Employee (the agent slot) and Person (who is
+ * responsible), each opening a flyout beside the menu with its own list. (The assignee circles on a card open their own picker
+ * directly: assign-popover.tsx.) Choosing writes through the board's assign lane (use-assign-todo.ts), which is the Todo page's own, and starts
  * nothing. On a phone a flyout has no hover to open it, so the same two choices are a bottom sheet of two drill-in rows.
  *
  * A closed Todo (done or cancelled) is read-only, so it is offered none of this. */
@@ -45,12 +46,12 @@ const SEARCH_CLASS =
   "w-full rounded-full bg-[var(--fill-tertiary)] px-3 py-1.5 text-[length:var(--text-subheadline)] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-quaternary)]"
 
 /** The Todo as the pickers the Todo page uses read it: they only ever look at its `workItem`. */
-const asDetail = (item: WorkItemCompactWire) => ({ workItem: item }) as unknown as WorkItemDetailWire
+export const asDetail = (item: WorkItemCompactWire) => ({ workItem: item }) as unknown as WorkItemDetailWire
 
 const RANK_LABEL: Record<string, string> = { executive: "Executive", manager: "Manager", senior: "Senior", employee: "" }
 
 /** Employee + Person as two entries under an "Assign to" heading, for a menu that is open on a Todo (on a phone, one row that opens the sheet). */
-export function AssignMenuItems({ item, assign, onSheet }: { item: WorkItemCompactWire; assign: CardAssign; onSheet: () => void }) {
+export function AssignMenuItems({ item, assign, onSheet, ownOnly = false }: { item: WorkItemCompactWire; assign: CardAssign; onSheet: () => void; ownOnly?: boolean }) {
   if (assign.sheet) {
     return (
       <ContextMenuItem
@@ -62,27 +63,16 @@ export function AssignMenuItems({ item, assign, onSheet }: { item: WorkItemCompa
           onSheet()
         }}
       >
-        Assign to…
+        {ownOnly ? "Give to…" : "Assign to…"}
       </ContextMenuItem>
     )
   }
   return (
     <>
-      <ContextMenuLabel className={MENU_LABEL_CLASS}>Assign to</ContextMenuLabel>
+      <ContextMenuLabel className={MENU_LABEL_CLASS}>{ownOnly ? "Give to" : "Assign to"}</ContextMenuLabel>
       <EmployeeEntry item={item} assign={assign} />
-      <PersonEntry item={item} assign={assign} />
+      {!ownOnly && <PersonEntry item={item} assign={assign} />}
     </>
-  )
-}
-
-/** The menu the assignee circle opens: just the two entries, under the circle. */
-export function AssignMenu({ item, assign, label }: { item: WorkItemCompactWire; assign: CardAssign; label: string }) {
-  return (
-    <ContextMenuContent aria-label={label} className="min-w-[200px] rounded-[var(--radius-xl)] p-1.5" data-testid="assign-menu">
-      <ContextMenuLabel className={MENU_LABEL_CLASS}>Assign {item.id} to</ContextMenuLabel>
-      <EmployeeEntry item={item} assign={assign} />
-      <PersonEntry item={item} assign={assign} />
-    </ContextMenuContent>
   )
 }
 
@@ -102,7 +92,7 @@ function EmployeeEntry({ item, assign }: { item: WorkItemCompactWire; assign: Ca
   return (
     <ContextMenuSub>
       <ContextMenuSubTrigger className={MENU_ITEM_CLASS} data-testid="assign-employee">
-        Employee
+        Agent
         {heldName && <Held>{heldName}</Held>}
       </ContextMenuSubTrigger>
       <EmployeeFlyout item={item} assign={assign} />
@@ -112,6 +102,15 @@ function EmployeeEntry({ item, assign }: { item: WorkItemCompactWire; assign: Ca
 
 function PersonEntry({ item, assign }: { item: WorkItemCompactWire; assign: CardAssign }) {
   const viewer = useViewer()
+  // On a personal board the person is the board's owner and nobody changes it: the row says who, and opens nothing.
+  if (item.personalBoard) {
+    return (
+      <ContextMenuItem disabled className={`${MENU_ITEM_CLASS} !opacity-100`} data-testid="assign-person" data-fixed="true">
+        Person
+        {item.humanAssignee && <Held><PersonName person={item.humanAssignee} viewer={viewer} /></Held>}
+      </ContextMenuItem>
+    )
+  }
   return (
     <ContextMenuSub>
       <ContextMenuSubTrigger className={MENU_ITEM_CLASS} data-testid="assign-person">
@@ -123,26 +122,27 @@ function PersonEntry({ item, assign }: { item: WorkItemCompactWire; assign: Card
   )
 }
 
-/** The Employee list: employees the Todo can be given to (never a system one, and none for a Todo on a personal board), found by name. */
+/** The Employee list: employees the Todo can be given to (never a system one, and only a personal board's own for a Todo on it), found by name. */
 function EmployeeFlyout({ item, assign }: { item: WorkItemCompactWire; assign: CardAssign }) {
   const [query, setQuery] = useState("")
   const departmentName = useDepartmentName()
   const personal = item.personalBoard === true
   const held = agentOf(item.assignee)
+  const viewer = useViewer()
+  const roster = useMemo(() => offeredEmployees(assign.employees, item), [assign.employees, item])
   const shown = useMemo(() => {
-    if (personal) return []
     const q = query.trim().toLowerCase()
-    const roster = assign.employees.filter((employee) => !employee.system)
     return q ? roster.filter((employee) => employee.name.toLowerCase().includes(q) || employee.displayName.toLowerCase().includes(q) || employee.department?.toLowerCase().includes(q)) : roster
-  }, [assign.employees, personal, query])
+  }, [roster, query])
+  const none = personal && roster.length === 0
   const pick = (employee: string | null) => { if (employee !== held) assign.onEmployee(item, employee) }
   return (
     <ContextMenuSubContent
       className={SUBMENU_CLASS}
-      aria-label={`Assign ${item.id} to an employee`}
+      aria-label={`Assign ${item.id} to an agent`}
       data-testid="assign-employee-flyout"
-      empty={<EmptyNote>{personal ? "A Todo on a personal board is never given to an employee." : `No employee matches "${query.trim()}".`}</EmptyNote>}
-      search={personal ? undefined : { value: query, onChange: setQuery, label: "Search employees", placeholder: "Search employees…", inputClassName: SEARCH_CLASS }}
+      empty={<EmptyNote>{none ? <NoneOfYourOwn viewer={viewer} /> : `No agent matches "${query.trim()}".`}</EmptyNote>}
+      search={none ? undefined : { value: query, onChange: setQuery, label: "Search agents", placeholder: "Search agents…", inputClassName: SEARCH_CLASS }}
     >
       {held !== null && <ClearRow testId="assign-employee-none" onPick={() => pick(null)} />}
       {shown.map((employee) => (
@@ -158,7 +158,7 @@ function EmployeeFlyout({ item, assign }: { item: WorkItemCompactWire; assign: C
           <span className="flex min-w-0 flex-col items-start">
             <span className="max-w-full truncate">{employee.displayName}</span>
             <span className="max-w-full truncate text-[11px] font-normal text-[var(--text-tertiary)]">
-              {[RANK_LABEL[employee.rank], employee.department ? departmentName(employee.department) : ""].filter(Boolean).join(" · ")}
+              {[RANK_LABEL[employee.rank], employee.department && !personal ? departmentName(employee.department) : ""].filter(Boolean).join(" · ")}
             </span>
           </span>
           <MenuCheck on={held === employee.name} />
@@ -247,6 +247,15 @@ function PersonRow({ person, current, handsOn, onPick }: { person: PersonChoice;
 
 /* ── The phone: one sheet, two drill-in rows ─────────────────────────────── */
 
+/** A member's sheet is the employee list alone: the person of a personal Todo is the board's owner. */
+export function OwnAssignSheet({ item, assign, onClose }: { item: WorkItemCompactWire; assign: CardAssign; onClose: () => void }) {
+  return (
+    <PickerSheet title={`Give ${item.id}`} onClose={onClose} testId="assign-sheet">
+      <AssigneePickerContent detail={asDetail(item)} employees={assign.employees} sheet onDone={onClose} commit={(employee) => assign.onEmployee(item, employee)} />
+    </PickerSheet>
+  )
+}
+
 /** Employee and Person as two rows, each opening its list in the same sheet with a way back. The lists are the Todo page's own pickers. */
 export function AssignSheet({ item, assign, onClose }: { item: WorkItemCompactWire; assign: CardAssign; onClose: () => void }) {
   const [view, setView] = useState<"employee" | "person" | null>(null)
@@ -254,16 +263,14 @@ export function AssignSheet({ item, assign, onClose }: { item: WorkItemCompactWi
   const held = agentOf(item.assignee)
   const heldName = held ? assign.employees.find((employee) => employee.name === held)?.displayName ?? held : "Unassigned"
   const detail = asDetail(item)
-  const back = (
-    <PickerRow sheet glyph={<ChevronRight size={14} className="rotate-180" aria-hidden />} label="Back" onSelect={() => setView(null)} testId="assign-sheet-back" />
-  )
+  const back = <PickerRow sheet glyph={<ChevronRight size={14} className="rotate-180" aria-hidden />} label="Back" onSelect={() => setView(null)} testId="assign-sheet-back" />
   return (
     <PickerSheet title={`Assign ${item.id}`} onClose={onClose} testId="assign-sheet">
       {view === null && (
         <>
           <PickerRow
             sheet
-            label="Employee"
+            label="Agent"
             sub={heldName}
             trailing={<ChevronRight size={16} className="text-[var(--text-tertiary)]" aria-hidden />}
             onSelect={() => setView("employee")}
@@ -273,8 +280,8 @@ export function AssignSheet({ item, assign, onClose }: { item: WorkItemCompactWi
             sheet
             label="Person"
             sub={item.humanAssignee ? <PersonName person={item.humanAssignee} viewer={viewer} /> : "Unassigned"}
-            trailing={<ChevronRight size={16} className="text-[var(--text-tertiary)]" aria-hidden />}
-            onSelect={() => setView("person")}
+            // On a personal board the person is the board's owner: shown, with no list behind it.
+            {...(item.personalBoard ? { disabled: true } : { trailing: <ChevronRight size={16} className="text-[var(--text-tertiary)]" aria-hidden />, onSelect: () => setView("person") })}
             testId="assign-sheet-person"
           />
         </>

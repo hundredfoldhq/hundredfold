@@ -1,19 +1,19 @@
 import { useState } from "react"
 import { useNavigate } from "react-router-dom"
 import type { BlockWire, CalendarWire } from "@/lib/calendar-api"
-import { Button } from "@/components/ui/button"
-import { ArrowRight, Ban, Check, Clock, ExternalLink, Pin, PinOff, RefreshCw } from "@/components/ui/icon"
+import { ArrowRight, Ban, Check, Clock, Pin, PinOff, RefreshCw, X } from "@/components/ui/icon"
 import { useTimeZone } from "@/hooks/use-time-zone"
 import { formatMinutes } from "@/routes/todos/task-page/schedule/duration"
-import { DEADLINE_STATE, WITHHELD, when } from "../labels"
-import { chunkOf, isDone, isMovable } from "../model"
+import { boardLook, boardProps } from "../board"
+import { WITHHELD } from "../labels"
+import { blockToMark, isDone, isMovable } from "../model"
 import { todayIn, zoned } from "../time"
 import { ActionList, type BlockAction } from "./action-list"
-import { BlockFacts, useBlockSchedule } from "./block-facts"
+import { AutoSchedule, BlockFacts, useBlockSchedule } from "./block-facts"
 import { MoveFields } from "./move-fields"
 import { QuickFixes } from "./quick-fixes"
 import { useOccurrences } from "../use-series"
-import { PART_MIN, useBlockActions, type BlockActions } from "./use-block-actions"
+import { useBlockActions, type BlockActions } from "./use-block-actions"
 
 export interface BlockDetailProps {
   block: BlockWire
@@ -24,40 +24,49 @@ export interface BlockDetailProps {
   onClose: () => void
 }
 
-function Header({ block, data, left }: Pick<BlockDetailProps, "block" | "data"> & { left?: string }) {
-  const zone = useTimeZone()
-  const chunk = chunkOf(data.blocks, block)
+/** Whose it is, first of all: its board in its colour, and the Todo's number. */
+function Whose({ block, data }: Pick<BlockDetailProps, "block" | "data">) {
+  const board = boardLook(data, block.board)
   return (
-    <div className="min-w-0">
-      {(block.todoId || block.private) && (
-        <p className="text-[11.5px] text-[var(--text-secondary)]">
-          {[block.todoId, block.private && "Private board", left].filter(Boolean).join(" · ")}
-        </p>
-      )}
-      <h3 className="text-[15px] font-semibold text-[var(--text-primary)]">{block.title ?? "Busy"}</h3>
-      <p className="text-[12px] tabular-nums text-[var(--text-secondary)]">
-        {when(block, zone)}
-        {chunk && ` · chunk ${chunk.index} of ${chunk.of}`}
-        {block.pinned && " · pinned"}
-        {block.deadlineState && block.deadlineState !== "on_track" && ` · ${DEADLINE_STATE[block.deadlineState].toLowerCase()}`}
-      </p>
-    </div>
+    <p className="cal-whose">
+      <b className="cal-sw" {...boardProps(board)} aria-hidden />
+      {board.name && <b>{board.name}</b>}
+      <span>{[block.todoId, block.private && "Private board"].filter(Boolean).join(" · ")}</span>
+    </p>
   )
 }
 
-/** What a sheet's heading says is left to do; the popover shows the whole progress instead. */
-function SheetHeader({ block, data }: Pick<BlockDetailProps, "block" | "data">) {
-  const remaining = useBlockSchedule(block.todoId!).data?.remainingMin
-  return <Header block={block} data={data} left={remaining === null || remaining === undefined ? undefined : `${formatMinutes(remaining)} left`} />
+function Header({ block, data, onClose }: Pick<BlockDetailProps, "block" | "data" | "onClose">) {
+  return (
+    <>
+      <div className="cal-pop__h">
+        <h3>{block.title ?? "Busy"}</h3>
+        <button type="button" aria-label="Close" onClick={onClose} className="cal-bt cal-bt--quiet cal-bt--sm cal-bt--icon max-[700px]:!size-11"><X size={14} aria-hidden /></button>
+      </div>
+      {block.todoId && <Whose block={block} data={data} />}
+    </>
+  )
+}
+
+/** The one part of a block that may be counted alone: its Todo's own minimum chunk. With none (the calendar's default
+ *  size, or a Todo kept in one block) there is no part, and nor while the Todo is unread. */
+function usePieceMin(todoId: string): number | null {
+  const schedule = useBlockSchedule(todoId).data
+  return schedule && !schedule.noChunks ? schedule.minChunkMin : null
+}
+
+/** Marks one minimum chunk done, while more than that is left to do. */
+function partAction(block: BlockWire, actions: BlockActions, pieceMin: number | null): BlockAction | false {
+  if (isDone(block) || pieceMin === null || actions.length - block.doneMin <= pieceMin) return false
+  return { icon: Clock, label: `Mark ${formatMinutes(pieceMin)} done`, hint: "The rest stays scheduled", run: () => actions.markPart(pieceMin) }
 }
 
 /** Done, part done, pin and re-plan, as this block allows them (FR-008). */
-function actionsFor(block: BlockWire, actions: BlockActions, skippable: boolean): BlockAction[] {
+function actionsFor(block: BlockWire, actions: BlockActions, skippable: boolean, pieceMin: number | null): BlockAction[] {
   const open = !isDone(block)
   const list: Array<BlockAction | false> = [
-    open && { icon: Check, label: "Mark done", hint: `Counts the full ${formatMinutes(actions.length)}`, run: actions.markDone },
-    open && actions.length - block.doneMin > PART_MIN &&
-      { icon: Clock, label: `Mark ${PART_MIN}m done`, hint: "The rest stays scheduled", run: actions.markPart },
+    blockToMark(block) !== null && { icon: Check, label: "Mark done", hint: `Counts the full ${formatMinutes(actions.length)}`, run: actions.markDone },
+    partAction(block, actions, pieceMin),
     open && block.source !== "fixed" && {
       icon: block.pinned ? PinOff : Pin,
       label: block.pinned ? "Unpin" : "Pin here",
@@ -70,22 +79,12 @@ function actionsFor(block: BlockWire, actions: BlockActions, skippable: boolean)
   return list.filter((action) => action !== false)
 }
 
-function Move({ block, actions, sheet, onClose }: { block: BlockWire; actions: BlockActions; sheet: boolean; onClose: () => void }) {
+function Move({ block, actions, onClose }: { block: BlockWire; actions: BlockActions; onClose: () => void }) {
   const zone = useTimeZone()
-  const [open, setOpen] = useState(sheet)
   const at = zoned(block.start, zone)
-  if (!isMovable(block)) return null
-  if (!open) {
-    return (
-      <Button variant="secondary" size="sm" onClick={() => setOpen(true)} className="w-full">
-        <ArrowRight aria-hidden />
-        Move…
-      </Button>
-    )
-  }
   return (
-    <section aria-label="Move to" className="flex flex-col gap-2 rounded-[var(--radius-lg)] bg-surface-secondary p-2.5">
-      <h4 className="flex items-center gap-1.5 text-[12.5px] font-semibold text-[var(--text-primary)]"><ArrowRight size={13} aria-hidden />Move to</h4>
+    <section aria-label="Move to" className="flex flex-col gap-2 border-t border-[var(--separator)] pt-2.5">
+      <h4 className="text-[12px] font-medium text-[var(--text-secondary)]">Move to</h4>
       <MoveFields
         today={todayIn(zone, Date.now())}
         day={at.day}
@@ -100,21 +99,26 @@ function Move({ block, actions, sheet, onClose }: { block: BlockWire; actions: B
 
 function Actions({ block, sheet = false, onClose, actions, owner }: BlockDetailProps & { actions: BlockActions }) {
   const navigate = useNavigate()
+  // A sheet has the room to have it open.
+  const [moving, setMoving] = useState(sheet)
+  const movable = isMovable(block)
   // An occurrence that is still open can be skipped by hand.
   const found = useOccurrences(owner).get(block.todoId ?? "")
   const skippable = found !== undefined && found.occurrence.closedAt === null
+  const pieceMin = usePieceMin(block.todoId!)
   const openTodo = () => { onClose(); void navigate(`/todos/${encodeURIComponent(block.todoId!)}`) }
   return (
-    <div className="flex flex-col gap-2">
-      {isDone(block) && <p className="text-[12px] text-[var(--text-secondary)]">Done: {formatMinutes(actions.length)} counted</p>}
-      <ActionList actions={actionsFor(block, actions, skippable)} sheet={sheet} disabled={actions.pending} />
-      <Move block={block} actions={actions} sheet={sheet} onClose={onClose} />
-      <Button variant="secondary" onClick={openTodo} className="w-full max-[700px]:!h-11">
-        <ExternalLink aria-hidden />
-        Open Todo
-      </Button>
-      {actions.error && <p role="alert" className="text-[12px] text-[var(--system-red)]">{actions.error}</p>}
-    </div>
+    <>
+      {isDone(block) && <p className="cal-said2">Done: {formatMinutes(actions.length)} counted</p>}
+      <ActionList actions={actionsFor(block, actions, skippable, pieceMin)} sheet={sheet} disabled={actions.pending} />
+      {movable && moving && <Move block={block} actions={actions} onClose={onClose} />}
+      <div className="cal-pop__f">
+        {movable && !moving && <button type="button" className="cal-bt cal-bt--soft" onClick={() => setMoving(true)}><ArrowRight size={14} aria-hidden />Move…</button>}
+        <span className="cal-grow max-[700px]:hidden" />
+        <button type="button" className="cal-bt cal-bt--quiet max-[700px]:!h-11 max-[700px]:flex-1" onClick={openTodo}>Open Todo</button>
+      </div>
+      {actions.error && <p role="alert" className="cal-err">{actions.error}</p>}
+    </>
   )
 }
 
@@ -123,7 +127,7 @@ function WhyHere({ block }: { block: BlockWire }) {
   const why = block.reasonWithheld ? WITHHELD : block.reason
   if (!why) return null
   return (
-    <p className="text-[12px] text-[var(--text-secondary)]">
+    <p className="cal-said2">
       <span className="font-semibold text-[var(--text-primary)]">Why here: </span>
       {why}
     </p>
@@ -136,12 +140,13 @@ export function BlockDetail(props: BlockDetailProps) {
   const actions = useBlockActions(block, props.owner, useTimeZone())
   const late = block.deadlineState && block.deadlineState !== "on_track"
   return (
-    <div className="flex flex-col gap-2.5" data-testid="block-detail">
-      {props.sheet && block.todoId ? <SheetHeader block={block} data={props.data} /> : <Header block={block} data={props.data} />}
-      {block.todoId && !props.sheet && <BlockFacts todoId={block.todoId} data={props.data} actions={actions} />}
+    <div className="cal cal-pop" data-testid="block-detail">
+      <Header block={block} data={props.data} onClose={props.onClose} />
+      <BlockFacts block={block} data={props.data} />
       <WhyHere block={block} />
       {block.todoId && late && <QuickFixes todoId={block.todoId} />}
       {block.todoId && <Actions {...props} actions={actions} />}
+      {block.todoId && <AutoSchedule todoId={block.todoId} actions={actions} />}
     </div>
   )
 }

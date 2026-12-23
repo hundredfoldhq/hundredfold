@@ -1,7 +1,7 @@
 import { useState } from "react"
 import type { BoardCardMenuOptions } from "../board/card-menu"
 import { useSubTaskMenu } from "./use-subtask-menu"
-import { ChevronDown, Layers, Plus } from "@/components/ui/icon"
+import { ChevronDown, Layers, Plus, Repeat } from "@/components/ui/icon"
 import { Button } from "@/components/ui/button"
 import type { Employee, WorkItemStatusWire, WorkItemTreeNodeWire } from "@/lib/api"
 import { PendingSubTaskRow, SubTaskRow } from "./subtask-row"
@@ -11,6 +11,7 @@ import { useTodoCapabilities } from "@/hooks/use-todo-capabilities"
 import { SUB_BOARD_PRELOAD } from "../board/sub-board-dialog-lazy"
 import { useOpenTodoBoardTab } from "@/components/chat/file-open-context"
 import { useMember } from "@/hooks/use-principal"
+import type { RepeatingSubTodos } from "./repeating-subtodos"
 
 /* Todos v2 slice 6 — the task page's sub-tasks section (design-doc §7.2.8,
  * mock task-detail.html). The group takes Linear's shape: the header
@@ -47,6 +48,8 @@ export function SubTasksSection({
   onAddSubTask,
   onViewBoard,
   dispatch,
+  dispatchLater,
+  repeating,
 }: {
   node: WorkItemTreeNodeWire | undefined
   parentDepth: number
@@ -61,6 +64,10 @@ export function SubTasksSection({
   onViewBoard: () => void
   /** Dispatches a sub-task from its right-click menu, as the board's card menu does. Absent = no Dispatch row. */
   dispatch?: BoardCardMenuOptions["dispatch"]
+  /** Schedules a sub-task's dispatch from the same menu. Absent = no Dispatch later row. */
+  dispatchLater?: BoardCardMenuOptions["dispatchLater"]
+  /** The repeats that make sub-Todos of this Todo, and the way to add one (calendar on only): see `useRepeatingSubTodos`. */
+  repeating?: RepeatingSubTodos
 }) {
   const children = node?.children ?? []
   // Counts cover the whole SUBTREE (the board's 2/5 roll-up counts descendants
@@ -76,11 +83,11 @@ export function SubTasksSection({
   const [adding, setAdding] = useState(false)
   const [title, setTitle] = useState("")
   const [openFor, setOpenFor] = useState<{ id: string; kind: "status" | "assign" } | null>(null)
-  const subTaskMenu = useSubTaskMenu({ rows: children, onOpenChild, onChildStatus, dispatch })
+  const subTaskMenu = useSubTaskMenu({ rows: children, onOpenChild, onChildStatus, dispatch, dispatchLater })
 
   // At the cap an empty group can offer nothing at all, so it stays out of the
   // document entirely rather than heading a list nobody can add to.
-  if (children.length === 0 && (atCap || !canCreate)) return null
+  if (children.length === 0 && !repeating?.rows && (atCap || !canCreate)) return null
 
   const closeField = () => {
     setTitle("")
@@ -160,6 +167,19 @@ export function SubTasksSection({
             <Plus size={15} aria-hidden />
           </Button>
         )}
+        {!atCap && canCreate && repeating && (
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Add a repeating sub-Todo"
+            title="Add a repeating sub-Todo"
+            data-testid="subtask-add-repeat"
+            onClick={repeating.onAdd}
+            className="size-9 flex-none rounded-full text-[var(--text-quaternary)]"
+          >
+            <Repeat size={15} aria-hidden />
+          </Button>
+        )}
       </div>
 
       {expanded && (
@@ -181,6 +201,7 @@ export function SubTasksSection({
             onContextMenu={subTaskMenu.onContextMenu}
             onKeyDown={subTaskMenu.onKeyDown}
           >
+            {repeating?.rows}
             {children.map((child) =>
               child.id.startsWith(PENDING_SUBTASK_PREFIX) ? (
                 <PendingSubTaskRow key={child.id} title={child.title} />

@@ -184,15 +184,15 @@ describe("date-only flags", () => {
 
 describe("/api/work-items/:id/schedule", () => {
   const KEYS = ["todoId", "owner", "estimateMin", "estimateKind", "progressMin", "remainingMin", "autoSchedule", "minChunkMin", "noChunks",
-    "dailyCapMin", "scheduleId", "deadlineKind", "fixedStart", "fixedDurationMin", "seriesId", "dueDateOnly", "startDateOnly",
-    "deadlineState", "riskReason", "version"];
+    "dailyCapMin", "scheduleId", "deadlineKind", "fixedStart", "fixedDurationMin", "preferredTime", "preferredFlexMin", "seriesId", "dueDateOnly", "startDateOnly",
+    "deadlineState", "riskReason", "dueFromRepeat", "version", "planned", "repeat", "board"];
 
   it("reads a Todo that has no scheduling fields", async () => {
     const item = await create({ title: "plain", dueAt: "2026-03-05" });
     const body = await schedule(item.id);
     expect(Object.keys(body)).toEqual(KEYS);
     expect(body).toMatchObject({ todoId: item.id, owner: "@operator", estimateMin: null, remainingMin: null, progressMin: 0, autoSchedule: false,
-      noChunks: false, deadlineKind: "soft", dueDateOnly: true, startDateOnly: false, version: item.version });
+      noChunks: false, deadlineKind: "soft", dueDateOnly: true, startDateOnly: false, dueFromRepeat: false, version: item.version });
   });
 
   it("round-trips every field and records the edit on the Todo", async () => {
@@ -206,7 +206,9 @@ describe("/api/work-items/:id/schedule", () => {
       estimateMin: 90, estimateKind: "confirmed", progressMin: 30, remainingMin: 60, autoSchedule: true, minChunkMin: 15, noChunks: true,
       dailyCapMin: 60, deadlineKind: "hard", fixedStart: "2026-07-01T08:00:00.000Z", fixedDurationMin: 45, version: version + 1,
     });
-    expect(await schedule(id)).toEqual(reply.body);
+    const { changeId, ...written } = reply.body;
+    expect(changeId).toMatch(/^chg_/);
+    expect(await schedule(id)).toEqual(written);
     const event = store.listWorkItemEvents(id).at(-1)!;
     expect([event.kind, event.actor, event.detail?.reason]).toEqual(["metadata_edited", "operator", "planning"]);
     expect(event.detail?.updatedFields).toEqual(expect.arrayContaining(["estimateMin", "fixedStart", "deadlineKind"]));
@@ -364,7 +366,7 @@ describe("GET /api/calendar", () => {
 
   it("has every key of the contract", async () => {
     expect(Object.keys(await read("2026-03-02", "2026-03-08"))).toEqual(["owner", "timeZone", "from", "to", "schedules", "overrides",
-      "busy", "external", "blocks", "deadlines", "unscheduled", "atRisk", "days", "lastRun", "sync", "changedSinceSeen", "enabled", "nextRunAt"]);
+      "busy", "external", "blocks", "deadlines", "overdue", "previews", "starts", "unscheduled", "atRisk", "days", "lastRun", "sync", "changedSinceSeen", "boards", "enabled", "nextRunAt"]);
   });
 
   it("takes whole days in the owner's zone, across both clock changes", async () => {

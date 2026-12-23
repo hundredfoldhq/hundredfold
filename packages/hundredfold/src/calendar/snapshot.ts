@@ -1,10 +1,18 @@
 import type { Database as DatabaseType } from "better-sqlite3";
+import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
 import { START_AT_COLUMN_SQL } from "../work-items/start-date.js";
+import { SETS_TIME } from "./change-log.js";
 import { readExternalEvents, removedSlots } from "./google/events-store.js";
-import { listBlocks, listBusy, listOverrides } from "./placement-store.js";
-import type { PlacerDate, PlacerExternalEvent, PlacerSnapshot, PlacerTodo } from "./placer/types.js";
+import { OPERATOR_SLOT_SQL } from "./operator-mode.js";
+import { listBlocks, listBusy, listOverrides, type WorkBlock } from "./placement-store.js";
+import { handPlaced } from "./placer/pass.js";
+import type { PlaceMode, PlacerBlock, PlacerDate, PlacerExternalEvent, PlacerSnapshot, PlacerTodo } from "./placer/types.js";
+import { DEFAULT_FLEX_MIN } from "./preferred-time.js";
+import { planPreviews, type PreviewPlan } from "./preview-plan.js";
 import { ownerSettings, placerBuffers, placerSettings } from "./runs/config.js";
+import { seriesPreviews, type PlannedTimes, type PreviewQuery } from "./series-preview.js";
 import { listSchedules, ownerTimeZone, readCalendarOwner, type CalendarConfigSource } from "./store.js";
+import { addDays, localDate } from "./time.js";
 import { CALENDAR_OF_TODO_SQL } from "./todo-schedule.js";
 
 /** The placer's input, filled from the tables (plan §2). The placer itself reads nothing. */
@@ -36,11 +44,22 @@ interface TodoRow {
   deadlineKind: "soft" | "hard" | null;
   fixedStart: string | null;
   fixedDurationMin: number | null;
+  preferredTime: string | null;
+  preferredFlexMin: number | null;
   periodStart: string | null;
+  sprintStatus: string | null;
+  sprintReason: string | null;
 }
 
 const flag = (field: "due" | "start") =>
   `EXISTS (SELECT 1 FROM todo_time_precision p WHERE p.todo_id = work_items.id AND p.field = '${field}')`;
+
+/** The status of the sprint a Todo is in, which for a sub-Todo is its root's. */
+const SPRINT_STATUS_SQL = `(SELECT s.status FROM work_item_sprints ws JOIN sprints s ON s.id = ws.sprint_id WHERE ws.work_item_id = work_items.root_id)`;
+
+/** Why its root last moved sprint: `carried` when a sprint closed with the work unfinished (work-items/sprints.ts). */
+const CARRIED_SQL = `(SELECT json_extract(e.detail, '$.reason') FROM work_item_events e
+    WHERE e.work_item_id = work_items.root_id AND e.kind = 'sprint_changed' ORDER BY e.rowid DESC LIMIT 1)`;
 
 /**
  * Every Todo with a block on this calendar, closed ones included (FR-028), and every open one on it that the placer
@@ -54,8 +73,12 @@ const TODOS_SQL = `
     ts.auto_schedule AS autoSchedule, ts.min_chunk_min AS minChunkMin, ts.no_chunks AS noChunks,
     ts.daily_cap_min AS dailyCapMin, ts.schedule_id AS scheduleId, ts.deadline_kind AS deadlineKind,
     ts.fixed_start AS fixedStart, ts.fixed_duration_min AS fixedDurationMin,
-    (SELECT period_start FROM calendar_occurrences o WHERE o.todo_id = work_items.id) AS periodStart
+    pt.time AS preferredTime, pt.flex_min AS preferredFlexMin,
+    (SELECT period_start FROM calendar_occurrences o WHERE o.todo_id = work_items.id) AS periodStart,
+    ${SPRINT_STATUS_SQL} AS sprintStatus,
+    CASE WHEN ${SPRINT_STATUS_SQL} = 'planned' THEN ${CARRIED_SQL} END AS sprintReason
   FROM work_items LEFT JOIN todo_schedule ts ON ts.todo_id = work_items.id
+    LEFT JOIN todo_preferred_time pt ON pt.todo_id = work_items.id
   WHERE work_items.id IN (SELECT todo_id FROM calendar_work_blocks WHERE owner = @owner)
     OR (work_items.status NOT IN ('done', 'cancelled') AND ${CALENDAR_OF_TODO_SQL} = @owner
         AND (ts.auto_schedule = 1 OR ts.fixed_start IS NOT NULL OR (ts.estimate_min IS NOT NULL AND work_items.due_at IS NOT NULL)))
@@ -65,11 +88,26 @@ const dateOf = (at: string, dateOnly: number): PlacerDate => (dateOnly === 1 ? {
 
 const isClosed = (status: string): boolean => status === "done" || status === "cancelled";
 
-function placerTodo(row: TodoRow, owner: string, schedules: ReadonlySet<string>): Omit<PlacerTodo, "avoid"> {
+/** A Todo in a sprint that has not started waits for it, unless it was carried there from one that closed. */
+function sprintWaitOf({ sprintStatus, sprintReason }: TodoRow): Pick<PlacerTodo, "sprintWait"> {
+  if (sprintStatus !== "planned") return {};
+  return { sprintWait: sprintReason === "carried" ? "carried" : "planned" };
+}
+
+const handsOver = (row: TodoRow, ownName: boolean): Pick<PlacerTodo, "keepsHandPlaced"> =>
+  ownName && row.calendar === OPERATOR_ASSIGNEE && !isClosed(row.status) ? { keepsHandPlaced: true } : {};
+
+/** Left out of a Todo with none, so a snapshot (and a run's fingerprint of it) reads as it did before there was one. */
+const preferredOf = (row: TodoRow): Pick<PlacerTodo, "preferred"> =>
+  (row.preferredTime && !row.fixedStart ? { preferred: { time: row.preferredTime, flexMin: row.preferredFlexMin ?? DEFAULT_FLEX_MIN } } : {});
+
+function placerTodo(row: TodoRow, owner: string, schedules: ReadonlySet<string>, ownName: boolean): Omit<PlacerTodo, "avoid"> {
   return {
     id: row.id,
     // A Todo that moved to another calendar gives up its future blocks here, as a closed one does: it is planned there.
     closed: isClosed(row.status) || row.calendar !== owner,
+    // The operator's own account hands its Todos to `@operator`, but what a person placed by hand stays where it is.
+    ...handsOver(row, ownName),
     autoSchedule: row.autoSchedule === 1,
     priority: row.priority,
     createdAt: row.createdAt,
@@ -83,6 +121,8 @@ function placerTodo(row: TodoRow, owner: string, schedules: ReadonlySet<string>)
     deadline: row.dueAt ? { due: dateOf(row.dueAt, row.dueDateOnly), kind: row.deadlineKind ?? "soft" } : null,
     start: row.start_at ? dateOf(row.start_at, row.startDateOnly) : null,
     fixed: row.fixedStart && row.fixedDurationMin ? { start: row.fixedStart, durationMin: row.fixedDurationMin } : null,
+    ...preferredOf(row),
+    ...sprintWaitOf(row),
   };
 }
 
@@ -96,6 +136,17 @@ export function placerExternal(events: readonly ExternalEvent[], todos: readonly
     ({ ...event, ignored: ignored || (linkedTodoId !== null && fixed.has(linkedTodoId)) }));
 }
 
+/**
+ * The time the next occurrences of the owner's fixed-time repeats will take, within the planning horizon and before
+ * their Todos exist: the placer plans around it, so the real Todo takes its time with nothing else moving. A repeat with
+ * no set time reserves none.
+ */
+function reservedTimes(query: Omit<PreviewQuery, "lastDate" | "fixedOnly">, timeZone: string, horizonDays: number) {
+  const lastDate = addDays(localDate(query.now, timeZone), horizonDays);
+  return seriesPreviews({ ...query, lastDate, fixedOnly: true })
+    .flatMap((preview) => (preview.start && preview.end ? [{ start: preview.start, end: preview.end }] : []));
+}
+
 export interface Snapshot {
   snapshot: PlacerSnapshot;
   /** Todos with blocks here that are now planned on another calendar. */
@@ -103,27 +154,103 @@ export interface Snapshot {
 }
 
 /** The owner's external events are those the last sync stored; a test may give its own. */
-export function buildSnapshot(db: DatabaseType, owner: string, config: CalendarConfigSource, given?: readonly ExternalEvent[]): Snapshot {
+/**
+ * What the operator's own-name calendar keeps by hand for Todos that are `@operator`'s now: planned work, counted once.
+ * Which blocks count follows from the blocks and the calendar their Todo is on, and not from which Todos `@operator`'s
+ * calendar plans: a Todo only dragged onto the grid has no auto-schedule, and its hour is taken all the same.
+ */
+function heldOnOwnName(db: DatabaseType, ownName: string): WorkBlock[] {
+  const ours = new Set(db.prepare(
+    `SELECT work_items.id FROM work_items LEFT JOIN todo_schedule ts ON ts.todo_id = work_items.id
+     WHERE work_items.id IN (SELECT todo_id FROM calendar_work_blocks WHERE owner = ?)
+       AND work_items.status NOT IN ('done', 'cancelled') AND ${CALENDAR_OF_TODO_SQL} = '${OPERATOR_ASSIGNEE}'`,
+  ).pluck().all(ownName) as string[]);
+  return listBlocks(db, ownName).filter((block) => ours.has(block.todoId) && handPlaced(block)).map((block) => ({ ...block, pinned: true }));
+}
+
+/** Not by a sync: it logs the time Google lost as a change to the time the block has already, whenever it runs. */
+const TIMED_AT_SQL = `SELECT at FROM calendar_changes
+  WHERE entity = 'block' AND entity_id = ? AND source <> 'sync' AND ${SETS_TIME} ORDER BY rowid DESC LIMIT 1`;
+
+/**
+ * Marks the blocks an undo put back when they were already over. Nothing is placed in the past, so one whose time was last set after
+ * it ended is such a block.
+ */
+function withRecords(db: DatabaseType, blocks: WorkBlock[], now: number): PlacerBlock[] {
+  const timedAt = db.prepare(TIMED_AT_SQL).pluck();
+  return blocks.map((block) => {
+    // Only one that would be let go has to be told apart.
+    if (handPlaced(block) || block.doneMin > 0 || Date.parse(block.end) > now) return block;
+    const at = timedAt.get(block.id) as string | undefined;
+    return at !== undefined && Date.parse(at) >= Date.parse(block.end) ? { ...block, record: true } : block;
+  });
+}
+
+interface Assembled extends Snapshot {
+  zone: string;
+}
+
+function assemble(db: DatabaseType, owner: string, config: CalendarConfigSource, given: readonly ExternalEvent[] | undefined, now: number): Assembled {
   const schedules = listSchedules(db, owner);
   const known = new Set(schedules.map((schedule) => schedule.id));
   const rows = db.prepare(TODOS_SQL).all({ owner }) as TodoRow[];
   const removed = removedSlots(db, owner);
-  const todos = rows.map((row) => ({ ...placerTodo(row, owner, known), periodStart: row.periodStart ?? undefined, avoid: removed.get(row.id) ?? [] }));
+  const operatorSlot = db.prepare(`SELECT ${OPERATOR_SLOT_SQL}`).pluck().get() as string | null;
+  const todos = rows.map((row) => ({ ...placerTodo(row, owner, known, owner === operatorSlot), periodStart: row.periodStart ?? undefined, avoid: removed.get(row.id) ?? [] }));
   const timeZone = ownerTimeZone(db, owner, config);
   const events = given ?? readExternalEvents(db, owner, timeZone);
   const own = ownerSettings(owner);
+  const settings = placerSettings(own);
+  const reserved = reservedTimes({ db, owner, config, now }, timeZone, settings.horizonDays);
   const snapshot: PlacerSnapshot = {
     timeZone,
     defaultScheduleId: readCalendarOwner(db, owner)?.defaultScheduleId ?? schedules[0]?.id ?? "",
     schedules,
     overrides: listOverrides(db, owner),
-    busy: listBusy(db, owner),
+    // What the placer needs of busy time and no more: a note, or a change of kind, plans nothing differently, and must not
+    // look like a change to a run's fingerprint. `reason: null` keeps the shape (and the hash) of a row without one.
+    busy: listBusy(db, owner).map(({ kind: _kind, noted: _noted, note: _note, ...row }) => ({ ...row, reason: null })),
     external: placerExternal(events, todos),
-    blocks: listBlocks(db, owner),
+    blocks: withRecords(db, listBlocks(db, owner), now),
+    ...(owner === OPERATOR_ASSIGNEE && operatorSlot ? { elsewhere: heldOnOwnName(db, operatorSlot) } : {}),
+    ...(reserved.length > 0 ? { reserved } : {}),
     todos,
     buffers: placerBuffers(own),
-    settings: placerSettings(own),
+    settings,
   };
   const moved = new Set(rows.filter((row) => !isClosed(row.status) && row.calendar !== owner).map((row) => row.id));
+  return { snapshot, moved, zone: timeZone };
+}
+
+/** What the plan of the occurrences to come adds to a snapshot: the time they hold back, and the time a made Todo takes. */
+function withPlan(snapshot: PlacerSnapshot, plan: PreviewPlan): PlacerSnapshot {
+  if (plan.times.size === 0 && plan.keeps.size === 0) return snapshot;
+  const held = [...plan.times.values()].flat();
+  const reserved = [...(snapshot.reserved ?? []), ...held];
+  return {
+    ...snapshot,
+    ...(reserved.length > 0 ? { reserved } : {}),
+    todos: snapshot.todos.map((todo) => (plan.keeps.has(todo.id) ? { ...todo, keeps: plan.keeps.get(todo.id) } : todo)),
+  };
+}
+
+export function buildSnapshot(db: DatabaseType, owner: string, config: CalendarConfigSource, given?: readonly ExternalEvent[], now = Date.now()): Snapshot {
+  const { snapshot, moved } = assemble(db, owner, config, given, now);
   return { snapshot, moved };
+}
+
+/**
+ * The snapshot for the run that places work: the time the placer finds for each occurrence of the owner's repeats to come is held
+ * back from other work, and a Todo made from one takes its time (`preview-plan.ts`). `mode` is how that run places. Every other
+ * reader of the calendar has it as `buildSnapshot` gives it, without them.
+ */
+export function buildPlanningSnapshot(db: DatabaseType, owner: string, config: CalendarConfigSource, now: number, mode: PlaceMode): Snapshot {
+  const { snapshot, moved, zone } = assemble(db, owner, config, undefined, now);
+  return { snapshot: withPlan(snapshot, planPreviews({ db, owner, config, now, zone, base: snapshot, mode }, snapshot.todos)), moved };
+}
+
+/** The time each occurrence of the owner's repeats with no fixed time is shown at, which a repair now would hold back for it. */
+export function plannedPreviews(db: DatabaseType, owner: string, config: CalendarConfigSource, now: number): PlannedTimes {
+  const { snapshot, zone } = assemble(db, owner, config, undefined, now);
+  return planPreviews({ db, owner, config, now, zone, base: snapshot, mode: "repair" }, snapshot.todos).times;
 }

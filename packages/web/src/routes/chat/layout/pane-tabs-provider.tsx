@@ -9,7 +9,7 @@ import { TERMINAL_AVATAR } from '@/components/ui/employee-avatar'
 import { isTerminalSession } from '@/lib/terminal-session'
 import { paneTabHandlers, paneTabItems, selectTab, type PaneTabSession } from './pane-tab-ops'
 import { PaneTabStrip } from './pane-tab-strip'
-import { closeSession, findGroup, focusedGroup, groupIdsByPaneKey, groupOfSession, groupsOf, hasPaneGroup, paneSessionOf, routeSessionOf, workingSetFromLayout, type LayoutGroup, type SplitLayout } from './split-layout'
+import { closeSession, findGroup, isRouteChat, keepsChatlessPane, focusedGroup, groupIdsByPaneKey, groupOfSession, groupsOf, hasPaneGroup, paneSessionOf, routeSessionOf, workingSetFromLayout, type LayoutGroup, type SplitLayout } from './split-layout'
 import { isChatTabId, parseDocTabId } from './tab-kind'
 import { DocPane } from './doc-pane'
 import { canCloseTab, isPinned } from './pinned-tabs'
@@ -149,6 +149,8 @@ interface PaneTabsProviderProps {
   onLeaveRoute?: () => void
   /** The last tab of the last pane closed: the page shows the empty workspace, which leaves the route whatever it was on. */
   onEmptied?: () => void
+  /** A close left its pane with only documents (`after`): the page moves to this chat and the focus stays on that pane. */
+  onAdoptRoute?: (sessionId: string, after: SplitLayout) => void
   children: ReactNode
 }
 
@@ -178,14 +180,6 @@ function useKeepRequests(layout: SplitLayoutControls['layout'], keep: (sessionId
  * chat of each group and so cannot name that neighbour. Closing a group's last chat closes the
  * documents beside it with it, and the route follows focus to wherever it lands.
  */
-/** Whether `sessionId` (a tab of `owner`) is the chat the route is on: its pane's, when that pane has
- * focus, or the working set's when a pane with no chat has it instead. */
-function isRouteChat(layout: SplitLayout, owner: LayoutGroup, sessionId: string): boolean {
-  const shownInFocused = layout.focusedGroupId === owner.id
-    && (owner.activeTab === sessionId || paneSessionOf(owner, layout.focusHistory) === sessionId)
-  return shownInFocused || workingSetFromLayout(layout).focusedId === sessionId
-}
-
 /** The chat the route moves to once a tab of `ownerId`'s pane closes: that pane's, else the working set's. Empty when none is left. */
 function chatAfterClose(next: SplitLayout, ownerId: string): string {
   const pane = findGroup(next, ownerId) ?? focusedGroup(next)
@@ -199,15 +193,26 @@ export function routeAfterClose(layout: SplitLayout, sessionId: string): string 
   return owner ? chatAfterClose(closeSession(layout, sessionId), owner.id) : ''
 }
 
-/** The route after a tab of `ownerId`'s pane that was the route's closed: the chat that takes its place, or off the route when none is left beside standalone tabs. */
-function followRouteAfterClose(next: SplitLayout, ownerId: string, closedId: string, onSelect: (sessionId: string) => void, onLeaveRoute?: () => void): void {
+/** How the route follows a close: `onSelect` focuses a chat's pane and moves to it; `onAdoptRoute` moves the page to a
+ *  chat and leaves the focus where it is; `onLeaveRoute` takes the route off any chat. */
+interface RouteFollowers {
+  onSelect: (sessionId: string) => void
+  onAdoptRoute?: (sessionId: string, after: SplitLayout) => void
+  onLeaveRoute?: () => void
+}
+
+/** The route after a tab of `ownerId`'s pane that was the route's closed: the chat that takes its place, or off the route
+ *  when none is left beside standalone tabs. A pane left with only documents keeps the focus (the next close is its
+ *  own), so the route moves to the working set's chat without focusing that chat's pane. */
+function followRouteAfterClose(next: SplitLayout, ownerId: string, closedId: string, { onSelect, onAdoptRoute, onLeaveRoute }: RouteFollowers): void {
   const replacement = chatAfterClose(next, ownerId)
-  if (replacement) onSelect(replacement)
+  if (replacement && onAdoptRoute && keepsChatlessPane(next, ownerId)) onAdoptRoute(replacement, next)
+  else if (replacement) onSelect(replacement)
   // The route's last chat closed beside standalone tabs: the route has no chat left to name.
   else if (isChatTabId(closedId) && next.root) onLeaveRoute?.()
 }
 
-function useCloseTab(split: SplitLayoutControls, onSelect: (sessionId: string) => void, onLeaveRoute?: () => void, onEmptied?: () => void) {
+function useCloseTab(split: SplitLayoutControls, followers: RouteFollowers, onEmptied?: () => void) {
   const { layout } = split
   return useCallback((sessionId: string) => {
     if (!canCloseTab(layout, sessionId)) return
@@ -219,8 +224,8 @@ function useCloseTab(split: SplitLayoutControls, onSelect: (sessionId: string) =
     const next = closeSession(layout, sessionId)
     // The last tab of the last pane: nothing is left to take the route, which the empty workspace leaves.
     if (owner && next.root === null && onEmptied) { onEmptied(); return }
-    if (owner && wasRoute) followRouteAfterClose(next, owner.id, sessionId, onSelect, onLeaveRoute)
-  }, [layout, onEmptied, onLeaveRoute, onSelect, split])
+    if (owner && wasRoute) followRouteAfterClose(next, owner.id, sessionId, followers)
+  }, [followers, layout, onEmptied, split])
 }
 
 /** Activating a tab, or placing one (resolved on the layout it lands in): selectTab. */
@@ -276,7 +281,7 @@ function useGroupStrip({ split, lookup, closeTab, selectTab, renameChat }: {
  * one tab (a chat, a new chat, a document) or several, so a lone tab is dragged, closed and menu'd like
  * any other. A pane outside the layout (the "Open chat" picker) has no group and no strip.
  */
-export function PaneTabsProvider({ split, onSelect, onLeaveRoute, onEmptied, children }: PaneTabsProviderProps) {
+export function PaneTabsProvider({ split, onSelect, onAdoptRoute, onLeaveRoute, onEmptied, children }: PaneTabsProviderProps) {
   const { layout } = split
   const { mobile } = useChatViewport()
   const byId = useSessionsById(layout, mobile)
@@ -284,7 +289,8 @@ export function PaneTabsProvider({ split, onSelect, onLeaveRoute, onEmptied, chi
   const unread = useUnreadTracking(layout)
 
   const keep = useKeepRequests(layout, split.keep)
-  const closeTab = useCloseTab(split, onSelect, onLeaveRoute, onEmptied)
+  const followers = useMemo<RouteFollowers>(() => ({ onSelect, onAdoptRoute, onLeaveRoute }), [onAdoptRoute, onLeaveRoute, onSelect])
+  const closeTab = useCloseTab(split, followers, onEmptied)
   const selectChosenTab = useSelectTab(split, onSelect)
   const renameChat = useRenameChat()
 

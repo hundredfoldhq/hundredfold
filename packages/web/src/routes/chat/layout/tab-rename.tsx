@@ -75,3 +75,22 @@ export function useInlineRename(save: ((title: string) => void | Promise<void>) 
     input: renaming && save ? { onCommit: (title: string, byBlur: boolean) => { end(byBlur); void save(title) }, onCancel: end } : undefined,
   }
 }
+
+/**
+ * Hands focus back to the element an edit was ended on by the keyboard, with no focus ring: the Enter that ended the
+ * edit is not a move onto it, so the ring (a box round the element) stays off until the next key pressed on it, or
+ * until it loses focus. The mark is an attribute, which the focus ring rules skip.
+ */
+export function focusAfterKeyboardEdit(element: HTMLElement | null) {
+  if (!element) return
+  element.focus()
+  if (document.activeElement !== element) return
+  element.setAttribute('data-focus-quiet', '')
+  const lift = () => {
+    element.removeAttribute('data-focus-quiet')
+    element.removeEventListener('keydown', lift)
+    element.removeEventListener('blur', lift)
+  }
+  element.addEventListener('keydown', lift)
+  element.addEventListener('blur', lift)
+}

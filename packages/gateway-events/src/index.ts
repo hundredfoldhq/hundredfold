@@ -1,10 +1,12 @@
 /** The gateway → browser event protocol: the event map, its names, and the runtime that
  *  decodes a frame. The JSON-only shapes those events carry live in ./payloads.js,
  *  and the per-event payload guards in ./payload-guards.js. */
+import type { ChatChangedEvent, ChatDeltaEvent } from "./chat-frames.js"
 import type { CompanyChangedEvent, JsonObject, JsonValue, MessageMediaWire } from "./payloads.js"
 export type * from "./payloads.js"
 export * from "./voice-protocol.js"
 export * from "./comment-tokens.js"
+export * from "./chat-frames.js"
 
 export interface GatewayEventMap {
   /** A turn started. `userTurn` is false when it answers a notification (a child's report, a message from
@@ -89,13 +91,13 @@ export interface GatewayEventMap {
   "scheduled-messages:updated": { sessionId: string }
   /** A board hook run row was written or finished; the Hooks page refetches. */
   "hooks:run": { id: string; hook: string; status: string }
+  /** A board member's own chat changed; sent to that member's socket only. Read again on a reconnect: a frame can be missed. */
+  "chat:changed": ChatChangedEvent
+  /** Words of a board member's own chat, as they are written; sent to that member's socket only. */
+  "chat:delta": ChatDeltaEvent
   "company:changed": CompanyChangedEvent
   "pins:changed": Record<string, never>
   "notes:changed": { path: string; revision: string; action: "created" | "updated" }
-  /** A quick capture moved. The payload is a nudge, not the truth: the browser
-   *  re-reads GET /api/todo-captures/:id, which DERIVES the stage from real
-   *  state, so a reload recovers and no stage can be shown before its fact. */
-  "todo-capture:stage": { captureId: string; stage: string; workItemId: string | null }
   "org:changed": Record<string, never>
   "config:reloaded": Record<string, never>
   "skills:changed": Record<string, never>
@@ -137,10 +139,11 @@ export const GATEWAY_EVENTS = {
   queueUpdated: "queue:updated",
   scheduledMessagesUpdated: "scheduled-messages:updated",
   hooksRun: "hooks:run",
+  chatChanged: "chat:changed",
+  chatDelta: "chat:delta",
   companyChanged: "company:changed",
   pinsChanged: "pins:changed",
   notesChanged: "notes:changed",
-  todoCaptureStage: "todo-capture:stage",
   orgChanged: "org:changed",
   configReloaded: "config:reloaded",
   skillsChanged: "skills:changed",

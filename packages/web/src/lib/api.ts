@@ -1,8 +1,10 @@
+import type { SeriesRuleWire } from "@/lib/calendar-api"
 import { authFetch, isMemberSession } from "@/lib/auth"
 import { toolDetailFromWire, type ToolDetailView } from "@/lib/tool-summary"
 import { memberAttachmentPath } from "@/lib/member-source"
 import type { TodoStopCauseWire } from "@/lib/parked"
 import type { DecisionWire } from "@/lib/decision-wire"
+import type { TodoDispatchWire } from "@/lib/session-tree-api"
 import type {
   CreateNoteInput,
   NoteDocumentResponse,
@@ -12,12 +14,9 @@ import type {
 import { createConfigApi } from "@/lib/api-config"
 import { createDictationApi } from "@/lib/api-dictation"
 import { createVoiceApi } from "@/lib/api-voice"
-import { createTodoCaptureApi } from "@/lib/api-todo-capture"
 import type { EngineLimitReadState, EngineLimitsResponse } from "@/lib/api-engine-limits"
 import type { SessionWaitsResponse } from "@/lib/session-waits"
 export type { EngineLimitAccountSnapshot, EngineLimitsResponse, EngineLogin, EngineLoginState, LoginRetry, ProviderUsage, StoppedSession } from "@/lib/api-engine-limits"
-export type { TodoCaptureWire, TodoCaptureStageWire, TodoCaptureRouteWire } from "@/lib/api-todo-capture"
-import type { StaleChatPolicy } from "@/lib/stale-chat"
 import type { EnginesResponse, ModelInfo } from "@/lib/engine-registry"
 import {
   isPositiveTodoVersion,
@@ -28,6 +27,23 @@ import {
 import type { WorkItemCommentPageWire, WorkItemCommentWire } from "@/lib/work-item-comment-wire"
 import type { WorkItemRunWire } from "@/lib/work-item-runs-wire"
 import type { WorkItemSprintRefWire } from "./sprint-api"
+import { browserTimeZone } from "./todo-dates"
+import type { WireField } from "./todo-filter-params"
+
+/** One repeating Todo as the Cron list tells it: not a job, the calendar's own, opened in its editor. */
+export interface CronSeriesWire {
+  id: string
+  title: string
+  /** The calendar it is on, `@operator` or `user:<id>`. */
+  owner: string
+  employee: string
+  board: string
+  rule: SeriesRuleWire
+  fixedTime: string | null
+  paused: boolean
+  /** When it next starts its employee, an instant; null while it is paused or over. */
+  nextAt: string | null
+}
 
 export interface TranscriptContentBlock {
   type: 'text' | 'tool_use' | 'tool_result' | 'thinking'
@@ -440,6 +456,8 @@ export interface WorkItemCompactWire extends TodoStopCauseWire {
   sessionRef?: WorkItemSessionRefWire | null
   /** Todos v2 (optional: older gateways omit them). */
   createdBy?: string
+  /** Set when a board member's employee made the Todo, whose `createdBy` is its member (`Pat (for Mia, a board member)`); never for the member's own. */
+  createdByLabel?: string
   parentId?: string | null
   rootId?: string
   depth?: number
@@ -469,6 +487,8 @@ export interface WorkItemCompactWire extends TodoStopCauseWire {
   /** With `movedToAnotherBoard`: whether their role on the board they filed it on lets them comment. */
   memberCanComment?: boolean
   updatedAt: string
+  /** When a done or cancelled Todo closed. Absent on an open one, and on older gateways. */
+  closedAt?: string | null
   /** Manual sort rank (design-todos §7.3). Null until the operator reorders. */
   rank?: number | null
   /** While a decision is open on this Todo: the whole decision, with what this reader may do. Absent otherwise. */
@@ -512,6 +532,8 @@ export interface WorkItemFullWire {
   budgetUsd: number | null
   /** Todos v2 (optional: older gateways omit them). */
   createdBy?: string
+  /** Set when a board member's employee made the Todo, whose `createdBy` is its member (`Pat (for Mia, a board member)`); never for the member's own. */
+  createdByLabel?: string
   parentId?: string | null
   rootId?: string
   depth?: number
@@ -555,6 +577,8 @@ export interface WorkItemEventWire {
   actor: string | null
   detail: Record<string, unknown> | null
   createdAt: string
+  /** Set when a board member's employee did it, whose `actor` is its member (`Pat (for Mia, a board member)`); never for the member's own. */
+  actorLabel?: string
 }
 
 /** One node of GET /api/work-items/:id/tree — a full row plus nested children
@@ -643,6 +667,19 @@ export interface WorkItemDetailWire extends TodoStopCauseWire {
   blockReason?: WorkItemBlockReasonWire | null
   /** As on the compact row: present while a decision is open on this Todo. */
   openDecision?: DecisionWire
+  /** Whether Dispatch would start now, or why not (optional: older gateways omit it; the session tree carries the same answer). */
+  dispatch?: TodoDispatchWire
+  /** Client-side: when the request that brought `dispatch` started (ms). Local cache writes keep it, so it dates the verdict, not the cache entry. */
+  dispatchAsOf?: number
+  /** A board member's read only: the work their own employees did on the Todo, newest first. `chat` opens it in the member's chat view and is never shown as text. */
+  employeeWork?: EmployeeWorkWire[]
+}
+
+export interface EmployeeWorkWire {
+  chat: string
+  employeeName: string
+  status: string
+  lastActivity: string
 }
 
 /** Lightweight batch enrichment used by board/attention rows. */
@@ -661,8 +698,15 @@ export interface LinkedSessionWire {
   [key: string]: unknown
 }
 
+/** One field filter on the list: the field's name on the wire, and its values. */
+export interface ListFieldMatch {
+  field: WireField
+  values: readonly string[]
+  not?: boolean
+}
+
 /** Todo list params that pass straight through as a same-named query param. */
-const TODO_LIST_PARAMS = ["status", "assignee", "humanAssignee", "department", "source", "needsAttentionFor", "since", "until", "q", "createdBy", "label", "order", "offset", "parent", "descendantOf"] as const
+const TODO_LIST_PARAMS = ["status", "assignee", "humanAssignee", "department", "source", "needsAttentionFor", "since", "until", "q", "createdBy", "order", "offset", "parent", "descendantOf"] as const
 
 export const api = {
   listWorkspaces: () => get<WorkspaceInfo[]>('/api/instances'),
@@ -680,7 +724,7 @@ export const api = {
     post<NoteDocumentResponse>("/api/notes", input),
   updateNote: (input: UpdateNoteInput) =>
     put<NoteDocumentResponse>("/api/notes", input),
-  getFeatures: () => get<{ notesEnabled: boolean; calendarEnabled: boolean; staleChat: StaleChatPolicy }>("/api/features"),
+  getFeatures: () => get<{ notesEnabled: boolean; calendarEnabled: boolean }>("/api/features"),
   getStatus: () => get<Record<string, unknown>>("/api/status"),
   /** Resolved model + capability registry (engines, their models, effort levels). */
   getEngines: () => get<EnginesResponse>("/api/engines"),
@@ -768,6 +812,8 @@ export const api = {
   resetSession: (id: string) =>
     post<{ status: string; sessionId: string }>(`/api/sessions/${id}/reset`, {}),
   getCronJobs: () => get<Record<string, unknown>[]>("/api/cron"),
+  /** The repeating Todos that start an employee and that this reader may read, for the Cron page. */
+  getCronSeries: () => get<{ series: CronSeriesWire[] }>("/api/cron/series"),
   getCronRuns: (id: string) => get<Record<string, unknown>[]>(`/api/cron/${id}/runs`),
   updateCronJob: (id: string, data: Record<string, unknown>) =>
     put<Record<string, unknown>>(`/api/cron/${id}`, data),
@@ -798,7 +844,6 @@ export const api = {
     post<{ status: string; portal: { companyName?: string; companyPrefix?: string; portalName?: string; operatorName?: string; operatorEmoji?: string; language?: string } }>("/api/onboarding", data),
   ...createDictationApi({ authFetch }),
   ...createVoiceApi({ get, post }),
-  ...createTodoCaptureApi({ get, post }),
   /** Pending messages, and failed ones from the last week, scheduled to this session. */
   listScheduledMessages: (sessionId: string) =>
     get<{ scheduledMessages: ScheduledMessageWire[] }>(`/api/sessions/${encodeURIComponent(sessionId)}/scheduled-messages`),
@@ -849,18 +894,27 @@ export const api = {
     parent?: string
     /** Every Todo strictly below this one, the Todo itself left out. */
     descendantOf?: string
-    label?: string
-    /** A sprint id or name, `active`, or `none`; a list shows the Todos in any of them. */
-    sprint?: string | readonly string[]
+    /** Field filters, ANDed with the params above and with each other: a Todo passes one when its field holds any of
+     *  the values (`is.<field>`), or none of them (`not.<field>`). Narrows the list; never widens what a scope param names. */
+    match?: readonly ListFieldMatch[]
+    /** When a Todo may start: `today`, `week`, `month`, `none`, `ready`, `later`, or `<from>..<to>` (days, either end optional). */
+    start?: string
+    /** When a Todo is due: `today`, `week`, `month`, `none`, `overdue`, or `<from>..<to>`. */
+    due?: string
+    /** Where a day begins for `start` and `due` (IANA); the browser's when a date is asked for and this is left out. */
+    zone?: string
     kept?: boolean
-    /** `closed`: newest-closed first (done and cancelled lists). */
-    order?: "closed"
+    /** `closed`: newest-closed first (done and cancelled lists). `kept`: manual order with pinned Todos in front. */
+    order?: "closed" | "kept"
   }, signal?: AbortSignal) => {
     const q = new URLSearchParams()
     for (const key of TODO_LIST_PARAMS) if (params?.[key]) q.set(key, String(params[key]))
-    // `sprint` repeats, one param per entry (names may hold commas).
-    for (const sprint of typeof params?.sprint === "string" ? [params.sprint] : params?.sprint ?? []) q.append("sprint", sprint)
+    // One param per value (names may hold commas): `is.label=a&is.label=b`.
+    for (const { field, values, not } of params?.match ?? []) for (const value of values) q.append(`${not ? "not" : "is"}.${field}`, value)
     for (const flag of ["rootsOnly", "kept"] as const) if (params?.[flag]) q.set(flag, "true")
+    if (params?.start) q.set("start", params.start)
+    if (params?.due) q.set("due", params.due)
+    if (params?.start || params?.due) q.set("zone", params.zone || browserTimeZone())
     q.set("limit", String(params?.limit ?? 20))
     return get<WorkItemListWire>(`/api/work-items?${q.toString()}`, signal ? { signal } : undefined)
   },
@@ -929,7 +983,7 @@ export const api = {
   createWorkItem: (input: {
     title: string
     body?: string
-    /** Todos v2 slice 6: quick-adds carry the board scope / parent. */
+    /** Todos v2 slice 6: board creation carries the board scope / parent. */
     parentId?: string
     department?: string
     priority?: number
@@ -1019,6 +1073,8 @@ export const api = {
     ),
   /** Todos v2 slice 3: the shared label registry (existing labels only). */
   listLabels: () => get<{ labels: WorkItemLabelWire[] }>("/api/labels"),
+  /** Make a label (the operator or a manager). A name some label already has answers with that label, unchanged. */
+  createLabel: (label: { name: string; color: string | null }) => post<{ label: WorkItemLabelWire }>("/api/labels", label),
   /** Todos v2 slice 5: attachment rows (item-level and per-comment). Asks for
    *  every version: a same-name re-attach supersedes the earlier row, and the
    *  task page lists those under the current one (`supersededBy` names it). */
@@ -1052,9 +1108,9 @@ export const api = {
     if (!res.ok) throw await responseError(res)
     return res.json()
   },
-  /** Replace a Todo's label set (ids or names; nothing created implicitly). */
-  setWorkItemLabels: (id: string, labels: string[]) =>
-    put<{ labels: WorkItemLabelWire[] }>(`/api/work-items/${encodeURIComponent(id)}/labels`, { labels }),
+  /** Put labels on a Todo, or take them off, by id or name; the others stay (nothing created implicitly). */
+  changeWorkItemLabels: (id: string, change: { add: string[] } | { remove: string[] }) =>
+    put<{ labels: WorkItemLabelWire[] }>(`/api/work-items/${encodeURIComponent(id)}/labels`, change),
   /** Put a Todo on the operator's Home board, or take it off. */
   setWorkItemKept: (id: string, kept: boolean) =>
     put<{ kept: boolean }>(`/api/work-items/${encodeURIComponent(id)}/kept`, { kept }),

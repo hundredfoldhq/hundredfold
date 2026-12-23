@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Database as DatabaseType } from "better-sqlite3";
 import type { HookActor } from "../board-hooks/types.js";
 import { logger } from "../shared/logger.js";
+import { keepSides, type Held } from "./privacy/words.js";
 
 /**
  * Every write to a calendar is a change set (FR-072): the writes and their `calendar_changes` rows commit together,
@@ -33,6 +34,11 @@ export interface CalendarChange {
   reason: string | null;
 }
 
+export interface RecordNote {
+  why?: string;
+  held?: Held;
+}
+
 export interface ChangeSet {
   readonly owner: string;
   readonly actor: string;
@@ -40,9 +46,10 @@ export interface ChangeSet {
   readonly at: string;
   /**
    * Record one write; returns the new version of what it wrote, which counts its changes. `why` is this row's own
-   * reason, recorded when whoever made the set gave none.
+   * reason, recorded when whoever made the set gave none; with `held`, what the images leave out: the private words of
+   * the thing before and after (C57).
    */
-  record(entity: ChangeEntity, entityId: string, before: object | null, after: object | null, why?: string): number;
+  record(entity: ChangeEntity, entityId: string, before: object | null, after: object | null, why?: string | RecordNote): number;
 }
 
 export interface CommittedSet {
@@ -126,16 +133,18 @@ function changeSetFor(db: DatabaseType, owner: string, author: ChangeAuthor, cha
     actor: author.actor,
     sessionId: author.sessionId,
     at,
-    record(entity, entityId, before, after, why) {
+    record(entity, entityId, before, after, note) {
+      const { why, held } = typeof note === "string" ? { why: note, held: undefined } : note ?? {};
       const change: CalendarChange = {
         id: `chg_${randomUUID().replace(/-/g, "").slice(0, 16)}`,
         owner, at, actor: author.actor, source: author.source, entity, entityId,
         before: before as Record<string, unknown> | null,
         after: after as Record<string, unknown> | null,
-        reason: author.reason ?? why ?? null,
+        reason: (author.reason ?? why) ?? null,
       };
       insertChange(db, change);
       changes.push(change);
+      if (held) keepSides(db, change, held);
       return changeVersion(db, entity, entityId);
     },
   };

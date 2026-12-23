@@ -76,7 +76,7 @@ describe("a Todo on a personal board is never dispatched", () => {
     expect(employeesOn(id)).toEqual([]);
   });
 
-  it("by delegation to an existing Todo, to an employee or a bare engine", async () => {
+  it("by delegation to an existing Todo, to an agent or a bare engine", async () => {
     const id = todo("mine");
     for (const body of [{ employee: "route-worker" }, { engine: "codex" }]) {
       const reply = await call("POST", "/api/delegations", { workItemId: id, task: "do it", ...body });
@@ -85,7 +85,7 @@ describe("a Todo on a personal board is never dispatched", () => {
     expect([assignee(id), employeesOn(id), store.getWorkItem(id)!.department]).toEqual([null, [], "household"]);
   });
 
-  it("by waking an employee on it", async () => {
+  it("by waking an agent on it", async () => {
     const id = todo("mine");
     expect(await wake(id, "route-worker")).toMatchObject({ ok: false });
     expect(employeesOn(id)).toEqual([]);
@@ -107,20 +107,9 @@ describe("a Todo on a personal board is never dispatched", () => {
     expect(registry.getMessages(live.id)).toEqual([]);
   });
 
-  it("by a capture landing on it", async () => {
-    const id = todo("mine");
-    const shaper = session("route-worker");
-    // It acts for the operator, so it reads the board; it is still an employee's session landing on a Todo.
-    const { recordRequester } = await import("../../calendar/privacy/requesters.js");
-    recordRequester(db, shaper, { person: "@operator", source: "started", scopeBoard: null });
-    expect((await call("GET", `/api/work-items/${id}`, undefined, as(shaper))).status).toBe(200);
-    const reply = await call("POST", `/api/work-items/${id}/capture-landing`, {}, as(shaper));
-    expect([reply.status, reply.body.code]).toEqual([409, "personal_board"]);
-    expect(employeesOn(id)).toEqual([]);
-  });
 });
 
-describe("what a Todo says of its board, so that no screen offers to give it to an employee", () => {
+describe("what a Todo says of its board, so that no screen offers to give it to an agent", () => {
   const at = new Date(Date.now() + 86_400_000).toISOString();
   const seen = async (id: string, root = id) => {
     const listed = (await call("GET", "/api/work-items?limit=200")).body.workItems.find((row: { id: string }) => row.id === id);
@@ -186,7 +175,7 @@ describe("a Todo on another private board", () => {
     expect(employeesOn(id)).toEqual([]);
   });
 
-  it("is not delegated to, or woken for, an employee who is not on the board", async () => {
+  it("is not delegated to, or woken for, an agent who is not on the board", async () => {
     const id = todo("ours");
     for (const body of [{ employee: "route-worker" }, { engine: "codex" }]) {
       const reply = await call("POST", "/api/delegations", { workItemId: id, task: "do it", ...body });
@@ -210,7 +199,7 @@ describe("a Todo on another private board", () => {
     expect(employeesOn(id)).toEqual([]);
   });
 
-  it("goes to an employee on the board, and stays on it", async () => {
+  it("goes to an agent on the board, and stays on it", async () => {
     grantEmployee(db, "household", "insider");
     const id = todo("ours");
     const reply = await call("POST", "/api/delegations", { workItemId: id, employee: "insider", task: "do it" });

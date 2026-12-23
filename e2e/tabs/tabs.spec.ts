@@ -17,7 +17,7 @@ const RAIL_PAGES = [
   { label: 'Todos', tab: 'todos:', address: '/todos' },
   { label: 'Organization', tab: 'app:org', address: '/org' },
   { label: 'Cron', tab: 'app:cron', address: '/cron' },
-  { label: 'Limits', tab: 'app:limits', address: '/limits' },
+  { label: 'Engines', tab: 'app:limits', address: '/limits' },
   { label: 'Auto-Dispatch', tab: 'app:auto-dispatch', address: '/auto-dispatch' },
   { label: 'Hooks', tab: 'app:hooks', address: '/hooks' },
   { label: 'Activity', tab: 'app:logs', address: '/logs' },

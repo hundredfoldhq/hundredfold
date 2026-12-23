@@ -10,7 +10,7 @@
  */
 import type { TtsProvider } from "./provider.js";
 import { VOICE_OUTPUT_SAMPLE_RATE, type VoiceServerFrame } from "../shared/gateway-events.js";
-import { audioFrameHeader, pcmDurationMs, Pcm16Resampler, Pcm16TimeStretcher, pcmPieces } from "./pcm.js";
+import { audioFrameHeader, pcmDurationMs, Pcm16Resampler, pcmPieces } from "./pcm.js";
 import { SpeakableSplitter, speakableSentence } from "./speakable-splitter.js";
 import { errorField, silentTracer, type Tracer } from "./trace.js";
 
@@ -400,7 +400,7 @@ export class SpeechPipeline {
   }
 
   private enqueue(text: string, holding = false, messageId?: string): void {
-    if (this.closed) return;
+    if (this.closed || this.options.tts.off) return;
     const segment = this.newSegment(text, holding);
     if (messageId) segment.messageId = messageId;
     this.queue.push(segment);
@@ -478,17 +478,15 @@ export class SpeechPipeline {
   private async synthesise(segment: Segment, job: Job, signal: AbortSignal): Promise<void> {
     const { tts, voice, language } = this.options;
     const resampler = new Pcm16Resampler(tts.sampleRate, VOICE_OUTPUT_SAMPLE_RATE);
-    const { speed, stretcher } = this.pace();
-    this.traceSynthStart(segment, job, { rate: tts.sampleRate, speed, stretched: stretcher !== null, voice });
+    const speed = this.speed();
+    this.traceSynthStart(segment, job, { rate: tts.sampleRate, speed, voice });
     try {
       const request = { ...(voice ? { voice } : {}), speed, language, signal };
       for await (const chunk of tts.synthesize(segment.text, request)) {
         if (signal.aborted) return;
         this.noteProviderChunk(segment, job, chunk);
-        const resampled = resampler.push(chunk);
-        this.addAudio(job, stretcher ? stretcher.push(resampled) : resampled);
+        this.addAudio(job, resampler.push(chunk));
       }
-      if (stretcher && !signal.aborted) this.addAudio(job, stretcher.flush());
     } catch (error) {
       if (!signal.aborted) job.error = error;
     } finally {
@@ -498,21 +496,15 @@ export class SpeechPipeline {
     }
   }
 
-  /**
-   * The speed to ask the provider for, and the stretch that makes it up when the provider cannot. The provider is
-   * asked whenever it applies the speed; otherwise it is asked for the natural pace and the audio is stretched here.
-   */
-  private pace(): { speed: number; stretcher: Pcm16TimeStretcher | null } {
-    const { speed, tts } = this.options;
-    const wanted = typeof speed === "function" ? speed() : speed;
-    if (tts.honoursSpeed !== false || wanted === 1) return { speed: wanted, stretcher: null };
-    return { speed: 1, stretcher: new Pcm16TimeStretcher(wanted) };
+  private speed(): number {
+    const { speed } = this.options;
+    return typeof speed === "function" ? speed() : speed;
   }
 
-  private traceSynthStart(segment: Segment, job: Job, how: { rate: number; speed: number; stretched: boolean; voice: string | null }): void {
+  private traceSynthStart(segment: Segment, job: Job, how: { rate: number; speed: number; voice: string | null }): void {
     this.trace.info("synth_start", {
       segment: segment.id, chars: segment.text.length, provider_rate: how.rate, wire_rate: VOICE_OUTPUT_SAMPLE_RATE,
-      speed: how.speed, stretched: how.stretched, voice: how.voice ?? "default", queue_wait_ms: Date.now() - (segment.enqueuedAt ?? job.startedAt),
+      speed: how.speed, voice: how.voice ?? "default", queue_wait_ms: Date.now() - (segment.enqueuedAt ?? job.startedAt),
     });
   }
 

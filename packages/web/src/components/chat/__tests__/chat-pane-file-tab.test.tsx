@@ -6,14 +6,14 @@ import { PaneTabsContext, type PaneTabsBinding } from '@/components/chat/pane-ta
 
 // The inspector reads its own queries; these tests are about the pane around it.
 vi.mock('@/components/chat/inspector/chat-inspector', () => ({ ChatInspector: () => null }))
-vi.mock('@/components/chat/session-detach-panel', () => ({ ParentDetachedNotice: () => null, ChildSessionsList: () => null, useSessionChildren: () => ({ detachments: [], parentDetached: null, byId: new Map(), hasChildren: false }) }))
+vi.mock('@/components/chat/session-detach-panel', () => ({ ParentDetachedNotice: () => null, useSessionChildren: () => ({ detachments: [], parentDetached: null, children: [] }) }))
 vi.mock('@/lib/api', () => ({ api: { updateSession: vi.fn(() => Promise.resolve({})), sendMessage: vi.fn(() => Promise.resolve({})) } }))
 vi.mock('@/hooks/use-employees', () => ({ useOrg: () => stable.org }))
 vi.mock('@/hooks/use-features', () => ({ useFeatures: () => stable.features }))
 // Stable objects, as the real hooks return between updates: a fresh one per render re-fires effects.
 const stable = vi.hoisted(() => ({
   org: { data: { employees: [] } },
-  features: { data: { notesEnabled: false, staleChat: { enabled: false, tokenThreshold: 0, staleAfterMinutes: 0 } }, isPending: false },
+  features: { data: { notesEnabled: false }, isPending: false },
   live: {
     messages: [], streamingText: '', loading: false, hydrating: false, error: null, liveContextTokens: null, backgroundActivity: null,
     session: { id: 's1', title: 'Release check', status: 'idle', engine: 'claude', model: 'opus' },

@@ -9,6 +9,8 @@ import { dateOnlyChanges, readDateOnly, writeDateOnly, type DateField } from "./
 import { commitChangeSet, type ChangeSource } from "./changes.js";
 import { followsGoogle } from "./google/events-store.js";
 import { sessionActor } from "./request.js";
+import { deleteBlock, listBlocks, type WorkBlock } from "./placement-store.js";
+import { ANY_TIME_CLOCK, ANY_TIME_FLEX, DEFAULT_FLEX_MIN, isFlexChoice, isPreferredClock } from "./preferred-time.js";
 import { ownerSettings } from "./runs/config.js";
 import { ownsSchedule } from "./store.js";
 import { GRID_MIN, isOnGrid, localDate, readDateInput } from "./time.js";
@@ -26,6 +28,8 @@ const forbidden = (error: string): Refusal => ({ ok: false, status: 403, code: "
 export interface SchedulePatch extends Partial<Omit<ScheduleFields, "seriesId">> {
   dueDateOnly?: boolean;
   startDateOnly?: boolean;
+  /** Take the Todo off the calendar: every block that has not started goes, pinned ones too, and Auto-schedule goes off (C63). */
+  removeFromCalendar?: true;
   reason?: string;
 }
 
@@ -53,8 +57,11 @@ const FIELDS: Readonly<Record<keyof SchedulePatch, readonly [(value: unknown) =>
   deadlineKind: [oneOf("soft", "hard"), "soft or hard"],
   fixedStart: [orNull(isText), "an ISO 8601 date and time, or null"],
   fixedDurationMin: [orNull(minutes(5)), "a whole number of minutes of at least 5, or null"],
+  preferredTime: [orNull(isPreferredClock), "a time of day as HH:MM on a 5-minute step, or null"],
+  preferredFlexMin: [orNull(isFlexChoice), "30, 60, 120 or 1440 (any time that day), or null"],
   dueDateOnly: [isBoolean, "a boolean"],
   startDateOnly: [isBoolean, "a boolean"],
+  removeFromCalendar: [(value) => value === true, "true"],
   reason: [isText, "a non-empty string of at most 500 characters"],
 };
 
@@ -71,6 +78,9 @@ export function parseSchedulePatch(body: Record<string, unknown>): { ok: true; p
     patch[key] = value;
   }
   if (Object.keys(patch).every((key) => key === "reason")) return invalid("The request must name at least one scheduling field.");
+  if (patch.removeFromCalendar !== undefined && Object.keys(patch).some((key) => key !== "removeFromCalendar" && key !== "reason")) {
+    return invalid("removeFromCalendar takes the Todo off the calendar and turns Auto-schedule off: send it with nothing else");
+  }
   return { ok: true, patch: patch as SchedulePatch };
 }
 
@@ -89,6 +99,8 @@ export interface ScheduleWriteContext {
   mayChooseOwner(owner: string): boolean;
   /** The caller's own person slot; a session has none. */
   self: string | undefined;
+  /** The moment "not started" is judged at; now when it is left out. */
+  now?: number;
   /** The Todo was just made from an external event, and this is its time: recorded as it being made, not as an edit. */
   fromEvent?: boolean;
   /** `sync` when the write follows Google, which may move a time nobody here may (FR-064). */
@@ -121,6 +133,20 @@ function isAvailablePerson(db: DatabaseType, owner: string): boolean {
 function takesBack(item: WorkItem, owner: string | null, self: string | undefined): boolean {
   return self !== undefined && self === item.humanAssignee && (owner === null || owner === self);
 }
+
+/**
+ * Taking a Todo off the calendar is for someone who may use that calendar, as taking its pinned blocks away is, and not
+ * for a Todo at a fixed time, which is where its time is changed (C63).
+ */
+const removeRule: Rule = ({ item, patch, current, next, ctx }) => {
+  if (patch.removeFromCalendar === undefined) return undefined;
+  if (next.fixedStart !== null) {
+    return { ok: false, status: 409, code: "calendar_fixed_time", error: "That Todo is at a fixed time: change or clear the fixed time instead" };
+  }
+  if (!ctx.mayChooseOwner(scheduleOwnerOf(current, item))) return forbidden("You may not take blocks off that calendar");
+  next.autoSchedule = false;
+  return undefined;
+};
 
 /** A stored choice of calendar is changed only by someone who could have made it, or by the Todo's person taking it back. */
 const ownerRule: Rule = ({ db, item, patch, current, ctx }) => {
@@ -177,6 +203,42 @@ const fixedPairRule: Rule = ({ next }) => {
   return (next.fixedDurationMin ?? 0) % GRID_MIN === 0 ? undefined : invalid(`fixedDurationMin must be a multiple of ${GRID_MIN}`);
 };
 
+/** A body that sets both a fixed time and a preferred time is refused: it is not clear which it means. */
+const preferredBothRule: Rule = ({ patch }) =>
+  typeof patch.preferredTime === "string" && typeof patch.fixedStart === "string"
+    ? invalid("A Todo has a fixed time or a preferred time, not both: send one of them")
+    : undefined;
+
+/**
+ * A Todo has a fixed time or a preferred time, never both: the one a body sets clears the other. A preferred time carries how far
+ * it may move, which is an hour unless said, and goes with it when it is cleared.
+ */
+const preferredRule: Rule = ({ patch, current, next }) => {
+  if (typeof patch.preferredTime === "string") {
+    next.fixedStart = null;
+    next.fixedDurationMin = null;
+    next.preferredFlexMin = patch.preferredFlexMin ?? current.preferredFlexMin ?? DEFAULT_FLEX_MIN;
+  } else if (patch.preferredFlexMin === ANY_TIME_FLEX && patch.preferredTime === undefined && next.preferredTime === null && typeof patch.fixedStart !== "string") {
+    // Any time that day needs no time of day: a Todo with none is given the neutral clock, and a fixed time is let go as for any preferred time.
+    next.fixedStart = null;
+    next.fixedDurationMin = null;
+    next.preferredTime = ANY_TIME_CLOCK;
+  } else if (patch.preferredTime === null || typeof patch.fixedStart === "string") {
+    next.preferredTime = null;
+    next.preferredFlexMin = null;
+  }
+  return undefined;
+};
+
+/** How far a preferred time may move is said of a Todo that has one, and is not cleared alone. */
+const preferredFlexRule: Rule = ({ patch, current, next }) => {
+  // Any time that day holds a clock that is not a time of day: narrowing it alone would make it one.
+  if (typeof patch.preferredFlexMin === "number" && patch.preferredFlexMin !== ANY_TIME_FLEX && patch.preferredTime === undefined
+    && current.preferredTime === ANY_TIME_CLOCK && current.preferredFlexMin === ANY_TIME_FLEX) return invalid("preferredFlexMin needs a preferredTime: any time that day has none");
+  if (typeof patch.preferredFlexMin === "number" && next.preferredTime === null) return invalid("preferredFlexMin needs a preferredTime");
+  return patch.preferredFlexMin === null && patch.preferredTime === undefined ? invalid("preferredFlexMin is cleared with preferredTime") : undefined;
+};
+
 const scheduleRule: Rule = ({ db, patch, next, item }) => {
   if (next.scheduleId === null || ownsSchedule(db, scheduleOwnerOf(next, item), next.scheduleId)) return undefined;
   if (patch.scheduleId !== undefined) return invalid("scheduleId is not one of that calendar's schedules");
@@ -227,7 +289,7 @@ const linkedRule: Rule = ({ db, item, current, next, ctx }) => {
 };
 
 /** In order: the calendar is settled first, because the zone and the schedules are that calendar's. */
-const RULES: readonly Rule[] = [ownerRule, estimateRule, fixedStartRule, fixedPairRule, linkedRule, scheduleRule, dateRule];
+const RULES: readonly Rule[] = [ownerRule, removeRule, estimateRule, preferredBothRule, preferredRule, preferredFlexRule, fixedStartRule, fixedPairRule, linkedRule, scheduleRule, dateRule];
 
 /** The date flags the body changes, as `[field, value]`. */
 function precisionChanges({ db, item, patch }: Draft): Array<[DateField, boolean, string]> {
@@ -246,28 +308,57 @@ function writeMovedDates({ db, item, dates }: Draft): void {
   if (dates.dueAt !== undefined) db.prepare("UPDATE work_items SET due_at = ? WHERE id = ?").run(dates.dueAt, item.id);
 }
 
+/**
+ * The blocks that go with a Todo being taken off the calendar (C63): Auto-schedule turned off takes the unpinned ones that
+ * have not started, and Remove from calendar every one that has not started, pinned or not. A block under way or over is
+ * a record and stays, as does a fixed time's block and a block that follows an event in Google.
+ */
+function blocksTaken({ db, item, patch, current, next, ctx }: Draft): WorkBlock[] {
+  const off = current.autoSchedule && !next.autoSchedule;
+  if (!off && patch.removeFromCalendar === undefined) return [];
+  const now = ctx.now ?? Date.now();
+  // A Todo that moves to another calendar in the same write is let go of there by the calendar itself.
+  if (scheduleOwnerOf(current, item) !== scheduleOwnerOf(next, item)) return [];
+  // Blocks are on a calendar, and a caller takes them off one only as Remove from calendar lets them (removeRule).
+  if (!ctx.mayChooseOwner(scheduleOwnerOf(current, item))) return [];
+  return listBlocks(db, scheduleOwnerOf(current, item)).filter((block) =>
+    block.todoId === item.id && Date.parse(block.start) > now && block.source !== "fixed" && block.source !== "google"
+    && (patch.removeFromCalendar !== undefined || !block.pinned));
+}
+
 /** The scheduling fields are on the calendar's record too (FR-072), so the owner sees who changed them. */
-function recordScheduleChange({ db, item, patch, current, next, ctx }: Draft, fields: ReadonlyArray<keyof ScheduleFields>): void {
+function recordScheduleChange(
+  { db, item, patch, current, next, ctx }: Draft, fields: ReadonlyArray<keyof ScheduleFields>, taken: readonly WorkBlock[],
+): void {
   const owner = scheduleOwnerOf(next, item);
   const actor = ctx.actor === "operator" ? "@operator" : ctx.person ? ctx.actor : sessionActor(ctx.actor);
   const author = { actor, source: ctx.source ?? (ctx.person ? "web" : "tool"), reason: patch.reason, sessionId: ctx.sessionId };
-  const pick = (values: ScheduleFields) => Object.fromEntries(fields.map((key) => [key, values[key]]));
+  // Blocks taken off a Todo that was not auto-scheduled change no field: the change that says so names Auto-schedule, which
+  // is the one Undo puts back with them.
+  const named = fields.length > 0 ? fields : (["autoSchedule"] as const);
+  const pick = (values: ScheduleFields) => Object.fromEntries(named.map((key) => [key, values[key]]));
   const [before, after] = ctx.fromEvent ? [null, { ...pick(next), fromEvent: true }] : [pick(current), pick(next)];
-  commitChangeSet(db, owner, author, (set) => set.record("todo_schedule", item.id, before, after));
+  // One change set: one Undo puts back the fields and the blocks that went with them (undo-change.ts).
+  const why = patch.removeFromCalendar === undefined ? "Auto-schedule turned off" : "Taken off the calendar";
+  commitChangeSet(db, owner, author, (set) => {
+    set.record("todo_schedule", item.id, before, after);
+    for (const block of taken) deleteBlock(db, set, block, why);
+  });
 }
 
 /** Store what differs, and record it on the Todo, which advances its version. */
 function commit(draft: Draft): { item: WorkItem; updatedFields: string[] } {
   const { db, item, patch, current, next, ctx } = draft;
+  const taken = blocksTaken(draft);
   const fields = SCHEDULE_COLUMNS.filter((key) => next[key] !== current[key]);
   const flags = precisionChanges(draft);
   const moved = (["dueAt", "startAt"] as const).filter((key) => draft.dates[key] !== undefined && draft.dates[key] !== item[key]);
-  const updatedFields: string[] = [...fields, ...flags.map(([, , name]) => name), ...moved];
+  const updatedFields: string[] = [...fields, ...flags.map(([, , name]) => name), ...moved, ...(taken.length > 0 ? ["blocks"] : [])];
   if (updatedFields.length === 0) return { item, updatedFields };
   if (fields.length > 0) writeScheduleFields(db, item.id, next, new Date().toISOString());
   for (const [field, value] of flags) writeDateOnly(db, item.id, field, value);
   writeMovedDates(draft);
-  if (fields.length > 0) recordScheduleChange(draft, fields);
+  if (fields.length > 0 || taken.length > 0) recordScheduleChange(draft, fields, taken);
   // The Todo's history says where its time came from; the calendar's record gives only a reason somebody gave.
   const reason = patch.reason ?? (ctx.fromEvent ? "Turned into a Todo from Google Calendar" : undefined);
   appendWorkItemEvent({
@@ -284,7 +375,7 @@ export type ScheduleWrite = { ok: true; item: WorkItem; updatedFields: string[] 
 
 function draftFor(db: DatabaseType, item: WorkItem, patch: SchedulePatch, ctx: ScheduleWriteContext): Draft {
   const current = readScheduleFields(db, item.id);
-  const { dueDateOnly: _due, startDateOnly: _start, reason: _reason, fixedStart: _fixed, ...fields } = patch;
+  const { dueDateOnly: _due, startDateOnly: _start, reason: _reason, fixedStart: _fixed, removeFromCalendar: _remove, ...fields } = patch;
   const next: ScheduleFields = { ...current, ...fields, ...(patch.fixedStart === null ? { fixedStart: null } : {}) };
   return { db, item, patch, current, next, dates: {}, ctx };
 }

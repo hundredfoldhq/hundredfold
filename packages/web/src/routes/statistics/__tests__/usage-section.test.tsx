@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider, onlineManager } from "@tanstack/react
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { MemoryRouter, useLocation } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { UsageAnalytics } from "@hundredfold/usage-analytics-wire"
+import type { UsageAnalytics, UsageSpend } from "@hundredfold/usage-analytics-wire"
 import { ApiError } from "@/lib/api"
 import { queryKeys } from "@/lib/query-keys"
 import { formatCount } from "../format"
@@ -134,14 +134,14 @@ describe("changing a filter", () => {
     expect(searchOf().getAll("engine")).toEqual(["codex", "claude"])
   })
 
-  it("lists employees, models and departments by their display names, and the sentinel in words", async () => {
+  it("lists agents, models and departments by their display names, and the sentinel in words", async () => {
     renderAt("")
     await ready()
-    fireEvent.click(screen.getByRole("button", { name: /^Employee: all/ }))
+    fireEvent.click(screen.getByRole("button", { name: /^Agent: all/ }))
     expect(await screen.findByRole("checkbox", { name: "Dana Dev" })).toBeTruthy()
     expect(screen.getByRole("checkbox", { name: "Sam Developer" })).toBeTruthy()
     // By name, with "none" after every name, as the gateway lists it.
-    expect(screen.getAllByRole("checkbox").map((box) => box.closest("label")!.textContent)).toEqual(["Dana Dev", "Sam Developer", "No employee"])
+    expect(screen.getAllByRole("checkbox").map((box) => box.closest("label")!.textContent)).toEqual(["Dana Dev", "Sam Developer", "No agent"])
     fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" })
     fireEvent.click(screen.getByRole("button", { name: /^Model: all/ }))
     expect(await screen.findByRole("checkbox", { name: "Claude Opus 5.5" })).toBeTruthy()
@@ -209,6 +209,104 @@ describe("the bucket", () => {
   })
 })
 
+describe("message kinds, comments and problems", () => {
+  it("explains each kind and problem under its chart, and says when recording began", async () => {
+    renderAt("")
+    await ready()
+    const messages = await screen.findByTestId("chart-messages")
+    for (const label of ["You to agents", "Agents to you", "Agent to agent", "System to agents"]) expect(within(within(messages).getByTestId("messages-meanings")).getByText(label)).toBeTruthy()
+    expect(within(messages).getByTestId("messages-meanings").textContent).toMatch(/from 16 Dec 2026/)
+    const problems = await screen.findByTestId("chart-problems")
+    expect(within(problems).getByTestId("problems-meanings").textContent).toContain("never the message or the error text")
+    expect(within(problems).getByTestId("problems-meanings").textContent).toContain("Limit stops")
+  })
+
+  it("says nothing is counted yet when no kind has been recorded", async () => {
+    getMock.mockImplementation(async () => ({ ...usageFixture(), messageKindsSince: null }))
+    renderAt("")
+    await ready()
+    expect((await screen.findByTestId("messages-meanings")).textContent).toContain("nothing is counted yet")
+    expect(screen.getByTestId("problems-meanings").textContent).toContain("nothing is counted yet")
+  })
+})
+
+describe("engines that report no cache writes", () => {
+  it("names an engine that reported cache reads and no writes, and says why", async () => {
+    getMock.mockImplementation(async (path: string) => {
+      const data = answerFor(path, {})
+      return { ...data, byEngine: data.byEngine.map((group, index) => (index === 0 ? { ...group, tokens: { ...group.tokens, cacheRead: 500, cacheWrite: 0 } } : { ...group, tokens: { ...group.tokens, cacheRead: 500, cacheWrite: 7 } })) }
+    })
+    renderAt("")
+    await ready()
+    const notes = screen.getByTestId("usage-notices").textContent!
+    expect(notes).toContain(`${usageFixture().byEngine[0]!.key} reported cache reads but no cache writes`)
+    expect(notes).toContain("counts as input")
+  })
+
+  /** Cache reads in every bucket, a cache write in the second only, and no cache use at all in the third. */
+  const withoutWrites = (path: string) => {
+    const data = answerFor(path, {})
+    const bucket = (at: number, cacheRead: number, cacheWrite: number) => ({ ...data.buckets[at]!, tokens: { ...data.buckets[at]!.tokens, cacheRead, cacheWrite } })
+    const group = (spend: UsageSpend, cacheWrite: number) => ({ ...spend, tokens: { ...spend.tokens, cacheRead: 500, cacheWrite } })
+    return {
+      ...data,
+      totals: { ...data.totals, tokens: { ...data.totals.tokens, cacheRead: 500, cacheWrite: 0 } },
+      buckets: [bucket(0, 500, 0), bucket(1, 500, 5), bucket(2, 0, 0), ...data.buckets.slice(3)],
+      byEngine: data.byEngine.map((spend, at) => group(spend, at === 0 ? 0 : 7)),
+      byAccount: data.byAccount.map((spend, at) => group(spend, at === 0 ? 0 : 7)),
+    }
+  }
+  const cacheWriteCells = (card: string) => {
+    fireEvent.click(within(screen.getByTestId(card)).getByRole("button", { name: "Show as table" }))
+    const table = within(screen.getByTestId(card)).getByRole("table")
+    const at = within(table).getAllByRole("columnheader").findIndex((cell) => cell.textContent === "Cache write")
+    return within(table).getAllByRole("row").slice(1).map((row) => within(row).getAllByRole("cell")[at - 1]!.textContent)
+  }
+
+  it("shows them as n/a in the tile, not 0", async () => {
+    getMock.mockImplementation(async (path: string) => withoutWrites(path))
+    renderAt("")
+    await ready()
+    const row = within(screen.getByTestId("tile-tokens")).getByText("Cache write").parentElement!
+    expect(row.lastElementChild!.textContent).toBe("n/a")
+  })
+
+  it("shows them as n/a in the engine, account and over-time tables, and a written or unused cache as a number", async () => {
+    getMock.mockImplementation(async (path: string) => withoutWrites(path))
+    renderAt("?range=7d")
+    await ready()
+    const engines = cacheWriteCells("chart-engines")
+    expect(engines[0]).toBe("n/a")
+    expect(engines[1]).toBe("7")
+    const accounts = cacheWriteCells("chart-accounts")
+    expect(accounts).toContain("n/a")
+    expect(accounts).toContain("7")
+    const buckets = cacheWriteCells("chart-tokens")
+    expect(buckets.slice(0, 3)).toEqual(["n/a", "5", "0"])
+  })
+
+  it("says n/a in what a pointer or a screen reader gets, where the figures are not in a table", async () => {
+    getMock.mockImplementation(async (path: string) => withoutWrites(path))
+    renderAt("?range=7d")
+    await ready()
+    const marks = within(screen.getByTestId("chart-tokens")).getAllByRole("img")
+    expect(marks[0]!.getAttribute("aria-label")).toContain("Cache write n/a")
+    expect(marks[1]!.getAttribute("aria-label")).toContain("Cache write 5")
+    expect(marks[2]!.getAttribute("aria-label")).toContain("Cache write 0")
+    const engines = within(screen.getByTestId("chart-engines")).getAllByRole("img")
+    expect(engines[0]!.getAttribute("aria-label")).toContain("Cache write n/a")
+    expect(engines[1]!.getAttribute("aria-label")).toContain("Cache write 7")
+    expect(within(screen.getByTestId("chart-accounts")).getAllByText(/Cache write n\/a/).length).toBeGreaterThan(0)
+    // The tooltips, which are what a pointer reads.
+    act(() => marks[0]!.focus())
+    expect(screen.getByTestId("chart-tooltip").textContent).toContain("n/aCache write")
+    act(() => engines[0]!.focus())
+    expect(screen.getByTestId("chart-tooltip").textContent).toContain("n/aCache write")
+    act(() => engines[1]!.focus())
+    expect(screen.getByTestId("chart-tooltip").textContent).toContain("7Cache write")
+  })
+})
+
 describe("what it shows", () => {
   it("draws the tiles from the totals", async () => {
     renderAt("")
@@ -216,7 +314,12 @@ describe("what it shows", () => {
     const data = usageFixture()
     expect(tile("tile-tokens")).toContain("Total tokens")
     expect(tile("tile-sessions")).toContain(String(data.totals.sessions))
-    expect(tile("tile-to-agents")).toContain(String(data.totals.messages.toAgents))
+    const kinds = data.totals.messageKinds
+    expect(tile("tile-messages")).toContain("Messages")
+    for (const label of ["You to agents", "Agents to you", "Agent to agent", "System to agents", "Kind not recorded"]) expect(tile("tile-messages")).toContain(label)
+    expect(tile("tile-messages")).toContain(String(kinds.operatorToAgent + kinds.agentToOperator + kinds.agentToAgent + kinds.systemToAgent + kinds.unrecorded))
+    expect(tile("tile-comments")).toContain(String(data.totals.comments.byOperator + data.totals.comments.byAgents))
+    expect(tile("tile-problems")).toContain(String(data.totals.problems.notDelivered + data.totals.problems.turnError + data.totals.problems.limitStop))
     expect(tile("tile-cost")).toContain("$")
     expect(tile("tile-active")).toMatch(/\d+h/)
   })
@@ -224,7 +327,7 @@ describe("what it shows", () => {
   it("gives every chart a name and a table with the same figures its marks say", async () => {
     renderAt("?range=7d")
     await ready()
-    for (const id of ["chart-tokens", "chart-engines", "chart-models", "chart-sessions", "chart-active", "chart-messages"]) {
+    for (const id of ["chart-tokens", "chart-engines", "chart-models", "chart-sessions", "chart-active", "chart-messages", "chart-comments", "chart-problems"]) {
       const card = await screen.findByTestId(id)
       expect(card.getAttribute("aria-labelledby")).toBeTruthy()
       fireEvent.click(within(card).getByRole("button", { name: "Show as table" }))
@@ -409,7 +512,7 @@ describe("the pointer and the keyboard together", () => {
 
 describe("an answer that is held", () => {
   afterEach(() => onlineManager.setOnline(true))
-  const CARDS = ["chart-tokens", "chart-engines", "chart-models", "chart-sessions", "chart-active", "chart-messages"]
+  const CARDS = ["chart-tokens", "chart-engines", "chart-models", "chart-sessions", "chart-active", "chart-messages", "chart-comments", "chart-problems"]
   const statuses = () => CARDS.map((id) => screen.getByTestId(id).getAttribute("data-status"))
 
   it("keeps every chart when a refresh fails, under the error and its retry", async () => {
@@ -482,7 +585,7 @@ describe("loading, empty and failing", () => {
     })
     renderAt("")
     await ready()
-    for (const id of ["chart-tokens", "chart-engines", "chart-models", "chart-sessions", "chart-active", "chart-messages"]) expect(screen.getByTestId(`${id}-empty`)).toBeTruthy()
+    for (const id of ["chart-tokens", "chart-engines", "chart-models", "chart-sessions", "chart-active", "chart-messages", "chart-comments", "chart-problems"]) expect(screen.getByTestId(`${id}-empty`)).toBeTruthy()
     expect(tile("tile-sessions")).toContain("0")
     expect(tile("tile-cost")).toContain("Not recorded")
   })

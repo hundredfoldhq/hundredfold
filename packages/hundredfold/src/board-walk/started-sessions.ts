@@ -1,6 +1,6 @@
 import type { Session } from "../shared/types.js";
 import { listSessionsCreatedSince } from "../sessions/registry.js";
-import { TODO_DISPATCHER_NAME, TODO_SHAPER_NAME } from "../gateway/system-employees.js";
+import { TODO_DISPATCHER_NAME } from "../gateway/system-employees.js";
 
 /**
  * "What was started on this engine, and by what?" — read straight from the
@@ -24,7 +24,6 @@ export type StartedBy =
   | "board-walk-dispatch"
   | "board-walk"
   | "dispatch"
-  | "capture"
   | "cron"
   | "delegated"
   | "chat";
@@ -46,7 +45,6 @@ export function startedBy(session: Session): StartedBy {
   if (session.transportMeta?.startedBy === BOARD_WALK_STARTED_BY) return "board-walk-dispatch";
   if (isBoardWalkTurn(session)) return "board-walk";
   if (session.employee === TODO_DISPATCHER_NAME) return "dispatch";
-  if (session.employee === TODO_SHAPER_NAME) return "capture";
   if (session.source === "cron") return "cron";
   if (session.parentSessionId) return "delegated";
   return "chat";

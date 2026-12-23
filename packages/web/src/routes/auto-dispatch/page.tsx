@@ -89,7 +89,7 @@ export default function AutoDispatchPage() {
           />
         }
       >
-        <div className="grid gap-[var(--space-8)]">
+        <div className="grid grid-cols-1 gap-[var(--space-8)]">
           {live.error && (
             <div role="alert" className="rounded-[var(--radius-lg)] bg-danger-soft px-4 py-3 text-[length:var(--text-footnote)] text-[var(--danger-soft-foreground)]">
               {live.error}

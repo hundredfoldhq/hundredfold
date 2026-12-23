@@ -19,6 +19,8 @@ describe("DateTimePicker, date only", () => {
     expect(screen.queryByTestId("when-time")).toBeNull()
     expect(screen.queryByTestId("when-confirm")).toBeNull()
     expect(screen.queryByTestId("when-preset-hour")).toBeNull()
+    expect(screen.queryByTestId("when-preset-1am")).toBeNull()
+    expect(screen.queryByTestId("when-preset-midnight")).toBeNull()
     fireEvent.click(screen.getByTestId("when-day-15"))
     const month = new Date().getUTCMonth()
     expect(onCommit).toHaveBeenCalledWith(new Date(Date.UTC(new Date().getUTCFullYear(), month, 15, 12)).toISOString())
@@ -54,6 +56,30 @@ describe("DateTimePicker, with a time", () => {
     expect(onDone).toHaveBeenCalled()
     fireEvent.click(screen.getByTestId("when-preset-hour"))
     expect(onCommit).toHaveBeenLastCalledWith(local(2026, 12, 9, 11, 20).toISOString())
+  })
+
+  it("offers 1am and Midnight, saying which night, and commits the next 01:00", () => {
+    const { onCommit, onDone } = open(timed)
+    const row = screen.getByTestId("when-preset-1am")
+    expect(row.textContent).toBe("1amThu 10 Dec, 01:00")
+    expect(screen.getByTestId("when-preset-midnight").textContent).toBe("MidnightThu 10 Dec, 00:00")
+    fireEvent.click(row)
+    expect(onCommit).toHaveBeenCalledWith(local(2026, 12, 10, 1, 0).toISOString())
+    expect(onDone).toHaveBeenCalled()
+  })
+
+  it("points 1am at today's 01:00 in the small hours, and at tomorrow's once it has come", () => {
+    const { unmount } = render(<DateTimePicker value={null} onCommit={vi.fn()} onDone={vi.fn()} testPrefix="when" time presets now={() => local(2026, 12, 10, 0, 40)} />)
+    expect(screen.getByTestId("when-preset-1am").textContent).toBe("1amThu 10 Dec, 01:00")
+    unmount()
+    render(<DateTimePicker value={null} onCommit={vi.fn()} onDone={vi.fn()} testPrefix="when" time presets now={() => local(2026, 12, 10, 1, 0)} />)
+    expect(screen.getByTestId("when-preset-1am").textContent).toBe("1amFri 11 Dec, 01:00")
+  })
+
+  it("leaves 1am out when the due date falls before it", () => {
+    open({ ...timed, max: local(2026, 12, 10, 0, 30).toISOString() })
+    expect(screen.queryByTestId("when-preset-1am")).toBeNull()
+    expect(screen.getByTestId("when-preset-midnight")).toBeTruthy()
   })
 
   it("hides This evening from 17:00", () => {

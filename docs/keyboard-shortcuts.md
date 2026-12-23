@@ -36,13 +36,13 @@ prefix is needed anywhere; typing `>` first still goes to the commands alone, fo
 | Focus Pane Left / Right | Mod+K Mod+← / → | Mod+K Mod+← / → |
 | Close All Tabs | Mod+K Mod+W | not bound |
 | Close Other Tabs | not bound | not bound |
-| New Tab, Reopen Closed Tab | Mod+T, Mod+Shift+T | palette only: the browser keeps the keys, so they are not bound |
+| New Tab, Reopen Closed Tab | Mod+N, Mod+Shift+T | palette only: the browser keeps Mod+N (new window) and Mod+Shift+T, so they are not bound |
 | Close Tab | Mod+W | not bound: the browser keeps Mod+W for its own tab (palette only) |
 | Next / Previous Tab | Ctrl+Tab, Ctrl+Shift+Tab, Mod+Shift+], Mod+Shift+[ | Mod+Shift+], Mod+Shift+[ |
 | Go to Tab 1–8, Last Tab | Mod+1 … Mod+8, Mod+9, Mod+Alt+1 … Mod+Alt+9 | Mod+Alt+1 … Mod+Alt+9 |
 | Reload Window | Mod+R | not offered |
 | Switch Gateway | palette only | not offered |
-| New Chat, Next / Previous Session, Next Employee, Copy Chat, Delete Session, Focus Chat | `N`, `J`, `K`, `E`, `C`, Backspace or Delete, `/` | the same |
+| New Chat, Next / Previous Session, Next Agent, Copy Chat, Delete Session, Focus Chat | `N`, `J`, `K`, `E`, `C`, Backspace or Delete, `/` | the same |
 
 Single plain keys (`N`, `J`, `?` and the rest) are ignored while a text field has the focus. Keys with a
 modifier, F1 and Escape work from a composer or any other field.
@@ -61,6 +61,7 @@ Tabs) have no key.
 
 What the tab and pane commands do:
 
+- **Close Tab** (Mod+W) closes the tab in front of the focused pane. A pinned tab does not close from it: the key moves to the next tab of the pane (the previous one when the pinned tab is last), and pressing it again there closes that tab, or moves on again if it is pinned too. A pinned tab alone in its pane stays.
 - **Close All Tabs** closes every unpinned tab in every pane; in a wide window it lands in the empty workspace, as closing the last tab by hand does. **Reopen Closed Tab** then brings back the tab that was in front.
 - **Close Other Tabs** closes every unpinned tab except the one in front, in every pane (not only the focused pane, as VS Code's Close Other Editors does): it is Close All with the tab in front kept. Pinned tabs always stay, and a pane left with none closes.
 - **Split Right** splits the focused pane. With two tabs or more it does what the layout menu's Split right does (the shown tab moves to the new pane); with one, the new pane gets a new chat's composer. It does nothing where the window has no room for another pane.
@@ -103,5 +104,5 @@ same way. macOS and Windows were not run.
 F1, Mod+K, Mod+K Mod+S, Mod+B, Mod+Alt+S, Mod+\ and Mod+, were also run with the focus in the composer, and work there. Mod+Shift+] and Mod+Shift+[ are matched on the
 character a keyboard types with Shift held (`}` and `{`), since that is what the browser reports.
 
-On the web, Close Tab (Mod+W) and the tab keys a browser keeps (Mod+T, Mod+Shift+T, Ctrl+Tab, Mod+1–9) are
-therefore palette-only or unbound, and the palette, the `?` card and Settings list no key for them. On Windows the double delivery of a menu key and a page key has not been run.
+On the web, Close Tab (Mod+W) and the keys a browser keeps for itself (Mod+N opens a new window, Mod+T and
+Mod+Shift+T its tabs, Ctrl+Tab, Mod+1–9) are therefore palette-only or unbound, and the palette, the `?` card and Settings list no key for them. On Windows the double delivery of a menu key and a page key has not been run.

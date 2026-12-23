@@ -34,7 +34,9 @@ function Heading({ change, byName }: { change: RecentChangeWire; byName: ByName 
     <p className="flex min-w-0 flex-wrap items-center gap-x-2 text-[12.5px] font-semibold tabular-nums">
       {whenText(change.at, at)}
       <span className="min-w-0 break-words font-normal text-[var(--text-secondary)]">
-        {namedWho(change) ?? <EventActor actor={change.actor} byName={byName}>{nameOf(change.actor, byName, viewer)}</EventActor>}
+        {change.actorLabel
+          ? <EventActor actor={change.actor} label={change.actorLabel} byName={byName}>{null}</EventActor>
+          : namedWho(change) ?? <EventActor actor={change.actor} byName={byName}>{nameOf(change.actor, byName, viewer)}</EventActor>}
       </span>
     </p>
   )
@@ -125,7 +127,7 @@ export function RecentChanges({ owner, timeZone, onOpenRun }: { owner: string | 
     )
   }
   if (!read.data) return <p role="status" className="text-[13px] text-[var(--text-secondary)]">Loading the changes…</p>
-  if (read.data.length === 0) return <p className="text-[13px] text-[var(--text-secondary)]">No changes by anyone else. What employees, other people, the scheduler and Google Calendar change is listed here.</p>
+  if (read.data.length === 0) return <p className="text-[13px] text-[var(--text-secondary)]">No changes by anyone else. What agents, other people, the scheduler and Google Calendar change is listed here.</p>
   const row = { timeZone, byName, onOpenRun }
   return (
     <ul className="flex flex-col gap-1" data-testid="recent-changes">

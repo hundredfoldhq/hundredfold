@@ -76,6 +76,10 @@ export const PARK_EXPIRY_ACTOR = 'park-expiry';
  *  receipts predate that decision, so it raises an evidence floor like a
  *  park's expiry does. */
 export const DEPENDENCY_RELEASE_ACTOR = 'policy:dependency-release';
+/** Actor recorded when a board member's account is removed and the work of their employees is stood down: the Todo it was on goes back to
+ *  the queue and comes off the employee. The run that was stopped is interrupted, and its receipts predate the decision, so this raises an
+ *  evidence floor like a park's expiry: without it the reconciler would read the interrupted attempt and block the Todo. */
+export const ACCOUNT_REMOVAL_ACTOR = 'policy:account-removal';
 /** Actor recorded when a Workflow run reflects its own lifecycle onto its bound
  *  Todo. Derived, not declared: a status a phase set on purpose outranks it. */
 export const WORKFLOW_RUN_ACTOR = 'workflow:run';
@@ -137,7 +141,30 @@ export function isBlockDeclared(workItemId: string): boolean {
  * cannot outlive a later start or unblock.
  */
 export function isReviewBounceDeclared(workItemId: string): boolean {
-  return latestStatusTransition(workItemId, 'executing')?.fromStatus === 'in_review';
+  const latest = latestStatusTransition(workItemId, 'executing');
+  return latest?.fromStatus === 'in_review' && !isMemberStart(latest.detail);
+}
+
+/** Whether a move carries the gateway's mark that a board member's Start made it (`detail.memberStart`): their employee works the Todo again, which is no review bounce. */
+function isMemberStart(detail: string | null | undefined): boolean {
+  if (!detail) return false;
+  try {
+    return (JSON.parse(detail) as Record<string, unknown>).memberStart === true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Marks the newest move into `executing` as a member's Start, when something else made it a moment before the start returned (the reconciler, seeing the
+ * run the start made, moves a blocked Todo itself). Written by the gateway in the same synchronous step as the start, never by a request.
+ */
+export function markMemberStart(workItemId: string): void {
+  initDb().prepare(
+    `UPDATE work_item_events SET detail = json_set(CASE WHEN json_valid(detail) THEN detail ELSE '{}' END, '$.memberStart', json('true'))
+     WHERE rowid = (SELECT rowid FROM work_item_events WHERE work_item_id = ? AND to_status = 'executing' AND from_status IN ('blocked', 'in_review')
+                    ORDER BY created_at DESC, rowid DESC LIMIT 1)`,
+  ).run(parseTodoId(workItemId));
 }
 
 /**
@@ -242,17 +269,20 @@ function parseDetail(raw: string | null): Record<string, unknown> | undefined {
 }
 
 /** Actors whose status moves raise the reconciler's evidence floor. */
-const EVIDENCE_FLOOR_ACTORS: readonly string[] = [HUMAN_ACTOR, PARK_EXPIRY_ACTOR, DEPENDENCY_RELEASE_ACTOR];
+const EVIDENCE_FLOOR_ACTORS: readonly string[] = [HUMAN_ACTOR, PARK_EXPIRY_ACTOR, DEPENDENCY_RELEASE_ACTOR, ACCOUNT_REMOVAL_ACTOR];
 
 /**
  * When this Todo was last put somewhere by a decision the attempt receipts must
- * not overrule, or undefined if it never was. Two kinds count: the operator
- * moving it himself — on his own surface, or through a session that
- * carries his lane (the remote connector), whose event is marked
- * `detail.operatorLane` because its actor stays that session — and the sweeps
- * that put it back in the queue on their own: an expired park, and a dependency
- * wait whose blockers are all done. Any event carrying a `to_status` counts — a status change and an
- * escalation are both a decision about where the item belongs.
+ * not overrule, or undefined if it never was. Three kinds of move count:
+ * - the operator's own, on his surface or through a session that carries his lane (the
+ *   remote connector), whose event is marked `detail.operatorLane` because its actor stays
+ *   that session;
+ * - a board member's own move on their status route, whose event is marked
+ *   `detail.memberMove` (written by the gateway, never by a request);
+ * - the sweeps that put it back in the queue on their own: an expired park, and a
+ *   dependency wait whose blockers are all done.
+ * Any event carrying a `to_status` counts: a status change and an escalation are both a
+ * decision about where the item belongs.
  *
  * The reconciler reads this as an evidence floor: attempt receipts older than
  * the decision cannot describe what happened after it. Without the park half, a
@@ -266,7 +296,8 @@ export function latestEvidenceFloorAt(workItemId: string): string | undefined {
     .prepare(
       `SELECT created_at FROM work_item_events
        WHERE work_item_id = ? AND to_status IS NOT NULL
-         AND (actor IN (${EVIDENCE_FLOOR_ACTORS.map(() => '?').join(', ')}) OR CASE WHEN json_valid(detail) THEN json_extract(detail, '$.operatorLane') END = 1)
+         AND (actor IN (${EVIDENCE_FLOOR_ACTORS.map(() => '?').join(', ')}) OR CASE WHEN json_valid(detail) THEN json_extract(detail, '$.operatorLane') END = 1
+              OR CASE WHEN json_valid(detail) THEN json_extract(detail, '$.memberMove') END = 1)
        ORDER BY created_at DESC, rowid DESC LIMIT 1`,
     )
     .get(id, ...EVIDENCE_FLOOR_ACTORS) as { created_at: string } | undefined;
@@ -363,6 +394,7 @@ export function latestOperatorResumeAt(workItemId: string): string | undefined {
       `SELECT created_at FROM work_item_events
        WHERE work_item_id = ? AND kind = 'status_change' AND from_status IN ('blocked', 'in_review') AND to_status = 'executing'
          AND (actor = ? OR CASE WHEN json_valid(detail) THEN json_extract(detail, '$.operatorLane') END = 1
+              OR CASE WHEN json_valid(detail) THEN json_extract(detail, '$.memberStart') END = 1
               OR CASE WHEN json_valid(detail) THEN json_extract(detail, '$.bounce') END = 1)
        ORDER BY created_at DESC, rowid DESC LIMIT 1`,
     )

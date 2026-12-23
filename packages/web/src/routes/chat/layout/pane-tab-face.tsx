@@ -57,7 +57,7 @@ export interface TabLeadProps {
 
 /** On a mouse, an idle chat's emoji behind another tab takes no room until the tab is hovered or focused. A
  *  running chat always shows its disc: the ring is how the strip says it is working. */
-const EMOJI_REVEAL = 'transition-[max-width,margin,opacity] hoverable:-mr-1.5 hoverable:max-w-0 hoverable:opacity-0 hoverable:group-hover/pane-tab:mr-0 hoverable:group-hover/pane-tab:max-w-5 hoverable:group-hover/pane-tab:opacity-100 hoverable:group-has-[[role=tab]:focus-visible]/pane-tab:mr-0 hoverable:group-has-[[role=tab]:focus-visible]/pane-tab:max-w-5 hoverable:group-has-[[role=tab]:focus-visible]/pane-tab:opacity-100'
+const EMOJI_REVEAL = 'hoverable:-mr-1.5 hoverable:max-w-0 hoverable:opacity-0 hoverable:group-hover/pane-tab:mr-0 hoverable:group-hover/pane-tab:max-w-5 hoverable:group-hover/pane-tab:opacity-100 hoverable:group-has-[[role=tab]:focus-visible]/pane-tab:mr-0 hoverable:group-has-[[role=tab]:focus-visible]/pane-tab:max-w-5 hoverable:group-has-[[role=tab]:focus-visible]/pane-tab:opacity-100'
 
 function ChatLead({ employee, running, active, reveal }: { employee?: string; running: boolean; active: boolean; reveal: boolean }) {
   const folds = reveal && !running && !active
@@ -120,12 +120,17 @@ export function TabStatusMarks({ status, active }: { status: TabStatus; active: 
   )
 }
 
-/** The pin a pinned tab carries after its glyph (the mock-ups' pin mark); the tab keeps its title and width.
- *  The phone's strip draws its own after the face, so a compact face leaves it out. */
-function PinMark() {
+/** On a mouse the pin mark gives way to the unpin X that lies over it when the tab is hovered or keyboard-focused;
+ *  on a touch screen, which has no hover, it gives way from the start. Without that X it shows the pin as it is. */
+const PIN_MARK_SWAP_CLASS = 'hidden hoverable:grid hoverable:group-hover/pane-tab:hidden hoverable:group-has-[[role=tab]:focus-visible]/pane-tab:hidden'
+
+/** The pin a pinned tab carries after its glyph (the mock-ups' pin mark), where the strip's unpin X appears on
+ *  hover, focus or touch; keeping a glyph's width there keeps the title still when they swap. The phone's strip
+ *  draws its own after the face, so a compact face leaves it out. */
+function PinMark({ swaps = false }: { swaps?: boolean }) {
   return (
-    <span aria-hidden data-tab-pin-mark title="Pinned" className="grid shrink-0 place-items-center text-[var(--text-secondary)]">
-      <Pin size={10} className="fill-current" />
+    <span aria-hidden data-tab-pin-mark title="Pinned" className={`grid shrink-0 place-items-center text-[var(--text-secondary)]${swaps ? ' size-4' : ''}`}>
+      <Pin size={10} className={`fill-current ${swaps ? PIN_MARK_SWAP_CLASS : ''}`} />
     </span>
   )
 }
@@ -150,15 +155,16 @@ interface ChatTabLabelProps {
   numbered: boolean
   titleId?: string
   nameSuffix?: string
+  pinFades?: boolean
 }
 
 /** A chat's label: its lead glyph and ring, its title with a "#12" id set apart, and its marks. */
-function ChatTabLabel({ tab, active, focused, rename, numbered, titleId, nameSuffix }: ChatTabLabelProps) {
+function ChatTabLabel({ tab, active, focused, rename, numbered, titleId, nameSuffix, pinFades = false }: ChatTabLabelProps) {
   const state = tab.state ?? QUIET_TAB_STATUS
   return (
     <>
       <TabLead tabId={tab.id} employee={tab.employee} running={state.activity === 'running'} active={active} focused={focused} reveal />
-      {tab.pinned && numbered ? <PinMark /> : null}
+      {tab.pinned && numbered ? <PinMark swaps={pinFades} /> : null}
       {rename ? <TabRenameInput value={tab.title} onCommit={rename.onCommit} onCancel={rename.onCancel} /> : (
         <ChatTabTitle title={tab.title} preview={tab.preview} numbered={numbered} tone={titleTone(tab, active, focused)} titleId={titleId} nameSuffix={nameSuffix} />
       )}
@@ -190,20 +196,22 @@ export interface PaneTabFaceProps {
   titleId?: string
   /** The states the tab's name says after its title (tab-status.ts), without the leading comma. */
   nameSuffix?: string
+  /** Whether a pinned tab's pin mark gives way to the strip's unpin X on hover, focus or touch. */
+  pinFades?: boolean
 }
 
 /**
  * What one tab says, wherever a strip draws it: a chat's lead glyph, title and marks, or another kind's glyph
  * and title (pane-kind-tab-label.tsx).
  */
-export function PaneTabFace({ tab, active, focused = false, rename, compact = false, titleId, nameSuffix }: PaneTabFaceProps) {
+export function PaneTabFace({ tab, active, focused = false, rename, compact = false, titleId, nameSuffix, pinFades = false }: PaneTabFaceProps) {
   if (tab.kind) {
     return (
       <>
         <PaneKindTabLabel kind={tab.kind} title={tab.title} active={active} focused={focused} tabId={tab.id} iconOnly={compact} preview={tab.preview} groupHead={tab.groupHead} titleId={titleId} nameSuffix={nameSuffix} />
-        {tab.pinned && !compact ? <PinMark /> : null}
+        {tab.pinned && !compact ? <PinMark swaps={pinFades} /> : null}
       </>
     )
   }
-  return <ChatTabLabel tab={tab} active={active} focused={focused} rename={rename} numbered={!compact} titleId={titleId} nameSuffix={nameSuffix} />
+  return <ChatTabLabel tab={tab} active={active} focused={focused} rename={rename} numbered={!compact} titleId={titleId} nameSuffix={nameSuffix} pinFades={pinFades} />
 }

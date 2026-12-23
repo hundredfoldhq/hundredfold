@@ -16,7 +16,7 @@ it("offers the boards the gateway names for that calendar, as the app names a bo
   const { result } = renderHook(() => useSeriesBoards("user:mia"), { wrapper })
   expect(result.current).toEqual([])
   await waitFor(() => expect(result.current).toEqual([
-    { value: "book-club", label: "Book Club" }, { value: "ops", label: "Operations" }, { value: "personal-2", label: "Personal" },
+    { value: "book-club", label: "Book Club" }, { value: "ops", label: "Operations" }, { value: "personal-2", label: "Personal", personal: true },
   ]))
   expect(getSeries).toHaveBeenCalledWith("user:mia")
 })

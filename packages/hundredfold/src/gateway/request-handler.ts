@@ -1,5 +1,7 @@
 import type http from "node:http";
 import { calendarServices, emitTodoProjectionEvent, handleApiRequest, type ApiContext } from "./api.js";
+import { memberChats } from "./member-chats.js";
+import { memberStart } from "./member-start.js";
 import { calendarRunsOf, turnCalendarJobOn } from "./calendar-runs.js";
 import { authenticateGatewayRequest, authRequiredForRequest } from "./auth.js";
 import { isAllowedCorsOrigin, serveStatic } from "./server.js";
@@ -7,6 +9,7 @@ import { createRemoteMcpHandler, type RemoteMcpHandler } from "./remote-mcp/http
 import { adoptLegacyHeaders, wireHeaderDisplayAliases } from "../shared/wire-names.js";
 import { CalendarRepair } from "../calendar/repair-service.js";
 import { handleMemberRequest, isApiTarget } from "../accounts/member-router.js";
+import { answerHeld } from "./held-router.js";
 import { requestUserToken } from "../accounts/cookie.js";
 import type { AccountsRuntime } from "../accounts/runtime.js";
 
@@ -91,7 +94,16 @@ function answerMember(req: http.IncomingMessage, res: http.ServerResponse, deps:
     calendarTurnedOn: () => turnCalendarJobOn(),
     calendarGoogle: calendarServices(deps.apiContext).google,
     calendarGoogleSync: calendarServices(deps.apiContext).googleSync,
+    calendarNotices: calendarServices(deps.apiContext).notices,
+    startTodo: memberStart(deps.apiContext),
+    chats: memberChats(deps.apiContext),
   });
+}
+
+/** The auth gate; then, for a held session's request, its own router (from the gateway's own record of the session). False when neither answered. */
+function afterGate(req: http.IncomingMessage, res: http.ServerResponse, deps: GatewayRequestHandlerDependencies, proceed: () => void | Promise<void>): void | Promise<void> | false {
+  if (rejectedUnauthenticated(req, res, deps)) return;
+  return answerHeld(req, res, deps.apiContext, proceed);
 }
 
 /** Static files for the web UI, and the two answers for a path it has nothing at. */
@@ -151,12 +163,14 @@ export function createGatewayRequestHandler(deps: GatewayRequestHandlerDependenc
     const member = answerMember(req, res, deps);
     if (member !== false) return member;
 
-    if (rejectedUnauthenticated(req, res, deps)) return;
-
-    if (remoteMcp.serveStatus(req, res)) return;
-
-    if (url.startsWith("/api/")) return handleApiRequest(req, res, deps.apiContext);
-
-    serveWebUi(req, res, deps.webDir);
+    // The 401 gate, and then a held session's tools, answered by the router for held sessions and nothing else.
+    const rest = (): void | Promise<void> => {
+      if (remoteMcp.serveStatus(req, res)) return;
+      if (url.startsWith("/api/")) return handleApiRequest(req, res, deps.apiContext);
+      serveWebUi(req, res, deps.webDir);
+    };
+    const gated = afterGate(req, res, deps, rest);
+    if (gated !== false) return gated;
+    return rest();
   };
 }

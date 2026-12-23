@@ -13,11 +13,13 @@ interface MemberNewTodoDialogProps {
   parentId?: string
   onClose: () => void
   onCreated: () => void
+  /** Told the id of the Todo as it is made, before the dialog closes. */
+  onTodoMade?: (todoId: string) => void
 }
 
 /** A member's new Todo: a title and an optional description, filed on the board they are looking at.
  *  Nothing here assigns, schedules or starts anyone: the Todo lands unassigned in To do. */
-export function MemberNewTodoDialog({ department, parentId, onClose, onCreated }: MemberNewTodoDialogProps) {
+export function MemberNewTodoDialog({ department, parentId, onClose, onCreated, onTodoMade }: MemberNewTodoDialogProps) {
   const qc = useQueryClient()
   const [title, setTitle] = useState("")
   const [body, setBody] = useState("")
@@ -31,7 +33,8 @@ export function MemberNewTodoDialog({ department, parentId, onClose, onCreated }
     setBusy(true)
     setError(null)
     try {
-      await api.createWorkItem({ title: text, department, ...(parentId ? { parentId } : {}), ...(body.trim() ? { body: body.trim() } : {}) })
+      const made = await api.createWorkItem({ title: text, department, ...(parentId ? { parentId } : {}), ...(body.trim() ? { body: body.trim() } : {}) })
+      onTodoMade?.(made.workItem.id)
       await qc.invalidateQueries({ queryKey: ["work-items"] })
       onCreated()
     } catch (caught) {

@@ -17,6 +17,7 @@ import { withBoardReminder } from "./board-reminder.js";
 import { rememberCompactionReminder } from "./compaction-reminder.js";
 import { withPauseNotice } from "../pause-notice.js";
 import { timedEngine } from "../run-timed.js";
+import { recordReply } from "../message-events.js";
 
 /** One engine invocation plus the context that was built for it. */
 export interface EngineAttempt {
@@ -63,6 +64,7 @@ export async function runEngineAttempt(args: EngineAttemptArgs): Promise<EngineA
   const engine = timedEngine(plan.engine);
   const result = await engine.run({
     prompt: promptForEngine(sessionId, plan),
+    typedText: input.typedText,
     resumeSessionId: plan.resumeSessionId,
     systemPrompt: prepared.systemPrompt,
     platformContextRefresh: prepared.refresh,
@@ -78,7 +80,6 @@ export async function runEngineAttempt(args: EngineAttemptArgs): Promise<EngineA
     // A scoped employee's remote cwd is its department's stage directory on the host.
     ...sessionRemoteTarget(input.employee, remoteScopeFor(input.config.remote, input.session), input.session),
     claudeProfile: sessionClaudeProfile(input.session, input.employee),
-    mcpConfigPath: plan.mcpConfigPath,
     resolvedMcp: plan.resolvedMcp,
     attachments: input.attachments.length ? input.attachments : undefined,
     sessionId,
@@ -238,6 +239,7 @@ async function recoverLateTurn(args: {
   if (!recovered) return;
 
   insertMessage(sessionId, "assistant", args.lateText);
+  recordReply(sessionId);
   await surface.reply(labelled);
   logger.info(`Session ${sessionId} recovered by late Stop after a failed turn`);
 }

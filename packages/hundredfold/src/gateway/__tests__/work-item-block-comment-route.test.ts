@@ -31,6 +31,11 @@ describe("the refusal texts", () => {
       expect(text).not.toContain("@mention the operator");
     }
   });
+
+  it("point an executing session at ask_decision for an operator choice, and only that session", () => {
+    expect(BLOCKED_NEEDS_COMMENT).toContain("If you are executing the Todo and it is a choice between 2 to 4 options for the operator, call ask_decision");
+    expect(BLOCKED_NOTE_RETIRED).not.toContain("ask_decision");
+  });
 });
 
 describe("a note on a move to blocked", () => {
@@ -85,7 +90,7 @@ describe("the agent lane moving to blocked", () => {
     expect(read.body.blockReason).toMatchObject({ text: posted.body, source: "comment", commentId: posted.id, actor: "platform-worker", at: posted.createdAt });
   });
 
-  it("counts a comment written from another session of the same employee, and the newest of several", async () => {
+  it("counts a comment written from another session of the same agent, and the newest of several", async () => {
     const item = todo();
     const earlier = session();
     const mover = session();

@@ -41,6 +41,8 @@ export function releaseUnfinished(db: DatabaseType, set: ChangeSet, now: number)
 }
 
 export interface Span { start: string; end: string }
+/** Why a block moved to a later day: what the calendar did on a person's behalf, and not a time they set. */
+export const LIGHTENED = "Moved to a later day to lighten this one";
 export interface DeferredMove { blockId: string; todoId: string; from: Span; to: Span }
 export interface Deferred { date: string; moved: DeferredMove[]; added: Array<{ blockId: string; todoId: string } & Span> }
 
@@ -132,14 +134,17 @@ interface Replacement { from: string[]; to: Span[] }
 
 /**
  * What the trial does to one Todo. The placer may also move or drop its blocks on later days, such as a short one
- * whose work now fits with the rest. Null when the Todo would end with less time, or with any of the new time on
- * the lightened day or past its deadline.
+ * whose work now fits with the rest. One that has ended held no time still to come, and is left for repair to clear.
+ * Null when the Todo would end with less time, or with any of the new time on the lightened day or past its deadline.
  */
 function replacementFor(day: Day, trial: PlacerResult, taken: readonly PlacerBlock[]): Replacement | null {
   const todoId = taken[0]!.todoId;
   const moves = trial.moves.filter((move) => move.todoId === todoId);
   const dropped = trial.removes.filter((remove) => remove.todoId === todoId);
-  const from = [...taken.map((block) => block.id), ...moves.map((move) => move.blockId), ...dropped.map((remove) => remove.blockId)];
+  // The minute the placer counts as now: a block in its last minute is over to it.
+  const now = Math.ceil(Date.parse(day.now) / MINUTE_MS);
+  const ended = new Set(day.snapshot.blocks.filter((block) => toMin(block.end) <= now).map((block) => block.id));
+  const from = [...taken.map((block) => block.id), ...[...moves, ...dropped].map((change) => change.blockId).filter((id) => !ended.has(id))];
   const to = [...trial.adds.filter((add) => add.todoId === todoId), ...moves]
     .map(({ start, end }) => ({ start, end })).sort((a, b) => a.start.localeCompare(b.start));
   const given = new Set(from);
@@ -153,7 +158,7 @@ function replacementFor(day: Day, trial: PlacerResult, taken: readonly PlacerBlo
 function applyReplacement(db: DatabaseType, set: ChangeSet, { from, to }: Replacement, done: Deferred): void {
   const blocks: WorkBlock[] = from.map((id) => readBlock(db, id)!);
   const { todoId } = blocks[0]!;
-  const why = "Moved to a later day to lighten this one";
+  const why = LIGHTENED;
   to.forEach(({ start, end }, index) => {
     const block = blocks[index];
     if (!block) {
@@ -174,7 +179,7 @@ export interface DeferRequest { date: string; config: CalendarConfigSource; now:
  * deadline stays where it is, and the next candidate is tried in its place.
  */
 export function deferDay(db: DatabaseType, set: ChangeSet, { date, config, now }: DeferRequest): Deferred {
-  const day = dayOf(buildSnapshot(db, set.owner, config).snapshot, date, now);
+  const day = dayOf(buildSnapshot(db, set.owner, config, undefined, now).snapshot, date, now);
   const done: Deferred = { date, moved: [], added: [] };
   const excess = excessOf(day);
   if (excess <= 0) return done;

@@ -70,7 +70,7 @@ for (const theme of THEMES) {
       await page.context().close()
     })
 
-    test(`employee panel profile row, ${theme}, ${viewport}`, async ({ browser }) => {
+    test(`agent panel profile row, ${theme}, ${viewport}`, async ({ browser }) => {
       const page = await open(browser, theme, viewport, '/org?employee=side-dev')
       const row = page.getByTestId('claude-profile-row')
       await expect(row).toContainText(seed.signedOut)

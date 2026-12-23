@@ -73,14 +73,15 @@ describe("what it answers", () => {
     const { body } = await h.operator("GET", url(OK));
     const keys = (value: object) => Object.keys(value).sort();
     const spend = ["cost", "tokens", "turns", "turnsWithoutTokens"];
-    expect(keys(body)).toEqual(["accounts", "buckets", "byAccount", "byEngine", "byModel", "options", "range", "tokensSince", "totals"]);
+    expect(keys(body)).toEqual(["accounts", "buckets", "byAccount", "byEngine", "byModel", "messageKindsSince", "options", "range", "tokensSince", "totals"]);
     expect(body.range).toEqual({ from: "2025-03-10", to: "2025-03-12", timeZone: "UTC", bucket: "day" });
     expect(typeof body.tokensSince).toBe("string");
-    expect(keys(body.totals)).toEqual([...spend, "sessions", "activeMs", "messages"].sort());
+    const activity = ["sessions", "activeMs", "messages", "messageKinds", "problems", "comments"];
+    expect(keys(body.totals)).toEqual([...spend, ...activity].sort());
     expect(keys(body.totals.tokens)).toEqual(["cacheRead", "cacheWrite", "input", "output", "total"]);
     expect(keys(body.totals.messages)).toEqual(["fromAgents", "toAgents"]);
     expect(body.buckets).toHaveLength(3);
-    for (const bucket of body.buckets) expect(keys(bucket)).toEqual([...spend, "sessions", "activeMs", "messages", "start", "end"].sort());
+    for (const bucket of body.buckets) expect(keys(bucket)).toEqual([...spend, ...activity, "start", "end"].sort());
     for (const group of [...body.byEngine, ...body.byModel]) expect(keys(group)).toEqual([...spend, "key", "perBucket"].sort());
     for (const group of body.byAccount) {
       expect(keys(group)).toEqual([...spend, "key", "perBucket", "engine", "byModel"].sort());

@@ -197,11 +197,11 @@ describe("POST /api/compactions — integration against the real routes and outb
 
     // Neither is an interrupt: the asking turn keeps running to its end.
     expect(killed).not.toContain(me);
-    // The resume turn is a durable outbox delivery, accepted.
+    // Both turns are durable outbox deliveries, accepted: the compaction turn is claimed like the resume turn.
     const delivery = db.initDb()
       .prepare("SELECT status, delivery_kind AS kind FROM callback_deliveries WHERE target_session_id = ?")
       .all(me) as Array<{ status: string; kind: string }>;
-    expect(delivery).toEqual([{ status: "accepted", kind: "self-compaction-resume" }]);
+    expect(delivery).toEqual([{ status: "accepted", kind: "self-compaction-turn" }, { status: "accepted", kind: "self-compaction-resume" }]);
   });
 
   it("says 'compacted' only once the compaction has run, never when the turns are merely queued", async () => {
@@ -346,7 +346,8 @@ describe("POST /api/compactions — integration against the real routes and outb
     const pending = db.initDb()
       .prepare("SELECT status FROM callback_deliveries WHERE target_session_id = ?")
       .all(me) as Array<{ status: string }>;
-    expect(pending).toEqual([{ status: "pending" }]);
+    // The compaction turn was accepted; only the resume waits in the outbox.
+    expect(pending).toEqual([{ status: "accepted" }, { status: "pending" }]);
   });
 
   it("refuses while messages are already queued, so no turn can run between the handoff and the compaction", async () => {

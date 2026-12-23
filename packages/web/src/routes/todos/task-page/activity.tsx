@@ -21,6 +21,7 @@ import { useCommentDraft } from "./comment-draft"
 import { commentPowers } from "@/lib/todo-capabilities"
 import { useTodoCapabilities } from "@/hooks/use-todo-capabilities"
 import { useMember } from "@/hooks/use-principal"
+import type { CreatorReader } from "../visibility-hint"
 
 /* The Comments tab: the composer on desktop, then every thread, newest first; a thread's replies,
  * at every depth, run newest first among siblings, each under the comment it answers. (The file
@@ -53,7 +54,7 @@ export function CommentsSection({
   /** The board has members: what is written here is read by them. */
   visibleToMembers?: boolean
   /** An open Todo a board member created: they read what is written here, wherever the Todo now sits. */
-  creatorReader?: string | null
+  creatorReader?: CreatorReader | null
   /** A comment to bring into view on arrival (the Files tab's link to the comment that carries a file). */
   focusCommentId?: string | null
   /** Called once the comment was brought into view, or turned out not to be in the thread. */
@@ -218,7 +219,7 @@ export function CommentsSection({
       ref={barRef}
       data-testid="task-composer-mobile"
       hidden={barHidden}
-      className="fixed inset-x-0 bottom-0 z-20 px-3 pb-[max(12px,env(safe-area-inset-bottom))] pt-2.5"
+      className="fixed inset-x-[var(--window-card-inset)] bottom-[var(--window-card-inset)] z-20 rounded-b-[var(--window-card-radius)] px-3 pb-[max(12px,env(safe-area-inset-bottom))] pt-2.5"
       style={{
         background: "linear-gradient(to bottom, transparent, var(--bg) 18%)",
       }}

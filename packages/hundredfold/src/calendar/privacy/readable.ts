@@ -10,7 +10,10 @@ import { isTodoId } from "../../work-items/id.js";
 import { memberIdOf } from "../../work-items/member-identity.js";
 import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js";
 import { getWorkItem, type ListWorkItemsFilter, type WorkItem } from "../../work-items/store.js";
+import { accountStandsForOperator, operatorMode, ownerRoleStandsForOperator } from "../operator-mode.js";
 import { privateBoardsCarried, type CarriedContent } from "./detect.js";
+import { employeeStanding, NOBODY, personalSlots, sessionStanding, type EmployeeStanding, type Starter } from "./personal-employees.js";
+import { asPerson, slotsOfPerson, type PersonInput } from "./request-person.js";
 import { requesterOf } from "./requesters.js";
 import { startedForTodo } from "./started-for.js";
 
@@ -20,12 +23,22 @@ import { startedForTodo } from "./started-for.js";
  */
 
 export type Reader =
-  /** A person in the app, under every person slot they hold. */
-  | { kind: "person"; slots: readonly string[] }
+  /**
+   * A person in the app, under every person slot they hold. `owner` is the instance owner role, which is about the
+   * company (stopping a run, writing on a board they read) and not about what is personal: a second owner holds it
+   * without holding `@operator`.
+   */
+  | { kind: "person"; slots: readonly string[]; owner?: boolean }
   /** An identified session: it reads through its employee and through the person it acts for. */
   | { kind: "session"; sessionId: string; employee: string | null }
   /** A caller that could not be identified, or a reader with no membership of its own (a plugin). */
   | { kind: "nobody" };
+
+/** A reader as who is behind a start, for a person's own employee (call C83): a person under their slots, a session by its employee. */
+export function starterOfReader(reader: Reader): Starter {
+  if (reader.kind === "person") return { kind: "person", slots: reader.slots };
+  return reader.kind === "session" ? { kind: "session", employee: reader.employee, sessionId: reader.sessionId } : NOBODY;
+}
 
 export interface PrivateBoard {
   department: string;
@@ -48,20 +61,48 @@ export function privateBoardOfTodo(db: DatabaseType, item: Pick<WorkItem, "id" |
 
 const isInstanceOwner = (db: DatabaseType, userId: string): boolean => getUserById(db, userId)?.instanceRole === "owner";
 
-/** The board member a slot is, whose account may be gone; undefined for the operator, who an instance owner is too. */
+/**
+ * Whether this person slot, or none for the gateway's own work, holds the owner role. What the company is run with (writing
+ * on every board they read, making a department private, stopping a run) is asked here and never as "holds the `@operator`
+ * slot", or a second owner account would lose it once the operator's is confirmed.
+ */
+export function holdsOwnerRole(db: DatabaseType, slot: string | null | undefined): boolean {
+  const id = memberIdOf(slot);
+  return id === undefined || isInstanceOwner(db, id);
+}
+
+/** Whether a reader holds the owner role: a person in the app who is an owner, or the operator's own slot. */
+export const readerIsOwner = (reader: Reader): boolean =>
+  reader.kind === "person" && (reader.owner === true || reader.slots.includes(OPERATOR_ASSIGNEE));
+
+/**
+ * The board member a slot is for what is **whose**: whose calendar, whose board. Undefined for whoever stands for the
+ * operator, which is every owner until the operator's account is confirmed and that account alone after. A slot whose
+ * account is gone is still a member.
+ */
 export function boardMemberIdOf(db: DatabaseType, slot: string | null | undefined): string | undefined {
+  const id = memberIdOf(slot);
+  return id !== undefined && !ownerRoleStandsForOperator(db, id) ? id : undefined;
+}
+
+/**
+ * The board member a slot is for **who acted**: undefined for any owner, who acts with the company's powers whoever the
+ * operator is, so a second owner's work on a company board still sets off its hooks.
+ */
+export function actingMemberIdOf(db: DatabaseType, slot: string | null | undefined): string | undefined {
   const id = memberIdOf(slot);
   return id !== undefined && !isInstanceOwner(db, id) ? id : undefined;
 }
 
 /**
- * The person slots someone holds: the operator's alone without an account; a user's own, and for an instance owner the
- * operator's too (they stand in the operator's place). A disabled account holds none, whatever still runs for it.
+ * The person slots someone holds: the operator's alone without an account (the gateway's own work); a user's own, and
+ * for the account that stands for the operator the operator's too. That is every active owner account until the
+ * operator's is confirmed, and that one alone after. A disabled account holds none, whatever still runs for it.
  */
 export function personSlots(db: DatabaseType, userId: string | undefined): string[] {
   if (!userId) return [OPERATOR_ASSIGNEE];
   if (getUserById(db, userId)?.status !== "active") return [];
-  return isInstanceOwner(db, userId) ? [`user:${userId}`, OPERATOR_ASSIGNEE] : [`user:${userId}`];
+  return accountStandsForOperator(db, userId) ? [`user:${userId}`, OPERATOR_ASSIGNEE] : [`user:${userId}`];
 }
 
 /**
@@ -70,7 +111,12 @@ export function personSlots(db: DatabaseType, userId: string | undefined): strin
  */
 export function operatorIsMember(db: DatabaseType, board: PrivateBoard): boolean {
   const changedBy = memberIdOf(board.changedBy);
-  if (changedBy === undefined || isInstanceOwner(db, changedBy)) return true;
+  if (changedBy === undefined) return true;
+  if (isInstanceOwner(db, changedBy)) {
+    // Once the operator is confirmed, a board another owner made private is theirs, and the operator is off it.
+    const mode = operatorMode(db);
+    return !mode.closed || mode.account === changedBy;
+  }
   return db.prepare(
     `SELECT 1 FROM board_members m JOIN users u ON u.id = m.user_id
       WHERE m.department = ? AND m.role = 'owner' AND u.instance_role <> 'owner'`,
@@ -85,13 +131,36 @@ export function slotIsMember(db: DatabaseType, slot: string, board: PrivateBoard
   return userId !== undefined && getUserById(db, userId)?.status === "active" && getGrant(db, userId, board.department) !== undefined;
 }
 
+/** Whether a personal employee's person is on this private board: it is on exactly the boards its person is on. */
+function personalEmployeeIsMember(db: DatabaseType, standing: Extract<EmployeeStanding, { kind: "personal" }>, board: PrivateBoard): boolean {
+  return personalSlots(db, standing.person).some((slot) => slotIsMember(db, slot, board));
+}
+
+/**
+ * Whether an employee is on a private board. A department's employees are on its board, except on a personal one: there
+ * only that person's own employees are (call C81), and exactly where the person is. An employee whose file names a personal
+ * department with no row to say so is on nothing. Employees granted a board before that stay on it.
+ */
 export function employeeIsMember(db: DatabaseType, employee: string, board: PrivateBoard): boolean {
-  if (board.personalOwner === null && employeeDepartment(employee) === board.department) return true;
+  const standing = employeeStanding(db, employee);
+  if (standing.kind === "personal") return personalEmployeeIsMember(db, standing, board);
+  if (standing.kind === "ordinary" && board.personalOwner === null && employeeDepartment(employee) === board.department) return true;
+  return isGranted(db, employee, board);
+}
+
+/** Whether the board lent this employee: a grant given before the board was a person's own, which stays. */
+function isGranted(db: DatabaseType, employee: string, board: PrivateBoard): boolean {
   return db.prepare("SELECT 1 FROM board_employee_grants WHERE department = ? AND employee = ?")
     .get(board.department, employee) !== undefined;
 }
 
 function sessionIsMember(db: DatabaseType, reader: Extract<Reader, { kind: "session" }>, board: PrivateBoard): boolean {
+  const standing = sessionStanding(db, reader.sessionId, reader.employee);
+  // A personal employee reads as its person and no one else, whoever started the session: the requester is never asked (C82).
+  if (standing.kind === "personal") return personalEmployeeIsMember(db, standing, board);
+  // A stray (a file in a personal department that no row backs, or a chat of an employee that is not its person's any more)
+  // reads only what was lent to the employee, through the person who started it no more than as anybody else.
+  if (standing.kind === "stray") return !!reader.employee && isGranted(db, reader.employee, board);
   if (reader.employee && employeeIsMember(db, reader.employee, board)) return true;
   const requester = requesterOf(db, reader.sessionId);
   if (!requester || (requester.scopeBoard !== null && requester.scopeBoard !== board.department)) return false;
@@ -108,8 +177,8 @@ export function isMember(db: DatabaseType, reader: Reader, board: PrivateBoard):
  * The reader behind a resolved HTTP caller. A tool call that lost its identity, or a caller with no credential, is
  * nobody: it is on no private board.
  */
-export function readerFor(db: DatabaseType, identity: CallerIdentity, accountUserId: () => string | undefined): Reader {
-  if (identity.kind === "operator") return { kind: "person", slots: personSlots(db, accountUserId()) };
+export function readerFor(db: DatabaseType, identity: CallerIdentity, person: () => PersonInput): Reader {
+  if (identity.kind === "operator") return { kind: "person", slots: slotsOfPerson(db, asPerson(person())), owner: true };
   if (identity.kind !== "session") return { kind: "nobody" };
   return { kind: "session", sessionId: identity.callerId, employee: getSession(identity.callerId)?.employee ?? null };
 }
@@ -121,7 +190,9 @@ export function readerFor(db: DatabaseType, identity: CallerIdentity, accountUse
 export function readsExternalEvents(db: DatabaseType, reader: Reader, owner: string): boolean {
   if (reader.kind === "person") return reader.slots.includes(owner);
   if (reader.kind !== "session") return false;
-  const requester = requesterOf(db, reader.sessionId);
+  const standing = sessionStanding(db, reader.sessionId, reader.employee);
+  if (standing.kind === "personal") return personalSlots(db, standing.person).includes(owner);
+  const requester = standing.kind === "stray" ? undefined : requesterOf(db, reader.sessionId);
   if (requester && requester.scopeBoard === null && personSlots(db, memberIdOf(requester.person)).includes(owner)) return true;
   if (!reader.employee) return false;
   return db.prepare(
@@ -199,7 +270,19 @@ export class Visibility {
    */
   hiddenBoards(named: ReadonlySet<string> = new Set()): string[] {
     const byDefault = this.reader.kind === "session";
-    return [...this.boards.keys()].filter((board) => !this.canReadBoard(board) || (byDefault && !named.has(board))).sort();
+    const own = this.ownPersonalBoard();
+    return [...this.boards.keys()].filter((board) => !this.canReadBoard(board) || (byDefault && board !== own && !named.has(board))).sort();
+  }
+
+  /**
+   * The personal board a personal employee's plain lists show without it being named: its person's own, where its Todos
+   * are (call C82). Every other private board stays out until named, which is what stops a list from marking a session by accident.
+   */
+  private ownPersonalBoard(): string | undefined {
+    const reader = this.reader;
+    if (reader.kind !== "session") return undefined;
+    const standing = sessionStanding(this.db, reader.sessionId, reader.employee);
+    return standing.kind === "personal" ? standing.department : undefined;
   }
 }
 
