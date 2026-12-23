@@ -203,8 +203,9 @@ function isInstanceFileReadable(requested: string): boolean {
 async function probePaths(sessionId: string | null, paths: string[], context: ApiContext): Promise<boolean[] | { status: number; error: string }> {
   if (sessionId === null) return paths.map(isInstanceFileReadable);
   const where = hostFor(sessionId, context);
-  // A session whose engine cannot run on its host can open nothing there.
-  if ("error" in where) return where.status === 409 ? paths.map(() => false) : where;
+  // A session that is gone, or whose engine cannot run on its host, can open nothing. Answered
+  // rather than refused: the dashboard takes a 404 to mean the gateway has no probe.
+  if ("error" in where) return paths.map(() => false);
   if (!where.remote) return paths.map(isLocalFileReadable);
   const probed = await probeRemoteSessionFiles({ ...where.remote, requestedPaths: paths });
   return probed.ok ? probed.readable : probed;
@@ -228,7 +229,7 @@ export async function handleSessionFileProbe(
   if (paths.length > MAX_PROBE_PATHS || paths.join("").length > MAX_PROBE_LENGTH) return badRequest(res, "too many paths for one probe");
   const askable = paths.filter((one) => !requestedPathError(one));
   const answers = askable.length ? await probePaths(sessionId, askable, context) : [];
-  if (!Array.isArray(answers)) return answers.status === 404 ? notFound(res) : json(res, { error: answers.error }, answers.status);
+  if (!Array.isArray(answers)) return json(res, { error: answers.error }, answers.status);
   const readable = new Set(askable.filter((_, index) => answers[index]));
   json(res, { reachable: Object.fromEntries(paths.map((one) => [one, readable.has(one)])) });
 }

@@ -113,6 +113,81 @@ describe("a file path in a chat message", () => {
     expect(authFetch).toHaveBeenCalledTimes(2)
   })
 
+  it("links a file written after it was named, on the link already on screen", async () => {
+    gatewayOpens({})
+    render(message("s", "`out/report.md`"))
+    await settle()
+    expect(links()).toEqual([])
+
+    gatewayOpens({ s: ["out/report.md"] })
+    await settle(2_500)
+
+    expect(links()).toEqual(["out/report.md"])
+  })
+
+  it("asks about a path that stays dead ever less often, and many in one request", async () => {
+    gatewayOpens({})
+    render(message("s", "`out/a.md` `out/b.md`"))
+    await settle(60 * 60_000)
+
+    // Doubling from two seconds to the five-minute ceiling: under twenty an hour, not eighteen hundred.
+    expect(authFetch.mock.calls.length).toBeLessThan(20)
+    expect(authFetch.mock.calls.every(([url]) => url.includes("out%2Fa.md") && url.includes("out%2Fb.md"))).toBe(true)
+  })
+
+  it("stops asking once the link has gone", async () => {
+    gatewayOpens({})
+    const view = render(message("s", "`out/a.md`"))
+    await settle()
+    view.unmount()
+    await settle(10 * 60_000)
+
+    expect(authFetch).toHaveBeenCalledTimes(1)
+  })
+
+  it("asks at once on returning to the page, and not while it is hidden", async () => {
+    gatewayOpens({})
+    render(message("s", "`out/a.md`"))
+    await settle(10 * 60_000)
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden")
+    const asked = authFetch.mock.calls.length
+    await settle(30 * 60_000)
+    expect(authFetch.mock.calls.length).toBeLessThanOrEqual(asked + 1)
+    expect(links()).toEqual([])
+
+    gatewayOpens({ s: ["out/a.md"] })
+    visibility.mockReturnValue("visible")
+    act(() => { document.dispatchEvent(new Event("visibilitychange")) })
+    await settle()
+
+    expect(links()).toEqual(["out/a.md"])
+    visibility.mockRestore()
+  })
+
+  it("keeps a working link through a failed re-check", async () => {
+    gatewayOpens({ s: ["out/a.md"] })
+    render(message("s", "`out/a.md`"))
+    await settle()
+    await settle(61_000)
+
+    authFetch.mockResolvedValue(Response.json({ error: "could not reach the host" }, { status: 502 }))
+    render(message("s", "`out/a.md`"))
+    await settle()
+
+    expect(links()).toEqual(["out/a.md", "out/a.md"])
+  })
+
+  it("links once a gateway that could not be asked answers", async () => {
+    authFetch.mockRejectedValue(new Error("offline"))
+    render(message("s", "`out/a.md`"))
+    await settle()
+
+    gatewayOpens({ s: ["out/a.md"] })
+    await settle(10_000)
+
+    expect(links()).toEqual(["out/a.md"])
+  })
+
   it("is not linked when the gateway cannot be asked", async () => {
     authFetch.mockRejectedValue(new Error("offline"))
     render(message("s", "`out/a.md`"))

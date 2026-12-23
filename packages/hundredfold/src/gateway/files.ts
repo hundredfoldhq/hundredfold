@@ -538,7 +538,9 @@ export function readManagedFile(requestedPath: string, classify = classifyOpened
   const candidate = path.resolve(HUNDREDFOLD_HOME, requestedPath);
   let fd: number | null = null;
   try {
-    fd = fs.openSync(candidate, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+    // O_NONBLOCK: opening a FIFO with no writer would otherwise hang the gateway before the
+    // regular-file check below could refuse it.
+    fd = fs.openSync(candidate, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
     const openedStat = fs.fstatSync(fd);
     if (!openedStat.isFile()) return { status: 400, error: "Not a file" };
     const openedRealPath = fs.realpathSync.native(candidate);

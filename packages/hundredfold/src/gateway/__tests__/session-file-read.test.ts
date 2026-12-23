@@ -286,11 +286,22 @@ describe("session file probe — which paths would open", () => {
     });
   });
 
-  it("is the operator's alone, for a known session, and bounded", async () => {
+  it.skipIf(process.platform === "win32").each(["files", "uploads"])("says no to a FIFO under %s/ with no session, without hanging", async (root) => {
+    fs.mkdirSync(path.join(tmp, root), { recursive: true });
+    execFileSync("mkfifo", [path.join(tmp, root, "pipe.log")]);
+    expect((await probe(null, [`${root}/pipe.log`])).json.reachable).toEqual({ [`${root}/pipe.log`]: false });
+  });
+
+  it("answers no, not 404, for a session that is gone", async () => {
+    const r = await probe("nope", ["notes.txt", "knowledge/playbook.md"]);
+    expect(r.status).toBe(200);
+    expect(r.json.reachable).toEqual({ "notes.txt": false, "knowledge/playbook.md": false });
+  });
+
+  it("is the operator's alone, and bounded", async () => {
     const paths = ["knowledge/playbook.md"];
     expect((await probe("local-1", paths, { kind: "session", callerId: "local-1" })).status).toBe(403);
     expect((await probe(null, paths, { kind: "unauthenticated" })).status).toBe(403);
-    expect((await probe("nope", paths)).status).toBe(404);
     expect((await probe("local-1", [])).status).toBe(400);
     expect((await probe("local-1", Array.from({ length: handler.MAX_PROBE_PATHS + 1 }, (_, i) => `a/${i}.md`))).status).toBe(400);
     expect((await probe("local-1", Array.from({ length: 5 }, (_, i) => `a/${i}${"x".repeat(4000)}.md`))).status).toBe(400);
