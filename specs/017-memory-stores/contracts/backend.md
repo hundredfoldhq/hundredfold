@@ -1,0 +1,38 @@
+# Contract: memory backend
+
+`G/memory/backend/types.ts`. The backend is a semantic index. It is never asked who may read what.
+
+```ts
+export interface MemoryBackend {
+  /** Reachable, and refuses a request with no credential. */
+  check(): Promise<{ state: "ok" | "down" | "open" | "unauthorised"; error?: string }>;
+  /** Store the text exactly as given. Answers the backend's id. */
+  put(namespace: string, entryId: string, text: string): Promise<string>;
+  /** Replace the text under an existing ref. `false` when the ref is gone. */
+  replace(ref: string, text: string): Promise<boolean>;
+  /** A ref that is already gone is success. */
+  remove(ref: string): Promise<void>;
+  /** Nearest first. `entryId` is what `put` was given, when the backend still has it. */
+  search(namespace: string, query: string, limit: number): Promise<Array<{ ref: string; score: number; entryId?: string }>>;
+}
+```
+
+Rules for a caller: nothing is sent unless the last `check` was `ok`; a hit is used only through
+`memory_entries.index_ref`; a hit whose ref no row has is dropped. It is also deleted when its `entryId` names a row that is
+`indexed` under a different ref, or archived with no job waiting. While that row is `pending` the hit
+is only ignored: it may be the copy being recorded. When `replace` answers `false`, the entry is
+added again with `put`.
+
+## mem0
+
+| method | request |
+|---|---|
+| `check` | `GET /memories?user_id=hundredfold-check&top_k=1` without a key must answer 401 or 403 (200 is `open`), then with the key 200 (401 or 403 is `unauthorised`) |
+| `put` | `POST /memories` `{ messages: [{ role: "user", content: text }], user_id: namespace, infer: false, metadata: { hf_id: entryId } }` → `results[0].id` |
+| `replace` | `PUT /memories/{ref}` `{ text }`; 404 is `false` |
+| `remove` | `DELETE /memories/{ref}`; 404 is success |
+| `search` | `POST /search` `{ query, filters: { user_id: namespace }, top_k: limit }` |
+
+`X-API-Key` on every call. 10 s timeout. No retries here: the outbox retries. Errors are reported
+without request bodies, so no entry text or key reaches the log. `check` runs at start, every 60 s
+while not `ok`, and after any 401 or connection error.
