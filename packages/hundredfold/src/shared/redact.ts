@@ -996,9 +996,12 @@ interface CutPoints {
 const CONTINUATION_BEFORE = new RegExp(String.raw`${CONTINUATION}(?:\\+t)*$`);
 const INDENT_END = /[^ \t]|$/g;
 
-/** Where the indent of a continued line ends, when it starts at `i`, else `i`: a value of the line before can still follow it. */
+/**
+ * Where the indent of a continued line ends, when the space or tab at `i` starts one, else `i`: a value of the line
+ * before can still follow it.
+ */
 function pastContinuedIndent(text: string, i: number): number {
-  if ((text[i] !== " " && text[i] !== "\t") || !/[\nnt]/.test(text.charAt(i - 1))) return i;
+  if (!/[\nnt]/.test(text.charAt(i - 1))) return i;
   return CONTINUATION_BEFORE.test(text.slice(Math.max(0, i - 32), i)) ? skipTo(text, i, INDENT_END) : i;
 }
 
@@ -1049,11 +1052,11 @@ function isSecretName(word: string): boolean {
 }
 
 /**
- * Whether the character at `i` opens a quoted run that a cut must not fall in: a quote, but for a `'` that is
- * escaped or is an apostrophe.
+ * Whether the quote at `i` opens a quoted run that a cut must not fall in: any but a `'` that is escaped or is an
+ * apostrophe.
  */
 function opensCutRun(text: string, i: number): boolean {
-  if (text[i] !== "'") return text[i] === '"';
+  if (text[i] === '"') return true;
   let at = i;
   while (text[at - 1] === "\\") at -= 1;
   return at < i ? !isLiteralQuote(text, readQuote(text, at), []) : !isApostrophe(text, i);
@@ -1062,9 +1065,16 @@ function opensCutRun(text: string, i: number): boolean {
 /** The cut points from `from`. A quoted run is jumped whole, so a point inside a quoted value is not one. */
 function cutPoints(text: string, from: number, limit: number, reach: number): CutPoints {
   const cuts: CutPoints = { newline: -1, space: -1, delimiter: -1, any: -1, after: -1 };
-  for (let i = pastContinuedIndent(text, from); i < reach; i = pastContinuedIndent(text, i + 1)) {
+  for (let i = from; i < reach; i += 1) {
     const c = text[i];
-    if (opensCutRun(text, i)) {
+    if (c === " " || c === "\t") {
+      const past = pastContinuedIndent(text, i);
+      if (past > i) {
+        i = past - 1;
+        continue;
+      }
+    }
+    if ((c === '"' || c === "'") && opensCutRun(text, i)) {
       // Stop at the closing quote, or at the line break that ends an unclosed quote, which is a cut point of its own.
       const end = quotedRunEnd(text, i + 1, c, reach, c === '"' || opensPrinted(text, i));
       i = text[end] === c ? end : end - 1;
@@ -1097,7 +1107,12 @@ function startsWrittenBreak(text: string, i: number): boolean {
 function lastCutBefore(text: string, from: number, limit: number): number {
   const windowStart = Math.max(from, limit - REDACT_CUT_WINDOW);
   const found = { nl: -1, sp: -1, dl: -1 };
-  for (let i = pastContinuedIndent(text, windowStart); i < limit; i = pastContinuedIndent(text, i + 1)) {
+  for (let i = windowStart; i < limit; i += 1) {
+    const past = text[i] === " " || text[i] === "\t" ? pastContinuedIndent(text, i) : i;
+    if (past > i) {
+      i = past - 1;
+      continue;
+    }
     const kind = cutKind(text, i);
     if (kind) found[kind] = i + 1;
     // The cut goes before one that a string writes, so that the next chunk sees where its line starts.
