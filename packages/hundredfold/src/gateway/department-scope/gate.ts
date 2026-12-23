@@ -14,6 +14,7 @@ import { badRequest, json, type ParsedRoute } from "../route-helpers.js";
 import type { SessionTreeResponse } from "../../sessions/session-tree.js";
 import type { CallerIdentity } from "../session-comm-guards.js";
 import { peekJsonObject, setPeekedBody } from "./body.js";
+import { refuseForeignAttachments } from "./attachments.js";
 import { departmentRedactor, redactResponses } from "./redact.js";
 import { resolveScopedCaller, type ScopedCaller } from "./caller.js";
 import { departmentFileRoots } from "./paths.js";
@@ -233,6 +234,7 @@ async function delegateInDepartment(g: GateRequest): Promise<boolean> {
   if (!isMember(body.employee, g.caller.department)) return memberRefusal(g, body.employee, "delegate to");
   const outside = namedTodoOutside(body.workItemId, g.caller.department);
   if (outside) return json(g.res, { error: `Todo ${outside} not found` }, 404), true;
+  if (refuseForeignAttachments(g, body)) return true;
   dropParentOutside(g, body);
   return false;
 }
