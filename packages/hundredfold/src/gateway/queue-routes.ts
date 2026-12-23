@@ -163,7 +163,7 @@ function sendAllNow({ res, context, session, params }: QueueRouteArgs): void {
   if (refusePaused(res, context, sessionKey)) return;
   const parked = getQueueItems(sessionKey).filter((row) => row.status === "pending");
   const count = parked.length;
-  const into = parked.find((row) => row.dispatch !== null && !isCompactCommand(row.prompt));
+  const into = parked.find((row) => row.dispatch !== null && !row.dispatch.ownTurn && !isCompactCommand(row.prompt));
   if (into) mergePendingQueueItems(sessionKey, into.id);
   if (count > 0) interruptRunningTurn(context, session);
   context.emit("queue:updated", { sessionId: params.id, sessionKey });
