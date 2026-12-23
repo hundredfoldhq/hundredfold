@@ -53,7 +53,8 @@ Each of your Google calendars has three choices:
 | **Off** | Not read |
 
 Hundredfold keeps each event's title, its time and whether it is busy. It reads the description and guest list only when an event
-becomes a Todo. It syncs every 15 minutes, and when you press **Sync now**.
+becomes a Todo. It syncs every 2 minutes, and when you press **Sync now**. If Google can't be reached, it tries again after
+2 minutes and then waits longer each time, up to 4 hours.
 
 ## What is written to Google
 

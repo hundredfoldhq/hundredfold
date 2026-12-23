@@ -13,6 +13,8 @@ the machine.
 A path is read on the machine where the chat runs. If the agent works on a [remote host](remote-execution.md), you see the
 remote file.
 
+A path is a link only when its file opens. A path to a file that is missing, or that you may not read, stays plain text.
+
 To open a path in a browser tab of its own, Ctrl-click it (⌘-click on a Mac).
 
 ## What it can show

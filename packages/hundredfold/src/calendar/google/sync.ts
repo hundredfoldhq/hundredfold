@@ -23,17 +23,17 @@ import { reconcileOwnEvents } from "./reconcile.js";
 import { LOOK_BACK_MS } from "./wanted.js";
 
 /**
- * Two-way sync of each connected calendar (plan §4): every 15 minutes, on request and before a scheduler run. One
+ * Two-way sync of each connected calendar (plan §4): every two minutes, on request and before a scheduler run. One
  * sync of an owner at a time; a request made during one runs once more after it. While Google is down, scheduling
  * goes on with what was last read and Hundredfold's own events wait to be written.
  */
 
-export const SYNC_INTERVAL_MS = 15 * 60_000;
+export const SYNC_INTERVAL_MS = 2 * 60_000;
 /** How often a due calendar is looked for. */
 const TICK_MS = 60_000;
 const MAX_BACKOFF_MS = 4 * 60 * 60_000;
-/** A passing fault is not worth a message; this many in a row is. */
-const TELL_AFTER = 3;
+/** A passing fault is not worth a message; this many in a row, each waited out for longer, is half an hour of them. */
+const TELL_AFTER = 5;
 /** What the dedicated calendar is called in Google. */
 export const CALENDAR_NAME = "Hundredfold";
 
@@ -226,7 +226,8 @@ export class GoogleSync {
     if (!calendarOn(this.deps.config())) return;
     for (const owner of listConnectedOwners(this.deps.db())) {
       if (!ownerIsActive(this.deps.db(), owner)) continue;
-      if ((this.due.get(owner) ?? 0) <= this.now()) void this.sync(owner);
+      // A sync ends a moment after the tick that began it, so to the second it would be due just after a tick and wait for the next.
+      if ((this.due.get(owner) ?? 0) <= this.now() + TICK_MS / 2) void this.sync(owner);
     }
   }
 

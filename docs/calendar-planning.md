@@ -11,7 +11,7 @@ You need to [turn the calendar on](calendar.md#turn-it-on) first.
 2. Set an **Estimate**.
 3. Press **Add to calendar**, or turn on **Auto-schedule**. They do the same thing.
 
-A few seconds later the Todo has one or more blocks in the earliest free time that suits it. Its **Planned** line says when, or
+Straight away the Todo has one or more blocks in the earliest free time that suits it. Its **Planned** line says when, or
 says **Not scheduled** and why.
 
 The Todo goes on the calendar of the person it is assigned to. With nobody assigned, it goes on the operator's.
@@ -56,13 +56,28 @@ so. A Todo has a fixed time or a preferred time, never both.
 - **Move or resize:** drag a block, or drag its lower edge. On a phone, tap the block and use **Move to**.
 - **Place something:** drag a Todo from **Unscheduled** onto a day, or press **Place** beside it.
 - **Add at a time:** click or drag on empty time, then choose what to make there. A Todo made this way gets a block at that time.
-- **Mark work done:** select the block and press **Mark done**. Its whole length counts as progress.
+- **Mark work done:** select the block and press **Mark done**. Its whole length counts as progress. If
+  you finish early, later work [moves up](#finish-early).
 - **Mark work done on a phone:** in Agenda, or in Month's list for a day, swipe its row left or right, and let go once the space behind it
   turns green. The notice that follows has **Undo**. It works on events you turned into a Todo too. In Day, a swipe changes the day.
 
 A block you place or move is **pinned**: nothing moves it until you press **Unpin**. To pin a block where it is, press **Pin here**.
 
 If a block passes and you did not mark it done, it does not count as progress. The work is planned again.
+
+## Finish early
+
+Mark a block done, or close its Todo, before the block ends, and the work after it moves up at once:
+
+- The block ends now and still counts in full. If it had not started, it leaves the calendar and its progress stays on the Todo.
+- The next work that may move takes the free time, then the work after that. This includes blocks that start within the hour.
+- Pinned blocks, fixed times, meetings, breaks, daily caps and work with a preferred time stay as they are.
+- Time that was already free stays free. To close those gaps too, use **Re-plan from now**.
+
+Press **Undo** in the notice to put it all back. If the next work has started by then, only your progress goes back, and the rest is
+planned again.
+
+The same happens when a meeting, blocked time or a day off goes: later work moves up into the time it leaves.
 
 ## Take a Todo off the calendar
 

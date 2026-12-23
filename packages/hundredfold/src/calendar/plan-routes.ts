@@ -66,6 +66,8 @@ async function deferLoad(r: CalendarRequest): Promise<void> {
   r.deps.repair().flush(owner);
   const author = authorOf(write.caller, owner, readReason(body.reason));
   const done = commitChangeSet(db, owner, author, (set) => deferDay(db, set, { date, config: r.deps.getConfig(), now: Date.now() }));
+  // The time it left on the day is what was asked for: no other work slides into it.
+  r.deps.repair().settle(owner);
   json(r.res, deferReply(r.deps.visibility(), done));
 }
 

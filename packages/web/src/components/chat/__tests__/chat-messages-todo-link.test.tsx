@@ -1,9 +1,12 @@
 import { fireEvent, render, screen } from "@testing-library/react"
 import { MemoryRouter, useLocation } from "react-router-dom"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { TodoPrefixContext } from "../todo-prefix-context"
 import { formatMessage } from "../chat-messages"
 import { FileLinkSessionContext } from "../file-link-session-context"
+
+// Every path opens here: whether one does is file-link-reachability.test.tsx's to say.
+vi.mock("@/lib/file-reachability", () => ({ useFileReachable: (path: string | null) => path !== null }))
 
 function LocationProbe() {
   return <span data-testid="location">{useLocation().pathname}</span>

@@ -282,8 +282,7 @@
       "max-lines-per-function"
     ],
     "packages/hundredfold/src/notes/store.ts": [
-      "complexity",
-      "max-lines-per-function"
+      "complexity"
     ],
     "packages/hundredfold/src/sessions/callbacks.ts": [
       "complexity",
