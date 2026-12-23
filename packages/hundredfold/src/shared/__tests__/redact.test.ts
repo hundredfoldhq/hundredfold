@@ -1370,6 +1370,37 @@ describe("a secret in a rare quote shape", () => {
     expect(redactLargeText(input)).toBe(input);
   });
 
+  const printedString = (text: string): string => `{'out': ${printed(text)}}`;
+
+  it.each([
+    ["a call's dict", "run('{password:\n'$zz1'}')"],
+    ["a call's argument", "connect('db', '{\"password\":\n'!zz1'}')"],
+    ["a string that ends a line", "msg = '\n{password:\n'$zz1'}\n'"],
+    ["plural apostrophes", "the users' {password:\n'$zz1'} on the dogs' home"],
+    ["a text cut off after the value", "the users' table {password:\n'$zz1"],
+  ])("is hidden in a printed string that holds %s", (_name, inner) => {
+    expect(redactText(printedString(inner))).not.toMatch(secret);
+  });
+
+  it.each(['"', "'", '"""', "'''"])("is hidden after a quoted key in prose, with a %s open on an earlier line", (open) => {
+    for (const start of [" ", ",", ")", "}", "]", "<", ">", "&&", "\\\\n"]) {
+      const input = `title: ${open}Setup notes\nSet the "password":\\n "${start}zz1"`;
+      expect(redactText(input), input).not.toMatch(secret);
+    }
+  });
+
+  it.each([
+    ["curl -u 'bob:pw';ls", "curl -u [REDACTED];ls"],
+    ['curl -u "bob:pw">out.json', "curl -u [REDACTED]>out.json"],
+    ["curl -u 'bob:pw'&&echo done", "curl -u [REDACTED]&&echo done"],
+    ["curl -u 'a:b'|jq .", "curl -u [REDACTED]|jq ."],
+    ["x=$(curl -u 'a:b') && echo done", "x=$(curl -u [REDACTED]) && echo done"],
+    ["`curl -u 'a:b'`.then(x)", "`curl -u [REDACTED]`.then(x)"],
+    ["psql -u admin:'x y'|head", "psql -u admin:'[REDACTED]'|head"],
+  ])("keeps the shell syntax after a quoted value: %s", (input, expected) => {
+    expect(redactText(input)).toBe(expected);
+  });
+
   it("takes an apostrophe after a header value for prose, not for a quote of the value", () => {
     expect(redactText("send x-api-key: abc's old value, see 'docs'")).toBe("send x-api-key: [REDACTED]'s old value, see 'docs'");
   });

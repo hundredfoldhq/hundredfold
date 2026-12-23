@@ -415,49 +415,59 @@ function singleQuotes(text: string): { at: number; backslashes: number }[] {
   return [...text.matchAll(SINGLE_QUOTES)].map((m) => ({ at: m.index, backslashes: m[1].length }));
 }
 
-/** How many of the `quotes` in `text`, from `from` to `to` among them, have so many backslashes and are no contraction's. */
-function escapedQuoteCount(text: string, quotes: ReturnType<typeof singleQuotes>, from: number, to: number, backslashes: number): number {
-  return quotes.slice(from, to).filter((q) => q.backslashes === backslashes && !isContraction(text, q.at)).length;
-}
-
-/** Whether an odd number of quotes escaped like `token` stand before the key, in the printed string that holds it. */
+/**
+ * Whether a quote escaped like `token` is still open where the key stands, in the printed string that holds both:
+ * an odd number of them stand before it, and the last one follows no word, as a plural's apostrophe does.
+ */
 function followsOpenEscape(text: string, token: Quote, keyAt: number): boolean {
   const before = text.slice(Math.max(0, keyAt - PRINTED_BEFORE), keyAt).split("\n").at(-1) ?? "";
   const quotes = singleQuotes(before);
   const opening = quotes.map((q) => q.backslashes === 0 && opensPrinted(before, q.at)).lastIndexOf(true);
   // A splice's quotes are not ones that a printed string escapes.
   if (opening < 0 || SPLICE.test(before)) return false;
-  return escapedQuoteCount(before, quotes, opening + 1, quotes.length, token.backslashes) % 2 === 1;
+  const alike = quotes.slice(opening + 1).filter((q) => q.backslashes === token.backslashes && !isContraction(before, q.at));
+  return alike.length % 2 === 1 && !/\w/.test(before.charAt((alike.at(-1)?.at ?? 0) - 1));
 }
 
-/** Whether an even number of them stand after `token`, before the printed string ends. */
-function precedesEvenEscapes(text: string, token: Quote): boolean {
+/** Whether no quote escaped like `token` follows it before the printed string ends, as one that closes a value would. */
+function endsItsEscapes(text: string, token: Quote): boolean {
   const after = text.slice(token.end, token.end + PRINTED_AFTER).split("\n")[0];
   const quotes = singleQuotes(after);
   const closing = quotes.findIndex((q) => q.backslashes === 0);
   if (closing < 0 || SPLICE.test(after)) return false;
-  return escapedQuoteCount(after, quotes, 0, closing, token.backslashes) % 2 === 0;
+  return quotes.slice(0, closing).every((q) => q.backslashes !== token.backslashes);
 }
+
+/** A key right after a bracket, as a dict, a list or a call has it, and prose does not. */
+const AFTER_BRACKET = /[{[(](?:\s|\\+[nrt])*["'\\]?$/;
 
 /**
  * Whether `token`, a `'` that a printed string escapes, closes one that was escaped the same way before the key:
  * `'echo \'Enter password:\\n\'$NEXT'`.
  */
 function closesEscapedQuote(text: string, token: Quote, keyAt: number): boolean {
-  if (token.quote !== "'" || token.backslashes === 0) return false;
-  return followsOpenEscape(text, token, keyAt) && precedesEvenEscapes(text, token);
+  if (token.quote !== "'" || token.backslashes === 0 || AFTER_BRACKET.test(text.slice(Math.max(0, keyAt - 16), keyAt + 1))) return false;
+  return followsOpenEscape(text, token, keyAt) && endsItsEscapes(text, token);
 }
 
 /** Prose before a quoted word, as no key of a dict or of JSON has: `Enter "token"`. */
 const AFTER_A_WORD = /[A-Za-z][ \t]+$/;
 
+/** A shell operator with spaces around it, or a `;` before one: what follows a prompt's closing quote. */
+const BEFORE_NEXT_COMMAND = /(?:[ \t]*;|[ \t]+(?:&&|\|\||\|))[ \t]/y;
+
+function precedesCommand(text: string, at: number): boolean {
+  BEFORE_NEXT_COMMAND.lastIndex = at;
+  return BEFORE_NEXT_COMMAND.test(text);
+}
+
 /**
  * Whether the quote that a key starts with closes a string around it, so that the key is a quoted word of that
- * string. A string from an earlier line is taken for one only around prose, before a quote that can follow it.
+ * string. A string from an earlier line is taken for one only around prose, where a command follows the value's quote.
  */
 function closesKeyString(text: string, keyAt: number, keyQuote: Quote, valueQuote: Quote, around: Around): boolean {
   if (closesOneOf(text, keyQuote, around.line(keyAt))) return true;
-  if (!AFTER_A_WORD.test(text.slice(Math.max(0, keyAt - 8), keyAt)) || !closesBefore(text, valueQuote.end)) return false;
+  if (!AFTER_A_WORD.test(text.slice(Math.max(0, keyAt - 8), keyAt)) || !precedesCommand(text, valueQuote.end)) return false;
   return closesOneOf(text, keyQuote, around.overLines(keyAt));
 }
 
@@ -1301,6 +1311,8 @@ interface Step {
   spaces?: boolean;
   /** The quote it passed is the apostrophe of a contraction, as prose after a header has. */
   apostrophe?: boolean;
+  /** Its part stands in no quotes, so a shell operator in it ends the word. */
+  unquoted?: boolean;
   part?: Span;
 }
 
@@ -1311,7 +1323,7 @@ interface Passed {
   /** A quote that is no contraction's apostrophe. */
   opened: boolean;
   spaced: boolean;
-  /** A separator after an escaped space: what follows it can be the name of something else. */
+  /** A shell operator or separator outside quotes: what follows it is no part of the value. */
   separated: boolean;
 }
 
@@ -1351,7 +1363,7 @@ function tailStep(text: string, i: number, readers: TailReaders): Step | undefin
   }
   if (token.backslashes > 0) return backslashStep(text, token, readers.around);
   const to = skipTo(text, i + 1, TAIL_STOP);
-  return { to, part: [i, to] };
+  return { to, part: [i, to], unquoted: true };
 }
 
 function markPassed(passed: Passed, step: Step): void {
@@ -1361,21 +1373,20 @@ function markPassed(passed: Passed, step: Step): void {
   passed.spaced ||= step.spaces === true;
 }
 
-/** Where a part that only an escaped space leads to ends: at the first separator, after which nothing more is taken. */
-const SEPARATOR = /[;|&,]/;
-
 /** Whether a header rule's match, which ends at `headEnd`, covers what the step found, or prose's apostrophe led to it. */
 function isHeadsOwn({ part, apostrophe }: Step, passed: Passed, headEnd: number): boolean {
   return !passed.joined && (apostrophe === true || (part?.[1] ?? 0) <= headEnd);
 }
 
-/** A part that only an escaped space leads to, up to the first separator, after which nothing more is taken. */
-function spacedPart(text: string, part: Span, passed: Passed): Span | undefined {
-  if (!passed.spaced || passed.separated) return undefined;
-  const separator = text.slice(part[0], part[1]).search(SEPARATOR);
-  if (separator < 0) return part;
+/** What ends a shell word outside quotes, with the comma that separates items in code. */
+const WORD_END = /[;|&<>()`,]/;
+
+/** An unquoted part up to the first such, after which nothing more of the word is taken. */
+function upToWordEnd(text: string, part: Span, passed: Passed): Span | undefined {
+  const end = text.slice(part[0], part[1]).search(WORD_END);
+  if (end < 0) return part;
   passed.separated = true;
-  return separator > 0 ? [part[0], part[0] + separator] : undefined;
+  return end > 0 ? [part[0], part[0] + end] : undefined;
 }
 
 /**
@@ -1385,9 +1396,10 @@ function spacedPart(text: string, part: Span, passed: Passed): Span | undefined 
 function tailPart(text: string, step: Step, passed: Passed, headEnd: number): Span | undefined {
   const { part } = step;
   if (!part || part[1] <= part[0]) return undefined;
+  // All that follows a quoted part of a continued value is taken, operators too.
   if (passed.joined && passed.quoted) return part;
-  if (isHeadsOwn(step, passed, headEnd)) return undefined;
-  return passed.opened ? part : spacedPart(text, part, passed);
+  if (isHeadsOwn(step, passed, headEnd) || passed.separated || !(passed.opened || passed.spaced)) return undefined;
+  return step.unquoted ? upToWordEnd(text, part, passed) : part;
 }
 
 /**
