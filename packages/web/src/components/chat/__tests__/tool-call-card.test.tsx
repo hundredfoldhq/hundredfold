@@ -13,6 +13,9 @@ import { ToolCallCard } from '../tool-call-card'
 import { toolDetailFromWire } from '@/lib/tool-summary'
 import { installGatewayTransport } from '@/lib/gateway-transport'
 
+// Every path opens here: whether one does is file-link-reachability.test.tsx's to say.
+vi.mock("@/lib/file-reachability", () => ({ useFileReachable: (path: string | null) => path !== null }))
+
 /** The tool chip's card: what the call was about at a glance, and its input and result once opened. */
 
 function renderChat(messages: Message[], onOpenSubagent?: OpenSubagentCard, loading = false) {

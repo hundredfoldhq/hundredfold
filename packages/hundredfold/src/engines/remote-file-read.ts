@@ -90,8 +90,44 @@ export function parseRemoteFileAnswer(stdout: string, destination: string): Remo
   return { ok: false, status, error: typeof parsed.error === "string" ? parsed.error : `${destination} refused the read` };
 }
 
-export async function readRemoteSessionFile(opts: RemoteFileReadOpts): Promise<RemoteFileResult> {
-  const destination = sshDestination(opts.target);
+/** Runs on the remote host like {@link REMOTE_FILE_READ_SCRIPT}, answering for many paths at once
+ *  whether each is a file that script would read. One JSON line, no file contents. */
+export const REMOTE_FILE_PROBE_SCRIPT = `
+import fs from "node:fs";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+const [, , policyPath, cwd, hundredfoldHome, ...requested] = process.argv;
+const out = (value) => process.stdout.write(JSON.stringify(value) + "\\n");
+try {
+  const policy = await import(pathToFileURL(policyPath).href);
+  const readable = requested.map((one) => {
+    try {
+      const expanded = policy.expandPath(one);
+      const target = path.isAbsolute(expanded) ? expanded : path.resolve(cwd, expanded);
+      // Stat first: opening a FIFO to vet it would block.
+      return fs.statSync(target).isFile() && policy.vetLocalFileForIngestion(target, Number.MAX_SAFE_INTEGER, { hundredfoldHome }).ok;
+    } catch {
+      return false;
+    }
+  });
+  out({ ok: true, readable });
+} catch (err) {
+  out({ ok: false, status: 500, error: err instanceof Error ? err.message : String(err) });
+}
+`;
+
+/** Which session on which host a script runs for. */
+type RemoteSessionScope = Pick<RemoteFileReadOpts, "target" | "sessionId" | "engine">;
+
+type RemoteFailure = Extract<RemoteFileResult, { ok: false }>;
+
+/** Run one of the file scripts on the session's host; `argsFor` names what it takes. */
+async function runFileScript(
+  { target, sessionId, engine }: RemoteSessionScope,
+  script: string,
+  argsFor: (host: { policy: string; cwd: string; sessionHome: string }) => string[],
+): Promise<{ ok: true; stdout: string; destination: string } | RemoteFailure> {
+  const destination = sshDestination(target);
   let facts: RemoteFacts;
   try {
     // Cached after the first spawn on this host. Never wakes it: opening a file
@@ -100,18 +136,39 @@ export async function readRemoteSessionFile(opts: RemoteFileReadOpts): Promise<R
   } catch (err) {
     return { ok: false, status: 502, error: `${destination} is not available: ${err instanceof Error ? err.message : String(err)}` };
   }
-  const args = [
-    remotePolicyModule(facts),
-    opts.op,
-    opts.requestedPath,
-    opts.target.remoteCwd ?? facts.home,
-    String(opts.maxBytes),
-    remoteSessionHome(facts, opts.sessionId, opts.engine),
-  ];
+  const args = argsFor({
+    policy: remotePolicyModule(facts),
+    cwd: target.remoteCwd ?? facts.home,
+    sessionHome: remoteSessionHome(facts, sessionId, engine),
+  });
   const command = [shq(facts.nodeBin), "--input-type=module", "-", ...args.map(shq)].join(" ");
-  const res = await sshRun(destination, [command], { stdin: REMOTE_FILE_READ_SCRIPT });
+  const res = await sshRun(destination, [command], { stdin: script });
   if (res.code === SSH_CONNECTION_FAILED || res.code === null) {
     return { ok: false, status: 502, error: `could not reach ${destination}${res.stderr.trim() ? `: ${res.stderr.trim()}` : ""}` };
   }
-  return parseRemoteFileAnswer(res.stdout, destination);
+  return { ok: true, stdout: res.stdout, destination };
+}
+
+export async function readRemoteSessionFile(opts: RemoteFileReadOpts): Promise<RemoteFileResult> {
+  const run = await runFileScript(opts, REMOTE_FILE_READ_SCRIPT, ({ policy, cwd, sessionHome }) => [
+    policy, opts.op, opts.requestedPath, cwd, String(opts.maxBytes), sessionHome,
+  ]);
+  return run.ok ? parseRemoteFileAnswer(run.stdout, run.destination) : run;
+}
+
+/** `readable[i]` answers for `requestedPaths[i]`. */
+export async function probeRemoteSessionFiles(
+  opts: RemoteSessionScope & { requestedPaths: string[] },
+): Promise<{ ok: true; readable: boolean[] } | RemoteFailure> {
+  const run = await runFileScript(opts, REMOTE_FILE_PROBE_SCRIPT, ({ policy, cwd, sessionHome }) => [
+    policy, cwd, sessionHome, ...opts.requestedPaths,
+  ]);
+  if (!run.ok) return run;
+  try {
+    const answer = JSON.parse(run.stdout.trim().split("\n").pop() ?? "") as { ok?: unknown; readable?: unknown; error?: unknown };
+    if (answer.ok === true && Array.isArray(answer.readable)) return { ok: true, readable: answer.readable.map((one) => one === true) };
+    return { ok: false, status: 502, error: typeof answer.error === "string" ? answer.error : `${run.destination} refused the probe` };
+  } catch {
+    return { ok: false, status: 502, error: `${run.destination} returned an unreadable answer` };
+  }
 }

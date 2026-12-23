@@ -1,4 +1,5 @@
 import type { IncomingMessage as HttpRequest, ServerResponse } from "node:http";
+import fs from "node:fs";
 import path from "node:path";
 import { recordWriters } from "../calendar/privacy/people-writes.js";
 import { behindSession } from "../calendar/privacy/session-people.js";
@@ -13,8 +14,9 @@ import { expandPath, readLocalFileForIngestion, vetLocalFileForIngestion } from 
 import { hasControlBytes } from "../shared/sanitize.js";
 import { redactText } from "../shared/redact.js";
 import { HUNDREDFOLD_HOME } from "../shared/paths.js";
-import { readRemoteSessionFile, type RemoteFileOp, type RemoteFileResult } from "../engines/remote-file-read.js";
-import { handleSessionAttachment, isBinaryMime, MAX_READ_SIZE, mimeFromFilename } from "./files.js";
+import { probeRemoteSessionFiles, readRemoteSessionFile, type RemoteFileOp, type RemoteFileResult } from "../engines/remote-file-read.js";
+import { resolveKnowledgeFile } from "../notes/store.js";
+import { handleSessionAttachment, isBinaryMime, isManagedFileReadable, MAX_READ_SIZE, mimeFromFilename } from "./files.js";
 import { UNIDENTIFIED_TOOL_CALL_ERROR } from "../mcp/identity.js";
 import type { CallerIdentity } from "./session-comm-guards.js";
 import { badRequest, json, matchRoute, notFound, type ParsedRoute } from "./route-helpers.js";
@@ -24,6 +26,11 @@ import { behindRequestOf } from "./starter.js";
 /**
  * GET /api/sessions/:id/files/read?path=  — preview one file a session named.
  * GET /api/sessions/:id/files/raw?path=   — the bytes of one image, for <img>.
+ * GET /api/sessions/:id/files/probe?path=…&path=… — which of those paths read
+ * would serve, so the dashboard only links files that open. No contents.
+ * GET /api/files/probe?path=…             — the same for a link with no session
+ * behind it, which can only name the instance's own knowledge/, docs/, files/
+ * and uploads/.
  *
  * Chat file links name paths as the AGENT saw them: absolute, `~/`, or relative
  * to its working directory, on whichever host the session runs. The managed
@@ -43,6 +50,9 @@ import { behindRequestOf } from "./starter.js";
 /** Largest image the raw route serves. Screenshots are the usual case. */
 export const MAX_RAW_IMAGE_SIZE = 20 * 1024 * 1024;
 const MAX_PATH_LENGTH = 4096;
+/** Most paths one probe may name, and their combined length: a remote host takes them as argv. */
+export const MAX_PROBE_PATHS = 50;
+const MAX_PROBE_LENGTH = 16 * 1024;
 const NUL_SCAN_BYTES = 8192;
 
 /** Image types a browser renders without running anything. SVG is
@@ -51,9 +61,14 @@ const RAW_IMAGE_MIMES = new Set(["image/png", "image/jpeg", "image/gif", "image/
 
 type HostRead = (op: RemoteFileOp, maxBytes: number) => Promise<RemoteFileResult>;
 
-function localHostRead(requested: string): HostRead {
+/** A local session's path as the gateway's filesystem knows it. */
+function localTarget(requested: string): string {
   const expanded = expandPath(requested);
-  const target = path.isAbsolute(expanded) ? expanded : path.resolve(HUNDREDFOLD_HOME, expanded);
+  return path.isAbsolute(expanded) ? expanded : path.resolve(HUNDREDFOLD_HOME, expanded);
+}
+
+function localHostRead(requested: string): HostRead {
+  const target = localTarget(requested);
   return async (op, maxBytes) => {
     const opts = { hundredfoldHome: HUNDREDFOLD_HOME };
     if (op === "vet") return vetLocalFileForIngestion(target, maxBytes, opts);
@@ -62,8 +77,10 @@ function localHostRead(requested: string): HostRead {
   };
 }
 
-/** Where to read for this session, or the reason it cannot be read at all. */
-function hostReadFor(sessionId: string, requested: string, context: ApiContext): { read: HostRead; host?: string } | { status: number; error: string } {
+type RemoteSession = Omit<Parameters<typeof probeRemoteSessionFiles>[0], "requestedPaths">;
+
+/** The host a session's paths are read on (null: the gateway itself), or the reason it cannot be read at all. */
+function hostFor(sessionId: string, context: ApiContext): { remote: RemoteSession | null } | { status: number; error: string } {
   const session = getSession(sessionId);
   if (!session) return { status: 404, error: "Session not found" };
   // The host comes from the employee's CURRENT config, not from where this
@@ -72,14 +89,22 @@ function hostReadFor(sessionId: string, requested: string, context: ApiContext):
   const employee = session.employee ? orgRegistry(context.getConfig()).get(session.employee) : undefined;
   // A scoped session runs in its department's stage directory, so relative links resolve there.
   const target = sessionRemoteTarget(employee, remoteScopeFor(context.getConfig().remote, session), session);
-  if (!isRemoteTarget(target)) return { read: localHostRead(requested) };
+  if (!isRemoteTarget(target)) return { remote: null };
   if (!engineSupportsRemote(session.engine)) {
     return { status: 409, error: `${session.engine} sessions do not run on ${target.remoteHost}` };
   }
-  const engine = session.engine;
+  return { remote: { target, sessionId, engine: session.engine } };
+}
+
+/** Where to read for this session, or the reason it cannot be read at all. */
+function hostReadFor(sessionId: string, requested: string, context: ApiContext): { read: HostRead; host?: string } | { status: number; error: string } {
+  const where = hostFor(sessionId, context);
+  if ("error" in where) return where;
+  const { remote } = where;
+  if (!remote) return { read: localHostRead(requested) };
   return {
-    host: target.remoteHost,
-    read: (op, maxBytes) => readRemoteSessionFile({ target, sessionId, engine, requestedPath: requested, op, maxBytes }),
+    host: remote.target.remoteHost,
+    read: (op, maxBytes) => readRemoteSessionFile({ ...remote, requestedPath: requested, op, maxBytes }),
   };
 }
 
@@ -146,6 +171,69 @@ async function sendRawImage(res: ServerResponse, read: HostRead): Promise<void> 
   res.end(buffer);
 }
 
+/** Answers with the refusal for anyone but the operator. */
+function refuseNonOperator(res: ServerResponse, caller: CallerIdentity): boolean {
+  if (caller.kind === "operator") return false;
+  const error = caller.kind === "session"
+    ? "session file read is operator-only; capability-bound sessions cannot read files through the gateway"
+    : UNIDENTIFIED_TOOL_CALL_ERROR;
+  json(res, { error }, 403);
+  return true;
+}
+
+function isLocalFileReadable(requested: string): boolean {
+  const target = localTarget(requested);
+  try {
+    // Stat first: opening a FIFO to vet it would block the gateway.
+    if (!fs.statSync(target).isFile()) return false;
+  } catch {
+    return false;
+  }
+  return vetLocalFileForIngestion(target, Number.MAX_SAFE_INTEGER, { hundredfoldHome: HUNDREDFOLD_HOME }).ok;
+}
+
+/** A path with no session behind it: only what the knowledge and managed-file readers would serve. */
+function isInstanceFileReadable(requested: string): boolean {
+  const root = requested.split("/")[0];
+  if (root === "knowledge" || root === "docs") return resolveKnowledgeFile(requested, HUNDREDFOLD_HOME).ok;
+  return (root === "files" || root === "uploads") && isManagedFileReadable(requested);
+}
+
+/** `readable[i]` for `paths[i]`, or why none of them can be judged. */
+async function probePaths(sessionId: string | null, paths: string[], context: ApiContext): Promise<boolean[] | { status: number; error: string }> {
+  if (sessionId === null) return paths.map(isInstanceFileReadable);
+  const where = hostFor(sessionId, context);
+  // A session that is gone, or whose engine cannot run on its host, can open nothing. Answered
+  // rather than refused: the dashboard takes a 404 to mean the gateway has no probe.
+  if ("error" in where) return paths.map(() => false);
+  if (!where.remote) return paths.map(isLocalFileReadable);
+  const probed = await probeRemoteSessionFiles({ ...where.remote, requestedPaths: paths });
+  return probed.ok ? probed.readable : probed;
+}
+
+export interface SessionFileProbeRequest {
+  /** Null for a link with no session behind it. */
+  sessionId: string | null;
+  url: URL;
+  caller: CallerIdentity;
+}
+
+export async function handleSessionFileProbe(
+  res: ServerResponse,
+  { sessionId, url, caller }: SessionFileProbeRequest,
+  context: ApiContext,
+): Promise<void> {
+  if (refuseNonOperator(res, caller)) return;
+  const paths = url.searchParams.getAll("path");
+  if (paths.length === 0) return badRequest(res, "path query parameter is required");
+  if (paths.length > MAX_PROBE_PATHS || paths.join("").length > MAX_PROBE_LENGTH) return badRequest(res, "too many paths for one probe");
+  const askable = paths.filter((one) => !requestedPathError(one));
+  const answers = askable.length ? await probePaths(sessionId, askable, context) : [];
+  if (!Array.isArray(answers)) return json(res, { error: answers.error }, answers.status);
+  const readable = new Set(askable.filter((_, index) => answers[index]));
+  json(res, { reachable: Object.fromEntries(paths.map((one) => [one, readable.has(one)])) });
+}
+
 export interface SessionFileReadRequest {
   sessionId: string;
   mode: "read" | "raw";
@@ -160,10 +248,7 @@ export async function handleSessionFileRead(
   { sessionId, mode, url, caller }: SessionFileReadRequest,
   context: ApiContext,
 ): Promise<void> {
-  if (caller.kind === "session") {
-    return json(res, { error: "session file read is operator-only; capability-bound sessions cannot read files through the gateway" }, 403);
-  }
-  if (caller.kind !== "operator") return json(res, { error: UNIDENTIFIED_TOOL_CALL_ERROR }, 403);
+  if (refuseNonOperator(res, caller)) return;
   const requested = url.searchParams.get("path");
   const shapeError = requestedPathError(requested);
   if (shapeError) return badRequest(res, shapeError);
@@ -184,6 +269,7 @@ export async function handleSessionFileRead(
  * reaches the UI, never raw bytes in the prompt.
  *
  * GET /api/sessions/:id/files/{read,raw}?path= — see {@link handleSessionFileRead}.
+ * GET /api/sessions/:id/files/probe and /api/files/probe — see {@link handleSessionFileProbe}.
  *
  * Returns true when the request was one of these.
  */
@@ -205,8 +291,26 @@ export async function handleSessionFileRoutes(
     }
     return true;
   }
+  return method === "GET" && handleSessionFileGet(res, { pathname, url }, caller, context);
+}
+
+/** The GET half of {@link handleSessionFileRoutes}: the two probes, then read and raw. */
+async function handleSessionFileGet(
+  res: ServerResponse,
+  { pathname, url }: Pick<ParsedRoute, "pathname" | "url">,
+  caller: () => CallerIdentity,
+  context: ApiContext,
+): Promise<boolean> {
+  if (pathname === "/api/files/probe") {
+    await handleSessionFileProbe(res, { sessionId: null, url, caller: caller() }, context);
+    return true;
+  }
   const read = matchRoute("/api/sessions/:id/files/:mode", pathname);
-  if (method !== "GET" || (read?.mode !== "read" && read?.mode !== "raw")) return false;
+  if (read?.mode === "probe") {
+    await handleSessionFileProbe(res, { sessionId: read.id, url, caller: caller() }, context);
+    return true;
+  }
+  if (read?.mode !== "read" && read?.mode !== "raw") return false;
   await handleSessionFileRead(res, { sessionId: read.id, mode: read.mode, url, caller: caller() }, context);
   return true;
 }

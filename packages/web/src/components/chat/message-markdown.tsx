@@ -85,7 +85,7 @@ function inlineFormat(text: string): React.ReactNode {
       // Inline `code` — but if it's actually a file path, make it a viewer link.
       // Agents almost always wrap paths in backticks, so this is the common case.
       if (isFilePath(match[7])) {
-        parts.push(renderPathLink(match[7], match.index))
+        parts.push(renderPathLink(match[7], match.index, <InlineCode key={match.index}>{match[7]}</InlineCode>))
       } else if (isTodoId(match[7])) {
         parts.push(<TodoMention key={match.index} id={match[7]} fallback={<InlineCode>{match[7]}</InlineCode>} />)
       } else {
