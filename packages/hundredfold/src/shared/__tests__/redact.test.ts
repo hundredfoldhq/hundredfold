@@ -1325,3 +1325,52 @@ describe("a secret on the far side of a line break", () => {
     expect(Date.now() - started).toBeLessThan(2_000);
   });
 });
+
+describe("a secret in a rare quote shape", () => {
+  const secret = /aa|zz1/;
+
+  it.each([
+    ["a quoted part glued to a header value", "curl -H x-api-key:abc'zz1' u"],
+    ["a double-quoted part glued to a header value", 'curl -H x-api-key:abc"zz1" u'],
+    ["a quoted part glued to a -u value", "curl -u bob:pw'zz1' u"],
+    ["a quoted -u password", "curl -u bob:'aa zz1' u"],
+    ["a quoted -u password after a continued name", "curl -u bo\\\nb:'aa zz1'"],
+    ["an escaped space in a header value", "curl -H x-api-key:abc\\ zz1 u"],
+    ["an escaped space on a continued line", "x-api-key: abc\\\nq\\ zz1"],
+    ["a prefixed value in a spliced dict", "sh -c '{'\\''password'\\'': b'\\''aa zz1'\\''}'"],
+    ["a spliced dict after a lone splice", "tr -d '\\'' x; sh -c '{'\\''password'\\'':\\n '\\''$zz1'\\''}'"],
+    ["a spliced key before a value that starts with a space", "sh -c '{'\\''password'\\'':\\n \" zz1\"}'"],
+    ["a string with a prefix before the pair", 'log(f" started", {"password":\\n "$zz1"})'],
+    ["inches in brackets before the pair", 'size (5") {"password":\\n "$zz1"}'],
+  ])("is hidden: %s", (_name, input) => {
+    expect(redactText(input)).not.toMatch(secret);
+  });
+
+  const value = "aa zz1 ".repeat(430);
+
+  it.each([
+    ["a spliced dict with a real line break", `sh -c '{'\\''password'\\'':\n '\\''${value}'\\''}'`],
+    ["a deep indent after a real line break", `{'password':\n${" ".repeat(100)}'${value}'}`],
+    ["a deep indent after a written line break", `{"password":\\n${" ".repeat(100)}"${value}"}`],
+    ["a space before the colon", `{'password' : '${value}'}`],
+    ["a space before the colon and a line break after it", `{'password' :\n '${value}'}`],
+  ])("is not cut from its key in a long text: %s", (_name, input) => {
+    const at = input.indexOf("aa");
+    for (let offset = 0; offset < at + 8; offset += 1) {
+      const out = redactLargeText(`${"w".repeat(32_761 - offset)} then ${input} ${"q ".repeat(2_000)}`);
+      expect(out, `offset ${offset}`).not.toMatch(secret);
+    }
+  });
+
+  it.each([
+    ["a prompt that ends in an escaped quote inside a printed string", "{'cmd': 'echo \\'Enter user, password:\\\\n\\'$NEXT; echo kept', 'out': 'kept2'}"],
+    ["a quoted word of a string that opens on an earlier line", 'echo "first\nEnter "token":\\n" && ls; echo "x"'],
+  ])("leaves %s", (_name, input) => {
+    expect(redactText(input)).toBe(input);
+    expect(redactLargeText(input)).toBe(input);
+  });
+
+  it("takes an apostrophe after a header value for prose, not for a quote of the value", () => {
+    expect(redactText("send x-api-key: abc's old value, see 'docs'")).toBe("send x-api-key: [REDACTED]'s old value, see 'docs'");
+  });
+});
