@@ -347,30 +347,62 @@ const WRITTEN_BREAKS = String.raw`\s*(?:\\+[nrt]\s*)+`;
 const BROKEN_PAIR_HEAD = new RegExp(String.raw`(["'])([A-Za-z0-9_.-]{1,64})\\*\1\s*:${WRITTEN_BREAKS}(\\*)(["'])`, "g");
 
 /** What follows a quote that closes a string, and not one that opens a value: `"Password:\n" && next`. */
-const AFTER_STRING = String.raw`(?:\s|$|[,)\]}<>]|&&|\|\||\\+[nrt]|[;|&.:](?:[\s"'\\]|$))`;
-const AT_STRING_END = new RegExp(AFTER_STRING, "y");
+const AT_STRING_END = /(?:\s|$|[,)\]}<>]|&&|\|\||\\+[nrt]|[;|&.:](?:[\s"'\\]|$))/y;
 
 function closesBefore(text: string, at: number): boolean {
   AT_STRING_END.lastIndex = at;
   return AT_STRING_END.test(text);
 }
 
-/** The strings open around a broken head, as read from the start of its line, and over the lines before it. */
+/** A quote that ends a word before a space: a plural's apostrophe, or inches (`a 5" disk`). */
+const AT_QUOTE_AFTER_WORD = /(?<=\w)\\*["'](?=\s|\\+[nrt]|$)/y;
+
+/**
+ * The reading that tells whether a quote closes a string: one that ends a word opens none. A string read as open
+ * where there is none would have a value's own quote close it, and the value stay in clear.
+ */
+const opensNoString: NeverOpens = (text, at) => {
+  AT_QUOTE_AFTER_WORD.lastIndex = at;
+  return AT_QUOTE_AFTER_WORD.test(text);
+};
+
+/** The strings open around a place, as read from the start of its line, and over the lines before it. */
 interface Around {
-  line: () => readonly string[];
-  overLines: () => readonly string[];
+  line: OpenStrings;
+  overLines: OpenStrings;
+}
+
+function readAround(text: string, outer: readonly string[]): Around {
+  return { line: openStrings(text, outer, opensNoString), overLines: openStrings(text, outer, opensNoString, true) };
+}
+
+/** Whether `token` is the quote of a string in `open`, and not a character in it. */
+function closesOneOf(text: string, token: Quote, open: readonly string[]): boolean {
+  return open.includes(token.key) && !isLiteralQuote(text, token, open);
+}
+
+/** Whether what stands at `at` can follow a string's end. A letter or a digit is a value's: the readings of the strings around can be wrong. */
+function mayFollowString(text: string, at: number): boolean {
+  return !/\w/.test(text.charAt(at));
 }
 
 /**
- * Whether the quote that a broken head ends in closes a string around the pair, so that no value follows it:
- * `"Enter the password:\n" + more`. A value nearly always starts with a letter or a digit, and then only what
- * closes a string outright counts: the readings of the strings around can be wrong.
+ * Whether `token`, the quote that a broken head ends in, closes a string around the pair, so that no value follows it:
+ * `"Enter the password:\n" + more`. `keyAt` is where the pair starts, and `keyQuote` the quote there, if it has one.
  */
-function closesString(text: string, from: number, backslashes: number, around: Around): boolean {
-  if (closesBefore(text, from)) return true;
-  if (/\w/.test(text.charAt(from))) return false;
-  const { key } = readQuote(text, from - 1 - backslashes);
-  return around.line().includes(key) || around.overLines().includes(key);
+function closesString(text: string, token: Quote, keyAt: number, around: Around, keyQuote?: Quote): boolean {
+  if (!mayFollowString(text, token.end)) return false;
+  const line = around.line(keyAt);
+  // The key's quotes are a pair of their own, so the same quote after them opens a value, unless the key's first closed a string.
+  if (keyQuote && keyQuote.key === token.key && keyQuote.backslashes === token.backslashes) return closesOneOf(text, keyQuote, line);
+  return closesBefore(text, token.end) || closesOneOf(text, token, line) || closesOneOf(text, token, around.overLines(keyAt));
+}
+
+/** Where the backslashes before `at` start. */
+function backslashesStart(text: string, at: number): number {
+  let start = at;
+  while (text[start - 1] === "\\") start -= 1;
+  return start;
 }
 
 /** What may follow the quote that closes a pair's value. */
@@ -425,7 +457,7 @@ function pairValueEnd(text: string, from: number, opening: PairOpening, oneLine:
 function pairSpans(text: string, reading: Reading, head: RegExp): Span[] {
   const spans: Span[] = [];
   const openAt = readStrings(text, reading);
-  const openOverLinesAt = openStrings(text, reading.outer, undefined, true);
+  const around = readAround(text, reading.outer);
   head.lastIndex = 0;
   for (let m = head.exec(text); m; m = head.exec(text)) {
     // A plain pair's value is read on: it can hold pairs of its own, escaped once more.
@@ -433,7 +465,10 @@ function pairSpans(text: string, reading: Reading, head: RegExp): Span[] {
     const from = m.index + m[0].length;
     const quote = m[4];
     const at = m.index;
-    if (head === BROKEN_PAIR_HEAD && closesString(text, from, m[3].length, { line: () => openAt(at), overLines: () => openOverLinesAt(at) })) continue;
+    if (head === BROKEN_PAIR_HEAD) {
+      const keyAt = backslashesStart(text, at);
+      if (closesString(text, readQuote(text, from - 1 - m[3].length), keyAt, around, readQuote(text, keyAt))) continue;
+    }
     // A JSON value cut by a raw line break is still hidden whole; a dict's never holds one.
     const to = pairValueEnd(text, from, { quote, backslashes: m[3].length, around: () => openAt(at) }, m[1] === "'" || quote === "'");
     head.lastIndex = to;
@@ -456,13 +491,13 @@ const BROKEN_BARE_PAIR_HEAD = new RegExp(String.raw`[{,](?:\s|\\+[nrt])*([A-Za-z
 function barePairSpans(text: string, reading: Reading, head: RegExp): Span[] {
   const spans: Span[] = [];
   const openAt = readStrings(text, reading);
-  const openOverLinesAt = openStrings(text, reading.outer, undefined, true);
+  const around = readAround(text, reading.outer);
   head.lastIndex = 0;
   for (let m = head.exec(text); m; m = head.exec(text)) {
     if (!isSecretJsonKey(m[1])) continue;
     const at = m.index;
     const from = at + m[0].length;
-    if (head === BROKEN_BARE_PAIR_HEAD && closesString(text, from, m[2].length, { line: () => openAt(at), overLines: () => openOverLinesAt(at) })) continue;
+    if (head === BROKEN_BARE_PAIR_HEAD && closesString(text, readQuote(text, from - 1 - m[2].length), at, around)) continue;
     const to = pairValueEnd(text, from, { quote: m[3], backslashes: m[2].length, around: () => openAt(at) }, true);
     head.lastIndex = to;
     if (to > from) spans.push([from, to]);
@@ -478,11 +513,36 @@ const SPLICED_PAIR_HEAD = /(?:('\\+''|'\\*"'\\*"')|[{,](?:\s|\\+[nrt])*)([A-Za-z
 
 const SPLICE = /'\\+''|'\\*"'\\*"'/;
 
-/** The spliced head where line breaks are written after the colon. Its plain `"` must not be one that closes a string. */
-const BROKEN_SPLICED_PAIR_HEAD = new RegExp(
-  SPLICED_PAIR_HEAD.source.replace(String.raw`\s*:\s*`, () => String.raw`\s*:${WRITTEN_BREAKS}`).replace(String.raw`(\\*)")`, () => String.raw`(\\*)"(?!${AFTER_STRING}))`),
-  "g",
-);
+/** The spliced head where line breaks are written after the colon. */
+const BROKEN_SPLICED_PAIR_HEAD = new RegExp(SPLICED_PAIR_HEAD.source.replace(String.raw`\s*:\s*`, () => String.raw`\s*:${WRITTEN_BREAKS}`), "g");
+
+/** Reads which splices have opened a string that is not closed yet. `at` only grows from one call to the next. */
+function openSplices(text: string): (at: number) => ReadonlySet<string> {
+  const open = new Set<string>();
+  const splices = text.matchAll(new RegExp(SPLICE, "g"));
+  let next = splices.next();
+  return (at) => {
+    for (; !next.done && next.value.index < at; next = splices.next()) {
+      const splice = next.value[0];
+      const before = text.charAt(next.value.index - 1);
+      const after = text.charAt(next.value.index + splice.length);
+      if (open.has(splice)) {
+        // `don'\''t` in it is an apostrophe.
+        if (!/[A-Za-z]/.test(before) || !/[A-Za-z]/.test(after)) open.delete(splice);
+      } else if (!/\w/.test(before) || !/[\s\w]/.test(after)) open.add(splice);
+    }
+    return open;
+  };
+}
+
+/** What `closesString` tells, of a spliced head: `m` is its match, and `from` where its value would start. */
+function closesSplicedString(text: string, m: RegExpExecArray, from: number, splicesAt: (at: number) => ReadonlySet<string>, around: Around): boolean {
+  const splice = m[3];
+  if (!splice) return closesString(text, readQuote(text, from - 1 - m[4].length), m.index, around);
+  if (!mayFollowString(text, from)) return false;
+  const closes = splicesAt(m.index).has(splice);
+  return m[1] === splice ? closes : closes || closesBefore(text, from);
+}
 
 /** Where a value that `splice` opens ends: at the next one, but for an apostrophe of the value, which the dict escapes. */
 function splicedValueEnd(text: string, from: number, splice: string): number {
@@ -494,14 +554,17 @@ function splicedValueEnd(text: string, from: number, splice: string): number {
   return to < 0 ? text.length : to;
 }
 
-function splicedPairSpans(text: string, head: RegExp): Span[] {
+function splicedPairSpans(text: string, outer: readonly string[], head: RegExp): Span[] {
   if (!SPLICE.test(text)) return [];
   const spans: Span[] = [];
+  const splicesAt = openSplices(text);
+  const around = readAround(text, outer);
   head.lastIndex = 0;
   for (let m = head.exec(text); m; m = head.exec(text)) {
     // With no splice on either side it is a pair that the rules above read.
     if (!isSecretJsonKey(m[2]) || !(m[1] || m[3])) continue;
     const from = m.index + m[0].length;
+    if (head === BROKEN_SPLICED_PAIR_HEAD && closesSplicedString(text, m, from, splicesAt, around)) continue;
     const to = m[3] ? splicedValueEnd(text, from, m[3]) : pairValueEnd(text, from, { quote: '"', backslashes: m[4].length, around: () => [] }, true);
     head.lastIndex = to;
     if (to > from) spans.push([from, to]);
@@ -1145,20 +1208,22 @@ interface TailReaders {
 }
 
 /** The step over the backslashes `token`, or undefined where the word ends at a line break that a string writes. */
-function backslashStep(text: string, token: Quote): Step | undefined {
+function backslashStep(text: string, token: Quote, around: readonly string[]): Step | undefined {
   BREAK_AFTER_BACKSLASHES.lastIndex = token.end;
   const found = BREAK_AFTER_BACKSLASHES.exec(text)?.[0];
   const real = found?.endsWith("\n");
   // A continuation as a string writes it has three backslashes or more. With fewer it is the string's own line break.
   if (found && (real ? token.backslashes % 2 === 1 : token.backslashes >= 3)) return { to: token.end + found.length, joins: true };
+  // An escaped space is a character of the word.
+  if (/[ \t]/.test(text.charAt(token.end)) && escapesNext(token.backslashes, around)) return { to: token.end + 1 };
   return !real && /[nrt]/.test(text.charAt(token.end)) ? undefined : { to: token.end };
 }
 
 /** The step over the quote `token` and what it quotes, or undefined where it closes a string around the value. */
 function quoteStep(text: string, token: Quote, { around, overLines, closeOf }: TailReaders): Step | undefined {
   if (token.quote === "'" && token.backslashes % 2 === 1) return { to: token.end };
-  if (closesBefore(text, token.end) || (around.includes(token.key) && !isLiteralQuote(text, token, around))) return undefined;
-  if (overLines.includes(token.key) && !/\w/.test(text.charAt(token.end))) return undefined;
+  if (closesBefore(text, token.end) || closesOneOf(text, token, around)) return undefined;
+  if (overLines.includes(token.key) && mayFollowString(text, token.end)) return undefined;
   const close = closeOf(token.end, token, around);
   return close ? { to: close.end, quotes: true, part: [token.end, close.start] } : { to: token.end, quotes: true };
 }
@@ -1166,7 +1231,7 @@ function quoteStep(text: string, token: Quote, { around, overLines, closeOf }: T
 function tailStep(text: string, i: number, readers: TailReaders): Step | undefined {
   const token = readQuote(text, i);
   if (token.quote) return quoteStep(text, token, readers);
-  if (token.backslashes > 0) return backslashStep(text, token);
+  if (token.backslashes > 0) return backslashStep(text, token, readers.around);
   const to = skipTo(text, i + 1, TAIL_STOP);
   return { to, part: [i, to] };
 }
@@ -1197,16 +1262,16 @@ function continuedQuoteSpans(text: string, outer: readonly string[]): Span[] {
   const spans: Span[] = [];
   // Most texts have no continuation, and are not read further.
   if (!/\\\r?\n|\\{3}(?:r\\+)?n/.test(text)) return spans;
-  const closeOf = closeFinder(text);
   for (const pattern of [API_KEY_HEADER, AUTHORIZATION_HEADER, USER_PASSWORD, CONTINUED_USER]) {
-    const openAt = openStrings(text, outer);
-    const openOverLinesAt = openStrings(text, outer, undefined, true);
+    // For each its own: these only read on, and each pattern starts at the front.
+    const closeOf = closeFinder(text);
+    const { line, overLines } = readAround(text, outer);
     let read = 0;
     for (const m of text.matchAll(pattern)) {
       const from = m.index + m[1].length;
       // A name inside the word before: read again for each, a long run of them would take quadratic time.
       if (from < read) continue;
-      const found = continuedQuotes(text, from, { around: openAt(from), overLines: openOverLinesAt(from), closeOf });
+      const found = continuedQuotes(text, from, { around: line(from), overLines: overLines(from), closeOf });
       read = found.end;
       spans.push(...found.spans);
     }
@@ -1310,8 +1375,8 @@ function redactPart(text: string, outer: readonly string[], lenientOuter: readon
   const lines = [...lineSpans(s, LINE_PAIR), ...GREP_PAIRS.flatMap((pattern) => lineSpans(s, pattern)), ...markedLineSpans(s)];
   const lenientSpans = LENIENT_MAY_FIND_MORE.test(s) ? [...readingSpans(s, lenient), ...pairSpans(s, lenient, PREFIXED_PAIR_HEAD)] : [];
   // Apart from `pairs`: a line's value is dropped where one of those covers it, and these are only to add.
-  const broken = [...pairSpans(s, strict, BROKEN_PAIR_HEAD), ...barePairSpans(s, strict, BROKEN_BARE_PAIR_HEAD), ...splicedPairSpans(s, BROKEN_SPLICED_PAIR_HEAD)];
-  const others = [...readingSpans(s, strict), ...lenientSpans, ...broken, ...splicedPairSpans(s, SPLICED_PAIR_HEAD), ...continuedSpans(s), ...tails];
+  const broken = [...pairSpans(s, strict, BROKEN_PAIR_HEAD), ...barePairSpans(s, strict, BROKEN_BARE_PAIR_HEAD), ...splicedPairSpans(s, outer, BROKEN_SPLICED_PAIR_HEAD)];
+  const others = [...readingSpans(s, strict), ...lenientSpans, ...broken, ...splicedPairSpans(s, outer, SPLICED_PAIR_HEAD), ...continuedSpans(s), ...tails];
   s = redactSpans(s, [...others, ...pairs, ...outsidePairs(s, lines, pairs)]);
   s = s.replace(/\b((?:sk|pk|rk|xox[baprs]|gh[pousr]|glpat|hf|api)[-_][A-Za-z0-9._-]{8,})\b/g, "[REDACTED]");
   // The scheme is bounded: unbounded, a long run like `a.a.a.…` is rescanned from every `\b` in it.

@@ -1236,6 +1236,51 @@ describe("a secret on the far side of a line break", () => {
     expect(redactLargeText(input)).toBe(input);
   });
 
+  it.each(["'\\''", `'"'"'`])("leaves what follows a prompt spliced into a shell string with %s", (splice) => {
+    for (const rest of ["; ls -la docs && echo kept", " && echo kept", "$NEXT; echo kept", '"$NEXT"; echo kept', ""]) {
+      for (const prompt of ["Enter user, password:", '"token":', "\nHi, token:"]) {
+        const input = `sh -c 'printf ${splice}${prompt}\\n${splice}${rest}'`;
+        expect(redactText(input)).toBe(input);
+        expect(redactText(JSON.stringify(input))).toBe(JSON.stringify(input));
+      }
+    }
+  });
+
+  it("leaves what follows a prompt in double quotes with a spliced name", () => {
+    const input = `sh -c 'echo "Enter '\\''password'\\'':\\n"$NEXT; echo kept'`;
+    expect(redactText(input)).toBe(input);
+  });
+
+  it.each(["$", "/", "-", "+", ".", "(", ";"])("is hidden where the value starts with %s", (start) => {
+    const value = `${start}zz1 zz1`;
+    for (const pair of [`{"password":\n "${value}"}`, `{'password':\n '${value}'}`, `{'password':\n "${value}"}`, `{ password:\n '${value}'}`, `{"user": "x", "password":\n "${value}"}`]) {
+      for (const input of [pair.replace("\n", "\\n"), JSON.stringify(pair), JSON.stringify(JSON.stringify(pair))]) {
+        for (const before of ["", "the users' file\n", 'a 5" disk\n', "I don't know\n"]) expect(redactText(before + input), before + input).not.toMatch(secret);
+      }
+    }
+    const spliced = `sh -c '{'\\''password'\\'':\\n '\\''${value}'\\''}'`;
+    expect(redactText(spliced)).not.toMatch(secret);
+  });
+
+  it.each([" ", ",", "}", "&&"])("is hidden where the value starts with %j and has the quotes of its key", (start) => {
+    expect(redactText(JSON.stringify(`{"password":\n "${start}zz1 zz1"}`))).not.toMatch(secret);
+    expect(redactText(`{'password':\\n '${start}zz1 zz1'}`)).not.toMatch(secret);
+  });
+
+  it("is hidden after one of several headers, where a later one has an open quote", () => {
+    expect(redactText('Authorization: Bearer abc\\\n"aa zz1"\nx-api-key: def\\\n"open')).not.toMatch(secret);
+  });
+
+  it.each(["x-api-key: abc", "curl -u bob:pw"])("is hidden after an escaped space: %s", (head) => {
+    const input = `${head}\\\n'q'\\ zz1`;
+    expect(redactText(input)).not.toMatch(secret);
+    expect(redactText(JSON.stringify(input))).not.toMatch(secret);
+  });
+
+  it.each(["the users' file\n", 'a 5" disk\n'])("is hidden in a continued value after %j", (before) => {
+    for (const quote of ["'", '"']) expect(redactText(`${before}x-api-key: abc\\\n${quote}$zz1${quote}`)).not.toMatch(secret);
+  });
+
   it.each(['+"kept"', '$NEXT "kept"'])("leaves %s after a continued value, in a string that opens on an earlier line", (rest) => {
     const command = `sh -c "curl \\\n -H x-api-key: abc\\\n"${rest}`;
     expect(redactText(command)).toBe(`sh -c "curl \\\n -H x-api-key: [REDACTED]\n"${rest}`);
