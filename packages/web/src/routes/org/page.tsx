@@ -10,8 +10,8 @@ import { Button } from "@/components/ui/button";
 import { X } from "@/components/ui/icon";
 import { PageLayout } from "@/components/page-layout";
 import { useSettings } from "@/routes/settings-provider";
-import { PRODUCT_NAME, LEGACY_PORTAL_NAME } from "@/lib/brand"
 import { useEscapeToClose } from "./use-escape-to-close";
+import { useCooNode } from "./coo-node";
 
 const OrgMap = lazy(() =>
   import("@/components/org/org-map").then((m) => ({ default: m.OrgMap })),
@@ -22,19 +22,6 @@ const OrgMapFallback = (
     Loading map...
   </div>
 );
-
-/** The map's top node: the gateway itself, which no employee file describes. */
-function cooNode(portalName: string | null | undefined): Employee {
-  return {
-    name: (portalName ?? LEGACY_PORTAL_NAME).toLowerCase(), // internal COO slug, not a display string
-    displayName: portalName ?? PRODUCT_NAME,
-    department: "",
-    rank: "executive",
-    engine: "claude",
-    model: "opus",
-    persona: "COO and AI gateway daemon",
-  };
-}
 
 export default function OrgPage() {
   const [written, setWritten] = useState<Employee[]>([]);
@@ -49,7 +36,8 @@ export default function OrgPage() {
   // A department's panel is linkable the same way, and the two never show together.
   const selectedDepartment = params.get("department");
   const { settings } = useSettings();
-  const coo = useMemo(() => cooNode(settings.portalName), [settings.portalName]);
+  // The top node runs on the home's default engine, so the map waits for the registry that names it too.
+  const { coo, mapLoading } = useCooNode(settings.portalName, loading);
   const employees = useMemo(() => [coo, ...written], [coo, written]);
   // An employee of the COO node's name is the one with a file behind it.
   const selected = useMemo(
@@ -159,7 +147,7 @@ export default function OrgPage() {
       <div className="flex h-full min-h-0 relative bg-surface">
         {/* Map (the only view) */}
         <div className="flex-1 h-full relative">
-          {loading ? (
+          {mapLoading ? (
             <div className="flex items-center justify-center h-full text-[var(--text-tertiary)] text-[length:var(--text-subheadline)]">
               Loading...
             </div>
