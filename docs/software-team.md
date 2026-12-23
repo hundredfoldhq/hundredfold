@@ -90,7 +90,11 @@ A Todo in another department doesn't start it. Neither does a sub-task whose rev
 ## Let it merge one for you
 
 Put the label `auto-merge` on a Todo, and the Release Engineer may merge its pull request and close the Todo without asking you. It is told to do so only when
-QA passed the latest commit and the project's own checks are green on it. Without the label it only advises.
+all of this is true, and to only advise otherwise:
+
+- It found QA's pass for the latest commit in the chat with QA. The author's word is not enough.
+- The project's own checks are green on that commit, and it merges without conflicts.
+- The Todo has no open sub-tasks, and the Release Engineer had no hand in the work itself.
 
 1. Open the Todo and choose **Labels**. The first time, type `auto-merge` and create it.
 2. Do this before the work is ready. If it is **In review** already, add the label and then write a comment: `@release-engineer please merge this.`

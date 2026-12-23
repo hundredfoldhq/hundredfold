@@ -116,14 +116,15 @@ What the operator has to decide or know, if anything
 Not tested: ...
 After merging: ...
 Left behind: the worktree's folder, and anything still running
-QA: Pass, Senior QA, abc1234
+QA: Pass, Senior QA, abc1234, chat <the id of the chat with QA>
 ```
 
-The `QA:` line names the reviewer and the last commit. The `Left behind:` line tells whoever cleans up later where to look. Leave out the list of files and anything that is in the pull request already.
+The `QA:` line names the reviewer, the last commit and the chat where they passed it, by the id that `spawn_session` gave you. The Release Engineer
+looks the pass up there. A commit after the pass needs QA again. The `Left behind:` line tells whoever cleans up later where to look. Leave out the list of files and anything that is in the pull request already.
 
 Two board hooks start the Release Engineer, unless the operator has switched them off:
 
-- **When a Todo is ready for the operator,** it compares the `QA:` line with the change and comments on how risky it is to accept.
+- **When a Todo is ready for the operator,** it looks up the pass named in the `QA:` line and comments on how risky the change is to accept.
 - **When a Todo is closed,** it removes the worktree if its pull request is merged and nothing in it would be lost, and stops what the task left
   running.
 
@@ -132,9 +133,15 @@ don't ask a colleague to.
 
 ## When you are stuck
 
-Comment on the Todo with what you need, from whom, and what you recommend. Tag the person it waits for in that comment: the person
-responsible, if `get_work_item` shows one, and otherwise `@operator`. Without the tag the move is refused. Then move it to Blocked, without a note. Don't guess about money, deleting
-data, making something public or what the product is for.
+**You need a person.** Comment on the Todo with what you need, from whom, and what you recommend. Tag the person it waits for in that
+comment: the person responsible, if `get_work_item` shows one, and otherwise `@operator`. Without the tag the move is refused. Then move it to
+Blocked, without a note.
+
+**You need another Todo to be finished first.** Comment with what you are waiting for, and tag nobody. Link the two with `link_work_items` (the
+other Todo is `srcId`, yours is `dstId`, and `kind` is `blocks`). Then move yours to Blocked with `blockKind: "dependency"`. It goes back to
+To do by itself once the other one is done.
+
+Don't guess about money, deleting data, making something public or what the product is for.
 
 ## Work you find on the way
 
