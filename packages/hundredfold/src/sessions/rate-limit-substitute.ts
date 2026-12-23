@@ -8,12 +8,12 @@ import { fallbackLinkLabel, type FallbackHopSkip, type ResolvedFallbackLink } fr
 import type { EngineHealthReading } from "../shared/engine-health.js";
 import type { EngineName } from "../shared/models.js";
 import type { Employee, HundredfoldConfig, RemoteTarget, Session, SessionRemoteTarget } from "../shared/types.js";
-import { derivedSubstituteModel } from "./engine-override.js";
 import { metaOf, readFallbackRun, sessionAtOwnTarget } from "./fallback-run.js";
 import { chooseTargetSubstitute } from "./fallback-target.js";
 import { isAutoResume } from "./session-fallback.js";
 import { launchFor } from "./substitute-launch.js";
 import { resolveSubstituteChain, type SubstituteChain } from "./substitute-chain.js";
+import { derivedSubstituteModel } from "./substitute-model.js";
 
 /** What a rate-limited turn moves onto: an engine, the Claude profile it runs
  *  as there, and, for another Claude account, the swap the override records. */
