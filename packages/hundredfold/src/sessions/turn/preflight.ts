@@ -193,7 +193,7 @@ function preflightPlan(input: TurnInput): TurnPreflight {
   const compaction = isCompactCommand(input.prompt);
   const declined = commandRefusal(input, engineName, compaction, Boolean(resumeRef.id));
   if (declined) return { ok: false, error: declined, declined: true };
-  const { mcpConfigPath, resolvedMcp } = resolveEngineRunMcp({
+  const { resolvedMcp } = resolveEngineRunMcp({
     config: input.config,
     employee: input.employee,
     engine: engineName,
@@ -218,7 +218,6 @@ function preflightPlan(input: TurnInput): TurnPreflight {
     effortLevel,
     model: session.model ?? engineConfig.model,
     ...resumeFields(session, resumeRef),
-    mcpConfigPath,
     resolvedMcp,
     runtimeSource,
     ...turnPrompt,
