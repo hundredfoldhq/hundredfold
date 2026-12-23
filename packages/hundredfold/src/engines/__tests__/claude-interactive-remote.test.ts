@@ -398,12 +398,12 @@ describe("InteractiveClaudeEngine — remote branch", () => {
       afterEach(() => { release(); registry.dispose?.(); });
 
       /** A chat turn on a warm PTY, up to its attachment's copy. */
-      async function copying(): Promise<{ turn: Promise<any> }> {
+      async function copying(prompt = "from the chat"): Promise<{ turn: Promise<any> }> {
         const resumed = { ...TARGET, ...SCOPED };
         engine.ensureIdleSpawn(SID, { engineSessionId: "eng-1", cols: 80, rows: 24, ...resumed } as any);
         await vi.waitFor(() => expect(engine.hasWarmPty(SID)).toBe(true));
         (engine as any).spawnParams.set(SID, { model: undefined, effortLevel: undefined, appendApplied: true });
-        const turn = engine.run({ sessionId: SID, prompt: "from the chat", resumeSessionId: "eng-1", cwd: "/tmp", ...resumed, attachments: [uploadedFile("h.csv")] } as any);
+        const turn = engine.run({ sessionId: SID, prompt, resumeSessionId: "eng-1", cwd: "/tmp", ...resumed, attachments: [uploadedFile("h.csv")] } as any);
         await vi.waitFor(() => expect(hoisted.sent).toHaveLength(1));
         return { turn };
       }
@@ -415,12 +415,24 @@ describe("InteractiveClaudeEngine — remote branch", () => {
         release();
         await flush();
         expect(pasted()).not.toContain("from the chat");
+        expect(engine.turnProgress(SID)?.waitingForTerminalTurn).toBe(true);
 
         hook("Stop", { last_assistant_message: "typed answer" });
         await vi.waitFor(() => expect(pasted()).toContain("from the chat"), 5_000);
         hook("UserPromptSubmit", { prompt: "from the chat" });
         hook("Stop", { last_assistant_message: "chat answer" });
         expect(await turn).toMatchObject({ result: "chat answer" });
+      });
+
+      it("still sends a slash command when a typed turn ends during the copy", async () => {
+        const { turn } = await copying("/compact");
+        hook("UserPromptSubmit", { prompt: "typed" });
+        hook("Stop", { last_assistant_message: "typed answer" });
+        release();
+
+        await vi.waitFor(() => expect(pasted()).toContain("/compact"), 5_000);
+        hook("PostCompact", { trigger: "manual" });
+        expect((await turn).error).toBeUndefined();
       });
 
       it("ends only the copy when stopped while a typed turn runs", async () => {

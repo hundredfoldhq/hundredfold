@@ -987,8 +987,9 @@ export class TurnResolver {
       // Our queued prompt is the one running now.
       this.ownTurnRunning = true;
     }
-    if (this.opts.requireLivePromptSubmit && this.ownPromptAt === undefined
-      && (event === "Stop" || event === "StopFailure")) {
+    // Before our paste no Stop is ours, a native command's included (it sends no UserPromptSubmit to wait for).
+    const beforeOurs = !this.ownPromptArmed || (this.opts.requireLivePromptSubmit && this.ownPromptAt === undefined);
+    if (beforeOurs && (event === "Stop" || event === "StopFailure")) {
       // Not ours: a turn typed into the TUI that finished before our queued
       // prompt ran. Settling on it would record the operator's answer as this
       // turn's reply. A foreign StopFailure is dropped (its turn is not ours to
@@ -4640,6 +4641,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       awaitingSubmit: !entry.promptSubmitted && !entry.holdingPaste,
       activeTools: entry.activeTools,
       activeUpstream: this.hasActiveUpstream(sessionId),
+      ...(waitStartedAt !== undefined ? { waitingForTerminalTurn: true } : {}),
     };
   }
 

@@ -40,6 +40,8 @@ if [ -L "$dest" ]; then rm -f "$dest"; fi
 [ ! -d "$dest" ] || fail "a directory stands where the file belongs"
 # Named for this run: a stopped copy can still be draining here when the same file is sent again.
 part="$dest.$$.part"
+# Nothing of ours has this name yet; a link planted there would be written through.
+rm -f "$part"
 trap 'rm -f "$part"' EXIT
 # PIPE too: with the client gone, reporting a failure would otherwise end the shell before that cleanup.
 trap 'exit 1' HUP INT PIPE TERM
@@ -70,20 +72,20 @@ export interface DeliveredAttachments<T> {
   notices: string[];
 }
 
-/** The host took a whole file's budget without answering: the next file would wait as long. */
-class HostNotAnswering extends Error {}
+/** The copy ended without an exit code: its budget ran out, or ssh died. The next file would likely wait as long. */
+class CopyUnfinished extends Error {}
 
 async function sendAttachment(requested: string, target: AttachmentTarget): Promise<string> {
   const { name, content } = readScopedAttachment(requested);
   const args = [target.sessionHome, SCOPED_ATTACHMENTS_DIR, name, String(content.length)];
   const command = ["sh", "-c", shq(SCOPED_ATTACHMENT_SCRIPT), "sh", ...args.map(shq)].join(" ");
   const res = await sshRun(target.destination, [command], { stdin: content, timeoutMs: DELIVERY_TIMEOUT_MS, signal: target.signal });
-  if (res.code === null) throw new HostNotAnswering(res.stderr.trim() || "the copy to the host timed out");
+  if (res.code === null) throw new CopyUnfinished(res.stderr.trim() || "the copy to the host timed out");
   if (res.code !== 0) throw new Error(res.stderr.trim() || `the copy to the host failed (exit ${res.code})`);
   return path.posix.join(target.sessionHome, SCOPED_ATTACHMENTS_DIR, name);
 }
 
-/** Copy each file in turn, one held in memory at a time, until done, the turn is stopped, or the host stops answering. */
+/** Copy each file in turn, one held in memory at a time, until done, the turn is stopped, or a copy does not finish. */
 async function sendEach(attachments: readonly string[], target: AttachmentTarget): Promise<{ delivered: string[]; failed: string[] }> {
   const delivered: string[] = [];
   const failed: string[] = [];
@@ -97,8 +99,8 @@ async function sendEach(attachments: readonly string[], target: AttachmentTarget
       const failure = `"${attachmentDisplayName(requested)}" (${err instanceof Error ? err.message : String(err)})`;
       logger.warn(`Session ${target.sessionId}: could not deliver an attachment to ${target.destination}: ${failure}`);
       failed.push(failure);
-      if (err instanceof HostNotAnswering) {
-        failed.push(...attachments.slice(index + 1).map((unsent) => `"${attachmentDisplayName(unsent)}" (not sent: the host stopped answering)`));
+      if (err instanceof CopyUnfinished) {
+        failed.push(...attachments.slice(index + 1).map((unsent) => `"${attachmentDisplayName(unsent)}" (not sent: the copy before it did not finish)`));
         break;
       }
     }

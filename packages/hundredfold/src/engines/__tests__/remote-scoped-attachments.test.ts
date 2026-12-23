@@ -162,7 +162,7 @@ describe.skipIf(process.platform === "win32")("attachments for a department-scop
     expect(hoisted.ssh).toHaveLength(sent + 1);
   });
 
-  it("sends nothing more to a host that stopped answering, and reports every file it did not get", async () => {
+  it("sends nothing more after a copy that did not finish, and reports every file it did not get", async () => {
     const sent = hoisted.ssh.length;
     // Killed, as a copy that outlives its budget is: no exit code.
     hoisted.rewrite = () => "kill -9 $$";
@@ -170,7 +170,22 @@ describe.skipIf(process.platform === "win32")("attachments for a department-scop
 
     expect(hoisted.ssh).toHaveLength(sent + 1);
     expect(opts.attachments).toEqual([]);
-    expect(notices[0]).toContain('"a.txt" (the copy to the host timed out); "b.txt" (not sent: the host stopped answering); "c.txt" (not sent: the host stopped answering)');
+    expect(notices[0]).toContain('"a.txt" (the copy to the host timed out); "b.txt" (not sent: the copy before it did not finish); "c.txt" (not sent: the copy before it did not finish)');
+  });
+
+  it("replaces a link planted under the partial file's name instead of writing through it", async () => {
+    const elsewhere = path.join(tmp, "elsewhere.txt");
+    fs.writeFileSync(elsewhere, "untouched");
+    // `exec` keeps the pid, which the partial file is named after.
+    const plant = 'mkdir -p "$1/$2"; ln -s "$5" "$1/$2/$3.$$.part"; exec sh -c "$6" sh "$1" "$2" "$3" "$4"';
+    const child = spawn("sh", ["-c", plant, "sh", sessionHome, "chat-attachments", "a.txt", "4", elsewhere, SCOPED_ATTACHMENT_SCRIPT], { stdio: ["pipe", "ignore", "ignore"] });
+    child.stdin!.end("data");
+
+    expect(await new Promise((resolve) => child.on("close", resolve))).toBe(0);
+    expect(fs.readFileSync(elsewhere, "utf-8")).toBe("untouched");
+    const delivered = path.join(sessionHome, "chat-attachments", "a.txt");
+    expect(fs.lstatSync(delivered).isFile()).toBe(true);
+    expect(fs.readFileSync(delivered, "utf-8")).toBe("data");
   });
 
   // A stopped copy's command can still be reading on the host when the message is sent again.
