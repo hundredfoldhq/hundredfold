@@ -59,7 +59,7 @@ describe("rerouteAtCreation", () => {
     expect(rerouteAtCreation(args({ config: config(), health: { claude: spent() } }))).toBeUndefined();
   });
 
-  it("takes the employee's chain over the engine's, and the model its link names", () => {
+  it("takes the agent's chain over the engine's, and the model its link names", () => {
     const employee = { name: "e", engine: "claude", fallback: [{ engine: "opencode", model: "x/model-x" }] } as Employee;
     const choice = rerouteAtCreation(args({ employee, health: { claude: spent() } }))!;
     expect(choice).toMatchObject({ engine: "opencode", model: "x/model-x", reroute: { run: { source: "employee" }, target: { engine: "opencode", model: "x/model-x" } } });

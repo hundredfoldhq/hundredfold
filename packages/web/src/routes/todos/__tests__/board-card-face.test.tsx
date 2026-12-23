@@ -89,11 +89,13 @@ describe("the four rows, in order", () => {
     title: "Ship the parser",
     assignee: "scout",
     dueAt: "2026-08-29T00:00:00.000Z",
+    dueDateOnly: true,
+    startDateOnly: true,
     labels: [{ id: "lbl_1", name: "infra", color: "#5B9BD5", department: null, createdAt: "2026-08-01" }],
   })
   const enrichment = { tree: tree("TSK-1", { totals: { executing: 2, done: 1 }, spendUsd: 4.2 }) }
 
-  it("renders exactly four rows: id + assignee, glyph + title, priority + labels + roll-up, cost + due", () => {
+  it("renders exactly four rows: id + assignee, glyph + title, labels + roll-up, priority + due + cost", () => {
     const { card } = renderCard(item, { enrichment })
     const rows = rowsOf(card)
     expect(rows).toHaveLength(4)
@@ -101,20 +103,50 @@ describe("the four rows, in order", () => {
     expect(rows[0].querySelector('[data-testid="avatar-scout"]')).toBeTruthy()
     expect(rows[1].textContent).toBe("Ship the parser")
     expect(rows[2].textContent).toBe("infra1/2")
-    expect(rows[2].querySelector('[data-testid="prio-bars"]')).toBeTruthy()
-    expect(rows[3].textContent).toBe("$4.20Aug 29")
+    expect(rows[2].querySelector('[data-testid="prio-bars"]')).toBeNull()
+    expect(rows[3].querySelector('[data-testid="prio-bars"]')).toBeTruthy()
+    expect(rows[3].textContent).toBe("Aug 29$4.20")
   })
 
   it("puts a start date that holds a backlog Todo beside the due date, and drops it once nothing is held", () => {
     const ahead = renderCard(compact({ ...item, id: "TSK-11", status: "backlog", startAt: "2999-08-20T00:00:00.000Z" }), { enrichment })
-    expect(rowsOf(ahead.card)[3].textContent).toBe("$4.20Starts Aug 20· due Aug 29")
+    expect(rowsOf(ahead.card)[3].textContent).toBe("Starts Aug 20· due Aug 29$4.20")
     ahead.unmount()
     // Work under way is not held by its start date, so its card does not claim it is.
     const underWay = renderCard(compact({ ...item, id: "TSK-13", startAt: "2999-08-20T00:00:00.000Z" }), { enrichment })
-    expect(rowsOf(underWay.card)[3].textContent).toBe("$4.20Aug 29")
+    expect(rowsOf(underWay.card)[3].textContent).toBe("Aug 29$4.20")
     underWay.unmount()
     const passed = renderCard(compact({ ...item, id: "TSK-12", startAt: "2000-08-20T00:00:00.000Z" }), { enrichment })
-    expect(rowsOf(passed.card)[3].textContent).toBe("$4.20Aug 29")
+    expect(rowsOf(passed.card)[3].textContent).toBe("Aug 29$4.20")
+  })
+
+  it("shows a clock chip with the time for a Todo armed to dispatch, in the slot the start date used", () => {
+    const at = new Date(Date.now() + 2 * 86_400_000)
+    at.setHours(9, 0, 0, 0)
+    const armed = renderCard(compact({ ...item, id: "TSK-14", status: "backlog", startAt: at.toISOString(), startDateOnly: false, scheduledDispatch: { at: at.toISOString(), by: "operator" } }), { enrichment })
+    const chip = armed.card.querySelector('[data-testid="card-dispatches"]')
+    // The Hero chip: "Starts <day> 09:00" with a clock glyph; the full date and time are in the tooltip and the accessible name.
+    expect(chip?.textContent).toMatch(/^Starts .*09:00$/)
+    expect(chip?.querySelector("svg")).toBeTruthy()
+    expect(chip?.getAttribute("title")).toMatch(/^Dispatches \w{3}, \w{3} \d{1,2}, \d{4}, 09:00$/)
+    expect(chip?.getAttribute("aria-label")).toContain(chip?.getAttribute("title")!.replace(/^Dispatches /, "Dispatches "))
+    expect(armed.card.querySelector('[data-testid="card-starts"]')).toBeNull()
+    expect(rowsOf(armed.card)).toHaveLength(4)
+    expect(rowsOf(armed.card)[3].textContent).toMatch(/due Aug 29\$4\.20$/)
+    armed.unmount()
+    // Only a backlog Todo is held by it; one already under way shows no clock.
+    const underWay = renderCard(compact({ ...item, id: "TSK-15", startAt: at.toISOString(), scheduledDispatch: { at: at.toISOString(), by: "operator" } }), { enrichment })
+    expect(underWay.card.querySelector('[data-testid="card-dispatches"]')).toBeNull()
+  })
+
+  it("names the day alone on the chip of one armed for a whole day", () => {
+    const day = new Date(Date.now() + 400 * 86_400_000).toISOString().slice(0, 10)
+    const armed = renderCard(compact({
+      ...item, id: "TSK-16", status: "backlog", startAt: `${day}T00:00:00.000Z`, startDateOnly: true, scheduledDispatch: { at: day, by: "operator" },
+    }), { enrichment })
+    const chip = armed.card.querySelector('[data-testid="card-dispatches"]')
+    expect(chip?.textContent).toMatch(/^Starts \w{3} \d{1,2}, \d{4}$/)
+    expect(chip?.getAttribute("title")).toMatch(/^Dispatches \w{3}, \w{3} \d{1,2}, \d{4}$/)
   })
 
   it("carries exactly one assignee avatar, in row 1", () => {
@@ -152,7 +184,7 @@ describe("one height for one title, whatever enrichment brings", () => {
 
   it("renders priority bars at Medium, which desktop cards used to hide", () => {
     const { card } = renderCard(compact({ id: "TSK-5", status: "backlog" }), { enrichment: { tree: tree("TSK-5") } })
-    const bars = rowsOf(card)[2].querySelector('[data-testid="prio-bars"]')
+    const bars = rowsOf(card)[3].querySelector('[data-testid="prio-bars"]')
     expect(bars?.getAttribute("data-priority")).toBe("2")
   })
 
@@ -161,7 +193,7 @@ describe("one height for one title, whatever enrichment brings", () => {
     const row = rowsOf(card)[2]
     expect(row.textContent).toBe("")
     expect(row.className).toContain("h-5")
-    expect(row.querySelector('[data-testid="prio-bars"]')).toBeTruthy()
+    expect(row.querySelector('[data-testid="prio-bars"]')).toBeNull()
   })
 
   it("cannot let enrichment move the column: the layout key ignores it", () => {
@@ -284,5 +316,57 @@ describe("a stopped card still leads with its cause", () => {
     expect(rows).toHaveLength(5)
     expect(rows[0]).toBe(screen.getByTestId("stop-lead-TSK-13"))
     expect(rows[2].textContent).toBe("Renew the provider contract")
+  })
+})
+
+describe("the cost on the bottom row", () => {
+  it("is the row's last item, after the priority, the auto-dispatch mark and the dates, and never wraps", () => {
+    const dated = compact({ id: "TSK-30", status: "backlog", dueAt: "2026-08-29T00:00:00.000Z" })
+    const withDate = renderCard(dated, { enrichment: { tree: tree("TSK-30", { spendUsd: 5.22 }) } })
+    const row = rowsOf(withDate.card)[3]
+    const cost = row.querySelector('[data-testid="card-cost"]')!
+    expect(cost.textContent).toBe("$5.22")
+    expect(row.lastElementChild).toBe(cost)
+    expect(cost.className).toContain("flex-none")
+    expect(cost.className).toContain("whitespace-nowrap")
+    // The priority and the mark stay on the left, ahead of it.
+    expect(row.firstElementChild).toBe(row.querySelector('[data-testid="prio-bars"]'))
+    expect(row.querySelector('[data-testid="auto-dispatch-on-TSK-30"]')!.compareDocumentPosition(cost) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    withDate.unmount()
+    // The dispatch chip yields width to the cost on a narrow card (its text truncates; the full time is in its tooltip), so
+    // chip + dates + cost can never push the cost past the card's edge.
+    const at = new Date(Date.now() + 2 * 86_400_000).toISOString()
+    const armed = renderCard(compact({ id: "TSK-32", status: "backlog", dueAt: "2026-08-29T00:00:00.000Z", startAt: at, scheduledDispatch: { at, by: "operator" } }), { enrichment: { tree: tree("TSK-32", { spendUsd: 5.22 }) } })
+    const chip = armed.card.querySelector('[data-testid="card-dispatches"]')!
+    expect(chip.className).toContain("min-w-0")
+    expect(chip.className).not.toContain("flex-none")
+    expect(rowsOf(armed.card)[3].lastElementChild!.getAttribute("data-testid")).toBe("card-cost")
+    armed.unmount()
+    // With no date in the row, the cost still takes the right edge itself.
+    const bare = renderCard(compact({ id: "TSK-31", status: "backlog" }), { enrichment: { tree: tree("TSK-31", { spendUsd: 5.22 }) } })
+    const bareCost = rowsOf(bare.card)[3].querySelector('[data-testid="card-cost"]')!
+    expect(rowsOf(bare.card)[3].lastElementChild).toBe(bareCost)
+    expect(bareCost.className).toContain("ml-auto")
+  })
+})
+
+describe("the auto-dispatch mark on the bottom row", () => {
+  it("draws play for a default Todo and pause for one that opted out, in row 4 before the cost", () => {
+    const on = renderCard(compact({ id: "TSK-20", status: "backlog" }), { enrichment: { tree: tree("TSK-20") } })
+    const row = rowsOf(on.card)[3]
+    expect(row.querySelector('[data-testid="auto-dispatch-on-TSK-20"]')).toBeTruthy()
+    expect(rowsOf(on.card)[0].querySelector('[data-testid^="auto-dispatch-"]')).toBeNull()
+    on.unmount()
+    const off = renderCard(compact({ id: "TSK-21", status: "backlog", autoStart: false }), { enrichment: { tree: tree("TSK-21") } })
+    expect(rowsOf(off.card)[3].querySelector('[data-testid="auto-dispatch-off-TSK-21"]')).toBeTruthy()
+    expect(off.card.querySelector('[data-testid="auto-dispatch-on-TSK-21"]')).toBeNull()
+  })
+
+  it("draws nothing for a Todo the walk never starts, nor on the drag preview", () => {
+    const done = renderCard(compact({ id: "TSK-22", status: "done" }))
+    expect(done.card.querySelector('[data-testid^="auto-dispatch-"]')).toBeNull()
+    done.unmount()
+    const ghost = renderCard(compact({ id: "TSK-23", status: "backlog" }), { ghost: true })
+    expect(ghost.card.querySelector('[data-testid^="auto-dispatch-"]')).toBeNull()
   })
 })

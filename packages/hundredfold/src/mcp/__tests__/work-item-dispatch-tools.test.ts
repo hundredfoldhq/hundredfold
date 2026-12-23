@@ -39,7 +39,7 @@ function stub(responder: (call: SeenCall) => { status: number; body: unknown }) 
 
 function tool(name: string): HundredfoldMcpTool {
   const tools = workItemDispatchTools();
-  const found = [tools.dispatch, tools.dispatchConfig, tools.landOn].find((t) => t.name === name);
+  const found = [tools.dispatch, tools.dispatchConfig].find((t) => t.name === name);
   if (!found) throw new Error(`no tool ${name}`);
   return found;
 }
@@ -57,8 +57,32 @@ describe("dispatch_work_item", () => {
     expect(result).toMatchObject({ workItemId: "JIN-9", sessionId: "s-1" });
   });
 
+  it("passes `at` to the route and says how to move or cancel what it scheduled", async () => {
+    const { calls, ctx } = stub(() => ({ status: 200, body: { scheduled: true, workItemId: "JIN-9", at: "2030-01-02T09:00:00.000Z" } }));
+
+    const result = await tool("dispatch_work_item").handler({ id: "JIN-9", at: "2030-01-02T09:00:00Z" }, ctx) as Record<string, unknown>;
+
+    expect(calls[0].body).toEqual({ at: "2030-01-02T09:00:00Z" });
+    expect(result).toMatchObject({ scheduled: true, workItemId: "JIN-9", at: "2030-01-02T09:00:00.000Z" });
+    expect(result.hint).toEqual(expect.stringContaining("Scheduled. edit_work_item startAt moves it; startAt null cancels."));
+  });
+
+  it("keeps the running-Dispatcher hint for a start that was not scheduled, and refuses an empty or non-string `at`", async () => {
+    const { calls, ctx } = stub(() => ({ status: 201, body: { workItemId: "JIN-9", sessionId: "s-1", status: "running", reused: false } }));
+    expect(((await tool("dispatch_work_item").handler({ id: "JIN-9" }, ctx)) as Record<string, unknown>).hint).toEqual(expect.stringContaining("The Dispatcher is running"));
+    await expect(tool("dispatch_work_item").handler({ id: "JIN-9", at: "" }, ctx)).rejects.toThrow(/at is required/);
+    await expect(tool("dispatch_work_item").handler({ id: "JIN-9", at: 5 }, ctx)).rejects.toThrow(/at is required/);
+    expect(calls).toHaveLength(1);
+  });
+
+  it("propagates the route's refusal of a bad time verbatim", async () => {
+    const reason = "at must be an ISO 8601 timestamp with a time zone offset";
+    const { ctx } = stub(() => ({ status: 400, body: { error: reason } }));
+    await expect(tool("dispatch_work_item").handler({ id: "JIN-9", at: "tomorrow" }, ctx)).rejects.toThrow(reason);
+  });
+
   // The honesty contract's server half. A Todo a todo-status trigger already
-  // claimed refuses this with a reason the Shaper is meant to report and stop
+  // claimed refuses this with a reason the caller is meant to report and stop
   // on, so the reason has to survive the tool boundary word for word — a
   // generic "dispatch failed" is an invitation to retry around a claim.
   it("propagates the route's 409 body verbatim as the tool error", async () => {
@@ -70,7 +94,7 @@ describe("dispatch_work_item", () => {
   });
 
   it("propagates a 403 from the authority check with the route's own words", async () => {
-    const reason = 'employee "todo-shaper" does not own Todo JIN-9 and is not its authorized manager/root; cannot dispatch';
+    const reason = 'agent "route-worker" does not own Todo JIN-9 and is not its authorized manager/root; cannot dispatch';
     const { ctx } = stub(() => ({ status: 403, body: { error: reason } }));
 
     await expect(tool("dispatch_work_item").handler({ id: "JIN-9" }, ctx)).rejects.toThrow(reason);
@@ -118,35 +142,5 @@ describe("set_work_item_dispatch", () => {
 
     await expect(tool("set_work_item_dispatch").handler({ id: "JIN-9", autoStart: "no" }, ctx)).rejects.toThrow(/autoStart/);
     expect(calls).toHaveLength(1);
-  });
-});
-
-describe("land_on_work_item", () => {
-  it("posts to the Todo's capture-landing route with no body of its own", async () => {
-    const { calls, ctx } = stub(() => ({ status: 200, body: { workItemId: "JIN-4", workItemTitle: "Rail scrolls", sessionId: "session-test" } }));
-
-    const result = await tool("land_on_work_item").handler({ id: "JIN-4" }, ctx);
-
-    expect(calls).toHaveLength(1);
-    expect(calls[0].method).toBe("POST");
-    expect(calls[0].url).toContain("/api/work-items/JIN-4/capture-landing");
-    expect(calls[0].body).toEqual({});
-    expect(result).toMatchObject({ workItemId: "JIN-4", sessionId: "session-test" });
-  });
-
-  // Same contract as the dispatch verb: the gateway's refusal reaches the agent
-  // word for word, so a Todo that is gone reads as gone rather than as a
-  // generic failure it might retry around.
-  it("surfaces the gateway's own words when the Todo is not there", async () => {
-    const { ctx } = stub(() => ({ status: 404, body: { error: "Todo JIN-9 not found" } }));
-
-    await expect(tool("land_on_work_item").handler({ id: "JIN-9" }, ctx)).rejects.toThrow(/Todo JIN-9 not found/);
-  });
-
-  it("refuses a Todo id that is not one", async () => {
-    const { calls, ctx } = stub(() => ({ status: 200, body: {} }));
-
-    await expect(tool("land_on_work_item").handler({ id: "nope" }, ctx)).rejects.toThrow();
-    expect(calls).toHaveLength(0);
   });
 });

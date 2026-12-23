@@ -2,14 +2,12 @@ import '@/test/preload-menus'
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import { cleanup, render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { ChatHeaderMenu } from '../chat-header-menu'
-import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
+import { pendingInspectorReveal, resetInspectorStoreForTest } from '@/components/chat/inspector/inspector-store'
 import { installPlatform } from '@/platform'
 import { createPlatform, type Runtime } from '@/platform/contracts'
 import { createTestAdapter, type TestAdapter } from '@/platform/adapters/test'
 
 // The child list needs a query client and the gateway; these tests are about the menu around it.
-const childMenu = vi.hoisted(() => ({ item: null as unknown }))
-vi.mock('@/components/chat/child-sessions-menu', () => ({ useChildSessionsMenu: () => ({ item: childMenu.item, dialog: null }) }))
 
 const pinState = vi.hoisted(() => ({
   keys: new Set<string>(),
@@ -20,6 +18,9 @@ vi.mock('@/hooks/use-pins', () => ({
   usePins: () => ({ data: pinState.keys }),
   useTogglePin: () => ({ mutate: pinState.mutate }),
 }))
+
+const principal = vi.hoisted(() => ({ value: null as { kind: string } | null }))
+vi.mock('@/hooks/use-principal', () => ({ usePrincipal: () => principal.value }))
 
 const SESSION_ID = 'session-1'
 
@@ -68,7 +69,8 @@ function itemLabels() {
 }
 
 beforeEach(() => {
-  childMenu.item = null
+  principal.value = null
+  resetInspectorStoreForTest()
   pinState.keys = new Set<string>()
   pinState.mutate = vi.fn()
   platform = createTestAdapter({ results: { 'navigation.open-external': { status: 'performed' } } })
@@ -80,14 +82,17 @@ afterEach(() => {
 })
 
 describe('ChatHeaderMenu', () => {
-  it('carries the child-sessions entry only when the session has children', () => {
+  it('opens the session tree, which a phone\'s header has no button for, and has no such entry on a console or for a board member', () => {
     renderMenu()
-    expect(screen.queryByText('Child sessions…')).toBeNull()
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Sessions' }))
+    expect(pendingInspectorReveal(SESSION_ID)?.section).toBe('sessions')
     cleanup()
-    childMenu.item = <DropdownMenuItem>Child sessions…</DropdownMenuItem>
+    renderMenu({ sessionMeta: { engine: 'terminal' } })
+    expect(screen.queryByRole('menuitem', { name: 'Sessions' })).toBeNull()
+    cleanup()
+    principal.value = { kind: 'member' }
     renderMenu()
-    const labels = itemLabels()
-    expect(labels.indexOf('Child sessions…')).toBe(labels.indexOf('Duplicate...') + 1)
+    expect(screen.queryByRole('menuitem', { name: 'Sessions' })).toBeNull()
   })
 
   it('renders Pin directly above Duplicate and pins the selected session', () => {

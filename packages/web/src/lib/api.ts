@@ -1,7 +1,10 @@
+import type { SeriesRuleWire } from "@/lib/calendar-api"
 import { authFetch, isMemberSession } from "@/lib/auth"
 import { toolDetailFromWire, type ToolDetailView } from "@/lib/tool-summary"
 import { memberAttachmentPath } from "@/lib/member-source"
 import type { TodoStopCauseWire } from "@/lib/parked"
+import type { DecisionWire } from "@/lib/decision-wire"
+import type { TodoDispatchWire } from "@/lib/session-tree-api"
 import type {
   CreateNoteInput,
   NoteDocumentResponse,
@@ -11,12 +14,9 @@ import type {
 import { createConfigApi } from "@/lib/api-config"
 import { createDictationApi } from "@/lib/api-dictation"
 import { createVoiceApi } from "@/lib/api-voice"
-import { createTodoCaptureApi } from "@/lib/api-todo-capture"
 import type { EngineLimitReadState, EngineLimitsResponse } from "@/lib/api-engine-limits"
 import type { SessionWaitsResponse } from "@/lib/session-waits"
-export type { EngineLimitAccountSnapshot, EngineLimitsResponse, EngineLogin, EngineLoginState, ProviderUsage } from "@/lib/api-engine-limits"
-export type { TodoCaptureWire, TodoCaptureStageWire, TodoCaptureRouteWire } from "@/lib/api-todo-capture"
-import type { StaleChatPolicy } from "@/lib/stale-chat"
+export type { EngineLimitAccountSnapshot, EngineLimitsResponse, EngineLogin, EngineLoginState, LoginRetry, ProviderUsage, StoppedSession } from "@/lib/api-engine-limits"
 import type { EnginesResponse, ModelInfo } from "@/lib/engine-registry"
 import {
   isPositiveTodoVersion,
@@ -27,6 +27,23 @@ import {
 import type { WorkItemCommentPageWire, WorkItemCommentWire } from "@/lib/work-item-comment-wire"
 import type { WorkItemRunWire } from "@/lib/work-item-runs-wire"
 import type { WorkItemSprintRefWire } from "./sprint-api"
+import { browserTimeZone } from "./todo-dates"
+import type { WireField } from "./todo-filter-params"
+
+/** One repeating Todo as the Cron list tells it: not a job, the calendar's own, opened in its editor. */
+export interface CronSeriesWire {
+  id: string
+  title: string
+  /** The calendar it is on, `@operator` or `user:<id>`. */
+  owner: string
+  employee: string
+  board: string
+  rule: SeriesRuleWire
+  fixedTime: string | null
+  paused: boolean
+  /** When it next starts its employee, an instant; null while it is paused or over. */
+  nextAt: string | null
+}
 
 export interface TranscriptContentBlock {
   type: 'text' | 'tool_use' | 'tool_result' | 'thinking'
@@ -49,6 +66,25 @@ export interface QueueItem {
   createdAt: string;
   /** The transcript row this item will run, when the enqueuing path had one. */
   messageId: string | null;
+}
+
+/** A message the operator (or a session) scheduled to be sent later: `GET /api/sessions/:id/scheduled-messages`. */
+export interface ScheduledMessageWire {
+  id: string
+  sessionId: string
+  message: string
+  /** File ids, as the message route takes them. */
+  attachments: string[]
+  /** ISO instant it is due. */
+  sendAt: string
+  /** `sending` is the instant between the claim and the answer; `sent` and `cancelled` rows are not listed. */
+  status: 'pending' | 'sending' | 'sent' | 'cancelled' | 'failed'
+  /** Why a `failed` row did not go. */
+  error?: string
+  sentAt?: string
+  from: { kind: 'operator' } | { kind: 'session'; sessionId: string; employee: string | null }
+  createdAt: string
+  updatedAt: string
 }
 
 export interface WorkspaceInfo {
@@ -392,6 +428,13 @@ export interface WorkItemRelationWire {
   createdAt: string
 }
 
+/** A Todo armed to start its Dispatcher when its start date arrives. */
+export interface ScheduledDispatchWire {
+  /** An instant, or the day (`2026-12-20`) when the start date is a whole day. */
+  at: string
+  by: string
+}
+
 /** Who a Todo's review is addressed to (gateway `reviewAddressee`): the operator, or the employee that owns its parent. */
 export type ReviewAddresseeWire = { kind: "operator" } | { kind: "employee"; employee: string }
 
@@ -406,16 +449,25 @@ export interface WorkItemCompactWire extends TodoStopCauseWire {
   /** The person slot: `@operator`, `user:<id>`, or on a member's reads `member` for someone off their boards. Optional: older gateways omit it, which reads as nobody. */
   humanAssignee?: string | null
   department: string | null
+  /** Present on a Todo whose board (its root's) is a personal one: it is never given to an employee, so nothing offers to. */
+  personalBoard?: true
   source: WorkItemSourceWire
   sourceRef: string | null
   sessionRef?: WorkItemSessionRefWire | null
   /** Todos v2 (optional: older gateways omit them). */
   createdBy?: string
+  /** Set when a board member's employee made the Todo, whose `createdBy` is its member (`Pat (for Mia, a board member)`); never for the member's own. */
+  createdByLabel?: string
   parentId?: string | null
   rootId?: string
   depth?: number
   dueAt?: string | null
   startAt?: string | null
+  /** Whether each date names a whole day rather than a time; false without the date. Read-only; older gateways omit them. */
+  dueDateOnly?: boolean
+  startDateOnly?: boolean
+  /** Present only while the Todo is armed to start its Dispatcher at `at` (its start date). `by` is who armed it. */
+  scheduledDispatch?: ScheduledDispatchWire | null
   /** Board wire data (optional: older gateways omit them). `blocked` is true
    *  while an incoming `blocks` relation originates from an open Todo; `kept`
    *  is true while the Todo sits on the operator's Home board. */
@@ -424,6 +476,8 @@ export interface WorkItemCompactWire extends TodoStopCauseWire {
   sprint?: WorkItemSprintRefWire | null
   blocked?: boolean
   kept?: boolean
+  /** False when the Todo opted out of the board walk's automatic starts. Optional: older gateways omit it, which reads as on. */
+  autoStart?: boolean
   /** Optional: older gateways omit it, which reads as the operator. */
   reviewAddressee?: ReviewAddresseeWire
   /** A dependency wait only (blocked on other work): the open blockers, then the open sub-tasks, at most five Todo ids. Absent otherwise, and on a member's read when they may read none of them. */
@@ -433,8 +487,12 @@ export interface WorkItemCompactWire extends TodoStopCauseWire {
   /** With `movedToAnotherBoard`: whether their role on the board they filed it on lets them comment. */
   memberCanComment?: boolean
   updatedAt: string
+  /** When a done or cancelled Todo closed. Absent on an open one, and on older gateways. */
+  closedAt?: string | null
   /** Manual sort rank (design-todos §7.3). Null until the operator reorders. */
   rank?: number | null
+  /** While a decision is open on this Todo: the whole decision, with what this reader may do. Absent otherwise. */
+  openDecision?: DecisionWire
 }
 
 /** GET /api/work-items and /api/search/work-items page payload
@@ -460,6 +518,8 @@ export interface WorkItemFullWire {
   body: string | null
   status: WorkItemStatusWire
   department: string | null
+  /** As on the compact row. */
+  personalBoard?: true
   assignee: string | null
   /** The person slot, as on the compact row. */
   humanAssignee?: string | null
@@ -472,17 +532,24 @@ export interface WorkItemFullWire {
   budgetUsd: number | null
   /** Todos v2 (optional: older gateways omit them). */
   createdBy?: string
+  /** Set when a board member's employee made the Todo, whose `createdBy` is its member (`Pat (for Mia, a board member)`); never for the member's own. */
+  createdByLabel?: string
   parentId?: string | null
   rootId?: string
   depth?: number
   dueAt?: string | null
   startAt?: string | null
+  /** As on the compact row. */
+  dueDateOnly?: boolean
+  startDateOnly?: boolean
   /** On tree nodes and the detail payload; optional: older gateways omit it. */
   reviewAddressee?: ReviewAddresseeWire
   /** A board member's read only: the Todo left the board they filed it on and they read it as its creator. Never says where it went. */
   movedToAnotherBoard?: boolean
   /** With `movedToAnotherBoard`: whether their role on the board they filed it on lets them comment. */
   memberCanComment?: boolean
+  /** A board member's read of one Todo only: it is cancelled because it was skipped on their own calendar, and they may open it again. */
+  memberCanReopen?: boolean
   createdAt: string
   updatedAt: string
   closedAt: string | null
@@ -510,6 +577,8 @@ export interface WorkItemEventWire {
   actor: string | null
   detail: Record<string, unknown> | null
   createdAt: string
+  /** Set when a board member's employee did it, whose `actor` is its member (`Pat (for Mia, a board member)`); never for the member's own. */
+  actorLabel?: string
 }
 
 /** One node of GET /api/work-items/:id/tree — a full row plus nested children
@@ -574,6 +643,8 @@ export interface WorkItemBlockReasonWire {
  *  match what the compact row carries for the same Todo. */
 export interface WorkItemDetailWire extends TodoStopCauseWire {
   workItem: WorkItemFullWire
+  /** Present only while the Todo is armed to start its Dispatcher at `at` (its start date). Beside `workItem` here; on a list row it is on the row. */
+  scheduledDispatch?: ScheduledDispatchWire | null
   kept?: boolean
   /** Who this Todo's review is addressed to (optional: older gateways omit it). */
   reviewAddressee?: ReviewAddresseeWire
@@ -594,6 +665,21 @@ export interface WorkItemDetailWire extends TodoStopCauseWire {
   runs?: WorkItemRunWire[]
   /** Why it is blocked; null unless the Todo is blocked (optional: older gateways omit it). */
   blockReason?: WorkItemBlockReasonWire | null
+  /** As on the compact row: present while a decision is open on this Todo. */
+  openDecision?: DecisionWire
+  /** Whether Dispatch would start now, or why not (optional: older gateways omit it; the session tree carries the same answer). */
+  dispatch?: TodoDispatchWire
+  /** Client-side: when the request that brought `dispatch` started (ms). Local cache writes keep it, so it dates the verdict, not the cache entry. */
+  dispatchAsOf?: number
+  /** A board member's read only: the work their own employees did on the Todo, newest first. `chat` opens it in the member's chat view and is never shown as text. */
+  employeeWork?: EmployeeWorkWire[]
+}
+
+export interface EmployeeWorkWire {
+  chat: string
+  employeeName: string
+  status: string
+  lastActivity: string
 }
 
 /** Lightweight batch enrichment used by board/attention rows. */
@@ -612,8 +698,15 @@ export interface LinkedSessionWire {
   [key: string]: unknown
 }
 
+/** One field filter on the list: the field's name on the wire, and its values. */
+export interface ListFieldMatch {
+  field: WireField
+  values: readonly string[]
+  not?: boolean
+}
+
 /** Todo list params that pass straight through as a same-named query param. */
-const TODO_LIST_PARAMS = ["status", "assignee", "humanAssignee", "department", "source", "needsAttentionFor", "since", "until", "q", "createdBy", "label", "order", "offset", "parent", "descendantOf"] as const
+const TODO_LIST_PARAMS = ["status", "assignee", "humanAssignee", "department", "source", "needsAttentionFor", "since", "until", "q", "createdBy", "order", "offset", "parent", "descendantOf"] as const
 
 export const api = {
   listWorkspaces: () => get<WorkspaceInfo[]>('/api/instances'),
@@ -631,7 +724,7 @@ export const api = {
     post<NoteDocumentResponse>("/api/notes", input),
   updateNote: (input: UpdateNoteInput) =>
     put<NoteDocumentResponse>("/api/notes", input),
-  getFeatures: () => get<{ notesEnabled: boolean; staleChat: StaleChatPolicy }>("/api/features"),
+  getFeatures: () => get<{ notesEnabled: boolean; calendarEnabled: boolean }>("/api/features"),
   getStatus: () => get<Record<string, unknown>>("/api/status"),
   /** Resolved model + capability registry (engines, their models, effort levels). */
   getEngines: () => get<EnginesResponse>("/api/engines"),
@@ -647,6 +740,8 @@ export const api = {
     get<EngineLimitsResponse>(`/api/engine-limits${engine ? `?engine=${encodeURIComponent(engine)}` : ""}`, init),
   refreshEngineLimits: (engine?: string) =>
     post<EngineLimitsResponse>(`/api/engine-limits/refresh${engine ? `?engine=${encodeURIComponent(engine)}` : ""}`, {}),
+  /** Read a login again and restart the sessions its sign-out stopped. Answers at once; the login's `retry` carries the run. */
+  retryLogin: (key: string) => post<{ key: string; retry: unknown }>("/api/engine-limits/logins/retry", { key }),
   getSessions: () => get<SessionsResponse>("/api/sessions"),
   getPinnedSessions: async () => {
     const payload = await get<unknown>("/api/sessions?pinned=1")
@@ -717,6 +812,8 @@ export const api = {
   resetSession: (id: string) =>
     post<{ status: string; sessionId: string }>(`/api/sessions/${id}/reset`, {}),
   getCronJobs: () => get<Record<string, unknown>[]>("/api/cron"),
+  /** The repeating Todos that start an employee and that this reader may read, for the Cron page. */
+  getCronSeries: () => get<{ series: CronSeriesWire[] }>("/api/cron/series"),
   getCronRuns: (id: string) => get<Record<string, unknown>[]>(`/api/cron/${id}/runs`),
   updateCronJob: (id: string, data: Record<string, unknown>) =>
     put<Record<string, unknown>>(`/api/cron/${id}`, data),
@@ -747,7 +844,20 @@ export const api = {
     post<{ status: string; portal: { companyName?: string; companyPrefix?: string; portalName?: string; operatorName?: string; operatorEmoji?: string; language?: string } }>("/api/onboarding", data),
   ...createDictationApi({ authFetch }),
   ...createVoiceApi({ get, post }),
-  ...createTodoCaptureApi({ get, post }),
+  /** Pending messages, and failed ones from the last week, scheduled to this session. */
+  listScheduledMessages: (sessionId: string) =>
+    get<{ scheduledMessages: ScheduledMessageWire[] }>(`/api/sessions/${encodeURIComponent(sessionId)}/scheduled-messages`),
+  scheduleMessage: (sessionId: string, body: { message: string; sendAt: string; attachments?: string[] }) =>
+    post<{ scheduledMessage: ScheduledMessageWire }>(`/api/sessions/${encodeURIComponent(sessionId)}/scheduled-messages`, body),
+  /** Pending rows only: the text, the time, or both. */
+  updateScheduledMessage: (id: string, body: { message?: string; sendAt?: string }) =>
+    patch<{ scheduledMessage: ScheduledMessageWire }>(`/api/scheduled-messages/${encodeURIComponent(id)}`, body),
+  /** A pending row is cancelled and comes back; a failed one is dismissed. */
+  deleteScheduledMessage: (id: string) =>
+    del<{ scheduledMessage: ScheduledMessageWire } | { id: string; dismissed: true }>(`/api/scheduled-messages/${encodeURIComponent(id)}`),
+  /** A refused send answers the message route's status (502 when it has none) with `{error}`. */
+  sendScheduledMessageNow: (id: string) =>
+    post<{ scheduledMessage: ScheduledMessageWire }>(`/api/scheduled-messages/${encodeURIComponent(id)}/send`, {}),
   getSessionQueue: (id: string) => get<QueueItem[]>(`/api/sessions/${id}/queue`),
   cancelQueueItem: (sessionId: string, itemId: string) => del<{ status: string; messageId?: string }>(`/api/sessions/${sessionId}/queue/${itemId}`),
   editQueueItem: (sessionId: string, itemId: string, prompt: string) => patch<{ status: string; item: QueueItem }>(`/api/sessions/${sessionId}/queue/${itemId}`, { prompt }),
@@ -784,18 +894,27 @@ export const api = {
     parent?: string
     /** Every Todo strictly below this one, the Todo itself left out. */
     descendantOf?: string
-    label?: string
-    /** A sprint id or name, `active`, or `none`; a list shows the Todos in any of them. */
-    sprint?: string | readonly string[]
+    /** Field filters, ANDed with the params above and with each other: a Todo passes one when its field holds any of
+     *  the values (`is.<field>`), or none of them (`not.<field>`). Narrows the list; never widens what a scope param names. */
+    match?: readonly ListFieldMatch[]
+    /** When a Todo may start: `today`, `week`, `month`, `none`, `ready`, `later`, or `<from>..<to>` (days, either end optional). */
+    start?: string
+    /** When a Todo is due: `today`, `week`, `month`, `none`, `overdue`, or `<from>..<to>`. */
+    due?: string
+    /** Where a day begins for `start` and `due` (IANA); the browser's when a date is asked for and this is left out. */
+    zone?: string
     kept?: boolean
-    /** `closed`: newest-closed first (done and cancelled lists). */
-    order?: "closed"
+    /** `closed`: newest-closed first (done and cancelled lists). `kept`: manual order with pinned Todos in front. */
+    order?: "closed" | "kept"
   }, signal?: AbortSignal) => {
     const q = new URLSearchParams()
     for (const key of TODO_LIST_PARAMS) if (params?.[key]) q.set(key, String(params[key]))
-    // `sprint` repeats, one param per entry (names may hold commas).
-    for (const sprint of typeof params?.sprint === "string" ? [params.sprint] : params?.sprint ?? []) q.append("sprint", sprint)
+    // One param per value (names may hold commas): `is.label=a&is.label=b`.
+    for (const { field, values, not } of params?.match ?? []) for (const value of values) q.append(`${not ? "not" : "is"}.${field}`, value)
     for (const flag of ["rootsOnly", "kept"] as const) if (params?.[flag]) q.set(flag, "true")
+    if (params?.start) q.set("start", params.start)
+    if (params?.due) q.set("due", params.due)
+    if (params?.start || params?.due) q.set("zone", params.zone || browserTimeZone())
     q.set("limit", String(params?.limit ?? 20))
     return get<WorkItemListWire>(`/api/work-items?${q.toString()}`, signal ? { signal } : undefined)
   },
@@ -841,6 +960,7 @@ export const api = {
     try {
       const result = await patch<unknown>(`/api/work-items/${encodeURIComponent(id)}`, {
         ...input.patch,
+        ...(input.confirm ? { confirm: true } : {}),
         expectedVersion: input.expectedVersion,
         idempotencyKey: input.idempotencyKey,
       })
@@ -863,7 +983,7 @@ export const api = {
   createWorkItem: (input: {
     title: string
     body?: string
-    /** Todos v2 slice 6: quick-adds carry the board scope / parent. */
+    /** Todos v2 slice 6: board creation carries the board scope / parent. */
     parentId?: string
     department?: string
     priority?: number
@@ -881,10 +1001,10 @@ export const api = {
   assignWorkItem: (id: string, assignee: string) =>
     post<{ workItem: WorkItemFullWire }>(`/api/work-items/${encodeURIComponent(id)}/assign`, { assignee }),
   /** Make a Todo a sub-task of another (`parentId`), or detach it to top level (null). Its own sub-tasks move with it; the gateway refuses cycles and the other unsafe moves with a 4xx whose message says why. */
-  reparentWorkItem: (id: string, parentId: string | null) =>
+  reparentWorkItem: (id: string, parentId: string | null, confirm = false) =>
     put<{ id: string; parentId: string | null; rootId: string; depth: number; version: number; changed: boolean; moved: string[] }>(
       `/api/work-items/${encodeURIComponent(id)}/parent`,
-      { parentId },
+      confirm ? { parentId, confirm } : { parentId },
     ),
   /** Non-deleting archive: the row and its audit survive as `cancelled`. */
   archiveWorkItem: (id: string) =>
@@ -923,6 +1043,9 @@ export const api = {
       `/api/work-items/${encodeURIComponent(id)}/dispatch`,
       {},
     ),
+  /** Start the Dispatcher at `at` (an ISO instant; a past or nearly-now one starts it now). A repeat call reschedules. */
+  scheduleDispatch: (id: string, at: string) =>
+    post<{ scheduled: boolean; workItemId: string; at?: string }>(`/api/work-items/${encodeURIComponent(id)}/dispatch`, { at }),
   /** Todos v2 slice 2: the comment thread, chronological with limit/offset. */
   listWorkItemComments: (id: string, opts?: { limit?: number; offset?: number }) => {
     const params = new URLSearchParams()
@@ -950,6 +1073,8 @@ export const api = {
     ),
   /** Todos v2 slice 3: the shared label registry (existing labels only). */
   listLabels: () => get<{ labels: WorkItemLabelWire[] }>("/api/labels"),
+  /** Make a label (the operator or a manager). A name some label already has answers with that label, unchanged. */
+  createLabel: (label: { name: string; color: string | null }) => post<{ label: WorkItemLabelWire }>("/api/labels", label),
   /** Todos v2 slice 5: attachment rows (item-level and per-comment). Asks for
    *  every version: a same-name re-attach supersedes the earlier row, and the
    *  task page lists those under the current one (`supersededBy` names it). */
@@ -983,9 +1108,9 @@ export const api = {
     if (!res.ok) throw await responseError(res)
     return res.json()
   },
-  /** Replace a Todo's label set (ids or names; nothing created implicitly). */
-  setWorkItemLabels: (id: string, labels: string[]) =>
-    put<{ labels: WorkItemLabelWire[] }>(`/api/work-items/${encodeURIComponent(id)}/labels`, { labels }),
+  /** Put labels on a Todo, or take them off, by id or name; the others stay (nothing created implicitly). */
+  changeWorkItemLabels: (id: string, change: { add: string[] } | { remove: string[] }) =>
+    put<{ labels: WorkItemLabelWire[] }>(`/api/work-items/${encodeURIComponent(id)}/labels`, change),
   /** Put a Todo on the operator's Home board, or take it off. */
   setWorkItemKept: (id: string, kept: boolean) =>
     put<{ kept: boolean }>(`/api/work-items/${encodeURIComponent(id)}/kept`, { kept }),

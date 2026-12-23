@@ -43,11 +43,20 @@ describe("send_to_session interrupt", () => {
     expect(out.hint).toMatch(/Nothing it had already done is lost/);
   });
 
+  it("reports read when the running turn took it in, and whose answer that turn still is", async () => {
+    const { ctx } = gateway({ status: 200, body: { status: "queued", queueItemId: "q5", targetRunning: true, queuedFromYou: 0, interrupt: "joined" } });
+    const out = (await sendTool().handler({ sessionId: "target", message: "stop", interrupt: true }, ctx)) as Out;
+    expect(out).toMatchObject({ status: "read (running turn)", interrupt: "joined" });
+    expect(out.hint).toMatch(/still answers whoever asked for it/);
+  });
+
   it.each([
     ["waiting", /tool call is still running/],
-    ["unsupported", /cannot be cut short/],
+    ["unsupported", /cannot take a message between tool calls/],
+    ["joining", /reads this as soon as the tool call it is on ends.*Nothing comes back to you by itself/],
+    ["next-turn", /turn ended before this reached it.*Nothing comes back to you by itself/],
     ["held", /compacting or its queue is paused/],
-    ["refused", /only the session the target's current turn reports to/],
+    ["refused", /the operator started the target's current turn, or that turn cannot take a message now/],
     ["reading", /reading this message in its current turn/],
     ["over", /turn ended before/],
   ])("reports queued, with the reason, when the interrupt was %s", async (interrupt, hint) => {
@@ -55,6 +64,14 @@ describe("send_to_session interrupt", () => {
     const out = (await sendTool().handler({ sessionId: "target", message: "stop", interrupt: true }, ctx)) as Out;
     expect(out).toMatchObject({ status: "queued", interrupt });
     expect(out.hint).toMatch(hint);
+  });
+
+  it("says a retry of a message already read was read, not that the running turn took it in", async () => {
+    const { ctx } = gateway({ status: 200, body: { status: "duplicate", queueItemId: "q6", interrupt: "already-read" } });
+    const out = (await sendTool().handler({ sessionId: "target", message: "stop", interrupt: true }, ctx)) as Out;
+    expect(out).toMatchObject({ status: "duplicate" });
+    expect(out.hint).toMatch(/already read an identical message/);
+    expect(out.hint).not.toMatch(/not read yet|running turn/);
   });
 
   it("keeps today's wording for a send that did not ask", async () => {

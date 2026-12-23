@@ -1,6 +1,9 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, makeReq, makeRes, operatorHeaders, reg } from "./helpers/work-items-route-harness.js";
 import type { HundredfoldConfig } from "../../shared/types.js";
+
+// The scoped opencode platform gate reads this: pinned, so these hold on a Windows runner too.
+vi.mock("../../shared/gateway-platform.js", () => ({ gatewayPlatform: () => "linux" }));
 
 // The mid-chat engine switch (PATCH /api/sessions/:id) holds a department-scoped
 // employee's session to the claude engine, the same as starting one does: the
@@ -58,19 +61,19 @@ async function patch(id: string, body: unknown) {
 }
 
 describe("switching a session's engine mid-chat", () => {
-  it("refuses a scoped employee's switch to another engine and keeps the session on claude", async () => {
+  it("refuses a scoped agent's switch to another engine and keeps the session on claude", async () => {
     const session = reg.createSession({ engine: "claude", source: "web", sourceRef: "scoped-switch", title: "scoped", employee: "lab-dev" });
 
     const res = await patch(session.id, { engine: "codex" });
 
     expect(res.status).toBe(400);
     expect(res.body.error).toContain('department "lab"');
-    expect(res.body.error).toContain("run only on the claude engine");
+    expect(res.body.error).toContain("run only on the claude or opencode engine");
     expect(res.body.error).not.toContain("Name \"claude\" or no engine");
     expect(reg.getSession(session.id)?.engine).toBe("claude");
   });
 
-  it("still refuses a session bound to its department once its employee is no longer scoped", async () => {
+  it("still refuses a session bound to its department once its agent is no longer scoped", async () => {
     const session = reg.createSession({ engine: "claude", source: "web", sourceRef: "scoped-bound", title: "bound", employee: "lab-dev" });
     expect(session.scopeDepartment).toBe("lab");
     labScope = "open";
@@ -99,7 +102,7 @@ describe("switching a session's engine mid-chat", () => {
     expect(res.status).toBe(200);
   });
 
-  it("leaves an open employee's switch alone", async () => {
+  it("leaves an open agent's switch alone", async () => {
     const session = reg.createSession({ engine: "claude", source: "web", sourceRef: "open-switch", title: "open", employee: "platform-worker" });
 
     const res = await patch(session.id, { engine: "codex" });
@@ -108,7 +111,7 @@ describe("switching a session's engine mid-chat", () => {
     expect(reg.getSession(session.id)?.engine).toBe("codex");
   });
 
-  it("leaves a session with no employee alone", async () => {
+  it("leaves a session with no agent alone", async () => {
     const session = reg.createSession({ engine: "claude", source: "web", sourceRef: "plain-switch", title: "plain" });
 
     const res = await patch(session.id, { engine: "codex" });

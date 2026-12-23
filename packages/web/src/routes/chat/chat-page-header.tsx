@@ -12,6 +12,7 @@ export function ChatPageHeader({
   onNew,
   moreMenu,
   mobileWorkingSet,
+  stripOnly,
   copiedField,
   hideDesktop,
 }: {
@@ -24,12 +25,13 @@ export function ChatPageHeader({
   onNew: () => void
   moreMenu: ReactNode
   mobileWorkingSet?: ReactNode
+  stripOnly?: boolean
   copiedField: string | null
   hideDesktop?: boolean
 }) {
   return (
     <>
-      <ChatHeaderPills {...{ hideOnMobile, hideDesktop, title, subtitle, chatId, backTo, onBack, onNew, moreMenu, mobileWorkingSet }} />
+      <ChatHeaderPills {...{ hideOnMobile, hideDesktop, title, subtitle, chatId, backTo, onBack, onNew, moreMenu, mobileWorkingSet, stripOnly }} />
       {copiedField && <ChatCopyToast placement="page" />}
     </>
   )

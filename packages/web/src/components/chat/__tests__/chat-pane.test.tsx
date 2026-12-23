@@ -2,11 +2,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import type React from 'react'
 import { ChatPane } from '../chat-pane'
+import { PaneTabsContext, type PaneTabsBinding } from '../pane-tabs-context'
 import { CHAT_SESSION_DND_MIME } from '@/routes/chat/chat-session-dnd'
 
-let featuresState = {
+const featuresState = {
   notesEnabled: false,
-  staleChat: { enabled: true, tokenThreshold: 300_000, staleAfterMinutes: 60 },
 }
 
 const apiMocks = vi.hoisted(() => ({
@@ -16,11 +16,10 @@ const apiMocks = vi.hoisted(() => ({
 
 const detachState = vi.hoisted(() => ({ parentDetached: null as { createdAt: string } | null, lastArg: undefined as string | null | undefined }))
 // The inspector reads its own queries; these tests are about the pane around it, so it shows only the controls the pane gives it.
-vi.mock('@/components/chat/inspector/chat-inspector', () => ({ ChatInspector: ({ modelControl, fallbackControl }: { modelControl?: import('react').ReactNode; fallbackControl?: import('react').ReactNode }) => <aside aria-label="Context inspector">{modelControl}{fallbackControl}</aside> }))
+vi.mock('@/components/chat/inspector/chat-inspector', () => ({ ChatInspector: ({ modelControl, fallbackControl, statusControl }: { modelControl?: import('react').ReactNode; fallbackControl?: import('react').ReactNode; statusControl?: import('react').ReactNode }) => <aside aria-label="Context inspector">{statusControl}{modelControl}{fallbackControl}</aside> }))
 vi.mock('@/components/chat/session-detach-panel', () => ({
   ParentDetachedNotice: ({ at, belowFloatingHeader }: { at: string; belowFloatingHeader?: boolean }) => <div data-testid="detached-notice-stub" data-below-header={String(Boolean(belowFloatingHeader))}>{at}</div>,
-  ChildSessionsList: () => null,
-  useSessionChildren: (sessionId: string | null) => { detachState.lastArg = sessionId; return { detachments: [], parentDetached: detachState.parentDetached, byId: new Map(), hasChildren: false } },
+  useSessionChildren: (sessionId: string | null) => { detachState.lastArg = sessionId; return { detachments: [], parentDetached: detachState.parentDetached, children: [] } },
 }))
 vi.mock('@/lib/api', () => ({ api: apiMocks }))
 
@@ -90,6 +89,7 @@ vi.mock('@/components/chat/chat-input', () => ({
   },
 }))
 
+vi.mock('@/components/chat/new-chat-start', () => ({ NewChatStart: () => null }))
 vi.mock('@/components/chat/model-selector-row', () => ({
   ModelSelectorRow: ({ onChange }: { onChange: (next: { engine?: string; model?: string; effortLevel?: string }) => void }) => (
     <button
@@ -146,10 +146,6 @@ describe('ChatPane', () => {
   beforeEach(() => {
     detachState.parentDetached = null
     liveSessionState = { ...liveSessionDefaults }
-    featuresState = {
-      notesEnabled: false,
-      staleChat: { enabled: true, tokenThreshold: 300_000, staleAfterMinutes: 60 },
-    }
     apiMocks.updateSession.mockClear()
     apiMocks.sendMessage.mockReset()
     apiMocks.sendMessage.mockResolvedValue({})
@@ -159,8 +155,8 @@ describe('ChatPane', () => {
     localStorage.clear()
   })
 
-  describe('new chat employee, reported for the page header', () => {
-    it('reports the employee the picker chooses', () => {
+  describe('new chat agent, reported for the page header', () => {
+    it('reports the agent the picker chooses', () => {
       const onNewChatEmployeeChange = vi.fn()
       renderPane({ sessionId: null, onNewChatEmployeeChange })
       expect(onNewChatEmployeeChange).not.toHaveBeenCalled()
@@ -239,42 +235,47 @@ describe('ChatPane', () => {
     expect(container.querySelector('[data-chat-pane-body]')?.hasAttribute('data-composer-float')).toBe(false)
   })
 
-  it('renders pane-owned chrome only in a multi-pane layout', () => {
+  it('renders pane-owned chrome only in a multi-pane layout, without a header close button or status dot', () => {
     const onFocus = vi.fn()
-    const onClose = vi.fn()
     liveSessionState = {
       ...liveSessionDefaults,
       loading: true,
       session: { id: 's1', title: '#9 - Focus work', employee: 'platform-lead', status: 'running' },
     }
-    const { rerender } = renderPane({
-      multiPane: true,
-      paneTitle: 'Warm title',
-      paneEmployee: 'fallback-employee',
-      onFocus,
-      onClose,
-    })
+    const binding: PaneTabsBinding = { renderStrip: () => <span data-testid="pane-tab-strip-stub" />, hasStrips: true, keep: () => undefined, shownDoc: () => null }
+    const { rerender } = render(
+      <PaneTabsContext.Provider value={binding}>
+        <ChatPane
+          sessionId="s1"
+          isActive
+          onFocus={onFocus}
+          subscribe={() => () => {}}
+          multiPane
+          paneTitle="Warm title"
+          paneEmployee="fallback-employee"
+          onClose={vi.fn()}
+        />
+      </PaneTabsContext.Provider>,
+    )
 
     expect(screen.getByTestId('chat-pane-title-bar')).toBeTruthy()
-    expect(screen.getByText('Focus work')).toBeTruthy()
-    expect(screen.getByTestId('chat-pane-status-dot').getAttribute('style')).toContain('var(--system-blue)')
-    const close = screen.getByRole('button', { name: 'Close #9 - Focus work' })
-    fireEvent.focusIn(close)
-    fireEvent.click(close)
-    expect(onFocus).not.toHaveBeenCalled()
-    expect(onClose).toHaveBeenCalledOnce()
+    expect(screen.getByTestId('pane-tab-strip-stub')).toBeTruthy()
+    expect(screen.queryByTestId('chat-pane-status-dot')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Close #9 - Focus work' })).toBeNull()
 
     rerender(
-      <ChatPane
-        sessionId="s1"
-        isActive
-        onFocus={() => {}}
-        subscribe={() => () => {}}
-        multiPane={false}
-        paneTitle="Warm title"
-        paneEmployee="fallback-employee"
-        onClose={vi.fn()}
-      />,
+      <PaneTabsContext.Provider value={binding}>
+        <ChatPane
+          sessionId="s1"
+          isActive
+          onFocus={() => {}}
+          subscribe={() => () => {}}
+          multiPane={false}
+          paneTitle="Warm title"
+          paneEmployee="fallback-employee"
+          onClose={vi.fn()}
+        />
+      </PaneTabsContext.Provider>,
     )
     expect(screen.queryByTestId('chat-pane-title-bar')).toBeNull()
   })
@@ -360,12 +361,17 @@ describe('ChatPane', () => {
     }
   })
 
-  it('passes parent delegated activity and employee display names to the composer status', () => {
+  it('passes parent delegated activity and agent display names to the inspector status', () => {
     renderPane({
       delegatedActivity: { activeSessions: 1, employees: ['platform-lead'] },
     })
 
+    expect(screen.getByRole('complementary', { name: 'Context inspector' }).contains(screen.getByTestId('background-status'))).toBe(true)
     expect(screen.getByTestId('background-status').textContent).toBe('1:Platform Lead')
+    // The bar tells it, so the rail's dot waits until the bar is hidden.
+    expect(screen.queryByRole('img', { name: 'Working' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Context' }))
+    expect(screen.getByRole('img', { name: 'Working' })).toBeTruthy()
   })
 
   it('releases destination readiness once per session, before paint', () => {

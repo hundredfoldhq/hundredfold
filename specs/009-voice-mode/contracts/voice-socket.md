@@ -98,12 +98,13 @@ by itself, with no tap, as above (`4001` on the old socket if it will still take
 | `resume` | `suspendedMs` | the client is back after a device suspension (FR-033) |
 | `bye` | | end voice mode |
 | `ping` | `id: number` | is this connection alive? Only to a gateway whose `ready` had `ping: true`; answered at once with `pong`. Additive: no protocol version bump |
+| `decision_reply` | `decisionId: string`, `reply: "yes" \| "no" \| "cancel"` | a tap on Yes, No or "Cancel, decide later" while a spoken decision awaits its confirmation (`decision` with `phase: "confirm"`); handled exactly as the spoken word. A reply for a decision that is not in the confirm phase, or is not the pending one, is ignored and never answered with an error frame: a tap can race an answer from elsewhere. Additive: a gateway that predates it ignores the frame (see `specs/012-decision-prompts/contracts/voice.md`) |
 
 ## Frames, gateway → client (JSON)
 
 | `type` | Fields | Meaning |
 |---|---|---|
-| `ready` | `protocol`, `sessionId`, `input {encoding, sampleRate}`, `output {encoding, sampleRate}`, `stt {provider, partials}`, `tts {provider, voice}`, `onset {threshold, minSpeechMs}`, `cues? {enabled, volume}`, `backgrounding: "native" \| "steer" \| "none"`, `limits {maxUtteranceSeconds}`, `keepaliveMs?: number`, `ping?: true` | after `hello`; `keepaliveMs` is the interval of `keepalive` frames (10 s today), absent from older gateways; `ping` says the gateway answers `ping` |
+| `ready` | `protocol`, `sessionId`, `input {encoding, sampleRate}`, `output {encoding, sampleRate}`, `stt {provider, partials}`, `tts {provider, voice, off?}`, `onset {threshold, minSpeechMs}`, `cues? {enabled, volume}`, `backgrounding: "native" \| "steer" \| "none"`, `limits {maxUtteranceSeconds}`, `keepaliveMs?: number`, `ping?: true` | after `hello`; `keepaliveMs` is the interval of `keepalive` frames (10 s today), absent from older gateways; `ping` says the gateway answers `ping`; `tts.off` is why nothing will be spoken on this call (the call listens and replies stay as text; no segments, audio, `decision` or `missed` frames are sent, a decision is answered on its card, and there is no barge-in) |
 | `vad` | `speaking: boolean` | the gateway's VAD state (UI only) |
 | `transcript` | `utteranceId`, `text`, `final` | partial or final |
 | `stop_playback` | `reason: "speech" \| "new_reply"` | stop playing and drop what is buffered: the gateway's VAD heard speech over playback before the client's onset did (`speech`), or a newer reply is about to be spoken and the older one is abandoned (`new_reply`). After a `new_reply` stop the next segments are meant to be heard at once: a client that drops audio for a short window after a stop (the native client's interruption guard) must not apply that window to `new_reply` |
@@ -116,6 +117,7 @@ by itself, with no tap, as above (`4001` on the old socket if it will still take
 | `metrics` | `utteranceId`, `sttMs`, `ttfaMs \| null` | per exchange |
 | `error` | `code`, `message`, `utteranceId?` | `bad_frame`, `utterance_too_long`, `stt_failed`, `tts_failed`, `dispatch_failed`, `speech_unavailable`, `internal` |
 | `keepalive` | | every `ready.keepaliveMs` while attached; no state, only proof of life (browsers cannot see ws pings). A client that saw `keepaliveMs` may treat the connection as lost after 2.5 intervals with no message of any kind. Additive: no protocol version bump |
+| `decision` | `decisionId`, `phase: "listening" \| "confirm" \| "idle"`, `question`, `choice? {option: number \| null, label: string \| null, text: string \| null}`, `resolved?: "answered" \| "withdrawn"`, `by?: string` | a decision the attached session asked is being answered by voice (operator calls only; see `specs/012-decision-prompts/contracts/voice.md`). `listening`: the options were read out and the next utterance is taken as the answer; `confirm`: `choice` awaits a yes, a no or a cancel, spoken or tapped, and a client shows Yes, No and "Cancel, decide later" (each at least 44 px); `idle`: nothing is pending (sent, cancelled, answered elsewhere or withdrawn; `resolved` and `by`, `operator` or a member's name, say which when it was resolved). Sent again to a client that comes back while a decision is pending. Additive: a client that does not know the frame ignores it, and the spoken words still work |
 | `detached` | `reason` | `taken_over`, `session_gone`, `disabled`, `access_lost`, `shutdown`, `ended` (the assistant hung up at the user's request, after its goodbye was heard; the close that follows is `1000`) |
 
 ## Close codes
@@ -134,6 +136,8 @@ A close the gateway sees as `1000`, `1001`, `1005` (no status), `1009` (oversize
   reply is sent.
 - The gateway never calls an engine's `kill` while that engine reports long foreground
   work.
+- Nothing is answered as a decision without a yes, spoken or tapped, for the choice the confirmation named; an
+  utterance a pending decision takes is never also a message to the session.
 
 ## Sound cues
 

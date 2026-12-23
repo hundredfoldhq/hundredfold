@@ -57,7 +57,7 @@ export function setOpencodeAccountKeyEnv(names: Iterable<string>, env: NodeJS.Pr
   }
 }
 
-/** The variables the `voice.*.apiKey` settings name (`${VAR}`). Withheld from every child built here exactly as the opencode
+/** The variables the `voice.*.apiKey` settings, `calendar.google.clientSecret` and `sessions.titles.apiKey` name (`${VAR}`). Withheld from every child built here exactly as the opencode
  *  account keys are: the gateway resolves a voice key itself, so no engine process, and no shell a model runs, has it.
  *  An explicit `${VAR}` elsewhere in config.yaml still resolves it ({@link voiceKeyEnvironment}): only inheritance is cut. */
 let voiceKeyEnv: ReadonlySet<string> = new Set();
@@ -154,6 +154,9 @@ const ENGINE_SCRUB_RULES: ReadonlyArray<{
  *
  * Windows names are matched case-insensitively, as Windows itself does.
  */
+/** The variables that name the gateway's own instance, address and token: the scoped allow-list keeps them for a local session, which inherits the gateway's. */
+const GATEWAY_OWN_ENV = ["HOME", "INSTANCE", "GATEWAY_URL", "GATEWAY_TOKEN", "BINDING_HOME"] as const;
+
 const SCOPED_SESSION_ENV_EXACT: ReadonlySet<string> = new Set([
   // POSIX login
   "HOME", "USER", "LOGNAME", "SHELL", "PATH", "TERM", "COLORTERM", "LANG", "LANGUAGE", "TZ",
@@ -173,7 +176,7 @@ const SCOPED_SESSION_ENV_EXACT: ReadonlySet<string> = new Set([
   // Hundredfold: where the hook relay and the `hundredfold` MCP server find the gateway, and which instance those belong to
   // (so a `hundredfold` run against another home drops them, sandbox-env.ts). Under either codename: a session an
   // older gateway started carries the older names.
-  ...envNamesFor(["HOME", "INSTANCE", "GATEWAY_URL", "GATEWAY_TOKEN", "BINDING_HOME"]),
+  ...envNamesFor(GATEWAY_OWN_ENV),
 ]);
 
 const SCOPED_SESSION_ENV_PREFIX: ReadonlyArray<string> = ["LC_", "XDG_", "DISABLE_"];
@@ -182,6 +185,18 @@ const SCOPED_SESSION_ENV_PREFIX: ReadonlyArray<string> = ["LC_", "XDG_", "DISABL
 export function isScopedSessionEnvName(key: string): boolean {
   const name = key.toUpperCase();
   return SCOPED_SESSION_ENV_EXACT.has(name) || SCOPED_SESSION_ENV_PREFIX.some((prefix) => name.startsWith(prefix));
+}
+
+/**
+ * The scoped allow-list as names a POSIX shell can match: the exact names that are valid shell names, and the prefixes
+ * (upper case). The remote form of {@link isScopedSessionEnvName}, so a scoped session's remote login environment is cut
+ * down by the very list its local environment is, except that the gateway's own instance, address and token names are
+ * left out: on a host those would be the host's, never this gateway's, and the session sets what it needs itself.
+ */
+export function scopedSessionEnvShellNames(): { exact: string[]; prefixes: string[] } {
+  const gatewayOwn = new Set(envNamesFor(GATEWAY_OWN_ENV));
+  const exact = [...SCOPED_SESSION_ENV_EXACT].filter((name) => /^[A-Z_][A-Z0-9_]*$/.test(name) && !gatewayOwn.has(name));
+  return { exact, prefixes: [...SCOPED_SESSION_ENV_PREFIX] };
 }
 
 export function buildEngineChildEnv(

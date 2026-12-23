@@ -17,7 +17,8 @@ export type ChatBlockType =
   | "dispatch"
   | "todo-activity"
   | "workflow-definition"
-  | "workflow-run";
+  | "workflow-run"
+  | "decision";
 export type ChatBlockStatus = "queued" | "dispatched" | "running" | "waiting" | "done" | "completed" | "error";
 export type ChatBlockOp = "put" | "patch" | "remove";
 
@@ -159,6 +160,17 @@ export function isInterruptibleEngine(engine: Engine): engine is InterruptibleEn
   return "kill" in engine && "isAlive" in engine && "killAll" in engine;
 }
 
+/** An engine whose process can be running a turn the operator typed into its terminal, which no gateway turn owns. */
+export interface TypedTurnEngine extends Engine {
+  /** Whether the session's process is up with such a turn open in it, however long that turn has been silent. Ending the
+   *  process forgets the turn, so asked after a stop this says whether the stop left the process up. */
+  hasOpenTypedTurn(sessionId: string): boolean;
+}
+
+export function mayHaveTypedTurn(engine: Engine): engine is TypedTurnEngine {
+  return typeof (engine as Partial<TypedTurnEngine>).hasOpenTypedTurn === "function";
+}
+
 /** Observable progress of an in-flight engine turn. Reported by engines that can
  *  distinguish "a turn exists" from "a turn is getting somewhere" — the gateway's
  *  turn heartbeat cannot, because it ticks for exactly as long as run() is pending
@@ -186,7 +198,20 @@ export function reportsTurnProgress(engine: Engine): engine is TurnProgressEngin
 }
 
 /** What became of an input handed to a running turn with {@link SteerableEngine.steer}. */
-export type SteerOutcome = "steered" | "withdrawn";
+export type SteerOutcome =
+  /** The running turn took it in. */
+  | "steered"
+  /** The turn ended first and the input could not be taken back: the engine runs it by itself, right after that turn. */
+  | "next-turn"
+  /** Taken back out, or never given to a turn: the caller runs it as a turn of its own. */
+  | "withdrawn";
+
+export interface SteerOptions {
+  /** Hand the input over only while no tool call of the turn is running, so that no call is moved to the background for it. The wait lasts as long as the call. */
+  betweenCalls?: boolean;
+  /** Asked right before an input that waited is handed over; false takes it back (`"withdrawn"`). */
+  stillWanted?: () => boolean;
+}
 
 /**
  * An engine that can hand a new input to a turn already running, so the model
@@ -197,16 +222,16 @@ export type SteerOutcome = "steered" | "withdrawn";
  */
 export interface SteerableEngine extends Engine {
   /** Whether a turn that can take a steered input is running in this session now. */
-  canSteer(sessionId: string): boolean;
+  canSteer(sessionId: string, opts?: SteerOptions): boolean;
   /**
    * Hand `prompt` to the turn running in this session. Resolves `"steered"`
-   * once the turn has taken the input in, or when the turn ended and the input
-   * could no longer be taken back (the engine has it either way, so running it
-   * again would deliver it twice). Resolves `"withdrawn"` when the turn ended
-   * without taking it and it was taken back out, or when no turn could take it:
-   * the caller then runs it as a turn of its own. Never rejects.
+   * once the turn has taken the input in, and `"next-turn"` when the turn ended
+   * first and the input could no longer be taken back. The engine has it in both
+   * cases, so running it again would deliver it twice. Resolves `"withdrawn"`
+   * when the turn ended without taking it and it was taken back out, or when no
+   * turn could take it: the caller then runs it as a turn of its own. Never rejects.
    */
-  steer(sessionId: string, prompt: string): Promise<SteerOutcome>;
+  steer(sessionId: string, prompt: string, opts?: SteerOptions): Promise<SteerOutcome>;
 }
 
 export function isSteerableEngine(engine: Engine): engine is SteerableEngine {
@@ -332,6 +357,9 @@ export interface SessionRemoteTarget extends RemoteTarget {
 
 export interface EngineRunOpts extends SessionRemoteTarget {
   prompt: string;
+  /** The part of `prompt` the operator typed, word for word. The rest is plain text to the engine (shared/plain-prompt.ts);
+   *  absent means all of it is. */
+  typedText?: string;
   claudeProfile?: import("./claude-profile.js").ClaudeProfile; // local only; null/unset = the gateway's own
   resumeSessionId?: string;
   systemPrompt?: string;
@@ -363,18 +391,54 @@ export interface EngineRunOpts extends SessionRemoteTarget {
   source?: string;
   /** Interactive engines only: called when a turn that already settled as
    *  failed (API-error StopFailure) later produces a real Stop — the CLI
-   *  retried past the grace window and finished. The gateway should persist
+   *  retried past the grace window and finished. The Stop can land before
+   *  run() has returned the failure. The gateway should persist
    *  `result` as a follow-up assistant message and restore idle status.
    *  `sessionId` is the engine-native session id ("" if unknown). */
   onLateRecovery?: (info: { result: string; sessionId: string }) => void;
+  /** A held session's turn (sessions/held): the engine holds it to the gateway's own tools, on every turn. */
+  held?: import("../sessions/held/turn.js").HeldTurn;
+}
+
+/**
+ * What one model used in a turn, by kind. The four kinds never overlap: an engine that counts cached tokens inside its
+ * input subtracts them. Entries are never estimated; an engine that reports no count leaves `EngineResult.usage` out.
+ */
+export interface TurnTokenUsage {
+  /** The model that answered, when the engine names it. Else the model the turn ran on. */
+  model?: string;
+  /** Input tokens neither read from nor written to a cache. */
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens?: number;
+  cacheWriteTokens?: number;
+  /** What this entry's requests cost, when that is known apart from the turn's. */
+  cost?: number;
 }
 
 export interface EngineResult {
   sessionId: string;
   result: string;
+  /** What the turn cost. Absent means unknown, not free. */
   cost?: number;
+  /** The tokens of exactly the requests `cost` covers, one entry per model. Absent: the engine reported none. */
+  usage?: TurnTokenUsage[];
   durationMs?: number;
+  /** How long `run()` took, as the gateway timed it (`runTimed`). Unlike `durationMs`, which an engine reports as it
+   *  sees fit, queueing and waiting for a usage limit to lift are not in it. */
+  runMs?: number;
+  /** The login the run was started on, as the gateway worked it out from the run's own options (`runTimed`). */
+  login?: import("../sessions/run-account.js").RunAccount;
   numTurns?: number;
+  /** How many of `numTurns` have no known cost. Absent: all of them when `cost` is absent, else none. */
+  unpricedTurns?: number;
+  /** opencode only: the model produced something (an answer, a tool call or reasoning) and the engine reported no tokens and no cost. On a
+   *  model priced above 0 that is a turn nobody could cost, not one that reached no model. */
+  producedWithoutUsage?: true;
+  /** What counting this cost leaves counted of the conversation. Recorded with the cost, so a later turn starts from it. */
+  costMark?: import("./cost-mark.js").CostMarkUpdate;
+  /** What this turn's own requests cost, when `cost` can also cover what the session spent before it. */
+  ownCost?: number;
   /** The engine states the conversation is intact whatever `error` says, so a failure is never read as a stale resume id (`isDeadSessionError`). */
   conversationIntact?: boolean;
   /** Most recent turn's INPUT context size (input + cache-read + cache-creation
@@ -382,6 +446,8 @@ export interface EngineResult {
    *  engine doesn't surface usage. */
   contextTokens?: number;
   error?: string;
+  /** The hold refused the turn (sessions/held/failure.ts); `error` and `result` are then the runner's to say. */
+  held?: import("../sessions/held/failure.js").HeldViolation;
   /** Set by a `/compact` turn that compacted: the context size either side of
    *  it, as far as the engine reports them. */
   compaction?: import("./compaction-stats.js").CompactionStats;
@@ -464,6 +530,8 @@ export interface IncomingMessage {
   user: string;
   userId: string;
   text: string;
+  /** The part of `text` its sender wrote. What the connector quotes or describes is left out, and the engine reads it as plain text. */
+  typedText?: string;
   attachments: Attachment[];
   raw: unknown;
   transportMeta?: JsonObject;
@@ -518,6 +586,8 @@ export interface Session {
   employee: string | null;
   model: string | null;
   title: string | null;
+  /** Who last wrote `title`: a generated one (sessions/title-generation.ts) or a person's rename. Null: still the title made from the first message. */
+  titleSource?: 'generated' | 'manual' | null;
   /** ≤140-char whitespace-flattened excerpt of the creation prompt — "what was asked". */
   promptExcerpt?: string | null;
   /** Set when the operator hides this chat from normal lists; the session and transcript stay searchable until unarchived. */
@@ -639,6 +709,8 @@ export interface SessionDeliveryPayload {
    *  otherwise it runs next, ahead of anything queued earlier, without cutting
    *  the turn off. Set only by the gateway's own writers. */
   reachRunningTurn?: true;
+  /** Everybody behind what it says, as `session_people` keeps them, set when the delivery is claimed (call C85). */
+  behind?: string[];
 }
 
 export interface SessionDelivery extends SessionDeliveryIdentity {
@@ -673,18 +745,23 @@ export interface CronJob {
   model?: string;
   effortLevel?: string;
   employee?: string;
+  /** Whether each run keeps a Todo on the company board (cron/job-todo.ts). Left out, or `true`, it does, as every job always has;
+   *  `false` keeps none: the run history and the chat are all a run leaves. */
+  todo?: boolean;
   /** The prompt a fire routes to an engine session. Not used by an `action`
    *  job, whose prompt is empty. */
   prompt: string;
   delivery?: CronDelivery;
   /** A built-in gateway action the job runs instead of an engine session (see
-   *  cron/actions.ts). Such a job has no prompt, and its engine, model,
-   *  employee and delivery fields are not used. */
+   *  cron/actions.ts). Such a job has no prompt. Which of the job's other
+   *  fields it reads is the action's own: both take `engine`, `model` and
+   *  `effortLevel` for the sessions they start, the board walk `employee` too,
+   *  and neither delivers. */
   action?: CronAction;
 }
 
 /** The built-in actions a cron job can run. */
-export type CronAction = "board-walk";
+export type CronAction = "board-walk" | "calendar";
 
 export interface CronDelivery {
   /** Connector instance id, matching the gateway registry key. */
@@ -733,7 +810,7 @@ export interface Employee extends RemoteTarget {
   /** Services this employee provides to the org */
   provides?: ServiceDeclaration[];
   fallback?: import("./fallback-chain-wire.js").FallbackWrittenEntry[]; // chain override; absent inherits, [] is none
-  fallbackProblems?: string[]; // why a written chain was ignored at load (the employee then inherits)
+  fallbackProblems?: string[]; // problems of the written chain: why it was ignored at load (the employee then inherits), a repeated target, and links naming a model their engine does not serve (always skipped)
 }
 
 /** A service that an employee can provide to other employees/departments. */
@@ -932,6 +1009,9 @@ export interface ModelInfo {
   effortLevels: string[];
   /** Context window size in tokens (for the UI context meter). Omit if unknown. */
   contextWindow?: number;
+  /** opencode only: what the model costs, in USD per million tokens, as opencode's own record states it (the first tier of a tiered one).
+   *  Absent when the record states none (a plain `opencode models` list has none): the price is then not known. A price of 0 is known: the model is free. */
+  cost?: { input: number; output: number };
   /** Model is in the engine's featured set — shown by default in the picker
    *  before the "More models…" expansion. Config-driven (engines.<name>.featuredModels). */
   featured?: boolean;
@@ -988,7 +1068,22 @@ export interface ProviderUsage {
   monthlyLimitUsd?: number;
   consumedUsd?: number;
   remainingUsd?: number;
+  /** Money the provider reports, for one that meters credit instead of percentages (OpenRouter): `windows` is empty then. */
+  credit?: ProviderCredit;
   unavailable?: { code: ProviderUsageReasonCode; message: string };
+}
+
+/** What a credit-metered provider reports, in dollars. */
+export interface ProviderCredit {
+  /** What this key has spent. */
+  keyUsedUsd: number;
+  /** The spending limit set on the key, when it has one, and what is left of it. */
+  keyLimitUsd?: number;
+  keyRemainingUsd?: number;
+  /** The account's credits as bought, used and left; absent when the provider would not say. */
+  totalUsd?: number;
+  usedUsd?: number;
+  remainingUsd?: number;
 }
 
 export interface EngineLimitContext {
@@ -1087,4 +1182,4 @@ export type { HundredfoldConfig, OperatorAlertEvent, OperatorAlertEvents, Portal
 
 /** A purpose-built hundredfold MCP toolset served instead of the company belt
  *  (mcp/server.ts). */
-export type HundredfoldToolset = "board-walk";
+export type HundredfoldToolset = "board-walk" | "calendar-run" | "held-chat";

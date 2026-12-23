@@ -3,7 +3,7 @@ import { shell } from "./shell.mjs";
 import { chatParts } from "./chat.mjs";
 
 // ================================================================ board
-function boardParts(ctx) {
+export function boardParts(ctx) {
   const k = kit(ctx);
   const { data } = ctx;
   const { ic, btn, chip, sw, search } = k;
@@ -16,7 +16,7 @@ function boardParts(ctx) {
 <div class="h-boardhead__t"><h1 class="h-h1"><button class="h-switcher" type="button" aria-haspopup="menu" aria-label="Board: ${B.name}. Switch board">${B.name}${ic("chevdown", 20)}</button></h1>
 <a class="h-attn" href="#" aria-label="Attention: ${B.attentionBadge} Todos">${ic("alert", 14)}<span>Attention</span><span class="h-attn__n">${B.attentionBadge}</span></a>
 <p class="h-sub h-num">${B.open} open · ${B.blocked} blocked</p></div>
-<div class="h-pagehead__a">${btn("Quick capture", { v: "tertiary", icon: ic("inbox", 16) })}${btn("Share", { v: "tertiary", icon: ic("share", 16) })}${btn("New Todo", { v: "primary", icon: ic("plus", 16) })}</div>
+<div class="h-pagehead__a">${btn("Share", { v: "tertiary", icon: ic("share", 16) })}${btn("New Todo", { v: "primary", icon: ic("plus", 16) })}</div>
 </header>`;
   const filters = `<div class="h-filterbar" role="toolbar" aria-label="Filters">
 ${fparts.map(([a, b]) => filt(a, b)).join("")}
@@ -297,14 +297,24 @@ ${field("Runs", `<span class="h-frow__v">${CAL.scheduler.runs}</span>`, `Last ru
 ${field("Engine and model", select(CALSET.engine, "Scheduler engine and model", "h-sel--wide"))}
 ${field("Employee", select(CALSET.employee, "Scheduler employee", "h-sel--wide"), "None: runs as a plain session, never dispatched")}
 </div></section>`;
-  // v4.1: Settings is a tab with its own section navigation inside it; Calendar is the section shown.
+  const body1 = settingsTab(ctx, { title: "Calendar", body: calendar });
+  void appearance; void collapsed;
+  return shell(ctx, { rail: "settings", a1: "settings", focus: 1, label1: "Settings", body1 });
+}
+
+// v4.1: Settings is a tab with its own section navigation inside it; Calendar is the section shown.
+// Exported so the calendar states (Google connection, errors) sit in the same frame.
+export function settingsTab(ctx, { title = "Calendar", body, tag = true, saved = true } = {}) {
+  const k = kit(ctx);
+  const { data } = ctx;
+  const { ic, search } = k;
+  const S = data.settingsV3;
   const order = [S.sections[0], "Calendar", ...S.sections.slice(1)];
   const NAVIC = { Appearance: "monitor", Calendar: "calendar", Branding: "sparkle", Pairing: "key", People: "user", "Keyboard Shortcuts": "keyboard", "Gateway Configuration": "globe", "Engine Configuration": "bot", "Engine Fallbacks": "repeat", Sessions: "chat", Connectors: "hook", Voice: "mic", Plugins: "zap", Reset: "refresh" };
-  const nav = `<nav class="h-setnav" aria-label="Settings sections"><h1 class="h-setnav__t">Settings</h1>${search("Search settings", { label: "Search settings", cls: "h-setnav__q" })}<ul class="h-setnav__l">${order.map(n => `<li><a class="h-setnav__i ${n === "Calendar" ? "is-on" : ""}" href="#" ${n === "Calendar" ? 'aria-current="page"' : ""}>${ic(NAVIC[n] || "settings", 16)}<span>${n}</span></a></li>`).join("")}</ul></nav>`;
-  const saved = `<span class="h-saved" role="status">${ic("check", 14)}${S.saveStatus}</span>`;
-  const main = `<div class="h-setmain"><header class="h-setmain__h"><h2 class="h-h2" id="set-cal-h">Calendar</h2><span class="h-sset__tag">${ic("calendar", 12)}Personal board · ME</span><span class="h-grow"></span>${saved}</header><div class="h-setmain__scroll">${calendar}</div></div>`;
-  void appearance; void collapsed;
-  return shell(ctx, { rail: "settings", a1: "settings", focus: 1, label1: "Settings", body1: `<div class="h-settab">${nav}${main}</div>` });
+  const nav = `<nav class="h-setnav" aria-label="Settings sections"><h1 class="h-setnav__t">Settings</h1>${search("Search settings", { label: "Search settings", cls: "h-setnav__q" })}<ul class="h-setnav__l">${order.map(n => `<li><a class="h-setnav__i ${n === title ? "is-on" : ""}" href="#" ${n === title ? 'aria-current="page"' : ""}>${ic(NAVIC[n] || "settings", 16)}<span>${n}</span></a></li>`).join("")}</ul></nav>`;
+  const savedHtml = saved === true ? `<span class="h-saved" role="status">${ic("check", 14)}${S.saveStatus}</span>` : (saved || "");
+  const main = `<div class="h-setmain"><header class="h-setmain__h"><h2 class="h-h2" id="set-cal-h">${title}</h2>${tag ? `<span class="h-sset__tag">${ic("calendar", 12)}Personal board · ME</span>` : ""}<span class="h-grow"></span>${savedHtml}</header><div class="h-setmain__scroll">${body}</div></div>`;
+  return `<div class="h-settab">${nav}${main}</div>`;
 }
 
 // ================================================================ mobile board

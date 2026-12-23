@@ -11,7 +11,7 @@
       "path": "CLAUDE.md",
       "operation": "modify",
       "baseSha256": "92e89f2320a11c89f5fbae41c28df1920467d53d7e6e6308c83a42e758d0425a",
-      "targetSha256": "1ba8102877249d9d8a48c6d40449e76e0a91ded9d4e34f920947e5c404635e45",
+      "targetSha256": "5d3734f9e60d7f3153d7cc727b5db0dc1fbc2bc5e0ae5389eb683c15f513ccf3",
       "basePayload": "files/base/CLAUDE.md",
       "targetPayload": "files/target/CLAUDE.md"
     },
@@ -24,10 +24,18 @@
       "targetPayload": "files/target/board-walk.md"
     },
     {
+      "path": "calendar.md",
+      "operation": "add",
+      "baseSha256": null,
+      "targetSha256": "b79e0cb664a797582513f90f2683777e900c24592abff9d3613e41662ffd87b6",
+      "basePayload": null,
+      "targetPayload": "files/target/calendar.md"
+    },
+    {
       "path": "docs/architecture.md",
       "operation": "modify",
       "baseSha256": "28643e780ed43adba88d85f6c21521be223b22de28d49d1e5488f32c451ba313",
-      "targetSha256": "7daf592ed1304ad4f4bb308d10b537cb50003fabe542d52b8e9100be0a7e59e7",
+      "targetSha256": "11f19eb331d5be58bf7b2b68a58d96a2a753da940111057d369d9ae6360c4232",
       "basePayload": "files/base/docs/architecture.md",
       "targetPayload": "files/target/docs/architecture.md"
     },
@@ -51,7 +59,7 @@
       "path": "docs/cron.md",
       "operation": "modify",
       "baseSha256": "ce940ef58008ed347d6b4beb40a55ffedf5d24f7922b4d46fc6f607f61a84973",
-      "targetSha256": "a1ab39c7f79b3fcddd4b573c7f9513be21ea177b80178d4c2ad279a10ff673bc",
+      "targetSha256": "2a8bf3f995a76f561e5af64a161e9896881221b4da1fca9347d998e0ba17c202",
       "basePayload": "files/base/docs/cron.md",
       "targetPayload": "files/target/docs/cron.md"
     },
@@ -67,7 +75,7 @@
       "path": "docs/org.md",
       "operation": "modify",
       "baseSha256": "3ed3540abb2997cde6ef0d8cecf61281f4e96c0909807d51040fba1709f3a968",
-      "targetSha256": "1cea413bf7bdbf521e827745dfbcd338e17364aac7d7859729948cc71a678ce2",
+      "targetSha256": "d960ba7572f34c3f826f098112f251e04a735d3ab2607a45c2586e8681c28198",
       "basePayload": "files/base/docs/org.md",
       "targetPayload": "files/target/docs/org.md"
     },
@@ -91,7 +99,7 @@
       "path": "docs/skills.md",
       "operation": "modify",
       "baseSha256": "f5e252061ff70903a284ac085e34ce2372c40eb5f4058d456c3b3acaf2b62296",
-      "targetSha256": "39dfb9317a563072cf2a6e5df73b453882e703afbc381cf6183da8e63f4375c8",
+      "targetSha256": "f141bb51c0be2067082f77c7c9fc6b64a408640eaf8a4937a8e1d6cd53d3f406",
       "basePayload": "files/base/docs/skills.md",
       "targetPayload": "files/target/docs/skills.md"
     },
@@ -104,10 +112,26 @@
       "targetPayload": null
     },
     {
+      "path": "skills/calendar-scheduler/SKILL.md",
+      "operation": "add",
+      "baseSha256": null,
+      "targetSha256": "d80bd6f59f8d82bf36042e528222433b71362a9320d603a24c0aa11e1a9e1efb",
+      "basePayload": null,
+      "targetPayload": "files/target/skills/calendar-scheduler/SKILL.md"
+    },
+    {
+      "path": "skills/calendar/SKILL.md",
+      "operation": "add",
+      "baseSha256": null,
+      "targetSha256": "780ec42c33616ccb3f08248e0842b7e570d4ceb9ea552c15512576629bec2e6c",
+      "basePayload": null,
+      "targetPayload": "files/target/skills/calendar/SKILL.md"
+    },
+    {
       "path": "skills/cron-manager/SKILL.md",
       "operation": "modify",
       "baseSha256": "954338dee3ba4cafbe7a31a17f5f2fbbf300e89437dd67ed53db1deb49ba3550",
-      "targetSha256": "84b002bb8ba6ae6889877d74a49074462d1be98c7fd8e6d4cb756c12c673665c",
+      "targetSha256": "8e74abc32469c1ffc59398b675f59c589410b4609640caa6046c5d4ebaf53e1d",
       "basePayload": "files/base/skills/cron-manager/SKILL.md",
       "targetPayload": "files/target/skills/cron-manager/SKILL.md"
     },

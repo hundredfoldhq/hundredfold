@@ -298,27 +298,21 @@ portal:
   companyName: "${PRODUCT_NAME}"
 
 # ── Optional blocks (uncomment to customize) ──────────────────────────────
-# MCP servers give employees browser, search, fetch, and messaging tools.
+# MCP servers give agents browser, search, fetch, and messaging tools.
 # mcp:
 #   browser: { enabled: true, provider: playwright }
 #   search:  { enabled: false, provider: brave }   # set true + add BRAVE_API_KEY
 #   fetch:   { enabled: true }
-#   gateway: { enabled: true }                      # hundredfold company toolset: employees get typed
+#   gateway: { enabled: true }                      # hundredfold company toolset: agents get typed
 #                                                   # org/session/delegation tools via MCP instead
 #                                                   # of curl recipes. Off while commented; false =
 #                                                   # kill switch. Per-engine opt-out available:
 #                                                   # gateway: { enabled: true, engines: { grok: false } }
-# Spend caps per employee — USD for the whole calendar month, not per session. At or
-# above it the gateway blocks that employee's turns. Unlisted employees run uncapped.
+# Spend caps per agent — USD for the whole calendar month, not per session. At or
+# above it the gateway blocks that agent's turns. Unlisted agents run uncapped.
 # budgets:
 #   employees:
 #     a-lead: 25.00
-# Fresh-chat suggestions for stale, context-heavy web threads.
-# sessions:
-#   staleChat:
-#     enabled: true
-#     tokenThreshold: 300000
-#     staleAfterMinutes: 60
 # Compact a long session before its next turn. Both triggers are on by default for Claude: once its context
 # reaches maxContextTokens (400000), and once its prompt cache has gone cold (idle cacheWindowSeconds, 1 h, with
 # at least minContextTokens). enabled: false turns both off; for opencode (server mode only) enabled: true turns
@@ -328,11 +322,13 @@ portal:
 #     autoCompact: { enabled: true, cacheWindowSeconds: 3600, minContextTokens: 100000, maxContextTokens: 400000 }
 #   opencode:
 #     autoCompact: { enabled: true, maxContextTokens: 300000 }
+# The calendar is in the app by default, and each person turns on their own. This takes it out for everyone.
+# calendar: { enabled: false }
 # Alerts. Failed cron jobs go to cron.alert*. LLM-free operator alerts (usage limits, a dead
 # Claude login) go to notifications.*, else cron.alert*, else a single-user Telegram allowlist.
 # cron: { alertConnector: slack, alertChannel: "#alerts" }
 # notifications: { connector: telegram, channel: "123456789" }   # chat id / channel id / #channel
-# Silence one kind of alert, leaving the rest: fallback, paused, stopped, resumed, claudeAuth, remoteHost, mcpAttach, registryFault.
+# Silence one kind of alert, leaving the rest: fallback, paused, stopped, resumed, claudeAuth, remoteHost, mcpAttach, registryFault, calendar.
 # notifications: { connector: telegram, channel: "123456789", events: { fallback: false } }
 
 logging:
@@ -352,7 +348,7 @@ ${portalName} orchestrates Claude Code and Codex as AI engines.
 function defaultAgentsMd(portalName: string) {
   return `# ${portalName} Agents
 
-Agents are configured via employees in the org/ directory.
+Agents are configured as YAML files in the org/ directory.
 `;
 }
 

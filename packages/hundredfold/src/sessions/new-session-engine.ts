@@ -8,12 +8,13 @@ import { availabilityRegistry, engineInstalledWhereRun } from "./availability-re
 import { rerouteAtCreation, type RerouteChoice } from "./fallback-reroute.js";
 import { logger } from "../shared/logger.js";
 import { reroutedSessionMeta } from "./engine-override-window.js";
-import { runsOnlyOnClaude } from "./scoped-engine.js";
+import { isDepartmentScopedEmployee } from "./scoped-engine.js";
 import { startsOnPreferredEngine } from "./session-fallback.js";
 import type { SessionFallbackMode } from "../shared/session-fallback-config.js";
 import type { AccountPick } from "../shared/fallback-chain-wire.js";
 import { metaWithAccountPick, pinAccountAtCreation, type AccountPin } from "./account-pin.js";
 import { metaWithRemoteAccountPin } from "./remote-account-pin.js";
+import { boostRouteAtCreation, type BoostRoute } from "./account-boost.js";
 
 /** What a routed turn brought with it about where the session should run. */
 export interface NewSessionEnginePreference {
@@ -51,12 +52,12 @@ function startScope(destination: string | undefined): { scoped: false; remote: b
  * Whether the session starts where it prefers whatever its engine's health says: the caller named an engine or a model,
  * a local named Claude profile (FR-056: its own account, its rate limit walks its own chain; a pinned account is the
  * session's own, so a named login is no reason to start it where it is), a department-scoped employee (it runs only on
- * claude, and a rate limit then moves it between claude accounts only), or a fallback mode that waits out a limit.
+ * claude or opencode, and a rate limit then moves it along its chain on those engines only), or a fallback mode that waits out a limit.
  */
 function startsWherePreferred(config: HundredfoldConfig, preference: NewSessionEnginePreference, preferred: EngineName, pin: AccountPin): boolean {
   const named = preference.engine !== undefined || preference.model !== undefined;
   const ownAccount = preferred === "claude" && resolveEmployeeClaudeProfile(preference.employee) !== null && pin.accountPick === undefined;
-  return named || ownAccount || runsOnlyOnClaude(preference.employee?.name) || startsOnPreferredEngine(config, preference.fallbackMode);
+  return named || ownAccount || isDepartmentScopedEmployee(preference.employee?.name) || startsOnPreferredEngine(config, preference.fallbackMode);
 }
 
 /**
@@ -98,10 +99,35 @@ function pinnedModel(pin: AccountPin): { model?: string } {
   return pin.model === undefined ? {} : { model: pin.model };
 }
 
+/** The boost that applies to a session starting on `preferred`, if one does: not to one that named an engine or a model. */
+function boostFor(config: HundredfoldConfig, engines: Map<string, Engine>, preference: NewSessionEnginePreference, preferred: EngineName): BoostRoute | undefined {
+  const registry = getModelRegistry(config);
+  return boostRouteAtCreation({
+    config, employee: preference.employee, engine: preferred, model: preference.model ?? preference.employee?.model,
+    named: preference.engine !== undefined || preference.model !== undefined,
+    claudeAvailable: engines.has("claude") && registry.claude?.available === true, registry,
+  });
+}
+
+/** The session a boost starts: on the boosted account, with the model its old engine maps to when it left that engine, and the pick recorded. */
+function boostedSelection(preference: NewSessionEnginePreference, boost: BoostRoute, transportMeta: JsonObject | null | undefined): ReturnType<typeof newSessionEngineSelection> {
+  const defaults = inheritedDefaults(preference, boost.moved);
+  const meta = metaWithAccountPick(transportMeta ?? undefined, boost);
+  return {
+    engine: boost.engine,
+    ...defaults,
+    ...(boost.model ? { model: boost.model } : {}),
+    ...(meta ? { transportMeta: meta } : {}),
+    ...(boost.claudeConfigDir ? { claudeConfigDir: boost.claudeConfigDir } : {}),
+    accountPick: boost.accountPick,
+  };
+}
+
 /**
  * The engine, model and effort level a NEW routed session starts on.
  *
- * Anything the caller did not name is a preference, so a target whose allowance
+ * The operator's temporary boost, while one is on, comes before every configured route and leaves them as they are. Otherwise
+ * anything the caller did not name is a preference, so a target whose allowance
  * is spent gives way to the first member of its chain that can serve the turn —
  * and the session remembers what it preferred, so it goes back once that
  * allowance returns instead of staying on the stand-in.
@@ -113,6 +139,18 @@ export function newSessionEngineSelection(
   transportMeta?: JsonObject | null,
 ): { engine: EngineName; model?: string; effortLevel?: string; transportMeta?: JsonObject; claudeConfigDir?: string; accountPick?: AccountPick } {
   const preferred = (preference.engine ?? preference.employee?.engine ?? config.engines.default) as EngineName;
+  const boost = boostFor(config, engines, preference, preferred);
+  return boost ? boostedSelection(preference, boost, transportMeta) : configuredSelection(config, engines, preference, preferred, transportMeta);
+}
+
+/** The start the configuration routes: the balanced account, or a stand-in when the preferred target is out of allowance. */
+function configuredSelection(
+  config: HundredfoldConfig,
+  engines: Map<string, Engine>,
+  preference: NewSessionEnginePreference,
+  preferred: EngineName,
+  transportMeta?: JsonObject | null,
+): ReturnType<typeof newSessionEngineSelection> {
   // The account of a balanced Claude session, picked here and charged by the caller once the session exists.
   const pin = pinAccountAtCreation({ config, employee: preference.employee, engine: preferred, model: preference.model ?? preference.employee?.model });
   const meta = metaWithAccountPick(transportMeta ?? undefined, pin);

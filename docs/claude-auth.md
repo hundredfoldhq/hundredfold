@@ -37,8 +37,8 @@ Two consequences shape everything below:
 
 1. **Observe.** Every Claude turn reports how it ended. `authentication_failed`
    or `oauth_org_not_allowed` opens an outage for the session's *scope* — the
-   gateway host (`local`), a local employee's named profile
-   (`local:<profile key>`, from `claudeConfigDir`), or a remote employee's
+   gateway host (`local`), a local agent's named profile
+   (`local:<profile key>`, from `claudeConfigDir`), or a remote agent's
    `user@host[:profile]`. A turn that authenticated closes it.
 2. **Alert once.** The first failure of an outage sends one operator message
    naming the host, the reason, what it costs (every Claude turn and cron job
@@ -50,9 +50,11 @@ Two consequences shape everything below:
    refresh token past its own expiry) or when a launch already proved it and
    nothing has changed since (access token expired, same pair failed within the
    last hour). The refusal settles the session as failed with the fix in the
-   error, so cron history records a failed run without spawning a CLI. It is a
+   error, so cron history records a failed run without spawning a CLI. A turn
+   started from the dashboard or a terminal is launched all the same, and Claude
+   Code's own answer stands. The refusal is a
    cooldown, not a lock: one launch per hour re-probes, and a login lifts it
-   immediately because the pair on disk changes. Remote employees are never
+   immediately because the pair on disk changes. Remote agents are never
    refused — their credentials are on a host the gateway cannot read. A turn
    on a local named profile is checked differently: the profile directory must
    exist and hold a login (its Keychain item by name on macOS, its
@@ -70,16 +72,21 @@ Two consequences shape everything below:
    naming the profile and host, and one message if it has already passed. A new
    login moves the expiry, which re-arms the warning for the next one. This is
    part of the all-engines login watch: see [`engine-logins.md`](engine-logins.md).
-6. **Read each account's limits without touching its login.** The Limits page
-   reads every Claude account with its own access token: the default account's
-   as before, a named profile's from its own Keychain item or
-   `.credentials.json` (never `$CLAUDE_CODE_OAUTH_TOKEN`), and a remote login's
-   over SSH, where only the access token and its expiry leave the host. The
-   token is used in memory for the one usage call. The gateway never refreshes
-   a token, because refreshing rotates the refresh token under Claude Code; an
-   expired one just means no live reading until a session on that account
-   refreshes it. The signed-in check before a turn stays existence-only.
-7. **Read the catalog honestly.** Model discovery returning 0 models no longer
+6. **Read each account's limits without touching its login.** The Engines page
+   asks the Claude CLI for every account's usage: `claude` is started with a
+   stream-json `get_usage` request (or, for a release that predates it,
+   `claude -p "/usage"`), under the account's own `CLAUDE_CONFIG_DIR` for a named
+   profile (never `$CLAUDE_CODE_OAUTH_TOKEN`), and over SSH on the host for a
+   remote login. Neither starts a model turn or costs anything. The CLI holds
+   the login and talks to Anthropic; the gateway never reads an access token,
+   never has one in memory, and sends none anywhere, and never refreshes one
+   itself (the CLI it starts refreshes its own login when it needs to). A CLI that is missing, signed out or answers in an
+   unrecognised form means no live reading, not a guessed one. A reading is
+   kept for a minute. The signed-in check before a turn stays existence-only.
+7. **Read the catalog honestly.** The model catalogue is the CLI's own: a
+   stream-json `initialize` request, which names each model and its effort
+   levels and also costs nothing. A CLI that cannot answer leaves the offline
+   aliases. Model discovery returning 0 models no longer
    says "run `claude login`" unless logging in is the fix; an expired access
    token is logged at info as what it is, and the last discovered catalog is
    kept rather than replaced with offline aliases.
@@ -120,6 +127,7 @@ notifications:
 | `remoteHost` | A remote host waking, coming up, or staying unavailable (`remote.notifyWake` still governs the wake notices). |
 | `mcpAttach` | The hundredfold toolset is detached because the boot smoke test keeps failing, and its recovery. |
 | `registryFault` | The session registry reads as corrupted or not a database. Recovery is manual: see [`remote-execution.md`](remote-execution.md), "Recovering a corrupted registry". |
+| `calendar` | A Todo on the operator's calendar newly is at risk of missing its deadline, or will miss it. The warning stays on the calendar and in the attention list either way. |
 
 Muting only stops the operator-channel message. The notice in the session's
 transcript, the fallback hop record on it, and the session's status are written
@@ -161,7 +169,7 @@ What is known about it:
   parked sessions.
 - Only a fresh login (a new pair, a new `profileFetchedAt`) recovers.
 - Nothing else on the host reads or refreshes that file; the gateway's own
-  readers use the access token only. Remote employees log in on their own host.
+  readers do not read the token at all (they ask the CLI). Remote agents log in on their own host.
 
 What is not known is *why* the refresh token was refused. Claude Code does not
 log the refresh response by default. The two candidates are a rotation race —

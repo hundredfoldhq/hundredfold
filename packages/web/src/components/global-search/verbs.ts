@@ -1,60 +1,50 @@
-/* The overlay's command grammar. Command mode is entered by a leading ">" and by
- * nothing else: a plain query is never parsed for verbs, so a word that happens
- * to name one — "run the migration" — cannot stop being a search. Find winning
- * is structural here, not a tiebreak applied after the fact. */
+import type { CommandId } from "@/lib/commands"
+
+/* The overlay's verbs. Each is a command in the registry that, once picked,
+ * opens a form in the palette rather than doing its work outright. Typing never
+ * commits one: "new chat" is a search that happens to start with a verb's word.
+ * The form opens when the command is picked, and at no other time. */
 
 export type VerbName = "assign" | "move" | "run" | "new"
 
 export interface Verb {
   name: VerbName
+  /** The registry command that enters this verb's form. */
+  commandId: CommandId
+  /** What the pill in the field reads while the form is open. */
+  label: string
   /** The kind of row the verb acts on. Absent where the verb needs no object. */
   object?: "todo" | "cron"
-  /** The line under the verb's name in the list. */
-  description: string
+  /** The line the form's placeholder gives the field. Absent where the field is unused. */
+  argumentHint?: string
   /** The verb starts real work, so its form confirms: ⏎ hands the confirm the
    *  focus and pressing it is a second, deliberate keystroke. */
   confirms?: boolean
 }
 
 export const VERBS: readonly Verb[] = [
-  { name: "assign", object: "todo", description: "Hand the Todo to someone" },
-  { name: "move", object: "todo", description: "Change the Todo's status" },
-  { name: "run", object: "cron", description: "Trigger the cron job now", confirms: true },
-  { name: "new", description: "Create a Todo, titled from the rest of the line" },
+  { name: "assign", commandId: "todo-assign", label: "Todo: Assign", object: "todo" },
+  { name: "move", commandId: "todo-move", label: "Todo: Move", object: "todo" },
+  { name: "run", commandId: "cron-run", label: "Cron: Run Now", object: "cron", confirms: true },
+  { name: "new", commandId: "todo-new", label: "Todo: New", argumentHint: "Title for the new Todo" },
 ]
 
+/** Marks a query as being over the commands alone. The palette shows it as a pill, never as text, and puts it there
+ *  itself when the command list is asked for; typing it, as in VS Code, does the same, and is never needed. */
 export const COMMAND_PREFIX = ">"
 
-export interface Command {
-  /** The word after ">", lowercased. Empty while only ">" is on screen. */
-  word: string
-  /** The verb that word names outright, or undefined while it is still a prefix. */
-  verb: Verb | undefined
-  /** The rest of the line — `new`'s title, and no other verb's business. */
-  argument: string
-  /** The verbs the word could still become; all four for a bare ">". */
-  matches: readonly Verb[]
+/** Whether the query is over the commands alone. */
+export function isCommandQuery(query: string): boolean {
+  return query.startsWith(COMMAND_PREFIX)
 }
 
-/** A command, or null when the query is a search — which is every query that
- *  does not open with ">". */
-export function parseCommand(query: string): Command | null {
-  if (!query.startsWith(COMMAND_PREFIX)) return null
-  const rest = query.slice(COMMAND_PREFIX.length)
-  const space = rest.indexOf(" ")
-  const word = (space === -1 ? rest : rest.slice(0, space)).toLowerCase()
-  return {
-    word,
-    verb: VERBS.find(verb => verb.name === word),
-    argument: space === -1 ? "" : rest.slice(space + 1).trim(),
-    matches: VERBS.filter(verb => verb.name.startsWith(word)),
-  }
+/** The query without its mark: what the field shows, and what the command list is filtered by. */
+export function commandFilter(query: string): string {
+  return isCommandQuery(query) ? query.slice(COMMAND_PREFIX.length) : query
 }
 
-/** What picking a verb row puts in the field: the verb, committed, with the
- *  space its argument would follow. */
-export function commandFor(verb: Verb): string {
-  return `${COMMAND_PREFIX}${verb.name} `
+export function verbForCommand(id: string): Verb | undefined {
+  return VERBS.find(verb => verb.commandId === id)
 }
 
 /** ⏎ hands the field over to the form. The confirming verb only takes the

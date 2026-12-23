@@ -97,12 +97,13 @@ export const session = registry.createSession({
   title: "Zephyr pipeline review",
 });
 
-/** Flipped by the suite that checks the Notes feature gate. */
-export const features = { notesEnabled: true };
+/** Flipped by the suites that check the Notes and calendar feature gates. */
+export const features = { notesEnabled: true, calendarEnabled: false };
 
 const context = {
   getConfig: () => ({
     gateway: { notesEnabled: features.notesEnabled },
+    calendar: { enabled: features.calendarEnabled },
     engines: { default: "codex", codex: { bin: "codex", model: "gpt-5.6-sol" } },
     models: {},
     connectors: {},

@@ -1,5 +1,6 @@
 import { RefreshCw } from "@/components/ui/icon"
 import { Button } from "@/components/ui/button"
+import { AccountBoostBanner } from "@/components/account-boost"
 import { PageLayout } from "@/components/page-layout"
 import { LargeTitleHeader } from "@/components/shell/large-title-header"
 import { PageScaffold } from "@/components/shell/page-scaffold"
@@ -17,7 +18,7 @@ function RefreshButton({ reading, onClick }: { reading: boolean; onClick: () => 
 }
 
 export default function LimitsPage() {
-  const { data, phase, refreshing, error, now, forceRefresh } = useEngineLimits()
+  const { data, phase, refreshing, error, now, refresh, forceRefresh } = useEngineLimits()
   // Either a request is out, or the gateway is still reading behind the last answer.
   const reading = refreshing || (!error && data?.refreshing === true)
 
@@ -27,7 +28,7 @@ export default function LimitsPage() {
         contentWidth="1080px"
         header={
           <LargeTitleHeader
-            title="Limits"
+            title="Engines"
             subtitle="Engine usage windows and quotas"
             trailing={<RefreshButton reading={reading} onClick={forceRefresh} />}
           />
@@ -41,6 +42,8 @@ export default function LimitsPage() {
             </div>
           )}
 
+          <AccountBoostBanner />
+
           {phase === "loading" ? (
             <div className="grid auto-rows-fr gap-4 sm:grid-cols-2 xl:grid-cols-3">
               {[0, 1, 2].map((key) => (
@@ -51,7 +54,7 @@ export default function LimitsPage() {
             <EngineCards data={data} now={now} />
           )}
 
-          {phase !== "loading" && <LoginsSection logins={data?.logins} pending={data?.loginsPending} now={now} />}
+          {phase !== "loading" && <LoginsSection logins={data?.logins} pending={data?.loginsPending} now={now} onRetry={refresh} />}
         </div>
       </PageScaffold>
     </PageLayout>

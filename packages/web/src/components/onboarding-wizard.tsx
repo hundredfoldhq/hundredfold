@@ -16,12 +16,26 @@ import { useSettings } from "@/routes/settings-provider"
 import { useTheme } from "@/routes/providers"
 import { THEMES } from "@/lib/themes"
 import { engineDisplayName } from "@/lib/engine-names"
-import { api, type ModelInfo } from "@/lib/api"
+import { api, type EnginesResponse, type ModelInfo } from "@/lib/api"
 import { useModelRegistry, engineList, effortLevelsFor, defaultEffort, DEFAULT_EFFORT } from "@/hooks/use-model-registry"
 import { buildNewSessionParams } from "@/components/chat/new-chat-helpers"
 import { resolveTodoIdPrefix } from "@/lib/todo-id"
 import { PRODUCT_NAME } from "@/lib/brand"
 import { BrandMark } from "@/components/brand-mark"
+
+interface EngineChoice {
+  engine: string | undefined
+  model: string | undefined
+  effortLevel: string
+}
+
+/** An engine on its default model, or undefined while the registry lists no model for it. */
+function defaultChoiceFor(registry: EnginesResponse, engine: string): EngineChoice | undefined {
+  const entry = registry.engines?.[engine]
+  if (!entry?.models?.length) return undefined
+  const model = entry.defaultModel ?? entry.models[0]?.id
+  return { engine, model, effortLevel: defaultEffort(effortLevelsFor(registry, engine, model)) ?? DEFAULT_EFFORT }
+}
 
 // ---------------------------------------------------------------------------
 // Accent color presets
@@ -47,10 +61,10 @@ const ACCENT_PRESETS = [
 // ---------------------------------------------------------------------------
 
 const FEATURES = [
-  { icon: MessageSquare, name: "Chat", desc: "Direct conversations with any employee" },
+  { icon: MessageSquare, name: "Chat", desc: "Direct conversations with any agent" },
   { icon: Users, name: "Organization", desc: "Visual org chart of your AI team" },
   { icon: Clock, name: "Cron", desc: "Scheduled jobs with status monitoring" },
-  { icon: DollarSign, name: "Limits", desc: "Token usage and rate-limit monitoring" },
+  { icon: DollarSign, name: "Engines", desc: "Token usage and rate-limit monitoring" },
   { icon: Activity, name: "Activity", desc: "Real-time logs and event stream" },
 ]
 
@@ -113,15 +127,13 @@ export function OnboardingWizard({ forceOpen, initialVisible, onClose }: Onboard
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
   const { data: enginesData, isLoading: enginesLoading } = useModelRegistry()
-  const [engineChoice, setEngineChoice] = useState<{
-    engine: string | undefined
-    model: string | undefined
-    effortLevel: string
-  }>({
+  const [engineChoice, setEngineChoice] = useState<EngineChoice>({
     engine: undefined,
     model: undefined,
     effortLevel: DEFAULT_EFFORT,
   })
+  // How far the person's own pick goes; the rest follows the registry.
+  const [picked, setPicked] = useState<"nothing" | "engine" | "model">("nothing")
 
   const TOTAL_STEPS = 5
   const todoPrefixPreview = resolveTodoIdPrefix(localCompany, localCompanyPrefix || undefined)
@@ -154,22 +166,18 @@ export function OnboardingWizard({ forceOpen, initialVisible, onClose }: Onboard
     })
   }, [forceOpen, initialVisible])
 
-  // Select the default engine/model once the shared registry is available.
+  // Whatever the person has not picked follows the registry's default: just after the gateway starts the
+  // registry still holds placeholders, and what is chosen here is saved.
   useEffect(() => {
-    if (engineChoice.engine || !enginesData) return
+    if (picked === "model" || !enginesData) return
     // A default that is not installed is not offered below, so start on the first engine that is.
     const installed = engineList(enginesData)
     const defaultEng = installed.some((e) => e.name === enginesData.default) ? enginesData.default : (installed[0]?.name ?? enginesData.default)
-    const defaultEntry = enginesData.engines?.[defaultEng]
-    const models: ModelInfo[] = defaultEntry?.models ?? []
-    if (models.length === 0) return
-    const defaultModel = defaultEntry?.defaultModel ?? models[0]?.id
-    setEngineChoice({
-      engine: defaultEng,
-      model: defaultModel,
-      effortLevel: defaultEffort(effortLevelsFor(enginesData, defaultEng, defaultModel)) ?? DEFAULT_EFFORT,
+    setEngineChoice((current) => {
+      const engine = picked === "engine" && current.engine ? current.engine : defaultEng
+      return defaultChoiceFor(enginesData, engine) ?? current
     })
-  }, [engineChoice.engine, enginesData])
+  }, [picked, enginesData])
 
   // Dismiss the loading bridge once the ?session= navigation has landed.
   // ?session= is the PERSISTENT selection
@@ -557,13 +565,8 @@ export function OnboardingWizard({ forceOpen, initialVisible, onClose }: Onboard
                             <button
                               key={key}
                               onClick={() => {
-                                const entry = enginesData!.engines[key]
-                                const newModel = entry.defaultModel ?? entry.models[0]?.id
-                                setEngineChoice({
-                                  engine: key,
-                                  model: newModel,
-                                  effortLevel: defaultEffort(effortLevelsFor(enginesData, key, newModel)) ?? DEFAULT_EFFORT,
-                                })
+                                setPicked("engine")
+                                setEngineChoice((current) => defaultChoiceFor(enginesData!, key) ?? current)
                               }}
                               aria-pressed={isActive}
                               className={`flex min-h-11 items-center gap-[var(--space-3)] px-[var(--space-4)] py-[var(--space-2)] rounded-[var(--radius-md)] border cursor-pointer transition-all duration-150 text-left ${OPTION(isActive)}`}
@@ -604,13 +607,14 @@ export function OnboardingWizard({ forceOpen, initialVisible, onClose }: Onboard
                             return (
                               <button
                                 key={m.id}
-                                onClick={() =>
+                                onClick={() => {
+                                  setPicked("model")
                                   setEngineChoice({
                                     engine: engineChoice.engine,
                                     model: m.id,
                                     effortLevel: defaultEffort(effortLevelsFor(enginesData, engineChoice.engine, m.id)) ?? DEFAULT_EFFORT,
                                   })
-                                }
+                                }}
                                 aria-pressed={isActive}
                                 className={`flex items-center gap-[var(--space-3)] px-[var(--space-4)] py-[var(--space-3)] rounded-[var(--radius-md)] border cursor-pointer transition-all duration-150 text-left ${OPTION(isActive)}`}
                               >

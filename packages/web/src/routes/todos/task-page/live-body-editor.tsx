@@ -54,11 +54,14 @@ const EDITOR_PROSE_CLASS = [
 export function LiveBodyEditor({
   body,
   onCommit,
+  onDraft,
   editorRef,
   onExit,
 }: {
   body: string | null
   onCommit: (markdown: string) => void
+  /** The text as it is typed, for a form that holds it; `body` then follows it back. */
+  onDraft?: (markdown: string) => void
   /** Test seam: receives the TipTap instance (jsdom cannot type into PM). */
   editorRef?: React.MutableRefObject<unknown | null>
   onExit: () => void
@@ -72,6 +75,12 @@ export function LiveBodyEditor({
    *  and a zero-edit focus+blur must commit NOTHING (stage-B review F1 —
    *  normalization may only accompany a genuine edit). */
   const lastCommitted = useRef<string | null>(null)
+  /** What is typed comes back as `body`, which is no remote change: the document has it already. */
+  const draft = (markdown: string) => {
+    if (!onDraft) return
+    lastRaw.current = markdown
+    onDraft(markdown)
+  }
   /** Round-trip faithfulness: false routes editing to the raw fallback. */
   const [faithful, setFaithful] = useState(true)
   const editor = useEditor(
@@ -93,6 +102,7 @@ export function LiveBodyEditor({
         setFaithful(isFaithful)
         if (isFaithful) queueMicrotask(() => instance.commands.focus("end"))
       },
+      onUpdate: ({ editor: instance }) => draft((instance.storage.markdown.getMarkdown() as string).trim()),
       onBlur: ({ editor: instance }) => {
         const markdown = (instance.storage.markdown.getMarkdown() as string).trim()
         if (markdown !== (lastCommitted.current ?? "").trim()) {
@@ -142,7 +152,7 @@ export function LiveBodyEditor({
   }
 
   if (!faithful) {
-    return <RawMarkdownBody body={body} onCommit={commitRaw} onExit={onExit} />
+    return <RawMarkdownBody body={body} onCommit={commitRaw} onDraft={draft} onExit={onExit} />
   }
 
   return <EditorContent editor={editor} />
@@ -153,13 +163,17 @@ export function LiveBodyEditor({
 function RawMarkdownBody({
   body,
   onCommit,
+  onDraft,
   onExit,
 }: {
   body: string | null
   onCommit: (markdown: string) => void
+  onDraft: (markdown: string) => void
   onExit: () => void
 }) {
   const [draft, setDraft] = useState(body ?? "")
+  // `body` may follow the draft, so what Escape goes back to is kept apart.
+  const [opened] = useState(draft)
 
   return (
     <div>
@@ -167,7 +181,7 @@ function RawMarkdownBody({
         autoFocus
         data-testid="task-body-raw-edit"
         value={draft}
-        onChange={(event) => setDraft(event.target.value)}
+        onChange={(event) => { setDraft(event.target.value); onDraft(event.target.value.trim()) }}
         onBlur={() => {
           const next = draft.trim()
           if (next !== (body ?? "").trim()) onCommit(next)
@@ -177,7 +191,8 @@ function RawMarkdownBody({
           if (event.key === "Escape") {
             event.preventDefault()
             event.stopPropagation()
-            setDraft(body ?? "")
+            setDraft(opened)
+            onDraft(opened)
             onExit()
           }
         }}

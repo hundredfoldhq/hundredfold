@@ -18,20 +18,24 @@ Cloudflare Access application in front of its hostname. Placeholders used throug
 
 The connector is the operator's own door into Hundredfold, so it acts with the operator's
 standing on the Todo ledger. It sees **reads** (Todos, sessions metadata, org, Notes,
-cron, cost, managed files), **ledger writes**, and **session control**:
+cron, cost, managed files), **ledger writes**, **session control** and, while calendars are on,
+**the calendar**:
 
 - create, edit, comment on, label and link any Todo, and assign it (`assign_work_item`);
 - write and update Notes anywhere under `knowledge/`;
 - tail a session's transcript (`read_session`, `last` = how many recent messages;
   `last: 0` returns the whole transcript, uncapped);
 - message a session (`send_to_session`); the session answers in its own transcript;
-- hand a named employee new work (`delegate_task`), which mints the Todo and starts
-  that employee's session. Given an existing `workItemId` it hands on that Todo instead,
+- hand a named agent new work (`delegate_task`), which mints the Todo and starts
+  that agent's session. Given an existing `workItemId` it hands on that Todo instead,
   whoever created it and whatever its status, including one in `in_review`. A pending
   approval on it stays pending: only the operator surface decides it.
   Both `delegate_task` and `spawn_session` take `notifyParent: false` to create the child
   already detached from the caller, and `stop_session` takes `detach` to detach from a child or
   re-attach to it (see [Detaching a session from its children](session-detach.md)).
+- read and change a calendar (`calendar`), served unless `calendar.enabled` is `false`. It is the
+  calendar of the account behind the verified email, and the operator's for an email with no account until the operator's
+  account is [confirmed](private-boards.md#one-operator-several-owner-accounts), after which an email with no account has none;
 - move a Todo to any status (`update_work_item`) and archive one (`archive_work_item`).
   `cascade` closes (`done`) or cancels (archive) the open sub-Todos with it. The connector
   has no confirmation dialog, so a cascade over open sub-Todos is refused first, with
@@ -66,6 +70,13 @@ gateway:
     # deniedEmails: []      # per-request cut-off (see "Cutting it off")
     # allowedOrigins: []    # leave empty; no real client sends an Origin
 ```
+
+`allowedEmails` is a trust list. A call acts for the account with that email, and for the
+operator when the email is the operator's account, or, until the operator's account is
+[confirmed](private-boards.md#one-operator-several-owner-accounts), any instance owner's or has no
+account: it then reads what the operator reads, private boards included. Once it is confirmed, another
+owner's connector acts for them and not for the operator, and one whose email has no account acts for nobody
+and keeps the company: connect it again with the operator's email to keep what it read.
 
 Config reloads live, so no restart is needed. With `enabled: false` (the default), `/mcp`
 answers `404`. With `enabled: true` but the Access pair or allow-list missing, every

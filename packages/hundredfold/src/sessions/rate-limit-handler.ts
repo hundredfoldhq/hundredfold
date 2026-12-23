@@ -25,7 +25,7 @@
 
 import { withStandingRemoteAccount } from "./session-account.js";
 import type { RateLimitHandlerOpts, RateLimitOutcome } from "./rate-limit-contract.js";
-import type { EngineResult, StreamDelta } from "../shared/types.js";
+import type { EngineResult, Session, StreamDelta } from "../shared/types.js";
 import { rateLimitRemoteTarget } from "./rate-limit-remote-target.js";
 import { isRemoteTarget } from "../shared/remote-target.js";
 import { spawnCwd } from "./session-cwd.js";
@@ -43,12 +43,14 @@ import { beginLimitProbe, endLimitProbe } from "./limit-probe.js";
 import { chainExhaustedLastError, withSignedOut } from "./fallback-hop.js";
 import { standingOverrideUntil } from "./engine-override.js";
 import { earlier, handBack, handBackAt as accountHandBackAt } from "./rate-limit-handback.js";
-import { getSession, updateSessionForAttempt, nextEngineSessionFields } from "./registry.js";
+import { getEngineSessionRef, getSession, updateSessionForAttempt, nextEngineSessionFields } from "./registry.js";
 import { withLeftBackgroundTasksNote } from "./left-background-tasks.js";
 import { runtimeSessionSource } from "./context.js";
 import { handBackDue, ownTargetClearedCheck, withOwnClearWake } from "./rate-limit-own-clear.js";
 import { EARLY_RESET_POLL_MS, earlyResetWatch, type EarlyReset } from "./rate-limit-early-reset.js";
 import { stampSessionPause } from "./pause-notice.js";
+import { timedEngine } from "./run-timed.js";
+import { recordCutOffSpend } from "./turn/accounting.js";
 import { HostRetryStreak, HOST_RETRY_WINDOW_MS, hostNotReadyFromThrown, isHostNotReadyError } from "./rate-limit-host-retry.js";
 
 const WAIT_CANCEL_POLL_MS = 5000;
@@ -58,6 +60,19 @@ const RESET_GRACE_MS = 30 * 60_000;
 export type {
   RateLimitHandlerHooks, RateLimitHandlerOpts, RateLimitInfo, RateLimitOutcome,
 } from "./rate-limit-contract.js";
+
+/**
+ * The session as the walk should see it: an opencode turn that hit its limit on the session's first turn
+ * has no thread on the row yet, but opencode made one before the limit, and the prompt is in it. Without
+ * it a hop to another opencode provider starts a second opencode session, where the chain means "same
+ * thread, other model" (docs/fallback-chains.md, Context across a hop). The walk flips and restores the
+ * row from this snapshot, so the thread rides along with it. Other engines keep what the row says.
+ */
+function withLimitedOpencodeThread(session: Session, originalResult: EngineResult): Session {
+  const thread = originalResult.sessionId?.trim();
+  if (session.engine !== "opencode" || !thread || getEngineSessionRef(session).id) return session;
+  return { ...session, engineSessionId: thread };
+}
 
 /**
  * Drive the rate-limit recovery state machine. Returns once the situation
@@ -95,7 +110,11 @@ export async function handleRateLimit(opts: RateLimitHandlerOpts): Promise<RateL
   const remote = isRemoteTarget(remoteTarget) ? remoteTarget : undefined;
   // A subscription held for its re-probe interval is stood in for until then, not for the six hours an unstated limit gets.
   const heldUntil = rateLimit.resetsAt === undefined && session.engine === "opencode" ? quotaHoldEndsAtSeconds(limitedKey) : undefined;
-  const walkOpts = heldUntil === undefined ? opts : { ...opts, rateLimit: { ...rateLimit, resetsAt: heldUntil } };
+  const walkOpts = {
+    ...opts,
+    session: withLimitedOpencodeThread(session, originalResult),
+    ...(heldUntil === undefined ? {} : { rateLimit: { ...rateLimit, resetsAt: heldUntil } }),
+  };
   const walk = await walkFallbackChain({ opts: walkOpts, remote, remoteTarget, limited: { engine: session.engine, account } });
   if (walk.kind === "cancelled") {
     await hooks.onCancelled?.();
@@ -296,8 +315,9 @@ export async function handleRateLimit(opts: RateLimitHandlerOpts): Promise<RateL
       // The retry also carries any pause notice the wait earned (`retryPrompt`), built now that the wait is over.
       const { promptToRun: retryPrompt, carriedLeftBackgroundTaskIds } = withLeftBackgroundTasksNote(getSession(session.id) ?? currentSession, opts.retryPrompt?.() ?? prompt);
       try {
-        retryResult = await engine.run({
+        retryResult = await timedEngine(engine).run({
           prompt: retryPrompt,
+          typedText: opts.typedText,
           resumeSessionId: currentSession.engineSessionId ?? undefined,
           systemPrompt,
           platformContextRefresh,
@@ -343,6 +363,7 @@ export async function handleRateLimit(opts: RateLimitHandlerOpts): Promise<RateL
       const retryRateLimit = !retryInterrupted ? detectRateLimit(retryResult) : { limited: false as const };
 
       if (retryRateLimit.limited) {
+        recordCutOffSpend(session.id, retryResult, { engine: session.engine, model: retryModel });
         recordAccountRateLimit(account, session.engine, engineLabel, retryRateLimit.resetsAt, {
           healthKey: limitedKey, model: retryModel, error: retryResult.error, config: opts.config, host: remote?.remoteHost,
         });

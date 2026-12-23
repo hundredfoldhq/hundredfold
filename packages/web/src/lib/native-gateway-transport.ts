@@ -7,15 +7,8 @@ import {
   type GatewaySocketConnection,
   type GatewayTransport,
 } from "./gateway-transport"
-
-function gatewayOrigin(raw: string): string {
-  const url = new URL(raw)
-  if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error("Invalid native gateway origin")
-  if (url.pathname !== "/" || url.search || url.hash || url.username || url.password) {
-    throw new Error("Native gateway profiles require a bare origin")
-  }
-  return url.origin
-}
+import { canonicalGatewayOrigin } from "./gateway-address"
+import { multipartBody } from "./multipart-body"
 
 function gatewayPath(path: string): string {
   if (!path.startsWith("/") || path.startsWith("//") || path.includes("\\") || path.includes("#")) {
@@ -41,6 +34,10 @@ function base64ToBytes(value: string): Uint8Array<ArrayBuffer> {
 
 async function encodeBody(body: BodyInit | null | undefined): Promise<{ bodyBase64?: string; contentType?: string }> {
   if (body == null) return {}
+  if (body instanceof FormData) {
+    const form = multipartBody(body)
+    return { bodyBase64: bytesToBase64(new Uint8Array(await form.body.arrayBuffer())), contentType: form.contentType }
+  }
   const response = new Response(body)
   return {
     bodyBase64: bytesToBase64(new Uint8Array(await response.arrayBuffer())),
@@ -181,7 +178,7 @@ class NativeGatewaySocket implements GatewaySocketConnection {
 }
 
 export function createNativeGatewayTransport(originInput: string, bridge: HundredfoldNativeBridge): GatewayTransport {
-  const origin = gatewayOrigin(originInput)
+  const origin = canonicalGatewayOrigin(originInput)
   const httpUrl = (path: string) => new URL(gatewayPath(path), `${origin}/`).toString()
   return {
     profile: { id: `native:${origin}`, origin },
@@ -224,5 +221,5 @@ export function createNativeGatewayTransport(originInput: string, bridge: Hundre
 }
 
 export function pairNativeGateway(origin: string, code: string, bridge: HundredfoldNativeBridge) {
-  return bridge.pair({ target: { origin: gatewayOrigin(origin) }, code })
+  return bridge.pair({ target: { origin: canonicalGatewayOrigin(origin) }, code })
 }

@@ -1,3 +1,4 @@
+import { isHeldSession } from "../sessions/held/held-sessions.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { autoCompactActive, resolveAutoCompactPolicy, type AutoCompactPolicy } from "../shared/auto-compact-config.js";
 import { resolveContextWindow } from "../shared/context-window.js";
@@ -18,7 +19,7 @@ import {
 } from "../sessions/self-compaction.js";
 import { isStoppedByUser } from "../sessions/stopped-marker.js";
 import { isTerminalSession } from "../terminals/session.js";
-import { CompactionTurnRefusedAsStopped, enqueueViaMessageRoute, STOPPED_SESSION_COMPACT_REFUSAL } from "./self-compaction-api.js";
+import { CompactionTurnRefused, CompactionTurnRefusedAsStopped, enqueueViaMessageRoute, STOPPED_SESSION_COMPACT_REFUSAL } from "./self-compaction-api.js";
 import { json, matchRoute, notFound, type ParsedRoute } from "./route-helpers.js";
 import type { CallerIdentity } from "./session-comm-guards.js";
 import { callerMayActOnSession } from "./session-reach-guard.js";
@@ -70,6 +71,8 @@ const refusal = (code: RefusalCode, message: string, retryAt?: number): CompactR
 /** Refusals that are about the session itself, whatever it is doing. */
 function structuralRefusal(session: Session, opencodeMode: string | undefined): CompactRefused | undefined {
   if (isTerminalSession(session)) return refusal("terminal", "A terminal session has no model context to compact.");
+  // A held chat is compacted by its engine, when it needs to: it has no button and no command.
+  if (isHeldSession(session.id)) return refusal("unsupported", "This chat compacts its own context when it needs to.");
   // A compaction is a turn, and any turn ends a stop: compacting must not be a
   // way round it.
   if (isStoppedByUser(session)) return refusal("stopped", STOPPED_SESSION_COMPACT_REFUSAL);
@@ -201,6 +204,8 @@ async function requestCompact(res: ServerResponse, session: Session, options: Se
     logger.warn(`[context-meter] ${session.id}: compaction turn not queued: ${reason}`);
     // Stopped after the availability check above: the same answer it would have given.
     if (error instanceof CompactionTurnRefusedAsStopped) return refusalResponse(res, refusal("stopped", reason));
+    // Refused for a reason of the chat's own (it is no longer its person's, its person is no active owner): said as it was.
+    if (error instanceof CompactionTurnRefused) return json(res, { error: `Nothing was queued: ${reason}` }, 409);
     return json(res, { error: `Nothing was queued: ${reason}` }, 502);
   }
   stampSessionPause(session.id, "compaction", new Date(claim.at));

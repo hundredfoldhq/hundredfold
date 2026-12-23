@@ -42,6 +42,8 @@ const enc = encodeURIComponent
 const ID = "([^/?#]+)"
 const re = (tail: string) => new RegExp(`^/api/work-items${tail}(?:\\?.*)?$`)
 
+// The member's own zone, which their dates are read and shown in.
+const TIME_ZONE = /^\/api\/account\/time-zone$/
 const LIST = re("")
 const TREES = re("/trees")
 const ONE = re(`/${ID}`)
@@ -51,9 +53,19 @@ const COMMENTS = re(`/${ID}/comments`)
 const COMMENT = re(`/${ID}/comments/${ID}`)
 const ATTACHMENTS = re(`/${ID}/attachments`)
 const ATTACHMENT = re(`/${ID}/attachments/${ID}`)
-const LABELS = re(`/${ID}/labels`)
 const PERSON = re(`/${ID}/person`)
+const SCHEDULE = re(`/${ID}/schedule`)
+const DEADLINE_FIXES = re(`/${ID}/deadline-fixes`)
+// The calendar's own routes, which the gateway answers a member for their own calendar.
+const CALENDAR = /^\/api\/calendar(?!\/google)(?:\/[^?]*)?(?:\?.*)?$/
+// Their own Google connection: the routes the gateway opens to a member, each by name. The address Google redirects to
+// (`/callback`) is served by nothing, so it is not one of them.
+const CALENDAR_GOOGLE = /^\/api\/calendar\/google(?:\/(?:status|start|finish|sync|disconnect))?(?:\?.*)?$/
+const ASSIGN = re(`/${ID}/assign`)
+const DISPATCH = re(`/${ID}/dispatch`)
 const SESSIONS = re(`/${ID}/sessions`)
+// A decision is answered on its own route, not under `/api/work-items`; the member route has the same body and answers.
+const DECISION_ANSWER = new RegExp(`^/api/decisions/${ID}/answer(?:\\?.*)?$`)
 // A member Todo attachment's own route, the address `memberAttachmentPath` hands to an `<img>`, a link or the in-app viewer.
 const MEMBER_ATTACHMENT = new RegExp(`^/api/member/todos/${ID}/attachments/${ID}(?:\\?.*)?$`)
 
@@ -67,7 +79,7 @@ const EMPTY_SESSION_TREE = { roots: [], detached: [], directory: {}, truncated: 
 
 const EMPTY_LIST = { workItems: [], total: 0, nextOffset: null, totals: {} }
 
-interface BoardRow { department: string; role?: string; prefix?: string; displayName?: string }
+interface BoardRow { department: string; role?: string; prefix?: string; displayName?: string; private?: boolean; personal?: boolean; created?: boolean }
 
 async function memberBoards(): Promise<BoardRow[]> {
   const res = await gatewayTransport().request("/api/member/boards", { method: "GET" })
@@ -87,22 +99,36 @@ async function departmentsStub(): Promise<Response> {
   return json({
     departments: boards.map((board) => ({
       slug: board.department, prefix: board.prefix ?? "", displayName: board.displayName ?? null, createdAt: "", todoCount: 0,
+      private: board.private === true, personal: board.personal === true, owned: board.private === true && board.role === "owner",
+      created: board.created === true,
     })),
   })
 }
 
+type OrgEmployee = { name: string; displayName?: string; emoji?: string; system?: boolean; department?: string }
+
+/** The employees come from `GET /api/member/people`: their own (under their personal board's department, which is how the screens tell
+ *  them from a company employee the board was lent) and whoever else is on their Todos, each with its display name. */
 async function orgStub(): Promise<Response> {
   const [boards, peopleRes] = await Promise.all([memberBoards(), gatewayTransport().request("/api/member/people", { method: "GET" })])
-  const employees = peopleRes.ok
-    ? ((await peopleRes.json()) as { employees?: { name: string; displayName?: string; emoji?: string }[] }).employees ?? []
-    : []
+  const employees: OrgEmployee[] = peopleRes.ok ? ((await peopleRes.json()) as { employees?: OrgEmployee[] }).employees ?? [] : []
   return json({
     departments: boards.map((board) => board.department),
     employees: employees.map((e) => ({
-      name: e.name, displayName: e.displayName ?? e.name, emoji: e.emoji, department: "", rank: "employee", engine: "", model: "", persona: "",
+      name: e.name, displayName: e.displayName ?? e.name, emoji: e.emoji, department: e.department ?? "", rank: "employee", engine: "", model: "", persona: "",
+      ...(e.system ? { system: true } : {}),
     })),
     hierarchy: { root: null, sorted: employees.map((e) => e.name), warnings: [] },
   })
+}
+
+const NO_FEATURES = { notesEnabled: false, calendarEnabled: false }
+
+/** The gateway says whether the calendar is on; anything it will not say is off. */
+async function featuresStub(): Promise<Response> {
+  const res = await gatewayTransport().request("/api/features", { method: "GET" })
+  // A 401 is the session ending, which the source reports.
+  return res.ok || res.status === 401 ? res : json(NO_FEATURES)
 }
 
 /** Reads that the shared surfaces make for things a member has no business with. Each answers what
@@ -110,7 +136,7 @@ async function orgStub(): Promise<Response> {
  *  department and org lookups are built from the member's own boards and people. */
 const STUBS: Record<string, Stub> = {
   "/api/onboarding": () => json(ONBOARDED),
-  "/api/features": () => json({ notesEnabled: false, staleChat: { enabled: false } }),
+  "/api/features": featuresStub,
   "/api/labels": () => json({ labels: [] }),
   "/api/sprints": () => json({ sprints: [] }),
   "/api/departments": departmentsStub,
@@ -234,7 +260,16 @@ async function createTodo(init: RequestInit): Promise<Response> {
   return forward(`/api/member/boards/${enc(department)}/todos`, init, { body: rest })
 }
 
+// A member's own boards: their personal board, a new one, and the private setting on one they own.
+const PERSONAL_BOARD = /^\/api\/boards\/personal$/
+const NEW_BOARD = /^\/api\/boards$/
+const BOARD_SETTING = new RegExp(`^/api/departments/${ID}$`)
+
 const RULES: Rule[] = [
+  { pattern: PERSONAL_BOARD, verbs: ["GET"], handle: (_m, _p, init) => forward("/api/member/boards/personal", init) },
+  { pattern: NEW_BOARD, verbs: ["POST"], handle: (_m, _p, init) => forward("/api/member/boards", init) },
+  { pattern: BOARD_SETTING, verbs: ["PATCH"], handle: (m, _p, init) => forward(`/api/member/boards/${m[1]}/privacy`, init) },
+  { pattern: TIME_ZONE, verbs: ["GET"], handle: (_m, _p, init) => forward("/api/member/time-zone", init) },
   { pattern: TREES, verbs: ["GET"], handle: (_m, path) => readTrees(path) },
   { pattern: TREE, verbs: ["GET"], handle: (m, path, init) => forward(mine(m[1], `/tree${withQuery(path)}`), init) },
   {
@@ -251,16 +286,37 @@ const RULES: Rule[] = [
     verbs: ["GET", "POST"],
     handle: (m, path, init) => forward(mine(m[1], `/attachments${method(init) === "GET" ? withQuery(path) : ""}`), init),
   },
+  { pattern: DECISION_ANSWER, verbs: ["POST"], handle: (m, _p, init) => forward(`/api/member/decisions/${m[1]}/answer`, init) },
+  // Giving a Todo to one of their own employees, taking it off, and starting it: the gateway decides who and where, and a start for
+  // later is the operator's alone (nothing a member starts runs on a timer or by the Dispatcher).
+  { pattern: ASSIGN, verbs: ["POST"], handle: (m, _p, init) => forward(mine(m[1], "/assign"), init, { body: { assignee: readBody(init).assignee } }) },
+  { pattern: DISPATCH, verbs: ["POST"], handle: (m, _p, init) => ("at" in readBody(init) ? refuse() : forward(mine(m[1], "/start"), init, { body: {} })) },
   { pattern: PERSON, verbs: ["PUT"], handle: (m, _p, init) => forward(mine(m[1], "/person"), init) },
-  {
-    pattern: LABELS,
-    verbs: ["PUT"],
-    handle: (m, _p, init) => forward(mine(m[1]), init, { method: "PATCH", body: { labels: readBody(init).labels } }),
-  },
+  { pattern: SCHEDULE, verbs: ["GET", "PATCH"], handle: (m, _p, init) => forward(mine(m[1], "/schedule"), init) },
+  { pattern: DEADLINE_FIXES, verbs: ["GET", "POST"], handle: (m, _p, init) => forward(mine(m[1], "/deadline-fixes"), init) },
+  { pattern: CALENDAR, verbs: ["GET", "POST", "PATCH", "PUT", "DELETE"], handle: (_m, path, init) => forward(path, init) },
+  { pattern: CALENDAR_GOOGLE, verbs: ["GET", "POST", "PATCH"], handle: (_m, path, init) => forward(path, init) },
   // The Todo page asks for the session list, and for the session tree with `?tree=1`: a member has no sessions in either.
   { pattern: SESSIONS, verbs: ["GET"], handle: (_m, path) => json(query(path).has("tree") ? EMPTY_SESSION_TREE : []) },
-  { pattern: ONE, verbs: ["GET", "PATCH"], handle: (m, path, init) => forward(mine(m[1], method(init) === "GET" ? detailQuery(path) : ""), init) },
+  { pattern: ONE, verbs: ["GET", "PATCH"], handle: (m, path, init) => (method(init) === "PATCH" && takesOffEmployee(init) ? (onlyTakesOff(init) ? takeOff(m[1], init) : json({ error: "Take the agent off on its own, apart from other changes" }, 400)) : forward(mine(m[1], method(init) === "GET" ? detailQuery(path) : ""), init)) },
 ]
+
+/** Taking the employee off, answered as an edit is (the edit lane reads a `replayed` flag the assign route has no use for). */
+async function takeOff(id: string, init: RequestInit): Promise<Response> {
+  const res = await forward(mine(id, "/assign"), init, { method: "POST", body: { assignee: null } })
+  if (!res.ok) return res
+  return json({ ...((await res.json()) as object), replayed: false })
+}
+
+/** The edit lane's way of taking the employee off a Todo (`assignee: null`, next to its version fence): the member's route for it is the assign one. */
+function takesOffEmployee(init: RequestInit): boolean {
+  const body = readBody(init)
+  return "assignee" in body && body.assignee === null
+}
+
+/** Taking the employee off is the whole of the edit: nothing but the assignee and the edit's own fence. */
+const FENCE = new Set(["assignee", "expectedVersion", "idempotencyKey"])
+const onlyTakesOff = (init: RequestInit): boolean => Object.keys(readBody(init)).every((key) => FENCE.has(key))
 
 async function route(path: string, init: RequestInit): Promise<Response> {
   const verb = method(init)

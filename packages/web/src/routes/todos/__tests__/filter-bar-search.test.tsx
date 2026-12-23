@@ -56,7 +56,7 @@ function renderBoard(filters: Parameters<typeof FilterBar>[0]["filters"] = { sta
   rtlRender(
     <QueryClientProvider client={client}>
       <SearchOverlayProvider>
-        <FilterBar filters={filters} onChange={onChange} employees={[]} departments={[]} byName={new Map()} hideStatus board />
+        <FilterBar filters={filters} onChange={onChange} employees={[]} departments={[]} byName={new Map()} />
         <input aria-label="Somewhere else to type" />
         <OverlayProbe />
       </SearchOverlayProvider>

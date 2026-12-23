@@ -25,6 +25,19 @@ import {
   keyDigest, parseCreate, parsePatch, patchKey, readObject, refuseUnsupported, scopedKey, type CreateInput, type PatchInput,
 } from "./member-input.js";
 import { memberWorkItem, viewerOf } from "./member-serialise.js";
+import { withDateOnly } from "../calendar/precision.js";
+import { isOwnSkipped } from "../calendar/series-reopen.js";
+import { personalBoardFor } from "../calendar/privacy/boards.js";
+import { dispatchRefusal } from "../calendar/privacy/dispatch-refusal.js";
+import { isOwnEmployeeOf, type Starter } from "../calendar/privacy/personal-employees.js";
+import { personSlots } from "../calendar/privacy/readable.js";
+import { assignWorkItem } from "../work-items/assignment.js";
+import { hasAttemptInFlight } from "../work-items/attempt-evidence.js";
+import { gatewayOwesTurn } from "../sessions/owed-turns.js";
+import { listSessionsByWorkItem } from "../sessions/registry.js";
+import { ownEmployeeRefusal } from "../gateway/member-start.js";
+import { itemForPress, settleArmedPress } from "../gateway/dispatch-schedule-routes.js";
+import type { HundredfoldConfig } from "../shared/types.js";
 
 export const actorOf = (ctx: MemberRouteContext): string => memberIdentity(ctx.principal.userId);
 
@@ -34,7 +47,7 @@ export function announce(ctx: MemberRouteContext, id: string, action: string, wi
   if (!item || !ctx.deps.emit) return;
   ctx.deps.emit("company:changed", {
     entity: "todo", action, id, version: item.version,
-    ...(withValue ? { value: item as unknown as Record<string, never> } : {}),
+    ...(withValue ? { value: withDateOnly(initDb(), item) as unknown as Record<string, never> } : {}),
   } as never);
 }
 
@@ -147,15 +160,15 @@ export async function createTodo(ctx: MemberRouteContext): Promise<void> {
   if (!resolved) return;
   try {
     const created = writeCreate(ctx, initDb(), createInput(ctx, grant.department, input.value), input.value, resolved.parent);
-    if (created.replayed) return json(ctx.res, { workItem: memberWorkItem(created.item, viewerOf(ctx)), replayed: true });
+    if (created.replayed) return json(ctx.res, { workItem: memberWorkItem(withDateOnly(initDb(), created.item), viewerOf(ctx)), replayed: true });
     announce(ctx, created.item.id, "created", true);
-    json(ctx.res, { workItem: memberWorkItem(getWorkItem(created.item.id)!, viewerOf(ctx)) }, 201);
+    json(ctx.res, { workItem: memberWorkItem(withDateOnly(initDb(), getWorkItem(created.item.id)!), viewerOf(ctx)) }, 201);
   } catch (err) {
     answerOrBadRequest(ctx, err);
   }
 }
 
-const PATCH_FIELDS = new Set(["title", "body", "priority", "labels", "expectedVersion", "idempotencyKey"]);
+const PATCH_FIELDS = new Set(["title", "body", "priority", "labels", "startAt", "expectedVersion", "idempotencyKey"]);
 
 /** The version a patch is held to: required to change content (as on the operator's route); a labels-only call replaces a set and, like the operator's, needs none. */
 function patchVersion(ctx: MemberRouteContext, body: Record<string, unknown>, input: PatchInput): { expected: number | undefined } | undefined {
@@ -188,12 +201,26 @@ function writePatch(ctx: MemberRouteContext, granted: GrantedTodo, input: PatchI
   }).immediate());
 }
 
-/** `PATCH /api/member/todos/:id`: title, body, priority and labels, in a member-only tree. */
+/** A start date in an edit is one a member may clear on their own personal board, and nothing else: answered when it is anything more. */
+function refusedStartAt(ctx: MemberRouteContext, body: Record<string, unknown>, granted: GrantedTodo): boolean {
+  if (body.startAt === undefined) return false;
+  if (body.startAt !== null) {
+    json(ctx.res, { error: "startAt can only be set by the operator; a member may clear it" }, 403);
+    return true;
+  }
+  return !onOwnPersonalBoard(ctx, initDb(), granted, "Clearing a start date");
+}
+
+/**
+ * `PATCH /api/member/todos/:id`: title, body, priority and labels, in a member-only tree; and on their own personal board, taking off the
+ * start date a repeating Todo's next Todo was made with (the operator's own edit of it, `startAt: null`). Setting a date stays the operator's.
+ */
 export async function patchTodo(ctx: MemberRouteContext): Promise<void> {
   const granted = grantedTodo(ctx, ctx.params.id);
   if (!granted || !requireBoardRole(ctx, granted, "collaborator")) return;
   const body = await readObject(ctx, { strict: true });
   if (!body || refuseUnsupported(ctx, body, PATCH_FIELDS)) return;
+  if (refusedStartAt(ctx, body, granted)) return;
   const input = parsePatch(body);
   if (!input.ok) return json(ctx.res, { error: input.error, code: "todo_invalid_patch" }, 400);
   const version = patchVersion(ctx, body, input.value);
@@ -201,22 +228,62 @@ export async function patchTodo(ctx: MemberRouteContext): Promise<void> {
   try {
     const result = writePatch(ctx, granted, input.value, version.expected);
     if (!result.replayed) announce(ctx, granted.item.id, "metadata-updated", true);
-    json(ctx.res, { workItem: memberWorkItem(result.item, viewerOf(ctx)), replayed: result.replayed });
+    json(ctx.res, { workItem: memberWorkItem(withDateOnly(initDb(), result.item), viewerOf(ctx)), replayed: result.replayed });
   } catch (err) {
     answerOrBadRequest(ctx, err);
   }
 }
 
-/** The one move a member makes: `backlog → done`, or `done → backlog` (which carries `human: true`, never `cascade`, `manual` or `bounce`). */
-function moveStatus(current: WorkItem, target: string, actor: string): WorkItem {
-  if (current.status === target) return current;
-  if (current.status === "backlog" && target === "done") return transition(current.id, "done", actor).item;
-  if (current.status === "done" && target === "backlog") return transition(current.id, "backlog", actor, { human: true }).item;
-  throw new TransitionError("illegal-edge", `Board members can only move a Todo from backlog to done, or reopen a done Todo to backlog (this one is ${current.status})`);
+/** Whether this member may open a closed Todo again: any done one, and of the cancelled ones only their own skipped (call C40). */
+const mayReopen = (db: DatabaseType, userId: string, current: WorkItem): boolean =>
+  current.status === "done" || isOwnSkipped(db, userId, current);
+
+/** What a member may finish or take back on their own personal board: a Todo their employee holds or has finished or stopped on. */
+const TAKEN_BACK = new Set(["executing", "in_review", "blocked"]);
+
+/** The mark every move of the member's status route carries in its event: the reconciler counts it as a decision of a person, so a run that ended before it does not undo it. Only the gateway writes it. */
+const MEMBER_MOVE = { detail: { memberMove: true } } as const;
+
+/** Whether anything runs or waits on this Todo: a turn in flight or owed, or a message still queued, on any session linked to it. */
+function somethingRunsOn(id: string): boolean {
+  return hasAttemptInFlight(id) || listSessionsByWorkItem(id).some((session) => gatewayOwesTurn(session.id));
 }
 
 /**
- * `POST /api/member/todos/:id/status`: the two edges members get, in a member-only tree. `backlog → done` is refused
+ * Takes a Todo on their own personal board back to backlog, or on to done, from in progress or blocked; from in review it goes to done only (to send
+ * it back they start the employee again: the declared edges have no In review to backlog). An employee may only hand a Todo to In review, so without
+ * this one every Todo it finishes is stuck there. Only while nothing runs or waits on it, read in the transaction, since a running employee would go
+ * on working on a Todo that has moved.
+ */
+function takeBack(ctx: MemberRouteContext, db: DatabaseType, current: WorkItem, target: "backlog" | "done"): WorkItem {
+  const personal = personalBoardFor(db, memberIdentity(ctx.principal.userId));
+  if (personal === undefined || boardOfTodo(current) !== personal) {
+    throw new TransitionError("illegal-edge", `Board members can only move a Todo from backlog to done, or reopen a done Todo or a skipped one of their own repeating Todos to backlog (this one is ${current.status})`);
+  }
+  if (current.status === "in_review" && target === "backlog") {
+    throw new TransitionError("illegal-edge", "A Todo in review is marked done. To send it back to its agent, start the agent again.");
+  }
+  if (somethingRunsOn(current.id)) {
+    throw new TransitionError("conflict", "This Todo is being worked on. Stop its agent in their chat first, then move it.");
+  }
+  return transition(current.id, target, actorOf(ctx), MEMBER_MOVE).item;
+}
+
+/**
+ * The moves a member makes: `backlog → done`; on their own personal board, from in progress or blocked to backlog or done, and from in review to
+ * done, while nothing runs on it; and a reopening to backlog (which carries `human: true`, never `cascade`, `manual` or `bounce`). Each is marked as a member's move.
+ */
+function moveStatus(ctx: MemberRouteContext, db: DatabaseType, current: WorkItem, target: string): WorkItem {
+  if (current.status === target) return current;
+  const actor = actorOf(ctx);
+  if (current.status === "backlog" && target === "done") return transition(current.id, "done", actor, MEMBER_MOVE).item;
+  if (target === "backlog" && mayReopen(db, ctx.principal.userId, current)) return transition(current.id, "backlog", actor, { human: true, ...MEMBER_MOVE }).item;
+  if (TAKEN_BACK.has(current.status) && (target === "backlog" || target === "done")) return takeBack(ctx, db, current, target);
+  throw new TransitionError("illegal-edge", `Board members can only move a Todo from backlog to done, or reopen a done Todo or a skipped one of their own repeating Todos to backlog (this one is ${current.status})`);
+}
+
+/**
+ * `POST /api/member/todos/:id/status`: the edges members get, in a member-only tree. `backlog → done` is refused
  * while the Todo has open children (members get no cascade). `transition()` writes no child-settle row for a `user:`
  * actor, so a close never queues a parent wake.
  */
@@ -230,10 +297,120 @@ export async function setStatus(ctx: MemberRouteContext): Promise<void> {
   try {
     const item = holdLiveSignalsUntilCommit(() => db.transaction((): WorkItem => {
       const current = assertWritableTodo(db, ctx.principal.userId, granted.item.id);
-      return moveStatus(current, body.status as string, actorOf(ctx));
+      return moveStatus(ctx, db, current, body.status as string);
     }).immediate());
-    json(ctx.res, { workItem: memberWorkItem(item, viewerOf(ctx)), escalated: false });
+    json(ctx.res, { workItem: memberWorkItem(withDateOnly(initDb(), item), viewerOf(ctx)), escalated: false });
   } catch (err) {
     if (!answerWriteError(ctx, err)) throw err;
   }
+}
+
+// ---- assign and start, on their own personal board, to their own employees ----------------------------------------------
+
+/**
+ * Who a start by this member is, as the rules for reaching an employee judge it: the person, with their own slots. The one
+ * thing a member's hand has that a board walk or a hook has not.
+ */
+const starterOfMember = (db: DatabaseType, userId: string): Starter => ({ kind: "person", slots: personSlots(db, userId) });
+
+/** The Todo is on the member's own personal board, where assigning and starting are theirs. Answers 403 itself when it is not. */
+function onOwnPersonalBoard(ctx: MemberRouteContext, db: DatabaseType, granted: GrantedTodo, what: string): boolean {
+  const personal = personalBoardFor(db, memberIdentity(ctx.principal.userId));
+  if (personal !== undefined && granted.board === personal) return true;
+  json(ctx.res, { error: `${what} is done on your personal board only`, code: "todo_not_member_editable" }, 403);
+  return false;
+}
+
+/** Why this Todo may not be given to this employee by this member's hand, or undefined: their own employees only (or none), by the reach rule everybody is judged by. */
+function assignRefusal(ctx: MemberRouteContext, db: DatabaseType, item: WorkItem, assignee: unknown): { status: number; body: Record<string, unknown> } | undefined {
+  if (assignee === null) return undefined;
+  if (typeof assignee !== "string" || !isOwnEmployeeOf(db, assignee, memberIdentity(ctx.principal.userId))) {
+    return { status: 403, body: { error: "A Todo is given to your own agents only", code: "personal_employee" } };
+  }
+  const unreached = dispatchRefusal(db, item, assignee, starterOfMember(db, ctx.principal.userId));
+  return unreached ? { status: 409, body: { error: unreached.message, code: unreached.code } } : undefined;
+}
+
+function answerAssignFailure(ctx: MemberRouteContext, err: unknown): void {
+  if (err instanceof TransitionError) return void json(ctx.res, { error: err.message }, err.code === "conflict" ? 409 : 400);
+  answerOrBadRequest(ctx, err);
+}
+
+/**
+ * `POST /api/member/todos/:id/assign`: give a Todo on their own personal board to one of their own employees, or take it off
+ * (`null`). Only there, and only to an employee that is held for them; the same refusal of who may reach an employee applies to a
+ * member's hand as to anyone's. Assigning starts nothing.
+ */
+export async function assignTodo(ctx: MemberRouteContext): Promise<void> {
+  const granted = grantedTodo(ctx, ctx.params.id);
+  if (!granted || !requireBoardRole(ctx, granted, "collaborator")) return;
+  const body = await readObject(ctx, { strict: true });
+  if (!body || refuseUnsupported(ctx, body, new Set(["assignee"]))) return;
+  const db = initDb();
+  if (!onOwnPersonalBoard(ctx, db, granted, "Giving a Todo to an agent")) return;
+  const refusal = assignRefusal(ctx, db, granted.item, body.assignee);
+  if (refusal) return void json(ctx.res, refusal.body, refusal.status);
+  try {
+    const assigned = holdLiveSignalsUntilCommit(() => db.transaction(() => {
+      const current = assertWritableTodo(db, ctx.principal.userId, granted.item.id);
+      // Read here, in the transaction: while it is in progress, who holds it is not changed (nothing would start the new holder).
+      if (current.status === "executing") throw new TransitionError("conflict", "This Todo is in progress. Put it back to To do before changing who holds it.");
+      return assignWorkItem(granted.item.id, body.assignee as string | null, granted.board, actorOf(ctx), { announcesMove: false });
+    }).immediate());
+    if (!assigned) return notFound(ctx.res);
+    announce(ctx, assigned.id, "assigned", true);
+    json(ctx.res, { workItem: memberWorkItem(withDateOnly(db, assigned), viewerOf(ctx)) });
+  } catch (err) {
+    answerAssignFailure(ctx, err);
+  }
+}
+
+/** Why this Todo's employee is not started by this member now, or undefined: not one of their own, not reachable, or assistants that cannot run it. */
+function startRefusal(ctx: MemberRouteContext, db: DatabaseType, item: WorkItem): { status: number; body: Record<string, unknown> } | undefined {
+  if (!item.assignee || !isOwnEmployeeOf(db, item.assignee, memberIdentity(ctx.principal.userId))) {
+    return { status: 409, body: { error: "Give the Todo to one of your own agents first", code: "personal_employee" } };
+  }
+  const refused = dispatchRefusal(db, item, item.assignee, starterOfMember(db, ctx.principal.userId));
+  if (refused) return { status: 409, body: { error: refused.message, code: refused.code } };
+  const unrunnable = ownEmployeeRefusal(db, ctx.deps.getConfig() as HundredfoldConfig, memberIdentity(ctx.principal.userId), item.assignee);
+  return unrunnable ? { status: unrunnable.status, body: { ...unrunnable.body } } : undefined;
+}
+
+/**
+ * `POST /api/member/todos/:id/start`: start the employee a Todo on their own personal board is given to. The Todo Dispatcher is
+ * never the one asked: it does not start a member's employee. Nothing is started for an employee that is not held for them.
+ */
+export async function startTodo(ctx: MemberRouteContext): Promise<void> {
+  const granted = grantedTodo(ctx, ctx.params.id);
+  if (!granted || !requireBoardRole(ctx, granted, "collaborator")) return;
+  const body = await readObject(ctx, { strict: true });
+  if (!body || refuseUnsupported(ctx, body, new Set())) return;
+  const db = initDb();
+  if (!onOwnPersonalBoard(ctx, db, granted, "Starting an agent")) return;
+  const start = ctx.deps.startTodo;
+  if (!start) return void json(ctx.res, { error: "Starting is not available here" }, 503);
+  const item = granted.item;
+  const refused = startRefusal(ctx, db, item);
+  if (refused) return void json(ctx.res, refused.body, refused.status);
+  const by = starterOfMember(db, ctx.principal.userId);
+  // As the operator's press is: on a Todo armed to start on its day (a repeating Todo's), Start means now, and a started one is no longer armed
+  // and has no start date left. A date nobody armed still holds it until they clear it.
+  const press = itemForPress(item);
+  const started = start(press.item, {
+    actor: actorOf(ctx), userId: ctx.principal.userId, by,
+    emitProjectionEvent: (id, action) => announce(ctx, id, action),
+  });
+  if (started.ok && press.armed) {
+    settleArmedPress(item, press.armed, press.dateAhead, actorOf(ctx));
+    announce(ctx, item.id, "dispatch-schedule-cancelled");
+  }
+  json(ctx.res, toldOfStart(started.body), started.status);
+}
+
+/** What became of a start, as a member is told: never which session it is, as no member route names one. */
+function toldOfStart(body: object): Record<string, unknown> {
+  const { sessionId: _sessionId, error, ...told } = body as Record<string, unknown>;
+  // A run that is live: plain words, naming neither the employee's file nor a session, and pointing to where its chat is.
+  if (told.code === "TODO_ALREADY_EXECUTING") return { ...told, error: "Your agent is already working on this Todo. To start it again, stop it in its chat under Agents first." };
+  return typeof error === "string" ? { ...told, error: error.replace(/ in session [0-9a-f-]{36}/gi, "") } : told;
 }

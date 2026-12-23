@@ -36,8 +36,12 @@ export const REMOTE_MCP_SESSION_TOOLS = ["read_session", "send_to_session", "del
  *  Todos, as the operator does from the board. */
 export const REMOTE_MCP_LIFECYCLE_TOOLS = ["update_work_item", "archive_work_item"] as const;
 
+/** The calendar of whoever the connector acts for, while the instance has calendars on (specs/013-todo-calendar, call C32). */
+export const REMOTE_MCP_CALENDAR_TOOLS = ["calendar"] as const;
+
 const PROFILE = new Set<string>([
   ...REMOTE_MCP_READ_TOOLS, ...REMOTE_MCP_LEDGER_TOOLS, ...REMOTE_MCP_SESSION_TOOLS, ...REMOTE_MCP_LIFECYCLE_TOOLS,
+  ...REMOTE_MCP_CALENDAR_TOOLS,
 ]);
 
 /**
@@ -49,8 +53,8 @@ const REMOTE_MCP_DESCRIPTIONS: Record<string, string> = {
   update_work_item: "Move a Todo to any status, as the operator: close, cancel, reopen. cascade with done closes open sub-tasks, and is refused (nothing changes) until repeated with acceptOverride: true.",
   archive_work_item: "Archive a Todo, as the operator; its audit is kept. cascade also cancels open sub-tasks, and is refused (nothing changes) until repeated with acceptOverride: true.",
   delegate_task:
-    "Hand a named employee TRACKED work: a new Todo, or an existing one by workItemId. Starts their session; " +
-    "read progress with read_session or get_work_item. Use idempotencyKey for retries. Choose employee by role/persona fit.",
+    "Hand a named agent TRACKED work: a new Todo, or an existing one by workItemId. Starts their session; " +
+    "read progress with read_session or get_work_item. Use idempotencyKey for retries. Choose agent by role/persona fit.",
 };
 
 const REMOTE_MCP_HINTS: Partial<Record<string, (result: Record<string, unknown>) => string>> = {
@@ -101,7 +105,7 @@ function forRemoteDoor(tool: HundredfoldMcpTool): HundredfoldMcpTool {
   };
 }
 
-/** The profile's tools, in `buildTools` order. Note tools appear only when Notes are enabled. */
-export function buildRemoteMcpTools(notesEnabled: boolean, knowledge?: KnowledgeSearchWording): HundredfoldMcpTool[] {
-  return buildTools({ notesEnabled, knowledge }).filter((tool) => PROFILE.has(tool.name)).map(forRemoteDoor);
+/** The profile's tools, in `buildTools` order. Note tools appear only when Notes are enabled, `calendar` only when calendars are. */
+export function buildRemoteMcpTools(notesEnabled: boolean, knowledge?: KnowledgeSearchWording, calendarEnabled = false): HundredfoldMcpTool[] {
+  return buildTools({ notesEnabled, calendarEnabled, knowledge }).filter((tool) => PROFILE.has(tool.name)).map(forRemoteDoor);
 }

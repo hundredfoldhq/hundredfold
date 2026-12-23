@@ -185,7 +185,7 @@ describe("InteractiveClaudeEngine — remote branch", () => {
 
   // ── run() ──────────────────────────────────────────────────────────────────
 
-  describe("a turn for a remote employee", () => {
+  describe("a turn for a remote agent", () => {
     /** Kick off a remote turn and let it reach pty.spawn. The turn itself never
      *  settles (no hooks are fired); afterEach tears it down. */
     async function startRemoteTurn(extra: Record<string, unknown> = {}): Promise<void> {
@@ -390,7 +390,7 @@ describe("InteractiveClaudeEngine — remote branch", () => {
       }
     });
 
-    it("a purely local employee is unaffected — local claude, with a proxy", async () => {
+    it("a purely local agent is unaffected — local claude, with a proxy", async () => {
       void engine.run({ sessionId: "local-sess", prompt: "hi", cwd: "/tmp" } as any).catch(() => {});
       await flush();
       expect(hoisted.spawns).toHaveLength(1);
@@ -404,7 +404,7 @@ describe("InteractiveClaudeEngine — remote branch", () => {
   // ── ensureIdleSpawn() ──────────────────────────────────────────────────────
 
   describe("the dashboard's idle PTY", () => {
-    it("goes over SSH for a remote employee — it must not relocate the session to the gateway", async () => {
+    it("goes over SSH for a remote agent — it must not relocate the session to the gateway", async () => {
       // The invisible regression this guards: a locally-spawned idle PTY is
       // adopted as the warm PTY, so the NEXT real turn pastes its prompt into a
       // gateway-local claude and the employee quietly runs here after all.
@@ -481,7 +481,7 @@ describe("InteractiveClaudeEngine — remote branch", () => {
       expect(lifecycle.getWarm(SID)).toBeUndefined();
     });
 
-    it("a local employee's idle PTY still spawns claude locally", async () => {
+    it("a local agent's idle PTY still spawns claude locally", async () => {
       engine.ensureIdleSpawn("local-idle", { cwd: "/tmp" } as any);
       await flush();
       expect(hoisted.spawns).toHaveLength(1);
@@ -542,7 +542,7 @@ describe("InteractiveClaudeEngine — claude profile", () => {
     expect(cmd).toContain("CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=");
   });
 
-  it("lets the employee's own profile win", async () => {
+  it("lets the agent's own profile win", async () => {
     const cmd = await remoteCommandFor(
       { ...REMOTE_CONFIG, claudeConfigDir: "/home/u/.claude-profiles/personal" },
       { remoteClaudeConfigDir: "/home/u/.claude-profiles/alt" },
@@ -633,6 +633,98 @@ describe("a warm remote PTY and the profile directory a launch asks for", () => 
     engine.ensureIdleSpawn(SID, { engineSessionId: "eng-1", cols: 80, rows: 24, ...TARGET, remoteClaudeConfigDir: OWN } as any);
     await flush();
     expect(hoisted.spawns).toHaveLength(1);
+  });
+
+  describe("with the directory inherited from the instance-wide setting", () => {
+    let shared: string | undefined;
+    beforeEach(() => {
+      shared = OWN;
+      engine = new InteractiveClaudeEngine(lifecycle, { register: () => {}, unregister: () => {} } as any, {
+        remote: () => ({ ...REMOTE_CONFIG, claudeConfigDir: shared }),
+        gatewayPort: () => 8722,
+      });
+    });
+
+    /** A warm PTY for a target that names no directory of its own. */
+    async function warmInherited(): Promise<void> {
+      engine.ensureIdleSpawn(SID, { engineSessionId: "eng-1", cols: 80, rows: 24, ...TARGET } as any);
+      await vi.waitFor(() => expect(engine.hasWarmPty(SID)).toBe(true));
+      (engine as any).spawnParams.set(SID, { ...(engine as any).spawnParams.get(SID), appendApplied: true });
+    }
+    const runInherited = (prompt: string) => void engine.run({ sessionId: SID, prompt, cwd: "/tmp", ...TARGET } as any).catch(() => {});
+
+    it("records the inherited directory as the PTY's profile", async () => {
+      await warmInherited();
+      expect((engine as any).spawnParams.get(SID).profileKey).toBe(`remote:${OWN}`);
+    });
+
+    it("takes the next turn in the same process while the setting stays", async () => {
+      await warmInherited();
+      runInherited("two");
+      await vi.waitFor(() => expect(hoisted.writes.join("")).toContain("two"));
+      expect(hoisted.spawns).toHaveLength(1);
+    });
+
+    it("respawns on the new directory when the setting changes between turns", async () => {
+      await warmInherited();
+      shared = SPARE;
+      runInherited("after the change");
+      await vi.waitFor(() => expect(hoisted.spawns).toHaveLength(2));
+      expect(dirOf(1)).toBe(SPARE);
+      expect((engine as any).spawnParams.get(SID).profileKey).toBe(`remote:${SPARE}`);
+    });
+
+    it("respawns when the setting is cleared, onto the remote user's default", async () => {
+      await warmInherited();
+      shared = undefined;
+      runInherited("after the clear");
+      await vi.waitFor(() => expect(hoisted.spawns).toHaveLength(2));
+      expect(dirOf(1)).toBeUndefined();
+      expect((engine as any).spawnParams.get(SID).profileKey).toBe("remote:");
+    });
+
+    it("drops an idle PTY when the setting changes before the terminal view attaches", async () => {
+      await warmInherited();
+      shared = SPARE;
+      engine.ensureIdleSpawn(SID, { engineSessionId: "eng-1", cols: 80, rows: 24, ...TARGET } as any);
+      await vi.waitFor(() => expect(hoisted.spawns).toHaveLength(2));
+      expect(dirOf(1)).toBe(SPARE);
+    });
+
+    /** The setting flips while the host is being staged, after the launch has read it. */
+    async function flipDuringStaging(to: string): Promise<void> {
+      const { ensureRemoteReady } = await import("../remote-stage.js");
+      const real = (ensureRemoteReady as any).getMockImplementation();
+      (ensureRemoteReady as any).mockImplementationOnce(async (...args: unknown[]) => {
+        const out = await real(...args);
+        shared = to;
+        return out;
+      });
+    }
+
+    it("records the directory a turn's spawn ran under when the setting flips during staging", async () => {
+      await flipDuringStaging(SPARE);
+      runInherited("one");
+      await vi.waitFor(() => expect(hoisted.spawns).toHaveLength(1));
+      expect(dirOf(0)).toBe(OWN);
+      expect((engine as any).spawnParams.get(SID).profileKey).toBe(`remote:${OWN}`);
+    });
+
+    it("records the directory an idle spawn ran under when the setting flips during staging", async () => {
+      await flipDuringStaging(SPARE);
+      engine.ensureIdleSpawn(SID, { engineSessionId: "eng-1", cols: 80, rows: 24, ...TARGET } as any);
+      await vi.waitFor(() => expect(hoisted.spawns).toHaveLength(1));
+      expect(dirOf(0)).toBe(OWN);
+      expect((engine as any).spawnParams.get(SID).profileKey).toBe(`remote:${OWN}`);
+    });
+
+    it("leaves a PTY with its own directory alone when only the setting changes", async () => {
+      await warmOn(SPARE);
+      shared = "/home/builder/.claude-c";
+      void engine.run({ sessionId: SID, prompt: "own", cwd: "/tmp", ...TARGET, remoteClaudeConfigDir: SPARE } as any).catch(() => {});
+      await vi.waitFor(() => expect(hoisted.writes.join("")).toContain("own"));
+      expect(hoisted.spawns).toHaveLength(1);
+    });
   });
 });
 

@@ -1,3 +1,4 @@
+import { isHeldSession } from "./held/held-sessions.js";
 import { TRANSCRIPT_ACTIVITY_META_KEY } from "../gateway/external-turns.js";
 import { AUTO_COMPACT_BUDGET_HOLD_KEY, autoCompactActive, resolveAutoCompactPolicy, type AutoCompactPolicy } from "../shared/auto-compact-config.js";
 import { isRawEngineCommand } from "../shared/skill-commands.js";
@@ -234,6 +235,11 @@ function decideCold(input: AutoCompactInput, policy: AutoCompactPolicy, contextT
  * budget past the floor (see the hold above).
  */
 export function decideAutoCompaction(input: AutoCompactInput): AutoCompactDecision {
+  // A held chat is compacted by its engine, when it needs to, and never by a command of the gateway's.
+  return isHeldSession(input.session.id) ? { compact: false, skip: "disabled" } : decideUnheldCompaction(input);
+}
+
+function decideUnheldCompaction(input: AutoCompactInput): AutoCompactDecision {
   const policy = resolveAutoCompactPolicy(input.config, input.engine);
   if (!policy || !autoCompactActive(policy)) return { compact: false, skip: "disabled" };
   const skip = turnSkip(input);

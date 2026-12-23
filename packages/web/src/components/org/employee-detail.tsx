@@ -33,7 +33,7 @@ function RankBadge({ rank }: { rank: string }) {
     <span
       className={`rounded-full px-[var(--space-2)] text-[length:var(--text-caption1)] leading-6 font-[var(--weight-semibold)] capitalize ${RANK_TONE[rank] ?? RANK_TONE.employee}`}
     >
-      {rank}
+      {rank === "employee" ? "agent" : rank}
     </span>
   );
 }
@@ -49,28 +49,34 @@ const SESSION_TONE: Record<string, string> = {
 
 export function EmployeeDetail({
   name,
-  prefetched,
+  unwritten,
   onUpdated,
+  editFallback = false,
+  onEditFallbackTaken,
 }: {
   name: string;
-  prefetched?: Employee;
+  /** The COO node the org page adds to the map: no YAML behind it, so nothing to load and nothing to edit. */
+  unwritten?: Employee;
   onUpdated?: (emp: Employee) => void;
+  /** Asks for the editor, at the fallback chain; `onEditFallbackTaken` is called once it has been answered. */
+  editFallback?: boolean;
+  onEditFallbackTaken?: () => void;
 }) {
-  const [employee, setEmployee] = useState<Employee | null>(prefetched ?? null);
+  const [employee, setEmployee] = useState<Employee | null>(unwritten ?? null);
   const [sessions, setSessions] = useState<SessionData[]>([]);
-  const [loading, setLoading] = useState(!prefetched);
+  const [loading, setLoading] = useState(!unwritten);
   const [error, setError] = useState<string | null>(null);
   const [personaExpanded, setPersonaExpanded] = useState(false);
   const [showAvatarPicker, setShowAvatarPicker] = useState(false);
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState<"all" | "fallback" | null>(null);
   const { settings, setEmployeeOverride } = useSettings();
 
   useEffect(() => {
     setPersonaExpanded(false);
-    setEditing(false);
+    setEditing(null);
 
-    if (prefetched) {
-      setEmployee(prefetched);
+    if (unwritten) {
+      setEmployee(unwritten);
       setLoading(true);
       setError(null);
       api.getSessionsForGroup(name, 0, 10)
@@ -90,7 +96,15 @@ export function EmployeeDetail({
       })
       .catch((err) => setError(err.message))
       .finally(() => setLoading(false));
-  }, [name, prefetched]);
+  }, [name, unwritten]);
+
+  // Only once the employee is in: the load above closes whatever editor was open for the last one.
+  const ready = !loading && employee?.name === name;
+  useEffect(() => {
+    if (!editFallback || !ready) return;
+    if (!unwritten) setEditing("fallback");
+    onEditFallbackTaken?.();
+  }, [editFallback, ready, unwritten, onEditFallbackTaken]);
 
   if (loading) {
     return (
@@ -103,7 +117,7 @@ export function EmployeeDetail({
   if (error) {
     return (
       <div className="rounded-[var(--radius-md)] bg-danger-soft px-[var(--space-4)] py-[var(--space-3)] text-[length:var(--text-subheadline)] text-danger-soft-foreground">
-        Failed to load employee: {error}
+        Failed to load agent: {error}
       </div>
     );
   }
@@ -114,10 +128,11 @@ export function EmployeeDetail({
     return (
       <EmployeeEditor
         employee={employee}
-        onCancel={() => setEditing(false)}
+        showFallback={editing === "fallback"}
+        onCancel={() => setEditing(null)}
         onSaved={(emp) => {
           setEmployee(emp);
-          setEditing(false);
+          setEditing(null);
           onUpdated?.(emp);
         }}
       />
@@ -167,9 +182,8 @@ export function EmployeeDetail({
           <div className="flex shrink-0 flex-wrap items-center justify-end gap-[var(--space-2)]">
             <CloseTodosBadge closeTodos={employee.closeTodos} />
             <RankBadge rank={rank} />
-            {/* The COO node is injected client-side (no YAML) — not editable. */}
-            {rank !== "executive" && (
-              <Button type="button" variant="outline" size="xs" onClick={() => setEditing(true)} aria-label="Edit employee">
+            {!unwritten && (
+              <Button type="button" variant="outline" size="xs" onClick={() => setEditing("all")} aria-label="Edit agent">
                 Edit
               </Button>
             )}
@@ -224,7 +238,7 @@ export function EmployeeDetail({
         </h3>
         {sessions.length === 0 ? (
           <p className="rounded-[var(--radius-lg)] bg-surface-secondary px-[var(--space-4)] py-[var(--space-6)] text-center text-[length:var(--text-subheadline)] text-[var(--text-tertiary)] m-0">
-            No sessions found for this employee.
+            No sessions found for this agent.
           </p>
         ) : (
           <div className="rounded-[var(--radius-lg)] bg-surface-secondary overflow-hidden">

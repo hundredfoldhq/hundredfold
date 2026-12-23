@@ -19,6 +19,10 @@ export interface AppNotice {
   title: string
   description?: string
   level?: NoticeLevel
+  /** How long it stays, when the usual few seconds are too short to read it. */
+  dismissAfterMs?: number
+  /** One thing to do about it, such as taking it back. Pressing it also dismisses the notice. */
+  action?: { label: string; run: () => void }
 }
 
 /** The surface receives the notice with its level already resolved. */

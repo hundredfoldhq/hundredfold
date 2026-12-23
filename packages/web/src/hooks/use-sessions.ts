@@ -1,6 +1,7 @@
-import { useQuery, useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { queryOptions, useQuery, useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { queryKeys } from '@/lib/query-keys'
 import { api, type BackgroundActivity, type SessionsResponse } from '@/lib/api'
+import { dropFromChildren, refreshDetachReads } from '@/lib/session-detach-cache'
 
 // The query cache holds the full SessionsResponse; both hooks below select from
 // the same cached object so there is only ever one network request. Sidebar
@@ -38,6 +39,13 @@ function fetchAndMergeSessions(qc: QueryClient) {
     return mergeSessionsResponse(old, fresh)
   }
 }
+
+/** The sessions list. Read again by the first view to mount after a change it was not mounted for: the list is asked for before
+ *  there is one (client-providers.tsx), and what the gateway says meanwhile only marks it stale. */
+const sessionsRead = (qc: QueryClient) => queryOptions({ queryKey: queryKeys.sessions.all, queryFn: fetchAndMergeSessions(qc), refetchOnMount: true })
+
+/** Asks for the sessions list ahead of the views that show it. */
+export const prefetchSessions = (qc: QueryClient): Promise<void> => qc.prefetchQuery(sessionsRead(qc))
 
 /** Surgically patch one cached row's backgroundActivity on a session:background
  *  WS event — no refetch, no invalidation (these can fire frequently while
@@ -137,8 +145,7 @@ export function patchRenamedSession(qc: QueryClient, id: string, title: string) 
 export function useSessions() {
   const qc = useQueryClient()
   return useQuery({
-    queryKey: queryKeys.sessions.all,
-    queryFn: fetchAndMergeSessions(qc),
+    ...sessionsRead(qc),
     select: (d: SessionsResponse) => d.sessions,
   })
 }
@@ -165,8 +172,7 @@ export function usePinnedSessions() {
 export function useSessionCounts() {
   const qc = useQueryClient()
   return useQuery({
-    queryKey: queryKeys.sessions.all,
-    queryFn: fetchAndMergeSessions(qc),
+    ...sessionsRead(qc),
     select: (d: SessionsResponse) => ({ counts: d.counts, perGroup: d.perGroup }),
   })
 }
@@ -213,6 +219,7 @@ export function useDeleteSession() {
     // re-add it as a "previously loaded" extra and the delete wouldn't stick.
     onSuccess: (_data, id) => {
       removeFromSessionsCache(qc, [id])
+      dropFromChildren(qc, [id])
       qc.invalidateQueries({ queryKey: queryKeys.sessions.all })
     },
   })
@@ -239,6 +246,8 @@ export function useArchiveSession() {
     onSuccess: (_data, id) => {
       removeFromSessionsCache(qc, [id])
       qc.invalidateQueries({ queryKey: queryKeys.sessions.all })
+      // Its parent's inspector still lists it, now as archived.
+      refreshDetachReads(qc)
     },
   })
 }
@@ -247,7 +256,10 @@ export function useUnarchiveSession() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (id: string) => api.unarchiveSession(id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.sessions.all }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: queryKeys.sessions.all })
+      refreshDetachReads(qc)
+    },
   })
 }
 
@@ -257,6 +269,7 @@ export function useBulkDeleteSessions() {
     mutationFn: (ids: string[]) => api.bulkDeleteSessions(ids),
     onSuccess: (_data, ids) => {
       removeFromSessionsCache(qc, ids)
+      dropFromChildren(qc, ids)
       qc.invalidateQueries({ queryKey: queryKeys.sessions.all })
     },
   })

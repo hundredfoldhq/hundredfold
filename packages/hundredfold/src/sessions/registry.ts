@@ -1,9 +1,16 @@
+import { removeHeldFolders } from "./held/folder.js";
+import { closeHoldsOf, isHeldSession, recordHold, type HeldGrant } from './held/held-sessions.js';
+import { heldGrantForEmployee } from './held/standing.js';
 import { parseBlocksColumn, parseMetaColumn, rowToMessage, type MessageRow, type MessageMedia, type SessionMessage, type MessagePage, type MessagePageOptions } from './message-row.js';
 export type { MessageMedia, SessionMessage, MessagePage, MessagePageOptions } from './message-row.js';
+import { markDelivery } from "../calendar/privacy/marks.js";
+import { peopleOfDelivery, recordWriters } from "../calendar/privacy/people-writes.js";
+import { startPeople } from "../calendar/privacy/session-people.js";
+import { markPersonalEmployeeSession } from "../calendar/privacy/personal-employee-marks.js";
 import type { AccountPick } from "../shared/fallback-chain-wire.js";
 import { CALLBACK_DELIVERY_SELECT } from "./callback-delivery-query.js";
 import { pendingCompletionBatch } from "./completion-batching.js";
-import { withoutCatchUpMarkers } from "./sync-markers.js";
+import { LOST_CONVERSATION_META_KEY, withoutCatchUpMarkers } from "./sync-markers.js";
 import { isClaudeAccount } from "../shared/engine-account.js";
 import { metaWithRemoteAccountPin, type RemoteAccountPin } from "./remote-account-pin.js";
 import { legacyThreadRef, threadSlot, withLegacySlotMoved, withoutAccountOverride } from "./session-account.js";
@@ -17,6 +24,8 @@ import { mergeToolDetail, type ToolDetail } from '../shared/tool-detail.js';
 import { deleteOrphanedToolDetails } from './tool-details.js';
 import { initDb } from '../shared/db.js';
 import { recordEngineSpend } from './engine-spend.js';
+import { recordTurnUsage } from './usage-ledger.js';
+import { isCurrentCostMark, recordCostMark } from './cost-marks.js';
 import { stripControlChars } from '../shared/sanitize.js';
 import { AUTO_COMPACT_BUDGET_HOLD_KEY } from '../shared/auto-compact-config.js';
 import { DROP_RELAY_FTS, getMeta, setMeta, runImmediateMigrationWithRetry, canonicalCallbackIdentityText, canonicalSessionDeliveryIdentity, sessionDeliveryFromRow, validateSessionDeliveryIdentity, type SessionDeliveryRow } from './migrate.js';
@@ -25,7 +34,7 @@ import { toWorkItemLinkRole } from '../work-items/link-role.js';
 import { scopedDepartmentOf } from '../work-items/department-scope.js';
 import { TODO_ANCESTRY_CTE_SQL, TODO_DETACHED_DELIVERY_REASON, TODO_SESSION_TAG_DELIVERY_KIND } from '../work-items/todo-detachments-schema.js';
 import { storedFallbackMode, storedFallbackTarget, type SessionFallbackMode, type StoredFallbackTarget } from '../shared/session-fallback-config.js';
-import type { ChatBlock, ChatBlockEnvelope, EngineSessionRef, EngineSessionRefs, JsonObject, ReplyContext, Session, SessionAttemptOutcome, SessionDelivery, SessionDeliveryIdentity, SessionDeliveryPayload, SessionAttemptInterruptionCause } from '../shared/types.js';
+import type { ChatBlock, ChatBlockEnvelope, EngineResult, EngineSessionRef, EngineSessionRefs, JsonObject, ReplyContext, Session, SessionAttemptOutcome, SessionDelivery, SessionDeliveryIdentity, SessionDeliveryPayload, SessionAttemptInterruptionCause } from '../shared/types.js';
 import { blockFallbackText, mergeBlock, validateBlockEnvelope } from '../shared/blocks.js';
 import { ptySnapshotStore } from '../engines/pty-snapshot.js';
 import { isLegacyWorkflowPhaseRow, isLegacyWorkflowPhaseSession, LEGACY_WORKFLOW_PHASE_SQL } from './legacy-workflow-phase.js';
@@ -131,6 +140,7 @@ function rowToSession(row: Record<string, unknown>): Session {
     employee: (row.employee as string) ?? null,
     model: (row.model as string) ?? null,
     title: (row.title as string) ?? null,
+    titleSource: row.title_source === 'generated' || row.title_source === 'manual' ? row.title_source : null,
     promptExcerpt: (row.prompt_excerpt as string) ?? null,
     archivedAt: (row.archived_at as string) ?? null,
     parentSessionId: (row.parent_session_id as string) ?? null,
@@ -372,6 +382,8 @@ export interface MessageSearchResult {
 /** Deterministic AND-composed narrowing for searchMessages (GRS-020a). All
  *  values become bound SQL parameters — never spliced into the statement. */
 export interface MessageSearchFilter {
+  /** Sessions to leave out: those a private board hides from the caller. */
+  excludeIds?: readonly string[];
   sessionId?: string;
   /** Exclude one session's messages (GRS-020a-fix finding 1: the MCP tool
    *  passes the caller's own session here by default, so "search for X" never
@@ -407,6 +419,12 @@ function sanitizeFtsQuery(query: string): string {
     .map((tok) => `"${tok}"`)
     .join(' ');
 }
+
+const notAmong = (column: string): string => `${column} NOT IN (SELECT value FROM json_each(?))`;
+
+/** The clause and parameter that leave these sessions out of a query; nothing when there are none. */
+const leftOut = (ids: readonly string[] | undefined, column = 'id'): { sql: string; params: string[] } =>
+  ids?.length ? { sql: ` AND ${notAmong(column)}`, params: [JSON.stringify(ids)] } : { sql: '', params: [] };
 
 /**
  * Full-text search over user/assistant message bodies and over the bodies of
@@ -458,6 +476,7 @@ export function searchMessages(query: string, limit = 50, filter?: MessageSearch
     values.push(filter.engine.toLowerCase());
   }
   if (filter?.scopeDepartment) { conditions.push('s.scope_department = ?'); values.push(filter.scopeDepartment); }
+  if (filter?.excludeIds?.length) { conditions.push(notAmong('m.session_id')); values.push(JSON.stringify(filter.excludeIds)); }
   const extra = conditions.length ? ` AND ${conditions.join(' AND ')}` : '';
   // Relayed messages and child replies are found by the body they carry, not their banner. They are
   // notification rows, so a user/assistant role filter leaves them out.
@@ -518,6 +537,8 @@ export interface CreateSessionOpts {
   fallbackTarget?: StoredFallbackTarget;
   /** The declared Claude account's canonical directory the session runs on instead of its employee's own (sessions/primary-profile.ts); undefined stores NULL. */
   claudeConfigDir?: string;
+  /** Held sessions only (sessions/held): written in the write that makes the session. */
+  held?: HeldGrant;
   /**
    * Optional human-facing excerpt override. When the prompt is scaffolded
    * (e.g. a delegation wraps the operator's ask in a brief + verbatim
@@ -558,7 +579,7 @@ function parentUserId(db: Database.Database, parentSessionId: string | undefined
   return row?.user_id ?? null;
 }
 
-export function createSession(opts: CreateSessionOpts & { prompt?: string; portalName?: string }): Session {
+export function createSession(opts: CreateSessionOpts & { prompt?: string; portalName?: string; people?: readonly string[] }): Session {
   const db = initDb();
   const now = new Date().toISOString();
   const id = uuidv4();
@@ -584,30 +605,40 @@ export function createSession(opts: CreateSessionOpts & { prompt?: string; porta
       ?, ?, ?, ?, ?, 'idle', ?, ?, ?
     )
   `);
-  stmt.run(
-    id,
-    opts.engine,
-    opts.source,
-    opts.sourceRef,
-    connector,
-    sessionKey,
-    replyContext,
-    opts.messageId ?? null,
-    transportMeta,
-    opts.employee ?? null,
-    opts.model ?? null,
-    title,
-    promptExcerpt,
-    opts.parentSessionId ?? null,
-    userId,
-    opts.effortLevel ?? null,
-    opts.fallbackMode ?? null,
-    opts.fallbackTarget ? JSON.stringify(opts.fallbackTarget) : null,
-    opts.claudeConfigDir ?? null,
-    now,
-    now,
-    scopeDepartment,
-  );
+  const write = db.transaction(() => {
+    stmt.run(
+      id,
+      opts.engine,
+      opts.source,
+      opts.sourceRef,
+      connector,
+      sessionKey,
+      replyContext,
+      opts.messageId ?? null,
+      transportMeta,
+      opts.employee ?? null,
+      opts.model ?? null,
+      title,
+      promptExcerpt,
+      opts.parentSessionId ?? null,
+      userId,
+      opts.effortLevel ?? null,
+      opts.fallbackMode ?? null,
+      opts.fallbackTarget ? JSON.stringify(opts.fallbackTarget) : null,
+      opts.claudeConfigDir ?? null,
+      now,
+      now,
+      scopeDepartment,
+    );
+    // A person's own employee's chats are readable only by its person and that department from their first moment, whoever started them.
+    markPersonalEmployeeSession(db, id, opts.employee);
+    // Everybody behind it, in the same write: a way of starting one that names nobody leaves no row, which reaches no personal employee.
+    if (opts.people) startPeople(db, id, opts.people);
+    // Held or not is settled by the write that makes the session, so no session exists that is held and does not say so.
+    const held = opts.held ?? heldGrantForEmployee(db, opts.employee);
+    if (held) recordHold(db, id, held, now);
+  });
+  write();
 
   return {
     id,
@@ -653,11 +684,12 @@ export function createSession(opts: CreateSessionOpts & { prompt?: string; porta
 
 /** The sessions whose id starts with `prefix` (hex, at least four characters), newest activity first.
  *  A `~` session tag carries eight characters of an id; the caller refuses a prefix that names several. */
-export function listSessionsByIdPrefix(prefix: string, limit = 2): Session[] {
+export function listSessionsByIdPrefix(prefix: string, limit = 2, excludeIds?: readonly string[]): Session[] {
   if (!/^[0-9a-f]{4,}$/i.test(prefix)) return [];
+  const left = leftOut(excludeIds);
   const rows = initDb()
-    .prepare('SELECT * FROM sessions WHERE id LIKE ? ORDER BY last_activity DESC LIMIT ?')
-    .all(`${prefix.toLowerCase()}%`, limit) as Record<string, unknown>[];
+    .prepare(`SELECT * FROM sessions WHERE id LIKE ?${left.sql} ORDER BY last_activity DESC LIMIT ?`)
+    .all(`${prefix.toLowerCase()}%`, ...left.params, limit) as Record<string, unknown>[];
   return rows.map(rowToSession);
 }
 
@@ -701,9 +733,23 @@ export interface UpdateSessionFields {
   lastActivity?: string;
   lastError?: string | null;
   title?: string;
+  /** Who wrote `title`; absent with a `title` means a person did. */
+  titleSource?: 'generated' | 'manual';
   promptExcerpt?: string | null;
   archivedAt?: string | null;
   userId?: string | null;
+}
+
+/**
+ * Replace a session's title with a generated one, only if nobody has named it since `expectedTitle` was made.
+ * One statement, so a rename that lands while the model is thinking is never overwritten. Returns the session
+ * when the title was replaced, undefined when it was not (renamed, already generated, or gone).
+ */
+export function applyGeneratedTitle(id: string, expectedTitle: string, title: string): Session | undefined {
+  const result = initDb()
+    .prepare(`UPDATE sessions SET title = ?, title_source = 'generated' WHERE id = ? AND title = ? AND title_source IS NULL`)
+    .run(title, id, expectedTitle);
+  return result.changes > 0 ? getSession(id) : undefined;
 }
 
 export function updateSession(id: string, updates: UpdateSessionFields): Session | undefined {
@@ -824,6 +870,9 @@ export function updateSession(id: string, updates: UpdateSessionFields): Session
   if (updates.title !== undefined) {
     sets.push('title = ?');
     values.push(updates.title);
+    // Every write of a title that is not the generator's own is somebody naming the chat: it is theirs from then on.
+    sets.push('title_source = ?');
+    values.push(updates.titleSource ?? 'manual');
   }
   if (updates.archivedAt !== undefined) {
     sets.push('archived_at = ?');
@@ -1382,6 +1431,19 @@ function retireSlot(refs: EngineSessionRefs, slot: string, model: string | undef
   else delete refs[slot];
 }
 
+/**
+ * The fields that drop conversation `id`, which the engine cannot resume, from the slot `engine` is on now; the slot's
+ * model stays. The conversation is marked lost, so the history stays owed to the next one until a turn has carried it.
+ */
+export function withoutEngineThread(session: Session, engine: string, id: string): UpdateSessionFields {
+  const refs = cleanEngineSessionRefs(session.engineSessions) ?? {};
+  if (engine === 'claude') rekeyLegacyClaudeSlot(session, refs);
+  const slot = threadSlot(session, engine);
+  if (refs[slot]?.id === id) retireSlot(refs, slot, refs[slot].model);
+  const transportMeta = { ...metaOf(session), [LOST_CONVERSATION_META_KEY]: engine } as UpdateSessionFields['transportMeta'];
+  return { engineSessions: refs, transportMeta, ...(session.engine === engine && session.engineSessionId === id ? { engineSessionId: null } : {}) };
+}
+
 /** The slots after the switch: the left conversation parked or retired, and the target's own ref (with its model/effort) in place. */
 function targetRefs(session: Session, opts: SwitchSessionTargetOptions, nextDir: string | null) {
   const refs = cleanEngineSessionRefs(session.engineSessions) ?? {};
@@ -1526,6 +1588,8 @@ export function clearEngineSessionRefs(sessionId: string, engine?: string): Sess
 }
 
 export interface ListSessionsFilter {
+  /** Sessions to leave out: those a private board hides from the caller. */
+  excludeIds?: readonly string[];
   status?: Session['status'];
   source?: string;
   engine?: string;
@@ -1547,7 +1611,8 @@ export function listSessions(filter?: ListSessionsFilter): Session[] {
   }
 
   const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
-  const rows = db.prepare(`SELECT * FROM sessions ${where} ORDER BY last_activity DESC`).all(...values) as Record<string, unknown>[];
+  const left = leftOut(filter?.excludeIds);
+  const rows = db.prepare(`SELECT * FROM sessions ${where}${left.sql} ORDER BY last_activity DESC`).all(...values, ...left.params) as Record<string, unknown>[];
   return rows.map(rowToSession);
 }
 
@@ -1614,16 +1679,17 @@ export function unpinChat(key: string): void {
   initDb().prepare('DELETE FROM chat_pins WHERE pin_key = ?').run(key);
 }
 
-export function listPinnedSessions(): Session[] {
+export function listPinnedSessions(excludeIds?: readonly string[]): Session[] {
+  const left = leftOut(excludeIds, 'sessions.id');
   const rows = initDb()
     .prepare(`
       SELECT sessions.*
       FROM sessions
       INNER JOIN chat_pins ON chat_pins.pin_key = sessions.id
-      WHERE sessions.archived_at IS NULL AND sessions.workflow_kind IS NULL
+      WHERE sessions.archived_at IS NULL AND sessions.workflow_kind IS NULL${left.sql}
       ORDER BY sessions.last_activity DESC
     `)
-    .all() as Record<string, unknown>[];
+    .all(...left.params) as Record<string, unknown>[];
   return rows.map(rowToSession);
 }
 
@@ -1723,13 +1789,13 @@ function isOperatorOpenedChat(session: Session): boolean {
 
 /** The leading segment of the session keys the gateway mints for work it starts
  *  itself — a schedule, a delegation (plain or idempotent), a Todo mention, the
- *  dispatcher or the shaper, a hook — as opposed to a chat the operator opens.
+ *  dispatcher, a hook — as opposed to a chat the operator opens.
  *  Matched on the whole segment before the first `:`, so a longer sibling such
  *  as `delegation-idempotency:` cannot slip past a bare `delegation:` check. */
 const GATEWAY_STARTED_KEY_PREFIXES: ReadonlySet<string> = new Set([
   "cron", "delegation", "delegation-idempotency",
   // `talk-handoff` is for stored rows: the retired voice assistant's handoff sessions keep their key.
-  "todo", "todo-dispatcher", "todo-shaper", "hook", "talk-handoff", "archived",
+  "todo", "todo-dispatcher", "hook", "talk-handoff", "archived",
 ]);
 
 /**
@@ -1808,18 +1874,19 @@ function groupFilter(group: string, portalSlug?: string | null): { clause: strin
 }
 
 /** Most-recent `perGroup` sessions for each group — the bounded default payload. */
-export function listRecentPerGroup(perGroup: number, portalSlug?: string | null): Session[] {
+export function listRecentPerGroup(perGroup: number, portalSlug?: string | null, excludeIds?: readonly string[]): Session[] {
   const db = initDb();
   const { sql: keySql, params } = groupKeySql(portalSlug);
+  const left = leftOut(excludeIds);
   const rows = db
     .prepare(
       `SELECT * FROM (
          SELECT *, ROW_NUMBER() OVER (PARTITION BY ${keySql} ORDER BY last_activity DESC) AS __rn
          FROM sessions
-         WHERE archived_at IS NULL
+         WHERE archived_at IS NULL${left.sql}
        ) WHERE __rn <= ? ORDER BY last_activity DESC`,
     )
-    .all(...params, perGroup) as Record<string, unknown>[];
+    .all(...params, ...left.params, perGroup) as Record<string, unknown>[];
   return rows.map(rowToSession);
 }
 
@@ -1829,35 +1896,40 @@ export function listSessionsForGroup(
   limit: number,
   offset: number,
   portalSlug?: string | null,
+  excludeIds?: readonly string[],
 ): Session[] {
   const db = initDb();
   const { clause, params } = groupFilter(group, portalSlug);
+  const left = leftOut(excludeIds);
   const rows = db
     .prepare(
-      `SELECT * FROM sessions WHERE archived_at IS NULL AND (${clause}) ORDER BY last_activity DESC LIMIT ? OFFSET ?`,
+      `SELECT * FROM sessions WHERE archived_at IS NULL AND (${clause})${left.sql} ORDER BY last_activity DESC LIMIT ? OFFSET ?`,
     )
-    .all(...params, limit, offset) as Record<string, unknown>[];
+    .all(...params, ...left.params, limit, offset) as Record<string, unknown>[];
   return rows.map(rowToSession);
 }
 
 /** Search across ALL sessions by identity, title, or settled message text. */
-export function searchSessions(query: string, limit = 100, scopeDepartment?: string): Session[] {
+export function searchSessions(query: string, limit = 100, scopeDepartment?: string, excludeIds?: readonly string[]): Session[] {
   const db = initDb();
+  const left = leftOut(excludeIds);
   const like = `%${query.replace(/[%_]/g, (m) => `\\${m}`)}%`;
   const rows = db
     .prepare(
       `SELECT * FROM sessions
        WHERE (title LIKE ? ESCAPE '\\' OR employee LIKE ? ESCAPE '\\' OR id LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM messages WHERE messages.session_id = sessions.id AND messages.role != 'thinking' AND messages.content LIKE ? ESCAPE '\\'))
-         AND (? IS NULL OR scope_department = ?)
+         AND (? IS NULL OR scope_department = ?)${left.sql}
        ORDER BY last_activity DESC LIMIT ?`,
     )
-    .all(like, like, like, like, scopeDepartment ?? null, scopeDepartment ?? null, limit) as Record<string, unknown>[];
+    .all(like, like, like, like, scopeDepartment ?? null, scopeDepartment ?? null, ...left.params, limit) as Record<string, unknown>[];
   return rows.map(rowToSession);
 }
 
 /** Deterministic AND-composed session search (GRS-020a). At least one filter is
  *  required — an empty filter would be an unbounded alias of listSessions. */
 export interface SearchSessionsFilter {
+  /** Sessions to leave out: those a private board hides from the caller. */
+  excludeIds?: readonly string[];
   /** Escaped-LIKE substring over title + prompt_excerpt + id (%/_ are literal). */
   text?: string;
   /** Case-insensitive equality. */
@@ -1877,7 +1949,8 @@ export interface SearchSessionsFilter {
   scopeDepartment?: string;
 }
 
-export function searchSessionsFiltered(filter: SearchSessionsFilter, limit = 20): Session[] {
+/** `offset` pages through matches, and then orders ties by id so no row is seen twice. */
+export function searchSessionsFiltered(filter: SearchSessionsFilter, limit = 20, offset?: number): Session[] {
   const conditions: string[] = [];
   const values: unknown[] = [];
   if (filter.text) {
@@ -1925,11 +1998,12 @@ export function searchSessionsFiltered(filter: SearchSessionsFilter, limit = 20)
   if (conditions.length === 0) {
     throw new Error('searchSessionsFiltered requires at least one filter');
   }
+  if (filter.excludeIds?.length) { conditions.push(notAmong('id')); values.push(JSON.stringify(filter.excludeIds)); }
   const cap = Math.max(1, Math.min(Math.floor(limit) || 20, 50));
   const db = initDb();
   const rows = db
-    .prepare(`SELECT * FROM sessions WHERE ${conditions.join(' AND ')} ORDER BY last_activity DESC LIMIT ?`)
-    .all(...values, cap) as Record<string, unknown>[];
+    .prepare(`SELECT * FROM sessions WHERE ${conditions.join(' AND ')} ORDER BY last_activity DESC${offset === undefined ? '' : ', id'} LIMIT ? OFFSET ?`)
+    .all(...values, cap, offset ?? 0) as Record<string, unknown>[];
   return rows.map(rowToSession);
 }
 
@@ -1957,13 +2031,28 @@ export function listSessionsByWorkItem(workItemId: string): Session[] {
   return rows.map(rowToSession);
 }
 
+/**
+ * The sessions whose `column` holds one of `values`, archived ones included and workflow phases left out, newest first.
+ * Each of these columns has an index, and the cross join has SQLite look each value up in it: left to itself it may read
+ * the whole table in date order instead. So the read costs what it finds and not what the registry holds.
+ */
+export function listSessionsIn(column: 'id' | 'parent_session_id' | 'work_item_id' | 'status', values: readonly string[]): Session[] {
+  if (values.length === 0) return [];
+  const rows = initDb()
+    .prepare(`SELECT sessions.* FROM (SELECT DISTINCT value FROM json_each(?)) AS wanted CROSS JOIN sessions ON sessions.${column} = wanted.value
+      WHERE sessions.workflow_kind IS NULL ORDER BY sessions.last_activity DESC`)
+    .all(JSON.stringify(values)) as Record<string, unknown>[];
+  return rows.map(rowToSession);
+}
+
 /** Total session count per group, so the UI can show accurate "+N more". */
-export function getSessionGroupCounts(portalSlug?: string | null): Record<string, number> {
+export function getSessionGroupCounts(portalSlug?: string | null, excludeIds?: readonly string[]): Record<string, number> {
   const db = initDb();
   const { sql: keySql, params } = groupKeySql(portalSlug);
+  const left = leftOut(excludeIds);
   const rows = db
-    .prepare(`SELECT ${keySql} AS grp, COUNT(*) AS n FROM sessions WHERE archived_at IS NULL GROUP BY grp`)
-    .all(...params) as Array<{ grp: string; n: number }>;
+    .prepare(`SELECT ${keySql} AS grp, COUNT(*) AS n FROM sessions WHERE archived_at IS NULL${left.sql} GROUP BY grp`)
+    .all(...params, ...left.params) as Array<{ grp: string; n: number }>;
   const out: Record<string, number> = {};
   for (const r of rows) out[r.grp] = r.n;
   return out;
@@ -2166,41 +2255,82 @@ export function getInterruptedSessions(): Session[] {
   return rows.map(rowToSession);
 }
 
+/** One turn's cost and turn delta, as an EngineResult reports them, and what it ran on. `engine` is the session's unless given. */
+export type TurnAccounting = Pick<EngineResult, "cost" | "numTurns" | "unpricedTurns" | "costMark" | "usage"> & {
+  model?: string;
+  engine?: string;
+  /** How long the engine's `run()` took. Absent for work recorded between turns. */
+  durationMs?: number;
+  /** The login the work ran on, from the run's own options. Absent: not known, and the ledger keeps no account. */
+  login?: import('./run-account.js').RunAccount;
+};
+
 /**
  * Record one completed turn's cost and turn count against a session.
  *
- * Called from exactly one place: settleTurn, in sessions/turn/completion.ts.
+ * A turn's receipt records it in exactly one place: settleTurn, in
+ * sessions/turn/completion.ts. Beside that, only work that writes no receipt of
+ * its own records here: a compaction run ahead of a turn (auto-compact.ts),
+ * what a turn spent before a usage limit cut it off (runner.ts), and what a
+ * Claude session spent with no turn running (claude-between-turns.ts).
  * It exists because two session runners once kept their own copies of the
  * completion sequence and drifted — the web runner had three completion sites
  * and none accumulated, so every web-sourced session recorded
  * total_turns = 0 and total_cost = 0, silently disabling the employee budget
  * caps enforced from SUM(total_cost). Both runners now settle through
- * settleTurn; a caller anywhere else is the second copy that opened the hole.
+ * settleTurn; a receipt recorded anywhere else is the second copy that opened the hole.
  *
  * `result.cost` MUST be a per-turn delta, not a session-to-date total — see the
- * note on sumTranscriptUsage in claude-interactive.ts.
+ * note on turnSpend in claude-turn-cost.ts.
+ *
+ * A turn without a cost adds nothing to total_cost, so it is counted in
+ * unpriced_turns: unknown has to stay distinguishable from free.
+ *
+ * The usage ledger (usage-ledger.ts) is written in the same transaction: its tokens
+ * cover the requests `cost` covers, so a cost that is refused records no tokens either.
+ * It counts one turn for the receipt (`receipt`) whatever `numTurns` says, and none for
+ * anything else recorded: spend before a usage limit cut a turn off, a compaction run
+ * ahead of a turn, what a session spent between turns.
+ *
+ * Returns false, and records nothing of the cost, when the requests it covers have been
+ * counted since it was worked out (CostMarkUpdate). A receipt still counts its turn and
+ * its engine time in the usage ledger, with no tokens or cost: the record that counted
+ * the requests holds those.
  */
 export function recordTurnAccounting(
   sessionId: string,
-  result: { cost?: number; numTurns?: number; model?: string },
-): void {
+  result: TurnAccounting,
+  /** `receipt`: this is the turn's own receipt (`settleTurn`), the one record that counts a turn in the usage ledger. */
+  { receipt = false }: { receipt?: boolean } = {},
+): boolean {
   const db = initDb();
+  const turns = result.numTurns ?? 1;
+  const unpricedTurns = result.unpricedTurns ?? (result.cost === undefined ? turns : 0);
   // One transaction, so the session's running total and the timestamped ledger
   // the windowed meters read can never disagree about a turn.
-  db.transaction(() => {
-    accumulateSessionCost(sessionId, result.cost ?? 0, result.numTurns ?? 1);
-    recordEngineSpend(db, sessionId, result.cost ?? 0, Date.now(), result.model);
+  return db.transaction(() => {
+    if (result.costMark && !isCurrentCostMark(db, sessionId, result.costMark)) {
+      // Its requests were counted by another record, which holds their tokens and cost. The turn and its time are this one's.
+      if (receipt) recordTurnUsage(db, sessionId, Date.now(), result, { turns: 1, durationMs: result.durationMs });
+      return false;
+    }
+    accumulateSessionCost(sessionId, result.cost ?? 0, turns, unpricedTurns);
+    const now = Date.now();
+    recordEngineSpend(db, sessionId, result.cost ?? 0, now, result);
+    recordTurnUsage(db, sessionId, now, result, { turns: receipt ? 1 : 0, cost: result.cost, unpricedTurns, durationMs: result.durationMs, usage: result.usage });
+    recordCostMark(db, sessionId, result.costMark, turns);
+    return true;
   })();
 }
 
 /**
  * Accumulate cost and turns for a session (called after each engine run).
  */
-export function accumulateSessionCost(id: string, cost: number, turns: number): void {
+export function accumulateSessionCost(id: string, cost: number, turns: number, unpricedTurns = 0): void {
   const db = initDb();
   db.prepare(
-    'UPDATE sessions SET total_cost = total_cost + ?, total_turns = total_turns + ? WHERE id = ?',
-  ).run(cost, turns, id);
+    'UPDATE sessions SET total_cost = total_cost + ?, total_turns = total_turns + ?, unpriced_turns = unpriced_turns + ? WHERE id = ?',
+  ).run(cost, turns, unpricedTurns, id);
 }
 
 export function getSessionSpend(sessionIds: string[]): number {
@@ -2224,6 +2354,8 @@ export interface CostReportRow {
   key: string;
   cost: number;
   turns: number;
+  /** Of `turns`, those whose cost is unknown and so missing from `cost`. */
+  unpricedTurns: number;
   sessions: number;
 }
 
@@ -2231,13 +2363,13 @@ export interface CostReport {
   range: { since: string | null; until: string | null };
   groupBy: 'employee' | 'day';
   rows: CostReportRow[];
-  total: { cost: number; turns: number; sessions: number };
+  total: Omit<CostReportRow, 'key'>;
 }
 
 /**
  * Deterministic cost/spend report over existing session accounting only.
- * No budgets, no work-item joins, no judgment: this wraps sessions.total_cost
- * and sessions.total_turns exactly as the engines recorded them.
+ * No budgets, no work-item joins, no judgment: this wraps sessions.total_cost,
+ * total_turns and unpriced_turns exactly as recordTurnAccounting wrote them.
  */
 export function getCostReport(filter: CostReportFilter = {}): CostReport {
   const db = initDb();
@@ -2266,21 +2398,23 @@ export function getCostReport(filter: CostReportFilter = {}): CostReport {
     `SELECT ${keyExpr} AS key,
             ROUND(COALESCE(SUM(total_cost), 0), 6) AS cost,
             COALESCE(SUM(total_turns), 0) AS turns,
+            COALESCE(SUM(unpriced_turns), 0) AS unpricedTurns,
             COUNT(*) AS sessions
      FROM sessions
      ${whereSql}
      GROUP BY key
      ORDER BY cost DESC, key ASC
      LIMIT ?`,
-  ).all(...values, limit) as Array<{ key: string | null; cost: number | null; turns: number | null; sessions: number }>;
+  ).all(...values, limit) as Array<{ key: string | null; cost: number | null; turns: number | null; unpricedTurns: number | null; sessions: number }>;
 
   const total = db.prepare(
     `SELECT ROUND(COALESCE(SUM(total_cost), 0), 6) AS cost,
             COALESCE(SUM(total_turns), 0) AS turns,
+            COALESCE(SUM(unpriced_turns), 0) AS unpricedTurns,
             COUNT(*) AS sessions
      FROM sessions
      ${whereSql}`,
-  ).get(...values) as { cost: number | null; turns: number | null; sessions: number };
+  ).get(...values) as { cost: number | null; turns: number | null; unpricedTurns: number | null; sessions: number };
 
   return {
     range: { since: filter.since ?? null, until: filter.until ?? null },
@@ -2289,11 +2423,13 @@ export function getCostReport(filter: CostReportFilter = {}): CostReport {
       key: r.key ?? '__unassigned__',
       cost: Number(r.cost ?? 0),
       turns: Number(r.turns ?? 0),
+      unpricedTurns: Number(r.unpricedTurns ?? 0),
       sessions: Number(r.sessions ?? 0),
     })),
     total: {
       cost: Number(total.cost ?? 0),
       turns: Number(total.turns ?? 0),
+      unpricedTurns: Number(total.unpricedTurns ?? 0),
       sessions: Number(total.sessions ?? 0),
     },
   };
@@ -2317,6 +2453,9 @@ export function duplicateSession(sourceId: string, newTitle?: string, userId?: s
   const source = getSession(sourceId);
   if (!source) throw new Error(`Session ${sourceId} not found`);
   if (!source.engineSessionId) throw new Error(`Session ${sourceId} has no engine session ID — cannot duplicate`);
+  // A copy is a session of its own, and whether it is held is settled as one is made: a held chat, or a chat of a member's
+  // employee, is not copied (a lookup that fails throws, and nothing is made).
+  if (isHeldSession(sourceId) || heldGrantForEmployee(db, source.employee)) throw new Error("a held chat is not copied");
 
   const now = new Date().toISOString();
   const newId = uuidv4();
@@ -2325,8 +2464,8 @@ export function duplicateSession(sourceId: string, newTitle?: string, userId?: s
 
   // Copy session + messages in a single transaction for consistency
   const messages = db.prepare(
-    'SELECT role, content, timestamp, media, blocks, meta FROM messages WHERE session_id = ? ORDER BY timestamp ASC',
-  ).all(sourceId) as Array<{ role: string; content: string; timestamp: number; media: string | null; blocks: string | null; meta: string | null }>;
+    'SELECT role, content, timestamp, media, blocks, meta, seq, tool_call FROM messages WHERE session_id = ? ORDER BY timestamp ASC',
+  ).all(sourceId) as Array<{ role: string; content: string; timestamp: number; media: string | null; blocks: string | null; meta: string | null; seq: number | null; tool_call: string | null }>;
 
   const txn = db.transaction(() => {
     db.prepare(`
@@ -2360,11 +2499,12 @@ export function duplicateSession(sourceId: string, newTitle?: string, userId?: s
       scopedDepartmentOf(source.employee),
     );
 
+    // `seq` and `tool_call` are what tell progress text and tool calls from a reply.
     const insertMsg = db.prepare(
-      'INSERT INTO messages (id, session_id, role, content, timestamp, media, blocks, meta) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      'INSERT INTO messages (id, session_id, role, content, timestamp, media, blocks, meta, seq, tool_call) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
     );
     for (const msg of messages) {
-      insertMsg.run(uuidv4(), newId, msg.role, msg.content, msg.timestamp, msg.media ?? null, msg.blocks ?? null, msg.meta ?? null);
+      insertMsg.run(uuidv4(), newId, msg.role, msg.content, msg.timestamp, msg.media ?? null, msg.blocks ?? null, msg.meta ?? null, msg.seq ?? null, msg.tool_call ?? null);
     }
   });
   txn();
@@ -2383,13 +2523,21 @@ export function deleteSession(id: string): boolean {
     db.prepare('DELETE FROM messages WHERE session_id = ?').run(id);
     db.prepare('DELETE FROM tool_details WHERE session_id = ?').run(id);
     db.prepare('DELETE FROM queue_items WHERE session_id = ?').run(id);
+    db.prepare('DELETE FROM login_stops WHERE session_id = ?').run(id);
+    db.prepare('DELETE FROM session_cost_marks WHERE session_id = ?').run(id);
     db.prepare('DELETE FROM meta WHERE key = ?').run(stoppedMarkerKey(id));
     db.prepare('DELETE FROM session_detachments WHERE parent_session_id = ? OR child_session_id = ?').run(id, id);
     db.prepare('DELETE FROM chat_pins WHERE pin_key = ?').run(id);
+    // The hold stays, closed: a turn still waiting for this session finds it held and refused, never an ordinary session.
+    closeHoldsOf(db, [id], 'deleted');
     return db.prepare('DELETE FROM sessions WHERE id = ? AND work_item_id IS NULL').run(id).changes > 0;
   });
   const deleted = txn();
-  if (deleted) ptySnapshotStore.deleteSync(id);
+  if (deleted) {
+    ptySnapshotStore.deleteSync(id);
+    // A held session's own folders go with it, whoever it was made for.
+    removeHeldFolders(id);
+  }
   return deleted;
 }
 
@@ -2407,17 +2555,23 @@ export function deleteSessions(ids: string[]): number {
     db.prepare(`DELETE FROM messages WHERE session_id IN (${placeholders})`).run(...deletable);
     db.prepare(`DELETE FROM tool_details WHERE session_id IN (${placeholders})`).run(...deletable);
     db.prepare(`DELETE FROM queue_items WHERE session_id IN (${placeholders})`).run(...deletable);
+    db.prepare(`DELETE FROM login_stops WHERE session_id IN (${placeholders})`).run(...deletable);
+    db.prepare(`DELETE FROM session_cost_marks WHERE session_id IN (${placeholders})`).run(...deletable);
     db.prepare(`DELETE FROM meta WHERE key IN (${placeholders})`).run(...deletable.map(stoppedMarkerKey));
     // Two statements, one list each: a single OR over both columns would bind the ids twice
     // and hit SQLite's variable limit at half the batch size.
     db.prepare(`DELETE FROM session_detachments WHERE parent_session_id IN (${placeholders})`).run(...deletable);
     db.prepare(`DELETE FROM session_detachments WHERE child_session_id IN (${placeholders})`).run(...deletable);
     db.prepare(`DELETE FROM chat_pins WHERE pin_key IN (${placeholders})`).run(...deletable);
+    closeHoldsOf(db, deletable, 'deleted');
     const result = db.prepare(`DELETE FROM sessions WHERE id IN (${placeholders}) AND work_item_id IS NULL`).run(...deletable);
     return { changes: result.changes, deletedIds: deletable };
   });
   const result = txn();
-  for (const id of result.deletedIds) ptySnapshotStore.deleteSync(id);
+  for (const id of result.deletedIds) {
+    ptySnapshotStore.deleteSync(id);
+    removeHeldFolders(id);
+  }
   return result.changes;
 }
 
@@ -3055,7 +3209,7 @@ export function isTodoDetachedRefusal(delivery: SessionDelivery | undefined): bo
  * dead-lettered `todo-detached`, so the once-only dedupe still holds, and the answer is
  * `claimed: false`. See {@link isTodoDetachedRefusal}. */
 export function claimSessionDelivery(
-  input: SessionDeliveryIdentity & { payload: SessionDeliveryPayload },
+  input: SessionDeliveryIdentity & { payload: SessionDeliveryPayload; behind?: readonly string[] },
 ): { delivery: SessionDelivery; claimed: boolean } {
   const identity = canonicalSessionDeliveryIdentity(input);
   validateSessionDeliveryIdentity(identity);
@@ -3069,7 +3223,11 @@ export function claimSessionDelivery(
     && identity.deliveryKind !== TODO_SESSION_TAG_DELIVERY_KIND
     && isDetachedFromTodoOrAncestorRow(database, identity.targetSessionId, identity.sourceId);
   const nowMs = Date.now();
-  const result = database.prepare(`
+  // Everybody behind what it says is kept on the row too, so that it is judged again, by them, when it is carried out.
+  const behind = peopleOfDelivery(database, identity, input.behind);
+  const payload = { ...input.payload, behind: [...behind] };
+  // A claim and the mark it carries are one write: a delivery that could not be marked is not claimed.
+  const claim = database.transaction(() => { const inserted = database.prepare(`
     INSERT INTO callback_deliveries (
       id,
       target_session_id,
@@ -3097,7 +3255,7 @@ export function claimSessionDelivery(
     identity.sourceOutcome,
     identity.sourceVersion,
     identity.deliveryKind,
-    JSON.stringify(input.payload),
+    JSON.stringify(payload),
     refused ? 'dead_letter' : 'pending',
     createdAt,
     refused ? 1 : 0,
@@ -3105,6 +3263,14 @@ export function claimSessionDelivery(
     refused ? TODO_DETACHED_DELIVERY_REASON : null,
     refused ? nowMs : null,
   );
+    if (inserted.changes === 1 && !refused) {
+      markDelivery(database, identity);
+      // Who is behind what it says goes with it, in the same write as the mark: a delivery that is not recorded is not claimed.
+      recordWriters(database, identity.targetSessionId, behind);
+    }
+    return inserted;
+  });
+  const result = claim();
   const delivery = result.changes === 1
     ? getSessionDelivery(id)
     : sessionDeliveryFromRow(database.prepare(`
@@ -3135,7 +3301,7 @@ export function claimSessionDelivery(
  * retrying after a newer target appears reuses the original receipt.
  */
 export function claimSessionDeliveryWithinSourceLimit(
-  input: SessionDeliveryIdentity & { payload: SessionDeliveryPayload },
+  input: SessionDeliveryIdentity & { payload: SessionDeliveryPayload; behind?: readonly string[] },
   maxDeliveries: number,
 ): { delivery?: SessionDelivery; claimed: boolean; capped: boolean } {
   if (!Number.isInteger(maxDeliveries) || maxDeliveries < 1) {

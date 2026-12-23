@@ -94,9 +94,10 @@ export const failed = (error: string): EngineResult => ({ sessionId: "", result:
 /** Whose turn it is by profile and model: `A/opus`, `B/sonnet`, `x-provider/model-x`. */
 export const who = (call: Call): string => (call.engine === "claude" ? `${{ [DIR_A]: "A", [DIR_B]: "B", [DIR_C]: "C" }[call.profileDir ?? ""] ?? "default"}/${call.model}` : `${call.model}`);
 
-export function newSession(opts: { ref: string; employeeName?: string; model?: string; engine?: string } = { ref: "web:walk" }): string {
+export function newSession(opts: { ref: string; employeeName?: string; model?: string; engine?: string; firstTurn?: boolean } = { ref: "web:walk" }): string {
   const s = reg.createSession({ engine: opts.engine ?? "claude", source: "web", sourceRef: opts.ref, model: opts.model ?? "opus", employee: opts.employeeName ?? "worker-a" });
-  reg.recordEngineSessionId(s.id, opts.engine ?? "claude", "a-thread");
+  // A first turn has no thread yet: the turn that hit the limit is what first names one.
+  if (!opts.firstTurn) reg.recordEngineSessionId(s.id, opts.engine ?? "claude", "a-thread");
   return s.id;
 }
 
@@ -106,7 +107,7 @@ export function newSession(opts: { ref: string; employeeName?: string; model?: s
  * before the link's prompt is built, so a suite sees the transcript a real hop builds that prompt from.
  */
 export function recordingHooks(sessionId?: string) {
-  const seen = { starts: [] as Array<{ substitute: string; model?: string; hop?: FallbackHop }>, waiting: [] as Array<{ reason?: string; hop?: FallbackHop; exhausted?: { tried: string[]; own: string } }>, completes: [] as Array<{ engine: string; model?: string; carriedLeftBackgroundTaskIds: string[] }>, failed: [] as EngineResult[] };
+  const seen = { starts: [] as Array<{ substitute: string; model?: string; hop?: FallbackHop }>, waiting: [] as Array<{ reason?: string; hop?: FallbackHop; exhausted?: { tried: string[]; own: string } }>, completes: [] as Array<{ engine: string; model?: string; carriedLeftBackgroundTaskIds: string[] }>, failed: [] as EngineResult[], threadsLost: [] as Array<{ engine: string; otherAccount: boolean }> };
   return {
     seen,
     hooks: {
@@ -115,6 +116,7 @@ export function recordingHooks(sessionId?: string) {
         if (sessionId) reg.insertMessage(sessionId, "notification", `⚠️ usage limit reached. Switching to ${info.substitute} for now.`, undefined, undefined, undefined, info.hop ? { fallbackHop: info.hop } as never : undefined);
       },
       onFallbackFailed: (result: EngineResult) => { seen.failed.push(result); },
+      onFallbackThreadLost: (info: { engine: string; otherAccount: boolean }) => { seen.threadsLost.push(info); },
       onFallbackComplete: (_result: EngineResult, ran: { engine: string; model?: string; carriedLeftBackgroundTaskIds: string[] }) => { seen.completes.push(ran); },
       onWaitingStart: (info: { reason?: string; hop?: FallbackHop; exhausted?: { tried: string[]; own: string } }) => { seen.waiting.push(info); },
     },
@@ -122,13 +124,13 @@ export function recordingHooks(sessionId?: string) {
 }
 
 /** The limited turn of session `id`, as the runner hands it to `handleRateLimit`. */
-export function limitedTurn(id: string, who: Employee | undefined, engines: Map<string, Engine>, extra: { prompt?: string; resetsAt?: number } = {}) {
+export function limitedTurn(id: string, who: Employee | undefined, engines: Map<string, Engine>, extra: { prompt?: string; resetsAt?: number; limitedSessionId?: string } = {}) {
   const started = reg.beginSessionAttempt(id)!;
   const { seen, hooks } = recordingHooks(id);
   const session = reg.getSession(id)!;
   const opts = {
     session, attemptToken: started.attemptToken!, prompt: extra.prompt ?? "now publish them", engineConfig: { model: session.model ?? undefined }, config, engines, employee: who,
-    engine: engines.get(session.engine)!, rateLimit: { resetsAt: extra.resetsAt ?? resetsIn(HOUR) }, originalResult: limited(extra.resetsAt), hooks,
+    engine: engines.get(session.engine)!, rateLimit: { resetsAt: extra.resetsAt ?? resetsIn(HOUR) }, originalResult: { ...limited(extra.resetsAt), sessionId: extra.limitedSessionId ?? "" }, hooks,
   };
   return { opts: opts as unknown as Parameters<typeof handleRateLimit>[0], seen };
 }

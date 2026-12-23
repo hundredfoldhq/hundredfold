@@ -91,15 +91,15 @@ describe("employeeProfileHostProblem", () => {
   const at = 'fallback[0]: profile "x"';
   const remote = { host: "build-host", destination: "me@build-host" };
 
-  it("refuses a remote account for a local employee, naming where it is declared", () => {
+  it("refuses a remote account for a local agent, naming where it is declared", () => {
     expect(employeeProfileHostProblem(at, { destination: "me@other-host" }, undefined))
-      .toBe('fallback[0]: profile "x" is declared on me@other-host; a local employee falls back only to a local account');
+      .toBe('fallback[0]: profile "x" is declared on me@other-host; a local agent falls back only to a local account');
     expect(employeeProfileHostProblem(at, undefined, undefined)).toBeUndefined();
   });
 
-  it("refuses a local profile, and an account on another host, for a remote employee", () => {
+  it("refuses a local profile, and an account on another host, for a remote agent", () => {
     expect(employeeProfileHostProblem(at, undefined, remote))
-      .toBe('fallback[0]: profile "x" is a local profile; a remote employee falls back only to an account declared with remoteHost build-host');
+      .toBe('fallback[0]: profile "x" is a local profile; a remote agent falls back only to an account declared with remoteHost build-host');
     expect(employeeProfileHostProblem(at, { destination: "me@other-host" }, remote))
       .toBe('fallback[0]: profile "x" is declared on me@other-host, not me@build-host');
     expect(employeeProfileHostProblem(at, { destination: "me@build-host" }, remote)).toBeUndefined();

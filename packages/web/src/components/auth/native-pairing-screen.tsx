@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react"
+import { useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react"
 import { KeyRound, LoaderCircle, PlugZap, RefreshCw, Trash2 } from "@/components/ui/icon"
 import type { NativeGatewayProfile, NativeGatewayProfilesSnapshot } from "@/lib/native-gateway-profiles"
 import {
@@ -16,7 +16,9 @@ import {
 } from "@/components/ui/dialog"
 import { BrandMark } from "@/components/brand-mark-image"
 import { PRODUCT_NAME } from "@/lib/brand"
+import { gatewayAddressCandidates } from "@/lib/gateway-address"
 import { nativeErrorMessage } from "@/lib/native-error"
+import { useCredentialStorageNotice } from "@/lib/native-credential-storage"
 import { detectRuntime } from "@/platform/runtime"
 
 const INPUT_SHELL =
@@ -87,6 +89,17 @@ function ErrorNote({ message }: { message?: string }) {
   )
 }
 
+/** Where this pairing will be kept, when that is something the person should know. */
+function CredentialStorageNote() {
+  const notice = useCredentialStorageNotice()
+  if (!notice) return null
+  return (
+    <p role="note" data-testid="credential-storage-notice" className="text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
+      {notice}
+    </p>
+  )
+}
+
 export function NativePairingDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const [origin, setOrigin] = useState(initialOrigin)
   const [code, setCode] = useState("")
@@ -98,6 +111,7 @@ export function NativePairingDialog({ open, onOpenChange }: { open: boolean; onO
     setBusy(true)
     setError(undefined)
     try {
+      gatewayAddressCandidates(origin)
       await pairNativeGatewayProfile(origin.trim(), code.trim())
       onOpenChange(false)
       setCode("")
@@ -119,6 +133,7 @@ export function NativePairingDialog({ open, onOpenChange }: { open: boolean; onO
             </DialogHeader>
             <div className="mt-[var(--space-5)] flex flex-col gap-[var(--space-3)]">
               <PairingFields origin={origin} code={code} onOrigin={setOrigin} onCode={setCode} />
+              <CredentialStorageNote />
               <ErrorNote message={error} />
             </div>
           </div>
@@ -218,6 +233,7 @@ function PairForm({ titled, busy, error, onSubmit, ...fields }: FieldsProps & {
     <form onSubmit={onSubmit} className={`flex flex-col gap-[var(--space-3)] ${PANEL}`}>
       {titled && <div className={LABEL}>Pair another gateway</div>}
       <PairingFields {...fields} />
+      <CredentialStorageNote />
       <ErrorNote message={error} />
       <button type="submit" disabled={Boolean(busy) || !fields.origin.trim() || !fields.code.trim()} className={`mt-[var(--space-1)] ${ACCENT_BUTTON}`}>
         {pairing && <LoaderCircle size={16} className="animate-spin" aria-hidden />}
@@ -227,12 +243,30 @@ function PairForm({ titled, busy, error, onSubmit, ...fields }: FieldsProps & {
   )
 }
 
-function ConnectingScreen({ name }: { name: string }) {
+function ConnectingScreen({ name, starting = false, children }: { name: string; starting?: boolean; children?: ReactNode }) {
   return (
     <main className="flex min-h-dvh flex-col items-center justify-center gap-[var(--space-3)] bg-background p-[var(--space-6)] text-[var(--text-tertiary)]">
       <LoaderCircle size={20} className="animate-spin" aria-hidden />
-      <p className="text-[length:var(--text-footnote)]">Connecting to {name}...</p>
+      <p role="status" className="text-center text-[length:var(--text-footnote)]">
+        {starting ? `Starting ${name} on this computer...` : `Connecting to ${name}...`}
+      </p>
+      {children}
     </main>
+  )
+}
+
+/** Why the gateway on this computer was not started, and the way to try again. */
+function StartFailure({ reason, busy, onRetry }: { reason?: string; busy: boolean; onRetry: () => void }) {
+  if (!reason) return null
+  return (
+    <div role="alert" data-testid="gateway-start-failure" className={`mb-[var(--space-5)] flex flex-col items-start gap-[var(--space-2)] ${PANEL}`}>
+      <div className={LABEL}>The gateway was not started</div>
+      <p className="max-h-40 w-full overflow-y-auto whitespace-pre-line break-words text-[length:var(--text-footnote)] text-[var(--text-secondary)]">{reason}</p>
+      <button type="button" className={QUIET_BUTTON} disabled={busy} onClick={onRetry}>
+        <RefreshCw size={13} aria-hidden />
+        Try again
+      </button>
+    </div>
   )
 }
 
@@ -244,27 +278,51 @@ const neverChanges = () => () => {}
 function useGatewayScreen() {
   const manager = nativeGatewayProfiles()
   const read = manager?.snapshot ?? readEmpty
-  const { profiles, activeId, status, activeReachable, error, notice } = useSyncExternalStore(manager?.subscribe ?? neverChanges, read, read)
+  const { profiles, activeId, status, activeReachable, error, startError, notice } = useSyncExternalStore(manager?.subscribe ?? neverChanges, read, read)
   const active = profiles.find((profile) => profile.id === activeId)
   // The ACTIVE gateway failing is what this screen exists for, and activeReachable
   // is what answers that: failedProfileId names the latest failure of any kind.
   const unreachable = activeReachable ? undefined : active
-  return { manager, profiles, activeId, active, unreachable, checking: status === "checking", gatewayError: error, notice }
+  const starting = status === "starting"
+  return { manager, profiles, activeId, active, unreachable, checking: status === "checking" || starting, starting, gatewayError: error, startError, notice }
 }
 
-/** Busy key plus error, shared by every action this screen can start. */
+/** Shown from the moment a switch commits until the page starts again on the gateway switched to. */
+export function NativeSwitchingScreen() {
+  const { active } = useGatewayScreen()
+  return <ConnectingScreen name={active?.name ?? "the gateway"} />
+}
+
+/** The wait for the active gateway. A start can take a while, so the other paired gateways stay within reach. */
+function CheckingScreen({ name, starting, others, busy, onUse, onRemove }: {
+  name: string; starting: boolean; others: NativeGatewayProfile[]; busy?: string; onUse: (id: string) => void; onRemove: (id: string) => void
+}) {
+  return (
+    <ConnectingScreen name={name} starting={starting}>
+      {starting && others.length > 0 && (
+        <div className="mt-[var(--space-5)] w-full max-w-[420px] text-[var(--text-primary)]">
+          <PairedGateways profiles={others} busy={busy} onUse={onUse} onRemove={onRemove} />
+        </div>
+      )}
+    </ConnectingScreen>
+  )
+}
+
+/** Busy key plus error, shared by every action this screen can start. An action begun during another takes both over. */
 function useGatewayAction() {
   const [busy, setBusy] = useState<string>()
   const [error, setError] = useState<string>()
+  const latest = useRef(0)
   async function run(key: string, action: () => Promise<unknown>) {
+    const turn = ++latest.current
     setBusy(key)
     setError(undefined)
     try {
       await action()
     } catch (reason) {
-      setError(nativeErrorMessage(reason, "The gateway did not answer"))
+      if (turn === latest.current) setError(nativeErrorMessage(reason, "The gateway did not answer"))
     } finally {
-      setBusy(undefined)
+      if (turn === latest.current) setBusy(undefined)
     }
   }
   return { busy, error, run }
@@ -278,7 +336,7 @@ function useGatewayAction() {
  * to, with no way to reach the others it already paired.
  */
 export function NativePairingScreen({ onPaired }: { onPaired?: (origin: string) => void }) {
-  const { manager, profiles, activeId, active, unreachable, checking, gatewayError, notice } = useGatewayScreen()
+  const { manager, profiles, activeId, active, unreachable, checking, starting, gatewayError, startError, notice } = useGatewayScreen()
   const [origin, setOrigin] = useState(initialOrigin)
   const [code, setCode] = useState("")
   const { busy, error, run } = useGatewayAction()
@@ -286,19 +344,29 @@ export function NativePairingScreen({ onPaired }: { onPaired?: (origin: string) 
   function submit(event: FormEvent) {
     event.preventDefault()
     void run("pair", async () => {
+      gatewayAddressCandidates(origin)
       const gateway = await pairAndInstallNativeGateway(origin.trim(), code.trim())
       setCode("")
       onPaired?.(gateway)
     })
   }
 
-  if (checking) return <ConnectingScreen name={active?.name ?? "the gateway"} />
+  if (checking) {
+    // A retry of the active gateway is the wait itself, and must not hold the others back.
+    return (
+      <CheckingScreen
+        name={active?.name ?? "the gateway"} starting={starting} others={profiles.filter((profile) => profile.id !== activeId)}
+        busy={busy === activeId ? undefined : busy} onUse={(id) => void run(id, () => manager!.select(id))} onRemove={(id) => void run(`remove:${id}`, () => manager!.remove(id))}
+      />
+    )
+  }
 
   return (
-    <main className="h-dvh overflow-y-auto bg-background text-[var(--text-primary)] flex items-start sm:items-center justify-center px-[var(--space-4)] py-[max(var(--safe-top),var(--space-8))]">
-      <section className="w-full max-w-[560px] rounded-[var(--radius-xl)] bg-surface p-[var(--space-6)] shadow-surface">
+    <main className="h-dvh overflow-y-auto bg-background text-[var(--text-primary)] flex items-start justify-center px-[var(--space-4)] py-[max(var(--safe-top),var(--space-8))]">
+      <section className="w-full max-w-[560px] sm:my-auto rounded-[var(--radius-xl)] bg-surface p-[var(--space-6)] shadow-surface">
         <ScreenHeader unreachableName={unreachable?.name} />
         {notice ? <p role="status" data-testid="workspace-notice" className={`mb-[var(--space-5)] text-[length:var(--text-footnote)] text-[var(--text-secondary)] ${PANEL}`}>{notice}</p> : null}
+        <StartFailure reason={unreachable ? startError : undefined} busy={Boolean(busy)} onRetry={() => void run(activeId!, () => manager!.retry())} />
         <PairedGateways
           profiles={profiles}
           activeId={activeId}

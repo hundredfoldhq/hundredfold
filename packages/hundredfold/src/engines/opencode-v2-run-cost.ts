@@ -1,7 +1,9 @@
 import { execFile } from "node:child_process";
 import { logger } from "../shared/logger.js";
 import { sshRun, shq } from "./remote-stage.js";
-import { asRecord, numberOr, trimmedString } from "./opencode-protocol.js";
+import { mergeTokenUsage } from "../shared/turn-usage.js";
+import type { TurnTokenUsage } from "../shared/types.js";
+import { asRecord, numberOr, trimmedString, usageFromStepTokens } from "./opencode-protocol.js";
 
 /**
  * What an OpenCode 2 `run` turn cost, read back from opencode once it has exited.
@@ -35,15 +37,21 @@ export function runCostArgs(engineSessionId: string): string[] {
   ];
 }
 
+/** What a turn's messages recorded: their summed cost, and their tokens when they carry any. */
+export interface RecordedTurn {
+  cost: number;
+  usage?: TurnTokenUsage[];
+}
+
 /**
- * The summed cost of the assistant messages from `fromMessageId` (the turn's first)
+ * The summed cost and tokens of the assistant messages from `fromMessageId` (the turn's first)
  * to the newest, out of `api session.message.list` output (newest first).
  *
  * Undefined when the output is not a message list, or when the turn's first message
  * is not in it: nothing can be said about where the turn began, and a sum over
  * messages that may belong to earlier turns would charge this one for them.
  */
-export function turnCostFromMessages(output: string, fromMessageId: string): number | undefined {
+export function recordedTurnFromMessages(output: string, fromMessageId: string): RecordedTurn | undefined {
   let body: unknown;
   try {
     body = JSON.parse(output);
@@ -53,13 +61,24 @@ export function turnCostFromMessages(output: string, fromMessageId: string): num
   const messages = asRecord(body)?.data;
   if (!Array.isArray(messages)) return undefined;
   let cost = 0;
+  const entries: TurnTokenUsage[] = [];
   for (const raw of messages) {
     const message = asRecord(raw);
     if (!message || message.type !== "assistant") continue;
     cost += numberOr(message.cost, 0);
-    if (trimmedString(message.id) === fromMessageId) return cost;
+    const usage = usageFromStepTokens(message.tokens);
+    if (usage) entries.push(usage);
+    if (trimmedString(message.id) === fromMessageId) {
+      const merged = mergeTokenUsage(entries);
+      return { cost, ...(merged ? { usage: merged } : {}) };
+    }
   }
   return undefined;
+}
+
+/** The summed cost of the turn's messages: see {@link recordedTurnFromMessages}. */
+export function turnCostFromMessages(output: string, fromMessageId: string): number | undefined {
+  return recordedTurnFromMessages(output, fromMessageId)?.cost;
 }
 
 /** Run `bin args` locally and return its stdout, or undefined on any failure. */
@@ -87,19 +106,19 @@ export async function runRemoteCostRead(destination: string, bin: string, args: 
 }
 
 /**
- * The turn's recorded cost, or undefined when it cannot be read. Never throws:
+ * The turn's recorded cost and tokens, or undefined when they cannot be read. Never throws:
  * the answer is already in, and a turn must not fail because its bill could not be.
  */
-export async function readRecordedTurnCost(
+export async function readRecordedTurn(
   read: (args: string[]) => Promise<string | undefined>,
   engineSessionId: string,
   fromMessageId: string,
-): Promise<number | undefined> {
+): Promise<RecordedTurn | undefined> {
   try {
     const output = await read(runCostArgs(engineSessionId));
-    const cost = output === undefined ? undefined : turnCostFromMessages(output, fromMessageId);
-    if (cost === undefined) logger.warn(`opencode: could not read the cost of the turn in session ${engineSessionId}; recording what its events carried`);
-    return cost;
+    const recorded = output === undefined ? undefined : recordedTurnFromMessages(output, fromMessageId);
+    if (recorded === undefined) logger.warn(`opencode: could not read the cost of the turn in session ${engineSessionId}; recording what its events carried`);
+    return recorded;
   } catch (err) {
     logger.warn(`opencode: reading the cost of session ${engineSessionId} failed: ${err instanceof Error ? err.message : String(err)}`);
     return undefined;

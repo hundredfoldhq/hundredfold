@@ -10,8 +10,21 @@ const NEW_CHAT_TAB_PREFIX = 'new:'
 /** The Todos board's tab. There is only ever one, so its id is fixed: opening it again shows it. */
 export const TODOS_TAB_ID = 'todos:'
 
-/** What the Todos board's tab is called, in a strip and in a lone pane's title bar. */
+/** What the Todos board's tab is called, in a pane's tab strip. */
 export const TODOS_TAB_TITLE = 'Todos'
+
+/** The calendar's tab: one at most, like the Todos board's. */
+export const CALENDAR_TAB_ID = 'calendar:'
+
+export const CALENDAR_TAB_TITLE = 'Calendar'
+
+/**
+ * What the rail's Chats item and a sidebar's New chat button drag. A new chat's tab id carries a serial only the
+ * layout can hand out (`newChatTabId`), so the drag names the intent and the drop turns it into a real tab
+ * (split-layout.ts `resolveDragTab`): the blank chat the layout already holds, else a new one. It is never a
+ * tab of the layout, so nothing stored or drawn ever carries it.
+ */
+export const NEW_CHAT_DRAG_TAB_ID = 'new-chat-drag:'
 
 export function isTodoTabId(tabId: string): boolean {
   return tabId.startsWith(TODO_TAB_PREFIX)
@@ -19,6 +32,10 @@ export function isTodoTabId(tabId: string): boolean {
 
 export function isTodosTabId(tabId: string): boolean {
   return tabId === TODOS_TAB_ID
+}
+
+export function isCalendarTabId(tabId: string): boolean {
+  return tabId === CALENDAR_TAB_ID
 }
 
 /** A sub-board tab: the prefix and a valid Todo id, the same test parseTodoBoardTabId makes. */

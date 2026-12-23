@@ -2,6 +2,7 @@ import { getSession, listSessionsByWorkItem } from "../sessions/registry.js";
 import { loadConfig } from "../shared/config.js";
 import { logger } from "../shared/logger.js";
 import type { Employee } from "../shared/types.js";
+import { isHookConsultation } from "../work-items/link-role.js";
 import type { WorkItem } from "../work-items/store.js";
 import { resolveOrgHierarchy } from "./org-hierarchy.js";
 import { orgRegistry } from "./org-registry.js";
@@ -10,8 +11,7 @@ import { LEGACY_PORTAL_NAME } from "../shared/brand.js";
 /**
  * Who a Todo belongs to, and who sits at the top of the org. The standing
  * checks in `work-item-authority.ts` ask both on the way into assign, archive,
- * dispatch, delegate and status; quick capture and the needs-attention inbox
- * ask the root.
+ * dispatch, delegate and status; the needs-attention inbox asks the root.
  */
 
 export type OrgRootKind = "employee" | "virtual";
@@ -42,7 +42,7 @@ function portalRoot(registry: Map<string, Employee>): OrgRoot | null {
 
   if (!warnedPortalRootCollisions.has(configuredName)) {
     warnedPortalRootCollisions.add(configuredName);
-    logger.warn(`portal.portalName "${configuredName}" collides with an org employee; ignoring it as the org root so employee authority cannot inherit virtual COO authority`);
+    logger.warn(`portal.portalName "${configuredName}" collides with an org agent; ignoring it as the org root so agent authority cannot inherit virtual COO authority`);
   }
 
   for (const candidate of [LEGACY_PORTAL_NAME, "Portal COO", "operator", "COO"]) {
@@ -51,7 +51,7 @@ function portalRoot(registry: Map<string, Employee>): OrgRoot | null {
     }
   }
 
-  logger.warn("No collision-free virtual org root name is available; root standing is disabled until portal.portalName is distinct from org employees");
+  logger.warn("No collision-free virtual org root name is available; root standing is disabled until portal.portalName is distinct from org agents");
   return null;
 }
 
@@ -91,11 +91,9 @@ export function virtualRootMention(): RootMention | null {
 
 /** The session that produced this Todo, read off its provenance.
  *
- *  Exported because quick capture needs the SAME answer the owner walk uses:
- *  the Todo a Shaper may dispatch has to be the Todo its capture reports, and
- *  two definitions of "which session made this" would eventually disagree
- *  about exactly that. Note it is `sourceRef`, not `createdBy` — `createdBy`
- *  records the employee, so it cannot tell two captures apart. */
+ *  Exported for the owner walk and the authority checks that share this answer.
+ *  Note it is `sourceRef`, not `createdBy` — `createdBy` records the employee,
+ *  so it cannot tell two sessions apart. */
 export function sourceSessionId(item: WorkItem): string | null {
   if (!item.sourceRef) return null;
   const sessionMatch = /^session:([^:]+):/.exec(item.sourceRef);
@@ -107,6 +105,8 @@ export function sourceSessionId(item: WorkItem): string | null {
 
 function firstKnownLinkedEmployee(item: WorkItem, registry: Map<string, Employee>): string | null {
   for (const session of listSessionsByWorkItem(item.id)) {
+    // A board hook's session acts on the Todo it fired for; until it starts the Todo it does not make its employee the owner.
+    if (isHookConsultation(session)) continue;
     if (session.employee && registry.has(session.employee)) return session.employee;
   }
   return null;

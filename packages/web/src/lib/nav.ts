@@ -5,12 +5,14 @@ import {
   ListChecks,
   Activity,
   Gauge,
+  ChartBar,
   Rocket,
   Workflow,
   Zap,
   Settings,
   MoreHorizontal,
   NotebookPen,
+  Calendar,
   Puzzle,
   lookupIcon,
   type IconComponent,
@@ -58,7 +60,8 @@ const BASE_NAV_ITEMS: NavItem[] = [
   { href: "/todos", label: "Todos", icon: ListChecks, to: TODOS_TAB_HREF },
   { href: "/org", label: "Organization", icon: Users },
   { href: "/cron", label: "Cron", icon: Clock },
-  { href: "/limits", label: "Limits", icon: Gauge },
+  { href: "/limits", label: "Engines", icon: Gauge },
+  { href: "/statistics", label: "Statistics", icon: ChartBar },
   { href: "/auto-dispatch", label: "Auto-Dispatch", icon: Rocket },
   { href: "/hooks", label: "Hooks", icon: Workflow },
   { href: "/logs", label: "Activity", icon: Activity },
@@ -68,31 +71,38 @@ const BASE_NAV_ITEMS: NavItem[] = [
 
 const NOTES_NAV_ITEM: NavItem = { href: "/notes", label: "Notes", icon: NotebookPen }
 
+/** The phone bar draws this as a link. The desktop rail does not: there the calendar is a section (pill-nav.tsx). */
+export const CALENDAR_NAV_ITEM: NavItem = { href: "/calendar", label: "Calendar", icon: Calendar }
+
 // GRS-022 — the mobile bottom tab bar is the SOLE mobile nav (the top-left
 // hamburger is gone). HIG caps a tab bar at ~4–5 self-explanatory items, so we
 // carry the 4 primary destinations and hand everything else to a "More" tab that
 // opens the grouped overflow screen (/more). Chat + Todos are the
 // day-to-day phone surfaces; Organization/Cron/Skills/Activity/
-// Limits/Settings live one tap deep under More. The bar is icon-only (see
+// Engines/Statistics/Settings live one tap deep under More. The bar is icon-only (see
 // mobile-tab-bar.tsx).
 
 // The "More" tab is not a NAV_ITEMS destination — it's the overflow entry point.
 export const MORE_NAV_ITEM: NavItem = { href: "/more", label: "More", icon: MoreHorizontal }
 
-export function navigationFor(notesEnabled: boolean): {
+export function navigationFor(notesEnabled: boolean, calendarEnabled = false): {
   items: NavItem[]
   mobileItems: NavItem[]
   overflowItems: NavItem[]
   overflowHrefs: string[]
 } {
-  const base = notesEnabled
-    ? [...BASE_NAV_ITEMS.slice(0, 2), NOTES_NAV_ITEM, ...BASE_NAV_ITEMS.slice(2)]
-    : BASE_NAV_ITEMS
+  const optional = [
+    ...(calendarEnabled ? [CALENDAR_NAV_ITEM] : []),
+    ...(notesEnabled ? [NOTES_NAV_ITEM] : []),
+  ]
+  const base = [...BASE_NAV_ITEMS.slice(0, 2), ...optional, ...BASE_NAV_ITEMS.slice(2)]
   // Contributed rows go last, after the app's own destinations. The rail's order
   // is the operator's mental model of their company, and a plugin does not get
   // to insert itself into the middle of it.
   const items = [...base, ...contributedNavItems()]
-  const primaryHrefs = notesEnabled ? ["/", "/todos", "/notes"] : ["/", "/todos"]
+  // The third tab is the calendar's when it is on, and Notes, when on too, moves to More; else it is Notes'.
+  const third = calendarEnabled ? CALENDAR_NAV_ITEM.href : notesEnabled ? NOTES_NAV_ITEM.href : null
+  const primaryHrefs = ["/", "/todos", ...(third ? [third] : [])]
   const mobileItems = [
     ...primaryHrefs.map((href) => items.find((item) => item.href === href)!),
     MORE_NAV_ITEM,

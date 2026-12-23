@@ -54,7 +54,6 @@ function gridProps(overrides: Partial<GridProps> = {}): GridProps {
     onNewChat: noop,
     onRefresh: noop,
     onContentReady: noop,
-    onStartFreshChat: async () => {},
     ...overrides,
   }
 }
@@ -94,7 +93,6 @@ describe('MultiChatGrid close labels', () => {
         onNewChat={noop}
         onRefresh={noop}
         onContentReady={noop}
-        onStartFreshChat={async () => {}}
       />,
     )
 
@@ -161,7 +159,6 @@ describe('MultiChatGrid close labels', () => {
         onNewChat={noop}
         onRefresh={noop}
         onContentReady={noop}
-        onStartFreshChat={async () => {}}
       />,
     )
 
@@ -193,7 +190,6 @@ describe('MultiChatGrid close labels', () => {
         onNewChat={noop}
         onRefresh={noop}
         onContentReady={noop}
-        onStartFreshChat={async () => {}}
         pickerPane={{ paneKey: 'picker', onPick: noop, onSessionCreated: noop, onClose: noop }}
       />,
     )

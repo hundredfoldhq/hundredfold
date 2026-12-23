@@ -12,13 +12,16 @@ vi.mock("@/lib/api", () => ({
 }))
 
 vi.mock("../global-search", () => ({
-  GlobalSearch: ({ initialOpen, initialScope, initialQuery }: { initialOpen?: boolean; initialScope?: string; initialQuery?: string }) => (
+  GlobalSearch: ({ initialOpen, initialScope, initialQuery, initialMode, onClosed }: { initialOpen?: boolean; initialScope?: string; initialQuery?: string; initialMode?: string; onClosed?: () => void }) => (
     <div
       data-testid="global-search"
       data-initial-open={String(Boolean(initialOpen))}
       data-initial-scope={initialScope ?? ""}
       data-initial-query={initialQuery ?? ""}
-    />
+      data-initial-mode={initialMode ?? ""}
+    >
+      <button onClick={onClosed}>palette closes itself</button>
+    </div>
   ),
 }))
 
@@ -72,14 +75,63 @@ describe("PageLayout deferred shell widgets", () => {
     expect(getOnboarding).not.toHaveBeenCalled()
   })
 
-  it("mounts the command palette opened on the first command-k press", async () => {
+  it("mounts the palette opened for quick open on the first command-k press", async () => {
     localStorage.setItem("hundredfold-onboarded", "true")
+    vi.spyOn(window.navigator, "platform", "get").mockReturnValue("MacIntel")
     renderLayout()
 
     fireEvent.keyDown(window, { key: "k", metaKey: true })
 
     const search = await screen.findByTestId("global-search")
     expect(search.getAttribute("data-initial-open")).toBe("true")
+    expect(search.getAttribute("data-initial-mode")).toBe("quick")
+    expect(search.getAttribute("data-initial-query")).toBe("")
+    vi.restoreAllMocks()
+  })
+
+  it("takes command-k again as the key that closes the palette it opened, and reopens it once the palette has closed itself", async () => {
+    localStorage.setItem("hundredfold-onboarded", "true")
+    vi.spyOn(window.navigator, "platform", "get").mockReturnValue("MacIntel")
+    renderLayout()
+
+    fireEvent.keyDown(window, { key: "k", metaKey: true })
+    await screen.findByTestId("global-search")
+    fireEvent.keyDown(window, { key: "k", metaKey: true })
+    await waitFor(() => expect(screen.queryByTestId("global-search")).toBeNull())
+
+    fireEvent.keyDown(window, { key: "k", metaKey: true })
+    await screen.findByTestId("global-search")
+    fireEvent.click(screen.getByRole("button", { name: "palette closes itself" }))
+    // Closed by its own Escape: the shell knows, so the key opens it again rather than closing nothing.
+    fireEvent.keyDown(window, { key: "k", metaKey: true })
+    await waitFor(() => expect(screen.getByTestId("global-search").getAttribute("data-initial-mode")).toBe("quick"))
+    vi.restoreAllMocks()
+  })
+
+  it("opens the command list, seeded with >, on F1", async () => {
+    localStorage.setItem("hundredfold-onboarded", "true")
+    renderLayout()
+
+    fireEvent.keyDown(window, { key: "F1" })
+
+    const search = await screen.findByTestId("global-search")
+    expect(search.getAttribute("data-initial-mode")).toBe("commands")
+    expect(search.getAttribute("data-initial-query")).toBe(">")
+  })
+
+  it("shows the chord hint while Mod+K waits on its desktop chords, and the shortcut card on Mod+K Mod+S", async () => {
+    localStorage.setItem("hundredfold-onboarded", "true")
+    vi.spyOn(window.navigator, "platform", "get").mockReturnValue("Linux x86_64")
+    renderLayout()
+
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true })
+    await screen.findByTestId("global-search")
+    fireEvent.keyDown(window, { key: "s", ctrlKey: true })
+
+    expect(await screen.findByRole("complementary", { name: "Keyboard shortcuts" })).toBeTruthy()
+    // The second key closed the palette first.
+    expect(screen.queryByTestId("global-search")).toBeNull()
+    vi.restoreAllMocks()
   })
 
   it("mounts the palette opened, scoped and seeded when a page asks for it", async () => {
@@ -177,9 +229,12 @@ describe("PageLayout edge-back arming", () => {
     expect(screen.queryByTestId("edge-back-layer")).toBeNull()
   })
 
-  it("mounts the gesture for a coarse pointer", () => {
+  it("mounts the gesture for a coarse pointer, loading the layer on its own", async () => {
     localStorage.setItem("hundredfold-onboarded", "true")
     setPointer(true)
+    // A history entry behind this one, so the layer mounts armed as it would on a
+    // phone that arrived from another page.
+    window.history.replaceState({ idx: 1 }, "", "/")
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
 
     render(
@@ -192,10 +247,7 @@ describe("PageLayout edge-back arming", () => {
       </QueryClientProvider>,
     )
 
-    // The layer subscribes to the router for the location it snapshots on, so a
-    // coarse-pointer shell holds a subscription that the fine-pointer one above
-    // renders entirely without. Same tree, one branch apart.
     expect(screen.getByText("Page content")).toBeTruthy()
-    expect(() => renderLayout()).toThrow(/Router/)
+    expect(await screen.findByTestId("edge-back-gutter")).toBeTruthy()
   })
 })

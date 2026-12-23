@@ -1,8 +1,8 @@
-import type { ShortcutBinding, ShortcutId } from '@/lib/shortcut-catalog'
+import type { CommandHandler, CommandId } from '@/lib/commands'
 
 /** What the chat page can do to its tabs, which the desktop app's browser-style keys drive. */
 export interface DesktopTabActions {
-  /** Mod+T: a new chat in a new tab. */
+  /** Mod+N: a new chat in a new tab. */
   newTab: () => void
   /** Mod+Shift+T: the last closed tab, back. */
   reopenTab: () => void
@@ -14,23 +14,20 @@ export interface DesktopTabActions {
   tabCount: () => number
 }
 
-const GO_TAB_IDS = [1, 2, 3, 4, 5, 6, 7, 8] as const
+const GO_TAB_NUMBERS = [1, 2, 3, 4, 5, 6, 7, 8] as const
 
 /**
- * The desktop shortcuts' behaviour, as bindings for `buildShortcuts`. Mod+9 is the last tab whatever
+ * The desktop shortcuts' behaviour, as handlers for `useRegisterCommands`. Mod+9 is the last tab whatever
  * their number, the browser rule, so a fifteenth tab is one key away.
  */
-export function desktopTabBindings(actions: DesktopTabActions): Record<
-  'new-tab' | 'reopen-tab' | 'next-tab-ctrl' | 'prev-tab-ctrl' | 'go-last-tab' | `go-tab-${(typeof GO_TAB_IDS)[number]}`,
-  ShortcutBinding
-> {
-  const goTo = (n: (typeof GO_TAB_IDS)[number]): [ShortcutId, ShortcutBinding] => [`go-tab-${n}`, { action: () => actions.activateTab(n - 1) }]
+export function desktopTabCommands(actions: DesktopTabActions): Partial<Record<CommandId, CommandHandler>> {
+  const goTo = (n: (typeof GO_TAB_NUMBERS)[number]): [CommandId, CommandHandler] => [`go-tab-${n}`, { run: () => actions.activateTab(n - 1) }]
   return {
-    'new-tab': { action: actions.newTab },
-    'reopen-tab': { action: actions.reopenTab },
-    'next-tab-ctrl': { action: () => actions.cycleTab(1) },
-    'prev-tab-ctrl': { action: () => actions.cycleTab(-1) },
-    'go-last-tab': { action: () => { const count = actions.tabCount(); if (count > 0) actions.activateTab(count - 1) } },
-    ...Object.fromEntries(GO_TAB_IDS.map(goTo)),
-  } as ReturnType<typeof desktopTabBindings>
+    'new-tab': { run: actions.newTab },
+    'reopen-tab': { run: actions.reopenTab },
+    'next-tab-ctrl': { run: () => actions.cycleTab(1) },
+    'prev-tab-ctrl': { run: () => actions.cycleTab(-1) },
+    'go-last-tab': { run: () => { const count = actions.tabCount(); if (count > 0) actions.activateTab(count - 1) } },
+    ...Object.fromEntries(GO_TAB_NUMBERS.map(goTo)),
+  }
 }

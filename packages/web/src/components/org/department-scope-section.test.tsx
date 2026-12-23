@@ -72,7 +72,7 @@ describe("the department panel's scope control", () => {
     fireEvent.click(radio("Scoped"))
     expect(patch).not.toHaveBeenCalled()
     expect(radio("Scoped").getAttribute("aria-checked")).toBe("true")
-    expect(scopeText()).toMatch(/Scoped\. Its employees are confined/)
+    expect(scopeText()).toMatch(/Scoped\. Its agents are confined/)
     // The panel still shows the saved scope until the change lands.
     expect(screen.getByTestId("department-panel").getAttribute("data-scope")).toBe("open")
 

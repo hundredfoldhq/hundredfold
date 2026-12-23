@@ -101,6 +101,15 @@ describe("scheduler — manual vs scheduled fire identity (GRS-003b-1)", () => {
     expect(opts.fireIso).toMatch(/^\d{4}-\d{2}-\d{2}T[0-9:.]+Z$/);
   });
 
+  it("says who is behind a fire: nobody for the tick, the operator for a manual run", async () => {
+    startScheduler([job], deps);
+    scheduledCallback!(new Date());
+    await flushScheduledFire();
+    expect((runCronJob as any).mock.calls[0][4].behind).toEqual(["nobody"]);
+    await triggerCronJob("test-job");
+    expect((runCronJob as any).mock.calls[1][4].behind).toEqual(["@operator"]);
+  });
+
   it("refuses a job naming an engine this build removed, and schedules nothing", async () => {
     const legacy = { ...job, id: "legacy", engine: "freebuff" };
 
@@ -124,6 +133,19 @@ describe("scheduler — manual vs scheduled fire identity (GRS-003b-1)", () => {
     expect(scheduledTasks).toHaveLength(2); // boot task + valid replacement
   });
 
+});
+
+describe("scheduler — a job whose todo is neither true nor false (T111)", () => {
+  it("skips that one job, says why, and schedules the others", async () => {
+    const typo = { ...job, id: "typo", todo: "false" as never };
+    const quiet = { ...job, id: "quiet", todo: false };
+
+    expect(reloadScheduler([typo, job, quiet])).toEqual({ scheduled: 2, skipped: 1 });
+
+    const { logger } = await import("../../shared/logger.js");
+    const warnings = (logger.warn as ReturnType<typeof vi.fn>).mock.calls.map((c) => String(c[0]));
+    expect(warnings.some((line) => line.includes("Test Job") && line.includes('cron job "typo": todo must be true or false'))).toBe(true);
+  });
 });
 
 describe("scheduler — a job that runs a built-in action", () => {

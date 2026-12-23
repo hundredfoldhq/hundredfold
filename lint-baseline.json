@@ -385,9 +385,6 @@
     "packages/hundredfold/src/voice/speakable.ts": [
       "max-lines-per-function"
     ],
-    "packages/hundredfold/src/work-items/attachments.ts": [
-      "max-lines-per-function"
-    ],
     "packages/hundredfold/src/work-items/migrate.ts": [
       "complexity",
       "max-lines-per-function"
@@ -427,15 +424,6 @@
       "complexity",
       "max-lines-per-function"
     ],
-    "packages/web/src/components/chat/callback-burst.tsx": [
-      "max-lines-per-function"
-    ],
-    "packages/web/src/components/chat/chat-blocks.tsx": [
-      "max-lines-per-function"
-    ],
-    "packages/web/src/components/chat/chat-employee-picker.tsx": [
-      "max-lines-per-function"
-    ],
     "packages/web/src/components/chat/chat-input.tsx": [
       "complexity",
       "max-lines-per-function",
@@ -462,19 +450,11 @@
     "packages/web/src/components/chat/cli-keybar.tsx": [
       "max-lines-per-function"
     ],
-    "packages/web/src/components/chat/comms-callout.tsx": [
-      "complexity",
-      "max-lines-per-function"
-    ],
     "packages/web/src/components/chat/company-activity-card.tsx": [
       "complexity",
       "max-lines-per-function"
     ],
-    "packages/web/src/components/chat/dispatch-row.tsx": [
-      "max-lines-per-function"
-    ],
     "packages/web/src/components/chat/file-attachment.tsx": [
-      "complexity",
       "max-lines-per-function"
     ],
     "packages/web/src/components/chat/file-view.tsx": [
@@ -483,9 +463,6 @@
     ],
     "packages/web/src/components/chat/fold-region.tsx": [
       "complexity",
-      "max-lines-per-function"
-    ],
-    "packages/web/src/components/chat/handoff-card.tsx": [
       "max-lines-per-function"
     ],
     "packages/web/src/components/chat/media-preview.tsx": [
@@ -508,9 +485,6 @@
       "max-lines-per-function"
     ],
     "packages/web/src/components/chat/shortcut-overlay.tsx": [
-      "max-lines-per-function"
-    ],
-    "packages/web/src/components/chat/stale-chat-notice.tsx": [
       "max-lines-per-function"
     ],
     "packages/web/src/components/chat/teammate-reply.tsx": [
@@ -605,12 +579,8 @@
     "packages/web/src/hooks/use-gateway.tsx": [
       "max-lines-per-function"
     ],
-    "packages/web/src/hooks/use-keyboard-shortcuts.ts": [
-      "complexity"
-    ],
     "packages/web/src/hooks/use-live-session.ts": [
       "complexity",
-      "max-depth",
       "max-lines-per-function",
       "typescript/no-floating-promises"
     ],
@@ -740,7 +710,6 @@
       "max-params"
     ],
     "packages/web/src/routes/todos/filter-bar.tsx": [
-      "complexity",
       "max-lines-per-function"
     ],
     "packages/web/src/routes/todos/list/list-group.tsx": [
@@ -814,7 +783,6 @@
       "max-lines-per-function"
     ],
     "packages/web/src/routes/todos/todo-filter-sheet.tsx": [
-      "complexity",
       "max-lines-per-function"
     ],
     "packages/web/src/routes/todos/todo-status-mutation.ts": [

@@ -97,8 +97,11 @@ describe("readTranscriptTail", () => {
       { type: "user", text: "<command-name>/compact</command-name>", ts: iso(12_000) },
       { type: "user", text: "<local-command-stdout>Compacted</local-command-stdout>", ts: iso(11_000) },
       { type: "user", text: "<task-notification><result>done</result></task-notification>", ts: iso(10_000), originKind: "task-notification" },
-      { type: "user", text: "📩 Employee \"worker\" replied in child session child-1.\n\nTo read the full reply: GET /api/sessions/child-1?last=20", ts: iso(9_500) },
-      { type: "user", text: "⚠️ Employee \"worker\" (child session child-1) hit an error and could not finish: failed", ts: iso(9_400) },
+      { type: "user", text: "📩 Agent \"worker\" replied in child session child-1.\n\nTo read the full reply: GET /api/sessions/child-1?last=20", ts: iso(9_500) },
+      { type: "user", text: "⚠️ Agent \"worker\" (child session child-1) hit an error and could not finish: failed", ts: iso(9_400) },
+      // Banners written before the rename say "Employee"; a session that predates it still holds them.
+      { type: "user", text: "📩 Employee \"worker\" replied in child session child-1.\n\nTo read the full reply: GET /api/sessions/child-1?last=20", ts: iso(9_450) },
+      { type: "user", text: "⚠️ Employee \"worker\" (child session child-1) hit an error and could not finish: failed", ts: iso(9_350) },
       { type: "user", text: "📩 Thread \"worker\" reported back.\n\nReply preview:\ndone\n\nTo follow up, delegate to this thread via /api/delegations.", ts: iso(9_300) },
       { type: "user", text: "tool result text", ts: iso(9_000), sourceTool: true },
       { type: "user", text: "system continuation", ts: iso(8_000), promptSource: "system" },
@@ -143,6 +146,65 @@ describe("syncExternalTurn", () => {
     expect(session.engineSessionId).toBe("eng-abc");
     expect((session.transportMeta as any)?.[ext.TRANSCRIPT_SYNC_META_KEY]).toBeTruthy();
     expect(events).toEqual([{ event: "session:external-turn", payload: { sessionId: id } }]);
+  });
+
+  it("knows a stored message again in the transcript, though the engine was sent it as plain text", () => {
+    const id = makeSession();
+    const notice = "You were tagged on TSK-1: ask @ann about \\@bob";
+    reg.insertMessage(id, "user", notice);
+    reg.insertMessage(id, "assistant", "asked \\@bob");
+    const file = writeTranscript([
+      { type: "user", text: "You were tagged on TSK-1: ask \\@ann about \\\\@bob", ts: iso(10_000) },
+      { type: "assistant", text: "asked \\@bob", ts: iso(5_000) },
+    ]);
+    reg.updateSession(id, { transportMeta: { [ext.TRANSCRIPT_SYNC_META_KEY]: iso(20_000) } as never });
+
+    ext.syncExternalTurn(id, emit, { hook_event_name: "Stop", session_id: "eng-plain", transcript_path: file, last_assistant_message: "asked \\@bob" });
+
+    expect(reg.getMessages(id).map((m) => m.content)).toEqual([notice, "asked \\@bob"]);
+  });
+
+  it("knows a typed message again, however many backslashes it has", () => {
+    const id = makeSession();
+    const typed = "why does \\\\@host fail";
+    reg.insertMessage(id, "user", typed);
+    reg.insertMessage(id, "assistant", "because");
+    const file = writeTranscript([{ type: "user", text: typed, ts: iso(10_000) }, { type: "assistant", text: "because", ts: iso(5_000) }]);
+    reg.updateSession(id, { transportMeta: { [ext.TRANSCRIPT_SYNC_META_KEY]: iso(20_000) } as never });
+
+    ext.syncExternalTurn(id, emit, { hook_event_name: "Stop", session_id: "eng-typed", transcript_path: file, last_assistant_message: "because" });
+
+    expect(reg.getMessages(id).map((m) => m.content)).toEqual([typed, "because"]);
+  });
+
+  it("writes down who sent each message it adds, once, and nothing for rows it only reconciles", async () => {
+    const db = (await import("../../shared/db.js")).initDb();
+    const kindsOf = (sessionId: string) => (db.prepare("SELECT kind FROM message_events WHERE session_id = ? ORDER BY id").all(sessionId) as Array<{ kind: string }>).map((row) => row.kind);
+    const typed = makeSession();
+    const file = writeTranscript([
+      { type: "user", text: "typed in the terminal", ts: iso(10_000) },
+      { type: "assistant", text: "answered there", ts: iso(5_000) },
+    ]);
+    const stop = { hook_event_name: "Stop", session_id: "cli-kinds", transcript_path: file };
+    expect(ext.syncExternalTurn(typed, emit, stop)).toBe(2);
+    expect(ext.syncExternalTurn(typed, emit, stop)).toBe(0);
+    expect(kindsOf(typed)).toEqual(["operatorToAgent", "agentToOperator"]);
+
+    // The hook's own text, when there is no transcript to read: in a session that reports to another, its answer.
+    const child = makeSession();
+    db.prepare("UPDATE sessions SET parent_session_id = ? WHERE id = ?").run(typed, child);
+    expect(ext.syncExternalTurn(child, emit, { hook_event_name: "Stop", session_id: "gone", transcript_path: "/nope.jsonl", last_assistant_message: "late report" })).toBe(1);
+    expect(kindsOf(child)).toEqual(["agentToAgent"]);
+
+    const gatewayTurn = makeSession();
+    reg.insertMessage(gatewayTurn, "user", "sent from the chat");
+    reg.insertMessage(gatewayTurn, "assistant", "the answer");
+    const same = writeTranscript([
+      { type: "user", text: "sent from the chat", ts: iso(-1_000) },
+      { type: "assistant", text: "the answer, in full", ts: iso(-2_000) },
+    ]);
+    expect(ext.syncExternalTurn(gatewayTurn, emit, { hook_event_name: "Stop", session_id: "cli-same", transcript_path: same })).toBe(0);
+    expect(kindsOf(gatewayTurn)).toEqual([]);
   });
 
   it("collapses a usage-limit retry storm — N identical adjacent user turns become one row, anchor still advances to the newest entry", () => {
@@ -483,6 +545,99 @@ describe("syncExternalTurn", () => {
     expect(ext.transcriptEntryText(entry(withBoardReminder("", DEFAULT_BOARD_REMINDER)))).toBeNull();
   });
 
+  it("keeps the platform context refresh of a resumed turn out of the user row a stopped turn leaves in the transcript", async () => {
+    const { buildPlatformContextRefresh, buildPromptWithPlatformContext } = await import("../../engines/platform-context.js");
+    const { plainPrompt } = await import("../../shared/plain-prompt.js");
+    const { withBoardReminder, DEFAULT_BOARD_REMINDER } = await import("../../sessions/turn/board-reminder.js");
+    const refresh = buildPlatformContextRefresh({
+      schemaVersion: 1, gatewayBootId: "boot", hundredfoldSessionId: "sess-1", source: "web", channel: "web:chat", thread: "",
+      user: "web-user", workingDirectory: "/work", gatewayBaseUrl: "http://127.0.0.1:8123", selectedEngine: "claude",
+      resolvedModel: "sonnet", resolvedEffort: "high", configuredDefaultEngine: "claude", configuredModels: { claude: "sonnet" }, logLevel: "info",
+    });
+    // What the engine is handed on a resumed session (claude-interactive's spawnPrompt), and so what its transcript holds when the turn is stopped.
+    const sent = plainPrompt(
+      buildPromptWithPlatformContext({
+        prompt: withBoardReminder("please look at the Todo", DEFAULT_BOARD_REMINDER),
+        resumeSessionId: "engine-1",
+        platformContextRefresh: refresh,
+      }),
+      "please look at the Todo",
+    );
+    expect(sent).toContain("Hundredfold platform context refresh");
+    const entry = { type: "user", message: { role: "user", content: [{ type: "text", text: sent }] } };
+    expect(ext.transcriptEntryText(entry)).toEqual({ role: "user", content: "please look at the Todo" });
+
+    const id = makeSession();
+    const future = (ms: number) => new Date(Date.now() + ms).toISOString();
+    const file = writeTranscript([{ type: "user", text: sent, ts: future(1_000) }]);
+    ext.syncExternalTurn(id, emit, { hook_event_name: "Stop", transcript_path: file });
+    expect(reg.getMessages(id).map((m) => [m.role, m.content])).toEqual([["user", "please look at the Todo"]]);
+  });
+
+  it("keeps the interrupted-message wrapper and the platform context refresh out of a stopped turn's rows, and reconciles with the rows already stored", async () => {
+    const { buildPlatformContextRefresh, buildPromptWithPlatformContext } = await import("../../engines/platform-context.js");
+    const { plainPrompt } = await import("../../shared/plain-prompt.js");
+    const { withInterruptedPrompts } = await import("../../shared/interrupted-prompts.js");
+    const { withBoardReminder, DEFAULT_BOARD_REMINDER } = await import("../../sessions/turn/board-reminder.js");
+    const refresh = buildPlatformContextRefresh({
+      schemaVersion: 1, gatewayBootId: "boot", hundredfoldSessionId: "sess-1", source: "web", channel: "web:chat", thread: "",
+      user: "web-user", workingDirectory: "/work", gatewayBaseUrl: "http://127.0.0.1:8123", selectedEngine: "claude",
+      resolvedModel: "sonnet", resolvedEffort: "high", configuredDefaultEngine: "claude", configuredModels: { claude: "sonnet" }, logLevel: "info",
+    });
+    // The turn that interrupted another one: the unread message leads, the refresh is owed, the reminder follows.
+    const sent = plainPrompt(
+      buildPromptWithPlatformContext({
+        prompt: withBoardReminder(withInterruptedPrompts("queued third", ["typed second"]), DEFAULT_BOARD_REMINDER),
+        resumeSessionId: "engine-1",
+        platformContextRefresh: refresh,
+      }),
+      "queued third",
+    );
+    expect(sent).toContain("EARLIER MESSAGE:");
+    expect(ext.transcriptEntryText({ type: "user", message: { role: "user", content: [{ type: "text", text: sent }] } }))
+      .toEqual({ role: "user", content: "queued third" });
+
+    const id = makeSession();
+    reg.insertMessage(id, "user", "typed second");
+    reg.insertMessage(id, "user", "queued third");
+    const future = (ms: number) => new Date(Date.now() + ms).toISOString();
+    const file = writeTranscript([
+      { type: "user", text: "typed second", ts: future(1_000) },
+      { type: "user", text: sent, ts: future(2_000) },
+    ]);
+    ext.syncExternalTurn(id, emit, { hook_event_name: "Stop", transcript_path: file });
+    expect(reg.getMessages(id).map((m) => [m.role, m.content])).toEqual([["user", "typed second"], ["user", "queued third"]]);
+  });
+
+  it("shows a stored user row that holds the interrupted-message wrapper and the refresh as what was typed", async () => {
+    const { buildPlatformContextRefresh } = await import("../../engines/platform-context.js");
+    const { withInterruptedPrompts } = await import("../../shared/interrupted-prompts.js");
+    const refresh = buildPlatformContextRefresh({
+      schemaVersion: 1, gatewayBootId: "boot", hundredfoldSessionId: "sess-1", source: "web", channel: "web:chat", thread: "",
+      user: "web-user", workingDirectory: "/work", gatewayBaseUrl: "http://127.0.0.1:8123", selectedEngine: "claude",
+      resolvedModel: "sonnet", resolvedEffort: "high", configuredDefaultEngine: "claude", configuredModels: { claude: "sonnet" }, logLevel: "info",
+    });
+    const id = makeSession();
+    reg.insertMessage(id, "user", `${refresh}\n\n${withInterruptedPrompts("queued third", ["typed second"])}`);
+    reg.insertMessage(id, "user", withInterruptedPrompts("queued fourth", ["typed second"]));
+    expect(reg.getMessages(id).map((m) => m.content)).toEqual(["queued third", "queued fourth"]);
+  });
+
+  it("shows a user message stored with the platform context refresh as what was typed", async () => {
+    const { buildPlatformContextRefresh } = await import("../../engines/platform-context.js");
+    const refresh = buildPlatformContextRefresh({
+      schemaVersion: 1, gatewayBootId: "boot", hundredfoldSessionId: "sess-1", source: "web", channel: "web:chat", thread: "",
+      user: "web-user", workingDirectory: "/work", gatewayBaseUrl: "http://127.0.0.1:8123", selectedEngine: "claude",
+      resolvedModel: "sonnet", resolvedEffort: "high", configuredDefaultEngine: "claude", configuredModels: { claude: "sonnet" }, logLevel: "info",
+    });
+    const id = makeSession();
+    reg.insertMessage(id, "user", `${refresh}\n\nwhat is the status?`);
+    reg.insertMessage(id, "assistant", "Quoting: Hundredfold platform context refresh");
+    const rows = reg.getMessages(id).map((m) => [m.role, m.content]);
+    expect(rows).toEqual([["user", "what is the status?"], ["assistant", "Quoting: Hundredfold platform context refresh"]]);
+    expect(reg.getMessagePage(id, { limit: 10 }).messages.map((m) => m.content)).toEqual(["what is the status?", "Quoting: Hundredfold platform context refresh"]);
+  });
+
   it("keeps the pause notice, with the board reminder after it, out of a reconciled user row", async () => {
     const { withBoardReminder, DEFAULT_BOARD_REMINDER } = await import("../../sessions/turn/board-reminder.js");
     const { withPauseNotice } = await import("../../sessions/pause-notice.js");
@@ -509,7 +664,7 @@ describe("syncExternalTurn", () => {
     reg.insertMessage(id, "assistant", "I read the child reply and here is the summary.");
     const future = (ms: number) => new Date(Date.now() + ms).toISOString();
     const file = writeTranscript([
-      { type: "user", text: "📩 Employee \"worker\" replied in child session child-1.\n\nTo read the full reply: GET /api/sessions/child-1?last=20", ts: future(1_000) },
+      { type: "user", text: "📩 Agent \"worker\" replied in child session child-1.\n\nTo read the full reply: GET /api/sessions/child-1?last=20", ts: future(1_000) },
       { type: "assistant", text: "I read the child reply and here is the summary.", ts: future(2_000) },
     ]);
     const n = ext.syncExternalTurn(id, emit, {
@@ -792,7 +947,7 @@ describe("syncExternalTurn — waking the parent", () => {
     expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 
-  it("does not wake anyone for a session without a parent, nor when the employee has alwaysNotify: false", async () => {
+  it("does not wake anyone for a session without a parent, nor when the agent has alwaysNotify: false", async () => {
     const orphan = makeSession({ engineSessionId: "no-such-claude-session" });
     expect(ext.syncExternalTurn(orphan, emit, { hook_event_name: "Stop", transcript_path: path.join(tmp, "missing.jsonl"), last_assistant_message: "typed in the terminal" })).toBe(1);
 

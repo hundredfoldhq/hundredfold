@@ -76,7 +76,51 @@ describe("cost + cron tools — schemas and belt registration", () => {
     expect(names).toContain("list_cron_jobs");
     expect(names).toContain("get_cron_run_history");
     expect(names.filter((name) => name === "list_work_items")).toHaveLength(1);
-    expect(names).toHaveLength(53);
+    expect(names).toHaveLength(54);
+  });
+});
+
+describe("list_cron_jobs — the repeating Todos that start an agent (T111)", () => {
+  const row = { id: "ser_1", title: "Standup", owner: "@operator", employee: "alice", board: "ops", rule: { freq: "daily", interval: 1 }, fixedTime: "09:30", paused: false, nextAt: "2027-01-05T09:30:00.000Z", secret: "left out" };
+
+  it("carries what the gateway lists for this caller beside the jobs, and shapes it", async () => {
+    const { ctx, calls } = stub((call) => {
+      const url = new URL(call.url);
+      if (url.pathname === "/api/cron") return { status: 200, body: [{ id: "daily", name: "Daily", schedule: "0 8 * * *", enabled: true, todo: false }] };
+      if (url.pathname === "/api/cron/series") return { status: 200, body: { series: [row] } };
+      return { status: 404, body: { error: "unexpected" } };
+    });
+    const listed = (await cronTool("list_cron_jobs").handler({}, ctx)) as { cronJobs: Array<Record<string, unknown>>; series: Array<Record<string, unknown>> };
+    expect(calls.map((call) => new URL(call.url).pathname)).toEqual(["/api/cron", "/api/cron/series"]);
+    expect(listed.cronJobs[0]).toMatchObject({ id: "daily", todo: false });
+    expect(listed.series).toEqual([{ id: "ser_1", title: "Standup", owner: "@operator", employee: "alice", board: "ops", rule: row.rule, fixedTime: "09:30", paused: false, nextAt: row.nextAt }]);
+  });
+
+  it("still lists the jobs, and says the repeating Todos could not be read, when that read fails", async () => {
+    for (const status of [403, 404, 500]) {
+      const { ctx } = stub((call) => (new URL(call.url).pathname === "/api/cron" ? { status: 200, body: [] } : { status, body: { error: "no" } }));
+      const listed = (await cronTool("list_cron_jobs").handler({}, ctx)) as Record<string, unknown>;
+      expect(listed.cronJobs).toEqual([]);
+      expect(listed).not.toHaveProperty("series");
+      expect(listed.seriesUnread, `status ${status}`).toMatch(/could not be read/);
+    }
+  });
+
+  it("says so too when the read throws, and still lists the jobs", async () => {
+    const { ctx } = stub((call) => {
+      if (new URL(call.url).pathname === "/api/cron") return { status: 200, body: [{ id: "daily", name: "Daily", schedule: "0 8 * * *", enabled: true }] };
+      throw new Error("connection reset");
+    });
+    const listed = (await cronTool("list_cron_jobs").handler({}, ctx)) as Record<string, unknown>;
+    expect(listed.cronJobs).toHaveLength(1);
+    expect(listed.seriesUnread).toMatch(/could not be read/);
+  });
+
+  it("says nothing of it when the read worked and there were none to list", async () => {
+    const { ctx } = stub((call) => (new URL(call.url).pathname === "/api/cron" ? { status: 200, body: [] } : { status: 200, body: { series: [] } }));
+    const listed = (await cronTool("list_cron_jobs").handler({}, ctx)) as Record<string, unknown>;
+    expect(listed).not.toHaveProperty("series");
+    expect(listed).not.toHaveProperty("seriesUnread");
   });
 });
 
@@ -217,9 +261,9 @@ beforeAll(async () => {
   integrationCallerId = registry.createSession({ engine: "codex", source: "web", sourceRef: "cost-cron-caller", employee: "cost-cron-caller" }).id;
   const db = (await import("../../shared/db.js")).initDb();
   db.prepare(
-    `INSERT INTO sessions (id, engine, employee, source, source_ref, status, title, total_cost, total_turns, created_at, last_activity)
-     VALUES (?, ?, ?, ?, ?, 'idle', ?, ?, ?, ?, ?)`,
-  ).run("cost-a", "codex", "alpha-dev", "web", "web:cost-a", "Alpha", 1.25, 3, "2026-07-01T10:00:00.000Z", "2026-07-01T10:00:00.000Z");
+    `INSERT INTO sessions (id, engine, employee, source, source_ref, status, title, total_cost, total_turns, unpriced_turns, created_at, last_activity)
+     VALUES (?, ?, ?, ?, ?, 'idle', ?, ?, ?, ?, ?, ?)`,
+  ).run("cost-a", "codex", "alpha-dev", "web", "web:cost-a", "Alpha", 1.25, 3, 1, "2026-07-01T10:00:00.000Z", "2026-07-01T10:00:00.000Z");
   db.prepare(
     `INSERT INTO sessions (id, engine, employee, source, source_ref, status, title, total_cost, total_turns, created_at, last_activity)
      VALUES (?, ?, ?, ?, ?, 'idle', ?, ?, ?, ?, ?)`,
@@ -234,16 +278,16 @@ describe("cost + cron tools — integration through real gateway routes", () => 
     sessionCapability: ensureSessionCapability(integrationCallerId),
   });
 
-  it("reports deterministic employee cost from existing session accounting", async () => {
+  it("reports deterministic agent cost from existing session accounting", async () => {
     const report = (await costTool().handler({ groupBy: "employee", since: "2026-07-01T00:00:00.000Z", until: "2026-07-03T00:00:00.000Z" }, ctx())) as {
-      rows: Array<{ key: string; cost: number; turns: number; sessions: number }>;
-      total: { cost: number; turns: number; sessions: number };
+      rows: Array<{ key: string; cost: number; turns: number; unpricedTurns: number; sessions: number }>;
+      total: { cost: number; turns: number; unpricedTurns: number; sessions: number };
     };
     expect(report.rows).toEqual([
-      { key: "beta-dev", cost: 2.5, turns: 4, sessions: 1 },
-      { key: "alpha-dev", cost: 1.25, turns: 3, sessions: 1 },
+      { key: "beta-dev", cost: 2.5, turns: 4, unpricedTurns: 0, sessions: 1 },
+      { key: "alpha-dev", cost: 1.25, turns: 3, unpricedTurns: 1, sessions: 1 },
     ]);
-    expect(report.total).toEqual({ cost: 3.75, turns: 7, sessions: 2 });
+    expect(report.total).toEqual({ cost: 3.75, turns: 7, unpricedTurns: 1, sessions: 2 });
   });
 
   it("lists cron jobs and reads last-10 run history without prompt bodies", async () => {

@@ -1,25 +1,25 @@
 # Remote (SSH) execution
 
-By default every employee's session is spawned on the machine running the
+By default every agent's session is spawned on the machine running the
 gateway — Claude Code as a real interactive TUI, Pi as a headless JSON run. An
-employee that declares a `remoteHost` is spawned through `ssh` on another machine
+agent that declares a `remoteHost` is spawned through `ssh` on another machine
 instead, and everything it does — repository checkouts, builds, tests — happens
 there.
 
 Four engines can do this: **`claude`**, **`pi`**, **`opencode`** and **`musecode`**. Every other engine ignores
-`remoteHost`, and a remote employee configured with one has its turns refused
+`remoteHost`, and a remote agent configured with one has its turns refused
 rather than silently run on the gateway.
 
 The motivating case is a gateway on a small always-on box (a Raspberry Pi, a
 NAS, a cheap VPS) driving a powerful desktop that does the actual work. No
 repository is ever cloned onto the gateway.
 
-This is **opt-in per employee** and fails closed: without a `remote` block in
-`config.yaml`, an employee naming a `remoteHost` refuses to load and says why.
+This is **opt-in per agent** and fails closed: without a `remote` block in
+`config.yaml`, an agent naming a `remoteHost` refuses to load and says why.
 
-## What a remote employee keeps
+## What a remote agent keeps
 
-A remote employee is a full employee, not a degraded one:
+A remote agent is a full agent, not a degraded one:
 
 | | Where it runs |
 |---|---|
@@ -39,8 +39,8 @@ locally.
 
 ## Prerequisites on the remote host
 
-1. **The agent CLI the employee's engine runs**, and only that one — a host that
-   runs Pi employees needs no Claude Code, and vice versa.
+1. **The agent CLI the agent's engine runs**, and only that one — a host that
+   runs Pi agents needs no Claude Code, and vice versa.
    - `claude`: **Claude Code**, installed and signed in on the same plan the
      gateway uses. If the host uses a profile manager, see *Choosing a Claude
      Code profile* below — do not point Hundredfold at the wrapper script.
@@ -98,7 +98,7 @@ ln -s "$(command -v node)" ~/.local/bin/node
 ```
 
 Verify with `ssh <host> 'command -v node hundredfold'`, plus `claude`, `pi`,
-`opencode` or `muse` for the engine that employee runs — each must print. `pi` needs this
+`opencode` or `muse` for the engine that agent runs — each must print. `pi` needs this
 as much as Claude Code does: it is an npm-installed CLI, so its shebang resolves
 `node` through PATH, and a version-managed host gives a non-interactive ssh
 none.
@@ -191,7 +191,7 @@ remote:
   # Run on the remote once it is reachable, to bring the mount back after a boot.
   remountCommand: "systemctl --user start hundredfold-home.mount"
   # Which Claude Code profile remote sessions run as. Omit for the remote
-  # user's default. An employee's remoteClaudeConfigDir overrides it.
+  # user's default. An agent's remoteClaudeConfigDir overrides it.
   claudeConfigDir: /home/<user>/.claude-profiles/personal
   # How long wakeCommand may run before it is killed. Default 300000 (5 min).
   wakeTimeoutMs: 300000
@@ -205,7 +205,7 @@ remote:
   notifyWake: false
 ```
 
-In the employee's YAML under `<instance home>/org/<department>/<name>.yaml`:
+In the agent's YAML under `<instance home>/org/<department>/<name>.yaml`:
 
 ```yaml
 name: builder
@@ -228,7 +228,7 @@ A warm process that is not serving a turn or watched in a terminal is an idle
 one, and idle ones are capped per host. `engines.claude.maxLivePtys` (default 8)
 caps the gateway host's own. A remote host has its own count, so its idle
 processes never use up the gateway host's: `engines.claude.maxLivePtysByHost`
-sets it per `remoteHost` (as written on the employee), and a host not listed
+sets it per `remoteHost` (as written on the agent), and a host not listed
 gets `maxLivePtys` for itself. Warm opencode servers on a remote host are
 bounded by `engines.opencode.server.maxIdleByHost` alone. The table and the
 upgrade notes are in [engines-opencode.md](engines-opencode.md#server-mode-and-the-terminal-view).
@@ -248,17 +248,17 @@ remote:
   claudeConfigDir: /home/<user>/.claude-profiles/personal
 ```
 
-An employee can override it, because which profile to use is a property of the
-employee rather than the machine:
+An agent can override it, because which profile to use is a property of the
+agent rather than the machine:
 
 ```yaml
 remoteClaudeConfigDir: /home/<user>/.claude-profiles/alt
 ```
 
 The profile reaches every remote launch: ordinary turns, auto-compaction, the
-rate-limit retry and the dashboard terminal. A local employee names its profile
+rate-limit retry and the dashboard terminal. A local agent names its profile
 with `claudeConfigDir` instead (see the shipped `docs/org.md`, "Claude
-profiles"). The two fields cannot be combined on one employee.
+profiles"). The two fields cannot be combined on one agent.
 
 **Do not point Hundredfold at a profile-manager wrapper instead.** Those wrappers set
 `CLAUDE_CONFIG_DIR` and then `unset` every `CLAUDE_*` and `ANTHROPIC_*` variable
@@ -312,8 +312,8 @@ When no profile is configured, `CLAUDE_CONFIG_DIR` is actively *unset* for the
 session, so a stray value in the remote environment cannot silently choose the
 credentials and trust state a session runs with.
 
-`hundredfold remote status` prints the resolved profile per employee. None of this
-applies to a Pi employee: Pi has no profile of its own to be signed out of, so
+`hundredfold remote status` prints the resolved profile per agent. None of this
+applies to a Pi agent: Pi has no profile of its own to be signed out of, so
 the profile checks are skipped for it rather than refusing a host over a Claude
 Code install it never touches.
 
@@ -326,20 +326,19 @@ usage limit and engine health are recorded under that key, so a spent operator
 account does not move remote sessions and a spent remote login holds back only
 its own.
 
-The Limits page reads it over SSH on the same refresh as the local accounts,
+The Engines page reads it over SSH on the same refresh as the local accounts,
 **only while the host answers**: a host that is asleep is never woken to be read,
-and its card shows the last reading and its age. The reading runs a small script
-with the host's own Node. The script reads the login where Claude Code keeps it
-for that profile (on a macOS host, the Keychain item named for the path; else
-`<profile>/.credentials.json`, or `~/.claude/.credentials.json` with no profile)
-and prints only the access token and its expiry, so the refresh token never
-crosses the network. The profile path is an argument, never part of the script.
-The gateway uses the token for one usage call, in memory, and drops it: it is
-never stored, logged, refreshed or put in an environment. The plan comes from
-`claude auth status` under the profile's `CLAUDE_CONFIG_DIR`. An expired token, or
-a locked Keychain on a macOS host, reads as "no live reading". The rate-limit
-backoff for a remote session takes its reset time from that account's last
-reading.
+and its card shows the last reading and its age. The reading runs the host's own
+Claude CLI under the account's `CLAUDE_CONFIG_DIR` (the host's default login with
+no profile), in a scratch directory, and asks it for the account's usage; the CLI
+holds the login and makes the request itself, so no token is read on the host or
+crosses the network, and the host shell's own `CLAUDE_CODE_OAUTH_TOKEN`,
+`ANTHROPIC_*` and config-dir variables are unset for it. It runs with no hooks
+and no MCP servers, and the host ends it after 25 seconds whatever the SSH
+connection does. The plan comes from `claude auth status` under the same
+directory. A host whose CLI is missing or signed out reads as "no live reading".
+The rate-limit backoff for a remote session takes its reset time from that
+account's last reading.
 
 ## Running Pi remotely
 
@@ -413,7 +412,7 @@ remoteCwd: /srv/agents/main
 
 The login that matters is the **remote** one: `opencode auth login` on that
 machine. The gateway never reads it, and never refuses a turn over it — the same
-rule that exempts remote employees from the Claude auth preflight.
+rule that exempts remote agents from the Claude auth preflight.
 
 Two things are staged, and one deliberately is not:
 
@@ -474,7 +473,7 @@ What is staged, and what is not:
   the remote user's `~/.config/muse/trust.json`.
 - **Nothing relocates Muse's session store.** It sits beside the login under
   the remote user's home, as opencode's does. A remote session's conversation
-  therefore lives on that host: the same employee's later turns resume it
+  therefore lives on that host: the same agent's later turns resume it
   there, and a session that moves between the gateway and a host starts a new
   conversation carrying the recent messages, as any engine change does.
 - **No dashboard terminal view.** Muse's terminal view resumes the session's
@@ -484,7 +483,7 @@ What is staged, and what is not:
 Image attachments are read on the gateway and sent inline, as locally; any
 other attachment is named in the prompt as the session's staged home sees it.
 
-The Limits page's Muse Code card is the gateway's own login: usage a remote
+The Engines page's Muse Code card is the gateway's own login: usage a remote
 host reports is not recorded there, since that host may be signed in to
 another account. A quota a remote turn hits still ends the turn as a usage
 limit, so the session moves along its fallback chain as usual.
@@ -538,10 +537,10 @@ outlived its gateway turn. Usually a single cheap control connection answering
 
 ## Pi, opencode or Muse Code as the fallback when Claude hits its limit
 
-An engine's `fallback` chain works for remote employees, with one rule: a
+An engine's `fallback` chain works for remote agents, with one rule: a
 substitute must be an engine that can follow the session onto its host, and be
 installed there. A link to `musecode` (`{engine: musecode, model: muse-spark-1.3}`)
-runs `muse` on the employee's host like any other remote turn; on a host with
+runs `muse` on the agent's host like any other remote turn; on a host with
 no `muse` it is passed over as `not-installed`, with the host named (see
 [fallback-chains.md](fallback-chains.md#why-a-link-is-passed-over)).
 
@@ -563,7 +562,7 @@ engines:
       opus: ollama/gemma4:12b
 ```
 
-With that, a remote Claude employee that hits an Anthropic usage limit hands the
+With that, a remote Claude agent that hits an Anthropic usage limit hands the
 turn to Pi **on the same desktop**, against a model that machine serves locally,
 and carries on. Without it — or with a chain naming an engine that cannot go
 remote — the turn waits the limit out on the host that already owns the work,
@@ -595,7 +594,7 @@ Four things this gets right that are easy to get wrong:
 
 ## Where the company's rules come from
 
-A local employee reads `CLAUDE.md` for free: its working directory *is* the
+A local agent reads `CLAUDE.md` for free: its working directory *is* the
 gateway's instance home, so Claude Code finds it there. A remote session's
 working directory is the workspace instead, so the rules would simply be absent.
 
@@ -610,7 +609,7 @@ operator owns:
   `git status` and be deleted by `git clean -fdx`.
 
 Both cases are logged rather than passed over silently. A department-scoped
-employee gets none of this (see "Department-scoped employees" below).
+agent gets none of this (see "Department-scoped employees" below).
 
 This is why **`remoteCwd` should be a workspace root, not a checkout**: point it
 at a directory that holds repositories in subfolders. The rules then sit beside
@@ -624,9 +623,9 @@ the file.
   another-repo/               <- and here
 ```
 
-## Department-scoped employees
+## Department-scoped agents
 
-An employee in a `scoped` or `dedicated` department (see the instance's
+An agent in a `scoped` or `dedicated` department (see the instance's
 `docs/org.md`) is staged differently, because the farm and the linked
 `CLAUDE.md` above would hand it the whole company home:
 
@@ -648,7 +647,7 @@ An employee in a `scoped` or `dedicated` department (see the instance's
   home with `gateway.json`, `tmp/` and the stage marker only, keeps the reaping,
   the lock and the asset report, and removes any link a farm rebuild left there.
   No `CLAUDE.md` is linked anywhere. `FARM_SCRIPT` itself is unchanged.
-- **Nothing above it is read.** Claude Code loads `CLAUDE.md`, `CLAUDE.local.md`
+- **Nothing above it is read.** For a Claude agent: Claude Code loads `CLAUDE.md`, `CLAUDE.local.md`
   and `.claude/` instructions from every directory above its cwd, and an
   unscoped colleague whose `remoteCwd` is `remote.root` has the company
   `CLAUDE.md` linked there. The scoped session's settings list every such path
@@ -659,16 +658,23 @@ An employee in a `scoped` or `dedicated` department (see the instance's
   exclusions cover every directory above the stage directory, so with no
   Claude profile configured and `remote.root` under the remote user's home, that
   user's `~/.claude/CLAUDE.md` and `~/.claude/rules/` are skipped as well; a
-  profile's own `CLAUDE.md` lives in the profile and still loads. No remote employee, scoped or not, may have a `remoteCwd`
+  profile's own `CLAUDE.md` lives in the profile and still loads. No remote agent, scoped or not, may have a `remoteCwd`
   in `<remote.root>/.hundredfold-departments`.
 - **Its own `remoteCwd` is its work area**, named in the session's prompt and
   created on the host if it is missing. It
   must not be, contain or lie inside `<remote.root>/.hundredfold-departments` or
   `remote.mount`, and the mount must not overlap the departments directory; the
-  employee is refused at load otherwise. At spawn the work area and the stage
+  agent is refused at load otherwise. At spawn the work area and the stage
   directory must also stay clear of the host's own stage directory
   (`~/.hundredfold-remote-stage`), which holds every session's gateway token; if that is
   not known, the spawn is refused.
+- **A scoped opencode agent** gets the same confinement as locally, staged on the host: its `CLAUDE.md` and
+  skills are named by the path the host resolves the stage directory to, its config home and empty opencode home
+  are built in the session's home there, and the server starts from an empty environment (`env -i`) holding only
+  the allow-listed names of the remote login's environment, so a provider key in the host's profile reaches nothing;
+  keys of the declared opencode accounts its session may reach are added back from the session's 0600 files. The
+  folder-trust seed and `claudeMdExcludes` are not used, and the host's opencode must be 2.0.32 or newer, in server
+  mode, or the turn is refused. See [opencode engine](engines-opencode.md#department-scoped-agents).
 - **The scope is the gateway's**, exactly as for a local scoped session. The
   environment file carries `HUNDREDFOLD_DEPARTMENT`, and the hundredfold MCP server on the
   host attaches files only from the work area and the stage directory.
@@ -711,7 +717,7 @@ because per-session files churn there and a network filesystem is the wrong
 place for it).
 
 Per session rather than per host, because `gateway.json` names a port that is
-allocated per spawn. With one shared copy, any second prepare — another employee
+allocated per spawn. With one shared copy, any second prepare — another agent
 on the same box — rewrites the port a live session's hook relay is about to
 read. The relay swallows a failed POST by design, so that turn would run to
 completion with no `Stop`, no `PreToolUse` policy, and nothing reported
@@ -801,10 +807,10 @@ Two deliberate asymmetries:
 - **Nothing is written to the engine-health store.** That store is keyed by
   engine *name* and is consulted for every session, so recording "claude is
   unavailable" because one desktop is asleep would hold back every local
-  employee's turns too.
+  agent's turns too.
 
 `hundredfold remote status` reports what a turn would find right now, without waking
-anything. `hundredfold remote wake <employee>` brings a host up without queueing work
+anything. `hundredfold remote wake <agent>` brings a host up without queueing work
 into it. Neither is on the turn path — a turn wakes and verifies its own host,
 because making that depend on somebody remembering to run a command would put
 "the session silently never started" back on the table.
@@ -880,13 +886,18 @@ and keep the copies from step 4 for diagnosis.
 
 ## Known limits
 
-- **Cost and transcript accounting read empty for remote turns.** The gateway
-  reads Claude Code transcripts from its own home; a remote session writes them
-  on the remote host. `--resume` is unaffected — the remote CLI manages its own
-  transcript consistently across turns.
-- **A lost `Stop` hook cannot be recovered from the transcript** for the same
-  reason, so a genuinely stalled remote turn fails rather than recovering its
-  text.
+- **A remote turn's cost waits on the host.** Claude Code writes its transcripts,
+  its sub-agents' included, on the remote host. When a turn ends, and when the
+  session goes quiet after working between turns, the gateway runs
+  a short Node script there over SSH that prints the usage of the turn's requests,
+  and prices it as it does a local turn's. That takes at most 10 seconds, retries
+  included. If the host cannot be reached, the read is cut short, or the two
+  clocks are more than ten minutes apart, the cost is recorded as unknown (`unpricedTurns` in the cost
+  report), never as part of the real figure. So is what a session spent between
+  turns and had not yet counted when the gateway stopped.
+- **A lost `Stop` hook cannot be recovered from the transcript**: that recovery
+  reads only the gateway's own disk, so a genuinely stalled remote turn fails
+  rather than recovering its text.
 - **No status-line readings**, since the recorder would write where the gateway
   cannot read. The account's own usage reading over SSH (above) stands in for
   them; a host asleep since boot has none.
@@ -904,24 +915,36 @@ and keep the copies from step 4 for diagnosis.
   for a rule of this kind.
 - **The database refusal reads the command's text too.** It refuses a literal
   path to a `.db`, `-wal`, `-shm` or `-journal` file under the mount, the
-  gateway's home or the session's staged home, quoted code included. It does not
-  see a relative path after a `cd`, a path assembled at runtime, or a script
-  file that opens one, and a glob that leaves off `.db` (`sessions/reg*`) gets
-  past it. An `ssh` command is not judged at all, its redirections included,
-  since the paths in it name files on the host it connects to. The lines of a
-  heredoc fed to `ssh`, and `scp` from the gateway's home, are judged as local
-  and so may be refused. The rule applies to `claude` sessions only. The
-  filtered export is what actually keeps the databases out of reach.
+  gateway's home or the session's staged home, quoted code included, and a glob
+  or brace pattern the shell can expand to the registry there
+  (`sessions/registry.d?`, `sessions/*`). It follows a `cd` within one command,
+  so `cd <home>/sessions && sqlite3 registry.db` is refused too: each `cd` is
+  taken to succeed, one inside `( )` ends with it, and after `cd A || cd B` a
+  relative path is judged from both. After a `cd`, only a SQLite client is held
+  to every database; other commands are held to the registry, and the relative
+  names given to `grep` and its kin are not judged. It does not see a `cd` made
+  by an earlier command, one to a place it cannot read from the text (`cd -`,
+  `popd`, `cd "$DIR"`), a brace group inside another, a path assembled at
+  runtime, or a script file that opens a database. It also loses track of a
+  `cd` that comes after a heredoc with an odd quote in it (`it's`), one inside
+  backticks within double quotes, one before a `case … esac` in the same
+  `( )`, and one in a `bash -c` run by `timeout` with an option that takes a
+  number (`timeout -k 5 30`). An `ssh` command is not judged at all, its
+  redirections included, since the paths in it name files on the host it
+  connects to. The lines of a heredoc fed to `ssh`, and `scp` from the
+  gateway's home, are judged as local and so may be refused. The rule applies
+  to `claude` sessions only. The filtered export is what actually keeps the
+  databases out of reach.
 - **Only the `claude`, `pi`, `opencode` and `musecode` engines can go remote.** Every other
-  engine ignores `remoteHost`, so a remote employee configured with one has its turns
+  engine ignores `remoteHost`, so a remote agent configured with one has its turns
   refused rather than silently run on the gateway. `hundredfold remote status` says so
-  per employee.
+  per agent.
 - **A remote Pi turn has no dashboard terminal view**, because a Pi turn has none
   locally either: it is a headless JSON run, not a TUI. A remote Muse Code
   session has none yet either: its conversation is on the remote host.
 - **Secrets reach a second machine.** The gateway's API bearer token and any MCP
   server API keys are staged into 0600 files on the remote host, and the mount
   makes the instance home — including `secrets/` — readable there. This is
-  inherent to a remote employee being as capable as a local one. Treat the
+  inherent to a remote agent being as capable as a local one. Treat the
   remote host as being inside the same trust boundary as the gateway, and do not
   point this at a machine you would not give the instance home to.

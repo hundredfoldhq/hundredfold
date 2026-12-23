@@ -1,5 +1,9 @@
+import { recordRequester, type Requester } from "../calendar/privacy/requesters.js";
+import { recordWriters } from "../calendar/privacy/people-writes.js";
+import type { Behind } from "../calendar/privacy/session-people.js";
+import { initDb } from "../shared/db.js";
 import fs from "node:fs";
-import { refuseScopedConnectorSession } from "./scoped-connector.js";
+import { refusePersonalEmployeeSession, refuseScopedConnectorSession } from "./scoped-connector.js";
 import type {
   Connector,
   Employee,
@@ -37,6 +41,7 @@ import { runTurn } from "./turn/runner.js";
 import { resolveTurnHierarchy } from "./turn/preflight.js";
 import { createConnectorTurnSurface } from "./turn/connector-surface.js";
 import type { GatewayEmit } from "../shared/gateway-events.js";
+import { incomingKindOf, recordMessageEvent } from "./message-events.js";
 
 export interface RouteOptions {
   employee?: Employee;
@@ -51,6 +56,13 @@ export interface RouteOptions {
    * here, not after `route()` returns. A throw is logged and does not stop the turn.
    */
   onSessionReady?: (session: Session) => void;
+  /** Who the session acts for, recorded once; a session that already has a requester keeps it. */
+  requester?: Requester;
+  /**
+   * Who is behind this message (call C85): added to the session it starts or goes into. Absent leaves no row on a new
+   * session, which reaches no personal employee, and adds none to an existing one.
+   */
+  behind?: Behind;
 }
 
 export function mergeTransportMeta(
@@ -135,6 +147,7 @@ export class SessionManager {
 
   async route(msg: IncomingMessage, connector: Connector, opts: RouteOptions = {}): Promise<{ sessionId: string } | void> {
     if (await this.handleCommand(msg, connector)) return;
+    if (refusePersonalEmployeeSession(msg, opts.employee?.name, connector)) return;
 
     let session = getSessionBySessionKey(msg.sessionKey);
     if (!session && refuseScopedConnectorSession(msg, opts.employee?.name, connector)) return;
@@ -150,6 +163,7 @@ export class SessionManager {
         replyContext: msg.replyContext,
         messageId: msg.messageId,
         employee: opts.employee?.name ?? undefined,
+        ...(opts.behind ? { people: opts.behind } : {}),
         title: opts.title,
         prompt: msg.text,
         portalName: this.config.portal?.portalName,
@@ -168,8 +182,12 @@ export class SessionManager {
         ...(opts.model ? { model: opts.model } : {}),
         ...(opts.effortLevel ? { effortLevel: opts.effortLevel } : {}),
       }) ?? session;
+      // Whoever wrote this message is behind the session; one that names nobody counts as somebody else. A new session's row already says so.
+      recordWriters(initDb(), session.id, opts.behind);
     }
 
+    // Only a session this source opened: a connector message reaching a cron or board-walk session does not adopt it.
+    if (session.source === msg.source) recordRequester(initDb(), session.id, opts.requester);
     session = maybeRevertEngineOverride(session, opts.employee, this.config);
     this.queue.clearCancelled(msg.sessionKey);
 
@@ -229,6 +247,7 @@ export class SessionManager {
     session = liveSession;
 
     insertMessage(session.id, "user", msg.text);
+    recordMessageEvent(session.id, incomingKindOf("user", undefined, "system"));
 
     // Mark running before anything else can fail, so a preflight error settles
     // the attempt instead of leaving the session looking idle with a live token.
@@ -259,6 +278,7 @@ export class SessionManager {
         session: startedAttempt,
         attemptToken: startedAttempt.attemptToken,
         prompt: msg.text,
+        typedText: msg.typedText,
         attachments,
         employee,
         config: this.config,

@@ -44,7 +44,7 @@ const gateway = vi.hoisted(() => {
 const passThrough = vi.hoisted(() => ({ children }: { children: ReactNode }) => children)
 
 vi.mock('@/routes/providers', () => ({ ThemeProvider: passThrough }))
-vi.mock('@/routes/auth-provider', () => ({ AuthProvider: passThrough, AuthGate: passThrough, useAuth: () => ({ principal: null }) }))
+vi.mock('@/routes/auth-provider', () => ({ AuthProvider: passThrough, AuthGate: passThrough, useAuth: () => ({ principal: null }), useAuthOptional: () => undefined }))
 vi.mock('@/routes/settings-provider', () => ({
   SettingsProvider: passThrough,
   DocumentTitle: () => null,

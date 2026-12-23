@@ -5,7 +5,7 @@ import { queryKeys } from '@/lib/query-keys'
 /**
  * The context inspector's own read: `GET /api/sessions/:id/inspector` on the gateway
  * (specs/014-hero-ui/contracts/http.md); change both. The context meter reads
- * `context-usage` (lib/api-context-usage.ts) and the teammates read `children`, so neither
+ * `context-usage` (lib/api-context-usage.ts) and the session tree reads `children`, so neither
  * is here. Unknown sections arrive as null or `[]`, and the inspector hides them.
  */
 
@@ -44,12 +44,12 @@ export interface SessionInspectorWire {
   skills: string[]
   mcpServers: string[]
   spendUsd: number | null
-  /** Null while send-later is not in the build. */
+  /** This chat's pending send-later messages, earliest first. Null for a caller the scheduled-messages route would refuse; the section is hidden for it, as for an empty list. */
   scheduledSends: ScheduledSend[] | null
 }
 
 /** Under the session's detail key, so every event that refreshes the session refreshes this too. */
-export const inspectorQueryKey = (sessionId: string) => [...queryKeys.sessions.detail(sessionId), 'inspector'] as const
+export const inspectorQueryKey = (sessionId: string) => queryKeys.sessions.inspector(sessionId)
 
 export const inspectorApi = {
   get: (sessionId: string) => get<SessionInspectorWire>(`/api/sessions/${encodeURIComponent(sessionId)}/inspector`),

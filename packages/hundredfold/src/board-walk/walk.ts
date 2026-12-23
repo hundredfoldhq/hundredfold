@@ -1,3 +1,5 @@
+import { TOOLS_NOT_ATTACHED } from "../sessions/held/handover.js";
+import { NOBODY_BEHIND } from "../calendar/privacy/session-people.js";
 import type { CronJob, EngineLimitEngineSnapshot, HundredfoldConfig, Session } from "../shared/types.js";
 import { logger } from "../shared/logger.js";
 import { collectClaudeLimits } from "../shared/engine-limits-claude.js";
@@ -11,13 +13,12 @@ import { validateCronSchedule } from "../cron/validation.js";
 import { readRules, boardWalkPath, hostTimezone, missingDefaultSections, readTemplateRules, runnerModelMatches, withRunnerOverrides, type BoardWalkRules, type BoardWalkSettings } from "./settings.js";
 import { findBoardWalkJob } from "./job.js";
 import { buildCapacitySnapshot, claudeFiveHour, type SnapshotDeps } from "./snapshot.js";
-import { listOpenTodos } from "./board.js";
+import { listOpenTodos, listWalkable } from "./board.js";
 import { buildPrompt } from "./prompt.js";
 import type { StartDecision } from "./decisions.js";
 import { stuckEpisode } from "./apply.js";
 import { walkCallBudget, WalkTools, type WalkToolResult } from "./turn.js";
 import { routeTurn } from "./route-turn.js";
-import { listWorkItems } from "../work-items/store.js";
 import { cachedResolver, ghResolver, type LinkResolver } from "./pr-state.js";
 import { BOARD_WALK_SESSION_KEY_PREFIX, BOARD_WALK_STARTED_BY } from "./started-sessions.js";
 import { appendTick, readState, readTicks, writeState, type BoardWalkState, type TickEntry, type TickRecord } from "./store.js";
@@ -143,11 +144,11 @@ function errorText(error: unknown): string {
 
 export function dispatcherSuffix(decision: StartDecision, exhausted: readonly string[] = []): string {
   const prefer = decision.engine
-    ? ` It prefers engine ${decision.engine}${decision.model ? ` (model ${decision.model})` : ""}: route the Todo to an employee on that engine if one fits the work.`
+    ? ` It prefers engine ${decision.engine}${decision.model ? ` (model ${decision.model})` : ""}: route the Todo to an agent on that engine if one fits the work.`
     : "";
   // Advice, as the preferred engine is (FR-075): a Todo routed onto one of these waits for its reset.
   const limited = exhausted.length > 0
-    ? ` These Claude accounts are recorded at their limit: ${exhausted.join(", ")}. Route the Todo to an employee on another account if one fits; on one of these it waits for that account's reset.`
+    ? ` These Claude accounts are recorded at their limit: ${exhausted.join(", ")}. Route the Todo to an agent on another account if one fits; on one of these it waits for that account's reset.`
     : "";
   return `The board walk started this Todo. Its reason: ${decision.reason}${prefer}${limited}`;
 }
@@ -199,6 +200,7 @@ interface Walker {
 function defaultDispatch(deps: BoardWalkDeps): Walker["dispatch"] {
   return (item, decision) => startTodoDispatcher(item, deps.context, {
     actor: BOARD_WALK_STARTED_BY,
+    behind: NOBODY_BEHIND,
     promptSuffix: dispatcherSuffix(decision, exhaustedAdvice(deps.getConfig())),
     transportMeta: { startedBy: BOARD_WALK_STARTED_BY },
     ...(deps.emitProjectionEvent ? { emitProjectionEvent: deps.emitProjectionEvent } : {}),
@@ -322,13 +324,15 @@ function turnRecord(turn: WalkTurnResult, tools: WalkTools): Omit<TickRecord, "a
  * Claude Code CLI, whose `tools/list` is answered once and never re-queried, so
  * a turn that starts before its MCP server is ready runs with no tools at all.
  * The model is told about the five tools in the prompt, so with none attached it
- * emits text that looks like calls. A fresh turn is a fresh engine process and
- * re-rolls the race, so the tick retries once rather than losing the hour. Only
- * this signature retries: a turn that failed with an engine error, or that
+ * emits text that looks like calls. The engine now holds the message until the
+ * tools are there and stops the turn when they do not come
+ * (`TOOLS_NOT_ATTACHED`); a fresh turn is a fresh engine process, so the tick
+ * retries once rather than losing the hour. Only these two signatures retry: a
+ * turn that failed with any other engine error, or that
  * carried out decisions before stopping, is not the tools-never-arrived case.
  */
 function toolsNeverArrived(turn: WalkTurnResult, tools: WalkTools): boolean {
-  return !turn.error && tools.carriedOut === 0 && !tools.finished;
+  return (!turn.error || turn.error.includes(TOOLS_NOT_ATTACHED)) && tools.carriedOut === 0 && !tools.finished;
 }
 
 /** One attempt at the walk's turn: a fresh session (a fresh engine process,
@@ -382,7 +386,7 @@ async function walkBoard(frame: TickFrame, rules: BoardWalkRules, state: BoardWa
   const maxCalls = walkCallBudget(openIds.length);
   const prompt = buildPrompt({
     settings, rules: rules.body, defaults: missingDefaultSections(rules.body, w.templateRules()), snapshot,
-    board: { open: openIds.length, inReview: listWorkItems({ status: "in_review" }).length }, maxCalls,
+    board: { open: openIds.length, inReview: listWalkable("in_review").length }, maxCalls,
   });
   let attempt = await runAttempt(frame, rules, state, { openIds, prompt, suffix: "" });
   if (toolsNeverArrived(attempt.turn, attempt.tools)) {

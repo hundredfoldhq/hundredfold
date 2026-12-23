@@ -68,7 +68,7 @@ afterEach(() => {
 
 describe.skipIf(process.platform === "win32")("a remote session's session-env.sh", { timeout: 60_000 }, () => {
   for (const engine of ["claude", "pi", "opencode", "musecode"] as const) {
-    it(`exports HUNDREDFOLD_EMPLOYEE for a ${engine} session with an employee, and not for one without`, async () => {
+    it(`exports HUNDREDFOLD_EMPLOYEE for a ${engine} session with an agent, and not for one without`, async () => {
       const withEmployee = await envFileOf(engine, session(engine, "build-dev"));
       expect(withEmployee).toContain("export HUNDREDFOLD_EMPLOYEE='build-dev'\n");
       expect(withEmployee).toContain("export HUNDREDFOLD_GATEWAY_TOKEN='bearer-token'");

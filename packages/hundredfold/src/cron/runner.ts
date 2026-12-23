@@ -1,4 +1,5 @@
-import { cronTargetRefusal } from "../work-items/department-scope.js";
+import { UNKNOWN_BEHIND, type Behind } from "../calendar/privacy/session-people.js";
+import { cronJobTargetRefusal } from "./job-target.js";
 import type { CronJob, Connector, HundredfoldConfig, Session } from "../shared/types.js";
 import { logger } from "../shared/logger.js";
 import { appendRunLog } from "./jobs.js";
@@ -12,6 +13,7 @@ import { claimWorkItem } from "../work-items/claims.js";
 import { notifyTodoChanged } from "../work-items/live-events.js";
 import type { GatewayEmit } from "../shared/gateway-events.js";
 import { runActionJob, type CronActionTrigger } from "./actions.js";
+import { cronKeepsTodo, cronTodoProblem } from "./job-todo.js";
 import { cronEngineError } from "./validation.js";
 
 export interface RunCronJobOptions {
@@ -32,6 +34,11 @@ export interface RunCronJobOptions {
   /** What fired the job. The scheduler passes `schedule`; every other caller is
    *  a person's run-now. Only an `action` job reads it. */
   trigger?: CronActionTrigger;
+  /**
+   * Who is behind the run (call C85): nobody when the schedule fires it, the person who pressed Run now. A caller that says
+   * nothing is `unknown`, so a way of firing a job that forgets to name its person fails shut.
+   */
+  behind?: Behind;
 }
 
 /**
@@ -69,13 +76,21 @@ export async function runCronJob(
     logger.error(message);
     return;
   }
+  // The same for a `todo` that is neither true nor false: this job is refused, and says why. No other job is touched by it.
+  const todoProblem = cronTodoProblem(job);
+  if (todoProblem) {
+    appendRunLog(job.id, { timestamp: new Date().toISOString(), status: "error", durationMs: 0, error: todoProblem });
+    opts?.emit?.("cron:run-finished", { jobId: job.id, status: "error" });
+    logger.error(`Cron job "${job.name}" (${job.id}) cannot run: ${todoProblem}`);
+    return;
+  }
   logger.info(`Cron job "${job.name}" (${job.id}) starting`);
 
   const delivery = job.delivery || config.cron?.defaultDelivery;
   const cooSlug = config.portal?.portalName?.toLowerCase() || "hundredfold";
   if (delivery && job.employee && job.employee !== cooSlug) {
     logger.debug(
-      `Cron job "${job.name}" targets employee "${job.employee}" directly (skipping COO delegation).`,
+      `Cron job "${job.name}" targets agent "${job.employee}" directly (skipping COO delegation).`,
     );
   }
 
@@ -111,8 +126,9 @@ export async function runCronJob(
   // transaction. Because the spawn is irreversible and would run first, a crash before
   // the txn leaves an orphaned session with NO durable intent — strictly worse.
   let workItem: WorkItem | undefined;
-  // A job naming a department-scoped employee is refused below; it mints nothing first.
-  if (!cronTargetRefusal(job.employee)) try {
+  // A job naming a department-scoped or a personal employee is refused below; it mints nothing first. One set to keep no Todo
+  // (`todo: false`) mints none either: its run history and its chat are what the run leaves, and nothing else on the board.
+  if (cronKeepsTodo(job) && !cronJobTargetRefusal(job.employee)) try {
     workItem = createWorkItem({
       title: job.name,
       body: job.prompt,
@@ -152,7 +168,7 @@ export async function runCronJob(
     if (job.employee) {
       employee = orgRegistry(config).get(job.employee);
       // A hand-edited jobs.json can name a scoped employee; the API refuses it, the run does too.
-      const scoped = cronTargetRefusal(job.employee);
+      const scoped = cronJobTargetRefusal(job.employee);
       if (scoped) throw new Error(scoped);
     }
 
@@ -174,6 +190,7 @@ export async function runCronJob(
         user: "system",
         userId: "system",
         text: job.prompt ?? "",
+        typedText: job.prompt,
         attachments: [],
         raw: { jobId: job.id, trigger: "cron" },
         transportMeta: {
@@ -200,6 +217,7 @@ export async function runCronJob(
         // default and defeat resolveEffort()'s graceful skip→employee fallback.
         effortLevel: job.effortLevel,
         title: job.name,
+        behind: opts?.behind ?? UNKNOWN_BEHIND,
         // `route()` resolves only after the whole turn, so the link and claim cannot
         // wait for it: until they exist the item reads as unstarted, and the board
         // walk would start a second session on the same brief. Claim first, so a

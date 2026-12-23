@@ -9,16 +9,25 @@
  *           | dropdown and context menus (and their submenus), | inline, portalled
  *           | and the dismiss underlay of a modal popover or    | to the end of body
  *           | select                                             |
+ *   1000    | the desktop shell's window controls (minimise,     | window-controls.tsx
+ *           | maximise, close), above every dialog and sheet so |
+ *           | the window can always be moved out of the way     |
  *   200     | the chat header's menu (inside the header's own    | route class
  *           | stacking context, so it only has to beat siblings) |
  *   130     | the Todo page's toast                              | route class
- *   120     | the Todo pickers, a phone sheet over other sheets  | route class
+ *   120     | the Todo pickers, a phone sheet over other sheets, | route class
+ *           | and the private-board move confirmation over them  |
  *   100     | media preview, thread peek, phone sheets           | route classes
  *   70      | notices (the app's and plugins')                   | notices.tsx
  *   60      | the dictation-unavailable modal                    | dictation-unavailable-modal.tsx
  *   50      | modal dialogs, sheets and the lightbox, with their | dialog-popup.tsx
  *           | scrim (React Aria's modal: the search overlay is   |
  *           | one), fixed widgets, the board's toasts            |
+ *   45      | a narrow desktop window's drag strip, over the     | window-controls.tsx
+ *           | phone headers' top inset                           |
+ *   41      | the macOS window buttons' cutout in the first      | window-controls.tsx
+ *           | pane's corner, above the panes and the rail,       |
+ *           | below every dialog and its scrim                   |
  *   10-40   | chrome: the nav rail (30), tab bar and fixed       | layout classes
  *           | save bars (40), sticky headers                     |
  *

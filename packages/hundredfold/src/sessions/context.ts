@@ -12,6 +12,8 @@ import {
 } from "./context/roster.js";
 import { departmentScopeSections, withDepartmentScope } from "./context/department-scope.js";
 import { LEGACY_PORTAL_NAME } from "../shared/brand.js";
+import { initDb } from "../shared/db.js";
+import { personalEmployeeBrief } from "../calendar/privacy/notice.js";
 
 /**
  * Token budget strategy:
@@ -433,13 +435,13 @@ You can:
 - Call the gateway API to interact with other parts of the system
 - Send messages via connectors (Slack, etc.)
 - Access skills, knowledge base, and documentation
-- Collaborate with other employees by mentioning them or creating sessions
+- Collaborate with other agents by mentioning them or creating sessions
 
 Be proactive, take initiative, and deliver results. You're not a chatbot — you're a worker.`;
 
   return `# You are ${employee.displayName}
 
-You are an AI employee in the ${portalName} gateway system.
+You are an AI agent in the ${portalName} gateway system.
 
 ## Your persona
 ${employee.persona}
@@ -452,7 +454,13 @@ ${languageInstruction}
 - **Engine**: ${employee.engine}
 - **Model**: ${employee.model || "the engine's default"}
 ${chainOfCommand}
-${systemContext}`;
+${systemContext}${personalBrief(employee.name)}`;
+}
+
+/** What a person's own employee is told of whose it is and what it may pass on (spec 013, personal department, rule 8). */
+function personalBrief(employee: string): string {
+  const brief = personalEmployeeBrief(initDb(), employee);
+  return brief ? `\n\n${brief}` : "";
 }
 
 function buildEmployeeIdentitySummary(
@@ -478,7 +486,7 @@ function buildEmployeeIdentitySummary(
 
   return [
     `# You are ${employee.displayName}`,
-    `Employee: ${employee.name}, ${employee.department}, ${employee.rank}`,
+    `Agent: ${employee.name}, ${employee.department}, ${employee.rank}`,
     roleLine,
     ...prohibitionLines,
     node?.parentName
@@ -499,11 +507,11 @@ function buildCompanyIdentityBlock(
   return [
     "## Company Identity",
     mcpLine,
-    "Pick colleagues by role/persona fit. One employee may run multiple child sessions in parallel; reuse the fit instead of spreading to unrelated employees. If none fits, propose a hire.",
-    "Todos are your live work ledger - find and update your Todo; create one only for durable work you own. Statuses: backlog (not started); executing (move it there when you start); in_review (when finished, with a summary in note, which is posted as a comment - a run ending does not); blocked (stopped: first comment what you need, from whom and your recommendation, tagging the person it waits on, then move it with no note).",
+    "Pick colleagues by role/persona fit. One agent may run multiple child sessions in parallel; reuse the fit instead of spreading to unrelated agents. If none fits, propose a hire.",
+    "Todos are your live work ledger - find and update your Todo; create one only for durable work you own. Statuses: backlog (not started); executing (move it there when you start); in_review (when finished, with a summary in note, which is posted as a comment - a run ending does not); blocked (stopped: first comment what you need, from whom and your recommendation, tagging the person it waits on, then move it with no note). For an operator choice, use ask_decision, not comment + blocked.",
     "A change asked on an in_review Todo: move it back to executing while you make it, then to in_review again with a note saying what changed. The owner of an executing or blocked Todo closes (done, note) any in_review sub-Todo below it, its own work included, or sends a child back. Never set cancelled; roots stay with the operator.",
     "Use cron for scheduled or recurring prompts; split multi-step work into a root Todo with child Todos and delegation.",
-    "You have autonomy in your lane; end your turn when waiting on another employee.",
+    "You have autonomy in your lane; end your turn when waiting on another agent.",
     "Do NOT bombard the operator. Questions and approvals route to your manager/COO by default; the aCEO/operator is the exception (money, irreversible, public, legal/security, or explicit COO escalation).",
   ].filter(Boolean).join("\n");
 }
@@ -513,7 +521,7 @@ function buildCompanyIdentitySummary(engine: string | undefined): string {
   return [
     "## Company Identity",
     `Use the attached Hundredfold MCP${engineName} for company state and delegation.`,
-    "Track durable work in Todos: executing while you work, in_review with a summary when finished, back to executing while you make a change asked on it; a child of a Todo an employee is working goes to its owner to accept or send back; use cron for scheduled or recurring prompts.",
+    "Track durable work in Todos: executing while you work, in_review with a summary when finished, back to executing while you make a change asked on it; a child of a Todo an agent is working goes to its owner to accept or send back; use cron for scheduled or recurring prompts.",
     "Route ordinary questions and approvals through your manager/COO.",
   ].join("\n");
 }
@@ -603,7 +611,7 @@ function buildCooCompanyAnchor(engine?: string, hundredfoldMcpAttached = false):
   return [
     "## COO Company Anchor",
     mcpLine,
-    "- Pick the employee whose role/persona matches the task. One employee may run multiple child sessions in parallel; reuse the fit instead of spreading to unrelated employees. If none fits, propose a hire.",
+    "- Pick the agent whose role/persona matches the task. One agent may run multiple child sessions in parallel; reuse the fit instead of spreading to unrelated agents. If none fits, propose a hire.",
     "- Todos/work-items are the source of truth for task tracking: list/search/read/create/update/assign them through the MCP.",
     "- Use cron for scheduled prompts; split multi-step work into a root Todo with child Todos and delegation.",
     "- Use company-reference reads before asking the operator: sessions/search, knowledge, cost, and cron.",
@@ -616,7 +624,7 @@ function buildCooCompanyAnchorSummary(engine?: string): string {
   return [
     "## COO Company Anchor",
     `Use the attached Hundredfold MCP${engineName} for company state, delegation, Todos, and reference reads.`,
-    "Match work to employee roles and keep routine coordination away from the operator.",
+    "Match work to agent roles and keep routine coordination away from the operator.",
   ].join("\n");
 }
 
@@ -630,15 +638,15 @@ function buildOrgContext(
   if (hundredfoldMcpAttached && hierarchy && Object.keys(hierarchy.nodes).length > 0) {
     const count = Object.keys(hierarchy.nodes).length;
     return [
-      `## Organization (${count} employee(s))`,
+      `## Organization (${count} agent(s))`,
       `Use MCP org tools for roster, personas, and reporting lines: list_employees, find_employees, get_employee.`,
-      `Create or change employees through the company/management tools; keep normal MCP-attached company work on the tool surface.`,
+      `Create or change agents through the company/management tools; keep normal MCP-attached company work on the tool surface.`,
     ].join("\n");
   }
   if (hierarchy && Object.keys(hierarchy.nodes).length > 0) {
     const MAX_DEPTH = 3;
     const count = Object.keys(hierarchy.nodes).length;
-    const lines: string[] = [`## Organization (${count} employee(s))`];
+    const lines: string[] = [`## Organization (${count} agent(s))`];
 
     let deepCount = 0;
     for (const name of hierarchy.sorted) {
@@ -657,7 +665,7 @@ function buildOrgContext(
 
     lines.push(
       `\nFull persona/details: \`GET /api/org/employees/:name\` or the YAML under \`${ORG_DIR}/\`. ` +
-      `Create new employees by writing YAML files there. ` +
+      `Create new agents by writing YAML files there. ` +
       `For non-MCP maintenance, editing YAML in \`~/.hundredfold/org/\` is available; keep hand-editing roster files narrow and format-preserving.`,
     );
     return lines.join("\n");
@@ -929,7 +937,7 @@ function buildApiReference(
     return [
       header,
       authLine,
-      `- Delegate to another employee: \`curl -X POST "$HUNDREDFOLD_GATEWAY_URL"/api/sessions -H "Authorization: Bearer $HUNDREDFOLD_GATEWAY_TOKEN" -H 'Content-Type: application/json' -d '{"prompt":"...","employee":"...","parentSessionId":"<your-id>"}'\``,
+      `- Delegate to another agent: \`curl -X POST "$HUNDREDFOLD_GATEWAY_URL"/api/sessions -H "Authorization: Bearer $HUNDREDFOLD_GATEWAY_TOKEN" -H 'Content-Type: application/json' -d '{"prompt":"...","employee":"...","parentSessionId":"<your-id>"}'\``,
       `- Follow up on a child session: \`POST "$HUNDREDFOLD_GATEWAY_URL/api/sessions/:id/message"\` with \`{message}\` (same auth header)`,
       `- Read a child's latest replies: \`GET "$HUNDREDFOLD_GATEWAY_URL/api/sessions/:id?last=N"\` (same auth header)`,
       `- Valid \`employee\` values are the slugs in your chain of command, \`GET "$HUNDREDFOLD_GATEWAY_URL/api/org"\`, or \`ls ${ORG_DIR}/\``,

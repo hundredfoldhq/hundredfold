@@ -20,7 +20,7 @@ describe('resolveDeepLink', () => {
     expect(link('session=abc')).toEqual({ kind: 'session', id: 'abc' })
   })
 
-  it('maps ?employee=<name> to an employee deep-link', () => {
+  it('maps ?employee=<name> to an agent deep-link', () => {
     expect(link('employee=hundredfold-dev')).toEqual({ kind: 'employee', name: 'hundredfold-dev' })
   })
 
@@ -43,7 +43,7 @@ describe('resolveDeepLink', () => {
     expect(link('employee=%20content-lead%20')).toEqual({ kind: 'employee', name: 'content-lead' })
   })
 
-  it('falls back to employee when session is empty but employee is set', () => {
+  it('falls back to agent when session is empty but agent is set', () => {
     expect(link('session=&employee=support-lead')).toEqual({ kind: 'employee', name: 'support-lead' })
   })
 })
@@ -136,7 +136,7 @@ describe('parseThreadOrigin', () => {
 })
 
 describe('threadOriginLabel', () => {
-  it('display-cases an employee slug', () => {
+  it('display-cases an agent slug', () => {
     expect(threadOriginLabel('hundredfold-dev', 'Hundredfold')).toBe('Hundredfold Dev')
     expect(threadOriginLabel('content_lead', 'Hundredfold')).toBe('Content Lead')
   })
@@ -157,7 +157,7 @@ describe('mergeSidebarEmployees', () => {
     expect(mergeSidebarEmployees(['b', 'a'], ['a', 'c', 'b'])).toEqual(['b', 'a', 'c'])
   })
 
-  it('returns roster (deduped) when there are no sessionful employees', () => {
+  it('returns roster (deduped) when there are no sessionful agents', () => {
     expect(mergeSidebarEmployees([], ['x', 'y', 'x', 'z'])).toEqual(['x', 'y', 'z'])
   })
 
@@ -229,7 +229,7 @@ describe('bucketByDay', () => {
 })
 
 describe('summarizeOlder', () => {
-  it('older = total − recent, summed across groups; employees = groups with any older', () => {
+  it('older = total − recent, summed across groups; agents = groups with any older', () => {
     const totals = { 'a-dev': 10, 'b-lead': 4, 'c-ops': 2 }
     const recent = { 'a-dev': 3, 'b-lead': 4, 'c-ops': 0 }
     // older: a=7, b=0, c=2 → 9 chats across 2 employees (a, c)
@@ -244,7 +244,7 @@ describe('summarizeOlder', () => {
     expect(summarizeOlder({ x: 3 }, {})).toEqual({ chats: 3, employees: 1 })
   })
 
-  it('excludes the direct/COO bucket from the employee count but keeps its chats', () => {
+  it('excludes the direct/COO bucket from the agent count but keeps its chats', () => {
     const totals = { 'a-dev': 5, __direct__: 6 }
     const recent = { 'a-dev': 1, __direct__: 2 }
     // older: a-dev=4, direct=4 → 8 chats; only a-dev counts as an employee

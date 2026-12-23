@@ -4,6 +4,7 @@
  * voice envelope (FR-019). This is where the hard rule lives: nothing here ends
  * a turn that is running long foreground work by killing it.
  */
+import type { Behind } from "../calendar/privacy/session-people.js";
 import type { VoiceServerFrame } from "../shared/gateway-events.js";
 import { isSoftInterruptibleEngine, isSteerableEngine, type BackgroundedWork, type Engine } from "../shared/types.js";
 import type { BargeInState } from "./barge-in.js";
@@ -33,11 +34,18 @@ export interface DispatcherOptions {
   sttProvider: string;
   /** The person speaking is the operator. */
   operator: boolean;
+  /** Who is behind what is said, asked each time: an attachment can be taken over by a later socket of the same principal (call C85). */
+  behind?(): Behind;
   /** The attachment is still there: a message for one that has ended, or been stopped, is dropped, not delivered. */
   live(): boolean;
   send(frame: VoiceServerFrame): void;
   /** Work an engine moved to the background; the attachment announces it. */
   onBackgrounded(tasks: readonly BackgroundedWork[]): void;
+  /**
+   * The call's pending decision, when it has one. An utterance it takes is never a chat turn: it is the operator
+   * answering a decision, not saying something to the session.
+   */
+  decisions?: { hear(words: string): boolean };
   /** Diagnostic lines; absent: written to the deps log under the session id alone. */
   trace?: Tracer;
 }
@@ -100,6 +108,9 @@ export class Dispatcher {
     if (interrupted && !interrupted.held) voice.abandonHeld(interrupted.heard);
     if (interrupted) voice.holdForDelivery();
     try {
+      // Before anything is planned or delivered, so what the decision takes never reaches the session. Inside the try, so
+      // the hold taken for an interruption is let go of whichever way this ends.
+      if (this.takenByDecision(input)) return;
       const plan = await this.plan();
       if (this.options.live()) await this.carryOut(plan, input);
     } catch (error) {
@@ -109,6 +120,17 @@ export class Dispatcher {
     } finally {
       if (interrupted) voice.endDeliveryHold();
     }
+  }
+
+  /**
+   * Whether the words were the open decision's. Then they are not delivered, and the reply they interrupted, which answers
+   * what came before them, is dropped unheard: the confirmation the decision just spoke is the last thing said before the
+   * operator's yes.
+   */
+  private takenByDecision(input: DispatchInput): boolean {
+    if (!this.options.decisions?.hear(input.words)) return false;
+    if (input.interrupted) this.options.voice.settleDelivery(true, input.interrupted.held === true);
+    return true;
   }
 
   // ── deciding ───────────────────────────────────────────────────────────────
@@ -170,7 +192,7 @@ export class Dispatcher {
     });
     try {
       const result = await deps.deliver({
-        sessionId, text: input.words, envelope, mode: delivery.mode, operator: this.options.operator,
+        sessionId, text: input.words, envelope, mode: delivery.mode, operator: this.options.operator, behind: this.options.behind?.(),
         meta: { voice: { utteranceId: input.utterance.id, sttProvider: this.options.sttProvider, audioMs: input.utterance.audioMs } },
       });
       this.trace.info("dispatch_delivered", { utterance: input.utterance.id, message: result.messageId, deliver_ms: deps.clock.now() - deliveredAt });

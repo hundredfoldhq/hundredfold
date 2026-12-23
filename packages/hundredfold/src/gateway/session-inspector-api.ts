@@ -1,7 +1,11 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { builtinMcpServerName } from "../mcp/builtin-name.js";
 import { isMcpCapableEngine, resolveMcpServers } from "../mcp/resolver.js";
+import { isBoardWalkTurn } from "../board-walk/started-sessions.js";
+import { readTicks } from "../board-walk/store.js";
 import { getSession } from "../sessions/registry.js";
+import { listScheduledMessagesFor } from "../sessions/scheduled-messages.js";
+import { readsScheduledMessage } from "./scheduled-messages-api.js";
 import { sessionScopeDepartment } from "../sessions/session-scope.js";
 import { initDb } from "../shared/db.js";
 import type { SessionFallbackView } from "../shared/session-fallback-config.js";
@@ -10,6 +14,7 @@ import type { Employee, HundredfoldConfig, Session } from "../shared/types.js";
 import { isTerminalSession } from "../terminals/session.js";
 import { departmentSkillAllowList, scopeDepartmentOfItem, scopedDepartmentOf } from "../work-items/department-scope.js";
 import { toWorkItemLinkRole } from "../work-items/link-role.js";
+import type { Visibility } from "../calendar/privacy/readable.js";
 import { getWorkItem, type WorkItem } from "../work-items/store.js";
 import { isDetachedFromTodo } from "../work-items/todo-detachments.js";
 import { resolveScopedCaller } from "./department-scope/caller.js";
@@ -20,7 +25,7 @@ import type { CallerIdentity } from "./session-comm-guards.js";
 /**
  * `GET /api/sessions/:id/inspector`: what the chat's context inspector shows that no other route
  * serves (specs/014-hero-ui/contracts/http.md). The context meter reads `context-usage` and the
- * teammates read `children`; this route never repeats them. `/context` is a different route (the
+ * session tree reads `children`; this route never repeats them. `/context` is a different route (the
  * message window around a search hit).
  *
  * Who may read it is who may read `GET /api/sessions/:id`: the member router refuses members before
@@ -48,9 +53,18 @@ export interface SessionInspector {
   skills: string[];
   mcpServers: string[];
   spendUsd: number | null;
-  /** Null: send-later is not in this build, so nothing can be scheduled. */
-  scheduledSends: null;
+  /**
+   * The messages waiting to be sent to this session, earliest first: what
+   * `GET /api/sessions/:id/scheduled-messages` lists as pending, to the same readers (the operator
+   * sees every sender's whose content it may read, a session caller only its own). Null where that route would refuse the
+   * caller (not the operator, not an identified session): the inspector hides the section, as it
+   * does for an empty list.
+   */
+  scheduledSends: InspectorScheduledSend[] | null;
 }
+
+/** One waiting send: when it goes (ISO 8601) and its text on one line (every line joined, whitespace collapsed, capped at 120 characters). */
+export interface InspectorScheduledSend { id: string; at: string; preview: string }
 
 /** The most Todos listed beside the main one, newest link first. */
 export const INSPECTOR_OTHER_TODOS_MAX = 20;
@@ -67,6 +81,25 @@ export interface SessionInspectorOptions {
   claudeProfile: (session: Session) => string | null;
   /** The employee the session runs as. */
   employee: (name: string) => Employee | undefined;
+  /** What the private boards let this request see. */
+  visibility: () => Visibility;
+}
+
+/** The longest preview of a waiting send's text. */
+export const INSPECTOR_SEND_PREVIEW_MAX = 120;
+
+/** The first 120 characters of a message on one line: whitespace runs, newlines included, become one space. */
+function previewOf(message: string): string {
+  return Array.from(message.replace(/\s+/g, " ").trim()).slice(0, INSPECTOR_SEND_PREVIEW_MAX).join("");
+}
+
+/** What the scheduled-messages list route would answer this caller, pending rows only; null where it refuses. */
+function waitingSends(sessionId: string, caller: CallerIdentity, privacy: Visibility): InspectorScheduledSend[] | null {
+  if (caller.kind !== "operator" && caller.kind !== "session") return null;
+  const rows = listScheduledMessagesFor(sessionId, caller.kind === "session" ? { senderSessionId: caller.callerId } : {});
+  return rows
+    .filter((row) => row.status === "pending" && readsScheduledMessage(privacy, row))
+    .map((row) => ({ id: row.id, at: row.sendAt, preview: previewOf(row.message) }));
 }
 
 const todoOf = (item: WorkItem): InspectorTodo => ({ id: item.id, title: item.title, status: item.status });
@@ -81,8 +114,20 @@ function linkedTodos(session: Session, visible: (item: WorkItem) => boolean): Se
   const isMain = linked && toWorkItemLinkRole(session.workItemRole) === "execute" && visible(linked);
   const main = isMain ? linked : undefined;
   // The current link always counts, even with no event behind it (a link written before events were kept).
-  const ids = [...(linked && !isMain ? [linked.id] : []), ...linkEventTodoIds(session.id)];
+  const ids = [...(linked && !isMain ? [linked.id] : []), ...linkEventTodoIds(session.id), ...walkTodoIds(session)];
   return { main: main ? todoOf(main) : null, others: otherTodos(session.id, ids, main?.id, visible) };
+}
+
+/**
+ * The Todos a board walk's own turn acted on, in the order its tick recorded them: every decision the gateway carried
+ * out or refused names its Todo there (board-walk/store.ts). The walk links no Todo to its session (one session
+ * reaches the whole board, and a session links to one), so the tick log is where its scope is kept. The whole log is
+ * searched: how long it is kept is the only limit. Any other session: none.
+ */
+function walkTodoIds(session: Session): string[] {
+  if (!isBoardWalkTurn(session)) return [];
+  const tick = readTicks(Infinity).find((record) => record.sessionId === session.id);
+  return tick ? tick.entries.flatMap((entry) => (entry.workItemId ? [entry.workItemId] : [])) : [];
 }
 
 /** The inspector only shows the set: a turn's resolution already logs its configuration warnings, once per turn. */
@@ -200,9 +245,11 @@ function fallbackSummary(view: SessionFallbackView): SessionInspector["engine"][
 
 export function sessionInspector(session: Session, options: SessionInspectorOptions): SessionInspector {
   const config = options.getConfig();
-  const scoped = resolveScopedCaller(options.resolveCaller());
+  const caller = options.resolveCaller();
+  const scoped = resolveScopedCaller(caller);
   // A scoped caller sees only its department's Todos: the gate's redactor would hide an id but keep its title.
-  const visible = (item: WorkItem) => !scoped || scopeDepartmentOfItem(item, getWorkItem) === scoped.department;
+  const privacy = options.visibility();
+  const visible = (item: WorkItem) => privacy.canReadTodo(item.id) && (!scoped || scopeDepartmentOfItem(item, getWorkItem) === scoped.department);
   const employee = session.employee ? options.employee(session.employee) : undefined;
   const terminal = isTerminalSession(session);
   return {
@@ -219,7 +266,7 @@ export function sessionInspector(session: Session, options: SessionInspectorOpti
     skills: terminal ? [] : sessionSkills(session),
     mcpServers: terminal ? [] : attachedMcpServers(session, config, employee),
     spendUsd: typeof session.totalCost === "number" && Number.isFinite(session.totalCost) ? session.totalCost : null,
-    scheduledSends: null,
+    scheduledSends: waitingSends(session.id, caller, privacy),
   };
 }
 

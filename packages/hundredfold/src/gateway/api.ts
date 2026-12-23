@@ -1,15 +1,20 @@
 export { resumePendingWebQueueItems } from "./callback-queue-recovery.js";
+import { isHeldEngine } from "../sessions/held/flags.js";
+import { retryFailedChecks } from "../sessions/held/version-gate.js";
+import { awaitHandover, handoverBegun, hookIsFromCurrentProcess, toolsServed } from "../sessions/held/handover.js";
+import { isHeldSession } from "../sessions/held/held-sessions.js";
+import { heldEvents } from "../sessions/held/events.js";
 import type { IncomingMessage as HttpRequest, ServerResponse } from "node:http";
 import http from "node:http";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import yaml from "js-yaml";
+import { calendarOn } from "../shared/calendar-config.js";
 import type { GatewayEmit } from "../shared/gateway-events.js";
 import type { ChatBlockEnvelope, DelegatedActivity, Employee, Engine, HundredfoldConfig, JsonObject, Session } from "../shared/types.js";
 import { isBoundaryInterruptibleEngine, isInterruptibleEngine, isSteerableEngine, reportsTurnProgress } from "../shared/types.js";
 import { fullMessageMeta, readFullMessageMeta } from "../shared/full-message.js";
-import { resolveStaleChatPolicy } from "../shared/stale-chat.js";
 export { compactEmployeeRole } from "../shared/employee-role.js";
 import {
   getModelRegistry,
@@ -90,11 +95,13 @@ import {
   recordChildReportedToParent,
   RESTART_ACK_META_KEY,
 } from "../sessions/registry.js";
+import { incomingKindOf, recordMessageEvent } from "../sessions/message-events.js";
+import { isScheduledReplay } from "../sessions/message-events-schema.js";
 import { claimIncomingTurn, IDEMPOTENCY_KEY_WINDOW_MS, isDuplicateSend, lateralSendDedupeKey, lateralSendKeyedDedupeKey } from "../sessions/incoming-turn.js";
 import { sendReceipt, supersedeRequestError, type SupersedeOutcome } from "../sessions/queued-send-supersede.js";
 import { blockFallbackText, validateBlockEnvelope } from "../shared/blocks.js";
 import { USER_MESSAGE_INTERRUPTION_REASON } from "../sessions/interruption-reasons.js";
-import { endStopOnDeliberateSend, isStoppedByUser, refuseStoppedSession, STOPPED_SESSION_NOT_DELIVERED, stopSession } from "./session-stop.js";
+import { endStopOnDeliberateSend, isStoppedByUser, refuseStoppedSession, STOPPED_SESSION_NOT_DELIVERED, stopReply, stopSession } from "./session-stop.js";
 import { LEGACY_PORTAL_NAME, PRODUCT_NAME } from "../shared/brand.js";
 import { interruptSessionTurn, killSessionEngines } from "./session-interrupt.js";
 export { interruptSessionTurn };
@@ -113,7 +120,10 @@ import { ptySnapshotStore } from "../engines/pty-snapshot.js";
 import { configDocumentForApi, deepMerge } from "./config-payload.js";
 export { isSensitiveConfigKey, sanitizeConfigForApi } from "./config-payload.js";
 import {
-  CONFIG_CONFLICT_BODY,
+  CONFIG_UNLOADABLE_BODY,
+  configConflictBody,
+  configRevisionOf,
+  readConfigSnapshot,
   setConfigRevisionHeaders,
   currentConfigRevision,
   isStaleConfigRevision,
@@ -131,7 +141,7 @@ import { logger } from "../shared/logger.js";
 import { registryStatus, reportRegistryFault } from "../shared/registry-fault.js";
 import { redactText } from "../shared/redact.js";
 import { CODEX_HOMES_DIR, HUNDREDFOLD_HOME } from "../shared/paths.js";
-import { engineLimitsFeed } from "./engine-limits-feed.js";
+import { handleEngineLimitsApi } from "./engine-limits-api.js";
 import { supersedeRunningTurn } from "../sessions/turn/superseded.js";
 import { dispatchWebSessionRun, resolveAttachmentPaths } from "./web-session-dispatch.js";
 import { spawnSession } from "./spawn-session.js";
@@ -147,8 +157,8 @@ export { matchRoute } from "./route-helpers.js";
 import { handleCronApi } from "./cron-api.js";
 import { handleOrgApi } from "./org-api.js";
 import { handleFallbackChainsApi } from "./fallback-chains-api.js";
+import { handleUsageAnalyticsApi } from "./usage-analytics-api.js";
 import { unchangedDuplicates } from "../shared/fallback-chain-load.js";
-import { handleTodoCaptureApi } from "./todo-capture-api.js";
 import { handleSkillsApi } from "./skills-api.js";
 import { handleSearchApi, type NeedsAttentionTarget } from "./search-api.js";
 import { operatorOnlyControlPlaneRoute } from "./control-plane-routes.js";
@@ -157,6 +167,15 @@ import { todoArchiveEnv } from "./todo-done-archive.js";
 import { deletePendingArchive } from "../sessions/todo-archive-pending.js";
 import { refuseRemoteMcpRoute, remoteMcpHasOperatorStanding } from "./remote-mcp/rules.js";
 import { handleScopedCaller, type ScopedGateDeps } from "./department-scope/gate.js";
+import { handlePrivateTodos } from "./private-todo-gate.js";
+import { claimedDeliveryInto, deliveryIdOf, deliveryRefusal, stopRefusedHeartbeat } from "./own-delivery.js";
+import { closedToItsSender, hidePrivateSession, mayDeleteInBulk, mayMessageSession, mayNameSession, messageClosedToSender } from "./private-session-gate.js";
+import { filterPrivateReplies } from "./private-read-filter.js";
+import { recordReceived } from "./private-mark-recorder.js";
+import { copyMarks } from "../calendar/privacy/marks.js";
+import { sessionReader } from "../calendar/privacy/session-access.js";
+import { endMemberChatsOf } from "./member-chat-ends.js";
+import { memberChats, noteOwnerStopOfChat } from "./member-chats.js";
 import { handlePluginsApi } from "./plugins-api.js";
 import QRCode from "qrcode";
 import { WhatsAppConnector } from "../connectors/whatsapp/index.js";
@@ -172,7 +191,7 @@ import { clearDelegationCompletionContract, DELEGATION_COMPLETION_TRACKED_META_K
 import { callerMayActOnSession, coordinatorSessionId, isAboveSession, sessionIsWithinReach } from "./session-reach-guard.js";
 import { handleAccountsApi } from "../accounts/routes.js";
 import { buildAuthState } from "../accounts/state.js";
-import { accountEmailOf, requestUserId } from "../accounts/request-account.js";
+import { accountEmailOf, requestPerson, requestUserId } from "../accounts/request-account.js";
 import { PUBLIC_ACCOUNT_POST_PATHS } from "../accounts/public-paths.js";
 import { signOutUserSession } from "../accounts/logout.js";
 import type { AccountsRuntime } from "../accounts/runtime.js";
@@ -217,6 +236,8 @@ import { retiredTodoFieldError } from "../work-items/retired-fields.js";
 import { OPERATOR_ASSIGNEE, UNASSIGNED_FILTER } from "../work-items/operator-assignee.js";
 import { resolveTodoEditAuthority, todoEditRefusal } from "./todo-edit-authority.js";
 import { ownershipEditProblem } from "../accounts/todo-person.js";
+import { PersonalBoardPersonError, personalOwnerOfBoard } from "../work-items/board-person.js";
+import { announceTreeBelow } from "../work-items/tree-announce.js";
 import { isTodoId, resolveTodoIdPrefix } from "../work-items/id.js";
 import {
   addComment,
@@ -256,8 +277,8 @@ import { isToolCallMarker, readHookSessionId, wireHeader } from "../shared/wire-
 import { readWriteOrigin, writeDetail, WRITE_ORIGIN_HEADER, type WriteOrigin } from "../work-items/origin.js";
 import { workItemActor, workItemActorEmployee, type WorkItemCaller } from "./work-item-arming.js";
 import { DISPATCH_PRESSED_BY_META_KEY, authorizeAssignOverSubTasks, authorizeWorkItemDelegation, authorizeWorkItemOwnerManagerOrRoot, isSpentDispatcher, SPENT_DISPATCHER_MESSAGE_REFUSAL } from "./work-item-authority.js";
-import { fullWorkItemPayload, openWorkItemPayload, outwardCommentPage, workItemTreePayload, workItemTreesPayload } from "./work-item-payload.js";
-import { outwardComment } from "../work-items/member-identity.js";
+import { fullWorkItemPayload, openWorkItemPayloads, outwardCommentPage, workItemTreePayload, workItemTreesPayload } from "./work-item-payload.js";
+import { memberIdentity, outwardComment } from "../work-items/member-identity.js";
 import { departmentBefore } from "../work-items/board-of.js";
 import { TodoDepartmentNotAllowedError } from "../shared/todo-departments-config.js";
 import { DepartmentArchivedError, isDepartmentArchived } from "../work-items/department-archive.js";
@@ -281,6 +302,9 @@ import { isRemoteTarget, sshDestination } from "../shared/remote-target.js";
 import { cachedRemoteFacts } from "../engines/remote-stage.js";
 import { claimTodoForDelegation, TODO_ALREADY_EXECUTING } from "./todo-claim.js";
 import { claimBeforeReplacing, freshSessionRefusal, parseFreshSession, REPLACED_SESSION_META_KEY, replaceLiveSession } from "./delegation-fresh-session.js";
+import { recordCopy, recordWriters } from "../calendar/privacy/people-writes.js";
+import { behindSession, behindStart, UNKNOWN_BEHIND, type Behind } from "../calendar/privacy/session-people.js";
+import { behindCaller, behindRequestOf, starterOfCaller } from "./starter.js";
 import { startTodoDispatcher, stickyDispatchRefusal, TODO_NOT_DISPATCHABLE, todoDispatchVerdict } from "./todo-dispatch.js";
 import { linkSelfStartedTodo } from "./todo-self-start.js";
 import {
@@ -294,8 +318,9 @@ import { resolveTodoDispatch, setTodoDispatchConfig } from "../work-items/dispat
 import { writeAutoStartRow } from "../work-items/auto-start.js";
 import { TodoDateOrderError } from "../work-items/start-date.js";
 import {
-  ISO_DATE_OR_INSTANT,
+  readDateOnlyFlags,
   readStartAtField,
+  readStoredDate,
   readCleanSearchParam,
   readWorkItemQueryParams,
   SEARCH_QUERY_ROUTE_CHAR_CAP,
@@ -305,6 +330,8 @@ import { liveEmployeeSession } from "../work-items/employee-sessions.js";
 import { executorOverConsult } from "../work-items/unlinked-executor.js";
 import { recordNewDelegateSession, reportingParentSessionId } from "../work-items/employee-session-delegation.js";
 import { noticeTargetSessionId } from "../sessions/turn-requester.js";
+import { readsUnreadablePersona } from "./org-file-read.js";
+import { personaReaderOfReader } from "../calendar/privacy/persona-reader.js";
 import { NOTE_FILE_MAX_BYTES, createNote, listNotes, readKnowledgeFile, readNote, searchKnowledge, updateNote, type NoteStoreResult } from "../notes/store.js";
 import { loadInstances, saveInstances, type Instance, type InstanceInput } from "../instances/directory.js";
 import { createInstance, type CreateInstanceInput, type CreateInstanceResult } from "../instances/create.js";
@@ -349,6 +376,7 @@ import { declaredAccountByKey } from "../shared/claude-accounts-config.js";
 import { claudeAccountKey } from "../shared/engine-account.js";
 import { handleTtsApi } from "./tts-api.js";
 import { handleVoiceApi } from "./voice-api.js";
+import { retiredSpeakingChoice } from "../shared/voice-config.js";
 import { onboardingNeeded, applyEngineChoice, personalizeOperatingManual } from "./onboarding-policy.js";
 import {
   CONTAINER_RESTART_UNSUPPORTED_MESSAGE,
@@ -356,14 +384,19 @@ import {
   type RestartDetachedOptions,
 } from "./lifecycle.js";
 import { handleHeartbeatApi } from "./heartbeat-api.js";
+import { handleDecisionApi } from "./decision-api.js";
 import { armChildWatch } from "../heartbeats/child-watch.js";
 import { blockingTodosForCreation, notifyParentRefusal, parseNotifyParent, refusalForBlockingTodos, refusalForDetachedLanding } from "./session-detach-api.js";
 import { activeDetachment, detach as detachSession } from "../sessions/detachments.js";
 import { handleSelfCompactionApi } from "./self-compaction-api.js";
 import { handleSessionDetachApi } from "./session-detach-api.js";
+import { handleScheduledMessagesApi } from "./scheduled-messages-api.js";
 import { handleTodoSessionDetachApi } from "./todo-session-detach-api.js";
 import { SessionDetachedFromTodoError } from "../work-items/todo-detachments-schema.js";
-import { refuseDetachedCaller } from "./detached-caller.js";
+import { isDetachedCaller, refuseDetachedCaller } from "./detached-caller.js";
+import { authorizeDispatch } from "./dispatch-standing.js";
+import { cancelScheduledDispatch, itemForPress, judgeDispatchAt, readDispatchBody, scheduleDispatch, settleArmedPress } from "./dispatch-schedule-routes.js";
+import { scheduledDispatchOf } from "../work-items/dispatch-schedule.js";
 import { sessionTagRefusal } from "./todo-session-tags.js";
 import { hasTodoDetachmentRow, openTodoDetachmentIndex, openTodoDetachmentOfSession, suppressTodoDetachedDelivery, TODO_DETACHED_DELIVERY_REASON, TODO_SESSION_TAG_DELIVERY_KIND, type TodoDetachment } from "../work-items/todo-detachments.js";
 import { activeDetachmentIndex, DETACHED_DELIVERY_REASON, sessionDetachmentView, suppressDetachedDelivery, type DetachmentIndex } from "../sessions/detachments.js";
@@ -381,6 +414,10 @@ import { handleWorkItemKeptApi } from "./work-item-kept-api.js";
 import { handleSprintsApi } from "./sprints-api.js";
 import { handleReparentApi } from "./work-item-reparent-api.js";
 import { handleDepartmentMoveApi } from "./work-item-department-move-api.js";
+import { todoBoardMoveRefusal } from "./todo-board-move.js";
+import { dispatchRefusal, mintRefusal, moveRefusal, personalMintBoard, reachRefusalFor } from "../calendar/privacy/dispatch-refusal.js";
+import { privateNoticePrefix } from "../calendar/privacy/notice.js";
+import { armPrivateNotice } from "./private-notice.js";
 import { handleSessionsListApi } from "./sessions-list-api.js";
 import { handleSessionWaitsApi } from "./session-waits-api.js";
 import { handleToolDetailsApi } from "./tool-details-api.js";
@@ -388,13 +425,35 @@ import { handleSubagentTranscriptApi } from "./subagent-transcript-api.js";
 import { resolveScopedCaller } from "./department-scope/caller.js";
 import { choosesAccount, namesClaudeProfile, namesOwnLogin, resolvePrimaryEngine } from "../sessions/primary-profile.js";
 import { handleDepartmentsApi } from "./departments-api.js";
+import { handlePrivateBoardsApi } from "./private-boards-api.js";
+import { ownerPersonalBoard } from "./private-boards.js";
 import { getWorkItemSprint } from "../work-items/sprints.js";
-import { workItemPageFor } from "./work-item-sprint-scope.js";
+import { decisionReaderOfHeaders, workItemPageFor } from "./work-item-sprint-scope.js";
 import { readCreateSprint } from "./work-item-create-sprint.js";
 import { mayOrganiseTags, mayRetagTodo } from "./work-item-standing.js";
 import { handleBoardWalkApi } from "./board-walk-api.js";
+import { entryTimeZone, type CalendarCaller } from "../calendar/caller.js";
+import { liveWorkOn } from "../calendar/series-live-work.js";
+import { handleCalendarApi, type CalendarApiDeps } from "../calendar/routes.js";
+import { cronSeries } from "../calendar/cron-series.js";
+import { readerFor, starterOfReader, Visibility, type Reader } from "../calendar/privacy/readable.js";
+import { recordRequester, requesterFromCaller } from "../calendar/privacy/requesters.js";
+import type { CalendarNotices } from "../calendar/notices.js";
+import { sessionCalendars } from "../calendar/privacy/session-calendars.js";
+import { CalendarRepair } from "../calendar/repair-service.js";
+import type { CalendarRuns } from "../calendar/runs/service.js";
+import { forgetConfig } from "../calendar/runs/config.js";
+import { calendarRunsOf, turnCalendarJobOn } from "./calendar-runs.js";
+import { accountStandsForOperator } from "../calendar/operator-mode.js";
+import { standsForNobody } from "../calendar/privacy/request-person.js";
+import { instanceTimeZone, readCalendarOwner, updateOwnerSettings } from "../calendar/store.js";
+import { forgetOwner } from "../calendar/google/disconnect.js";
+import { GoogleAuth } from "../calendar/google/oauth.js";
+import { GoogleSync } from "../calendar/google/sync.js";
+import { readScheduleFields, scheduleOwnerOf } from "../calendar/todo-schedule.js";
 import { handleBoardHooksApi } from "./board-hooks-api.js";
 import { opencodeDiscoveryEnv } from "../engines/opencode-launch.js";
+import { withDateOnly } from "../calendar/precision.js";
 
 /** Max bytes accepted on /api/internal/hook. A tool hook carries the call's whole input and result (the
  *  chat card keeps up to 1M characters of it), which JSON-escaped and UTF-8 encoded can reach a few MB;
@@ -449,6 +508,16 @@ export interface ApiContext {
   gatewayBootId?: string;
   getConfig: () => HundredfoldConfig;
   emit: GatewayEmit;
+  /** Starts, checks and records calendar scheduler runs; made at boot, or by the first calendar request. */
+  calendarRuns?: CalendarRuns;
+  /** Keeps each calendar placed; made at boot, or by the first calendar request. */
+  calendarRepair?: CalendarRepair;
+  /** Tells each owner of their blocks and their day; made at boot. */
+  calendarNotices?: CalendarNotices;
+  /** Google Calendar connections; made on first use, so one holds every connection being made. */
+  googleAuth?: GoogleAuth;
+  /** The two-way sync of those connections; made at boot, or by the first calendar request. */
+  googleSync?: GoogleSync;
   /** Whether voice mode was set up at boot (the voice runtime exists); absent where voice is not wired. */
   voiceRunning?: () => boolean;
   /** Hang up a session's voice call after its goodbye (`end_voice_call`); absent where voice is not wired. */
@@ -620,6 +689,114 @@ function resolveWorkItemCaller(req: HttpRequest, res: ServerResponse, context: A
   return { kind: 'session', callerId: identity.callerId, session, origin: readWriteOrigin(req.headers[WRITE_ORIGIN_HEADER]) };
 }
 
+/**
+ * The calendar's view of a Todo caller: a person with a slot of their own, or a session. `operator` says whether the
+ * person stands for `@operator`, so that their request is about `@operator`'s calendar unless it names theirs: every
+ * owner account until the operator's is confirmed, that account alone after, and the gateway's own token. Undefined for
+ * a browser with no account once the operator's is confirmed, which has no calendar of its own and must not read
+ * the operator's.
+ */
+function calendarCallerOf(req: HttpRequest, caller: WorkItemCaller, context: ApiContext): CalendarCaller | undefined {
+  const { actor } = resolveTodoEditAuthority(caller);
+  if (caller.kind === "session") {
+    return { kind: "session", calendars: sessionCalendars(initDb(), { kind: "session", sessionId: caller.callerId, employee: caller.session.employee ?? null }), actor, sessionId: caller.callerId };
+  }
+  const db = initDb();
+  const person = requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken);
+  if (person.kind === "account") {
+    return { kind: "person", slot: memberIdentity(person.userId), operator: accountStandsForOperator(db, person.userId), owner: true, actor };
+  }
+  if (standsForNobody(db, person)) return undefined;
+  return { kind: "person", slot: OPERATOR_ASSIGNEE, operator: true, owner: true, actor, ...(person.kind === "gateway" ? { gateway: true } : {}) };
+}
+
+/** The zone a date-time without an offset is read in on a Todo route; `todoId` is undefined on create. */
+function dateEntryZone(req: HttpRequest, context: ApiContext, caller: WorkItemCaller, todoId: string | undefined): string {
+  const db = initDb();
+  const item = todoId ? getWorkItem(todoId) : undefined;
+  const owner = item ? scheduleOwnerOf(readScheduleFields(db, item.id), item) : OPERATOR_ASSIGNEE;
+  const person = calendarCallerOf(req, caller, context);
+  // A browser with no account has no calendar of its own: a date it types is read in the instance's zone.
+  return person ? entryTimeZone(db, context.getConfig(), person, owner) : instanceTimeZone(context.getConfig());
+}
+
+/** The gateway's one Google sync, and what it works with. */
+export function calendarServices(context: ApiContext) {
+  const home = context.hundredfoldHome ?? HUNDREDFOLD_HOME;
+  const repair = () => (context.calendarRepair ??= new CalendarRepair({ config: () => context.getConfig() }));
+  const google = () => (context.googleAuth ??= new GoogleAuth({ db: initDb, home, config: () => context.getConfig() }));
+  const googleSync = () => (context.googleSync ??= new GoogleSync({
+    db: initDb, config: () => context.getConfig(), auth: google, repair,
+    personalBoard: (owner) => ownerPersonalBoard({ getConfig: context.getConfig, emit: context.emit }, owner),
+  }));
+  const notices = () => context.calendarNotices;
+  return { home, repair, google, googleSync, notices };
+}
+
+/**
+ * A deleted account's calendar is turned off, its run stopped, and its Google data and scheduler settings deleted.
+ * The account is already gone: a failure here is logged, not answered, and one step failing does not keep the next from being done.
+ */
+function forgetCalendarOf(context: ApiContext, owner: string): void {
+  const quietly = async (what: string, act: () => void | Promise<void>) => {
+    try {
+      await act();
+    } catch (error) {
+      logger.warn(`[calendar] could not ${what} of ${owner}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  };
+  const db = initDb();
+  void quietly("turn off the calendar", () => {
+    if (readCalendarOwner(db, owner)) updateOwnerSettings(db, owner, { enabled: false }, context.getConfig());
+  });
+  void quietly("stop the scheduler run", () =>
+    calendarRunsOf(context, (todoId) => emitTodoProjectionEvent(context, todoId, "metadata-updated")).forget(owner));
+  void quietly("forget the Google connection", () =>
+    forgetOwner({ db, home: context.hundredfoldHome ?? HUNDREDFOLD_HOME, auth: calendarServices(context).google(), owner }));
+  void quietly("delete the scheduler settings", () => forgetConfig(owner));
+}
+
+function calendarDeps(req: HttpRequest, res: ServerResponse, context: ApiContext): CalendarApiDeps {
+  let caller: WorkItemCaller | undefined;
+  return {
+    getConfig: context.getConfig,
+    caller: () => {
+      caller = resolveWorkItemCaller(req, res, context);
+      const person = caller && calendarCallerOf(req, caller, context);
+      if (caller && !person) json(res, { error: "Sign in to an account to use a calendar", code: "calendar_sign_in_required" }, 403);
+      return person;
+    },
+    refuseDetached: (todoId) => !!caller && refuseDetachedCaller(res, caller, todoId),
+    mayClose: (todoId) => !!caller && !isDetachedCaller(caller, todoId),
+    liveWork: (todoId) => (caller?.kind === "session" ? liveWorkOn(initDb(), todoId, caller.callerId) : undefined),
+    boardMove: (move, confirmed) => caller && todoBoardMoveRefusal(req, context, caller, move, confirmed),
+    announce: (item) => void persistTodoMutationActivity(req, context, item, "metadata-updated"),
+    runs: () => calendarRunsOf(context, (todoId) => emitTodoProjectionEvent(context, todoId, "metadata-updated")),
+    provenSession: () => {
+      const identity = resolveCallerIdentity(req.headers, { sessionExists: (id) => !!getSession(id), verifySessionCapability, requireCapability: true });
+      return identity.kind === "session" ? identity.callerId : undefined;
+    },
+    turnedOn: () => turnCalendarJobOn(),
+    emit: context.emit,
+    reloadConfig: () => context.reloadConfig?.(),
+    visibility: () => requestVisibility(req, context),
+    ...calendarServices(context),
+  };
+}
+
+/**
+ * `GET /api/cron/series`: the repeating Todos that start an employee, for the Cron page and `list_cron_jobs` (call C90). Each
+ * reader is told only of the ones it may read (`calendar/cron-series.ts`); one that has no calendar to use, or with the calendar off,
+ * is told of none rather than refused, because the Cron list is the company's and is read by those who have no calendar.
+ */
+function cronSeriesList(req: HttpRequest, res: ServerResponse, context: ApiContext): void {
+  const caller = resolveWorkItemCaller(req, res, context);
+  if (!caller) return;
+  const config = context.getConfig();
+  const person = calendarOn(config) ? calendarCallerOf(req, caller, context) : undefined;
+  json(res, { series: person ? cronSeries(initDb(), config, person, requestVisibility(req, context), Date.now()) : [] });
+}
+
 function resolveNeedsAttentionTarget(req: HttpRequest, res: ServerResponse, requested: string, context: ApiContext): NeedsAttentionTarget | undefined {
   const identity = resolveScopedWriteCallerIdentity(req, context);
   if (identity.kind === "unidentified-tool" || identity.kind === "unauthenticated") {
@@ -629,7 +806,7 @@ function resolveNeedsAttentionTarget(req: HttpRequest, res: ServerResponse, requ
   if (identity.kind === "session") {
     const session = getSession(identity.callerId);
     if (!session?.employee) {
-      json(res, { error: "needsAttentionFor=me requires a caller session with an employee identity" }, 403);
+      json(res, { error: "needsAttentionFor=me requires a caller session with an agent identity" }, 403);
       return undefined;
     }
     if (requested !== "me" && requested !== session.employee) {
@@ -673,26 +850,40 @@ function terminalApiOptions(req: HttpRequest, context: ApiContext): TerminalApiO
     getConfig: context.getConfig,
     employees: () => orgRegistry(context.getConfig()).values(),
     isOperator: () => scopedOperatorAuthenticated(req, context),
+    isClosed: (sessionId) => !mayNameSession(requestVisibility(req, context), sessionId),
     serialize: (session) => serializeSessionResponse(session, context),
     onCreated: (session) => context.emit("session:created", { sessionId: session.id }),
+    behind: () => behindRequestOf(req, context),
   };
 }
 
+/** `{ dispatch }` for the Todo detail, or nothing when the verdict cannot be read. */
+function dispatchVerdictField(item: WorkItem): { dispatch?: ReturnType<typeof todoDispatchVerdict> } {
+  try {
+    return { dispatch: todoDispatchVerdict(item) };
+  } catch (error) {
+    logger.warn(`Dispatch verdict for ${item.id} could not be read: ${error instanceof Error ? error.message : String(error)}`);
+    return {};
+  }
+}
+
 /** The Todo's session tree with its runtime activity and the Dispatch answer the Todo page renders. */
-function readSessionTreeOf(todoId: string, context: ApiContext) {
+function readSessionTreeOf(todoId: string, context: ApiContext, visibility: Visibility) {
   return readTodoSessionTree(
     todoId,
-    (all) => sessionTreeActivity(buildSessionDelegatedActivityIndex(all, context), (session) => currentRuntimeActivity(session, context)),
+    (sessions, find) => sessionTreeActivity(buildSessionDelegatedActivityIndex(sessions, context, find), (session) => currentRuntimeActivity(session, context)),
     (item) => todoDispatchVerdict(item),
+    sessionReader(visibility),
   );
 }
 
-function scopedGateDeps(context: ApiContext): ScopedGateDeps {
+function scopedGateDeps(req: HttpRequest, context: ApiContext): ScopedGateDeps {
   return {
     context,
+    visibility: () => requestVisibility(req, context),
     serializeSessions: (sessions) => serializeSessionList(sessions, context),
     compactSessionSummary,
-    readSessionTree: (todoId) => readSessionTreeOf(todoId, context),
+    readSessionTree: (todoId) => readSessionTreeOf(todoId, context, requestVisibility(req, context)),
   };
 }
 
@@ -707,6 +898,23 @@ function resolveScopedWriteCallerIdentity(requestOrHeaders: HttpRequest | HttpRe
       verifyGatewayAuth(headers, context.gatewayAuthToken, context.hundredfoldHome ?? HUNDREDFOLD_HOME)
       || (!shouldRequireGatewayAuth(context.getConfig()) && !!request && isSameOriginBrowserRequest(request, context.getConfig())),
   });
+}
+
+/** Who is behind a write: everybody behind the session that makes it, or the person in the app (call C85). */
+function behindOfWrite(req: HttpRequest, context: ApiContext): Behind {
+  const caller = resolveScopedWriteCallerIdentity(req, context);
+  if (caller.kind === "session") return behindSession(initDb(), caller.callerId);
+  return caller.kind === "operator" ? behindRequestOf(req, context) : UNKNOWN_BEHIND;
+}
+
+/** What the private boards let this request see. */
+function requestVisibility(req: HttpRequest, context: ApiContext): Visibility {
+  return new Visibility(initDb(), () => requestReader(req, context));
+}
+
+function requestReader(req: HttpRequest, context: ApiContext): Reader {
+  const person = () => requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken);
+  return readerFor(initDb(), resolveScopedWriteCallerIdentity(req, context), person);
 }
 
 function scopedOperatorAuthenticated(
@@ -811,7 +1019,7 @@ function persistTodoMutationActivity(
         action,
         id: item.id,
         version: item.version,
-        value: item as unknown as JsonObject,
+        value: withDateOnly(initDb(), item) as unknown as JsonObject,
         ...(fromDepartment !== undefined ? { fromDepartment } : {}),
         ...(target.sessionId ? { sessionId: target.sessionId } : {}),
       },
@@ -837,18 +1045,31 @@ function commitTodoMetadataPatch(
   context: ApiContext,
   item: WorkItem,
   patch: UpdateWorkItemInput,
-  opts: { expectedVersion: number; idempotencyKey?: string; actor: string; origin?: WriteOrigin },
+  opts: { expectedVersion: number; idempotencyKey?: string; actor: string; origin?: WriteOrigin; dateZone?: () => string; caller: WorkItemCaller; confirmed: boolean },
 ): TodoPatchOutcome {
+  // A root's department is its tree's board (FR-073: the board-change rule); a sub-task's is not.
+  const moved = patch.department !== undefined && item.id === item.rootId
+    ? todoBoardMoveRefusal(req, context, opts.caller, { from: item.department, to: patch.department }, opts.confirmed)
+    : undefined;
+  if (moved) return { ok: false, ...moved };
   const ownership = ownershipEditProblem(initDb(), item, patch);
   if (ownership) return { ok: false, status: 422, body: ownership };
+  // A person's own employee is given a Todo only by that person or their other employees (call C83).
+  const unreached = typeof patch.assignee === "string" && patch.assignee !== item.assignee
+    ? reachRefusalFor(initDb(), patch.assignee, starterOfCaller(initDb(), req, context, opts.caller)) : undefined;
+  if (unreached) return { ok: false, status: 409, body: { error: unreached.message, code: unreached.code } };
   try {
     const result = updateWorkItemConditional(item.id, patch, {
       expectedVersion: opts.expectedVersion,
       ...(opts.idempotencyKey ? { idempotencyKey: opts.idempotencyKey } : {}),
       actor: opts.actor,
+      ...(opts.caller.kind === "session" ? { sessionId: opts.caller.callerId } : {}),
       ...(opts.origin ? { origin: opts.origin } : {}),
+      ...(opts.dateZone ? { dateZone: opts.dateZone } : {}),
     });
     if (!result) return { ok: false, status: 404, body: { error: "Not found" } };
+    // A root that changed board changes how every Todo below it reads, so each is announced, not only the root.
+    if (!result.replayed && item.id === item.rootId && patch.department !== undefined && patch.department !== item.department) announceTreeBelow(item.id, item.department);
     const activityReceiptId = persistTodoMutationActivity(
       req, context, result.item, "metadata-updated", !result.replayed, undefined,
       patch.department !== undefined ? departmentBefore(item) : undefined,
@@ -861,6 +1082,7 @@ function commitTodoMetadataPatch(
     if (err instanceof WorkItemIdempotencyConflictError) {
       return { ok: false, status: 409, body: { error: "This Todo edit key was already used for a different request.", code: "todo_idempotency_conflict", currentVersion: err.currentVersion } };
     }
+    if (err instanceof PersonalBoardPersonError) return { ok: false, status: 422, body: { error: err.message, code: err.code } };
     if (err instanceof TodoDepartmentNotAllowedError) return { ok: false, status: 400, body: { error: err.message, code: "todo_invalid_department" } };
     if (err instanceof TodoDateOrderError) return { ok: false, status: 400, body: { error: err.message, code: "todo_invalid_patch" } };
     if (err instanceof DepartmentArchivedError) return { ok: false, status: 409, body: { error: err.message, code: "todo_department_archived", department: err.department } };
@@ -1045,7 +1267,7 @@ function requireOperatorControlPlaneAuthority(req: HttpRequest, res: ServerRespo
     return false;
   }
   if (identity.kind === "session") {
-    json(res, { error: `${action} is operator-only control-plane authority; capability-bound employee sessions cannot mutate gateway configuration, scheduling, org, auth, or settings` }, 403);
+    json(res, { error: `${action} is operator-only control-plane authority; capability-bound agent sessions cannot mutate gateway configuration, scheduling, org, auth, or settings` }, 403);
     return false;
   }
   return true;
@@ -1070,7 +1292,7 @@ function rejectScopedIdentityGrant(req: HttpRequest, res: ServerResponse, action
     json(res, { error: UNIDENTIFIED_TOOL_CALL_ERROR }, 403);
     return true;
   }
-  json(res, { error: `${action} cannot mint broader browser/operator identity for a capability-bound employee session` }, 403);
+  json(res, { error: `${action} cannot mint broader browser/operator identity for a capability-bound agent session` }, 403);
   return true;
 }
 
@@ -1086,8 +1308,9 @@ function rejectScopedIdentityGrant(req: HttpRequest, res: ServerResponse, action
  * id naming no session. The operator surface is unrestricted — it already holds
  * the authority a forged parentless child would be reaching for.
  */
-function resolveSpawnParentSessionId(caller: CallerIdentity, requested: unknown, action: string): string | undefined {
-  const requestedId = typeof requested === "string" ? requested : undefined;
+function resolveSpawnParentSessionId(caller: CallerIdentity, requested: unknown, action: string, seen: Visibility): string | undefined {
+  // A run's session the caller may not open is no parent of theirs: its children's replies would be messages to it.
+  const requestedId = typeof requested === "string" && mayNameSession(seen, requested) ? requested : undefined;
   if (caller.kind !== "session") return requestedId;
   if (requestedId && getSession(requestedId)) return requestedId;
   if (getSession(caller.callerId)) return caller.callerId;
@@ -1127,8 +1350,12 @@ function workItemAttachmentActor(caller: WorkItemCaller): AttachmentActor {
 function workItemAttachmentFailure(res: ServerResponse, err: unknown): void {
   if (err instanceof WorkItemAttachmentError) {
     if (err.code === 'comment-not-found' || err.code === 'attachment-not-found') return notFound(res);
+    if (err.code === 'replace-target-not-found') return json(res, { error: err.message }, 404);
     if (err.code === 'attachment-forbidden') return json(res, { error: err.message }, 403);
     if (err.code === 'comment-deleted') return json(res, { error: err.message }, 409);
+    if (err.code === 'attachment-unchanged') return json(res, { error: err.message, code: 'attachment_unchanged' }, 409);
+    if (err.code === 'attachment-not-replaceable') return json(res, { error: err.message, code: 'attachment_not_replaceable' }, 409);
+    if (err.code === 'attachment-name-taken') return json(res, { error: err.message, code: 'attachment_name_taken' }, 409);
     // attachment-too-large / attachment-item-budget
     return json(res, { error: err.message, code: 'attachment_too_large' }, 413);
   }
@@ -1140,6 +1367,7 @@ function workItemCommentFailure(res: ServerResponse, err: unknown): void {
   if (err instanceof WorkItemCommentError) {
     if (err.code === 'comment-not-found') return notFound(res);
     if (err.code === 'comment-forbidden') return json(res, { error: err.message }, 403);
+    if (err.code === 'decision-open' || err.code === 'decision-comment') return json(res, { error: err.message, code: err.code.replace('-', '_') }, 409);
     return json(res, { error: err.message }, 409); // comment-deleted
   }
   if (err instanceof Error) return badRequest(res, err.message);
@@ -1163,8 +1391,8 @@ function spawnAsPortalRefusal(caller: CallerIdentity, requested: unknown, portal
   // the message below would be untrue for it.
   const name = requested.trim().toLowerCase();
   if ([...orgRegistry().keys()].some((employee) => employee.toLowerCase() === name)) return undefined;
-  return `"${portalName.trim()}" is the operator's coordinator, not an employee, and a session cannot spawn it: its standing over Todos `
-    + "belongs to the operator's own chat, so a child under its name would have none. Spawn an employee by name, "
+  return `"${portalName.trim()}" is the operator's coordinator, not an agent, and a session cannot spawn it: its standing over Todos `
+    + "belongs to the operator's own chat, so a child under its name would have none. Spawn an agent by name, "
     + "omit employee for a plain session (which has no standing over Todos either), or comment why tagging the person it waits on (the person responsible get_work_item shows, else @operator), then move the Todo to blocked";
 }
 
@@ -1188,7 +1416,7 @@ function spawnAsRootRefusal(caller: CallerIdentity, employeeName: string | null 
   if (!employeeName || caller.kind !== "session") return undefined;
   const root = resolveOrgRoot();
   if (root?.kind !== "employee" || employeeName !== root.name) return undefined;
-  return `a session cannot run work as "${root.name}", the employee-hierarchy root, because that identity carries operator-delegated authority; comment why tagging the person it waits on (the person responsible get_work_item shows, else @operator), then move the Todo to blocked, instead of running as it`;
+  return `a session cannot run work as "${root.name}", the agent-hierarchy root, because that identity carries operator-delegated authority; comment why tagging the person it waits on (the person responsible get_work_item shows, else @operator), then move the Todo to blocked, instead of running as it`;
 }
 
 
@@ -1201,8 +1429,9 @@ export function sessionsHoldingEngineCapacity(sessions: readonly Session[], cont
 export function buildSessionDelegatedActivityIndex(
   sessions: readonly Session[],
   context: ApiContext,
+  find?: (id: string) => Session | undefined,
 ): Map<string, DelegatedActivity> {
-  return buildDelegatedActivityIndex(sessions, new Set(sessionsHoldingEngineCapacity(sessions, context).map((session) => session.id)));
+  return buildDelegatedActivityIndex(sessions, new Set(sessionsHoldingEngineCapacity(sessions, context).map((session) => session.id)), find);
 }
 
 /** The in-flight turn's progress instant, for the UI to age itself.
@@ -1421,12 +1650,24 @@ export async function handleApiRequest(
     }
     // D4: ahead of every handler, a connector anchor reaches only its tool profile's routes.
     if (identifiedCaller && refuseRemoteMcpRoute(res, method, pathname, resolveScopedWriteCallerIdentity(req, context))) return;
+    // FR-077: what a tool is answered with says so when it carries private-board content (private-notice.ts).
+    if (identifiedCaller) armPrivateNotice(res, { method, pathname, url }, headerString(req.headers[CALLER_SESSION_HEADER]));
+    // FR-073: a Todo on a private board answers "not found" to anyone who is not on the board (private-todo-gate.ts).
+    if (await handlePrivateTodos(req, res, { method, pathname, url }, () => requestVisibility(req, context))) return;
+    const closedToSender = messageClosedToSender({ method, pathname: url.pathname, url }, () => requestVisibility(req, context));
+    if (closedToSender) return json(res, { error: closedToSender, code: "personal_employee" }, 409);
+    hidePrivateSession({ method, pathname: url.pathname, url }, () => requestVisibility(req, context), (id) => hasGatewayBearerAuth(req.headers, context.gatewayAuthToken) && claimedDeliveryInto(req.headers, id));
+    filterPrivateReplies(res, { method, pathname: url.pathname, url }, () => requestVisibility(req, context));
+    pathname = url.pathname; // these gates show a Todo or session the caller may not see to the route as an unknown id
+    // FR-078: what private content a session is handed is recorded against it (private-mark-recorder.ts).
+    if (identifiedCaller) recordReceived(res, { method, pathname, url }, resolveScopedWriteCallerIdentity(req, context), () => requestVisibility(req, context));
     // FR-010: a session of a department-scoped employee reaches only its department (department-scope/gate.ts).
-    if (identifiedCaller && await handleScopedCaller(req, res, { method, pathname, url }, resolveScopedWriteCallerIdentity(req, context), scopedGateDeps(context))) return;
-    pathname = url.pathname; // the gate shows a Todo outside the caller's department to the route as an unknown id
+    if (identifiedCaller && await handleScopedCaller(req, res, { method, pathname, url }, resolveScopedWriteCallerIdentity(req, context), scopedGateDeps(req, context))) return;
+    pathname = url.pathname;
     if (await handleTtsApi(req, res, pathname, context.getConfig())) return;
     if (!identifiedCaller && rejectUnverifiedIdentifiedApiCaller(req, res, method, pathname, context)) return;
     if (await handleHeartbeatApi(req, res, { method, pathname, url }, { resolveCaller: () => resolveScopedWriteCallerIdentity(req, context) })) return;
+    if (await handleDecisionApi(req, res, { method, pathname, url }, { resolveCaller: () => resolveScopedWriteCallerIdentity(req, context), visibility: () => requestVisibility(req, context), behind: () => behindRequestOf(req, context) })) return;
     if (await handleSelfCompactionApi(req, res, { method, pathname, url }, {
       resolveCaller: () => resolveScopedWriteCallerIdentity(req, context),
       opencodeMode: () => context.getConfig().engines.opencode?.mode,
@@ -1436,6 +1677,14 @@ export async function handleApiRequest(
       resolveCaller: () => resolveScopedWriteCallerIdentity(req, context),
       emit: context.emit,
       present: (session) => serializeSession(session, context),
+    })) return;
+    if (await handleScheduledMessagesApi(req, res, { method, pathname, url }, {
+      resolveCaller: () => resolveScopedWriteCallerIdentity(req, context),
+      visibility: () => requestVisibility(req, context),
+      operatorUserId: () => requestUserId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.getConfig().gateway.userHeader),
+      operatorPerson: () => requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken),
+      behind: () => behindOfWrite(req, context),
+      emit: context.emit,
     })) return;
     if (await handleSessionContextApi(req, res, { method, pathname, url }, { getConfig: context.getConfig, resolveCaller: () => resolveScopedWriteCallerIdentity(req, context) })) return;
     if (await handleSessionInspectorApi(req, res, { method, pathname, url }, {
@@ -1447,14 +1696,20 @@ export async function handleApiRequest(
         return profile ? profile.name ?? profile.key : null;
       },
       employee: (name) => orgRegistry(context.getConfig()).get(name),
+      visibility: () => requestVisibility(req, context),
     })) return;
     if (pathname.startsWith("/api/terminals") && await handleTerminalApi(req, res, { method, pathname, url }, terminalApiOptions(req, context))) return;
+
+    // The calendar's routes, all behind `calendar.enabled` (calendar/routes.ts).
+    if ((pathname.startsWith("/api/calendar") || matchRoute("/api/work-items/:id/schedule", pathname)
+      || matchRoute("/api/work-items/:id/deadline-fixes", pathname))
+      && await handleCalendarApi(req, res, { method, pathname, url }, calendarDeps(req, res, context))) return;
 
     if (method === "GET" && pathname === "/api/features") {
       const config = context.getConfig();
       return json(res, {
         notesEnabled: config.gateway.notesEnabled === true,
-        staleChat: resolveStaleChatPolicy(config),
+        calendarEnabled: calendarOn(config),
       });
     }
 
@@ -1501,6 +1756,12 @@ export async function handleApiRequest(
       accounts: context.accounts,
       isOperator: (r) => scopedOperatorAuthenticated(r as HttpRequest, context),
       rejectIdentityGrant: (r, response, action) => rejectScopedIdentityGrant(r as HttpRequest, response, action, context),
+      getConfig: context.getConfig,
+      forgetCalendar: (owner) => forgetCalendarOf(context, owner),
+      resumeCalendar: (owner) => context.calendarNotices?.resume(owner),
+      memberChats: () => memberChats(context),
+      endMemberChats: (person, reason) => void endMemberChatsOf(context, person, reason),
+      gatewayToken: () => context.gatewayAuthToken,
     })) return;
 
     // GET /api/auth/state — safe browser boot metadata. Never includes the token.
@@ -1857,10 +2118,13 @@ export async function handleApiRequest(
       context,
       compactSessionSummary,
       resolveNeedsAttentionTarget: (requested) => resolveNeedsAttentionTarget(req, res, requested, context),
+      visibility: () => requestVisibility(req, context),
     })) return;
 
+    if (await handleUsageAnalyticsApi(res, { method, pathname, url }, context)) return;
+
     // GET /api/cost/report — GRS-020c cost-only read surface. Deterministic
-    // aggregate over existing sessions.total_cost/total_turns; no budgets,
+    // aggregate over existing sessions.total_cost/total_turns/unpriced_turns; no budgets,
     // thresholds, work-item joins, or mutation.
     if (method === "GET" && pathname === "/api/cost/report") {
       const groupBy = readCleanSearchParam(url, "groupBy") || "employee";
@@ -1880,7 +2144,7 @@ export async function handleApiRequest(
       const report = getCostReport({ groupBy, since, until, employee, limit });
       return json(res, {
         ...report,
-        hint: "Costs are engine-reported per session; missing/zero rows mean the engine reported none.",
+        hint: "Costs are engine-reported per session. unpricedTurns had no known cost and are missing from cost, so above zero the real spend may be higher.",
       });
     }
 
@@ -1988,6 +2252,11 @@ export async function handleApiRequest(
         if (result.reason === "not-found") return json(res, { error: result.detail }, 404);
         return badRequest(res, result.detail);
       }
+      // A person's own employee's file carries its persona, which is its person's alone.
+      const head = result.offset > 0 ? readKnowledgeFile(rel, hundredfoldHome, 0) : result;
+      if (head.ok && readsUnreadablePersona(hundredfoldHome, rel, head.content, personaReaderOfReader(requestReader(req, context)))) {
+        return json(res, { error: `no such instance file: ${rel}` }, 404);
+      }
       const { ok: _ok, ...payload } = result;
       return json(res, payload);
     }
@@ -2014,7 +2283,7 @@ export async function handleApiRequest(
     }
 
     // GET /api/sessions: the list, in its own module (api.ts is over its size budget).
-    if (await handleSessionsListApi(res, { method, pathname, url }, { serialize: (sessions) => serializeSessionList(sessions, context), portalSlug: () => context.getConfig().portal?.portalName })) return;
+    if (await handleSessionsListApi(res, { method, pathname, url }, { serialize: (sessions) => serializeSessionList(sessions, context), portalSlug: () => context.getConfig().portal?.portalName, visibility: () => requestVisibility(req, context) })) return;
 
     // GET /api/sessions/:id/waits: what the session waits on, in its own module (api.ts is over its size budget).
     if (handleSessionWaitsApi(res, { method, pathname, url }, {
@@ -2023,6 +2292,7 @@ export async function handleApiRequest(
       engines: (waiting) => [context.sessionManager.getEngine(waiting.engine), context.ptyViewEngines?.[waiting.engine]],
       employeeDisplayName: (employee) => orgRegistry(context.getConfig()).get(employee)?.displayName ?? null,
       callerDepartment: () => resolveScopedCaller(resolveScopedWriteCallerIdentity(req, context))?.department ?? null,
+      visibility: () => requestVisibility(req, context),
     })) return;
 
     // GET /api/sessions/:id/tool-details/:toolId: a cut tool call's whole input and output, in its own module.
@@ -2144,6 +2414,10 @@ export async function handleApiRequest(
         }
         if (namesClaudeProfile(requestedEngine)) {
           return badRequest(res, `engine "${requestedEngine}" names a Claude profile, which is chosen when a session is created; to change it afterwards send "profile", and keep engine an engine name`);
+        }
+        // A held chat can run on Claude Code or opencode only, and its next turn is checked on whichever it is moved to.
+        if (isHeldSession(session.id) && !isHeldEngine(body.engine.trim())) {
+          return badRequest(res, "this chat can move only between engines that can hold it");
         }
       }
 
@@ -2290,11 +2564,10 @@ export async function handleApiRequest(
         instead: "Ask the operator or the session's parent instead.",
       })) return;
       const stopped = stopSession(context, session, effectiveSessionStatus(session, currentRuntimeActivity(session, context)));
+      noteOwnerStopOfChat(session.id, stopped);
       // A stop on an idle session changes no status, so nothing else tells open pages (the Todo rail reads the stop mark).
       if (stopped.changed) context.emit("session:updated", { sessionId: params.id });
-      return json(res, {
-        status: "stopped", sessionId: params.id, noop: !stopped.changed, wasRunning: stopped.wasRunning, cancelledMessages: stopped.cancelled,
-      });
+      return json(res, stopReply(params.id, stopped, sessionReader(requestVisibility(req, context))(session)));
     }
 
     // POST /api/sessions/:id/reset — clear stuck session state (stale engine IDs, errors)
@@ -2338,6 +2611,10 @@ export async function handleApiRequest(
         // 1. Duplicate session + messages in the registry
         const { session: newSession, messageCount } = duplicateSession(params.id, undefined, requestUserId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.getConfig().gateway.userHeader));
         newSessionId = newSession.id;
+        copyMarks(initDb(), params.id, newSession.id); // the copy holds the source's content, all its marks, though not its Todo link
+        // The copy has everybody behind its source, and whoever copied it (call C85).
+        recordCopy(initDb(), params.id, newSession.id, behindOfWrite(req, context));
+        recordRequester(initDb(), newSession.id, requesterFromCaller(initDb(), resolveScopedWriteCallerIdentity(req, context), () => requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken), source.employee));
 
         // 2. Fork the engine session (Claude/Codex). For Claude, route through
         //    the interactive PTY fork (no `-p`) so the duplicate bills as
@@ -2380,7 +2657,7 @@ export async function handleApiRequest(
       }
     }
 
-    if (await handleSessionQueueRoute(method, pathname, req, res, context)) return;
+    if (await handleSessionQueueRoute({ method, pathname }, req, res, context, () => behindOfWrite(req, context))) return;
 
     // POST /api/sessions/bulk-delete
     if (method === "POST" && pathname === "/api/sessions/bulk-delete") {
@@ -2390,9 +2667,10 @@ export async function handleApiRequest(
       const ids: string[] = body.ids;
       if (!Array.isArray(ids) || ids.length === 0) return badRequest(res, "ids array is required");
 
+      const seen = requestVisibility(req, context);
       const sessions = ids.flatMap((id) => {
         const session = getSession(id);
-        return session ? [session] : [];
+        return session && mayDeleteInBulk(seen, session) ? [session] : [];
       });
       const preserved = sessions.filter((session) => session.workItemId || hasTodoDetachmentRow(session.id));
       const deletable = sessions.filter((session) => !preserved.includes(session));
@@ -2430,7 +2708,7 @@ export async function handleApiRequest(
     if (method === "GET" && params) {
       const session = getSession(params.id);
       if (!session) return notFound(res);
-      const children = listChildSessions(params.id);
+      const children = listChildSessions(params.id).filter(sessionReader(requestVisibility(req, context)));
       return json(res, serializeSessionList(children, context));
     }
 
@@ -2470,10 +2748,11 @@ export async function handleApiRequest(
         if (ids.some((id) => !isTodoId(id))) {
           return badRequest(res, "ids must be a comma-separated list of Todo IDs in <AAA>-N format");
         }
-        const workItems = getWorkItems(ids);
+        const visibility = requestVisibility(req, context);
+        const workItems = getWorkItems(ids).filter((item) => visibility.canReadTodo(item.id));
         const eventsById = listWorkItemEventsForItems(workItems.map((item) => item.id));
         return json(res, {
-          workItems: workItems.map((item) => openWorkItemPayload(item, eventsById.get(item.id) ?? [])),
+          workItems: openWorkItemPayloads(workItems, eventsById, decisionReaderOfHeaders(req.headers), visibility.canSee),
         });
       }
       const parsedQuery = readWorkItemQueryParams(url);
@@ -2485,7 +2764,7 @@ export async function handleApiRequest(
         if (!target) return;
         Object.assign(filter, target);
       }
-      return json(res, workItemPageFor(req.headers, url, filter, { limit, offset }));
+      return json(res, workItemPageFor(req.headers, url, filter, { limit, offset }, requestVisibility(req, context)));
     }
 
     // POST /api/work-items — GRS-021c create. Tool callers must carry identity.
@@ -2506,17 +2785,24 @@ export async function handleApiRequest(
       if (retired) return badRequest(res, retired);
       const title = typeof body.title === "string" ? stripControlChars(body.title).trim() : "";
       if (!title) return badRequest(res, "title is required");
+      // A Todo made on somebody's personal board by anyone else (a person, or a session acting for one) would be out of the
+      // maker's sight at once, and would say that the board is there: refused as a move onto one is, naming no board. Another
+      // private board, which anyone may file on, is not touched.
+      if (typeof body.department === "string") {
+        const board = body.department.trim();
+        if (personalOwnerOfBoard(initDb(), board) !== null && !requestVisibility(req, context).canReadBoard(board)) {
+          return json(res, { error: "This puts the Todo on a board you are not on, and you could no longer see it", code: "private_board_move" }, 409);
+        }
+      }
       const parentId = typeof body.parentId === 'string' && body.parentId.trim() ? body.parentId.trim() : null;
       // Placing work under a Todo is working it: a session detached from that Todo, or one above it, may not (T5).
       if (parentId && refuseDetachedCaller(res, caller, parentId)) return;
-      let dueAt = typeof body.dueAt === 'string' && body.dueAt.trim() ? body.dueAt.trim() : null;
-      if (dueAt !== null) {
-        if (!ISO_DATE_OR_INSTANT.test(dueAt) || Number.isNaN(Date.parse(dueAt))) {
-          return badRequest(res, 'dueAt must be an ISO 8601 timestamp');
-        }
-        dueAt = new Date(dueAt).toISOString();
-      }
-      const startAt = readStartAtField(body, { blankIsNone: true }); // like dueAt: blank on create is no date
+      const zone = () => dateEntryZone(req, context, caller, undefined);
+      const dueRaw = typeof body.dueAt === 'string' ? body.dueAt.trim() : '';
+      const due = dueRaw ? readStoredDate(dueRaw, zone) : undefined;
+      if (dueRaw && !due) return badRequest(res, 'dueAt must be an ISO 8601 timestamp');
+      const dueAt = due?.instant ?? null;
+      const startAt = readStartAtField(body, { blankIsNone: true, zone }); // like dueAt: blank on create is no date
       if (!startAt.ok) return badRequest(res, startAt.error);
       let priority: number | undefined;
       if (body.priority !== undefined) {
@@ -2578,7 +2864,10 @@ export async function handleApiRequest(
           : null,
         parentId,
         dueAt,
+        dateZone: zone,
+        ...(due?.dateOnly ? { dueDateOnly: true } : {}),
         ...(startAt.value ? { startAt: startAt.value } : {}),
+        ...(startAt.dateOnly ? { startDateOnly: true } : {}),
         ...(priority !== undefined ? { priority } : {}),
         // Slice-5 decision 7: a session with a resolved employee creates AS
         // that employee (the comments identity model); `session:<uuid>` remains
@@ -2611,7 +2900,7 @@ export async function handleApiRequest(
             if (!result.replayed && autoStartOptOut) writeAutoStartRow(initDb(), result.item.id, false, result.item.createdAt);
             return result;
           })();
-        if (created.replayed) return json(res, { workItem: created.item, replayed: true }, 200);
+        if (created.replayed) return json(res, { workItem: withDateOnly(initDb(), created.item), replayed: true }, 200);
         if (parentId && caller.kind === "session") armChildWatch(caller.callerId);
         const activityReceiptId = persistTodoMutationActivity(req, context, created.item, "created");
         // Placed inside the create transaction (named, or the default), so a sprint that cannot take the
@@ -2621,7 +2910,7 @@ export async function handleApiRequest(
           emitTodoProjectionEvent(context, created.item.id, "sprint-updated");
           context.emit("company:changed", { entity: "sprint", action: "moved", id: created.item.id });
         }
-        return json(res, withActivityReceipt({ workItem: created.item, ...(labels ? { labels } : {}), ...(sprint ? { sprint } : {}) }, activityReceiptId), 201);
+        return json(res, withActivityReceipt({ workItem: withDateOnly(initDb(), created.item), ...(labels ? { labels } : {}), ...(sprint ? { sprint } : {}) }, activityReceiptId), 201);
       } catch (err) {
         if (err instanceof WorkItemCreateIdempotencyConflictError) {
           return json(res, { error: err.message, code: "todo_create_idempotency_conflict", workItemId: err.workItemId }, 409);
@@ -2642,7 +2931,8 @@ export async function handleApiRequest(
       if (ids.some((id) => !isTodoId(id))) {
         return badRequest(res, "ids must be a comma-separated list of Todo IDs in <AAA>-N format");
       }
-      return json(res, { trees: workItemTreesPayload(getWorkItemTrees(ids)) });
+      const visibility = requestVisibility(req, context);
+      return json(res, { trees: workItemTreesPayload(getWorkItemTrees(ids.filter((id) => visibility.canReadTodo(id))), visibility.canSee) });
     }
 
     // GET /api/work-items/:id — full Todo detail.
@@ -2651,7 +2941,10 @@ export async function handleApiRequest(
       if (!requireTodoRouteId(res, params.id)) return;
       const item = getWorkItem(params.id);
       if (!item) return notFound(res);
-      return json(res, fullWorkItemPayload(item));
+      // Additive: the Dispatch verdict the rail renders, carried here so the controls draw with the Todo rather than after the
+      // session tree, whose whole-table read is the slow part of the page. A verdict that cannot be read leaves the field out
+      // (the page falls back to the tree) rather than failing the Todo.
+      return json(res, { ...fullWorkItemPayload(item, decisionReaderOfHeaders(req.headers), requestVisibility(req, context).canSee), ...dispatchVerdictField(item) });
     }
 
     // PATCH /api/work-items/:id — the metadata pen. Authority is per-field and
@@ -2699,7 +2992,7 @@ export async function handleApiRequest(
       const retired = retiredTodoFieldError(body);
       if (retired) return todoEditValidationError(res, retired);
       const metadataFields = ["title", "body", "assignee", "humanAssignee", "department", "priority", "rank", "dueAt", "startAt"] as const;
-      const allowed = new Set([...metadataFields, "expectedVersion", "idempotencyKey"]);
+      const allowed = new Set([...metadataFields, "dueDateOnly", "startDateOnly", "expectedVersion", "idempotencyKey", "confirm"]);
       const unsupported = Object.keys(body).filter((key) => !allowed.has(key));
       if (unsupported.length > 0) {
         return todoEditValidationError(res, "Todo edit request contains unsupported fields.");
@@ -2707,6 +3000,7 @@ export async function handleApiRequest(
       if (!metadataFields.some((key) => Object.prototype.hasOwnProperty.call(body, key))) {
         return todoEditValidationError(res, "Todo edit request must contain at least one editable field.");
       }
+      if (body.confirm !== undefined && typeof body.confirm !== "boolean") return todoEditValidationError(res, "confirm must be a boolean");
 
       let idempotencyKey: string | undefined;
       if (Object.prototype.hasOwnProperty.call(body, "idempotencyKey")) {
@@ -2740,7 +3034,7 @@ export async function handleApiRequest(
           // A typed validation response never reflects an unknown value back; a
           // system employee is a roster name, so its refusal may say which one.
           if (!checked.ok) {
-            const error = roster.has(assignee) ? checked.error : "Unknown employee for Todo assignee. Check the organization directory.";
+            const error = roster.has(assignee) ? checked.error : "Unknown agent for Todo assignee. Check the organization directory.";
             return todoEditValidationError(res, error, "todo_invalid_assignee");
           }
           patch.assignee = assignee;
@@ -2776,23 +3070,26 @@ export async function handleApiRequest(
         }
         patch.rank = body.rank as number | null;
       }
+      const flags = readDateOnlyFlags(body);
+      if (!flags.ok) return todoEditValidationError(res, flags.error);
+      const zone = () => dateEntryZone(req, context, caller, params!.id);
       if (Object.prototype.hasOwnProperty.call(body, "dueAt")) {
         if (body.dueAt !== null && typeof body.dueAt !== "string") {
           return todoEditValidationError(res, "dueAt must be an ISO 8601 timestamp or null");
         }
         if (typeof body.dueAt === "string") {
-          const dueAt = body.dueAt.trim();
-          if (!ISO_DATE_OR_INSTANT.test(dueAt) || Number.isNaN(Date.parse(dueAt))) {
-            return todoEditValidationError(res, "dueAt must be an ISO 8601 timestamp or null");
-          }
-          patch.dueAt = new Date(dueAt).toISOString(); // normalized like the create route
+          const due = readStoredDate(body.dueAt.trim(), zone, flags.dueDateOnly); // normalized like the create route
+          if (!due) return todoEditValidationError(res, "dueAt must be an ISO 8601 timestamp or null");
+          patch.dueAt = due.instant;
+          if (due.dateOnly) patch.dueDateOnly = true;
         } else {
           patch.dueAt = null;
         }
       }
-      const startAt = readStartAtField(body);
+      const startAt = readStartAtField(body, { zone, dateOnly: flags.startDateOnly });
       if (!startAt.ok) return todoEditValidationError(res, startAt.error);
       if (startAt.value !== undefined) patch.startAt = startAt.value;
+      if (startAt.dateOnly) patch.startDateOnly = true;
 
       const item = getWorkItem(params.id);
       if (!item) return notFound(res);
@@ -2806,11 +3103,16 @@ export async function handleApiRequest(
 
       const committed = commitTodoMetadataPatch(req, context, item, patch, {
         expectedVersion: precondition.expectedVersion,
+        dateZone: zone,
         ...(idempotencyKey ? { idempotencyKey } : {}),
         actor: authority.actor,
+        caller,
+        confirmed: body.confirm === true,
       });
       if (!committed.ok) return json(res, committed.body, committed.status);
-      return json(res, withActivityReceipt({ workItem: committed.item, replayed: committed.replayed }, committed.activityReceiptId));
+      // The armed dispatch as the edit left it (a changed start date moves or disarms it), so the answer carries what a read would.
+      const armed = scheduledDispatchOf(initDb(), committed.item.id);
+      return json(res, withActivityReceipt({ workItem: withDateOnly(initDb(), committed.item), replayed: committed.replayed, ...(armed ? { scheduledDispatch: armed } : {}) }, committed.activityReceiptId));
     }
 
     // POST|PUT /api/work-items/:id/status — GRS-021c guarded status update.
@@ -2935,7 +3237,7 @@ export async function handleApiRequest(
           result.item.version !== item.version,
           item.status,
         );
-        return json(res, withActivityReceipt({ workItem: result.item, escalated: result.escalated }, activityReceiptId));
+        return json(res, withActivityReceipt({ workItem: withDateOnly(initDb(), result.item), escalated: result.escalated }, activityReceiptId));
       } catch (err) {
         if (err instanceof TransitionError) {
           if (err.code === "not-found") return notFound(res);
@@ -2968,7 +3270,7 @@ export async function handleApiRequest(
       // `@unassigned` (or an explicit null) clears the assignee; a missing or empty value is still a mistake.
       const requested = typeof body.assignee === "string" ? (body.assignee as string).trim() : "";
       const unassign = body.assignee === null || requested === UNASSIGNED_FILTER;
-      if (!unassign && !requested) return badRequest(res, "assignee is required — name an employee, @operator, or @unassigned to clear it");
+      if (!unassign && !requested) return badRequest(res, "assignee is required — name an agent, @operator, or @unassigned to clear it");
       let assignee: string | null = null;
       let employee: Employee | undefined;
       if (!unassign) {
@@ -3003,13 +3305,19 @@ export async function handleApiRequest(
         const overSubTasks = authorizeAssignOverSubTasks(caller, current);
         if (!overSubTasks.ok) return json(res, { error: overSubTasks.error }, overSubTasks.status);
       }
+      // A person's own employee is given a Todo only by that person or their other employees (call C83).
+      const unreached = employee && assignee !== current.assignee ? reachRefusalFor(initDb(), employee.name, starterOfCaller(initDb(), req, context, caller)) : undefined;
+      if (unreached) return json(res, { error: unreached.message, code: unreached.code, workItemId: current.id }, 409);
+      // The same move as a delegation's: assigning to an employee of a private board the caller is not on would hide the Todo from them.
+      const leaves = moveRefusal(initDb(), current, employee?.department ?? null, requestVisibility(req, context), assignee);
+      if (leaves) return json(res, { error: leaves.message, code: leaves.code, workItemId: current.id }, 409);
       try {
         const assigned = assignWorkItem(params.id, assignee, employee?.department ?? null, workItemActor(caller),
           { origin: caller.origin, actorEmployee: workItemActorEmployee(caller), announcesMove: true });
         if (!assigned) return notFound(res);
         const item = assigned.assignee !== current.assignee ? linkSelfStartedTodo(caller, assigned, workItemActor(caller)) : assigned;
         const activityReceiptId = persistTodoMutationActivity(req, context, item, "assigned", item.version !== current.version, undefined, departmentBefore(current));
-        return json(res, withActivityReceipt({ workItem: item }, activityReceiptId));
+        return json(res, withActivityReceipt({ workItem: withDateOnly(initDb(), item) }, activityReceiptId));
       } catch (err) {
         if (err instanceof TransitionError) {
           const statusCode = err.code === "conflict" ? 409 : 400;
@@ -3053,7 +3361,7 @@ export async function handleApiRequest(
           ...(note ? { note } : {}),
         });
         const activityReceiptId = persistTodoMutationActivity(req, context, archived, "archived", true, item.status);
-        return json(res, withActivityReceipt({ workItem: archived, archived: true }, activityReceiptId));
+        return json(res, withActivityReceipt({ workItem: withDateOnly(initDb(), archived), archived: true }, activityReceiptId));
       } catch (err) {
         if (err instanceof TransitionError) {
           if (err.code === "not-found") return notFound(res);
@@ -3070,8 +3378,8 @@ export async function handleApiRequest(
     if (method === "GET" && params) {
       if (!requireTodoRouteId(res, params.id)) return;
       // Opt-in: the flat shape stays the default so its existing callers keep parsing.
-      if (url.searchParams.get("tree") === "1") return json(res, readSessionTreeOf(params.id, context));
-      const linked = listSessionsByWorkItem(params.id);
+      if (url.searchParams.get("tree") === "1") return json(res, readSessionTreeOf(params.id, context, requestVisibility(req, context)));
+      const linked = listSessionsByWorkItem(params.id).filter(sessionReader(requestVisibility(req, context)));
       // `stopped` lets the Todo page tell an idle session that is waiting between turns from one stopped on purpose, which takes no message.
       return json(res, serializeSessionList(linked, context).map((session) => ({ ...session, stopped: isStoppedByUser(session) })));
     }
@@ -3080,12 +3388,14 @@ export async function handleApiRequest(
     if (await handleTodoSessionDetachApi(req, res, { method, pathname }, {
       context,
       resolveCaller: () => resolveWorkItemCaller(req, res, context),
+      isClosed: (sessionId) => !mayNameSession(requestVisibility(req, context), sessionId),
       userId: requestUserId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.getConfig().gateway.userHeader),
       effectiveStatus: (session) => effectiveSessionStatus(session, currentRuntimeActivity(session, context)),
       emitProjection: (id, action) => emitTodoProjectionEvent(context, id, action),
     })) return;
 
-    // POST /api/work-items/:id/dispatch — start the built-in Todo Dispatcher.
+    // POST /api/work-items/:id/dispatch — start the built-in Todo Dispatcher, now, or at `at` (an ISO time: the Todo's start
+    // date plus an arm that the firing ticker acts on, see dispatch-schedule-fire.ts).
     // The dispatcher is itself the durable thread for this Todo, so a live one
     // is the idempotency receipt: repeat clicks return it instead of spawning.
     params = matchRoute("/api/work-items/:id/dispatch", pathname);
@@ -3093,36 +3403,66 @@ export async function handleApiRequest(
       const caller = resolveWorkItemCaller(req, res, context);
       if (!caller) return;
       if (!requireTodoRouteId(res, params.id)) return;
+      const dispatchBody = await readDispatchBody(req, res);
+      if (!dispatchBody.ok) return;
       const item = getWorkItem(params.id);
       if (!item) return json(res, { error: `Todo ${params.id} not found` }, 404);
       // Starting a Dispatcher on the Todo is acting on it: a detached session may not (T5).
       if (refuseDetachedCaller(res, caller, item.id)) return;
       const sticky = stickyDispatchRefusal(item);
       if (sticky) return json(res, { error: sticky, code: TODO_NOT_DISPATCHABLE, workItemId: item.id }, 409);
-      if (caller.kind === "session") {
-        const authorized = authorizeWorkItemOwnerManagerOrRoot(caller, item, "dispatch");
-        if (!authorized.ok) return json(res, { error: authorized.error }, authorized.status);
-        // With no employee assignee to bind it to, the Dispatcher chooses who
-        // takes the Todo, handing on the presser's standing over its open
-        // sub-tasks. Refuse now, not after the Dispatcher has run; the
-        // Dispatcher's delegation checks again, since the Todo can move first.
-        if (!item.assignee || item.assignee === OPERATOR_ASSIGNEE) {
-          const overSubTasks = authorizeAssignOverSubTasks(caller, item, "dispatch");
-          if (!overSubTasks.ok) return json(res, { error: overSubTasks.error }, overSubTasks.status);
-        }
+      // A session needs standing over the Todo, and over its open sub-tasks when it is unassigned.
+      const standing = authorizeDispatch(caller, item);
+      if (!standing.ok) return json(res, { error: standing.error }, standing.status);
+      const requesterUserId = caller.kind === "session"
+        ? getSession(caller.callerId)?.userId ?? undefined
+        : requestUserId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.getConfig().gateway.userHeader);
+
+      const verdict = dispatchBody.at === undefined ? ({ kind: "now" } as const) : judgeDispatchAt(item, dispatchBody.at, () => dateEntryZone(req, context, caller, item.id), starterOfCaller(initDb(), req, context, caller));
+      if (verdict.kind === "refused") return json(res, { error: verdict.error, ...(verdict.code ? { code: verdict.code } : {}), workItemId: item.id }, verdict.status);
+      if (verdict.kind === "later") {
+        const scheduled = scheduleDispatch(item, verdict, workItemActor(caller), requesterUserId,
+          caller.kind === "operator" ? requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken) : undefined);
+        emitTodoProjectionEvent(context, item.id, "dispatch-scheduled");
+        return json(res, scheduled);
       }
 
-      const started = startTodoDispatcher(item, context, {
+      // Pressing Dispatch on an armed Todo starts it now and takes the schedule with it.
+      const press = itemForPress(item);
+      const started = startTodoDispatcher(press.item, context, {
         actor: workItemActor(caller),
+        // Who is behind the press: a person's own employee is started only for that person or their other employees (call C83).
+        by: starterOfCaller(initDb(), req, context, caller),
+        behind: behindCaller(initDb(), req, context, caller),
         // The Dispatcher hands the Todo on with the presser's standing.
         ...(caller.kind === "session" ? { transportMeta: { [DISPATCH_PRESSED_BY_META_KEY]: caller.callerId } } : {}),
         // The Dispatcher is a root: it carries whoever pressed the button, the account or the pressing session's own.
-        userId: caller.kind === "session"
-          ? getSession(caller.callerId)?.userId ?? undefined
-          : requestUserId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.getConfig().gateway.userHeader),
+        userId: requesterUserId,
         emitProjectionEvent: (id, action) => emitTodoProjectionEvent(context, id, action),
       });
+      if (started.ok && press.armed) {
+        settleArmedPress(item, press.armed, press.dateAhead, workItemActor(caller));
+        emitTodoProjectionEvent(context, item.id, "dispatch-schedule-cancelled");
+      }
       return json(res, started.body, started.status);
+    }
+
+    // DELETE /api/work-items/:id/dispatch-schedule — disarm a scheduled dispatch, keeping the start date. Idempotent.
+    params = matchRoute("/api/work-items/:id/dispatch-schedule", pathname);
+    if (method === "DELETE" && params) {
+      const caller = resolveWorkItemCaller(req, res, context);
+      if (!caller) return;
+      if (!requireTodoRouteId(res, params.id)) return;
+      const item = getWorkItem(params.id);
+      if (!item) return json(res, { error: `Todo ${params.id} not found` }, 404);
+      if (refuseDetachedCaller(res, caller, item.id)) return;
+      // Cancelling a dispatch is the same standing as arming one.
+      const standing = authorizeDispatch(caller, item);
+      if (!standing.ok) return json(res, { error: standing.error }, standing.status);
+      const armedBefore = scheduledDispatchOf(initDb(), item.id);
+      const cancelled = cancelScheduledDispatch(item, workItemActor(caller));
+      if (armedBefore) emitTodoProjectionEvent(context, item.id, "dispatch-schedule-cancelled");
+      return json(res, cancelled);
     }
 
     // GET /api/work-items/:id/tree — subtree with status totals + derived spend.
@@ -3131,7 +3471,7 @@ export async function handleApiRequest(
       if (!requireTodoRouteId(res, params.id)) return;
       const tree = getWorkItemTree(params.id);
       if (!tree) return notFound(res);
-      return json(res, { tree: workItemTreePayload(tree) });
+      return json(res, { tree: workItemTreePayload(tree, requestVisibility(req, context).canSee) });
     }
 
     // GET /api/work-items/:id/comments — chronological thread page (any caller).
@@ -3152,7 +3492,7 @@ export async function handleApiRequest(
         else offset = value;
       }
       const page = listComments(params.id, { limit, offset });
-      return json(res, { ...outwardCommentPage(page), limit, offset });
+      return json(res, { ...outwardCommentPage(page, decisionReaderOfHeaders(req.headers)), limit, offset });
     }
 
     // POST /api/work-items/:id/comments — add a comment (single-level threading).
@@ -3189,7 +3529,8 @@ export async function handleApiRequest(
       }
       if (!getWorkItem(params.id)) return notFound(res);
       // A `~` session tag the caller may not deliver refuses the comment, before it is stored, with the reason.
-      const tagRefused = sessionTagRefusal(text, { ...workItemCommentAuthor(caller), sessionId: workItemCommentSession(caller).sessionId });
+      const tagSeen = requestVisibility(req, context);
+      const tagRefused = sessionTagRefusal(text, { ...workItemCommentAuthor(caller), sessionId: workItemCommentSession(caller).sessionId, mayName: (session) => mayNameSession(tagSeen, session.id) });
       if (tagRefused) return json(res, { error: tagRefused.error, code: "session_tag_refused" }, tagRefused.status);
       try {
         const comment = addComment({
@@ -3231,6 +3572,7 @@ export async function handleApiRequest(
         const comment = editComment(params.cid, text, {
           ...workItemCommentAuthor(caller),
           operator: caller.kind === "operator",
+          ...workItemCommentSession(caller),
         });
         emitTodoProjectionEvent(context, params.id, "comment-edited");
         return json(res, { comment: outwardComment(comment) });
@@ -3263,9 +3605,14 @@ export async function handleApiRequest(
     // POST /api/work-items/:id/attachments — upload a file onto a Todo or one
     // of its live comments (any identified caller; comment targets are
     // author-or-operator). Accepts multipart form-data (field `file`, optional
-    // `commentId`/`filename`) — what the MCP tool sends from the session's host,
-    // which may be a remote build host — OR JSON `{ path, commentId?,
-    // filename? }` where the GATEWAY reads a file on its own filesystem.
+    // `commentId`/`filename`/`replaces`) — what the MCP tool sends from the
+    // session's host, which may be a remote build host — OR JSON `{ path,
+    // commentId?, filename?, replaces? }` where the GATEWAY reads a file on its
+    // own filesystem. `replaces` (an attachment id) revises that CURRENT
+    // Todo-level file instead of adding a new one: the filename defaults to the
+    // target's, a different one renames its version chain, and only the
+    // uploader or the operator may do it (see the module header in
+    // work-items/attachments.ts).
     params = matchRoute("/api/work-items/:id/attachments", pathname);
     if (method === "POST" && params) {
       const caller = resolveWorkItemCaller(req, res, context);
@@ -3273,8 +3620,9 @@ export async function handleApiRequest(
       if (!requireTodoRouteId(res, params.id)) return;
       if (!getWorkItem(params.id)) return notFound(res);
       const contentType = (req.headers["content-type"] || "").toLowerCase();
-      let filename: string;
+      let filename: string | undefined;
       let commentIdRaw: unknown;
+      let replacesRaw: unknown;
       let stagedPath: string;
       if (contentType.includes("multipart/form-data")) {
         let uploadedFile: Awaited<ReturnType<typeof readMultipartFile>>;
@@ -3292,8 +3640,13 @@ export async function handleApiRequest(
         if (!uploadedFile.filename || uploadedFile.buffer.length === 0) {
           return badRequest(res, "no file provided — send a multipart 'file' field with content");
         }
-        filename = sanitizeUploadFilename(uploadedFile.fields.filename?.trim() || uploadedFile.filename);
         commentIdRaw = uploadedFile.fields.commentId || undefined;
+        replacesRaw = uploadedFile.fields.replaces || undefined;
+        // A replace keeps the target's name unless one is named: the upload's own
+        // basename says nothing about which file it revises.
+        const named = uploadedFile.fields.filename?.trim();
+        if (named) filename = sanitizeUploadFilename(named);
+        else if (!replacesRaw) filename = sanitizeUploadFilename(uploadedFile.filename);
         stagedPath = stageAttachmentBuffer(uploadedFile.buffer);
       } else {
         const tooLargeResponse = { error: "Attachment request exceeds the 64 KiB limit.", code: "attachment_request_too_large" } as const;
@@ -3321,8 +3674,14 @@ export async function handleApiRequest(
             ingested.status,
           );
         }
-        filename = sanitizeUploadFilename(typeof body.filename === "string" ? body.filename : path.basename(ingested.realPath));
         commentIdRaw = body.commentId;
+        replacesRaw = body.replaces;
+        filename =
+          typeof body.filename === "string"
+            ? sanitizeUploadFilename(body.filename)
+            : replacesRaw
+              ? undefined
+              : sanitizeUploadFilename(path.basename(ingested.realPath));
         // Copy (never move) the caller's file into staging.
         stagedPath = stageAttachmentBuffer(ingested.buffer);
       }
@@ -3334,12 +3693,21 @@ export async function handleApiRequest(
         }
         commentId = commentIdRaw;
       }
+      let replaces: string | undefined;
+      if (replacesRaw !== undefined && replacesRaw !== null && replacesRaw !== "") {
+        if (typeof replacesRaw !== "string" || !/^wia_[0-9a-f]{12}$/.test(replacesRaw)) {
+          fs.rmSync(stagedPath, { force: true });
+          return badRequest(res, "replaces must be an attachment ID such as wia_0a1b2c3d4e5f");
+        }
+        replaces = replacesRaw;
+      }
       try {
         const attachment = addAttachment({
           workItemId: params.id,
           commentId,
+          replaces,
           filename,
-          mime: mimeFromFilename(filename),
+          mime: filename ? mimeFromFilename(filename) : undefined,
           stagedPath,
           uploader: workItemAttachmentActor(caller),
         });
@@ -3555,6 +3923,8 @@ export async function handleApiRequest(
     // PUT /api/work-items/:id/parent — make a Todo a sub-task of another, or detach it to a root.
     if (await handleReparentApi(req, res, { method, pathname, url }, {
       resolveCaller: () => resolveWorkItemCaller(req, res, context),
+      boardMove: (caller, move, confirmed) => todoBoardMoveRefusal(req, context, caller, move, confirmed),
+      canReadBoard: (board) => requestVisibility(req, context).canReadBoard(board),
       emitProjection: (id, fromDepartment, fromRootId) => emitTodoProjectionEvent(context, id, "reparented", fromDepartment, fromRootId),
     })) return;
 
@@ -3592,7 +3962,8 @@ export async function handleApiRequest(
     }
 
     // GET /api/departments, GET and PATCH /api/departments/:slug, POST .../archive and .../unarchive.
-    if (await handleDepartmentsApi(req, res, { method, pathname, url }, context)) return;
+    if (await handleDepartmentsApi(req, res, { method, pathname, url }, context, () => requestReader(req, context))) return;
+    if (await handlePrivateBoardsApi(req, res, { method, pathname, url }, context)) return;
 
     // POST /api/labels — create a label (operator or a manager: an employee
     // with direct reports in the org hierarchy).
@@ -3600,7 +3971,7 @@ export async function handleApiRequest(
       const caller = resolveWorkItemCaller(req, res, context);
       if (!caller) return;
       if (!(await mayOrganiseTags(caller, context.getConfig()))) {
-        return json(res, { error: "creating labels requires the operator or a manager (an employee with direct reports)" }, 403);
+        return json(res, { error: "creating labels requires the operator or a manager (an agent with direct reports)" }, 403);
       }
       const parsed = await readJsonBody(req, res);
       if (!parsed.ok) return;
@@ -3704,7 +4075,7 @@ export async function handleApiRequest(
       // Parent resolution must outrank durable idempotency replay: a historical
       // Workflow run projection stays read-only even when the key already owns
       // an ordinary delegation receipt.
-      const parentSessionId = resolveSpawnParentSessionId(delegationCaller, body.parentSessionId, "delegation");
+      const parentSessionId = resolveSpawnParentSessionId(delegationCaller, body.parentSessionId, "delegation", requestVisibility(req, context));
       const delegatorSession = parentSessionId ? getSession(parentSessionId) : undefined;
       // The flag is judged before a replay is answered: a retry cannot get through what the first call would be refused.
       const notify = parseNotifyParent(body.notifyParent);
@@ -3746,7 +4117,7 @@ export async function handleApiRequest(
       const employeeName = typeof body.employee === "string" && body.employee.trim() ? (body.employee as string).trim() : undefined;
       const engineParam = typeof body.engine === "string" && body.engine.trim() ? (body.engine as string).trim() : undefined;
       if (!employeeName && !engineParam) {
-        return badRequest(res, "employee or engine is required — delegate to a named employee (GET /api/org lists them) or to a bare engine");
+        return badRequest(res, "employee or engine is required — delegate to a named agent (GET /api/org lists them) or to a bare engine");
       }
       const delegateAsRoot = spawnAsRootRefusal(delegationCaller, employeeName);
       if (delegateAsRoot) return json(res, { error: delegateAsRoot }, 403);
@@ -3781,6 +4152,9 @@ export async function handleApiRequest(
         const checked = checkAssignee(roster, employeeName, { operator: false });
         if (!checked.ok) return badRequest(res, checked.error);
         delegateEmployee = checked.employee;
+        // A person's own employee is delegated to only by that person or their other employees (call C83), with a Todo or without.
+        const unreached = reachRefusalFor(initDb(), employeeName, starterOfCaller(initDb(), req, context, delegationCaller.kind === "session" ? { kind: "session", session: getSession(delegationCaller.callerId)! } : { kind: "operator" }));
+        if (unreached) return json(res, { error: unreached.message, code: unreached.code }, 409);
       }
       const employeeDefaults = delegateEmployee
         ? {
@@ -3799,8 +4173,9 @@ export async function handleApiRequest(
       // A named engine with no model resolves that engine's default, so the
       // previous engine's model is not carried across.
       const todoDispatch = typeof body.workItemId === "string" && isTodoId(body.workItemId.trim())
-        ? resolveTodoDispatch(body.workItemId.trim(), employeeName ?? null)
-        : { ok: true as const, preamble: { prefix: "", engine: null, model: null } };
+        ? resolveTodoDispatch(body.workItemId.trim(), context.getConfig(), employeeName ?? null, delegatorSession)
+        // A new Todo carries nothing yet, but the delegator's own private content may be in the brief (FR-077).
+        : { ok: true as const, preamble: { prefix: privateNoticePrefix(initDb(), { speaking: delegatorSession ? [delegatorSession.id] : [] }), engine: null, model: null } };
       if (!todoDispatch.ok) return json(res, { error: todoDispatch.error }, 409);
       const todoOverride = todoDispatch.preamble;
       const fallbackMode = childFallbackMode(config, delegatorSession, fallbackParam.mode);
@@ -3854,7 +4229,26 @@ export async function handleApiRequest(
           );
           if (!authorized.ok) return json(res, { error: authorized.error }, authorized.status);
         }
+        // FR-070, before anything is claimed or assigned: a private board's Todo goes only to an employee on it.
+        const barred = dispatchRefusal(initDb(), workItem, employeeName ?? null,
+          starterOfCaller(initDb(), req, context, delegationCaller.kind === "session" ? { kind: "session", session: getSession(delegationCaller.callerId)! } : { kind: "operator" }));
+        if (barred) return json(res, { error: barred.message, code: barred.code, workItemId: workItem.id }, 409);
+        // The assignment below moves the Todo to the delegate's board: not to one the caller is not on, which would hide it from them.
+        const leaves = employeeName ? moveRefusal(initDb(), workItem, delegateEmployee?.department ?? null, requestVisibility(req, context), employeeName) : undefined;
+        if (leaves) return json(res, { error: leaves.message, code: leaves.code, workItemId: workItem.id }, 409);
       } else {
+        // A closed department policy classifies by work, not by who does it: leave it to the
+        // store's default, except for a scoped delegate, whose Todo can only be in its department.
+        // An archived delegate department leaves the Todo unclassified, as assignment does; a
+        // scoped one still refuses, since its Todos cannot live anywhere else.
+        // A person's own employee's Todo goes on that person's personal board only when the caller can read it (call C83).
+        const personalBoard = personalMintBoard(initDb(), employeeName, requestVisibility(req, context));
+        const mintedIn = personalBoard !== undefined
+          ? personalBoard ?? undefined
+          : scopedDepartmentOf(employeeName) ?? (resolveTodoDepartments() ? undefined : unarchivedDepartment(delegateEmployee?.department));
+        // Made on a private board the caller is not on, the Todo would be one they could not see.
+        const unseen = mintRefusal(initDb(), mintedIn, requestVisibility(req, context));
+        if (unseen) return json(res, { error: unseen.message, code: unseen.code }, 409);
         try {
           workItem = createWorkItem({
             title,
@@ -3865,11 +4259,7 @@ export async function handleApiRequest(
               ? `delegate:${callerRef}:idempotency:${idempotencyDigest}`
               : `delegate:${callerRef}:${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`,
             assignee: employeeName ?? null,
-            // A closed department policy classifies by work, not by who does it: leave it to the
-            // store's default, except for a scoped delegate, whose Todo can only be in its department.
-            // An archived delegate department leaves the Todo unclassified, as assignment does; a
-            // scoped one still refuses, since its Todos cannot live anywhere else.
-            department: scopedDepartmentOf(employeeName) ?? (resolveTodoDepartments() ? undefined : unarchivedDepartment(delegateEmployee?.department)),
+            department: mintedIn,
             // Slice-5 decision 7: the DELEGATING caller is the creator — the
             // operator, or the delegating session's resolved employee slug
             // (`session:<uuid>` only when that session carries no employee).
@@ -3911,6 +4301,14 @@ export async function handleApiRequest(
       }
       const replaced = fresh.fresh ? live : undefined;
       const reused = replaced ? undefined : live;
+      // The brief would land in a session whose answer comes back here (FR-078).
+      if (reused && delegationCaller.kind === "session" && !mayMessageSession(requestVisibility(req, context), reused)) {
+        const closed = closedToItsSender(requestVisibility(req, context), reused);
+        const error = closed
+          ? `${employeeName}'s session on Todo ${workItem.id} cannot be written into: ${closed}; delegate with freshSession: true to start another`
+          : `${employeeName}'s session on Todo ${workItem.id} holds private-board content you may not read; delegate with freshSession: true to start another`;
+        return json(res, { error, code: closed ? "personal_employee" : "private_session", workItemId: workItem.id }, 409);
+      }
       const loop = reused && delegationLoopError(workItem.id, reused, parentSessionId);
       if (loop) return json(res, { error: loop }, 409);
       const freshRefusal = replaced && freshSessionRefusal(workItem.id, replaced, {
@@ -3969,6 +4367,7 @@ export async function handleApiRequest(
               workItem, session: reused, employeeName, delegateEmployee, claim: landingClaim, actor: delegationActor, attachments,
               role: resolveDelegationLinkRole(intent, workItem.status), parentSessionId, brief, title, idempotencyDigest,
               notListening: detachedFromDelegator,
+              behind: behindCaller(initDb(), req, context, delegationWorkItemCaller),
             });
           })();
         } catch (linkErr) {
@@ -4005,6 +4404,8 @@ export async function handleApiRequest(
           replyContext: { source: "web" },
           employee: employeeName ?? null,
           parentSessionId,
+          // Everybody behind the delegator and its parent are behind the delegate (call C85).
+          people: behindStart(initDb(), behindCaller(initDb(), req, context, delegationWorkItemCaller), parentSessionId),
           // A delegation asked for from the dashboard is the signed-in account's; from a tool it inherits its parent's.
           userId: requestUserId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.getConfig().gateway.userHeader),
           model: selection.model,
@@ -4028,6 +4429,7 @@ export async function handleApiRequest(
             return created;
           })()
           : createDelegate();
+        recordRequester(initDb(), session.id, requesterFromCaller(initDb(), delegationCaller, () => requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken), employeeName ?? null));
         chargeAccountStart(selection);
       } catch (spawnErr) {
         claim.release();
@@ -4052,6 +4454,7 @@ export async function handleApiRequest(
       rehomeAttachmentsToSession(attachments, session.id);
       const delegationMedia = fileIdsToMedia(attachments);
       insertMessage(session.id, "user", spawnBrief, delegationMedia.length > 0 ? delegationMedia : undefined);
+      recordMessageEvent(session.id, incomingKindOf("user", undefined, delegationCaller.kind === "session" ? "agent" : "operator"));
 
       // 3. LINK — BEFORE any dispatch step (017d codex review finding 1). The
       //    whole point of the in-process transaction is that the work item ↔
@@ -4149,13 +4552,14 @@ export async function handleApiRequest(
         res.end(JSON.stringify({ error: UNIDENTIFIED_TOOL_CALL_ERROR }));
         return;
       }
-      body.parentSessionId = resolveSpawnParentSessionId(spawnCaller, body.parentSessionId, "session spawn");
+      const askedParent = body.parentSessionId;
+      body.parentSessionId = resolveSpawnParentSessionId(spawnCaller, body.parentSessionId, "session spawn", requestVisibility(req, context));
       // After the resolver, not before: a SESSION caller's unknown parent has
       // already collapsed to the caller, which is the documented fallback. What
       // survives to here is an operator-supplied id naming no row, which would
       // persist a child whose lineage dead-ends.
-      if (typeof body.parentSessionId === "string" && !getSession(body.parentSessionId)) {
-        return badRequest(res, `unknown parentSessionId "${body.parentSessionId}"`);
+      if (spawnCaller.kind !== "session" && typeof askedParent === "string" && !getSession(body.parentSessionId ?? "")) {
+        return badRequest(res, `unknown parentSessionId "${askedParent}"`);
       }
       const notifyParent = parseNotifyParent(body.notifyParent);
       if (!notifyParent.ok) return badRequest(res, notifyParent.error);
@@ -4187,8 +4591,11 @@ export async function handleApiRequest(
         fallbackMode: body.fallbackMode,
         fallbackTarget: body.fallbackTarget,
         parentSessionId: body.parentSessionId,
+        starter: starterOfCaller(initDb(), req, context, spawnCaller.kind === "session" ? { kind: "session", session: getSession(spawnCaller.callerId)! } : { kind: "operator" }),
+        behind: behindCaller(initDb(), req, context, spawnCaller.kind === "session" ? { kind: "session", session: getSession(spawnCaller.callerId)! } : { kind: "operator" }),
         promptExcerpt: typeof body.promptExcerpt === "string" ? body.promptExcerpt : undefined,
         userId,
+        requester: requesterFromCaller(initDb(), spawnCaller, () => requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken), employeeName),
         attachments: body.attachments,
         interactive: body.mode === "interactive",
         speech: body.speech === true,
@@ -4226,10 +4633,23 @@ export async function handleApiRequest(
         : "";
       const callbackDelivery = callbackDeliveryId ? getSessionDelivery(callbackDeliveryId) : undefined;
       if (callbackDeliveryId && !callbackDelivery) return notFound(res);
+      // A request that names a delivery in its header (the gateway's own send, let past the private-chat gate on that id)
+      // must carry that delivery in its body: only the ledger's own message goes in on it, never other words.
+      const headerDeliveryId = deliveryIdOf(req.headers);
+      if (headerDeliveryId && headerDeliveryId !== callbackDeliveryId) return notFound(res);
       if (callbackDelivery && callbackDelivery.targetSessionId !== session.id) {
         res.writeHead(409, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ error: "callback parent mismatch" }));
         return;
+      }
+      // Whoever made a delivery and whenever it was claimed, it is judged again as it is carried out (own-delivery.ts).
+      const refusal = callbackDelivery?.status === "pending" ? deliveryRefusal(callbackDelivery, session) : undefined;
+      if (callbackDelivery && refusal) {
+        deadLetterSessionDelivery(callbackDelivery.id, refusal);
+        stopRefusedHeartbeat(callbackDelivery, refusal);
+        releaseSelfCompactionOfDelivery(callbackDelivery);
+        withdrawPendingSwitchOfDelivery(callbackDelivery);
+        return json(res, { status: "not_delivered", sessionId: session.id, reason: refusal }, 409);
       }
       if (callbackDelivery?.status === "accepted") {
         return json(res, {
@@ -4249,7 +4669,7 @@ export async function handleApiRequest(
         deadLetterSessionDelivery(callbackDelivery.id, STOPPED_SESSION_NOT_DELIVERED);
         releaseSelfCompactionOfDelivery(callbackDelivery);
         withdrawPendingSwitchOfDelivery(callbackDelivery);
-        refuseStoppedSession(res, session);
+        refuseStoppedSession(res, session, req.headers);
         return;
       }
       // An automatic update from a child this session stopped listening to is
@@ -4320,7 +4740,7 @@ export async function handleApiRequest(
         const targetParentId = reportingParentSessionId(session);
         // Whoever may stop a session may start it again by messaging it; anyone
         // else is told it was not delivered, so it never wakes a handed-over folder.
-        if (isStoppedByUser(session) && !sessionIsWithinReach(session, caller.id) && refuseStoppedSession(res, session)) return;
+        if (isStoppedByUser(session) && !sessionIsWithinReach(session, caller.id) && refuseStoppedSession(res, session, req.headers)) return;
         const callerIsAboveTarget = isAboveSession(session, caller.id);
         const targetSessionId = params.id;
         // A caller-named key outranks the content identity: a retry after a timeout is
@@ -4358,6 +4778,7 @@ export async function handleApiRequest(
             || callerIsAboveTarget || isAboveSession(caller, session.id),
         });
         if (!plan.ok) {
+          if (!isScheduledReplay(req.headers)) recordMessageEvent(caller.id, "notDelivered");
           res.writeHead(plan.status, { "Content-Type": "application/json" });
           res.end(JSON.stringify({ error: plan.error }));
           return;
@@ -4405,7 +4826,7 @@ export async function handleApiRequest(
         };
       } else if (body.role === "notification" && !deliberateTag && isStoppedByUser(session)) {
         // No session sent it (a compaction turn, an operator relay): never a deliberate start.
-        return void refuseStoppedSession(res, session);
+        return void refuseStoppedSession(res, session, req.headers);
       } else if (
         msgCaller.kind === "operator" &&
         body.role === "notification" &&
@@ -4643,8 +5064,11 @@ export async function handleApiRequest(
         endStopOnDeliberateSend(session);
         queueItemId = claim.queueItemId;
         incomingMessageId = claim.messageId;
+        // Whoever wrote it is behind the session from now on: the sender's own people, or the person in the app (call C85).
+        recordWriters(initDb(), session.id, msgCaller.kind === "session" ? behindSession(initDb(), msgCaller.callerId) : behindRequestOf(req, context));
       }
       // Every duplicate answer has returned above, so what reaches here is queued.
+      recordMessageEvent(session.id, incomingKindOf(messageRole, notificationMeta, msgCaller.kind === "session" ? "agent" : "operator"));
       chargeLateralSend?.();
       if (parentFollowUp) {
         const preview = clipSessionMessage(parentFollowUp.message, 220);
@@ -4776,7 +5200,7 @@ export async function handleApiRequest(
       // only real user messages create a visible queue-panel item here. The row
       // carries the whole payload, and keeps it if "send this one now" moves it.
       if (!isNotification) {
-        queueItemId = enqueueQueueItem(session.id, sessionKey, prompt, { messageId: incomingMessageId, dispatch: { attachments: attachmentPaths, speechDerived } });
+        queueItemId = enqueueQueueItem(session.id, sessionKey, prompt, { messageId: incomingMessageId, dispatch: { attachments: attachmentPaths, speechDerived, typed: msgCaller.kind === "operator" } });
         // A message that cut the turn off takes everything parked with it: one turn, in send order.
         if (shouldInterruptRunningTurn) mergePendingQueueItems(sessionKey, queueItemId);
         context.emit("queue:updated", { sessionId: session.id, sessionKey });
@@ -4817,9 +5241,9 @@ export async function handleApiRequest(
     // POST /api/sessions/:id/attachments and GET /api/sessions/:id/files/{read,raw} (session-file-read.ts).
     if (await handleSessionFileRoutes(req, res, { method, pathname, url }, () => resolveScopedWriteCallerIdentity(req, context), context)) return;
 
+    if (method === "GET" && pathname === "/api/cron/series") return cronSeriesList(req, res, context);
     if (await handleCronApi(req, res, { method, pathname, url }, context)) return;
-    if (await handleTodoCaptureApi(req, res, { method, pathname, url }, context)) return;
-    if (await handleOrgApi(req, res, { method, pathname, url }, context)) return;
+    if (await handleOrgApi(req, res, { method, pathname, url }, context, () => starterOfReader(requestReader(req, context)))) return;
     if (await handleFallbackChainsApi(res, { method, pathname, url }, context)) return;
     if (await handleSkillsApi(req, res, { method, pathname, url }, context)) return;
     if (await handlePluginsApi(req, res, { method, pathname, url }, context)) return;
@@ -4845,6 +5269,14 @@ export async function handleApiRequest(
       return json(res, { fallback: fallbackPreviewFor(context, { engine: primary?.engine, model: param("model"), employee: param("employee"), claudeConfigDir: primary?.profile?.profile.dir }) });
     }
 
+    // POST /api/engines/held-check/retry — the operator has a version that failed the hold check tried again (sessions/held/version-gate.ts)
+    if (method === "POST" && pathname === "/api/engines/held-check/retry") {
+      const parsed = await readJsonBody(req, res, { allowEmpty: true, maxBytes: AUTH_BODY_MAX_BYTES });
+      if (!parsed.ok) return;
+      const engine = typeof (parsed.body as { engine?: unknown } | undefined)?.engine === "string" ? (parsed.body as { engine: string }).engine : undefined;
+      return json(res, { retried: retryFailedChecks(engine) });
+    }
+
     // POST /api/engines/refresh — re-run dynamic model discovery and return the
     // rebuilt registry. Lets the UI pick up models added to dynamic CLIs without
     // restarting the gateway.
@@ -4864,37 +5296,17 @@ export async function handleApiRequest(
       return json(res, enginesPayload(config));
     }
 
-    // GET /api/engine-limits — live/snapshot quota windows and static capability
-    // metadata for each engine. Some CLIs expose full quota buckets (Codex), some
-    // only expose session snapshots (Claude), and some expose no aggregate quota.
-    // Answered at once from the limits feed, which reads in the background: a CLI
-    // or SSH host that is slow delays its own card, never the response.
-    // The dashboard's set is the configured one; `?engine=` still asks for one
-    // engine by name, configured or not.
-    if (method === "GET" && pathname === "/api/engine-limits") {
-      const engine = url.searchParams.get("engine") || undefined;
-      const config = context.getConfig();
-      return json(res, engineLimitsFeed.read(config, { engine, employees: orgRegistry(config).values() }));
-    }
-
+    if (await handleEngineLimitsApi(req, res, { method, pathname, url }, context, () => sessionReader(requestVisibility(req, context)))) return;
     if (await handleBoardWalkApi(req, res, { method, pathname, url }, context)) return;
     if (await handleBoardHooksApi(req, res, { method, pathname, url }, context)) return;
 
-    // POST /api/engine-limits/refresh — read everything again, cached readings
-    // included, without waiting for it: the answer carries what is held now and
-    // `refreshing`, and a GET picks the new readings up as each one lands.
-    if (method === "POST" && pathname === "/api/engine-limits/refresh") {
-      const engine = url.searchParams.get("engine") || undefined;
-      const config = context.getConfig();
-      return json(res, engineLimitsFeed.refresh(config, { engine, employees: orgRegistry(config).values() }));
-    }
-
     // GET /api/config
     if (method === "GET" && pathname === "/api/config") {
-      // The revision comes off the FILE, not off this in-memory config: the file is
-      // what a PUT deep-merges into, so the file is what a conflict is about.
-      setConfigRevisionHeaders(res, currentConfigRevision());
-      return json(res, configDocumentForApi(context.getConfig(), CONFIG_TOP_LEVEL_KEYS));
+      // Body and revision come off the FILE: it is what a PUT deep-merges into, so it
+      // is what a conflict is about, and the in-memory config can be behind it.
+      const { config, revision } = readConfigSnapshot(context.getConfig);
+      setConfigRevisionHeaders(res, revision);
+      return json(res, configDocumentForApi(config, CONFIG_TOP_LEVEL_KEYS));
     }
 
     // PUT /api/config
@@ -4915,7 +5327,7 @@ export async function handleApiRequest(
       // the file is about to overwrite an edit it never saw. A caller that sends no
       // revision is untouched — see isStaleConfigRevision for why that is deliberate.
       if (isStaleConfigRevision(req.headers, currentConfigRevision())) {
-        return json(res, { ...CONFIG_CONFLICT_BODY }, 409);
+        return json(res, configConflictBody(req.headers), 409);
       }
       // GET /api/config serves the EFFECTIVE binding, so the Settings page echoes
       // HUNDREDFOLD_HOST/HUNDREDFOLD_PORT back with every unrelated edit; saveConfigAtomic drops those.
@@ -4949,11 +5361,14 @@ export async function handleApiRequest(
       // A value the shape validator would reject must not reach the file: loadConfig() then throws and the gateway cannot restart.
       const problems = validateConfigShape(merged, { tolerateDuplicates: unchangedDuplicates(existing) });
       if (problems.length > 0) return badRequest(res, `Invalid config: ${problems.join("; ")}`);
-      saveConfigAtomic(merged);
+      const retired = retiredSpeakingChoice(existing.voice, merged.voice);
+      if (retired) return badRequest(res, `Invalid config: ${retired}`);
+      // Of what was written, not of a re-read: an edit landing since is one this page never saw.
+      const revision = configRevisionOf(saveConfigAtomic(merged));
       context.reloadConfig?.(); // refresh in-memory config now (don't wait on the watcher)
       invalidateModelRegistry(); // models/engines may have changed — rebuild on next read
       logger.info("Config updated via API");
-      setConfigRevisionHeaders(res, currentConfigRevision());
+      setConfigRevisionHeaders(res, revision);
       return json(res, { status: "ok" });
     }
 
@@ -5037,7 +5452,8 @@ export async function handleApiRequest(
         fs.readdirSync(ORG_DIR, { recursive: true }).some(
           (f) => String(f).endsWith(".yaml") && !String(f).endsWith("department.yaml")
         );
-      const config = context.getConfig();
+      // Off the file: the web app keeps its copy of these names in step with this, and the in-memory config can be behind a hand edit.
+      const { config } = readConfigSnapshot(context.getConfig);
       let todoPrefix: string | null;
       try {
         todoPrefix = resolveTodoIdPrefix(
@@ -5074,7 +5490,11 @@ export async function handleApiRequest(
       if (!_parsed.ok) return;
       const body = _parsed.body as any;
       const { companyName, companyPrefix, portalName, operatorName, operatorEmoji, language, engine, model, effortLevel } = body;
-      const config = context.getConfig();
+      // The whole document is written back, so it starts from the file: the in-memory one can be behind a hand edit.
+      const { config, revision: current, loads } = readConfigSnapshot(context.getConfig);
+      if (!loads) return json(res, CONFIG_UNLOADABLE_BODY, 409);
+      // Settings sends the revision it loaded. The onboarding wizard never read the file, so it sends none.
+      if (isStaleConfigRevision(req.headers, current)) return json(res, configConflictBody(req.headers), 409);
       // Todos v2: prefixes are per-namespace and never freeze — a changed company
       // prefix mints future Todos under its own sequence. Only validity is checked.
       if (companyPrefix !== undefined && companyPrefix !== null) {
@@ -5095,7 +5515,7 @@ export async function handleApiRequest(
         }
       }
 
-      // Read current config and merge engine choice + portal settings
+      // Merge engine choice + portal settings
       const updated = {
         ...applyEngineChoice(config, { engine, model, effortLevel }),
         portal: {
@@ -5114,7 +5534,7 @@ export async function handleApiRequest(
       // Write updated config, then refresh the in-memory copy synchronously so
       // GET /api/onboarding reflects onboarded:true immediately (not after the
       // debounced file-watcher fires ~1s later).
-      saveConfigAtomic(updated, { lineWidth: -1 });
+      const revision = configRevisionOf(saveConfigAtomic(updated, { lineWidth: -1 }));
       context.reloadConfig?.();
       logger.info(`Onboarding: company configured=${companyName !== undefined}, portal name="${portalName}", operator="${operatorName}", language="${language}"`);
 
@@ -5126,6 +5546,7 @@ export async function handleApiRequest(
           language: updated.portal.language,
         });
       }
+      setConfigRevisionHeaders(res, revision);
       return json(res, { status: "ok", portal: updated.portal });
     }
 
@@ -5133,6 +5554,15 @@ export async function handleApiRequest(
     if (pathname.startsWith("/api/files")) {
       const handled = await handleFilesRequest(req, res, { method, pathname, url }, context);
       if (handled) return;
+    }
+
+    // POST /api/internal/held/tools-served: the server of a held session, or of one confined to a toolset, says the engine
+    // has its tools (sessions/held/handover.ts)
+    // (the path is `TOOLS_SERVED_PATH`, spelt out so that the route lists can find it)
+    if (method === "POST" && pathname === "/api/internal/held/tools-served") {
+      const identity = resolveCallerIdentity(req.headers, { sessionExists: (id) => !!getSession(id), verifySessionCapability, requireCapability: true });
+      if (identity.kind !== "session" || !(isHeldSession(identity.callerId) || handoverBegun(identity.callerId))) return json(res, { error: "forbidden" }, 403);
+      return json(res, { served: toolsServed(identity.callerId) });
     }
 
     // POST /api/internal/hook — receive Claude Code turn hooks from the relay script
@@ -5206,7 +5636,20 @@ export async function handleApiRequest(
       if (rejected) return json(res, { message: rejected.body }, rejected.status);
       const hundredfoldSessionId = hookSessionId!;
       const hook = hookBody.hook!;
-      context.hookRegistry.deliver(hundredfoldSessionId, hook);
+      // A held session's process says which it is on every hook; one that an earlier process sends (a refused one, still
+      // ending) is not the current turn's, and is not delivered to it.
+      if (isHeldSession(hundredfoldSessionId) && !hookIsFromCurrentProcess(hundredfoldSessionId, (hookBody as { heldProcess?: unknown }).heldProcess)) {
+        return json(res, { ignored: true });
+      }
+      // A held session's message, and the first one of a process confined to a toolset, goes only once the gateway's
+      // server has handed the engine its tools: Claude Code does not wait for them, and sends the message without any.
+      if (hook.hook_event_name === "UserPromptSubmit" && (isHeldSession(hundredfoldSessionId) || handoverBegun(hundredfoldSessionId))) {
+        if (!(await awaitHandover(hundredfoldSessionId))) {
+          heldEvents.violation(hundredfoldSessionId, { kind: "missing", reason: "the gateway's tools did not reach the engine in time" });
+          return json(res, { message: "The gateway's tools did not reach the engine in time." }, 451);
+        }
+      }
+      await context.hookRegistry.deliver(hundredfoldSessionId, hook);
       // Central engineSessionId capture: persist claude's OWN session id the moment
       // it reports one (SessionStart, or Stop as backup), independent of turn state.
       // Without this, an interrupted turn or an idle CLI-view spawn never persisted
@@ -5284,6 +5727,7 @@ function scheduleTranscriptBackfill(sessionId: string, engineSessionId: string, 
       const db = initDb();
       const txn = db.transaction((items: Array<{ role: string; content: string }>) => {
         for (const tm of items) {
+          // No message event: this copies an old conversation in for display. Nothing is sent now, and the transcript does not say who sent it.
           insertMessage(sessionId, tm.role, tm.content);
         }
       });

@@ -12,14 +12,17 @@ import { rememberOpencodeAccounts } from "./opencode-subscription.js";
 import { autoCompactProblems } from "./auto-compact-config.js";
 import { contextConfigProblems } from "./context-config.js";
 import { voiceKeyEnvNames, warnAboutVoiceProblems } from "./voice-config.js";
+import { titleKeyEnvNames } from "./session-titles-config.js";
 import { sessionFallbackConfigProblems } from "./session-fallback-config.js";
 import type { HundredfoldConfig } from "./types.js";
 import { todoRecoveryProblems } from "./todo-recovery-config.js";
 import { todoDepartmentsProblems } from "./todo-departments-config.js";
+import { calendarConfigProblems, calendarSecretEnvNames } from "./calendar-config.js";
 import { remoteMcpProblems } from "./remote-mcp-config.js";
 import { proxyTrustProblems } from "./proxy-trust-config.js";
 import { warnAboutHookProblems } from "./board-hooks-config.js";
 import { nameAliases } from "./codename.js";
+import { readGatewayFileBinding, type GatewayBinding } from "./gateway-file-binding.js";
 
 type ClaudeEngineConfig = HundredfoldConfig["engines"]["claude"];
 
@@ -52,6 +55,7 @@ export function validateConfigShape(config: unknown, options: { tolerateDuplicat
   const c = config as Record<string, any>;
 
   problems.push(...contextConfigProblems(c.context), ...sessionFallbackConfigProblems(c.sessions), ...validateKnowledgeShape(c.knowledge));
+  problems.push(...calendarConfigProblems(c.calendar));
 
   if (c.gateway !== undefined) {
     if (typeof c.gateway !== "object" || c.gateway === null || Array.isArray(c.gateway)) {
@@ -133,7 +137,24 @@ export function loadConfig(): HundredfoldConfig {
       `Hundredfold config not found at ${CONFIG_PATH}. Run "hundredfold setup" first.`
     );
   }
-  const raw = fs.readFileSync(CONFIG_PATH, "utf-8");
+  const config = parseConfig(fs.readFileSync(CONFIG_PATH, "utf-8"));
+  warnAboutHookProblems(config.hooks);
+  warnAboutVoiceProblems(config.voice);
+  warnAboutRemovedEngineBlocks(config);
+  // Every other process the gateway starts drops these variables (child-env.ts).
+  setOpencodeAccountKeyEnv(stagedOpencodeAccounts(config).map((account) => account.keyEnv!));
+  rememberOpencodeAccounts(config);
+  // Likewise the voice provider keys, the calendar's OAuth secret and the chat titles' API key: the gateway resolves
+  // them itself (voiceKeyEnvironment), no child gets them.
+  setVoiceKeyEnv([...voiceKeyEnvNames(config.voice), ...calendarSecretEnvNames(config.calendar), ...titleKeyEnvNames(config.sessions)]);
+  return config;
+}
+
+/**
+ * The text of a config.yaml as the gateway would load it, or a throw saying why it would not.
+ * It changes nothing in this process, so a read may describe a file the gateway has not reloaded yet.
+ */
+export function parseConfig(raw: string): HundredfoldConfig {
   let parsed: unknown;
   try {
     parsed = yaml.load(raw);
@@ -147,17 +168,9 @@ export function loadConfig(): HundredfoldConfig {
     );
   }
   const config = parsed as HundredfoldConfig;
-  warnAboutHookProblems(config.hooks);
-  warnAboutVoiceProblems(config.voice);
-  warnAboutRemovedEngineBlocks(config);
   config.engines.claude = normalizeClaudeEngineConfig(config.engines.claude);
   applyLegacyFallbackMigration(config);
   applyGatewayEnvOverrides(config);
-  // Every other process the gateway starts drops these variables (child-env.ts).
-  setOpencodeAccountKeyEnv(stagedOpencodeAccounts(config).map((account) => account.keyEnv!));
-  rememberOpencodeAccounts(config);
-  // Likewise the voice provider keys: the gateway resolves them itself (voiceKeyEnvironment), no child gets them.
-  setVoiceKeyEnv(voiceKeyEnvNames(config.voice));
   return config;
 }
 
@@ -175,12 +188,6 @@ function warnAboutRemovedEngineBlocks(config: HundredfoldConfig): void {
   if (engines.freebuff === undefined || warnedRemovedEngineBlocks.has("freebuff")) return;
   warnedRemovedEngineBlocks.add("freebuff");
   console.warn("Ignoring engines.freebuff in config.yaml: the Freebuff engine was removed in 0.34.0. Delete the block.");
-}
-
-/** The gateway keys HUNDREDFOLD_HOST/HUNDREDFOLD_PORT may name. */
-export interface GatewayBinding {
-  host?: string;
-  port?: number;
 }
 
 // Warn once per bad value: gatewayEnvOverrides() is reached from loadConfig(), which
@@ -220,21 +227,9 @@ export function applyGatewayEnvOverrides(config: HundredfoldConfig, env: NodeJS.
   config.gateway = { ...config.gateway, ...overrides };
 }
 
-/** The binding config.yaml itself records, ignoring the environment. Only well-typed
- *  values are returned, so a hand-broken file cannot be written back verbatim. */
+/** The binding this instance's config.yaml itself records, ignoring the environment. */
 export function gatewayFileBinding(configPath = CONFIG_PATH): GatewayBinding {
-  try {
-    const parsed = yaml.load(fs.readFileSync(configPath, "utf-8")) as { gateway?: unknown } | null;
-    const gateway = parsed?.gateway;
-    if (!gateway || typeof gateway !== "object" || Array.isArray(gateway)) return {};
-    const { host, port } = gateway as { host?: unknown; port?: unknown };
-    return {
-      ...(typeof host === "string" && host.trim() ? { host } : {}),
-      ...(typeof port === "number" && Number.isInteger(port) ? { port } : {}),
-    };
-  } catch {
-    return {};
-  }
+  return readGatewayFileBinding(configPath);
 }
 
 /**
@@ -273,7 +268,7 @@ const CONFIG_TOP_LEVEL_KEY_SET: Record<keyof HundredfoldConfig, true> = {
   hundredfold: true, gateway: true, engines: true, models: true, connectors: true,
   logging: true, mcp: true, plugins: true, budgets: true, sessions: true,
   cron: true, notifications: true, workflows: true, portal: true, context: true, knowledge: true,
-  stt: true, talk: true, realtime: true, voice: true, remote: true, terminal: true, hooks: true,
+  stt: true, talk: true, realtime: true, voice: true, remote: true, terminal: true, hooks: true, calendar: true,
 };
 export const CONFIG_TOP_LEVEL_KEYS = [...new Set([...Object.keys(CONFIG_TOP_LEVEL_KEY_SET), ...nameAliases((n) => n.codename)])]; // the instance block under either codename: a save must not drop an older file's
 
@@ -282,16 +277,19 @@ export const CONFIG_TOP_LEVEL_KEYS = [...new Set([...Object.keys(CONFIG_TOP_LEVE
  * hot-reloads config.yaml via a file watcher, so a torn write would be
  * consumed mid-write — write to a tmp file in the same directory, then rename.
  * `dumpOptions` is forwarded to yaml.dump so call sites keep their formatting.
+ * Returns the text it wrote.
  *
  * Every writer passes through withoutGatewayEnvValues here rather than remembering to
  * call it: the leak it prevents was found in two handlers and missed in a third.
  */
-export function saveConfigAtomic(config: unknown, dumpOptions?: yaml.DumpOptions): void {
+export function saveConfigAtomic(config: unknown, dumpOptions?: yaml.DumpOptions): string {
   const tmpPath = `${CONFIG_PATH}.tmp-${process.pid}`;
-  fs.writeFileSync(tmpPath, yaml.dump(withoutGatewayEnvValues(config), dumpOptions), {
+  const text = yaml.dump(withoutGatewayEnvValues(config), dumpOptions);
+  fs.writeFileSync(tmpPath, text, {
     encoding: "utf-8",
     mode: 0o600,
   });
   fs.renameSync(tmpPath, CONFIG_PATH);
   fs.chmodSync(CONFIG_PATH, 0o600);
+  return text;
 }

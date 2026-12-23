@@ -1,7 +1,8 @@
 import { VOICE_KEEPALIVE_MS } from "../../shared/gateway-events.js";
 import { VoiceHub } from "../hub.js";
 import type { VoiceAttachment } from "../attachment.js";
-import type { VoiceDelivery, VoiceHubDeps, VoicePrincipal } from "../hub-types.js";
+import type { VoiceDecisionView } from "../decision-voice.js";
+import type { DecisionAnswerResult, VoiceDelivery, VoiceHubDeps, VoicePrincipal } from "../hub-types.js";
 import { DEFAULT_HOLDING_LINE, DEFAULT_PHANTOM_PHRASES, DEFAULT_VOICE_PROMPT, type ResolvedVoiceConfig } from "../../shared/voice-config.js";
 import { FakeClock, FakeEngine, FakeSocket, FakeStt, FakeTts, FakeVad, settle, type FakeEngineOptions } from "./fakes.js";
 
@@ -15,7 +16,7 @@ export function baseConfig(over: Partial<ResolvedVoiceConfig> = {}): ResolvedVoi
   return {
     mode: "hands-free", language: "en",
     stt: { provider: "local", model: "parakeet-tdt-0.6b-v2", baseUrl: null, apiKeyRef: null },
-    tts: { provider: "local", model: "kokoro-v1.0", baseUrl: null, apiKeyRef: null, voice: "af_test", speed: 1 },
+    tts: { provider: "local", model: "kokoro-v1.0", baseUrl: null, apiKeyRef: null, voice: "af_test", speed: 1, off: null },
     vad: { threshold: 0.5, minSpeechMs: 250, silenceMs: 1000, unfinishedHoldMs: 800, afterInterruptSilenceMs: 1000, prerollMs: 300 },
     filter: { minConfidence: 0.3, noSpeechThreshold: 0.8, phantomMaxMs: 500, phantomPhrases: [...DEFAULT_PHANTOM_PHRASES] },
     bargeIn: { enabled: true, minSpeechMs: 250, onsetThreshold: 0.02 },
@@ -48,6 +49,8 @@ export function createHarness(options: HarnessOptions = {}) {
   const vads: FakeVad[] = [];
   const delivered: VoiceDelivery[] = [];
   const merges: Array<{ id: string; patch: unknown }> = [];
+  /** The answers the call asked the decisions service to record, and what it says to each. */
+  const answers: Array<{ id: string; body: { option: number } | { text: string } }> = [];
   const warnings: string[] = [];
   const infos: string[] = [];
   const debugs: string[] = [];
@@ -61,6 +64,14 @@ export function createHarness(options: HarnessOptions = {}) {
     engineName: "fake",
     replyMessage: "assistant-1" as string | undefined,
     deliverFails: false,
+    /** What the decisions service answers a spoken answer with; `onAnswer` runs first, as the card's own patch would arrive. */
+    answerResult: { ok: true } as DecisionAnswerResult,
+    onAnswer: undefined as (() => void) | undefined,
+    /** The decision the session already has open when a client says hello. */
+    open: null as VoiceDecisionView | null,
+    /** Whether the person on the call may hear of a decision, and of the session at all. */
+    readable: true,
+    mayHear: true,
   };
   const deps: VoiceHubDeps = {
     config: () => state.config,
@@ -71,6 +82,7 @@ export function createHarness(options: HarnessOptions = {}) {
       return vad;
     } }),
     getSession: (id) => (state.sessionExists ? { id, engine: state.engineName } : undefined),
+    mayHear: () => state.mayHear,
     getEngine: () => options.realEngine ?? engine,
     turnRunning: () => state.turnRunning,
     deliver: async (delivery) => {
@@ -78,6 +90,7 @@ export function createHarness(options: HarnessOptions = {}) {
       delivered.push(delivery);
       return { messageId: `m${delivered.length}` };
     },
+    decisions: { openFor: () => state.open, readable: () => state.readable, answer: (id, body) => { answers.push({ id, body }); state.onAnswer?.(); return state.answerResult; } },
     mergeMessageMeta: (id, patch) => { merges.push({ id, patch }); },
     findReplyMessageId: () => state.replyMessage,
     externalRepliesSince: (_session, sinceMs) => stored.filter((row) => row.external && row.role === "assistant" && !row.toolCall && row.timestamp > sinceMs),
@@ -105,7 +118,7 @@ export function createHarness(options: HarnessOptions = {}) {
   }
 
   const h = {
-    clock, stt, tts, engine, vads, delivered, merges, warnings, infos, debugs, state, hub, deps,
+    clock, stt, tts, engine, vads, delivered, merges, answers, warnings, infos, debugs, state, hub, deps,
     connect, store,
     /** Frames of one type the client has been sent. */
     vad: () => vads[vads.length - 1],

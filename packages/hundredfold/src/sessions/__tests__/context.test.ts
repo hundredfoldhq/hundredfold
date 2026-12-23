@@ -42,7 +42,7 @@ const minimalEmployee: Employee = {
   persona: "You lead the content team.",
 };
 
-describe("buildContext — COO (no employee)", () => {
+describe("buildContext — COO (no agent)", () => {
   it("emits the slim COO identity anchor and points at the operating manual", () => {
     const out = buildContext({ ...baseOpts });
     // Slim 3-line identity anchor (the name a config with no portalName has always had)
@@ -66,18 +66,24 @@ describe("buildContext — COO (no employee)", () => {
     expect(out).not.toContain("## Delegation");
   });
 
-  it("does not emit the employee identity section in COO mode", () => {
+  it("does not emit the agent identity section in COO mode", () => {
     const out = buildContext({ ...baseOpts });
-    expect(out).not.toContain("You are an AI employee in the");
+    expect(out).not.toContain("You are an AI agent in the");
     expect(out).not.toContain("## Your persona");
   });
 });
 
-describe("buildContext — employee mode", () => {
-  it("emits the employee identity section instead of the COO anchor", () => {
+describe("buildContext — agent mode", () => {
+  it("points an operator choice at ask_decision when the Hundredfold MCP is attached, and names it nowhere else", () => {
+    const attached = buildContext({ ...baseOpts, employee: minimalEmployee, hundredfoldMcpAttached: true });
+    expect(attached).toContain("For an operator choice, use ask_decision, not comment + blocked.");
+    expect(buildContext({ ...baseOpts, employee: minimalEmployee, hundredfoldMcpAttached: false })).not.toContain("ask_decision");
+  });
+
+  it("emits the agent identity section instead of the COO anchor", () => {
     const out = buildContext({ ...baseOpts, employee: minimalEmployee });
     expect(out).toContain("# You are Content Lead");
-    expect(out).toContain(`You are an AI employee in the ${OLD.portalName} gateway system.`);
+    expect(out).toContain(`You are an AI agent in the ${OLD.portalName} gateway system.`);
     expect(out).toContain("## Your persona");
     expect(out).toContain("You lead the content team.");
     // The employee section carries the role block, not the COO "manual" anchor.
@@ -294,7 +300,7 @@ describe("buildContext — Hundredfold MCP usage directive", () => {
     expect(out).not.toContain("/api/connectors");
     expect(out).not.toContain("/api/sessions");
     expect(out).not.toContain("board.json");
-    expect(out).not.toContain("Create new employees by writing YAML");
+    expect(out).not.toContain("Create new agents by writing YAML");
     expect(out).not.toContain("editing YAML");
     expect(out).not.toContain("hand-editing roster files");
     expect(out).not.toContain("~/.hundredfold/org/");
@@ -325,7 +331,7 @@ describe("buildContext — Hundredfold MCP usage directive", () => {
     expect(out).not.toContain("built-in `hundredfold` MCP attached");
   });
 
-  it("emits company operating doctrine without repeating employee identity", () => {
+  it("emits company operating doctrine without repeating agent identity", () => {
     const out = buildContext({ ...baseOpts, employee: qa, hierarchy, hundredfoldMcpAttached: true });
     const companyBlock = out.slice(out.indexOf("## Company Identity"), out.indexOf("\n## ", out.indexOf("## Company Identity") + 3));
 
@@ -336,7 +342,7 @@ describe("buildContext — Hundredfold MCP usage directive", () => {
     expect(out).toContain("Todos are your live work ledger - find and update your Todo");
     expect(companyBlock).toMatch(/in_review[^.]*summary in note/);
     expect(out).toContain("Use cron for scheduled or recurring prompts; split multi-step work into a root Todo with child Todos and delegation");
-    expect(out).toContain("One employee may run multiple child sessions");
+    expect(out).toContain("One agent may run multiple child sessions");
     expect(out).toContain("Questions and approvals route to your manager/COO by default");
     expect(out).toContain("aCEO/operator is the exception");
     expect(out).not.toContain("## COO Company Anchor");
@@ -363,7 +369,7 @@ describe("buildContext — Hundredfold MCP usage directive", () => {
       ...baseOpts, employee: qa, hierarchy, hundredfoldMcpAttached: true,
       config: { gateway: { host: "127.0.0.1", port: 7799 }, engines: { default: "claude", claude: { model: "opus" } }, context: { maxChars: 1500 } } as unknown as HundredfoldConfig,
     });
-    expect(trimmed).toMatch(/child of a Todo an employee is working goes to its owner to accept or send back/);
+    expect(trimmed).toMatch(/child of a Todo an agent is working goes to its owner to accept or send back/);
   });
 
   it("keeps the change-requested round trip when the budget trims the company identity block", () => {
@@ -379,7 +385,7 @@ describe("buildContext — Hundredfold MCP usage directive", () => {
     expect(out).toMatch(/in_review[^.;]*back to executing[^.;]*change/);
   });
 
-  it("does not emit the company identity block for employee sessions without Hundredfold MCP attached", () => {
+  it("does not emit the company identity block for agent sessions without Hundredfold MCP attached", () => {
     const out = buildContext({ ...baseOpts, employee: qa, hierarchy });
 
     expect(out).not.toContain("## Company Identity");
@@ -411,7 +417,7 @@ describe("buildContext — onboarding block is omitted when portal setup is comp
     expect(out).not.toContain("## Onboarding mode");
   });
 
-  it("never emits onboarding in employee mode", () => {
+  it("never emits onboarding in agent mode", () => {
     const out = buildContext({ ...baseOpts, employee: minimalEmployee });
     expect(out).not.toContain("## Onboarding mode");
   });
@@ -450,7 +456,7 @@ describe("buildContext — compact org roster", () => {
 
   it("lists the compact first-line role but NOT the rest of each persona", () => {
     const out = buildContext({ ...baseOpts, hierarchy });
-    expect(out).toContain("## Organization (2 employee(s))");
+    expect(out).toContain("## Organization (2 agent(s))");
     expect(out).toContain("- **lead** (lead) — eng, manager");
     expect(out).toContain("`lead` — engineering lead · eng · claude");
     expect(out).not.toContain("Secret persona preview");
@@ -460,7 +466,7 @@ describe("buildContext — compact org roster", () => {
   it("points at the employee-detail endpoint for full personas", () => {
     const out = buildContext({ ...baseOpts, hierarchy });
     expect(out).toContain("GET /api/org/employees/:name");
-    expect(out).toContain("Create new employees by writing YAML files there");
+    expect(out).toContain("Create new agents by writing YAML files there");
     expect(out).toContain("the YAML under");
   });
 });
@@ -475,7 +481,7 @@ describe("buildContext — audience scoping", () => {
     sorted: ["content-lead", "writer"],
   } as any;
 
-  it("employee sessions get NO org roster and NO cron list", () => {
+  it("agent sessions get NO org roster and NO cron list", () => {
     const out = buildContext({ ...baseOpts, employee: worker, hierarchy });
     expect(out).not.toContain("## Organization");
     expect(out).not.toContain("## Scheduled cron");
@@ -485,7 +491,7 @@ describe("buildContext — audience scoping", () => {
 
   it("COO sessions still get the org roster", () => {
     const out = buildContext({ ...baseOpts, hierarchy });
-    expect(out).toContain("## Organization (2 employee(s))");
+    expect(out).toContain("## Organization (2 agent(s))");
   });
 
   it("COO API section is a pointer at CLAUDE.md, not the full table", () => {
@@ -495,18 +501,18 @@ describe("buildContext — audience scoping", () => {
     expect(out).toContain("CLAUDE.md");
   });
 
-  it("manager employees get the delegation mini-reference", () => {
+  it("manager agents get the delegation mini-reference", () => {
     const out = buildContext({ ...baseOpts, employee: minimalEmployee, hierarchy });
-    expect(out).toContain("Delegate to another employee");
+    expect(out).toContain("Delegate to another agent");
     expect(out).toContain("/api/sessions/:id/message");
     expect(out).toContain("/attachments");
     expect(out).not.toContain("| `/api/cron` | GET |");
   });
 
-  it("non-manager employees get attachments only — no delegation endpoints", () => {
+  it("non-manager agents get attachments only — no delegation endpoints", () => {
     const out = buildContext({ ...baseOpts, employee: worker, hierarchy });
     expect(out).toContain("/attachments");
-    expect(out).not.toContain("Delegate to another employee");
+    expect(out).not.toContain("Delegate to another agent");
   });
 
   it("connector section is slim — recipe details live in CLAUDE.md", () => {
@@ -520,7 +526,7 @@ describe("buildContext — audience scoping", () => {
   it("senior WITHOUT reports gets no delegation mini-ref", () => {
     const senior: Employee = { ...minimalEmployee, name: "analyst", displayName: "Analyst", rank: "senior" };
     const out = buildContext({ ...baseOpts, employee: senior, hierarchy });
-    expect(out).not.toContain("Delegate to another employee");
+    expect(out).not.toContain("Delegate to another agent");
   });
 
   it("senior WITH direct reports gets the delegation mini-ref", () => {
@@ -533,7 +539,7 @@ describe("buildContext — audience scoping", () => {
       sorted: ["ventures-lead", "scout"],
     } as any;
     const out = buildContext({ ...baseOpts, employee: seniorLead, hierarchy: h });
-    expect(out).toContain("Delegate to another employee");
+    expect(out).toContain("Delegate to another agent");
   });
 
   it("chain of command carries slugs for delegation", () => {
@@ -730,7 +736,7 @@ describe("buildContext — scoped working roster", () => {
 });
 
 describe("buildContext — maxChars trimming", () => {
-  it("strictly bounds an oversized employee context to configured maxChars", () => {
+  it("strictly bounds an oversized agent context to configured maxChars", () => {
     // The company identity block grew by one lifecycle sentence (a parent owner accepts a child), so the cap that leaves room for the roster moved with it.
     const cap = 1400;
     const config = {
@@ -741,7 +747,7 @@ describe("buildContext — maxChars trimming", () => {
     const oversizedEmployee: Employee = {
       ...minimalEmployee,
       name: "oversized-employee",
-      displayName: "Oversized Employee",
+      displayName: "Oversized Agent",
       rank: "employee",
       reportsTo: "safety-manager",
       persona: [
@@ -788,7 +794,7 @@ describe("buildContext — maxChars trimming", () => {
       hundredfoldMcpAttached: true,
     });
     expect(out.length).toBeLessThanOrEqual(cap);
-    expect(out).toContain("# You are Oversized Employee");
+    expect(out).toContain("# You are Oversized Agent");
     expect(out).toContain("## Current session");
     expect(out).toContain("## Company Identity");
     expect(out).toContain("## Working roster (scoped orientation; not exhaustive)");

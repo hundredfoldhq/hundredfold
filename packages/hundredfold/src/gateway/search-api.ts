@@ -1,4 +1,6 @@
 import type { IncomingMessage as HttpRequest, ServerResponse } from "node:http";
+import type { Visibility } from "../calendar/privacy/readable.js";
+import { hiddenSessionIds } from "../calendar/privacy/session-access.js";
 import { runGlobalSearch } from "../search/global-search.js";
 import { SEARCH_KINDS, type SearchKind } from "../search/types.js";
 import {
@@ -7,12 +9,14 @@ import {
   type MessageSearchFilter,
   type SearchSessionsFilter,
 } from "../sessions/registry.js";
+import { initDb } from "../shared/db.js";
 import { HUNDREDFOLD_HOME } from "../shared/paths.js";
 import type { Session } from "../shared/types.js";
 import type { ListWorkItemsFilter } from "../work-items/store.js";
 
 /** Whose attention queue a list reads, as the route resolved it. */
 export type NeedsAttentionTarget = Pick<ListWorkItemsFilter, "needsAttentionFor" | "needsAttentionOperator">;
+import { personaReaderOfReader } from "../calendar/privacy/persona-reader.js";
 import type { ApiContext } from "./api.js";
 import { badRequest, json, type ParsedRoute } from "./route-helpers.js";
 import { workItemPageFor } from "./work-item-sprint-scope.js";
@@ -39,6 +43,8 @@ export interface SearchApiOptions {
    *  returns undefined once it has; the caller-identity machinery it needs
    *  stays in api.ts. */
   resolveNeedsAttentionTarget: (requested: string) => NeedsAttentionTarget | undefined;
+  /** What the private boards let this request see. */
+  visibility: () => Visibility;
 }
 
 export function messageSearchFilter(url: URL): ReadResult<MessageSearchFilter> {
@@ -74,7 +80,7 @@ export function messageSearchFilter(url: URL): ReadResult<MessageSearchFilter> {
  * (an embedded NUL made FTS5 throw — finding 2) and the query length is
  * capped route-side (finding 3; the MCP tools cap earlier and friendlier).
  */
-function searchMessagesRoute(res: ServerResponse, url: URL): void {
+function searchMessagesRoute(res: ServerResponse, url: URL, options: SearchApiOptions): void {
   const q = readCleanSearchParam(url, "q");
   if (!q) return badRequest(res, "q is required");
   if (q.length > SEARCH_QUERY_ROUTE_CHAR_CAP) {
@@ -83,7 +89,9 @@ function searchMessagesRoute(res: ServerResponse, url: URL): void {
   const filter = messageSearchFilter(url);
   if (!filter.ok) return badRequest(res, filter.error);
   const limit = Math.max(1, Math.min(parseInt(url.searchParams.get("limit") || "20", 10) || 20, 200));
-  return json(res, { query: q, results: searchMessages(q, limit, filter.value) });
+  const { sessionId } = filter.value;
+  const excludeIds = hiddenSessionIds(initDb(), options.visibility(), sessionId ? [sessionId] : []);
+  return json(res, { query: q, results: searchMessages(q, limit, { ...filter.value, excludeIds }) });
 }
 
 /** Fills the `last_activity` bounds, or names the one it could not read — the
@@ -142,7 +150,9 @@ function searchSessionsRoute(res: ServerResponse, url: URL, options: SearchApiOp
     return badRequest(res, "at least one filter is required (text, employee, engine, status, source, parentSessionId, activeSince, activeBefore, needsAttention)");
   }
   const limit = Math.max(1, Math.min(parseInt(url.searchParams.get("limit") || "20", 10) || 20, 50));
-  const sessions = searchSessionsFiltered(filter.value, limit);
+  const { parentSessionId } = filter.value;
+  const excludeIds = hiddenSessionIds(initDb(), options.visibility(), parentSessionId ? [parentSessionId] : []);
+  const sessions = searchSessionsFiltered({ ...filter.value, excludeIds }, limit);
   return json(res, { sessions: sessions.map(options.compactSessionSummary) });
 }
 
@@ -166,7 +176,7 @@ function searchWorkItemsRoute(req: HttpRequest, res: ServerResponse, url: URL, o
   if (Object.keys(filter).length === 0 && sprintEntries(url).length === 0) {
     return badRequest(res, "at least one filter is required (q, text, status, source, assignee, humanAssignee, department, sprint, since, until, needsAttentionFor)");
   }
-  return json(res, workItemPageFor(req.headers, url, filter, { limit, offset }));
+  return json(res, workItemPageFor(req.headers, url, filter, { limit, offset }, options.visibility()));
 }
 
 interface GlobalSearchParams {
@@ -223,6 +233,9 @@ function searchGlobalRoute(res: ServerResponse, url: URL, options: SearchApiOpti
     ...params.value,
     config: options.context.getConfig(),
     home: options.context.hundredfoldHome ?? HUNDREDFOLD_HOME,
+    visibility: options.visibility(),
+    mayReadPersona: personaReaderOfReader(options.visibility().reader),
+    showsMemberEmployees: options.visibility().reader.kind === "person",
   });
   if (!outcome.ok) return badRequest(res, outcome.error);
   return json(res, outcome.value);
@@ -236,7 +249,7 @@ export async function handleSearchApi(
 ): Promise<boolean> {
   const { method, pathname, url } = route;
   if (method !== "GET") return false;
-  if (pathname === "/api/search/messages") searchMessagesRoute(res, url);
+  if (pathname === "/api/search/messages") searchMessagesRoute(res, url, options);
   else if (pathname === "/api/search/sessions") searchSessionsRoute(res, url, options);
   else if (pathname === "/api/search/work-items") searchWorkItemsRoute(req, res, url, options);
   else if (pathname === "/api/search/global") searchGlobalRoute(res, url, options);

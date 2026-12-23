@@ -1,7 +1,4 @@
 import { afterEach, describe, it, expect, vi } from "vitest";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
 
 // claude-interactive.ts imports node-pty at the top level. node-pty loads its
 // native module at import time and that fails on Linux CI runners (looks for
@@ -10,7 +7,8 @@ import path from "node:path";
 // focused and CI-portable.
 vi.mock("node-pty", () => ({ spawn: vi.fn() }));
 
-import { SUBMIT_ACK_HOOKS, InteractiveClaudeEngine, TurnResolver, buildAttachmentSuffix, buildInteractiveArgs, claudeHookToDeltas, computeInteractiveCost, neutralizeImagePathsForPaste, pasteAndSubmit, sanitizeAssistantText, shouldSettleStalledTurn, stripSuggestionBlocks, sumTranscriptUsage } from "../claude-interactive.js";
+import { SUBMIT_ACK_HOOKS, InteractiveClaudeEngine, TurnResolver, buildAttachmentSuffix, buildInteractiveArgs, claudeHookToDeltas, neutralizeImagePathsForPaste, pasteAndSubmit, sanitizeAssistantText, shouldSettleStalledTurn, stripSuggestionBlocks } from "../claude-interactive.js";
+import { turnSpend } from "../claude-turn-cost.js";
 import { costOfUsage } from "../../shared/model-pricing.js";
 import { MAIN_AGENT_SENTINEL } from "../sse-pty-proxy.js";
 import { buildPromptWithPlatformContext } from "../platform-context.js";
@@ -873,13 +871,19 @@ describe("neutralizeImagePathsForPaste", () => {
  * already reports a per-run delta; scoping by the turn's start timestamp is
  * what makes the two engines agree.
  */
-describe("sumTranscriptUsage — per-turn scoping", () => {
+/** What a whole transcript came to, with no sub-agents. */
+const spendOf = (main: string, model: string) =>
+  turnSpend({ main, subagents: "", calls: "", clockOffsetMs: 0 }, model, { turnFrom: 0, conversation: "c" }).all;
+
+describe("turnSpend — per-turn scoping", () => {
   const line = (id: string, ts: string, input: number, output: number) =>
     JSON.stringify({
       type: "assistant",
       timestamp: ts,
-      message: { id, usage: { input_tokens: input, output_tokens: output } },
+      message: { id, model: "claude-opus-5", usage: { input_tokens: input, output_tokens: output } },
     });
+  const spentSince = (main: string, turnFrom = 0) => turnSpend({ main, subagents: "", calls: "", clockOffsetMs: 0 }, "opus", { turnFrom, conversation: "c" }).all;
+  const priced = (inputTokens: number, outputTokens: number) => costOfUsage("claude-opus-5", { inputTokens, outputTokens })!;
 
   // A two-turn session: turn 1 at 10:00, turn 2 at 10:05.
   const TRANSCRIPT = [
@@ -889,19 +893,14 @@ describe("sumTranscriptUsage — per-turn scoping", () => {
 
   const TURN_2_START = Date.parse("2026-07-25T10:04:00.000Z");
 
-  it("sums the whole session when unscoped", () => {
-    const u = sumTranscriptUsage(TRANSCRIPT);
-    expect(u.assistantTurns).toBe(2);
-    expect(u.inputTokens).toBe(4000);
-    expect(u.outputTokens).toBe(400);
+  it("sums the whole session when counted from its start", () => {
+    expect(spentSince(TRANSCRIPT).turns).toBe(2);
+    expect(spentSince(TRANSCRIPT).cost).toBeCloseTo(priced(4000, 400), 10);
   });
 
   it("counts only the current turn when scoped to its start", () => {
-    const u = sumTranscriptUsage(TRANSCRIPT, TURN_2_START);
     // Turn 1's 1000/100 must NOT be re-counted into turn 2.
-    expect(u.assistantTurns).toBe(1);
-    expect(u.inputTokens).toBe(3000);
-    expect(u.outputTokens).toBe(300);
+    expect(spentSince(TRANSCRIPT, TURN_2_START)).toEqual({ cost: priced(3000, 300), turns: 1, unpricedTurns: 0 });
   });
 
   it("does not attribute an untimestamped line to the current turn", () => {
@@ -909,9 +908,7 @@ describe("sumTranscriptUsage — per-turn scoping", () => {
       type: "assistant",
       message: { id: "m3", usage: { input_tokens: 9999, output_tokens: 9999 } },
     })}`;
-    const u = sumTranscriptUsage(withUndated, TURN_2_START);
-    expect(u.inputTokens).toBe(3000);
-    expect(u.assistantTurns).toBe(1);
+    expect(spentSince(withUndated, TURN_2_START)).toEqual(spentSince(TRANSCRIPT, TURN_2_START));
   });
 
   it("still dedupes the double assistant line that --effort high emits", () => {
@@ -920,15 +917,11 @@ describe("sumTranscriptUsage — per-turn scoping", () => {
       line("m9", "2026-07-25T10:05:00.000Z", 500, 50),
       line("m9", "2026-07-25T10:05:01.000Z", 500, 50),
     ].join("\n");
-    const u = sumTranscriptUsage(dup, TURN_2_START);
-    expect(u.assistantTurns).toBe(1);
-    expect(u.inputTokens).toBe(500);
+    expect(spentSince(dup, TURN_2_START)).toEqual({ cost: priced(500, 50), turns: 1, unpricedTurns: 0 });
   });
 
   it("includes cache reads and writes in the turn cost", () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), "claude-cost-"));
-    const transcriptPath = path.join(root, "turn.jsonl");
-    fs.writeFileSync(transcriptPath, JSON.stringify({
+    const transcript = JSON.stringify({
       type: "assistant",
       timestamp: "2026-07-25T10:05:00.000Z",
       message: {
@@ -940,22 +933,55 @@ describe("sumTranscriptUsage — per-turn scoping", () => {
           output_tokens: 10_000,
         },
       },
-    }));
+    });
 
-    try {
-      expect(computeInteractiveCost(transcriptPath, "claude-opus-5")).toEqual({
-        cost: costOfUsage("claude-opus-5", {
-          inputTokens: 50_000,
-          cachedInputTokens: 900_000,
-          cacheWriteInputTokens: 50_000,
-          outputTokens: 10_000,
-        }),
-        turns: 1,
-      });
-      expect(computeInteractiveCost(transcriptPath, "some-model-nobody-priced")).toBeNull();
-    } finally {
-      fs.rmSync(root, { recursive: true, force: true });
-    }
+    expect(spendOf(transcript, "claude-opus-5")).toEqual({
+      cost: costOfUsage("claude-opus-5", {
+        inputTokens: 50_000,
+        cachedInputTokens: 900_000,
+        cacheWriteInputTokens: 50_000,
+        outputTokens: 10_000,
+      }),
+      turns: 1,
+      unpricedTurns: 0,
+    });
+    expect(spendOf(transcript, "some-model-nobody-priced")).toEqual({ turns: 1, unpricedTurns: 1 });
+  });
+});
+
+describe("turnSpend — priced by the model each request ran on", () => {
+  const entry = (id: string, model: string, usage: Record<string, unknown>) =>
+    JSON.stringify({ type: "assistant", timestamp: "2026-12-15T10:00:00.000Z", message: { id, model, usage } });
+  const costOf = (model: string, ...entries: string[]) => spendOf(entries.join("\n"), model);
+
+  it("charges the model the transcript names, not the alias the turn was started with", () => {
+    const ran = costOf("opus", entry("m1", "claude-opus-5", { input_tokens: 1_000_000 }));
+    expect(ran).toEqual({ cost: 5, turns: 1, unpricedTurns: 0 });
+  });
+
+  it("charges one-hour cache writes apart from five-minute ones", () => {
+    const ran = costOf("opus", entry("m1", "claude-opus-5-5", {
+      cache_creation_input_tokens: 2_000_000,
+      cache_creation: { ephemeral_1h_input_tokens: 1_000_000, ephemeral_5m_input_tokens: 1_000_000 },
+    }));
+    expect(ran.cost).toBe(13);
+  });
+
+  it("prices each request's prompt on its own, so a long turn of short Haiku prompts is not a long prompt", () => {
+    const short = (id: string) => entry(id, "claude-haiku-5-5", { input_tokens: 80_000 });
+    expect(costOf("haiku", short("m1"), short("m2")).cost).toBeCloseTo(0.016, 10);
+  });
+
+  it("keeps what is known when only some requests ran on an unpriced model", () => {
+    const ran = costOf("opus",
+      entry("m1", "claude-opus-5-5", { input_tokens: 1_000_000 }),
+      entry("m2", "claude-unreleased-9", { input_tokens: 1_000_000 }));
+    expect(ran).toEqual({ cost: 4, turns: 2, unpricedTurns: 1 });
+  });
+
+  it("does not call Claude Code's own token-free notice unpriced", () => {
+    const ran = costOf("opus", entry("m1", "<synthetic>", { input_tokens: 0, output_tokens: 0 }));
+    expect(ran).toEqual({ cost: 0, turns: 1, unpricedTurns: 0 });
   });
 });
 

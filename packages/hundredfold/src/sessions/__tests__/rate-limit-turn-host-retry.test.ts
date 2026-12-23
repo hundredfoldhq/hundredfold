@@ -105,3 +105,12 @@ describe("runRateLimitTurn — a retry whose host is not ready", () => {
     expect(String((s.reply.mock.calls[0] as unknown[])[0])).toContain(error);
   });
 });
+
+describe("runRateLimitTurn: whose words the turn's message is", () => {
+  it("is told to the retry and the fallback as the turn was told", async () => {
+    const args = turnArgs();
+    args.input.typedText = "carry on";
+    await runRateLimitTurn(args);
+    expect(handleRateLimit.mock.calls.at(-1)![0].typedText).toBe("carry on");
+  });
+});

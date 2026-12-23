@@ -1,4 +1,4 @@
-import { useEffect } from "react"
+import { useEffect, useRef } from "react"
 import type { FallbackChainSubject } from "@hundredfold/fallback-chain-wire"
 import { ChainFlowDisclosure } from "@/components/fallback/chain-flow-disclosure"
 import { resolveForFlow } from "@/components/fallback/resolve-links"
@@ -8,6 +8,7 @@ import { opencodeAvailable } from "@/components/chat/opencode-accounts"
 import { useDeclaredOpencodeAccounts } from "@/components/chat/use-opencode-accounts"
 import type { Employee, EmployeeUpdate } from "@/lib/api"
 import { engineDisplayName } from "@/lib/engine-names"
+import { revealElement } from "@/lib/reveal-element"
 import { ChainEditor } from "@/routes/settings/engines/chain-editor"
 import { isGroupItem, type ChainItem, type OpencodeAccountRef } from "@/routes/settings/engines/chain-links"
 import { LegacyNotice } from "@/routes/settings/engines/chain-body"
@@ -33,13 +34,19 @@ interface EmployeeFallbackFieldProps {
 }
 
 /** Said beside a system employee's chain: the control is not there, and this is why. */
-export const LOCKED_NOTE = "Fallback for system employees is set by the gateway and can't be changed here."
+export const LOCKED_NOTE = "Fallback for system agents is set by the gateway and can't be changed here."
 
 /** The editor's labelled row for the chain, shaped like its other fields. A system employee's chain is the
  *  default's and cannot be set (the gateway refuses it), so it is shown, not offered. */
-export function EmployeeFallbackRow({ locked, ...props }: EmployeeFallbackFieldProps & { locked?: boolean }) {
+export function EmployeeFallbackRow({ locked, reveal = false, ...props }: EmployeeFallbackFieldProps & {
+  locked?: boolean
+  /** Scrolled to and focused: the editor was opened for this row. */
+  reveal?: boolean
+}) {
+  const row = useRef<HTMLDivElement>(null)
+  useEffect(() => { if (reveal) revealElement(row.current) }, [reveal])
   return (
-    <div className="flex flex-col gap-[var(--space-1)]" data-employee-fallback-row={locked ? "locked" : undefined}>
+    <div ref={row} role="group" aria-label="Fallback chain" className="flex scroll-mt-16 flex-col gap-[var(--space-1)] outline-none" data-employee-fallback-row={locked ? "locked" : undefined}>
       {locked ? (
         <>
           <span data-employee-fallback-locked className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
@@ -54,7 +61,7 @@ export function EmployeeFallbackRow({ locked, ...props }: EmployeeFallbackFieldP
           </span>
           <EmployeeFallbackField {...props} />
           <span className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
-            Where this employee&apos;s sessions go when its own target reaches a limit.
+            Where this agent&apos;s sessions go when its own target reaches a limit.
           </span>
         </>
       )}
@@ -149,8 +156,8 @@ function InheritedRows({ links, engine, preview, source }: { links: ChainItem[];
 /** Why there is no chain: the default has none, the employee set none, or its Claude profile is not a declared account. */
 export const NO_FALLBACK_TEXT = {
   default: (engine: string) => `No fallback. ${engineDisplayName(engine)} waits for its own limit to reset.`,
-  own: () => "No fallback (set for this employee).",
-  undeclared: () => "No fallback: this employee's Claude profile is not a declared account. Declare it under engines.claude.accounts to give it a chain.",
+  own: () => "No fallback (set for this agent).",
+  undeclared: () => "No fallback: this agent's Claude profile is not a declared account. Declare it under engines.claude.accounts to give it a chain.",
 } as const
 
 /** Said where a chain would be, when there is none. */

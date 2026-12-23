@@ -28,6 +28,8 @@ export interface CommentMeta {
   repliedToId?: string;
   /** The account the comment was written under; absent for the bearer token, a session or a system write. */
   userId?: string;
+  /** Who edited the comment, when that was not the hand that wrote it: the member or the operator who edited what an employee wrote. */
+  editedBy?: string;
 }
 
 const ready = new WeakSet<DatabaseType>();
@@ -40,17 +42,34 @@ function ensureCommentMetaTable(db: DatabaseType): void {
     replied_to_id TEXT,
     user_id       TEXT
   )`);
-  // A table made before the account was recorded gains the column in place; its rows read as no account.
+  // A table made before a column was recorded gains it in place; its rows read as having none.
   const columns = db.prepare('PRAGMA table_info(work_item_comment_meta)').all() as Array<{ name: string }>;
-  if (!columns.some((column) => column.name === 'user_id')) {
-    try {
-      db.exec('ALTER TABLE work_item_comment_meta ADD COLUMN user_id TEXT');
-    } catch (err) {
-      // Another process opened the same old table first and added it.
-      if (!/duplicate column name/i.test(err instanceof Error ? err.message : String(err))) throw err;
-    }
+  for (const name of ['user_id', 'edited_by'] as const) {
+    if (!columns.some((column) => column.name === name)) addTextColumn(db, name);
   }
-  ready.add(db);
+  // Remembered only outside a transaction: inside one the ALTER can still be rolled back, and the handle would then be trusted without the column.
+  if (!db.inTransaction) ready.add(db);
+}
+
+function addTextColumn(db: DatabaseType, name: 'user_id' | 'edited_by'): void {
+  try {
+    db.exec(`ALTER TABLE work_item_comment_meta ADD COLUMN ${name} TEXT`);
+  } catch (err) {
+    // Another process opened the same old table first and added it.
+    if (!/duplicate column name/i.test(err instanceof Error ? err.message : String(err))) throw err;
+  }
+}
+
+/** Records who edited a comment, or clears it (null) when its own writer edited it again. Creates the row when the comment has none. */
+export function recordCommentEditor(db: DatabaseType, commentId: string, editedBy: string | null): void {
+  ensureCommentMetaTable(db);
+  if (editedBy === null) {
+    db.prepare('UPDATE work_item_comment_meta SET edited_by = NULL WHERE comment_id = ?').run(commentId);
+    return;
+  }
+  db.prepare(
+    'INSERT INTO work_item_comment_meta (comment_id, edited_by) VALUES (?, ?) ON CONFLICT(comment_id) DO UPDATE SET edited_by = excluded.edited_by',
+  ).run(commentId, editedBy);
 }
 
 /** Record a new comment's meta. Writes nothing when there is nothing to say. */
@@ -74,8 +93,8 @@ export function withCommentMeta<T extends { id: string }>(db: DatabaseType, comm
   if (comments.length === 0) return comments;
   ensureCommentMetaTable(db);
   const rows = db
-    .prepare(`SELECT comment_id, session_id, replied_to_id FROM work_item_comment_meta WHERE comment_id IN (${comments.map(() => '?').join(', ')})`)
-    .all(...comments.map((comment) => comment.id)) as Array<{ comment_id: string; session_id: string | null; replied_to_id: string | null }>;
+    .prepare(`SELECT comment_id, session_id, replied_to_id, edited_by FROM work_item_comment_meta WHERE comment_id IN (${comments.map(() => '?').join(', ')})`)
+    .all(...comments.map((comment) => comment.id)) as Array<{ comment_id: string; session_id: string | null; replied_to_id: string | null; edited_by: string | null }>;
   if (rows.length === 0) return comments;
   const byId = new Map(rows.map((row) => [row.comment_id, row]));
   return comments.map((comment) => {
@@ -85,6 +104,7 @@ export function withCommentMeta<T extends { id: string }>(db: DatabaseType, comm
       ...comment,
       ...(row.session_id ? { sessionId: row.session_id } : {}),
       ...(row.replied_to_id ? { repliedToId: row.replied_to_id } : {}),
+      ...(row.edited_by ? { editedBy: row.edited_by } : {}),
     };
   });
 }

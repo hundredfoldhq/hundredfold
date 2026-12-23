@@ -1,4 +1,4 @@
-import type { FallbackSkipReason } from "@hundredfold/fallback-chain-wire"
+import type { FallbackLinkHealth, FallbackSkipReason } from "@hundredfold/fallback-chain-wire"
 
 /* How a chain's facts read, in one place so the diagram, the hop card and the
  * editor say the same thing. */
@@ -7,7 +7,7 @@ import type { FallbackSkipReason } from "@hundredfold/fallback-chain-wire"
 export const SKIP_REASON_TEXT: Record<FallbackSkipReason, string> = {
   tried: "Already tried in this run",
   "not-installed": "This engine is not installed",
-  scoped: "A department-scoped session runs on Claude accounts only",
+  scoped: "A department-scoped session runs only on Claude accounts and opencode (in server mode, not on a Windows gateway)",
   remote: "Cannot run on the session's host",
   exhausted: "At its limit; tried only when nothing else is left",
   "signed-out": "Its provider rejected the key; skipped until the key changes",
@@ -19,6 +19,16 @@ export const SKIP_REASON_TEXT: Record<FallbackSkipReason, string> = {
 export function skipText(reason: FallbackSkipReason, detail?: string): string {
   const text = SKIP_REASON_TEXT[reason] ?? reason
   return detail ? `${text}: ${detail}` : text
+}
+
+/** Why a target health has ruled out is not available, or null when it is. Only a spent allowance has a reset worth
+ *  giving: a rejected key and a model the account lacks wait for a person, not a clock. */
+export function healthText(health: FallbackLinkHealth | undefined): string | null {
+  if (health?.state !== "exhausted") return null
+  if (health.failureClass === "auth") return SKIP_REASON_TEXT["signed-out"]
+  if (health.failureClass === "model-access") return "This model is not enabled for the account"
+  const reset = formatReset(health.until)
+  return reset ? `At its limit, resets ${reset}` : "At its limit"
 }
 
 /** A reset as a time of day when it is today, else with its date. Null when the

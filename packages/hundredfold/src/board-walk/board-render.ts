@@ -1,7 +1,7 @@
 import type { WorkItem } from "../work-items/store.js";
 import type { LinkState } from "./pr-state.js";
 import { noAutoStartReason, sessionsOn, statusSince, stopOf, truncate, type BoardTodo } from "./board.js";
-import { startDateHold } from "../work-items/start-date.js";
+import { startDateHold, startDateName } from "../work-items/start-date.js";
 
 /**
  * The board as text for the walk's model: one line per Todo for going through
@@ -50,7 +50,7 @@ function stopLine(stop: NonNullable<BoardTodo["stop"]>): string {
 function sessionsLine(sessions: BoardTodo["sessions"]): string | undefined {
   if (sessions.running === 0 && !sessions.newest) return undefined;
   const newest = sessions.newest
-    ? `; newest by ${sessions.newest.employee ?? "no employee"}, ${sessions.newest.status}, last active ${minute(sessions.newest.lastActivity)}`
+    ? `; newest by ${sessions.newest.employee ?? "no agent"}, ${sessions.newest.status}, last active ${minute(sessions.newest.lastActivity)}`
     : "";
   return `sessions: ${sessions.running} running${newest}`;
 }
@@ -124,7 +124,7 @@ export function boardLine(item: WorkItem, opts: { flagged: boolean; decided?: st
     `updated ${minute(item.updatedAt)}`,
     stop ? `stopped: ${stopLine(stop)}` : undefined,
     optOut ? `no auto-start (${optOut})` : undefined,
-    startDateHold(item, opts.now) ? `not before its start date ${minute(item.startAt!)}` : undefined,
+    startDateHold(item, opts.now) ? `not before its start date ${minute(startDateName(item)!)}` : undefined,
     sessions.running > 0 ? `${sessions.running} session${sessions.running === 1 ? "" : "s"} running` : undefined,
     opts.flagged ? "already flagged stuck" : undefined,
     opts.decided ? `DECIDED this tick: ${opts.decided}` : undefined,

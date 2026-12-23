@@ -1,4 +1,5 @@
-import type { EngineRunOpts } from "../shared/types.js";
+import type { EngineRunOpts, TurnTokenUsage } from "../shared/types.js";
+import { mergeTokenUsage } from "../shared/turn-usage.js";
 import { logger } from "../shared/logger.js";
 import { modelWithVariant, runVariantOf, variantOf, withoutVariantFlags } from "./opencode-variant.js";
 
@@ -114,6 +115,8 @@ export function describeOpencodeLaunch(opts: EngineRunOpts): string {
 export interface StepTokens {
   input?: number;
   output?: number;
+  /** Thinking tokens, which opencode counts apart from `output` and bills at the output price. */
+  reasoning?: number;
   cache?: { read?: number; write?: number };
 }
 
@@ -137,6 +140,35 @@ export function contextTokensFromStep(tokens: StepTokens | undefined): number | 
   return total > 0 ? total : undefined;
 }
 
+/**
+ * One step's (or message's) `tokens` block as an entry for `EngineResult.usage`. opencode's `input` leaves out what was
+ * read from or written to the cache, so the four kinds do not overlap as they are. `reasoning` is added to the output:
+ * the model produced it, opencode prices it as output, and the contract has no kind of its own for it.
+ * Undefined for a block that is not one.
+ */
+export function usageFromStepTokens(tokens: unknown): TurnTokenUsage | undefined {
+  const block = asRecord(tokens) as StepTokens | undefined;
+  if (!block) return undefined;
+  const cache = asRecord(block.cache) ?? {};
+  return {
+    inputTokens: numberOr(block.input, 0),
+    outputTokens: numberOr(block.output, 0) + numberOr(block.reasoning, 0),
+    cacheReadTokens: numberOr(cache.read, 0),
+    cacheWriteTokens: numberOr(cache.write, 0),
+  };
+}
+
+/** What one block of tokens is as `EngineResult.usage`: undefined when it is not a block, or has no token in it. */
+export function usageOfStepTokens(tokens: unknown): TurnTokenUsage[] | undefined {
+  const usage = usageFromStepTokens(tokens);
+  return usage ? mergeTokenUsage([usage]) : undefined;
+}
+
+/** `{ cost }` for a cost opencode recorded, or nothing when it recorded none or a free one. */
+export function recordedCostField(cost: unknown): { cost?: number } {
+  return typeof cost === "number" && cost > 0 ? { cost } : {};
+}
+
 export function trimmedString(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
 }
@@ -151,6 +183,16 @@ export function parseEventLine(line: string): Record<string, unknown> | undefine
     logger.debug(`[opencode stream] unparseable line: ${trimmed.slice(0, 100)}`);
     return undefined;
   }
+}
+
+/**
+ * A chunk of a text or reasoning part, as a line the turn reads. `opencode run` prints a part once it is
+ * complete, so this is a line of the gateway's own: the server transports make one for each chunk the
+ * server streams, keyed by the id the part's complete line will carry. The complete line still comes, and
+ * it is what the answer is; the chunks are only what the chat shows while it is written.
+ */
+export function partChunkLine(kind: "text" | "reasoning", sessionId: string, partId: string, chunk: string): string {
+  return JSON.stringify({ type: `${kind}_chunk`, sessionID: sessionId, part: { id: partId, text: chunk } });
 }
 
 /** The tool name and call id a `tool_use` part carries, shaped for a StreamDelta

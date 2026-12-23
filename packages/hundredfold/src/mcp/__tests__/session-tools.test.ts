@@ -104,7 +104,7 @@ describe("session tools — registry + schemas", () => {
       "compact_session",
     ]);
     expect(tool("spawn_session").inputSchema.required).toEqual(["prompt"]);
-    expect(tool("send_to_session").inputSchema.required).toEqual(["sessionId", "message"]);
+    expect(tool("send_to_session").inputSchema.required).toEqual(["sessionId"]);
     expect(tool("read_session").inputSchema.required).toEqual(["sessionId"]);
     expect(tool("list_sessions").inputSchema.required).toBeUndefined();
     expect(tool("stop_session").inputSchema.required).toEqual(["sessionId"]);
@@ -127,9 +127,9 @@ describe("session tools — registry + schemas", () => {
     expect(tool("spawn_session").description).toMatch(/tracked company work.*delegate_task/i);
   });
 
-  it("teaches employee selection in the compact employee schema field", () => {
+  it("teaches agent selection in the compact agent schema field", () => {
     const props = tool("spawn_session").inputSchema.properties as Record<string, { description?: string }>;
-    expect(props.employee.description).toBe("Employee slug; choose by role/persona fit from list_employees/find_employees. Omit for a plain session.");
+    expect(props.employee.description).toBe("Agent slug; choose by role/persona fit from list_employees/find_employees. Omit for a plain session.");
   });
 });
 
@@ -300,9 +300,11 @@ describe("session tools — unit (stub gateway)", () => {
   it("read_session forwards last=200 and last=0 without clamping", async () => {
     const { calls, ctx } = stub(() => ({ status: 200, body: { id: "s", status: "idle", messages: [] } }), "reader");
     await tool("read_session").handler({ sessionId: "s", last: 200 }, ctx);
-    expect(calls[0].url).toBe(`${ctx.gatewayUrl}/api/sessions/s?last=200&thinking=0`);
+    // The read also looks up the caller's own scheduled sends to that session: a separate, ignorable GET.
+    const reads = () => calls.filter((call) => !call.url.includes("/scheduled-messages"));
+    expect(reads()[0].url).toBe(`${ctx.gatewayUrl}/api/sessions/s?last=200&thinking=0`);
     await tool("read_session").handler({ sessionId: "s", last: 0 }, ctx);
-    expect(calls[1].url).toBe(`${ctx.gatewayUrl}/api/sessions/s?last=0&thinking=0`);
+    expect(reads()[1].url).toBe(`${ctx.gatewayUrl}/api/sessions/s?last=0&thinking=0`);
   });
 
   it.each([-1, 1.5])("read_session rejects invalid last=%s as a non-negative integer before the gateway call", async (last) => {
@@ -369,7 +371,7 @@ describe("session tools — unit (stub gateway)", () => {
     expect(calls).toHaveLength(0);
   });
 
-  it("list_sessions: employee scope requires the employee arg and hits the group route; recent unwraps {sessions}", async () => {
+  it("list_sessions: agent scope requires the agent arg and hits the group route; recent unwraps {sessions}", async () => {
     const emp = stub(() => ({ status: 200, body: [{ id: "e1", employee: "worker" }] }), "p");
     await expect(tool("list_sessions").handler({ scope: "employee" }, emp.ctx)).rejects.toThrow(/employee is required/);
     const out = (await tool("list_sessions").handler({ scope: "employee", employee: "worker", limit: 7 }, emp.ctx)) as {
@@ -420,6 +422,25 @@ describe("session tools — unit (stub gateway)", () => {
     const held = (await tool("stop_session").handler({ sessionId: "c" }, idle.ctx)) as Record<string, unknown>;
     expect(held.action).toBe("stopped");
     expect(String(held.hint)).toMatch(/not running; it is now held stopped/);
+
+    const monitor = { kind: "monitor", id: "m1", description: "watch the suite", command: "tail -f run.log", agentType: null, startedAt: "2026-01-01T00:00:00.000Z", lastOutput: null, timeoutMs: null };
+    const stopWith = async (body: Record<string, unknown>) => {
+      const gateway = stub(() => ({ status: 200, body: { status: "stopped", sessionId: "c", ...body } }), "p");
+      return (await tool("stop_session").handler({ sessionId: "c" }, gateway.ctx)) as Record<string, unknown>;
+    };
+    const named = [{ id: "m1", kind: "monitor", what: "tail -f run.log" }];
+    const ended = await stopWith({ wasRunning: false, endingBackgroundTasks: [monitor], runningBackgroundTasks: [], processLeftRunning: false });
+    expect(ended.endingBackgroundTasks).toEqual(named);
+    expect(ended.runningBackgroundTasks).toBeUndefined();
+    expect(String(ended.hint)).toMatch(/nothing starts it on its own.*nohup.*few seconds/);
+
+    // A process left up is said so with or without tasks in it, and on a repeat.
+    for (const body of [{ runningBackgroundTasks: [monitor] }, { runningBackgroundTasks: [] }, { runningBackgroundTasks: [], noop: true }]) {
+      const left = await stopWith({ processLeftRunning: true, ...body });
+      expect(String(left.hint)).toMatch(/process was left running/);
+      expect(String(left.hint)).not.toMatch(/nothing starts it/);
+    }
+    expect((await stopWith({ processLeftRunning: true, runningBackgroundTasks: [monitor] })).runningBackgroundTasks).toEqual(named);
 
     const denied = stub(() => ({ status: 403, body: { error: "not a descendant of your session" } }), "p");
     await expect(tool("stop_session").handler({ sessionId: "x" }, denied.ctx)).rejects.toThrow(/403.*descendant/);

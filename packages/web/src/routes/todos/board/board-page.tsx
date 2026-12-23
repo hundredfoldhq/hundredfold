@@ -4,17 +4,9 @@ import { Button } from "@/components/ui/button"
 import { PageLayout } from "@/components/page-layout"
 import { PageScaffold } from "@/components/shell/page-scaffold"
 import { PrimaryAction } from "@/components/shell/primary-action"
-import { ApiError, type WorkItemCompactWire, type WorkItemStatusWire } from "@/lib/api"
-import {
-  activeFilterCount,
-  compareRank,
-  deriveNeedsYou,
-  matchesDueFilter,
-  operatorSafeTodoError,
-  rankBetween,
-  isPositiveTodoVersion,
-  STATUS_LABEL,
-} from "@/lib/todos"
+import { ApiError, type Employee, type WorkItemCompactWire, type WorkItemStatusWire } from "@/lib/api"
+import { clampDropIndex, compareBoardOrder, deriveNeedsYou, dropRankNeighbours, operatorSafeTodoError, rankBetween, isPositiveTodoVersion, STATUS_LABEL } from "@/lib/todos"
+import { activeFilterCount } from "@/lib/todo-filters"
 import { useDepartments } from "@/hooks/use-departments"
 import {
   useEmployeesByName,
@@ -26,17 +18,17 @@ import { FilterBar } from "../filter-bar"
 import { LazyTodoFilterSheet } from "../todo-filter-sheet-lazy"
 import { NeedsYouView } from "../needs-you-view"
 import { LazyNewTodoDialog, NEW_TODO_PRELOAD, usePreloadNewTodoDialog } from "../new-todo-dialog-lazy"
-import { LazyQuickCaptureBar, usePreloadQuickCapture } from "../quick-add/capture-bar-lazy"
 import { BoardHeader } from "./board-header"
 import { TodoList } from "../list/todo-list"
 import { BoardCard, cardLayoutKey, rollupOf, type CardEnrichment } from "./card"
 import { FilteredEmptyCard } from "./board-empty"
 import { BoardColumn, DragSlot } from "./column"
-import { ClosedColumnGroup, ClosedColumnHeader, ClosedRail } from "./closed-rail"
-import { ArchiveDoneButton, type ArchiveDoneScope } from "../archive-done/archive-done-button"
+import { ClosedColumnHeader, ClosedColumnList, ClosedRail, mergeClosedItems } from "./closed-rail"
+import { ArchiveDoneCommand, type ArchiveDoneScope } from "../archive-done/archive-done-command"
 import { departmentNameIn } from "@/lib/department-name"
 import { runConfirmingCascade } from "@/lib/cascade-close-confirm"
-import { boardDetailIds, useBoardData, useBoardRank, useBoardTransition, useBoardTrees, useCreateSubTask, useDispatchWorkItem, useKeepWorkItem } from "./use-board"
+import { boardDetailIds, useBoardData, useBoardScopeCount, useBoardRank, useBoardTransition, useBoardTrees, useCreateSubTask, useDispatchWorkItem, useKeepWorkItem, useScheduleDispatchWorkItem } from "./use-board"
+import { useAutoDispatchWorkItem } from "./use-auto-dispatch"
 import {
   BOARD_STATUS_ORDER, CLOSED_STATUSES, EXCEPTION_STATUSES, isClosedStatus, isColumnInStatusFilter, OPEN_COLUMN_ORDER, PIPELINE_STATUSES, visibleItemCount,
 } from "./status-scope"
@@ -45,16 +37,21 @@ import { boardKey } from "./board-route"
 import { useSubBoardRoot } from "./sub-board-root"
 import { SubBoardHeader } from "./sub-board-header"
 import { RouteBoardLocationProvider, useBoardLocation } from "./board-location"
+import { NextBlocksProvider, useNextBlocks } from "./card-planned"
 import { BoardErrorCard, BoardSkeleton, TAB_COLUMNS } from "./board-states"
 import { useBoardScroll } from "./use-board-scroll"
 import { BoardViewSwitch, ColumnDots } from "./board-view-switch"
 import { loadBoardView, PHONE_CARD_MOVE, saveBoardView, useColumnPosition, useIsBoardMobile, type BoardView } from "./phone-board"
 import { useBoardFilters } from "./use-board-filters"
+import { useBoardDepartment } from "./use-board-department"
 import { ShowSubTodosToggle, useShowSubTodos } from "./show-sub-todos"
 import { useBoardMemberView } from "./use-board-member-view"
 import { MovedOffBoard } from "./moved-off-board"
 import { useBoardSprints } from "../sprints/use-board-sprints"
-import { useBoardCardMenu } from "./card-menu"
+import { LIST_ROW_ANCHORS, useBoardCardMenu } from "./card-menu"
+import { useAssignWorkItem } from "./use-assign-todo"
+import type { CardAssign } from "./assign-menu"
+import { AssignTriggersContext } from "./assign-triggers"
 import type { MoveOptions } from "./move-menu"
 import { useCardSubBoard } from "./use-card-sub-board"
 import { GroupSkeleton } from "./group-skeleton"
@@ -74,6 +71,8 @@ const ROUTE_FRAME: ComponentType<{ children: ReactNode }> = PageLayout
 const TAB_FRAME: ComponentType<{ children: ReactNode }> = Fragment
 
 const TREE_OPEN_KEY = "hundredfold-board-tree-open"
+
+const NO_EMPLOYEES: Employee[] = []
 
 function loadExpandedTrees(): Set<string> {
   try {
@@ -113,7 +112,7 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
   const [showSubTodosChoice, chooseShowSubTodos] = useShowSubTodos()
   const subRoot = useSubBoardRoot(board)
   const gate = useBoardMemberView(board)
-  // "Archive all" on Done is the operator's, over a board's top-level Todos: a member is refused it, and a sub-board holds none.
+  // The "Archive Done Sessions…" command is the operator's, over a board's top-level Todos: a member is refused it, and a sub-board holds none.
   const archiveDone: ArchiveDoneScope | undefined = gate.member || subtree || isAttention
     ? undefined
     : { department: board.kind === "department" ? board.slug : undefined }
@@ -124,7 +123,8 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
   // Attention has no filters of its own, so it neither reads nor writes them. A sub-board's location owns its filters, so it
   // never touches the ones the main board remembers.
   const { filters, setFilters } = useBoardFilters(searchParams, setSearchParams, !isAttention, !subtree)
-  const now = useMemo(() => Date.now(), [filters.date, filters.due])
+  const { boardDepartment, leavingByDepartment } = useBoardDepartment(filters)
+  const now = useMemo(() => Date.now(), [filters.date])
 
   // The desktop shows the columns. A phone shows them too, swiped one at a time,
   // with the grouped list one tap away; the choice is remembered per device.
@@ -141,6 +141,7 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
   // sub-Todos are cards of their own) and no position in the column is a sibling rank.
   const flat = subtree?.depth === "all" || showSubTodos
   const data = useBoardData(board, filters, now, !isAttention, showSubTodos)
+  const scopeCount = useBoardScopeCount(board, filters, now, !isAttention && !subtree, showSubTodos)
   const departments = useDepartments()
   const org = useOrg()
   const byName = useEmployeesByName(org.data?.employees)
@@ -185,12 +186,9 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
           const move = moves.get(item.id)
           return !move || move.status === status
         })
-        // The due window is the ONE client-side dimension (review F1: no
-        // server param) — it filters the loaded columns.
-        .filter((item) => matchesDueFilter(item.dueAt, filters.due, now))
         .map(withRank)
       // A closed column keeps the order the gateway returned (newest-closed first); manual rank is for open work.
-      if (!isClosedStatus(status)) base.sort(compareRank)
+      if (!isClosedStatus(status)) base.sort(compareBoardOrder)
       out[status] = base
     }
     // Insert moved cards into their optimistic column at the drop index. The card
@@ -213,7 +211,7 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
       counts[status] = Math.max(0, (column?.total ?? 0) + (out[status]?.length ?? 0) - (column?.items.length ?? 0))
     }
     return { itemsByStatus: out, countByStatus: counts }
-  }, [data.columns, moves, rankOverrides, filters.due, now, key, showSubTodos])
+  }, [data.columns, moves, rankOverrides, key, showSubTodos])
 
   // Drop an optimistic move once the server agrees (poll/refetch landed).
   useEffect(() => {
@@ -236,6 +234,7 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
     [data.columns, data.isLoading],
   )
   const trees = useBoardTrees(detailIds)
+  const nextBlocks = useNextBlocks(detailIds)
   const reasonIds = useMemo(
     () =>
       (data.isLoading ? [] : (["executing", "blocked"] as const).flatMap((status) =>
@@ -298,16 +297,17 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
     (item: WorkItemCompactWire, to: WorkItemStatusWire, dropIndex: number, { announceMove = false, cascade = false } = {}) => {
       // A card entering Done or Cancelled is the newest closed: it lands on top and takes no manual rank.
       const closing = isClosedStatus(to)
-      const index = closing ? 0 : dropIndex
+      // A pinned card stays among the pinned ones of its new column, an unpinned one after them.
+      const kept = item.kept === true
+      const columnSiblings = (itemsByStatus[to] ?? []).filter((it) => it.id !== item.id)
+      const index = closing ? 0 : clampDropIndex(columnSiblings, kept, dropIndex)
       // The drop position is a promise: once the status PUT lands, write the
       // rank at the landing slot too (Stage-A review F3) so the next refetch
       // never reorders a drop the gateway accepted. A flat sub-board is the
       // exception — its columns mix sibling groups, so no slot there names a
       // sibling rank (see commitRank).
-      const siblings = closing || flat ? [] : (itemsByStatus[to] ?? []).filter((it) => it.id !== item.id)
-      const before = index > 0 ? siblings[Math.min(index, siblings.length) - 1] : null
-      const after = index < siblings.length ? siblings[index] : null
-      const rank = closing || flat ? null : rankBetween(before?.rank ?? null, after?.rank ?? null)
+      const neighbours = closing || flat ? null : dropRankNeighbours(columnSiblings, kept, index)
+      const rank = neighbours === null ? null : rankBetween(neighbours.before, neighbours.after)
       setMoves((prev) => new Map(prev).set(item.id, { status: to, index, item, board: key }))
       if (rank !== null) setRankOverrides((prev) => new Map(prev).set(item.id, rank))
       const clearRankOverride = () =>
@@ -433,12 +433,12 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
       const list = itemsByStatus[item.status] ?? []
       const index = list.findIndex((it) => it.id === item.id)
       if (index < 0) return
-      const target = event.key === "ArrowUp" ? index - 1 : index + 1
-      if (target < 0 || target >= list.length) return
       const without = list.filter((it) => it.id !== item.id)
-      const before = target > 0 ? without[target - 1] : null
-      const after = target < without.length ? without[target] : null
-      commitRank(item, before?.rank ?? null, after?.rank ?? null)
+      // The move stops at the pinned/unpinned boundary: a pinned card cannot leave the pinned group, nor an unpinned one enter it.
+      const target = clampDropIndex(without, item.kept === true, event.key === "ArrowUp" ? index - 1 : index + 1)
+      if (target === index) return
+      const { before, after } = dropRankNeighbours(without, item.kept === true, target)
+      commitRank(item, before, after)
       if (liveRef.current) {
         liveRef.current.textContent = `${item.id} moved to position ${target + 1} of ${list.length}`
       }
@@ -451,8 +451,6 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
 
   // ── Page chrome state ───────────────────────────────────────────────────────
   const [creating, setCreating] = useState<null | { department?: string; parentId?: string }>(null)
-  const [capturing, setCapturing] = useState(false)
-  usePreloadQuickCapture()
   usePreloadNewTodoDialog()
   // A URL naming a closed status asked for closed work — never one tap short.
   const closedFilter = isClosedStatus(filters.status)
@@ -460,8 +458,10 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false)
   useEffect(() => {
     setClosedOpen(closedFilter)
-    setMobileFilterOpen(false)
-  }, [key, closedFilter])
+    // Picking a second department changes the board from inside the sheet, which stays for the next pick.
+    if (!leavingByDepartment.current) setMobileFilterOpen(false)
+    leavingByDepartment.current = false
+  }, [key, closedFilter, leavingByDepartment])
 
   // New work on a sub-board is a direct sub-Todo of its root, born in the backlog like any new Todo.
   const startCreate = useCallback(
@@ -510,12 +510,27 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
   // Filtered-empty (states mock §6): zero visible items with filters/search
   // set always offers the way back. An unfiltered empty board celebrates
   // quietly — the columns and their quick-adds ARE the empty state.
-  const filterCount = activeFilterCount(filters) + (filters.q ? 1 : 0)
+  const filterCount = activeFilterCount(filters, { hideDepartment: !!boardDepartment }) + (filters.q ? 1 : 0)
   const boardEmpty = !data.isLoading && visibleItemCount(filters.status, itemsByStatus) === 0
   const filteredEmpty = boardEmpty && filterCount > 0
   const showStrip = mobile && mobileView === "board" && !data.isError && !data.isLoading && !filteredEmpty
   const position = useColumnPosition(boardScrollRef, showStrip, `${visibleStatuses.join()}|${closedOpen}`)
   const listStatusInScope = useCallback((s: WorkItemStatusWire) => isColumnInStatusFilter(filters.status, s), [filters.status])
+  // The closed column is one list across done and cancelled: newest-closed first, one "Show more" for both. A drop on
+  // it lands in the first in-scope closed status (Done unless the filter narrows to Cancelled alone).
+  const closedColumn = useMemo(() => {
+    const statuses = CLOSED_STATUSES.filter(listStatusInScope)
+    const paging = statuses.map((status) => data.columns[status])
+    return {
+      dropStatus: statuses[0] ?? CLOSED_STATUSES[0],
+      items: mergeClosedItems(statuses.map((status) => itemsByStatus[status] ?? []), (item) => moves.has(item.id)),
+      hasMore: paging.some((column) => column?.hasMore),
+      loadingMore: paging.some((column) => column?.loadingMore),
+      loadMore: () => {
+        for (const column of paging) if (column?.hasMore && !column.loadingMore) column.loadMore()
+      },
+    }
+  }, [data.columns, itemsByStatus, moves, listStatusInScope])
   const listColumns = useMemo(() => {
     const columns = {} as typeof data.columns
     for (const status of BOARD_STATUS_ORDER) {
@@ -523,31 +538,48 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
       columns[status] = {
         ...data.columns[status],
         items,
-        total: filters.due ? items.length : data.columns[status].total,
+        total: data.columns[status].total,
       }
     }
     return columns
-  }, [data.columns, itemsByStatus, filters.due])
+  }, [data.columns, itemsByStatus])
   const keep = useKeepWorkItem(announce)
   const dispatchTodo = useDispatchWorkItem(announce)
+  const scheduleDispatch = useScheduleDispatchWorkItem(announce)
   // "View as board" opens the card's sub-Todos as a `todo-board:` tab (use-card-sub-board.ts), never a pop-up over this board.
   const openCardSubBoard = useCardSubBoard()
   const viewAsBoard = gate.member ? undefined : openCardSubBoard
+  const autoDispatch = useAutoDispatchWorkItem(announce)
+  const assignTodo = useAssignWorkItem(announce)
   const scopeOfBoard = useCallback(() => boardScrollRef.current, [boardScrollRef])
+  const scopeOfList = useCallback(() => listScrollRef.current, [listScrollRef])
   // Right-click (or Shift+F10 / the Menu key on a focused card) opens the card's actions. A member's board has none of the operator's controls, so none of these.
-  const cardMenu = useBoardCardMenu({
+  const employees = org.data?.employees
+  const assignOptions = useMemo<CardAssign>(
+    () => ({ employees: employees ?? NO_EMPLOYEES, onEmployee: assignTodo.employee, onPerson: assignTodo.person, sheet: mobile }),
+    [employees, assignTodo.employee, assignTodo.person, mobile],
+  )
+  // A member's menu is their own personal board's alone (Open, Start and the Employee choice); every other card of theirs has none.
+  const cardMenuEnabled = gate.member ? gate.ownBoard : !mobile || phoneMoves
+  const cardMenuOptions = {
     itemsByStatus,
-    enabled: !gate.member && (!mobile || phoneMoves),
+    enabled: cardMenuEnabled,
+    ownOnly: gate.member,
     openChildrenOf,
-    scope: scopeOfBoard,
     onViewAsBoard: viewAsBoard,
     subTodosOf,
     onOpen,
     onMove: moveCard,
     onKeep: keep.mutate,
     dispatch: { run: dispatchTodo.dispatch, pending: dispatchTodo.pending },
-    sprints: sprintTools.cardSprints,
-  })
+    dispatchLater: gate.member ? undefined : { schedule: scheduleDispatch, sheet: mobile },
+    autoDispatch: gate.member ? undefined : autoDispatch.mutate,
+    sprints: gate.member ? undefined : sprintTools.cardSprints,
+    assign: assignOptions,
+  }
+  // The same menu for the board's cards and the phone list's rows: each surface names its own anchors and gives focus back inside itself.
+  const cardMenu = useBoardCardMenu({ ...cardMenuOptions, scope: scopeOfBoard })
+  const listMenu = useBoardCardMenu({ ...cardMenuOptions, scope: scopeOfList, anchors: LIST_ROW_ANCHORS })
   // Clearing goes through the same setter as any other change, so the cleared
   // set is persisted and the storage fallback cannot restore it.
   const clearAllFilters = useCallback(() => setFilters({ status: "open" }), [setFilters])
@@ -559,8 +591,8 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
     return titles
   }, [showSubTodos, data.columns])
 
-  const renderCards = (status: WorkItemStatusWire) => {
-    const items = (itemsByStatus[status] ?? []).filter((item) => item.id !== drag?.id)
+  const renderCards = (status: WorkItemStatusWire, source: WorkItemCompactWire[] = itemsByStatus[status] ?? []) => {
+    const items = source.filter((item) => item.id !== drag?.id)
     // A flat sub-board promises no position: no insertion line is drawn in any column while a card is lifted.
     const slotIndex = drag && drag.overStatus === status && !flat
       ? Math.min(drag.overIndex, items.length)
@@ -597,9 +629,7 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
   const columnFor = (status: WorkItemStatusWire) => {
     const column = data.columns[status]
     const items = itemsByStatus[status] ?? []
-    // Under the client-side due window the server total no longer describes
-    // what's visible — the header count follows the filtered list.
-    const count = filters.due ? items.length : countByStatus[status] ?? 0
+    const count = countByStatus[status] ?? 0
     const quickAdd = status === "backlog" && gate.canCreate ? startCreate : undefined
     return (
       <BoardColumn
@@ -620,7 +650,14 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
     )
   }
 
+  // The filter bar leaves a gap below it so the sticky column heads, which stick
+  // to the top of the scroller, never land flush against it. The board's own top
+  // padding gives that gap back so the resting layout is unchanged.
+  const showFilterBar = !isAttention && !mobile && !gate.member
+
   return (
+    <AssignTriggersContext.Provider value={cardMenuEnabled}>
+    <NextBlocksProvider value={nextBlocks}>
     <Frame>
       <PageScaffold
         scroll="external"
@@ -644,13 +681,9 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
             attentionCount={needsYou.length}
             deptPrefix={deptSummary?.prefix}
             isAttention={isAttention}
-            openCount={
-              filters.due
-                ? PIPELINE_STATUSES.reduce((sum, s) => sum + (itemsByStatus[s]?.length ?? 0), 0)
-                : data.openTotal
-            }
+            openCount={data.openTotal}
             blockedTotal={blockedTotal}
-            onQuickCapture={() => setCapturing(true)}
+            scopeCount={scopeCount.data}
           />
         )}
         primaryAction={gate.canCreate && !subtree &&
@@ -664,22 +697,21 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
           />
         }
       >
+        {archiveDone && <ArchiveDoneCommand scope={archiveDone} />}
         {sprintTools.planner}
         {/* The planner takes the board's body while it is open; the board stays mounted behind it, so its scroll and
             loaded columns are where they were on the way back. */}
         <div hidden={!!sprintTools.planner} className={sprintTools.planner ? undefined : "contents"} data-testid="board-body">
-        {!isAttention && !mobile && !gate.member && (
-          <div className="flex-none px-[var(--space-3)] md:px-[var(--space-10)]">
+        {showFilterBar && (
+          <div className="flex-none px-[var(--space-3)] pb-3 md:px-[var(--space-10)]">
             <FilterBar
               filters={filters}
               onChange={setFilters}
               employees={org.data?.employees ?? []}
-              departments={board.kind === "everything" ? org.data?.departments ?? [] : []}
+              departments={org.data?.departments ?? []}
               departmentRows={departments.data}
               byName={byName}
-              hideStatus
-              hideDepartment={board.kind === "department" || !!subtree}
-              board
+              boardDepartment={boardDepartment}
               personBoard={personBoard}
               onManageSprints={sprintTools.openPlanner}
               showSubTodos={subtree ? undefined : showSubTodos}
@@ -750,6 +782,9 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
           <div
             ref={listScrollRef}
             onScroll={onListScroll}
+            onContextMenu={listMenu.onContextMenu}
+            onClick={listMenu.onClick}
+            onKeyDown={listMenu.onKeyDown}
             hidden={!mobile || mobileView !== "list"}
             data-testid="todo-list-scroll"
             data-scrollable
@@ -778,7 +813,6 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
                 now={now}
                 onOpen={onOpen}
                 onKeep={gate.member ? undefined : keep.mutate}
-                archiveDone={archiveDone}
                 onQuickAdd={!gate.canCreate ? undefined : startCreate}
               />
             )}
@@ -787,6 +821,7 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
             ref={boardScrollRef}
             onScroll={onBoardScroll}
             onContextMenu={cardMenu.onContextMenu}
+            onClick={cardMenu.onClick}
             onKeyDown={cardMenu.onKeyDown}
             hidden={mobile && mobileView !== "board"}
             data-testid="todo-board-scroll"
@@ -795,13 +830,13 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
             className="min-h-0 flex-1 overflow-auto pb-[var(--hundredfold-scaffold-bottom)] max-[700px]:snap-x max-[700px]:snap-mandatory max-[700px]:scroll-px-4 lg:pb-10"
           >
             {data.isError ? (
-              <BoardErrorCard error={data.error} />
+              <BoardErrorCard error={data.error} belowFilterBar={showFilterBar} />
             ) : data.isLoading ? (
-              <BoardSkeleton embedded={embedded} />
+              <BoardSkeleton embedded={embedded} belowFilterBar={showFilterBar} />
             ) : filteredEmpty ? (
-              <FilteredEmptyCard count={filterCount} onClear={clearAllFilters} />
+              <FilteredEmptyCard count={filterCount} onClear={clearAllFilters} belowFilterBar={showFilterBar} />
             ) : (
-            <div className={`flex min-h-full items-stretch gap-3 px-10 pb-8 pt-5 max-[700px]:w-max max-[700px]:items-start max-[700px]:px-4 max-[700px]:pt-3 ${embedded ? TAB_COLUMNS : ""}`}>
+            <div className={`flex min-h-full items-stretch gap-3 px-10 pb-8 ${showFilterBar ? "pt-2" : "pt-5"} max-[700px]:w-max max-[700px]:items-start max-[700px]:px-4 max-[700px]:pt-3 ${embedded ? TAB_COLUMNS : ""}`}>
               {visibleStatuses.map((status) => columnFor(status))}
               {CLOSED_STATUSES.some(listStatusInScope) && (closedOpen ? (
                 <section
@@ -811,21 +846,15 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
                   data-board-snap=""
                 >
                   <ClosedColumnHeader count={closedTotal} onCollapse={() => setClosedOpen(false)} />
-                  {CLOSED_STATUSES.filter(listStatusInScope).map((status) => (
-                    <ClosedColumnGroup
-                      key={status}
-                      status={status as "done" | "cancelled"}
-                      count={countByStatus[status] ?? 0}
-                      hasMore={data.columns[status]?.hasMore ?? false}
-                      loadMore={data.columns[status]?.loadMore ?? (() => {})}
-                      loadingMore={data.columns[status]?.loadingMore ?? false}
-                      action={status === "done" && archiveDone ? <ArchiveDoneButton scope={archiveDone} /> : undefined}
-                    >
-                      <div ref={registerColumn(status)} className="flex flex-col gap-2">
-                        {renderCards(status)}
-                      </div>
-                    </ClosedColumnGroup>
-                  ))}
+                  <ClosedColumnList
+                    hasMore={closedColumn.hasMore}
+                    loadMore={closedColumn.loadMore}
+                    loadingMore={closedColumn.loadingMore}
+                  >
+                    <div ref={registerColumn(closedColumn.dropStatus)} className="flex flex-col gap-2">
+                      {renderCards(closedColumn.dropStatus, closedColumn.items)}
+                    </div>
+                  </ClosedColumnList>
                 </section>
               ) : (
                 <ClosedRail count={closedTotal} onExpand={() => setClosedOpen(true)} />
@@ -876,13 +905,6 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
       )}
       <span ref={liveRef} aria-live="polite" className="sr-only" />
 
-      {capturing && (
-        <LazyQuickCaptureBar
-          onClose={() => setCapturing(false)}
-          onFailed={() => setCapturing(false)}
-        />
-      )}
-
       {creating && (
         <LazyNewTodoDialog
           onClose={() => setCreating(null)}
@@ -904,19 +926,20 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
           filters={filters}
           onChange={setFilters}
           employees={org.data?.employees ?? []}
-          departments={board.kind === "everything" ? org.data?.departments ?? [] : []}
+          departments={org.data?.departments ?? []}
           departmentRows={departments.data}
           byName={byName}
           onClose={() => setMobileFilterOpen(false)}
-          hideStatus
-          hideDepartment={board.kind === "department" || !!subtree}
-          showLabelDue
+          boardDepartment={boardDepartment}
           personBoard={personBoard}
           onManageSprints={sprintTools.openPlanner}
         />
       )}
 
       {cardMenu.menu}
+      {listMenu.menu}
     </Frame>
+    </NextBlocksProvider>
+    </AssignTriggersContext.Provider>
   )
 }

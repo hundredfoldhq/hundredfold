@@ -10,12 +10,13 @@ import { DepartmentArchivedError } from "../work-items/department-archive.js";
 import { ReparentSessionDetachedError } from "../work-items/todo-detachments-schema.js";
 import { ReparentError, reparentWorkItem } from "../work-items/reparent.js";
 import { boardOfTodo } from "../work-items/board-of.js";
+import type { BoardMove, BoardMoveRefusal } from "../calendar/privacy/board-move.js";
 import { getSession } from "../sessions/registry.js";
 import { listWorkItemEvents } from "../work-items/event-log.js";
 import { getWorkItem, type WorkItem } from "../work-items/store.js";
 
 /**
- * PUT /api/work-items/:id/parent  { parentId: <Todo id> | null }
+ * PUT /api/work-items/:id/parent  { parentId: <Todo id> | null, confirm?: boolean }
  *
  * Make a Todo a sub-task of another, or detach it to a root; its own sub-tasks
  * move with it. The caller needs the standing that assigns a Todo (its owner,
@@ -26,26 +27,39 @@ import { getWorkItem, type WorkItem } from "../work-items/store.js";
  * the employee who detached a Todo putting it back under the parent it left, and
  * that parent's owner taking back an unassigned Todo detached from it. A Todo the
  * operator detached, or that was never under the parent, needs both ends.
+ *
+ * The board is the root's, so a re-parent can change it: that is held to the
+ * board-change rule (calendar/privacy/board-move.ts).
  */
 
 export interface ReparentApiOptions {
   /** api.ts's work-item caller resolution; undefined once it has answered. */
   resolveCaller: () => WorkItemCaller | undefined;
+  /** The board-change rule for a move the reparent would make. */
+  boardMove: (caller: WorkItemCaller, move: BoardMove, confirmed: boolean) => BoardMoveRefusal | undefined;
+  /** Whether the caller may read a board: a move onto one they may not would take the Todo out of their sight. */
+  canReadBoard: (board: string) => boolean;
   /** Tell the live surfaces these Todos' projections changed. */
   emitProjection: (id: string, fromDepartment?: string | null, fromRootId?: string) => void;
 }
 
+interface ParentRequest { parentId: string | null; confirmed: boolean }
+
 /** The new parent a body names: a Todo id, or null for none. Answers 400 itself. */
-async function readParentId(req: HttpRequest, res: ServerResponse): Promise<{ parentId: string | null } | undefined> {
+async function readParentId(req: HttpRequest, res: ServerResponse): Promise<ParentRequest | undefined> {
   const parsed = await readJsonBody(req, res);
   if (!parsed.ok) return undefined;
   if (!parsed.body || typeof parsed.body !== "object" || Array.isArray(parsed.body)) {
     badRequest(res, "request body must be a JSON object");
     return undefined;
   }
-  const requested = (parsed.body as Record<string, unknown>).parentId;
-  if (requested === null) return { parentId: null };
-  if (typeof requested === "string" && isTodoId(requested.trim())) return { parentId: requested.trim() };
+  const { parentId: requested, confirm } = parsed.body as Record<string, unknown>;
+  if (confirm !== undefined && typeof confirm !== "boolean") {
+    badRequest(res, "confirm must be a boolean");
+    return undefined;
+  }
+  if (requested === null) return { parentId: null, confirmed: confirm === true };
+  if (typeof requested === "string" && isTodoId(requested.trim())) return { parentId: requested.trim(), confirmed: confirm === true };
   badRequest(res, "parentId is required: a Todo id to make this a sub-task of it, or null to detach it to a root");
   return undefined;
 }
@@ -120,12 +134,41 @@ function refuseDetachedEnd(res: ServerResponse, caller: WorkItemCaller, item: Wo
   return refuseDetachedCaller(res, caller, item.id) || (parent !== undefined && refuseDetachedCaller(res, caller, parent.id));
 }
 
+/** Whether the move takes the Todo across boards in a way the private-board rule refuses; answers it itself. */
+function refuseBoardMove(
+  res: ServerResponse,
+  { boardMove, canReadBoard }: Pick<ReparentApiOptions, "boardMove" | "canReadBoard">,
+  caller: WorkItemCaller,
+  { item, parent, confirmed }: { item: WorkItem; parent: WorkItem | undefined; confirmed: boolean },
+): boolean {
+  // Detached, a Todo's own department becomes its board.
+  const from = boardOfTodo(item);
+  const to = parent ? boardOfTodo(parent) : item.department;
+  const refused = boardMove(caller, { from, to }, confirmed);
+  if (refused) json(res, refused.body, refused.status);
+  return refused !== undefined || refuseOutOfSight(res, canReadBoard, from, to);
+}
+
+/**
+ * A Todo given to an employee of a private board its giver is not on stays readable under its root (the assignment moves
+ * the board of a root only), but detached it would be on that board and out of the giver's sight. So would any move onto a
+ * board the caller may not read. Nothing is written, and the answer names no board: the caller may not know it is there.
+ */
+function refuseOutOfSight(res: ServerResponse, canReadBoard: ReparentApiOptions["canReadBoard"], from: string | null, to: string | null): boolean {
+  if (to === from || to === null || canReadBoard(to)) return false;
+  json(res, {
+    error: "This moves the Todo to a board you are not on, and you could no longer see it", code: "private_board_move",
+  }, 409);
+  return true;
+}
+
 /** The Todo and its new parent (if any), both standing-checked. Answers every refusal itself. */
 async function resolveReparent(
   req: HttpRequest,
   res: ServerResponse,
   caller: WorkItemCaller,
   id: string,
+  options: Pick<ReparentApiOptions, "boardMove" | "canReadBoard">,
 ): Promise<{ item: WorkItem; parentId: string | null } | undefined> {
   if (!isTodoId(id)) return badRequest(res, "Invalid Todo ID; expected <AAA>-N with a positive safe-integer suffix"), undefined;
   const item = getWorkItem(id);
@@ -135,7 +178,9 @@ async function resolveReparent(
   const parent = body.parentId === null ? undefined : getWorkItem(body.parentId);
   if (body.parentId !== null && !parent) return json(res, { error: `parent Todo ${body.parentId} not found` }, 404), undefined;
   if (refuseDetachedEnd(res, caller, item, parent)) return undefined;
-  return mayReparent(res, caller, item, parent) ? { item, parentId: body.parentId } : undefined;
+  if (!mayReparent(res, caller, item, parent)) return undefined;
+  if (refuseBoardMove(res, options, caller, { item, parent, confirmed: body.confirmed })) return undefined;
+  return { item, parentId: body.parentId };
 }
 
 export async function handleReparentApi(
@@ -147,7 +192,7 @@ export async function handleReparentApi(
   const params = route.method === "PUT" ? matchRoute("/api/work-items/:id/parent", route.pathname) : null;
   if (!params) return false;
   const caller = options.resolveCaller();
-  const target = caller && (await resolveReparent(req, res, caller, params.id));
+  const target = caller && (await resolveReparent(req, res, caller, params.id, options));
   if (!caller || !target) return true;
   try {
     // The board the moved Todos leave, read before the move: a board member's feed says the cards left it.

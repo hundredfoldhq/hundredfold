@@ -23,6 +23,14 @@ describe("voice phase from scripted frames", () => {
     expect(voicePhase(on())).toBe("listening")
   })
 
+  it("says why nothing will be spoken when the gateway has speaking off, and keeps listening", () => {
+    const off: VoiceServerFrame = { ...READY, tts: { provider: "openai", voice: "", off: "Speaking is off: choose another." } }
+    const s = run([{ type: "connecting", mode: "hands-free" }, frame(off)])
+    expect(s.notice).toBe("Speaking is off: choose another.")
+    expect(voicePhase(s)).toBe("listening")
+    expect(run([{ type: "dismiss-notice" }], s).notice).toBeNull()
+  })
+
   it("shows hearing with the live partial, then settles when the final lands", () => {
     let s = run([frame({ type: "vad", speaking: true })], on())
     expect(voicePhase(s)).toBe("hearing")

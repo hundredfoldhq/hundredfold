@@ -147,7 +147,7 @@ export default function MorePage() {
   // Subscribed, not a module-time snapshot: this list is the phone's only route
   // to an overflow destination, so a sidebar.nav row from a plugin enabled after
   // boot has to reach it. Settings is held out for the App group below.
-  const navigation = useNavigation(features?.notesEnabled === true)
+  const navigation = useNavigation(features?.notesEnabled === true, features?.calendarEnabled === true)
   const overflowLinks = navigation.overflowItems.filter((item) => item.href !== "/settings")
   const settings = navigation.items.find((item) => item.href === "/settings")!
   const close = useCloseSheet()
@@ -157,7 +157,7 @@ export default function MorePage() {
     <Dialog open onOpenChange={(open) => { if (!open) close() }}>
       {/* Plan D19: the box keeps its handle and title still and clips; the body scrolls. The 85dvh cap is the placement's. */}
       <DialogContent placement="sheet-bottom" className="gap-0 overflow-hidden px-0" data-more-sheet>
-        <div data-more-sheet-swipe onTouchStart={swipe.onTouchStart} onTouchEnd={swipe.onTouchEnd} className="shrink-0 px-4 pb-2">
+        <div data-more-sheet-swipe onTouchStart={swipe.onTouchStart} onTouchEnd={swipe.onTouchEnd} className="min-h-12 shrink-0 px-4 pb-2">
           <DialogTitle className="text-[length:var(--text-headline)]">More</DialogTitle>
         </div>
         <div data-more-sheet-body className="min-h-0 overflow-y-auto overscroll-contain px-4 pb-2">

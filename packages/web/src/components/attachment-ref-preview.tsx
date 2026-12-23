@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react"
-import { FileText } from "@/components/ui/icon"
+import { FileTypeIcon } from "@/lib/file-type-icon"
 import { ImageLightbox, type ImageLightboxItem } from "@/components/ui/image-lightbox"
 import { useOpenGatewayFile } from "@/components/chat/file-open-context"
 import { api } from "@/lib/api"
@@ -32,13 +32,13 @@ function AttachmentRefRow({ attachment }: { attachment: AttachmentRef }) {
       target="_blank"
       rel="noopener noreferrer"
       onClick={(event) => {
-        const file = gatewayFileRef(href, `${kindLabel(attachment.mime)} ${attachment.attachmentId}`)
+        const file = gatewayFileRef(href, `${kindLabel(attachment.mime)} ${attachment.attachmentId}`, attachment.mime)
         if (file) openFile(file, event)
       }}
       data-testid={`attachment-ref-file-${attachment.attachmentId}`}
       className="focus-outline inline-flex min-h-[34px] max-w-full items-center gap-2 rounded-[10px] bg-[var(--fill-tertiary)] px-2.5 text-[13px] text-[var(--text-secondary)] no-underline outline-none transition-colors hover:bg-[var(--fill-secondary)]"
     >
-      <FileText size={15} aria-hidden className="shrink-0 text-[var(--text-tertiary)]" />
+      <FileTypeIcon mime={attachment.mime} size={15} aria-hidden className="shrink-0 text-[var(--text-tertiary)]" />
       <span className="truncate font-medium">{kindLabel(attachment.mime)}</span>
       <span className="shrink-0 text-[11px] text-[var(--text-quaternary)]" style={{ fontFamily: "var(--font-code)" }}>
         {attachment.attachmentId}

@@ -21,6 +21,15 @@ export function isBackgroundActivityVisible(
   return (activity?.activeStreams ?? 0) > 0 && !isBackgroundActivityStale(activity, nowMs)
 }
 
+/** Whether the composer-side status has anything to say: sessions delegated below this one, or background work the turn left running. */
+export function hasActivityStatus(
+  activity: BackgroundActivity | null,
+  delegatedActivity: DelegatedActivity | null,
+  nowMs: number = Date.now(),
+): boolean {
+  return (delegatedActivity?.activeSessions ?? 0) > 0 || isBackgroundActivityVisible(activity, nowMs)
+}
+
 /** "1 monitor", "2 sub-agents". */
 export function countLabel(count: number, noun: string): string {
   return `${count} ${count === 1 ? noun : `${noun}s`}`
@@ -83,6 +92,7 @@ export function joinParts(parts: string[]): string {
  */
 export function answerCaption(outcome: string | undefined, work: PendingWork | null): string {
   if (outcome === 'error') return 'Turn failed'
+  if (outcome === 'cut-off') return 'Cut off'
   if (!work) return 'Final answer'
   return pendingCaption(work)
 }

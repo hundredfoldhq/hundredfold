@@ -115,6 +115,23 @@ describe("BoardShareDialog as the operator", () => {
     expect(screen.queryByTestId("share-link")).toBeNull()
   })
 
+  it("brings the link, which is shown once, into view", async () => {
+    const shown: string[] = []
+    Element.prototype.scrollIntoView = function (this: Element) { shown.push(this.textContent ?? "") }
+    try {
+      api.inviteToBoard.mockResolvedValue({ link: "https://gw.example/invite#tok", expiresAt: "2026-11-12T00:00:00Z" })
+      renderDialog()
+      await screen.findByTestId("share-member-usr_c")
+      expect(shown).toEqual([])
+      fireEvent.change(screen.getByLabelText("Email"), { target: { value: "new@example.com" } })
+      fireEvent.click(screen.getByRole("button", { name: "Invite" }))
+      await screen.findByTestId("share-link")
+      expect(shown.join()).toContain("Shown once")
+    } finally {
+      Reflect.deleteProperty(Element.prototype, "scrollIntoView")
+    }
+  })
+
   it("says so, with no link, when the address already has an account", async () => {
     api.inviteToBoard.mockResolvedValue({ granted: true })
     renderDialog()
@@ -141,6 +158,50 @@ describe("BoardShareDialog as the operator", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Revoke invite for pending@example.com" }))
     await waitFor(() => expect(api.revokeBoardInvite).toHaveBeenCalledWith("design", "utk_1"))
+  })
+
+  it("keeps the keyboard with the question: on Cancel, back on Remove, and on the list once the row has gone", async () => {
+    api.removeBoardMember.mockResolvedValue(undefined)
+    renderDialog()
+    const row = await screen.findByTestId("share-member-usr_c")
+    const remove = () => within(row).getByRole("button", { name: "Remove Cass Collab" })
+
+    fireEvent.click(remove())
+    const question = within(row).getByRole("group", { name: "Remove Cass Collab from this board?" })
+    expect(document.activeElement).toBe(within(question).getByRole("button", { name: "Cancel" }))
+    fireEvent.click(within(question).getByRole("button", { name: "Cancel" }))
+    expect(document.activeElement).toBe(remove())
+
+    fireEvent.click(remove())
+    api.getBoardRoster.mockResolvedValue({ ...roster, members: roster.members.filter((member) => member.userId !== "usr_c") })
+    fireEvent.click(within(row).getByRole("button", { name: "Remove" }))
+    expect(document.activeElement).toBe(remove())
+    await waitFor(() => expect(screen.queryByTestId("share-member-usr_c")).toBeNull())
+    expect(document.activeElement).toBe(screen.getByRole("region", { name: "Members" }))
+  })
+
+  it("leaves the keyboard on Remove when the removal is refused", async () => {
+    api.removeBoardMember.mockRejectedValue(new Error("refused"))
+    renderDialog()
+    const row = await screen.findByTestId("share-member-usr_c")
+    fireEvent.click(within(row).getByRole("button", { name: "Remove Cass Collab" }))
+    fireEvent.click(within(row).getByRole("button", { name: "Remove" }))
+    await screen.findByTestId("share-error")
+    expect(document.activeElement).toBe(within(row).getByRole("button", { name: "Remove Cass Collab" }))
+  })
+
+  it("does not pull the keyboard back from someone who has moved on while the removal was sent", async () => {
+    let removed = () => {}
+    api.removeBoardMember.mockReturnValue(new Promise<void>((resolve) => { removed = resolve }))
+    renderDialog()
+    const row = await screen.findByTestId("share-member-usr_c")
+    fireEvent.click(within(row).getByRole("button", { name: "Remove Cass Collab" }))
+    fireEvent.click(within(row).getByRole("button", { name: "Remove" }))
+    screen.getByLabelText("Email").focus()
+    api.getBoardRoster.mockResolvedValue({ ...roster, members: roster.members.filter((member) => member.userId !== "usr_c") })
+    removed()
+    await waitFor(() => expect(screen.queryByTestId("share-member-usr_c")).toBeNull())
+    expect(document.activeElement).toBe(screen.getByLabelText("Email"))
   })
 
   it("can change any owner's role, including to owner", async () => {
@@ -244,5 +305,14 @@ describe("BoardShareDialog when the owner changes their own place", () => {
     await waitFor(() => expect(api.getMemberBoardRoster).toHaveBeenCalledTimes(2))
     expect(onClose).not.toHaveBeenCalled()
     expect(onLeft).not.toHaveBeenCalled()
+  })
+})
+
+describe("BoardShareDialog as the board's creator", () => {
+  it("offers to remove another owner, without offering to change their role", async () => {
+    renderDialog({ mode: "member", ownRole: "owner", selfUserId: "usr_me", isCreator: true })
+    const other = await screen.findByTestId("share-member-usr_o2")
+    expect(within(other).getByRole("button", { name: "Remove Other Owner" })).toBeTruthy()
+    expect(within(other).queryByLabelText("Role for Other Owner")).toBeNull()
   })
 })

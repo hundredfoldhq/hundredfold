@@ -1,5 +1,6 @@
 import React from 'react'
 import { SaveLink } from '@/components/save-link'
+import { FileTypeIcon } from '@/lib/file-type-icon'
 import { gatewayFileRef, type GatewayFileRef } from '@/lib/gateway-file'
 import { useOpenGatewayFile, type OpenGatewayFile } from './file-open-context'
 
@@ -15,51 +16,6 @@ function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
-}
-
-export function fileIcon(mimeType?: string, name?: string): React.ReactNode {
-  const ext = name?.split('.').pop()?.toLowerCase() || ''
-  const isPdf = mimeType === 'application/pdf' || ext === 'pdf'
-  const isDoc = ['doc', 'docx'].includes(ext) || mimeType?.includes('wordprocessingml')
-  const isText = ['txt', 'csv', 'json', 'md'].includes(ext) || mimeType?.startsWith('text/')
-  const isArchive = ['zip', 'tar', 'gz', 'rar', '7z'].includes(ext)
-
-  if (isPdf) return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-      <polyline points="14 2 14 8 20 8" />
-      <line x1="9" y1="15" x2="15" y2="15" />
-    </svg>
-  )
-  if (isDoc) return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-      <polyline points="14 2 14 8 20 8" />
-      <line x1="16" y1="13" x2="8" y2="13" />
-      <line x1="16" y1="17" x2="8" y2="17" />
-      <polyline points="10 9 9 9 8 9" />
-    </svg>
-  )
-  if (isText) return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-      <polyline points="14 2 14 8 20 8" />
-    </svg>
-  )
-  if (isArchive) return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M21 8v13H3V8" />
-      <path d="M1 3h22v5H1z" />
-      <path d="M10 12h4" />
-    </svg>
-  )
-  // Generic file
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z" />
-      <polyline points="13 2 13 9 20 9" />
-    </svg>
-  )
 }
 
 /** The icon and name of an attachment: a link to the file, opened in the app by a plain click, where the gateway serves it. */
@@ -81,7 +37,7 @@ function FaceTag({ file, open, children }: { file: GatewayFileRef | null; open: 
 }
 
 export function FileAttachment({ name, size, mimeType, url, isUser }: FileAttachmentProps) {
-  const file = gatewayFileRef(url, name)
+  const file = gatewayFileRef(url, name, mimeType)
   const open = useOpenGatewayFile()
   return (
     <div style={{
@@ -109,7 +65,7 @@ export function FileAttachment({ name, size, mimeType, url, isUser }: FileAttach
         flexShrink: 0,
         color: isUser ? 'var(--accent-contrast)' : 'var(--text-secondary)',
       }}>
-        {fileIcon(mimeType, name)}
+        <FileTypeIcon mime={mimeType} name={name} size={18} />
       </div>
 
       {/* Name + size */}

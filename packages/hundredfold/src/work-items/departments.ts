@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import type { Database as DatabaseType } from "better-sqlite3";
+import { isPrivacyBoard } from "../calendar/privacy/private-board.js";
 import { loadConfig } from "../shared/config.js";
 import { CONFIG_PATH } from "../shared/paths.js";
 import { DepartmentBoundaryError, isNonOpenDepartment } from "./department-scope.js";
@@ -107,7 +108,8 @@ export function listDepartmentsWithCounts(db: DatabaseType, allowed?: readonly s
       prefix: row.prefix as string,
       createdAt: row.created_at as string,
       todoCount: Number(row.todo_count),
-      selectable: archivedAt === null && (!allowed || allowed.includes(row.slug as string)),
+      // A closed policy does not close the boards people make for themselves (FR-075, FR-076).
+      selectable: archivedAt === null && (!allowed || allowed.includes(row.slug as string) || isPrivacyBoard(db, row.slug as string)),
       archived: archivedAt !== null,
       archivedAt,
     };

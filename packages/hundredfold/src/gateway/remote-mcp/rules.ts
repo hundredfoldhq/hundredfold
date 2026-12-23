@@ -29,7 +29,7 @@ const ALLOWED_ROUTES: ReadonlyArray<readonly [string, string]> = [
   ["GET", "/api/sessions"], ["GET", "/api/sessions/:id/children"], ["GET", "/api/search/sessions"],
   ["GET", "/api/org"], ["GET", "/api/org/employees/:name"],
   ["GET", "/api/notes"], ["GET", "/api/notes/read"], ["GET", "/api/knowledge/search"],
-  ["GET", "/api/cron"], ["GET", "/api/cron/:id/runs"], ["GET", "/api/cost/report"],
+  ["GET", "/api/cron"], ["GET", "/api/cron/series"], ["GET", "/api/cron/:id/runs"], ["GET", "/api/cost/report"],
   ["GET", "/api/heartbeats"],
   ["GET", "/api/files"], ["GET", "/api/files/read"],
   // Class L writes.
@@ -38,9 +38,30 @@ const ALLOWED_ROUTES: ReadonlyArray<readonly [string, string]> = [
   ["DELETE", "/api/work-items/:id/relations"], ["POST", "/api/notes"], ["PUT", "/api/notes"],
   // Session control.
   ["GET", "/api/sessions/:id"], ["POST", "/api/sessions/:id/message"], ["POST", "/api/delegations"],
+  // Send later: schedule, list, edit, cancel and send now.
+  ["GET", "/api/sessions/:id/scheduled-messages"], ["POST", "/api/sessions/:id/scheduled-messages"],
+  ["PATCH", "/api/scheduled-messages/:id"], ["DELETE", "/api/scheduled-messages/:id"], ["POST", "/api/scheduled-messages/:id/send"],
   ["POST", "/api/work-items/:id/assign"],
   // The operator lane: close, cancel, reopen and archive.
   ["POST", "/api/work-items/:id/status"], ["POST", "/api/work-items/:id/archive"],
+  // The calendar tool's ops, which the calendar's own routes hold to the person the connector acts for.
+  ["GET", "/api/calendar"], ["GET", "/api/work-items/:id/schedule"], ["PATCH", "/api/work-items/:id/schedule"],
+  ["POST", "/api/calendar/busy"], ["PATCH", "/api/calendar/busy/:id"], ["DELETE", "/api/calendar/busy/:id"],
+  ["POST", "/api/calendar/time-off"], ["PUT", "/api/calendar/overrides/:date"], ["DELETE", "/api/calendar/overrides/:date"],
+  ["POST", "/api/calendar/blocks"], ["PATCH", "/api/calendar/blocks/:id"], ["DELETE", "/api/calendar/blocks/:id"],
+  ["POST", "/api/calendar/events/:calendarId/:eventId/todo"], ["DELETE", "/api/calendar/events/:calendarId/:eventId/todo"],
+  ["PATCH", "/api/calendar/events/:calendarId/:eventId"],
+  ["POST", "/api/calendar/occurrences/:todoId/skip"], ["POST", "/api/calendar/runs"], ["POST", "/api/calendar/replan-from-now"],
+  // `override` with kind `lighten`: move the lowest-priority work off a day.
+  ["POST", "/api/calendar/day-load/:date/defer"],
+  // `settings`: read, and change single settings (never the file's text, which stays off) and the operator's limits.
+  ["GET", "/api/calendar/config"], ["PATCH", "/api/calendar/config"], ["PATCH", "/api/calendar/limits"],
+  // `settings` also reads and changes the time zone, the default schedule and the work-hour schedules, which the routes hold to the owner.
+  ["GET", "/api/calendar/settings"], ["PATCH", "/api/calendar/settings"], ["PUT", "/api/calendar/schedules/:id"], ["DELETE", "/api/calendar/schedules/:id"],
+  // `repeat`: a user's repeating Todos.
+  ["GET", "/api/calendar/series"], ["POST", "/api/calendar/series"], ["PATCH", "/api/calendar/series/:id"], ["DELETE", "/api/calendar/series/:id"],
+  // `changes`: what changed on a calendar lately, and one run's record.
+  ["GET", "/api/calendar/changes"], ["GET", "/api/calendar/runs/:id"],
 ];
 
 export function remoteMcpRouteAllowed(method: string, pathname: string): boolean {

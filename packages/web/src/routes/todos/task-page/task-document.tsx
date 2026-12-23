@@ -50,12 +50,14 @@ export function FoldedProperties({ open, onToggle, mobile, children }: {
   )
 }
 
-export function TaskDescription({ todoId, body, editable, isDark, onCommit, onEditingChange, contributed }: {
+export function TaskDescription({ todoId, body, editable, isDark, onCommit, onDraft, onEditingChange, contributed }: {
   todoId: string
   body: string | null
   editable: boolean
   isDark: boolean
   onCommit: (markdown: string) => void
+  /** Told of the text as it is typed, for a form that is saved by a button of its own. */
+  onDraft?: (markdown: string) => void
   /** Told while the description's editor is open, so nothing is left covering what is typed. */
   onEditingChange?: (editing: boolean) => void
   /** Whether contributed sections follow the description (the route's page, not a Todo tab). */
@@ -68,7 +70,7 @@ export function TaskDescription({ todoId, body, editable, isDark, onCommit, onEd
         data-testid="task-body"
       >
         {/* Keyed by Todo: an editor left open must never carry one Todo's text onto the next. */}
-        <BodyEditor key={todoId} body={body} editable={editable} isDark={isDark} onCommit={onCommit} onEditingChange={onEditingChange} />
+        <BodyEditor key={todoId} body={body} editable={editable} isDark={isDark} onCommit={onCommit} onDraft={onDraft} onEditingChange={onEditingChange} />
       </div>
       {/* Contributed sections close the document, after the app's own. */}
       {contributed && <Slot area={AREAS.todoDetailSections} variant="pane" className="mt-8 flex flex-col gap-4" />}

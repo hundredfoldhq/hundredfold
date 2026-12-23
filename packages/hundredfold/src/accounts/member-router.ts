@@ -9,6 +9,7 @@ import { revokeUserSession } from "./user-sessions.js";
 import type { MemberPrincipal } from "./runtime.js";
 import type { MemberMessagePredicate } from "./member-chat-access.js";
 import { voiceSessionId } from "../voice/paths.js";
+import { isMemberCalendarPath, runMemberCalendar } from "./member-calendar-routes.js";
 import type { MemberRouterDeps } from "./member-context.js";
 import { runMemberRoutes } from "./member-routes.js";
 import { buildAuthState } from "./state.js";
@@ -17,21 +18,21 @@ export const NOT_AVAILABLE_TO_MEMBERS = "Not available to board members";
 
 const BODY_MAX_BYTES = 16 * 1024;
 
-/** What decides a member's voice socket: who they are, and whether they may message that session. */
+/** What decides a member's voice socket: who they are, and whether they may use voice on that session (none today). */
 export interface MemberVoiceAccess {
   principal: MemberPrincipal;
-  maySendMessages: MemberMessagePredicate;
+  mayUseVoice: MemberMessagePredicate;
 }
 
 /**
- * Whether a member may open this socket path. Exactly `/ws`, and `/ws/voice/:id` on a session they may send
- * messages to (none today: see `member-chat-access.ts`). Not `/ws/pty/*`, not a plugin's event stream, not
- * anything else.
+ * Whether a member may open this socket path. Exactly `/ws`, and `/ws/voice/:id` on a session they may use voice on
+ * (none: voice has a question of its own, `memberMayUseVoice`). Not `/ws/pty/*` (the terminal), not a plugin's event stream,
+ * not anything else.
  */
 export function memberMayUpgrade(requestUrl: string, voice?: MemberVoiceAccess): boolean {
   if (requestUrl === "/ws") return true;
   const sessionId = voice ? voiceSessionId(requestUrl) : null;
-  return voice !== undefined && sessionId !== null && voice.maySendMessages(voice.principal, sessionId);
+  return voice !== undefined && sessionId !== null && voice.mayUseVoice(voice.principal, sessionId);
 }
 
 /** True when this request line is one the general dispatcher would take (the one place that rule lives). */
@@ -87,7 +88,10 @@ async function memberApi(
 ): Promise<void> {
   const route = { ...target, url: new URL(req.url || "/", "http://localhost") };
   try {
-    if (!(await runMemberRoutes({ req, res, principal, deps }, route))) notFound(res);
+    const run = isMemberCalendarPath(target.method, target.pathname)
+      ? runMemberCalendar({ req, res, principal, deps, route, params: {} })
+      : runMemberRoutes({ req, res, principal, deps }, route);
+    if (!(await run)) notFound(res);
   } catch (err) {
     answerFailure(res, err, target);
   }
@@ -98,8 +102,9 @@ async function memberApi(
  * dispatcher, so members are default-deny by construction: a route added there tomorrow is closed to
  * them until it is deliberately added here.
  *
- * The allowlist is exactly `/api/member/*`, `GET /api/auth/state` and `POST /api/auth/logout`. Inside
- * `/api/member/*` only the routes in `member-routes.ts` exist; any other path answers 404.
+ * The allowlist is exactly `/api/member/*`, `GET /api/auth/state`, `POST /api/auth/logout`, `GET /api/features` and
+ * the calendar routes bar Google's (`member-calendar-routes.ts`). Inside `/api/member/*` only the routes in
+ * `member-routes.ts` exist; any other path answers 404.
  */
 export async function handleMemberRequest(
   req: IncomingMessage,
@@ -114,6 +119,6 @@ export async function handleMemberRequest(
     return json(res, buildAuthState(deps.getConfig(), req, deps.gatewayAuthToken, deps.home, deps.accounts));
   }
   if (method === "POST" && pathname === "/api/auth/logout") return logout(req, res, principal, deps);
-  if (pathname.startsWith("/api/member/")) return memberApi(req, res, principal, deps, { method, pathname });
+  if (pathname.startsWith("/api/member/") || isMemberCalendarPath(method, pathname)) return memberApi(req, res, principal, deps, { method, pathname });
   json(res, { error: NOT_AVAILABLE_TO_MEMBERS }, 403);
 }

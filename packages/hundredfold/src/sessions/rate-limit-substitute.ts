@@ -1,4 +1,5 @@
-import { isBoardWalkTurn } from "../board-walk/started-sessions.js";
+import { isConfinedTurn } from "../calendar/runs/confine.js";
+import { isHeldSession } from "./held/held-sessions.js";
 import type { ClaudeProfile } from "../shared/claude-profile.js";
 import { engineHealthForTarget, readEngineHealth } from "../shared/engine-health.js";
 import { effectivePosition, linksLeftOver, nextFallbackLink, type FallbackRunCursor, type NextFallbackLink } from "../shared/fallback-chain-next.js";
@@ -61,7 +62,7 @@ export interface SubstituteDecision {
  *   its employee's `fallback`, its account's, or its engine's. The first link after where its run
  *   stands that has not been tried, may be used here and is not at its limit; when none is, the
  *   first that may be used. A remote session's link is an engine that can also run on its host,
- *   a department-scoped session's a Claude account, and an undeclared named profile has no chain
+ *   a department-scoped session's a Claude account or an opencode link, and an undeclared named profile has no chain
  *   unless its employee writes one (FR-056).
  */
 export function chooseSubstitute(input: ChooseSubstituteInput): SubstituteChoice | undefined {
@@ -71,7 +72,8 @@ export function chooseSubstitute(input: ChooseSubstituteInput): SubstituteChoice
 /** As `chooseSubstitute`, and when a session with its own fallback target cannot use it, why:
  *  it never falls back to the config's chain, so the turn waits and says so. */
 export function chooseSubstituteOrReason(input: ChooseSubstituteInput): SubstituteDecision {
-  if (isBoardWalkTurn(input.session)) return {};
+  // A held session never moves to another engine: if this one is out of allowance, the chat waits.
+  if (isConfinedTurn(input.session) || isHeldSession(input.session.id)) return {};
   if (isAutoResume(input.config, input.session)) return {};
   // Health recorded about the gateway's own login says nothing about the host
   // this turn is going back to.

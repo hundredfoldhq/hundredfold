@@ -1,10 +1,10 @@
-import { declaredAccountByKey, declaredClaudeAccounts, declaredRemoteClaudeAccounts, type DeclaredClaudeAccount } from "./claude-accounts-config.js";
+import { declaredClaudeAccounts, declaredRemoteClaudeAccounts, type DeclaredClaudeAccount } from "./claude-accounts-config.js";
 import { accountForEmployee, DEFAULT_CLAUDE_ACCOUNT } from "./engine-account.js";
 import { employeeOwnLink } from "./employee-fallback.js";
 import type { FallbackExpansionMode } from "./fallback-chain-expand.js";
 import {
   inheritedChain, ownTargetLink, resolveFallbackLinks,
-  type FallbackChainEnv, type FallbackChainSpec,
+  type FallbackChainEnv, type FallbackChainSpec, type WrittenChain,
 } from "./fallback-chain.js";
 import { homeGroupOf, opencodeHomeGroupOf, startPickOf } from "./fallback-chain-group.js";
 import { opencodeOwnModel } from "./fallback-chain-opencode-group.js";
@@ -13,6 +13,7 @@ import {
   type AccountPick, type FallbackChainEntry, type FallbackChainSource, type FallbackChainSubject, type FallbackChainsResponse, type FallbackProfileOption, type ResolvedFallbackLink,
 } from "./fallback-chain-wire.js";
 import { duplicateProblemsByChain } from "./fallback-chain-load.js";
+import { employeeUnservedProblems, unservedLinkProblems } from "./fallback-chain-served.js";
 import { ENGINE_NAMES } from "./models.js";
 import { opencodeCatalogue, opencodeClones } from "./opencode-catalogue.js";
 import { opencodeChainContext, opencodeChainProblems } from "./opencode-accounts.js";
@@ -90,6 +91,16 @@ function subjectStartPick(
 
 const OPEN_SCOPE = { scoped: false, remote: false };
 
+/** The problems of a written chain the registry can say: a link naming a model its engine does not serve, and the opencode ones. */
+function advisoryProblems(env: FallbackChainEnv, where: string, chain: readonly FallbackChainEntry[] | undefined): string[] {
+  return [...unservedLinkProblems(where, chain, env.registry), ...opencodeProblems(env, where, chain)];
+}
+
+/** An employee's own chain: as above, except that one on a remote host is not judged against the gateway's catalog. */
+function employeeAdvisoryProblems(env: FallbackChainEnv, employee: Employee): string[] {
+  return [...employeeUnservedProblems(employee, env.registry), ...opencodeProblems(env, "fallback", employee.fallback)];
+}
+
 /** The opencode links of a written chain that name a model or account opencode does not serve, or an account with no key. Advisory: the catalogue is not known at load. */
 function opencodeProblems(env: FallbackChainEnv, where: string, chain: readonly FallbackChainEntry[] | undefined): string[] {
   return opencodeChainProblems(where, chain, opencodeChainContext(env.config, opencodeCatalogue(), opencodeAccountKeyEnvironment(), opencodeClones()));
@@ -100,7 +111,7 @@ export function engineSubject(env: FallbackChainEnv, engine: string): FallbackCh
   const written = (env.config.engines as unknown as Record<string, { fallback?: FallbackChainEntry[] } | undefined>)[engine]?.fallback;
   const mode: FallbackExpansionMode = engine === "claude" ? "account" : "engine";
   const own = ownTargetLink(env.config, { engine, model: defaultModel(env.config, env.registry, engine) });
-  const problems = [...(duplicateProblemsByChain(env.config.engines)[`engines.${engine}.fallback`] ?? []), ...opencodeProblems(env, `engines.${engine}.fallback`, written)];
+  const problems = [...(duplicateProblemsByChain(env.config.engines)[`engines.${engine}.fallback`] ?? []), ...advisoryProblems(env, `engines.${engine}.fallback`, written)];
   const ownAccount = engine === "claude" ? DEFAULT_CLAUDE_ACCOUNT : engine;
   return subjectOf(env, { kind: "engine", id: engine }, { own, ownAccount, entries: written ?? [], mode, scope: OPEN_SCOPE }, written, { problems, pickSource: "engine" });
 }
@@ -111,17 +122,15 @@ export function accountSubject(env: FallbackChainEnv, account: DeclaredClaudeAcc
   const own = { engine: "claude", profile: account.name, ...(model ? { model } : {}) };
   const spec: FallbackChainSpec = { own, ownAccount: account.key, entries: account.fallback ?? [], mode: "account", scope: OPEN_SCOPE };
   const where = `engines.claude.accounts.${account.name}.fallback`;
-  const problems = [...(duplicateProblemsByChain(env.config.engines)[where] ?? []), ...opencodeProblems(env, where, account.fallback)];
+  const problems = [...(duplicateProblemsByChain(env.config.engines)[where] ?? []), ...advisoryProblems(env, where, account.fallback)];
   return subjectOf(env, { kind: "account", id: account.name }, spec, account.fallback, { problems });
 }
 
-/** Where an employee's chain comes from, and the account or engine that names it. */
-function inheritedSource(
-  config: HundredfoldConfig, engine: string, ownAccount: string, source: FallbackChainSource | undefined,
-): { source: Exclude<FallbackChainSource, "session">; sourceId?: string } {
-  if (source === undefined) return { source: "employee" };
-  if (source === "account") return { source, sourceId: declaredAccountByKey(config, ownAccount)?.name };
-  return source === "engine" ? { source, sourceId: engine } : { source: "none" };
+/** Where an employee's chain comes from: its own when it inherits none, else the account or engine that names the one it does. */
+function sourceOf(inherited: WrittenChain | undefined): Pick<WrittenChain, "source" | "sourceId"> {
+  if (!inherited) return { source: "employee" };
+  const { source, sourceId } = inherited;
+  return { source, ...(sourceId === undefined ? {} : { sourceId }) };
 }
 
 /**
@@ -135,10 +144,10 @@ export function employeeSubject(env: FallbackChainEnv, employee: Employee, scope
   const inherited = employee.fallback === undefined ? inheritedChain(env.config, employee.engine, mode, ownAccount) : undefined;
   const entries = employee.fallback ?? inherited?.entries ?? [];
   const own = employeeOwnLink(env.config, employee);
-  const where = inheritedSource(env.config, employee.engine, ownAccount, inherited?.source);
+  const where = sourceOf(inherited);
   const spec: FallbackChainSpec = { own, ownAccount, claudeAccount: accountForEmployee(employee, "claude"), entries, mode, scope };
   const subject = { ...subjectOf(env, { kind: "employee", id: employee.name }, spec, employee.fallback, { pickSource: where.source }), ...where };
-  const problems = [...(employee.fallbackProblems ?? []), ...opencodeProblems(env, "fallback", employee.fallback)];
+  const problems = [...(employee.fallbackProblems ?? []), ...employeeAdvisoryProblems(env, employee)];
   return problems.length > 0 ? { ...subject, problems } : subject;
 }
 

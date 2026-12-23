@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { agentOf } from "../assignee-circles"
 import { useLocation, useNavigate, useParams } from "react-router-dom"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { api, ApiError } from "@/lib/api"
@@ -12,9 +13,9 @@ import { useDepartments } from "@/hooks/use-departments"
 import { restrictRows, TodoCapabilitiesProvider, useTodoCapabilitiesFor } from "@/hooks/use-todo-capabilities"
 import { useMember, useMemberGrants } from "@/hooks/use-principal"
 import { NOT_SHARED } from "@/routes/member/board-not-shared"
-import { useTheme } from "@/routes/providers"
+import { useIsDark } from "@/hooks/use-is-dark"
 import { useEmployeesByName, useOrg, useTodoById } from "../use-todos"
-import { useDispatchWorkItem, useKeepWorkItem } from "../board/use-board"
+import { useDispatchWorkItem, useKeepWorkItem, useScheduleDispatchWorkItem } from "../board/use-board"
 import { parseBoardParam, boardPath, boardKey, subBoardRootOf } from "../board/board-route"
 import { departmentNameIn } from "@/lib/department-name"
 import { CrumbBar } from "./crumb-bar"
@@ -23,11 +24,16 @@ import { useIsTaskMobile } from "./use-task-mobile"
 import { TaskTitle } from "./task-title"
 import { TaskFrame, useOpenTodoInPlace } from "./task-frame"
 import { PropsRail } from "./props-rail"
+import { invalidateTodoCaches } from "../todo-edit-request"
 import { SessionDirectoryProvider } from "./session-ref"
 import { useTodoSessions, hasOnlyWaitingWorkers } from "./use-todo-sessions"
+import { freshestDispatch } from "./dispatch-verdict"
+import { FoldedDispatch } from "./folded-dispatch"
 import { ChipCluster } from "./chip-cluster"
 import { MemberCloseControl } from "./member-close-control"
+import { EmployeeWork } from "./employee-work"
 import { MovedLabel } from "../moved-label"
+import { isOwnEmployee, mayGive } from "../own-employees"
 import { MemberCreatorProvider } from "../pickers/picker-contents"
 import { VisibleToCreatorHint, VisibleToMembersHint } from "../visibility-hint"
 import { isMemberIdentity } from "../attribution"
@@ -36,6 +42,9 @@ import { useMemberCreator } from "@/hooks/use-member-creator-keeps"
 import { useTaskPickers } from "./use-task-pickers"
 import { FoldedProperties, TaskDescription, useFoldedProperties } from "./task-document"
 import { SubTasksSection } from "./subtasks"
+import { useRepeatingSubTodos } from "./repeating-subtodos"
+import { useTodoRepeat } from "./schedule/use-todo-repeat"
+import { useOpenRepeat } from "./schedule/repeat-line"
 import { useSubBoardView } from "./use-sub-board-view"
 import { LazySubBoardDialog } from "../board/sub-board-dialog-lazy"
 import { useSubTaskMutations } from "./use-subtask-mutations"
@@ -43,12 +52,12 @@ import { AttachmentDropSurface, AttachmentsSection, currentFileCount } from "./a
 import { useTaskAttachments } from "./use-task-attachments"
 import { CommentsSection } from "./activity"
 import { HistorySection, useHistory } from "./history"
-import { SessionTreePanel } from "./session-tree"
+import { SessionTreePanel, sessionTreeCount } from "./session-tree"
 import { TodoDetachProvider } from "./todo-detach"
 import { TaskTabs, type TaskTabCounts, type TaskTabId } from "./task-tabs"
 import { RAIL_FOLD_WIDTH, usePaneWidth } from "./use-pane-width"
 import { onComposerFocusRequest } from "./composer-focus"
-import { TaskEmpty, TaskPageSkeleton } from "./task-page-fallbacks"
+import { SessionsPending, TaskEmpty, TaskPageSkeleton } from "./task-page-fallbacks"
 import { Button } from "@/components/ui/button"
 
 /* Todo detail (spec 014 US3): the title, the description in full, then one tab row
@@ -81,14 +90,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
   // The layout follows the view's own width, so it fits a narrow pane. A phone lays out by its own
   // classes and keeps no query container above its fixed comment bar.
   const scrollClass = `${mobile ? "" : "@container "}min-h-0 flex-1 overflow-y-auto`
-  const { theme } = useTheme()
-  const isDark = useMemo(() => {
-    if (typeof document !== "undefined") {
-      const attr = document.documentElement.getAttribute("data-theme")
-      if (attr) return attr !== "light"
-    }
-    return theme !== "light"
-  }, [theme])
+  const isDark = useIsDark()
 
   // The sub-board pop-up: a query parameter at the route (`?view=board`, so it can be linked and Back closes it), state in a layout tab.
   const subBoard = useSubBoardView(embedded)
@@ -106,21 +108,29 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
   const ancestors = useMemo(() => (id ? ancestorsOf(rootNode, id) : []), [rootNode, id])
   const member = useMember()
   const moved = item?.movedToAnotherBoard === true
-  const caps = useTodoCapabilitiesFor(item?.department, rootNode, moved ? { canComment: item?.memberCanComment === true } : null)
+  const canReopen = item?.status === "cancelled" && item.memberCanReopen === true
+  const org = useOrg()
+  // Their own employees are the personal board's department's; the tree stays theirs to edit while every assignee in it is one of those.
+  const isOwn = useCallback((name: string) => isOwnEmployee(org.data?.employees ?? [], { department: item?.department ?? null, personalBoard: item?.personalBoard === true ? true : undefined }, name), [org.data?.employees, item?.department, item?.personalBoard])
+  const baseCaps = useTodoCapabilitiesFor(item?.department, rootNode, moved ? { canComment: item?.memberCanComment === true } : null, item?.personalBoard === true, isOwn)
   const memberGrants = useMemberGrants()
   const visibleToMembers = useVisibleToMembers(rootNode ? rootNode.department : item?.department, moved)
   // The operator changing who holds a Todo a board member made is told what that does to the member's access.
   const creatorIdentity = !member && rootNode && isMemberIdentity(rootNode.createdBy) ? rootNode.createdBy ?? null : null
   const memberCreator = useMemberCreator(creatorIdentity, rootNode?.id)
   // While that root is open its creator reads everything written on it, wherever it now sits.
-  const creatorReader = memberCreator && memberCreator.keeps !== "none" && rootNode && rootNode.status !== "done" && rootNode.status !== "cancelled" ? memberCreator.identity : null
+  const creatorReader = memberCreator && memberCreator.keeps !== "none" && rootNode && rootNode.status !== "done" && rootNode.status !== "cancelled" ? { identity: memberCreator.identity, byEmployee: rootNode.createdByLabel !== undefined } : null
 
-  const org = useOrg()
+  // An employee "Added before" holds it as the company's: the gateway lets a member only comment there, so none of giving or starting is offered.
+  const caps = useMemo(
+    () => (baseCaps.employee && item && !mayGive(org.data?.employees ?? [], item, "member") ? { ...baseCaps, employee: false } : baseCaps),
+    [baseCaps, item, org.data?.employees],
+  )
   const byName = useEmployeesByName(org.data?.employees)
   const departments = useDepartments()
 
   // `treeQuery` above is the Todo relations tree; this one is the sessions working it.
-  const { tree: sessionTree, hasLiveSession, railSession, idleSession, sessions } = useTodoSessions(id, item)
+  const { tree: sessionTree, treePending, hasLiveSession, railSession, idleSession, sessions } = useTodoSessions(id, item)
 
   // ── The tab row: Comments for each Todo, and again when a move into Blocked asks for the composer ──
   const [tab, setTab] = useState<TaskTabId>("comments")
@@ -140,8 +150,12 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
   const clearCommentTarget = useCallback(() => setCommentTarget(null), [])
   useEffect(() => onComposerFocusRequest((requested) => { if (requested === id) setTab("comments") }), [id])
   const [paneRef, paneWidth] = usePaneWidth()
+  const scrollerRef = useCallback((node: HTMLDivElement | null) => {
+    scrollRef.current = node
+    paneRef(node)
+  }, [paneRef])
   const narrow = mobile || (paneWidth !== null && paneWidth < RAIL_FOLD_WIDTH)
-  const history = useHistory(detail)
+  const history = useHistory(detail, sessions)
 
   // ── Transient refusal callout — always the gateway's words; renders above the picker sheet, which is where the refusals it reports come from ──
   const [callout, setCallout] = useState<string | null>(null)
@@ -163,6 +177,9 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
 
   // ── Pickers (one open at a time; §7.3) ────────────────────────────────────
   const itemNode = useMemo(() => (id ? nodeOf(rootNode, id) : undefined), [rootNode, id])
+  const repeatOfTodo = useTodoRepeat(detail)
+  const openRepeat = useOpenRepeat()
+  const repeating = useRepeatingSubTodos(item ? { id: item.id, title: item.title, department: item.department } : undefined)
   // Both halves of the close gate: the server weighs this item's DIRECT open
   // children, while a cascade Done closes every open descendant under them.
   const closeGate = useMemo(() => closeGateCounts(itemNode), [itemNode])
@@ -195,16 +212,30 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
     mutationFn: () => api.dispatchTodo(id!),
     onSuccess: async (result) => {
       await qc.invalidateQueries({ queryKey: ["work-item-sessions", id ?? ""] })
-      announce(result.reused ? "Dispatcher is already working" : "Dispatcher started")
+      // A press on an armed Todo starts it now and drops the arm: the rail's clock goes with it.
+      if (detail?.scheduledDispatch) void invalidateTodoCaches(qc, id!)
+      announce(caps.memberMode ? "Started" : result.reused ? "Dispatcher is already working" : "Dispatcher started")
     },
-    onError: failWith("Couldn't start the Dispatcher"),
+    // A member is told in the gateway's own plain words, not the operator's "message their session".
+    onError: (error) => announce(caps.memberMode && error instanceof ApiError ? error.message : operatorSafeTodoError(error, error instanceof ApiError ? error.message : caps.memberMode ? "Couldn't start it" : "Couldn't start the Dispatcher")),
   })
+  // Cancelling a scheduled dispatch clears the start date it set. That one write disarms it too (the gateway drops the arm
+  // with the date), and nothing is left holding the Todo until that date, which disarming alone would leave.
+  const cancelScheduledDispatch = useCallback(() => {
+    void pickers.patchField({ startAt: null }).then((saved) => { if (saved) announce("Scheduled dispatch cancelled") })
+  }, [pickers, announce])
+  // A member takes the start date off a Todo of their own personal board (a repeating Todo's next one is made with its day): the same write, and the
+  // gateway drops any arm with it. Setting a date stays the operator's.
+  const clearStartDate = useCallback(() => {
+    void pickers.patchField({ startAt: null }).then((saved) => { if (saved) announce("Start date cleared") })
+  }, [pickers, announce])
   const { childStatus, childAssign, addSubTask } = useSubTaskMutations({ id, rootId, item, failWith })
-  const attachments = useTaskAttachments({ id, enabled: !!item, onError: failWith, onUploadFailures: (filenames) => announce(`Couldn't attach ${filenames.join(", ")}`) })
+  const attachments = useTaskAttachments({ id, enabled: !!item, onError: failWith, onUploadFailures: (filenames) => announce(`Couldn't attach ${filenames.join(", ")}`), onRefused: announce })
 
   // ── Board context (the crumb's back affordance) ───────────────────────────
   const keep = useKeepWorkItem(announce)
   const dispatchSubTask = useDispatchWorkItem(announce)
+  const scheduleSubTask = useScheduleDispatchWorkItem(announce)
   // A member's Todo that left their boards has no board of theirs to name: its crumb leads back to one they hold, not to "Everything".
   const memberBoard = member ? memberGrants?.[0]?.department : undefined
   const boardKeyRaw = routeState.fromBoard ?? item?.department ?? memberBoard ?? "everything"
@@ -234,6 +265,8 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
   // A tab's own close is the way out of it; leaving for the Todos page would take the chat with it.
   const backToTodos = embedded ? undefined : () => navigate("/todos")
 
+  const dispatchVerdict = freshestDispatch(detail, sessionTree)
+  const onDispatch = caps.operatorControls || caps.employee ? () => dispatchTodo.mutate() : undefined
   const rail = detail && (
     <PropsRail
       detail={detail}
@@ -243,8 +276,11 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
       railSession={railSession}
       idleSession={idleSession}
       sessionTree={sessionTree}
+      dispatch={dispatchVerdict}
       dispatchPending={dispatchTodo.isPending}
-      onDispatch={caps.operatorControls ? () => dispatchTodo.mutate() : undefined}
+      onDispatch={onDispatch}
+      onCancelScheduledDispatch={caps.operatorControls ? cancelScheduledDispatch : undefined}
+      onClearStartDate={caps.memberMode && item?.personalBoard && item.status === "backlog" ? clearStartDate : undefined}
       working={hasLiveSession ? working : null}
       waiting={onlyWaiting}
     />
@@ -252,9 +288,9 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
   const subTasks = itemNode?.children ?? []
   const tabCounts: TaskTabCounts = {
     comments: detail?.comments?.total ?? detail?.comments?.comments.length,
-    activity: history.length,
+    activity: history.count,
     subtasks: subTasks.length > 0 ? `${subTasks.filter((child) => child.status === "done" || child.status === "cancelled").length}/${subTasks.length}` : undefined,
-    sessions: sessions?.length,
+    sessions: sessionTree ? sessionTreeCount(sessionTree) : undefined,
     files: currentFileCount(attachments.files),
   }
 
@@ -337,13 +373,14 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
     <TodoDetachProvider todoId={id}>
     <TaskFrame embedded={embedded} hideMobileTabBar={mobile}>
       <AttachmentDropSurface className="flex h-full min-h-0 flex-col" onUpload={(files) => caps.attach && attachments.upload.mutate(files)}>
-        <div ref={scrollRef} className={scrollClass} data-scrollable data-testid="task-page-scroll">
+        <div ref={scrollerRef} className={scrollClass} data-scrollable data-testid="task-page-scroll">
           <CrumbBar
             boardLabel={boardLabel}
             onBack={goBack}
             kept={caps.operatorControls ? detail?.kept : undefined}
             onKeep={caps.operatorControls ? keep.mutate : undefined}
             ancestors={ancestors}
+            repeat={repeatOfTodo && { title: repeatOfTodo.title, onOpen: (event) => openRepeat(repeatOfTodo, event) }}
             id={id}
             title={item?.title ?? ""}
             onOpenAncestor={openTodo}
@@ -354,7 +391,6 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
           />
 
           <div
-            ref={paneRef}
             data-testid="task-page-grid"
             className={
               mobile
@@ -386,7 +422,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
               {(visibleToMembers || creatorReader) && (
                 <div className="mt-2 flex flex-col gap-0.5">
                   {visibleToMembers && <VisibleToMembersHint testId="task-visibility-hint" />}
-                  {creatorReader && <VisibleToCreatorHint identity={creatorReader} testId="task-creator-hint" />}
+                  {creatorReader && <VisibleToCreatorHint reader={creatorReader} testId="task-creator-hint" />}
                 </div>
               )}
 
@@ -402,10 +438,11 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
                   rowFor={rowFor}
                 />
               )}
-              {detail && caps.memberMode && caps.close && (
-                <MemberCloseControl status={detail.workItem.status} openChildren={closeGate.openChildren} onSet={pickers.transitionTo} />
+              {detail && caps.memberMode && (caps.close || canReopen) && (
+                <MemberCloseControl status={detail.workItem.status} canReopen={canReopen} openChildren={closeGate.openChildren} taken={detail.workItem.personalBoard === true} onSet={pickers.transitionTo} />
               )}
 
+              {detail && narrow && !properties.open && <FoldedDispatch detail={detail} verdict={dispatchVerdict} pending={dispatchTodo.isPending} onDispatch={onDispatch} />}
               {narrow && rail && <FoldedProperties open={properties.open} onToggle={properties.toggle} mobile={mobile}>{rail}</FoldedProperties>}
               {item && (
                 <TaskDescription
@@ -440,7 +477,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
                         onCommentFocused={clearCommentTarget}
                       />
                     ),
-                    activity: () => <HistorySection entries={history} byName={byName} isDark={isDark} />,
+                    activity: () => <HistorySection feed={history} byName={byName} isDark={isDark} />,
                     subtasks: () => (
                       <SubTasksSection
                         node={itemNode}
@@ -454,11 +491,15 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
                         onAddSubTask={(nextTitle) => addSubTask.mutate(nextTitle)}
                         onViewBoard={subBoard.show}
                         dispatch={{ run: dispatchSubTask.dispatch, pending: dispatchSubTask.pending }}
+                        dispatchLater={{ schedule: scheduleSubTask, sheet: mobile }}
+                        repeating={repeating}
                       />
                     ),
-                    sessions: () => (sessionTree && (sessionTree.roots.length > 0 || (sessionTree.detached?.length ?? 0) > 0)
+                    sessions: () => (treePending ? <SessionsPending /> : sessionTree && (sessionTree.roots.length > 0 || (sessionTree.detached?.length ?? 0) > 0)
                       ? <div className="pt-3"><SessionTreePanel tree={sessionTree} byName={byName} todoId={item.id} /></div>
-                      : <p className="py-4 text-[13px] text-[var(--text-tertiary)]" data-testid="task-sessions-empty">No session has worked on this yet.</p>),
+                      : (member && ((detail?.employeeWork?.length ?? 0) > 0 || (agentOf(item.assignee) !== null && isOwn(item.assignee!)))
+                        ? <EmployeeWork work={detail?.employeeWork ?? []} />
+                        : <p className="py-4 text-[13px] text-[var(--text-tertiary)]" data-testid="task-sessions-empty">No session has worked on this yet.</p>)),
                     files: () => (
                       <div className="pt-2">
                         <AttachmentsSection

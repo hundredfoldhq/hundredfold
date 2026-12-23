@@ -8,7 +8,8 @@ import { WorkItemCommentError, addComment, editComment, getComment, tombstoneCom
 import { initDb } from "../shared/db.js";
 import { parseSessionTags } from "../shared/gateway-events.js";
 import { listSessionsByIdPrefix } from "../sessions/registry.js";
-import { memberMaySendMessages } from "./member-chat-access.js";
+import { runSessions } from "../calendar/privacy/run-sessions.js";
+import { memberMayTagSession } from "./member-chat-access.js";
 import { holdLiveSignalsUntilCommit } from "../work-items/live-events.js";
 import { getWorkItem } from "../work-items/store.js";
 import { NotVisibleError, assertCommenter, grantedTodo, requireCommenter, type GrantedTodo } from "./member-access.js";
@@ -43,6 +44,7 @@ function commentFailure(ctx: MemberRouteContext, err: unknown): void {
   if (answerWriteError(ctx, err)) return;
   if (err instanceof WorkItemCommentError) {
     if (err.code === "comment-not-found") return notFound(ctx.res);
+    if (err.code === "decision-open" || err.code === "decision-comment") return json(ctx.res, { error: err.message, code: err.code.replace("-", "_") }, 409);
     return json(ctx.res, { error: err.message }, err.code === "comment-forbidden" ? 403 : 409);
   }
   badRequest(ctx.res, err instanceof Error ? err.message : String(err));
@@ -75,10 +77,9 @@ export async function addTodoComment(ctx: MemberRouteContext): Promise<void> {
   const text = commentText(ctx, body);
   const parentCommentId = parentCommentOf(ctx, body);
   if (text === undefined || parentCommentId === undefined) return;
-  // A `~` tag delivers to a session, which is a message: a member may tag only a session they may message.
-  // Today no member may, so every tag is refused here. A member's comment is stored as `system`, which comment routing
-  // skips, so a member who may one day message sessions needs a delivery path for their tag before this check can pass one.
-  const refused = parseSessionTags(text).find((prefix) => listSessionsByIdPrefix(prefix, 2).some((session) => !memberMaySendMessages(ctx.principal, session.id)));
+  // A `~` tag delivers to a session, which is a message. A member's comment is stored as `system`, which comment routing
+  // skips, so nothing would be delivered: none passes, not even a tag of the member's own chat (member-chat-access.ts).
+  const refused = parseSessionTags(text).find((prefix) => listSessionsByIdPrefix(prefix, 2, runSessions(ctx.deps.accounts.getDb())).some((session) => !memberMayTagSession(ctx.principal, session.id)));
   if (refused) return json(ctx.res, { error: `You cannot tag ~${refused}: board members cannot message that session.`, code: "session_tag_refused" }, 403);
   try {
     const comment = inGrantedTransaction(ctx, granted.item.id, () =>

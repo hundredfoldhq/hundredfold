@@ -1,5 +1,5 @@
 import type { ChatWorkingSet } from '../working-set'
-import { isChatTabId, isDocTabId, isTodoBoardTabId, isTodosTabId, newChatTabId, parseNewChatTabId } from './tab-kind'
+import { NEW_CHAT_DRAG_TAB_ID, isCalendarTabId, isChatTabId, isDocTabId, isTodoBoardTabId, isTodosTabId, newChatTabId, parseNewChatTabId } from './tab-kind'
 import { evictionVictim, isStandaloneTab, normalizeGroup, pinnedAfterReplace, pinnedFirst } from './pinned-order'
 import { isAppTabId } from '@/components/shell/tabs/registry'
 import { isSubagentTabId } from './subagent-tab'
@@ -21,9 +21,9 @@ import { isSubagentTabId } from './subagent-tab'
  * becomes that chat, in place, when its first send creates it (replaceSession). A document dragged
  * out to its own pane makes a document-only group, whose pane key is its shown tab (paneKeyOf). Every
  * tab anchors the layout: it lives in the app shell, which needs no chat, so it empties only when its last
- * tab closes (and the shell then shows the new-chat empty pane). Closing a group's only chat still closes
- * the documents opened beside it in that group (strandedFiles), but never a standalone tab (the Todos
- * board, an app page, a pinned tab: pinned-order.ts) and never another pane. The working set only ever
+ * tab closes (and the shell then shows the new-chat empty pane). Closing a tab closes that tab alone: the
+ * documents opened beside a group's only chat stay in its group (now a document pane), as does every
+ * standalone tab (the Todos board, an app page, a pinned tab: pinned-order.ts) and every other pane. The working set only ever
  * sees chats (workingSetFromLayout), and feeds session pruning; the URL follows the focused tab, whatever
  * its kind (components/shell/tabs/registry.ts). The grid sees every pane (paneKeysFromLayout).
  */
@@ -103,16 +103,16 @@ export function findSplit(layout: SplitLayout, splitId: string): LayoutSplit | n
   return found
 }
 
-/** The focused group's tabs and shown tab when it holds more than one, else null: the list the
- * tab shortcuts (Cmd+Opt+1-9, Cmd+Shift+[ / ], Cmd+W) act on beside a visible strip. */
+/** The focused group's tabs and shown tab, else null when no group has focus: the list the tab
+ * shortcuts (Cmd+Opt+1-9, Cmd+Shift+[ / ], Cmd+W) act on, which is the strip its pane shows. */
 export function focusedGroupTabs(layout: SplitLayout): { tabs: string[]; active: string } | null {
   const group = focusedGroup(layout)
-  return group && group.tabs.length > 1 ? { tabs: group.tabs, active: group.activeTab } : null
+  return group && group.tabs.length > 0 ? { tabs: group.tabs, active: group.activeTab } : null
 }
 
-/** Whether any group holds more than one tab, so its pane shows a tab strip. */
-export function hasTabbedGroup(layout: SplitLayout): boolean {
-  return groupsOf(layout).some((group) => group.tabs.length > 1)
+/** Whether the layout holds a group with a tab: every such group's pane shows a tab strip, whether it holds one tab or several. */
+export function hasPaneGroup(layout: SplitLayout): boolean {
+  return groupsOf(layout).some((group) => group.tabs.length > 0)
 }
 
 export function focusedGroup(layout: SplitLayout): LayoutGroup | null {
@@ -136,6 +136,21 @@ export function paneSessionOf(target: LayoutGroup, focusHistory: readonly string
  */
 export function routeSessionOf(target: LayoutGroup, focusHistory: readonly string[]): string {
   return shownOrRecent(target, focusHistory, isChatTabId)
+}
+
+/** Whether `sessionId` (a tab of `owner`) is the chat the route is on: its pane's, when that pane has
+ * focus, or the working set's when a pane with no chat has it instead. Closing it moves the route. */
+export function isRouteChat(layout: SplitLayout, owner: LayoutGroup, sessionId: string): boolean {
+  const shownInFocused = layout.focusedGroupId === owner.id
+    && (owner.activeTab === sessionId || paneSessionOf(owner, layout.focusHistory) === sessionId)
+  return shownInFocused || workingSetFromLayout(layout).focusedId === sessionId
+}
+
+/** Whether the pane of `groupId` is still in `layout` with no chat in it: a close took its only chat and left the
+ * documents beside it. The pane keeps the focus, so the route must move without refocusing another pane. */
+export function keepsChatlessPane(layout: SplitLayout, groupId: string): boolean {
+  const pane = findGroup(layout, groupId)
+  return pane !== null && !routeSessionOf(pane, layout.focusHistory)
 }
 
 /** The group's shown tab when `kind` accepts it, else its most recently focused tab that it accepts. */
@@ -418,7 +433,7 @@ function focusGroupOn(layout: SplitLayout, owner: LayoutGroup, activeTab: string
  * Opens a document (a file preview, a Todo) as a tab beside a chat: in the group holding
  * `ownerSessionId`, else the focused group, just after its shown tab, and shows it. A document
  * already open anywhere is shown where it is. With no group to hold it the layout is returned
- * unchanged, except for the Todos board, a Todo's sub-board and an app page, which make a group of their own.
+ * unchanged, except for the Todos board, the calendar, a Todo's sub-board and an app page, which make a group of their own.
  */
 export function openDocTab(layout: SplitLayout, ownerSessionId: string | null, docTabId: string): SplitLayout {
   if (!isDocTabId(docTabId)) return layout
@@ -430,10 +445,10 @@ export function openDocTab(layout: SplitLayout, ownerSessionId: string | null, d
   return opensAlone(docTabId) ? appendGroup(layout, docTabId) : layout
 }
 
-/** The tabs that need no chat to sit beside, and open a pane of their own with none on screen: the Todos board, a Todo's
- *  sub-board, an app page, and a sub-agent's conversation, which has nowhere else to open (use-subagent-tab-opener.ts). */
+/** The tabs that need no chat to sit beside, and open a pane of their own with none on screen: the Todos board, the
+ *  calendar, a Todo's sub-board, an app page, and a sub-agent's conversation, which has nowhere else to open (use-subagent-tab-opener.ts). */
 function opensAlone(docTabId: string): boolean {
-  return isTodosTabId(docTabId) || isTodoBoardTabId(docTabId) || isAppTabId(docTabId) || isSubagentTabId(docTabId)
+  return isTodosTabId(docTabId) || isCalendarTabId(docTabId) || isTodoBoardTabId(docTabId) || isAppTabId(docTabId) || isSubagentTabId(docTabId)
 }
 
 /**
@@ -441,10 +456,13 @@ function opensAlone(docTabId: string): boolean {
  * shown tab) and shows it, as a browser opens a new tab: it covers the chat it opened over rather than
  * splitting the grid, and is dragged out to a pane of its own like any tab. A new chat for the same
  * employee already open is shown instead, so pressing New chat twice does not stack blank composers.
- * With no pane in the layout nothing changes: the route's own composer is the new chat then.
+ * With no pane in the layout nothing changes: the route's own composer is the new chat then, unless the
+ * workspace was emptied on purpose (`fromEmpty`), which opens it as the layout's first tab.
  */
-export function openNewChatTab(layout: SplitLayout, employee: string | null = null): SplitLayout {
-  if (!canOpenNewChatTab(layout)) return layout
+export function openNewChatTab(layout: SplitLayout, employee: string | null = null, { fromEmpty = false }: { fromEmpty?: boolean } = {}): SplitLayout {
+  // On the empty workspace (empty-workspace.ts) there is no pane because the operator closed the last one, and
+  // the new chat is the first tab of the layout rather than the route's own composer.
+  if (!canOpenNewChatTab(layout) && !fromEmpty) return layout
   const existing = newChatTabFor(layout, employee)
   if (existing) return showTab(layout, existing)
   const target = openTargetGroup(layout)
@@ -453,6 +471,18 @@ export function openNewChatTab(layout: SplitLayout, employee: string | null = nu
   // Beside standalone tabs only, with no chat to cover, the composer is a pane of its own.
   if (!target) return appendGroup(numbered, tabId)
   return placeTab(numbered, target.id, tabId)
+}
+
+/**
+ * The tab a drag stands for, with the layout it is to be dropped into: a drag of a new chat (NEW_CHAT_DRAG_TAB_ID) is
+ * the blank chat the layout already holds, which moves, else a tab minted here, which is where the layout hands out
+ * its serials. Any other id is itself. Pure: the same layout resolves the same way for the preview and the drop.
+ */
+export function resolveDragTab(layout: SplitLayout, tabId: string): { layout: SplitLayout; tabId: string } {
+  if (tabId !== NEW_CHAT_DRAG_TAB_ID) return { layout, tabId }
+  const existing = newChatTabFor(layout, null)
+  if (existing) return { layout, tabId: existing }
+  return { layout: { ...layout, nextId: layout.nextId + 1 }, tabId: newChatTabId({ serial: layout.nextId, employee: null }) }
 }
 
 /** Whether the layout has a pane to open a new chat's tab in (else the shell's own composer is the new chat). */
@@ -472,7 +502,11 @@ function newChatTabFor(layout: SplitLayout, employee: string | null): string | n
  * file tabs with it rather than strand them.
  */
 export function placeTab(layout: SplitLayout, groupId: string, rawSessionId: string, index?: number): SplitLayout {
-  const sessionId = rawSessionId.trim()
+  const dragged = resolveDragTab(layout, rawSessionId.trim())
+  return placeResolvedTab(dragged.layout, groupId, dragged.tabId, index)
+}
+
+function placeResolvedTab(layout: SplitLayout, groupId: string, sessionId: string, index?: number): SplitLayout {
   const source = groupOfSession(layout, sessionId)
   if (source?.id === groupId && strandedFiles(layout, sessionId).length > 0) return reorderLoneChat(layout, source, sessionId, index)
   return keepingFiles(layout, sessionId, (current) => placeOnly(current, groupId, sessionId, index))
@@ -492,8 +526,8 @@ function placeOnly(layout: SplitLayout, groupId: string, sessionId: string, inde
 
 /**
  * The file tabs a chat would strand by leaving its group: all of the group's when it is the group's
- * only chat (they belong to it, so closing it closes them). A move carries them along instead. A
- * standalone tab (the Todos board, a pinned tab) belongs to no chat and is never among them.
+ * only chat. A move carries them along. A standalone tab (the Todos board, a pinned tab) belongs to
+ * no chat and is never among them.
  */
 function strandedFiles(layout: SplitLayout, sessionId: string): string[] {
   const owner = isDocTabId(sessionId) ? null : groupOfSession(layout, sessionId)
@@ -540,13 +574,21 @@ function detachForMove(layout: SplitLayout, sessionId: string, destinationGroupI
   return detach(closesFocused ? { ...layout, focusedGroupId: destinationGroupId } : layout, sessionId, false)
 }
 
-/** Closes one tab. Its group closes with its last tab, and focus falls back by recency. A group's
- * only chat takes the file tabs beside it along (a file-only group has no chat to outlive). */
+/** Closes one tab, and only that one. Its group closes with its last tab, and focus falls back by
+ * recency. The file, Todo and other document tabs beside a group's only chat stay open: the group
+ * is then a document pane, as one a document was dragged out into is. */
 export function closeSession(layout: SplitLayout, sessionId: string): SplitLayout {
   if (!groupOfSession(layout, sessionId)) return layout
-  const closing = [sessionId, ...strandedFiles(layout, sessionId)]
-  const detached = closing.reduce((current, id) => detach(current, id), layout)
-  return refocus({ ...detached, focusHistory: detached.focusHistory.filter((id) => !closing.includes(id)) })
+  const detached = detach(layout, sessionId)
+  return refocus({ ...detached, focusHistory: detached.focusHistory.filter((id) => id !== sessionId) })
+}
+
+/** A chat that no longer exists (deleted, archived, or missing from the live session list at hydration) goes with
+ * the documents beside it when it is its group's only chat: they were opened from it and have nothing left to sit
+ * beside. Only a close the user asks for (closeSession) leaves them open. */
+export function closeVanishedChat(layout: SplitLayout, sessionId: string): SplitLayout {
+  const files = strandedFiles(layout, sessionId)
+  return files.reduce((current, id) => closeSession(current, id), closeSession(layout, sessionId))
 }
 
 /** Closes a whole group, every tab in it. */
@@ -557,16 +599,18 @@ export function closeGroup(layout: SplitLayout, groupId: string): SplitLayout {
 }
 
 /**
- * Swaps a session for another in the same tab slot, and focuses it. A replacement already in the
- * layout keeps its own slot and the departing tab simply closes, as in replaceWorkingSetSession.
+ * Swaps a session for another in the same tab slot, and focuses it. The departing session is gone (deleted or
+ * archived, with a fallback to show), or is a preview tab giving way. A replacement already in the layout keeps
+ * its own slot and the departing chat closes as a vanished one, its group's documents with it (closeVanishedChat);
+ * a replacement that takes the slot keeps them, since the group still has a chat.
  */
 export function replaceSession(layout: SplitLayout, removedId: string, rawReplacementId: string): SplitLayout {
   const replacementId = rawReplacementId.trim()
   const owner = groupOfSession(layout, removedId)
   if (!owner || !layout.root) return layout
-  if (!replacementId) return closeSession(layout, removedId)
+  if (!replacementId) return closeVanishedChat(layout, removedId)
   if (replacementId === removedId) return focusSession(layout, removedId)
-  if (groupOfSession(layout, replacementId)) return focusSession(closeSession(layout, removedId), replacementId)
+  if (groupOfSession(layout, replacementId)) return focusSession(closeVanishedChat(layout, removedId), replacementId)
   const tabs = owner.tabs.map((id) => (id === removedId ? replacementId : id))
   const activeTab = owner.activeTab === removedId ? replacementId : owner.activeTab
   const previewTab = owner.previewTab === removedId ? replacementId : owner.previewTab
@@ -730,6 +774,16 @@ export function splitGroup(layout: SplitLayout, targetGroupId: string, side: Spl
   return keepingFiles(layout, sessionId, (current) => splitOnly(current, targetGroupId, side, sessionId))
 }
 
+/**
+ * Splits `targetGroupId` with a new chat's composer in the new pane, the focused one. A pane holding one tab
+ * has none to give the new pane, so this is how it splits: the layout itself when there is no such pane.
+ */
+export function splitWithNewChat(layout: SplitLayout, targetGroupId: string, side: SplitSide): SplitLayout {
+  if (!findGroup(layout, targetGroupId)) return layout
+  const tabId = newChatTabId({ serial: layout.nextId, employee: null })
+  return splitGroup({ ...layout, nextId: layout.nextId + 1 }, targetGroupId, side, tabId)
+}
+
 function splitOnly(layout: SplitLayout, targetGroupId: string, side: SplitSide, sessionId: string): SplitLayout {
   const detached = detachForSplit(layout, targetGroupId, sessionId)
   if (!detached?.root) return layout
@@ -836,7 +890,7 @@ export function moveHandle(sizes: readonly number[], index: number, delta: numbe
  * kinds are not sessions and always stay, unless the chat a document sat beside is pruned. */
 export function pruneSessions(layout: SplitLayout, keep: (sessionId: string) => boolean): SplitLayout {
   const doomed = groupsOf(layout).flatMap((g) => g.tabs).filter((id) => isChatTabId(id) && !keep(id))
-  const pruned = doomed.reduce(closeSession, layout)
+  const pruned = doomed.reduce(closeVanishedChat, layout)
   return { ...pruned, focusHistory: pruned.focusHistory.filter((id) => !isChatTabId(id) || keep(id)) }
 }
 

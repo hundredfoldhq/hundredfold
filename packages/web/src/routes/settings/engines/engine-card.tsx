@@ -5,12 +5,16 @@ import { engineDisplayName } from "@/lib/engine-names"
 import { ModelMapEditor } from "./model-map-editor"
 import type { ModelMapPair, ServedModels } from "./model-map-model"
 import { OpencodeFallbackNotice } from "./opencode-fallback-notice"
+import { AccountBoostControl } from "@/components/account-boost"
 
 const TONE_COLOR: Record<EngineHealthTone, string> = {
   healthy: "var(--system-green)",
   exhausted: "var(--system-orange)",
   degraded: "var(--system-yellow)",
 }
+
+/** Room above a card an address scrolls to. */
+const CARD = "scroll-mt-[var(--space-4)] outline-none"
 
 /** What the map editor needs of the chain it translates for. */
 export interface ModelMapProps {
@@ -44,7 +48,7 @@ export function EngineCard({ entry, body, map }: {
   const health = classifyEngineHealth(entry.health)
 
   return (
-    <div data-engine-card={entry.name}>
+    <div data-engine-card={entry.name} className={CARD}>
       <div className="flex items-baseline justify-between gap-[var(--space-3)]">
         <span className="text-[length:var(--text-subheadline)] font-[var(--weight-medium)] text-[var(--text-primary)]">
           {engineDisplayName(entry.name)}
@@ -61,6 +65,7 @@ export function EngineCard({ entry, body, map }: {
         {entry.available ? "Installed" : "Not installed"} · {entry.defaultModel}
       </div>
       <OpencodeFallbackNotice entry={entry} />
+      {entry.name === "claude" && <AccountBoostControl label="claude" defaultLogin />}
       <ChainBody {...body} />
       {showsModelMap(map) && (
         <ModelMapEditor
@@ -88,7 +93,7 @@ export function RemoteAccountCard({ account }: { account: RemoteAccount }) {
         <span className="shrink-0 text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">Claude account</span>
       </div>
       <p className="mt-[var(--space-1)] text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
-        Remote account on {account.destination} · {account.configDir}. Its chain is written on each employee's fallback.
+        Remote account on {account.destination} · {account.configDir}. Its chain is written on each agent's fallback.
       </p>
     </div>
   )
@@ -98,13 +103,14 @@ export function RemoteAccountCard({ account }: { account: RemoteAccount }) {
  *  engine's chain has. It is its own block under Claude's, named for the account. */
 export function AccountCard({ name, body }: { name: string; body: ChainBodyProps }) {
   return (
-    <div data-account-card={name} className="border-t border-[var(--separator)] pt-[var(--space-3)] pl-[var(--space-4)]">
+    <div data-account-card={name} className={`${CARD} border-t border-[var(--separator)] pt-[var(--space-3)] pl-[var(--space-4)]`}>
       <div className="flex items-baseline justify-between gap-[var(--space-3)]">
         <span className="min-w-0 truncate text-[length:var(--text-subheadline)] font-[var(--weight-medium)] text-[var(--text-primary)]">
           {name}
         </span>
         <span className="shrink-0 text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">Claude account</span>
       </div>
+      <AccountBoostControl label={name} />
       <ChainBody {...body} />
     </div>
   )

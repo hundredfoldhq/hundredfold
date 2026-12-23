@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import { hasTodoBoardOpenParam, hasTodosOpenIntent, hasViewOpenParam, todoBoardOpenIntent, viewOpenIntent, withoutOpenIntent, withoutViewIntent } from '@/lib/todos-tab-entry'
+import { hasCalendarOpenIntent, hasTodoBoardOpenParam, hasTodosOpenIntent, hasViewOpenParam, todoBoardOpenIntent, viewOpenIntent, withoutOpenIntent, withoutViewIntent } from '@/lib/todos-tab-entry'
 import { hasAppPageBehind, VIEW_NO_TAB_STATE, viewHref, type GatewayFileRef } from '@/lib/gateway-file'
 import type { Message } from '@/lib/conversations'
 import { resolveDeepLink } from '@/components/chat/chat-route-helpers'
 import type { OpenSubagent, OpenTodo, OpenViewTab, OpenTodoBoardTab } from '@/components/chat/file-open-context'
 import type { useSplitWorkingSet } from './layout/use-split-working-set'
+import { holdsAfterClose, isPinned } from './layout/pinned-tabs'
 
 type SplitWorkingSet = ReturnType<typeof useSplitWorkingSet>
 
@@ -15,8 +16,8 @@ type SplitWorkingSet = ReturnType<typeof useSplitWorkingSet>
  * route's own composer) when the layout holds nothing to open it beside.
  */
 export function useNewChatTabOpener(openNewChat: SplitWorkingSet['openNewChat']) {
-  return useCallback((employee: string | null) => {
-    if (!openNewChat(employee)) return false
+  return useCallback((employee: string | null, fromEmpty = false) => {
+    if (!openNewChat(employee, fromEmpty)) return false
     // Ready to type, as the route composer is: the new chat's pane is the active one once it lands.
     requestAnimationFrame(() => requestAnimationFrame(() => {
       document.querySelector<HTMLElement>('[data-chat-pane-active="true"] [data-chat-textarea]')?.focus()
@@ -55,7 +56,12 @@ export function useSubagentTabOpener(openSubagent: SplitWorkingSet['openSubagent
  * chat's, in its slot, and the route moves to it as it does for the route's own composer, as a new
  * history entry; or it was closed. Opening the tab adds no entry, as opening a file tab adds none.
  */
-export function useNewChatTabHandlers(workingSet: SplitWorkingSet, onSessionCreated: (sessionId: string, pending: Message | undefined, history: 'push') => void) {
+export function useNewChatTabHandlers(
+  workingSet: SplitWorkingSet,
+  onSessionCreated: (sessionId: string, pending: Message | undefined, history: 'push') => void,
+  /** The closed tab was the last of the last pane. */
+  onEmptied?: () => void,
+) {
   const { remove, split } = workingSet
   return useMemo(() => ({
     onSessionCreated: (tabId: string, sessionId: string, pending?: Message) => {
@@ -63,8 +69,12 @@ export function useNewChatTabHandlers(workingSet: SplitWorkingSet, onSessionCrea
       // Opening the tab left the route (and history) on the chat it opened over: the new chat is a new entry.
       onSessionCreated(sessionId, pending, 'push')
     },
-    onClose: split.close,
-  }), [onSessionCreated, remove, split.close])
+    onClose: (tabId: string) => {
+      const emptied = holdsAfterClose(split.layout, tabId) === false && !isPinned(split.layout, tabId)
+      split.close(tabId)
+      if (emptied) onEmptied?.()
+    },
+  }), [onEmptied, onSessionCreated, remove, split])
 }
 
 /** The query of the chat route, whose `open` and `employee` parameters are links to it; any other page's query
@@ -103,18 +113,18 @@ export function useEmployeeDeepLink(contactEmployee: (name: string) => void, wai
 }
 
 /**
- * The `?open=todos` link (lib/todos-tab-entry.ts): an intent to open the Todos tab, consumed once. `open`
- * runs when the layout can take the tab (`ready`), and the parameter is dropped in place, so a reload or
+ * The `?open=todos` and `?open=calendar` links (lib/todos-tab-entry.ts): an intent to open that tab, consumed once.
+ * `open` runs when the layout can take the tab (`ready`), and the parameter is dropped in place, so a reload or
  * the browser's back never replays it. The address keeps whatever else it carried. `open` says whether
  * it moved the route itself (to the chat the tab opened beside), which leaves the address as it set it.
  * When the session list the layout hydrates from failed (`failed`, see sessionListFailed) the layout can never be
  * ready: the link opens nothing and is dropped from the address all the same, rather than staying there.
  */
-export function useTodosOpenIntent(open: () => boolean, ready: boolean, failed = false) {
+export function useTabOpenIntent(asked: (search: string) => boolean, open: () => boolean, ready: boolean, failed = false) {
   const location = useLocation()
   const navigate = useNavigate()
   const consumed = useRef(false)
-  const intent = hasTodosOpenIntent(chatRouteSearch(location))
+  const intent = asked(chatRouteSearch(location))
   useEffect(() => {
     if (!intent) consumed.current = false
     if (!intent || consumed.current) return
@@ -123,6 +133,14 @@ export function useTodosOpenIntent(open: () => boolean, ready: boolean, failed =
     if (ready && open()) return
     void navigate({ pathname: location.pathname, search: withoutOpenIntent(location.search), hash: location.hash }, { replace: true, state: location.state })
   }, [failed, intent, location.hash, location.pathname, location.search, location.state, navigate, open, ready])
+}
+
+export function useTodosOpenIntent(open: () => boolean, ready: boolean, failed = false) {
+  useTabOpenIntent(hasTodosOpenIntent, open, ready, failed)
+}
+
+export function useCalendarOpenIntent(open: () => boolean, ready: boolean, failed = false) {
+  useTabOpenIntent(hasCalendarOpenIntent, open, ready, failed)
 }
 
 /**

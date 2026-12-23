@@ -3,12 +3,20 @@ import { logger } from "../shared/logger.js";
 import type { Employee, Session, WorkItemLinkRole } from "../shared/types.js";
 import { deliverClaimedSessionDelivery } from "../sessions/callbacks.js";
 import { claimSessionDelivery, claimSessionDeliveryWithinSourceLimit, createSession, isTodoDetachedRefusal, enqueueQueueItem, insertMessage, updateSession } from "../sessions/registry.js";
+import { incomingKindOf, recordMessageEvent } from "../sessions/message-events.js";
 import { validateNewSessionSelection, type NewSessionSelectionResult } from "../sessions/session-patch.js";
 import { chargeAccountStart, metaWithAccountPick } from "../sessions/account-pin.js";
 import { reroutedSessionMeta, type SessionReroute } from "../sessions/engine-override-window.js";
 import { resolveTodoDispatch } from "../work-items/dispatch-config.js";
 import { liveEmployeeSession, resolveEmployeeSession, ROOT_SESSION_SLOT, rootTodoSessionKey } from "../work-items/employee-sessions.js";
 import { getWorkItem, linkSession } from "../work-items/store.js";
+import { actorSession } from "../work-items/origin.js";
+import { deliveryRefused, dispatchRefusal } from "../calendar/privacy/dispatch-refusal.js";
+import { NOBODY, personalSenderRefusal, type Starter } from "../calendar/privacy/personal-employees.js";
+import { privateNoticePrefix } from "../calendar/privacy/notice.js";
+import { dispatchRequester, recordRequester } from "../calendar/privacy/requesters.js";
+import { initDb } from "../shared/db.js";
+import type { Behind } from "../calendar/privacy/session-people.js";
 import { executorOverConsult } from "../work-items/unlinked-executor.js";
 import { dispatchWebSessionRun } from "./web-session-dispatch.js";
 import type { ApiContext } from "./api.js";
@@ -41,11 +49,15 @@ export interface TodoSessionDelivery {
    *  anything queued earlier; the turn is never cut off. Only a delivery into a session that
    *  is already running can use it; a new session has no turn to reach. */
   reachRunningTurn?: true;
+  /** Who is behind what is said (call C85): recorded with the chat it goes into, a new one included. A delivery that says nothing is `unknown`. */
+  behind?: Behind;
+  /** The session that wrote what is delivered, when one did: a person's own employee writes into no chat with somebody else behind it. */
+  from?: string | null;
 }
 
 /** What a delivery into a live session came to: sent (or already taken), past the cap, or refused because the
- *  session is detached from the Todo. Only the first reached the session. */
-export type SessionDeliveryOutcome = "delivered" | "capped" | "detached";
+ *  session is detached from the Todo or the Todo's private board is closed to it. Only the first reached the session. */
+export type SessionDeliveryOutcome = "delivered" | "capped" | "detached" | "private";
 
 /** Deliver into a live session through the outbox. A repeat of the same
  *  `sourceAttempt` to the same session is accepted once and never re-sent.
@@ -58,6 +70,10 @@ export function deliverIntoSession(session: Session, delivery: TodoSessionDelive
 
 /** {@link deliverIntoSession}, saying why nothing was sent when nothing was. */
 export function deliverIntoSessionOutcome(session: Session, delivery: TodoSessionDelivery, cap?: number): SessionDeliveryOutcome {
+  const about = getWorkItem(delivery.workItemId);
+  if (about && deliveryRefused(initDb(), session, about)) return "private";
+  if (personalSenderRefusal(initDb(), delivery.from, session)) return "private";
+  const notice = privateNoticePrefix(initDb(), { todos: [delivery.workItemId] });
   const identity = {
     targetSessionId: session.id,
     sourceKind: "work-item" as const,
@@ -66,8 +82,9 @@ export function deliverIntoSessionOutcome(session: Session, delivery: TodoSessio
     sourceOutcome: delivery.deliveryKind,
     sourceVersion: 1,
     deliveryKind: delivery.deliveryKind,
+    behind: delivery.behind,
     payload: {
-      message: delivery.message,
+      message: notice + delivery.message,
       displayMessage: delivery.displayMessage,
       ...(delivery.reachRunningTurn ? { reachRunningTurn: true as const } : {}),
     },
@@ -90,9 +107,13 @@ export interface WakeOnTodoInput extends TodoSessionDelivery {
   role: WorkItemLinkRole;
   /** The actor the link event records. */
   actor: string;
+  /** The session behind that actor, when it is not the session's own name (a board member's employee starts as its member): kept beside it on the link event. */
+  actorSessionId?: string;
   title: string;
   /** The account a new session is attributed to (the one who woke it); none leaves it unattributed. A delivery into a live session changes nothing. */
   userId?: string;
+  /** Who is behind the wake. A personal employee is reached only by its person and their other personal employees, so a wake that says nothing reaches none (call C83). */
+  by?: Starter;
   /** Whether the live session found must not be told: it detached from whoever sent this, so nothing is delivered and nothing is started. A new session is never judged, since it has detached from no one. */
   silencedFor?: (session: Session) => boolean;
 }
@@ -123,7 +144,7 @@ function spawnDefaults(employee: Employee | null, overridden: boolean): Paramete
  *  Todo's skills prefix the prompt. */
 function planSpawn(context: ApiContext, input: WakeOnTodoInput, employee: Employee | null): { ok: true; spawn: Spawn } | { ok: false; error: string } {
   const config = context.getConfig();
-  const dispatch = resolveTodoDispatch(input.workItemId, employee?.name);
+  const dispatch = resolveTodoDispatch(input.workItemId, config, employee?.name);
   if (!dispatch.ok) return { ok: false, error: dispatch.error };
   const override = dispatch.preamble;
   const selection = validateNewSessionSelection(config, {
@@ -159,6 +180,7 @@ function createLinkedSession(context: ApiContext, input: WakeOnTodoInput, employ
     replyContext: { source: "web" },
     userId: input.userId,
     employee: employee?.name,
+    ...(input.behind ? { people: input.behind } : {}),
     model: spawn.model,
     effortLevel: spawn.effortLevel,
     ...(spawn.pin.claudeConfigDir ? { claudeConfigDir: spawn.pin.claudeConfigDir } : {}),
@@ -167,12 +189,15 @@ function createLinkedSession(context: ApiContext, input: WakeOnTodoInput, employ
     portalName: context.getConfig().portal?.portalName,
     transportMeta: reroutedSessionMeta(spawn.reroute, metaWithAccountPick(undefined, spawn.pin)),
   });
-  linkSession(input.workItemId, session.id, input.actor, input.role);
+  const item = getWorkItem(input.workItemId);
+  recordRequester(initDb(), session.id, item && dispatchRequester(item));
+  linkSession(input.workItemId, session.id, input.actor, input.role, actorSession(input.actorSessionId));
   return session;
 }
 
 function startFirstTurn(context: ApiContext, session: Session, spawn: Spawn): void {
   insertMessage(session.id, "user", spawn.prompt);
+  recordMessageEvent(session.id, incomingKindOf("user", undefined, "system"));
   const engine = context.sessionManager.getEngine(spawn.engineName);
   if (!engine) {
     updateSession(session.id, { status: "error", lastError: `Engine "${spawn.engineName}" not available` });
@@ -200,20 +225,37 @@ function existingSession(input: WakeOnTodoInput, employee: Employee | null): Ses
   return (item ? executorOverConsult(item, employee.name, live)?.session : undefined) ?? live;
 }
 
+/** Why nobody may be woken on the Todo for `employee` (null: the org root), from a private board's rule (FR-070). */
+export function wakeRefusal(workItemId: string, employee: string | null, by: Starter = NOBODY): string | undefined {
+  const item = getWorkItem(workItemId);
+  return item ? dispatchRefusal(initDb(), item, employee, by)?.message : undefined;
+}
+
 /** The wake delivered into a live session: silenced when the session detached from the Todo, so nothing reached it. */
 function deliveredTo(session: Session, input: WakeOnTodoInput, started: boolean): WakeEmployeeResult {
-  const silenced = deliverIntoSessionOutcome(session, input) === "detached";
+  const outcome = deliverIntoSessionOutcome(session, input);
+  const silenced = outcome === "detached" || outcome === "private";
   return { ok: true, session, started, ...(silenced ? { silenced: true as const } : {}) };
 }
 
+/** A wake into a session that is there: nothing where it detached from the sender, and no write where it is a chat a personal employee may not write into. */
+function deliveredToLive(session: Session, input: WakeOnTodoInput, started: boolean): WakeEmployeeResult {
+  if (input.silencedFor?.(session)) return { ok: true, session, started, silenced: true };
+  const closed = personalSenderRefusal(initDb(), input.from, session);
+  return closed ? { ok: false, error: closed } : deliveredTo(session, input, started);
+}
+
 function wakeOnTodo(context: ApiContext, input: WakeOnTodoInput, employee: Employee | null): WakeEmployeeResult {
+  // A private board closes the Todo to whoever is not on it, live session or new one (FR-070).
+  const barred = wakeRefusal(input.workItemId, employee?.name ?? null, input.by);
+  return barred ? { ok: false, error: barred } : wakeAllowed(context, input, employee);
+}
+
+function wakeAllowed(context: ApiContext, input: WakeOnTodoInput, employee: Employee | null): WakeEmployeeResult {
   const slot = employee?.name ?? ROOT_SESSION_SLOT;
   // Delivering needs no engine: only a start is refused for want of one.
   const live = existingSession(input, employee);
-  if (live) {
-    if (input.silencedFor?.(live)) return { ok: true, session: live, started: false, silenced: true };
-    return deliveredTo(live, input, false);
-  }
+  if (live) return deliveredToLive(live, input, false);
   const planned = planSpawn(context, input, employee);
   if (!planned.ok) return planned;
   const { spawn } = planned;
@@ -223,8 +265,7 @@ function wakeOnTodo(context: ApiContext, input: WakeOnTodoInput, employee: Emplo
     chargeAccountStart(spawn.pin);
     startFirstTurn(context, resolved.session, spawn);
   }
-  else if (input.silencedFor?.(resolved.session)) return { ok: true, ...resolved, silenced: true };
-  else return deliveredTo(resolved.session, input, resolved.started);
+  else return deliveredToLive(resolved.session, input, resolved.started);
   return { ok: true, ...resolved };
 }
 

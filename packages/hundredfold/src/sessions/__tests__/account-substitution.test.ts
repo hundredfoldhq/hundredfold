@@ -237,7 +237,7 @@ describe("an engine switch while an account swap stands", () => {
 });
 
 describe("rows written before Claude's slot was keyed by account", () => {
-  it("still find a named-profile employee's own thread under `claude`", () => {
+  it("still find a named-profile agent's own thread under `claude`", () => {
     const s = reg.createSession({ engine: "codex", source: "web", sourceRef: "web:legacy", employee: "side-dev" });
     reg.updateSession(s.id, { engineSessions: { claude: { id: "old-claude-thread" }, codex: { id: "c1" } }, engineSessionId: "c1" } as never);
     expect(reg.getEngineSessionRef(reg.getSession(s.id)!, "claude").id).toBe("old-claude-thread");
@@ -265,7 +265,7 @@ describe("the sync intro after an account swap", () => {
 });
 
 describe("a legacy row's first account-keyed write", () => {
-  it("moves the employee's own thread off `claude`, so a swap onto the default account starts fresh there", () => {
+  it("moves the agent's own thread off `claude`, so a swap onto the default account starts fresh there", () => {
     const s = reg.createSession({ engine: "claude", source: "web", sourceRef: "web:legacy-swap", employee: "side-dev", model: "opus" });
     reg.updateSession(s.id, { engineSessions: { claude: { id: "friend-own-old" } }, engineSessionId: "friend-own-old" } as never);
     const sub = beginEngineSubstitution({

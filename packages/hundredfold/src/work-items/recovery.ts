@@ -64,7 +64,7 @@ export const GENERIC_OPERATOR_REASON = "no safe automatic recovery is known";
 
 /** Verdicts an older classifier gave and this one never does. */
 const RETIRED_RECOVERY_REASONS: ReadonlySet<string> = new Set([
-  "a routed approval is waiting on an employee, not the operator",
+  "a routed approval is waiting on an agent, not the operator",
   "approved landing is still open",
   "in review with no pending approval and no reviewer",
   "in review with no assignee to answer for it",

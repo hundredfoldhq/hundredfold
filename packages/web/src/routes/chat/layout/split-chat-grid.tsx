@@ -1,6 +1,5 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode, type RefCallback } from 'react'
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useState, type ComponentProps, type ReactNode } from 'react'
 import type { ChatGrid } from '../chat-grid'
-import { useChatGridMotion } from '../use-chat-grid-motion'
 import { focusedGroup, paneKeyOf, paneSessionForTab, setVisibleSplitSizes } from './split-layout'
 import { isChatTabId, isDocTabId } from './tab-kind'
 import { usePaneTabsDocPane } from '@/components/chat/pane-tabs-context'
@@ -10,48 +9,64 @@ import { useTabSwitchedIn } from './pane-tab-switch'
 import './pane-tab-switch.css'
 import { SplitHandleBar } from './split-handle'
 import type { SplitLayoutControls } from './use-split-working-set'
+import type { SplitLayout } from './split-layout'
 
 type ChatGridProps = ComponentProps<typeof ChatGrid>
 
 export interface SplitGridBinding {
   split: SplitLayoutControls
   sessionForKey: (key: string) => string | null
-  /** Closes every open tab; the pane bars carry it. Absent when there is nothing to close. */
-  onCloseAll?: () => void
   /** The route's chat closed with only standalone tabs left: the page leaves the route, which names no chat now. */
   onLeaveRoute?: () => void
+  /** The last tab of the last pane closed: the page shows the empty workspace (use-empty-workspace.ts). */
+  onEmptied?: () => void
+  /** A close left its pane with only documents: the page moves to this chat without focusing its pane. */
+  onAdoptRoute?: (sessionId: string, after: SplitLayout) => void
 }
 
 /** How the page hands the layout to the grid MultiChatGrid mounts, which only passes
  * ChatGrid's own props through. */
 export const SplitGridContext = createContext<SplitGridBinding | null>(null)
 
+interface PaneCorners { topRight: boolean; topLeft: boolean }
+
 interface PaneFrameProps {
   paneKey: string
   active: boolean
   singlePane: boolean
   rect: Rect
+  /** The corners of the window the pane's top row reaches: where the desktop shell's window controls (top right, see
+   * touchesTopRight) or macOS window buttons (top left) sit. */
+  corners: PaneCorners
   folded: boolean
   /** The pane mounts because its group switched to a tab it already held. */
   byTabSwitch: boolean
   onFocus: (paneKey: string) => void
-  paneRef: RefCallback<HTMLElement>
   children: ReactNode
 }
 
-/** chat-grid.tsx's PaneFrame, placed by geometry instead of by CSS grid flow. */
-function PaneFrame({ paneKey, active, singlePane, rect, folded, byTabSwitch, onFocus, paneRef, children }: PaneFrameProps) {
+/** The attributes window-chrome.css finds a pane in a window corner by. */
+const cornerAttrs = (corners: PaneCorners) => ({
+  'data-pane-top-right': corners.topRight ? '' : undefined,
+  'data-pane-top-left': corners.topLeft ? '' : undefined,
+})
+
+/** chat-grid.tsx's PaneFrame, placed by geometry instead of by CSS grid flow. Like it, a pane that mounts beside others
+ *  is marked still for its whole life (data-pane-still, globals.css). */
+function PaneFrame({ paneKey, active, singlePane, rect, corners, folded, byTabSwitch, onFocus, children }: PaneFrameProps) {
   // Latched at mount: how the pane arrived does not change while it is showing.
   const [arrival] = useState(byTabSwitch ? 'tab-switch' : undefined)
+  const [still] = useState(!singlePane)
   return (
     <section
-      ref={paneRef}
       data-pane-arrival={arrival}
+      data-pane-still={still ? '' : undefined}
       data-testid={`pane-${paneKey}`}
       data-chat-grid-pane={paneKey}
       data-grid-active={String(active)}
       data-grid-motion="idle"
       data-chat-grid-folded={folded ? '' : undefined}
+      {...cornerAttrs(corners)}
       hidden={folded}
       aria-current={!singlePane && active ? 'true' : undefined}
       onClick={() => onFocus(paneKey)}
@@ -88,6 +103,37 @@ function useBox(node: HTMLDivElement | null): { box: Rect; spacing: number; meas
   return { box, spacing: measured?.spacing ?? 0, measured: measured !== null }
 }
 
+/**
+ * Whether a placed pane's top row reaches the grid's top-right corner. The desktop shell draws the window's controls
+ * there, so that pane's bar leaves room for them (window-chrome.css). Outer panes sit flush with the grid's edges
+ * (split-geometry.ts has no inset); a pane up to `spacing` in from them still counts, as an inset grid places its
+ * corner pane there. A lone pane fills the grid.
+ */
+export function touchesTopRight(rect: Rect, box: Rect, spacing: number, singlePane: boolean): boolean {
+  if (singlePane) return true
+  const edge = 1.5
+  const within = (offset: number) => offset >= -edge && offset <= spacing + edge
+  return within(rect.top - box.top) && within(box.left + box.width - (rect.left + rect.width))
+}
+
+/** The same for the top-left corner, where the macOS window buttons are (window-chrome.css). */
+export function touchesTopLeft(rect: Rect, box: Rect, spacing: number, singlePane: boolean): boolean {
+  if (singlePane) return true
+  const edge = 1.5
+  const within = (offset: number) => offset >= -edge && offset <= spacing + edge
+  return within(rect.top - box.top) && within(rect.left - box.left)
+}
+
+/** Which window corners a placed pane's top row reaches. A folded pane is hidden, so it holds neither. */
+function paneCorners(placed: { rect: Rect; folded: boolean } | undefined, grid: { box: Rect; spacing: number }, singlePane: boolean): PaneCorners {
+  const rect = placed?.rect ?? grid.box
+  const shown = !(placed?.folded ?? false)
+  return {
+    topRight: shown && touchesTopRight(rect, grid.box, grid.spacing, singlePane),
+    topLeft: shown && touchesTopLeft(rect, grid.box, grid.spacing, singlePane),
+  }
+}
+
 interface DragOverride {
   splitId: string
   childIds: string[]
@@ -105,10 +151,23 @@ export function SplitChatGrid(props: ChatGridProps) {
   const binding = useContext(SplitGridContext)
   if (!binding) throw new Error('SplitChatGrid needs a SplitGridContext provider (routes/chat/page.tsx)')
   return (
-    <PaneTabsProvider split={binding.split} onSelect={props.onFocus} onCloseAll={binding.onCloseAll} onLeaveRoute={binding.onLeaveRoute}>
+    <PaneTabsProvider split={binding.split} onSelect={props.onFocus} onAdoptRoute={binding.onAdoptRoute} onLeaveRoute={binding.onLeaveRoute} onEmptied={binding.onEmptied}>
       <SplitLayoutGrid {...props} {...binding} />
     </PaneTabsProvider>
   )
+}
+
+/**
+ * Focuses a pane by its key, as clicking it does: a chat's pane through the page's focus handler, any other pane
+ * (a document, a new chat) by focusing its group, with the route moving to a chat the group holds under it.
+ */
+export function focusPaneByKey(split: SplitLayoutControls, key: string, onFocus: (sessionId: string) => void): void {
+  if (isChatTabId(key)) return onFocus(key)
+  // The key is the pane's tab when it was drawn; its strip may have just shown another one.
+  split.focusPane(key)
+  // A new chat or document shown over a chat makes that chat the route's, as the chat's own pane does.
+  const chat = paneSessionForTab(split.layout, key)
+  if (chat) onFocus(chat)
 }
 
 /**
@@ -125,27 +184,15 @@ function useChatlessPaneProps(props: ChatGridProps, split: SplitLayoutControls):
   const { onFocus, renderPane } = props
   return {
     focusedId: focusedPaneKey && !isChatTabId(focusedPaneKey) ? focusedPaneKey : props.focusedId,
-    onFocus: (key) => {
-      if (isChatTabId(key)) return onFocus(key)
-      // The key is the pane's tab when it was drawn; its strip may have just shown another one.
-      split.focusPane(key)
-      // A new chat or document shown over a chat makes that chat the route's, as the chat's own pane does.
-      const chat = paneSessionForTab(split.layout, key)
-      if (chat) onFocus(chat)
-    },
+    onFocus: (key) => focusPaneByKey(split, key, onFocus),
     renderPane: (key, active) => (isDocTabId(key) ? renderDocPane(key) : renderPane(key, active)),
   }
 }
 
-/** The grid element, measured, and the motion hook's ref on it. */
-function useGridNode(gridRef: { current: HTMLDivElement | null }) {
+/** The grid element, measured. */
+function useGridNode() {
   const [node, setNode] = useState<HTMLDivElement | null>(null)
-  const refCallback = useRef<RefCallback<HTMLDivElement> | null>(null)
-  refCallback.current ??= (element) => {
-    gridRef.current = element
-    setNode(element)
-  }
-  return { ref: refCallback.current, ...useBox(node) }
+  return { ref: setNode, ...useBox(node) }
 }
 
 /** Geometry for the committed layout, and for the live sizes while a splitter is dragged. */
@@ -195,8 +242,7 @@ function SplitHandles({ handles, columns, split, setDrag }: {
 function SplitLayoutGrid(binding: ChatGridProps & SplitGridBinding) {
   const props = { ...binding, ...useChatlessPaneProps(binding, binding.split) }
   const { sessionIds, focusedId, onFocus, renderPane, split } = props
-  const motion = useChatGridMotion(sessionIds)
-  const grid = useGridNode(motion.gridRef)
+  const grid = useGridNode()
   const [drag, setDrag] = useState<DragOverride | null>(null)
   const { base, geometry } = useSplitGridGeometry(props, grid.box, grid.spacing, drag)
   const dragAlive = !drag || base.handles.some((handle) => handle.splitId === drag.splitId)
@@ -227,10 +273,10 @@ function SplitLayoutGrid(binding: ChatGridProps & SplitGridBinding) {
           active={paneKey === focusedId}
           singlePane={singlePane}
           rect={paneFor.get(paneKey)?.rect ?? grid.box}
+          corners={paneCorners(paneFor.get(paneKey), grid, singlePane)}
           folded={paneFor.get(paneKey)?.folded ?? false}
           byTabSwitch={switchedIn.has(paneKey)}
           onFocus={onFocus}
-          paneRef={motion.paneRef(paneKey)}
         >
           {renderPane(paneKey, paneKey === focusedId)}
         </PaneFrame>

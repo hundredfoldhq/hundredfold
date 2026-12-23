@@ -6,16 +6,16 @@ import {
   TOOL_CALL_HEADER_VALUE,
   ensureSessionCapability,
 } from "../../mcp/identity.js";
-import { TODO_DISPATCHER_NAME, TODO_SHAPER_NAME } from "../system-employees.js";
+import { TODO_DISPATCHER_NAME } from "../system-employees.js";
 import { call, startRouteHarness, stopRouteHarness, type Registry, type WorkItems } from "./todo-route-harness.js";
 
 /**
  * The way out when a system employee can place nobody.
  *
  * A Todo that matches no Workflow and fits no employee must not dead-end at a
- * comment: the Dispatcher and the Shaper comment on it, saying why, and move
- * it to blocked, which puts it on the operator's queue. Neither employee
- * manages anyone and neither is the org root, so what lets them through is the
+ * comment: the Dispatcher comments on it, saying why, and moves
+ * it to blocked, which puts it on the operator's queue. It
+ * manages no one and is not the org root, so what lets it through is the
  * agent status lane: open to any authenticated session, bounded to the open
  * statuses. Pinned here because a persona naming a verb the route refuses is
  * prose, not a hand-off.
@@ -43,7 +43,7 @@ function systemSession(employee: string, sourceRef: string) {
   });
 }
 
-const WHY = "No Workflow covers this and no employee is a credible fit; the operator must name the owner. @operator";
+const WHY = "No Workflow covers this and no agent is a credible fit; the operator must name the owner. @operator";
 
 async function blockForOperator(itemId: string, sessionId: string) {
   const commented = await call("POST", `/api/work-items/${itemId}/comments`, { body: WHY }, callerHeaders(sessionId));
@@ -59,7 +59,7 @@ afterAll(async () => {
   await stopRouteHarness();
 });
 
-describe("POST /api/work-items/:id/status: the system employees' way out", () => {
+describe("POST /api/work-items/:id/status: the system agent's way out", () => {
   it("lets the Dispatcher block a Todo its session is linked to, with a comment", async () => {
     const dispatcher = systemSession(TODO_DISPATCHER_NAME, "todo-dispatcher:escalate-1");
     const item = workItems.createWorkItem({
@@ -77,24 +77,8 @@ describe("POST /api/work-items/:id/status: the system employees' way out", () =>
     expect(workItems.getWorkItem(item.id)?.status).toBe("blocked");
   });
 
-  it("lets the Shaper block the Todo it created when dispatch was refused", async () => {
-    const shaper = systemSession(TODO_SHAPER_NAME, "todo-shaper:escalate-1");
-    const item = workItems.createWorkItem({
-      title: "Rewrite the onboarding voiceover in Portuguese",
-      source: "session",
-      sourceRef: `session:${shaper.id}:idempotency:escalate-1`,
-      createdBy: `session:${shaper.id}`,
-      department: "platform",
-    });
-
-    const { blocked, commented } = await blockForOperator(item.id, shaper.id);
-
-    expect([blocked.status, blocked.body.workItem.status]).toEqual([200, "blocked"]);
-    expect(commented.status).toBe(201);
-  });
-
   // The lane is bounded: a system employee can stop a Todo, not close it.
-  it("still refuses a system employee closing a Todo", async () => {
+  it("still refuses a system agent closing a Todo", async () => {
     const dispatcher = systemSession(TODO_DISPATCHER_NAME, "todo-dispatcher:escalate-2");
     const item = workItems.createWorkItem({
       title: "Someone else's Todo",

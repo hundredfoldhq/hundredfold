@@ -132,3 +132,25 @@ describe("comment writes emit company:changed for the parent Todo", () => {
     expect(emittedEvents).toEqual([]);
   });
 });
+
+describe("who is recorded as editing a comment, by the routes", () => {
+  it("records nobody when a session of the writing employee edits it again, and the operator when the operator does", async () => {
+    const item = store.createWorkItem({ title: "edited-by item" });
+    const writer = reg.createSession({ engine: "codex", source: "web", sourceRef: "edited-by-1", employee: "platform-worker" });
+    const sibling = reg.createSession({ engine: "codex", source: "web", sourceRef: "edited-by-2", employee: "platform-worker" });
+    const posted = makeRes();
+    await api.handleApiRequest(makeReq("POST", `/api/work-items/${item.id}/comments`, { body: "first" }, toolHeaders(writer.id)), posted.res, ctx);
+    const url = `/api/work-items/${item.id}/comments/${posted.body.comment.id}`;
+    const edit = async (body: string, headers: Record<string, string>) => {
+      const reply = makeRes();
+      await api.handleApiRequest(makeReq("PATCH", url, { body }, headers), reply.res, ctx);
+      expect(reply.status).toBe(200);
+      return reply.body.comment;
+    };
+    // A session, whether the one that wrote it or another of the same employee, is the writing side: nobody else edited it.
+    expect((await edit("by its writer", toolHeaders(writer.id))).editedBy).toBeUndefined();
+    expect((await edit("by a sibling session", toolHeaders(sibling.id))).editedBy).toBeUndefined();
+    expect((await edit("by the operator", operatorHeaders)).editedBy).toBe("operator");
+    expect((await edit("by the writer again", toolHeaders(writer.id))).editedBy).toBeUndefined();
+  });
+});

@@ -9,17 +9,18 @@ import { Search } from "@/components/ui/icon"
  * nothing, and one that is empty until they fill it themselves. */
 
 function EmptyCard(
-  { icon, title, caption, action, testId }:
+  { icon, title, caption, action, testId, belowFilterBar }:
   {
     icon: ReactNode
     title: string
     caption: string
     action?: { label: string; onClick: () => void; testId: string }
     testId: string
+    belowFilterBar?: boolean
   },
 ) {
   return (
-    <div className="flex justify-center px-6 pb-10 pt-14" data-testid={testId}>
+    <div className={`flex justify-center px-6 pb-10 ${belowFilterBar ? "pt-11" : "pt-14"}`} data-testid={testId}>
       <div className="flex w-[330px] flex-col items-center rounded-[var(--radius-xl)] bg-[var(--bg-secondary)] p-[36px_24px] text-center shadow-[var(--shadow-card)]">
         <div
           className="grid size-16 place-items-center rounded-[22px] bg-[var(--fill-tertiary)] text-[var(--text-tertiary)]"
@@ -51,11 +52,14 @@ export function FilteredEmptyCard({
   onClear,
   testId = "board-filtered-empty",
   clearTestId = "board-clear-filters",
+  belowFilterBar = false,
 }: {
   count: number
   onClear: () => void
   testId?: string
   clearTestId?: string
+  /** The filter bar above already leaves a 12px gap, so the top padding is 12px less. */
+  belowFilterBar?: boolean
 }) {
   const caption =
     count === 1 ? "One filter is set on this board."
@@ -68,6 +72,7 @@ export function FilteredEmptyCard({
       caption={caption}
       action={{ label: "Clear filters", onClick: onClear, testId: clearTestId }}
       testId={testId}
+      belowFilterBar={belowFilterBar}
     />
   )
 }

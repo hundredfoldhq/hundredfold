@@ -1640,7 +1640,21 @@ a.h-cal-li:hover{background:var(--surface-tertiary, var(--default))}
 .h-mcal-sched__t{display:flex;flex-direction:column;flex:1;min-width:0;font-size:var(--fs-xs);line-height:1rem;color:color-mix(in oklab,var(--accent-soft-foreground) 70%,var(--foreground))}
 .h-mcal-sched__t strong{font-size:.8125rem;line-height:1.25rem;color:var(--foreground);font-weight:600}
 .h-mcal-sched .button{--button-bg:var(--surface);background:var(--surface)}
-.h-mcal-tl{min-height:0;overflow:auto;padding:4px 12px 12px 0}
+.h-mcal-tl{min-height:0;overflow:auto;padding:4px 0 12px}
+.h-mcal-list{padding-right:12px}
+.h-mcal-secs{display:flex;flex-direction:column;gap:8px;padding:12px 12px 8px}
+.h-mcal-secs .h-cal-tsec{padding:8px;gap:6px}
+.h-mcal-secs .h-cal-sec__h{min-height:28px;font-size:.8125rem}
+.h-mcal-secs .h-cal-li{min-height:44px;justify-content:center;padding:6px 12px}
+.h-mcal-secs .h-cal-li--drag{padding:0 6px 0 0;flex-direction:row;align-items:center;gap:2px}
+.h-mcal-secs .h-cal-li__grip{width:44px;height:44px}
+.h-mcal-secs .h-cal-li__t{font-size:var(--fs-sm);line-height:1.25rem;white-space:normal}
+.h-mcal-secs .h-cal-li__s{font-size:var(--fs-xs);white-space:normal}
+.h-mcal-secs .h-cal-li__btn.button{height:44px;min-height:44px;padding:0 12px;font-size:.8125rem}
+.h-mcal-all.button{display:flex;align-items:center;gap:8px;width:100%;min-height:48px;padding:0 16px;font-weight:600;font-size:var(--fs-sm);margin-top:4px}
+.h-mcal-all.button>span:first-of-type{flex:1;text-align:left}
+.h-mcal-all__h{font-weight:500;font-size:var(--fs-xs);color:var(--ink-2)}
+.h-mcal-all.button>.ic:last-child{color:var(--ink-2)}
 .h-mcal-list{display:flex;flex-direction:column;gap:4px}
 .h-mcal-r{display:grid;grid-template-columns:56px minmax(0,1fr);position:relative}
 .h-mcal-t{display:flex;flex-direction:column;align-items:flex-end;padding:4px 8px 0 0;font-size:var(--fs-xs);font-weight:500;color:var(--ink-2);line-height:1rem}
@@ -1657,37 +1671,36 @@ a.h-cal-li:hover{background:var(--surface-tertiary, var(--default))}
 .h-mcal-now i{position:absolute;left:0;top:-6px;width:10px;height:10px;border-radius:50%;background:var(--danger)}
 .h-mcal-now span{position:absolute;left:-50px;top:-9px;padding:0 4px;border-radius:5px;background:color-mix(in oklab,var(--danger) 78%,black);color:#fff;font-size:11px;font-weight:600;line-height:1rem}
 
-/* ============ v4.1: the calendar as a tab in pane 1, its section sidebar on the left ============ */
-.h-pane--cal .h-cal{flex:1;min-height:0;padding:8px 12px 0}
-.h-pane--cal .h-cal-head{min-height:40px;padding:0 0 8px;gap:8px}
-.h-pane--cal .h-cal-range{font-size:var(--fs-md);margin-left:4px}
-.h-pane--cal .h-cal-left{flex:1}
-.h-pane--cal .h-cal-sched{gap:8px}
+/* ============ the calendar is a regular tab in pane 1, beside its section sidebar ============ */
+.h-cal-tab{min-width:0}
+.h-cal-tab .h-pagehead{flex-wrap:wrap;gap:8px 12px;min-height:44px;padding-bottom:8px}
+.h-cal-tab .h-pagehead__a{gap:8px;min-width:0}
+.h-pane--cal .h-cal-left{flex:1;gap:6px;padding-bottom:8px}
+.h-pane--cal .h-cal-sched{gap:8px;min-height:48px;padding-top:4px;padding-bottom:4px}
 .h-pane--cal .h-cal-sched__st{flex:0 1 auto;min-width:0}
+.h-pane--cal .h-cal-prop{flex:1 0 0}
+.h-pane--cal .h-cal-prop__t{white-space:nowrap}
+.h-pane--cal .h-cal-prop__t strong{overflow:hidden;text-overflow:ellipsis}
 .h-pane--cal .h-cal-sched__s{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .h-pane--cal .h-cal-run.button{width:32px;min-width:32px}
 .h-pane--cal .h-cal-col{overflow:visible}
+.h-pane--cal .h-cal-dl{min-height:0}
+.h-cal-dlc__h{white-space:nowrap}
+.h-cal-tab .h-cal-ec{overflow:hidden}
+.h-cal-tab .h-cal-ec__t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.h-cal-tab .h-cal-ec .h-num{flex:none}
+.h-cal-tab .h-cal-ec__k{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.h-cal-tab .h-cal-ec{position:relative}
+.h-cal-mk__t strong,.h-cal-mk__t>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.h-pane--cal .h-cal-mk__tag{padding:3px 6px;gap:4px}
+.h-pane--cal .h-cal-b--l{padding:2px 8px;justify-content:center}
+.h-pane--cal .h-cal-tab,.h-cal-tab{--hh:39px}
 .h-cal-pop{position:absolute;left:calc(100% + 10px);width:300px;z-index:6;gap:8px;padding:12px}
 .h-cal-pop .h-cal-props{gap:6px 12px}
 .h-cal-pop{top:6px}
 .h-cal-body>.h-cal-pop{left:auto;right:2px;width:296px}
-.h-pane--cal .h-cal{--hh:39px}
-.h-pane--cal .h-cal-left{gap:8px;padding-bottom:8px}
-.h-cal-tray{flex:none;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
-.h-cal-tsec{display:flex;flex-direction:column;gap:4px;padding:8px;border-radius:var(--r-lg);background:var(--surface-secondary);min-width:0}
-.h-cal-tray .h-cal-li{padding:4px 8px}
-.h-cal-tray .h-cal-li--drag{padding-left:2px}
-.h-cal-tray .h-cal-li__grip{height:28px}
-.h-cal-tray .h-cal-li__s{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.h-cal-tsec{display:flex;flex-direction:column;gap:4px;padding:6px;border-radius:var(--r-lg);background:var(--surface-secondary);min-width:0}
 .h-cal-dh__off{font-size:11px;font-weight:500;color:var(--ink-2);line-height:1rem}
-.h-pane--cal .h-cal-dl{min-height:0}
-.h-pane--cal .h-cal-b--l{padding:2px 8px;justify-content:center}
-.h-pane--cal .h-cal-head{min-height:40px;padding-bottom:4px}
-.h-pane--cal .h-cal-sched{min-height:48px;padding-top:4px;padding-bottom:4px}
-.h-pane--cal .h-cal-left{gap:6px;padding-bottom:6px}
-.h-cal-tsec{padding:6px}
-.h-cal-tray .h-cal-li{padding:3px 8px}
-.h-cal-tray .h-cal-li__t{line-height:1.125rem}
 .h-cal-b__pgi{display:inline-block;width:22px;height:4px;margin-right:4px;border-radius:2px;background:color-mix(in oklab,var(--accent) 22%,var(--surface));overflow:hidden;vertical-align:1px}
 .h-cal-b__pgi i{display:block;height:100%;background:var(--accent)}
 
@@ -1761,16 +1774,364 @@ a.h-cal-li:hover{background:var(--surface-tertiary, var(--default))}
 .h-runline__t .h-when{margin-left:auto}
 .h-runline .h-handoff{padding:8px 12px;border-radius:var(--r-md);background:var(--surface-secondary)}
 .h-runline.is-live .h-run__now{background:var(--accent-soft)}
+
+
+/* ============ calendar states: shared bits ============ */
+.h-cal-left{position:relative}
+.h-in{height:36px;min-width:0;background:var(--surface)}
+.h-fld{display:flex;flex-direction:column;gap:4px;min-width:0}
+.h-fld__l{font-size:var(--fs-xs);font-weight:600;color:var(--ink-2);line-height:1rem}
+.h-fld__h{font-size:var(--fs-xs);color:var(--ink-2);line-height:1rem}
+.h-cal-pop .h-fld .h-in,.h-cal-pop .h-fld .h-sel{width:100%;min-width:0;background:var(--surface-secondary)}
+.h-statechip{display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 10px 0 8px;border-radius:12px;font-size:var(--fs-xs);font-weight:600;white-space:nowrap}
+.h-statechip--miss{background:var(--danger-soft);color:var(--danger-soft-foreground);border:1px solid color-mix(in oklab,var(--danger) 40%,transparent)}
+.h-statechip--risk{background:var(--warning-soft);color:var(--warning-soft-foreground);border:1px solid color-mix(in oklab,var(--warning) 40%,transparent)}
+.h-statechip.is-lg{height:32px;padding:0 14px 0 12px;font-size:.8125rem;border-radius:16px}
+.h-cal-risk--miss{color:var(--danger-soft-foreground)}
+.h-cal-b.is-miss{--bb:color-mix(in oklab,var(--danger) 70%,transparent);border-width:1.5px}
+.h-cal-flag{display:inline-flex;align-items:center;gap:3px;font-weight:600;color:var(--accent-soft-foreground)}
+.h-cal-flag .ic{flex:none}
+.h-cal-flag,.h-cal-risk{white-space:nowrap}
+.h-cal-b__row>.h-cal-flag,.h-cal-b__row>.h-cal-risk{flex:none;font-size:11px;line-height:1rem}
+.h-cal-hard--miss{background:none;color:var(--danger-soft-foreground);padding:0}
+.h-cal-flag--new{color:var(--success-soft-foreground)}
+.h-cal-flag--skip{color:var(--ink-2)}
+.h-cal-b__m .h-cal-flag{margin-right:4px}
+.h-cal-b.is-moved{--bb:color-mix(in oklab,var(--accent) 80%,transparent);border-width:1.5px}
+.h-cal-b.is-new{--bb:color-mix(in oklab,var(--success) 75%,transparent);border-width:1.5px}
+.h-cal-b.is-skipped{--bf:var(--surface);--bb:color-mix(in oklab,var(--foreground) 25%,transparent);--bi:var(--ink-2);border-style:dashed}
+.h-cal-b.is-skipped .h-cal-b__tt{color:var(--ink-2);text-decoration:line-through}
+.h-cal-ec.is-skipped{border-style:dashed;border-color:color-mix(in oklab,var(--foreground) 30%,transparent);background:var(--surface);color:var(--ink-2)}
+.h-cal-ec.is-skipped .h-cal-ec__t{color:var(--ink-2);text-decoration:line-through}
+.h-cal-dlc.is-hard .h-cal-hard{margin-left:auto}
+.h-cal-prop__n--warn{background:color-mix(in oklab,var(--danger) 78%,black);color:#fff}
+.h-cal-sched--warn{background:var(--danger-soft)}
+.h-cal-sched--warn .h-cal-sched__ic{color:var(--danger-soft-foreground)}
+.h-cal-sched--warn .h-cal-sched__s,.h-cal-sched--warn .h-cal-prop__s{color:var(--foreground)}
+.h-cal-sched--warn .h-cal-sched__sep{background:color-mix(in oklab,var(--danger) 25%,transparent)}
+.h-cal-sched .button.is-open{background:var(--foreground);color:var(--background)}
+.h-cal-sched .button--tertiary:not(.h-cal-run){background:none}
+
+/* ============ cal-risk ============ */
+.h-cal-dh.is-over .h-cal-cap__p{background:var(--danger)}
+.h-cal-dh.is-over .h-cal-cap__bar{box-shadow:0 0 0 1.5px var(--danger)}
+.h-cal-over{display:inline-flex;align-items:center;gap:3px;color:var(--danger-soft-foreground);font-weight:600}
+.h-cal-notice{display:flex;align-items:center;gap:12px;padding:6px 8px 6px 12px;border-radius:var(--r-lg);background:var(--danger-soft);border:1px solid color-mix(in oklab,var(--danger) 30%,transparent);min-height:48px}
+.h-cal-notice__ic{display:inline-flex;color:var(--danger-soft-foreground);flex:none}
+.h-cal-notice__t{flex:1;min-width:0;font-size:var(--fs-xs);line-height:1rem;color:var(--foreground)}
+.h-cal-notice__t strong{font-weight:600}
+.h-cal-notice__b.button{--button-bg:var(--surface);background:var(--surface);flex:none}
+.h-cal-left>.h-rk{left:auto;right:0;top:182px;width:372px;max-height:calc(100% - 190px);overflow:auto;gap:6px;padding:12px 12px 8px}
+.h-rk__ic{background:var(--danger-soft) !important;color:var(--danger-soft-foreground) !important}
+.h-rk__state{display:flex;align-items:center;gap:8px;font-size:.8125rem}
+.h-rk__cols{display:flex;flex-direction:column;gap:8px}
+.h-rk__h{font-size:var(--fs-xs);font-weight:600;color:var(--ink-2);line-height:1rem;margin:0 0 4px}
+.h-rk__why .h-rk__h:not(:first-child){margin-top:12px}
+.h-rk__p{font-size:.8125rem;line-height:1.25rem}
+.h-rk__bar{display:flex;height:10px;margin-top:8px;border-radius:5px;overflow:hidden;background:var(--surface-secondary)}
+.h-rk__fit{display:block;background:var(--accent)}
+.h-rk__gap{display:block;flex:1;background:repeating-linear-gradient(135deg,color-mix(in oklab,var(--danger) 55%,var(--surface)) 0 3px,var(--surface) 3px 6px);border-left:2px solid var(--surface)}
+.h-rk__lg{display:flex;gap:12px;margin-top:6px;font-size:var(--fs-xs);line-height:1rem;font-weight:500}
+.h-rk__lg li{display:flex;align-items:center;gap:6px}
+.h-rk__sw{display:inline-block;width:12px;height:12px;border-radius:3px;flex:none}
+.h-rk__sw--fit{background:var(--accent)}
+.h-rk__sw--gap{background:repeating-linear-gradient(135deg,var(--danger) 0 2px,var(--surface) 2px 4px);border:1px solid var(--danger)}
+.h-rk__took{display:flex;flex-direction:column;gap:6px}
+.h-rk__took li{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+.h-rk__tk{display:flex;flex-direction:column;font-size:var(--fs-xs);line-height:1rem;font-weight:500;min-width:0}
+.h-rk__tk span{font-weight:400;color:var(--ink-2)}
+.h-rk__took b{font-size:var(--fs-xs);font-weight:600;line-height:1rem;white-space:nowrap}
+.h-rk__fl{display:flex;flex-direction:column;gap:3px}
+.h-rk__fix b,.h-fix__e b{font-weight:600;color:var(--accent-soft-foreground)}
+.h-fix{display:flex;align-items:center;gap:8px;width:100%;min-height:38px;padding:2px 8px;border:1px solid var(--separator);border-radius:var(--r-md);background:var(--surface);font:inherit;text-align:left;color:var(--foreground);cursor:pointer}
+.h-fix:hover{background:var(--hover)}
+.h-fix.is-best{border-color:color-mix(in oklab,var(--accent) 55%,transparent);background:var(--accent-soft)}
+.h-fix__ic{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:var(--r-sm);background:var(--surface-secondary);color:var(--ink-2);flex:none}
+.h-fix.is-best .h-fix__ic{background:var(--surface);color:var(--accent-soft-foreground)}
+.h-fix__t{display:flex;flex-direction:column;min-width:0}
+.h-fix__l{display:flex;align-items:center;gap:6px;font-size:.8125rem;font-weight:600;line-height:1.125rem}
+.h-fix__rec{display:inline-flex;align-items:center;height:16px;padding:0 6px;border-radius:8px;background:var(--accent);color:var(--accent-foreground);font-size:11px;font-weight:600;line-height:1}
+.h-fix__e{font-size:var(--fs-xs);line-height:1rem;color:var(--ink-2)}
+.h-rk__n{margin-top:0;font-size:var(--fs-xs);color:var(--ink-2);line-height:1rem}
+
+/* ============ cal-moved ============ */
+.h-rev{position:absolute;right:0;top:46px;z-index:7;width:456px;max-height:calc(100% - 150px);display:flex;flex-direction:column;border-radius:var(--r-lg);background:var(--overlay);color:var(--foreground);box-shadow:var(--overlay-shadow);border:1px solid color-mix(in oklab,var(--accent) 35%,transparent);overflow:hidden}
+.h-rev__h{display:flex;align-items:flex-start;gap:8px;padding:8px 12px 8px 16px}
+.h-rev__title{font-size:var(--fs-md);font-weight:600;line-height:1.375rem}
+.h-rev__body{flex:1;min-height:0;overflow:auto;padding:0 16px 8px;display:flex;flex-direction:column;gap:8px}
+.h-rev__gh{display:flex;align-items:center;gap:6px;font-size:var(--fs-xs);font-weight:600;color:var(--ink-2);line-height:1rem;margin-bottom:4px}
+.h-rev__gh .h-count{height:18px;min-width:18px;font-size:11px}
+.h-rev__g ul{display:flex;flex-direction:column;gap:4px}
+.h-rev__i{display:flex;flex-direction:column;gap:1px;padding:4px 12px;border-radius:var(--r-md);background:var(--surface-secondary)}
+.h-rev__t{display:flex;align-items:center;gap:6px;font-size:.8125rem;font-weight:600;line-height:1.125rem;min-width:0}
+.h-rev__n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.h-rev__c{flex:none;font-size:11px;font-weight:500;color:var(--ink-2)}
+.h-rev__m{display:flex;align-items:center;gap:6px;font-size:var(--fs-xs);line-height:1rem;color:var(--ink-2)}
+.h-rev__m strong{color:var(--foreground);font-weight:600}
+.h-rev__from{text-decoration:line-through}
+.h-rev__gone{margin-left:auto;font-weight:600;color:var(--ink-2)}
+.h-rev__w{font-size:var(--fs-xs);line-height:1rem;color:var(--foreground)}
+.h-rev__w span{margin-right:6px;font-weight:600;color:var(--ink-2)}
+.h-rev__run{padding:8px 16px 8px;border-top:1px solid var(--separator)}
+.h-rev__dl{display:flex;flex-direction:column;gap:2px;font-size:var(--fs-xs);line-height:1rem}
+.h-rev__dl div{display:grid;grid-template-columns:104px minmax(0,1fr);gap:8px}
+.h-rev__dl dt{color:var(--ink-2);font-weight:500}
+.h-rev__dl dd{margin:0}
+.h-rev__f{display:flex;align-items:center;gap:12px;padding:8px 12px 8px 16px;border-top:1px solid var(--separator)}
+.h-rev__fh{font-size:var(--fs-xs);color:var(--ink-2)}
+
+/* ============ cal-google ============ */
+.h-setmain__scroll>.h-gx{max-width:640px;display:flex;flex-direction:column;gap:8px}
+.h-gx__conn{padding:12px 16px 16px;gap:12px;border:1px solid color-mix(in oklab,var(--danger) 35%,transparent)}
+.h-gx__row{padding:0}
+.h-gx__err{display:flex;gap:8px;padding:8px 12px;border-radius:var(--r-md);background:var(--danger-soft);color:var(--foreground)}
+.h-gx__eic{color:var(--danger-soft-foreground);flex:none;margin-top:2px}
+.h-gx__err p{display:flex;flex-direction:column;font-size:var(--fs-xs);line-height:1rem}
+.h-gx__err strong{font-size:.8125rem;font-weight:600;line-height:1.25rem}
+.h-gx__steps{display:flex;flex-direction:column;gap:12px}
+.h-gx__s{display:flex;align-items:flex-start;gap:12px}
+.h-gx__n{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:12px;background:var(--surface);font-size:var(--fs-xs);font-weight:700;flex:none;margin-top:1px}
+.h-gx__b{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.h-gx__b h3{font-size:.8125rem;font-weight:600;line-height:1.25rem}
+.h-gx__b p{font-size:var(--fs-xs);color:var(--ink-2);line-height:1rem}
+.h-gx__s>.button{flex:none}
+.h-gx__paste{display:flex;gap:8px;margin-top:8px}
+.h-gx__in{flex:1;font-size:var(--fs-xs) !important}
+.h-gx .h-sset__sub{padding-top:12px}
+.h-gx__d{font-size:var(--fs-xs);color:var(--ink-2);padding:0 8px;line-height:1rem}
+.h-gx__seg .tabs__list-container{background:var(--surface)}
+.h-gx__seg .tabs__tab{width:auto;padding:0 12px}
+.h-gx__v{padding:1px 6px;border-radius:6px;background:var(--surface);font-weight:600}
+.h-frow--add{justify-content:flex-start;gap:12px}
+.h-sync-err{display:inline-flex;align-items:center;gap:6px;font-size:var(--fs-xs);font-weight:600;color:var(--danger-soft-foreground)}
+.h-gx .h-frow{min-height:44px;padding-top:4px;padding-bottom:4px}
+
+/* ============ cal-series (the shared dialog) ============ */
+.h-ser__back{position:fixed;inset:0;z-index:20;align-items:center;justify-content:center;display:flex}
+.h-dlg{display:flex;flex-direction:column;width:580px;max-height:calc(100vh - 64px);border-radius:var(--r-xl);background:var(--overlay);color:var(--foreground);box-shadow:var(--overlay-shadow);overflow:hidden}
+.h-dlg__h{display:flex;align-items:flex-start;gap:12px;padding:16px 16px 12px 20px}
+.h-dlg__t{font-size:var(--fs-lg);font-weight:600;line-height:1.5rem}
+.h-dlg__b{display:flex;flex-direction:column;gap:16px;padding:8px 20px 16px;overflow:auto}
+.h-dlg__f{display:flex;align-items:center;gap:8px;padding:12px 20px;border-top:1px solid var(--separator);background:var(--surface-secondary)}
+.h-dlg__n{font-size:var(--fs-xs);color:var(--ink-2)}
+.h-ser__rule,.h-ser__fix,.h-ser__stk,.h-ser__end{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.h-ser__w{font-size:.8125rem;color:var(--ink-2)}
+.h-ser__n{width:56px;text-align:center}
+.h-ser__t{width:76px}
+.h-ser__d{width:112px}
+.h-ser__week{background:var(--surface-secondary)}
+.h-dlg .h-in,.h-dlg .h-sel{background:var(--surface-secondary)}
+.h-ser__end{flex-wrap:nowrap}
+.h-ser__week .h-week__d{width:38px}
+.h-ser__two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
+.h-ser__two>.h-fld:only-child{grid-column:1 / -1}
+.h-ser__stk{flex-wrap:nowrap;align-items:flex-start}
+.h-ser__stk .h-fld__h{padding-top:2px}
+.h-ser__kinds{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.h-kind{display:flex;align-items:flex-start;gap:8px;padding:12px;border-radius:var(--r-md);border:1px solid var(--separator);background:var(--surface);cursor:pointer;min-width:0}
+.h-kind.is-on{border:2px solid var(--accent);padding:calc(12px - 1px);background:var(--accent-soft)}
+.h-kind:has(input:focus-visible){outline:2px solid var(--focus);outline-offset:2px}
+.h-kind__r{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;border:1.5px solid var(--ink-2);flex:none;margin-top:1px;color:var(--accent-foreground)}
+.h-kind.is-on .h-kind__r{background:var(--accent);border-color:var(--accent)}
+.h-kind__t{display:flex;flex-direction:column;font-size:var(--fs-xs);line-height:1rem;color:var(--ink-2)}
+.h-kind__t strong{font-size:.8125rem;line-height:1.25rem;color:var(--foreground);font-weight:600}
+.h-ser__pause{display:flex;align-items:center;gap:12px}
+.h-ser__end .tabs__list-container{background:var(--surface-secondary)}
+.h-ser__end .tabs__tab{width:auto;padding:0 12px}
+
+/* ============ cal-dayoff ============ */
+.h-cal-dhm{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;margin-left:2px;border:0;border-radius:var(--r-sm);background:none;color:var(--ink-2);cursor:pointer;align-self:center}
+.h-cal-dhm.is-open{background:var(--accent-soft);color:var(--accent-soft-foreground)}
+.h-cal-offhrs{position:absolute;left:0;right:0;z-index:1;display:flex;align-items:flex-start;justify-content:center;padding-top:6px;background:repeating-linear-gradient(135deg,transparent 0 7px,color-mix(in oklab,var(--foreground) 9%,transparent) 7px 8px);border-top:2px solid color-mix(in oklab,var(--foreground) 35%,transparent)}
+.h-cal-offhrs span{white-space:nowrap;display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 8px;border-radius:11px;background:var(--surface);font-size:11px;font-weight:600;color:var(--foreground)}
+.h-cal-buf{position:absolute;left:4px;right:4px;z-index:0;border-radius:4px;border:1px dashed color-mix(in oklab,var(--foreground) 35%,transparent);background:repeating-linear-gradient(135deg,transparent 0 4px,color-mix(in oklab,var(--foreground) 10%,transparent) 4px 5px)}
+.h-cal-menu{position:absolute;left:52px;top:118px;z-index:8;width:232px;color:var(--foreground)}
+.h-cal-menu .popover__dialog{display:flex;flex-direction:column;gap:2px;padding:8px}
+.h-cal-menu__h{font-size:var(--fs-xs);font-weight:600;color:var(--ink-2);padding:6px 8px 4px;line-height:1rem}
+.h-cal-menu__r{display:flex;align-items:center;gap:8px;width:100%;min-height:36px;padding:0 8px;border:0;border-radius:var(--r-md);background:none;font:inherit;font-size:.8125rem;font-weight:500;text-align:left;color:var(--foreground);cursor:pointer}
+.h-cal-menu__r:hover{background:var(--hover)}
+.h-cal-menu__r.is-on{background:var(--accent-soft);color:var(--accent-soft-foreground)}
+.h-cal-menu__r>.ic{color:var(--ink-2);flex:none}
+.h-cal-menu__r.is-on>.ic{color:var(--accent-soft-foreground)}
+.h-cal-menu__r>span:first-of-type{flex:1}
+.h-cal-menu__v{font-weight:600}
+.h-cal-menu__f{font-size:11px;line-height:1rem;color:var(--ink-2);padding:6px 8px 4px}
+.h-bz{width:316px !important;gap:6px !important;padding:10px 12px !important}
+.h-bz .h-in,.h-bz .h-sel{height:30px;min-height:30px}
+.h-bz .h-fld{gap:2px}
+.h-bz__ic{background:var(--surface-secondary) !important;color:var(--ink-2) !important}
+.h-bz__t3{display:grid;grid-template-columns:1.25fr 1fr 1fr;gap:6px}
+.h-bz__buf{display:flex;flex-direction:column;gap:4px;padding:6px 12px;border-radius:var(--r-md);background:var(--surface-secondary)}
+.h-bz__buf .h-fld .h-in,.h-bz__buf .h-fld .h-sel{background:var(--surface)}
+.h-bz__bh{font-size:var(--fs-xs);font-weight:600;line-height:1rem}
+.h-bz__b2{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.h-bz__f{display:flex;align-items:center;gap:6px}
+.h-bz .h-sel{min-width:0}
+
+/* ============ board-private ============ */
+.h-pboard .h-boardhead__t{min-width:0;white-space:nowrap}
+.h-pboard .h-h1{white-space:nowrap}
+.h-pboard .h-sub{white-space:nowrap}
+.h-priv{display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 10px 0 8px;border-radius:12px;background:var(--default);color:var(--default-foreground);font-size:var(--fs-xs);font-weight:600;white-space:nowrap}
+.h-priv--sm{height:20px;padding:0 8px 0 6px;font-size:11px;margin-left:auto}
+.h-priv-sw{display:inline-flex;align-items:center;height:32px;padding:0 12px;border-radius:16px;background:var(--surface-secondary)}
+.h-pboard{position:relative}
+.h-bsw{position:absolute;left:20px;top:calc(12px + 44px);z-index:8;width:340px;color:var(--foreground)}
+.h-bsw .popover__dialog{display:flex;flex-direction:column;gap:2px;padding:8px}
+.h-bsw__h{font-size:var(--fs-xs);font-weight:600;color:var(--ink-2);padding:6px 8px 2px;line-height:1rem}
+.h-bsw__r{display:flex;align-items:center;gap:8px;width:100%;min-height:40px;padding:0 8px;border:0;border-radius:var(--r-md);background:none;font:inherit;font-size:.8125rem;text-align:left;color:var(--foreground);cursor:pointer}
+.h-bsw__r:hover{background:var(--hover)}
+.h-bsw__r.is-cur{background:var(--accent-soft);color:var(--accent-soft-foreground)}
+.h-bsw__n{font-weight:600}
+.h-bsw__s{font-size:var(--fs-xs);color:var(--ink-2);margin-left:auto}
+.h-bsw__r.is-cur .h-bsw__s{color:var(--foreground)}
+.h-bsw__r .h-priv{margin-left:auto}
+.h-bsw__r .h-bsw__s+.h-priv{margin-left:8px}
+.h-bsw__new>.ic{color:var(--ink-2)}
+.h-bconf{position:absolute;right:20px;top:calc(12px + 48px);z-index:8;width:340px;color:var(--foreground)}
+.h-bconf .popover__dialog{display:flex;flex-direction:column;gap:8px;padding:16px}
+.h-bconf__t{display:flex;align-items:flex-start;gap:8px;font-size:.9375rem;font-weight:600;line-height:1.375rem}
+.h-bconf__ic{display:inline-flex;color:var(--warning-soft-foreground);margin-top:3px;flex:none}
+.h-bconf__b{font-size:.8125rem;line-height:1.25rem;color:var(--ink-2)}
+.h-bconf__a{display:flex;gap:8px;justify-content:flex-end;margin-top:4px}
+
+/* ============ phone: block sheet and deadline warning ============ */
+.h-mcal--sheet{position:relative}
+.h-sheetwrap{position:absolute;left:0;right:0;top:0;bottom:56px;z-index:10;display:flex;flex-direction:column;justify-content:flex-end}
+.h-scrim{position:absolute;inset:0;background:color-mix(in oklab,var(--foreground) 45%,transparent)}
+.h-sheet{position:relative;display:flex;flex-direction:column;gap:8px;padding:8px 16px 16px;border-radius:var(--r-xl) var(--r-xl) 0 0;background:var(--overlay);color:var(--foreground);box-shadow:var(--overlay-shadow)}
+.h-sheet__grab{align-self:center;width:36px;height:5px;border-radius:3px;background:color-mix(in oklab,var(--foreground) 25%,transparent)}
+.h-sheet__h{display:flex;align-items:flex-start;gap:12px;padding:8px 0}
+.h-sheet__ic{display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:var(--r-md);background:var(--accent-soft);color:var(--accent-soft-foreground);flex:none}
+.h-sheet__tt{min-width:0}
+.h-sheet__id{font-size:var(--fs-xs);color:var(--ink-2);line-height:1rem}
+.h-sheet__t{font-size:var(--fs-lg);font-weight:600;line-height:1.5rem}
+.h-sheet__w{font-size:var(--fs-xs);color:var(--ink-2);line-height:1rem}
+.h-sheet__a{display:flex;flex-direction:column;border-radius:var(--r-lg);background:var(--surface-secondary);overflow:hidden}
+.h-sheet__a li+li{border-top:1px solid var(--separator)}
+.h-sheet__r{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;padding:6px 12px;border:0;background:none;font:inherit;text-align:left;color:var(--foreground);cursor:pointer}
+.h-sheet__ri{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:var(--r-md);background:var(--surface);color:var(--accent-soft-foreground);flex:none}
+.h-sheet__rt{display:flex;flex-direction:column;min-width:0;font-size:var(--fs-xs);line-height:1rem;color:var(--ink-2)}
+.h-sheet__rt strong{font-size:var(--fs-md);line-height:1.375rem;color:var(--foreground);font-weight:600}
+.h-sheet__mv{display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:var(--r-lg);background:var(--surface-secondary)}
+.h-sheet__mh{display:flex;align-items:center;gap:8px;font-size:.8125rem;font-weight:600;line-height:1.25rem}
+.h-sheet__mh .ic{color:var(--ink-2)}
+.h-sheet__mr{display:grid;grid-template-columns:auto 1fr;gap:8px}
+.h-sheet__day.button{min-height:44px;gap:6px;padding:0 12px;background:var(--surface)}
+.h-sheet__time{display:flex;align-items:center;justify-content:space-between;min-height:44px;padding:0 2px;border-radius:22px;background:var(--surface)}
+.h-step{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;border:0;border-radius:22px;background:none;color:var(--accent-soft-foreground);cursor:pointer}
+.h-sheet__tv{font-size:var(--fs-lg);font-weight:600}
+.h-sheet__go.button{grid-column:1 / -1;min-height:44px;width:100%}
+.h-mcal--sheet .h-mcal-tl{padding-bottom:0}
+
+.h-mrisk{grid-template-rows:auto minmax(0,1fr) auto}
+.h-mrisk__main{min-height:0;overflow:auto;display:flex;flex-direction:column;gap:12px;padding:8px 16px 16px}
+.h-mrisk__list{display:flex;align-items:center;gap:12px;min-height:48px;padding:4px 12px;border-radius:var(--r-md);background:var(--warning-soft);color:var(--warning-soft-foreground)}
+.h-mrisk__lt{display:flex;flex-direction:column;flex:1;min-width:0;font-size:var(--fs-xs);line-height:1rem;color:var(--foreground)}
+.h-mrisk__lt strong{font-size:.8125rem;line-height:1.25rem;font-weight:600}
+.h-mrisk__lt>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.h-mrisk__t{font-size:var(--fs-xl);font-weight:700;line-height:1.75rem;letter-spacing:-.015em}
+.h-mrisk__chips{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px}
+.h-mrisk__dl{display:inline-flex;align-items:center;gap:6px;min-height:32px;font-size:.8125rem;color:var(--ink-2)}
+.h-mrisk__dl strong{color:var(--foreground);font-weight:600}
+.h-mrisk__card{display:flex;flex-direction:column;padding:12px 16px;border-radius:var(--r-lg);background:var(--surface-secondary)}
+.h-mrisk__card .h-rk__p{font-size:var(--fs-sm)}
+.h-mrisk__card .h-rk__bar{background:var(--surface)}
+.h-mrisk__card .h-rk__took{gap:8px}
+.h-mrisk__card .h-rk__tk{font-size:.8125rem;line-height:1.125rem}
+.h-mrisk__card .h-rk__took b{font-size:.8125rem}
+.h-mrisk__fx .h-rk__h,.h-mrisk__card .h-rk__h{font-size:.8125rem}
+.h-mrisk__fl{display:flex;flex-direction:column;gap:6px}
+.h-mfix{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;padding:6px 12px;border:1px solid var(--separator);border-radius:var(--r-md);background:var(--surface);font:inherit;text-align:left;color:var(--foreground);cursor:pointer}
+.h-mfix.is-best{border-color:color-mix(in oklab,var(--accent) 55%,transparent);background:var(--accent-soft)}
+.h-mfix>.ic{color:var(--ink-2);flex:none}
+.h-mfix .h-fix__ic{width:36px;height:36px}
+.h-mfix__t{display:flex;flex-direction:column;flex:1;min-width:0}
+.h-mfix .h-fix__l{font-size:var(--fs-sm);line-height:1.25rem}
+.h-mfix .h-fix__e b{font-weight:600;color:var(--accent-soft-foreground)}
+.h-mcal-sched .button--tertiary{background:none;--button-bg:transparent}
+
+
+/* ============ Calendar section sidebar (desktop) ============ */
+.h-cs{min-width:0}
+.h-cs-top{display:flex;align-items:center;gap:8px;padding:12px 8px 8px 16px}
+.h-cs-top__t{flex:1;min-width:0}
+.h-cs-top__h{font-size:var(--fs-md);font-weight:600;line-height:1.5rem}
+.h-cs-top__d{font-size:var(--fs-xs);color:var(--ink-2);line-height:1rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.h-cs-nav{display:flex;align-items:center;gap:2px;flex:none}
+.h-cs-nav .button--icon-only{width:32px;min-width:32px;color:var(--ink-2)}
+.h-cs-today.button{margin-right:2px}
+.h-cs-sched{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:start;gap:8px;margin:0 8px 8px;padding:8px;border-radius:var(--r-lg);background:var(--accent-soft);color:var(--foreground)}
+.h-cs-sched__ic{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:var(--r-md);background:var(--surface);color:var(--accent-soft-foreground);flex:none}
+.h-cs-sched__b{min-width:0}
+.h-cs-sched__t{font-size:.8125rem;line-height:1.75rem;white-space:nowrap}
+.h-cs-sched__t strong{font-weight:600}
+.h-cs-sched__r{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:-2px}
+.h-cs-sched__s{font-size:var(--fs-xs);line-height:1rem;color:color-mix(in oklab,var(--accent-soft-foreground) 70%,var(--foreground));min-width:0}
+.h-cs-sched__a{display:flex;gap:2px;flex:none}
+.h-cs-sched__a .button{height:28px;min-height:28px;padding:0 10px}
+.h-cs-sched__a .button--secondary{--button-bg:var(--surface);background:var(--surface)}
+.h-cs-sched__a .button--tertiary{background:none}
+.h-cs-sched__a .button.is-open{background:var(--foreground);color:var(--background)}
+.h-cs-sched--warn{background:var(--danger-soft)}
+.h-cs-sched--warn .h-cs-sched__ic{color:var(--danger-soft-foreground)}
+.h-cs-sched--warn .h-cs-sched__s{color:var(--foreground)}
+.h-cs-sched--warn .h-cs-sched__r{align-items:flex-start}
+
+/* the day view: deadline row, early row, then the time column, which scrolls on its own */
+.h-cs-main{display:flex;flex-direction:column;gap:6px;padding-top:0}
+.h-cs-day{display:flex;flex-direction:column;flex:none;min-width:0;border-radius:var(--r-lg);background:var(--surface-secondary);overflow:hidden}
+.h-cs-dh{flex:none;display:flex;flex-direction:column;gap:3px;padding:4px;border-bottom:1px solid var(--separator);background:var(--surface-secondary)}
+.h-cs-dl{display:flex;flex-direction:column;gap:2px;min-width:0}
+.h-cs-nodl{display:flex;align-items:flex-start;gap:6px;padding:3px 8px;font-size:var(--fs-xs);line-height:1rem;color:var(--ink-2)}
+.h-cs-nodl>.ic{margin-top:2px}
+.h-cs-nodl>span{display:flex;flex-direction:column;min-width:0}
+.h-cs-nodl strong{color:var(--foreground);font-weight:600}
+.h-cs-nodl>span>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.h-cs-er .h-cal-ec{height:24px}
+.h-cs-scroll{position:relative}
+.h-cs-tl{position:relative;display:grid;grid-template-columns:44px minmax(0,1fr);height:calc(var(--hh) * 11 + 16px);padding-top:8px}
+.h-cs-gut{position:relative}
+.h-cs-lines{position:absolute;left:44px;right:0;top:8px;bottom:0;pointer-events:none}
+.h-cs-lines i{position:absolute;left:0;right:0;border-top:1px solid var(--separator)}
+.h-cs-items{position:relative;min-width:0}
+.h-cs-tl.is-off .h-cs-items{background:repeating-linear-gradient(135deg,transparent 0 7px,color-mix(in oklab,var(--foreground) 6%,transparent) 7px 8px)}
+.h-cs-now{position:absolute;left:-1px;right:0;z-index:3;height:0;border-top:2px solid var(--danger);pointer-events:none}
+.h-cs-now i{position:absolute;left:-5px;top:-6px;width:10px;height:10px;border-radius:50%;background:var(--danger)}
+.h-cs-b{left:3px;right:6px;transition:none}
+.h-cs-b.h-cal-b--l{padding:2px 8px;justify-content:center}
+.h-cs-b.is-hover,.h-cs-b:hover{box-shadow:0 2px 8px rgb(0 0 0 / .12);border-color:var(--accent)}
+.h-cs-b.is-picked{border:2px solid var(--accent);padding:1px calc(8px - 1px)}
+.h-cs-b:focus-visible{outline:2px solid var(--focus);outline-offset:1px;z-index:5}
+.h-cs-items .h-cal-stack{left:7px;right:2px}
+.h-cs-items .h-cal-mk__tag{left:3px;right:6px}
+.h-cs-items .h-cal-offlabel{top:calc(var(--hh) * 1.2)}
+
+/* At risk, Unscheduled, Repeating */
+.h-cs-secs{flex:none;display:flex;flex-direction:column;gap:6px}
+.h-cs-secs .h-cal-tsec{flex:none}
+.h-cs-secs .h-cal-li{padding:4px 8px}
+.h-cs-secs .h-cal-li--drag{padding-left:2px}
+.h-cs-secs .h-cal-li__s{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.h-cs-secs .h-cal-li--risk .h-cal-li__s{white-space:normal}
+.h-cs-secs .h-cal-sec__hint{font-size:11px}
+.h-cs-foot{flex:none;padding:8px;border-top:1px solid var(--separator)}
+.h-cs-all.button{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;height:40px;font-weight:600}
+.h-cs-all.button>.ic:last-child{margin-left:auto;color:var(--ink-2)}
+.h-cs-all.button{justify-content:flex-start;padding:0 12px}
+.h-cs-all.button>span{flex:1;text-align:center}
+.h-cs-sched__a .button:focus-visible,.h-cs-all:focus-visible,.h-cs-nav .button:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 </style><script>(function(){var q=new URLSearchParams(location.search).get("theme");
 var t=(q==="dark"||q==="light")?q:(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");
 document.documentElement.setAttribute("data-theme",t);document.documentElement.style.colorScheme=t;
 document.addEventListener("DOMContentLoaded",function(){document.querySelectorAll("a[href$='.html']").forEach(function(a){a.setAttribute("href",a.getAttribute("href").split("?")[0]+"?theme="+t)})});
 window.addEventListener("message",function(e){if(e.data&&e.data.theme){document.documentElement.setAttribute("data-theme",e.data.theme);document.documentElement.style.colorScheme=e.data.theme}})})();</script></head>
 <body class="screen-m-proj-picker is-mobile"><style>
-/* ============ projects: the picker (a tree with check boxes) ============ */
+/* ============ projects: the switcher, and the Project filter ============ */
 .h-pj{position:relative}
 .h-pj .h-switcher{white-space:nowrap}
 .h-pj .h-sub{white-space:nowrap}
+.h-pj .h-filterbar{flex-wrap:wrap}
 .h-pj-menu{position:absolute;z-index:8;top:54px;left:20px;width:372px;max-height:calc(100vh - 130px);display:flex;flex-direction:column;color:var(--foreground)}
 .h-pj-menu .popover__dialog{display:flex;flex-direction:column;min-height:0;padding:0;overflow:hidden;max-height:100%}
 .h-pj-find{padding:8px 8px 0}
@@ -1786,25 +2147,29 @@ window.addEventListener("message",function(e){if(e.data&&e.data.theme){document.
 .h-pj-fold:hover{background:var(--hover)}
 .h-pj-fold--gap{pointer-events:none}
 .h-pj-tick{flex:none;display:inline-flex;align-items:center;justify-content:center;width:28px;height:32px;cursor:pointer}
-.h-pj-tickgap{flex:none;width:28px}
 .h-pj-tick .checkbox__control{--border-width-field:1.5px;--field-border:var(--muted)}
 .h-pj-main{flex:1;min-width:0;display:flex;align-items:center;gap:8px;height:32px;padding:0 8px;border:0;border-radius:var(--r-sm);background:none;font:inherit;font-size:.8125rem;color:var(--foreground);text-align:left;cursor:pointer}
 .h-pj-main:hover{background:var(--hover)}
 .h-pj-pre{flex:none;width:32px}
 .h-pj-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .h-pj-n{margin-left:auto;font-size:var(--fs-xs);color:var(--ink-2)}
-/* a project sits beneath its department: its tick box starts under the prefix, its name under the name */
+/* a project sits beneath its department, its name under the department's */
 .h-pj-kids .h-pj-fold--gap{width:68px}
-.h-pj-row--proj.is-none .h-pj-name{color:var(--ink-2);font-style:italic}
+.h-pj-name.is-none{color:var(--ink-2);font-style:italic}
 .h-pj-lensic{flex:none;display:inline-flex;justify-content:center;width:28px;color:var(--ink-2)}
 .h-pj-row--lens .h-pj-main{padding-left:0;gap:0}
-.h-pj-row--lens .h-pj-name{margin-left:48px}
+.h-pj-row--lens .h-pj-name{margin-left:20px}
 .h-pj-row--lens .h-pj-note{flex:none;font-size:var(--fs-xs);color:var(--ink-2)}
 .h-pj-sheet .h-pj-note{display:none}
 .h-pj-hint{margin-left:auto}
 .h-pj-newbtn{padding-left:0;gap:0}
 .h-pj-plus{flex:none;display:inline-flex;justify-content:center;width:28px}
-.h-pj-newbtn .h-pj-name{margin-left:8px}
+.h-pj-kids .h-pj-row--new .h-pj-fold--gap{width:48px}
+.h-pj-menu--filter{left:154px;top:104px;width:300px}
+.h-pj-mode{padding:8px 8px 0}
+.h-pj-row--opt{padding-right:8px;font-size:.8125rem}
+.h-pj-clear{padding:4px 8px 8px;border-top:1px solid var(--separator)}
+.h-pj-clear .h-pj-optnew{width:100%}
 .h-pj-attn{margin-left:auto;display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:var(--warning);color:var(--warning-foreground);font-size:11px;font-weight:600}
 .h-pj-note{flex:none;font-size:var(--fs-xs);color:var(--ink-2)}
 .h-pj-sheet .h-pj-note{display:none}
@@ -1814,10 +2179,6 @@ window.addEventListener("message",function(e){if(e.data&&e.data.theme){document.
 .h-pj-priv{display:inline-flex;align-items:center;gap:4px;flex:none;height:20px;padding:0 8px 0 6px;border-radius:10px;background:var(--default);color:var(--default-foreground);font-size:11px;font-weight:600}
 .h-pj-row--new .h-pj-main{color:var(--accent-soft-foreground);font-weight:500}
 .h-pj-row--new .ic{color:var(--accent-soft-foreground)}
-.h-pj-foot{padding:12px;border-top:1px solid var(--separator);background:var(--surface-secondary);display:flex;flex-direction:column;gap:8px}
-.h-pj-foot__r{display:flex;align-items:center;gap:8px}
-.h-pj-foot__t{font-size:.8125rem;color:var(--foreground)}
-.h-pj-foot__h{font-size:var(--fs-xs);line-height:1rem;color:var(--ink-2)}
 /* the department beside a project's title */
 .h-pj-dept-chip{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 10px 0 8px;border-radius:12px;background:var(--default);color:var(--default-foreground);font-size:var(--fs-xs);font-weight:500;white-space:nowrap}
 .h-pj-dept-chip .h-id{color:var(--ink-2)}
@@ -1866,16 +2227,13 @@ window.addEventListener("message",function(e){if(e.data&&e.data.theme){document.
 .h-pj-sheet .h-pj-find{padding:4px 12px 8px}
 .h-pj-sheet .h-pj-find .search-field__input{min-height:44px}
 .h-pj-sheet .h-pj-scroll{padding:0 8px 8px}
-.h-pj-sheet .h-pj-row,.h-pj-sheet .h-pj-main,.h-pj-sheet .h-pj-fold,.h-pj-sheet .h-pj-tick{min-height:44px;height:44px}
-.h-pj-sheet .h-pj-fold,.h-pj-sheet .h-pj-tick,.h-pj-sheet .h-pj-tickgap{width:44px}
+.h-pj-sheet .h-pj-row,.h-pj-sheet .h-pj-main,.h-pj-sheet .h-pj-fold{min-height:44px;height:44px}
+.h-pj-sheet .h-pj-fold{width:44px}
 .h-pj-sheet .h-pj-kids .h-pj-fold--gap{width:84px}
+.h-pj-sheet .h-pj-kids .h-pj-row--new .h-pj-fold--gap{width:48px}
+.h-pj-sheet .h-pj-row--lens .h-pj-name{margin-left:4px}
 .h-pj-sheet .h-pj-lensic,.h-pj-sheet .h-pj-plus{width:44px}
-.h-pj-sheet .h-pj-foot__t{flex:1}
-.h-pj-sheet .h-pj-foot .button--primary{order:3;flex:1 1 100%}
 .h-pj-sheet .h-pj-main{font-size:.9375rem}
-.h-pj-sheet .h-pj-foot .button{min-height:44px}
-.h-pj-sheet .h-pj-foot{padding-bottom:20px}
-.h-pj-sheet .h-pj-foot__r{flex-wrap:wrap}
 </style><div class="h-m h-m--board h-m--proj">
 <header class="h-mhead"><h1 class="h-mtitle"><button class="h-switcher h-switcher--m" type="button" aria-haspopup="dialog" aria-label="Board: Platform, in . Switch board or project">Platform<svg class="ic ic-chevdown" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="m6 9 6 6 6-6"/></svg></button></h1>
 <p class="h-pj-msub"><span class="h-sub h-num">7 open · 1 blocked</span></p>
@@ -1925,20 +2283,18 @@ window.addEventListener("message",function(e){if(e.data&&e.data.theme){document.
 <div class="h-pj-find"><div class="search-field search-field--secondary "><div class="search-field__group">
 <span class="search-field__search-icon" data-slot="search-field-search-icon"><svg class="ic ic-search" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span>
 <input class="search-field__input" type="search" placeholder="Find a board or project" value="" aria-label="Find a board or project"></div></div></div>
-<div class="h-pj-scroll"><div class="h-pj-tree" role="tree" aria-label="Boards and projects" aria-multiselectable="true">
+<div class="h-pj-scroll"><div class="h-pj-tree" role="tree" aria-label="Boards and projects">
 <p class="h-pj-lbl">Your personal board</p>
-<div class="h-pj-dept "><div class="h-pj-row h-pj-row--dept  " role="none"><button class="h-pj-fold" type="button" tabindex="-1" aria-label="Unfold Personal" aria-expanded="false"><svg class="ic ic-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="m9 6 6 6-6 6"/></svg></button><label class="checkbox h-pj-tick" data-selected="false"><input class="h-sr" type="checkbox"  aria-label="Select Personal, the whole department"><span class="checkbox__control"><span class="checkbox__indicator"></span></span></label><button class="h-pj-main" type="button" role="treeitem" aria-level="1" aria-expanded="false" aria-selected="false"  aria-label="Open Personal board, 6 open"><span class="h-pj-pre h-id">ME</span><span class="h-pj-name">Personal</span><span class="h-pj-note">Only you</span><span class="h-pj-priv" role="img" aria-label="Private board: only members can see it"><svg class="ic ic-lock" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><rect x="5" y="10.5" width="14" height="9.5" rx="2.5"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></svg><span>Private</span></span><span class="h-pj-n h-num">6</span></button></div></div>
+<div class="h-pj-dept "><div class="h-pj-row h-pj-row--dept " role="none"><button class="h-pj-fold" type="button" tabindex="-1" aria-label="Unfold Personal" aria-expanded="false"><svg class="ic ic-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="m9 6 6 6-6 6"/></svg></button><button class="h-pj-main" type="button" role="treeitem" aria-level="1" aria-expanded="false"  aria-label="Open Personal board, 6 open"><span class="h-pj-pre h-id">ME</span><span class="h-pj-name">Personal</span><span class="h-pj-note">Only you</span><span class="h-pj-priv" role="img" aria-label="Private board: only members can see it"><svg class="ic ic-lock" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><rect x="5" y="10.5" width="14" height="9.5" rx="2.5"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></svg><span>Private</span></span><span class="h-pj-n h-num">6</span></button></div></div>
 <div class="h-pj-sep" role="separator"></div>
 <p class="h-pj-lbl">Boards</p>
 <div class="h-pj-row h-pj-row--lens" role="none"><span class="h-pj-fold h-pj-fold--gap" aria-hidden="true"></span><button class="h-pj-main" type="button" role="treeitem" aria-level="1"><span class="h-pj-lensic"><svg class="ic ic-bell" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="M6 17V11a6 6 0 0 1 12 0v6l1.5 2h-15Z"/><path d="M10 21h4"/></svg></span><span class="h-pj-name">Attention</span><span class="h-pj-attn h-num" aria-label="3 need attention">3</span></button></div>
 <div class="h-pj-row h-pj-row--lens" role="none"><span class="h-pj-fold h-pj-fold--gap" aria-hidden="true"></span><button class="h-pj-main" type="button" role="treeitem" aria-level="1"><span class="h-pj-lensic"><svg class="ic ic-globe" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg></span><span class="h-pj-name">Everything</span><span class="h-pj-n h-num">22</span></button></div>
-<div class="h-pj-dept is-open"><div class="h-pj-row h-pj-row--dept  is-cur" role="none"><button class="h-pj-fold" type="button" tabindex="-1" aria-label="Fold Platform" aria-expanded="true"><svg class="ic ic-chevdown" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="m6 9 6 6 6-6"/></svg></button><label class="checkbox h-pj-tick" data-selected="false"><input class="h-sr" type="checkbox"  aria-label="Select Platform, the whole department"><span class="checkbox__control"><span class="checkbox__indicator"></span></span></label><button class="h-pj-main" type="button" role="treeitem" aria-level="1" aria-expanded="true" aria-selected="false" aria-current="true" aria-label="Open Platform board, 7 open"><span class="h-pj-pre h-id">PLT</span><span class="h-pj-name">Platform</span><span class="h-pj-cur"><svg class="ic ic-check" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="m5 12.5 4.5 4.5L19 7.5"/></svg><span class="h-pj-curt">Open</span></span><span class="h-pj-n h-num">7</span></button></div><div class="h-pj-kids" role="group" aria-label="Platform projects"><div class="h-pj-row h-pj-row--proj is-ticked " role="none"><span class="h-pj-fold h-pj-fold--gap" aria-hidden="true"></span><label class="checkbox h-pj-tick" data-selected="true"><input class="h-sr" type="checkbox" checked aria-label="Select Integrations in Platform"><span class="checkbox__control"><span class="checkbox__indicator"><svg data-slot="checkbox-default-indicator--checkmark" viewBox="0 0 17 18" aria-hidden="true"><polyline fill="none" points="1 9 7 14 15 4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span></span></label><button class="h-pj-main" type="button" role="treeitem" aria-level="2" aria-selected="true" aria-label="Open Integrations in Platform, 4 open"><span class="h-pj-name">Integrations</span><span class="h-pj-n h-num">4</span></button></div><div class="h-pj-row h-pj-row--proj is-ticked " role="none"><span class="h-pj-fold h-pj-fold--gap" aria-hidden="true"></span><label class="checkbox h-pj-tick" data-selected="true"><input class="h-sr" type="checkbox" checked aria-label="Select Exports in Platform"><span class="checkbox__control"><span class="checkbox__indicator"><svg data-slot="checkbox-default-indicator--checkmark" viewBox="0 0 17 18" aria-hidden="true"><polyline fill="none" points="1 9 7 14 15 4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span></span></label><button class="h-pj-main" type="button" role="treeitem" aria-level="2" aria-selected="true" aria-label="Open Exports in Platform, 1 open"><span class="h-pj-name">Exports</span><span class="h-pj-n h-num">1</span></button></div><div class="h-pj-row h-pj-row--proj  " role="none"><span class="h-pj-fold h-pj-fold--gap" aria-hidden="true"></span><label class="checkbox h-pj-tick" data-selected="false"><input class="h-sr" type="checkbox"  aria-label="Select Audit log in Platform"><span class="checkbox__control"><span class="checkbox__indicator"></span></span></label><button class="h-pj-main" type="button" role="treeitem" aria-level="2" aria-selected="false" aria-label="Open Audit log in Platform, 1 open"><span class="h-pj-name">Audit log</span><span class="h-pj-n h-num">1</span></button></div><div class="h-pj-row h-pj-row--proj  is-none" role="none"><span class="h-pj-fold h-pj-fold--gap" aria-hidden="true"></span><label class="checkbox h-pj-tick" data-selected="false"><input class="h-sr" type="checkbox"  aria-label="Select No project in Platform"><span class="checkbox__control"><span class="checkbox__indicator"></span></span></label><button class="h-pj-main" type="button" role="treeitem" aria-level="2" aria-selected="false" aria-label="Open No project in Platform, 1 open"><span class="h-pj-name">No project</span><span class="h-pj-n h-num">1</span></button></div><div class="h-pj-row h-pj-row--new" role="none"><span class="h-pj-fold h-pj-fold--gap" aria-hidden="true"></span><button class="h-pj-main h-pj-newbtn" type="button" role="treeitem" aria-level="2"><span class="h-pj-plus"><svg class="ic ic-plus" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="M12 5v14M5 12h14"/></svg></span><span class="h-pj-name">New project in Platform</span></button></div></div></div><div class="h-pj-dept "><div class="h-pj-row h-pj-row--dept  " role="none"><button class="h-pj-fold" type="button" tabindex="-1" aria-label="Unfold Support" aria-expanded="false"><svg class="ic ic-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="m9 6 6 6-6 6"/></svg></button><label class="checkbox h-pj-tick" data-selected="false"><input class="h-sr" type="checkbox"  aria-label="Select Support, the whole department"><span class="checkbox__control"><span class="checkbox__indicator"></span></span></label><button class="h-pj-main" type="button" role="treeitem" aria-level="1" aria-expanded="false" aria-selected="false"  aria-label="Open Support board, 3 open"><span class="h-pj-pre h-id">SUP</span><span class="h-pj-name">Support</span><span class="h-pj-n h-num">3</span></button></div></div><div class="h-pj-dept "><div class="h-pj-row h-pj-row--dept  " role="none"><button class="h-pj-fold" type="button" tabindex="-1" aria-label="Unfold Research" aria-expanded="false"><svg class="ic ic-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="m9 6 6 6-6 6"/></svg></button><label class="checkbox h-pj-tick" data-selected="false"><input class="h-sr" type="checkbox"  aria-label="Select Research, the whole department"><span class="checkbox__control"><span class="checkbox__indicator"></span></span></label><button class="h-pj-main" type="button" role="treeitem" aria-level="1" aria-expanded="false" aria-selected="false"  aria-label="Open Research board, 2 open"><span class="h-pj-pre h-id">RSH</span><span class="h-pj-name">Research</span><span class="h-pj-n h-num">2</span></button></div></div>
+<div class="h-pj-dept is-open"><div class="h-pj-row h-pj-row--dept is-cur" role="none"><button class="h-pj-fold" type="button" tabindex="-1" aria-label="Fold Platform" aria-expanded="true"><svg class="ic ic-chevdown" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="m6 9 6 6 6-6"/></svg></button><button class="h-pj-main" type="button" role="treeitem" aria-level="1" aria-expanded="true" aria-current="true" aria-label="Open Platform board, 7 open"><span class="h-pj-pre h-id">PLT</span><span class="h-pj-name">Platform</span><span class="h-pj-cur"><svg class="ic ic-check" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="m5 12.5 4.5 4.5L19 7.5"/></svg><span class="h-pj-curt">Open</span></span><span class="h-pj-n h-num">7</span></button></div><div class="h-pj-kids" role="group" aria-label="Platform projects"><div class="h-pj-row h-pj-row--proj" role="none"><span class="h-pj-fold h-pj-fold--gap" aria-hidden="true"></span><button class="h-pj-main" type="button" role="treeitem" aria-level="2" aria-label="Open Integrations in Platform, 4 open"><span class="h-pj-name">Integrations</span><span class="h-pj-n h-num">4</span></button></div><div class="h-pj-row h-pj-row--proj" role="none"><span class="h-pj-fold h-pj-fold--gap" aria-hidden="true"></span><button class="h-pj-main" type="button" role="treeitem" aria-level="2" aria-label="Open Exports in Platform, 1 open"><span class="h-pj-name">Exports</span><span class="h-pj-n h-num">1</span></button></div><div class="h-pj-row h-pj-row--proj" role="none"><span class="h-pj-fold h-pj-fold--gap" aria-hidden="true"></span><button class="h-pj-main" type="button" role="treeitem" aria-level="2" aria-label="Open Audit log in Platform, 1 open"><span class="h-pj-name">Audit log</span><span class="h-pj-n h-num">1</span></button></div><div class="h-pj-row h-pj-row--new" role="none"><span class="h-pj-fold h-pj-fold--gap" aria-hidden="true"></span><button class="h-pj-main h-pj-newbtn" type="button" role="treeitem" aria-level="2"><span class="h-pj-plus"><svg class="ic ic-plus" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="M12 5v14M5 12h14"/></svg></span><span class="h-pj-name">New project in Platform</span></button></div></div></div><div class="h-pj-dept "><div class="h-pj-row h-pj-row--dept " role="none"><button class="h-pj-fold" type="button" tabindex="-1" aria-label="Unfold Support" aria-expanded="false"><svg class="ic ic-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="m9 6 6 6-6 6"/></svg></button><button class="h-pj-main" type="button" role="treeitem" aria-level="1" aria-expanded="false"  aria-label="Open Support board, 3 open"><span class="h-pj-pre h-id">SUP</span><span class="h-pj-name">Support</span><span class="h-pj-n h-num">3</span></button></div></div><div class="h-pj-dept "><div class="h-pj-row h-pj-row--dept " role="none"><button class="h-pj-fold" type="button" tabindex="-1" aria-label="Unfold Research" aria-expanded="false"><svg class="ic ic-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="m9 6 6 6-6 6"/></svg></button><button class="h-pj-main" type="button" role="treeitem" aria-level="1" aria-expanded="false"  aria-label="Open Research board, 2 open"><span class="h-pj-pre h-id">RSH</span><span class="h-pj-name">Research</span><span class="h-pj-n h-num">2</span></button></div></div>
 <p class="h-pj-lbl">Yours</p>
-<div class="h-pj-dept "><div class="h-pj-row h-pj-row--dept  " role="none"><button class="h-pj-fold" type="button" tabindex="-1" aria-label="Unfold Move planning" aria-expanded="false"><svg class="ic ic-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="m9 6 6 6-6 6"/></svg></button><label class="checkbox h-pj-tick" data-selected="false"><input class="h-sr" type="checkbox"  aria-label="Select Move planning, the whole department"><span class="checkbox__control"><span class="checkbox__indicator"></span></span></label><button class="h-pj-main" type="button" role="treeitem" aria-level="1" aria-expanded="false" aria-selected="false"  aria-label="Open Move planning board, 4 open"><span class="h-pj-pre h-id">MOV</span><span class="h-pj-name">Move planning</span><span class="h-pj-priv" role="img" aria-label="Private board: only members can see it"><svg class="ic ic-lock" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><rect x="5" y="10.5" width="14" height="9.5" rx="2.5"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></svg><span>Private</span></span><span class="h-pj-n h-num">4</span></button></div></div>
+<div class="h-pj-dept "><div class="h-pj-row h-pj-row--dept " role="none"><button class="h-pj-fold" type="button" tabindex="-1" aria-label="Unfold Move planning" aria-expanded="false"><svg class="ic ic-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="m9 6 6 6-6 6"/></svg></button><button class="h-pj-main" type="button" role="treeitem" aria-level="1" aria-expanded="false"  aria-label="Open Move planning board, 4 open"><span class="h-pj-pre h-id">MOV</span><span class="h-pj-name">Move planning</span><span class="h-pj-priv" role="img" aria-label="Private board: only members can see it"><svg class="ic ic-lock" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><rect x="5" y="10.5" width="14" height="9.5" rx="2.5"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></svg><span>Private</span></span><span class="h-pj-n h-num">4</span></button></div></div>
 <div class="h-pj-sep" role="separator"></div>
 <div class="h-pj-row h-pj-row--lens" role="none"><span class="h-pj-fold h-pj-fold--gap" aria-hidden="true"></span><button class="h-pj-main" type="button" role="treeitem" aria-level="1"><span class="h-pj-lensic"><svg class="ic ic-plus" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="M12 5v14M5 12h14"/></svg></span><span class="h-pj-name">New board</span><span class="h-pj-hint">Private by default</span></button></div>
 </div></div>
-<footer class="h-pj-foot"><div class="h-pj-foot__r"><p class="h-pj-foot__t" role="status"><strong>2 projects</strong> ticked</p><span class="h-grow"></span><button class="button button--tertiary button--sm" type="button"><span>Clear</span></button><button class="button button--primary button--sm" type="button"><span>Show 2 projects</span></button></div>
-<p class="h-pj-foot__h">A board shows projects or departments, not both. Ticking the other kind clears the first.</p></footer>
 </section></div>
 </div></body></html>

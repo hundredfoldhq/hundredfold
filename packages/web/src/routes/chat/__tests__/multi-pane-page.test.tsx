@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { installVirtualLayout, type VirtualLayout } from '@/test/virtual-layout'
 import { WORKING_SET_STORAGE_KEY } from '../working-set'
+import { tabButton } from '../layout/__tests__/pane-tab-cell'
 import {
   apiMocks,
   emit,
@@ -77,7 +78,7 @@ describe('the routed multi-pane surface', () => {
     const streamingChatPane = pane('c')
     const streamingText = pane('c').textContent
 
-    fireEvent.click(screen.getByRole('button', { name: 'Close Title b' }))
+    fireEvent.click(tabButton('Close tab Title b'))
     await waitFor(() => expect(document.querySelector('[data-chat-pane-session="b"]')).toBeNull())
     expect(screen.getByTestId('pane-c')).toBe(streamingPane)
     expect(pane('c')).toBe(streamingChatPane)

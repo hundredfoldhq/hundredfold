@@ -8,9 +8,15 @@ import {
   boardTodos, listBoards, listMemberPeople, movedTodos, listTodoAttachments, listTodoComments, readAttachment, showTodo, showTree,
 } from "./member-reads.js";
 import { addTodoComment, deleteTodoComment, editTodoComment, uploadAttachment } from "./member-comments.js";
-import { createTodo, patchTodo, setStatus } from "./member-writes.js";
+import { assignTodo, createTodo, patchTodo, setStatus, startTodo } from "./member-writes.js";
 import { setPerson } from "./member-person.js";
+import { patchSchedule, patchTimeZone, showSchedule, showTimeZone } from "./member-calendar.js";
+import { deadlineFixes } from "./member-calendar-routes.js";
+import { answerMemberDecision } from "./member-decisions.js";
 import { shareRoutes } from "./member-share.js";
+import { MEMBER_CHAT_ROUTES } from "./member-chat-routes.js";
+import { MEMBER_EMPLOYEE_ROUTES } from "./member-employees-routes.js";
+import { privateBoardRoutes } from "./member-private-boards.js";
 import { currentPasswordRight } from "./routes-account.js";
 import { hashOrBusy, readObjectBody } from "./routes-common.js";
 import { getUserSession, listUserSessions, revokeUserSession, revokeUserSessionsForUser } from "./user-sessions.js";
@@ -72,9 +78,12 @@ const ownerOnBoard = (run: (ctx: MemberRouteContext, department: string) => void
 export const MEMBER_ROUTES: readonly MemberRoute[] = [
   { method: "GET", pattern: "/api/member/me", run: me },
   { method: "POST", pattern: "/api/member/password", run: changePassword },
+  { method: "GET", pattern: "/api/member/time-zone", run: showTimeZone },
+  { method: "PATCH", pattern: "/api/member/time-zone", run: patchTimeZone },
   { method: "GET", pattern: "/api/member/sessions", run: listSessions },
   { method: "DELETE", pattern: "/api/member/sessions/:id", run: revokeSession },
   { method: "GET", pattern: "/api/member/boards", run: listBoards },
+  ...privateBoardRoutes(ownerOnBoard),
   { method: "GET", pattern: "/api/member/people", run: listMemberPeople },
   { method: "GET", pattern: "/api/member/boards/:department/todos", run: boardTodos },
   { method: "POST", pattern: "/api/member/boards/:department/todos", run: createTodo },
@@ -83,8 +92,17 @@ export const MEMBER_ROUTES: readonly MemberRoute[] = [
   { method: "GET", pattern: "/api/member/todos/:id", run: showTodo },
   { method: "PATCH", pattern: "/api/member/todos/:id", run: patchTodo },
   { method: "PUT", pattern: "/api/member/todos/:id/person", run: setPerson },
+  { method: "GET", pattern: "/api/member/todos/:id/schedule", run: showSchedule },
+  { method: "PATCH", pattern: "/api/member/todos/:id/schedule", run: patchSchedule },
   { method: "GET", pattern: "/api/member/todos/:id/tree", run: showTree },
+  { method: "GET", pattern: "/api/member/todos/:id/deadline-fixes", run: deadlineFixes },
+  { method: "POST", pattern: "/api/member/todos/:id/deadline-fixes", run: deadlineFixes },
   { method: "POST", pattern: "/api/member/todos/:id/status", run: setStatus },
+  { method: "POST", pattern: "/api/member/todos/:id/assign", run: assignTodo },
+  { method: "POST", pattern: "/api/member/todos/:id/start", run: startTodo },
+  { method: "POST", pattern: "/api/member/decisions/:id/answer", run: answerMemberDecision },
+  ...MEMBER_CHAT_ROUTES,
+  ...MEMBER_EMPLOYEE_ROUTES,
   { method: "GET", pattern: "/api/member/todos/:id/comments", run: listTodoComments },
   { method: "POST", pattern: "/api/member/todos/:id/comments", run: addTodoComment },
   { method: "PATCH", pattern: "/api/member/todos/:id/comments/:cid", run: editTodoComment },

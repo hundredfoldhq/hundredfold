@@ -66,13 +66,14 @@ const GRANDCHILD = todo("TSK-4", "in_review", "TSK-2", "Pick the column types", 
 const OTHER_ROOT = todo("TSK-5", "backlog", null, "Tidy the docs")
 const ALL = [ROOT, CHILD, SIBLING, GRANDCHILD, OTHER_ROOT]
 
-type Params = { status?: WorkItemStatusWire; rootsOnly?: boolean; department?: string; label?: string; sprint?: string }
+type Params = { status?: WorkItemStatusWire; rootsOnly?: boolean; department?: string; match?: { field: string; values: string[] }[] }
+const labelOf = (params: Params) => params.match?.find((entry) => entry.field === "label")?.values[0]
 function serve(params: Params): WorkItemListWire {
   const items = ALL
     .filter((item) => item.status === params.status)
     .filter((item) => !params.rootsOnly || item.parentId === null)
     .filter((item) => !params.department || item.department === params.department)
-    .filter((item) => !params.label || item.labels?.some((l) => l.name === params.label))
+    .filter((item) => !labelOf(params) || item.labels?.some((l) => l.name === labelOf(params)))
   return { workItems: items, total: items.length, nextOffset: null }
 }
 
@@ -235,7 +236,7 @@ describe("the Show sub-Todos switch on the main board", () => {
 
     await screen.findByTestId("board-card-TSK-4")
     expect(cardIds().sort()).toEqual(["TSK-1", "TSK-2", "TSK-4"])
-    expect(callsFor("in_review").at(-1)).toMatchObject({ label: "api" })
+    expect(callsFor("in_review").at(-1)).toMatchObject({ match: [{ field: "label", values: ["api"] }] })
     expect(callsFor("in_review").at(-1)?.rootsOnly).toBeUndefined()
   })
 

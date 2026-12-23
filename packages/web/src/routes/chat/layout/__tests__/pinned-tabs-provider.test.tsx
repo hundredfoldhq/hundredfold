@@ -2,7 +2,7 @@ import "@/test/preload-menus"
 import { cellOf, tabButton } from './pane-tab-cell'
 import { useReducer } from 'react'
 import { describe, expect, it, vi } from 'vitest'
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { usePaneTabsDocPane, usePaneTabsStrip } from '@/components/chat/pane-tabs-context'
 import { PaneTabsProvider } from '../pane-tabs-provider'
@@ -52,6 +52,8 @@ function harness(start: SplitLayout) {
     show: (id) => set(showTab(layout, id)),
     focusPane: vi.fn(),
     snap: vi.fn(),
+    closeOthers: vi.fn(),
+    splitRight: vi.fn(),
   })
   return { onSelect, controls, bind: (fn: () => void) => { rerender = fn }, get layout() { return layout } }
 }
@@ -83,23 +85,58 @@ function crowded(): SplitLayout {
   return openDocTab(openDocTab(openDocTab(createSplitLayout(['a'], 'a'), 'a', notes), 'a', report), 'a', TODOS_TAB_ID)
 }
 
+async function pinFromMenu(tabId: string) {
+  const tab = () => screen.getAllByRole('tab').find((node) => node.getAttribute('data-pane-tab-id') === tabId)!
+  fireEvent.contextMenu(tab(), { clientX: 10, clientY: 10 })
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Pin tab' }))
+  await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+}
+
 describe('PaneTabsProvider and pinned tabs', () => {
-  it('draws the pinned tabs first and compact, with no close button, and pins and unpins from the strip', () => {
+  it('draws the pinned tabs first and compact, with no close button, and pins and unpins from the strip', async () => {
     const h = harness(crowded())
     render(<Mount h={h}><Strip sessionId="a" /></Mount>)
     expect(tabIds()).toEqual(['a', TODOS_TAB_ID, report, notes])
 
-    fireEvent.click(tabButton(`Pin tab ${'report.md'}`))
-    fireEvent.click(tabButton('Pin tab Todos'))
+    await pinFromMenu(report)
+    await pinFromMenu(TODOS_TAB_ID)
     expect(tabIds()).toEqual([report, TODOS_TAB_ID, 'a', notes])
     expect(h.layout.pinned).toEqual([report, TODOS_TAB_ID])
     const pinned = screen.getAllByRole('tab').slice(0, 2)
     expect(pinned.map((tab) => cellOf(tab).getAttribute('data-pinned'))).toEqual(['true', 'true'])
     expect(pinned.every((tab) => tab.querySelector('[aria-label^="Close tab"]') === null)).toBe(true)
+    // Both are documents: their pin mark follows the title at the face's right end, px-2 from the cell's right edge.
+    for (const tab of pinned) expect(cellOf(tab).querySelector<HTMLButtonElement>('[data-pane-tab-unpin]')!.className).toContain('right-[0.5rem]')
 
     fireEvent.click(tabButton('Unpin tab Todos'))
     expect(tabIds()).toEqual([report, TODOS_TAB_ID, 'a', notes])
     expect(h.layout.pinned).toEqual([report])
+  })
+
+  it('swaps a pinned tab\'s pin mark for an X, and clicking the X unpins it and brings the close button back', async () => {
+    const h = harness(crowded())
+    render(<Mount h={h}><Strip sessionId="a" /></Mount>)
+    const reportTab = () => screen.getAllByRole('tab').find((node) => node.getAttribute('data-pane-tab-id') === report)!
+
+    await pinFromMenu(report)
+    expect(document.querySelector('[data-pane-tab-pin]')).toBeNull()
+    const unpin = cellOf(reportTab()).querySelector<HTMLButtonElement>('[data-pane-tab-unpin]')!
+    expect(unpin.querySelector('svg')?.getAttribute('data-icon')).toBe('X')
+    expect(unpin.getAttribute('aria-label')).toBe('Unpin tab report.md')
+    expect(unpin.title).toBe('Unpin tab report.md')
+    expect(reportTab().contains(unpin)).toBe(false)
+    expect(unpin.className).toContain('right-[0.5rem]')
+    const pinMark = reportTab().querySelector('[data-tab-pin-mark] svg')!
+    expect(pinMark.getAttribute('data-icon')).toBe('Pin')
+    expect(cellOf(reportTab()).querySelectorAll('[data-pane-tab-unpin]')).toHaveLength(1)
+
+    fireEvent.click(unpin)
+    expect(h.layout.pinned).toEqual([])
+    expect(reportTab().querySelector('[data-tab-pin-mark]')).toBeNull()
+    expect(reportTab().querySelector('[data-pane-tab-unpin]')).toBeNull()
+    expect(cellOf(reportTab()).querySelector('[data-pane-tab-pin]')).toBeNull()
+    const close = cellOf(reportTab()).querySelector<HTMLButtonElement>('[aria-label^="Close tab"]')!
+    expect(close.getAttribute('aria-label')).toBe('Close tab report.md')
   })
 
   it('closes nothing for a pinned tab, by Delete or a middle-click, and an unpinned one still closes', () => {
@@ -113,7 +150,7 @@ describe('PaneTabsProvider and pinned tabs', () => {
     expect(tabIds()).not.toContain(notes)
   })
 
-  it('titles a chat without a title by its employee, and says both in the tooltip', () => {
+  it('titles a chat without a title by its agent, and says both in the tooltip', () => {
     const h = harness(openInFocusedGroup(createSplitLayout(['a'], 'a'), 'x'))
     render(<Mount h={h}><Strip sessionId="a" /></Mount>)
     const tab = screen.getByRole('tab', { name: /Team Lead/ })
@@ -122,7 +159,7 @@ describe('PaneTabsProvider and pinned tabs', () => {
     expect(screen.getByRole('tab', { name: /Alpha/ }).getAttribute('title')).toBe('Alpha — Operator')
   })
 
-  it('falls back to the employee handle when the roster lacks it, and to "Chat" when nothing is known', () => {
+  it('falls back to the agent handle when the roster lacks it, and to "Chat" when nothing is known', () => {
     const h = harness(openInFocusedGroup(keepTab(openInFocusedGroup(createSplitLayout(['a'], 'a'), 'z'), 'z'), 'nobody'))
     render(<Mount h={h}><Strip sessionId="a" /></Mount>)
     expect(screen.getByRole('tab', { name: /Zulu/ }).getAttribute('title')).toBe('Zulu — unknown-employee')
@@ -136,32 +173,43 @@ describe('PaneTabsProvider and pinned tabs', () => {
       return splitGroup(arranged, groupOfSession(arranged, 'a')!.id, 'right', report)
     }
 
-    it('offers the tab menu on its title bar, so a lone tab can be pinned', async () => {
+    it('draws the strip with its one tab, whose menu pins it', async () => {
       const h = harness(splitOut())
       render(<Mount h={h}><DocPane paneKey={report} /></Mount>)
-      fireEvent.contextMenu(await screen.findByTestId('doc-pane-title'), { clientX: 5, clientY: 5 })
+      expect(await screen.findByTestId('pane-tab-strip')).toBeTruthy()
+      expect(tabIds()).toEqual([report])
+      fireEvent.contextMenu(screen.getByRole('tab'), { clientX: 5, clientY: 5 })
       expect((await screen.findAllByRole('menuitem')).map((item) => item.textContent)).toEqual(['Pin tab', 'Close tab'])
       fireEvent.click(screen.getByRole('menuitem', { name: 'Pin tab' }))
       expect(h.layout.pinned).toEqual([report])
       expect(groupsOf(h.layout)).toHaveLength(3)
     })
 
-    it('swaps its close button for an unpin glyph once pinned, and its menu for Unpin tab alone', async () => {
+    it('swaps its close button for an X that unpins once pinned, and its menu for Unpin tab alone', async () => {
       const h = harness(pinTab(splitOut(), report))
       render(<Mount h={h}><DocPane paneKey={report} /></Mount>)
-      const title = await screen.findByTestId('doc-pane-title')
-      expect(within(title).queryByRole('button', { name: /^Close/ })).toBeNull()
-      fireEvent.contextMenu(title, { clientX: 5, clientY: 5 })
+      const strip = await screen.findByTestId('pane-tab-strip')
+      expect(within(strip).queryByRole('button', { name: /^Close/ })).toBeNull()
+      const unpin = strip.querySelector<HTMLButtonElement>('[data-pane-tab-unpin]')!
+      expect(unpin.querySelector('svg')?.getAttribute('data-icon')).toBe('X')
+      expect(unpin.title).toBe('Unpin tab report.md')
+      fireEvent.contextMenu(screen.getByRole('tab'), { clientX: 5, clientY: 5 })
       expect((await screen.findAllByRole('menuitem')).map((item) => item.textContent)).toEqual(['Unpin tab'])
       fireEvent.click(screen.getByRole('menuitem', { name: 'Unpin tab' }))
       expect(h.layout.pinned).toEqual([])
     })
 
-    it('does not close a pinned lone pane from its title bar', async () => {
+    it('does not close a pinned lone pane from its strip, and closes an unpinned one', async () => {
       const h = harness(pinTab(splitOut(), report))
       render(<Mount h={h}><DocPane paneKey={report} /></Mount>)
-      expect(within(await screen.findByTestId('doc-pane-title')).queryByRole('button', { name: /Close/ })).toBeNull()
-      expect(h.onSelect).not.toHaveBeenCalled()
+      fireEvent.keyDown(await screen.findByRole('tab'), { key: 'Delete' })
+      fireEvent.mouseDown(screen.getByRole('tab'), { button: 1 })
+      expect(groupsOf(h.layout)).toHaveLength(3)
+      expect(tabIds()).toEqual([report])
+
+      fireEvent.click(tabButton('Unpin tab report.md'))
+      fireEvent.click(tabButton('Close tab report.md'))
+      expect(groupsOf(h.layout)).toHaveLength(2)
     })
   })
 })

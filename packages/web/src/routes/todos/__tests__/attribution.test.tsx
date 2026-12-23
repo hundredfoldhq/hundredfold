@@ -106,7 +106,7 @@ describe("comments", () => {
     expect(block.textContent).not.toMatch(/Former member|Ada/)
   })
 
-  it("leaves the operator's comment as You with their emoji, and an employee's as their name, with no person badge", async () => {
+  it("leaves the operator's comment as You with their emoji, and an agent's as their name, with no person badge", async () => {
     renderActivity(withComments(
       comment("wic_o", "mine", "2026-07-20T09:00:00.000Z", { authorKind: "operator", author: "operator" }),
       comment("wic_e", "theirs", "2026-07-20T09:01:00.000Z", { authorKind: "employee", author: "mason" }),
@@ -147,7 +147,7 @@ describe("audit lines", () => {
     const later = event("b", "status_change", "2026-07-20T10:00:00.000Z", { actor: "operator" })
     expect(lastMemberToucher([mine])).toBe("user:ada1")
     expect(lastMemberToucher([mine, later])).toBeNull()
-    expect(withCreatorActor([event("c", "created", "x", { actor: "connector" })], "operator")[0].actor).toBe("connector")
+    expect(withCreatorActor([event("c", "created", "x", { actor: "connector" })], { createdBy: "operator" })[0].actor).toBe("connector")
   })
 })
 
@@ -294,7 +294,7 @@ describe("generic actors in a board member's view", () => {
     directory.getMemberPeople.mockResolvedValue({ people: [ADA], employees: [] })
   })
 
-  it("reads an agent's and the system's comments and audit lines as Agent and System, never the raw word", () => {
+  it("reads an agent's and the system's comments and audit lines as an agent and Hundredfold, never the raw word", () => {
     renderActivity(detailOf({
       events: [
         event("wie_a", "metadata_edited", "2026-07-20T08:10:00.000Z", { actor: "agent" }),
@@ -310,12 +310,13 @@ describe("generic actors in a board member's view", () => {
         total: 2,
       },
     }))
-    expect(screen.getByTestId("whisper-wie_a").textContent).toMatch(/^Agent /)
-    expect(screen.getByTestId("whisper-wie_s").textContent).toMatch(/^System /)
-    expect(screen.getByTestId("whisper-wie_n").textContent).toMatch(/^System /)
-    expect(screen.getByTestId("activity-comment-wic_a").textContent).toContain("Agent")
-    expect(screen.getByTestId("activity-comment-wic_a").textContent).not.toContain("agent")
-    expect(screen.getByTestId("activity-comment-wic_s").textContent).toContain("System")
+    expect(screen.getByTestId("whisper-wie_a").textContent).toMatch(/^An agent /)
+    expect(screen.getByTestId("whisper-wie_s").textContent).toMatch(/^Hundredfold /)
+    expect(screen.getByTestId("whisper-wie_n").textContent).toMatch(/^Hundredfold /)
+    expect(screen.getByTestId("activity-comment-wic_a").textContent).toContain("An agent")
+    // "An agent" is the label; the raw kind it stands for, in lower case, must not show anywhere else.
+    expect(screen.getByTestId("activity-comment-wic_a").textContent?.replace("An agent", "")).not.toContain("agent")
+    expect(screen.getByTestId("activity-comment-wic_s").textContent).toContain("Hundredfold")
   })
 
   it("names an agent-made Todo's creator Agent, and a system-made one System", () => {
@@ -389,10 +390,10 @@ describe("the generic member actor", () => {
   })
 })
 
-describe("an employee called member, in the operator's view", () => {
+describe("an agent called member, in the operator's view", () => {
   const bot = new Map([["member", { name: "member", displayName: "Membership Bot" } as never]])
 
-  it("is that employee, not a former member, on comments, audit lines and the creator row", () => {
+  it("is that agent, not a former member, on comments, audit lines and the creator row", () => {
     wrap(<CommentsAndHistory
       detail={detailOf({
         events: [event("wie_m", "metadata_edited", "2026-07-20T08:10:00.000Z", { actor: "member" })],

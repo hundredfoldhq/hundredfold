@@ -66,6 +66,14 @@ describe('BackgroundActivityStatus', () => {
     expect(`${long.className} ${short.className}`).not.toMatch(/(^|\s)(sm|md|lg):/)
   })
 
+  it('in the inspector, says the long words whatever the width, with no composer to measure', () => {
+    render(<BackgroundActivityStatus placement="panel" activity={activity({ activeStreams: 2 })} />)
+    const status = screen.getByRole('status')
+    expect(status.textContent).toBe('2 agents in background')
+    expect(screen.queryByText('2 agents')).toBeNull()
+    expect(status.innerHTML).not.toContain('composer')
+  })
+
   it('falls back to the active-stream count when new fields are absent', () => {
     render(<BackgroundActivityStatus activity={activity({ activeStreams: 2 })} />)
     const status = screen.getByRole('status')
@@ -157,7 +165,7 @@ describe('BackgroundActivityStatus', () => {
     expect(short.textContent).toBe('1 agent')
   })
 
-  it('names the one delegated employee still working', () => {
+  it('names the one delegated agent still working', () => {
     render(
       <BackgroundActivityStatus
         activity={null}
@@ -172,7 +180,7 @@ describe('BackgroundActivityStatus', () => {
     expect(status.getAttribute('title')).toBe('1 delegated task still running')
   })
 
-  it('summarizes multiple delegated employees with stable numerals', () => {
+  it('summarizes multiple delegated agents with stable numerals', () => {
     render(
       <BackgroundActivityStatus
         activity={null}
@@ -181,12 +189,12 @@ describe('BackgroundActivityStatus', () => {
       />,
     )
     const status = screen.getByRole('status')
-    expect(status.textContent).toContain('2 employees working')
+    expect(status.textContent).toContain('2 agents working')
     expect(status.querySelector('[data-activity-count]')?.className).toContain('tabular-nums')
     expect(status.getAttribute('title')).toBe('3 delegated tasks still running')
   })
 
-  it('uses a generic delegated label when no employee identity is available', () => {
+  it('uses a generic delegated label when no agent identity is available', () => {
     render(
       <BackgroundActivityStatus
         activity={null}

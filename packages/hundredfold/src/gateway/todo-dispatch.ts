@@ -1,22 +1,36 @@
+import type { Behind } from "../calendar/privacy/session-people.js";
+import { heldCreatorLabel } from "./held/annotation.js";
+import { dispatchRefusal, dispatcherRefusal } from "../calendar/privacy/dispatch-refusal.js";
+import { BOARD_ONLY, employeeStanding, NOBODY, type Starter } from "../calendar/privacy/personal-employees.js";
+import { privateBoardOfTodo } from "../calendar/privacy/readable.js";
+import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
+import { dispatchRequester, recordRequester } from "../calendar/privacy/requesters.js";
+import { initDb } from "../shared/db.js";
 import { createSession, getSession, insertMessage, listSessionsByWorkItem, updateSession } from "../sessions/registry.js";
+import { incomingKindOf, recordMessageEvent } from "../sessions/message-events.js";
 import { unlinkedExecutor } from "../work-items/unlinked-executor.js";
-import { chargeAccountStart, metaWithAccountPick, pinAccountAtCreation } from "../sessions/account-pin.js";
+import { chargeAccountStart, metaWithAccountPick, pinAccountAtCreation, type AccountPin } from "../sessions/account-pin.js";
+import { boostRouteAtCreation, type BoostRoute } from "../sessions/account-boost.js";
+import { getModelRegistry } from "../shared/models.js";
 import { todoHoldRefusal } from "../work-items/todo-hold.js";
 import { startDateHold } from "../work-items/start-date.js";
 import { enqueueQueueItem } from "../sessions/queue-item-registry.js";
-import { linkSession, STICKY_STATUSES, type WorkItem } from "../work-items/store.js";
+import { getWorkItem, linkSession, STICKY_STATUSES, type WorkItem } from "../work-items/store.js";
+import { actorSession } from "../work-items/origin.js";
+import { transitionDerived } from "../work-items/transitions.js";
 import { canMessageSession } from "../work-items/employee-sessions.js";
 import { liveWorkItemClaim } from "../work-items/claims.js";
 import { isExecutionAttempt } from "../work-items/link-role.js";
 import { reconcileWorkItem } from "../work-items/reconcile.js";
 import { resolveTodoDispatch } from "../work-items/dispatch-config.js";
 import { logger } from "../shared/logger.js";
-import type { Employee, Engine, Session } from "../shared/types.js";
+import type { Employee, Engine, HundredfoldConfig, Session } from "../shared/types.js";
 import { orgRegistry } from "./org-registry.js";
 import { preflightSystemEmployee } from "./system-employee-spawn.js";
 import { TODO_DISPATCHER_NAME } from "./system-employees.js";
 import { takeDispatchClaim, TODO_ALREADY_EXECUTING, type RouteTodoClaim } from "./todo-claim.js";
 import { dispatchWebSessionRun } from "./web-session-dispatch.js";
+import { wakeEmployeeOnTodo } from "./todo-employee-session.js";
 import { dispatchAssigneeMeta, todoDispatcherSessionKey } from "./work-item-authority.js";
 import type { ApiContext } from "./api.js";
 
@@ -58,15 +72,27 @@ export interface StartTodoDispatcherOptions {
    *  when that should steer the routing (the board walk passes its reason and
    *  any engine it prefers). */
   promptSuffix?: string;
+  /** The status the employee's brief names, where the start is about to move the Todo to it (a member's start from review or blocked): the brief is written before that move. */
+  briefStatus?: string;
   /** Stamped on the Dispatcher's session, so the registry can say what started
    *  it (the board walk marks its own starts this way). */
   transportMeta?: Record<string, string>;
   /** The account the start is attributed to (the signed-in person who pressed Dispatch); a start nobody pressed leaves the Dispatcher unattributed. */
   userId?: string;
+  /**
+   * Who is behind the start, which only a person's own employees ask about (call C83): a Todo on a personal board, or one given
+   * to a personal employee, starts that employee directly, and only for the person or one of their personal employees. A
+   * start that says nothing (the board walk, a sweep) reaches none.
+   */
+  by?: Starter;
+  /** Who is behind the start, as `session_people` keeps them (call C85): recorded with the session it starts. A start that says nothing leaves no row. */
+  behind?: Behind;
   /** Who asked for the start (`operator`, `session:<id>`, `board-walk`), recorded
    *  on the link's audit event so board hooks can tell, and loop-guard, a start
    *  a hook session made. */
   actor?: string;
+  /** The session behind the start, when `actor` is not its own name (a board member's employee starts as its member): kept beside the actor on every event the start writes. */
+  actorSessionId?: string;
 }
 
 /** Everything a spawn needs, resolved and claimed, before a session exists. */
@@ -77,6 +103,8 @@ interface DispatcherPlan {
   model: string | undefined;
   engine: Engine;
   prompt: string;
+  /** The operator's temporary boost, when it put this Dispatcher on its account: the session is pinned there instead of by the chains. */
+  boost?: BoostRoute;
 }
 
 type PlanResult = { ok: true; plan: DispatcherPlan } | { ok: false; result: StartTodoDispatcherResult };
@@ -138,15 +166,39 @@ function alreadyExecuting(item: WorkItem, existing: { session: Session; idle: bo
   return { ok: false, status: 409, body: { error, code: TODO_ALREADY_EXECUTING, workItemId: item.id, sessionId: existing.session.id } };
 }
 
-function dispatcherPrompt(item: WorkItem, prefix: string, suffix: string | undefined): string {
+/** A Todo a board member's employee made says so: its words are that employee's, for its member, not the member's own. */
+function madeBy(item: WorkItem): string[] {
+  const label = heldCreatorLabel(initDb(), item);
+  return label ? [`Made by: ${label}`] : [];
+}
+
+export function dispatcherPrompt(item: WorkItem, prefix: string, suffix: string | undefined): string {
   return prefix + [
     `Dispatch Todo ${item.id}.`,
     `Title: ${item.title}`,
     `Status: ${item.status}`,
     `Assignee: ${item.assignee ?? "(none)"}`,
+    ...madeBy(item),
     item.body ? `Body:\n${item.body}` : "Body: (none)",
     ...(suffix ? [suffix] : []),
   ].join("\n\n");
+}
+
+/**
+ * The engine and model the Dispatcher starts on: the Todo's own override, else its own, else the operator's boost when one is on.
+ * The override is a named engine, which the boost leaves where it is.
+ */
+function dispatcherStart(
+  config: HundredfoldConfig, context: ApiContext, dispatcher: Employee, preamble: { engine?: string | null; model?: string | null },
+): { engineName: string; model: string | undefined; boost?: BoostRoute } {
+  const asked = { engineName: preamble.engine ?? dispatcher.engine, model: preamble.engine ? preamble.model ?? undefined : dispatcher.model };
+  const registry = getModelRegistry(config);
+  const boost = boostRouteAtCreation({
+    config, employee: dispatcher, engine: asked.engineName, model: asked.model, named: Boolean(preamble.engine),
+    claudeAvailable: context.sessionManager.getEngine("claude") !== undefined && registry.claude?.available === true, registry,
+  });
+  if (!boost) return asked;
+  return { engineName: boost.engine, model: boost.moved ? boost.model : asked.model, boost };
 }
 
 /** Resolve preferences, take the claim, and preflight the engine — releasing
@@ -154,7 +206,7 @@ function dispatcherPrompt(item: WorkItem, prefix: string, suffix: string | undef
 function planDispatcher(item: WorkItem, context: ApiContext, suffix: string | undefined): PlanResult {
   // The Todo's own dispatch preferences are resolved BEFORE the claim, so a
   // Todo whose skills have all been uninstalled fails without holding one.
-  const dispatchPrefs = resolveTodoDispatch(item.id, TODO_DISPATCHER_NAME);
+  const dispatchPrefs = resolveTodoDispatch(item.id, context.getConfig(), TODO_DISPATCHER_NAME);
   if (!dispatchPrefs.ok) return failure(409, dispatchPrefs.error);
 
   const claimed = takeDispatchClaim(item.id);
@@ -170,8 +222,7 @@ function planDispatcher(item: WorkItem, context: ApiContext, suffix: string | un
   }
   // The Todo's override beats the Dispatcher employee's own engine/model:
   // it exists to move a stuck Todo onto another engine, so it has to win.
-  const engineName = dispatchPrefs.preamble.engine ?? dispatcher.engine;
-  const model = dispatchPrefs.preamble.engine ? dispatchPrefs.preamble.model ?? undefined : dispatcher.model;
+  const { engineName, model, boost } = dispatcherStart(config, context, dispatcher, dispatchPrefs.preamble);
   const preflight = preflightSystemEmployee({
     employee: dispatcher, label: "Todo Dispatcher", settingLabel: "Dispatcher",
     engineName, globalMcp: config.mcp,
@@ -183,13 +234,14 @@ function planDispatcher(item: WorkItem, context: ApiContext, suffix: string | un
   }
   return {
     ok: true,
-    plan: { claim, dispatcher, engineName, model, engine: preflight.engine, prompt: dispatcherPrompt(item, dispatchPrefs.preamble.prefix, suffix) },
+    plan: { claim, dispatcher, engineName, model, engine: preflight.engine, prompt: dispatcherPrompt(item, dispatchPrefs.preamble.prefix, suffix), ...(boost ? { boost } : {}) },
   };
 }
 
-function createDispatcherSession(item: WorkItem, plan: DispatcherPlan, context: ApiContext, transportMeta?: Record<string, string>, userId?: string): Session {
+function createDispatcherSession(item: WorkItem, plan: DispatcherPlan, context: ApiContext, opts: Pick<StartTodoDispatcherOptions, "transportMeta" | "userId" | "behind">): Session {
+  const { transportMeta, userId, behind } = opts;
   const sessionKey = todoDispatcherSessionKey(item.id);
-  const pin = pinAccountAtCreation({ config: context.getConfig(), employee: plan.dispatcher, engine: plan.engineName, model: plan.model });
+  const pin: AccountPin = plan.boost ?? pinAccountAtCreation({ config: context.getConfig(), employee: plan.dispatcher, engine: plan.engineName, model: plan.model });
   const session = createSession({
     // The assignee as pressed binds the Dispatcher, whatever happens to the Todo while it routes.
     transportMeta: metaWithAccountPick({ ...transportMeta, ...dispatchAssigneeMeta(item) }, pin),
@@ -202,12 +254,14 @@ function createDispatcherSession(item: WorkItem, plan: DispatcherPlan, context: 
     replyContext: { source: "web" },
     userId,
     employee: plan.dispatcher.name,
+    ...(behind ? { people: behind } : {}),
     model: pin.model ?? plan.model,
-    effortLevel: plan.dispatcher.effortLevel,
+    effortLevel: plan.boost?.moved ? undefined : plan.dispatcher.effortLevel,
     prompt: plan.prompt,
     title: `Dispatch ${item.id}`,
     portalName: context.getConfig().portal?.portalName,
   });
+  recordRequester(initDb(), session.id, dispatchRequester(item));
   chargeAccountStart(pin);
   return session;
 }
@@ -228,10 +282,12 @@ function runDispatcherSession(item: WorkItem, session: Session, plan: Dispatcher
 
 type DispatchRefusal = Extract<StartTodoDispatcherResult, { ok: false }>;
 
-/** The refusals a start makes before it plans or spawns anything: an execution already under way, a holding a hand
+/** The refusals a start makes before it plans or spawns anything: a private board's rule (FR-070), an execution already under way, a holding a hand
  *  edit left outside the department rules (FR-015), and a start date still ahead. Every start comes through here
  *  (the button, the board walk), and the tree's `dispatch` answer reads the same checks. Restarts are not held by a date. */
-function preSpawnRefusal(item: WorkItem, now: number): DispatchRefusal | undefined {
+export function preSpawnRefusal(item: WorkItem, now: number, by: Starter): DispatchRefusal | undefined {
+  const barred = startRefusal(item, by);
+  if (barred) return { ok: false, status: 409, body: { error: barred.message, code: barred.code, workItemId: item.id } };
   const existing = existingExecution(item);
   if (existing) return alreadyExecuting(item, existing) as DispatchRefusal;
   const held = todoHoldRefusal(item);
@@ -239,6 +295,91 @@ function preSpawnRefusal(item: WorkItem, now: number): DispatchRefusal | undefin
   const notYet = startDateHold(item, now);
   if (notYet) return { ok: false, status: 409, body: { error: notYet, code: TODO_START_DATE_AHEAD, workItemId: item.id } };
   return undefined;
+}
+
+/**
+ * Whether Dispatch starts a person's own employee, with no Todo Dispatcher between (call C83): the Dispatcher is the
+ * company's, and a Todo on a personal board, or given to one of a person's employees, is not. An assignee that is in a
+ * personal department without a row is held to the same path, which refuses it.
+ */
+function startsPersonalEmployee(item: WorkItem): boolean {
+  const db = initDb();
+  if (privateBoardOfTodo(db, item)?.personalOwner != null) return true;
+  return !!item.assignee && item.assignee !== OPERATOR_ASSIGNEE && employeeStanding(db, item.assignee).kind !== "ordinary";
+}
+
+/**
+ * Why a start now or later is refused for this Todo before anything is claimed, by the rule for what it would start: the
+ * Todo Dispatcher's (a private board's, FR-070), or a person's own employee's (call C83).
+ */
+export function startRefusal(item: WorkItem, by: Starter): { code: string; message: string } | undefined {
+  return startsPersonalEmployee(item) ? personalStartRefusal(item, by) : dispatcherRefusal(initDb(), item);
+}
+
+/** Why Dispatch may not start the employee a personal Todo would go to, or undefined. */
+function personalStartRefusal(item: WorkItem, by: Starter): ReturnType<typeof dispatchRefusal> {
+  const assignee = item.assignee && item.assignee !== OPERATOR_ASSIGNEE ? item.assignee : null;
+  return dispatchRefusal(initDb(), item, assignee, by);
+}
+
+function personalPrompt(item: WorkItem, suffix: string | undefined, status: string = item.status): string {
+  return [
+    `Todo ${item.id} is yours to work on.`,
+    `Title: ${item.title}`,
+    `Status: ${status}`,
+    ...madeBy(item),
+    item.body ? `Body:\n${item.body}` : "Body: (none)",
+    ...(suffix ? [suffix] : []),
+  ].join("\n\n");
+}
+
+/** The wake that starts a person's own employee on the Todo. */
+function personalWake(item: WorkItem, employee: Employee, opts: StartTodoDispatcherOptions): Parameters<typeof wakeEmployeeOnTodo>[1] {
+  return {
+    workItemId: item.id, employee, role: "execute", actor: opts.actor ?? "operator", ...actorSession(opts.actorSessionId), title: `Dispatch ${item.id}`,
+    ...(opts.userId ? { userId: opts.userId } : {}), by: opts.by ?? NOBODY, ...(opts.behind ? { behind: opts.behind } : {}),
+    sourceAttempt: `dispatch:${item.id}:${Date.now()}`, deliveryKind: "dispatch",
+    message: personalPrompt(item, opts.promptSuffix, opts.briefStatus), displayMessage: `Dispatch ${item.id}: ${item.title}`,
+  };
+}
+
+/**
+ * A live session of this Todo that Dispatch gave the work to becomes its executor, and the Todo shows as being worked: a session
+ * woken by a mention is linked as a consultation, which leaves the Todo where it was and lets the next press send the work again.
+ */
+function becomeExecutor(item: WorkItem, session: Session, actor: string | undefined, actorSessionId: string | undefined): void {
+  const linked = getSession(session.id);
+  if (!linked) return;
+  try {
+    if (!isExecutionAttempt(linked)) linkSession(item.id, session.id, actor, "execute", { via: "dispatch", ...actorSession(actorSessionId) });
+    if (getWorkItem(item.id)?.status === "backlog") transitionDerived(item.id, "executing", actor ?? "operator", { dispatch: true, ...actorSession(actorSessionId) });
+  } catch (error) {
+    logger.warn(`Dispatch of ${item.id} could not make ${session.id} its executor: ${error instanceof Error ? error.message : error}`);
+  }
+}
+
+/** Start the person's own employee the Todo is assigned to, directly: the same claim and link as a Dispatcher start. */
+function startPersonalEmployee(item: WorkItem, context: ApiContext, opts: StartTodoDispatcherOptions): StartTodoDispatcherResult {
+  const employee = orgRegistry(context.getConfig()).get(item.assignee!);
+  if (!employee) return { ok: false, status: 409, body: { error: `"${item.assignee}" is not in the roster`, workItemId: item.id } };
+  const claimed = takeDispatchClaim(item.id);
+  if (claimed.state === "reused") return { ok: true, status: 200, body: claimed.body };
+  if (claimed.state === "refused") return { ok: false, status: claimed.status, body: claimed.body };
+  const woke = wakeEmployeeOnTodo(context, personalWake(item, employee, opts));
+  if (!woke.ok) {
+    claimed.claim.release();
+    return { ok: false, status: 409, body: { error: woke.error, workItemId: item.id } };
+  }
+  claimed.claim.bind(woke.session.id);
+  // A session this Todo already had as a consultation (a mention woke it) becomes its executor: Dispatch gave it the work.
+  becomeExecutor(item, woke.session, opts.actor, opts.actorSessionId);
+  try {
+    reconcileWorkItem(item.id);
+  } catch (error) {
+    logger.warn(`Dispatch of ${item.id} reconcile failed: ${error instanceof Error ? error.message : error}`);
+  }
+  opts.emitProjectionEvent?.(item.id, "dispatched");
+  return { ok: true, status: 201, body: { workItemId: item.id, sessionId: woke.session.id, status: woke.session.status, reused: !woke.started } };
 }
 
 /** The refusal for a Todo that is `done` or `cancelled`; the route asks before it starts anything. */
@@ -260,7 +401,7 @@ export type TodoDispatchVerdict =
 export function todoDispatchVerdict(item: WorkItem, now = Date.now()): TodoDispatchVerdict {
   const sticky = stickyDispatchRefusal(item);
   if (sticky) return { allowed: false, code: TODO_NOT_DISPATCHABLE, reason: sticky };
-  const refusal = preSpawnRefusal(item, now);
+  const refusal = preSpawnRefusal(item, now, BOARD_ONLY);
   if (refusal) {
     return { allowed: false, code: refusal.body.code ?? TODO_ALREADY_EXECUTING, ...(refusal.body.sessionId ? { sessionId: refusal.body.sessionId } : {}), reason: refusal.body.error };
   }
@@ -282,14 +423,16 @@ export function startTodoDispatcher(
   context: ApiContext,
   opts: StartTodoDispatcherOptions = {},
 ): StartTodoDispatcherResult {
-  const refused = preSpawnRefusal(item, Date.now());
+  const refused = preSpawnRefusal(item, Date.now(), opts.by ?? NOBODY);
   if (refused) return refused;
+  if (startsPersonalEmployee(item)) return startPersonalEmployee(item, context, opts);
   const planned = planDispatcher(item, context, opts.promptSuffix);
   if (!planned.ok) return planned.result;
   const { plan } = planned;
 
-  const session = createDispatcherSession(item, plan, context, opts.transportMeta, opts.userId);
+  const session = createDispatcherSession(item, plan, context, opts);
   insertMessage(session.id, "user", plan.prompt);
+  recordMessageEvent(session.id, incomingKindOf("user", undefined, "system"));
   try {
     linkSession(item.id, session.id, opts.actor, "execute", { via: "dispatch" });
     plan.claim.bind(session.id);

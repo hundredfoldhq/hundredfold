@@ -1,28 +1,45 @@
-import { Play, Plus, SquareArrowRight, UserRoundPlus, type IconComponent } from "@/components/ui/icon"
-import type { Verb, VerbName } from "./verbs"
+import { Fragment } from "react"
+import { formatKeybinding } from "@/lib/commands"
+import type { CommandRow } from "./command-rows"
 
-/* The verb list, in the pane the results usually sit in. It wears the result
- * row's shape on purpose: ↑↓ and ⏎ mean what they meant a keystroke ago. */
+/* The command list. Every row reads "Category: Title" with the typed letters
+ * marked, and its key binding sits at the right edge, as in VS Code. It wears the
+ * result row's shape on purpose: ↑↓ and ⏎ mean what they meant a keystroke ago. */
 
 const GROUP_HEAD = "px-2.5 pt-3 pb-1 text-[length:var(--text-caption1)] font-semibold text-[var(--text-tertiary)]"
-const ROW = "flex min-h-[42px] cursor-default items-center gap-3 rounded-[var(--radius-md)] px-2.5 py-2"
+const ROW = "flex min-h-[36px] cursor-default items-center gap-3 rounded-[var(--radius-md)] px-2.5 py-1.5"
+const KEYS = "flex-none rounded bg-[var(--fill-tertiary)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--text-tertiary)]"
 
-const VERB_ICON: Record<VerbName, IconComponent> = {
-  assign: UserRoundPlus,
-  move: SquareArrowRight,
-  run: Play,
-  new: Plus,
+/** The label with the matched characters wrapped in marks. Runs of adjacent
+ *  matches share one mark. */
+function Highlighted({ label, positions }: { label: string; positions: number[] }) {
+  if (positions.length === 0) return <>{label}</>
+  const marked = new Set(positions)
+  const parts: { text: string; hit: boolean }[] = []
+  for (let index = 0; index < label.length; index += 1) {
+    const hit = marked.has(index)
+    const last = parts[parts.length - 1]
+    if (last && last.hit === hit) last.text += label[index]
+    else parts.push({ text: label[index], hit })
+  }
+  return (
+    <>
+      {parts.map((part, index) => part.hit
+        ? <mark key={index} className="rounded bg-[var(--accent-fill)] px-0.5 text-[var(--accent-soft-foreground)]">{part.text}</mark>
+        : <Fragment key={index}>{part.text}</Fragment>)}
+    </>
+  )
 }
 
 export interface CommandListProps {
-  verbs: readonly Verb[]
+  rows: readonly CommandRow[]
   selectedIndex: number
   onSelect: (index: number) => void
-  onPick: (verb: Verb) => void
+  onPick: (row: CommandRow) => void
 }
 
-export function CommandList({ verbs, selectedIndex, onSelect, onPick }: CommandListProps) {
-  if (verbs.length === 0) {
+export function CommandList({ rows, selectedIndex, onSelect, onPick }: CommandListProps) {
+  if (rows.length === 0) {
     return (
       <p className="px-2.5 pt-4 text-[13.5px] text-[var(--text-tertiary)]" data-testid="command-list-empty">
         No command by that name
@@ -31,28 +48,33 @@ export function CommandList({ verbs, selectedIndex, onSelect, onPick }: CommandL
   }
   return (
     <div role="listbox" aria-label="Commands" className="flex flex-col">
-      <div className={GROUP_HEAD} role="presentation">Commands</div>
-      {verbs.map((verb, index) => {
-        const Icon = VERB_ICON[verb.name]
+      {rows.map((row, index) => {
         const selected = index === selectedIndex
+        const binding = row.command.keybindings[0]
+        const allBindings = row.command.keybindings.map(kb => formatKeybinding(kb)).join(", ")
         return (
-          <div
-            key={verb.name}
-            role="option"
-            aria-selected={selected}
-            data-testid={`command-row-${verb.name}`}
-            onPointerMove={() => onSelect(index)}
-            onClick={() => onPick(verb)}
-            className={`${ROW} ${selected ? "bg-[var(--fill-primary)]" : "hover:bg-[var(--fill-secondary)]"}`}
-          >
-            <span className={`grid size-6 flex-none place-items-center rounded-[var(--radius-sm)] ${selected ? "bg-[var(--accent)] text-[var(--accent-contrast)]" : "bg-[var(--fill-tertiary)] text-[var(--text-secondary)]"}`}>
-              <Icon size={13} aria-hidden="true" />
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-[14.5px] tracking-[-0.005em] text-[var(--text-primary)]">{verb.name}</span>
-              <span className="mt-0.5 block truncate text-[12px] text-[var(--text-tertiary)]">{verb.description}</span>
-            </span>
-          </div>
+          <Fragment key={row.id}>
+            {(index === 0 || rows[index - 1].group !== row.group) && (
+              <div className={GROUP_HEAD} role="presentation" data-testid="command-group">{row.group}</div>
+            )}
+            <div
+              role="option"
+              aria-selected={selected}
+              data-testid={`command-row-${row.id}`}
+              onPointerMove={() => onSelect(index)}
+              onClick={() => onPick(row)}
+              className={`${ROW} ${selected ? "bg-[var(--fill-primary)]" : "hover:bg-[var(--fill-secondary)]"}`}
+            >
+              <span className="min-w-0 flex-1 truncate text-[14px] tracking-[-0.005em] text-[var(--text-primary)]">
+                <Highlighted label={row.label} positions={row.positions} />
+              </span>
+              {binding && (
+                <kbd data-testid={`command-keys-${row.id}`} title={allBindings} className={KEYS} style={{ fontFamily: "inherit" }}>
+                  {formatKeybinding(binding)}
+                </kbd>
+              )}
+            </div>
+          </Fragment>
         )
       })}
     </div>

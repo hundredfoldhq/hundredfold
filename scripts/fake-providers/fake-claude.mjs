@@ -22,7 +22,7 @@
 // What happens to a turn comes from the scenario file (FAKE_PROVIDER_SCENARIO), keyed by
 // profile (CLAUDE_CONFIG_DIR) and model (--model): see ./scenario.mjs. Every turn is
 // appended to the ledger (FAKE_PROVIDER_LEDGER). The profile is signed in when its
-// `.credentials.json` holds anything, which is the check the gateway makes before a turn.
+// `.credentials.json` holds anything; without it the CLI starts and refuses the message, as 2.1.347 does.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -77,11 +77,6 @@ const ledger = (row) => appendLedger({
   hundredfoldSession: process.env.HUNDREDFOLD_SESSION_ID ?? null, ...row,
 });
 
-if (!signedIn()) {
-  process.stdout.write("Not logged in · Please run /login\r\n");
-  ledger({ outcome: "not-logged-in", promptHead: promptHead(argvPrompt), tag: promptTag(argvPrompt), consumed: false });
-  process.exit(1);
-}
 if (resume && !fs.existsSync(path.join(projectDir, `${resume}.jsonl`))) {
   console.error(`No conversation found with session ID: ${resume}`);
   ledger({ outcome: "resume-not-found", promptHead: promptHead(argvPrompt), tag: promptTag(argvPrompt), consumed: false });
@@ -193,7 +188,9 @@ function armMonitor(taskId) {
 function turn(text) {
   // Read per turn, as the header says: a warm process picks up a scenario rewritten between turns.
   const scenario = loadScenario();
-  const { outcome, scenarioKey, step } = pickOutcome(scenario, "claude", claudeKeys(profile, model));
+  const { outcome, scenarioKey, step } = signedIn()
+    ? pickOutcome(scenario, "claude", claudeKeys(profile, model))
+    : { outcome: { outcome: "signed-out", error: "Not logged in · Please run /login" } };
   ledger({
     outcome: outcome.outcome, scenarioKey, step, generation: scenario._generation ?? null, consumed: true, warm: turns > 0, sessionId,
     promptHead: promptHead(text), tag: promptTag(text), marks: promptMarks(text),
@@ -207,7 +204,7 @@ function turn(text) {
   if (outcome.outcome === "hang") { hanging = true; return; }
   if (outcome.outcome === "rate-limit") limited(outcome);
   else if (outcome.outcome === "signed-out") failed(outcome, "authentication_failed", "Invalid API key · Please run /login");
-  else if (outcome.outcome === "fail") failed(outcome, "max_output_tokens", "fake provider failure");
+  else if (outcome.outcome === "fail") failed(outcome, outcome.code ?? "max_output_tokens", "fake provider failure");
   else if (/^\/compact(\s|$)/.test(text)) compacted(text);
   else answered(text);
 }

@@ -11,7 +11,7 @@ import { appendWorkItemEvent, getWorkItem, type UpdateWorkItemInput, type WorkIt
 import type { WriteOrigin } from "../work-items/origin.js";
 
 /**
- * POST /api/work-items/:id/department  { department: <slug>, includeSubtasks?: boolean }
+ * POST /api/work-items/:id/department  { department: <slug>, includeSubtasks?: boolean, confirm?: boolean }
  *
  * The operator's department move, for the Todo and, when asked, every sub-task
  * beneath it. It is the web edit pen's `department` edit (`PATCH
@@ -50,7 +50,7 @@ export interface DepartmentMoveOptions {
   commit: (
     item: WorkItem,
     patch: UpdateWorkItemInput,
-    opts: { expectedVersion: number; actor: string; origin?: WriteOrigin },
+    opts: { expectedVersion: number; actor: string; origin?: WriteOrigin; caller: WorkItemCaller; confirmed: boolean },
   ) => { ok: true } | { ok: false; status: number; body: Record<string, unknown> };
 }
 
@@ -64,15 +64,15 @@ export function operatorIsAsking(caller: WorkItemCaller): boolean {
 
 function refusalFor(caller: WorkItemCaller, id: string): string {
   const employee = caller.kind === "session" ? caller.session.employee : undefined;
-  const who = employee ? `employee "${employee}"` : `session ${caller.callerId ?? "unknown"}`;
+  const who = employee ? `agent "${employee}"` : `session ${caller.callerId ?? "unknown"}`;
   const standard = `moving Todo ${id} to another department is the operator's decision: it works only in a chat the operator opened, on a turn the operator's own message started `
-    + `(the coordinator, or an employee the operator has granted closeTodos, in a web chat opened with it)`;
+    + `(the coordinator, or an agent the operator has granted closeTodos, in a web chat opened with it)`;
   if (employee && caller.kind === "session" && closerOf(caller) === undefined && isOperatorEmployeeTurn(caller.session)) {
-    return `${standard}. ${who} is in such a chat, but it does not hold the closeTodos grant, which is what lets an employee act for the operator: `
-      + `the operator grants it with \`closeTodos: true\` on the employee, or can move the Todo themselves`;
+    return `${standard}. ${who} is in such a chat, but it does not hold the closeTodos grant, which is what lets an agent act for the operator: `
+      + `the operator grants it with \`closeTodos: true\` on the agent, or can move the Todo themselves`;
   }
   return `${standard}. ${who} is not that: this turn was started by something else (a cron run, a delegation or spawn, a message from another session, `
-    + `a brief or a sub-task's report), or the employee has no closeTodos grant, so ask the operator to move it, or to say so in a chat of their own`;
+    + `a brief or a sub-task's report), or the agent has no closeTodos grant, so ask the operator to move it, or to say so in a chat of their own`;
 }
 
 interface TreeNode { id: string; parent_id: string | null }
@@ -101,15 +101,16 @@ async function readRequest(req: HttpRequest, res: ServerResponse): Promise<MoveR
     return undefined;
   }
   const body = parsed.body as Record<string, unknown>;
-  const unsupported = Object.keys(body).filter((key) => key !== "department" && key !== "includeSubtasks");
-  if (unsupported.length > 0) return badRequest(res, "request contains unsupported fields: only department and includeSubtasks"), undefined;
+  const unsupported = Object.keys(body).filter((key) => key !== "department" && key !== "includeSubtasks" && key !== "confirm");
+  if (unsupported.length > 0) return badRequest(res, "request contains unsupported fields: only department, includeSubtasks and confirm"), undefined;
   const department = typeof body.department === "string" ? body.department.trim() : "";
   if (!department) return badRequest(res, "department must be a non-empty string: the slug of the department to move the Todo to"), undefined;
-  if (body.includeSubtasks !== undefined && typeof body.includeSubtasks !== "boolean") return badRequest(res, "includeSubtasks must be a boolean"), undefined;
-  return { department, includeSubtasks: body.includeSubtasks === true };
+  const notBoolean = ["includeSubtasks", "confirm"].find((key) => body[key] !== undefined && typeof body[key] !== "boolean");
+  if (notBoolean) return badRequest(res, `${notBoolean} must be a boolean`), undefined;
+  return { department, includeSubtasks: body.includeSubtasks === true, confirmed: body.confirm === true };
 }
 
-interface MoveRequest { department: string; includeSubtasks: boolean }
+interface MoveRequest { department: string; includeSubtasks: boolean; confirmed: boolean }
 interface MoveRefusal { id: string; title: string; error: unknown; code?: unknown; holders?: unknown }
 
 /** What each Todo of the tree came to, after the moves: the report the caller is answered with. */
@@ -169,7 +170,7 @@ function moveTree(
     const item = getWorkItem(id);
     // A sub-task an earlier move took along (a scoped boundary) is already there.
     if (!item || item.department === request.department) continue;
-    const written = options.commit(item, { department: request.department }, { expectedVersion: item.version, actor, ...(caller.origin ? { origin: caller.origin } : {}) });
+    const written = options.commit(item, { department: request.department }, { expectedVersion: item.version, actor, caller, confirmed: request.confirmed, ...(caller.origin ? { origin: caller.origin } : {}) });
     if (!written.ok) {
       // The Todo asked for is the point of the call: its refusal is the answer, as the pen would give it.
       if (id === requested.id) return { answer: { status: written.status, body: written.body } };

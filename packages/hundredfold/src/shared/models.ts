@@ -7,11 +7,13 @@ import type {
   EngineModelsConfig,
 } from "./types.js";
 import { logger } from "./logger.js";
-import { keepClaudeCatalogAfter, logClaudeCatalogShortfall, readClaudeCredentialStatus } from "./claude-auth.js";
+import { logClaudeCatalogShortfall, readClaudeCredentialStatus } from "./claude-auth.js";
+import { learnedClaudeContextWindows } from "./claude-context-windows.js";
 import { resolveBin, isInstalled } from "./resolve-bin.js";
+import { warnUnpricedAliasTargets } from "./model-pricing.js";
 import { discoverPiModels } from "./pi-models.js";
 import { withConfiguredOverrides } from "./opencode-models.js";
-import { beginOpencodeRefresh, opencodeCatalogue, opencodeClones, opencodeLocalApi, refreshOpencodeCatalogue, setOpencodeLocalApi } from "./opencode-catalogue.js";
+import { beginOpencodeRefresh, opencodeCatalogue, opencodeClones, opencodeDefaultModel, opencodeLocalApi, refreshOpencodeCatalogue, setOpencodeLocalApi } from "./opencode-catalogue.js";
 import { localOpencodeVersion } from "./opencode-bin-version.js";
 import { opencodeApiOf } from "../engines/opencode-version.js";
 import { stagedOpencodeAccounts } from "./opencode-accounts-config.js";
@@ -20,7 +22,8 @@ import { MUSECODE_EFFORT_LEVELS } from "./musecode-effort.js";
 import { buildMusecodeEntry } from "./musecode-registry.js";
 export { musecodeEngineOptions, musecodeModelCost, refreshMusecodeModels } from "./musecode-registry.js";
 import {
-  CLAUDE_ALIAS_IDS,
+  applyClaudeContextWindows,
+  CLAUDE_FEATURED_ALIAS_IDS,
   discoverClaudeEffortLevels,
   discoverClaudeModels,
   knownClaudeModels,
@@ -252,43 +255,76 @@ let discoveredGrokModels: GrokModelDiscovery | null = null;
 let discoveredHermesModels: HermesModelDiscovery | null = null;
 
 /**
- * Discover Claude's catalog through Claude Code OAuth. This is best-effort and
- * read-only; it never validates a model by starting a Claude turn.
+ * Discover Claude's catalog by asking the Claude Code CLI. This is best-effort
+ * and read-only: the CLI answers from its own login, the gateway never reads or
+ * sends that token, and no Claude turn is started. Reads of the same binary that
+ * overlap share one CLI start; a read of another binary (a reload that changed
+ * `engines.claude.bin`) starts its own, and the older read's answer is dropped
+ * rather than landing over it. A CLI that cannot list its models, or answers
+ * signed out with nothing but the aliases, leaves the catalog already in hand
+ * where it is: the models did not stop existing because this read failed.
  */
-export async function refreshClaudeModels(config: HundredfoldConfig): Promise<boolean> {
-  if (!engineAvailable(config, "claude")) {
+export function refreshClaudeModels(config: HundredfoldConfig): Promise<void> {
+  const bin = engineAvailable(config, "claude") ? resolveBin("claude", engineBinOverride(config, "claude")) : "";
+  if (claudeRefresh?.bin === bin) return claudeRefresh.promise;
+  const read: ClaudeRead = { bin, promise: Promise.resolve() };
+  read.promise = readClaudeModels(bin, () => claudeRefresh === read)
+    .finally(() => { if (claudeRefresh === read) claudeRefresh = null; })
+    // Overtaken by a read of another binary: the caller waits for the catalog that read leaves, not this dropped one.
+    .then(() => (claudeRefresh && claudeRefresh !== read ? claudeRefresh.promise : undefined));
+  claudeRefresh = read;
+  return read.promise;
+}
+
+interface ClaudeRead { bin: string; promise: Promise<void> }
+
+/** The newest catalogue read, and the binary it asked. Only it may change the catalog. */
+let claudeRefresh: ClaudeRead | null = null;
+
+async function readClaudeModels(bin: string, current: () => boolean): Promise<void> {
+  if (!bin) {
     discoveredClaudeModels = null;
     discoveredClaudeEffortLevels = null;
     invalidateModelRegistry();
-    return false;
+    return;
   }
   try {
-    const bin = resolveBin("claude", engineBinOverride(config, "claude"));
-    discoveredClaudeEffortLevels = await discoverClaudeEffortLevels(bin);
-    const discovered = await discoverClaudeModels({
-      effortLevels: discoveredClaudeEffortLevels.length > 0 ? discoveredClaudeEffortLevels : undefined,
-    });
-    // `true` = the catalog GET authenticated with the token on disk; the caller
-    // tells the auth watch, which this module must not import. On zero models
-    // the last good catalog is kept — the models did not stop existing because
-    // the token lapsed — and the credential reader says whether a login is the fix.
-    if (discovered.models.length > 0) {
-      discoveredClaudeModels = discovered;
-      logger.info(`Claude model discovery: ${discovered.models.length} model(s)`);
-      return true;
-    }
-    logClaudeCatalogShortfall(readClaudeCredentialStatus(), discoveredClaudeModels !== null);
+    const effortLevels = await discoverClaudeEffortLevels(bin);
+    if (!current()) return;
+    // The CLI's own effort options stand even when it then cannot list its models: the offline aliases take them.
+    discoveredClaudeEffortLevels = effortLevels;
+    const discovered = await discoverClaudeModels({ bin, effortLevels: effortLevels.length > 0 ? effortLevels : undefined });
+    if (!current()) return;
+    // Judged on every list the CLI gives, one not kept below included: it is what the aliases run now.
+    warnUnpricedAliasTargets(discovered.aliasTargets ?? {});
+    keepOrReplaceClaudeCatalog(discovered);
   } catch (err) {
-    discoveredClaudeModels = keepClaudeCatalogAfter(err, discoveredClaudeModels, readClaudeCredentialStatus());
+    if (!current()) return;
+    logger.warn(`Claude model discovery failed: ${err instanceof Error ? err.message : err}; ${discoveredClaudeModels ? "keeping the last discovered catalog" : "using the offline alias catalog"}.`);
   } finally {
     invalidateModelRegistry();
   }
-  return false;
+}
+
+function keepOrReplaceClaudeCatalog(discovered: ClaudeModelDiscovery): void {
+  if (discovered.models.length === 0) {
+    logClaudeCatalogShortfall(readClaudeCredentialStatus(), discoveredClaudeModels !== null);
+    return;
+  }
+  // A signed-out CLI lists the family aliases and nothing else: no catalog to replace a fuller one with.
+  if (discovered.authenticated !== true && discoveredClaudeModels !== null) {
+    logClaudeCatalogShortfall(readClaudeCredentialStatus(), true, "reported no signed-in account");
+    return;
+  }
+  discoveredClaudeModels = discovered;
+  logger.info(`Claude model discovery: ${discovered.models.length} model(s)`);
+  if (discovered.authenticated !== true) logClaudeCatalogShortfall(readClaudeCredentialStatus(), false, "reported no signed-in account");
 }
 
 export function setDiscoveredClaudeModelsForTest(models: ClaudeModelDiscovery | null): void {
   discoveredClaudeModels = models;
   discoveredClaudeEffortLevels = null;
+  learnedWindows = null;
   invalidateModelRegistry();
 }
 
@@ -364,7 +400,7 @@ export async function refreshPiModels(config: HundredfoldConfig): Promise<void> 
  */
 export async function refreshOpencodeModels(
   config: HundredfoldConfig,
-  opts: { secondLook?: boolean; env?: Record<string, string> } = {},
+  opts: { secondLook?: boolean; env?: Record<string, string>; after?: Promise<void> } = {},
 ): Promise<void> {
   const bin = engineAvailable(config, "opencode") ? resolveBin("opencode", engineBinOverride(config, "opencode")) : null;
   // The models of every base provider an account names are kept in full, to stage the account's provider block from.
@@ -372,10 +408,12 @@ export async function refreshOpencodeModels(
   // Begun here, not after the version probe below: a turn on an account model that starts in between waits for the details too.
   const end = beginOpencodeRefresh(bin);
   try {
+    // The gateway's own install goes first (engines/opencode-support-install.ts): the refresh is already marked as begun.
+    if (opts.after) await opts.after;
     // The binary's generation decides which account models the registry lists (a 1.x binary cannot serve the ones off the main endpoint). Only read when an account could be affected, and left unknown when the binary cannot say.
     const version = bin && cloneProviders.length > 0 ? await localOpencodeVersion(bin) : undefined;
     setOpencodeLocalApi(version === undefined ? undefined : opencodeApiOf(version));
-    await refreshOpencodeCatalogue(bin, invalidateModelRegistry, opts.secondLook, opts.env, cloneProviders);
+    await refreshOpencodeCatalogue(bin, invalidateModelRegistry, { ...opts, cloneProviders, readDefault: !config.engines.opencode?.model });
   } finally {
     end();
   }
@@ -429,9 +467,45 @@ export async function refreshHermesModels(config: HundredfoldConfig): Promise<vo
 
 let cached: ModelRegistry | null = null;
 
+/** How often the context windows sessions have reported are read again. */
+const LEARNED_WINDOWS_TTL_MS = 30_000;
+let learnedWindows: { readAtMs: number; key: string; windows: Map<string, number> } | null = null;
+
+/**
+ * The context window of each Claude model as a session on it reported it, read at most every
+ * {@link LEARNED_WINDOWS_TTL_MS}. A change drops the cached registry, so a window a session reports for the first
+ * time reaches the context meter within that interval rather than at the next catalogue discovery.
+ */
+function syncLearnedClaudeWindows(): Map<string, number> {
+  const now = Date.now();
+  if (learnedWindows && now - learnedWindows.readAtMs < LEARNED_WINDOWS_TTL_MS) return learnedWindows.windows;
+  const windows = learnedClaudeContextWindows();
+  const key = JSON.stringify([...windows].sort(([a], [b]) => a.localeCompare(b)));
+  if (learnedWindows && learnedWindows.key !== key) cached = null;
+  learnedWindows = { readAtMs: now, key, windows };
+  return windows;
+}
+
 /** Clear the cached registry. Call on config reload / PUT /api/config. */
 export function invalidateModelRegistry(): void {
   cached = null;
+}
+
+/**
+ * Whether the engine's registry entry is a discovered catalog rather than the built-in list shown until discovery
+ * lands (or after it failed), so that a model missing from it is known not to be served. Only the engines whose
+ * catalog is discovered into a snapshot here answer true; the others' lists are not authoritative at load.
+ */
+export function engineCatalogDiscovered(engine: string): boolean {
+  switch (engine) {
+    case "claude": return (discoveredClaudeModels?.models.length ?? 0) > 0;
+    case "codex": return (discoveredCodexModels?.models.length ?? 0) > 0;
+    case "antigravity": return (discoveredAntigravityModels?.models.length ?? 0) > 0;
+    case "grok": return (discoveredGrokModels?.models.length ?? 0) > 0;
+    case "hermes": return (discoveredHermesModels?.models.length ?? 0) > 0;
+    case "pi": return (discoveredPiModels?.length ?? 0) > 0;
+    default: return false;
+  }
 }
 
 /** Drop the cached registry when a CLI has appeared or gone since it was built, so `available` is what is installed now. */
@@ -443,6 +517,7 @@ export function syncInstalledEngines(config: HundredfoldConfig): void {
 /** Resolve the registry (cached). Pass the current config; cache is keyed by
  *  invalidation, not by config identity — call invalidateModelRegistry() to refresh. */
 export function getModelRegistry(config: HundredfoldConfig): ModelRegistry {
+  syncLearnedClaudeWindows();
   if (!cached) cached = buildRegistry(config);
   return cached;
 }
@@ -553,7 +628,7 @@ function applyFeatured(
  *                   regress the picker to the full 10+ model list.
  */
 function resolveClaudeFeatured(merged: ModelInfo[], configured: string[] | undefined): ModelInfo[] {
-  const defaults = [...CLAUDE_ALIAS_IDS];
+  const defaults = [...CLAUDE_FEATURED_ALIAS_IDS];
   if (configured === undefined) return applyFeatured(merged, defaults).models;
   if (configured.length === 0) return merged;
 
@@ -581,7 +656,8 @@ function buildClaudeEntry(
   const pinned = config.engines.claude?.model;
   const discovered = discoveredClaudeModels?.models.length ? discoveredClaudeModels : null;
   const base = discovered ?? knownClaudeModels(pinned, discoveredClaudeEffortLevels ?? undefined);
-  const merged = mergeDiscoveredModels(base.models, claudeBlock, { configuredOverridesDiscovered: false });
+  const windowed = applyClaudeContextWindows(base, learnedWindows?.windows ?? new Map());
+  const merged = mergeDiscoveredModels(windowed, claudeBlock, { configuredOverridesDiscovered: false });
   const models = resolveClaudeFeatured(merged, config.engines.claude?.featuredModels);
   const valid = (id?: string) => (id && models.some((m) => m.id === id) ? id : undefined);
   const defaultModel = valid(pinned) ?? valid(claudeBlock?.default) ?? valid(base.defaultModel) ?? models[0]?.id ?? synthEntry.defaultModel;
@@ -691,12 +767,14 @@ function buildOpencodeEntry(
     // On a local 1.x binary, the models it cannot serve are left out: chains skip them and pickers do not offer them.
     const accountModels = accountRegistryModels(config, discoveredOpencodeModels, { ...(opencodeLocalApi() ? { localApi: opencodeLocalApi()! } : {}), clones: opencodeClones() }).filter((m) => !discoveredOpencodeModels.some((own) => own.id === m.id));
     let models = [...discoveredOpencodeModels, ...accountModels];
+    // Unpinned, the default is opencode's own: the list is by name, and says nothing about which model to use.
+    const preferred = pinned || opencodeDefaultModel();
     // A pinned model discovery has not caught up with still has to be
     // selectable — otherwise an employee configured for it cannot start at all.
-    if (pinned && !models.some((m) => m.id === pinned)) {
-      models = [{ id: pinned, label: pinned, supportsEffort: false, effortLevels: [] }, ...models];
+    if (preferred && !models.some((m) => m.id === preferred)) {
+      models = [{ id: preferred, label: preferred, supportsEffort: false, effortLevels: [] }, ...models];
     }
-    return { name: "opencode", available, defaultModel: pinned || models[0].id, effortMechanism: EFFORT_MECHANISM.opencode, models: withConfiguredOverrides(models, opencodeBlock) };
+    return { name: "opencode", available, defaultModel: preferred || models[0].id, effortMechanism: EFFORT_MECHANISM.opencode, models: withConfiguredOverrides(models, opencodeBlock) };
   }
   if (opencodeBlock) return fromEngineModelsConfig("opencode", opencodeBlock, available, pinned);
   return { ...synthEntry, available };

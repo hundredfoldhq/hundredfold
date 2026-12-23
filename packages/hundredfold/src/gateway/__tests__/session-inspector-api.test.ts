@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { useContextMeterHarness } from "./session-context-api-harness.js";
+import type { CallerIdentity } from "../session-comm-guards.js";
 
 /** `GET /api/sessions/:id/inspector` (specs/014-hero-ui/contracts/http.md) against the real gateway API and stores. */
 const h = useContextMeterHarness();
@@ -10,10 +11,12 @@ type Store = typeof import("../../work-items/store.js");
 type Detachments = typeof import("../../work-items/todo-detachments.js");
 let store: Store;
 let detachments: Detachments;
+let sched: typeof import("../../sessions/scheduled-messages.js");
 
 beforeAll(async () => {
   store = await import("../../work-items/store.js");
   detachments = await import("../../work-items/todo-detachments.js");
+  sched = await import("../../sessions/scheduled-messages.js");
   const skills = path.join(process.env.HUNDREDFOLD_HOME!, "skills");
   for (const name of ["writing", "deploy", "notes"]) fs.mkdirSync(path.join(skills, name), { recursive: true });
 });
@@ -61,6 +64,30 @@ describe("GET /api/sessions/:id/inspector", () => {
     const other = h.newSession("claude");
     store.linkSession(todo("theirs").id, other.id, "operator", "consult");
     expect((await inspect(s.id)).body.todos).toEqual({ main: null, others: [] });
+  });
+
+  it("lists the Todos a board walk's own turn acted on, from its tick, and nothing for another session", async () => {
+    const { appendTick } = await import("../../board-walk/store.js");
+    const walked = h.registry.createSession({ engine: "opencode", source: "cron", sourceRef: "board-walk:2026-12-15T17:00:00.000Z", employee: "assistant", title: "Board walk 2026-12-15 17:00" });
+    const parked = todo("parked by the walk");
+    const started = todo("started by the walk");
+    const quiet = todo("named for a chat, not a walk");
+    const entry = (workItemId: string | undefined, kind: "park" | "dispatch" | "nothing") => ({ kind, reason: "r", ...(workItemId ? { workItemId } : {}) });
+    appendTick({
+      at: "2026-12-15T17:00:00.000Z", trigger: "schedule", outcome: "ok", summary: "s", sessionId: walked.id,
+      entries: [entry(parked.id, "park"), entry(started.id, "dispatch"), entry(parked.id, "park"), entry(undefined, "nothing")],
+    });
+    const chat = h.newSession("claude");
+    appendTick({ at: "2026-12-15T18:00:00.000Z", trigger: "schedule", outcome: "ok", summary: "s", sessionId: chat.id, entries: [entry(quiet.id, "park")] });
+
+    const { todos } = (await inspect(walked.id)).body;
+    expect(todos.main).toBeNull();
+    expect(todos.others.map((t: { id: string }) => t.id)).toEqual([parked.id, started.id]);
+    // However many ticks came after it, including those that did nothing.
+    for (let i = 0; i < 60; i++) appendTick({ at: "2026-12-16T00:00:00.000Z", trigger: "schedule", outcome: "busy", summary: "s", entries: [] });
+    expect((await inspect(walked.id)).body.todos.others.map((t: { id: string }) => t.id)).toEqual([parked.id, started.id]);
+    // Only a walk's own turn reads the tick log: a chat that a tick happens to name is not one.
+    expect((await inspect(chat.id)).body.todos).toEqual({ main: null, others: [] });
   });
 
   it("finds a session's Todos through the session index, not a scan of every event", async () => {
@@ -149,12 +176,12 @@ describe("GET /api/sessions/:id/inspector", () => {
     }
   });
 
-  it("gives the session's spend, and null for scheduled sends (send-later is not in this build)", async () => {
+  it("gives the session's spend, and no waiting sends when none are scheduled", async () => {
     const s = h.newSession("claude");
     h.registry.accumulateSessionCost(s.id, 1.25, 1);
     const body = (await inspect(s.id)).body;
     expect(body.spendUsd).toBe(1.25);
-    expect(body.scheduledSends).toBeNull();
+    expect(body.scheduledSends).toEqual([]);
   });
 
   it("reports what is unknown as null or empty for a fresh session", async () => {
@@ -165,7 +192,79 @@ describe("GET /api/sessions/:id/inspector", () => {
       todos: { main: null, others: [] },
       engine: { engine: "claude", model: null, effort: null, profile: null },
       attachments: [],
-      scheduledSends: null,
+      scheduledSends: [],
+    });
+  });
+
+  describe("scheduledSends", () => {
+    const inMinutes = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
+    const schedule = (target: string, over: { message: string; sendAt: string; sender?: { kind: "operator" } | { kind: "session"; sessionId: string } }) =>
+      sched.insertScheduledMessage({ targetSessionId: target, sender: over.sender ?? { kind: "operator" }, message: over.message, sendAt: over.sendAt, attachments: [] });
+
+    it("lists the pending sends earliest first, with the time and a one-line preview of 120 characters", async () => {
+      const s = h.newSession("claude");
+      const later = schedule(s.id, { message: "later one", sendAt: inMinutes(120) });
+      const long = schedule(s.id, { message: `first line\n\n  second\tline ${"x".repeat(200)}`, sendAt: inMinutes(30) });
+      const { scheduledSends } = (await inspect(s.id)).body;
+      expect(scheduledSends.map((send: { id: string }) => send.id)).toEqual([long.id, later.id]);
+      expect(scheduledSends[0]).toEqual({ id: long.id, at: long.sendAt, preview: `first line second line ${"x".repeat(120)}`.slice(0, 120) });
+      expect(scheduledSends[0].preview).toHaveLength(120);
+      expect(scheduledSends[1]).toEqual({ id: later.id, at: later.sendAt, preview: "later one" });
+    });
+
+    it("leaves out what is not waiting (sent, failed, cancelled) and other sessions' sends", async () => {
+      const s = h.newSession("claude");
+      const other = h.newSession("claude");
+      const waiting = schedule(s.id, { message: "waiting", sendAt: inMinutes(10) });
+      const failed = schedule(s.id, { message: "failed", sendAt: inMinutes(11) });
+      const cancelled = schedule(s.id, { message: "cancelled", sendAt: inMinutes(12) });
+      schedule(other.id, { message: "elsewhere", sendAt: inMinutes(13) });
+      const db = (await import("../../shared/db.js")).initDb();
+      db.prepare("UPDATE scheduled_messages SET status = 'failed', error = 'stopped' WHERE id = ?").run(failed.id);
+      sched.cancelPendingScheduledMessage(cancelled.id);
+      expect((await inspect(s.id)).body.scheduledSends.map((send: { id: string }) => send.id)).toEqual([waiting.id]);
+    });
+
+    it("shows the operator every sender's sends and a session caller only its own", async () => {
+      const target = h.newSession("claude");
+      const mine = h.newSession("claude");
+      const theirs = h.newSession("claude");
+      const own = schedule(target.id, { message: "mine", sendAt: inMinutes(5), sender: { kind: "session", sessionId: mine.id } });
+      const another = schedule(target.id, { message: "theirs", sendAt: inMinutes(6), sender: { kind: "session", sessionId: theirs.id } });
+      const operators = schedule(target.id, { message: "operator's", sendAt: inMinutes(7) });
+      const ids = (res: { body: { scheduledSends: Array<{ id: string }> } }) => res.body.scheduledSends.map((send) => send.id);
+      expect(ids(await inspect(target.id))).toEqual([own.id, another.id, operators.id]);
+      expect(ids(await h.request("GET", `/api/sessions/${target.id}/inspector`, { headers: h.asSession(mine.id) }))).toEqual([own.id]);
+      expect(ids(await h.request("GET", `/api/sessions/${target.id}/inspector`, { headers: h.asSession(theirs.id) }))).toEqual([another.id]);
+    });
+
+    it("answers the same refusal as the scheduled-messages route to a tool call that names no live session", async () => {
+      const target = h.newSession("claude");
+      schedule(target.id, { message: "waiting", sendAt: inMinutes(5) });
+      const headers = { "x-hundredfold-tool-call": "hundredfold-mcp" };
+      expect((await h.request("GET", `/api/sessions/${target.id}/scheduled-messages`, { headers })).status).toBe(403);
+      const inspector = await h.request("GET", `/api/sessions/${target.id}/inspector`, { headers });
+      expect(inspector.status).toBe(403);
+      expect(JSON.stringify(inspector.body)).not.toContain("waiting");
+    });
+
+    it("is null for a caller the scheduled-messages route would refuse, if one ever reaches the builder", async () => {
+      const { sessionInspector } = await import("../session-inspector-api.js");
+      const { Visibility } = await import("../../calendar/privacy/readable.js");
+      const { initDb } = await import("../../shared/db.js");
+      const target = h.newSession("claude");
+      schedule(target.id, { message: "waiting", sendAt: inMinutes(5) });
+      const asCaller = (caller: CallerIdentity) => sessionInspector(target, {
+        getConfig: () => ({}) as never,
+        resolveCaller: () => caller,
+        fallbackView: () => ({ chain: { links: [], position: 0 } }) as never,
+        claudeProfile: () => null,
+        employee: () => undefined,
+        visibility: () => new Visibility(initDb(), { kind: "person", slots: ["@operator"] }),
+      }).scheduledSends;
+      expect(asCaller({ kind: "unidentified-tool", reason: "no-caller-session" })).toBeNull();
+      expect(asCaller({ kind: "unauthenticated" })).toBeNull();
+      expect(asCaller({ kind: "operator" })).toHaveLength(1);
     });
   });
 

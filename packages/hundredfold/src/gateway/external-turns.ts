@@ -2,7 +2,11 @@ import fs from "node:fs";
 import { logger } from "../shared/logger.js";
 import { EXTERNAL_TURN_META_KEY, getSession, getMessages, insertMessage, updateMessageContent, updateSession, type SessionMessage } from "../sessions/registry.js";
 import { notifyParentOfExternalTurn } from "../sessions/callbacks.js";
+import { recordMessageEvent, recordReply } from "../sessions/message-events.js";
 import { initDb } from "../shared/db.js";
+import { comparablePrompt, withoutPlainMarks } from "../shared/plain-prompt.js";
+import { withoutPlatformContextRefresh } from "../shared/platform-context-refresh.js";
+import { withoutInterruptedPrompts } from "../shared/interrupted-prompts.js";
 import { findTranscriptOfSession } from "./session-claude-profile.js";
 import type { HookPayload } from "./hook-registry.js";
 import type { GatewayEmit } from "../shared/gateway-events.js";
@@ -11,6 +15,8 @@ import { withoutBoardReminder } from "../sessions/turn/board-reminder.js";
 import { withoutPauseNotice } from "../sessions/pause-notice.js";
 import { withoutLeftBackgroundNote } from "../sessions/left-background-tasks.js";
 import { withoutVoiceEnvelope } from "../voice/envelope.js";
+import { isCatchUpFraming } from "../sessions/turn/catch-up-framing.js";
+import { FROM_ANOTHER_SESSION } from "../sessions/turn/sync-transcript.js";
 
 /** Marks assistant rows this sync stored, so a voice attachment can tell the engine's own replies from a gateway turn's. */
 const EXTERNAL_META = { [EXTERNAL_TURN_META_KEY]: true };
@@ -58,6 +64,12 @@ export interface TranscriptTailEntry {
   timestampMs: number;
   /** Same timestamp, original ISO form (becomes the new anchor). */
   timestampIso: string;
+  /**
+   * The newest user entry before this one is a prompt the gateway framed for the engine (a hop, an engine switch),
+   * written at this time (epoch ms): it is not read as a message, but this entry answers the message that framing
+   * carried, which was stored before the framing was written.
+   */
+  answersFramedPromptAtMs?: number;
 }
 
 function isControlText(content: string): boolean {
@@ -75,12 +87,12 @@ function isInternalNotificationPrompt(content: string): boolean {
   const t = content.trim();
   return (
     (
-      t.startsWith("📩 Employee ") &&
+      (t.startsWith("📩 Agent ") || t.startsWith("📩 Employee ")) &&
       t.includes(" replied in child session ") &&
       t.includes("To read the full reply:")
     ) ||
     (
-      t.startsWith("⚠️ Employee ") &&
+      (t.startsWith("⚠️ Agent ") || t.startsWith("⚠️ Employee ")) &&
       t.includes(" (child session ") &&
       t.includes(" hit an error and could not finish:")
     ) ||
@@ -111,7 +123,10 @@ export function isPersistableClaudeTranscriptEntry(obj: any): boolean {
   return true;
 }
 
-export function transcriptEntryText(obj: any): { role: "user" | "assistant"; content: string } | null {
+/** What an entry reads as: its message, or that it is a prompt the gateway framed for the engine (none of it is a message). */
+type TranscriptRead = { role: "user" | "assistant"; content: string } | "framed";
+
+function readTranscriptEntry(obj: any): TranscriptRead | null {
   if (!isPersistableClaudeTranscriptEntry(obj)) return null;
   let content = obj?.message?.content;
   if (Array.isArray(content)) {
@@ -124,9 +139,22 @@ export function transcriptEntryText(obj: any): { role: "user" | "assistant"; con
   if (isControlText(content)) return null;
   // The gateway appends the board reminder and a pause notice to the prompt it sends; the session's message is what the sender wrote.
   // The voice envelope sits behind the left-background note, so it comes off second.
-  if (obj.type === "user") content = withoutVoiceEnvelope(withoutLeftBackgroundNote(withoutPauseNotice(withoutBoardReminder(content))));
+  // On a resumed session the platform context refresh stands in front of all of it (spawnPrompt), so it comes off first.
+  // The messages an interrupt kept from the engine wrap the prompt inside the left-background note, around the voice envelope.
+  if (obj.type === "user") {
+    const bare = withoutLeftBackgroundNote(withoutPauseNotice(withoutBoardReminder(withoutPlainMarks(withoutPlatformContextRefresh(content)))));
+    // A fallback hop, engine switch or lost conversation frames the prompt in a catch-up for the engine (catch-up-framing.ts),
+    // behind the left-background note: all of it is the gateway's.
+    if (isCatchUpFraming(bare)) return "framed";
+    content = withoutVoiceEnvelope(withoutInterruptedPrompts(bare));
+  }
   if (!content.trim()) return null;
   return { role: obj.type, content: content.trim() };
+}
+
+export function transcriptEntryText(obj: any): { role: "user" | "assistant"; content: string } | null {
+  const read = readTranscriptEntry(obj);
+  return read === "framed" ? null : read;
 }
 
 /**
@@ -144,6 +172,8 @@ export function readTranscriptTail(transcriptPath: string, sinceMs: number): Tra
     return null;
   }
   const entries: TranscriptTailEntry[] = [];
+  // When the newest user entry so far, read from before the anchor too, is a framed prompt: its timestamp.
+  let framedAtMs: number | undefined;
   for (const line of raw.split("\n")) {
     const t = line.trim();
     if (!t) continue;
@@ -152,10 +182,12 @@ export function readTranscriptTail(transcriptPath: string, sinceMs: number): Tra
     const iso = obj.timestamp;
     if (typeof iso !== "string") continue;
     const ms = new Date(iso).getTime();
-    if (!Number.isFinite(ms) || ms <= sinceMs) continue;
-    const text = transcriptEntryText(obj);
-    if (!text) continue;
-    entries.push({ ...text, timestampMs: ms, timestampIso: iso });
+    if (!Number.isFinite(ms)) continue;
+    if (ms <= sinceMs && obj.type !== "user") continue;
+    const read = readTranscriptEntry(obj);
+    if (read && obj.type === "user") framedAtMs = read === "framed" ? ms : undefined;
+    if (ms <= sinceMs || !read || read === "framed") continue;
+    entries.push({ ...read, timestampMs: ms, timestampIso: iso, ...(framedAtMs !== undefined && read.role === "assistant" ? { answersFramedPromptAtMs: framedAtMs } : {}) });
   }
   return entries;
 }
@@ -246,13 +278,30 @@ export function markTranscriptSyncedThrough(sessionId: string, engineSessionId?:
   setAnchor(sessionId, anchorIso ?? new Date().toISOString(), { typedTurn: false });
 }
 
-function contentCompatible(persisted: string, transcript: string): boolean {
+function contentCompatible(stored: string, read: string): boolean {
+  const persisted = comparablePrompt(stored);
+  const transcript = comparablePrompt(read);
   return persisted === transcript || persisted.startsWith(transcript) || transcript.startsWith(persisted);
 }
 
 function rolesCompatible(message: SessionMessage, entry: TranscriptTailEntry): boolean {
   if (message.role === entry.role) return true;
   return message.role === "notification" && entry.role === "user" && isInternalNotificationPrompt(entry.content);
+}
+
+/**
+ * The rows after the message a framed prompt answered: the newest message a turn answers (a user message, or one from
+ * another session) stored no later than the framing was written. A message stored since then came after the framing,
+ * so it cannot be the one it carried.
+ */
+function rowsSinceAnsweredMessage(rows: SessionMessage[], framedAtMs: number): SessionMessage[] {
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const row = rows[i]!;
+    if (row.timestamp > framedAtMs) continue;
+    const kind = row.meta?.["kind"];
+    if (row.role === "user" || (row.role === "notification" && typeof kind === "string" && FROM_ANOTHER_SESSION.has(kind))) return rows.slice(i + 1);
+  }
+  return rows;
 }
 
 function findPersistedSequence(existing: SessionMessage[], entries: TranscriptTailEntry[]): SessionMessage[] | null {
@@ -415,6 +464,7 @@ export function syncExternalTurn(
     const newest = existing[existing.length - 1];
     if (newest && newest.role === "assistant" && newest.content === hookText) return 0;
     insertMessage(sessionId, "assistant", hookText, undefined, undefined, undefined, EXTERNAL_META);
+    recordReply(sessionId);
     const anchorIso = new Date().toISOString();
     setAnchor(sessionId, anchorIso, { typedTurn: true });
     emit("session:external-turn", { sessionId });
@@ -447,7 +497,11 @@ export function syncExternalTurn(
   // genuine CLI-native turn run() never saw — insert it, minus any leading
   // messages the trailing DB rows already hold.
   const db = initDb();
-  const existing = getMessages(sessionId);
+  const stored = getMessages(sessionId);
+  // A reply to a framed prompt has no user entry of its own to anchor it among the stored rows, so a short or repeated
+  // reply ("Done.") would match an older one and be lost, or overwrite it. Only the rows since the message it answers count.
+  const framedAtMs = tail[0]?.answersFramedPromptAtMs;
+  const existing = framedAtMs !== undefined ? rowsSinceAnsweredMessage(stored, framedAtMs) : stored;
   const matchedPersistedTurn = findPersistedSequence(existing, tail);
   if (matchedPersistedTurn) {
     // run() already stored this turn — overwrite any truncated row with the
@@ -472,7 +526,11 @@ export function syncExternalTurn(
   // One transaction for the upgrades plus the inserts (mirrors the transcript backfill).
   const txn = db.transaction((items: TranscriptTailEntry[]) => {
     upgradeTruncatedRows(alreadyPersisted, tail);
-    for (const e of items) insertMessage(sessionId, e.role, e.content, undefined, undefined, undefined, e.role === "assistant" ? EXTERNAL_META : undefined);
+    for (const e of items) {
+      insertMessage(sessionId, e.role, e.content, undefined, undefined, undefined, e.role === "assistant" ? EXTERNAL_META : undefined);
+      if (e.role === "assistant") recordReply(sessionId);
+      else recordMessageEvent(sessionId, "operatorToAgent"); // typed into the terminal
+    }
   });
   txn(fresh);
   // A PTY-native first turn means the DB may not know the engine session yet —

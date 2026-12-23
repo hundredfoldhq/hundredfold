@@ -24,11 +24,26 @@ export interface ProviderUsage {
   monthlyLimitUsd?: number
   consumedUsd?: number
   remainingUsd?: number
+  /** A provider that meters credit instead of percentages (OpenRouter) reports money here and has no windows. */
+  credit?: ProviderCredit
   unavailable?: { code: string; message: string }
 }
 
+/** What a credit-metered provider reports, in dollars. */
+export interface ProviderCredit {
+  /** What this key has spent. */
+  keyUsedUsd: number
+  /** The spending limit set on the key, when it has one, and what is left of it. */
+  keyLimitUsd?: number
+  keyRemainingUsd?: number
+  /** The account's credits as bought, used and left; absent when the provider would not say. */
+  totalUsd?: number
+  usedUsd?: number
+  remainingUsd?: number
+}
+
 /**
- * One account's snapshot on the Limits page, for an engine with more than one
+ * One account's snapshot on the Engines page, for an engine with more than one
  * account. A leaf beside `api.ts`, which is at its size budget. Mirrors the
  * gateway's `accounts` block on `GET /api/engine-limits`.
  */
@@ -65,7 +80,7 @@ export interface EngineLimitAccountSnapshot extends EngineLimitEngineSnapshot {
 export type EngineLoginState = "ok" | "expiring" | "expired" | "refused" | "unknown"
 
 /**
- * One engine login on the Limits page: the engine, the profile or account it runs as, the host it
+ * One engine login on the Engines page: the engine, the profile or account it runs as, the host it
  * is signed in on, its state and, only when the engine itself states one, when it ends. Mirrors the
  * gateway's `logins` list; it carries no credential material.
  */
@@ -87,6 +102,38 @@ export interface EngineLogin {
   detail: string
   /** How to renew it, phrased for the host it runs on. */
   renew: string
+  /** The sessions its sign-out stopped, the longest waiting first. Absent when there are none. */
+  stopped?: StoppedSession[]
+  /** Its sign-out also stopped sessions on a private board this reader is not on. */
+  stoppedHidden?: true
+  /** The retry asked of it, while it runs and for an hour after. */
+  retry?: LoginRetry
+}
+
+/** A session that failed because its login was signed out, and is still owed an answer. */
+export interface StoppedSession {
+  id: string
+  title: string
+  employee?: string
+  /** ISO. */
+  stoppedAt: string
+}
+
+export type LoginRetryOutcome = "restarted" | "signed-out" | "refused" | "unreachable" | "unproven" | "signed-in" | "unreadable" | "failed"
+
+/** One "I've logged in, try again": the login is read, one session goes first, and the rest follow once it is answered. */
+export interface LoginRetry {
+  phase: "reading" | "proving" | "restarting" | "done"
+  startedAt: string
+  finishedAt?: string
+  /** Set when done. */
+  outcome?: LoginRetryOutcome
+  /** The session that went first, or the one that ended the run. */
+  proof?: StoppedSession
+  restarted: StoppedSession[]
+  skipped: Array<StoppedSession & { reason: string }>
+  /** It also went to sessions on a private board this reader is not on, which nothing here names. */
+  hidden?: true
 }
 
 export interface EngineLimitsResponse {

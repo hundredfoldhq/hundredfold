@@ -12,12 +12,23 @@ Every session has one stored `status` — `Session["status"]` in `packages/hundr
 | `idle` | Nothing is in flight. | The turn path when a turn settles. | No status dot (an unread idle chat shows the neutral unread dot). |
 | `interrupted` | A turn was stopped rather than finished. | Stop, reset, and the restart that interrupted a turn. | No status dot. |
 
+## Stopping a session
+
+A stop (`POST /api/sessions/:id/stop`, the `stop_session` tool) holds a session stopped until its owner or the operator messages it, whatever its status was. A running turn is cut short and the session reads `interrupted`; a session stopped while idle keeps `idle`. Either way it reports `stopped: true`.
+
+It also ends the session's Claude Code process, idle or not. That process stays up between turns, and a background command or Monitor that reports in it opens a turn no message asked for. Those tasks are told to end with it, which takes a moment, longer on a busy host: the reply lists them as `endingBackgroundTasks`, and the session's next turn is told about them.
+
+Two things can outlive a stop:
+
+- **A command the session detached from its shell** (`nohup`, `setsid`). The engine does not track it, so the reply cannot name it. It cannot wake the session, but check for one before reusing its worktree.
+- **A turn the operator typed into the terminal.** A stop does not cut it off, so its process stays up: the reply says `processLeftRunning: true` and lists the tasks in it as `runningBackgroundTasks`. Stop the session again once that turn ends. With no message waiting behind it, a typed turn that has shown nothing for 30 seconds no longer counts and the process ends.
+
 ## Waiting
 
 A session is `waiting` for one of two reasons.
 
 - **A usage limit.** The engine reported a limit and no fallback chain entry could serve the turn, so the session sleeps until the limit's reset time and retries on its own engine. When the limit names no reset time it retries on a back-off instead. `lastError` reads like `Claude usage limit — resumes <ISO time>` or `Claude usage limit — waiting for reset`; when the chain ran out it names the own target (`claude · work · opus usage limit, resumes Sat, 24 Oct, 16:00`, the time in the gateway's local time), and a stand-in that was skipped adds `; <reason>`. While it waits, `lastActivity` is refreshed every 60 seconds, so the session never reads as abandoned. See [fallback chains](fallback-chains.md).
-- **A remote host that is not ready.** A remote employee's turn waits for the host to wake, or for its instance-home mount to appear, and `lastError` says which: `<host> is offline — waking it`, `<host> is offline — waiting for it`, or `<host> is up — waiting for the instance-home mount`. See [remote execution](remote-execution.md#when-the-host-is-off).
+- **A remote host that is not ready.** A remote agent's turn waits for the host to wake, or for its instance-home mount to appear, and `lastError` says which: `<host> is offline — waking it`, `<host> is offline — waiting for it`, or `<host> is up — waiting for the instance-home mount`. See [remote execution](remote-execution.md#when-the-host-is-off).
 
 The chat sidebar, the chat title bar, the mobile session rows, the pane tabs and the search results paint the wait as an amber, still dot — not the blue of a working session and not the red of a failure. The sidebar, title bar and mobile rows put `lastError`, and with it the resume time, in the dot's tooltip; a pane tab's tooltip is just the word "waiting". On a Todo's page the session list, the session tree and the status chip show the session as waiting in amber rather than working in blue.
 

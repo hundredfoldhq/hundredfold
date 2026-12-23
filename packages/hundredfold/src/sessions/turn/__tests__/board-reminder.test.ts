@@ -36,6 +36,7 @@ import { runEngineAttempt } from "../engine-run.js";
 import { runRateLimitTurn } from "../rate-limit-turn.js";
 import { compactionHookOutput, resetCompactionRemindersForTests } from "../compaction-reminder.js";
 import { spawnPrompt } from "../../../engines/claude-interactive.js";
+import { withoutPlainMarks } from "../../../shared/plain-prompt.js";
 import { buildOpencodePrompt } from "../../../engines/opencode-protocol.js";
 import { buildResumeMessage } from "../../self-compaction.js";
 import {
@@ -96,13 +97,13 @@ beforeEach(() => {
 });
 
 describe("board reminder text", () => {
-  it("keeps the default line, label included, under 120 o200k_base tokens", () => {
-    expect(new Tiktoken(o200k).encode(LINE).length).toBeLessThanOrEqual(120);
+  it("keeps the default line, label included, under 142 o200k_base tokens", () => {
+    expect(new Tiktoken(o200k).encode(LINE).length).toBeLessThanOrEqual(142);
   });
 
   it("blocks a Todo that waits outside its own delegation tree, and never assigns a blocked Todo to the operator", () => {
     expect(DEFAULT_BOARD_REMINDER).toContain("`executing` means you are working the Todo right now");
-    expect(DEFAULT_BOARD_REMINDER).toContain("Any other wait, or a question or decision for the operator: first comment who, what and your recommendation");
+    expect(DEFAULT_BOARD_REMINDER).toContain("Any other wait or operator question: first comment who, what and your recommendation");
     expect(DEFAULT_BOARD_REMINDER).toContain("then move it to `blocked` with no note, keeping the assignee");
     expect(DEFAULT_BOARD_REMINDER).toContain("tag the person responsible or @operator");
     expect(DEFAULT_BOARD_REMINDER).toContain("Unblocked: executing.");
@@ -117,6 +118,14 @@ describe("board reminder text", () => {
     expect(stay).toBeLessThan(block);
     expect(DEFAULT_BOARD_REMINDER).not.toContain("NEVER end a turn");
     expect(DEFAULT_BOARD_REMINDER).not.toMatch(/wait on a person or dependency/);
+  });
+
+  it("points a 2-to-4 option choice for the operator at ask_decision for the executing session, and keeps every other operator question on comment then blocked", () => {
+    const ask = DEFAULT_BOARD_REMINDER.indexOf("Operator must pick from 2 to 4 options and you are executing the Todo: ask_decision (todo), then end your turn.");
+    expect(ask).toBeGreaterThan(-1);
+    const other = DEFAULT_BOARD_REMINDER.indexOf("Any other wait or operator question: first comment");
+    expect(ask).toBeLessThan(other);
+    expect(other).toBeLessThan(DEFAULT_BOARD_REMINDER.indexOf("then move it to `blocked`"));
   });
 
   it("uses the built-in text when the instance sets none", () => {
@@ -165,7 +174,7 @@ describe("board reminder text", () => {
 describe("board reminder in the engine prompt", () => {
   it.each([true, false])("claude: the prompt ends with the reminder exactly once (resuming: %s)", async (resuming) => {
     const opts = await engineOpts(input("claude", "please look at the Todo", { resuming }));
-    const sent = spawnPrompt(opts);
+    const sent = withoutPlainMarks(spawnPrompt(opts));
     expect(sent.endsWith(`please look at the Todo\n\n${LINE}`)).toBe(true);
     expect(count(sent, BOARD_REMINDER_LABEL)).toBe(1);
     if (resuming) expect(sent.startsWith("REFRESH\n\n")).toBe(true);

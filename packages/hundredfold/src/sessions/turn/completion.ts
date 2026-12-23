@@ -4,12 +4,14 @@ import {
   nextEngineSessionFields,
   recordTurnAccounting,
   updateSessionForAttempt,
+  type TurnAccounting,
   type UpdateSessionFields,
 } from "../registry.js";
 import { notifyParentSessionAndWait } from "../callbacks.js";
-import { notifySessionSettled } from "../settled-listeners.js";
+import { notifyLateTurnCost, notifySessionSettled } from "../settled-listeners.js";
 import type { CompactionStats } from "../../shared/compaction-stats.js";
 import type { TurnSurface } from "./types.js";
+import { recordMessageEvent } from "../message-events.js";
 
 /** The three ways a turn can end. Anything else is not terminal. */
 export type TurnOutcome = "succeeded" | "failed" | "interrupted";
@@ -36,7 +38,7 @@ export interface SettleTurnInput {
    * the model the engine actually ran on, so the spend ledger names it even
    * when the session row carries no pin.
    */
-  accounting?: { cost?: number; numTurns?: number; model?: string };
+  accounting?: TurnAccounting;
   /** Native engine-session id, filed inside the receipt's own fenced write so a
    * resume finds it and a losing turn never overwrites a newer turn's. */
   engineSession?: { engine: string; nativeId: string; meta?: Omit<EngineSessionRef, "id"> };
@@ -80,10 +82,15 @@ const STATUS_FOR_OUTCOME: Record<TurnOutcome, Session["status"]> = {
  */
 export async function settleTurn(input: SettleTurnInput): Promise<Session | undefined> {
   const settledAt = new Date().toISOString();
-  if (input.accounting) recordTurnAccounting(input.sessionId, input.accounting);
+  if (input.accounting) recordTurnAccounting(input.sessionId, input.accounting, { receipt: true });
 
   const settled = writeReceipt(input, settledAt);
-  if (!settled) return undefined;
+  if (!settled) {
+    // A stop told its listeners before the engine's turn had ended and been priced.
+    if (input.accounting) notifyLateTurnCost(input.sessionId);
+    return undefined;
+  }
+  noteTurnEnd(input);
   if (input.compaction) input.surface.compacted?.(input.compaction);
 
   const report = {
@@ -98,6 +105,11 @@ export async function settleTurn(input: SettleTurnInput): Promise<Session | unde
   await input.surface.settled({ session: settled, ...report });
   notifySessionSettled(settled);
   return settled;
+}
+
+/** What the Statistics page counts about a turn that ended: a failure is a turn error. */
+function noteTurnEnd(input: SettleTurnInput): void {
+  if (input.outcome === "failed") recordMessageEvent(input.sessionId, "turnError");
 }
 
 /**

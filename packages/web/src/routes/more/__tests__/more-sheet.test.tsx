@@ -71,6 +71,15 @@ describe("the More sheet (g)", () => {
     expect(within(body).getByRole("link", { name: "Cron" })).toBeTruthy()
   })
 
+  it("reserves header height so the close button's touch area clears the first row", async () => {
+    renderMore()
+    const sheet = await screen.findByRole("dialog", { name: "More" })
+    const header = sheet.querySelector<HTMLElement>("[data-more-sheet-swipe]")!
+    const body = sheet.querySelector<HTMLElement>("[data-more-sheet-body]")!
+    expect(header.className).toContain("min-h-12")
+    expect(header.nextElementSibling).toBe(body)
+  })
+
   // The rows fill an overflow-hidden well, which clips an outset focus ring on its sides.
   it("draws each row's focus ring inside the row", async () => {
     renderMore()
@@ -83,7 +92,7 @@ describe("the More sheet (g)", () => {
   it("lists the overflow destinations, Settings among them once", async () => {
     renderMore()
     const sheet = await screen.findByRole("dialog", { name: "More" })
-    for (const name of ["Organization", "Cron", "Limits", "Auto-Dispatch", "Hooks", "Activity", "Skills"]) {
+    for (const name of ["Organization", "Cron", "Engines", "Auto-Dispatch", "Hooks", "Activity", "Skills"]) {
       expect(within(sheet).getByRole("link", { name })).toBeTruthy()
     }
     expect(within(sheet).getAllByRole("link", { name: "Settings" })).toHaveLength(1)

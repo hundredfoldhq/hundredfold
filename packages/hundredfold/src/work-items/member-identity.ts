@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { initDb } from '../shared/db.js';
+import { OPERATOR_ASSIGNEE } from './operator-assignee.js';
 
 /**
  * How a board member is stamped on a Todo, a comment or an event.
@@ -26,7 +27,12 @@ export function memberIdOf(identity: string | null | undefined): string | undefi
   return isMemberIdentity(identity) ? identity.slice(MEMBER_PREFIX.length) : undefined;
 }
 
-/** A member-created Todo's `source_ref`: unique per Todo (the `(source, source_ref)` index needs it), never a session. */
+/** A person slot: `@operator` or `user:<id>`. */
+export function isPersonSlot(value: string): boolean {
+  return value === OPERATOR_ASSIGNEE || isMemberIdentity(value);
+}
+
+/** A member-created Todo's `source_ref`: unique per Todo (the `(source, source_ref)` index needs it). A member's own never names a session; one made by their held employee carries `held-<session id>` in the nonce. */
 export function memberSourceRef(userId: string, nonce: string = randomUUID().replace(/-/g, '').slice(0, 12)): string {
   return `${MEMBER_PREFIX}${userId}:${nonce}`;
 }

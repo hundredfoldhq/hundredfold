@@ -1,4 +1,5 @@
 import type { IncomingMessage as HttpRequest, ServerResponse } from "node:http";
+import type { Visibility } from "../../calendar/privacy/readable.js";
 import type { Session } from "../../shared/types.js";
 import { getSession } from "../../sessions/registry.js";
 import { departmentPathRefusal, insideDepartmentRoots } from "../../shared/department-file-roots.js";
@@ -20,6 +21,7 @@ import { serveTodoRead, serveTodoSessions } from "./todo-reads.js";
 import { matchScopedRoute, refusedReason, type ScopedRoute, type ScopedRouteKind } from "./rules.js";
 import { handleSessionKind, SESSION_KINDS } from "./session-routes.js";
 import { handleKnowledgeRoute } from "./knowledge-routes.js";
+import { unknownTodoLike } from "../unknown-todo.js";
 
 /**
  * The scoped-caller gate (FR-010 to FR-019). One call in `handleApiRequest`, beside the
@@ -35,6 +37,8 @@ import { handleKnowledgeRoute } from "./knowledge-routes.js";
 
 export interface ScopedGateDeps {
   context: ApiContext;
+  /** What the private boards let this request see. */
+  visibility: () => Visibility;
   /** api.ts's live serialisation of a session list. */
   serializeSessions: (sessions: readonly Session[]) => Session[];
   /** The reference-layer session summary the search routes answer with. */
@@ -66,11 +70,6 @@ export function isMember(employee: unknown, department: string): boolean {
   return typeof employee === "string" && employeeDepartment(employee.trim()) === department;
 }
 
-/** A well-formed Todo id with `id`'s prefix that no Todo will ever have (the allocator counts up from 1). */
-function unknownTodoLike(id: string): string {
-  return `${id.slice(0, id.lastIndexOf("-"))}-${Number.MAX_SAFE_INTEGER}`;
-}
-
 /**
  * Hold a per-Todo route to D. A Todo outside D is presented to the route as an unknown
  * one: the gate rewrites the id in the path to one that cannot exist, so the route
@@ -98,7 +97,7 @@ export function forbid(g: GateRequest, message: string): true {
 }
 
 function memberRefusal(g: GateRequest, who: unknown, action: string): true {
-  return forbid(g, `${typeof who === "string" && who ? who : "an employee outside the roster"} is not a member of department "${g.caller.department}"; a department-scoped session can ${action} only its own department's members`);
+  return forbid(g, `${typeof who === "string" && who ? who : "an agent outside the roster"} is not a member of department "${g.caller.department}"; a department-scoped session can ${action} only its own department's members`);
 }
 
 /** Narrow a Todo list or search to D's Todos (by root), and drop ids outside D. */
@@ -238,6 +237,15 @@ async function delegateInDepartment(g: GateRequest): Promise<boolean> {
   return false;
 }
 
+/** A decision asked on a Todo outside D reads as an unknown Todo, as every other per-Todo route does. */
+async function askInDepartment(g: GateRequest): Promise<boolean> {
+  const body = await peekJsonObject(g.req, g.res);
+  if (body === null) return true;
+  if (!body) return false;
+  const outside = namedTodoOutside(body.workItemId, g.caller.department);
+  return outside ? (json(g.res, { error: `Todo ${outside} not found`, code: "not_found" }, 404), true) : false;
+}
+
 type KindHandler = (g: GateRequest) => boolean | Promise<boolean>;
 
 const TODO_KINDS: Partial<Record<ScopedRouteKind, KindHandler>> = {
@@ -254,6 +262,7 @@ const TODO_KINDS: Partial<Record<ScopedRouteKind, KindHandler>> = {
   "todo-dispatch": dispatchInDepartment,
   "dispatch-config": dispatchConfigInDepartment,
   "delegation": delegateInDepartment,
+  "decision-ask": askInDepartment,
   "knowledge": handleKnowledgeRoute,
   "pass": () => false,
 };

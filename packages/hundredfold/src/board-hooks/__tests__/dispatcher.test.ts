@@ -75,7 +75,7 @@ const allRuns = () => runs.listRuns({ limit: 200 }).runs;
 const flush = () => new Promise<void>((resolve) => setImmediate(() => setImmediate(resolve)));
 
 describe("spawn", () => {
-  it("fires after the write, with the employee, the rendered prompt and the payload", async () => {
+  it("fires after the write, with the agent, the rendered prompt and the payload", async () => {
     config = { hooks: [reviewHook()] };
     const id = labelled();
     await flush();
@@ -135,10 +135,10 @@ describe("spawn", () => {
 
   it("records an error when the spawn is refused, throws, or comes back not started", async () => {
     config = { hooks: [reviewHook()] };
-    spawnMock.mockResolvedValueOnce({ ok: false, error: 'unknown employee "merger"' });
+    spawnMock.mockResolvedValueOnce({ ok: false, error: 'unknown agent "merger"' });
     toReview(labelled("a"));
     await vi.waitFor(() => expect(allRuns()[0]?.status).toBe("error"));
-    expect(allRuns()[0].error).toBe('unknown employee "merger"');
+    expect(allRuns()[0].error).toBe('unknown agent "merger"');
     spawnMock.mockRejectedValueOnce(new Error("kaboom token=abcd1234secret"));
     toReview(labelled("b"));
     await vi.waitFor(() => expect(allRuns().filter((run) => run.status === "error")).toHaveLength(2));

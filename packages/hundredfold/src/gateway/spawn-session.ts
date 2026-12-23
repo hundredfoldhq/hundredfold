@@ -1,8 +1,14 @@
+import { reachRefusalFor } from "../calendar/privacy/dispatch-refusal.js";
+import { NOBODY, type Starter } from "../calendar/privacy/personal-employees.js";
+import type { HeldGrant } from "../sessions/held/held-sessions.js";
+import { recordRequester, type Requester } from "../calendar/privacy/requesters.js";
+import { behindStart, type Behind } from "../calendar/privacy/session-people.js";
 import { logger } from "../shared/logger.js";
 import { initDb } from "../shared/db.js";
 import { detach } from "../sessions/detachments.js";
 import type { Employee, HundredfoldConfig, Session } from "../shared/types.js";
 import { createSession, getSession, insertMessage, updateSession, enqueueQueueItem } from "../sessions/registry.js";
+import { incomingKindOf, recordMessageEvent } from "../sessions/message-events.js";
 import { validateNewSessionSelection, type NewSessionSelectionResult } from "../sessions/session-patch.js";
 import { chargeAccountStart, metaWithAccountPick } from "../sessions/account-pin.js";
 import type { AccountPick } from "../shared/fallback-chain-wire.js";
@@ -20,6 +26,9 @@ import { isRawEngineCommand } from "../shared/skill-commands.js";
 import { dispatchWebSessionRun, resolveAttachmentPaths } from "./web-session-dispatch.js";
 import type { ApiContext } from "./api.js";
 import { awaitingFirstMessageMeta } from "../sessions/awaiting-first-message.js";
+import { startTitleGeneration } from "../sessions/title-generation.js";
+import { employeeStanding } from "../calendar/privacy/personal-employees.js";
+import { isHeldSession } from "../sessions/held/held-sessions.js";
 
 /**
  * Spawning a session, with nothing about HTTP in it.
@@ -61,7 +70,21 @@ export interface SpawnSessionInput {
   /** The engine and model this session falls back to at a usage limit (`{ engine, model }`); default: the parent's when it passes its fallback on, else the config's chain. */
   fallbackTarget?: unknown;
   parentSessionId?: string;
+  /**
+   * Who is behind the start, which only a person's own employee asks about: it is reached only by its person and their other
+   * personal employees (call C83). A spawn that says nothing (a plugin) reaches none; a calendar run says it is one (call C86).
+   */
+  starter?: Starter;
+  /**
+   * Everybody behind the start (call C85), kept with the row as it is made, with everybody behind its parent. A spawn that says
+   * nothing leaves no row, which reaches no personal employee and is reached by none.
+   */
+  behind?: Behind;
+  /** Who the session acts for (calendar/privacy/requesters.ts). Absent for hooks and plugins: it acts for nobody. */
+  requester?: Requester;
   promptExcerpt?: string;
+  /** The session's title; absent, it is made from the first message. */
+  title?: string;
   userId?: string;
   /** Uploaded file ids, as the web route receives them. */
   attachments?: unknown;
@@ -84,6 +107,10 @@ export interface SpawnSessionInput {
    * `notifyParent: false`, and only with a parent.
    */
   detachedFromParent?: boolean;
+  /** Called in the transaction that writes the row, before the first message is stored or anything is told of the session. */
+  onCreated?(sessionId: string): void;
+  /** The session is held (sessions/held), written in the write that makes it. A session of a member's employee is held whether or not this is said. */
+  held?: HeldGrant;
 }
 
 /**
@@ -161,15 +188,18 @@ function engineChoice(
 
 /** The employee a spawn is for and the defaults it brings, or why there is none. */
 async function resolveSpawnEmployee(
-  config: HundredfoldConfig, employeeName: string | null,
-): Promise<{ ok: false; error: string } | { ok: true; employee?: Employee; defaults?: { engine: string; model?: string; effortLevel?: string; employee?: string } }> {
+  config: HundredfoldConfig, employeeName: string | null, by: Starter = NOBODY,
+): Promise<{ ok: false; error: string; status?: 403 } | { ok: true; employee?: Employee; defaults?: { engine: string; model?: string; effortLevel?: string; employee?: string } }> {
   if (!employeeName) return { ok: true };
   const { orgRegistry } = await import("./org-registry.js");
   const emp = orgRegistry(config).get(employeeName);
   // A transient org-registry/file-watcher miss must not silently turn an
   // employee spawn into a gateway-default session. Resolve the employee
   // first or fail closed, matching the delegation route.
-  if (!emp) return { ok: false, error: `unknown employee "${employeeName}" — GET /api/org lists valid employees` };
+  if (!emp) return { ok: false, error: `unknown agent "${employeeName}" — GET /api/org lists valid agents` };
+  // A person's own employee is started only by that person and their other personal employees (call C83).
+  const unreached = reachRefusalFor(initDb(), employeeName, by);
+  if (unreached) return { ok: false, error: unreached.message, status: 403 };
   // GRS-017f: carry the employee slug so an unregistered configured
   // model produces the same actionable, employee-named error the
   // delegation route surfaces (not a cryptic bare-engine string).
@@ -212,7 +242,7 @@ function spawnSelectionOf(
     ...(claudeConfigDir ? { claudeConfigDir } : {}),
     ...(selection.accountPick ? { accountPick: selection.accountPick } : {}),
     ...(selection.remoteAccountPin ? { remoteAccountPin: selection.remoteAccountPin } : {}),
-    // The caller named `claude:@own`: recorded so a continuation and the chip can tell it from a session that merely has no pick.
+    // The caller named `claude:@own`: recorded so the chip can tell it from a session that merely has no pick.
     ...(named.ownLogin ? { ownLogin: true as const } : {}),
   };
 }
@@ -271,8 +301,21 @@ function startFirstTurn(
     attachments: attachmentPaths.length > 0 ? attachmentPaths : undefined,
     operatorTurn: input.operatorCaller === true,
   });
-
+  nameFromFirstMessage(context, session, input);
   return { ok: true, session, dispatched: true };
+}
+
+/**
+ * A chat the operator starts by hand is named from its first message by a short model call (sessions/title-generation.ts),
+ * started beside the turn and never awaited. Left out: a chat that was given a title, a child or agent-started session
+ * (nobody reads its name in a list the way they read their own chats), and a chat whose words stay private (held or a
+ * person's own employee), which never leave for a third party.
+ */
+function nameFromFirstMessage(context: ApiContext, session: Session, input: FirstMessageInput): void {
+  if (input.operatorCaller !== true || input.title || input.parentSessionId || input.provenance) return;
+  if (isRawEngineCommand(session.engine, input.prompt)) return;
+  if (isHeldSession(session.id) || employeeStanding(initDb(), session.employee).kind === "personal") return;
+  void startTitleGeneration({ session, firstMessage: input.prompt, getConfig: context.getConfig, emit: context.emit });
 }
 
 /**
@@ -284,6 +327,8 @@ function recordFirstMessage(session: Session, input: FirstMessageInput): void {
   rehomeAttachmentsToSession(input.attachments, session.id);
   const newSessionMedia = fileIdsToMedia(input.attachments);
   insertMessage(session.id, "user", input.prompt, newSessionMedia.length > 0 ? newSessionMedia : undefined);
+  // The operator's own start, a hook or a calendar run (it has a provenance and no caller), or a session's brief.
+  recordMessageEvent(session.id, incomingKindOf("user", undefined, input.operatorCaller ? "operator" : input.provenance ? "system" : "agent"));
 }
 
 export async function spawnSession(
@@ -295,7 +340,7 @@ export async function spawnSession(
   const employeeName = input.employee ?? null;
   const fallbackMode = resolveFallbackMode(config, input);
   if (!fallbackMode.ok) return fallbackMode;
-  const who = await resolveSpawnEmployee(config, employeeName);
+  const who = await resolveSpawnEmployee(config, employeeName, input.starter);
   if (!who.ok) return who;
   // Everything that awaits is done: from the pick to the charge below runs in one synchronous stretch.
   const selection = resolveSelection(config, input, who, fallbackMode.mode);
@@ -328,12 +373,14 @@ function createSpawnedSession(
     sessionKey: provenance.sourceRef,
     replyContext: { source: "web" },
     userId: input.userId,
+    ...(input.held ? { held: input.held } : {}),
     // A session tagged with the portal name is a direct/COO session, not a
     // pseudo-employee (there is no org employee by the portal's name).
     // Coerce it to null so it buckets into the direct group rather than
     // spawning a phantom group that renders with the portal's own title.
     employee: employeeName,
     parentSessionId: input.parentSessionId,
+    ...(input.behind ? { people: behindStart(initDb(), input.behind, input.parentSessionId) } : {}),
     effortLevel: selection.effortLevel,
     ...stored,
     claudeConfigDir: selection.claudeConfigDir,
@@ -346,17 +393,18 @@ function createSpawnedSession(
     // Optional excerpt override (callers that wrap the operator's ask in a
     // scaffolded prompt pass the verbatim ask so list UIs show that instead).
     promptExcerpt: input.promptExcerpt,
+    title: input.title,
     portalName: config.portal?.portalName,
     transportMeta: reroutedSessionMeta(selection.reroute, awaitingFirstMessageMeta(input, metaWithAccountPick(undefined, selection))),
   });
-  // The detachment lands with the row, before the first turn can be enqueued.
-  const session = input.detachedFromParent && input.parentSessionId
-    ? initDb().transaction(() => {
-      const created = create();
-      detach(input.parentSessionId!, created.id, "creation");
-      return created;
-    })()
-    : create();
+  // The detachment, the requester and what the caller ties to the session land with the row, before the first turn can be enqueued.
+  const session = initDb().transaction(() => {
+    const created = create();
+    if (input.detachedFromParent && input.parentSessionId) detach(input.parentSessionId, created.id, "creation");
+    recordRequester(initDb(), created.id, input.requester);
+    input.onCreated?.(created.id);
+    return created;
+  })();
   chargeAccountStart(selection);
   return session;
 }

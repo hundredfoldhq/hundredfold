@@ -4,7 +4,7 @@ import type { CompactionStats } from "../shared/compaction-stats.js";
 import { logger } from "../shared/logger.js";
 import { getSession, insertMessage } from "../sessions/registry.js";
 import type { TurnReceipt, TurnSurface } from "../sessions/turn/types.js";
-import { deliverConnectorReply } from "./connector-reply.js";
+import { deliverConnectorReply, deliverCronAnswer } from "./connector-reply.js";
 import { LEGACY_PORTAL_NAME } from "../shared/brand.js";
 
 export interface WebTurnSurfaceOptions {
@@ -12,6 +12,8 @@ export interface WebTurnSurfaceOptions {
   emit: GatewayEmit;
   connectors: Map<string, Connector>;
   getConfig: () => HundredfoldConfig;
+  /** The turn is a scheduled job's fire, run again: its answer goes where the job delivers. */
+  cronFire?: boolean;
 }
 
 /**
@@ -86,10 +88,12 @@ export function createWebTurnSurface(options: WebTurnSurfaceOptions): TurnSurfac
     async reply(text: string) {
       const session = getSession(sessionId);
       if (!session) return;
-      await deliverConnectorReply(session, text, options.connectors);
+      await (options.cronFire ? deliverCronAnswer : deliverConnectorReply)(session, text, options.connectors);
     },
     async waiting() {
-      // The dashboard reads the waiting state off the session row directly.
+      // The dashboard reads the waiting state off the session row directly. A screen that follows the socket and does not poll
+      // (a board member's) is told it changed: a retry that fails again puts the row back to `waiting` after the last frame it was sent.
+      emit("session:updated", { sessionId });
     },
     async settled(receipt: TurnReceipt) {
       emit("session:completed", {

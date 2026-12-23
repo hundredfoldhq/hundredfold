@@ -16,15 +16,15 @@ const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
 /** Every file that may call `resolveRemoteClaudeConfigDir`, how many times, and why the answer is the right directory there. */
 const ALLOWED: Record<string, { calls: number; reason: string }> = {
-  "cli/remote.ts": { calls: 1, reason: "the operator's `remote` command reports an employee's own profile on its host, no session involved" },
-  "engines/claude-interactive.ts": { calls: 3, reason: "the engine launches on the target the turn gives it: `sessionRemoteTarget`'s, which already holds the session's directory" },
+  "cli/remote.ts": { calls: 1, reason: "the operator's `remote` command reports an agent's own profile on its host, no session involved" },
+  "engines/claude-interactive.ts": { calls: 4, reason: "the engine launches on the target the turn gives it: `sessionRemoteTarget`'s, which already holds the session's directory; the warm-process profile key resolves the same target the same way, so a change of the shared directory restarts the process" },
   "engines/remote-stage.ts": { calls: 4, reason: "staging, the folder-trust seed and the department sync act on the target the engine was handed, the session's own" },
   "sessions/claude-auth-watch.ts": { calls: 1, reason: "the auth outage scope names the login a launch runs on: the session's target after `withStandingRemoteAccount`, with the shared fallback the launch applies" },
-  "sessions/fallback-reroute.ts": { calls: 1, reason: "a creation reroute onto the employee's own login (the session may be pinned to another account): the directory of that login, by design the employee's" },
-  "sessions/substitute-launch.ts": { calls: 2, reason: "a swap onto the session's own login reads a target built with the session's pin and no override; a swap onto the employee's login reads the employee's" },
-  "shared/employee-fallback.ts": { calls: 1, reason: "the roster loader keys an employee's own login, which is no session's" },
+  "sessions/fallback-reroute.ts": { calls: 1, reason: "a creation reroute onto the agent's own login (the session may be pinned to another account): the directory of that login, by design the agent's" },
+  "sessions/substitute-launch.ts": { calls: 2, reason: "a swap onto the session's own login reads a target built with the session's pin and no override; a swap onto the agent's login reads the agent's" },
+  "shared/employee-fallback.ts": { calls: 1, reason: "the roster loader keys an agent's own login, which is no session's" },
   "shared/engine-account.ts": { calls: 1, reason: "`remoteAccountForTarget` keys the account of the target it is given" },
-  "shared/engine-limits-accounts.ts": { calls: 1, reason: "the Limits roster keys each employee's own login, which is no session's" },
+  "shared/engine-limits-accounts.ts": { calls: 1, reason: "the Limits roster keys each agent's own login, which is no session's" },
 };
 
 /** The directory of the declaration itself, which is no caller. */

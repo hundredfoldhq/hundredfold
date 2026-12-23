@@ -10,6 +10,7 @@ import {
 import { FILES_DIR } from "../shared/paths.js";
 import { settleSteeredDelivery } from "../sessions/steered-deliveries.js";
 import { settleTurn } from "../sessions/turn/completion.js";
+import { isKeptPrompt, restartedTurn, settleLoginStops } from "../sessions/login-stops.js";
 import { maybeRevertEngineOverride } from "../sessions/engine-override.js";
 import { applyPendingSwitch } from "../sessions/pending-switch-apply.js";
 import { pendingSwitchOfResume } from "../sessions/pending-switch.js";
@@ -44,8 +45,9 @@ import { announceRemovedMessages } from "./announce-withdrawn.js";
  */
 
 /** The turn surface every web-dispatched turn reports through. */
-export function webTurnSurface(sessionId: string, context: ApiContext) {
+export function webTurnSurface(sessionId: string, context: ApiContext, turn: { cronFire?: boolean } = {}) {
   return createWebTurnSurface({
+    ...turn,
     sessionId,
     emit: context.emit,
     connectors: context.connectors,
@@ -64,6 +66,7 @@ async function settleDispatchFailure(
   session: Session,
   context: ApiContext,
   attemptToken: string | undefined,
+  queueItemId: string | undefined,
   err: unknown,
 ): Promise<void> {
   const errMsg = err instanceof Error ? err.message : String(err);
@@ -76,6 +79,7 @@ async function settleDispatchFailure(
     error: errMsg,
     surface: webTurnSurface(session.id, context),
   });
+  settleLoginStops({ sessionId: session.id, attemptToken, queueItemId, answered: false });
 }
 
 /**
@@ -171,17 +175,20 @@ function requestForTurn(
     resolveMessageAudiences(parked.prompt, parked.dispatch?.speechDerived === true).engine,
     parked.dispatch?.voiceEnvelope,
   );
-  if (!parked.dispatch) return { ...dispatched, prompt };
-  return { ...dispatched, prompt, attachments: parked.dispatch.attachments.length > 0 ? parked.dispatch.attachments : undefined };
+  // The operator's words are the row's text, without the notes put around it above.
+  const typedText = parked.dispatch?.typed ?? dispatched.typedText !== undefined ? parked.prompt : undefined;
+  if (!parked.dispatch) return { ...dispatched, prompt, typedText };
+  return { ...dispatched, prompt, typedText, attachments: parked.dispatch.attachments.length > 0 ? parked.dispatch.attachments : undefined };
 }
 
 /**
- * Whether the turn that ran ahead of this row already took its input in. An
- * input handed to a running turn (a steered mention) was read by it; running the
- * row as well would answer it twice. Taken back out, the row runs as usual.
+ * Whether the engine already has this row's input: handed to the turn that ran
+ * ahead of it, it was read by that turn, or run by the engine right after it.
+ * Running the row as well would answer it twice. Taken back out, the row runs as usual.
  */
 async function wasSteeredIn(session: Session, queueItemId: string | undefined): Promise<boolean> {
-  if (await settleSteeredDelivery(queueItemId) !== "steered") return false;
+  const outcome = await settleSteeredDelivery(queueItemId);
+  if (outcome === undefined || outcome === "withdrawn") return false;
   logger.info(`Session ${session.id} turn ${queueItemId} was steered into the running turn; no turn of its own`);
   return true;
 }
@@ -213,13 +220,16 @@ export function dispatchWebSessionRun(
     try {
       await context.sessionManager.getQueue().enqueue(sessionKey, async () => {
         if (await wasSteeredIn(session, opts?.queueItemId)) return;
-        await runQueuedTurn(session, context, requestForTurn({ prompt, engine, attachments: opts?.attachments }, opts?.queueItemId), {
+        // Settled while the turn still holds its queue slot, so that nobody sees the slot free and the failure not yet written.
+        await runQueuedTurn(session, context, requestForTurn({
+          prompt, engine, attachments: opts?.attachments, ...(opts?.operatorTurn ? { typedText: prompt } : {}),
+        }, opts?.queueItemId), {
           sessionKey,
           queueItemId: opts?.queueItemId,
           operatorTurn: opts?.operatorTurn,
           userTurn: opts?.userTurn,
           onAttempt: (token) => { dispatchedAttemptToken = token; },
-        });
+        }).catch((err: unknown) => settleDispatchFailure(session, context, dispatchedAttemptToken, opts?.queueItemId, err));
       }, opts?.queueItemId);
     } finally {
       // Item settled (completed/cancelled/errored): refresh so the "N queued"
@@ -233,7 +243,7 @@ export function dispatchWebSessionRun(
   };
 
   const launch = () => {
-    run().catch((err) => settleDispatchFailure(session, context, dispatchedAttemptToken, err));
+    run().catch((err) => settleDispatchFailure(session, context, dispatchedAttemptToken, opts?.queueItemId, err));
   };
 
   if (opts?.delayMs && opts.delayMs > 0) {
@@ -245,6 +255,8 @@ export function dispatchWebSessionRun(
 /** What one turn needs beyond the session and the gateway it runs in. */
 interface WebTurnRequest {
   prompt: string;
+  /** The words of `prompt` the operator typed (`TurnInput.typedText`). */
+  typedText?: string;
   engine: Engine;
   attemptToken: string;
   attachments?: string[];
@@ -302,12 +314,15 @@ async function runWebSession(
   const employee = liveSession.employee ? orgRegistry(context.getConfig()).get(liveSession.employee) : undefined;
   const currentSession = maybeRevertEngineOverride(liveSession, employee, context.getConfig());
 
+  const cronFire = currentSession.source === "cron" && isKeptPrompt(restartedTurn(turnRequest.queueItemId));
   const runtimeEngine = engineForTurn(context, session, currentSession, turnRequest.engine, moved);
 
   await runTurn({
     session: currentSession,
     attemptToken: turnRequest.attemptToken,
     prompt: turnRequest.prompt,
+    typedText: turnRequest.typedText,
+    queueItemId: turnRequest.queueItemId,
     attachments: turnRequest.attachments ?? [],
     employee,
     config: context.getConfig(),
@@ -318,7 +333,7 @@ async function runWebSession(
     roster: await resolveTurnHierarchy(context.getConfig()),
     channel: currentSession.sourceRef,
     user: currentSession.userId ?? "web-user",
-  }, webTurnSurface(currentSession.id, context));
+  }, webTurnSurface(currentSession.id, context, { cronFire }));
 }
 /** Resolve an array of file IDs to local filesystem paths for engine consumption. */
 export function resolveAttachmentPaths(fileIds: unknown): string[] {

@@ -1,3 +1,4 @@
+import type { PortalConfig } from "@/lib/api-config"
 import type { EnginesConfig } from "./engines/chain-model"
 
 /**
@@ -13,13 +14,9 @@ export interface Config {
   engines?: EnginesConfig
   sessions?: {
     interruptOnNewMessage?: boolean
+    archiveOnDone?: boolean
     rateLimitStrategy?: "wait" | "fallback" | null
     fallbackEngine?: string | null
-    staleChat?: {
-      enabled?: boolean
-      tokenThreshold?: number
-      staleAfterMinutes?: number
-    }
   }
   connectors?: {
     slack?: {
@@ -87,12 +84,12 @@ export interface Config {
     cues?: { enabled?: boolean; volume?: number }
     [key: string]: unknown
   }
-  portal?: {
-    companyName?: string
-    companyPrefix?: string
-    portalName?: string
-    operatorName?: string
+  calendar?: {
+    google?: { clientId?: string; clientSecret?: string }
+    maxRunsPerUserPerDay?: number
+    runs?: { monthlyUsdPerUser?: number | null; concurrency?: number; allowUnpricedModels?: boolean; [key: string]: unknown }
   }
+  portal?: PortalConfig
   [key: string]: unknown
 }
 

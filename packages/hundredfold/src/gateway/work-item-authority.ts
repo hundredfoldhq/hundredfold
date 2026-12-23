@@ -123,21 +123,21 @@ export function authorizeWorkItemOwnerManagerOrRoot(
     return {
       ok: false,
       status: 403,
-      error: `session ${caller.callerId} has no employee identity and cannot ${action} Todo ${item.id}: `
-        + `a session spawned without an employee has no standing over Todos, so the Todo's owner, their manager or the operator has to ${action} it`,
+      error: `session ${caller.callerId} has no agent identity and cannot ${action} Todo ${item.id}: `
+        + `a session spawned without an agent has no standing over Todos, so the Todo's owner, their manager or the operator has to ${action} it`,
     };
   }
   const roster = orgRegistry();
   const employee = roster.get(employeeName);
   if (!employee) {
-    return { ok: false, status: 403, error: `employee "${employeeName}" is not in the org roster and cannot ${action} Todo ${item.id}` };
+    return { ok: false, status: 403, error: `agent "${employeeName}" is not in the org roster and cannot ${action} Todo ${item.id}` };
   }
   if (hasStandingOverWorkItem(roster, employee, employeeName, item)) return { ok: true };
   if (isDispatcherStartedFor(caller.session, item)) return dispatcherRefusal(caller.callerId, caller.session, item, action);
   return {
     ok: false,
     status: 403,
-    error: `employee "${employeeName}" does not own Todo ${item.id} and is not its authorized manager/root; cannot ${action}`,
+    error: `agent "${employeeName}" does not own Todo ${item.id} and is not its authorized manager/root; cannot ${action}`,
   };
 }
 
@@ -205,7 +205,7 @@ function dispatcherHasHandedOff(callerId: string, item: WorkItem): boolean {
 }
 
 /** A Dispatcher the gateway started on THIS Todo, whether or not it has handed it on since. */
-function isDispatcherStartedFor(session: Session, item: WorkItem): boolean {
+export function isDispatcherStartedFor(session: Session, item: WorkItem): boolean {
   return session.employee === TODO_DISPATCHER_NAME
     && session.workItemId === item.id
     && !!session.sessionKey?.startsWith(todoDispatcherSessionKeyPrefix(item.id));
@@ -323,7 +323,7 @@ function dispatcherAssigneeBinding(
   return {
     ok: false,
     status: 403,
-    error: `this Dispatcher was started by the operator's Dispatch on Todo ${item.id}, whose assignee is employee "${current}": `
+    error: `this Dispatcher was started by the operator's Dispatch on Todo ${item.id}, whose assignee is agent "${current}": `
       + `that assignment is binding, so it cannot hand the Todo to ${target} — `
       + `hand it to its assignee with delegate_task { task, employee: "${current}", workItemId: "${item.id}" }. `
       + `If that delegation is refused, comment the refusal and the options tagging the person it waits on (the person responsible, else @operator), then move the Todo to blocked, rather than choosing someone else.`,
@@ -384,7 +384,7 @@ function isEmployeeAssignee(assignee: string): boolean {
 
 function describeAssignee(assignee: string): string {
   if (!assignee) return "nobody";
-  return assignee === OPERATOR_ASSIGNEE ? OPERATOR_ASSIGNEE : `employee "${assignee}"`;
+  return assignee === OPERATOR_ASSIGNEE ? OPERATOR_ASSIGNEE : `agent "${assignee}"`;
 }
 
 /**

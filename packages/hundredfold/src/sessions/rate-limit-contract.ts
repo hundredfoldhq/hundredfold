@@ -56,6 +56,12 @@ export interface RateLimitHandlerHooks {
   onFallbackStart?: (info: { resumeAt: Date | null; until: Date; substitute: EngineName; model?: string; hop?: FallbackHop }) => void | Promise<void>;
 
   /**
+   * Called when a link could not resume its thread and is about to run again in a new conversation.
+   * `otherAccount`: the engine refused it as another account's, rather than no longer having it.
+   */
+  onFallbackThreadLost?: (info: { engine: EngineName; otherAccount: boolean }) => void | Promise<void>;
+
+  /**
    * Optional stream callback for the fallback engine's run (web emits deltas here).
    */
   onFallbackStream?: (delta: StreamDelta) => void;
@@ -158,6 +164,8 @@ export interface RateLimitHandlerOpts extends RemoteTarget {
   prompt: string;
   /** The prompt a retry after the wait sends, asked for when the retry fires (and again on each later retry, so it should settle on one answer); `prompt` when absent. */
   retryPrompt?: () => string;
+  /** The words of `prompt` the operator typed, as `TurnInput.typedText`. */
+  typedText?: string;
   systemPrompt?: string;
   /** Explicit refresh for retries on the same resumed native transcript. Never
    *  forwarded to a different fallback engine. */

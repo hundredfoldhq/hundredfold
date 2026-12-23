@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, Copy, Link as LinkIcon, MoreHorizontal } from "@/components/ui/icon"
+import { ChevronLeft, ChevronRight, Copy, Link as LinkIcon, MoreHorizontal, Repeat } from "@/components/ui/icon"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -25,12 +25,18 @@ export interface CrumbAncestor {
   title: string
 }
 
+/** The repeating Todo that made this Todo, named in the bar between the board (and the parent) and the Todo; it opens the repeat. */
+export interface CrumbRepeat {
+  title: string
+  onOpen: (event: React.MouseEvent<HTMLElement>) => void
+}
+
 function Csep() {
   return (
     <ChevronRight
       size={11}
       aria-hidden
-      className="flex-none text-[var(--text-quaternary)]"
+      className="relative top-px flex-none self-baseline text-[var(--text-quaternary)]"
     />
   )
 }
@@ -39,6 +45,7 @@ export function CrumbBar({
   boardLabel,
   onBack,
   ancestors,
+  repeat,
   id,
   title,
   onOpenAncestor,
@@ -52,6 +59,8 @@ export function CrumbBar({
   boardLabel: string
   onBack: () => void
   ancestors: CrumbAncestor[]
+  /** Present for a Todo a repeating Todo made, when this reader may see the repeat. */
+  repeat?: CrumbRepeat | null
   id: string
   title: string
   onOpenAncestor: OpenTodoFromClick
@@ -88,8 +97,11 @@ export function CrumbBar({
           {mobileBackLabel}
         </Button>
       ) : (
-        <div className="-ml-2 flex min-w-0 flex-1 items-center gap-2 overflow-hidden whitespace-nowrap pl-2">
-          {/* Text sits on the 96px spine; the wash bleeds -8px (polish law 5). */}
+        <div className="-ml-2 flex min-w-0 flex-1 items-baseline gap-2 overflow-hidden whitespace-nowrap pl-2">
+          {/* Text sits on the 96px spine; the wash bleeds -8px (polish law 5). The segments mix
+              13px sans and 11.5px mono, so they align on the text baseline, not by centring their
+              boxes. An icon has no baseline of its own: it sits on the line with its bottom edge on
+              it, nudged down to the text's cap-height centre (11px chevron: 1px; 12px icon: 1.5px). */}
           <button
             type="button"
             data-testid="task-crumb-board"
@@ -100,7 +112,7 @@ export function CrumbBar({
           </button>
           <Csep />
           {ancestors.map((ancestor) => (
-            <span key={ancestor.id} className="flex flex-none items-center gap-2">
+            <span key={ancestor.id} className="flex flex-none items-baseline gap-2">
               <button
                 type="button"
                 data-testid={`task-crumb-${ancestor.id}`}
@@ -114,6 +126,21 @@ export function CrumbBar({
               <Csep />
             </span>
           ))}
+          {repeat && (
+            <span className="flex min-w-0 flex-none items-baseline gap-2">
+              <button
+                type="button"
+                data-testid="task-crumb-repeat"
+                aria-label={`${repeat.title}, repeating. Open the repeating Todo`}
+                onClick={repeat.onOpen}
+                className="focus-outline -mx-1 flex max-w-[220px] items-baseline gap-1 rounded-md px-1 text-[13px] font-medium text-[var(--text-secondary)] outline-none hover:bg-[var(--fill-quaternary)] hover:text-[var(--text-primary)]"
+              >
+                <Repeat size={12} aria-hidden className="relative top-[1.5px] flex-none self-baseline text-[var(--text-tertiary)]" />
+                <span className="min-w-0 truncate">{repeat.title}</span>
+              </button>
+              <Csep />
+            </span>
+          )}
           <button
             type="button"
             data-testid="task-copy-id"

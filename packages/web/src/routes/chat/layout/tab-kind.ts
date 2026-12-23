@@ -3,7 +3,7 @@ import { parseSubagentTabId, type SubagentTabRef } from './subagent-tab'
 import { parseViewTabId, type ViewTabRef } from './view-tab'
 import { tabKindOf, type TabKindName } from '@/components/shell/tabs/registry'
 import { parseAppTabId, type AppTabRef } from '@/components/shell/tabs/app-tabs'
-import { isTodosTabId, parseTodoBoardTabId, parseTodoTabId } from './core-tab-ids'
+import { NEW_CHAT_DRAG_TAB_ID, isCalendarTabId, isTodosTabId, parseTodoBoardTabId, parseTodoTabId } from './core-tab-ids'
 
 export * from './core-tab-ids'
 
@@ -21,6 +21,7 @@ export * from './core-tab-ids'
  *   group's chat, which stays mounted under it, or, dragged out, in a pane of its own;
  * - the Todos board (`todos:`): one tab at most, the board the Todos screen shows. It is drawn as a
  *   document is, but belongs to no chat: it is opened on its own, not from a link in one;
+ * - the calendar (`calendar:`): one tab at most, drawn and opened as the Todos board's is;
  * - a Todo's sub-board (`todo-board:`): one Todo's sub-Todos as a board, pinned beside the chat. One tab per
  *   Todo; it keeps its own depth and filters (routes/todos/board/sub-board-tab-state.ts);
  * - an app page (`app:`): a rail destination such as Settings or Cron (components/shell/tabs/app-tabs.ts), one
@@ -28,15 +29,15 @@ export * from './core-tab-ids'
  * - unknown: an id whose prefix no kind owns, or that its owner cannot read. Nothing draws it, and a
  *   restored layout drops it rather than open it as a chat.
  */
-export type PaneTabKind = 'chat' | 'new-chat' | 'file' | 'todo' | 'subagent' | 'view' | 'todos' | 'todo-board' | 'app' | 'unknown'
+export type PaneTabKind = 'chat' | 'new-chat' | 'file' | 'todo' | 'subagent' | 'view' | 'todos' | 'calendar' | 'todo-board' | 'app' | 'unknown'
 
 const PANE_KIND: Record<TabKindName, PaneTabKind> = {
-  session: 'chat', 'new-chat': 'new-chat', file: 'file', todo: 'todo', subagent: 'subagent', view: 'view', todos: 'todos', 'todo-board': 'todo-board', app: 'app',
+  session: 'chat', 'new-chat': 'new-chat', file: 'file', todo: 'todo', subagent: 'subagent', view: 'view', todos: 'todos', calendar: 'calendar', 'todo-board': 'todo-board', app: 'app',
 }
 
-const DOC_KINDS: ReadonlySet<PaneTabKind> = new Set(['file', 'todo', 'subagent', 'view', 'todos', 'todo-board', 'app'])
+const DOC_KINDS: ReadonlySet<PaneTabKind> = new Set(['file', 'todo', 'subagent', 'view', 'todos', 'calendar', 'todo-board', 'app'])
 
-/** A file, a Todo, a sub-agent, a gateway file, the Todos board, a Todo's sub-board or an app page: a tab shown over its group's chat rather than a pane of its own. */
+/** A file, a Todo, a sub-agent, a gateway file, the Todos board, the calendar, a Todo's sub-board or an app page: a tab shown over its group's chat rather than a pane of its own. */
 export function isDocTabId(tabId: string): boolean {
   return DOC_KINDS.has(paneTabKind(tabId))
 }
@@ -46,16 +47,27 @@ export function isChatTabId(tabId: string): boolean {
   return paneTabKind(tabId) === 'chat'
 }
 
+/**
+ * The tabs a drag may bring into the layout from outside it, where every other non-chat tab dragged in is
+ * refused as a stale drop: the page tabs and the calendar (a rail item, a sidebar's View all) and a new chat
+ * (the rail's Chats item, the New chat button). A page's tab is a singleton, so one already open is moved instead.
+ */
+export function opensFromOutside(tabId: string): boolean {
+  const kind = paneTabKind(tabId)
+  return kind === 'app' || kind === 'todos' || kind === 'calendar' || kind === 'new-chat' || tabId === NEW_CHAT_DRAG_TAB_ID
+}
+
 export function paneTabKind(tabId: string): PaneTabKind {
   const kind = tabKindOf(tabId)
   return kind ? PANE_KIND[kind] : 'unknown'
 }
 
 /** What a document tab shows. */
-export type DocTabRef = { kind: 'file'; file: FileTabRef } | { kind: 'todo'; todoId: string } | { kind: 'subagent'; subagent: SubagentTabRef } | { kind: 'view'; view: ViewTabRef } | { kind: 'todos' } | { kind: 'todo-board'; todoId: string } | { kind: 'app'; tabId: string; app: AppTabRef }
+export type DocTabRef = { kind: 'file'; file: FileTabRef } | { kind: 'todo'; todoId: string } | { kind: 'subagent'; subagent: SubagentTabRef } | { kind: 'view'; view: ViewTabRef } | { kind: 'todos' } | { kind: 'calendar' } | { kind: 'todo-board'; todoId: string } | { kind: 'app'; tabId: string; app: AppTabRef }
 
 export function parseDocTabId(tabId: string): DocTabRef | null {
   if (isTodosTabId(tabId)) return { kind: 'todos' }
+  if (isCalendarTabId(tabId)) return { kind: 'calendar' }
   const file = parseFileTabId(tabId)
   if (file) return { kind: 'file', file }
   const todoId = parseTodoTabId(tabId)

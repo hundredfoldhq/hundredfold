@@ -1,3 +1,4 @@
+import type { Behind } from "../calendar/privacy/session-people.js";
 import crypto from "node:crypto";
 import { initDb } from "../shared/db.js";
 import { declaredAccountByKey } from "../shared/claude-accounts-config.js";
@@ -23,6 +24,7 @@ import type { RouteTodoClaim } from "./todo-claim.js";
 import { REPLACED_SESSION_META_KEY } from "./delegation-fresh-session.js";
 import { resolveAttachmentPaths } from "./web-session-dispatch.js";
 import type { ApiContext } from "./api.js";
+import { withDateOnly } from "../calendar/precision.js";
 
 /**
  * The tail of a delegation, shared by its two shapes: a new session spawned for
@@ -101,7 +103,7 @@ export function announceDelegation(input: DelegationAnnouncement): void {
       action: "delegated",
       id: delegatedItem.id,
       version: delegatedItem.version,
-      value: delegatedItem as unknown as JsonObject,
+      value: withDateOnly(initDb(), delegatedItem) as unknown as JsonObject,
       ...(eventSessionId ? { sessionId: eventSessionId } : {}),
     },
   });
@@ -136,6 +138,8 @@ export interface LandInLiveSessionInput {
   idempotencyDigest: string | undefined;
   /** The delegator asked for no updates (`notifyParent: false`) and has been detached from this session. */
   notListening?: boolean;
+  /** Everybody behind the delegation (call C85), recorded with the brief that lands in the live session. */
+  behind?: Behind;
 }
 
 /** What a delegate is told when its delegator is not listening: the outcome belongs on the Todo, and a message back would wake the delegator anyway. */
@@ -219,6 +223,7 @@ function deliverLandedBrief(input: LandInLiveSessionInput, briefKey: string): vo
     sourceOutcome: "todo-delegation",
     sourceVersion: 1,
     deliveryKind: "todo-delegation",
+    behind: input.behind,
     payload: { message: delegatedBrief(input), displayMessage: `📋 ${workItem.id} · delegated to you\n${input.title}` },
   });
   if (isTodoDetachedRefusal(delivery)) {

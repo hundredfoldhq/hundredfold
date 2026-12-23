@@ -1049,7 +1049,7 @@ describe("requireRemoteEngineBin", () => {
     }
   });
 
-  it("names the command a Muse Code employee needs, which is `muse`, not the engine's name", () => {
+  it("names the command a Muse Code agent needs, which is `muse`, not the engine's name", () => {
     expect(() => requireRemoteEngineBin("build-box", FACTS, "musecode"))
       .toThrow(/build-box has no `muse` on the non-interactive PATH.*command -v muse'.*muse login/s);
   });

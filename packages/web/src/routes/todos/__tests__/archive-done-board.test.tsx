@@ -1,15 +1,16 @@
 import "@/test/preload-dialogs"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { WorkItemCompactWire } from "@/lib/api"
+import { runCommand } from "@/lib/commands"
 import type { BoardRole } from "@/lib/accounts-api"
 import TodoBoardPage from "../board/board-page"
 import { clearBoardScrollCache } from "../board/board-route"
 
-/* "Archive all" in the board's Done group: the operator's, on a department board and on the all-boards view,
- * never in the Cancelled group, never for a board member, never on a Todo's sub-board. */
+/* The Done column has no archive button; "Archive Done Sessions…" is a command, the operator's, live on a department
+ * board and on the all-boards view, never for a board member. */
 
 type Principal = { kind: "operator" } | { kind: "member"; user: { id: string; email: string; displayName: string }; boards: { department: string; role: BoardRole }[] }
 let principal: Principal = { kind: "operator" }
@@ -62,7 +63,7 @@ function renderBoard(path: string) {
 
 async function expandClosed() {
   fireEvent.click(await screen.findByTestId("board-closed-rail"))
-  await screen.findByTestId("board-closed-group-done")
+  await screen.findByTestId("board-closed-list")
 }
 
 beforeEach(() => {
@@ -79,30 +80,38 @@ beforeEach(() => {
   })
 })
 
-describe("Archive all on the board's Done group", () => {
-  it("is in the Done group of a department board, and archives that board", async () => {
+const runArchive = () => { let ran = false; act(() => { ran = runCommand("todo-archive-done") }); return ran }
+
+describe("Archive Done Sessions on the board", () => {
+  it("is no longer a button in the Done column header", async () => {
     renderBoard("/todos/b/platform")
     await expandClosed()
-    const group = screen.getByTestId("board-closed-group-done")
-    const button = within(group).getByTestId("archive-done-button")
-    expect(button.getAttribute("aria-label")).toBe("Archive the sessions of all done Todos")
-    fireEvent.click(button)
+    expect(screen.queryByTestId("archive-done-button")).toBeNull()
+    expect(screen.getByTestId("board-closed-list").textContent).not.toContain("Archive all")
+  })
+
+  it("runs from the command on a department board, and archives that board", async () => {
+    renderBoard("/todos/b/platform")
+    await expandClosed()
+    expect(runArchive()).toBe(true)
     await waitFor(() => expect(archiveDoneSessions).toHaveBeenCalledWith({ department: "platform", dryRun: true }))
     await waitFor(() => expect((screen.getByTestId("archive-done-confirm") as HTMLButtonElement).disabled).toBe(false))
     expect(screen.getByTestId("archive-done-message").textContent).toContain("Archive 3 sessions from 1 done Todo?")
+    fireEvent.click(screen.getByTestId("archive-done-confirm"))
+    await waitFor(() => expect(archiveDoneSessions).toHaveBeenLastCalledWith({ department: "platform" }))
   })
 
-  it("is not in the Cancelled group", async () => {
+  it("works with the closed column collapsed, since it belongs to the board and not to the column", async () => {
     renderBoard("/todos/b/platform")
-    await expandClosed()
-    const cancelled = await screen.findByTestId("board-closed-group-cancelled")
-    expect(within(cancelled).queryByTestId("archive-done-button")).toBeNull()
+    await screen.findByTestId("board-closed-rail")
+    expect(runArchive()).toBe(true)
+    await waitFor(() => expect(archiveDoneSessions).toHaveBeenCalledWith({ department: "platform", dryRun: true }))
   })
 
   it("covers every board on the all-boards view", async () => {
     renderBoard("/todos/b/my")
-    await expandClosed()
-    fireEvent.click(within(screen.getByTestId("board-closed-group-done")).getByTestId("archive-done-button"))
+    await screen.findByTestId("board-closed-rail")
+    expect(runArchive()).toBe(true)
     await waitFor(() => expect(archiveDoneSessions).toHaveBeenCalledWith({ dryRun: true }))
   })
 
@@ -110,6 +119,7 @@ describe("Archive all on the board's Done group", () => {
     principal = { kind: "member", user: { id: "me", email: "me@example.test", displayName: "Mia Member" }, boards: [{ department: "platform", role: "owner" }] }
     renderBoard("/todos/b/platform")
     await expandClosed()
-    expect(screen.queryByTestId("archive-done-button")).toBeNull()
+    expect(runArchive()).toBe(false)
+    expect(archiveDoneSessions).not.toHaveBeenCalled()
   })
 })

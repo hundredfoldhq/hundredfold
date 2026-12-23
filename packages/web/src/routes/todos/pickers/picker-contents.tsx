@@ -1,23 +1,18 @@
 import { createContext, useContext, useMemo, useState } from "react"
-import { useQuery } from "@tanstack/react-query"
-import { ChevronLeft, ChevronRight } from "@/components/ui/icon"
-import {
-  api,
-  type Employee,
-  type WorkItemDetailWire,
-  type WorkItemLabelWire,
-} from "@/lib/api"
+import type { Employee, WorkItemDetailWire } from "@/lib/api"
 import { priorityLabel } from "@/lib/todos"
 import { EmployeeAvatar } from "@/components/ui/employee-avatar"
 import { DepartmentPrefix, RailPriorityBars } from "../task-page/rail-rows"
 import { departmentTitleOf } from "@/lib/department-name"
 import { useDepartmentName } from "@/hooks/use-department-name"
 import type { DepartmentRowWire } from "@/lib/department-api"
-import { MemberName } from "../attribution"
+import { MemberName, useViewer } from "../attribution"
 import type { CreatorKeeps, MemberCreator } from "@/hooks/use-member-creator-keeps"
 import { PickerNote, PickerRow } from "./picker-shell"
 import { heldInPicker, OperatorAssignRow } from "./operator-assign-row"
 import { OPERATOR_ASSIGNEE } from "../util"
+import { offeredEmployees } from "../own-employees"
+import { NoneOfYourOwn } from "../none-of-your-own"
 
 /* Todos v2 slice 6 — the picker CONTENTS (design-doc §7.3): one component per
  * property, rendered by either shell (popover desktop / bottom sheet mobile).
@@ -31,6 +26,11 @@ export interface PickerContentProps {
   onDone: () => void
   /** The board member who created this Todo's root. Set, a picker that hands the Todo to someone, or to another board, says what that does to their access before anything is chosen. */
   memberCreator?: MemberCreator
+}
+
+/** What a picker reads of a Todo, so that what makes Todos and is none (a repeating Todo) can be chosen for by the same one. */
+type Held<K extends keyof WorkItemDetailWire["workItem"]> = Omit<PickerContentProps, "detail"> & {
+  detail: Partial<Omit<WorkItemDetailWire, "workItem">> & { workItem: Pick<WorkItemDetailWire["workItem"], K> }
 }
 
 /** The board member who created the root of the Todo page being shown, for a picker (a sub-task's assign picker) that is not handed one. */
@@ -63,7 +63,7 @@ export function PriorityPickerContent({
   commit,
   sheet,
   onDone,
-}: PickerContentProps & { commit: (priority: number) => void }) {
+}: Held<"priority"> & { commit: (priority: number) => void }) {
   const current = detail.workItem.priority
   return (
     <>
@@ -85,6 +85,12 @@ export function PriorityPickerContent({
   )
 }
 
+/** Why no agent is listed, when none is. */
+function NoAgentsNote({ none, query, viewer }: { none: boolean; query: string; viewer: "operator" | "member" }) {
+  if (none) return <PickerNote><span className="text-[var(--text-secondary)]"><NoneOfYourOwn viewer={viewer} /></span></PickerNote>
+  return <PickerNote>No agent matches "{query.trim()}".</PickerNote>
+}
+
 export function AssigneePickerContent({
   detail,
   employees,
@@ -93,7 +99,7 @@ export function AssigneePickerContent({
   onDone,
   memberCreator: given,
   offerOperator = false,
-}: PickerContentProps & { employees: Employee[]; commit: (assignee: string | null) => void; offerOperator?: boolean }) {
+}: Held<"assignee" | "department" | "personalBoard"> & { employees: Employee[]; commit: (assignee: string | null) => void; offerOperator?: boolean }) {
   const inherited = useContext(MemberCreatorContext)
   const memberCreator = given ?? inherited ?? undefined
   const [query, setQuery] = useState("")
@@ -101,17 +107,20 @@ export function AssigneePickerContent({
   // The agent slot holds employees only: the operator is a person, chosen in the person picker, and `@operator` here is the
   // "needs the operator" marker, which reads as an empty slot. A system employee routes Todos but owns none, so it is never offered.
   // Without a person slot beside it (`offerOperator`), the operator is assigned here as it always was, and clearing clears them too.
+  const personal = detail.workItem.personalBoard === true
   const current = heldInPicker(detail.workItem.assignee, offerOperator)
+  const viewer = useViewer()
+  const offered = useMemo(() => offeredEmployees(employees, detail.workItem), [employees, detail.workItem])
   const filtered = useMemo(() => {
-    const people = employees.filter((e) => !e.system)
     const q = query.trim().toLowerCase()
-    if (!q) return people
-    return people.filter((e) => e.name.toLowerCase().includes(q) || e.displayName.toLowerCase().includes(q))
-  }, [employees, query])
+    if (!q) return offered
+    return offered.filter((e) => e.name.toLowerCase().includes(q) || e.displayName.toLowerCase().includes(q))
+  }, [offered, query])
+  const none = personal && offered.length === 0
   return (
     <>
       {memberCreator && <MemberCreatorNote creator={memberCreator} sheet={sheet} />}
-      <div className="px-1 pb-1.5 pt-0.5">
+      {!none && <div className="px-1 pb-1.5 pt-0.5">
         <input
           autoFocus
           value={query}
@@ -121,7 +130,7 @@ export function AssigneePickerContent({
           data-testid="assignee-search"
           className="w-full rounded-full bg-[var(--fill-tertiary)] px-3 py-1.5 text-[13px] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-quaternary)]"
         />
-      </div>
+      </div>}
       {current !== null && (
         <PickerRow
           sheet={sheet}
@@ -142,7 +151,8 @@ export function AssigneePickerContent({
             sheet={sheet}
             glyph={<EmployeeAvatar name={employee.name} size={22} fontSize={12} className="bg-[var(--fill-secondary)]" />}
             label={employee.displayName}
-            sub={employee.department ? departmentName(employee.department) : undefined}
+            // On a personal board every one is of its own department, which would only say so again.
+            sub={employee.department && !personal ? departmentName(employee.department) : undefined}
             checked={current === employee.name}
             onSelect={() => {
               if (current !== employee.name) commit(employee.name)
@@ -151,155 +161,9 @@ export function AssigneePickerContent({
             testId={`assignee-option-${employee.name}`}
           />
         ))}
-        {filtered.length === 0 && <PickerNote>No agent matches "{query.trim()}".</PickerNote>}
+        {filtered.length === 0 && <NoAgentsNote none={none} query={query} viewer={viewer} />}
       </div>
     </>
-  )
-}
-
-export function LabelsPickerContent({
-  detail,
-  commit,
-  sheet,
-}: PickerContentProps & { commit: (labelIds: string[]) => void }) {
-  const departmentName = useDepartmentName()
-  const registry = useQuery({
-    queryKey: ["labels"],
-    queryFn: async (): Promise<WorkItemLabelWire[]> => (await api.listLabels()).labels,
-    staleTime: 60_000,
-  })
-  const selected = new Set((detail.labels ?? []).map((label) => label.id))
-  const toggle = (label: WorkItemLabelWire) => {
-    const next = new Set(selected)
-    if (next.has(label.id)) next.delete(label.id)
-    else next.add(label.id)
-    commit([...next])
-  }
-  const labels = registry.data ?? []
-  return (
-    <>
-      {labels.map((label) => (
-        <PickerRow
-          key={label.id}
-          sheet={sheet}
-          glyph={<span className="mx-1 size-[5px] flex-none rounded-full" style={{ background: label.color ?? "var(--text-quaternary)" }} />}
-          label={label.name}
-          sub={label.department ? departmentName(label.department) : undefined}
-          checked={selected.has(label.id)}
-          onSelect={() => toggle(label)}
-          testId={`label-option-${label.id}`}
-        />
-      ))}
-      {labels.length === 0 && !registry.isLoading && (
-        <PickerNote>No labels yet — labels are created by the operator or a manager.</PickerNote>
-      )}
-    </>
-  )
-}
-
-function monthDays(year: number, month: number): Array<number | null> {
-  const first = new Date(Date.UTC(year, month, 1))
-  const lead = (first.getUTCDay() + 6) % 7 // Monday-first grid
-  const count = new Date(Date.UTC(year, month + 1, 0)).getUTCDate()
-  return [...Array.from({ length: lead }, () => null), ...Array.from({ length: count }, (_, i) => i + 1)]
-}
-
-/** The calendar for either of a Todo's dates: the due date (the default) or
- *  the start date, which the Dispatcher holds the Todo to. */
-export function DuePickerContent({
-  detail,
-  commit,
-  sheet,
-  onDone,
-  field = "dueAt",
-}: PickerContentProps & { commit: (date: string | null) => void; field?: "dueAt" | "startAt" }) {
-  const value = detail.workItem[field]
-  const testPrefix = field === "dueAt" ? "due" : "start"
-  const current = value ? new Date(value) : null
-  const [view, setView] = useState(() => {
-    const base = current ?? new Date()
-    return { year: base.getUTCFullYear(), month: base.getUTCMonth() }
-  })
-  const days = monthDays(view.year, view.month)
-  const monthLabel = new Date(Date.UTC(view.year, view.month, 1)).toLocaleDateString("en-US", {
-    month: "long",
-    year: "numeric",
-    timeZone: "UTC",
-  })
-  const isCurrent = (day: number) =>
-    !!current &&
-    current.getUTCFullYear() === view.year &&
-    current.getUTCMonth() === view.month &&
-    current.getUTCDate() === day
-  const move = (delta: number) =>
-    setView(({ year, month }) => {
-      const next = new Date(Date.UTC(year, month + delta, 1))
-      return { year: next.getUTCFullYear(), month: next.getUTCMonth() }
-    })
-  return (
-    <div className="px-1" data-testid={`${testPrefix}-picker`}>
-      <div className="flex items-center justify-between px-1.5 py-1">
-        <button
-          type="button"
-          aria-label="Previous month"
-          onClick={() => move(-1)}
-          className="focus-outline grid size-7 place-items-center rounded-lg text-[var(--text-tertiary)] outline-none hover:bg-[var(--fill-tertiary)]"
-        >
-          <ChevronLeft size={13} aria-hidden />
-        </button>
-        <span className="text-[12.5px] font-semibold text-[var(--text-secondary)]">{monthLabel}</span>
-        <button
-          type="button"
-          aria-label="Next month"
-          onClick={() => move(1)}
-          className="focus-outline grid size-7 place-items-center rounded-lg text-[var(--text-tertiary)] outline-none hover:bg-[var(--fill-tertiary)]"
-        >
-          <ChevronRight size={13} aria-hidden />
-        </button>
-      </div>
-      <div className="grid grid-cols-7 gap-px px-0.5 pb-1 text-center text-[10px] text-[var(--text-quaternary)]">
-        {["M", "T", "W", "T2", "F", "S", "S2"].map((d) => (
-          <span key={d}>{d.charAt(0)}</span>
-        ))}
-      </div>
-      <div className="grid grid-cols-7 gap-px px-0.5 pb-1">
-        {days.map((day, i) =>
-          day === null ? (
-            <span key={`pad-${i}`} />
-          ) : (
-            <button
-              key={day}
-              type="button"
-              data-testid={`${testPrefix}-day-${day}`}
-              onClick={() => {
-                // A due date lands at midday; a start date at the start of the day, the
-                // same instant a date-only `startAt` means, so "Starts <today>" holds nothing.
-                commit(new Date(Date.UTC(view.year, view.month, day, field === "startAt" ? 0 : 12)).toISOString())
-                onDone()
-              }}
-              className={`grid ${sheet ? "h-10" : "h-8"} place-items-center rounded-lg text-[12.5px] tabular-nums outline-none focus-visible:bg-[var(--fill-tertiary)] ${
-                isCurrent(day)
-                  ? "bg-[var(--accent-fill)] font-semibold text-[var(--accent-soft-foreground)]"
-                  : "text-[var(--text-secondary)] hover:bg-[var(--fill-tertiary)]"
-              }`}
-            >
-              {day}
-            </button>
-          ),
-        )}
-      </div>
-      {value && (
-        <PickerRow
-          sheet={sheet}
-          label={<span className="text-[var(--text-tertiary)]">Clear {field === "dueAt" ? "due" : "start"} date</span>}
-          onSelect={() => {
-            commit(null)
-            onDone()
-          }}
-          testId={`${testPrefix}-clear`}
-        />
-      )}
-    </div>
   )
 }
 

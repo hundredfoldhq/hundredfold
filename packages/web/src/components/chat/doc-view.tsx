@@ -3,6 +3,7 @@ import type { DocTabRef } from '@/routes/chat/layout/tab-kind'
 import { ExternalLink } from '@/components/ui/icon'
 import { isInstalledApp } from '@/lib/app-shell'
 import { browserHref, type GatewayFileRef } from '@/lib/gateway-file'
+import { CalendarView } from '@/routes/calendar/chunks'
 
 const FileView = lazy(() => import('@/components/chat/file-view').then((m) => ({ default: m.FileView })))
 // The task page's own chunk, so the chat pays for it only once a Todo tab opens.
@@ -26,6 +27,7 @@ export function DocView({ doc }: { doc: DocTabRef }) {
     <DocErrorBoundary key={key} kind={doc.kind}>
       <Suspense fallback={<div className="flex-1" />}>
         {doc.kind === 'todos' ? <TodosTabView /> : null}
+        {doc.kind === 'calendar' ? <CalendarView /> : null}
         {doc.kind === 'todo-board' ? <SubBoardTabView todoId={doc.todoId} /> : null}
         {doc.kind === 'todo' ? <TaskView todoId={doc.todoId} embedded /> : null}
         {doc.kind === 'file' ? <FileView path={doc.file.path} sessionId={doc.file.sessionId} embedded /> : null}
@@ -61,6 +63,7 @@ function BrowserTabLink({ file }: { file: GatewayFileRef }) {
 
 function docKey(doc: DocTabRef): string {
   if (doc.kind === 'todos') return 'todos'
+  if (doc.kind === 'calendar') return 'calendar'
   if (doc.kind === 'todo') return `todo:${doc.todoId}`
   if (doc.kind === 'todo-board') return `todo-board:${doc.todoId}`
   if (doc.kind === 'view') return `view:${doc.view.url}`
@@ -69,7 +72,7 @@ function docKey(doc: DocTabRef): string {
   return `file:${doc.file.sessionId}:${doc.file.path}`
 }
 
-const DOC_NOUNS: Record<DocTabRef['kind'], string> = { file: 'file', todo: 'Todo', subagent: 'sub-agent', view: 'file', todos: 'Todos board', 'todo-board': 'Todo board', app: 'page' }
+const DOC_NOUNS: Record<DocTabRef['kind'], string> = { file: 'file', todo: 'Todo', subagent: 'sub-agent', view: 'file', todos: 'Todos board', calendar: 'calendar', 'todo-board': 'Todo board', app: 'page' }
 
 /** A document that fails to load or render — a chunk gone stale after a deploy, or a throw in the
  *  view — fails in its own tab, and the chat beside it stays up. */

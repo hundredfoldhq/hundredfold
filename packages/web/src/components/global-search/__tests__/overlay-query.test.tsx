@@ -1,6 +1,6 @@
 import "@/test/preload-dialogs"
 import { fireEvent, screen, waitFor } from "@testing-library/react"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({ searchGlobal: vi.fn() }))
 
@@ -27,6 +27,7 @@ function lastCall() {
 }
 
 describe("the overlay's read-back of the query", () => {
+  afterEach(() => vi.restoreAllMocks())
   beforeEach(() => {
     localStorage.clear()
     mocks.searchGlobal.mockReset()
@@ -45,6 +46,7 @@ describe("the overlay's read-back of the query", () => {
   })
 
   it("re-requests literally on ⌘⏎ and says so once the gateway agrees", async () => {
+    vi.spyOn(window.navigator, "platform", "get").mockReturnValue("MacIntel")
     renderOverlay()
     fireEvent.change(searchField(), { target: { value: "opens search blocked" } })
     await screen.findByTestId("search-facet-status")
@@ -112,5 +114,38 @@ describe("the overlay opened scoped to one kind", () => {
     fireEvent.change(searchField(), { target: { value: "match" } })
 
     await waitFor(() => expect(lastCall().scope).toBeUndefined())
+  })
+})
+
+/** Which of the two stored recents the list shows, in order. */
+function recentLabels() {
+  const text = screen.queryAllByRole("option").map(option => option.textContent ?? "")
+  return ["A recent todo", "A recent chat"].filter(label => text.some(row => row.includes(label)))
+}
+
+describe("the overlay opened on chats", () => {
+  beforeEach(() => {
+    localStorage.clear()
+    mocks.searchGlobal.mockReset()
+    mocks.searchGlobal.mockResolvedValue(searchResponse({ results: [ROW] }))
+    localStorage.setItem("hundredfold-command-recent", JSON.stringify([
+      { id: "todo-T-1", label: "A recent todo", href: "/todos", type: "todo" },
+      { id: "session-s-1", label: "A recent chat", href: "/?session=s-1", type: "session" },
+    ]))
+  })
+
+  it("names the pill Chats and lists only recent chats until it is dropped", async () => {
+    renderOverlay({ initialScope: "session" })
+    expect(screen.getByTestId("search-scope-pill").textContent).toContain("Chats")
+    await waitFor(() => expect(recentLabels()).toEqual(["A recent chat"]))
+
+    fireEvent.click(screen.getByTestId("search-scope-pill"))
+
+    await waitFor(() => expect(recentLabels()).toEqual(["A recent todo", "A recent chat"]))
+  })
+
+  it("lists every recent when it opens unscoped", async () => {
+    renderOverlay()
+    await waitFor(() => expect(recentLabels()).toEqual(["A recent todo", "A recent chat"]))
   })
 })

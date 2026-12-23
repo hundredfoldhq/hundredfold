@@ -1,6 +1,8 @@
 import { assertBoundCaller, gatewayRequest, HundredfoldMcpToolError, type HundredfoldMcpContext, type HundredfoldMcpTool } from "./toolkit.js";
 import { SESSION_FALLBACK_MODES } from "../shared/session-fallback-config.js";
+import type { BackgroundTaskWait } from "../shared/session-waits.js";
 import { agentReadableContent } from "../shared/full-message.js";
+import { isScheduledSendCall, pendingScheduledSends, scheduledSend } from "./scheduled-send.js";
 
 /**
  * GRS-017a — the SESSIONS tool group of the `hundredfold` MCP server: agents spawn,
@@ -155,6 +157,26 @@ function summarize(s: SessionRecord): Record<string, unknown> {
   };
 }
 
+/** A command the session detached from its shell is no task of the engine's: nothing lists it and it outlives the
+ *  engine's process, so whoever takes the worktree over has to look for it. */
+const STOP_HOLDS =
+  " and nothing starts it on its own. A command it detached itself (nohup, setsid) is not tracked and may still run: check before reusing its worktree.";
+/** Claude Code takes a moment to end what it started, longer on a busy host. */
+const STOP_ENDING_TASKS = " endingBackgroundTasks were told to end with its process: give them a few seconds.";
+/** The one stop that spares the engine's process: the operator is typing a turn into its terminal. */
+const STOP_LEFT_PROCESS =
+  "Its engine process was left running, because the operator is typing a turn into its terminal; background work in it can still start a turn. Stop it again once that turn ends.";
+
+/** The background tasks a stop reports, cut to what tells the caller which they are. */
+function stoppedTasks(value: unknown): Array<{ id: string; kind?: string; what?: string }> {
+  if (!Array.isArray(value)) return [];
+  return (value as Array<Partial<BackgroundTaskWait>>).flatMap((task) => {
+    if (typeof task?.id !== "string") return [];
+    const what = task.command ?? task.description;
+    return [{ id: task.id, ...(task.kind ? { kind: task.kind } : {}), ...(what ? { what: asText(what, 160) } : {}) }];
+  });
+}
+
 /** Deterministic next-step hint from a session's status alone. */
 function statusHint(s: SessionRecord): string {
   if (s.stopped === true) {
@@ -184,23 +206,30 @@ interface SendReceipt {
   targetRunning?: boolean;
   queuedFromYou?: number;
   superseded?: string;
-  /** Set when the send asked to interrupt: how that went (`interrupted`, `waiting`, `over`, `held`, `refused`, `reading` or `unsupported`). */
+  /** Set when the send asked to interrupt: how that went (`interrupted`, `joined`, `joining`, `next-turn`, `already-read`, `waiting`, `over`, `held`, `refused`, `reading` or `unsupported`). */
   interrupt?: string;
 }
 
-/** Why an interrupt that was asked for did not cut the turn, undefined when it was not asked for or did. */
+/** A message that joins a turn has none of its own whose end would be reported. */
+const NO_NOTICE = "Nothing comes back to you by itself when that turn ends, unless you asked for it: ask for a reply if you need one.";
+
+/** Why a message that asked to interrupt has not been read yet, undefined when it did not ask or has been. */
 function interruptRefusal(interrupt: string | undefined): string | undefined {
   switch (interrupt) {
     case "waiting":
       return "Queued: a tool call is still running, so the interrupt waits for it to end and then cuts the turn (a call is never cut mid-way).";
+    case "joining":
+      return `Queued for the target's running turn: it reads this as soon as the tool call it is on ends, and then carries on. It can no longer be replaced. ${NO_NOTICE}`;
+    case "next-turn":
+      return `Queued: the target's turn ended before this reached it; it reads this next. ${NO_NOTICE}`;
     case "unsupported":
-      return "Queued, not interrupted: this target's engine cannot be cut short between tool calls (only opencode server-mode and Claude Code sessions can, and not a Claude-native command or a remote session); it reads this when its turn ends.";
+      return "Queued, not read yet: this target's turn cannot take a message between tool calls (only opencode server-mode and Claude Code sessions can, and not a Claude-native command); it reads this when its turn ends.";
     case "over":
       return "Queued: the target's turn ended before it could be cut; it reads this next.";
     case "held":
       return "Queued, not interrupted: the target is compacting or its queue is paused, or its turn had just ended; it reads this next.";
     case "refused":
-      return "Queued, not interrupted: only the session the target's current turn reports to (its parent or delegator, or whoever asked for that turn) may cut it short; it reads this when its turn ends.";
+      return "Queued, not read yet: the operator started the target's current turn, or that turn cannot take a message now, and only the session it reports to may cut it short; it reads this when its turn ends.";
     case "reading":
       return "Queued: the target is reading this message in its current turn already.";
     default:
@@ -208,18 +237,23 @@ function interruptRefusal(interrupt: string | undefined): string | undefined {
   }
 }
 
-/** What to do next, given where the message landed. A busy target reads it only when its turn ends. */
+const JOINED = `the target's running turn took it in between tool calls, and carries on. That turn still answers whoever asked for it. ${NO_NOTICE}`;
+
+/** What to do next, given where the message landed. A busy target reads it only when its turn ends, unless the send asked to interrupt. */
 function sendHint(sent: SendReceipt): string {
   const next = "Next: END YOUR TURN for reply or read_session.";
   if (sent.status === "duplicate") {
     const replaced = sent.superseded === "withdrawn" ? " The message it replaces was withdrawn unread." : "";
     if (sent.interrupt === "interrupted") return `Not queued again: an identical message of yours (same idempotencyKey or text) is already queued, and the target's turn was cut short so it reads that next.${replaced} ${next}`;
+    if (sent.interrupt === "joined") return `Not sent again: an identical message of yours was on its way: ${JOINED}${replaced} ${next}`;
+    if (sent.interrupt === "already-read") return `Not sent again: the target has already read an identical message of yours.${replaced} ${next}`;
     const refused = interruptRefusal(sent.interrupt);
     return `Not queued again: an identical message of yours (same idempotencyKey or text) is already queued or was just read.${replaced}${refused ? ` Interrupt: ${refused.replace(/^Queued(, not interrupted)?: /, "")}` : ""} ${next}`;
   }
   if (sent.interrupt === "interrupted") {
     return `Delivered: the target's turn was cut short between tool calls, and it reads this (after any message of yours queued before it) as its next turn. Nothing it had already done is lost. ${next}`;
   }
+  if (sent.interrupt === "joined") return `Read: ${JOINED} ${next}`;
   const refused = interruptRefusal(sent.interrupt);
   if (refused) return `${refused} ${next}`;
   if (sent.superseded === "too-late") return `Queued, but the message it replaces had already left the queue (read by the target, or cancelled). ${next}`;
@@ -281,7 +315,7 @@ export function buildSessionTools(): HundredfoldMcpTool[] {
   const spawnSession: HundredfoldMcpTool = {
     name: "spawn_session",
     description:
-      "Spawn quick untracked session. For tracked company work use delegate_task. END YOUR TURN; never poll. Reuse employees for parallel sessions.",
+      "Spawn quick untracked session. For tracked company work use delegate_task. END YOUR TURN; never poll.",
     inputSchema: {
       type: "object",
       properties: {
@@ -289,7 +323,7 @@ export function buildSessionTools(): HundredfoldMcpTool[] {
         employee: {
           type: "string",
           description:
-            "Employee slug; choose by role/persona fit from list_employees/find_employees. Omit for a plain session.",
+            "Agent slug; choose by role/persona fit from list_employees/find_employees. Omit for a plain session.",
         },
         engine: { type: "string" },
         model: { type: "string" },
@@ -333,7 +367,7 @@ export function buildSessionTools(): HundredfoldMcpTool[] {
 
   const sendToSession: HundredfoldMcpTool = {
     name: "send_to_session",
-    description: "Message another session.",
+    description: "Message another session. at (ISO) sends later; scheduledId edits that send, at:null cancels.",
     inputSchema: {
       type: "object",
       properties: {
@@ -342,17 +376,20 @@ export function buildSessionTools(): HundredfoldMcpTool[] {
         supersedes: { type: "string" },
         interrupt: { type: "boolean" },
         idempotencyKey: { type: "string" },
+        at: { type: ["string", "null"] },
+        scheduledId: { type: "string" },
       },
-      required: ["sessionId", "message"],
+      required: ["sessionId"],
     },
     handler: async (args, ctx) => {
       const callerId = requireCallerIdentity(ctx);
       const sessionId = requireString(args, "sessionId");
-      const message = requireString(args, "message");
       if (callerId === sessionId) {
         // Same refusal the gateway gives; checked here to save the round trip.
         throw new HundredfoldMcpToolError("cannot message your own session — write your conclusion in your reply instead.");
       }
+      if (isScheduledSendCall(args)) return scheduledSend(ctx, args, sessionId);
+      const message = requireString(args, "message");
       const supersedes = optionalString(args, "supersedes");
       const interrupt = args.interrupt === true;
       const idempotencyKey = optionalString(args, "idempotencyKey");
@@ -374,7 +411,7 @@ export function buildSessionTools(): HundredfoldMcpTool[] {
       if (status >= 400) throw gatewayFailure(`messaging session "${sessionId}"`, status, body);
       const sent = (body ?? {}) as SendReceipt;
       return {
-        status: sent.interrupt === "interrupted" ? "delivered (interrupted turn)" : sent.status === "duplicate" ? "duplicate" : "queued",
+        status: sent.interrupt === "interrupted" ? "delivered (interrupted turn)" : sent.interrupt === "joined" ? "read (running turn)" : sent.status === "duplicate" ? "duplicate" : "queued",
         sessionId,
         ...(sent.queueItemId ? { queueId: sent.queueItemId } : {}),
         ...(sent.targetRunning !== undefined ? { targetRunning: sent.targetRunning } : {}),
@@ -415,11 +452,13 @@ export function buildSessionTools(): HundredfoldMcpTool[] {
         timestamp: m.timestamp,
         ...(m.queued === true ? { queued: true } : {}),
       }));
+      const scheduled = await pendingScheduledSends(ctx, sessionId);
       return {
         ...summarize(s),
         model: s.model ?? null,
         lastError: s.lastError ?? null,
         messages,
+        ...(scheduled.length > 0 ? { scheduled } : {}),
         hint: statusHint(s),
       };
     },
@@ -503,17 +542,26 @@ export function buildSessionTools(): HundredfoldMcpTool[] {
       // correctly shows `idle`. A `status: "stopped"` return masqueraded
       // as that state field and contradicted read; `action: "stopped"` reads as
       // "the stop succeeded" without inventing a fake persistent 'stopped' state.
-      const stopped = body as { cancelledMessages?: unknown; noop?: unknown; wasRunning?: unknown };
+      const stopped = body as Record<"cancelledMessages" | "noop" | "wasRunning" | "endingBackgroundTasks" | "runningBackgroundTasks" | "processLeftRunning", unknown>;
+      const ending = stoppedTasks(stopped.endingBackgroundTasks);
+      const running = stoppedTasks(stopped.runningBackgroundTasks);
+      const left = stopped.processLeftRunning === true;
+      const tasks = {
+        ...(ending.length > 0 ? { endingBackgroundTasks: ending } : {}),
+        ...(running.length > 0 ? { runningBackgroundTasks: running } : {}),
+      };
       const dropped = stopped.cancelledMessages;
       if (stopped.noop === true) {
-        return { action: "already-stopped", sessionId, hint: "It was already stopped; nothing changed. Next: read_session." };
+        return { action: "already-stopped", sessionId, ...tasks, hint: `It was already stopped; nothing changed. ${left ? STOP_LEFT_PROCESS : "Next: read_session."}` };
       }
       const turn = stopped.wasRunning === false ? "It was not running; it is now held stopped" : "Its turn was cut short";
+      const outcome = left ? `. ${STOP_LEFT_PROCESS}` : `${STOP_HOLDS}${ending.length > 0 ? STOP_ENDING_TASKS : ""}`;
       return {
         action: "stopped",
         sessionId,
         ...(typeof dropped === "number" && dropped > 0 ? { droppedMessages: dropped } : {}),
-        hint: `${turn}. Queued messages were dropped and nothing starts it on its own. Recoverable: its owner or the operator starts it by messaging it. Next: read_session.`,
+        ...tasks,
+        hint: `${turn}. Queued messages were dropped${outcome} Recoverable: its owner or the operator starts it by messaging it. Next: read_session.`,
       };
     },
   };

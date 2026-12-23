@@ -67,7 +67,7 @@ function writeUsage(used: Record<string, number>): void {
 const meta = (session: Session) => session.transportMeta as { accountPick?: { picked: string }; remoteAccountPin?: { account: string; configDir: string } } | null;
 const SPARE_PIN = { account: SPARE_KEY, configDir: SPARE_DIR };
 
-describe("a remote employee's session the balancer puts on the spare account", () => {
+describe("a remote agent's session the balancer puts on the spare account", () => {
   beforeEach(() => writeUsage({ [OWN_KEY]: 100, [SPARE_KEY]: 0 }));
 
   it("is pinned to the spare account's directory by a new chat", async () => {
@@ -94,7 +94,7 @@ describe("a remote employee's session the balancer puts on the spare account", (
   });
 });
 
-describe("a remote employee's session the balancer leaves on its own login", () => {
+describe("a remote agent's session the balancer leaves on its own login", () => {
   it("records the pick and writes no pin", async () => {
     writeUsage({ [OWN_KEY]: 0, [SPARE_KEY]: 100 });
     const created = await call("POST", "/api/sessions", { prompt: "brief", employee: "a-worker" });
@@ -105,7 +105,7 @@ describe("a remote employee's session the balancer leaves on its own login", () 
   });
 });
 
-describe("a remote employee's session that names the own login (claude:@own)", () => {
+describe("a remote agent's session that names the own login (claude:@own)", () => {
   it("runs on the host's own login: no pick and no pin, even where the balancer would have chosen the spare", async () => {
     writeUsage({ [OWN_KEY]: 100, [SPARE_KEY]: 0 });
     const created = await spawn({ employee: "a-worker", engine: "claude:@own" });

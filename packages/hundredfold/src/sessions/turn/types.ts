@@ -60,6 +60,10 @@ export interface TurnInput {
   session: Session;
   attemptToken: string;
   prompt: string;
+  /** The words of `prompt` the operator typed. Absent when nobody did: the engine reads all of it as plain text. */
+  typedText?: string;
+  /** The queue row this turn runs for. A connector's turn has none. */
+  queueItemId?: string;
   attachments: string[];
   employee?: Employee;
   config: HundredfoldConfig;
@@ -100,6 +104,8 @@ export interface TurnAbort {
    *  as succeeded with `error` shown as a notice (an operator `/compact` the
    *  session's engine cannot run). */
   declined?: boolean;
+  /** Refused because the login it would run under is signed out: the turn is kept for after a sign-in. */
+  signedOut?: boolean;
 }
 
 /** Everything preflight resolved, ready for `engine.run`. */

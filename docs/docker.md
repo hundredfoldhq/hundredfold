@@ -44,7 +44,7 @@ Run that from a real terminal. `docker compose exec` allocates a TTY by default,
 
 Model discovery caches its result, so a `Claude model discovery returned 0 models` warning can linger in the log after a successful login. `docker compose restart` re-runs discovery and reports the real count.
 
-Do not try to pass a token via `CLAUDE_CODE_OAUTH_TOKEN`. `buildEngineChildEnv` strips every `CLAUDE_CODE_*` key when spawning the engine (`packages/hundredfold/src/shared/child-env.ts`), so it never reaches the CLI. That env var is read by the gateway for model discovery, not by the spawned session.
+Do not try to pass a token via `CLAUDE_CODE_OAUTH_TOKEN`. `buildEngineChildEnv` strips every `CLAUDE_CODE_*` key when spawning the engine (`packages/hundredfold/src/shared/child-env.ts`), so it never reaches the CLI. The gateway's own model and usage reads run the CLI with the environment it was started in, so a token set there serves those; the gateway itself never reads it.
 
 ## Mounts
 
@@ -57,7 +57,7 @@ Project mounts live in `docker-compose.yml` itself, under **Project mounts** —
 
 **At least one is required.** With none, the container starts fine but `/work` is empty and the agents have nothing to act on. Check with `docker compose exec hundredfold ls /work`.
 
-Point your employees' working directories at the container paths (`/work/my-project`), not the host paths.
+Point your agents' working directories at the container paths (`/work/my-project`), not the host paths.
 
 Prefer `:ro` wherever the agents only need to read — that list is the blast radius, and everything on it is writable without a prompt.
 
@@ -74,12 +74,12 @@ Prefer `:ro` wherever the agents only need to read — that list is the blast ra
 - **Network egress is unrestricted.** The container has to reach the Anthropic API; it can therefore reach anything else, so treat data inside mounts as exfiltratable.
 - **Credentials in the container are real.** The `hundredfold-claude` volume holds a live token for your account.
 - **Only the `claude` engine is installed.** `codex`, `grok` and `hermes` appear in the default config but their binaries are not in the image, so selecting one in the dashboard will fail. A Homebrew or npm install does not provide them either.
-- **The local voice engine is not installed.** Read-aloud (kokoro TTS) shells out to `python`, which the runtime stage does not include, so it is unavailable without extending the image. [Voice mode](voice.md) is the same: its built-in local speech needs Python 3.10+ (with `venv` and `pip`), which the image lacks, so use a hosted or OpenAI-compatible provider there, or extend the image. Dictation (the Notes and Todo microphones) and Telegram voice notes run on voice mode's speech-to-text, so they work with a hosted provider; Telegram voice notes also need `ffmpeg`, which the image lacks — see [Telegram voice notes](#telegram-voice-notes).
+- **The local voice engine is not installed.** Read-aloud (kokoro TTS) shells out to `python`, which the runtime stage does not include, so it is unavailable without extending the image. [Voice mode](voice.md) is the same: its built-in local speech needs Python 3.10+ (with `venv` and `pip`), which the image lacks, so use a hosted or OpenAI-compatible provider there, or extend the image. Dictation (the Notes microphone) and Telegram voice notes run on voice mode's speech-to-text, so they work with a hosted provider; Telegram voice notes also need `ffmpeg`, which the image lacks — see [Telegram voice notes](#telegram-voice-notes).
 - **Git has no identity.** `git commit` inside a mounted repo fails with *"Author identity unknown"* unless you supply `GIT_AUTHOR_NAME`/`GIT_AUTHOR_EMAIL`, and on a Linux host whose user is not uid 1000 the bind-mounted files are not writable by the container's `node` user. Reading them does work: the image sets `safe.directory = *` system-wide, without which git refuses a foreign-owned repository outright — `git status` and `git log` included, not just writes.
 
 ## Telegram voice notes
 
-Dictation and Telegram voice notes are transcribed by the speech-to-text provider voice mode is set up with ([voice mode](voice.md)); there is no separate speech engine to install. The dictation microphones send the browser's own decoded audio, so they need nothing more. A Telegram voice note arrives as Ogg/Opus, and decoding it needs `ffmpeg`, which the image does not include (neither does a Homebrew or npm install, where you would run `brew install ffmpeg` yourself). Without it the bot answers that it cannot decode the audio.
+Dictation and Telegram voice notes are transcribed by the speech-to-text provider voice mode is set up with ([voice mode](voice.md)); there is no separate speech engine to install. The Notes microphone sends the browser's own decoded audio, so it needs nothing more. A Telegram voice note arrives as Ogg/Opus, and decoding it needs `ffmpeg`, which the image does not include (neither does a Homebrew or npm install, where you would run `brew install ffmpeg` yourself). Without it the bot answers that it cannot decode the audio.
 
 Installing it inside a running container with `apt-get` will *not* work: that lands in the container's writable layer, which `docker compose up -d --build` throws away. It has to be baked into an image.
 
@@ -171,6 +171,6 @@ After upgrading, run `hundredfold migrate` as you would on a host install.
 docker compose exec hundredfold node -e 'console.log(require(process.env.CLAUDE_CONFIG_DIR+"/.claude.json").bypassPermissionsModeAccepted)'
 ```
 
-**Model discovery returns 0 models.** Authentication, not the container. `readClaudeOAuthToken()` in `packages/hundredfold/src/shared/claude-models.ts` is the single reader for the whole codebase; on Linux it expects `~/.claude/.credentials.json`. Re-run `docker compose exec hundredfold claude` and `/login`.
+**Model discovery returns 0 models, or the CLI reports no account.** Authentication, not the container. The gateway asks the `claude` CLI for its models (`packages/hundredfold/src/shared/claude-models.ts`), and on Linux the CLI expects `~/.claude/.credentials.json`. Re-run `docker compose exec hundredfold claude` and `/login`.
 
-**Agent can't see a project.** It isn't mounted, or the employee's working directory still points at a host path. Check `docker compose exec hundredfold ls /work`.
+**Agent can't see a project.** It isn't mounted, or the agent's working directory still points at a host path. Check `docker compose exec hundredfold ls /work`.

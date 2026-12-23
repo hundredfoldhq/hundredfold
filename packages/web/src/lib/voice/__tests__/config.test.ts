@@ -15,6 +15,12 @@ describe("parseVoiceConfig", () => {
     })
   })
 
+  it("carries speaking switched off and a listening warning, only when the gateway sends them", () => {
+    const parsed = parseVoiceConfig({ ...ENABLED, tts: { off: "Speaking is off." }, stt: { warning: "Going away." } })
+    expect(parsed).toMatchObject({ available: true, speakingOff: "Speaking is off.", listeningWarning: "Going away." })
+    expect(parseVoiceConfig({ ...ENABLED, tts: {}, stt: {} })).not.toHaveProperty("speakingOff")
+  })
+
   it("is disabled for the disabled answer and for anything malformed", () => {
     for (const raw of [{ enabled: false }, null, undefined, "x", [], { enabled: "true" }, {}]) {
       expect(parseVoiceConfig(raw)).toEqual({ enabled: false })

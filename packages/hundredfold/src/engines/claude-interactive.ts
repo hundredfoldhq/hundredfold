@@ -1,13 +1,14 @@
 import { execFile } from "node:child_process";
 import fs from "node:fs";
 import * as pty from "node-pty";
-import type { BackgroundedWork, BoundaryInterruptibleEngine, CompactionStats, InterruptibleEngine, EngineRunOpts, EngineResult, EngineRateLimitInfo, ForegroundWork, SoftInterruptibleEngine, SoftInterruptOutcome, SteerableEngine, SteerOutcome, StreamDelta, ToolBoundaryOutcome, TurnProgress } from "../shared/types.js";
+import type { BackgroundedWork, BoundaryInterruptibleEngine, CompactionStats, InterruptibleEngine, EngineRunOpts, EngineResult, EngineRateLimitInfo, ForegroundWork, SoftInterruptibleEngine, SoftInterruptOutcome, SteerableEngine, SteerOptions, SteerOutcome, StreamDelta, ToolBoundaryOutcome, TurnProgress } from "../shared/types.js";
 import { logger } from "../shared/logger.js";
 import { ENGINE_SWITCHED_REASON, type LostBackgroundCause } from "../shared/engine-switch.js";
 import { HUNDREDFOLD_HOME, CLAUDE_SETTINGS_DIR } from "../shared/paths.js";
 import { cleanupSessionSettings } from "../shared/claude-settings.js";
-import { assertClaudeProfileDirExists, claudeResetSource, ensureClaudeProfileTrust, writeClaudeSessionSettings } from "./claude-profile-launch.js";
+import { assertClaudeProfileDirExists, claudeResetSource, ensureClaudeProfileTrust, isConfinedClaudeSession, writeClaudeSessionSettings } from "./claude-profile-launch.js";
 import type { ClaudeProfile } from "../shared/claude-profile.js";
+import { runAccountOf } from "../sessions/run-account.js";
 import { claudeAutoCompactWindow } from "../shared/claude-auto-compact.js";
 import { resolveBin } from "../shared/resolve-bin.js";
 import { buildEngineChildEnv } from "../shared/child-env.js";
@@ -18,22 +19,24 @@ import { argumentLimitApplies, assertArgumentsFit } from "./argv-limit.js";
 import { PtyStreamManager, createPtyHandle, setCapped } from "./pty-stream.js";
 import type { PtyControlEvent, PtyViewEngine, PtyIdleSpawnOpts, PtySnapshotSubscription } from "./pty-view-engine.js";
 import type { HookRegistry, HookPayload } from "../gateway/hook-registry.js";
-import { readRemoteContextTokens } from "./remote-transcript-context.js";
+import { BetweenTurns, type SpendLedger, type SpendSource } from "./claude-between-turns.js";
+import { applyTurnCost, betweenTurnsCost, holdsCompaction, transcriptLineTimestampMs } from "./claude-turn-cost.js";
+import { readRemoteTurnTranscripts, readTurnTranscripts, writtenSince, type TurnTranscripts, type TurnTranscriptsRead } from "./claude-turn-transcripts.js";
 import { SsePtyProxy, MAIN_AGENT_SENTINEL, type SseDataEvent, type UpstreamActivityInfo } from "./sse-pty-proxy.js";
 import { BackgroundTaskStore, launchedBackgroundTask, launchedSubagentId } from "./background-tasks.js";
 import { finishedTaskNotificationIds } from "./task-notifications.js";
 import {
   BACKGROUND_ACK_MS, BACKGROUND_KEY, BACKGROUND_RETRY_MS, INTERRUPT_KEY, INTERRUPT_SETTLE_MS, SOFT_INTERRUPT_POLL_MS,
-  ForegroundCalls, backgroundedByPostToolUse, composerClearKeys, viewportShowsTurnRunning,
+  ForegroundCalls, backgroundedByPostToolUse, composerClearKeys, viewportShowsQueued, viewportShowsTurnRunning,
 } from "./claude-soft-interrupt.js";
 import type { BackgroundTaskWait, BackgroundTasksReport, BackgroundTasksSource } from "../shared/session-waits.js";
 import { isCompactCommand, isNativeClaudeCommand, neutralizeForPaste } from "../shared/skill-commands.js";
+import { comparablePrompt, plainPrompt, withoutControls } from "../shared/plain-prompt.js";
 import { buildPromptWithPlatformContext } from "./platform-context.js";
 import { findSessionTranscript } from "./claude-transcript-path.js";
 import { extractActivityReceiptId } from "../shared/activity-receipts.js";
 import { toolEndParts, toolStartParts } from "../shared/tool-detail.js";
 import { extractToolImages } from "../shared/tool-images.js";
-import { costOfUsage } from "../shared/model-pricing.js";
 import { claudeResetsAtSeconds, type ClaudeResetSource } from "../shared/engine-reset-times.js";
 import { writeMcpConfigFile } from "../mcp/resolver.js";
 import { findBuiltinMcp } from "../mcp/builtin-name.js";
@@ -41,13 +44,14 @@ import { parsePermissionPrompt, chooseApproval, keystrokesToSelect } from "./cla
 import { USER_MESSAGE_INTERRUPTION_REASON, USER_STOP_INTERRUPTION_REASON } from "../sessions/interruption-reasons.js";
 import { assertRemoteTarget, isRemoteTarget, resolveRemoteClaudeConfigDir, sshDestination } from "../shared/remote-target.js";
 import { mapAttachmentsForRemote, withRemoteAttachments } from "../shared/remote-attachments.js";
-import type { RemoteTarget, ResolvedMcpConfig } from "../shared/types.js";
+import type { RemoteTarget, ResolvedMcpConfig, SessionRemoteTarget } from "../shared/types.js";
 import type { RemoteExecutionConfig } from "../shared/config-types.js";
 import {
   buildSshSpawnArgs,
   remoteSessionBinDir,
   cachedRemoteFacts,
   ensureRemoteReady,
+  gatherFacts,
   remoteNodeDir,
   remoteSessionHome,
   prepareRemoteSession,
@@ -56,7 +60,16 @@ import {
   type RemoteClaudeStaging,
 } from "./remote-stage.js";
 import { RemoteProfileNotReadyError } from "../shared/remote-profile-error.js";
+import { CallsInMessage } from "./claude-calls-in-message.js";
 import { employeeSessionEnv } from "../sessions/employee-env.js";
+import { applyHeldClaudeEnv, assertHeldClaudeTurn, ensureHeldFolderTrust, heldRequestCheck } from "./claude-held.js";
+import { beginHandover, currentProcessToken, endHandover, TOOLS_NOT_ATTACHED } from "../sessions/held/handover.js";
+import { isHeldSession } from "../sessions/held/held-sessions.js";
+import { firstRequestHasTools } from "../sessions/held/claude-check.js";
+import { announcesTools } from "../mcp/held-handover.js";
+import { heldEvents } from "../sessions/held/events.js";
+import type { HeldViolation } from "../sessions/held/failure.js";
+import type { HeldTurn } from "../sessions/held/turn.js";
 
 export type { PtyControlEvent } from "./pty-view-engine.js";
 
@@ -93,12 +106,9 @@ interface InteractiveArgsOpts {
   appendSystemPrompt?: string;
 }
 
-interface TranscriptUsage {
-  inputTokens: number;
-  outputTokens: number;
-  cacheReadTokens: number;
-  cacheWriteTokens: number;
-  assistantTurns: number;
+/** The login a process started with these options runs on: what the Claude it spends between turns is recorded under. */
+function launchAccount(opts: Parameters<typeof runAccountOf>[1]): string | undefined {
+  return runAccountOf("claude", opts).account;
 }
 
 /** The profile a local PTY runs as, in the form `spawnParams` records it. */
@@ -107,11 +117,16 @@ function profileKeyOf(profile: ClaudeProfile | undefined): string | null {
 }
 
 /** The profile a launch runs as, in the form `spawnParams` records it: a local
- *  profile's key, or for a remote launch the profile directory on its host
- *  (empty: the remote user's default), which varies when a session is moved
- *  onto a remote account and back. */
-function launchProfileKey(opts: { claudeProfile?: ClaudeProfile; remoteHost?: string; remoteClaudeConfigDir?: string }): string | null {
-  return isRemoteTarget(opts) ? `remote:${opts.remoteClaudeConfigDir ?? ""}` : profileKeyOf(opts.claudeProfile);
+ *  profile's key, or for a remote launch the profile directory it runs under on
+ *  its host (empty: the remote user's default). That is the directory the spawn
+ *  resolves, the target's own or else the instance-wide `remote.claudeConfigDir`,
+ *  so it varies when a session is moved onto a remote account and back, and when
+ *  the instance-wide setting changes under a session that inherits it. */
+function launchProfileKey(
+  opts: { claudeProfile?: ClaudeProfile; remoteHost?: string; remoteClaudeConfigDir?: string },
+  remote: RemoteExecutionConfig | undefined,
+): string | null {
+  return isRemoteTarget(opts) ? `remote:${resolveRemoteClaudeConfigDir(opts, remote) ?? ""}` : profileKeyOf(opts.claudeProfile);
 }
 
 /** Whether a warm PTY runs as a different Claude profile than the launch asks for now.
@@ -125,65 +140,12 @@ function hasCompanyTools(opts: { resolvedMcp?: ResolvedMcpConfig }): boolean {
   return Boolean(findBuiltinMcp(opts.resolvedMcp?.mcpServers));
 }
 
-/**
- * Sum assistant-message usage from a Claude transcript.
- *
- * `afterMs` scopes the sum to ONE turn. A Claude transcript is cumulative — it
- * holds every turn of the session — so an unscoped sum returns session-to-date
- * totals. Callers that ADD the result to a running total (accumulateSessionCost)
- * must pass the turn's start time, or an N-turn session is counted
- * quadratically. Codex reports a per-run delta already; this is what makes the
- * two engines agree.
- */
-export function sumTranscriptUsage(content: string, afterMs?: number): TranscriptUsage {
-  const u: TranscriptUsage = {
-    inputTokens: 0,
-    outputTokens: 0,
-    cacheReadTokens: 0,
-    cacheWriteTokens: 0,
-    assistantTurns: 0,
-  };
-  const seen = new Set<string>();
-  for (const line of content.split("\n")) {
-    const t = line.trim();
-    if (!t) continue;
-    let msg: any;
-    try { msg = JSON.parse(t); } catch { continue; }
-    if (msg.type !== "assistant") continue;
-    if (afterMs !== undefined) {
-      const ts = transcriptLineTimestampMs(msg);
-      // An untimestamped line can't be placed in a turn. Skip it rather than
-      // attribute another turn's tokens to this one.
-      if (ts === undefined || ts < afterMs) continue;
-    }
-    const usage = msg?.message?.usage;
-    if (!usage) continue;
-    // Phase 0 finding: --effort high emits two assistant lines per response
-    // (thinking + text) with the same message.id and identical usage. Dedupe
-    // by message.id so tokens aren't double-counted. Lines without an id are
-    // always counted (can't dedupe what we can't key).
-    const id = msg?.message?.id;
-    if (typeof id === "string") {
-      if (seen.has(id)) continue;
-      seen.add(id);
-    }
-    u.assistantTurns += 1;
-    u.inputTokens += Number(usage.input_tokens ?? 0);
-    u.outputTokens += Number(usage.output_tokens ?? 0);
-    u.cacheReadTokens += Number(usage.cache_read_input_tokens ?? 0);
-    u.cacheWriteTokens += Number(usage.cache_creation_input_tokens ?? 0);
-  }
-  return u;
-}
-
 /** The input-context size (input + cache-read + cache-creation tokens) of this
  *  turn's last request — how full the window is — from transcript entries at or
  *  after `afterMs`. Undefined when the transcript has none of this turn's yet:
  *  the newest entry would then be an EARLIER turn's, and the meter the turn
  *  streamed live is the better reading. */
-function lastTurnContextTokens(transcriptPath: string, afterMs: number): number | undefined {
-  let content: string;
-  try { content = fs.readFileSync(transcriptPath, "utf-8"); } catch { return undefined; }
+function lastTurnContextTokens(content: string, afterMs: number): number | undefined {
   let last: number | undefined;
   for (const line of content.split("\n")) {
     const t = line.trim();
@@ -327,6 +289,23 @@ async function awaitTurnAnswerInTranscript(transcriptPath: string, afterMs: numb
   }, TURN_ANSWER_WAIT_MS, TURN_ANSWER_POLL_MS);
 }
 
+/** Whether a transcript holds the end of the turn's answer, written at or after
+ *  `afterMs`. Any entry will do, not only the last: a background re-run may have
+ *  written since. An answer of several text blocks is one entry per block, and
+ *  entries are written in order, so its last block is enough. */
+function holdsTurnAnswer(content: string, afterMs: number, answer: string): boolean {
+  const wanted = promptFingerprint(answer);
+  return content.split("\n").some((line) => {
+    const text = promptFingerprint(sanitizeAssistantText(lastAssistantText(line, afterMs) ?? ""));
+    return text !== "" && wanted.endsWith(text);
+  });
+}
+
+/** The conversation a transcript is of. Its file keeps the name when it moves to another account. */
+function conversationOf(transcriptPath: string): string {
+  return transcriptPath.slice(transcriptPath.lastIndexOf("/") + 1).replace(/\.jsonl$/, "");
+}
+
 /** Where this turn's transcript entries start. Entries before it belong to a
  *  background re-invocation the prompt waited behind or was queued behind. */
 function turnTranscriptStart(promptWrittenAt: number, resolver: TurnResolver): number {
@@ -340,14 +319,6 @@ export { findTranscriptForSession } from "./claude-transcript-path.js";
  *  carries last_assistant_message) was lost (gateway restart deleting
  *  gateway.json mid-turn, PTY crash, or SSE drop), so the parent-session
  *  callback shows real output instead of "(no output)". Exported for tests. */
-function transcriptLineTimestampMs(msg: any): number | undefined {
-  const raw = msg?.timestamp ?? msg?.created_at ?? msg?.createdAt;
-  if (typeof raw === "number" && Number.isFinite(raw)) return raw;
-  if (typeof raw !== "string" || !raw.trim()) return undefined;
-  const parsed = Date.parse(raw);
-  return Number.isFinite(parsed) ? parsed : undefined;
-}
-
 export function lastAssistantTextFromTranscript(transcriptPath: string, afterMs?: number): string | undefined {
   let raw: string;
   try { raw = fs.readFileSync(transcriptPath, "utf-8"); } catch { return undefined; }
@@ -375,10 +346,10 @@ function lastAssistantText(raw: string, afterMs?: number): string | undefined {
   return last;
 }
 
-/** Whitespace-collapsed, backtick-free: what survives both the paste's image-path
- *  quoting (neutralizeImagePathsForPaste) and the TUI's line handling. */
+/** Whitespace-collapsed, backtick-free, as it was written before it was made plain: what survives the paste's
+ *  image-path quoting (neutralizeImagePathsForPaste), plainPrompt and the TUI's line handling. */
 function promptFingerprint(text: string): string {
-  return text.replace(/`/g, "").replace(/\s+/g, " ").trim();
+  return comparablePrompt(text).replace(/`/g, "").replace(/\s+/g, " ").trim();
 }
 
 /**
@@ -503,23 +474,6 @@ export function sanitizeAssistantText(text: string): string {
   return stripSuggestionBlocks(stripReasoningBlocks(text));
 }
 
-/** Cost for ONE turn. `afterMs` (the turn's start) scopes the cumulative
- *  transcript to this turn — see sumTranscriptUsage. */
-export function computeInteractiveCost(transcriptPath: string, model?: string, afterMs?: number): { cost: number; turns: number } | null {
-  let content: string;
-  try { content = fs.readFileSync(transcriptPath, "utf-8"); } catch { return null; }
-  const u = sumTranscriptUsage(content, afterMs);
-  if (u.assistantTurns === 0) return null;
-  const cost = costOfUsage(model, {
-    inputTokens: u.inputTokens,
-    cachedInputTokens: u.cacheReadTokens,
-    cacheWriteInputTokens: u.cacheWriteTokens,
-    outputTokens: u.outputTokens,
-  });
-  if (cost === undefined) return null;
-  return { cost, turns: u.assistantTurns };
-}
-
 /**
  * Map a StopFailure payload to an EngineRateLimitInfo in the shape ClaudeEngine
  * produces from `rate_limit_event` JSON, so detectRateLimit() and manager.ts's
@@ -570,9 +524,20 @@ export function buildInteractiveArgs(o: InteractiveArgsOpts): string[] {
  * on every session's first turn, and put up to the full context budget into
  * the same argument as the message, against the exec's per-argument limit
  * (argv-limit.ts). A resumed session still gets its platform-context refresh.
+ *
+ * Every turn's message is made here, so this is where everything but the operator's
+ * own words becomes plain text (shared/plain-prompt.ts).
  */
-export function spawnPrompt(opts: Pick<EngineRunOpts, "prompt" | "resumeSessionId" | "platformContextRefresh">): string {
-  return buildPromptWithPlatformContext({ prompt: opts.prompt, resumeSessionId: opts.resumeSessionId, platformContextRefresh: opts.platformContextRefresh });
+export function spawnPrompt(opts: Pick<EngineRunOpts, "prompt" | "typedText" | "resumeSessionId" | "platformContextRefresh">): string {
+  return plainPrompt(
+    buildPromptWithPlatformContext({ prompt: opts.prompt, resumeSessionId: opts.resumeSessionId, platformContextRefresh: opts.platformContextRefresh }),
+    opts.typedText,
+  );
+}
+
+/** A turn on this host, not a held one, whose message waits for the gateway's server to hand its tools over: they are all it has. */
+function waitsForTools(opts: EngineRunOpts): boolean {
+  return !opts.held && !isRemoteTarget(opts) && announcesTools(opts.resolvedMcp);
 }
 
 /** What an argument of {@link buildInteractiveArgs}'s output is, for an error
@@ -1291,6 +1256,11 @@ export function recoveryFloorMs(
  *  prompt Claude Code folded into the running turn (one Stop for two prompts),
  *  and a turn the operator interrupted with Esc (no Stop). Exported for tests. */
 export const TERMINAL_TURN_QUIET_MS = 4_000;
+
+/** The same silence, as a stop reads it. Longer, because the stop cannot read
+ *  the screen to confirm and a starved host can hold a redraw back for seconds:
+ *  taking a dead turn for a live one only means stopping again later. */
+export const TYPED_TURN_STOP_QUIET_MS = 30_000;
 const TERMINAL_TURN_POLL_MS = 250;
 const TERMINAL_TURN_LOG_EVERY_MS = 5 * 60_000;
 /**
@@ -1595,6 +1565,8 @@ interface ActiveTurn {
   terminalPromptQueued?: boolean;
   /** The paste is held behind a background re-invocation. */
   holdingPaste?: boolean;
+  /** A held session's turn: its process takes the one message it was started with, so it takes no steer. */
+  held?: boolean;
   /** Stops the submit-confirmation retry loop; called when the turn settles. */
   cancelSubmitConfirm?: () => void;
   /** This turn's transcript, as any of its hooks reports it. */
@@ -1609,6 +1581,12 @@ interface ActiveTurn {
   promptLines: number;
   /** Inputs handed to this turn with steer() whose fate is not yet known. */
   steers?: SteerInFlight[];
+  /** Inputs waiting for the turn to be between two tool calls (steer with `betweenCalls`). */
+  waitingInputs?: WaitingInput[];
+  /** Such an input is being typed in, with the hook of the call that just ended held until Claude Code has it. */
+  handingOver?: boolean;
+  /** The calls of the message the model wrote last. */
+  callsInMessage: CallsInMessage;
   /** Watches this turn's transcript for the entries that show it took a steered input in. */
   steerWatch?: { offset: number; taken: string[]; timer: NodeJS.Timeout };
   /** The model has written something of this turn that Esc would keep: streamed text, a tool call, or a tool result.
@@ -1620,10 +1598,23 @@ interface ActiveTurn {
   boundaryWatchers?: Set<() => void>;
 }
 
+/** An input that is typed in once no tool call of the turn is running. */
+interface WaitingInput {
+  prompt: string;
+  stillWanted: () => boolean;
+  finish: (outcome: SteerOutcome | Promise<SteerOutcome>) => void;
+}
+
+/** How long the hook of the call that just ended is held for an input to be typed in and accepted. Claude Code gives
+ *  a hook 60 s. Past this the turn goes on, and the input is settled like any other (settleSteers). */
+const HAND_OVER_HOLD_MS = 10_000;
+
 /** One input handed to a running turn (see InteractiveClaudeEngine.steer). */
 interface SteerInFlight {
   /** promptFingerprint of the pasted text: what its UserPromptSubmit and its transcript entry are matched by. */
   needle: string;
+  /** The text typed in. */
+  text: string;
   /** Lines the composer holds while the text is unsent, for clearing it. */
   lines: number;
   /** Claude Code accepted the message: its UserPromptSubmit fired. It fires when the message is sent
@@ -1633,6 +1624,8 @@ interface SteerInFlight {
   submitted: boolean;
   /** How many taken-in prompts the transcript watch had seen when this input was sent: only later ones are its. */
   takenFrom: number;
+  /** Typed in between two tool calls, with the ended call's hook held. */
+  betweenCalls: boolean;
   cancelSubmit: () => void;
   /** Ends the hand-over with its outcome, once. */
   finish: (outcome: SteerOutcome) => void;
@@ -1733,7 +1726,7 @@ export function pasteAndSubmit(
   text: string,
   confirm?: SubmitConfirmation,
 ): () => void {
-  const payload = neutralizeForPaste(text);
+  const payload = neutralizeForPaste(withoutControls(text));
   proc.write(`\x1b[200~${payload}\x1b[201~`);
   let retryTimer: NodeJS.Timeout | undefined;
   let cancelled = false;
@@ -1855,6 +1848,13 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
    *  release (its job is to size the NEXT spawn); growth is bounded by setCapped. */
   private lastGeom = new Map<string, { cols: number; rows: number }>();
   private lastOutputAt = new Map<string, number>();
+  /** Counts what a session spends with no turn running. */
+  private betweenTurns: BetweenTurns;
+  private ledger?: SpendLedger;
+  /** Per session, where its Claude Code last ran and the transcript its hooks last
+   *  named. Outlives the PTY, whose last spend is counted after it has gone.
+   *  Growth is bounded by setCapped. */
+  private spendSources = new Map<string, Partial<Pick<SpendSource, "launch" | "transcriptPath">>>();
   /** sessions where Claude Code is running a background re-invocation
    *  that started while no gateway turn owned the session. Opened by its
    *  `<task-notification>` UserPromptSubmit, closed by the next Stop/StopFailure.
@@ -1941,8 +1941,14 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       gatewayPort?: () => number;
       thinkingSummaries?: () => boolean;
       disableSubagents?: () => boolean;
+      ledger?: SpendLedger;
     } = {},
   ) {
+    this.ledger = opts.ledger;
+    this.betweenTurns = new BetweenTurns({
+      busy: (id) => this.hasUnsettledWork(id),
+      settle: (source, since) => this.countBetweenTurns(source, since),
+    });
     this.autoApproveSafetyPrompts = opts.autoApproveSafetyPrompts ?? true;
     this.readRemoteConfig = opts.remote ?? (() => undefined);
     this.readGatewayPort = opts.gatewayPort ?? (() => 0);
@@ -1955,6 +1961,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
     // are repopulated on the next spawn. lastGeom is NOT purged here — see above.
     // Every hook, claimed or not: notices turns typed into the terminal,
     // background re-invocations and the background tasks a turn launches.
+    this.hookRegistry.tap?.((id, h) => this.observeSpend(id, h));
     this.hookRegistry.tap?.((id, h) => this.observeHook(id, h));
     this.hookRegistry.tap?.((id, h) => this.observeBackgroundWork(id, h));
     this.lifecycle.onRelease((id) => {
@@ -1966,6 +1973,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       // the background tasks it was running died with it.
       this.reportLostBackgroundTasks(id);
       this.clearBackground(id);
+      this.betweenTurns.wake(id);
     });
   }
 
@@ -2085,6 +2093,8 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
     const merged = { ...info, lastActivityAt: Math.max(info.lastActivityAt, st?.info.lastActivityAt ?? 0) };
     if (!st) this.bgActivity.set(hundredfoldSessionId, { info: merged, emitted: false });
     else st.info = merged;
+    // Only requests with tools: those without are Claude Code's own asides, which no transcript records.
+    if ((info.activeAgents ?? 0) > 0) this.noteBetweenTurns(hundredfoldSessionId);
     this.maybeEmitBackground(hundredfoldSessionId);
   }
 
@@ -2263,6 +2273,66 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
     if (st.emitted) this.backgroundActivityCb?.(hundredfoldSessionId, null);
   }
 
+  /** Notice from the hook stream that Claude Code is at work with no turn running,
+   *  and which transcript it is writing. */
+  private observeSpend(hundredfoldSessionId: string, h: HookPayload): void {
+    if (typeof h.transcript_path === "string" && h.transcript_path) {
+      setCapped(this.spendSources, hundredfoldSessionId, { ...this.spendSources.get(hundredfoldSessionId), transcriptPath: h.transcript_path });
+    }
+    if (h.hook_event_name !== "SessionStart" && h.hook_event_name !== "Notification") this.noteBetweenTurns(hundredfoldSessionId);
+  }
+
+  /** Where the session is spending now, as far as that is known. */
+  private spendSource(hundredfoldSessionId: string): SpendSource | undefined {
+    const { launch, transcriptPath } = this.spendSources.get(hundredfoldSessionId) ?? {};
+    return launch && transcriptPath ? { sessionId: hundredfoldSessionId, launch, transcriptPath } : undefined;
+  }
+
+  private noteBetweenTurns(hundredfoldSessionId: string): void {
+    const source = this.active.has(hundredfoldSessionId) ? undefined : this.spendSource(hundredfoldSessionId);
+    if (source) this.betweenTurns.note(source);
+  }
+
+  private noteLaunch(hundredfoldSessionId: string, opts: SessionRemoteTarget & { model?: string; claudeProfile?: ClaudeProfile }): void {
+    const { model, remoteHost, remoteUser } = opts;
+    const { launch, transcriptPath } = this.spendSources.get(hundredfoldSessionId) ?? {};
+    // On another host the path would name nothing, until a hook from there names its own.
+    const moved = launch !== undefined && (launch.remoteHost !== remoteHost || launch.remoteUser !== remoteUser);
+    setCapped(this.spendSources, hundredfoldSessionId, { launch: { model, remoteHost, remoteUser, account: launchAccount(opts) }, ...(moved ? {} : { transcriptPath }) });
+  }
+
+  /** Whether a session with no turn of its own running has more to spend, or a turn whose cost is yet to be recorded. */
+  private hasUnsettledWork(hundredfoldSessionId: string): boolean {
+    return this.hasActiveUpstream(hundredfoldSessionId)
+      || this.hasDiscreteWork(hundredfoldSessionId)
+      || this.typedTurnIsWorking(hundredfoldSessionId)
+      || this.ledger?.turnOpen(hundredfoldSessionId) === true;
+  }
+
+  /** Background work with an announced end: a sub-agent, or the re-run a finished task woke. */
+  private hasDiscreteWork(hundredfoldSessionId: string): boolean {
+    return this.backgroundReruns.has(hundredfoldSessionId) || this.taskStore.count(hundredfoldSessionId, "subagent") > 0;
+  }
+
+  /** Record what a conversation spent since its cost was last counted, or since `since` when it never was. A local one's is
+   *  recorded before this returns, so that shutdown can wait for it. Returns whether that is all of it. */
+  private countBetweenTurns({ sessionId, launch, transcriptPath }: SpendSource, since: number): Promise<boolean> | boolean {
+    const { ledger } = this;
+    if (!ledger) return true;
+    const conversation = conversationOf(transcriptPath);
+    const stored = ledger.mark(sessionId, conversation);
+    const from = stored?.mark.from ?? since;
+    const record = (read: TurnTranscriptsRead) => {
+      const ended = !this.lifecycle.getWarm(sessionId) || this.spendSources.get(sessionId)?.transcriptPath !== transcriptPath;
+      const { cost, inFlight } = betweenTurnsCost(read, launch.model, { turnFrom: since, conversation, stored, ended });
+      if (cost && !ledger.record(sessionId, { ...cost, ...(launch.model ? { model: launch.model } : {}), ...(launch.account ? { account: launch.account } : {}) })) throw new Error("part of it was counted meanwhile");
+      return !inFlight;
+    };
+    if (isRemoteTarget(launch)) return this.readRemoteTranscripts(launch, transcriptPath, from, () => true).then(record);
+    // Most of what Claude Code sends after a turn reaches no transcript, and reading one can take a second.
+    return !writtenSince(transcriptPath, since) || record(readTurnTranscripts(transcriptPath, from));
+  }
+
   private hasActiveUpstream(hundredfoldSessionId: string): boolean {
     return (this.bgActivity.get(hundredfoldSessionId)?.info.activeStreams ?? 0) > 0;
   }
@@ -2415,7 +2485,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
 
     let handle: PtyHandle | undefined;
     try {
-      const settingsPath = writeClaudeSessionSettings(hundredfoldSessionId, opts.claudeProfile, localClaudeBin(opts), this.readThinkingSummaries() && !isRemoteTarget(opts));
+      const settingsPath = writeClaudeSessionSettings(hundredfoldSessionId, opts.claudeProfile, localClaudeBin(opts), this.readThinkingSummaries() && !isRemoteTarget(opts), !!opts.held);
       if (opts.resolvedMcp && !isRemoteTarget(opts)) {
         opts.mcpConfigPath = writeMcpConfigFile(opts.resolvedMcp, hundredfoldSessionId);
       }
@@ -2462,7 +2532,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
         const late = this.lateSteers.get(hundredfoldSessionId)?.filter((s) => !s.acknowledged && sent.includes(s.needle));
         for (const steer of late ?? []) steer.acknowledged = true;
         this.terminalTurns.set(hundredfoldSessionId, Date.now());
-        for (const steer of late ?? []) steer.finish("steered");
+        for (const steer of late ?? []) steer.finish("next-turn");
       }
       else if (event === "Stop" || event === "StopFailure") {
         // A background re-run's Stop ends the re-run, not a typed turn queued
@@ -2485,6 +2555,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       const steers = entry.steers?.filter((s) => !s.acknowledged && sent.includes(s.needle));
       if (steers?.length) {
         for (const steer of steers) steer.acknowledged = true;
+        for (const steer of steers.filter((s) => s.betweenCalls && entry.handingOver)) void this.finishOnceQueued(hundredfoldSessionId, entry, steer);
         return;
       }
       entry.promptSubmitsSeen = (entry.promptSubmitsSeen ?? 0) + 1;
@@ -2607,6 +2678,20 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
    * twice. That failure stands, with Claude Code's account of the prompt.
    */
   async run(opts: EngineRunOpts): Promise<EngineResult> {
+    const sessionId = opts.sessionId ?? "";
+    // A held session's turn is given the hold by whoever calls (sessions/held/central.ts); a call that was not is refused.
+    if (!opts.held && sessionId && isHeldSession(sessionId)) return { sessionId: opts.resumeSessionId ?? "", result: "", error: "held: this turn was not given the hold" };
+    this.betweenTurns.turnStarted(sessionId);
+    try {
+      return await this.runUnlessHeld(opts);
+    } finally {
+      if (this.hasActiveUpstream(sessionId) || this.hasDiscreteWork(sessionId)) this.noteBetweenTurns(sessionId);
+      this.betweenTurns.turnEnded(sessionId);
+    }
+  }
+
+  /** Run the turn, taking its conversation back first when Claude Code's daemon holds it in the background. */
+  private async runUnlessHeld(opts: EngineRunOpts): Promise<EngineResult> {
     const result = await this.runTurn(opts);
     const resumed = opts.resumeSessionId?.toLowerCase();
     const heldId = resumed ? backgroundHeldSessionId(result.error) : undefined;
@@ -2695,6 +2780,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       }
     }
     const turnStartedAt = Date.now();
+    this.noteLaunch(hundredfoldSessionId, opts);
 
     if (this.active.has(hundredfoldSessionId)) {
       return { sessionId: opts.resumeSessionId ?? "", result: "", error: "Interactive engine: a turn is already running for this session" };
@@ -2708,6 +2794,15 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
     this.suppressBackground(hundredfoldSessionId);
 
     let warm = this.lifecycle.getWarm(hundredfoldSessionId);
+    // A held session's message starts a process of its own, which ends with the turn.
+    const held = opts.held;
+    if (held) {
+      assertHeldClaudeTurn(opts);
+      if (warm) {
+        this.lifecycle.releaseSession(hundredfoldSessionId);
+        warm = undefined;
+      }
+    }
     // Mid-chat model/effort switch: `--model`/`--effort` bind at spawn, so a warm
     // PTY would silently keep the OLD model. If the request differs from what this
     // PTY was spawned with, drop the warm PTY and cold-respawn (--resume keeps the
@@ -2723,7 +2818,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       // chat pane (the sentinel is what makes the SSE proxy tee). --resume preserves
       // the conversation.
       const missingPrompt = !prev || prev.appendApplied !== true;
-      const profileChanged = warmProfileChanged(prev, launchProfileKey(opts));
+      const profileChanged = warmProfileChanged(prev, launchProfileKey(opts, this.readRemoteConfig()));
       // MCP servers bind at spawn too: a PTY started while the gateway could not attach
       // its toolset would keep running without it. Only a gain respawns.
       const toolsGained = prev?.companyTools === false && hasCompanyTools(opts);
@@ -2752,7 +2847,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
     // view showed "Settings file not found". The settings file carries HOOKS only; the
     // system prompt + main-agent sentinel go via the --append-system-prompt CLI flag at
     // spawn() (the settings-file appendSystemPrompt KEY is ignored by claude ≥2.1.x).
-    const settingsPath = writeClaudeSessionSettings(hundredfoldSessionId, opts.claudeProfile, localClaudeBin(opts), this.readThinkingSummaries() && !isRemoteTarget(opts));
+    const settingsPath = writeClaudeSessionSettings(hundredfoldSessionId, opts.claudeProfile, localClaudeBin(opts), this.readThinkingSummaries() && !isRemoteTarget(opts), !!held);
     // A cold-respawn release cleans the per-session MCP file. Materialize the
     // already-resolved config again at the boundary where Claude will read it.
     // A remote session gets its MCP config staged on the other host instead
@@ -2793,6 +2888,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       startedAt: turnStartedAt,
       lastHookAt: turnStartedAt,
       foreground: new ForegroundCalls(),
+      callsInMessage: new CallsInMessage(),
       movedToBackground: new Map(),
       promptLines: neutralizeForPaste(spawnPrompt(opts)).split("\n").length,
       gated: gateOnPromptSubmit,
@@ -2803,6 +2899,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       // exempt because no acknowledgement is expected for them (see injectPrompt
       // below) and awaitingSubmit must not mean "waiting for a signal we never want".
       promptSubmitted: !warm || nativeCommand,
+      ...(held ? { held: true } : {}),
     };
     let turnMarkedStarted = false;
     // Transcript text before this is not this turn's: it moves past a wait for
@@ -2815,7 +2912,12 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
     let lostStopRecoveryTimer: NodeJS.Timeout | undefined;
     let accountDialogTimer: NodeJS.Timeout | undefined;
     /** Why the turn's process must not be kept warm once it settles, if it must not. */
-    let releaseAfter: string | undefined;
+    let releaseAfter: string | undefined = held ? "a held session runs one process for each message" : undefined;
+    /** A turn whose only tools are the gateway's: it is refused rather than run without them. */
+    const confined = waitsForTools(opts);
+    /** This turn was refused (a request, or the hook that waits for the gateway's tools): see sessions/held/failure.ts. */
+    let heldViolation: Pick<HeldViolation, "kind" | "reason"> | undefined;
+    let stopListening: (() => void) | undefined;
 
     let result!: EngineResult;
     this.active.set(hundredfoldSessionId, entry);
@@ -2863,6 +2965,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
         // The turn's own tool calls only: a replayed hook predates it, a foreign or held one is another turn's.
         if (!replaying && !foreign && !held) {
           entry.foreground.onHook(h);
+          entry.callsInMessage.onHook(h);
           // A call of the turn's own (a sub-agent's hooks carry an agent_id) means the model has written something.
           if (typeof h.agent_id !== "string" && (h.hook_event_name === "PreToolUse" || h.hook_event_name === "PostToolUse" || h.hook_event_name === "PostToolUseFailure")) entry.producedOutput = true;
           const moved = backgroundedByPostToolUse(h);
@@ -2897,6 +3000,8 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
           void this.answerPermissionPrompt(hundredfoldSessionId, entry);
         }
         this.notifyBoundaryWatchers(entry);
+        // The relay waits for the gateway's answer, and Claude Code for the relay: until this settles the turn stays between the two calls.
+        if (!replaying && !foreign && !held && endsToolCall(h.hook_event_name) && typeof h.agent_id !== "string") return this.handWaitingInputsOver(hundredfoldSessionId, entry);
       };
       const registerTurnHooks = () => {
         replaying = true;
@@ -2904,6 +3009,14 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
         replaying = false;
       };
       registerTurnHooks();
+      if (held) beginHandover(hundredfoldSessionId);
+      if (held || confined) {
+        stopListening = heldEvents.listen(hundredfoldSessionId, (violation) => {
+          // A loose finding is not softened by a missing one found before it.
+          if (!heldViolation || violation.kind === "loose") heldViolation = violation;
+          this.kill(hundredfoldSessionId, held ? "Interrupted: the hold refused this turn" : TOOLS_NOT_ATTACHED);
+        });
+      }
 
       if (warm) {
         // Mark the turn started BEFORE injecting so the sweep timer can't
@@ -3142,6 +3255,8 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       if (nativeCommandTimer) clearInterval(nativeCommandTimer);
       if (lostStopRecoveryTimer) clearInterval(lostStopRecoveryTimer);
       if (accountDialogTimer) clearInterval(accountDialogTimer);
+      stopListening?.();
+      if (held || confined) endHandover(hundredfoldSessionId);
       // MUST run before the PTY can be handed to another turn — see pasteAndSubmit.
       entry.cancelSubmitConfirm?.();
       this.settleSteers(hundredfoldSessionId, entry);
@@ -3167,41 +3282,67 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       this.maybeEmitBackground(hundredfoldSessionId);
     }
 
-    // Reconstruct cost from the transcript (the Stop hook carries no cost).
-    const transcriptPath = resolver.transcriptPath;
+    // Turn settled as an API-error failure — the CLI may still be retrying.
+    // Keep listening for a late Stop so a wrong "failed" verdict self-corrects.
+    // From here, not from the return: the reads below can take seconds, and a
+    // Stop nobody listens for meanwhile is taken for a terminal turn's and lost.
+    if (result.error && resolver.stopFailure) {
+      this.armLateRecovery(hundredfoldSessionId, opts);
+    }
+
+    // Reconstruct cost from the transcripts (the Stop hook carries no cost). An
+    // interrupted turn has no Stop or StopFailure to name its transcript, but
+    // its earlier hooks did.
+    const transcriptPath = resolver.transcriptPath ?? entry.transcriptPath;
     const turnTranscriptFrom = turnTranscriptStart(promptWrittenAt, resolver);
-    if (transcriptPath && !result.error) {
+    // Before the cost is read: the request behind the summary is logged ahead of the boundary this waits for.
+    let compaction: CompactionStats | undefined;
+    if (compactedBy && !result.error) {
+      const sid = resolver.sessionId ?? opts.resumeSessionId ?? result.sessionId;
+      const hookPath = typeof compactedBy.transcript_path === "string" ? compactedBy.transcript_path : undefined;
+      const statsPath = hookPath ?? (sid ? findSessionTranscript(sid, opts.claudeProfile, opts.cwd) : undefined);
+      compaction = statsPath ? await awaitCompactionStats(statsPath, turnTranscriptFrom) : {};
+    }
+    if (transcriptPath) {
       // After the teardown, not before it: the turn has already settled, so a
       // hook arriving while it waited would be taken as its own and lost — and
       // Claude Code starts a background re-run right after a Stop. A turn typed
       // into the terminal meanwhile may add to this cost; the wait ends as soon
       // as the answer is on disk, usually within a poll or two.
-      if (!nativeCommand && result.result?.trim()) {
-        await awaitTurnAnswerInTranscript(transcriptPath, turnTranscriptFrom, result.result);
-      }
-      // Scope to THIS turn: the transcript is cumulative and the caller adds
-      // result.cost to the session total, so an unscoped sum over-counts.
-      const cost = computeInteractiveCost(transcriptPath, opts.model, turnTranscriptFrom);
-      if (cost) { result.cost = cost.cost; result.numTurns = cost.turns; }
+      const answered = !!resolver.transcriptPath && !result.error;
+      const answer = answered && !nativeCommand ? result.result ?? "" : "";
+      // What the session spent between turns may be on its way into the mark.
+      await this.betweenTurns.settled(hundredfoldSessionId);
+      const source: SpendSource = { sessionId: hundredfoldSessionId, transcriptPath, launch: { model: opts.model, remoteHost: opts.remoteHost, remoteUser: opts.remoteUser, account: launchAccount(opts) } };
+      const conversation = conversationOf(transcriptPath);
+      const stored = this.ledger?.mark(hundredfoldSessionId, conversation);
+      const since = Math.min(turnStartedAt, this.betweenTurns.since(source) ?? turnStartedAt);
+      const readAt = Date.now();
+      const read = await this.readTranscripts(opts, transcriptPath, {
+        turnFrom: turnTranscriptFrom, since: stored?.mark.from ?? since, answer, compacted: !!compactedBy,
+      });
       // Context-meter: most recent turn's input context (input + cache), mirroring
       // headless claude.ts so interactive/CLI-view turns also populate the meter.
-      const ctx = lastTurnContextTokens(transcriptPath, turnTranscriptFrom);
-      if (ctx) result.contextTokens = ctx;
-    }
-    // A remote session's transcript is on its own host, so the read above found
-    // nothing and there is no live stream either: ask that host.
-    // (A confirmed /compact discards the figure below, so it is not read for one.)
-    if (transcriptPath && !result.error && !compactedBy && result.contextTokens === undefined && isRemoteTarget(opts)) {
-      const remoteCtx = await readRemoteContextTokens(sshDestination(opts), transcriptPath);
-      if (remoteCtx) result.contextTokens = remoteCtx;
+      // (A confirmed /compact replaces the figure below.)
+      if (answered && typeof read === "object") {
+        const ctx = lastTurnContextTokens(read.main, turnTranscriptFrom + read.clockOffsetMs);
+        if (ctx) result.contextTokens = ctx;
+      }
+      // Only what no cost has counted yet: the transcript is cumulative and the
+      // caller adds result.cost to the session total.
+      const ended = !this.lifecycle.getWarm(hundredfoldSessionId);
+      const all = applyTurnCost(result, read, opts.model, { turnFrom: turnTranscriptFrom, since, conversation, stored, ended }, answer.trim() !== "");
+      if (result.costMark) {
+        this.betweenTurns.countedByTurn(source, turnStartedAt, {
+          to: readAt, recorded: () => (this.ledger?.mark(hundredfoldSessionId, conversation)?.revision ?? 0) > (stored?.revision ?? 0),
+        });
+      }
+      if (!all) this.betweenTurns.note(source, turnStartedAt);
     }
     // A `/compact` that Claude Code confirmed. The context meter takes the size
     // after it; the pre-compaction reading streamed during the summary is stale.
-    if (compactedBy && !result.error) {
-      const sid = resolver.sessionId ?? opts.resumeSessionId ?? result.sessionId;
-      const hookPath = typeof compactedBy.transcript_path === "string" ? compactedBy.transcript_path : undefined;
-      const statsPath = hookPath ?? (sid ? findSessionTranscript(sid, opts.claudeProfile, opts.cwd) : undefined);
-      result.compaction = statsPath ? await awaitCompactionStats(statsPath, turnTranscriptFrom) : {};
+    if (compaction) {
+      result.compaction = compaction;
       if (result.compaction.postTokens) result.contextTokens = result.compaction.postTokens;
       else delete result.contextTokens;
     }
@@ -3230,13 +3371,52 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
     // Map a StopFailure rate-limit into result.rateLimit so manager.ts's
     // wait/retry/fallback machinery engages exactly as it does for `claude -p`.
     const rl = await rateLimitFromStopFailure(resolver.stopFailure, claudeResetSource(opts));
-    if (rl) result.rateLimit = rl;
-    // Turn settled as an API-error failure — the CLI may still be retrying.
-    // Keep listening for a late Stop so a wrong "failed" verdict self-corrects.
-    if (result.error && resolver.stopFailure) {
-      this.armLateRecovery(hundredfoldSessionId, opts);
+    // A request the gateway refused reaches the engine as an error of its own sign-in or of its limits: it is neither, and
+    // what the engine says of it is not kept.
+    if (held && heldViolation) {
+      const { error: _error, rateLimit: _limit, ...kept } = result;
+      return { ...kept, result: "", held: { ...heldViolation, engine: "claude", version: held.version } };
     }
+    if (confined && heldViolation) {
+      logger.warn(`InteractiveClaudeEngine: ${hundredfoldSessionId}'s turn was stopped: ${heldViolation.reason}`);
+      const { rateLimit: _limit, ...kept } = result;
+      // Nothing is wrong with the conversation: the next turn resumes it.
+      return { ...kept, result: "", error: TOOLS_NOT_ATTACHED, conversationIntact: true };
+    }
+    if (rl) result.rateLimit = rl;
     return result;
+  }
+
+  /** The transcripts a settled turn wrote, from wherever it ran, and what is in
+   *  them from `since` on. `answer` is what the turn's Stop reported, and is
+   *  waited for: Claude Code fires Stop before it has written the turn's last
+   *  entries. Empty when there is none to wait for. A remote turn that compacted
+   *  is waited for the same way; a local one's caller has waited already. */
+  private async readTranscripts(
+    opts: EngineRunOpts, transcriptPath: string, wanted: { turnFrom: number; since: number; answer: string; compacted: boolean },
+  ): Promise<TurnTranscriptsRead> {
+    const { turnFrom, since, answer, compacted } = wanted;
+    if (isRemoteTarget(opts)) {
+      return await this.readRemoteTranscripts(opts, transcriptPath, since, (read) =>
+        (!answer.trim() || holdsTurnAnswer(read.main, turnFrom + read.clockOffsetMs, answer))
+        && (!compacted || holdsCompaction(read.main, turnFrom + read.clockOffsetMs)));
+    }
+    if (answer.trim()) await awaitTurnAnswerInTranscript(transcriptPath, turnFrom, answer);
+    return readTurnTranscripts(transcriptPath, since);
+  }
+
+  private async readRemoteTranscripts(
+    target: SessionRemoteTarget & { remoteHost: string }, transcriptPath: string, since: number, answered: (read: TurnTranscripts) => boolean,
+  ): Promise<TurnTranscriptsRead> {
+    const destination = sshDestination(target);
+    // At shutdown the gateway has seconds left: an ssh round trip could outlive it, and the turn's record with it.
+    if (this.shuttingDown) return "unreadable";
+    return await readRemoteTurnTranscripts({
+      destination, transcriptPath, since,
+      // Known since the spawn, unless another session on the host has had its facts read again.
+      nodeBin: async (timeoutMs) => (await gatherFacts(destination, timeoutMs)).nodeBin,
+      answered,
+    });
   }
 
   /** Build the env passed to the claude PTY: inherits process.env but strips
@@ -3248,7 +3428,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
    *  A department-scoped session's local claude inherits only the scoped
    *  allow-list (`shared/child-env.ts`); the ssh client of a remote one
    *  (`sshClient`) keeps the gateway's env, which never crosses to the host. */
-  private buildPtyEnv(sessionId: string | undefined, opts: { proxyPort?: number; claudeProfile?: ClaudeProfile; sshClient?: boolean } = {}): Record<string, string> {
+  private buildPtyEnv(sessionId: string | undefined, opts: { proxyPort?: number; claudeProfile?: ClaudeProfile; sshClient?: boolean; held?: boolean } = {}): Record<string, string> {
     const { proxyPort, claudeProfile } = opts;
     const env = buildEngineChildEnv(process.env, {
       claudeProfile,
@@ -3271,7 +3451,9 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
     env.CLAUDE_CODE_RESUME_TOKEN_THRESHOLD = "999999999"; // suppress "resume from summary?" picker — always full-resume
     // Auto-compact at the model's real ceiling instead of claude's default budget.
     env.CLAUDE_CODE_AUTO_COMPACT_WINDOW = claudeAutoCompactWindow();
-    if (sessionId) Object.assign(env, { HUNDREDFOLD_SESSION_ID: sessionId }, departmentSessionEnv(sessionId), employeeSessionEnv(sessionId));
+    // A held session takes nothing from its employee's file but name, persona, engine and model: not its environment either.
+    if (sessionId) Object.assign(env, { HUNDREDFOLD_SESSION_ID: sessionId }, departmentSessionEnv(sessionId), opts.held ? {} : employeeSessionEnv(sessionId));
+    if (opts.held) applyHeldClaudeEnv(env, sessionId ? currentProcessToken(sessionId) : undefined);
     if (proxyPort) {
       env.ANTHROPIC_BASE_URL = `http://127.0.0.1:${proxyPort}`;
       // The proxy forwards every request UNCHANGED to api.anthropic.com, so this
@@ -3300,6 +3482,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
     // A background re-invocation running ahead of this turn's prompt is not
     // this turn's reply.
     if (entry.resolver.awaitingBackgroundRerun || entry.holdingPaste) return;
+    entry.callsInMessage.onEvent(e);
     if (!entry.producedOutput && sseEventToDeltas(e).some((d) => d.type === "text" || d.type === "tool_use")) {
       entry.producedOutput = true;
       this.notifyBoundaryWatchers(entry);
@@ -3333,8 +3516,11 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
    *  or {port:0} if it failed to bind — in which case the PTY is spawned WITHOUT
    *  ANTHROPIC_BASE_URL (direct to Anthropic): the turn still works, only live
    *  word-by-word streaming degrades. */
-  private async startProxy(hundredfoldSessionId: string): Promise<{ proxy: SsePtyProxy; port: number }> {
+  private async startProxy(hundredfoldSessionId: string, held?: HeldTurn, confined = false): Promise<{ proxy: SsePtyProxy; port: number }> {
     const proxy = new SsePtyProxy(hundredfoldSessionId, (e) => this.handleSseEvent(hundredfoldSessionId, e), {
+      // A held session's requests are checked on their way to the model, before anything can run.
+      ...(held ? { heldCheck: heldRequestCheck(held), onHeldRefusal: (violation) => heldEvents.violation(hundredfoldSessionId, violation) } : {}),
+      ...(confined ? { heldCheck: firstRequestHasTools(), onHeldRefusal: (violation) => heldEvents.violation(hundredfoldSessionId, violation) } : {}),
       // ALL requests (main + subagent + background tasks) count here — this is
       // how the gateway knows the CLI is still working after the turn settled.
       onUpstreamActivity: (info) => this.handleUpstreamActivity(hundredfoldSessionId, info),
@@ -3506,6 +3692,8 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       hundredfoldSessionId,
       gatewayPort: this.readGatewayPort(),
       ...(resolvedMcp ? { resolvedMcp } : {}),
+      // A confined session runs on the gateway today (its employee's remote fields are stripped); this keeps it confined if one ever runs elsewhere.
+      ...(isConfinedClaudeSession(hundredfoldSessionId) ? { confined: true } : {}),
     });
     return { facts: readiness.facts, staging, remote: remote! };
   }
@@ -3590,7 +3778,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       cwd: HUNDREDFOLD_HOME,
       env: this.buildPtyEnv(hundredfoldSessionId, { sshClient: true }),
     });
-    this.spawnParams.set(hundredfoldSessionId, { model: opts.model, effortLevel: opts.effortLevel, appendApplied: true, profileKey: launchProfileKey(opts), companyTools: hasCompanyTools(opts) });
+    this.spawnParams.set(hundredfoldSessionId, { model: opts.model, effortLevel: opts.effortLevel, appendApplied: true, profileKey: launchProfileKey(opts, remote), companyTools: hasCompanyTools(opts) });
     // No proxy argument: a remote session runs without the SSE forward proxy, so
     // there is nothing to tear down when the PTY exits.
     return this.wireProcToStream(hundredfoldSessionId, proc);
@@ -3628,16 +3816,26 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
     // turn here, with its size, instead of as a process that died at birth.
     if (argumentLimitApplies(false)) assertArgumentsFit("Claude Code", args, (index) => describeInteractiveArgument(args, index));
     assertClaudeProfileDirExists(opts.claudeProfile);
-    const { proxy, port } = await this.startProxy(hundredfoldSessionId);
+    const confined = waitsForTools(opts);
+    const { proxy, port } = await this.startProxy(hundredfoldSessionId, opts.held, confined);
+    // Where the gateway cannot see the requests, a held turn does not start.
+    if (opts.held && !port) {
+      proxy.stop();
+      throw new Error("held: the gateway cannot see the engine's requests, so the turn does not start");
+    }
     if (standDown?.()) {
       proxy.stop();
       return undefined;
     }
-    const env = this.buildPtyEnv(hundredfoldSessionId, { proxyPort: port || undefined, claudeProfile: opts.claudeProfile });
-    ensureClaudeProfileTrust(opts.claudeProfile, opts.cwd || HUNDREDFOLD_HOME);
+    const env = this.buildPtyEnv(hundredfoldSessionId, { proxyPort: port || undefined, claudeProfile: opts.claudeProfile, held: !!opts.held });
+    if (opts.held) ensureHeldFolderTrust(opts.claudeProfile, opts.cwd);
+    else ensureClaudeProfileTrust(opts.claudeProfile, opts.cwd || HUNDREDFOLD_HOME);
     const bin = resolveBin("claude", opts.bin);
     const geom = this.lastGeom.get(hundredfoldSessionId);
-    logger.info(`InteractiveClaudeEngine spawning ${bin} (resume: ${opts.resumeSessionId || "none"}, geom: ${geom ? `${geom.cols}×${geom.rows}` : "default"}, sseProxy: ${port || "off"})`);
+    // The prompt is in argv and Claude Code does not wait for an MCP server before it sends it. A session with other
+    // tools catches up (tool search); one confined to the gateway's is held at its UserPromptSubmit hook until it has them.
+    if (confined) beginHandover(hundredfoldSessionId);
+    logger.info(`InteractiveClaudeEngine spawning ${bin} (resume: ${opts.resumeSessionId || "none"}, geom: ${geom ? `${geom.cols}×${geom.rows}` : "default"}, sseProxy: ${port || "off"}, mcp: ${opts.mcpConfigPath ? "on" : "off"})`);
     const proc = pty.spawn(bin, args, {
       name: "xterm-256color",
       cols: geom?.cols ?? 120,
@@ -3645,7 +3843,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       cwd: opts.cwd || HUNDREDFOLD_HOME,
       env,
     });
-    this.spawnParams.set(hundredfoldSessionId, { model: opts.model, effortLevel: opts.effortLevel, appendApplied: true, profileKey: launchProfileKey(opts), companyTools: hasCompanyTools(opts) });
+    this.spawnParams.set(hundredfoldSessionId, { model: opts.model, effortLevel: opts.effortLevel, appendApplied: true, profileKey: launchProfileKey(opts, this.readRemoteConfig()), companyTools: hasCompanyTools(opts) });
     return this.wireProcToStream(hundredfoldSessionId, proc, port ? proxy : undefined);
   }
 
@@ -3656,16 +3854,19 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
    *  Fire-and-forget (void): allocating the per-PTY SSE proxy is async, so the
    *  actual spawn happens after a microtask; `idleSpawning` guards re-entrancy. */
   ensureIdleSpawn(hundredfoldSessionId: string, opts: PtyIdleSpawnOpts): void {
+    // No process of a held session lives between its turns, and none is made for a terminal view.
+    if (isHeldSession(hundredfoldSessionId)) return;
     if (this.active.has(hundredfoldSessionId)) return; // a turn is starting/running — let run() spawn
     if (this.lifecycle.getWarm(hundredfoldSessionId)) {
       // A warm PTY on another Claude profile is the other account's conversation;
       // attaching to it would put the operator in front of the wrong login. One
       // the operator is typing a turn into is left alone, as run() leaves it.
-      if (this.terminalTurns.has(hundredfoldSessionId) || !warmProfileChanged(this.spawnParams.get(hundredfoldSessionId), launchProfileKey(opts))) return;
+      if (this.terminalTurns.has(hundredfoldSessionId) || !warmProfileChanged(this.spawnParams.get(hundredfoldSessionId), launchProfileKey(opts, this.readRemoteConfig()))) return;
       logger.info(`InteractiveClaudeEngine: dropping ${hundredfoldSessionId}'s idle PTY before attach (Claude profile changed)`);
       this.lifecycle.releaseSession(hundredfoldSessionId);
     }
     if (this.idleSpawning.has(hundredfoldSessionId)) return; // an idle spawn is already in flight
+    this.noteLaunch(hundredfoldSessionId, opts);
     this.idleSpawning.add(hundredfoldSessionId);
 
     const remoteTarget = isRemoteTarget(opts) ? opts : undefined;
@@ -3734,7 +3935,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
             name: "xterm-256color", cols, rows, cwd: HUNDREDFOLD_HOME, env: this.buildPtyEnv(hundredfoldSessionId, { sshClient: true }),
           });
           const handle = this.wireProcToStream(hundredfoldSessionId, proc);
-          this.spawnParams.set(hundredfoldSessionId, { model: opts.model, effortLevel: undefined, appendApplied: false, profileKey: launchProfileKey(opts) });
+          this.spawnParams.set(hundredfoldSessionId, { model: opts.model, effortLevel: undefined, appendApplied: false, profileKey: launchProfileKey(opts, remote) });
           this.lifecycle.adopt(hundredfoldSessionId, handle, { hostKey: ptyHostKey(opts) });
           return;
         }
@@ -3760,7 +3961,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
         const handle = this.wireProcToStream(hundredfoldSessionId, proc, port ? proxy : undefined);
         // Idle spawn carries no --append-system-prompt (the view-only PTY); mark it so
         // the first real turn through run() cold-respawns with the persona + sentinel.
-        this.spawnParams.set(hundredfoldSessionId, { model: opts.model, effortLevel: undefined, appendApplied: false, profileKey: launchProfileKey(opts) });
+        this.spawnParams.set(hundredfoldSessionId, { model: opts.model, effortLevel: undefined, appendApplied: false, profileKey: launchProfileKey(opts, this.readRemoteConfig()) });
         this.lifecycle.adopt(hundredfoldSessionId, handle, { hostKey: ptyHostKey(opts) });
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
@@ -3813,6 +4014,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
 
   /** Write raw text to the warm PTY as a bracketed-paste + CR (same /@!-guard as injectPrompt). No-op if no warm PTY. */
   writeStdin(sessionId: string, text: string): void {
+    if (isHeldSession(sessionId)) return;
     const handle = this.lifecycle.getWarm(sessionId);
     if (!handle) return;
     const proc = (handle as any)._proc as pty.IPty | undefined;
@@ -3821,6 +4023,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
   }
 
   writeRaw(sessionId: string, data: string): void {
+    if (isHeldSession(sessionId)) return;
     const proc = (this.lifecycle.getWarm(sessionId) as any)?._proc as pty.IPty | undefined;
     if (proc) proc.write(data);
   }
@@ -3848,6 +4051,8 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       abortWait(reason);
       if (WAIT_ONLY_INTERRUPTS.has(reason)) return;
     }
+    // Nor does a stop cut off the operator's turn when nothing was waiting behind it.
+    if (reason === USER_STOP_INTERRUPTION_REASON && !this.active.has(sessionId) && this.typedTurnIsWorking(sessionId)) return;
     const stopping = this.backgroundStops.get(sessionId);
     if (stopping) stopping.reason = reason.startsWith("Interrupted") ? reason : `Interrupted: ${reason}`;
     this.cancelLateRecovery(sessionId);
@@ -3866,6 +4071,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
     for (const abort of [...this.terminalWaits.values()]) abort("Interrupted: gateway shutting down");
     for (const id of new Set([...this.active.keys(), ...this.backgroundStops.keys()])) this.kill(id, "Interrupted: gateway shutting down");
     this.lifecycle.killAll();
+    this.betweenTurns.settleAllNow();
   }
 
   /** Recycle idle warm PTYs only (org-reload). Never interrupts an in-flight
@@ -3885,6 +4091,22 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
     return this.isTurnRunning(sessionId) || this.terminalTurns.has(sessionId);
   }
 
+  /**
+   * Whether a turn the operator typed into the terminal is working now. Its missing Stop alone does not say so: a turn
+   * ended with Esc never sends one, and would otherwise keep a stop from ever ending the process. So a typed turn also
+   * has to have shown output, or have a request in flight, within TYPED_TURN_STOP_QUIET_MS.
+   */
+  private typedTurnIsWorking(sessionId: string): boolean {
+    const openedAt = this.terminalTurns.get(sessionId);
+    if (openedAt === undefined || !this.lifecycle.getWarm(sessionId)) return false;
+    const lastSign = Math.max(openedAt, this.lastOutputAt.get(sessionId) ?? 0);
+    return Date.now() - lastSign < TYPED_TURN_STOP_QUIET_MS || this.hasActiveUpstream(sessionId);
+  }
+
+  hasOpenTypedTurn(sessionId: string): boolean {
+    return this.terminalTurns.has(sessionId) && this.lifecycle.getWarm(sessionId) !== undefined;
+  }
+
   /** True only while a turn is in flight (distinct from "PTY is warm"). */
   isTurnRunning(sessionId: string): boolean {
     // A turn waiting behind one typed in the terminal is still a turn: "send
@@ -3896,11 +4118,13 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
    * Whether a turn that can take a message is running in this session now: its
    * own prompt is the one running (not one waiting behind a background re-run or
    * a turn typed into the terminal), the TUI is not blocked on a dialog, and the
-   * transcript that shows a message was taken in is readable here.
+   * transcript that shows a message was taken in is readable here. A message
+   * handed over between two calls needs no transcript (see steerBetweenCalls), so
+   * a session on another host takes that one too.
    */
-  canSteer(sessionId: string): boolean {
+  canSteer(sessionId: string, opts?: SteerOptions): boolean {
     const entry = this.active.get(sessionId);
-    if (!entry || entry.native || entry.remote || entry.holdingPaste || !entry.transcriptPath) return false;
+    if (!entry || entry.native || (entry.remote && !opts?.betweenCalls) || entry.held || entry.holdingPaste || !entry.transcriptPath) return false;
     const { resolver } = entry;
     if (resolver.isSettled || resolver.stopFailure || resolver.promptSubmittedAt === undefined || resolver.awaitingBackgroundRerun) return false;
     // Somebody typed into the terminal during this turn: a second queued message
@@ -3925,32 +4149,95 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
    *   cut off, and it has no turn of its own.
    * - The turn ends first: Claude Code dequeues the message right after the
    *   Stop (about 40 ms, so it cannot be taken back) and runs it as a turn of
-   *   its own. That is "steered" too, as the contract says for an input that
-   *   could no longer be taken back: running it again would answer it twice. The
+   *   its own: "next-turn". Running it again would answer it twice. The
    *   engine then holds the session as a terminal turn until it is over, and its
    *   answer reaches chat through the external-turn sync, like any turn typed
    *   into the terminal.
    * - Claude Code never took the paste, or the process died with it queued:
    *   "withdrawn". Nothing was delivered, and a paste left in the composer is
    *   cleared so the next turn's paste does not land behind it.
+   *
+   * A message queued while a Bash runs does not leave that call alone: after
+   * about 7 s Claude Code moves the command to the background to deliver it
+   * (verified on 2.1.353), and the model may then end its turn with the work
+   * unfinished. `betweenCalls` waits for the call to end instead.
    */
-  async steer(sessionId: string, prompt: string): Promise<SteerOutcome> {
+  async steer(sessionId: string, prompt: string, opts?: SteerOptions): Promise<SteerOutcome> {
+    // A message sent to a held session while its turn runs waits for a turn of its own.
+    if (isHeldSession(sessionId)) return "withdrawn";
     const entry = this.active.get(sessionId);
-    if (!entry || !this.canSteer(sessionId)) return "withdrawn";
+    if (!entry || !this.canSteer(sessionId, opts)) return "withdrawn";
+    if (!opts?.betweenCalls) return await this.typeIntoTurn(sessionId, entry, prompt, opts);
+    return await new Promise<SteerOutcome>((resolve) => {
+      (entry.waitingInputs ??= []).push({ prompt, stillWanted: opts.stillWanted ?? (() => true), finish: resolve });
+    });
+  }
+
+  /**
+   * A tool call of the turn just ended: type in the inputs waiting for that, if
+   * no other call is running or about to. The returned promise holds the call's
+   * hook, so the turn cannot go on to its next call before Claude Code has
+   * queued them, and it takes in what is queued as it goes on. So each is read
+   * in this turn, no call runs while one waits, and none is cut or moved.
+   */
+  private handWaitingInputsOver(sessionId: string, entry: ActiveTurn): Promise<void> | undefined {
+    const between = !entry.handingOver && entry.foreground.oldest() === null && !entry.callsInMessage.moreToCome();
+    // A turn about to be cut here does not go on: the input then runs as a turn of its own.
+    const endsHere = !!entry.boundaryWatchers?.size || this.softInterrupts.has(sessionId);
+    if (!entry.waitingInputs?.length || !between || endsHere || !this.canSteer(sessionId, { betweenCalls: true })) return undefined;
+    entry.handingOver = true;
+    let limit: NodeJS.Timeout | undefined;
+    const held = new Promise<void>((resolve) => { limit = setTimeout(resolve, HAND_OVER_HOLD_MS); limit.unref?.(); });
+    const typed = (async () => {
+      while (entry.handingOver && entry.waitingInputs?.length) {
+        const input = entry.waitingInputs.shift()!;
+        if (!input.stillWanted()) { input.finish("withdrawn"); continue; }
+        const outcome = this.typeIntoTurn(sessionId, entry, input.prompt, { betweenCalls: true });
+        input.finish(outcome);
+        await outcome;
+      }
+    })().catch((err) => { logger.warn(`InteractiveClaudeEngine: handing an input to ${sessionId}'s turn failed: ${err instanceof Error ? err.message : String(err)}`); });
+    return Promise.race([typed, held]).finally(() => {
+      clearTimeout(limit);
+      entry.handingOver = false;
+      // A cut asked for meanwhile waited for this.
+      this.notifyBoundaryWatchers(entry);
+    });
+  }
+
+  /**
+   * The input's UserPromptSubmit fires just before Claude Code queues it, and only what is queued when the held hook is
+   * let go is read at this boundary: one queued a moment later would wait behind the next call. The screen says when it
+   * is. Never seen, the hold runs out, and the input is settled as one nobody saw taken in.
+   */
+  private async finishOnceQueued(sessionId: string, entry: ActiveTurn, steer: SteerInFlight): Promise<void> {
+    let queued = false;
+    await this.pollUntil(async () => {
+      queued = await this.screenMatches(sessionId, (viewport) => viewportShowsQueued(viewport, steer.text));
+      return queued || steer.done || !entry.handingOver;
+    }, HAND_OVER_HOLD_MS);
+    if (queued && entry.handingOver) steer.finish("steered");
+  }
+
+  /** Paste an input into the running turn's terminal, and settle it by what Claude Code does with it. */
+  private async typeIntoTurn(sessionId: string, entry: ActiveTurn, prompt: string, opts?: SteerOptions): Promise<SteerOutcome> {
     // The rewind menu takes a CR as "confirm rewind" and drops the paste; a
     // safety dialog is the operator's to answer.
     if (await this.screenShowsRewindMenu(sessionId) || await this.screenShowsSafetyPrompt(sessionId)) return "withdrawn";
     // The turn can end, or the terminal can change hands, during that read.
-    const proc = this.active.get(sessionId) === entry && this.canSteer(sessionId) ? this.steerTarget(sessionId, entry) : undefined;
+    const proc = this.active.get(sessionId) === entry && this.canSteer(sessionId, opts) ? this.steerTarget(sessionId, entry) : undefined;
     if (!proc || !entry.transcriptPath) return "withdrawn";
-    const text = neutralizeImagePathsForPaste(prompt);
+    // Never typed into this chat: a comment that mentions the employee, or a spoken message.
+    const text = neutralizeImagePathsForPaste(plainPrompt(prompt));
     const needle = steerFingerprint(text);
     // Nothing to deliver, and nothing that could be told apart in the transcript.
     if (!needle) return "withdrawn";
     return new Promise<SteerOutcome>((resolve) => {
       const steer: SteerInFlight = {
         needle,
+        text,
         takenFrom: 0,
+        betweenCalls: opts?.betweenCalls === true,
         lines: Math.max(1, neutralizeForPaste(text).split("\n").length),
         acknowledged: false,
         submitted: false,
@@ -3997,7 +4284,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
    * is now: the entry is written after the input was sent.
    */
   private watchSteerTranscript(entry: ActiveTurn): void {
-    if (entry.steerWatch || !entry.transcriptPath) return;
+    if (entry.steerWatch || entry.remote || !entry.transcriptPath) return;
     let offset = 0;
     try { offset = fs.statSync(entry.transcriptPath).size; } catch { /* not written yet: from the start */ }
     const timer = setInterval(() => this.lookForSteerFolds(entry), STEER_FOLD_POLL_MS);
@@ -4029,7 +4316,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
   /**
    * Moving a running Bash to the background is what Ctrl+B does, so a soft interrupt keeps the command: Esc
    * alone SIGTERMs it. Claude Code 2.1.330 never backgrounds on Esc, and pasting a message into a turn that
-   * is running a command only queues it until the command ends (claude-soft-interrupt.ts has the findings).
+   * is running a command queues it, and moves the command to the background some seconds later (see steer).
    */
   readonly softInterruptPreservesForegroundWork = true;
 
@@ -4129,7 +4416,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
 
   /** Whether the turn is between two tool calls: the model has written something Esc keeps (see producedOutput), and no call of its own is running or waiting on a dialog. */
   private atToolBoundary(entry: ActiveTurn): boolean {
-    return entry.producedOutput === true && !entry.resolver.isSettled && !entry.holdingPaste
+    return entry.producedOutput === true && !entry.resolver.isSettled && !entry.holdingPaste && !entry.handingOver
       && entry.blockedOnPermissionAt === undefined && entry.foreground.oldest() === null;
   }
 
@@ -4236,6 +4523,8 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
    *   for it briefly rather than answer the input twice.
    */
   private settleSteers(sessionId: string, entry: ActiveTurn): void {
+    // Never typed in: they run as turns of their own.
+    for (const input of entry.waitingInputs?.splice(0) ?? []) input.finish("withdrawn");
     const pending = entry.steers?.filter((s) => !s.done);
     if (!pending?.length) return;
     this.lookForSteerFolds(entry);
@@ -4245,7 +4534,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       if (!proc) { steer.finish("withdrawn"); continue; }
       if (steer.acknowledged) {
         entry.terminalPromptQueued = true;
-        steer.finish("steered");
+        steer.finish("next-turn");
         continue;
       }
       if (!steer.submitted) {

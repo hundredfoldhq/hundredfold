@@ -10,6 +10,7 @@ import {
   updateSession,
   type UpdateSessionFields,
 } from "../registry.js";
+import { accountingOf } from "./accounting.js";
 import { isRemoteMcpSession } from "../remote-mcp-session.js";
 import { settleTurn, type SettleTurnInput } from "./completion.js";
 import type { EngineAttempt } from "./engine-run.js";
@@ -29,6 +30,7 @@ import { servedFields } from "./served-fields.js";
 import { recordAnsweredCompaction, recordCompactionFailure } from "./compaction-outcome.js";
 import { withLeftBackgroundTasksCleared } from "../left-background-tasks.js";
 import type { TurnInput, TurnRun, TurnSurface } from "./types.js";
+import { recordReply } from "../message-events.js";
 
 /**
  * A turn on a remote MCP connector anchor, which preflight refuses (D3). The
@@ -65,6 +67,7 @@ export async function settleRefusedTurn(
   logger.error(`Session ${input.session.id} blocked: ${error}`);
   recordRefusedBeforeEngine(input.session.id); // before the settle, which re-reads the meta and wakes the parent
   insertMessage(input.session.id, "assistant", `⛔ ${error}`);
+  recordReply(input.session.id);
   await settleTurn({
     sessionId: input.session.id,
     attemptToken: input.attemptToken,
@@ -166,6 +169,7 @@ export async function settleAnsweredTurn(
   const displayText = quietPreempted ? "" : turnDisplayText(result.result, result.error);
   if (shouldPersistFinalAssistantMessage({ resultText: result.result, quietPreempted }) || displayText) {
     insertMessageAfter(sessionId, "assistant", displayText, verdict.streamedThrough, undefined, undefined, answeredMessageMeta(run, attempt));
+    recordReply(sessionId);
   }
   if (!quietPreempted) await announceCompaction(run, result);
 
@@ -253,7 +257,7 @@ function answeredReceipt(
     ...interruptionOf(result, quietPreempted),
     cost: result.cost,
     durationMs: result.durationMs,
-    accounting: { cost: result.cost, numTurns: result.numTurns, ...(model ? { model } : {}) },
+    accounting: accountingOf(result, model),
     ...filed,
     ...confirmedCompaction(run, result, quietPreempted),
     fields: servedFields(run.input, buildTerminalFields(run, meteredContextTokens(run, result), verdict, { stillLost: !resumesAfter(run, filed), result }), !result.error && !quietPreempted),

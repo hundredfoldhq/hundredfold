@@ -17,8 +17,10 @@ export const CronPage = lazyRoute(() => import('@/routes/cron/page'), 'cron')
 export const CronDetailPage = lazyRoute(() => import('@/routes/cron/detail'), 'cron-detail')
 export const TaskPage = lazyRoute(() => import('@/routes/todos/task-page/task-page'), 'todo-task')
 export const NotesPage = lazyRoute(() => import('@/routes/notes/page'), 'notes')
+export const CalendarPage = lazyRoute(() => import('@/routes/calendar/calendar-page'), 'calendar')
 export const LogsPage = lazyRoute(() => import('@/routes/logs/page'), 'logs')
 export const LimitsPage = lazyRoute(() => import('@/routes/limits/page'), 'limits')
+export const StatisticsPage = lazyRoute(() => import('@/routes/statistics/page'), 'statistics')
 export const AutoDispatchPage = lazyRoute(() => import('@/routes/auto-dispatch/page'), 'auto-dispatch')
 export const HooksPage = lazyRoute(() => import('@/routes/hooks/page'), 'hooks')
 export const OrgPage = lazyRoute(() => import('@/routes/org/page'), 'org')
@@ -45,6 +47,8 @@ export const PAGE_ROUTE_ELEMENTS: Partial<Record<AppRouteId, ReactNode>> = {
   'todos-index': <TodosIndexRedirect />,
   'todo-board': <TodosBoardRedirect />,
   'todo-detail': <TaskPage />,
+  // In the workspace this address is the calendar's tab; the element is for a shell that does not take it.
+  calendar: <CalendarPage />,
   'notes-list': <NotesFeatureRoute />,
   // Folder/note deep links: /notes/f/<folder>, /notes/n/<rel>, or both.
   notes: <NotesFeatureRoute />,
@@ -52,6 +56,7 @@ export const PAGE_ROUTE_ELEMENTS: Partial<Record<AppRouteId, ReactNode>> = {
   'kanban-redirect': <Navigate to="/todos" replace />,
   logs: <LogsPage />,
   limits: <LimitsPage />,
+  statistics: <StatisticsPage />,
   'auto-dispatch': <AutoDispatchPage />,
   hooks: <HooksPage />,
   org: <OrgPage />,

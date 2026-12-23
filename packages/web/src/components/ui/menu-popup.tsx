@@ -1,10 +1,7 @@
 import * as React from "react"
-import { Autocomplete } from "react-aria-components/Autocomplete"
-import { Input } from "react-aria-components/Input"
 import { MenuContext, RootMenuTriggerStateContext } from "react-aria-components/Menu"
 import { OverlayTriggerStateContext } from "react-aria-components/Dialog"
 import { PopoverContext } from "react-aria-components/Popover"
-import { SearchField } from "react-aria-components/SearchField"
 import { useMenuTriggerState } from "react-stately/useMenuTriggerState"
 
 import { cn } from "@/lib/utils"
@@ -21,6 +18,7 @@ import {
 } from "./menu-parts"
 import { MenuCheckboxItemPart, MenuRadioGroupPart, MenuRadioItemPart } from "./menu-selection-parts"
 import { MenuPartsProvider, type MenuRoot } from "./menu-root"
+import { SearchBody, type MenuSearch } from "./menu-search"
 import type { Align, OverlayDomProps, Side } from "./overlay-placement"
 
 /**
@@ -44,16 +42,7 @@ export const PARTS = {
 }
 export type MenuParts = typeof PARTS
 
-/** A search field above the list that moves through the items with the arrow keys and filters nothing
- *  itself (the caller owns the list). Focus stays in the field; the item it is on is `data-focused`. */
-export type MenuSearch = {
-  value: string
-  onChange: (value: string) => void
-  label: string
-  placeholder?: string
-  className?: string
-  inputClassName?: string
-}
+export type { MenuSearch }
 
 export type MenuPopupProps = OverlayDomProps & {
   root: MenuRoot
@@ -67,19 +56,6 @@ export type MenuPopupProps = OverlayDomProps & {
   search?: MenuSearch
   /** Wraps what the surface holds (the search field and the list), for a caller that animates it. */
   wrapBody?: (body: React.ReactNode) => React.ReactNode
-}
-
-const noFilter = () => true
-
-function SearchBody({ search, list }: { search: MenuSearch; list: React.ReactNode }) {
-  return (
-    <Autocomplete inputValue={search.value} onInputChange={search.onChange} filter={noFilter}>
-      <SearchField aria-label={search.label} className={cn("px-1 pb-1", search.className)}>
-        <Input type="search" placeholder={search.placeholder} className={search.inputClassName} />
-      </SearchField>
-      {list}
-    </Autocomplete>
-  )
 }
 
 export default function MenuPopup({ root, children, search, wrapBody, "aria-label": ariaLabel, className, ...surface }: MenuPopupProps) {

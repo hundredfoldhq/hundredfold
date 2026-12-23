@@ -1,8 +1,10 @@
+import { runSessions } from "../calendar/privacy/run-sessions.js";
 import { searchSessionsFiltered } from "../sessions/registry.js";
 import {
   notifyManagerVisibility,
   type ManagerVisibilityDetails,
 } from "../sessions/callbacks.js";
+import { initDb } from "../shared/db.js";
 import { logger } from "../shared/logger.js";
 import { reportsToASession } from "../work-items/employee-session-delegation.js";
 import type { Employee, Session } from "../shared/types.js";
@@ -50,7 +52,8 @@ export function isEligibleManagerVisibilitySession(session: Session): boolean {
 
 /** The manager's live session that can take the notice, if it has one. */
 export function findManagerVisibilitySession(manager: string): Session | undefined {
-  return searchSessionsFiltered({ employee: manager }, 20).find(isEligibleManagerVisibilitySession);
+  // A scheduler run may be running as the manager, and takes nobody's message (calls C38 and C86).
+  return searchSessionsFiltered({ employee: manager, excludeIds: runSessions(initDb()) }, 20).find(isEligibleManagerVisibilitySession);
 }
 
 const defaultDeps: ManagerVisibilityDeps = {

@@ -82,19 +82,17 @@ describe('teammate replies', () => {
     }))).toMatchObject({ kind: 'reply', childSessionId: 'child-123', fullMessage: 'The whole reply.' })
   })
 
-  it('renders the reply inline: the child\'s name as a link, then what it said', () => {
+  it('draws the reply as a card: the child as a link, then what it said', () => {
     const openSession = vi.fn()
     const { container } = render(<ChatMessages messages={[replyMessage()]} loading={false} onPeek={vi.fn()} />, { openSession })
 
-    // The message is in the thread; nothing to click to read it.
     expect(container.textContent).toContain('Canvas direction is ready.')
     expect(screen.queryByText(/📩/)).toBeNull()
     expect(container.querySelector('.notification-msg-bubble')).toBeNull()
-    expect(screen.queryByRole('button', { name: /Open report/ })).toBeNull()
-    expect(container.querySelector('[data-comms-state="reply"]')?.closest('.assistant-msg-row')).toBeTruthy()
-    expect(screen.getByRole('group', { name: /Design Lead replied/ })).toBeTruthy()
+    expect(container.querySelector('[data-exchange="message"]')?.closest('.assistant-msg-row')).toBeTruthy()
+    expect(screen.getByRole('group', { name: /Exchange with Design Lead/ })).toBeTruthy()
 
-    // The name opens the child's session in the app's tab system, not the report panel.
+    // The name opens the child's session in the app's tab system.
     fireEvent.click(screen.getByRole('link', { name: 'Design Lead' }))
     expect(openSession).toHaveBeenCalledWith('child-123')
   })
@@ -102,6 +100,7 @@ describe('teammate replies', () => {
   it('shows the child\'s full message when the gateway persisted it, clipped behind Show more when long', () => {
     const long = Array.from({ length: 9 }, (_, i) => `Finding ${i}.`).join('\n\n')
     const { container } = render(<ChatMessages messages={[replyMessage({ meta: { kind: 'child-reply', employee: 'design-lead', employeeDisplay: 'Design Lead', childSessionId: 'child-123', fullMessage: long } })]} loading={false} />)
+    fireEvent.click(screen.getByRole('button', { name: /Show the exchange with/ }))
     expect(screen.getByText('Finding 0.')).toBeTruthy()
     expect(container.querySelector('[data-relay-body="clipped"]')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Show more' }))
@@ -109,7 +108,7 @@ describe('teammate replies', () => {
     expect(screen.getByText('Finding 8.')).toBeTruthy()
   })
 
-  it('renders a legacy callback without a child id inline, with the name as plain text', () => {
+  it('draws a legacy callback without a child id, with the name as plain text', () => {
     const message: Message = {
       id: 'legacy-no-target',
       role: 'notification',
@@ -122,7 +121,7 @@ describe('teammate replies', () => {
     expect(screen.getByText('Legacy preview')).toBeTruthy()
   })
 
-  it('renders errors inline, tinted, while ordinary notifications keep the banner', () => {
+  it('draws errors as failed cards, while ordinary notifications keep the banner', () => {
     const messages: Message[] = [
       {
         id: 'error',
@@ -146,9 +145,8 @@ describe('teammate replies', () => {
 
     const { container } = render(<ChatMessages messages={messages} loading={false} onPeek={vi.fn()} />)
 
-    expect(container.querySelector('[data-comms-state="error"]')).toBeTruthy()
-    // The failure reads as one: the sender's name is tinted.
-    expect(screen.getByRole('link', { name: 'Platform Engineer' }).className).toContain('text-[var(--system-red)]')
+    expect(container.querySelector('[data-exchange="failed"]')).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Platform Engineer' })).toBeTruthy()
     expect(screen.getByText('The build failed.')).toBeTruthy()
     expect(getSession).not.toHaveBeenCalled()
     expect(screen.getByText('Usage limit reached; retrying later.').closest('.notification-msg-bubble')).toBeTruthy()

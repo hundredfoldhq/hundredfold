@@ -124,7 +124,7 @@ describe("a cron job that runs a built-in action", () => {
   it("refuses an unknown action, and a second job for the same action", async () => {
     const unknown = await call("POST", "/api/cron", { ...WALK, action: "self-destruct" });
     expect(unknown.status).toBe(400);
-    expect(unknown.body).toEqual({ error: "action must be one of board-walk" });
+    expect(unknown.body).toEqual({ error: "action must be one of board-walk, calendar" });
 
     expect((await call("POST", "/api/cron", WALK)).status).toBe(201);
     const twin = await call("POST", "/api/cron", { ...WALK, id: "walk-2" });
@@ -203,5 +203,48 @@ describe("a cron job that runs a built-in action", () => {
       if (prior === undefined) fs.rmSync(rules, { force: true });
       else fs.writeFileSync(rules, prior);
     }
+  });
+});
+
+describe("a job that keeps no Todo (T111)", () => {
+  it("gives no job the id of the list of repeating Todos, whatever its case or padding", async () => {
+    for (const id of ["series", "Series", "SERIES"]) {
+      const refused = await call("POST", "/api/cron", { id, name: "Series", schedule: "0 4 * * 1", prompt: "x" });
+      expect([id, refused.status]).toEqual([id, 400]);
+      expect(refused.body).toEqual({ error: expect.stringMatching(/not available as a cron job id/) });
+    }
+    expect((await call("GET", "/api/cron")).body).toEqual(expect.not.arrayContaining([expect.objectContaining({ id: "series" })]));
+  });
+
+  it("is saved with todo false and read back with it, and a job that says nothing reads as it always did", async () => {
+    const created = await call("POST", "/api/cron", { id: "chore", name: "Chore", schedule: "0 4 * * 1", prompt: "tidy", todo: false });
+    expect(created.status).toBe(201);
+    expect(created.body).toMatchObject({ id: "chore", todo: false });
+    const listed = await call("GET", "/api/cron");
+    expect((listed.body as Array<Record<string, unknown>>).find((job) => job.id === "chore")).toMatchObject({ todo: false });
+    // The seeded job names no `todo`, and its row gains nothing.
+    expect((listed.body as Array<Record<string, unknown>>).find((job) => job.id === "nightly")).not.toHaveProperty("todo");
+    expect((listed.body as Array<Record<string, unknown>>).find((job) => job.id === "nightly")).not.toHaveProperty("problem");
+  });
+
+  it("turns the Todo back on by a change, and refuses a value that is not true or false, on create and on change", async () => {
+    await call("POST", "/api/cron", { id: "chore2", name: "Chore", schedule: "0 4 * * 1", prompt: "tidy", todo: false });
+    expect((await call("PUT", "/api/cron/chore2", { todo: true })).body).toMatchObject({ todo: true });
+    const created = await call("POST", "/api/cron", { id: "typo", name: "Typo", schedule: "0 4 * * 1", prompt: "tidy", todo: "false" });
+    expect(created.status).toBe(400);
+    expect(created.body).toMatchObject({ error: expect.stringContaining("todo must be true or false") });
+    const changed = await call("PUT", "/api/cron/chore2", { todo: "no" });
+    expect(changed.status).toBe(400);
+    expect((await call("GET", "/api/cron")).body).not.toContainEqual(expect.objectContaining({ id: "typo" }));
+  });
+
+  it("says so, in the list, of a job edited by hand to a wrong value, and lists the others as they are", async () => {
+    const fs = await import("node:fs");
+    const { home } = await import("./domain-router-home.js");
+    const jobs = JSON.parse(fs.readFileSync(home.cronJobs, "utf8"));
+    fs.writeFileSync(home.cronJobs, JSON.stringify([...jobs, { id: "by-hand", name: "By hand", enabled: true, schedule: "0 4 * * 1", prompt: "x", todo: "false" }]));
+    const listed = (await call("GET", "/api/cron")).body as Array<Record<string, unknown>>;
+    expect(listed.find((job) => job.id === "by-hand")).toMatchObject({ problem: expect.stringContaining("todo must be true or false") });
+    expect(listed.find((job) => job.id === "nightly")).not.toHaveProperty("problem");
   });
 });

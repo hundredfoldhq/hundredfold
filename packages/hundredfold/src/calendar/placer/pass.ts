@@ -1,0 +1,573 @@
+/**
+ * One placement over the whole calendar (plan §2). Repair and replan differ
+ * only in which movable blocks are let go before the free time is filled.
+ *
+ * Never moved: a block that has started (FR-031), a pinned block (FR-022,
+ * SC-007), one with work marked done, and one whose Todo the snapshot does not
+ * know. Two things still change what a person set: a fixed block follows its
+ * Todo's fixed time, and a closed Todo loses its future blocks (FR-028).
+ */
+
+import { ceilGrid, GRID_MIN, type Calendar } from "./free.js"
+import { covers, overlaps, type Span } from "./intervals.js"
+import { aimOn, byUrgency, fill, keepPreview, makeJob, mayStretch, owesBreak, Workload, type Filling, type Job, type Placement } from "./order.js"
+import type { BlockSource, PlaceMode, PlacerBlock } from "./types.js"
+import { formatClock, formatDay, toMin, weekdayOf } from "../time.js"
+
+const DAY_MIN = 24 * 60
+
+export interface PlanBlock extends Span {
+  /** null for a block this pass adds. */
+  id: string | null
+  todoId: string
+  source: BlockSource
+  pinned: boolean
+  doneMin: number
+  record?: true
+  /** Why this pass placed or changed it; null for a block left as it was. */
+  reason: string | null
+}
+
+export interface Released {
+  block: PlanBlock
+  reason: string
+}
+
+export interface Pass {
+  /** The calendar after the pass, past blocks included. */
+  blocks: PlanBlock[]
+  released: Released[]
+  /** Work that found no time, by Todo. */
+  left: Map<string, number>
+  jobs: Job[]
+}
+
+export interface PassOptions {
+  mode: PlaceMode
+  /** Hard deadlines at risk, which go first (FR-027). */
+  urgent: ReadonlySet<string>
+  /** How far a job may be placed. */
+  until: (job: Job) => number
+}
+
+interface State {
+  calendar: Calendar
+  options: PassOptions
+  work: Workload
+  kept: PlanBlock[]
+  released: Released[]
+  /** Blocks of open Todos this pass may move, by Todo, in time order. */
+  movable: Map<string, PlanBlock[]>
+}
+
+/**
+ * The time work blocks hold, to begin with only what is reserved for repeating Todos' occurrences that are not Todos yet:
+ * it is taken as the fixed block they will have, so nothing is planned there, and nothing moves when their Todos arrive.
+ */
+function workloadOf(calendar: Calendar): Workload {
+  const work = new Workload(calendar.snapshot.buffers.betweenBlocksMin)
+  calendar.reserved.forEach((span) => work.add(span))
+  return work
+}
+
+/** A block that has not ended still counts toward the plan. */
+export function unfinished(calendar: Calendar, block: Span): boolean {
+  return block.end > calendar.now
+}
+
+/** Minutes of a Todo's work its unfinished blocks hold. */
+export function plannedMin(calendar: Calendar, blocks: readonly PlanBlock[]): number {
+  return blocks
+    .filter((block) => unfinished(calendar, block))
+    .reduce((sum, block) => sum + Math.max(0, block.end - block.start - block.doneMin), 0)
+}
+
+function toPlanBlock(block: PlacerBlock): PlanBlock {
+  const { id, todoId, source, pinned, doneMin, record } = block
+  return { id, todoId, source, pinned, doneMin, record, start: toMin(block.start), end: toMin(block.end), reason: null }
+}
+
+function keep(state: State, block: PlanBlock): void {
+  state.kept.push(block)
+  if (unfinished(state.calendar, block)) state.work.add(block)
+}
+
+function release(state: State, block: PlanBlock, reason: string): void {
+  state.released.push({ block, reason })
+}
+
+/**
+ * Why a Todo's blocks that may move are let go outright. Work carried from a sprint that closed keeps the blocks it had;
+ * what was put in a sprint that has not started never had a right to any.
+ */
+function noLongerHis({ todo, sprintWait }: Job): string | null {
+  if (todo.fixed) return "Covered by its fixed time"
+  // Only work the placer would give time: one no longer auto-scheduled keeps its blocks, as it does without a sprint.
+  return sprintWait && todo.sprintWait === "planned" ? "Its sprint has not started" : null
+}
+
+/** A block a person placed or pinned, which only a person moves. */
+export const handPlaced = (block: { source: BlockSource; pinned: boolean }): boolean =>
+  block.source === "person" || (block.pinned && block.source !== "fixed")
+
+/** A closed Todo's future block goes, unless its Todo is only planned elsewhere and a person placed this one. */
+function leaveWithTodo(state: State, block: PlanBlock, job: Job): void {
+  if (job.todo.keepsHandPlaced && handPlaced(block)) return keep(state, block)
+  release(state, block, "Todo closed")
+}
+
+/** Sorts one existing block into kept, released or movable. */
+function triage(state: State, block: PlanBlock, job: Job | undefined): void {
+  if (!job) return keep(state, block)
+  // A fixed time's own blocks are settled by `placeFixed`.
+  if (block.source === "fixed") return
+  if (block.start < state.calendar.now) return keep(state, block)
+  if (job.todo.closed) return leaveWithTodo(state, block, job)
+  if (block.pinned || block.source === "google" || block.doneMin > 0) return keep(state, block)
+  const gone = noLongerHis(job)
+  if (gone) return release(state, block, gone)
+  state.movable.set(block.todoId, [...(state.movable.get(block.todoId) ?? []), block])
+}
+
+function addFixed(state: State, job: Job, want: Span): void {
+  keep(state, { ...want, id: null, todoId: job.todo.id, source: "fixed", pinned: true, doneMin: 0, reason: "Fixed time" })
+}
+
+/** Where a fixed-time Todo's one block belongs, if it has a fixed time at all. */
+function fixedSpan(job: Job): Span | null {
+  const { todo } = job
+  if (todo.closed || !todo.fixed) return null
+  const start = toMin(todo.fixed.start)
+  return { start, end: start + todo.fixed.durationMin }
+}
+
+function goneReason({ todo }: Job): string {
+  if (todo.closed) return "Todo closed"
+  return todo.fixed ? "Fixed time changed" : "Fixed time cleared"
+}
+
+/**
+ * Which of a Todo's fixed blocks stands for its fixed time: the exact one; else
+ * a running one the new time overlaps, or one of the same start now made to
+ * last past `now`; else the first not started. An ended block keeps its start.
+ */
+function currentFixed(own: readonly PlanBlock[], want: Span, now: number): PlanBlock | undefined {
+  const stillOn = (block: PlanBlock) => block.end > now || (block.start === want.start && want.end > now)
+  return (
+    own.find((block) => block.start === want.start && block.end === want.end) ??
+    own.find((block) => block.start < now && overlaps(block, want) && stillOn(block)) ??
+    own.find((block) => block.start >= now)
+  )
+}
+
+function settleFixed(state: State, job: Job, current: PlanBlock, want: Span): void {
+  const { now } = state.calendar
+  if (current.start === want.start && current.end === want.end) keep(state, current)
+  else if (want.end > now || current.start < now) keep(state, { ...current, ...want, reason: "Fixed time changed" })
+  else release(state, current, goneReason(job))
+}
+
+/** A fixed block that ended with nothing done, left behind by a Todo whose fixed time has been cleared. */
+function missedAfterClearing({ todo }: Job, block: PlanBlock, now: number): boolean {
+  return !todo.closed && !todo.fixed && block.end <= now && block.doneMin === 0
+}
+
+/** A fixed-time Todo has exactly one block, at its time (FR-012). */
+function placeFixed(state: State, job: Job, own: PlanBlock[]): void {
+  const { now } = state.calendar
+  const want = fixedSpan(job)
+  const current = want ? currentFixed(own, want, now) : undefined
+  for (const block of own.filter((other) => other !== current)) {
+    // Other started blocks are history: kept even when the fixed time has since changed, unless the fixed time was cleared
+    // and the block is over with no work on it: that is a missed slot the Todo no longer holds, not a record.
+    if (block.start < now && !missedAfterClearing(job, block, now)) keep(state, block)
+    else release(state, block, goneReason(job))
+  }
+  if (!want) return
+  if (current) settleFixed(state, job, current, want)
+  else if (want.end > now) addFixed(state, job, want)
+}
+
+const MEETING_CLASH = "Overlapped a meeting or busy time"
+const AWAY_CLASH = "Overlapped days off"
+
+/** Why a block can no longer stay where it is, whatever else it obeys. */
+function collision(state: State, block: Span): string | null {
+  const hits = (spans: readonly Span[]) => spans.some((span) => overlaps(span, block))
+  if (hits(state.calendar.meetings)) return MEETING_CLASH
+  if (hits(state.calendar.away)) return AWAY_CLASH
+  if (hits(state.calendar.reserved)) return "Overlapped the time a repeating Todo is reserved"
+  if (hits(state.work.spans)) return "Overlapped another block"
+  return null
+}
+
+/** The rules a placed block obeys beyond not colliding (FR-015, FR-021, FR-024, FR-025). */
+function brokenRule(state: State, job: Job, block: Span): string | null {
+  const { calendar } = state
+  if (block.start < job.notBefore) return "Was before the start date"
+  if (mayStretch(job, state.options.until(job)) && block.end <= job.dueAt) return null
+  // Hours past the window were never worked out, so there is nothing to judge by.
+  if (block.end > calendar.end) return null
+  if (!covers(calendar.scheduleSpans(job.todo.scheduleId), block)) return "Was outside its schedule"
+  if (calendar.buffers.some((span) => overlaps(span, block))) return "Was in a meeting's buffer"
+  return null
+}
+
+function isFrozen(calendar: Calendar, block: Span): boolean {
+  return block.start < calendar.now + calendar.snapshot.settings.freezeWindowMin
+}
+
+function dayUse(calendar: Calendar, blocks: readonly PlanBlock[]): Map<string, number> {
+  const used = new Map<string, number>()
+  for (const block of blocks) {
+    // A block that ended counts only for what was done in it.
+    const minutes = unfinished(calendar, block) ? block.end - block.start : block.doneMin
+    const day = calendar.zone.dateOf(block.start)
+    used.set(day, (used.get(day) ?? 0) + minutes)
+  }
+  return used
+}
+
+const ownBlocks = (state: State, job: Job) => state.kept.filter((block) => block.todoId === job.todo.id)
+
+function overCap(state: State, job: Job, block: Span): boolean {
+  if (job.dailyCap === null) return false
+  const used = dayUse(state.calendar, ownBlocks(state, job)).get(state.calendar.zone.dateOf(block.start)) ?? 0
+  return used + block.end - block.start > job.dailyCap
+}
+
+/** Why a movable block is let go, or null to keep it. */
+function verdict(state: State, job: Job, block: PlanBlock): string | null {
+  const hit = collision(state, block)
+  // A Todo that is not auto-scheduled is not placed again, so a meeting, Unavailable time or Days off landing on its block
+  // would only lose it: it stays, and the clash is listed under At risk (plan call C63).
+  if ((hit === MEETING_CLASH || hit === AWAY_CLASH) && !job.todo.autoSchedule) return null
+  // Inside the freeze window only a collision moves a block (FR-026).
+  if (hit || isFrozen(state.calendar, block)) return hit
+  // A Todo no longer auto-scheduled keeps its blocks as they are.
+  if (!job.schedulable) return null
+  if (state.options.mode === "replan") return "Re-planned"
+  return brokenRule(state, job, block) ?? (overCap(state, job, block) ? "Was over the daily cap" : null)
+}
+
+/** The rules a single block can break, by name, for a change somebody proposes. */
+export interface BlockRefusal {
+  rule: "FR-015" | "FR-021" | "FR-025" | "FR-038"
+  reason: string
+}
+
+const RULE_OF: Readonly<Record<string, BlockRefusal["rule"]>> = {
+  "Was before the start date": "FR-015",
+  "Was over the daily cap": "FR-038",
+  "Was in a meeting's buffer": "FR-025",
+}
+
+const refusal = (reason: string): BlockRefusal => ({ rule: RULE_OF[reason] ?? "FR-021", reason })
+
+/** How long one block of a job may run on its own before a break is owed. */
+function longestAlone(job: Job): number {
+  return job.todo.noChunks ? job.need : job.minChunk
+}
+
+/**
+ * Why `block` may not stand on a calendar beside `others`, or null. The same rules a placement keeps (FR-015, FR-021,
+ * FR-024, FR-025, FR-038), asked of one block that somebody else chose.
+ */
+export function blockRefusal(calendar: Calendar, job: Job, block: PlanBlock, others: readonly PlanBlock[]): BlockRefusal | null {
+  const until = (of: Job) => Math.min(calendar.end, Math.max(calendar.horizonEnd, of.dueAt ?? 0))
+  const options: PassOptions = { mode: "repair", urgent: new Set(), until }
+  const state: State = { calendar, options, work: workloadOf(calendar), kept: [], released: [], movable: new Map() }
+  others.forEach((other) => keep(state, other))
+  const hit = collision(state, block)
+  if (hit) return refusal(hit)
+  if (state.work.padded.some((span) => overlaps(span, block))) return { rule: "FR-025", reason: "Left no gap between blocks" }
+  const broken = brokenRule(state, job, block) ?? (overCap(state, job, block) ? "Was over the daily cap" : null)
+  if (broken) return refusal(broken)
+  // A hard deadline may use a break's time, as it may a buffer (FR-025).
+  const stretched = mayStretch(job, until(job)) && block.end <= job.dueAt
+  if (!stretched && owesBreak(calendar, state.work, block, longestAlone(job))) return { rule: "FR-025", reason: "Left no break" }
+  return null
+}
+
+/** Why the block at `span` cannot stay where it is: what lies over it, so the freeze window does not hold it (FR-026). */
+export function overlapsCommitment(calendar: Calendar, span: Span): boolean {
+  return [calendar.meetings, calendar.away].some((spans) => spans.some((other) => overlaps(other, span)))
+}
+
+export { isFrozen }
+
+function judge(state: State, job: Job, block: PlanBlock): void {
+  const reason = verdict(state, job, block)
+  if (reason) release(state, block, reason)
+  else keep(state, block)
+}
+
+/**
+ * Who claims its time first: a block that cannot be put back if it is let go
+ * (its Todo is not auto-scheduled), then frozen ones, then the rest.
+ */
+function acceptMovable(state: State, jobs: readonly Job[]): void {
+  const turns = jobs.flatMap((job) => (state.movable.get(job.todo.id) ?? []).map((block) => ({ job, block })))
+  const rank = ({ job, block }: { job: Job; block: PlanBlock }) =>
+    !job.schedulable ? 0 : isFrozen(state.calendar, block) ? 1 : 2
+  // The sort is stable, so within a turn the jobs keep their order and each job's blocks their time order.
+  turns.sort((a, b) => rank(a) - rank(b))
+  turns.forEach(({ job, block }) => judge(state, job, block))
+}
+
+/** Takes a kept block back out; the work spans are rebuilt once trimming is done. */
+function drop(state: State, block: PlanBlock, reason: string): void {
+  state.kept.splice(state.kept.indexOf(block), 1)
+  release(state, block, reason)
+}
+
+/** The job's kept blocks this pass may still cut or re-place, in time order. */
+function trimmable(state: State, job: Job): PlanBlock[] {
+  const movable = new Set(state.movable.get(job.todo.id) ?? [])
+  return ownBlocks(state, job)
+    .filter((block) => movable.has(block))
+    .sort((a, b) => a.start - b.start)
+}
+
+/** A no-chunks Todo wants one block of all that is left (FR-023). */
+function rejoin(state: State, job: Job): void {
+  const blocks = trimmable(state, job)
+  if (blocks.length === 0 || blocks.some((block) => isFrozen(state.calendar, block))) return
+  const others = ownBlocks(state, job).filter((block) => !blocks.includes(block))
+  const want = ceilGrid(Math.max(0, job.need - plannedMin(state.calendar, others)))
+  // With nothing left, or one block long enough, `cutExcess` trims where the block is.
+  if (want === 0 || (blocks.length === 1 && blocks[0].end - blocks[0].start >= want)) return
+  blocks.forEach((block) => drop(state, block, "Re-placed as one block"))
+}
+
+/**
+ * A short block can stay only as the final remainder (FR-023): none can while
+ * work is still waiting to be placed, and otherwise one can, the latest of the
+ * short ones. It need not be the latest block: the remainder takes the earliest
+ * free time like any other piece.
+ */
+function dropShort(state: State, job: Job): void {
+  const smallest = Math.min(job.minChunk, job.dailyCap ?? Infinity)
+  const short = trimmable(state, job).filter((block) => block.end - block.start < smallest)
+  const waiting = job.need > plannedMin(state.calendar, ownBlocks(state, job))
+  short
+    .slice(0, waiting ? short.length : -1)
+    .filter((block) => !isFrozen(state.calendar, block))
+    .forEach((block) => drop(state, block, "Was shorter than the minimum chunk"))
+}
+
+/** Progress or a smaller estimate leaves more planned than remains: cut from the end (FR-014). */
+function cutExcess(state: State, job: Job): void {
+  let excess = plannedMin(state.calendar, ownBlocks(state, job)) - job.need
+  for (const block of trimmable(state, job).reverse()) {
+    if (excess <= 0) return
+    const length = block.end - block.start
+    // Rounding up must not lengthen a block that is off the grid.
+    const shorter = Math.min(length, ceilGrid(Math.max(0, length - excess)))
+    if (shorter === 0) drop(state, block, "Nothing left to schedule")
+    else block.end = block.start + shorter
+    if (shorter > 0 && shorter < length) block.reason = "Shortened: less work left"
+    excess -= length - shorter
+  }
+}
+
+/**
+ * A block that ends after its deadline, in a time that has freed up since it was placed there, moves up: it is let go
+ * when some of its work would now find free time before the deadline, and placed again in the earliest. A deadline's
+ * state is read from a plan made from scratch, so without this the state says the work fits while the block stays.
+ * Where nothing earlier is free nothing is let go, so a second repair changes nothing.
+ */
+function releaseLate(state: State, job: Job): void {
+  if (state.options.mode !== "repair" || !job.schedulable || job.dueAt === null) return
+  const { calendar } = state
+  const due = job.dueAt
+  const late = trimmable(state, job).filter((block) => block.end > due && !isFrozen(calendar, block))
+  if (late.length === 0) return
+  const rest = state.kept.filter((block) => !late.includes(block))
+  const probe = workloadOf(calendar)
+  // The same blocks a placement counts: ended within the last day too, for the breaks owed after them.
+  rest.filter((block) => block.end > calendar.now - DAY_MIN).forEach((block) => probe.add(block))
+  const own = rest.filter((block) => block.todoId === job.todo.id)
+  const filling: Filling = { job, left: ceilGrid(plannedMin(calendar, late)), used: dayUse(calendar, own) }
+  const early = (spans: readonly Span[]) => spans.reduce((sum, span) => sum + Math.max(0, Math.min(span.end, due) - span.start), 0)
+  // A block that runs over the deadline already holds the time before it: only more than that is a gain.
+  if (early(fill(calendar, probe, filling, due)) > early(late)) late.forEach((block) => drop(state, block, "Was after its deadline"))
+}
+
+function trim(state: State, job: Job): void {
+  if (!job.schedulable) return
+  if (job.todo.noChunks) rejoin(state, job)
+  cutExcess(state, job)
+  // After the cut, which may have left a short block of its own.
+  if (!job.todo.noChunks) dropShort(state, job)
+}
+
+/** Where a block of a Todo with a preferred time went, in a sentence; null for one that is not aimed at a time. */
+function aimedReason(state: State, job: Job, { start, aimed, kept }: Placement, name: string, due: string): string | null {
+  if (kept) return `Kept the time its repeat showed in ${name}${due}`
+  if (!aimed || !job.preferred) return null
+  const { calendar } = state
+  const clock = formatClock(job.preferred.clock)
+  if (aimed.within) return `Placed around ${clock}, as the Todo prefers, in ${name}${due}`
+  const day = calendar.zone.dateOf(start)
+  const on = weekdayOf(day).replace(/^./, (letter) => letter.toUpperCase())
+  return `No room around ${clock} on ${on}; placed at ${formatClock(calendar.zone.local(start).minute)}${due}`
+}
+
+function reasonFor(state: State, job: Job, placement: Placement): string {
+  const { tier, end } = placement
+  const { calendar } = state
+  const schedules = calendar.snapshot.schedules
+  const id = job.todo.scheduleId ?? calendar.snapshot.defaultScheduleId
+  const name = schedules.find((schedule) => schedule.id === id)?.name ?? "its schedule"
+  const due = job.dueAt === null ? "" : `, due ${formatDay(calendar.zone.dateOf(job.dueAt - 1))}`
+  const first = state.options.urgent.has(job.todo.id) ? ", placed first as a hard deadline at risk" : ""
+  const stretched: Partial<Record<Placement["tier"], string>> = {
+    outside: `Outside ${name}`,
+    anytime: "Outside every schedule",
+    buffer: `In buffer time in ${name}`,
+  }
+  if (stretched[tier]) return `${stretched[tier]} to meet a hard deadline${first}`
+  const aimed = aimedReason(state, job, placement, name, due)
+  if (aimed) return `${aimed}${first}`
+  if (job.dueAt !== null && end > job.dueAt) return `Earliest free time in ${name}; no room before the deadline`
+  return `Earliest free time in ${name}${due}${first}`
+}
+
+/**
+ * A Todo just made from a repeat, with no block yet, goes at its turn to the time its preview showed when that is still free: work due
+ * before it, which has its turn first, may have taken it.
+ */
+function keepPreviewTime(state: State, job: Job, work: Workload): void {
+  if (!job.schedulable || job.keeps.length === 0 || ownBlocks(state, job).length > 0) return
+  const filling: Filling = { job, left: ceilGrid(job.need), used: new Map() }
+  for (const placed of keepPreview(state.calendar, work, filling, state.options.until(job))) {
+    state.kept.push({ ...placed, reason: reasonFor(state, job, placed), id: null, todoId: job.todo.id, source: "placer", pinned: false, doneMin: 0 })
+  }
+}
+
+const LAPSED = "Ended without being worked"
+
+/**
+ * A block the placer or a scheduler run placed that ended with none of it marked done: it was not worked, and holds nothing (FR-031).
+ * One somebody put back after it was over is a record they asked for.
+ */
+function isLapsed(block: PlanBlock, now: number): boolean {
+  if (block.id === null || block.pinned || block.record || block.doneMin > 0) return false
+  return (block.source === "placer" || block.source === "run") && block.end <= now
+}
+
+/**
+ * A lapsed block goes once its work has another place, whether this pass gives it one or a block still ahead holds it already: one
+ * Todo does not keep a block for every time its work slid by. With no room to place the work again the block stays, as the record of
+ * where it was meant to happen.
+ */
+function releaseLapsed(state: State, job: Job): void {
+  ownBlocks(state, job)
+    .filter((block) => isLapsed(block, state.calendar.now))
+    .forEach((block) => drop(state, block, LAPSED))
+}
+
+/**
+ * Whether a Todo whose blocks ahead hold all the work left has that work in place of what a lapsed block was for. With no work left
+ * nothing took the block's place. With more progress than its blocks were marked with, some was recorded on the Todo itself, and the
+ * lapsed block may be where it was done.
+ */
+function plannedElsewhere(job: Job, own: readonly PlanBlock[]): boolean {
+  return job.need > 0 && job.todo.progressMin <= own.reduce((sum, block) => sum + block.doneMin, 0)
+}
+
+function fillJob(state: State, job: Job, work: Workload, left: Map<string, number>): void {
+  if (!job.schedulable && !job.sprintWait) return
+  const own = ownBlocks(state, job)
+  const need = ceilGrid(Math.max(0, job.need - plannedMin(state.calendar, own)))
+  if (need === 0) {
+    if (job.schedulable && plannedElsewhere(job, own)) releaseLapsed(state, job)
+    return
+  }
+  // Told as work with no time, so its Todo can say why; nothing is placed.
+  if (job.sprintWait) return void left.set(job.todo.id, need)
+  const filling: Filling = { job, left: need, used: dayUse(state.calendar, own) }
+  const added = fill(state.calendar, work, filling, state.options.until(job))
+  for (const placed of added) {
+    const { start, end } = placed
+    const reason = reasonFor(state, job, placed)
+    state.kept.push({ start, end, reason, id: null, todoId: job.todo.id, source: "placer", pinned: false, doneMin: 0 })
+  }
+  if (added.length > 0) releaseLapsed(state, job)
+  if (filling.left > 0) left.set(job.todo.id, filling.left)
+}
+
+/**
+ * How far a Todo's blocks lie from the time it is aimed at: each step of its work counts its distance from that time on its day. Two
+ * blocks that touch and the one they make are as far, so how the work is cut does not move it.
+ */
+function distanceFromAim(calendar: Calendar, job: Job, blocks: readonly Span[]): number {
+  let total = 0
+  for (const block of blocks) {
+    const aim = aimOn(calendar, job, calendar.zone.dateOf(block.start))
+    for (let step = block.start; step < block.end; step += GRID_MIN) total += Math.abs(step - aim)
+  }
+  return total
+}
+
+/**
+ * The work of a Todo with a preferred time is placed again, all of it, at a nearer time that a placement now finds, as `releaseLate`
+ * moves one up: a Todo given a preferred time, or a time of day whose room has freed up, is placed by the next repair and not only
+ * by a re-plan. It is judged at the Todo's own turn, against the calendar as the jobs before it left it, by how far the work lies from
+ * its time with the work placed from scratch against with it left where it is. It moves only when it comes out nearer in all, so what
+ * a repair settled, a second repair leaves alone. Returns the workload the rest of the pass goes on with.
+ */
+function reconsiderAway(state: State, job: Job, work: Workload): Workload {
+  if (state.options.mode !== "repair" || !job.schedulable || !job.preferred) return work
+  const { calendar } = state
+  const away = trimmable(state, job).filter((block) => !isFrozen(calendar, block))
+  if (away.length === 0) return work
+  const rest = state.kept.filter((block) => !away.includes(block))
+  const own = rest.filter((block) => block.todoId === job.todo.id)
+  const need = (blocks: readonly PlanBlock[]) => ceilGrid(Math.max(0, job.need - plannedMin(calendar, blocks)))
+  const until = state.options.until(job)
+  // Where the work goes if it stays: its blocks, and what is still wanted of it, placed as the pass will.
+  const staying = work.copy()
+  const more: Filling = { job, left: need([...own, ...away]), used: dayUse(calendar, [...own, ...away]) }
+  const added = more.left > 0 ? fill(calendar, staying, more, until) : []
+  // Where it goes if all of it is placed again.
+  const trial = workloadOf(calendar)
+  rest.filter((block) => block.end > calendar.now - DAY_MIN).forEach((block) => trial.add(block))
+  const again: Filling = { job, left: need(own), used: dayUse(calendar, own) }
+  const placed = again.left > 0 ? fill(calendar, trial, again, until) : []
+  if (again.left > 0 || distanceFromAim(calendar, job, placed) >= distanceFromAim(calendar, job, [...away, ...added])) return work
+  away.forEach((block) => drop(state, block, "Was away from its preferred time"))
+  for (const block of placed) {
+    state.kept.push({ ...block, reason: reasonFor(state, job, block), id: null, todoId: job.todo.id, source: "placer", pinned: false, doneMin: 0 })
+  }
+  return trial
+}
+
+export function runPass(calendar: Calendar, options: PassOptions): Pass {
+  const { snapshot } = calendar
+  const state: State = { calendar, options, work: workloadOf(calendar), kept: [], released: [], movable: new Map() }
+  const jobs = snapshot.todos.map((todo) => makeJob(calendar, todo)).sort(byUrgency(options.urgent))
+  const byId = new Map(jobs.map((job) => [job.todo.id, job]))
+  const existing = snapshot.blocks.map(toPlanBlock)
+  // Held by another calendar, and no more to this one than time that is taken and work that is planned.
+  snapshot.elsewhere?.forEach((block) => keep(state, toPlanBlock(block)))
+  // Time order, so each job's movable blocks are judged and trimmed earliest first.
+  existing.sort((a, b) => a.start - b.start).forEach((block) => triage(state, block, byId.get(block.todoId)))
+  for (const job of jobs) {
+    placeFixed(state, job, existing.filter((block) => block.todoId === job.todo.id && block.source === "fixed"))
+  }
+  acceptMovable(state, jobs)
+  jobs.forEach((job) => trim(state, job))
+  jobs.forEach((job) => releaseLate(state, job))
+  let work = workloadOf(calendar)
+  // Blocks ended within the last day too: a break or a gap is still owed after them (FR-025).
+  state.kept.filter((block) => block.end > calendar.now - DAY_MIN).forEach((block) => work.add(block))
+  const left = new Map<string, number>()
+  for (const job of jobs) {
+    keepPreviewTime(state, job, work)
+    work = reconsiderAway(state, job, work)
+    fillJob(state, job, work, left)
+  }
+  return { blocks: state.kept, released: state.released, left, jobs }
+}

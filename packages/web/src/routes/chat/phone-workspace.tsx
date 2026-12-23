@@ -6,6 +6,7 @@ import { docViewTestId } from '@/components/chat/doc-view-test-id'
 import { FileLinkSessionContext } from '@/components/chat/file-link-session-context'
 import { sessionPath } from '@/components/chat/chat-route-helpers'
 import { tabPath, tabTitle } from '@/components/shell/tabs/registry'
+import { UnderStripContext } from '@/components/shell/tabs/under-strip'
 import { cn } from '@/lib/utils'
 import { closeUserTab } from './layout/pinned-tabs'
 import { focusedTab, routeChatForTab } from './layout/route-tab'
@@ -23,12 +24,15 @@ function isPushedView(doc: DocTabRef | null): boolean {
   return doc?.kind === 'file' || doc?.kind === 'view'
 }
 
-/** The tabs a phone's bottom bar stays up over: the bar's own destinations (the Todos board, a page). */
+/** The tabs a phone's bottom bar stays up over: the bar's own destinations (the Todos board, the calendar, a page). */
 function keepsBottomBar(tabId: string | null): boolean {
   if (!tabId) return false
   const kind = paneTabKind(tabId)
-  return kind === 'todos' || kind === 'app'
+  return kind === 'todos' || kind === 'calendar' || kind === 'app'
 }
+
+/** The calendar heads itself with its day, and its hours need the height of the page's bar (docs/design/hero-theme/CALENDAR-LOOK.md, rule 1). */
+const ownsTop = (shown: boolean, doc: DocTabRef | null): boolean => shown && doc?.kind === 'calendar'
 
 /** The tab to go back to from `tabId`: the most recently focused other tab the layout still holds. */
 function previousTab(layout: SplitLayout, tabId: string): string | null {
@@ -80,7 +84,6 @@ export interface PhoneWorkspaceArgs {
   showPane: () => void
   sessions: ReadonlyArray<TabSession> | undefined
   subscribe: (listener: GatewayEventListener) => () => void
-  onCloseAll?: () => void
 }
 
 /**
@@ -90,7 +93,7 @@ export interface PhoneWorkspaceArgs {
  * visit at phone width.
  */
 export function usePhoneWorkspace(args: PhoneWorkspaceArgs) {
-  const { mobile, workingSet, onList, sessions, subscribe, onCloseAll } = args
+  const { mobile, workingSet, onList, sessions, subscribe } = args
   const { layout } = workingSet.split
   useAdoptLegacyPhoneTabs(workingSet)
   const front = focusedTab(layout)
@@ -108,11 +111,11 @@ export function usePhoneWorkspace(args: PhoneWorkspaceArgs) {
   }, [])
 
   const close = useCallback((tabId: string) => closePhoneTab(latest.current, tabId), [])
-  const dropChat = useCallback((sessionId: string) => latest.current.workingSet.remove(sessionId), [])
+  const dropChat = useCallback((sessionId: string) => latest.current.workingSet.vanish(sessionId), [])
 
   const strip = usePhoneStrip({
     enabled: mobile, layout, frontId, sessions, subscribe,
-    onSelect: select, onClose: close, onCloseAll, dropChat,
+    onSelect: select, onClose: close, dropChat,
   })
 
   const back = usePhoneBack(layout, frontId, frontDoc, sessions, select)
@@ -138,6 +141,8 @@ function phoneFront(mobile: boolean, onList: boolean, frontId: string | null, fr
     /** The tab in front is a new chat's composer: the one pane draws that composer. */
     frontNewChat: mobile ? newChat : null,
     showsBottomBar: mobile && (onList || keepsBottomBar(frontId)),
+    /** The tab in front draws its own top: the page's bar stands down, and the strip of tabs alone stays over it. */
+    ownsTop: ownsTop(shown, frontDoc),
     /** The header's title for a tab in front that is no chat; null for a chat, whose own title the page knows. */
     title: shown ? frontTitle(frontId, frontDoc !== null || newChat !== null, frontState) : null,
   }
@@ -206,11 +211,20 @@ function addressToDocTab(args: PhoneWorkspaceArgs, after: SplitLayout, tabId: st
   addressToChat(args, chat)
 }
 
+const STRIP_AND_BAR = 'pt-[calc(var(--safe-top)+48px+var(--mobile-session-tabs-height))]'
+
+/** What the body leaves clear at its top: the page's bar, unless the tab heads itself, and the strip. */
+function topRoom(ownsTop: boolean, strip: boolean): string | null {
+  if (ownsTop) return strip ? 'pt-[calc(var(--safe-top)+var(--mobile-session-tabs-height))]' : null
+  return strip ? STRIP_AND_BAR : 'pt-[calc(var(--safe-top)+48px)]'
+}
+
 /**
  * The one pane drawing a tab that is no chat: the tab's own body, full screen under the phone's header and above its
  * bottom bar. A page is its page body, the Todos board the board, a file or a gateway file the viewer's pushed view.
+ * The strip over a tab that heads itself has the safe area in it, so that tab leaves none.
  */
-export function PhoneTabView({ tabId, doc, strip, bottomBar }: { tabId: string; doc: DocTabRef; strip: boolean; bottomBar: boolean }) {
+export function PhoneTabView({ tabId, doc, strip, bottomBar, ownsTop = false }: { tabId: string; doc: DocTabRef; strip: boolean; bottomBar: boolean; ownsTop?: boolean }) {
   return (
     <FileLinkSessionContext.Provider value={doc.kind === 'file' ? doc.file.sessionId : null}>
       <div
@@ -219,12 +233,12 @@ export function PhoneTabView({ tabId, doc, strip, bottomBar }: { tabId: string; 
         data-doc-pane-kind={doc.kind}
         className={cn(
           'flex min-h-0 flex-1 flex-col',
-          strip ? 'pt-[calc(var(--safe-top)+48px+var(--mobile-session-tabs-height))]' : 'pt-[calc(var(--safe-top)+48px)]',
+          topRoom(ownsTop, strip),
           bottomBar && 'pb-[calc(49px+max(var(--safe-bottom),6px))]',
         )}
       >
-        <div data-testid={docViewTestId(doc)} className="relative flex min-h-0 flex-1 flex-col">
-          <DocView doc={doc} />
+        <div data-testid={docViewTestId(doc)} className={cn('relative flex min-h-0 flex-1 flex-col', ownsTop && strip && '[--safe-top:0px]')}>
+          <UnderStripContext.Provider value={ownsTop && strip}><DocView doc={doc} /></UnderStripContext.Provider>
         </div>
       </div>
     </FileLinkSessionContext.Provider>

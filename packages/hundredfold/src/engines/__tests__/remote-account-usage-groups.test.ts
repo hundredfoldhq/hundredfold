@@ -7,7 +7,7 @@ import type { Employee, EngineLimitEngineSnapshot, HundredfoldConfig } from "../
 /**
  * The 15-minute engine-health refresh keeps the usage history a remote employee's balancer reads. It reads every remote login
  * over SSH (each declared remote account, and each remote employee's own) and appends the reading to that account's history
- * under its key, which is the key the pick looks it up by. The host is faked; the token script is not run here.
+ * under its key, which is the key the pick looks it up by. The host is faked: it answers the Claude CLI commands the gateway sends.
  */
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-remote-usage-groups-"));
@@ -45,14 +45,19 @@ const employee = {
 
 const facts = { home: "/home/me", stageDir: "/home/me/.stage", nodeBin: "/usr/bin/node", claudeBin: "/usr/local/bin/claude", hundredfoldVersion: "0.34.0", entryDir: "/x" };
 
-/** The host's answers: the token script prints a token naming the profile it was asked about, and the usage call answers by token. */
+/** The host's answers: the CLI's usage reply for the config dir the command names, and its plan. */
 const fakeHost = {
   probe: async () => true,
   facts: async () => facts,
-  run: async (_destination: string, args: string[], opts?: { stdin?: string }) => (opts?.stdin
-    ? { code: 0, stdout: JSON.stringify({ accessToken: `token:${args.join(" ").replaceAll("'", "").split(" ").at(-1)}`, expiresAt: Date.now() + 3600_000 }), stderr: "" }
-    : { code: 0, stdout: JSON.stringify({ subscriptionType: "max" }), stderr: "" }),
-  fetchUsage: async (token: string) => ({ limits: [{ kind: "session", percent: USED[token.replace("token:", "")] ?? 0, resets_at: "2099-01-01T00:00:00Z" }] }),
+  run: async (_destination: string, args: string[], opts?: { stdin?: string }) => {
+    const command = (/^sh -c '(.*)'$/s.exec(args.join(" "))?.[1] ?? args.join(" ")).replaceAll("'\\''", "'");
+    if (!opts?.stdin) return { code: 0, stdout: JSON.stringify({ subscriptionType: "max" }), stderr: "" };
+    const dir = /CLAUDE_CONFIG_DIR='([^']*)'/.exec(command)?.[1] ?? "";
+    const request = JSON.parse(opts.stdin) as { request_id: string };
+    const rateLimits = { limits: [{ kind: "session", percent: USED[dir] ?? 0, resets_at: "2099-01-01T00:00:00Z" }] };
+    const reply = { type: "control_response", response: { request_id: request.request_id, subtype: "success", response: { rate_limits: rateLimits } } };
+    return { code: 0, stdout: `${JSON.stringify(reply)}\n`, stderr: "" };
+  },
   now: () => Date.now(),
 };
 
@@ -70,8 +75,8 @@ afterAll(() => {
   registerRemoteAccountReader(undefined);
 });
 
-describe("the engine-health refresh, for a remote employee's group", () => {
-  it("reads the declared remote account and the employee's own remote login into their usage histories", async () => {
+describe("the engine-health refresh, for a remote agent's group", () => {
+  it("reads the declared remote account and the agent's own remote login into their usage histories", async () => {
     const accounts = await collectClaudeAccounts(config, defaultSnapshot);
     expect(accounts?.map((account) => account.account).sort()).toEqual(["claude", OWN_KEY, SPARE_KEY].sort());
     expect(latestAccountReading(OWN_KEY)?.windows[0]).toMatchObject({ usedPercent: 40 });

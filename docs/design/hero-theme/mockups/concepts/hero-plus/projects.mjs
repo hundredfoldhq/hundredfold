@@ -4,7 +4,7 @@ import { shell } from "./shell.mjs";
 import { todoParts } from "./pages.mjs";
 
 // Hero · Advanced: projects inside departments, and boards at any scope (spec 018-todo-projects).
-// Screens: proj-picker, proj-picker-several, proj-board, proj-board-several, proj-new, proj-todo,
+// Screens: proj-picker, proj-filter, proj-board, proj-board-several, proj-new, proj-todo,
 // m-proj-picker, m-proj-board. Sample data only: the kit's departments and Todo ids, plus invented projects.
 // Nothing here is product code. It reuses the shell, the board card and the HeroUI primitives.
 
@@ -42,38 +42,31 @@ function helpers(ctx) {
   return { k, ic };
 }
 
-// ---------------------------------------------------------------- the picker: a tree with check boxes
-// Each row has three separate targets: fold (departments), tick box, and the row itself (opens that scope).
-// State is text or shape as well as colour: a tick mark for ticked, a check beside the name for the board that is open.
+// ---------------------------------------------------------------- the switcher: departments with their projects beneath
+// Each row has two separate targets: fold (departments) and the row itself, which opens that board. Several projects or
+// departments are chosen in the filter chips, not here.
 const TICK = '<svg data-slot="checkbox-default-indicator--checkmark" viewBox="0 0 17 18" aria-hidden="true"><polyline fill="none" points="1 9 7 14 15 4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const tickBox = (on, label) => `<label class="checkbox h-pj-tick" data-selected="${on}"><input class="h-sr" type="checkbox" ${on ? "checked" : ""} aria-label="${esc(label)}"><span class="checkbox__control"><span class="checkbox__indicator">${on ? TICK : ""}</span></span></label>`;
 
-// opts: current "platform" (the open department board) | null, unfolded: [slugs], ticked: ["platform.integrations", ...],
-// sheet: phone sheet, manage: show "New project" under unfolded departments the reader may manage
-function pickerTree(ctx, { current = null, unfolded = [], ticked = [], manage = true } = {}) {
+// opts: current "platform" (the open department board) | null, unfolded: [slugs],
+// manage: show "New project" under unfolded departments the reader may manage
+function pickerTree(ctx, { current = null, unfolded = [], manage = true } = {}) {
   const { ic } = helpers(ctx);
-  const isTicked = ref => ticked.includes(ref);
   const count = n => `<span class="h-pj-n h-num">${n}</span>`;
   const priv = `<span class="h-pj-priv" role="img" aria-label="Private board: only members can see it">${ic("lock", 12)}<span>Private</span></span>`;
 
   const lens = (icon, label, right) => `<div class="h-pj-row h-pj-row--lens" role="none"><span class="h-pj-fold h-pj-fold--gap" aria-hidden="true"></span><button class="h-pj-main" type="button" role="treeitem" aria-level="1"><span class="h-pj-lensic">${ic(icon, 16)}</span><span class="h-pj-name">${label}</span>${right}</button></div>`;
 
-  const projRow = (place, p) => {
-    const ref = `${place.slug}.${p ? p.slug : "-"}`;
-    const name = p ? p.name : "No project";
-    const on = isTicked(ref);
-    return `<div class="h-pj-row h-pj-row--proj ${on ? "is-ticked" : ""} ${p ? "" : "is-none"}" role="none"><span class="h-pj-fold h-pj-fold--gap" aria-hidden="true"></span>${tickBox(on, `Select ${name} in ${place.name}`)}<button class="h-pj-main" type="button" role="treeitem" aria-level="2" aria-selected="${on}" aria-label="Open ${esc(name)} in ${esc(place.name)}, ${p ? p.open : place.none} open"><span class="h-pj-name">${esc(name)}</span>${count(p ? p.open : place.none)}</button></div>`;
-  };
+  const projRow = (place, p) => `<div class="h-pj-row h-pj-row--proj" role="none"><span class="h-pj-fold h-pj-fold--gap" aria-hidden="true"></span><button class="h-pj-main" type="button" role="treeitem" aria-level="2" aria-label="Open ${esc(p.name)} in ${esc(place.name)}, ${p.open} open"><span class="h-pj-name">${esc(p.name)}</span>${count(p.open)}</button></div>`;
   const deptRow = place => {
     const open = unfolded.includes(place.slug) || current === place.slug;
-    const on = isTicked(place.slug);
     const cur = current === place.slug;
-    const kids = open ? `<div class="h-pj-kids" role="group" aria-label="${esc(place.name)} projects">${place.projects.map(p => projRow(place, p)).join("")}${projRow(place, null)}${manage ? `<div class="h-pj-row h-pj-row--new" role="none"><span class="h-pj-fold h-pj-fold--gap" aria-hidden="true"></span><button class="h-pj-main h-pj-newbtn" type="button" role="treeitem" aria-level="2"><span class="h-pj-plus">${ic("plus", 14)}</span><span class="h-pj-name">New project in ${esc(place.name)}</span></button></div>` : ""}</div>` : "";
+    const kids = open ? `<div class="h-pj-kids" role="group" aria-label="${esc(place.name)} projects">${place.projects.map(p => projRow(place, p)).join("")}${manage ? `<div class="h-pj-row h-pj-row--new" role="none"><span class="h-pj-fold h-pj-fold--gap" aria-hidden="true"></span><button class="h-pj-main h-pj-newbtn" type="button" role="treeitem" aria-level="2"><span class="h-pj-plus">${ic("plus", 14)}</span><span class="h-pj-name">New project in ${esc(place.name)}</span></button></div>` : ""}</div>` : "";
     const pre = `<span class="h-pj-pre h-id">${place.prefix}</span>`;
-    return `<div class="h-pj-dept ${open ? "is-open" : ""}"><div class="h-pj-row h-pj-row--dept ${on ? "is-ticked" : ""} ${cur ? "is-cur" : ""}" role="none"><button class="h-pj-fold" type="button" tabindex="-1" aria-label="${open ? "Fold" : "Unfold"} ${esc(place.name)}" aria-expanded="${open}">${ic(open ? "chevdown" : "chevron", 16)}</button>${tickBox(on, `Select ${place.name}, the whole department`)}<button class="h-pj-main" type="button" role="treeitem" aria-level="1" aria-expanded="${open}" aria-selected="${on}" ${cur ? 'aria-current="true"' : ""} aria-label="Open ${esc(place.name)} board, ${place.open} open">${pre}<span class="h-pj-name">${esc(place.name)}</span>${cur ? `<span class="h-pj-cur">${ic("check", 14)}<span class="h-pj-curt">Open</span></span>` : ""}${place.note ? `<span class="h-pj-note">${place.note}</span>` : ""}${place.private ? priv : ""}${count(place.open)}</button></div>${kids}</div>`;
+    return `<div class="h-pj-dept ${open ? "is-open" : ""}"><div class="h-pj-row h-pj-row--dept ${cur ? "is-cur" : ""}" role="none"><button class="h-pj-fold" type="button" tabindex="-1" aria-label="${open ? "Fold" : "Unfold"} ${esc(place.name)}" aria-expanded="${open}">${ic(open ? "chevdown" : "chevron", 16)}</button><button class="h-pj-main" type="button" role="treeitem" aria-level="1" aria-expanded="${open}" ${cur ? 'aria-current="true"' : ""} aria-label="Open ${esc(place.name)} board, ${place.open} open">${pre}<span class="h-pj-name">${esc(place.name)}</span>${cur ? `<span class="h-pj-cur">${ic("check", 14)}<span class="h-pj-curt">Open</span></span>` : ""}${place.note ? `<span class="h-pj-note">${place.note}</span>` : ""}${place.private ? priv : ""}${count(place.open)}</button></div>${kids}</div>`;
   };
   const personal = placeBy("personal");
-  return `<div class="h-pj-tree" role="tree" aria-label="Boards and projects" aria-multiselectable="true">
+  return `<div class="h-pj-tree" role="tree" aria-label="Boards and projects">
 <p class="h-pj-lbl">Your personal board</p>
 ${deptRow(personal)}
 <div class="h-pj-sep" role="separator"></div>
@@ -88,11 +81,20 @@ ${YOURS.map(deptRow).join("")}
 </div>`;
 }
 
-function pickerFoot(ticked) {
-  if (!ticked.length) return "";
-  const n = ticked.length;
-  return `<footer class="h-pj-foot"><div class="h-pj-foot__r"><p class="h-pj-foot__t" role="status"><strong>${n} ${n === 1 ? "project" : "projects"}</strong> ticked</p><span class="h-grow"></span><button class="button button--tertiary button--sm" type="button"><span>Clear</span></button><button class="button button--primary button--sm" type="button"><span>Show ${n} ${n === 1 ? "project" : "projects"}</span></button></div>
-<p class="h-pj-foot__h">A board shows projects or departments, not both. Ticking the other kind clears the first.</p></footer>`;
+// The Project filter's panel: the one every list filter on the board uses (is / is not, search, tick, Clear), with the
+// projects grouped by department and "No project" last in each group.
+function projectPanel(ctx, ticked) {
+  const { k } = helpers(ctx);
+  const row = (place, p) => {
+    const on = ticked.includes(`${place.slug}:${p ? p.slug : "-"}`), name = p ? p.name : "No project";
+    return `<li class="h-pj-row h-pj-row--opt ${on ? "is-ticked" : ""}">${tickBox(on, `${name} in ${place.name}`)}<span class="h-pj-name ${p ? "" : "is-none"}">${esc(name)}</span>${`<span class="h-pj-n h-num">${p ? p.open : place.none}</span>`}</li>`;
+  };
+  return `<div class="h-pj-menu h-pj-menu--filter popover" role="dialog" aria-label="Project filter"><div class="popover__dialog">
+<div class="h-pj-mode">${k.tabs([{ label: "is", selected: true }, { label: "is not" }], { label: "Project: match" })}</div>
+<div class="h-pj-find">${k.search("Search projects", { label: "Search projects" })}</div>
+<div class="h-pj-scroll">${[...PLACES.slice(1), PLACES[0]].map(d => `<p class="h-pj-lbl">${esc(d.name)}</p><ul>${d.projects.map(p => row(d, p)).join("")}${row(d, null)}</ul>`).join("")}</div>
+<div class="h-pj-clear"><button class="h-pj-optnew" type="button">Clear project</button></div>
+</div></div>`;
 }
 
 function pickerMenu(ctx, opts) {
@@ -100,7 +102,6 @@ function pickerMenu(ctx, opts) {
   return `<div class="h-pj-menu popover" role="dialog" aria-label="Boards and projects"><div class="popover__dialog">
 <div class="h-pj-find">${k.search("Find a board or project", { label: "Find a board or project" })}</div>
 <div class="h-pj-scroll">${pickerTree(ctx, opts)}</div>
-${pickerFoot(opts.ticked || [])}
 </div></div>`;
 }
 
@@ -124,11 +125,11 @@ function boardBody(ctx, { todos, title, sub, chip = "", wide = "project", menu =
   const { data } = ctx;
   const { btn, sw, search } = k;
   const filt = (label, value) => `<button class="button button--tertiary button--sm h-filter" type="button"><span class="h-filter__k">${esc(label)}</span>${value ? `<span class="h-filter__v">${esc(value)}</span>` : ""}${ic("chevdown", 14)}</button>`;
-  const fparts = (filters || data.board.filters).map(f => f.split(": "));
+  const fparts = (filters || ["Department: Platform", "Project: Any", "Person: Anyone", "Agent: Any", "Label: Any", "Sprint: Live"]).map(f => f.split(": "));
   const header = `<header class="h-boardhead">
 <div class="h-boardhead__t"><h1 class="h-h1"><button class="h-switcher" type="button" aria-haspopup="tree" aria-expanded="${expanded}" aria-label="Board: ${esc(title)}. Switch board or project">${esc(title)}${ic("chevdown", 20)}</button></h1>${chip}
 <p class="h-sub h-num">${sub}</p></div>
-<div class="h-pagehead__a">${btn("Quick capture", { v: "tertiary", icon: ic("inbox", 16) })}${own ? btn("Copy link", { v: "tertiary", icon: ic("link", 16) }) : btn("Share", { v: "tertiary", icon: ic("share", 16) })}${pmenu ? btn("Project menu", { v: "tertiary", only: true, icon: ic("more", 16) }) : own ? "" : btn("Open in its own tab", { v: "tertiary", only: true, icon: ic("open", 16) })}${btn("New Todo", { v: "primary", icon: ic("plus", 16) })}</div>
+<div class="h-pagehead__a">${own ? btn("Copy link", { v: "tertiary", icon: ic("link", 16) }) : btn("Share", { v: "tertiary", icon: ic("share", 16) })}${pmenu ? btn("Project menu", { v: "tertiary", only: true, icon: ic("more", 16) }) : own ? "" : btn("Open in its own tab", { v: "tertiary", only: true, icon: ic("open", 16) })}${btn("New Todo", { v: "primary", icon: ic("plus", 16) })}</div>
 </header>`;
   void keep;
   const bar = `<div class="h-filterbar" role="toolbar" aria-label="Filters">${fparts.map(([a, b]) => filt(a, b)).join("")}<button class="button button--tertiary button--sm h-filter" type="button">${ic("filter", 14)}<span>Filter</span>${ic("chevdown", 14)}</button><span class="h-grow"></span>${search("Search", { kb: "/", label: "Search Todos", cls: "h-filterbar__search" })}${sw(false, "Show sub-Todos", { visible: true })}</div>`;
@@ -162,17 +163,18 @@ const deptChip = (ctx, name, prefix) => {
 export function projPickerScreen(ctx) {
   const { data } = ctx;
   const todos = data.todos.filter(t => DEPT_OF(t.id) === "platform");
-  const menu = pickerMenu(ctx, { current: "platform", unfolded: ["personal"], ticked: [] });
+  const menu = pickerMenu(ctx, { current: "platform", unfolded: ["personal"] });
   const body1 = boardBody(ctx, { todos, title: "Platform", sub: `7 open · 1 blocked`, wide: "project", menu, expanded: true });
   return shell(ctx, { rail: "todos", a1: "todos", focus: 1, label1: "Todos board", body1 });
 }
 
-// ================================================================ proj-picker-several
-export function projPickerSeveralScreen(ctx) {
+// ================================================================ proj-filter: two projects of two departments, ticked in the Project filter
+const SEVERAL = ["Department: Any", "Project: Integrations +1", "Person: Anyone", "Agent: Any", "Label: Any", "Sprint: Live"];
+export function projFilterScreen(ctx) {
   const { data } = ctx;
-  const todos = data.todos.filter(t => DEPT_OF(t.id) === "platform");
-  const menu = pickerMenu(ctx, { current: "platform", unfolded: ["support"], ticked: ["platform.integrations", "support.macros"] });
-  const body1 = boardBody(ctx, { todos, title: "Platform", sub: `7 open · 1 blocked`, wide: "project", menu, expanded: true });
+  const todos = data.todos.filter(t => ["integrations", "macros"].includes(PROJECT_OF[t.id]));
+  const menu = projectPanel(ctx, ["platform:integrations", "support:macros"]);
+  const body1 = boardBody(ctx, { todos, title: "Everything", sub: `5 open · 1 blocked`, wide: "both", own: true, menu, filters: SEVERAL });
   return shell(ctx, { rail: "todos", a1: "todos", focus: 1, label1: "Todos board", body1 });
 }
 
@@ -180,7 +182,7 @@ export function projPickerSeveralScreen(ctx) {
 export function projBoardScreen(ctx) {
   const { data } = ctx;
   const todos = data.todos.filter(t => PROJECT_OF[t.id] === "integrations");
-  const body1 = boardBody(ctx, { todos, title: "Integrations", chip: deptChip(ctx, "Platform", "PLT"), sub: `4 open · 1 blocked`, wide: "none", own: true, pmenu: true });
+  const body1 = boardBody(ctx, { todos, title: "Integrations", chip: deptChip(ctx, "Platform", "PLT"), sub: `4 open · 1 blocked`, wide: "none", own: true, pmenu: true, filters: ["Department: Platform", "Project: Integrations", "Person: Anyone", "Agent: Any", "Label: Any", "Sprint: Live"] });
   return withScopeTab(ctx, shell(ctx, { rail: "todos", a1: "scope", focus: 1, label1: "Integrations board", body1 }), "Integrations");
 }
 
@@ -188,8 +190,8 @@ export function projBoardScreen(ctx) {
 export function projBoardSeveralScreen(ctx) {
   const { data } = ctx;
   const todos = data.todos.filter(t => ["integrations", "macros"].includes(PROJECT_OF[t.id]));
-  const body1 = boardBody(ctx, { todos, title: "Integrations + Macros", sub: `5 open · 1 blocked`, wide: "both", own: true });
-  return withScopeTab(ctx, shell(ctx, { rail: "todos", a1: "scope", focus: 1, label1: "Integrations and Macros board", body1 }), "Integrations + Macros", "layers");
+  const body1 = boardBody(ctx, { todos, title: "Everything", sub: `5 open · 1 blocked`, wide: "both", own: true, filters: SEVERAL });
+  return withScopeTab(ctx, shell(ctx, { rail: "todos", a1: "scope", focus: 1, label1: "Everything board, Integrations and Macros", body1 }), "Integrations + Macros", "layers");
 }
 
 // ================================================================ proj-new: the New project dialog over the board
@@ -203,7 +205,7 @@ export function projNewScreen(ctx) {
 <header class="h-pj-dlg__h"><div><h2 class="h-h2" id="pj-new-t">New project</h2><p class="h-sub" id="pj-new-d">A project groups Todos inside one department. Everyone who can see the department can see it.</p></div>${k.btn("Close", { v: "ghost", only: true, icon: ic("x", 16) })}</header>
 <div class="h-pj-dlg__b">
 <div class="h-pj-fld"><label class="h-pj-fld__l" for="pj-name">Name</label><input id="pj-name" class="input input--secondary" type="text" value="${name}" maxlength="80" aria-describedby="pj-name-h"><p class="h-pj-fld__h" id="pj-name-h"><span>Not used by another project in Platform.</span><span class="h-num">${name.length} / 80</span></p></div>
-<div class="h-pj-fld"><label class="h-pj-fld__l" for="pj-desc">Description <span class="h-pj-optional">Optional</span></label><textarea id="pj-desc" class="textarea textarea--secondary" rows="3" aria-describedby="pj-desc-h">Invoices, refunds and the monthly statement run.</textarea><p class="h-pj-fld__h" id="pj-desc-h">An employee started on one of its Todos is told this.</p></div>
+<div class="h-pj-fld"><label class="h-pj-fld__l" for="pj-desc">Description <span class="h-pj-optional">Optional</span></label><textarea id="pj-desc" class="textarea textarea--secondary" rows="3" aria-describedby="pj-desc-h">Invoices, refunds and the monthly statement run.</textarea><p class="h-pj-fld__h" id="pj-desc-h">An agent started on one of its Todos is told this.</p></div>
 <div class="h-pj-fld"><span class="h-pj-fld__l" id="pj-dept-l">Department</span><div class="select"><button class="select__trigger h-pj-sel" type="button" aria-haspopup="listbox" aria-labelledby="pj-dept-l pj-dept-v"><span class="select__value" id="pj-dept-v"><span class="h-id">PLT</span> Platform</span><span class="select__indicator">${ic("chevdown", 16)}</span></button></div><p class="h-pj-fld__h">Only departments you manage are listed. A project stays in its department.</p></div>
 </div>
 <footer class="h-pj-dlg__f">${k.btn("Cancel", { v: "tertiary", sm: false })}${k.btn("Create project", { v: "primary", sm: false })}</footer>
@@ -256,22 +258,21 @@ export function mProjBoardScreen(ctx) {
 }
 export function mProjPickerScreen(ctx) {
   const { k, ic } = helpers(ctx);
-  const ticked = ["platform.integrations", "platform.exports"];
   const sheet = `<div class="h-pj-sheetwrap"><div class="h-pj-scrim" aria-hidden="true"></div>
 <section class="h-pj-sheet" role="dialog" aria-modal="true" aria-label="Boards and projects"><span class="h-pj-grab" aria-hidden="true"></span>
 <header class="h-pj-sheet__h"><h2 class="h-h3">Boards and projects</h2>${k.btn("Close", { v: "ghost", only: true, icon: ic("x", 20) })}</header>
 <div class="h-pj-find">${k.search("Find a board or project", { label: "Find a board or project" })}</div>
-<div class="h-pj-scroll">${pickerTree(ctx, { current: "platform", unfolded: [], ticked })}</div>
-${pickerFoot(ticked)}
+<div class="h-pj-scroll">${pickerTree(ctx, { current: "platform", unfolded: [] })}</div>
 </section></div>`;
   return mBoardBase(ctx, { title: "Platform", dept: "", sub: "7 open · 1 blocked", overlay: sheet, scope: "platform" });
 }
 
 const css = px(String.raw`
-/* ============ projects: the picker (a tree with check boxes) ============ */
+/* ============ projects: the switcher, and the Project filter ============ */
 .h-pj{position:relative}
 .h-pj .h-switcher{white-space:nowrap}
 .h-pj .h-sub{white-space:nowrap}
+.h-pj .h-filterbar{flex-wrap:wrap}
 .h-pj-menu{position:absolute;z-index:8;top:54px;left:var(--s5);width:372px;max-height:calc(100vh - 130px);display:flex;flex-direction:column;color:var(--foreground)}
 .h-pj-menu .popover__dialog{display:flex;flex-direction:column;min-height:0;padding:0;overflow:hidden;max-height:100%}
 .h-pj-find{padding:var(--s2) var(--s2) 0}
@@ -287,25 +288,29 @@ const css = px(String.raw`
 .h-pj-fold:hover{background:var(--hover)}
 .h-pj-fold--gap{pointer-events:none}
 .h-pj-tick{flex:none;display:inline-flex;align-items:center;justify-content:center;width:28px;height:32px;cursor:pointer}
-.h-pj-tickgap{flex:none;width:28px}
 .h-pj-tick .checkbox__control{--border-width-field:1.5px;--field-border:var(--muted)}
 .h-pj-main{flex:1;min-width:0;display:flex;align-items:center;gap:var(--s2);height:32px;padding:0 var(--s2);border:0;border-radius:var(--r-sm);background:none;font:inherit;font-size:.8125rem;color:var(--foreground);text-align:left;cursor:pointer}
 .h-pj-main:hover{background:var(--hover)}
 .h-pj-pre{flex:none;width:32px}
 .h-pj-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .h-pj-n{margin-left:auto;font-size:var(--fs-xs);color:var(--ink-2)}
-/* a project sits beneath its department: its tick box starts under the prefix, its name under the name */
+/* a project sits beneath its department, its name under the department's */
 .h-pj-kids .h-pj-fold--gap{width:68px}
-.h-pj-row--proj.is-none .h-pj-name{color:var(--ink-2);font-style:italic}
+.h-pj-name.is-none{color:var(--ink-2);font-style:italic}
 .h-pj-lensic{flex:none;display:inline-flex;justify-content:center;width:28px;color:var(--ink-2)}
 .h-pj-row--lens .h-pj-main{padding-left:0;gap:0}
-.h-pj-row--lens .h-pj-name{margin-left:48px}
+.h-pj-row--lens .h-pj-name{margin-left:20px}
 .h-pj-row--lens .h-pj-note{flex:none;font-size:var(--fs-xs);color:var(--ink-2)}
 .h-pj-sheet .h-pj-note{display:none}
 .h-pj-hint{margin-left:auto}
 .h-pj-newbtn{padding-left:0;gap:0}
 .h-pj-plus{flex:none;display:inline-flex;justify-content:center;width:28px}
-.h-pj-newbtn .h-pj-name{margin-left:var(--s2)}
+.h-pj-kids .h-pj-row--new .h-pj-fold--gap{width:48px}
+.h-pj-menu--filter{left:154px;top:104px;width:300px}
+.h-pj-mode{padding:var(--s2) var(--s2) 0}
+.h-pj-row--opt{padding-right:var(--s2);font-size:.8125rem}
+.h-pj-clear{padding:var(--s1) var(--s2) var(--s2);border-top:1px solid var(--separator)}
+.h-pj-clear .h-pj-optnew{width:100%}
 .h-pj-attn{margin-left:auto;display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:var(--warning);color:var(--warning-foreground);font-size:11px;font-weight:600}
 .h-pj-note{flex:none;font-size:var(--fs-xs);color:var(--ink-2)}
 .h-pj-sheet .h-pj-note{display:none}
@@ -315,10 +320,6 @@ const css = px(String.raw`
 .h-pj-priv{display:inline-flex;align-items:center;gap:4px;flex:none;height:20px;padding:0 8px 0 6px;border-radius:10px;background:var(--default);color:var(--default-foreground);font-size:11px;font-weight:600}
 .h-pj-row--new .h-pj-main{color:var(--accent-soft-foreground);font-weight:500}
 .h-pj-row--new .ic{color:var(--accent-soft-foreground)}
-.h-pj-foot{padding:var(--s3);border-top:1px solid var(--separator);background:var(--surface-secondary);display:flex;flex-direction:column;gap:var(--s2)}
-.h-pj-foot__r{display:flex;align-items:center;gap:var(--s2)}
-.h-pj-foot__t{font-size:.8125rem;color:var(--foreground)}
-.h-pj-foot__h{font-size:var(--fs-xs);line-height:1rem;color:var(--ink-2)}
 /* the department beside a project's title */
 .h-pj-dept-chip{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 10px 0 8px;border-radius:12px;background:var(--default);color:var(--default-foreground);font-size:var(--fs-xs);font-weight:500;white-space:nowrap}
 .h-pj-dept-chip .h-id{color:var(--ink-2)}
@@ -367,16 +368,13 @@ const css = px(String.raw`
 .h-pj-sheet .h-pj-find{padding:var(--s1) var(--s3) var(--s2)}
 .h-pj-sheet .h-pj-find .search-field__input{min-height:44px}
 .h-pj-sheet .h-pj-scroll{padding:0 var(--s2) var(--s2)}
-.h-pj-sheet .h-pj-row,.h-pj-sheet .h-pj-main,.h-pj-sheet .h-pj-fold,.h-pj-sheet .h-pj-tick{min-height:44px;height:44px}
-.h-pj-sheet .h-pj-fold,.h-pj-sheet .h-pj-tick,.h-pj-sheet .h-pj-tickgap{width:44px}
+.h-pj-sheet .h-pj-row,.h-pj-sheet .h-pj-main,.h-pj-sheet .h-pj-fold{min-height:44px;height:44px}
+.h-pj-sheet .h-pj-fold{width:44px}
 .h-pj-sheet .h-pj-kids .h-pj-fold--gap{width:84px}
+.h-pj-sheet .h-pj-kids .h-pj-row--new .h-pj-fold--gap{width:48px}
+.h-pj-sheet .h-pj-row--lens .h-pj-name{margin-left:4px}
 .h-pj-sheet .h-pj-lensic,.h-pj-sheet .h-pj-plus{width:44px}
-.h-pj-sheet .h-pj-foot__t{flex:1}
-.h-pj-sheet .h-pj-foot .button--primary{order:3;flex:1 1 100%}
 .h-pj-sheet .h-pj-main{font-size:.9375rem}
-.h-pj-sheet .h-pj-foot .button{min-height:44px}
-.h-pj-sheet .h-pj-foot{padding-bottom:var(--s5)}
-.h-pj-sheet .h-pj-foot__r{flex-wrap:wrap}
 `);
 
 // index.mjs only gains lines (the calendar branch edits it too), so these screens carry their own <style>.
@@ -384,7 +382,7 @@ const STYLE = `<style>${css}</style>`;
 const own = fn => ctx => STYLE + fn(ctx);
 export const screens = {
   "proj-picker": own(projPickerScreen),
-  "proj-picker-several": own(projPickerSeveralScreen),
+  "proj-filter": own(projFilterScreen),
   "proj-board": own(projBoardScreen),
   "proj-board-several": own(projBoardSeveralScreen),
   "proj-new": own(projNewScreen),

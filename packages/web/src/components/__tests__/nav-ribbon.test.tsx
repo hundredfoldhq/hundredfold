@@ -2,7 +2,9 @@ import { describe, it, expect, vi } from "vitest"
 import { render, screen, fireEvent, within } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
 import { NavRibbon } from "../pill-nav"
+import { SearchOverlayProvider, useSearchOverlay } from "../search-overlay-context"
 import { NAV_ITEMS } from "@/lib/nav"
+import { CALENDAR_SECTION, CHATS_SECTION, ShellSectionProvider, type ShellSection } from "@/components/shell/shell-section"
 
 const prefetchRoute = vi.fn()
 vi.mock("@/lib/route-prefetch", () => ({ prefetchRoute: (...args: unknown[]) => prefetchRoute(...args) }))
@@ -61,6 +63,67 @@ describe("NavRibbon", () => {
     expect(active.getAttribute("aria-current")).toBe("page")
     // A non-active item carries no aria-current.
     expect(screen.getByLabelText("Cron").getAttribute("aria-current")).toBeNull()
+  })
+
+  it("opens the palette on quick open from a visible 'Search or run a command' button, with its key hint", () => {
+    function Probe() {
+      const { request } = useSearchOverlay()
+      return <div data-testid="request">{request ? `${request.id}:${request.mode}` : "none"}</div>
+    }
+    render(
+      <MemoryRouter initialEntries={["/org"]}>
+        <SearchOverlayProvider>
+          <NavRibbon />
+          <Probe />
+        </SearchOverlayProvider>
+      </MemoryRouter>,
+    )
+    const nav = screen.getByRole("navigation", { name: "Primary" })
+    const button = within(nav).getByRole("button", { name: "Search or run a command" })
+    // A browser's key for it is Mod+K, shown beside the label.
+    expect(button.textContent).toMatch(/Search or run a command\s*(Ctrl\+K|⌘K)/)
+    expect(screen.getByTestId("request").textContent).toBe("none")
+
+    fireEvent.click(button)
+    expect(screen.getByTestId("request").textContent).toBe("1:quick")
+  })
+
+  describe("the search button's default filter", () => {
+    function Probe() {
+      const { request } = useSearchOverlay()
+      return <div data-testid="request">{request ? `${request.mode}:${request.scope ?? "all"}` : "none"}</div>
+    }
+    function openFrom(section: string | null, listOpen = true) {
+      const shell: ShellSection | null = section === null ? null : { section, pick: vi.fn(), addressOf: (href: string) => href }
+      render(
+        <MemoryRouter initialEntries={["/"]}>
+          <SearchOverlayProvider>
+            <ShellSectionProvider value={shell}>
+              <NavRibbon listOpen={listOpen} onToggleList={vi.fn()} />
+            </ShellSectionProvider>
+            <Probe />
+          </SearchOverlayProvider>
+        </MemoryRouter>,
+      )
+      fireEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Search or run a command" }))
+      return screen.getByTestId("request").textContent
+    }
+
+    it("opens narrowed to chats from the Chats section", () => {
+      expect(openFrom(CHATS_SECTION)).toBe("quick:session")
+    })
+
+    it("opens unfiltered while the chat list is folded", () => {
+      expect(openFrom(CHATS_SECTION, false)).toBe("quick:all")
+    })
+
+    it("opens unfiltered from another section", () => {
+      expect(openFrom(CALENDAR_SECTION)).toBe("quick:all")
+    })
+
+    it("opens unfiltered outside the workspace", () => {
+      expect(openFrom(null)).toBe("quick:all")
+    })
   })
 
   it("leaves the workspace and theme controls to the status bar", () => {

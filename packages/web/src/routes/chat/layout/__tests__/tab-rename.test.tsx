@@ -1,17 +1,12 @@
 import "@/test/preload-menus"
 import { cellOf } from './pane-tab-cell'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen } from '@testing-library/react'
-import { PaneTabsContext, type PaneTabActions, type PaneTabsBinding } from '@/components/chat/pane-tabs-context'
-import { ChatPaneTitleBar } from '@/components/chat/chat-pane-title-bar'
 import { paneTabHandlers, paneTabItems } from '../pane-tab-ops'
 import { PaneTabStrip, type PaneTabItem, type PaneTabStripProps } from '../pane-tab-strip'
 import { menuActions } from '../pane-tab-controls'
 import { renderHook } from '@testing-library/react'
-import { renamedTitle, TabRenameInput, useInlineRename } from '../tab-rename'
-
-// The child list needs a query client and the gateway; these tests are about the menu around it.
-vi.mock('@/components/chat/child-sessions-menu', () => ({ useChildSessionsMenu: () => ({ item: null, dialog: null }) }))
+import { focusAfterKeyboardEdit, renamedTitle, TabRenameInput, useInlineRename } from '../tab-rename'
 
 describe('renamedTitle', () => {
   it('trims the draft', () => expect(renamedTitle('Alpha', '  Beta  ')).toBe('Beta'))
@@ -116,6 +111,45 @@ describe('useInlineRename', () => {
   })
 })
 
+describe('focusAfterKeyboardEdit', () => {
+  let element: HTMLDivElement
+  let elsewhere: HTMLButtonElement
+  beforeEach(() => {
+    element = document.createElement('div')
+    element.setAttribute('role', 'tab')
+    element.tabIndex = -1
+    elsewhere = document.createElement('button')
+    document.body.append(element, elsewhere)
+  })
+  afterEach(() => { element.remove(); elsewhere.remove() })
+
+  it('focuses the element with its focus ring held off, until the next key pressed on it', () => {
+    focusAfterKeyboardEdit(element)
+    expect(document.activeElement).toBe(element)
+    expect(element.hasAttribute('data-focus-quiet')).toBe(true)
+    fireEvent.keyDown(element, { key: 'Shift' })
+    expect(element.hasAttribute('data-focus-quiet')).toBe(false)
+  })
+
+  it('lifts the hold when focus leaves the element', () => {
+    focusAfterKeyboardEdit(element)
+    elsewhere.focus()
+    expect(element.hasAttribute('data-focus-quiet')).toBe(false)
+  })
+
+  it('does not hold the ring off when the element could not take focus', () => {
+    const plain = document.createElement('div')
+    document.body.append(plain)
+    focusAfterKeyboardEdit(plain)
+    expect(plain.hasAttribute('data-focus-quiet')).toBe(false)
+    plain.remove()
+  })
+
+  it('does nothing without an element to focus', () => {
+    expect(() => focusAfterKeyboardEdit(null)).not.toThrow()
+  })
+})
+
 describe('menuActions', () => {
   const close = vi.fn()
   const base = { onPin: vi.fn(), onUnpin: vi.fn(), onClose: close }
@@ -212,62 +246,5 @@ describe('a strip tab', () => {
     const { tab, onClose } = setup()
     fireEvent.keyDown(tab('b'), { key: 'Delete' })
     expect(onClose).toHaveBeenCalledWith('b')
-  })
-})
-
-describe('a lone pane title bar', () => {
-  function actions(rename?: PaneTabActions['rename']): PaneTabActions {
-    return { pinned: false, canClose: true, pin: vi.fn(), unpin: vi.fn(), close: vi.fn(), rename }
-  }
-  function bar(tabActions: PaneTabActions | null, extra: Partial<PaneTabsBinding> = {}) {
-    const binding: PaneTabsBinding = { renderStrip: () => null, hasStrips: false, keep: () => {}, shownDoc: () => null, closable: () => true, tabActions: () => tabActions, ...extra }
-    return render(
-      <PaneTabsContext.Provider value={binding}>
-        <ChatPaneTitleBar active title="#7 - Alpha" employee="op" session={{ id: 's1', status: 'idle' }} onClose={vi.fn()} />
-      </PaneTabsContext.Provider>,
-    )
-  }
-
-  it('renames on right-click, Rename, Enter', async () => {
-    const rename = vi.fn().mockResolvedValue(undefined)
-    bar(actions(rename))
-    fireEvent.contextMenu(screen.getByTestId('chat-pane-title-bar'), { clientX: 10, clientY: 10 })
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Rename' }))
-    const input = (await screen.findByLabelText('Rename tab')) as HTMLInputElement
-    expect(input.value).toBe('#7 - Alpha')
-    fireEvent.change(input, { target: { value: 'Beta' } })
-    fireEvent.keyDown(input, { key: 'Enter' })
-    expect(rename).toHaveBeenCalledExactlyOnceWith('Beta')
-    expect(screen.getByText('Beta')).toBeTruthy()
-    expect(screen.queryByLabelText('Rename tab')).toBeNull()
-  })
-
-  it('shows the old title again when the save fails', async () => {
-    const rename = vi.fn().mockRejectedValue(new Error('no'))
-    bar(actions(rename))
-    fireEvent.contextMenu(screen.getByTestId('chat-pane-title-bar'), { clientX: 10, clientY: 10 })
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Rename' }))
-    const input = await screen.findByLabelText('Rename tab')
-    fireEvent.change(input, { target: { value: 'Beta' } })
-    fireEvent.keyDown(input, { key: 'Enter' })
-    expect(await screen.findByText('Alpha')).toBeTruthy()
-  })
-
-  it('cancels on Escape without saving', async () => {
-    const rename = vi.fn()
-    bar(actions(rename))
-    fireEvent.contextMenu(screen.getByTestId('chat-pane-title-bar'), { clientX: 10, clientY: 10 })
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Rename' }))
-    const input = await screen.findByLabelText('Rename tab')
-    fireEvent.change(input, { target: { value: 'Beta' } })
-    fireEvent.keyDown(input, { key: 'Escape' })
-    expect(rename).not.toHaveBeenCalled()
-    expect(screen.getByText('Alpha')).toBeTruthy()
-  })
-
-  it('offers no Rename for a tab that cannot be renamed', async () => {
-    bar(actions(undefined))
-    fireEvent.contextMenu(screen.getByTestId('chat-pane-title-bar'), { clientX: 10, clientY: 10 })
-    expect((await screen.findAllByRole('menuitem')).map((item) => item.textContent)).toEqual(['Pin tab', 'Close tab'])
   })
 })

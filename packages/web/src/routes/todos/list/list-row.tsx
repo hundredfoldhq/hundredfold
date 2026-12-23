@@ -4,7 +4,10 @@ import { StatusCircle } from "../state-glyph"
 import { hasStopLead, StopCauseLead } from "../board/stop-cause"
 import { KeepToggle, KeptCaption } from "../board/keep-control"
 import { AssigneeCircles } from "../assignee-circles"
+import { AutoDispatchOffMark } from "../auto-dispatch-mark"
 import { formatRelativeTime } from "../util"
+import { canAssignFromBoard, circleHasChoice, useAssignTriggers } from "../board/assign-triggers"
+import { useMember } from "@/hooks/use-principal"
 
 function PriorityBars({ priority }: { priority: number }) {
   const strong = priority >= 3
@@ -45,10 +48,17 @@ export const TodoListRow = memo(function TodoListRow({
   /** Keep this Todo on Home, or take it off. Absent = no keep affordance. */
   onKeep?: (vars: { id: string; kept: boolean }) => void
 }) {
+  // Where the board gives the circles a menu they are a button of their own, so they sit beside the row's button, not inside it.
+  const member = useMember() !== null
+  const assignable = useAssignTriggers() && canAssignFromBoard(item) && circleHasChoice(item, byName, member)
   return (
-    <div className="flex items-center gap-1">
+    // `data-todo-row` and `data-todo-row-open` are what the shared card menu (board/card-menu.tsx) finds a row by:
+    // right-click anywhere on it, or Shift+F10 / the Menu key on its focused title, opens the same menu a board card has.
+    // (Not the board card's own attributes: the board's layout, drag and scroll code reads those to find cards.)
+    <div className="flex items-center gap-1" data-todo-row={item.id}>
     <button
       type="button"
+      data-todo-row-open={item.id}
       data-testid={`todo-list-row-${item.id}`}
       data-anchor-id={item.id}
       onClick={() => onOpen(item.id, item)}
@@ -69,6 +79,7 @@ export const TodoListRow = memo(function TodoListRow({
         {item.title}
       </span>
       <span className="flex flex-none items-center gap-2 max-[700px]:gap-1.5">
+        <AutoDispatchOffMark item={item} />
         {(item.labels ?? []).slice(0, 2).map((label) => (
           <span
             key={label.id}
@@ -84,13 +95,14 @@ export const TodoListRow = memo(function TodoListRow({
         >
           {formatRelativeTime(item.updatedAt, now)}
         </span>
-        <AssigneeCircles assignee={item.assignee} humanAssignee={item.humanAssignee} byName={byName} />
+        {!assignable && <AssigneeCircles assignee={item.assignee} humanAssignee={item.humanAssignee} byName={byName} />}
       </span>
       </span>
       {/* Under the title, as on the card: above it, the line reads as if it
           belonged to the row before. Home mixes provenance on the phone too. */}
       <KeptCaption item={item} className="pl-[calc(0.75rem+12px)] max-[700px]:pl-[26px]" />
     </button>
+      {assignable && <AssigneeCircles assignee={item.assignee} humanAssignee={item.humanAssignee} byName={byName} assignId={item.id} personOwned={item.personalBoard === true} />}
       {/* A sibling, never a child: the row is itself a button. This is a touch
           surface, so the pin shows at rest rather than waiting for a hover. */}
       {onKeep && <KeepToggle id={item.id} kept={item.kept} onToggle={onKeep} className="size-[34px] rounded-[10px]" />}

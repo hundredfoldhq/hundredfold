@@ -46,6 +46,46 @@ describe("starting from a tap", () => {
   })
 })
 
+describe("a refused microphone in the desktop app", () => {
+  const native = (platform?: string) => Object.defineProperty(window, "__HUNDREDFOLD_NATIVE__", { configurable: true, value: { runtime: "tauri", platform } })
+  afterEach(() => { Reflect.deleteProperty(window, "__HUNDREDFOLD_NATIVE__") })
+
+  async function refusedError(platform?: string): Promise<string | null> {
+    native(platform)
+    const r = rig()
+    r.micError.value = new DOMException("denied", "NotAllowedError")
+    await r.session.start()
+    return r.session.getSnapshot().error
+  }
+
+  it("names the macOS privacy switch and says to tap again", async () => {
+    expect(await refusedError("macos")).toBe("The system did not give Hundredfold the microphone: allow it in System Settings > Privacy & Security > Microphone, then tap the voice button to try again.")
+  })
+
+  it("names the Windows privacy switch", async () => {
+    expect(await refusedError("windows")).toContain("Settings > Privacy & security > Microphone")
+  })
+
+  it("points Linux, or a shell that does not say, at the system's settings", async () => {
+    expect(await refusedError("linux")).toContain("allow it in your system's sound or privacy settings")
+    expect(await refusedError(undefined)).toContain("allow it in your system's sound or privacy settings")
+  })
+
+  it("does not use the desktop wording for a platform it does not know, or a phone", async () => {
+    for (const platform of ["ios", "android", "constructor", "__proto__"]) {
+      expect(await refusedError(platform), platform).toBe("Microphone permission was denied.")
+    }
+  })
+
+  it("leaves a missing microphone as it was", async () => {
+    native("macos")
+    const r = rig()
+    r.micError.value = new DOMException("none", "NotFoundError")
+    await r.session.start()
+    expect(r.session.getSnapshot().error).toBe("No microphone was found.")
+  })
+})
+
 /** Every microphone track the run asked for is stopped, and none still has a listener. */
 function expectNothingLive(r: Rig) {
   expect(r.tracks.length).toBeGreaterThan(0)
@@ -1926,5 +1966,15 @@ describe("the start cue: three beeps when voice mode is live", () => {
     const r = await live({ startBeepsStillSounding: true })
     r.session.stop()
     expect(r.cues.at(-1)).toBe("stop")
+  })
+})
+
+describe("a tap on a spoken decision's confirmation", () => {
+  it("is sent to the gateway as a decision_reply, and the gateway's decision frames reach the state", async () => {
+    const r = await started()
+    r.sockets[0].serverFrame({ type: "decision", decisionId: "dec_000000000001", phase: "confirm", question: "Which?", choice: { option: 2, label: "Everyone", text: null } })
+    expect(r.session.getSnapshot().decision).toMatchObject({ decisionId: "dec_000000000001", phase: "confirm" })
+    r.session.decisionReply("dec_000000000001", "yes")
+    expect(r.sockets[0].frames).toEqual([{ type: "decision_reply", decisionId: "dec_000000000001", reply: "yes" }])
   })
 })

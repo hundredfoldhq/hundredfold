@@ -15,6 +15,7 @@ interface CronJob {
   model?: string;
   effortLevel?: string;
   employee?: string;
+  todo?: boolean;
   prompt: string;
   delivery?: { connector: string; channel: string };
   action?: "board-walk";
@@ -22,6 +23,12 @@ interface CronJob {
 ```
 
 `delivery.connector` is a connector instance id, for example `slack` or `slack-support`.
+
+`todo` says whether each run keeps a Todo. A job with a prompt makes a Todo every time it runs, closed by itself when the run succeeds; leaving `todo` out, or `true`, keeps that. `"todo": false` makes none, which suits a chore nobody needs a Todo for: the run history and the chat of each run remain. A job that has no `todo` is unchanged by this field, and so is every job that was already there. A `todo` that is neither `true` nor `false` (written by hand, say `"false"`) is refused when saved through the API, and in the file it skips that one job, with the reason in the log and in the Cron list; the other jobs are not held up.
+
+A cron job cannot run as a person's own agent (one in a personal department): its prompt is in this file, which every agent can read, and its Todo is the company's. Saving one through the API is refused with `409 personal_employee`, and a job in the file that names one does not run. To repeat work for a person's own agent, use a repeating Todo in their personal department, which starts them as theirs.
+
+The Cron list also shows the repeating Todos that start an agent (`GET /api/cron/series`, and in the result of `list_cron_jobs`), each with its next time. They are the calendar's, not jobs, and are not changed here: each opens its own editor. A reader is listed only the ones it may read, so a person's own repeating Todos are theirs alone, and one in a private department is listed to that department's members.
 
 `action` makes the job run a built-in gateway action instead of a prompt. The shipped `board-walk` job (`"action": "board-walk"`) is when the board walk runs: run it now, reschedule it or disable it like any job; its rules stay in `board-walk.md`. An action job has an empty `prompt`, mints no Todo per fire, and records each fire in its run history; only one job may carry an action. Deleting the `board-walk` job is permanent (it is not re-created), so disable it to stop the walk.
 
@@ -31,6 +38,6 @@ The board walk is the one action that reads its runner fields. Its job's `employ
 
 ## Delivery ownership
 
-Analytical, reporting, or decision-informing output should target the COO. The COO delegates specialist work, reviews it, and produces the final deliverable. Direct employee delivery is reserved for simple output that does not need review.
+Analytical, reporting, or decision-informing output should target the COO. The COO delegates specialist work, reviews it, and produces the final deliverable. Direct agent delivery is reserved for simple output that does not need review.
 
 Use the cron read tools for current definitions and run evidence. Local run logs are implementation detail, not the normal operating surface.

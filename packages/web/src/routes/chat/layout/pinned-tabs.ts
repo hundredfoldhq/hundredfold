@@ -1,6 +1,7 @@
 import {
   closeSession,
   emptySplitLayout,
+  focusedGroup,
   groupOfSession,
   groupsOf,
   mapNodes,
@@ -66,6 +67,17 @@ export function canCloseTab(layout: SplitLayout, tabId: string): boolean {
   return !isPinned(layout, tabId)
 }
 
+/**
+ * Where the close shortcut goes instead of closing a pinned tab: the tab after it in its
+ * strip, or the one before when it is the last. Null when the pane has no other tab, which leaves a
+ * lone pinned tab where it is. Pinned tabs lead a strip, so the next tab is another pinned one only when
+ * the run goes on, and the shortcut then asks again of that one.
+ */
+export function tabBesidePinned(tabs: string[], tabId: string): string | null {
+  const at = tabs.indexOf(tabId)
+  return at < 0 ? null : tabs[at + 1] ?? tabs[at - 1] ?? null
+}
+
 /** Whether anything is left once the tab closes. */
 export function holdsAfterClose(layout: SplitLayout, tabId: string): boolean {
   return closeSession(layout, tabId).root !== null
@@ -76,6 +88,20 @@ export function closeUserTab(layout: SplitLayout, tabId: string): SplitLayout {
   return isPinned(layout, tabId) ? layout : closeSession(layout, tabId)
 }
 
+/** The layout with every tab `keeps` rejects closed: a group left with none closes, and focus falls back by recency. */
+function keepingOnly(layout: SplitLayout, keeps: (tabId: string) => boolean): SplitLayout {
+  if (!layout.root) return layout
+  const root = mapNodes(layout.root, (node) => {
+    if (node.type !== 'group') return node
+    const tabs = node.tabs.filter(keeps)
+    if (tabs.length === node.tabs.length) return node
+    const recent = [...layout.focusHistory].reverse().find((id) => tabs.includes(id))
+    const activeTab = tabs.includes(node.activeTab) ? node.activeTab : recent ?? tabs[0] ?? ''
+    return reorderedGroup({ ...node, activeTab }, tabs, '')
+  })
+  return root === layout.root ? layout : normalizeLayout({ ...layout, root })
+}
+
 /**
  * Close all: every unpinned tab goes, and the pinned ones stay where they were. A group left with no
  * pinned tab closes, and focus falls back by recency (a group whose shown tab went shows its most
@@ -83,20 +109,29 @@ export function closeUserTab(layout: SplitLayout, tabId: string): SplitLayout {
  */
 export function closeAllUnpinned(layout: SplitLayout): SplitLayout {
   if (layout.pinned.length === 0 || !layout.root) return emptySplitLayout()
-  const root = mapNodes(layout.root, (node) => {
-    if (node.type !== 'group') return node
-    const tabs = node.tabs.filter((id) => isPinned(layout, id))
-    if (tabs.length === node.tabs.length) return node
-    const recent = [...layout.focusHistory].reverse().find((id) => tabs.includes(id))
-    const activeTab = tabs.includes(node.activeTab) ? node.activeTab : recent ?? tabs[0] ?? ''
-    return reorderedGroup({ ...node, activeTab }, tabs, '')
-  })
-  return normalizeLayout({ ...layout, root })
+  return keepingOnly(layout, (id) => isPinned(layout, id))
+}
+
+/**
+ * Close others: every unpinned tab but the one in front goes, in every pane, so the focused pane keeps
+ * the tab it shows and the other panes keep only their pinned tabs (and close when they have none).
+ * The layout itself when there is nothing to close.
+ */
+export function closeOtherUnpinned(layout: SplitLayout): SplitLayout {
+  const front = focusedGroup(layout)?.activeTab
+  if (!front) return layout
+  return keepingOnly(layout, (id) => id === front || isPinned(layout, id))
 }
 
 /** Whether Close all has anything to close: a tab of the layout that is not pinned. */
 export function hasUnpinnedTabs(layout: SplitLayout): boolean {
   return groupsOf(layout).some((group) => group.tabs.some((id) => !isPinned(layout, id)))
+}
+
+/** Whether Close others has anything to close: an unpinned tab that is not the one in front. */
+export function hasOtherUnpinnedTabs(layout: SplitLayout): boolean {
+  const front = focusedGroup(layout)?.activeTab
+  return front !== undefined && groupsOf(layout).some((group) => group.tabs.some((id) => id !== front && !isPinned(layout, id)))
 }
 
 /** The pinned sessions: the chats Close all leaves in the legacy open-chats list. */

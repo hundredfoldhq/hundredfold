@@ -1,7 +1,7 @@
-import { Ellipsis, ExternalLink, PanelRightOpen, Share2 } from '@/components/ui/icon'
+import { Ellipsis, ExternalLink, ListTree, PanelRightOpen, Share2 } from '@/components/ui/icon'
+import { revealInspectorSection } from '@/components/chat/inspector/inspector-store'
 import { useState } from 'react'
 import { sessionUrl } from '@/components/chat/chat-route-helpers'
-import { useChildSessionsMenu } from '@/components/chat/child-sessions-menu'
 import { ViewModeItems } from '@/components/chat/view-mode-items'
 import { SessionRowMenu, SESSION_MENU_CONTENT_CLASS, SESSION_MENU_ITEM_CLASS, SESSION_MENU_SEPARATOR_CLASS } from '@/components/chat/session-row-menu'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -23,14 +23,13 @@ interface ChatPaneSessionMenuProps {
   session: Session
   actions: PaneSessionActions
   onRenamed: (title: string) => void
-  /** Edits the title in the bar itself; without it Rename asks in a prompt. */
-  onStartRename?: () => void
   viewMode: ViewMode
   cliModeAvailable: boolean
   viewSwitchLocked: boolean
   cliTitle?: string
 }
 
+/** Out of sight until the pane is hovered or the button focused on a mouse; always there on touch, which has no hover to show it by. */
 function PaneMenuTrigger({ title }: Pick<ChatPaneSessionMenuProps, 'title'>) {
   return (
     <DropdownMenuTrigger asChild>
@@ -40,7 +39,7 @@ function PaneMenuTrigger({ title }: Pick<ChatPaneSessionMenuProps, 'title'>) {
         data-chat-pane-menu-trigger
         aria-label={`Actions for ${title}`}
         onClick={(event) => event.stopPropagation()}
-        className="absolute left-0 grid size-[26px] place-items-center rounded-[var(--radius-sm)] border-0 bg-transparent text-[var(--text-secondary)] opacity-0 transition-[color,opacity] duration-[var(--duration-fast)] hover:bg-[var(--fill-secondary)] hover:text-[var(--text-primary)] focus-visible:opacity-100 data-[menu-open]:opacity-100 group-hover/chat-pane:opacity-100 group-focus-within/title-actions:opacity-100"
+        className="grid size-[26px] shrink-0 place-items-center rounded-[var(--radius-sm)] border-0 bg-transparent text-[var(--text-secondary)] transition-[color,opacity] duration-[var(--duration-fast)] hover:bg-[var(--fill-secondary)] hover:text-[var(--text-primary)] hoverable:opacity-0 focus-visible:opacity-100 data-[menu-open]:opacity-100 group-hover/chat-pane:opacity-100 group-focus-within/title-actions:opacity-100"
       >
         <Ellipsis size={14} aria-hidden />
       </button>
@@ -54,9 +53,9 @@ function PaneViewControls({ session, actions, viewMode, cliModeAvailable, viewSw
     <>
       <ViewModeItems viewMode={viewMode} cliModeAvailable={cliModeAvailable} viewSwitchLocked={viewSwitchLocked} cliTitle={cliTitle} onChange={onChange} />
       {/* Same labels and same slots as the header's More menu: the view toggle, then Open
-          beside, then Open in new tab, then everything else. The pane title bar is the
-          multi-pane home of actions the header owns in single-pane, so the two have to read
-          alike. */}
+          beside, then Open in new tab, then everything else. The pane title bar is the home of
+          these actions on a wide window, as the header is on a phone, so the two have to
+          read alike. */}
       <DropdownMenuItem className={SESSION_MENU_ITEM_CLASS} onClick={actions.openBeside}>
         <PanelRightOpen aria-hidden />
         Open beside
@@ -103,14 +102,14 @@ function PaneDeveloperItems({ session, actions }: Pick<ChatPaneSessionMenuProps,
   )
 }
 
-function PaneMenuContent({ title, session, actions, onRenamed, onStartRename }: Pick<ChatPaneSessionMenuProps, 'title' | 'session' | 'actions' | 'onRenamed' | 'onStartRename'>) {
+function PaneMenuContent({ title, session, actions, onRenamed }: Pick<ChatPaneSessionMenuProps, 'title' | 'session' | 'actions' | 'onRenamed'>) {
   return (
     <SessionRowMenu
       variant="dropdown"
       session={session}
       isPinned={actions.pinnedIds.has(session.id)}
       isArchived={Boolean(session.archivedAt)}
-      onRename={() => { if (onStartRename) onStartRename(); else void renamePane(title, session.id, actions, onRenamed) }}
+      onRename={() => { void renamePane(title, session.id, actions, onRenamed) }}
       onTogglePin={() => actions.togglePin(session.id)}
       onDuplicate={() => actions.duplicate(session.id)}
       onArchive={() => actions.archive(session.id, Boolean(session.archivedAt))}
@@ -124,7 +123,6 @@ function PaneMenuContent({ title, session, actions, onRenamed, onStartRename }: 
 
 export function ChatPaneSessionMenu(props: ChatPaneSessionMenuProps) {
   const [open, setOpen] = useState(false)
-  const childSessions = useChildSessionsMenu(props.session.id)
   const changeViewMode = (mode: ViewMode) => {
     if (!props.viewSwitchLocked && (mode === 'chat' || props.cliModeAvailable)) {
       props.actions.setViewMode?.(props.session.id, mode)
@@ -132,16 +130,18 @@ export function ChatPaneSessionMenu(props: ChatPaneSessionMenuProps) {
     }
   }
   return (
-    <>
-      <DropdownMenu open={open} onOpenChange={setOpen}>
-        <PaneMenuTrigger title={props.title} />
-        <DropdownMenuContent align="end" data-pane-focus-preserving onClick={(event) => event.stopPropagation()} className={SESSION_MENU_CONTENT_CLASS}>
-          <PaneViewControls {...props} onChange={changeViewMode} />
-          {childSessions.item ? <>{childSessions.item}<DropdownMenuSeparator className={SESSION_MENU_SEPARATOR_CLASS} /></> : null}
-          <PaneMenuContent {...props} />
-        </DropdownMenuContent>
-      </DropdownMenu>
-      {childSessions.dialog}
-    </>
+    <DropdownMenu open={open} onOpenChange={setOpen}>
+      <PaneMenuTrigger title={props.title} />
+      <DropdownMenuContent align="end" data-pane-focus-preserving onClick={(event) => event.stopPropagation()} className={SESSION_MENU_CONTENT_CLASS}>
+        <PaneViewControls {...props} onChange={changeViewMode} />
+        {isTerminalSession(props.session) ? null : (
+          <DropdownMenuItem className={SESSION_MENU_ITEM_CLASS} onClick={() => revealInspectorSection(props.session.id, 'sessions')}>
+            <ListTree aria-hidden />
+            <span className="flex-1">Sessions</span>
+          </DropdownMenuItem>
+        )}
+        <PaneMenuContent {...props} />
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }

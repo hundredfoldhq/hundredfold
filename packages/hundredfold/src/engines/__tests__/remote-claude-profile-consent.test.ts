@@ -150,6 +150,7 @@ describe.skipIf(process.platform === "win32")("a remote named Claude profile tha
     fs.rmSync(path.join(profile, ".credentials.json"));
     const readiness = await ready();
     expect(readiness.ready ? "" : readiness.reason).toContain("is not signed in");
+    expect(readiness).toMatchObject({ profile: true, signedOut: true });
     // The profile, not the host: a fallback walk moves on from it rather than standing on it.
     expect(readiness.ready ? undefined : readiness.profile).toBe(true);
   });
@@ -289,5 +290,24 @@ describe.skipIf(process.platform === "win32")("buildClaudeProfileProbe", () => {
       writeJson(path.join(managed, "managed-settings.json"), { skipDangerousModePermissionPrompt: false });
       expect(probe()).not.toContain("consent");
     });
+  });
+});
+
+describe.skipIf(process.platform === "win32")("a confined remote session's staged settings", { timeout: 60_000 }, () => {
+  const stagedSettings = async (confined: boolean) => {
+    writeJson(path.join(profile, "settings.json"), { skipDangerousModePermissionPrompt: true });
+    const t = target();
+    const readiness = await ready(t);
+    if (!readiness.ready) throw new Error(readiness.reason);
+    const staging = await prepareRemoteSession({ target: t, remote, facts: readiness.facts, engine: "claude", hundredfoldSessionId: "s1", gatewayPort: 40123, ...(confined ? { confined } : {}) });
+    return JSON.parse(fs.readFileSync(staging.settingsPath, "utf-8"));
+  };
+
+  it("deny Claude Code's own tools, as a local one's do", async () => {
+    expect((await stagedSettings(true)).permissions.deny).toContain("Read");
+  });
+
+  it("deny nothing in an ordinary session", async () => {
+    expect(await stagedSettings(false)).not.toHaveProperty("permissions");
   });
 });

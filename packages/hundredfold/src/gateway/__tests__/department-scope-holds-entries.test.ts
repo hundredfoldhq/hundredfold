@@ -100,7 +100,7 @@ describe("a plugin create", () => {
 describe("linkSession", () => {
   const sessionOfEmployee = (employee: string) => createSession({ engine: "claude", source: "web", sourceRef: `web:${employee}:${Math.random()}`, employee });
 
-  it("refuses an execute link for an employee who may not hold the Todo, and allows a review link", () => {
+  it("refuses an execute link for an agent who may not hold the Todo, and allows a review link", () => {
     const dedicated = todo("other-side");
     expect(() => linkSession(dedicated.id, sessionOfEmployee("eng-dev").id, "operator", "execute")).toThrow(DepartmentBoundaryError);
     expect(() => linkSession(dedicated.id, sessionOfEmployee("eng-dev").id, "operator", "review")).not.toThrow();

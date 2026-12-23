@@ -82,9 +82,9 @@ describe('a view tab in the layout', () => {
     expect(paneTabItems(group, () => undefined).find((item) => item.id === tab)).toEqual({ id: tab, kind: 'view', title: 'tool-image.png' })
   })
 
-  it('closes with the chat it sat beside', () => {
+  it('stays when the chat it sat beside closes', () => {
     const closed = closeSession(openDocTab(layout(), 'a', tab), 'a')
-    expect(groupOfSession(closed, tab)).toBeNull()
+    expect(groupOfSession(closed, tab)).not.toBeNull()
   })
 })
 

@@ -78,7 +78,7 @@ turn, and compare the layout (panes, tabs, order, split sizes) before and after;
 The operator opens a Todo (as a tab, or on the phone). Under its title and chips is the description,
 in full and editable, then one tab row: Comments · Activity · Sub-tasks · Sessions · Files, with
 Comments selected. The description stays there whichever tab is selected. Activity is the history:
-field changes as old → new and runs as plain lines ("Kavya worked on this · Completed" with its
+field changes as old → new and runs as cards in plain words ("Kavya worked on this", Completed, with its
 handoff). The right rail holds only properties.
 
 **Independent Test**: open a Todo with comments, runs, sub-tasks, sessions and files at desktop and
@@ -88,7 +88,7 @@ phone widths; check each tab and that the rail holds none of them.
 
 1. **Given** a Todo, **When** it renders, **Then** there is exactly one tab row with those five tabs,
    Comments selected, the description above it, and no filter bar or second row anywhere under them.
-2. **Given** the Activity tab, **When** the Todo has runs, **Then** each run is one plain line naming
+2. **Given** the Activity tab, **When** the Todo has runs, **Then** each run is one card naming
    who worked on it and the outcome, with its handoff, never "Run N".
 3. **Given** the right rail, **When** it renders, **Then** it shows status, people, priority, labels,
    dates, a Schedule group, Dispatch, Auto-start and Spend, and no session tree, attachment list,
@@ -100,7 +100,7 @@ phone widths; check each tab and that the rail holds none of them.
 
 Beside each chat is a collapsible context inspector: the session's Todos (main and others it is
 linked to), model, effort, fallback and profile with Switch, the context window with Compact now,
-teammates (child sessions), attachments, skills, spend and scheduled sends. The composer is reduced
+its session tree, attachments, skills, spend and scheduled sends. The composer is reduced
 to attach, the text field, Queue / Send now, voice, stop and send. The chat header links its Todos.
 
 **Independent Test**: open a chat linked to a Todo with child sessions and attachments; check every
@@ -233,8 +233,9 @@ its key row, the in-app file view, touch targets of at least 44px.
   full and editable, whichever tab is selected. Contributed sections follow the description on the
   Todo's own page.
 - **FR-041**: Comments MUST be its own tab with the comment composer.
-- **FR-042**: Activity MUST be the history feed: field changes as old → new, and runs as plain lines
-  ("<who> worked on this · <outcome>" with its handoff). It MUST NOT carry a filter bar or sub-tabs.
+- **FR-042**: Activity MUST be the history feed: field changes as old → new, session links,
+  comments, and runs as cards in plain words ("<who> worked on this", the outcome, its handoff), as
+  `specs/016-threads-conversations/spec.md` section 3 details. It MUST NOT carry a filter bar or sub-tabs.
 - **FR-043**: The right rail MUST hold properties only: status, people, priority, labels, dates, a
   Schedule group (start, deadline, Dispatch later when available), Dispatch (held by, Open / Detach),
   Auto-start and Spend. Nothing with its own tab may repeat there.
@@ -250,10 +251,10 @@ its key row, the in-app file view, touch targets of at least 44px.
   per tab.
 - **FR-051**: The inspector MUST show, when the gateway has them: the session's Todos (main, and any
   other Todo the session is linked to), engine, model, effort, fallback and profile with Switch; the
-  context used of the window with Compact now; teammates (child sessions); attachments; the
-  employee's skills and attached MCP servers; spend; and scheduled sends (A4).
+  context used of the window with Compact now; its session tree; attachments; the
+  agent's skills and attached MCP servers; spend; and scheduled sends (A4).
 - **FR-052**: The gateway MUST serve the inspector's data not already served elsewhere from one new
-  read route (`contracts/http.md`); the context meter and teammates use the existing
+  read route (`contracts/http.md`); the context meter and session tree use the existing
   `context-usage` and `children` routes.
 - **FR-053**: The composer MUST hold only attach, the text field, Queue / Send now, voice, stop and
   send (with a Schedule split when send-later is on `main`, A4). The model chooser and Compact now
@@ -278,7 +279,7 @@ its key row, the in-app file view, touch targets of at least 44px.
 | Todo rail Schedule fields: estimate, progress, minimum chunk, Add to calendar | Same: they are spec 013 data. Start and deadline exist and are shown. |
 | Context window broken down by source | Engines report one context total (`contextTokens` / `contextWindow`), not a breakdown. Shown as one meter. |
 | Workspace in the inspector (branch, ahead/dirty, changed files) | Sessions run on remote build hosts through the staging layer; the gateway has no probe of a session's git state. Needs its own gateway design; a follow-up Todo. |
-| Employee consoles that are read-only with Take over | The product has no employee-owned console: a console is an operator-opened shell. Nothing to take over. |
+| Agent consoles that are read-only with Take over | The product has no agent-owned console: a console is an operator-opened shell. Nothing to take over. |
 | Scheduler proposals ("Scheduler proposes 3 changes"), at-risk flags, capacity | Spec 013. |
 | Send-later strip, Schedule split, Dispatch later, board clock chip, *if* their branch is not on `main` when U3/U4 make their final pass | They are being built on `feat/scheduled-dispatch-send-later`. They are restyled here only once on `main`; otherwise a separate retrofit owns them (A4, plan D16). |
 | Old → new values for every field change in Activity | The gateway records old and new values for status and sprint only; other edits record which fields changed. Those lines name the fields ("changed the priority and due date"). Recording values is a gateway change for a follow-up. |

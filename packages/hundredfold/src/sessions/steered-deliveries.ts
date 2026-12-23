@@ -8,13 +8,20 @@ import { completePendingQueueItem, getQueueItem } from "./queue-item-registry.js
  *
  * The row waits in its lane behind that turn. What became of the hand-over
  * settles it:
- * - taken in ("steered"): the row is completed in the store the moment that is
+ * - taken in ("steered"), or run by the engine right after that turn ("next-turn"): the row is completed in the store the moment that is
  *   known, so the lane skips it and a restart does not replay it as a turn. The
  *   transcript keeps the message.
  * - taken back out ("withdrawn", or a failed hand-over): the row runs as a turn
  *   of its own, when its slot comes.
  */
 const steered = new Map<string, Promise<SteerOutcome>>();
+/** The hand-overs whose outcome is not known yet. */
+const inFlight = new Map<string, Promise<SteerOutcome>>();
+
+/** The hand-over of this row that is still under way. Until it settles the running turn may read the row at any moment, so it can be neither taken back nor folded into another. */
+export function steerInFlight(queueItemId: string): Promise<SteerOutcome> | undefined {
+  return inFlight.get(queueItemId);
+}
 
 /** How long a slot waits for an outcome that is still unknown once its row is reached. */
 export const STEER_SETTLE_TIMEOUT_MS = 30_000;
@@ -30,7 +37,11 @@ export function registerSteeredDelivery(queueItemId: string, outcome: Promise<St
   forgetDeadRows();
   const settled = outcome.catch(() => "withdrawn" as const);
   steered.set(queueItemId, settled);
-  void settled.then((result) => onOutcome(queueItemId, result));
+  inFlight.set(queueItemId, settled);
+  void settled.then((result) => {
+    inFlight.delete(queueItemId);
+    onOutcome(queueItemId, result);
+  });
 }
 
 /**
@@ -46,7 +57,7 @@ function forgetDeadRows(): void {
 }
 
 /**
- * A row still parked whose input a turn took in is finished at once; a row that
+ * A row still parked whose input the engine has is finished at once; a row that
  * can no longer start (cancelled, completed, gone) has nothing left to wait for.
  * One a slot already claimed is left to that slot, and so is a withdrawn one.
  *
@@ -56,7 +67,7 @@ function forgetDeadRows(): void {
  */
 function onOutcome(queueItemId: string, outcome: SteerOutcome): void {
   const status = getQueueItem(queueItemId)?.status;
-  const finished = outcome === "steered" && status === "pending" && completePendingQueueItem(queueItemId);
+  const finished = outcome !== "withdrawn" && status === "pending" && completePendingQueueItem(queueItemId);
   if (finished || (status !== "pending" && status !== "running")) steered.delete(queueItemId);
 }
 

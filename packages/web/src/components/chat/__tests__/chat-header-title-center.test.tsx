@@ -62,7 +62,8 @@ function renderNavBar(props: {
 
 function sideTracks(row: HTMLElement): [string, string] {
   const template = row.style.gridTemplateColumns
-  const tracks = template.match(/^(\S+)\s+minmax\(0,\s*1fr\)\s+(\S+)$/)
+  // Each side is the measured width unless a narrow desktop window's cutout says otherwise (--nav-side-track).
+  const tracks = template.match(/^var\(--nav-side-track,\s*(\S+)\)\s+minmax\(0,\s*1fr\)\s+var\(--nav-side-track,\s*(\S+)\)$/)
   if (!tracks) throw new Error(`nav bar is not a centred 3-track grid: "${template}"`)
   return [tracks[1], tracks[2]]
 }
@@ -143,7 +144,7 @@ describe('mobile chat header title centring', () => {
   })
 })
 
-describe('mobile chat header employee line', () => {
+describe('mobile chat header agent line', () => {
   it('shows who the chat runs as under the title, on the mobile bar only', () => {
     render(<ChatHeaderPills title="Standup" subtitle="A Lead" onBack={vi.fn()} onNew={vi.fn()} />)
     const bar = document.querySelector<HTMLElement>('[data-chat-mobile-header]')!

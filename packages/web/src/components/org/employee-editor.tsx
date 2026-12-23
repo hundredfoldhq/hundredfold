@@ -17,6 +17,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { ModelSelectorRow, type SelectorValue } from "@/components/chat/model-selector-row"
+import { rankLabel } from "@/lib/rank-label"
 
 const RANKS = ["executive", "manager", "senior", "employee"] as const
 const NONE = "__none__"
@@ -72,10 +73,13 @@ function ReadonlyValue({ children, testId, tall }: {
 
 export function EmployeeEditor({
   employee,
+  showFallback = false,
   onCancel,
   onSaved,
 }: {
   employee: Employee
+  /** Open at the fallback chain rather than the top. */
+  showFallback?: boolean
   onCancel: () => void
   onSaved: (emp: Employee) => void
 }) {
@@ -188,7 +192,7 @@ export function EmployeeEditor({
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
           <h2 className="m-0 text-[length:var(--text-title3)] font-[var(--weight-semibold)] text-[var(--text-primary)]">
-            Edit employee
+            Edit agent
           </h2>
           {isSystem && (
             <span className="rounded-full bg-default px-2 text-[length:var(--text-caption2)] leading-5 font-[var(--weight-semibold)] text-default-foreground">
@@ -220,7 +224,7 @@ export function EmployeeEditor({
       <div className="grid grid-cols-2 gap-[var(--space-3)]">
         <Field label="Rank">
           {isSystem ? (
-            <ReadonlyValue testId="system-readonly-rank">{rank.charAt(0).toUpperCase() + rank.slice(1)}</ReadonlyValue>
+            <ReadonlyValue testId="system-readonly-rank">{rankLabel(rank)}</ReadonlyValue>
           ) : <Select value={rank} onValueChange={(v) => setRank(v as Employee["rank"])}>
             <SelectTrigger aria-label="Rank">
               <SelectValue />
@@ -228,7 +232,7 @@ export function EmployeeEditor({
             <SelectContent>
               {RANKS.map((r) => (
                 <SelectItem key={r} value={r}>
-                  {r.charAt(0).toUpperCase() + r.slice(1)}
+                  {rankLabel(r)}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -289,13 +293,13 @@ export function EmployeeEditor({
         </Select>}
       </Field>
 
-      <Field label="Engine · Model · Effort" hint="Applies to new sessions for this employee.">
+      <Field label="Engine · Model · Effort" hint="Applies to new sessions for this agent.">
         <div className="rounded-[var(--radius-md)] bg-surface-secondary px-[var(--space-3)] py-[var(--space-2)]">
           <ModelSelectorRow mode="new" value={selector} onChange={setSelector} />
         </div>
       </Field>
 
-      <EmployeeFallbackRow employee={employee} engine={selector.engine ?? employee.engine} model={selector.model ?? employee.model} value={fallback} onChange={setFallback} onBlockedChange={setFallbackBlocked} locked={isSystem} />
+      <EmployeeFallbackRow employee={employee} engine={selector.engine ?? employee.engine} model={selector.model ?? employee.model} value={fallback} onChange={setFallback} onBlockedChange={setFallbackBlocked} locked={isSystem} reveal={showFallback} />
 
       <Field label="Persona / instructions" htmlFor={isSystem ? undefined : `${ids}-persona`}>
         {isSystem ? (
@@ -352,7 +356,7 @@ export function EmployeeEditor({
           <DialogContent className="max-w-[420px] border-0" overlayClassName="bg-[var(--scrim)]" showCloseButton={false} role="alertdialog">
             <DialogTitle>Apply the fallback to children?</DialogTitle>
             <DialogDescription data-testid="fallback-scope-question">
-              Apply to just this employee, or to all {reports.length} {reports.length === 1 ? "child" : "children"} as well?
+              Apply to just this agent, or to all {reports.length} {reports.length === 1 ? "child" : "children"} as well?
             </DialogDescription>
             <ul className="m-0 max-h-40 list-none overflow-y-auto p-0 text-[length:var(--text-caption1)] font-[family-name:var(--font-mono)] text-[var(--text-tertiary)]" aria-label="Children">
               {reports.map((name) => <li key={name}>{name}</li>)}

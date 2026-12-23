@@ -112,8 +112,10 @@ test('closing the shown chat of a pane with a hidden tab shows that tab and foll
 
   const shown = pane(page, d)
   await shown.hover()
-  // The pane's own close, not a tab's: a pane with a hidden tab also shows a strip of tabs, each with a close.
-  await shown.getByTestId('chat-pane-title-actions').getByRole('button', { name: /^Close / }).click()
+  // A pane closes its shown chat from that chat's tab.
+  const cell = shown.locator(`[data-pane-tab-cell]:has([data-pane-tab-id="${d}"])`)
+  await cell.hover()
+  await cell.locator('button[aria-label^="Close tab"]').click()
 
   // The pane falls back to its hidden tab, and focus and the URL go with it rather than jumping
   // to a neighbour and pulling the closed chat back in.

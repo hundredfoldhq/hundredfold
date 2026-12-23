@@ -29,7 +29,7 @@ function todo() {
 }
 
 describe("blockerCommentFor", () => {
-  it("finds the mover's own comment by session, and by employee when it was written from another session", () => {
+  it("finds the mover's own comment by session, and by agent when it was written from another session", () => {
     const item = todo();
     const bySession = say(item.id, { author: "someone-else", authorKind: "employee" });
     expect(blocker.blockerCommentFor(item.id, mine)?.id).toBe(bySession.id);
@@ -46,7 +46,7 @@ describe("blockerCommentFor", () => {
     expect(blocker.blockerCommentFor(item.id, mine)?.id).toBe(latest.id);
   });
 
-  it("does not count a comment by somebody else, or by an operator or system author that shares the employee's name", () => {
+  it("does not count a comment by somebody else, or by an operator or system author that shares the agent's name", () => {
     const item = todo();
     say(item.id, { sessionId: undefined, author: "colleague" });
     say(item.id, { sessionId: undefined, author: "builder", authorKind: "operator" });
@@ -100,7 +100,7 @@ describe("blockerCommentFor", () => {
     expect(blocker.blockerCommentFor(item.id, { operator: true }, past)).toBeUndefined();
   });
 
-  it("finds a remote connector's own comment on the operator lane by its session, though it is written as an employee", () => {
+  it("finds a remote connector's own comment on the operator lane by its session, though it is written as an agent", () => {
     const item = todo();
     const connector = "55555555-aaaa-4bbb-8ccc-666666666666";
     const own = comments.addComment({ workItemId: item.id, body: "Waiting on the signed contract.", author: "connector", authorKind: "employee", sessionId: connector });
