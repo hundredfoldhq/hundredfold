@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { render, screen, fireEvent } from "@testing-library/react"
+import { act, render, screen, fireEvent } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import type { EnginesResponse } from "@/lib/api"
@@ -101,7 +101,9 @@ describe("the organisation map's top node", () => {
     registryMock.data = undefined
     registryMock.isPending = true
     renderOrg()
-    expect(await screen.findByText("Loading...")).toBeTruthy()
-    expect(screen.queryByRole("button", { name: /opencode|claude/ })).toBeNull()
+    // Let the org fetch and the lazy map settle, so only the registry is still outstanding.
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)) })
+    expect(screen.getByText("Loading...")).toBeTruthy()
+    expect(screen.queryByRole("button")).toBeNull()
   })
 })
