@@ -1062,22 +1062,23 @@ function opensCutRun(text: string, i: number): boolean {
   return at < i ? !isLiteralQuote(text, readQuote(text, at), []) : !isApostrophe(text, i);
 }
 
+/** Where what starts at `i` and holds no cut point ends, the indent of a continued line or a quoted run, else `i`. */
+function pastUncut(text: string, i: number, reach: number): number {
+  const c = text[i];
+  if (c === " " || c === "\t") return pastContinuedIndent(text, i);
+  if ((c !== '"' && c !== "'") || !opensCutRun(text, i)) return i;
+  // Stop after the closing quote, or at the line break that ends an unclosed quote, which is a cut point of its own.
+  const end = quotedRunEnd(text, i + 1, c, reach, c === '"' || opensPrinted(text, i));
+  return text[end] === c ? end + 1 : end;
+}
+
 /** The cut points from `from`. A quoted run is jumped whole, so a point inside a quoted value is not one. */
 function cutPoints(text: string, from: number, limit: number, reach: number): CutPoints {
   const cuts: CutPoints = { newline: -1, space: -1, delimiter: -1, any: -1, after: -1 };
   for (let i = from; i < reach; i += 1) {
-    const c = text[i];
-    if (c === " " || c === "\t") {
-      const past = pastContinuedIndent(text, i);
-      if (past > i) {
-        i = past - 1;
-        continue;
-      }
-    }
-    if ((c === '"' || c === "'") && opensCutRun(text, i)) {
-      // Stop at the closing quote, or at the line break that ends an unclosed quote, which is a cut point of its own.
-      const end = quotedRunEnd(text, i + 1, c, reach, c === '"' || opensPrinted(text, i));
-      i = text[end] === c ? end : end - 1;
+    const past = pastUncut(text, i, reach);
+    if (past > i) {
+      i = past - 1;
       continue;
     }
     const kind = cutKind(text, i);
