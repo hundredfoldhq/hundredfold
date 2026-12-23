@@ -1,6 +1,7 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { getWorkItem } from "../work-items/store.js";
 import { PLACER } from "./apply.js";
+import type { Since } from "./arrived.js";
 import { CHANGE_SELECT, changeAfter, ofOneSet } from "./change-log.js";
 import { commitChangeSet, parseChange, type CalendarChange } from "./changes.js";
 import { deleteBlock, insertBlock, readBlock, updateBlock, type WorkBlock } from "./placement-store.js";
@@ -20,9 +21,6 @@ import { withItsRun } from "./runs/store.js";
 type Image = Omit<WorkBlock, "id" | "owner" | "version">;
 
 interface Step { id: string; before: Image | null; after: Image | null }
-
-/** Where in the log a change ended, and when it was made. */
-export interface Since { row: number; at: string }
 
 /** `back`: the plan is as it was. `none`: nothing had moved. `moved_on`: something had, and it can't go back whole; nothing was written. */
 export type PlanBack = "back" | "none" | "moved_on";

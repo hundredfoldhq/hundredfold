@@ -14,6 +14,7 @@ import { onCalendarChanges } from "./changes.js";
 import { causeOfEvent, causeOfSet } from "./hooks/actor.js";
 import type { OpenTime } from "./placer/place.js";
 import type { PlaceMode } from "./placer/types.js";
+import { arrivedSince } from "./arrived.js";
 import { endOfLogAt, putPlanBack, type Refusal } from "./plan-back.js";
 import { timeTaken, type Placing } from "./put-back.js";
 import type { CalendarConfigSource } from "./store.js";
@@ -191,8 +192,9 @@ export class CalendarRepair {
     const db = initDb();
     const placing = this.placing();
     for (const owner of db.prepare(CLOSED_ON_SQL).pluck().all(event.workItemId, closedAt) as string[]) {
-      const taken: Refusal = (going, repaired) => timeTaken(db, owner, going, repaired, placing);
-      if (putPlanBack(db, owner, endOfLogAt(db, owner, closedAt), placing.now, taken) === "back") changed.add(owner);
+      const since = endOfLogAt(db, owner, closedAt);
+      const taken: Refusal = (going, repaired) => timeTaken(db, owner, going, { arrived: arrivedSince(db, owner, since), besides: repaired }, placing);
+      if (putPlanBack(db, owner, since, placing.now, taken) === "back") changed.add(owner);
     }
   }
 

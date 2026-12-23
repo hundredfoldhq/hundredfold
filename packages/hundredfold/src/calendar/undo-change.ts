@@ -1,20 +1,21 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { getWorkItem, type WorkItem } from "../work-items/store.js";
 import { PLACER } from "./apply.js";
+import { arrivedSince, type Since } from "./arrived.js";
 import { movedAwaySince, MOVED_AWAY } from "./bring-over-record.js";
 import { changeAfter, changeBefore, CHANGE_SELECT, laterFor, ofOneSet } from "./change-log.js";
 import { blockChangesSince, commitChangeSet, parseChange, type CalendarChange, type ChangeAuthor, type ChangeSet } from "./changes.js";
 import { eventMayReturn, eventState, restoreEvent } from "./google/event-changes.js";
 import {
-  deleteBlock, deleteBusy, deleteOverride, deleteScheduleRow, insertBlock, readBlock, readBusy, readOverride,
+  deleteBlock, deleteBusy, deleteOverride, deleteScheduleRow, insertBlock, listBlocks, readBlock, readBusy, readOverride,
   readScheduleRow, updateBlock, writeBusy, writeOverride, writeScheduleRow,
   type BusyBlock, type BusyKind, type DayOverride, type ScheduleRow, type WorkBlock,
 } from "./placement-store.js";
-import { endOfSet, putPlanBack } from "./plan-back.js";
+import { endOfLogAt, endOfSet, putPlanBack } from "./plan-back.js";
 import { addProgress } from "./progress.js";
 import { dropHeld, heldWords, liveWords, patchTo, PRIVATE_FIELDS, sameWords, type WordPatch, type WordSet } from "./privacy/words.js";
-import { makeRoom, PASSED, standing, unsettled, type Placing } from "./put-back.js";
-import { TODO_CLOSED } from "./placer/pass.js";
+import { makeRoom, PASSED, standing, TAKEN_SINCE, timeTaken, unsettled, type Placing } from "./put-back.js";
+import { TODO_CLOSED, TODO_FINISHED } from "./placer/pass.js";
 import { CalendarError } from "./request.js";
 import { withItsRun } from "./runs/store.js";
 import { writeSchedule, type SchedulePatch, type ScheduleWrite, type ScheduleWriteContext } from "./schedule-patch.js";
@@ -176,16 +177,31 @@ function returnBlock({ db, set, change, placing }: Undo, before: BlockImage): vo
   if (why) throw noRoom(why);
 }
 
-/** Whether the placer took this block away because its Todo closed, and it may stand again now that it has not. */
-const releasedByClose = (db: DatabaseType, change: CalendarChange, todoId: string): boolean =>
-  change.source === "placer" && change.after === null && change.reason === TODO_CLOSED && todoOfChange(change) === todoId
-  && !readBlock(db, change.entityId) && blockMayReturn(db, change);
+/** Whether the close took this block away, or ended it early, and it may be as it was again now that its Todo is open. */
+function lostToClose(db: DatabaseType, change: CalendarChange, todoId: string): boolean {
+  if (change.source !== "placer" || todoOfChange(change) !== todoId || !change.before) return false;
+  if (change.reason !== (change.after ? TODO_FINISHED : TODO_CLOSED)) return false;
+  return isStill(readBlock(db, change.entityId), change.after) && blockMayReturn(db, change);
+}
 
-/** Put back one block a close took, or leave it away where it can't stand any more. Answers whether it went back. */
-function returnReleased(db: DatabaseType, owner: string, change: CalendarChange, placing: Placing): boolean {
+/**
+ * Put back one block as it was before the close, or leave it where its time has passed or been taken since. What it already
+ * lay over then is no obstacle, and work the calendar has put there since makes way. Answers whether it went back.
+ */
+function returnLost(db: DatabaseType, owner: string, change: CalendarChange, since: Since, placing: Placing): boolean {
   const before = withItsRun(db, change.before as BlockImage, UNDONE);
+  if (Date.parse(before.end) <= placing.now) return false;
+  const arrived = arrivedSince(db, owner, since);
+  const keep = new Set([change.entityId, ...listBlocks(db, owner).filter((block) => !arrived.block(block)).map(({ id }) => id)]);
   try {
-    commitChangeSet(db, owner, { ...PLACER, reason: "Todo's close undone" }, (set) => returnBlock({ db, set, change, actor: PLACER.actor, placing }, before));
+    commitChangeSet(db, owner, { ...PLACER, reason: "Todo's close undone" }, (set) => {
+      const block = readBlock(db, change.entityId);
+      const full = makeRoom(db, set, before, block ? undefined : (db.prepare(ROW_SQL).pluck().get(change.id) as number), { ...placing, keep });
+      if (full) throw noRoom(full);
+      if (timeTaken(db, owner, [before], { arrived, besides: keep }, placing)) throw noRoom(TAKEN_SINCE);
+      if (block) updateBlock(db, set, block, { ...block, ...before });
+      else insertBlock(db, set, before, change.entityId);
+    });
     return true;
   } catch (error) {
     if (!(error instanceof CalendarError)) throw error;
@@ -195,16 +211,17 @@ function returnReleased(db: DatabaseType, owner: string, change: CalendarChange,
 
 /**
  * The close of a Todo, made at `closedAt`, was undone: the blocks it lost for being closed go back where they were, those
- * a person placed included, which nothing would place again. One whose time has passed or was taken since stays away, and
- * one already back on the calendar is left as it is. Answers the calendar that got any back.
+ * a person placed included, which nothing would place again, and one it ended early gets its end back. One already as it
+ * was is left alone. Answers the calendar that got any back.
  */
 export function returnBlocksOfReopened(db: DatabaseType, todoId: string, closedAt: string, placing: Placing): string | undefined {
   const item = getWorkItem(todoId);
   if (!item) return undefined;
   const owner = scheduleOwnerOf(readScheduleFields(db, todoId), item);
+  const since = endOfLogAt(db, owner, closedAt);
   let returned = false;
-  for (const change of blockChangesSince(db, owner, closedAt).filter((one) => releasedByClose(db, one, todoId))) {
-    returned = returnReleased(db, owner, change, placing) || returned;
+  for (const change of blockChangesSince(db, owner, closedAt).filter((one) => lostToClose(db, one, todoId))) {
+    returned = returnLost(db, owner, change, since, placing) || returned;
   }
   return returned ? owner : undefined;
 }

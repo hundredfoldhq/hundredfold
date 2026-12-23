@@ -213,3 +213,140 @@ describe("the plan after a close that was undone", () => {
     expect(await idsOf(family)).toEqual(was);
   });
 });
+
+/** A meeting read from Google, last changed there at `updated`: a sync writes it with no change of its own on the calendar's log. */
+const synced = (from: string, to: string, updated: number) =>
+  h.db.prepare(`INSERT INTO calendar_external_events (owner, calendar_id, event_id, title, "start", "end", all_day, busy, organizer_self,
+      attendee_count, editable, etag, updated) VALUES ('@operator', 'cal', 'g1', 'Meeting', ?, ?, 0, 1, 0, 0, 0, '', ?)`)
+    .run(at(MONDAY, from), at(MONDAY, to), new Date(updated).toISOString());
+const dayOff = () => expectStatus(call("PUT", `/api/calendar/overrides/${MONDAY}`, { kind: "off" }), 200);
+const handPlaced = async (title: string, from: string, to: string) => {
+  const id = await createTodo({ title });
+  await place(id, from, to);
+  return id;
+};
+/** Two planned Todos, with the first one's block under way. */
+const underWay = async () => {
+  const ids = [await planned("First", { estimateMin: 60 }), await planned("Second", { estimateMin: 60 })];
+  vi.setSystemTime(new Date(at(MONDAY, "09:18")));
+  return ids;
+};
+
+/** Each lays something over a block, and answers the Todos whose blocks to look at, the one to close first. */
+const OVERLAPS: Array<[string, () => Promise<string[]>]> = [
+  ["another block placed by hand", async () => [await handPlaced("A", "14:00", "15:00"), await handPlaced("B", "14:30", "15:30")]],
+  ["busy time", async () => {
+    const ids = [await handPlaced("A", "14:00", "15:00")];
+    await busy("14:30", "15:00");
+    return ids;
+  }],
+  ["a meeting read from Google", async () => {
+    const ids = [await handPlaced("A", "14:00", "15:00")];
+    synced("14:30", "15:00", Date.now() - 60_000);
+    return ids;
+  }],
+  ["a day off", async () => {
+    await dayOff();
+    return [await handPlaced("A", "14:00", "15:00")];
+  }],
+  ["busy time its planned block was moved onto", async () => {
+    await busy("14:30", "15:00");
+    const id = await planned("A", { estimateMin: 60 });
+    await moveBlockOf(id, "14:00", "15:00");
+    return [id];
+  }],
+  ["busy time, while it is under way", async () => {
+    const ids = await underWay();
+    await busy("09:40", "10:00");
+    return ids;
+  }],
+  ["another block, while it is under way", async () => {
+    const ids = await underWay();
+    return [...ids, await handPlaced("Hand", "09:30", "10:00")];
+  }],
+];
+
+describe.each([["undone", { undoClose: true }], ["opened again", {}]] as const)("a close that was %s", (_how, how) => {
+  beforeEach(() => void h.db.exec("DELETE FROM calendar_external_events"));
+  const reopen = async (id: string) => {
+    await move(id, { status: "backlog", ...how });
+    await settle();
+    await repairAgain();
+  };
+
+  it.each(OVERLAPS)("puts back a block that already overlapped %s", async (_what, lay) => {
+    const ids = await lay();
+    await later();
+    const before = await plan(...ids);
+    await move(ids[0]!, { status: "done" });
+    await later();
+    expect(await plan(ids[0]!)).not.toEqual([before[0]]);
+    await reopen(ids[0]!);
+    expect(await plan(...ids)).toEqual(before);
+  });
+
+  it.each([
+    ["a meeting read from Google", () => synced("14:30", "15:00", Date.now())],
+    ["a day off", dayOff],
+  ] as Array<[string, () => unknown]>)("leaves a block away when %s has come since", async (_what, arrive) => {
+    const todo = await handPlaced("A", "14:00", "15:00");
+    await close(todo);
+    await arrive();
+    await later();
+    await reopen(todo);
+    expect(await blocksOf(todo)).toEqual([]);
+  });
+
+  it("puts back a block when what it already overlapped was only renamed since", async () => {
+    const todo = await handPlaced("A", "14:00", "15:00");
+    const visit = await busy("14:30", "15:00");
+    await close(todo);
+    await expectStatus(call("PATCH", `/api/calendar/busy/${visit}`, { title: "Renamed" }), 200);
+    await later();
+    await reopen(todo);
+    expect(await plan(todo)).toEqual([["04 14:00-15:00"]]);
+  });
+});
+
+describe("an undone close whose plan can't go back whole", () => {
+  /** A hand-placed block under way or to come, closed, and the work after it then moved by hand. */
+  async function movedOn(from: string, to: string, lay?: () => Promise<unknown>) {
+    const todo = await handPlaced("A", from, to);
+    await lay?.();
+    const next = await planned("Next", { estimateMin: 60 });
+    vi.setSystemTime(new Date(at(MONDAY, "09:18")));
+    await move(todo, { status: "done" });
+    await later();
+    await moveBlockOf(next, "16:00", "17:00");
+    return { todo, next };
+  }
+
+  it("gives a block it ended early its end back", async () => {
+    const { todo, next } = await movedOn("09:00", "10:00");
+    expect(await plan(todo)).toEqual([["04 09:00-09:20"]]);
+    await undo(todo);
+    await repairAgain();
+    expect(await plan(todo, next)).toEqual([["04 09:00-10:00"], ["04 16:00-17:00"]]);
+  });
+
+  it("leaves a block ended early when the rest of its time was taken since", async () => {
+    const { todo } = await movedOn("09:00", "10:00");
+    const other = await handPlaced("Took the rest", "09:30", "10:00");
+    await undo(todo);
+    await repairAgain();
+    expect(await plan(todo, other)).toEqual([["04 09:00-09:20"], ["04 09:30-10:00"]]);
+  });
+
+  it("puts back a block that already overlapped another and busy time", async () => {
+    // The next Todo's work slides into the time as the close frees it, and is then moved away.
+    let other = "";
+    const { todo } = await movedOn("10:00", "11:00", async () => {
+      other = await handPlaced("B", "10:30", "11:30");
+      await busy("10:00", "10:30");
+    });
+    expect(await plan(todo)).toEqual([[]]);
+    await undo(todo);
+    await repairAgain();
+    expect(await plan(todo, other)).toEqual([["04 10:00-11:00"], ["04 10:30-11:30"]]);
+  });
+});
