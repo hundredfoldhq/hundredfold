@@ -43,7 +43,8 @@ The app's own menus and buttons stay in English.
 Open **Settings > Reset** and press **Reset All Settings**. It undoes what this browser remembers: the theme, text size, accent
 colour, **Portal Emoji** and any agent emojis you picked. It doesn't change `config.yaml`, your agents or your chats.
 
-**Re-run Onboarding**, on the same page, has no effect at present on an instance that has been set up.
+**Re-run Onboarding**, on the same page, opens the setup wizard again, filled in with what you have saved. Closing it
+changes nothing. **Get Started**, at the end, saves only what you changed and starts a new chat with your assistant.
 
 ## Related
 
