@@ -82,13 +82,12 @@ export function coldSession(engine: string, sourceRef: string, contextTokens: nu
   return created.id;
 }
 
-export async function runOne(engine: Engine, sessionId: string, prompt: string, surface: TurnSurface, config: HundredfoldConfig): Promise<void> {
+export async function runOne(engine: Engine, sessionId: string, message: string | { prompt: string; attachments: string[] }, surface: TurnSurface, config: HundredfoldConfig): Promise<void> {
   const started = reg.beginSessionAttempt(sessionId)!;
   await runTurn({
     session: reg.getSession(sessionId)!,
     attemptToken: started.attemptToken!,
-    prompt,
-    attachments: [],
+    ...(typeof message === "string" ? { prompt: message, attachments: [] } : message),
     config,
     engines: new Map([[engine.name, engine]]),
     gatewayBootId: "test-boot",

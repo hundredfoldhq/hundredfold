@@ -138,6 +138,8 @@ export interface TurnPlan {
   carriedInterruptedPrompts: boolean;
   /** The files of any message an interrupt kept from the engine, sent ahead of this message's. */
   heldAttachments?: string[];
+  /** Tells the chat which held files are gone, as the prompt tells the agent. */
+  heldFilesNotices?: string[];
   /** Ids of the left-behind background tasks the prompt's leading note names (settle drops them once read). */
   carriedLeftBackgroundTaskIds: string[];
   /** Appended to the prompt when the engine is called (board-reminder.ts); undefined carries none. */
@@ -166,5 +168,7 @@ export interface TurnRun {
   heartbeat: import("./heartbeat.js").TurnHeartbeat;
   partialStream: import("../partial-stream.js").PartialStreamWriter;
   turnStartedAt: number;
+  /** Engine notices already posted for this turn, so an attempt run again does not repeat one. */
+  postedNotices: Set<string>;
   terminalFields: () => UpdateSessionFields;
 }

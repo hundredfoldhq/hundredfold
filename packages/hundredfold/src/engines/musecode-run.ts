@@ -25,6 +25,8 @@ export interface LiveTurn extends RemoteRun {
   turn: MuseTurn | null;
   sessionId: string | null;
   turnId: string | null;
+  /** What the turn's result tells the operator: held attachments the host was not given. */
+  notices: string[];
   settled: boolean;
 }
 

@@ -201,7 +201,7 @@ describe("mapAttachmentsForRemote", () => {
         write(home, "uploads/x");
         fs.symlinkSync(elsewhere, path.dirname(path.join(home, remoteAttachmentsDir("sess-1"))));
         return write(home, "tmp/tg.jpg");
-      }, /"tg\.jpg" \(.*not a plain directory/],
+      }, /"tg\.jpg" \(the gateway could not copy it\)/],
     ];
 
     it.each(refusals)("is left out, and both sides told, when it is one %s", (_why, make, reason) => {
@@ -212,6 +212,16 @@ describe("mapAttachmentsForRemote", () => {
       expect(turn.prompt).toMatch(/^look\n\n\[Hundredfold: not every attached file/);
       expect(turn.prompt).toMatch(reason);
       expect(notices).toEqual([expect.stringMatching(reason)]);
+    });
+
+    it("names no path of the gateway's in what the agent and the chat are told", () => {
+      const held = write(home, "tmp/x.log");
+      const readdir = path.join(home, remoteAttachmentsDir("sess-1"));
+      // The copy's destination is a file where a folder belongs, so the raw error quotes its full path.
+      write(path.dirname(readdir), path.basename(readdir));
+      const { opts: turn, notices } = nameRemoteAttachments({ prompt: "look", attachments: [held], heldAttachments: [held] }, SESSION_HOME, "sess-1");
+      expect(turn.prompt).toContain('"x.log" (the gateway could not copy it)');
+      expect(turn.prompt + notices.join()).not.toContain(home);
     });
 
     it("does not excuse one of the message's own", () => {

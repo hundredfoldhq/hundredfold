@@ -35,6 +35,8 @@ export interface EngineAttemptArgs {
   partialStream: PartialStreamWriter;
   turnStartedAt: number;
   model: string | undefined;
+  /** As in TurnRun. */
+  postedNotices?: Set<string>;
 }
 
 /** The files the engine is called with, held ones first, and which of them were held. */
@@ -102,7 +104,9 @@ export async function runEngineAttempt(args: EngineAttemptArgs): Promise<EngineA
   });
 
   // Notices the engine asks for, once each, ahead of the reply.
-  await postEngineNotices(surface, sessionId, result.notices);
+  const { postedNotices } = args;
+  await postEngineNotices(surface, sessionId, result.notices?.filter((notice) => !postedNotices?.has(notice)));
+  for (const notice of result.notices ?? []) postedNotices?.add(notice);
   return {
     result,
     fingerprint: prepared.fingerprint,

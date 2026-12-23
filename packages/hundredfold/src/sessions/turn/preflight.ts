@@ -240,16 +240,18 @@ function preflightPlan(input: TurnInput): TurnPreflight {
  * has not read those either. One that is gone is left out and the agent told, since sending it could fail the turn,
  * and every turn after it. Settle clears the held ones with their text, once a turn has put them in front of the engine.
  */
-export function withHeldFiles<T extends Pick<TurnPlan, "promptToRun">>(session: Session, attachments: string[], resolved: T): T & Pick<TurnPlan, "heldAttachments"> {
+export function withHeldFiles<T extends Pick<TurnPlan, "promptToRun">>(session: Session, attachments: string[], resolved: T): T & Pick<TurnPlan, "heldAttachments" | "heldFilesNotices"> {
   const held = unseenInterruptedAttachments(readUnseenInterrupted(session));
   if (held.length === 0) return resolved;
   const present = held.filter(isReadableFile);
   const gone = held.filter((file) => !present.includes(file)).map(attachmentDisplayName);
-  const note = `[Hundredfold: attached to an earlier message and no longer available: ${gone.join(", ")}. Tell the user if you need it.]`;
+  const carried = { ...resolved, heldAttachments: present.filter((file) => !attachments.includes(file)) };
+  if (gone.length === 0) return carried;
+  const what = `attached to an earlier message and no longer available: ${gone.join(", ")}.`;
   return {
-    ...resolved,
-    promptToRun: gone.length > 0 ? [resolved.promptToRun, note].filter(Boolean).join("\n\n") : resolved.promptToRun,
-    heldAttachments: present.filter((file) => !attachments.includes(file)),
+    ...carried,
+    promptToRun: [resolved.promptToRun, `[Hundredfold: ${what} Tell the user if you need it.]`].filter(Boolean).join("\n\n"),
+    heldFilesNotices: [`Not sent to the agent: ${what} The agent was told.`],
   };
 }
 

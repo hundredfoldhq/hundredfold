@@ -13,17 +13,19 @@ const reg = await import("../registry.js");
 const { runTurn } = await import("../turn/runner.js");
 const { supersedeRunningTurn } = await import("../turn/superseded.js");
 const { lostConversationFailure } = await import("../../shared/process-start.js");
-const { withRemoteAttachments } = await import("../../shared/remote-attachments.js");
+const { nameRemoteAttachments, withNotices } = await import("../../shared/remote-attachments.js");
 
 const ENGINE = "claude";
 const THREAD = "engine-thread-1";
 /** The thread a fresh session's first turn mints on the engine. */
 const MINTED_THREAD = "engine-thread-minted";
 
+/** What the chat was told. */
+const notices: string[] = [];
 const silentSurface: TurnSurface = {
   started: async () => {},
   delta: () => {},
-  notice: async () => {},
+  notice: async (text) => { notices.push(text); },
   reply: async () => {},
   waiting: async () => {},
   settled: async () => {},
@@ -98,6 +100,7 @@ describe("a message interrupted before the engine read it still reaches the engi
   beforeEach(async () => {
     const db = (await import("../../shared/db.js")).initDb();
     db.exec("DELETE FROM messages; DELETE FROM queue_items; DELETE FROM sessions;");
+    notices.length = 0;
   });
 
   it("carries the interrupted prompt into the next turn, on the same engine thread", async () => {
@@ -204,6 +207,29 @@ describe("a message interrupted before the engine read it still reaches the engi
     expect(calls[1]!.prompt).toContain("Here is the log");
     expect(calls[1]!.prompt).toContain("no longer available: app.log.");
     expect(calls[2]!.prompt).not.toContain("no longer available");
+    expect(notices).toEqual(["Not sent to the agent: attached to an earlier message and no longer available: app.log. The agent was told."]);
+  });
+
+  it("keeps a held download until neither the chat nor a copy of it is owed the file", async () => {
+    const sessionId = establishedSession("web:held-then-duplicated");
+    const { engine, calls } = recordingEngine(async (_opts, call) => {
+      if (call === 1) {
+        supersedeRunningTurn(reg.getSession(sessionId)!);
+        return killed();
+      }
+      return answered("ok");
+    });
+
+    const download = fileAt("tmp", "report.pdf");
+    await runOne(engine, sessionId, "Here is the report", [download]);
+    const copy = reg.duplicateSession(sessionId).session.id;
+    await runOne(engine, copy, "Ho from the copy");
+    expect(fs.existsSync(download)).toBe(true);
+    await runOne(engine, sessionId, "Ho");
+
+    expect(calls.slice(1).map((call) => call.attachments)).toEqual([[download], [download]]);
+    expect(notices).toEqual([]);
+    expect(fs.existsSync(download)).toBe(false);
   });
 
   it("does not fail a turn over a held file the remote host cannot be given", async () => {
@@ -215,8 +241,9 @@ describe("a message interrupted before the engine read it still reaches the engi
         supersedeRunningTurn(reg.getSession(sessionId)!);
         return killed();
       }
-      received.push(withRemoteAttachments(opts, "/remote/home", sessionId).prompt);
-      return answered("ok");
+      const named = nameRemoteAttachments(opts, "/remote/home", sessionId);
+      received.push(named.opts.prompt);
+      return withNotices(answered("ok"), named.notices);
     });
 
     // It exists, so it is sent; the read policy refuses to copy a file of this name.
@@ -229,12 +256,13 @@ describe("a message interrupted before the engine read it still reaches the engi
     expect(received[0]).toContain("Here is the token");
     expect(received[0]).toContain('Not readable here: "token.txt"');
     expect(received[1]).toBe("And now something else");
+    expect(notices).toEqual([expect.stringContaining('Could not deliver to the remote host: "token.txt"')]);
   });
 
   it("still fails a turn over a file of its own the remote host cannot be given", async () => {
     const sessionId = establishedSession("web:own-file-refused");
     const { engine } = recordingEngine(async (opts) => {
-      withRemoteAttachments(opts, "/remote/home", sessionId);
+      nameRemoteAttachments(opts, "/remote/home", sessionId);
       return answered("ok");
     });
 
@@ -264,6 +292,7 @@ describe("a message interrupted before the engine read it still reaches the engi
     expect(calls[2]!.resumeSessionId).toBeUndefined();
     expect(calls[2]!.attachments).toEqual([kept]);
     expect(calls[2]!.prompt).toContain("no longer available: app.log.");
+    expect(notices.filter((text) => text.includes("app.log"))).toHaveLength(1);
   });
 
   it("stops carrying it once a turn has put it in front of the engine", async () => {

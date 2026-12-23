@@ -89,14 +89,19 @@ async function sendAttachment(requested: string, target: AttachmentTarget): Prom
   return path.posix.join(target.sessionHome, SCOPED_ATTACHMENTS_DIR, name);
 }
 
-/** Copy each file in turn, one held in memory at a time, until done, the turn is stopped, or a copy does not finish. */
-async function sendEach(attachments: readonly string[], target: AttachmentTarget): Promise<{ delivered: string[]; failed: string[] }> {
-  const delivered: string[] = [];
+/**
+ * Copy each file in turn, one held in memory at a time, until done, the turn is stopped, or a copy does not finish.
+ * Those in `held` go last, so that one of them not finishing never costs the message its own files; what was
+ * delivered is listed in the order of `attachments` all the same.
+ */
+async function sendEach(attachments: readonly string[], held: ReadonlySet<string>, target: AttachmentTarget): Promise<{ delivered: string[]; failed: string[] }> {
+  const sent = new Map<string, string>();
   const failed: string[] = [];
-  for (const [index, requested] of attachments.entries()) {
+  const order = [...attachments.filter((file) => !held.has(file)), ...attachments.filter((file) => held.has(file))];
+  for (const [index, requested] of order.entries()) {
     if (target.signal?.aborted) break;
     try {
-      delivered.push(await sendAttachment(requested, target));
+      sent.set(requested, await sendAttachment(requested, target));
     } catch (err) {
       // A copy the stop cut off did not fail.
       if (target.signal?.aborted) break;
@@ -104,12 +109,12 @@ async function sendEach(attachments: readonly string[], target: AttachmentTarget
       logger.warn(`Session ${target.sessionId}: could not deliver an attachment to ${target.destination}: ${failure}`);
       failed.push(failure);
       if (err instanceof CopyUnfinished) {
-        failed.push(...attachments.slice(index + 1).map((unsent) => `"${attachmentDisplayName(unsent)}" (not sent: the copy before it did not finish)`));
+        failed.push(...order.slice(index + 1).map((unsent) => `"${attachmentDisplayName(unsent)}" (not sent: the copy before it did not finish)`));
         break;
       }
     }
   }
-  return { delivered, failed };
+  return { delivered: attachments.flatMap((file) => sent.get(file) ?? []), failed };
 }
 
 /**
@@ -122,7 +127,7 @@ export async function deliverRemoteAttachments<T extends RemoteTurn>(opts: T, ta
   if (!opts.attachments?.length) return { opts, notices: [] };
   if (!opts.remoteDepartment) return nameRemoteAttachments(opts, target.sessionHome, target.sessionId);
 
-  const { delivered, failed } = await sendEach(opts.attachments, target);
+  const { delivered, failed } = await sendEach(opts.attachments, new Set(opts.heldAttachments), target);
   // A stopped turn is not sent, so there is nothing to report about it.
   if (failed.length === 0 || target.signal?.aborted) return { opts: { ...opts, attachments: delivered }, notices: [] };
   return reportUndelivered(opts, delivered, failed);

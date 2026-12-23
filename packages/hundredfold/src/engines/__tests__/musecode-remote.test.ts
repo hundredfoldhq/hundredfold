@@ -175,13 +175,14 @@ describe("a remote agent's turn", () => {
     expect(input[1]).toMatchObject({ type: "image", mediaType: "image/png" });
   });
 
-  it("runs without a refused file held from an interrupted message, and tells the agent", async () => {
+  it("runs without a refused file held from an interrupted message, and tells the agent and the chat", async () => {
     const secret = path.join(process.env.HUNDREDFOLD_HOME!, "tmp", "token.txt");
     fs.mkdirSync(path.dirname(secret), { recursive: true });
     fs.writeFileSync(secret, "0123456789");
-    await engine.run(remoteOpts({ prompt: "look", attachments: [secret], heldAttachments: [secret] }));
+    const result = await engine.run(remoteOpts({ prompt: "look", attachments: [secret], heldAttachments: [secret] }));
     const { text } = sent("turn/start")[0]!.input[0];
     expect(text).toContain('Not readable here: "token.txt"');
+    expect(result.notices).toEqual([expect.stringContaining('Could not deliver to the remote host: "token.txt"')]);
     expect(text).not.toContain("Attached files:");
   });
 

@@ -118,13 +118,13 @@ describe("auto-compaction through runTurn: when it does not succeed", () => {
     });
     const { surface, seen } = recordingSurface();
 
-    await runOne(engine, sessionId, "the original message", surface, configWith(ENABLED));
+    await runOne(engine, sessionId, { prompt: "the original message", attachments: ["/files/app.log"] }, surface, configWith(ENABLED));
 
     expect(calls).toHaveLength(1);
     expect(seen.notices).toEqual([]);
     const settled = reg.getSession(sessionId)!;
     expect(settled.status).toBe("interrupted");
-    expect(readUnseenInterrupted(settled)).toEqual([{ text: "the original message", attachments: [] }]);
+    expect(readUnseenInterrupted(settled)).toEqual([{ text: "the original message", attachments: ["/files/app.log"] }]);
   });
 
   it("does not tell the surface of a compaction a newer message cut off, even one the engine confirmed", async () => {

@@ -331,15 +331,16 @@ describe("PiEngine — a remote agent's turn runs on the other machine", () => {
     expect(prompt).not.toContain(HUNDREDFOLD_HOME);
   });
 
-  it("runs without a refused file held from an interrupted message, and tells the agent", async () => {
+  it("runs without a refused file held from an interrupted message, and tells the agent and the chat", async () => {
     const secret = path.join(HUNDREDFOLD_HOME, "tmp", "token.txt");
     fs.mkdirSync(path.dirname(secret), { recursive: true });
     fs.writeFileSync(secret, "0123456789");
 
-    await engine().run(runOpts({ attachments: [secret], heldAttachments: [secret] }));
+    const result = await engine().run(runOpts({ attachments: [secret], heldAttachments: [secret] }));
 
     const prompt = hoisted.stdinWrites.join("");
     expect(prompt).toContain('Not readable here: "token.txt"');
+    expect(result.notices).toEqual([expect.stringContaining('Could not deliver to the remote host: "token.txt"')]);
     expect(prompt).not.toContain("Attached files:");
   });
 

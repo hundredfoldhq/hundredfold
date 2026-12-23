@@ -305,7 +305,7 @@ export class SessionManager {
       }, surface);
     } finally {
       // Clean up temp attachment files downloaded from the connector, less any an interrupt still holds.
-      removeSpentDownloads(session.id, attachments);
+      removeSpentDownloads(attachments);
 
       // NOTE: neither the interactive engine's per-session --settings file NOR its
       // --mcp-config file is cleaned up here. A warm PTY survives across turns and

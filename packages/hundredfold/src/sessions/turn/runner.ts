@@ -39,6 +39,7 @@ import {
   settleRefusedTurn,
   settleThrownTurn,
 } from "./settle.js";
+import { postEngineNotices } from "./engine-notices.js";
 import { COMPACT_STARTED_STATUS } from "../compact-command.js";
 import { clearSupersededTurnMeta, heldFiles, isTurnSuperseded, removeSpentDownloads } from "./superseded.js";
 import type { TurnInput, TurnRun, TurnSurface } from "./types.js";
@@ -68,7 +69,7 @@ export async function runTurn(input: TurnInput, surface: TurnSurface): Promise<v
   } finally {
     // The turn is over, every pass of it: a stale clock must not speak for the next one.
     clearTurnOutput(input.session.id);
-    removeSpentDownloads(input.session.id, carried);
+    removeSpentDownloads(carried);
     const { session: { id: sessionId }, attemptToken, queueItemId } = input;
     closeLoginVerdict(input, (verdict) => settleLoginStops({ sessionId, attemptToken, queueItemId, answered: verdict === "accepted" }));
   }
@@ -126,6 +127,7 @@ async function runTurnOnce(input: TurnInput, surface: TurnSurface): Promise<Turn
   // A compaction streams nothing the chat shows, so say what is happening.
   if (plan.compaction) surface.delta({ type: "status", content: COMPACT_STARTED_STATUS });
   await warnIfNearUsageLimit(input, plan, surface);
+  await postEngineNotices(surface, sessionId, plan.heldFilesNotices);
 
   const run: TurnRun = {
     input,
@@ -134,6 +136,7 @@ async function runTurnOnce(input: TurnInput, surface: TurnSurface): Promise<Turn
     heartbeat: armTurnHeartbeat(sessionId, input.attemptToken),
     partialStream: createPartialStreamWriter(sessionId, input.attemptToken),
     turnStartedAt: Date.now(),
+    postedNotices: new Set(),
     terminalFields,
   };
   markTurnOutput(sessionId, run.turnStartedAt);

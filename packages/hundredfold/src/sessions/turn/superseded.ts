@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { initDb } from "../../shared/db.js";
 import { TMP_DIR } from "../../shared/paths.js";
 import { getSession, updateSession } from "../registry.js";
 import type { JsonObject, Session } from "../../shared/types.js";
@@ -103,14 +104,23 @@ export function heldFiles(sessionId: string): string[] {
   return session ? unseenInterruptedAttachments(readUnseenInterrupted(session)) : [];
 }
 
+/** The files any session's held messages are still owed: a duplicated chat is owed what its original is. */
+function filesOwedToAnySession(): Set<string> {
+  const rows = initDb().prepare("SELECT id FROM sessions WHERE transport_meta LIKE ?")
+    .all(`%"${UNSEEN_INTERRUPTED_PROMPTS_META_KEY}"%`) as { id: string }[];
+  return new Set(rows.flatMap(({ id }) => heldFiles(id)));
+}
+
 /**
  * Remove those of `files` a connector downloaded (into the gateway's tmp directory) that no held message is still
- * owed. A held one outlives the turn it arrived on, until the turn that carries it has ended.
+ * owed, in any session. A held one outlives the turn it arrived on, until the turn that carries it has ended.
  */
-export function removeSpentDownloads(sessionId: string, files: readonly string[]): void {
-  const owed = new Set(heldFiles(sessionId));
-  for (const file of files) {
-    if (owed.has(file) || !path.resolve(file).startsWith(TMP_DIR + path.sep)) continue;
+export function removeSpentDownloads(files: readonly string[]): void {
+  const downloads = files.filter((file) => path.resolve(file).startsWith(TMP_DIR + path.sep));
+  if (downloads.length === 0) return;
+  const owed = filesOwedToAnySession();
+  for (const file of downloads) {
+    if (owed.has(file)) continue;
     try {
       fs.rmSync(file, { force: true });
     } catch {
