@@ -23,7 +23,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-compact-command-"
 process.env.HUNDREDFOLD_HOME = tmp;
 const reg = await import("../registry.js");
 const { runTurn } = await import("../turn/runner.js");
-const { supersedeRunningTurn } = await import("../turn/superseded.js");
+const { supersedeRunningTurn, readUnseenInterrupted } = await import("../turn/superseded.js");
 const { COMPACT_STARTED_STATUS, COMPACTION_UNCONFIRMED } = await import("../compact-command.js");
 
 interface Recorded {
@@ -360,6 +360,26 @@ describe("/compact through runTurn", () => {
     expect(prompts).toEqual(["/compact"]);
     expect(seen.notices).toEqual([expect.stringContaining("`/compact` was not run")]);
     expect(reg.getSession(sessionId)!.status).toBe("idle");
+  });
+
+  it.each([
+    ["while the engine writes the summary", [{ type: "text", content: "<summary>\n1. Primary Request" }, { type: "tool_use", content: "Read", toolName: "Read", toolId: "t1" }] as StreamDelta[]],
+    ["before the engine writes anything", [] as StreamDelta[]],
+  ])("is not handed to the engine as an unread message when a newer one cuts it off %s", async (_when, streamed) => {
+    const sessionId = establishedSession("claude", `web:compact-cut-${streamed.length}`);
+    const { engine, prompts } = recordingEngine("claude", async (opts, call) => {
+      if (call > 1) return { sessionId: "claude-thread-1", result: "ok" };
+      for (const delta of streamed) opts.onStream?.(delta);
+      supersedeRunningTurn(reg.getSession(sessionId)!);
+      return { sessionId: "claude-thread-1", result: "", error: "Interrupted by a new message" };
+    });
+    const quiet = recordingSurface().surface;
+
+    await runOne("claude", engine, sessionId, "/compact keep the ids", quiet);
+    expect(readUnseenInterrupted(reg.getSession(sessionId)!)).toEqual([]);
+    await runOne("claude", engine, sessionId, "what is the status?", quiet);
+
+    expect(prompts).toEqual(["/compact keep the ids", "what is the status?"]);
   });
 
   it("keeps a message an interrupt held back for the turn after the compaction", async () => {
