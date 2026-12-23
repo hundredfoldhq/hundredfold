@@ -75,7 +75,7 @@ function engineDefaultModel(config: HundredfoldConfig, registry: ModelRegistry, 
 /** An engine standing in: the model the session's pin maps to when the substitute serves it,
  *  else the substitute's own configured or default model. */
 function engineTarget(config: HundredfoldConfig, registry: ModelRegistry, session: Session, to: string): SessionFallbackTarget {
-  const model = resolveSubstituteModel(config, registry, { from: session.engine, to, model: session.model ?? engineDefaultModel(config, registry, session.engine) })
+  const model = resolveSubstituteModel(config, registry, { from: session.engine, to, model: session.model })
     ?? engineDefaultModel(config, registry, to);
   return { engine: to, ...(model ? { model } : {}), label: model ?? to };
 }
