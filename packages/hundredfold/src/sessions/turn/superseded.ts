@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import path from "node:path";
+import { TMP_DIR } from "../../shared/paths.js";
 import { getSession, updateSession } from "../registry.js";
 import type { JsonObject, Session } from "../../shared/types.js";
 
@@ -92,6 +95,28 @@ export function unseenInterruptedTexts(held: readonly UnseenInterruptedPrompt[])
 /** The files of held messages, oldest first, each once. */
 export function unseenInterruptedAttachments(held: readonly UnseenInterruptedPrompt[]): string[] {
   return [...new Set(held.flatMap((entry) => entry.attachments))];
+}
+
+/** The files the session's held messages are still owed. */
+export function heldFiles(sessionId: string): string[] {
+  const session = getSession(sessionId);
+  return session ? unseenInterruptedAttachments(readUnseenInterrupted(session)) : [];
+}
+
+/**
+ * Remove those of `files` a connector downloaded (into the gateway's tmp directory) that no held message is still
+ * owed. A held one outlives the turn it arrived on, until the turn that carries it has ended.
+ */
+export function removeSpentDownloads(sessionId: string, files: readonly string[]): void {
+  const owed = new Set(heldFiles(sessionId));
+  for (const file of files) {
+    if (owed.has(file) || !path.resolve(file).startsWith(TMP_DIR + path.sep)) continue;
+    try {
+      fs.rmSync(file, { force: true });
+    } catch {
+      // Best effort: a leftover download costs only disk.
+    }
+  }
 }
 
 /** Drop the held messages a turn has now put in front of the engine. */

@@ -27,6 +27,14 @@ const silentSurface: TurnSurface = {
   settled: async () => {},
 };
 
+/** A file on disk under the test home, as an attachment or a connector download is. */
+function fileAt(...segments: string[]): string {
+  const file = path.join(tmp, ...segments);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, "contents");
+  return file;
+}
+
 /** What each engine invocation saw, and what it did before answering. */
 interface EngineCall {
   prompt: string;
@@ -124,12 +132,16 @@ describe("a message interrupted before the engine read it still reaches the engi
       return answered("ok");
     });
 
-    await runOne(engine, sessionId, "Here is the log", ["/attachments/first/app.log"]);
-    await runOne(engine, sessionId, "Ho", ["/attachments/second/notes.md"]);
+    const log = fileAt("uploads", "first", "app.log");
+    const notes = fileAt("uploads", "second", "notes.md");
+    await runOne(engine, sessionId, "Here is the log", [log]);
+    await runOne(engine, sessionId, "Ho", [notes]);
 
     // The engine never read the first message, so its file goes out with the second turn, ahead of the second's own.
     expect(calls[1]!.prompt).toContain("Here is the log");
-    expect(calls[1]!.attachments).toEqual(["/attachments/first/app.log", "/attachments/second/notes.md"]);
+    expect(calls[1]!.attachments).toEqual([log, notes]);
+    // An upload is not a temporary download: it stays.
+    expect(fs.existsSync(log)).toBe(true);
   });
 
   it("carries the files of a message sent with no text", async () => {
@@ -142,10 +154,11 @@ describe("a message interrupted before the engine read it still reaches the engi
       return answered("ok");
     });
 
-    await runOne(engine, sessionId, "", ["/attachments/only/screenshot.png"]);
+    const shot = fileAt("uploads", "only", "screenshot.png");
+    await runOne(engine, sessionId, "", [shot]);
     await runOne(engine, sessionId, "Ho");
 
-    expect(calls[1]!.attachments).toEqual(["/attachments/only/screenshot.png"]);
+    expect(calls[1]!.attachments).toEqual([shot]);
   });
 
   it("stops sending the files once a turn has put them in front of the engine", async () => {
@@ -158,12 +171,37 @@ describe("a message interrupted before the engine read it still reaches the engi
       return answered("ok");
     });
 
-    await runOne(engine, sessionId, "Hey", ["/attachments/once/a.txt"]);
+    // A connector's download: the turn that carried it removes it, whichever transport runs that turn.
+    const download = fileAt("tmp", "a.txt");
+    await runOne(engine, sessionId, "Hey", [download]);
     await runOne(engine, sessionId, "Ho");
     await runOne(engine, sessionId, "And now something else");
 
-    expect(calls[1]!.attachments).toEqual(["/attachments/once/a.txt"]);
+    expect(calls[1]!.attachments).toEqual([download]);
     expect(calls[2]!.attachments ?? []).toEqual([]);
+    expect(fs.existsSync(download)).toBe(false);
+  });
+
+  it("leaves out a held file that is gone, and tells the engine", async () => {
+    const sessionId = establishedSession("web:carried-file-gone");
+    const { engine, calls } = recordingEngine(async (_opts, call) => {
+      if (call === 1) {
+        supersedeRunningTurn(reg.getSession(sessionId)!);
+        return killed();
+      }
+      return answered("ok");
+    });
+
+    const log = fileAt("uploads", "gone", "app.log");
+    await runOne(engine, sessionId, "Here is the log", [log]);
+    fs.rmSync(log);
+    await runOne(engine, sessionId, "Ho");
+    await runOne(engine, sessionId, "And now something else");
+
+    expect(calls[1]!.attachments).toBeUndefined();
+    expect(calls[1]!.prompt).toContain("Here is the log");
+    expect(calls[1]!.prompt).toContain("no longer available: app.log.");
+    expect(calls[2]!.prompt).not.toContain("no longer available");
   });
 
   it("stops carrying it once a turn has put it in front of the engine", async () => {

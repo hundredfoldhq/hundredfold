@@ -3,7 +3,6 @@ import { recordWriters } from "../calendar/privacy/people-writes.js";
 import type { Behind } from "../calendar/privacy/session-people.js";
 import { SESSION_RESET_INTERRUPTION_REASON } from "./interruption-reasons.js";
 import { initDb } from "../shared/db.js";
-import fs from "node:fs";
 import { refusePersonalEmployeeSession, refuseScopedConnectorSession } from "./scoped-connector.js";
 import type {
   Connector,
@@ -39,6 +38,7 @@ import { hasTodoDetachmentRow } from "../work-items/todo-detachments.js";
 import { maybeRevertEngineOverride } from "./engine-override.js";
 export { maybeRevertEngineOverride };
 import { runTurn } from "./turn/runner.js";
+import { removeSpentDownloads } from "./turn/superseded.js";
 import { resolveTurnHierarchy } from "./turn/preflight.js";
 import { createConnectorTurnSurface } from "./turn/connector-surface.js";
 import type { GatewayEmit } from "../shared/gateway-events.js";
@@ -304,14 +304,8 @@ export class SessionManager {
         announceUsageWarnings: session.source !== "cron",
       }, surface);
     } finally {
-      // Clean up temp attachment files downloaded from the connector.
-      for (const filePath of attachments) {
-        try {
-          fs.rmSync(filePath, { force: true });
-        } catch {
-          // Ignore cleanup errors — best effort.
-        }
-      }
+      // Clean up temp attachment files downloaded from the connector, less any an interrupt still holds.
+      removeSpentDownloads(session.id, attachments);
 
       // NOTE: neither the interactive engine's per-session --settings file NOR its
       // --mcp-config file is cleaned up here. A warm PTY survives across turns and

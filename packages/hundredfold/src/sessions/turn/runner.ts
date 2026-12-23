@@ -40,7 +40,7 @@ import {
   settleThrownTurn,
 } from "./settle.js";
 import { COMPACT_STARTED_STATUS } from "../compact-command.js";
-import { clearSupersededTurnMeta, isTurnSuperseded } from "./superseded.js";
+import { clearSupersededTurnMeta, heldFiles, isTurnSuperseded, removeSpentDownloads } from "./superseded.js";
 import type { TurnInput, TurnRun, TurnSurface } from "./types.js";
 import { confineRunEmployee } from "../../calendar/runs/confine.js";
 import { recordEngineReached } from "../engine-reach.js";
@@ -58,6 +58,8 @@ import { closeLoginVerdict, isUnreachableError, noteLoginVerdict } from "./login
 export async function runTurn(input: TurnInput, surface: TurnSurface): Promise<void> {
   // A scheduler run's session is clamped to its own tools on every turn and transport.
   let turn: TurnInput | undefined = { ...input, employee: confineRunEmployee(input.session, input.employee) };
+  // Files an earlier interrupt kept for this turn to carry; a downloaded one is removed once no longer owed.
+  const carried = heldFiles(input.session.id);
   try {
     while (turn) turn = await runTurnOnce(turn, surface);
   } catch (err) {
@@ -66,6 +68,7 @@ export async function runTurn(input: TurnInput, surface: TurnSurface): Promise<v
   } finally {
     // The turn is over, every pass of it: a stale clock must not speak for the next one.
     clearTurnOutput(input.session.id);
+    removeSpentDownloads(input.session.id, carried);
     const { session: { id: sessionId }, attemptToken, queueItemId } = input;
     closeLoginVerdict(input, (verdict) => settleLoginStops({ sessionId, attemptToken, queueItemId, answered: verdict === "accepted" }));
   }

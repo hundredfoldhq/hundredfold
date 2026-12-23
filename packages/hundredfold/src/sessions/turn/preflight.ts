@@ -1,4 +1,7 @@
+import fs from "node:fs";
+import path from "node:path";
 import { buildPlatformContextRefresh, fingerprintPlatformContext } from "../../engines/platform-context.js";
+import { expandPath } from "../../shared/file-read-policy.js";
 import { isBudgetExhausted } from "../../gateway/budgets.js";
 import { refuseScopedTurn } from "./scoped-turn.js";
 import { isRemoteTarget, sshDestination } from "../../shared/remote-target.js";
@@ -208,7 +211,9 @@ function preflightPlan(input: TurnInput): TurnPreflight {
 
   const baseContextOptions = contextOptionsFor(input, effortLevel, resolvedMcp, runtimeSource);
   const rawCommand = isRawEngineCommand(engineName, input.prompt);
-  const turnPrompt = rawCommand ? verbatimTurnPrompt(input.prompt) : withLeftBackgroundNote(session, resolveTurnPrompt(session, engineName, input.prompt, Boolean(resumeRef.id)));
+  const turnPrompt = rawCommand
+    ? verbatimTurnPrompt(input.prompt)
+    : withHeldFiles(session, input.attachments, withLeftBackgroundNote(session, resolveTurnPrompt(session, engineName, input.prompt, Boolean(resumeRef.id))));
 
   return {
     ok: true,
@@ -221,7 +226,6 @@ function preflightPlan(input: TurnInput): TurnPreflight {
     resolvedMcp,
     runtimeSource,
     ...turnPrompt,
-    attachments: rawCommand ? input.attachments : turnAttachments(session, input.attachments),
     // A scheduler run's session has no Todo tools to apply it with.
     boardReminder: resolveBoardReminder(input.config, baseContextOptions.hundredfoldMcpAttached === true && !isCalendarRunSession(session)),
     ...pauseFields(takeTurnPause(session.id, input.prompt, turnPrompt.promptToRun, input.carriedPauseStamp)),
@@ -231,13 +235,29 @@ function preflightPlan(input: TurnInput): TurnPreflight {
 }
 
 /**
- * The files this turn sends the engine: those of any message an interrupt kept from the engine, which it has not
- * read either, then this message's own. Settle clears the held ones with their text, once a turn has put them in
- * front of the engine.
+ * The resolved turn with the files of any message an interrupt kept from the engine put ahead of its own: the engine
+ * has not read those either. One that is gone is left out and the agent told, since sending it could fail the turn,
+ * and every turn after it. Settle clears the held ones with their text, once a turn has put them in front of the engine.
  */
-function turnAttachments(session: Session, attachments: string[]): string[] {
+function withHeldFiles<T extends Pick<TurnPlan, "promptToRun">>(session: Session, attachments: string[], resolved: T): T & Pick<TurnPlan, "attachments"> {
   const held = unseenInterruptedAttachments(readUnseenInterrupted(session));
-  return held.length > 0 ? [...new Set([...held, ...attachments])] : attachments;
+  if (held.length === 0) return resolved;
+  const present = held.filter(isReadableFile);
+  const gone = held.filter((file) => !present.includes(file)).map((file) => path.basename(file));
+  const note = `[Hundredfold: attached to an earlier message and no longer available: ${gone.join(", ")}. Tell the user if you need it.]`;
+  return {
+    ...resolved,
+    promptToRun: gone.length > 0 ? [resolved.promptToRun, note].filter(Boolean).join("\n\n") : resolved.promptToRun,
+    attachments: [...new Set([...present, ...attachments])],
+  };
+}
+
+function isReadableFile(file: string): boolean {
+  try {
+    return fs.statSync(path.resolve(expandPath(file))).isFile();
+  } catch {
+    return false;
+  }
 }
 
 /**
