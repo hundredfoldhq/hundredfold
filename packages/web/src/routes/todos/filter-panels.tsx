@@ -42,7 +42,7 @@ function ChoiceText({ choice }: { choice: FieldChoice }) {
 }
 
 function ListHeading({ children }: { children: string }) {
-  return <li role="presentation" className="px-2 pb-0.5 pt-2 text-[length:var(--text-caption1)] font-semibold uppercase tracking-[0.06em] text-[var(--text-tertiary)]">{children}</li>
+  return <li className="px-2 pb-0.5 pt-2 text-[length:var(--text-caption1)] font-semibold uppercase tracking-[0.06em] text-[var(--text-tertiary)]">{children}</li>
 }
 
 /** The rows: each choice, ticked in place, then the chosen values with no row of their own. */
