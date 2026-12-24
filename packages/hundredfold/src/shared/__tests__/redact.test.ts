@@ -1163,3 +1163,165 @@ describe("an option's value that is a word with an apostrophe", () => {
     20_000,
   );
 });
+
+describe("a secret on the far side of a line break", () => {
+  const written = [
+    ["a code object in a JSON string", JSON.stringify("{ password:\n 'aa bb'}")],
+    ["a dict in a JSON string", JSON.stringify("{'password':\n 'aa bb'}")],
+    ["a dict with the break as written", "{'password':\\n 'aa bb'}"],
+    ["a dict spliced into a shell string", "sh -c '{'\\''password'\\'':\\n '\\''aa bb'\\''}'"],
+  ];
+  const continued = [
+    ["a header", "x-api-key: abc\\\n'zz1'"],
+    ["curl's -u", "curl -u bob:pw\\\n'zz1'"],
+    ["a header in a JSON string", JSON.stringify("x-api-key: abc\\\n'zz1'")],
+    ["curl's -u in a JSON string", JSON.stringify("curl -u bob:pw\\\n'zz1'")],
+  ];
+  const secret = /aa|bb|zz1/;
+
+  it.each([...written, ...continued])("is hidden: %s", (_name, input) => {
+    expect(redactText(input)).not.toMatch(secret);
+    expect(redactText(input)).not.toContain("\u0001");
+  });
+
+  it.each([...written, ...continued])("is hidden in a long text: %s", (_name, input) => {
+    for (let offset = 0; offset < input.length + 8; offset += 1) {
+      const out = redactLargeText(`${"w".repeat(32_761 - offset)} then ${input} ${"q ".repeat(2_000)}`);
+      expect(out, `offset ${offset}`).not.toMatch(secret);
+    }
+  });
+
+  it.each([
+    ["a written break", "{'password':\\n '", "'}"],
+    ["a written break in code", "{ password:\\n '", "'}"],
+    ["a real break", "{'password':\n '", "'}"],
+    ["a real break and no indent", '{"password":\n"', '"}'],
+  ])("is not cut from its key in a long text, at %s", (_name, lead, tail) => {
+    const input = `${lead}${"aa bb ".repeat(600)}${tail}`;
+    for (let offset = 0; offset < 40; offset += 1) {
+      const out = redactLargeText(`${"w".repeat(32_761 - offset)} then ${input} ${"q ".repeat(2_000)}`);
+      expect(out, `offset ${offset}`).not.toMatch(secret);
+    }
+  });
+
+  it.each([
+    ["a header's scheme", "Authorization: Bearer abc\\\n'zz1'"],
+    ["a value continued twice", "x-api-key: abc\\\ndef\\\n'zz1'"],
+    ["quotes after letters of the continued line", "curl -u bob:pw\\\nde'zz1 zz1'"],
+    ["a double-quoted tail", 'x-api-key: abc\\\n"zz1 zz1" next'],
+    ["a -u value broken before its colon", "curl -u bo\\\nb:pw\\\n'zz1'"],
+    ["CRLF line ends", "x-api-key: abc\\\r\n'zz1'"],
+    // The -u rule reads this one by the colon in its second line.
+    ["a quoted -u value over two lines", "curl -u 'aa\\\nbb:zz1'"],
+  ])("is hidden after %s", (_name, input) => {
+    expect(redactText(input)).not.toMatch(secret);
+    expect(redactText(input)).not.toContain("\u0001");
+  });
+
+  it("leaves what follows the quote that closes the string around a continued value", () => {
+    expect(redactText('sh -c "curl -H x-api-key: abc\\\n" https://example.com "next"')).toBe(
+      'sh -c "curl -H x-api-key: [REDACTED]\n" https://example.com "next"',
+    );
+  });
+
+  it.each([
+    ["a prompt in a JSON string", '{"msg":"Enter user, password:\\n","next":"kept"}'],
+    ["a prompt in a command", 'echo -e "Hi, token:\\n" && ls -la docs && echo "done"'],
+    ["a prompt in code", `print("Value for 'token':\\n"); deploy("prod", "eu")`],
+    ["a prompt before more text", 'echo "a, secret:\\n"$NEXT "kept"'],
+    ["a prompt in a string that opens on an earlier line", 'echo "\nHi, token:\\n" && echo "done"'],
+    ["a prompt joined to more text, in a string that opens on an earlier line", 'print("\nHi, token:\\n"+"kept"'],
+  ])("leaves %s", (_name, input) => {
+    expect(redactText(input)).toBe(input);
+    expect(redactLargeText(input)).toBe(input);
+  });
+
+  it.each(["'\\''", `'"'"'`])("leaves what follows a prompt spliced into a shell string with %s", (splice) => {
+    for (const rest of ["; ls -la docs && echo kept", " && echo kept", "$NEXT; echo kept", '"$NEXT"; echo kept', ""]) {
+      for (const prompt of ["Enter user, password:", '"token":', "\nHi, token:"]) {
+        const input = `sh -c 'printf ${splice}${prompt}\\n${splice}${rest}'`;
+        expect(redactText(input)).toBe(input);
+        expect(redactText(JSON.stringify(input))).toBe(JSON.stringify(input));
+      }
+    }
+  });
+
+  it("leaves what follows a prompt in double quotes with a spliced name", () => {
+    const input = `sh -c 'echo "Enter '\\''password'\\'':\\n"$NEXT; echo kept'`;
+    expect(redactText(input)).toBe(input);
+  });
+
+  it.each(["$", "/", "-", "+", ".", "(", ";"])("is hidden where the value starts with %s", (start) => {
+    const value = `${start}zz1 zz1`;
+    for (const pair of [`{"password":\n "${value}"}`, `{'password':\n '${value}'}`, `{'password':\n "${value}"}`, `{ password:\n '${value}'}`, `{"user": "x", "password":\n "${value}"}`]) {
+      for (const input of [pair.replace("\n", "\\n"), JSON.stringify(pair), JSON.stringify(JSON.stringify(pair))]) {
+        for (const before of ["", "the users' file\n", 'a 5" disk\n', "I don't know\n"]) expect(redactText(before + input), before + input).not.toMatch(secret);
+      }
+    }
+    const spliced = `sh -c '{'\\''password'\\'':\\n '\\''${value}'\\''}'`;
+    expect(redactText(spliced)).not.toMatch(secret);
+  });
+
+  it.each([" ", ",", "}", ")", "&&"])("is hidden where the value starts with %j and has the quotes of its key", (start) => {
+    expect(redactText(JSON.stringify(`{"password":\n "${start}zz1 zz1"}`))).not.toMatch(secret);
+    expect(redactText(`{'password':\\n '${start}zz1 zz1'}`)).not.toMatch(secret);
+  });
+
+  it("is hidden after one of several headers, where a later one has an open quote", () => {
+    expect(redactText('Authorization: Bearer abc\\\n"aa zz1"\nx-api-key: def\\\n"open')).not.toMatch(secret);
+  });
+
+  it.each(["x-api-key: abc", "curl -u bob:pw"])("is hidden after an escaped space: %s", (head) => {
+    const input = `${head}\\\n'q'\\ zz1`;
+    expect(redactText(input)).not.toMatch(secret);
+    expect(redactText(JSON.stringify(input))).not.toMatch(secret);
+  });
+
+  it.each(["the users' file\n", 'a 5" disk\n'])("is hidden in a continued value after %j", (before) => {
+    for (const quote of ["'", '"']) expect(redactText(`${before}x-api-key: abc\\\n${quote}$zz1${quote}`)).not.toMatch(secret);
+  });
+
+  it.each(['+"kept"', '$NEXT "kept"'])("leaves %s after a continued value, in a string that opens on an earlier line", (rest) => {
+    const command = `sh -c "curl \\\n -H x-api-key: abc\\\n"${rest}`;
+    expect(redactText(command)).toBe(`sh -c "curl \\\n -H x-api-key: [REDACTED]\n"${rest}`);
+    expect(redactText(JSON.stringify({ command, next: "kept" }))).toContain(`${JSON.stringify(rest).slice(1, -1)}","next":"kept"}`);
+  });
+
+  it.each(['"', "'"])("leaves what follows a %s that opens on an earlier line, after a continued value", (quote) => {
+    for (const [name, value] of [
+      ["-H x-api-key: ", "abc"],
+      ["-u ", "bob:pw"],
+      ["-H Authorization: Bearer ", "abc"],
+    ]) {
+      const tail = `${quote} https://example.com ${quote}next${quote}`;
+      expect(redactText(`sh -c ${quote}curl \\\n ${name}${value}\\\n${tail}`)).toBe(`sh -c ${quote}curl \\\n ${name}[REDACTED]\n${tail}`);
+    }
+  });
+
+  it.each(
+    ["x-api-key: abc", "curl -u bob:pw", "Authorization: Bearer abc"].flatMap((head) =>
+      ['"aa zz1"', "'aa zz1'", '$"zz1"', 'def"zz1"', "de'zz1 bb'", "'zz1'def"].map((tail) => `${head}\\\n${tail}`),
+    ),
+  )("is hidden in every written form: %j", (command) => {
+    for (const input of [command, command.replace("\n", "\r\n")]) {
+      for (const written of [input, JSON.stringify(input), JSON.stringify(JSON.stringify(input))]) {
+        expect(redactText(written), written).not.toMatch(secret);
+      }
+    }
+  });
+
+  it("leaves what follows the quote that closes the string around a word on the continued line", () => {
+    expect(redactText('sh -c "x-api-key: abc\\\ndef";echo "kept"')).toBe('sh -c "x-api-key: [REDACTED]";echo "kept"');
+  });
+
+  it("leaves what follows the quote that closes a JSON string after a written continuation", () => {
+    const input = JSON.stringify({ command: "curl -u bob:pw\\\n", next: "kept" });
+    expect(redactText(input)).toBe('{"command":"curl -u [REDACTED]","next":"kept"}');
+  });
+
+  it("reads a value continued over many lines in linear time", () => {
+    const started = Date.now();
+    redactText("x-api-key:a\\\n".repeat(20_000) + "'zz1'");
+    expect(Date.now() - started).toBeLessThan(2_000);
+  });
+});
