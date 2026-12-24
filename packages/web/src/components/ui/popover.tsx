@@ -154,12 +154,14 @@ function useAskedToClose(surface: React.RefObject<HTMLElement | null>): () => bo
 /**
  * The same popover for something opened by other means than its trigger's press: a form beside the slot of a calendar it
  * is about. It is open for as long as it is mounted, is placed by `anchor`, and closes on Escape. `holds` keeps it open
- * when the press or the focus goes elsewhere (a form somebody has begun to fill in).
+ * when the press or the focus goes elsewhere (a form somebody has begun to fill in). `toggledByAnchor` says the anchor
+ * opens and closes it, so a press on the anchor is that toggle and not a press outside.
  */
-function AnchoredPopover({ anchor, onClose, holds, side = "right", align = "start", className, "aria-label": ariaLabel, children }: {
+function AnchoredPopover({ anchor, onClose, holds, toggledByAnchor, side = "right", align = "start", className, "aria-label": ariaLabel, children }: {
   anchor: React.RefObject<Element | null>
   onClose: () => void
   holds?: () => boolean
+  toggledByAnchor?: boolean
   side?: Side
   align?: Align
   className?: string
@@ -168,7 +170,10 @@ function AnchoredPopover({ anchor, onClose, holds, side = "right", align = "star
 }) {
   const surface = React.useRef<HTMLElement | null>(null)
   const asked = useAskedToClose(surface)
-  const stays = React.useCallback((target: Element | Node) => Boolean(surface.current?.contains(target)) || inAnOverlay(target) || Boolean(holds?.()), [holds])
+  const stays = React.useCallback((target: Element | Node) => {
+    const own = surface.current?.contains(target) || (toggledByAnchor && anchor.current?.contains(target))
+    return Boolean(own) || inAnOverlay(target) || Boolean(holds?.())
+  }, [holds, anchor, toggledByAnchor])
   useClosesOnOutsidePress({ isOpen: true, close: onClose, isInside: stays })
   return (
     <AriaPopover

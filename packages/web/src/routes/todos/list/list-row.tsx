@@ -8,6 +8,7 @@ import { AutoDispatchOffMark } from "../auto-dispatch-mark"
 import { formatRelativeTime } from "../util"
 import { canAssignFromBoard, circleHasChoice, useAssignTriggers } from "../board/assign-triggers"
 import { useMember } from "@/hooks/use-principal"
+import { ProjectLine } from "../projects/project-line"
 
 function PriorityBars({ priority }: { priority: number }) {
   const strong = priority >= 3
@@ -98,6 +99,7 @@ export const TodoListRow = memo(function TodoListRow({
         {!assignable && <AssigneeCircles assignee={item.assignee} humanAssignee={item.humanAssignee} byName={byName} />}
       </span>
       </span>
+      <ProjectLine item={item} className="pl-[calc(0.75rem+12px)] max-[700px]:pl-[26px]" />
       {/* Under the title, as on the card: above it, the line reads as if it
           belonged to the row before. Home mixes provenance on the phone too. */}
       <KeptCaption item={item} className="pl-[calc(0.75rem+12px)] max-[700px]:pl-[26px]" />

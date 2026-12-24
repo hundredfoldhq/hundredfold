@@ -8,6 +8,8 @@ import { boardPath, parseBoardParam, type BoardId } from "./board-route"
  *  (todos-tab-location.tsx), so a board in a pane never writes the address bar. */
 export interface BoardLocation {
   board: BoardId
+  /** The board as its link wrote it, where it has one: an exact match is taken before the lower-cased `board`. */
+  name?: string
   /** Changes board; `search` is the filter query the new board opens with, where a board has one of its own to open. */
   setBoard: (board: BoardId, search?: URLSearchParams) => void
   searchParams: URLSearchParams
@@ -54,8 +56,8 @@ export function RouteBoardLocationProvider({ children }: { children: ReactNode }
     [navigate],
   )
   const value = useMemo<BoardLocation>(
-    () => ({ board, setBoard, searchParams, setSearchParams, navigationType, openTodo }),
-    [board, setBoard, searchParams, setSearchParams, navigationType, openTodo],
+    () => ({ board, name: boardParam, setBoard, searchParams, setSearchParams, navigationType, openTodo }),
+    [board, boardParam, setBoard, searchParams, setSearchParams, navigationType, openTodo],
   )
   return <BoardLocationContext.Provider value={value}>{children}</BoardLocationContext.Provider>
 }

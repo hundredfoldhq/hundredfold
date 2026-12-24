@@ -471,6 +471,8 @@ export interface WorkItemCompactWire extends TodoStopCauseWire {
   /** The person slot: `@operator`, `user:<id>`, or on a member's reads `member` for someone off their boards. Optional: older gateways omit it, which reads as nobody. */
   humanAssignee?: string | null
   department: string | null
+  /** The root's project; null when it is in none. Older gateways omit it. */
+  project?: WorkItemProjectWire | null
   /** Present on a Todo whose board (its root's) is a personal one: it is never given to an employee, so nothing offers to. */
   personalBoard?: true
   source: WorkItemSourceWire
@@ -529,6 +531,8 @@ export interface WorkItemListWire {
   limit?: number
   offset?: number
   nextOffset?: number | null
+  /** How many refs of the project filter name nothing the reader may read. */
+  unavailable?: number
 }
 
 /** The full row GET /api/work-items/:id returns under `workItem`. */
@@ -728,7 +732,7 @@ export interface ListFieldMatch {
 }
 
 /** Todo list params that pass straight through as a same-named query param. */
-const TODO_LIST_PARAMS = ["status", "assignee", "humanAssignee", "department", "source", "needsAttentionFor", "since", "until", "q", "createdBy", "order", "offset", "parent", "descendantOf"] as const
+const TODO_LIST_PARAMS = ["status", "assignee", "humanAssignee", "department", "rootDepartment", "source", "needsAttentionFor", "since", "until", "q", "createdBy", "order", "offset", "parent", "descendantOf"] as const
 
 /** `GET /api/onboarding`: whether setup has been done, and what it saved. */
 export interface OnboardingStatus {
@@ -932,6 +936,8 @@ export const api = {
     /** The person slot: `@operator`, `user:<id>`, or `@unassigned` for none. ANDs with `assignee`. */
     humanAssignee?: string
     department?: string
+    /** The department of the Todo's root: what a department's board asks by. */
+    rootDepartment?: string
     source?: WorkItemSourceWire
     needsAttentionFor?: string
     since?: string

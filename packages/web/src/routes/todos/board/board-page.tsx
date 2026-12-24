@@ -1,6 +1,7 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react"
+import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type ReactNode } from "react"
 import { ListFilter, Plus } from "@/components/ui/icon"
 import { Button } from "@/components/ui/button"
+import { LoadBoundary } from "@/components/ui/lazy-overlay"
 import { PageLayout } from "@/components/page-layout"
 import { PageScaffold } from "@/components/shell/page-scaffold"
 import { PrimaryAction } from "@/components/shell/primary-action"
@@ -16,12 +17,13 @@ import {
 } from "../use-todos"
 import { FilterBar } from "../filter-bar"
 import { LazyTodoFilterSheet } from "../todo-filter-sheet-lazy"
-import { NeedsYouView } from "../needs-you-view"
+import { preloadable } from "@/lib/preloadable"
+import type { NeedsYouView as NeedsYouViewComponent } from "../needs-you-view"
 import { LazyNewTodoDialog, NEW_TODO_PRELOAD, usePreloadNewTodoDialog } from "../new-todo-dialog-lazy"
 import { BoardHeader } from "./board-header"
 import { TodoList } from "../list/todo-list"
 import { BoardCard, cardLayoutKey, rollupOf, type CardEnrichment } from "./card"
-import { FilteredEmptyCard } from "./board-empty"
+import { FilteredEmptyCard, PartUnavailableNote, UnavailableProjectsCard } from "./board-empty"
 import { BoardColumn, DragSlot } from "./column"
 import { ClosedColumnHeader, ClosedColumnList, ClosedRail, mergeClosedItems } from "./closed-rail"
 import { ArchiveDoneCommand, type ArchiveDoneScope } from "../archive-done/archive-done-command"
@@ -37,6 +39,10 @@ import {
 import { useBoardDrag } from "./use-board-drag"
 import { boardKey } from "./board-route"
 import { useSubBoardRoot } from "./sub-board-root"
+import { useProjectBoard } from "./use-project-board"
+import { ExactBoard } from "./exact-board"
+import { boardDepartmentOf, shownFilters } from "./board-scope"
+import { ProjectLineContext, useProjectLineOf } from "../projects/project-line"
 import { SubBoardHeader } from "./sub-board-header"
 import { RouteBoardLocationProvider, useBoardLocation } from "./board-location"
 import { NextBlocksProvider, useNextBlocks } from "./card-planned"
@@ -45,7 +51,7 @@ import { useBoardScroll } from "./use-board-scroll"
 import { BoardViewSwitch, ColumnDots } from "./board-view-switch"
 import { loadBoardView, PHONE_CARD_MOVE, saveBoardView, useColumnPosition, useIsBoardMobile, type BoardView } from "./phone-board"
 import { useBoardFilters } from "./use-board-filters"
-import { useBoardDepartment } from "./use-board-department"
+import { useBoardChips } from "./use-board-department"
 import { ShowSubTodosToggle, useShowSubTodos } from "./show-sub-todos"
 import { useBoardMemberView } from "./use-board-member-view"
 import { MovedOffBoard } from "./moved-off-board"
@@ -66,6 +72,10 @@ import { BoardCallout, canUndoDone, useBoardCallout } from "./board-callout"
  * columns + folded Closed rail, card anatomy per mock, in-place tree trays,
  * drag (rank within a column, legal status moves across), board-scoped data.
  * The task-page takeover is stage B; mobile polish + cutover are stage C. */
+
+const BoardUnavailable = lazy(() => import("./board-unavailable").then((module) => ({ default: module.BoardUnavailable })))
+// The Attention board's list is its own chunk: no other board draws it.
+const NeedsYouView = preloadable<ComponentProps<typeof NeedsYouViewComponent>>(() => import("../needs-you-view").then((module) => ({ default: module.NeedsYouView })))
 
 const NOOP = () => {}
 
@@ -111,7 +121,13 @@ export default function TodoBoardPage() {
 
 /** The board over whatever location it is given (board-location.tsx). `embedded` is the chat layout
  *  tab: its pane supplies the chrome, so the route's shell is left out. */
-export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?: boolean; /** A sub-board drawn as a page of its own: its Todo's title is the page's h1. */ pageHeading?: boolean }) {
+export function TodoBoard(props: TodoBoardProps) {
+  return <ExactBoard><Board {...props} /></ExactBoard>
+}
+
+interface TodoBoardProps { embedded?: boolean; /** A sub-board drawn as a page of its own: its Todo's title is the page's h1. */ pageHeading?: boolean }
+
+function Board({ embedded = false, pageHeading = false }: TodoBoardProps) {
   const { board, setBoard, searchParams, setSearchParams, navigationType, openTodo } = useBoardLocation()
   const key = boardKey(board)
   const Frame = embedded ? TAB_FRAME : ROUTE_FRAME
@@ -121,8 +137,10 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
   const [showSubTodosChoice, chooseShowSubTodos] = useShowSubTodos()
   const subRoot = useSubBoardRoot(board)
   const gate = useBoardMemberView(board)
-  // The "Archive Done Sessions…" command is the operator's, over a board's top-level Todos: a member is refused it, and a sub-board holds none.
-  const archiveDone: ArchiveDoneScope | undefined = gate.member || subtree || isAttention
+  const projectBoard = useProjectBoard(board)
+  // The "Archive Done Sessions…" command is the operator's, over a board's top-level Todos: a member is refused it, a sub-board holds none,
+  // and it covers a whole department, so on a project's board it would reach too far.
+  const archiveDone: ArchiveDoneScope | undefined = gate.member || subtree || isAttention || board.kind === "project"
     ? undefined
     : { department: board.kind === "department" ? board.slug : undefined }
   // Columns are the status dimension, so `status` narrows WHICH columns exist
@@ -132,7 +150,7 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
   // Attention has no filters of its own, so it neither reads nor writes them. A sub-board's location owns its filters, so it
   // never touches the ones the main board remembers.
   const { filters, setFilters } = useBoardFilters(searchParams, setSearchParams, !isAttention, !subtree)
-  const { boardDepartment, leavingByDepartment } = useBoardDepartment(filters)
+  const { boardDepartment, boardProject, leavingByChip } = useBoardChips(filters, setFilters)
   const now = useMemo(() => Date.now(), [filters.date])
 
   // The desktop shows the columns. A phone shows them too, swiped one at a time,
@@ -149,8 +167,8 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
   // Sub-Todos beside their roots, like a sub-board's "All levels", mix parents in a column: the card has no tray (its
   // sub-Todos are cards of their own) and no position in the column is a sibling rank.
   const flat = subtree?.depth === "all" || showSubTodos
-  const data = useBoardData(board, filters, now, !isAttention, showSubTodos)
-  const scopeCount = useBoardScopeCount(board, filters, now, !isAttention && !subtree, showSubTodos)
+  const data = useBoardData(board, filters, now, !isAttention && projectBoard.ready, showSubTodos)
+  const scopeCount = useBoardScopeCount(board, filters, now, !isAttention && !subtree && projectBoard.ready, showSubTodos)
   const departments = useDepartments()
   const org = useOrg()
   const byName = useEmployeesByName(org.data?.employees)
@@ -468,16 +486,17 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false)
   useEffect(() => {
     setClosedOpen(closedFilter)
-    // Picking a second department changes the board from inside the sheet, which stays for the next pick.
-    if (!leavingByDepartment.current) setMobileFilterOpen(false)
-    leavingByDepartment.current = false
-  }, [key, closedFilter, leavingByDepartment])
+    // Picking a second department or project changes the board from inside the sheet, which stays for the next pick.
+    if (!leavingByChip.current) setMobileFilterOpen(false)
+    leavingByChip.current = false
+  }, [key, closedFilter, leavingByChip])
 
   // New work on a sub-board is a direct sub-Todo of its root, born in the backlog like any new Todo.
   const startCreate = useCallback(
     () => setCreating(subtree
       ? { parentId: subtree.rootId, department: subRoot.department ?? undefined }
-      : { department: board.kind === "department" ? board.slug : undefined }),
+      // A project's board starts the Todo in the project's department.
+      : { department: boardDepartmentOf(board) ?? undefined }),
     [subtree, subRoot.department, board],
   )
 
@@ -490,10 +509,11 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
   )
 
   // ── Derived chrome ──────────────────────────────────────────────────────────
-  // Whose people the Person filter offers: a department board's, and a sub-board's is the board its root Todo is on.
-  const personBoard = board.kind === "department" ? board.slug : subtree ? subRoot.department : null
+  // Whose people the Person filter offers: a department's or project's board's, and a sub-board's is the board its root Todo is on.
+  const personBoard = subtree ? subRoot.department : boardDepartmentOf(board)
   const deptSummary = board.kind === "department" ? departments.data?.find((d) => d.slug === board.slug) : undefined
   const title = board.kind === "department" ? departmentNameIn(departments.data, board.slug)
+    : board.kind === "project" ? projectBoard.project?.name ?? "Project"
     : board.kind === "attention" ? "Attention"
     : board.kind === "subtree" ? board.rootId
     : "Everything"
@@ -520,9 +540,17 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
   // Filtered-empty (states mock §6): zero visible items with filters/search
   // set always offers the way back. An unfiltered empty board celebrates
   // quietly — the columns and their quick-adds ARE the empty state.
-  const filterCount = activeFilterCount(filters, { hideDepartment: !!boardDepartment }) + (filters.q ? 1 : 0)
+  const applied = shownFilters(board, filters)
+  const filterCount = activeFilterCount(applied) + (filters.q ? 1 : 0)
   const boardEmpty = !data.isLoading && visibleItemCount(filters.status, itemsByStatus) === 0
   const filteredEmpty = boardEmpty && filterCount > 0
+  const projects = applied.fields?.project
+  // Every ref asked for names nothing: the board says so rather than show an empty match.
+  const noProjects = boardEmpty && !!projects && !projects.not && data.unavailable >= projects.values.length
+  const emptyCard = (props: { testId?: string; clearTestId?: string; belowFilterBar?: boolean }) => noProjects
+    ? <UnavailableProjectsCard onClear={clearAllFilters} belowFilterBar={props.belowFilterBar} />
+    : <FilteredEmptyCard count={filterCount} onClear={clearAllFilters} {...props} />
+  const projectLineOf = useProjectLineOf(board.kind, departments.data)
   const showStrip = mobile && mobileView === "board" && !data.isError && !data.isLoading && !filteredEmpty
   const position = useColumnPosition(boardScrollRef, showStrip, `${visibleStatuses.join()}|${closedOpen}`)
   const listStatusInScope = useCallback((s: WorkItemStatusWire) => isColumnInStatusFilter(filters.status, s), [filters.status])
@@ -665,7 +693,13 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
   // padding gives that gap back so the resting layout is unchanged.
   const showFilterBar = !isAttention && !mobile && !gate.member
 
+  // Said only after every hook has run: a link to a project there is not shows its own page, never another board.
+  if (projectBoard.missing) {
+    return <Frame><Suspense fallback={null}><BoardUnavailable member={gate.member} /></Suspense></Frame>
+  }
+
   return (
+    <ProjectLineContext.Provider value={projectLineOf}>
     <AssignTriggersContext.Provider value={cardMenuEnabled}>
     <NextBlocksProvider value={nextBlocks}>
     <Frame>
@@ -687,6 +721,7 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
           <BoardHeader
             board={board}
             title={title}
+            project={projectBoard.project}
             departments={departments.data}
             attentionCount={needsYou.length}
             deptPrefix={deptSummary?.prefix}
@@ -722,6 +757,7 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
               departmentRows={departments.data}
               byName={byName}
               boardDepartment={boardDepartment}
+              boardProject={boardProject}
               personBoard={personBoard}
               onManageSprints={sprintTools.openPlanner}
               showSubTodos={subtree ? undefined : showSubTodos}
@@ -760,6 +796,8 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
           </div>
         )}
 
+        {!isAttention && data.unavailable > 0 && !noProjects && <PartUnavailableNote />}
+
         {isAttention ? (
           <div
             ref={boardScrollRef}
@@ -776,11 +814,11 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
                   {operatorSafeTodoError(needs.error, "Failed to load your inbox")}
                 </div>
               ) : (
-                <NeedsYouView
-                  items={needsYou}
-                  byName={byName}
-                  onOpen={onOpen}
-                />
+                <LoadBoundary what="The Attention list" onFailed={NOOP}>
+                  <Suspense fallback={<GroupSkeleton />}>
+                    <NeedsYouView items={needsYou} byName={byName} onOpen={onOpen} />
+                  </Suspense>
+                </LoadBoundary>
               )}
             </div>
           </div>
@@ -805,12 +843,7 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
             ) : data.isLoading ? (
               <div className="px-3 pt-5 md:px-10"><GroupSkeleton /></div>
             ) : filteredEmpty ? (
-              <FilteredEmptyCard
-                count={filterCount}
-                onClear={clearAllFilters}
-                testId="todo-list-filtered-empty"
-                clearTestId="todo-list-clear-filters"
-              />
+              emptyCard({ testId: "todo-list-filtered-empty", clearTestId: "todo-list-clear-filters" })
             ) : (
               <TodoList
                 columns={listColumns}
@@ -844,7 +877,7 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
             ) : data.isLoading ? (
               <BoardSkeleton embedded={embedded} belowFilterBar={showFilterBar} />
             ) : filteredEmpty ? (
-              <FilteredEmptyCard count={filterCount} onClear={clearAllFilters} belowFilterBar={showFilterBar} />
+              emptyCard({ belowFilterBar: showFilterBar })
             ) : (
             <div className={`flex min-h-full items-stretch gap-3 px-10 pb-8 ${showFilterBar ? "pt-2" : "pt-5"} max-[700px]:w-max max-[700px]:items-start max-[700px]:px-4 max-[700px]:pt-3 ${embedded ? TAB_COLUMNS : ""}`}>
               {visibleStatuses.map((status) => columnFor(status))}
@@ -933,6 +966,7 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
           byName={byName}
           onClose={() => setMobileFilterOpen(false)}
           boardDepartment={boardDepartment}
+          boardProject={boardProject}
           personBoard={personBoard}
           onManageSprints={sprintTools.openPlanner}
         />
@@ -943,5 +977,6 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
     </Frame>
     </NextBlocksProvider>
     </AssignTriggersContext.Provider>
+    </ProjectLineContext.Provider>
   )
 }

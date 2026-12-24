@@ -16,6 +16,7 @@ import { KeepToggle } from "./keep-control"
 import { MoveToMenu } from "./move-menu"
 import { closeGateCounts } from "@/lib/legal-targets"
 import { useMember } from "@/hooks/use-principal"
+import { ProjectLine } from "../projects/project-line"
 import { DecisionStatusRow } from "@/components/decisions/decision-status"
 import { MovedLabel } from "../moved-label"
 
@@ -75,9 +76,9 @@ export function reasonOf(item: WorkItemCompactWire, detail: WorkItemOpenDetailWi
 /** Vertical anatomy used by the column FLIP dependency. Variant A's four rows
  *  all render unconditionally, so nothing enrichment brings — a cost, a set of
  *  bars, a roll-up chip — can change a card's height any more. What is left is
- *  the stop lead, and that arrives on the compact wire with the first paint. */
+ *  the stop lead and the project line, and both arrive on the compact wire. */
 export function cardLayoutKey(item: WorkItemCompactWire, _enrichment: CardEnrichment | undefined): string {
-  return `${stopLeadKey(item)}${Number(!!item.openDecision)}`
+  return `${stopLeadKey(item)}${Number(!!item.openDecision)}${item.project?.ref ?? ""}`
 }
 
 /** Priority bars (polish law 14: bars ride 0.5px high). 3=High strong bars,
@@ -228,6 +229,8 @@ export const BoardCard = memo(function BoardCard({
     >
       {/* The gateway files the question as the Todo's unblock hint, so the stop lead would say it a second time above the decision row. */}
       {hasStopLead(item) && !item.openDecision && <StopCauseLead item={item} />}
+
+      <ProjectLine item={item} />
 
       {/* Row 1 — which Todo, and whose (the person's circle, then the agent's). The row is as tall as the ID's own line
        *  rather than as tall as the avatar: centring 11px text inside a 20px

@@ -1,7 +1,7 @@
 import { Navigate, redirect, useLocation, type LoaderFunctionArgs } from "react-router-dom"
 import { TODOS_TAB_HREF } from "@/lib/todos-tab-entry"
 import { getAuthState, isMemberSession, isPrincipalResolved } from "@/lib/auth"
-import { boardPath, parseBoardParam, type BoardId } from "./board-route"
+import { boardKey, boardPath, parseBoardParam, type BoardId } from "./board-route"
 
 /** The Todos tab's own address (plan D7): the board and its filters are the tab's, not the address's. */
 const TODOS_PATH = "/todos"
@@ -44,10 +44,10 @@ export function legacyTodosRedirectTarget(search: string): string {
  *  `/todos`, where the workspace takes it at every width (a phone's one pane draws it, plan D12). The tab's
  *  location store is loaded here, not at start-up, with the rest of the tab. `seed` null leaves the tab where it
  *  was, and renders `/todos` itself rather than redirect to it. */
-async function intoTodosTab(seed: { board: BoardId; search: string } | null) {
+async function intoTodosTab(seed: { board: BoardId; search: string; name?: string } | null) {
   if (seed) {
     const { seedTodosTabLocation } = await import("./todos-tab-location")
-    seedTodosTabLocation(seed.board, seed.search)
+    seedTodosTabLocation(seed.board, seed.search, seed.name)
   }
   return seed ? redirect(TODOS_PATH) : null
 }
@@ -70,7 +70,11 @@ export async function todosIndexLoader({ request }: LoaderFunctionArgs) {
  *  a department's board address) opens the tab on that board with the link's filters. A bare /todos or /kanban opens the tab where it was left. */
 export async function todosBoardLoader({ params, request }: LoaderFunctionArgs) {
   if (await arrivingAsMember()) return null
-  return intoTodosTab({ board: parseBoardParam(params.board), search: new URL(request.url).search })
+  // The tab keeps a board as the link spelled it when only the case differs, to take an exact match first.
+  const board = parseBoardParam(params.board)
+  const name = params.board?.trim()
+  const spelled = name && name.toLowerCase() === boardKey(board).toLowerCase() ? name : undefined
+  return intoTodosTab({ board, name: spelled, search: new URL(request.url).search })
 }
 
 /** Route element for the /todos index: redirect into the Todos tab.

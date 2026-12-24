@@ -66,13 +66,13 @@ const GRANDCHILD = todo("TSK-4", "in_review", "TSK-2", "Pick the column types", 
 const OTHER_ROOT = todo("TSK-5", "backlog", null, "Tidy the docs")
 const ALL = [ROOT, CHILD, SIBLING, GRANDCHILD, OTHER_ROOT]
 
-type Params = { status?: WorkItemStatusWire; rootsOnly?: boolean; department?: string; match?: { field: string; values: string[] }[] }
+type Params = { status?: WorkItemStatusWire; rootsOnly?: boolean; rootDepartment?: string; match?: { field: string; values: string[] }[] }
 const labelOf = (params: Params) => params.match?.find((entry) => entry.field === "label")?.values[0]
 function serve(params: Params): WorkItemListWire {
   const items = ALL
     .filter((item) => item.status === params.status)
     .filter((item) => !params.rootsOnly || item.parentId === null)
-    .filter((item) => !params.department || item.department === params.department)
+    .filter((item) => !params.rootDepartment || item.department === params.rootDepartment)
     .filter((item) => !labelOf(params) || item.labels?.some((l) => l.name === labelOf(params)))
   return { workItems: items, total: items.length, nextOffset: null }
 }
@@ -132,8 +132,8 @@ describe("the data path", () => {
   it("asks for roots only by default, and for every level when sub-Todos are shown", () => {
     expect(boardScopeParams({ kind: "everything" })).toEqual({ rootsOnly: true })
     expect(boardScopeParams({ kind: "everything" }, true)).toEqual({})
-    expect(boardScopeParams({ kind: "department", slug: "platform" })).toEqual({ department: "platform", rootsOnly: true })
-    expect(boardScopeParams({ kind: "department", slug: "platform" }, true)).toEqual({ department: "platform" })
+    expect(boardScopeParams({ kind: "department", slug: "platform" })).toEqual({ rootDepartment: "platform", rootsOnly: true })
+    expect(boardScopeParams({ kind: "department", slug: "platform" }, true)).toEqual({ rootDepartment: "platform" })
   })
 
   it("leaves a sub-board's own scope alone", () => {
@@ -246,7 +246,7 @@ describe("the Show sub-Todos switch on the main board", () => {
     fireEvent.click(toggle())
 
     await screen.findByTestId("board-card-TSK-4")
-    expect(callsFor("in_review").at(-1)).toMatchObject({ department: "platform" })
+    expect(callsFor("in_review").at(-1)).toMatchObject({ rootDepartment: "platform" })
     expect(callsFor("in_review").at(-1)?.rootsOnly).toBeUndefined()
   })
 
