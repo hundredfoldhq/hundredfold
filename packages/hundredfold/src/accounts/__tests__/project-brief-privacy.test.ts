@@ -139,3 +139,76 @@ describe("a chat whose brief says nothing private of a project", () => {
     }
   });
 });
+
+describe("a chat told of a project while its board was open, on a Todo still there when the board went private", () => {
+  let made = 0;
+
+  /** A new open department with a project in it. */
+  async function openBoard(): Promise<{ board: string; ref: string }> {
+    const board = `harbour-${++made}`;
+    (await import("../../work-items/store.js")).ensureDepartmentRegistered(board);
+    return { board, ref: (await world.makeProject(w, board, PROJECT, DESCRIPTION)).ref };
+  }
+
+  const makePrivate = (board: string) =>
+    world.expectOk(op().send("PATCH", `/api/departments/${board}`, { private: true, confirm: true }), "make private");
+  const move = (todoId: string, department = "ops") =>
+    world.expectOk(op().send("POST", `/api/work-items/${todoId}/department`, { department, confirm: true }), "move");
+  const underTodo = async (parentId: string, department: string, title: string): Promise<string> =>
+    (await world.expectOk(op().send("POST", "/api/work-items", { title, department, parentId }), title)).workItem.id;
+
+  const LEFT: Array<{ how: string; given: (ref: string, board: string) => Promise<Given>; leave: (todoId: string, board: string) => Promise<unknown> }> = [
+    { how: "moved", given: (ref) => filedAndGiven(ref, "moved", dispatch), leave: (todoId) => move(todoId) },
+    {
+      how: "taken out of the project, then moved",
+      given: (ref) => filedAndGiven(ref, "taken out", dispatch),
+      leave: async (todoId, board) => {
+        await move(todoId, `${board}:-`);
+        await move(todoId);
+      },
+    },
+    {
+      how: "a sub-Todo whose top-level Todo is moved",
+      given: async (ref, board) => {
+        const sub = await underTodo(await todo(ref, "the top"), board, "the sub-Todo");
+        return { todoId: sub, sessionId: await delegate(sub) };
+      },
+      leave: async (todoId) => move((await world.expectOk(op().send("GET", `/api/work-items/${todoId}`), "sub-Todo")).workItem.rootId),
+    },
+    {
+      how: "a sub-Todo put under a Todo of another board",
+      given: async (ref, board) => {
+        const sub = await underTodo(await todo(ref, "the old top"), board, "the one put elsewhere");
+        return { todoId: sub, sessionId: await delegate(sub) };
+      },
+      leave: async (todoId) => world.expectOk(
+        op().send("PUT", `/api/work-items/${todoId}/parent`, { parentId: await todo("ops", "the new top"), confirm: true }), "reparent"),
+    },
+  ];
+
+  it.each(LEFT)("stays closed to whoever is off the board: $how", async ({ given, leave }) => {
+    const { board, ref } = await openBoard();
+    const { todoId, sessionId } = await given(ref, board);
+    const reads = `/api/sessions/${sessionId}/messages`;
+    const outsider = world.ownerCaller(w.h, "another owner", w.s.other);
+    expect(briefNamed(sessionId)).toBe(true);
+    expect((await outsider.send("GET", reads)).status).toBe(200);
+
+    await makePrivate(board);
+    expect((await outsider.send("GET", reads)).status).toBe(404);
+
+    await leave(todoId, board);
+    expect((await outsider.send("GET", reads)).status).toBe(404);
+    expect(marksOf(sessionId)).toEqual([board]);
+    expect((await op().send("GET", reads)).status).toBe(200);
+  });
+
+  it("goes with the Todo when it was never in a project, as before there were any", async () => {
+    const { board } = await openBoard();
+    const { todoId, sessionId } = await filedAndGiven(board, "in none", dispatch);
+    await makePrivate(board);
+    await move(todoId);
+    expect(marksOf(sessionId)).toEqual([]);
+    expect((await world.ownerCaller(w.h, "another owner", w.s.other).send("GET", `/api/sessions/${sessionId}/messages`)).status).toBe(200);
+  });
+});

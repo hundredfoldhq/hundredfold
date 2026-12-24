@@ -10,6 +10,7 @@ import { getWorkItemSprint, holdSprintInTxn } from './sprint-membership.js';
 import type { SprintRef } from './sprint-model.js';
 import { ReparentSessionDetachedError, TODO_ANCESTRY_CTE_SQL } from './todo-detachments-schema.js';
 import { appendWorkItemEvent, getWorkItem, MAX_SUBTASK_DEPTH, type WorkItem } from './store.js';
+import { keepProjectMarks } from './project-marks.js';
 import { projectIdOfTodo, settleProject } from './project-membership.js';
 
 /**
@@ -333,6 +334,7 @@ export function reparentWorkItem(workItemId: string, parentId: string | null, op
 
     const plan = planReparent(db, item, parent);
     const projectBefore = projectIdOfTodo(db, id);
+    keepProjectMarks(db, id);
     const now = new Date().toISOString();
     const update = db.prepare('UPDATE work_items SET parent_id = ?, root_id = ?, depth = ?, updated_at = ?, version = version + 1 WHERE id = ?');
     for (const row of plan.subtree) {

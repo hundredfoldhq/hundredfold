@@ -276,8 +276,9 @@ calendar, its lists and a scheduler run's context. Make a repeat in a project an
   name and description, when there is one. One woken by a mention or an answered decision reads it from the Todo. Board hooks MUST carry the project in their payload.
   A session given a private department's project in its brief MUST be marked with that board (spec 013 FR-078), so
   that it stays the board's after the Todo has left it. What a session was told while the department was open is not
-  marked, here as anywhere: made private later, the department keeps the chats of the Todos still in it, and not
-  one whose Todo had already moved away.
+  marked, here as anywhere. Made private later, the department MUST keep the chats of the Todos then in it: the link
+  holds them, and when a Todo that was ever in a project there leaves, by a move or a new parent, its chats are marked
+  first. A chat whose Todo had already moved away stays open.
 
 **Boards**
 
@@ -353,9 +354,9 @@ calendar, its lists and a scheduler run's context. Make a repeat in a project an
 **Existing data**
 
 - **FR-060**: Every existing Todo MUST start in no project, and nothing existing is rewritten.
-  With no projects, every screen, link, tool and API answer MUST read as today, with six
+  With no projects, every screen, link, tool and API answer MUST read as today, with seven
   exceptions: the way to make a project; Copy link and a tab of its own on every board (FR-028, FR-029); `project`,
-  empty, on a Todo's answer; a scheduler run is told each Todo's board (FR-033); a sub-Todo in another
+  empty, on a Todo's answer; `projects`, empty, on a department's row and on a list that names one department; a scheduler run is told each Todo's board (FR-033); a sub-Todo in another
   department than its root, which "Show sub-Todos" now shows on its root's board (FR-021); and
   text with a colon, which can no longer make a new department.
 - **FR-061**: An older build MUST start on a database that has projects and ignore them.
