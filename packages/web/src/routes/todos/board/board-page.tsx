@@ -478,7 +478,7 @@ function Board({ embedded = false, pageHeading = false }: TodoBoardProps) {
     useBoardScroll(key, navigationType, { dragging: drag !== null, attention: isAttention })
 
   // ── Page chrome state ───────────────────────────────────────────────────────
-  const [creating, setCreating] = useState<null | { department?: string; parentId?: string }>(null)
+  const [creating, setCreating] = useState<null | { department?: string; project?: string; parentId?: string }>(null)
   usePreloadNewTodoDialog()
   // A URL naming a closed status asked for closed work — never one tap short.
   const closedFilter = isClosedStatus(filters.status)
@@ -495,8 +495,8 @@ function Board({ embedded = false, pageHeading = false }: TodoBoardProps) {
   const startCreate = useCallback(
     () => setCreating(subtree
       ? { parentId: subtree.rootId, department: subRoot.department ?? undefined }
-      // A project's board starts the Todo in the project's department.
-      : { department: boardDepartmentOf(board) ?? undefined }),
+      // A project's board starts the Todo in that project.
+      : { department: boardDepartmentOf(board) ?? undefined, project: board.kind === "project" ? board.ref : undefined }),
     [subtree, subRoot.department, board],
   )
 
@@ -947,6 +947,7 @@ function Board({ embedded = false, pageHeading = false }: TodoBoardProps) {
           onFailed={() => setCreating(null)}
           defaults={{
             department: creating.department,
+            project: creating.project,
             parentId: creating.parentId,
             employees: org.data?.employees ?? [],
             departments: departments.data ?? [],
