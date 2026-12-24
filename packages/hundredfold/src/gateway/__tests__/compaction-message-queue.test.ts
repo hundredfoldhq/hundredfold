@@ -13,6 +13,7 @@ import { makeResponse, withRouteBackedFetch } from "./helpers/callback-requests.
 import { ensureSessionCapability } from "../../mcp/identity.js";
 import { CALLER_SESSION_CAPABILITY_HEADER, CALLER_SESSION_HEADER, TOOL_CALL_HEADER, TOOL_CALL_HEADER_VALUE } from "../../mcp/identity.js";
 import { isCompactCommand } from "../../shared/skill-commands.js";
+import { connectorMessage, connectorStub, testConfig } from "../../sessions/__tests__/helpers/turn-parity-harness.js";
 import type { Engine, EngineRunOpts } from "../../shared/types.js";
 
 /**
@@ -26,6 +27,8 @@ import type { Engine, EngineRunOpts } from "../../shared/types.js";
  * compaction by its `/compact` prompt, whichever engine then carries it out.
  * An explicit Stop still stops a compaction.
  */
+
+const { SessionManager } = await import("../../sessions/manager.js");
 
 beforeEach(resetCallbackState);
 
@@ -204,5 +207,109 @@ describe.each(["claude", "opencode"] as const)("a message sent while a %s sessio
     await eventually(() => expect(t.kills).toHaveLength(1));
     await t.idle();
     expect(t.prompts).toEqual([COMPACT]);
+  });
+});
+
+/**
+ * A connector's turns are queued by the session manager and leave no queue row,
+ * unlike the dashboard's. Its `/compact` is protected the same way.
+ */
+async function connectorSession(engineName: "claude" | "opencode") {
+  const fake = holdingEngine();
+  const sessionKey = `slack:compaction:${engineName}`;
+  const config = testConfig({
+    engines: { default: engineName, claude: { bin: process.execPath }, opencode: { bin: process.execPath, mode: "server" } },
+  } as never);
+  const manager = new SessionManager(config, new Map([[engineName, fake.engine]]), "connector-compaction-boot");
+  const queue = manager.getQueue();
+  const context = makeContext(fake.engine, queue, []);
+  Object.assign(context, { sessionManager: manager, config, getConfig: () => config });
+  const connector = connectorStub();
+  const say = (text: string) => manager.route(connectorMessage(sessionKey, text), connector);
+
+  // A first turn, so there is a conversation to compact.
+  const opened = say("hello");
+  await eventually(() => expect(fake.prompts).toHaveLength(1));
+  fake.finishTurn();
+  const { sessionId } = (await opened)!;
+  const send = (message: string, extra: Record<string, unknown> = {}) =>
+    call(context, "POST", `/api/sessions/${sessionId}/message`, { message, ...extra });
+  const compacting = async () => (await call(context, "GET", `/api/sessions/${sessionId}/context-usage`)).body as { compact: { reason?: { code: string } } };
+  const idle = () => eventually(() => expect(queue.isRunning(sessionKey)).toBe(false));
+  return { ...fake, context, queue, sessionId, say, send, compacting, idle };
+}
+
+describe.each(["claude", "opencode"] as const)("a dashboard message to a %s session compacting for a connector", (engineName) => {
+  it.each([
+    ["by default", {}],
+    ["with the per-message send-now choice", { delivery: "now" }],
+    ["with the legacy interrupt flag", { interrupt: true }],
+  ])("waits behind the connector's /compact, %s, and is answered after it", async (_label, extra) => {
+    const t = await connectorSession(engineName);
+    const compaction = t.say(COMPACT);
+    await eventually(() => expect(t.prompts).toHaveLength(2));
+    expect((await t.compacting()).compact.reason?.code).toBe("compacting");
+
+    expect((await t.send("also, what is the status?", extra)).status).toBe(200);
+    await quiet();
+    expect(t.kills).toEqual([]);
+    expect(t.prompts.slice(1)).toEqual([COMPACT]);
+
+    t.finishTurn();
+    await compaction;
+    await eventually(() => expect(t.prompts.slice(1)).toEqual([COMPACT, "also, what is the status?"]));
+    t.finishTurn();
+    await t.idle();
+    expect(t.kills).toEqual([]);
+  });
+
+  it("is not moved ahead of a running connector /compact by send-now", async () => {
+    const t = await connectorSession(engineName);
+    void t.say(COMPACT);
+    await eventually(() => expect(t.prompts).toHaveLength(2));
+    await t.send("parked", { delivery: "queue" });
+
+    expect((await call(t.context, "POST", `/api/sessions/${t.sessionId}/queue/send-now`)).status).toBe(200);
+    await quiet();
+    expect(t.kills).toEqual([]);
+
+    t.finishTurn();
+    await eventually(() => expect(t.prompts.slice(1)).toEqual([COMPACT, "parked"]));
+    t.finishTurn();
+    await t.idle();
+  });
+
+  it("does not cut off the turn a connector's /compact is queued behind", async () => {
+    const t = await connectorSession(engineName);
+    void t.say("a long turn");
+    await eventually(() => expect(t.prompts).toHaveLength(2));
+    void t.say(COMPACT);
+
+    expect((await t.send("and then tell me the result")).status).toBe(200);
+    await quiet();
+    expect(t.kills).toEqual([]);
+
+    t.finishTurn();
+    await eventually(() => expect(t.prompts.slice(1)).toEqual(["a long turn", COMPACT]));
+    t.finishTurn();
+    await eventually(() => expect(t.prompts.slice(1)).toEqual(["a long turn", COMPACT, "and then tell me the result"]));
+    t.finishTurn();
+    await t.idle();
+  });
+
+  it("interrupts an ordinary turn again once the compaction has finished", async () => {
+    const t = await connectorSession(engineName);
+    const compaction = t.say(COMPACT);
+    await eventually(() => expect(t.prompts).toHaveLength(2));
+    t.finishTurn();
+    await compaction;
+    void t.say("an ordinary long turn");
+    await eventually(() => expect(t.prompts).toHaveLength(3));
+
+    await t.send("stop that, do this instead");
+    await eventually(() => expect(t.kills).toHaveLength(1));
+    await eventually(() => expect(t.prompts).toHaveLength(4));
+    t.finishTurn();
+    await t.idle();
   });
 });

@@ -8,12 +8,12 @@ import type { HundredfoldConfig, Session } from "../shared/types.js";
 import { isAutoCompacting, lastEngineActivityMs } from "../sessions/auto-compaction.js";
 import { reportedSessionStatus } from "../sessions/background-work.js";
 import { compactCommandRefusal } from "../sessions/compact-command.js";
-import { listPendingQueueItemIdsForSession, runningQueuePromptsForSession } from "../sessions/queue-item-registry.js";
+import { compactionRunning } from "../sessions/compaction-in-flight.js";
+import { listPendingQueueItemIdsForSession } from "../sessions/queue-item-registry.js";
 import { claimSelfCompaction, getEngineSessionRef, getSession, releaseSelfCompaction } from "../sessions/registry.js";
 import { stampSessionPause } from "../sessions/pause-notice.js";
 import {
   compactionUnsupported,
-  isCompactCommand,
   SELF_COMPACTION_COOLDOWN_MS,
   selfCompactionClaimedAt,
 } from "../sessions/self-compaction.js";
@@ -132,7 +132,7 @@ function availabilityDeps(options: SessionContextApiOptions): AvailabilityDeps {
     now: (options.now ?? Date.now)(),
     isAutoCompacting,
     reportedStatus: reportedSessionStatus,
-    runningTurnIsCompaction: (id) => runningQueuePromptsForSession(id).some(isCompactCommand),
+    runningTurnIsCompaction: compactionRunning,
     pendingQueueCount: (id) => listPendingQueueItemIdsForSession(id).length,
   };
 }
