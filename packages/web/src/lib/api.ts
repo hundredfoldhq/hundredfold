@@ -200,6 +200,8 @@ export class ApiError extends Error {
   readonly remedy?: string
   /** The connector instance a refused config save is about. */
   instanceId?: string
+  /** How many open Todos hold up archiving a project (409 `project_has_open_todos`). */
+  openTodos?: number
 
   constructor(status: number, message: string, code?: string, currentVersion?: number, remedy?: string) {
     super(message)
@@ -225,11 +227,13 @@ async function responseError(res: Response): Promise<ApiError> {
   let currentVersion: number | undefined
   let remedy: string | undefined
   let instanceId: string | undefined
+  let openTodos: number | undefined
   try {
     const body = await res.json();
     if (body.error) message = String(body.error)
     else if (body.message) message = String(body.message)
     if (typeof body.code === "string" && body.code.trim()) code = body.code
+    if (typeof body.openTodos === "number") openTodos = body.openTodos
     if (typeof body.currentVersion === "number" && Number.isSafeInteger(body.currentVersion) && body.currentVersion >= 0) {
       currentVersion = body.currentVersion
     }
@@ -238,7 +242,7 @@ async function responseError(res: Response): Promise<ApiError> {
   } catch {
     // Response wasn't JSON; status remains the typed UI-safe discriminator.
   }
-  return Object.assign(new ApiError(res.status, message, code, currentVersion, remedy), { instanceId })
+  return Object.assign(new ApiError(res.status, message, code, currentVersion, remedy), { instanceId, openTodos })
 }
 
 export async function get<T>(path: string, init?: RequestInit): Promise<T> {
@@ -537,6 +541,8 @@ export interface WorkItemListWire {
 
 /** The full row GET /api/work-items/:id returns under `workItem`. */
 export interface WorkItemFullWire {
+  /** The root's project; null when it is in none. Older gateways omit it. */
+  project?: WorkItemProjectWire | null
   id: string
   /** Positive monotonic whole-row revision on CAS-capable gateways. */
   version?: number
@@ -977,6 +983,14 @@ export const api = {
   },
   /** Every project the reader may read, archived ones included: links and filters keep naming them. */
   listProjects: () => get<{ projects?: ProjectWire[] }>("/api/projects?includeArchived=true"),
+  createProject: (department: string, input: { name: string; description?: string }) =>
+    post<ProjectWire>(`/api/departments/${encodeURIComponent(department)}/projects`, input),
+  updateProject: (id: string, input: { name?: string; description?: string | null }) =>
+    patch<ProjectWire>(`/api/projects/${encodeURIComponent(id)}`, input),
+  /** Refused with `project_has_open_todos` and their count until `confirm` says to archive it anyway. */
+  archiveProject: (id: string, confirm = false) =>
+    post<ProjectWire>(`/api/projects/${encodeURIComponent(id)}/archive`, confirm ? { confirm: true } : {}),
+  unarchiveProject: (id: string) => post<ProjectWire>(`/api/projects/${encodeURIComponent(id)}/unarchive`, {}),
   /** The open Todos a board member filed on this board that have since left their boards (`movedToAnotherBoard` rows); the operator's list never sends this. */
   listMovedOffBoard: (department: string, signal?: AbortSignal) =>
     get<WorkItemListWire>(`/api/work-items?movedOff=true&department=${encodeURIComponent(department)}`, signal ? { signal } : undefined),
