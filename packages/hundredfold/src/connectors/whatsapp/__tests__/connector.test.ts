@@ -24,7 +24,8 @@ const mocks = vi.hoisted(() => {
   };
 });
 
-vi.mock("@whiskeysockets/baileys", () => ({
+vi.mock("@whiskeysockets/baileys", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   default: mocks.makeWASocket,
   Browsers: { macOS: vi.fn(() => ["macOS", "Chrome", "test"]) },
   DisconnectReason: { loggedOut: 401 },

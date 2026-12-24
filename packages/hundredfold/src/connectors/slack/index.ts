@@ -203,8 +203,8 @@ export class SlackConnector implements Connector {
     }
 
     const stripped = mention ? stripMentions(rawText, me) : rawText;
-    // A bare mention in a thread asks about the thread; on its own in a channel it asks nothing.
-    if (mention && !stripped && !isReply) {
+    // A bare mention in a thread asks about the thread, and one with a file hands it over; otherwise it asks nothing.
+    if (mention && !stripped && !isReply && !event.files?.length) {
       logger.debug(`[slack] Empty mention text after stripping @, ignoring`);
       return;
     }
