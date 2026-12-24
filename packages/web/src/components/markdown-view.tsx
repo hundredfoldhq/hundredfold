@@ -1,4 +1,4 @@
-import ReactMarkdown from "react-markdown";
+import ReactMarkdown, { type Options } from "react-markdown";
 import remarkGfm from "remark-gfm";
 // PrismAsyncLight ships NO grammars by default (the full `Prism` build bundles
 // ~200, ~250KB gzip). We register only the languages the app's file/markdown
@@ -68,6 +68,7 @@ export function MarkdownView({
   humans,
   sessionTags,
   fileLinks = false,
+  extraRemarkPlugins,
 }: {
   content: string;
   isDark: boolean;
@@ -85,6 +86,8 @@ export function MarkdownView({
   /** Treat a `[text](path/to/file.md)` target as a file link, checked before it is linked. Off, it is an
    *  address relative to the page, as a document's own links are. */
   fileLinks?: boolean;
+  /** Run after GFM, for a surface that reads less of the syntax. */
+  extraRemarkPlugins?: NonNullable<Options["remarkPlugins"]>;
 }) {
   const { rehypePlugins, components: mentionComponents } = useMarkdownMentions(mentions, employees, humans, sessionTags ? content : undefined);
   const codeTheme = isDark ? oneDark : oneLight;
@@ -98,7 +101,7 @@ export function MarkdownView({
       }
     >
       <ReactMarkdown
-        remarkPlugins={sessionTags ? [[remarkGfm, { singleTilde: false }]] : [remarkGfm]}
+        remarkPlugins={[sessionTags ? [remarkGfm, { singleTilde: false }] : remarkGfm, ...(extraRemarkPlugins ?? [])]}
         rehypePlugins={rehypePlugins}
         components={{
           ...mentionComponents,
@@ -178,8 +181,9 @@ export function MarkdownView({
               {children}
             </ul>
           ),
-          ol: ({ children }) => (
+          ol: ({ children, start }) => (
             <ol
+              start={start}
               className={
                 compact
                   ? "mb-[var(--space-2)] ml-[var(--space-5)] list-decimal space-y-[var(--space-1)] last:mb-0"

@@ -191,12 +191,12 @@ describe("NativePairingScreen", () => {
       generation: 0,
       status: "unreachable",
       activeReachable: false,
-      startError: "Could not find Node.js 22 or newer to run Hundredfold.",
+      startError: "Could not find Node.js 22.14 or newer (23.6 on version 23) to run Hundredfold.",
     }
     retry.mockResolvedValue(undefined)
     render(<NativePairingScreen />)
 
-    expect(screen.getByRole("alert").textContent).toContain("Could not find Node.js 22 or newer")
+    expect(screen.getByRole("alert").textContent).toContain("Could not find Node.js 22.14 or newer (23.6 on version 23)")
     fireEvent.click(screen.getByRole("button", { name: "Try again" }))
     await waitFor(() => expect(retry).toHaveBeenCalledTimes(1))
   })
