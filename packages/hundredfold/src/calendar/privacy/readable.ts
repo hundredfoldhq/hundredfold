@@ -289,7 +289,7 @@ export class Visibility {
 /** The boards a list or search names: a board filter, or the board of a Todo it asks about. */
 export function namedBoards(filter: ListWorkItemsFilter): Set<string> {
   const named = new Set<string>();
-  for (const department of [filter.department, filter.rootDepartment]) if (department) named.add(department);
+  for (const department of [filter.department, filter.rootDepartment, ...(filter.projectBoards ?? [])]) if (department) named.add(department);
   const text = filter.text?.trim().toUpperCase();
   for (const id of [filter.parentId, filter.rootId, filter.descendantOf, text]) {
     const item = id && isTodoId(id) ? getWorkItem(id) : undefined;

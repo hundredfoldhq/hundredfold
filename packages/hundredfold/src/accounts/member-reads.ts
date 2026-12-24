@@ -15,6 +15,8 @@ import { personSlots, privateBoards, visibleFilter, Visibility } from "../calend
 import { listGrantsForBoard, listGrantsForUser } from "./board-members.js";
 import { creatorAccess, grantedBoard, grantedTodo, mayWriteTodo } from "./member-access.js";
 import { memberTodoWork } from "./member-todo-work.js";
+import { memberProjectFields } from "./member-projects.js";
+import { splitProjectQuery } from "../gateway/project-ref-request.js";
 import type { MemberRouteContext } from "./member-context.js";
 import {
   memberAttachments, memberCommentPage, memberDetailPayload, memberPagePayload, memberTreePayload, readFilterAsViewer, viewerOf,
@@ -53,16 +55,20 @@ export function listBoards(ctx: MemberRouteContext): void {
 export function boardTodos(ctx: MemberRouteContext): void {
   const department = ctx.params.department;
   if (!grantedBoard(ctx, department)) return;
+  // A ref into another board is as unknown as any other: the list is this board's alone.
+  const viewer = viewerOf(ctx);
+  if (!splitProjectQuery(ctx.res, ctx.route.url, (named) => named === department && viewer.holdsBoard(named))) return;
   const parsed = readWorkItemQueryParams(ctx.route.url);
   if (!parsed.ok) return badRequest(ctx.res, parsed.error);
   const { filter, limit, offset } = parsed.value;
   // The operator's desk (Home, the attention queue) is not a board: only the board's own Todos, whatever else was asked for.
   const { kept: _kept, home: _home, needsAttentionFor: _attention, needsAttentionOperator: _operator, ...scoped } = filter;
-  const viewer = viewerOf(ctx);
   const scopedFilter = readFilterAsViewer(scoped, viewer);
   const db = ctx.deps.accounts.getDb();
   const privacy = new Visibility(db, () => ({ kind: "person", slots: personSlots(db, ctx.principal.userId) }));
-  json(ctx.res, memberPagePayload(queryWorkItems(visibleFilter(privacy, { ...scopedFilter, rootDepartment: department, limit, offset })), viewer));
+  const page = queryWorkItems(visibleFilter(privacy, { ...scopedFilter, rootDepartment: department, limit, offset }));
+  const listed = viewer.holdsBoard(department!) ? department : undefined;
+  json(ctx.res, { ...memberPagePayload(page, viewer), ...memberProjectFields(ctx.route.url, listed) });
 }
 
 /**

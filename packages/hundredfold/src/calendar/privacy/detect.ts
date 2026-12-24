@@ -66,6 +66,40 @@ export function seriesBoardsIn(body: unknown): string[] {
   return images.flatMap((image) => (typeof image?.board === "string" ? [image.board] : []));
 }
 
+const PROJECT_ID = /^prj_[0-9a-f]{12}$/;
+
+interface NamedProjects { ids: string[]; refs: string[] }
+
+function collectProjectText(value: string, key: string, found: NamedProjects): void {
+  if (PROJECT_ID.test(value)) found.ids.push(value);
+  else if (key === "ref") found.refs.push(value);
+}
+
+/** The projects a reply names: an id anywhere, or the `ref` of a row under `project` or `projects`. */
+function collectProjects(value: unknown, key: string, found: NamedProjects): void {
+  if (typeof value === "string") return collectProjectText(value, key, found);
+  if (!value || typeof value !== "object") return;
+  const row = key === "project" || key === "projects";
+  for (const [name, entry] of Object.entries(value)) {
+    // An array's entries are rows as its own key has it; a `ref` anywhere else is not a project's.
+    const under = Array.isArray(value) ? key : name === "ref" && !row ? "" : name;
+    collectProjects(entry, under, found);
+  }
+}
+
+/**
+ * The departments of the projects a reply names (specs/018-todo-projects, FR-042): a project's name, description and
+ * existence are its department's private content, whether or not the reply names a Todo.
+ */
+export function projectBoardsIn(db: DatabaseType, body: unknown): string[] {
+  const found = { ids: [] as string[], refs: [] as string[] };
+  collectProjects(body, "", found);
+  if (found.ids.length + found.refs.length === 0) return [];
+  return db.prepare(
+    `SELECT DISTINCT department FROM projects WHERE id IN (SELECT value FROM json_each(?)) OR department || ':' || slug IN (SELECT value FROM json_each(?))`,
+  ).pluck().all(JSON.stringify(found.ids), JSON.stringify(found.refs)) as string[];
+}
+
 function addTree(ids: Set<string>, row: TreeRow): void {
   ids.add(row.id);
   for (const child of row.children ?? []) addTree(ids, child);

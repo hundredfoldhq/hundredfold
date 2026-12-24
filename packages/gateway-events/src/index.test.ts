@@ -105,6 +105,11 @@ describe("decodeGatewayEvent", () => {
     expect(decodeGatewayEvent({ event: "company:changed", payload: { entity: "calendar", owner: "@operator" } })).toBeNull()
   })
 
+  it("accepts a project change and rejects one that does not say whose department it is", () => {
+    expect(decodeGatewayEvent({ event: "company:changed", payload: { entity: "project", action: "created", id: "prj_0123456789ab", department: "platform" } })).not.toBeNull()
+    expect(decodeGatewayEvent({ event: "company:changed", payload: { entity: "project", action: "created", id: "prj_0123456789ab" } })).toBeNull()
+  })
+
   it("accepts a member's removed frame, which names only the Todo, and still requires a version on every other Todo change", () => {
     expect(decodeGatewayEvent({ event: "company:changed", payload: { entity: "todo", action: "removed", id: "todo-1" } })).not.toBeNull()
     expect(decodeGatewayEvent({ event: "company:changed", payload: { entity: "todo", action: "removed", id: "todo-1", version: "3" } })).toBeNull()

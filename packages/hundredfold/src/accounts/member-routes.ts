@@ -10,6 +10,9 @@ import {
 import { addTodoComment, deleteTodoComment, editTodoComment, uploadAttachment } from "./member-comments.js";
 import { assignTodo, createTodo, patchTodo, setStatus, startTodo } from "./member-writes.js";
 import { setPerson } from "./member-person.js";
+import {
+  archiveMemberProject, createMemberProject, listMemberProjects, patchMemberProject, setMemberTodoProject, unarchiveMemberProject,
+} from "./member-projects.js";
 import { patchSchedule, patchTimeZone, showSchedule, showTimeZone } from "./member-calendar.js";
 import { deadlineFixes } from "./member-calendar-routes.js";
 import { answerMemberDecision } from "./member-decisions.js";
@@ -88,10 +91,16 @@ export const MEMBER_ROUTES: readonly MemberRoute[] = [
   { method: "GET", pattern: "/api/member/boards/:department/todos", run: boardTodos },
   { method: "POST", pattern: "/api/member/boards/:department/todos", run: createTodo },
   { method: "GET", pattern: "/api/member/boards/:department/moved", run: movedTodos },
+  { method: "GET", pattern: "/api/member/projects", run: listMemberProjects },
+  { method: "POST", pattern: "/api/member/boards/:department/projects", run: createMemberProject },
+  { method: "PATCH", pattern: "/api/member/projects/:id", run: patchMemberProject },
+  { method: "POST", pattern: "/api/member/projects/:id/archive", run: archiveMemberProject },
+  { method: "POST", pattern: "/api/member/projects/:id/unarchive", run: unarchiveMemberProject },
   ...shareRoutes(ownerOnBoard),
   { method: "GET", pattern: "/api/member/todos/:id", run: showTodo },
   { method: "PATCH", pattern: "/api/member/todos/:id", run: patchTodo },
   { method: "PUT", pattern: "/api/member/todos/:id/person", run: setPerson },
+  { method: "PUT", pattern: "/api/member/todos/:id/project", run: setMemberTodoProject },
   { method: "GET", pattern: "/api/member/todos/:id/schedule", run: showSchedule },
   { method: "PATCH", pattern: "/api/member/todos/:id/schedule", run: patchSchedule },
   { method: "GET", pattern: "/api/member/todos/:id/tree", run: showTree },

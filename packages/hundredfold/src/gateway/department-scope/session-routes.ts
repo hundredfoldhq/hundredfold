@@ -15,6 +15,7 @@ import type { Session } from "../../shared/types.js";
 import { departmentScopeOf } from "../department-registry.js";
 import { listDepartmentRows } from "../departments-api.js";
 import { employeePayload, orgPayload } from "../org-api.js";
+import { projectList } from "../projects-api.js";
 import { badRequest, json, notFound } from "../route-helpers.js";
 import { messageSearchFilter, sessionSearchFilter } from "../search-api.js";
 import { readIdPrefixQuery } from "../sessions-list-api.js";
@@ -32,6 +33,15 @@ import type { ScopedRouteKind } from "./rules.js";
  */
 
 const PER_GROUP = 50;
+
+/** The department list shows D; the project list (`/api/projects`, the same kind) shows D's projects. */
+function serveDepartments(g: GateRequest): boolean {
+  const department = g.caller.department;
+  const visibility = g.deps.visibility();
+  if (g.route.pathname === "/api/projects") return json(g.res, projectList(visibility, g.route.url, department)), true;
+  const rows = listDepartmentRows(g.deps.context, { reader: visibility.reader });
+  return json(g.res, { departments: rows.filter((row) => row.slug === department) }), true;
+}
 
 const bound = (department: string) => (session: Pick<Session, "scopeDepartment"> | undefined) => session?.scopeDepartment === department;
 
@@ -200,7 +210,7 @@ const HANDLERS: Partial<Record<ScopedRouteKind, (g: GateRequest) => boolean | Pr
   spawn: spawnInDepartment,
   org: serveOrg,
   "org-employee": serveOrgEmployee,
-  departments: (g) => (json(g.res, { departments: listDepartmentRows(g.deps.context).filter((row) => row.slug === g.caller.department) }), true),
+  departments: serveDepartments,
 };
 
 export const SESSION_KINDS: ReadonlySet<ScopedRouteKind> = new Set(Object.keys(HANDLERS) as ScopedRouteKind[]);

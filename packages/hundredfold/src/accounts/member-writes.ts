@@ -1,6 +1,8 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { readTodoEditPrecondition } from "../gateway/todo-edit-precondition.js";
 import { badRequest, json, notFound } from "../gateway/route-helpers.js";
+import { projectErrorAnswer, writeProjectOf } from "../gateway/project-ref-request.js";
+import { ProjectError } from "../work-items/project-model.js";
 import { initDb } from "../shared/db.js";
 import { writeAutoStartRow } from "../work-items/auto-start.js";
 import { WorkItemCreateIdempotencyConflictError, createWorkItemIdempotent } from "../work-items/create-idempotency.js";
@@ -21,6 +23,7 @@ import {
   boardOfTodo, grantedBoard, grantedTodo, requireBoardRole, requireRole, ROLE_REFUSAL, type GrantedTodo,
 } from "./member-access.js";
 import type { MemberRouteContext } from "./member-context.js";
+import { takeBoardRef } from "./member-projects.js";
 import {
   keyDigest, parseCreate, parsePatch, patchKey, readObject, refuseUnsupported, scopedKey, type CreateInput, type PatchInput,
 } from "./member-input.js";
@@ -63,6 +66,7 @@ const WRITE_ANSWERS: readonly Answer[] = [
   [DepartmentArchivedError, (ctx, err: DepartmentArchivedError) => void json(ctx.res, { error: err.message, code: "todo_department_archived", department: err.department }, 409)],
   [TodoDateOrderError, (ctx, err: TodoDateOrderError) => void json(ctx.res, { error: err.message, code: "todo_invalid_patch" }, 400)],
   [TransitionError, (ctx, err: TransitionError) => void answerTransition(ctx, err)],
+  [ProjectError, (ctx, err: ProjectError) => { const answer = projectErrorAnswer(err)!; json(ctx.res, answer.body, answer.status); }],
 ];
 
 function answerTransition(ctx: MemberRouteContext, err: TransitionError): void {
@@ -95,7 +99,7 @@ function answerOrBadRequest(ctx: MemberRouteContext, err: unknown): void {
   throw err;
 }
 
-const CREATE_FIELDS = new Set(["title", "body", "parentId", "priority", "labels", "idempotencyKey"]);
+const CREATE_FIELDS = new Set(["title", "body", "department", "parentId", "priority", "labels", "idempotencyKey"]);
 
 /** The parent a sub-task is created under, on the board the route names; 404 (answered) for any other. `null` means no parent. */
 function resolveParent(ctx: MemberRouteContext, parentId: string | null, department: string): { parent: WorkItem | null } | undefined {
@@ -107,7 +111,9 @@ function resolveParent(ctx: MemberRouteContext, parentId: string | null, departm
 }
 
 function createInput(ctx: MemberRouteContext, department: string, input: CreateInput): CreateWorkItemInput {
+  const filed = writeProjectOf(ctx.req);
   return {
+    ...(filed ? { projectId: filed.projectId } : {}),
     title: input.title,
     body: input.body,
     ...(input.parentId ? {} : { department, createdOnBoard: department }),
@@ -148,12 +154,16 @@ function writeCreate(ctx: MemberRouteContext, db: DatabaseType, row: CreateWorkI
   }).immediate());
 }
 
+/** `department` is taken as a ref into this board and nothing else: the route's board is where the Todo is made. */
+const takeCreateRef = (ctx: MemberRouteContext, body: Record<string, unknown>, board: string): boolean =>
+  body.department === undefined || takeBoardRef(ctx, body.department, board);
+
 /** `POST /api/member/boards/:department/todos`: a root Todo, or a sub-task of one in a member-only tree. Unassigned, never auto-started. */
 export async function createTodo(ctx: MemberRouteContext): Promise<void> {
   const grant = grantedBoard(ctx, ctx.params.department);
   if (!grant || !requireRole(ctx, grant, "collaborator")) return;
   const body = await readObject(ctx);
-  if (!body || refuseUnsupported(ctx, body, CREATE_FIELDS)) return;
+  if (!body || refuseUnsupported(ctx, body, CREATE_FIELDS) || !takeCreateRef(ctx, body, grant.department)) return;
   const input = parseCreate(body);
   if (!input.ok) return badRequest(ctx.res, input.error);
   const resolved = resolveParent(ctx, input.value.parentId, grant.department);

@@ -31,7 +31,7 @@ export interface ReadJsonBodyOpts extends ReadBodyOpts {
   tooLargeResponse?: unknown;
 }
 
-function hasDuplicateTopLevelObjectKeys(raw: string): boolean {
+export function hasDuplicateTopLevelObjectKeys(raw: string): boolean {
   const seen = new Set<string>();
   let depth = 0;
   let stringStart = -1;
