@@ -85,4 +85,15 @@ describe("the project filter", () => {
       s.db.prepare("DELETE FROM departments WHERE slug = ?").run(ref);
     }
   });
+
+  // SC-007. A ref is computed from two columns, so left to itself SQLite walks every membership for it: over 10,000
+  // Todos a column of one department's projects and its Todos in none took 1.7 times the department's own.
+  it("finds a project's Todos by the project, without walking every membership", async () => {
+    const { projectFilterCondition } = await import("../project-filter.js");
+    const { sql, values } = projectFilterCondition(["platform:website", "platform:billing", "platform:-"]);
+    const plan = s.db.prepare(`EXPLAIN QUERY PLAN SELECT id FROM work_items WHERE ${sql}`).all(...values) as Array<{ detail: string }>;
+    const steps = plan.map((step) => step.detail).join("\n");
+    expect(steps).toContain("idx_wi_projects_project");
+    expect(steps).not.toMatch(/SCAN (m|r)\b/);
+  });
 });
