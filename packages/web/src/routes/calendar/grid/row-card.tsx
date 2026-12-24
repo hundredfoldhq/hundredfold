@@ -11,7 +11,7 @@ const KIND: Partial<Record<Tone, string>> = { block: BUSY_KIND_LABEL.block, prev
 const NOT_WORK: ReadonlySet<Tone> = new Set(["event", "off", "block"])
 
 const second = (text: CardText): string =>
-  [text.board.name, KIND[text.tone] ?? (text.board.name ? text.detail : text.sub)].filter(Boolean).join(" · ")
+  [text.board.said, KIND[text.tone] ?? (text.board.name ? text.detail : text.sub)].filter(Boolean).join(" · ")
 
 const flag = (on: unknown) => (on ? "" : undefined)
 

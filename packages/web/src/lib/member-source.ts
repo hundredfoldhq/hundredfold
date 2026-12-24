@@ -264,11 +264,14 @@ async function createTodo(init: RequestInit): Promise<Response> {
 const PERSONAL_BOARD = /^\/api\/boards\/personal$/
 const NEW_BOARD = /^\/api\/boards$/
 const BOARD_SETTING = new RegExp(`^/api/departments/${ID}$`)
+// The projects of the boards they hold.
+const PROJECTS = /^\/api\/projects(?:\?.*)?$/
 
 const RULES: Rule[] = [
   { pattern: PERSONAL_BOARD, verbs: ["GET"], handle: (_m, _p, init) => forward("/api/member/boards/personal", init) },
   { pattern: NEW_BOARD, verbs: ["POST"], handle: (_m, _p, init) => forward("/api/member/boards", init) },
   { pattern: BOARD_SETTING, verbs: ["PATCH"], handle: (m, _p, init) => forward(`/api/member/boards/${m[1]}/privacy`, init) },
+  { pattern: PROJECTS, verbs: ["GET"], handle: (_m, path, init) => forward(`/api/member/projects${withQuery(path)}`, init) },
   { pattern: TIME_ZONE, verbs: ["GET"], handle: (_m, _p, init) => forward("/api/member/time-zone", init) },
   { pattern: TREES, verbs: ["GET"], handle: (_m, path) => readTrees(path) },
   { pattern: TREE, verbs: ["GET"], handle: (m, path, init) => forward(mine(m[1], `/tree${withQuery(path)}`), init) },

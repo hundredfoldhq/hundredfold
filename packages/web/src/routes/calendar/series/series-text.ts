@@ -66,6 +66,8 @@ const PROBLEM: Record<NonNullable<SeriesWire["problem"]>["code"], string> = {
   board_read_only: "You can no longer add to its board, so it makes nothing",
   board_archived: "Its board is archived, so it makes nothing",
   assignee_refused: "Whoever its Todos go to can no longer take them, so it makes nothing",
+  project_archived: "Its project is archived, so its Todos are in no project",
+  project_unavailable: "Its project is not on this board, so its Todos are in no project",
 }
 
 /** What is wrong with a series, if anything: a board or an assignee that takes none of its Todos, or a full stack. */

@@ -85,7 +85,7 @@ function Row({ item, sheet, board, drop }: RowProps) {
     >
       {!sheet && <GripVertical size={14} aria-hidden />}
       <b className="cal-dot" {...boardProps(board)} aria-hidden />
-      <span className="cal-li__t" title={item.todoId}>{item.title}<span className="sr-only"> {item.todoId}</span><small>{unscheduledLine(item)}</small></span>
+      <span className="cal-li__t" title={item.todoId}>{item.title}<span className="sr-only"> {item.todoId}</span><small>{[board.project && board.said, unscheduledLine(item)].filter(Boolean).join(" · ")}</small></span>
       <PlaceControl item={item} sheet={sheet} drop={drop} />
     </li>
   )
@@ -96,7 +96,7 @@ export function UnscheduledList({ items, data, owner, sheet }: { items: Unschedu
   const { drop, error } = useDrop(owner, zone)
   return (
     <ul className="cal-list">
-      {items.map((item) => <Row key={item.todoId} item={item} sheet={sheet} board={boardLook(data, item.board)} drop={drop} />)}
+      {items.map((item) => <Row key={item.todoId} item={item} sheet={sheet} board={boardLook(data, item.board, item.project)} drop={drop} />)}
       {error && <li role="alert" className="cal-err">{error}</li>}
     </ul>
   )
