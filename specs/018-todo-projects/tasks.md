@@ -107,14 +107,14 @@ suite once at the end, with workers capped; screenshots of every changed screen 
 
 ## Unit D: filing and managing (US1)
 
-- [ ] T030 Project beside Department in the create form, starting from a project's board (FR-027).
-- [ ] T031 [P] Project row on the Todo page; on a sub-Todo it names the root and cannot be changed.
-- [ ] T032 [P] "Move to project" on the card and row menus.
-- [ ] T033 New project, rename, describe, archive with its count (mock-up `proj-new`).
-- [ ] T034 The department move says which project the Todo leaves and offers one of the destination's
+- [x] T030 Project beside Department in the create form, starting from a project's board (FR-027).
+- [x] T031 [P] Project row on the Todo page; on a sub-Todo it names the root and cannot be changed.
+- [x] T032 [P] "Move to project" on the card and row menus.
+- [x] T033 New project, rename, describe, archive with its count (mock-up `proj-new`).
+- [x] T034 The department move says which project the Todo leaves and offers one of the destination's
   (FR-005).
-- [ ] T035 [P] `project_changed` in the activity feed; the project on sub-Todo board headers (FR-031).
-- [ ] T036 The same for members, by role.
+- [x] T035 [P] `project_changed` in the activity feed; the project on sub-Todo board headers (FR-031).
+- [x] T036 The same for members, by role. On a shared board they file from the Todo's page: a card cannot tell whether they may edit its whole tree.
 
 ## Unit E: agents (US4)
 

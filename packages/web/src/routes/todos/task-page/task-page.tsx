@@ -21,7 +21,7 @@ import { parseBoardParam, boardPath, boardKey, subBoardRootOf } from "../board/b
 import { useProjectBoard } from "../board/use-project-board"
 import { departmentNameIn } from "@/lib/department-name"
 import { CrumbBar } from "./crumb-bar"
-import { ancestorsOf, nodeOf, workingElapsed } from "./task-tree"
+import { ancestorsOf, countSubTodos, nodeOf, workingElapsed } from "./task-tree"
 import { useIsTaskMobile } from "./use-task-mobile"
 import { TaskTitle } from "./task-title"
 import { TaskFrame, useOpenTodoInPlace } from "./task-frame"
@@ -42,6 +42,7 @@ import { isMemberIdentity } from "../attribution"
 import { useVisibleToMembers } from "@/hooks/use-visible-to-members"
 import { useMemberCreator } from "@/hooks/use-member-creator-keeps"
 import { useTaskPickers } from "./use-task-pickers"
+import { LazyNewProjectDialog } from "../projects/project-dialog-lazy"
 import { FoldedProperties, TaskDescription, useFoldedProperties } from "./task-document"
 import { SubTasksSection } from "./subtasks"
 import { useRepeatingSubTodos } from "./repeating-subtodos"
@@ -186,6 +187,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
   // Both halves of the close gate: the server weighs this item's DIRECT open
   // children, while a cascade Done closes every open descendant under them.
   const closeGate = useMemo(() => closeGateCounts(itemNode), [itemNode])
+  const [newProjectIn, setNewProjectIn] = useState<string | null>(null)
   const pickers = useTaskPickers({
     detail,
     employees: org.data?.employees ?? [],
@@ -197,6 +199,8 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
     mobile,
     announce,
     root: scrollRef,
+    subTodos: countSubTodos(itemNode),
+    onNewProject: setNewProjectIn,
   })
 
   const rowFor = useMemo(() => restrictRows(pickers.rowFor, caps), [pickers.rowFor, caps])
@@ -291,6 +295,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
       onClearStartDate={caps.memberMode && item?.personalBoard && item.status === "backlog" ? clearStartDate : undefined}
       working={hasLiveSession ? working : null}
       waiting={onlyWaiting}
+      onOpenTodo={openTodo}
     />
   )
   const subTasks = itemNode?.children ?? []
@@ -532,6 +537,9 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
       </AttachmentDropSurface>
 
       {pickers.mobileSheet}
+      {newProjectIn !== null && (
+        <LazyNewProjectDialog department={newProjectIn} locked onClose={() => setNewProjectIn(null)} onMade={(made) => pickers.commitProject(made.department, made)} />
+      )}
 
       {callout && (
         <div

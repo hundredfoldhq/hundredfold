@@ -2,9 +2,13 @@ import { api, ApiError, type ProjectWire } from "./api"
 
 export type { ProjectWire }
 
-/* The project reads (specs/018-todo-projects/contracts/http.md). A board member's call is mapped onto their own
+/* The project reads and writes (specs/018-todo-projects/contracts/http.md). A board member's call is mapped onto their own
  * route by the member source (lib/member-source.ts). */
 export const projectApi = {
+  create: (...args: Parameters<typeof api.createProject>) => api.createProject(...args),
+  update: (...args: Parameters<typeof api.updateProject>) => api.updateProject(...args),
+  archive: (...args: Parameters<typeof api.archiveProject>) => api.archiveProject(...args),
+  unarchive: (id: string) => api.unarchiveProject(id),
   async list(): Promise<ProjectWire[]> {
     try {
       return (await api.listProjects()).projects ?? []

@@ -159,6 +159,14 @@ describe("the controls", () => {
     expect(screen.queryByTestId("department-board-menu")).toBeNull()
   })
 
+  it("sit before the project's own menu on a project's board", async () => {
+    renderBoard("/todos/b/platform:website", { open: vi.fn(), replace: vi.fn() })
+    const menu = await screen.findByTestId("project-board-menu")
+    for (const control of ["board-copy-link", "board-open-tab"]) {
+      expect(screen.getByTestId(control).compareDocumentPosition(menu) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    }
+  })
+
   it("open a board's own tab with what it shows", async () => {
     const host = { open: vi.fn(), replace: vi.fn() }
     renderBoard("/todos/b/everything?status=all&project=platform:website&project=growth:launch", host)

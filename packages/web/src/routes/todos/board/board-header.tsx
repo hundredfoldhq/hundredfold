@@ -16,6 +16,7 @@ import { DepartmentArchiveMenu } from "./department-archive-menu"
 import { BoardLinkButtons, useBoardLinks } from "./board-link-controls"
 import type { TodoFilters } from "@/lib/todo-filters"
 import { BoardPrivacySwitch } from "./board-privacy"
+import { ProjectBoardMenu } from "./project-board-menu"
 import { useIsBoardMobile } from "./phone-board"
 import { PrivateBadge } from "@/components/private-badge"
 
@@ -197,6 +198,7 @@ export function BoardHeader({ board, title, departments, deptPrefix, project, fi
           {privacy.inActions}
           {department && <BoardShare department={department} />}
           <BoardLinkActions board={board} departments={departments} filters={filters} announce={announce} />
+          {board.kind === "project" && project && <ProjectBoardMenu project={project} />}
         </div>
       }
     />

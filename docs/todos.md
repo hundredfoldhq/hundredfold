@@ -14,6 +14,10 @@ Open **Todos**. The board's name is a menu: choose **Everything**, one departmen
 work that [needs you](needs-you.md). Where departments have projects, the menu lists them beneath each department:
 open one for a board of its own. A card names its project wherever the board shows more than that one.
 
+Make a project from the same menu, and rename or archive it from the `⋯` on its own board; that is for you and for
+a department's owner. Put a Todo in one from **Project** on the New Todo form, on the Todo's page, or with **Move to
+project** on its card. A sub-Todo is always in its top-level Todo's project.
+
 | Column | What is in it |
 |---|---|
 | **To do** | Not started. It may already have an owner |

@@ -58,6 +58,7 @@ import { MovedOffBoard } from "./moved-off-board"
 import { useBoardSprints } from "../sprints/use-board-sprints"
 import { LIST_ROW_ANCHORS, useBoardCardMenu } from "./card-menu"
 import { useAssignWorkItem } from "./use-assign-todo"
+import { useMoveToProject } from "./use-move-to-project"
 import type { CardAssign } from "./assign-menu"
 import { AssignTriggersContext } from "./assign-triggers"
 import type { MoveOptions } from "./move-menu"
@@ -478,7 +479,7 @@ function Board({ embedded = false, pageHeading = false }: TodoBoardProps) {
     useBoardScroll(scrollKey ?? key, navigationType, { dragging: drag !== null, attention: isAttention })
 
   // ── Page chrome state ───────────────────────────────────────────────────────
-  const [creating, setCreating] = useState<null | { department?: string; parentId?: string }>(null)
+  const [creating, setCreating] = useState<null | { department?: string; project?: string; parentId?: string }>(null)
   usePreloadNewTodoDialog()
   // A URL naming a closed status asked for closed work — never one tap short.
   const closedFilter = isClosedStatus(filters.status)
@@ -495,8 +496,8 @@ function Board({ embedded = false, pageHeading = false }: TodoBoardProps) {
   const startCreate = useCallback(
     () => setCreating(subtree
       ? { parentId: subtree.rootId, department: subRoot.department ?? undefined }
-      // A project's board starts the Todo in the project's department.
-      : { department: boardDepartmentOf(board) ?? undefined }),
+      // A project's board starts the Todo in that project.
+      : { department: boardDepartmentOf(board) ?? undefined, project: board.kind === "project" ? board.ref : undefined }),
     [subtree, subRoot.department, board],
   )
 
@@ -589,6 +590,7 @@ function Board({ embedded = false, pageHeading = false }: TodoBoardProps) {
   const viewAsBoard = gate.member ? undefined : openCardSubBoard
   const autoDispatch = useAutoDispatchWorkItem(announce)
   const assignTodo = useAssignWorkItem(announce)
+  const cardProjects = useMoveToProject(announce, mobile)
   const scopeOfBoard = useCallback(() => boardScrollRef.current, [boardScrollRef])
   const scopeOfList = useCallback(() => listScrollRef.current, [listScrollRef])
   // Right-click (or Shift+F10 / the Menu key on a focused card) opens the card's actions. A member's board has none of the operator's controls, so none of these.
@@ -614,6 +616,7 @@ function Board({ embedded = false, pageHeading = false }: TodoBoardProps) {
     autoDispatch: gate.member ? undefined : autoDispatch.mutate,
     sprints: gate.member ? undefined : sprintTools.cardSprints,
     assign: assignOptions,
+    projects: cardProjects,
   }
   // The same menu for the board's cards and the phone list's rows: each surface names its own anchors and gives focus back inside itself.
   const cardMenu = useBoardCardMenu({ ...cardMenuOptions, scope: scopeOfBoard })
@@ -949,6 +952,7 @@ function Board({ embedded = false, pageHeading = false }: TodoBoardProps) {
           onFailed={() => setCreating(null)}
           defaults={{
             department: creating.department,
+            project: creating.project,
             parentId: creating.parentId,
             employees: org.data?.employees ?? [],
             departments: departments.data ?? [],

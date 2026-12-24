@@ -1,5 +1,5 @@
 import type { ReactNode } from "react"
-import { ExternalLink, RefreshCw } from "@/components/ui/icon"
+import { ExternalLink, Folder, RefreshCw } from "@/components/ui/icon"
 import type { WorkItemTreeWire } from "@/lib/api"
 import { stateKeyOf } from "@/lib/todos"
 import { StateCircle } from "../state-glyph"
@@ -74,6 +74,26 @@ function RetryAction({ onRetry }: { onRetry: () => void }) {
   )
 }
 
+/** Only where there is a project to place does a phone's line wrap: without one it reads as it always has. */
+const rootLineClass = (root: WorkItemTreeWire["root"] | undefined) =>
+  `flex min-w-0 flex-1 basis-64 items-center gap-2.5 ${root?.project ? "max-[700px]:flex-wrap max-[700px]:gap-y-1" : ""}`
+
+/** The project the root is in, which all its sub-Todos share. */
+function RootProject({ project }: { project: WorkItemTreeWire["root"]["project"] }) {
+  if (!project) return null
+  return (
+    <span
+      data-testid="sub-board-project"
+      title={project.name}
+      // A phone's line has no room beside the title, so there the project has one of its own under it.
+      className="flex min-w-0 max-w-[40%] flex-none items-center gap-1.5 text-[calc(12px*var(--text-scale))] text-[var(--text-secondary)] max-[700px]:order-last max-[700px]:max-w-full max-[700px]:basis-full"
+    >
+      <Folder size={12} aria-hidden className="flex-none" />
+      <span className="truncate">{project.name}{project.archived && " (archived)"}</span>
+    </span>
+  )
+}
+
 function RootLine({ rootId, tree, missing, error, onRetry, onOpenRoot, pageHeading }: {
   rootId: string
   tree: WorkItemTreeWire | undefined
@@ -87,7 +107,7 @@ function RootLine({ rootId, tree, missing, error, onRetry, onOpenRoot, pageHeadi
   const root = tree?.root
   const rollup = rollupOf(tree, root?.status ?? "backlog")
   return (
-    <div className="flex min-w-0 flex-1 basis-64 items-center gap-2.5">
+    <div className={rootLineClass(root)}>
       {root && <StateCircle keyOf={stateKeyOf(root.status)} size={18} className="flex-none" />}
       <span
         className="flex-none text-[calc(12px*var(--text-scale))] tracking-[.04em] text-[var(--text-tertiary)]"
@@ -102,6 +122,7 @@ function RootLine({ rootId, tree, missing, error, onRetry, onOpenRoot, pageHeadi
       >
         {rootHeading(root, missing, error)}
       </Heading>
+      <RootProject project={root?.project} />
       {rollup && (
         <span data-testid="sub-board-rollup" className="flex-none text-[calc(12px*var(--text-scale))] tabular-nums text-[var(--text-tertiary)]">
           {rollup.closed}/{rollup.total} done

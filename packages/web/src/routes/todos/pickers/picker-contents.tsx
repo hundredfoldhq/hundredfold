@@ -174,7 +174,11 @@ export function DepartmentPickerContent({
   sheet,
   onDone,
   memberCreator,
-}: PickerContentProps & { departments: DepartmentRowWire[]; commit: (department: string | null) => void }) {
+}: PickerContentProps & {
+  departments: DepartmentRowWire[]
+  /** "stay" keeps the picker open: there is a second thing to ask before the move. */
+  commit: (department: string | null) => void | "stay"
+}) {
   const current = detail.workItem.department
   return (
     <>
@@ -187,7 +191,7 @@ export function DepartmentPickerContent({
           label={departmentTitleOf(dept, dept.slug)}
           checked={current === dept.slug}
           onSelect={() => {
-            if (current !== dept.slug) commit(dept.slug)
+            if (current !== dept.slug && commit(dept.slug) === "stay") return
             onDone()
           }}
           testId={`department-option-${dept.slug}`}
@@ -198,7 +202,7 @@ export function DepartmentPickerContent({
         label={<span className="text-[var(--text-tertiary)]">No department</span>}
         checked={current === null}
         onSelect={() => {
-          if (current !== null) commit(null)
+          if (current !== null && commit(null) === "stay") return
           onDone()
         }}
         testId="department-option-none"
