@@ -130,11 +130,13 @@ export class TelegramConnector implements Connector {
       // sessions/manager.ts pulls localPath and engines auto-inject
       // "Attached files: …" — no manual text formatting needed here.
       const tg = telegramMsg as any;
-      type Spec = { file_id: string; name?: string; mime?: string };
+      type Spec = { file_id: string; kind: string; name?: string; mime?: string };
       const specs: Spec[] = [];
-      if (tg.document) {
+      // An animation also arrives as `document`: the same file, so only one of them is taken.
+      if (tg.document && tg.document.file_id !== tg.animation?.file_id) {
         specs.push({
           file_id: tg.document.file_id,
+          kind: "document",
           name: tg.document.file_name,
           mime: tg.document.mime_type,
         });
@@ -143,12 +145,14 @@ export class TelegramConnector implements Connector {
         // Telegram returns size variants; the last is the largest.
         specs.push({
           file_id: tg.photo[tg.photo.length - 1].file_id,
+          kind: "photo",
           mime: "image/jpeg",
         });
       }
       if (tg.video) {
         specs.push({
           file_id: tg.video.file_id,
+          kind: "video",
           name: tg.video.file_name,
           mime: tg.video.mime_type || "video/mp4",
         });
@@ -158,6 +162,7 @@ export class TelegramConnector implements Connector {
       if (tg.animation) {
         specs.push({
           file_id: tg.animation.file_id,
+          kind: "animation",
           name: tg.animation.file_name,
           mime: tg.animation.mime_type || "video/mp4",
         });
@@ -165,6 +170,7 @@ export class TelegramConnector implements Connector {
       if (tg.sticker) {
         specs.push({
           file_id: tg.sticker.file_id,
+          kind: "sticker",
           mime: tg.sticker.is_animated
             ? "application/x-tgsticker"
             : "image/webp",
@@ -172,6 +178,7 @@ export class TelegramConnector implements Connector {
       }
 
       const attachments: Attachment[] = [];
+      const failedAttachments: string[] = [];
       if (specs.length > 0) {
         fs.mkdirSync(TMP_DIR, { recursive: true });
         for (const spec of specs) {
@@ -194,9 +201,11 @@ export class TelegramConnector implements Connector {
               localPath,
             });
           } catch (err) {
+            const name = spec.name || `unnamed ${spec.kind}`;
             logger.warn(
-              `[telegram] Failed to download attachment: ${err instanceof Error ? err.message : err}`,
+              `[telegram] Failed to download attachment ${JSON.stringify(name)}: ${err instanceof Error ? err.message : err}`,
             );
+            failedAttachments.push(name);
           }
         }
       }
@@ -323,6 +332,7 @@ export class TelegramConnector implements Connector {
         // A forwarded message is somebody else's words.
         typedText: isForwarded(telegramMsg) ? undefined : messageText,
         attachments,
+        failedAttachments,
         raw: telegramMsg,
         transportMeta: {
           chatType: telegramMsg.chat.type,

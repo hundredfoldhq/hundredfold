@@ -887,7 +887,7 @@ h1, h2, h3, h4, h5, h6 {
   to   { opacity: 0; transform: translateY(-6px) scale(0.92); }
 }
 
-.hundredfold-large-title {
+.hundredfold-large-title[data-collapses] {
   animation: hundredfold-title-collapse linear both;
   animation-timeline: scroll(nearest block);
   animation-range: 0 var(--hundredfold-collapse-distance);
@@ -905,11 +905,13 @@ h1, h2, h3, h4, h5, h6 {
   animation-range: 0 var(--hundredfold-collapse-distance);
 }
 
-/* Where the timeline is unsupported the header is permanently inline: no large
+/* Only `[data-collapses]` titles move or hide: the rest have no inline copy to hand over to.
+
+   Where the timeline is unsupported the header is permanently inline: no large
    title, the inline one always visible, the bar's material always applied. One
    line shorter and entirely correct — nothing is animated badly. */
 @supports not (animation-timeline: scroll()) {
-  .hundredfold-large-title { display: none; }
+  .hundredfold-large-title[data-collapses] { display: none; }
   .hundredfold-inline-title { opacity: 1; }
 }
 
@@ -917,11 +919,11 @@ h1, h2, h3, h4, h5, h6 {
    animation is not time-driven, so neither the --duration-* collapse nor the
    global `animation-duration: 0.01ms` reset reaches it. */
 @media (prefers-reduced-motion: reduce) {
-  .hundredfold-large-title { display: none; }
+  .hundredfold-large-title[data-collapses] { display: none; }
   .hundredfold-inline-title { opacity: 1; animation: none; }
 }
 
-.hundredfold-large-title {
+.hundredfold-large-title[data-collapses] {
   @variant lg { animation: none; display: block; opacity: 1; transform: none; }
 }
 .hundredfold-inline-title {

@@ -20,9 +20,11 @@ const INLINE_TITLE_CLASS =
 // and the actions.
 const HEADER_GAP_CLASS = "mb-[22px]"
 
-function LargeTitle({ title }: { title: ReactNode }) {
+/** `collapses` marks a title the sticky bar can stand in for, which is the only kind the stylesheet may fade or
+ *  hide. The bar repeats a string alone, and an uncollapsed header has no bar, so any other title has to stay put. */
+function LargeTitle({ title, collapses = false }: { title: ReactNode; collapses?: boolean }) {
   return (
-    <div className={cn("hundredfold-large-title", LARGE_TITLE_CLASS)}>
+    <div data-collapses={collapses && typeof title === "string" ? "" : undefined} className={cn("hundredfold-large-title", LARGE_TITLE_CLASS)}>
       {typeof title === "string" ? <h1>{title}</h1> : title}
     </div>
   )
@@ -141,7 +143,7 @@ export function LargeTitleHeader({
     <header data-slot="large-title-header" className="contents">
       <TitleBar title={title} trailing={trailingSlot} />
       {leading}
-      <LargeTitle title={title} />
+      <LargeTitle title={title} collapses />
       {subtitle ? <Subtitle className={gapClass}>{subtitle}</Subtitle> : bodyGap ? <div aria-hidden data-slot="large-title-gap" className="h-[22px]" /> : null}
     </header>
   )

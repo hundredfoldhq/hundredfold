@@ -316,6 +316,7 @@ export class WhatsAppConnector implements Connector {
 
     // Download media attachment if present
     const attachments: Array<{ name: string; localPath: string; mimeType: string; url: string }> = [];
+    const failedAttachments: string[] = [];
     const hasMedia = message.message?.imageMessage || message.message?.documentMessage || message.message?.audioMessage;
     if (hasMedia && this.sock) {
       try {
@@ -335,8 +336,12 @@ export class WhatsAppConnector implements Connector {
           : ext === "ogg" ? "audio/ogg"
           : "application/octet-stream";
         attachments.push({ name: filename, localPath, mimeType, url: localPath });
-      } catch {
-        // Non-fatal: continue without attachment
+      } catch (err) {
+        // Non-fatal: the turn runs without the file and is told it is missing.
+        const name = message.message?.documentMessage?.fileName
+          || (message.message?.imageMessage ? "unnamed image" : message.message?.audioMessage ? "unnamed audio" : "unnamed document");
+        logger.warn(`[whatsapp] Failed to download attachment ${JSON.stringify(name)}: ${err instanceof Error ? err.message : err}`);
+        failedAttachments.push(name);
       }
     }
 
@@ -355,6 +360,7 @@ export class WhatsAppConnector implements Connector {
       // A forwarded message is somebody else's words.
       typedText: isForwarded(message) ? undefined : text,
       attachments,
+      failedAttachments,
       replyContext,
       messageId: message.key.id ?? undefined,
       transportMeta: { jid },
