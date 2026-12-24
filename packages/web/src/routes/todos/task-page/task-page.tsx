@@ -17,6 +17,7 @@ import { useIsDark } from "@/hooks/use-is-dark"
 import { useEmployeesByName, useOrg, useTodoById } from "../use-todos"
 import { useDispatchWorkItem, useKeepWorkItem, useScheduleDispatchWorkItem } from "../board/use-board"
 import { parseBoardParam, boardPath, boardKey, subBoardRootOf } from "../board/board-route"
+import { useProjectBoard } from "../board/use-project-board"
 import { departmentNameIn } from "@/lib/department-name"
 import { CrumbBar } from "./crumb-bar"
 import { ancestorsOf, nodeOf, workingElapsed } from "./task-tree"
@@ -245,7 +246,9 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
   const board = parseBoardParam(boardKeyRaw)
   // Reached from a sub-board's card: the crumb names the Todo whose board it was, and back is the history entry the pop-up was opened from.
   const subBoardRoot = subBoardRootOf(routeState.fromBoard)
+  const boardProject = useProjectBoard(board).project
   const boardLabel = subBoardRoot ?? (board.kind === "department" ? departmentNameIn(departments.data, board.slug)
+    : board.kind === "project" ? boardProject?.name ?? "Project"
     : board.kind === "attention" ? "Attention"
     : "Everything")
   const goBack = useCallback(() => {

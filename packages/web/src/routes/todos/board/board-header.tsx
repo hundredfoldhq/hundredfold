@@ -1,4 +1,8 @@
+import type { ReactNode } from "react"
 import { LargeTitleHeader } from "@/components/shell/large-title-header"
+import { Building2 } from "@/components/ui/icon"
+import type { ProjectWire } from "@/lib/project-api"
+import { refDepartment } from "@/lib/project-ref"
 import type { DepartmentRowWire } from "@/lib/department-api"
 import { departmentTitleOf } from "@/lib/department-name"
 import type { BoardId } from "./board-route"
@@ -26,6 +30,8 @@ type BoardHeaderProps = BoardCounts & {
   title: string
   departments: DepartmentRowWire[] | undefined
   deptPrefix: string | undefined
+  /** On a project's board, the project once it is read. */
+  project?: ProjectWire
 }
 
 /** The department board's department, when there is one. */
@@ -37,7 +43,19 @@ function Dot() {
   return <span aria-hidden className="size-[2.5px] rounded-full bg-[var(--text-quaternary)]" />
 }
 
+/** A project's board names the department it is in. */
+function DepartmentTag({ department, slug }: { department: DepartmentRowWire | undefined; slug: string }) {
+  return (
+    <span data-testid="board-project-department" className="flex min-w-0 items-center gap-1.5 rounded-full bg-[var(--fill-tertiary)] px-2 py-0.5 text-[length:var(--text-caption1)] font-medium text-[var(--text-secondary)]">
+      <Building2 size={11} aria-hidden className="flex-none" />
+      <span className="truncate">{departmentTitleOf(department, slug)}</span>
+      {department?.prefix && <span className="flex-none" style={{ fontFamily: "var(--font-code)", letterSpacing: ".04em" }}>{department.prefix}</span>}
+    </span>
+  )
+}
+
 function BoardSubtitle({
+  tag,
   deptPrefix,
   archived,
   isPrivate,
@@ -46,12 +64,13 @@ function BoardSubtitle({
   openCount,
   blockedTotal,
   scopeCount,
-}: BoardCounts & { deptPrefix: string | undefined; archived: boolean; isPrivate: boolean }) {
+}: BoardCounts & { deptPrefix: string | undefined; archived: boolean; isPrivate: boolean; tag?: ReactNode }) {
   return (
     <>
       <div className="flex items-center gap-2">
         {archived && <ArchivedTag />}
         {isPrivate && <PrivateBadge />}
+        {tag}
         {deptPrefix && (
           <>
             <span className="text-[length:var(--text-caption1)] text-[var(--text-quaternary)]" style={{ fontFamily: "var(--font-code)", letterSpacing: ".04em" }}>
@@ -124,8 +143,10 @@ function usePrivacySwitch(department: DepartmentRowWire | undefined) {
   return phone ? { underTitle: control, inActions: null } : { underTitle: null, inActions: control }
 }
 
-export function BoardHeader({ board, title, departments, deptPrefix, ...counts }: BoardHeaderProps) {
+export function BoardHeader({ board, title, departments, deptPrefix, project, ...counts }: BoardHeaderProps) {
   const department = boardDepartment(board, departments)
+  // The department a project's board is in: its badges show, while sharing and the department's own actions stay on the department's board.
+  const home = board.kind === "project" ? departments?.find((dept) => dept.slug === refDepartment(board.ref)) : department
   const member = useMember()
   const privacy = usePrivacySwitch(department)
   return (
@@ -133,7 +154,13 @@ export function BoardHeader({ board, title, departments, deptPrefix, ...counts }
       title={<BoardSwitcher board={board} title={title} departments={departments} attentionCount={counts.attentionCount} />}
       subtitle={
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <BoardSubtitle deptPrefix={deptPrefix} archived={department?.archived === true} isPrivate={department?.private === true} {...counts} />
+          <BoardSubtitle
+            deptPrefix={deptPrefix}
+            archived={home?.archived === true || project?.archived === true}
+            isPrivate={home?.private === true}
+            tag={board.kind === "project" && <DepartmentTag department={home} slug={refDepartment(board.ref)} />}
+            {...counts}
+          />
           {privacy.underTitle}
         </div>
       }

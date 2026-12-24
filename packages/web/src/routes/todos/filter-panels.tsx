@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input"
 import { OptionPills } from "@/components/ui/option-pills"
 import { dateRangeValue, parseDateRange, type FieldFilter } from "@/lib/todo-filter-params"
 import { unlistedValues, type FieldChoice, type FieldSpec } from "./filter-fields"
+import { useProjectCounts } from "./projects/use-project-counts"
 import type { DateChoice } from "./filter-options"
 
 /* The two panels both filter surfaces draw: a field's list of values (the desktop popover, the phone sheet's page) and a
@@ -33,8 +34,9 @@ function ChoiceText({ choice }: { choice: FieldChoice }) {
   return (
     <>
       {choice.lead}
-      <span className="min-w-0 flex-1 truncate">{choice.label}</span>
+      <span className={`min-w-0 flex-1 truncate ${choice.quiet ? "italic text-[var(--text-secondary)]" : ""}`}>{choice.label}</span>
       {choice.hint && <span className="flex-none text-[11px] text-[var(--text-quaternary)]">{choice.hint}</span>}
+      {choice.count !== undefined && <span className="flex-none text-[11px] tabular-nums text-[var(--text-tertiary)]">{choice.count}</span>}
     </>
   )
 }
@@ -87,7 +89,18 @@ function PanelButton({ testId, touch, onClick, children }: { testId: string; tou
 
 /** One field: is / is not, a search box, the values ticked in place, Clear. A chosen value with no row (a deleted label, a
  *  closed sprint past the newest five, someone who left) is listed last, ticked, so it can be removed. */
-export function FieldPanel({ spec, value, onChange, touch, onManage, autoFocus }: {
+export function FieldPanel(props: FieldPanelProps) {
+  return props.spec.field === "project" ? <CountedFieldPanel {...props} /> : <ValuesPanel {...props} />
+}
+
+/** The projects with how many open Todos each holds, counted only while the panel is up. */
+function CountedFieldPanel(props: FieldPanelProps) {
+  const counts = useProjectCounts(props.spec.choices.map((choice) => choice.value))
+  const choices = props.spec.choices.map((choice) => ({ ...choice, count: counts.get(choice.value) }))
+  return <ValuesPanel {...props} spec={{ ...props.spec, choices }} />
+}
+
+interface FieldPanelProps {
   spec: FieldSpec
   value: FieldFilter | undefined
   onChange: (next: FieldFilter | undefined) => void
@@ -95,7 +108,9 @@ export function FieldPanel({ spec, value, onChange, touch, onManage, autoFocus }
   /** The way into the sprint planner, last in the list. */
   onManage?: () => void
   autoFocus?: boolean
-}) {
+}
+
+function ValuesPanel({ spec, value, onChange, touch, onManage, autoFocus }: FieldPanelProps) {
   const [search, setSearch] = useState("")
   // "is not" with nothing ticked yet is a choice already made: it holds until a value is ticked.
   const [not, setNot] = useState(value?.not === true)

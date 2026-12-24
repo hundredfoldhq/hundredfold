@@ -6,6 +6,7 @@
 // therefore only ever name routes the gateway allowlists, and the components stay the operator's own.
 
 import { gatewayTransport } from "./gateway-transport"
+import { isProjectRef, refDepartment } from "./project-ref"
 export const MEMBER_REFUSAL = "Not available to board members"
 
 function json(body: unknown, status = 200): Response {
@@ -230,9 +231,18 @@ function subBoardAnchor(params: URLSearchParams): string | null {
   return params.get("descendantOf") ?? params.get("parent")
 }
 
+/** The board a list names: a department's (`rootDepartment`, or `department`), or a project's (`department` holding a
+ *  `<department>:<project>` ref), whose Todos are the department's board narrowed to that project. */
+function namedBoard(params: URLSearchParams): string | null {
+  const named = params.get("rootDepartment") ?? params.get("department")
+  if (!named || !isProjectRef(named)) return named
+  params.append("is.project", named)
+  return refDepartment(named)
+}
+
 function readBoard(path: string, init: RequestInit): Promise<Response> | Response {
   const params = query(path)
-  const department = params.get("department")
+  const department = namedBoard(params)
   const anchor = subBoardAnchor(params)
   if (!department && anchor) return readSubBoard(params, anchor, init)
   // A list that names ids, or no board, has nothing to read from: members read a board at a time.
@@ -240,6 +250,7 @@ function readBoard(path: string, init: RequestInit): Promise<Response> | Respons
   if (params.has("movedOff")) return department ? forward(`/api/member/boards/${enc(department)}/moved`, init) : json(EMPTY_LIST)
   if (!department || params.has("ids") || params.has("needsAttentionFor")) return json(EMPTY_LIST)
   params.delete("department")
+  params.delete("rootDepartment")
   const rest = params.toString()
   return forward(`/api/member/boards/${enc(department)}/todos${rest ? `?${rest}` : ""}`, init)
 }
@@ -263,12 +274,15 @@ async function createTodo(init: RequestInit): Promise<Response> {
 // A member's own boards: their personal board, a new one, and the private setting on one they own.
 const PERSONAL_BOARD = /^\/api\/boards\/personal$/
 const NEW_BOARD = /^\/api\/boards$/
+// The projects of the boards they hold.
+const PROJECTS = /^\/api\/projects(?:\?.*)?$/
 const BOARD_SETTING = new RegExp(`^/api/departments/${ID}$`)
 
 const RULES: Rule[] = [
   { pattern: PERSONAL_BOARD, verbs: ["GET"], handle: (_m, _p, init) => forward("/api/member/boards/personal", init) },
   { pattern: NEW_BOARD, verbs: ["POST"], handle: (_m, _p, init) => forward("/api/member/boards", init) },
   { pattern: BOARD_SETTING, verbs: ["PATCH"], handle: (m, _p, init) => forward(`/api/member/boards/${m[1]}/privacy`, init) },
+  { pattern: PROJECTS, verbs: ["GET"], handle: (_m, path, init) => forward(`/api/member/projects${withQuery(path)}`, init) },
   { pattern: TIME_ZONE, verbs: ["GET"], handle: (_m, _p, init) => forward("/api/member/time-zone", init) },
   { pattern: TREES, verbs: ["GET"], handle: (_m, path) => readTrees(path) },
   { pattern: TREE, verbs: ["GET"], handle: (m, path, init) => forward(mine(m[1], `/tree${withQuery(path)}`), init) },

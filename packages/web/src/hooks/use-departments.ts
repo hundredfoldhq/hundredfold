@@ -7,8 +7,8 @@ import type { DepartmentRowWire } from "@/lib/department-api"
  * `api.getDepartments` types the registry row only; the same response carries the definition
  * fields, all optional so an older gateway still renders.
  */
-export function useDepartments() {
-  return useQuery(departmentsQuery)
+export function useDepartments(enabled = true) {
+  return useQuery({ ...departmentsQuery, enabled })
 }
 
 /** The options `useDepartments` reads with, for a hook that must pass its own client. */

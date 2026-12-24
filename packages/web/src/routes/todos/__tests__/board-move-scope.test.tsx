@@ -140,8 +140,8 @@ describe("an optimistic move and the board that made it", () => {
      * then released: the move is still optimistic when the operator leaves, which is
      * when its entry can follow them, and the board they land on answers with nothing. */
     const arriving: Array<() => void> = []
-    listWorkItems.mockImplementation((params: { status?: WorkItemStatusWire; department?: string }) => {
-      if (params.department === "design") return new Promise((resolve) => arriving.push(() => resolve(EMPTY)))
+    listWorkItems.mockImplementation((params: { status?: WorkItemStatusWire; rootDepartment?: string }) => {
+      if (params.rootDepartment === "design") return new Promise((resolve) => arriving.push(() => resolve(EMPTY)))
       return new Promise(() => {})
     })
 

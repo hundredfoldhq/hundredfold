@@ -16,6 +16,7 @@ import { KeepToggle } from "./keep-control"
 import { MoveToMenu } from "./move-menu"
 import { closeGateCounts } from "@/lib/legal-targets"
 import { useMember } from "@/hooks/use-principal"
+import { ProjectLine } from "../projects/project-line"
 import { DecisionStatusRow } from "@/components/decisions/decision-status"
 import { MovedLabel } from "../moved-label"
 
@@ -228,6 +229,8 @@ export const BoardCard = memo(function BoardCard({
     >
       {/* The gateway files the question as the Todo's unblock hint, so the stop lead would say it a second time above the decision row. */}
       {hasStopLead(item) && !item.openDecision && <StopCauseLead item={item} />}
+
+      <ProjectLine item={item} />
 
       {/* Row 1 — which Todo, and whose (the person's circle, then the agent's). The row is as tall as the ID's own line
        *  rather than as tall as the avatar: centring 11px text inside a 20px

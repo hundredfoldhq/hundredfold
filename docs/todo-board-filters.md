@@ -22,6 +22,16 @@ On a computer the filters are a row above the board. On a phone they are behind 
 
 To find a Todo by its words, use **Search todos** at the end of the row.
 
+## Filter by project
+
+Once a department has a project, **Project** is in the row beside **Department**. It works like the other filters, and its values are grouped by department, each group ending in **No project**. On a department's board, or with departments ticked, it offers only theirs, and ticking a department drops the projects outside it.
+
+To see one project, open its board from the board's name: each department lists its projects beneath it. Type in the box there to find a board or project by name.
+
+On a project's board, **Department** and **Project** read what the board is. Ticking another project opens the department's board with your choice. Ticking another department opens **Everything** with it, and clears the Project filter.
+
+A link can name a project that has been removed or that you may not see. The board then says part of it is not available, and you can untick **Not available** in the filter.
+
 ## Filter by date
 
 | Filter | Choices |

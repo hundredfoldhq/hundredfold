@@ -48,9 +48,16 @@ function handleCompanyChanged(
   // A calendar's own writes: its reads for that owner, and for whoever asked for their own.
   if (entity === 'calendar' && p.kind === 'notice') presentNotice(p.notice)
   else if (entity === 'calendar') pending.add(`calendar:${typeof p.owner === 'string' ? p.owner : ''}`)
+  // A project made, renamed or archived: the switcher and the filter read the list, and every Todo row names its project.
+  if (entity === 'project') {
+    pending.add('projects')
+    pending.add('todos')
+    pending.add('todo-details')
+  }
   // A department's definition or scope: the board switcher, the org tree and the panel all read it. Its private
   // setting and who is on it decide which Todos the viewer reads, so the Todo reads are refetched too.
   if (entity === 'department') {
+    pending.add('projects')
     pending.add('departments')
     pending.add('todos')
     pending.add('todo-details')
@@ -169,6 +176,9 @@ export function useQueryInvalidation() {
             qc.invalidateQueries({ queryKey: queryKeys.org.all })
             // A department's members come from the roster, so an org change stales them too.
             qc.invalidateQueries({ queryKey: ['departments'] })
+            break
+          case 'projects':
+            qc.invalidateQueries({ queryKey: ['projects'] })
             break
           case 'departments':
             qc.invalidateQueries({ queryKey: ['departments'] })

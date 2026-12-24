@@ -71,6 +71,14 @@ describe("the member app's routes", () => {
   // transform takes most of that test's wait on an idle host and all of it on a loaded one.
   beforeAll(async () => { await import("@/routes/calendar/calendar-page") }, 60_000)
 
+  it("opens a project's board for a member who holds its department, and no other", async () => {
+    const first = renderAt("/todos/b/platform:website")
+    expect(await screen.findByTestId("board-probe")).toBeTruthy()
+    first.unmount()
+    renderAt("/todos/b/growth:launch")
+    expect(await screen.findByTestId("board-not-shared")).toBeTruthy()
+  })
+
   it("lands a member of one board straight on it", async () => {
     listMemberBoards.mockResolvedValue([{ ...grant("platform"), prefix: "PLT" }])
     renderAt("/")

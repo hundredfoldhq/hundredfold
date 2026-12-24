@@ -11,7 +11,8 @@ an agent in a [chat](chats.md).
 ## Read the board
 
 Open **Todos**. The board's name is a menu: choose **Everything**, one department, or **Attention**, which lists
-work that [needs you](needs-you.md).
+work that [needs you](needs-you.md). Where departments have projects, the menu lists them beneath each department:
+open one for a board of its own. A card names its project wherever the board shows more than that one.
 
 | Column | What is in it |
 |---|---|
