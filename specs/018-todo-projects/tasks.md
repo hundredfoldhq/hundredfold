@@ -86,24 +86,24 @@ suite once at the end, with workers capped; screenshots of every changed screen 
 
 ## Unit C: project boards and the Project filter (US2)
 
-- [ ] T020 A project in `board-route.ts`: key, link and the "not available" page (contracts/board-link.md). Tests for
+- [x] T020 A project in `board-route.ts`: key, link and the "not available" page (contracts/board-link.md). Tests for
   every row of its two tables and for today's links.
-- [ ] T021 A department's board queries by `rootDepartment` (R8a), and `BoardId`'s new kind goes through
+- [x] T021 A department's board queries by `rootDepartment` (R8a), and `BoardId`'s new kind goes through
   `use-board.ts`, scroll memory and the optimistic move. Correct the comments this makes false. The types do not catch
   a place that treats every board but a department's as Everything, so check each `kind === "department"` and
   `kind !== "department"` in `packages/web/src`. Known: "Archive Done Sessions…" (`board-page.tsx:116`), which is not
   registered on a project's board; the people the Person filter offers (`:484`) and a member's abilities
   (`use-board-member-view.ts:19`), which are the project's department's; and the member route (`member-routes.tsx:23`).
   A test for each, the first being that the command is absent.
-- [ ] T022 `hooks/use-projects.ts` and `lib/project-api.ts`.
-- [ ] T023 The title menu as a tree: projects under departments, search, counts and keyboard, as in mock-up
+- [x] T022 `hooks/use-projects.ts` and `lib/project-api.ts`.
+- [x] T023 The title menu as a tree: projects under departments, search, counts and keyboard, as in mock-up
   `proj-picker`. Personal, Yours, archived, Attention, Everything and New board keep their places.
-- [ ] T024 The phone sheet (mock-up `m-proj-picker`).
-- [ ] T025 `project` as a filter field: groups by department, chip, phone sheet, link, memory, how it follows the
+- [x] T024 The phone sheet (mock-up `m-proj-picker`).
+- [x] T025 `project` as a filter field: groups by department, chip, phone sheet, link, memory, how it follows the
   Department filter, and both chips on a project's board (FR-024, FR-025; mock-up `proj-filter`). A test for each row
   of "Leaving a board by a chip" (contracts/board-link.md), with a project remembered from Everything. The note that part
   of the board is not available (FR-030). `docs/todo-board-filters.md`.
-- [ ] T026 [P] Project and department names on cards and list rows (FR-026).
+- [x] T026 [P] Project and department names on cards and list rows (FR-026).
 
 ## Unit D: filing and managing (US1)
 
