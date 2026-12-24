@@ -280,6 +280,33 @@ fn it_only_picks_a_node_the_gateway_runs_on() {
 }
 
 #[test]
+fn a_recorded_entry_left_with_only_an_old_node_is_not_reported_as_gone() {
+    let computer = computer("old-node-left");
+    let user = computer.host.home.clone();
+    let home = user.join(".hundredfold");
+    unlaunched_home(&home, 4012, DEVICE);
+    // Somewhere the search does not look, like a source checkout.
+    let entry = package(&computer.root.join("pkg"), "1.0.0");
+    launch_record(&computer, &home, &computer.root.join("removed/bin/node"), &entry);
+    fake_node(&user.join(".nvm/versions/node/v22.9.0/bin/node"), "22.9.0", "");
+    let reason = install::find(&computer.host, DEVICE, 4012).unwrap_err();
+    assert!(reason.contains("Could not find Node.js 22.14 or newer"), "{reason}");
+}
+
+#[test]
+fn an_install_under_an_old_node_is_not_reported_as_a_missing_node() {
+    let computer = computer("old-node-beside");
+    let user = computer.host.home.clone();
+    gateway_home(&computer, &user.join(".hundredfold"), 4013, DEVICE);
+    nvm_install(&user, "22.9.0", "1.0.0", "");
+    let reason = install::find(&computer.host, DEVICE, 4013).unwrap_err();
+    assert!(reason.contains("Could not find Node.js 22.14 or newer"), "{reason}");
+    fake_node(&user.join(".nvm/versions/node/v24.0.0/bin/node"), "24.0.0", "");
+    let reason = install::find(&computer.host, DEVICE, 4013).unwrap_err();
+    assert!(reason.contains("Install it again under Node.js 22.14 or newer"), "{reason}");
+}
+
+#[test]
 fn a_package_kept_apart_from_node_runs_on_the_newest_node_found() {
     let computer = computer("detached");
     let user = computer.host.home.clone();

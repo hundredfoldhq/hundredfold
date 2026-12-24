@@ -516,12 +516,18 @@ fn discover(host: &Host, record: &LaunchRecord) -> Result<(PathBuf, PathBuf), St
     if let Some((_, node, entry)) = beside.chain(apart).max_by(|a, b| a.0.cmp(&b.0)) {
         return Ok((node, entry));
     }
-    Err(if detached.is_empty() && !prefixes.iter().any(|prefix| package_at(&package_in(prefix)).is_some()) {
+    let installed = record.entry.is_file()
+        || !detached.is_empty()
+        || prefixes.iter().any(|prefix| package_at(&package_in(prefix)).is_some());
+    Err(if !installed {
         format!(
             "Hundredfold is no longer where it last ran on this computer, and no other install was found.\n{}",
             start_once(host, &record.home)
         )
-    } else {
+    } else if nodes.is_empty() {
         "Could not find Node.js 22.14 or newer (23.6 on version 23) to run Hundredfold.".to_owned()
+    } else {
+        // There is a Node that would do, but the only installs are under others.
+        "Hundredfold is not installed under a Node.js that can run it. Install it again under Node.js 22.14 or newer (23.6 on version 23).".to_owned()
     })
 }
