@@ -109,9 +109,12 @@ const BODY_ROUTES: ReadonlyArray<readonly [method: string, route: string]> = [
   ["POST", "/api/work-items/:id/department"],
 ];
 
-async function splitWrite(req: HttpRequest, res: ServerResponse, route: ParsedRoute, mayRead: MayRead): Promise<boolean> {
+/** A create's body had no cap of its own, so reading it here must not give it a small one. */
+const CREATE_PEEK_MAX_BYTES = 64 * 1024 * 1024;
+
+async function splitWrite(req: HttpRequest, res: ServerResponse, route: ParsedRoute, mayRead: () => MayRead): Promise<boolean> {
   if (!BODY_ROUTES.some(([method, pattern]) => method === route.method && matchRoute(pattern, route.pathname) !== null)) return true;
-  const body = await peekJsonObject(req, res);
+  const body = await peekJsonObject(req, res, route.pathname === "/api/work-items" ? CREATE_PEEK_MAX_BYTES : undefined);
   if (body === null) return false;
   if (!body) return true;
   // The edit and the move refuse a field they do not take by themselves; a create takes what it knows and no `project`.
@@ -119,7 +122,7 @@ async function splitWrite(req: HttpRequest, res: ServerResponse, route: ParsedRo
     badRequest(res, "Unsupported field: project. Name it in department, as <department>:<project>");
     return false;
   }
-  return splitBody(req, res, mayRead, body);
+  return splitBody(req, res, mayRead(), body);
 }
 
 const FILTER_PARAMS = ["is.project", "not.project"] as const;
@@ -193,7 +196,7 @@ const LIST_ROUTES = new Set(["/api/work-items", "/api/search/work-items"]);
 /** The gateway's own routes that take a ref. True once answered. */
 export async function splitProjectRefs(req: HttpRequest, res: ServerResponse, route: ParsedRoute, mayRead: () => MayRead): Promise<boolean> {
   if (route.method === "GET") return LIST_ROUTES.has(route.pathname) && !splitProjectQuery(res, route.url, mayRead());
-  return !await splitWrite(req, res, route, mayRead());
+  return !await splitWrite(req, res, route, mayRead);
 }
 
 /**
@@ -219,14 +222,13 @@ export const PROJECT_CHANGE_REFUSAL = "changing a Todo's project requires the op
 
 /**
  * Put what a ref said into an edit. True when it changes the project alone: a ref into the Todo's own department is no
- * department move, and needs the rights to change its labels.
+ * department move, and needs the rights to change its labels. The department stays in the edit, where it writes
+ * nothing, so that a retried move is the same request by its idempotency key after it has landed.
  */
-export function applyRefToEdit(filed: WriteProject | undefined, item: { department: string | null }, patch: { department?: string | null; projectId?: string | null }): boolean {
+export function applyRefToEdit(filed: WriteProject | undefined, item: { department: string | null }, patch: { projectId?: string | null }): boolean {
   if (!filed) return false;
   patch.projectId = filed.projectId;
-  if (filed.department !== item.department) return false;
-  delete patch.department;
-  return true;
+  return filed.department === item.department;
 }
 
 const PROJECT_STATUS: Readonly<Record<ProjectError["code"], number>> = {

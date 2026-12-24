@@ -3118,7 +3118,8 @@ export async function handleApiRequest(
       const retag = applyRefToEdit(writeProjectOf(req), item, patch);
       if (retag && !mayRetagTodo(caller, item)) return json(res, { error: PROJECT_CHANGE_REFUSAL }, 403);
       const authority = resolveTodoEditAuthority(caller);
-      const patchedFields = (Object.keys(patch) as Array<keyof UpdateWorkItemInput>).filter((field) => field !== "projectId");
+      // The project is judged above; with a ref into the Todo's own department, `department` moves nothing.
+      const patchedFields = (Object.keys(patch) as Array<keyof UpdateWorkItemInput>).filter((field) => field !== "projectId" && !(retag && field === "department"));
       for (const field of patchedFields) {
         if (!authority.fields.has(field)) {
           return json(res, { error: todoEditRefusal(field, authority.who) }, 403);

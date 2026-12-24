@@ -94,6 +94,14 @@ describe("changing a Todo's project", () => {
     expect((await patch(id, { department: "platform" })).body.workItem.project).toBeNull();
   });
 
+  it("replays a move by ref under its idempotency key", async () => {
+    const id = await h.todo("retried", "platform:website");
+    const body = { department: "growth:launch", expectedVersion: await version(id), idempotencyKey: "retry-the-move" };
+    expect((await call("PATCH", `/api/work-items/${id}`, body)).status).toBe(200);
+    const again = await call("PATCH", `/api/work-items/${id}`, body);
+    expect([again.status, again.body.replayed, again.body.workItem.project.ref]).toEqual([200, true, "growth:launch"]);
+  });
+
   it("answers the move route with the project before and after", async () => {
     const creator = h.session("route-worker");
     const made = await call("POST", "/api/work-items", { title: "moved by route", department: "platform:website" }, creator.headers);

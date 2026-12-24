@@ -114,6 +114,18 @@ describe("a session on the board", () => {
   });
 });
 
+describe("writing a private board's projects", () => {
+  it("answers somebody else's personal board as one that is not there, to the operator too", async () => {
+    h.workItems.ensureDepartmentRegistered("theirs");
+    const theirs = await h.project("theirs", "Penguin post");
+    makePrivate(h.db, "theirs", { personalOwner: "user:someone-else" });
+    for (const [method, url] of [["POST", "/api/departments/theirs/projects"], ["PATCH", `/api/projects/${theirs.id}`], ["POST", `/api/projects/${theirs.id}/archive`]]) {
+      expect(await call(method!, url!, { name: "x" }), url).toMatchObject({ status: 404, body: { error: "Not found" } });
+    }
+    expect((await get("/api/projects?department=theirs")).body).toEqual({ projects: [] });
+  });
+});
+
 describe("a person's own agent", () => {
   it("is given that person's personal board's projects without asking, and no other private board's", async () => {
     const aide = h.session("aide");
