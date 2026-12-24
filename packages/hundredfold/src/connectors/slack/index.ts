@@ -171,17 +171,20 @@ export class SlackConnector implements Connector {
     }
   }
 
-  private async downloadFiles(event: SlackInboundEvent): Promise<IncomingMessage["attachments"]> {
+  private async downloadFiles(event: SlackInboundEvent): Promise<Pick<IncomingMessage, "attachments" | "failedAttachments">> {
     const attachments: IncomingMessage["attachments"] = [];
+    const failedAttachments: string[] = [];
     for (const file of event.files ?? []) {
       try {
         const localPath = await downloadAttachment(file.url_private, this.app.client.token!, TMP_DIR);
         attachments.push({ name: file.name, url: file.url_private, mimeType: file.mimetype, localPath });
       } catch (err) {
-        logger.warn(`Failed to download attachment: ${err}`);
+        const name = file.name || "unnamed file";
+        logger.warn(`[slack] Failed to download attachment ${JSON.stringify(name)}: ${err instanceof Error ? err.message : err}`);
+        failedAttachments.push(name);
       }
     }
-    return attachments;
+    return { attachments, failedAttachments };
   }
 
   /** Turn a `message` or `app_mention` event from an allowed sender into one incoming message. */
@@ -211,7 +214,7 @@ export class SlackConnector implements Connector {
     // A command is matched on the whole text, so nothing is quoted ahead of one.
     const quoteParent = isReply && !(mention && isCommand(typedText));
     const parentContext = threadTs && quoteParent ? await this.parentContext(event.channel, threadTs) : "";
-    const attachments = await this.downloadFiles(event);
+    const files = await this.downloadFiles(event);
     const channelName = await this.resolveChannelName(event.channel);
 
     this.handler?.({
@@ -226,7 +229,7 @@ export class SlackConnector implements Connector {
       userId: event.user,
       text: parentContext + typedText,
       typedText,
-      attachments,
+      ...files,
       raw: event,
       transportMeta: {
         channelType: event.channel_type || "channel",
