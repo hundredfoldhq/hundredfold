@@ -366,14 +366,33 @@ const opensNoString: NeverOpens = (text, at) => {
   return AT_QUOTE_AFTER_WORD.test(text);
 };
 
+/**
+ * The same, but that a string's prefix is no word (`f" started"`), and that a quote after one opens no string
+ * before a closing bracket or a separator either (`(5")`).
+ */
+const AT_QUOTE_AFTER_WORD_NOT_PREFIX = /(?<=\w)(?<!(?<!\w)[bBrRuUfF]{1,2})\\*["'](?=\s|\\+[nrt]|[)\]},;]|$)/y;
+
+const opensNoStringButPrefixes: NeverOpens = (text, at) => {
+  AT_QUOTE_AFTER_WORD_NOT_PREFIX.lastIndex = at;
+  return AT_QUOTE_AFTER_WORD_NOT_PREFIX.test(text);
+};
+
 /** The strings open around a place, as read from the start of its line, and over the lines before it. */
 interface Around {
   line: OpenStrings;
   overLines: OpenStrings;
 }
 
-function readAround(text: string, outer: readonly string[]): Around {
-  return { line: openStrings(text, outer, opensNoString), overLines: openStrings(text, outer, opensNoString, true) };
+function readAround(text: string, outer: readonly string[], neverOpens = opensNoString): Around {
+  return { line: openStrings(text, outer, neverOpens), overLines: openStrings(text, outer, neverOpens, true) };
+}
+
+/**
+ * The readings that all have to find a quote closing a string before the value after it is left in clear. Each
+ * one misreads quotes that another reads right.
+ */
+function readArounds(text: string, outer: readonly string[]): Around[] {
+  return [readAround(text, outer), readAround(text, outer, opensNoStringButPrefixes)];
 }
 
 /** Whether `token` is the quote of a string in `open`, and not a character in it. */
@@ -386,16 +405,120 @@ function mayFollowString(text: string, at: number): boolean {
   return !/\w/.test(text.charAt(at));
 }
 
+/** How far before a key, and after its break, the printed string that holds them is looked for. */
+const PRINTED_BEFORE = 256;
+const PRINTED_AFTER = 1024;
+const SINGLE_QUOTES = /(\\*)'/g;
+
+/** The `'`s in `text`, as where each stands and how many backslashes it has. */
+function singleQuotes(text: string): { at: number; backslashes: number }[] {
+  return [...text.matchAll(SINGLE_QUOTES)].map((m) => ({ at: m.index, backslashes: m[1].length }));
+}
+
+/**
+ * Whether a quote escaped like `token` is still open where the key stands, in the printed string that holds both,
+ * with only prose after it: an odd number of them stand before the key, the last one follows no word, as a plural's
+ * apostrophe does, and no bracket stands between it and the key, which would then be a dict's or a call's.
+ */
+function followsOpenEscape(text: string, token: Quote, keyAt: number): boolean {
+  const before = text.slice(Math.max(0, keyAt - PRINTED_BEFORE), keyAt).split("\n").at(-1) ?? "";
+  const quotes = singleQuotes(before);
+  const opening = quotes.map((q) => q.backslashes === 0 && opensPrinted(before, q.at)).lastIndexOf(true);
+  // A splice's quotes are not ones that a printed string escapes.
+  if (opening < 0 || SPLICE.test(before)) return false;
+  const alike = quotes.slice(opening + 1).filter((q) => q.backslashes === token.backslashes && !isContraction(before, q.at));
+  const last = alike.at(-1)?.at ?? 0;
+  if (alike.length % 2 === 0 || /\w/.test(before.charAt(last - 1))) return false;
+  // A bare key's place is that of the bracket or comma before it.
+  return !OPENING_BRACKET.test(before.slice(last) + text.charAt(keyAt));
+}
+
+/** Whether no quote escaped like `token` follows it before the printed string ends, as one that closes a value would. */
+function endsItsEscapes(text: string, token: Quote): boolean {
+  const after = text.slice(token.end, token.end + PRINTED_AFTER).split("\n")[0];
+  const quotes = singleQuotes(after);
+  const closing = quotes.findIndex((q) => q.backslashes === 0);
+  if (closing < 0 || SPLICE.test(after)) return false;
+  return quotes.slice(0, closing).every((q) => q.backslashes !== token.backslashes);
+}
+
+/** A bracket that opens a dict, a list or a call, which a prompt seldom has. */
+const OPENING_BRACKET = /[{[(]/;
+
+/** A shell variable glued to a quote, then the next command: what a prompt's string goes on with. */
+const AT_VARIABLE_THEN_COMMAND = /"?\$\{?[A-Za-z_]\w*\}?"?(?=[ \t]*;[ \t]|[ \t]+(?:&&|\|\||\|)[ \t])/y;
+
+/**
+ * Whether `token`, a `'` that a printed string escapes, closes one that was escaped the same way before the key:
+ * `'echo \'Enter password:\\n\'$NEXT; ls'`. A value that is cut off before its closing quote can look the same
+ * up to there, so only that shape is taken.
+ */
+function closesEscapedQuote(text: string, token: Quote, keyAt: number): boolean {
+  AT_VARIABLE_THEN_COMMAND.lastIndex = token.end;
+  if (token.quote !== "'" || token.backslashes === 0 || !AT_VARIABLE_THEN_COMMAND.test(text)) return false;
+  return followsOpenEscape(text, token, keyAt) && endsItsEscapes(text, token);
+}
+
+/** Prose before a quoted word, as no key of a dict or of JSON has: `Enter "token"`. */
+const AFTER_A_WORD = /[A-Za-z][ \t]+$/;
+
+/** A shell operator with spaces around it, or a `;` before one: what follows a prompt's closing quote. */
+const BEFORE_NEXT_COMMAND = /(?:[ \t]*;|[ \t]+(?:&&|\|\||\|))[ \t]/y;
+
+function precedesCommand(text: string, at: number): boolean {
+  BEFORE_NEXT_COMMAND.lastIndex = at;
+  return BEFORE_NEXT_COMMAND.test(text);
+}
+
+const QUOTES_WITH_BACKSLASHES = /(\\*)(["'])/g;
+
+/** What stands before a quote that opens a string of a command: `echo "x"`, `A="x"`, `$("x"`. */
+const BEFORE_COMMAND_STRING = /[\s=(]/;
+
+/** Whether the quotes at `open` and `close` hold a string of a command, and are not a value's end and a later quote. */
+function holdsCommandString(text: string, open: RegExpExecArray, close: RegExpExecArray): boolean {
+  const start = open.index + open[0].length;
+  if (!BEFORE_COMMAND_STRING.test(text.charAt(open.index - 1)) || /\s/.test(text.charAt(start))) return false;
+  return close.index > start && closesBefore(text, close.index + close[0].length);
+}
+
+/**
+ * Whether the quotes like `token` on the rest of its line are those of whole strings, as after a prompt. After one
+ * that opens a value, the first of them closes it, whether or not their number is even.
+ */
+function pairsUpAfter(text: string, token: Quote): boolean {
+  const rest = text.slice(token.end, token.end + PRINTED_AFTER).split("\n")[0];
+  // A line read only in part says nothing.
+  if (rest.length === PRINTED_AFTER) return false;
+  const alike = [...rest.matchAll(QUOTES_WITH_BACKSLASHES)].filter((m) => m[2] === token.quote && m[1].length === token.backslashes);
+  return alike.length % 2 === 0 && alike.every((open, i) => i % 2 === 1 || holdsCommandString(rest, open, alike[i + 1]));
+}
+
+/**
+ * Whether the quote that a key starts with closes a string around it, so that the key is a quoted word of that
+ * string. A string from an earlier line is taken for one only around prose, where a command follows the value's quote.
+ */
+function closesKeyString(text: string, keyAt: number, keyQuote: Quote, valueQuote: Quote, around: Around): boolean {
+  if (closesOneOf(text, keyQuote, around.line(keyAt))) return true;
+  if (!AFTER_A_WORD.test(text.slice(Math.max(0, keyAt - 8), keyAt))) return false;
+  if (!precedesCommand(text, valueQuote.end) || !pairsUpAfter(text, valueQuote)) return false;
+  return closesOneOf(text, keyQuote, around.overLines(keyAt));
+}
+
 /**
  * Whether `token`, the quote that a broken head ends in, closes a string around the pair, so that no value follows it:
  * `"Enter the password:\n" + more`. `keyAt` is where the pair starts, and `keyQuote` the quote there, if it has one.
  */
-function closesString(text: string, token: Quote, keyAt: number, around: Around, keyQuote?: Quote): boolean {
+function closesString(text: string, token: Quote, keyAt: number, readings: readonly Around[], keyQuote?: Quote): boolean {
   if (!mayFollowString(text, token.end)) return false;
-  const line = around.line(keyAt);
   // The key's quotes are a pair of their own, so the same quote after them opens a value, unless the key's first closed a string.
-  if (keyQuote && keyQuote.key === token.key && keyQuote.backslashes === token.backslashes) return closesOneOf(text, keyQuote, line);
-  return closesBefore(text, token.end) || closesOneOf(text, token, line) || closesOneOf(text, token, around.overLines(keyAt));
+  if (keyQuote && keyQuote.key === token.key && keyQuote.backslashes === token.backslashes) {
+    return readings.every((around) => closesKeyString(text, keyAt, keyQuote, token, around));
+  }
+  if (closesEscapedQuote(text, token, keyAt)) return true;
+  return readings.every(
+    (around) => closesBefore(text, token.end) || closesOneOf(text, token, around.line(keyAt)) || closesOneOf(text, token, around.overLines(keyAt)),
+  );
 }
 
 /** Where the backslashes before `at` start. */
@@ -457,7 +580,7 @@ function pairValueEnd(text: string, from: number, opening: PairOpening, oneLine:
 function pairSpans(text: string, reading: Reading, head: RegExp): Span[] {
   const spans: Span[] = [];
   const openAt = readStrings(text, reading);
-  const around = readAround(text, reading.outer);
+  const around = readArounds(text, reading.outer);
   head.lastIndex = 0;
   for (let m = head.exec(text); m; m = head.exec(text)) {
     // A plain pair's value is read on: it can hold pairs of its own, escaped once more.
@@ -491,7 +614,7 @@ const BROKEN_BARE_PAIR_HEAD = new RegExp(String.raw`[{,](?:\s|\\+[nrt])*([A-Za-z
 function barePairSpans(text: string, reading: Reading, head: RegExp): Span[] {
   const spans: Span[] = [];
   const openAt = readStrings(text, reading);
-  const around = readAround(text, reading.outer);
+  const around = readArounds(text, reading.outer);
   head.lastIndex = 0;
   for (let m = head.exec(text); m; m = head.exec(text)) {
     if (!isSecretJsonKey(m[1])) continue;
@@ -505,16 +628,22 @@ function barePairSpans(text: string, reading: Reading, head: RegExp): Span[] {
   return spans;
 }
 
-/**
- * The head of a dict's pair inside a single-quoted shell string, which writes each `'` of the dict as
- * `'\''` or `'"'"'`: the string is closed, a quote is added, and the string is opened again.
- */
-const SPLICED_PAIR_HEAD = /(?:('\\+''|'\\*"'\\*"')|[{,](?:\s|\\+[nrt])*)([A-Za-z0-9_.-]{1,64})\1\s*:\s*(?:('\\+''|'\\*"'\\*"')|(\\*)")/g;
-
 const SPLICE = /'\\+''|'\\*"'\\*"'/;
 
+/**
+ * The head of a dict's pair inside a single-quoted shell string, which writes each `'` of the dict as
+ * `'\''` or `'"'"'`: the string is closed, a quote is added, and the string is opened again. `colon` is what
+ * may stand around the pair's colon, and `prefix` what stands before the value's quote.
+ */
+const splicedHead = (colon: string, prefix: string): RegExp =>
+  new RegExp(String.raw`(?:(${SPLICE.source})|[{,](?:\s|\\+[nrt])*)([A-Za-z0-9_.-]{1,64})\1\s*:${colon}${prefix}(?:(${SPLICE.source})|(\\*)")`, "g");
+
+const SPLICED_PAIR_HEAD = splicedHead(String.raw`\s*`, "");
 /** The spliced head where line breaks are written after the colon. */
-const BROKEN_SPLICED_PAIR_HEAD = new RegExp(SPLICED_PAIR_HEAD.source.replace(String.raw`\s*:\s*`, () => String.raw`\s*:${WRITTEN_BREAKS}`), "g");
+const BROKEN_SPLICED_PAIR_HEAD = splicedHead(WRITTEN_BREAKS, "");
+/** The same heads where the value has a string's prefix. Read as well as those two, whose matches they could else take. */
+const PREFIXED_SPLICED_PAIR_HEAD = splicedHead(String.raw`\s*`, PREFIX);
+const PREFIXED_BROKEN_SPLICED_PAIR_HEAD = splicedHead(WRITTEN_BREAKS, PREFIX);
 
 /** Reads which splices have opened a string that is not closed yet. `at` only grows from one call to the next. */
 function openSplices(text: string): (at: number) => ReadonlySet<string> {
@@ -535,11 +664,23 @@ function openSplices(text: string): (at: number) => ReadonlySet<string> {
   };
 }
 
-/** What `closesString` tells, of a spliced head: `m` is its match, and `from` where its value would start. */
-function closesSplicedString(text: string, m: RegExpExecArray, from: number, splicesAt: (at: number) => ReadonlySet<string>, around: Around): boolean {
+/** What stands before the quote of a dict's key, and not before one that closes a word of a string. */
+const OPENS_KEY = /[{[(,](?:\s|\\+[nrt])*$/;
+
+/**
+ * What `closesString` tells, of a spliced head: `m` is its match, and `from` where its value would start. A key in
+ * splices of its own, where a dict has its keys, is followed by a value, however many splices stand before it.
+ */
+function closesSplicedString(text: string, m: RegExpExecArray, from: number, splicesAt: (at: number) => ReadonlySet<string>, readings: readonly Around[]): boolean {
   const splice = m[3];
-  if (!splice) return closesString(text, readQuote(text, from - 1 - m[4].length), m.index, around);
-  if (!mayFollowString(text, from)) return false;
+  const isKey = m[1] !== undefined && OPENS_KEY.test(text.slice(Math.max(0, m.index - 32), m.index));
+  if (!splice) {
+    const token = readQuote(text, from - 1 - m[4].length);
+    if (!isKey) return closesString(text, token, m.index, readings);
+    // Only a string that is open can be closed by it: `" two words"` is a value.
+    return mayFollowString(text, token.end) && readings.every((around) => closesOneOf(text, token, around.line(m.index)) || closesOneOf(text, token, around.overLines(m.index)));
+  }
+  if (!mayFollowString(text, from) || (isKey && m[1] === splice)) return false;
   const closes = splicesAt(m.index).has(splice);
   return m[1] === splice ? closes : closes || closesBefore(text, from);
 }
@@ -554,17 +695,17 @@ function splicedValueEnd(text: string, from: number, splice: string): number {
   return to < 0 ? text.length : to;
 }
 
-function splicedPairSpans(text: string, outer: readonly string[], head: RegExp): Span[] {
+function splicedPairSpans(text: string, outer: readonly string[], head: RegExp, broken: boolean): Span[] {
   if (!SPLICE.test(text)) return [];
   const spans: Span[] = [];
   const splicesAt = openSplices(text);
-  const around = readAround(text, outer);
+  const around = readArounds(text, outer);
   head.lastIndex = 0;
   for (let m = head.exec(text); m; m = head.exec(text)) {
     // With no splice on either side it is a pair that the rules above read.
     if (!isSecretJsonKey(m[2]) || !(m[1] || m[3])) continue;
     const from = m.index + m[0].length;
-    if (head === BROKEN_SPLICED_PAIR_HEAD && closesSplicedString(text, m, from, splicesAt, around)) continue;
+    if (broken && closesSplicedString(text, m, from, splicesAt, around)) continue;
     const to = m[3] ? splicedValueEnd(text, from, m[3]) : pairValueEnd(text, from, { quote: '"', backslashes: m[4].length, around: () => [] }, true);
     head.lastIndex = to;
     if (to > from) spans.push([from, to]);
@@ -1186,6 +1327,9 @@ function continuedSpans(text: string): Span[] {
   return [...rest, ...user];
 }
 
+/** A `-u` value whose password is quoted: `-u name:'two words'`, also where the name is continued. */
+const QUOTED_PASSWORD_USER = new RegExp(String.raw`(\s(?:-u|--user)${SPACE})(${joinedWord(String.raw`[^\s"':]`)}:(?=\\*["']))`, "g");
+
 /** A line break after backslashes: a real one, or as a string writes it. */
 const BREAK_AFTER_BACKSLASHES = /\r?\n|(?:r\\+)?n/y;
 const TAIL_STOP = /[\s"'\\]/g;
@@ -1197,14 +1341,39 @@ interface Step {
   joins?: boolean;
   /** It passed a quote that opens a part of the value. */
   quotes?: boolean;
+  /** It passed an escaped space, which the value goes on after. */
+  spaces?: boolean;
+  /** The quote it passed is the apostrophe of a contraction, as prose after a header has. */
+  apostrophe?: boolean;
+  /** Its part stands in no quotes, so a shell operator in it ends the word. */
+  unquoted?: boolean;
   part?: Span;
 }
 
-/** What a continued value is read by: the strings open where it starts, as `closesString` takes them. */
+/** What has been passed on the way along a value. */
+interface Passed {
+  joined: boolean;
+  quoted: boolean;
+  /** A quote that is no contraction's apostrophe. */
+  opened: boolean;
+  spaced: boolean;
+  /** A shell operator or separator outside quotes: what follows it is no part of the value. */
+  separated: boolean;
+}
+
+/** What a value's tail is read by: the strings open where it starts, as `closesString` takes them. */
 interface TailReaders {
   around: readonly string[];
   overLines: readonly string[];
   closeOf: CloseFinder;
+}
+
+/** The step over a space or an operator that the backslashes `token` escape, which are characters of the word. */
+function escapedStep(text: string, token: Quote, around: readonly string[]): Step | undefined {
+  const next = text.charAt(token.end);
+  const isSpace = next === " " || next === "\t";
+  if (!(isSpace || WORD_END.test(next)) || !escapesNext(token.backslashes, around)) return undefined;
+  return isSpace ? { to: token.end + 1, spaces: true } : { to: token.end + 1, part: [token.end, token.end + 1] };
 }
 
 /** The step over the backslashes `token`, or undefined where the word ends at a line break that a string writes. */
@@ -1214,8 +1383,8 @@ function backslashStep(text: string, token: Quote, around: readonly string[]): S
   const real = found?.endsWith("\n");
   // A continuation as a string writes it has three backslashes or more. With fewer it is the string's own line break.
   if (found && (real ? token.backslashes % 2 === 1 : token.backslashes >= 3)) return { to: token.end + found.length, joins: true };
-  // An escaped space is a character of the word.
-  if (/[ \t]/.test(text.charAt(token.end)) && escapesNext(token.backslashes, around)) return { to: token.end + 1 };
+  const escaped = escapedStep(text, token, around);
+  if (escaped) return escaped;
   return !real && /[nrt]/.test(text.charAt(token.end)) ? undefined : { to: token.end };
 }
 
@@ -1230,48 +1399,90 @@ function quoteStep(text: string, token: Quote, { around, overLines, closeOf }: T
 
 function tailStep(text: string, i: number, readers: TailReaders): Step | undefined {
   const token = readQuote(text, i);
-  if (token.quote) return quoteStep(text, token, readers);
+  if (token.quote) {
+    const step = quoteStep(text, token, readers);
+    return step && { ...step, apostrophe: token.quote === "'" && isContraction(text, i) };
+  }
   if (token.backslashes > 0) return backslashStep(text, token, readers.around);
   const to = skipTo(text, i + 1, TAIL_STOP);
-  return { to, part: [i, to] };
+  return { to, part: [i, to], unquoted: true };
+}
+
+function markPassed(passed: Passed, step: Step): void {
+  passed.joined ||= step.joins === true;
+  passed.quoted ||= step.quotes === true;
+  passed.opened ||= step.quotes === true && !step.apostrophe;
+  passed.spaced ||= step.spaces === true;
+}
+
+/** Whether a header rule's match, which ends at `headEnd`, covers what the step found, or prose's apostrophe led to it. */
+function isHeadsOwn({ part, apostrophe }: Step, passed: Passed, headEnd: number): boolean {
+  return !passed.joined && (apostrophe === true || (part?.[1] ?? 0) <= headEnd);
+}
+
+/** What ends a shell word outside quotes. */
+const WORD_END = /[;|&<>()`]/;
+/** Punctuation that belongs to the text around a word where it only trails it. */
+const TRAILING_PUNCTUATION = /[\]}.,:]/;
+
+/** An unquoted part up to what ends the word, after which nothing more of it is taken. */
+function upToWordEnd(text: string, part: Span, passed: Passed): Span | undefined {
+  const found = text.slice(part[0], part[1]).search(WORD_END);
+  if (found >= 0) passed.separated = true;
+  let end = found < 0 ? part[1] : part[0] + found;
+  while (end > part[0] && TRAILING_PUNCTUATION.test(text[end - 1])) end -= 1;
+  return end > part[0] ? [part[0], end] : undefined;
 }
 
 /**
- * The quoted parts of the value from `from`, past where it is continued onto another line, and what follows them in
- * the same word. The header rules stop at a quote, or take it for a part of an unquoted value; what stands before the
- * first quote is theirs.
+ * What of a step's part to hide, being past a quote or an escaped space, and not hidden by a header rule already:
+ * on a continued line, or beyond where the rule's match ends.
  */
-function continuedQuotes(text: string, from: number, readers: TailReaders): { spans: Span[]; end: number } {
+function tailPart(text: string, step: Step, passed: Passed, headEnd: number): Span | undefined {
+  const { part } = step;
+  if (!part || part[1] <= part[0]) return undefined;
+  // All that follows a quoted part of a continued value is taken, operators too.
+  if (passed.joined && passed.quoted) return part;
+  if (isHeadsOwn(step, passed, headEnd) || passed.separated || !(passed.opened || passed.spaced)) return undefined;
+  return step.unquoted ? upToWordEnd(text, part, passed) : part;
+}
+
+/**
+ * The quoted parts of the value from `from`, and what follows them or an escaped space in the same word, also over
+ * the lines that it is continued on. The header rules stop at a quote or a space, or take a quote for a part of an
+ * unquoted value; what stands before `headEnd`, where their match ends, is theirs.
+ */
+function valueTail(text: string, from: number, headEnd: number, readers: TailReaders): { spans: Span[]; end: number } {
   const spans: Span[] = [];
-  let joined = false;
-  let quoted = false;
+  const passed: Passed = { joined: false, quoted: false, opened: false, spaced: false, separated: false };
   let i = from;
   while (i < text.length && !/\s/.test(text[i])) {
     const step = tailStep(text, i, readers);
     if (!step) break;
-    joined ||= step.joins === true;
-    quoted ||= step.quotes === true;
-    if (joined && quoted && step.part && step.part[1] > step.part[0]) spans.push(step.part);
+    markPassed(passed, step);
+    const part = tailPart(text, step, passed, headEnd);
+    if (part) spans.push(part);
     i = step.to;
   }
   return { spans, end: i };
 }
 
-/** The quoted parts of every continued header and -u value. */
-function continuedQuoteSpans(text: string, outer: readonly string[]): Span[] {
+/** What every header and -u value goes on with: its quoted parts, and what a continuation or an escaped space adds. */
+function valueTailSpans(text: string, outer: readonly string[]): Span[] {
   const spans: Span[] = [];
-  // Most texts have no continuation, and are not read further.
-  if (!/\\\r?\n|\\{3}(?:r\\+)?n/.test(text)) return spans;
-  for (const pattern of [API_KEY_HEADER, AUTHORIZATION_HEADER, USER_PASSWORD, CONTINUED_USER]) {
+  const isContinued = /\\\r?\n|\\{3}(?:r\\+)?n/.test(text);
+  for (const pattern of [API_KEY_HEADER, AUTHORIZATION_HEADER, USER_PASSWORD, CONTINUED_USER, QUOTED_PASSWORD_USER]) {
     // For each its own: these only read on, and each pattern starts at the front.
     const closeOf = closeFinder(text);
     const { line, overLines } = readAround(text, outer);
     let read = 0;
     for (const m of text.matchAll(pattern)) {
       const from = m.index + m[1].length;
-      // A name inside the word before: read again for each, a long run of them would take quadratic time.
-      if (from < read) continue;
-      const found = continuedQuotes(text, from, { around: line(from), overLines: overLines(from), closeOf });
+      const headEnd = m.index + m[0].length;
+      // A name inside the word before: read again for each, a long run of them would take quadratic time. Most values
+      // have no quote or backslash in or after them, and no more to read.
+      if (from < read || !(isContinued || /["'\\]/.test(text.slice(from, headEnd + 1)))) continue;
+      const found = valueTail(text, from, headEnd, { around: line(from), overLines: overLines(from), closeOf });
       read = found.end;
       spans.push(...found.spans);
     }
@@ -1347,6 +1558,16 @@ function readingSpans(text: string, reading: Reading): Span[] {
   ];
 }
 
+/** What the spliced heads find: with a value straight after the colon or after written breaks, prefixed or not. */
+function everySplicedSpan(text: string, outer: readonly string[]): Span[] {
+  return [
+    ...splicedPairSpans(text, outer, SPLICED_PAIR_HEAD, false),
+    ...splicedPairSpans(text, outer, PREFIXED_SPLICED_PAIR_HEAD, false),
+    ...splicedPairSpans(text, outer, BROKEN_SPLICED_PAIR_HEAD, true),
+    ...splicedPairSpans(text, outer, PREFIXED_BROKEN_SPLICED_PAIR_HEAD, true),
+  ];
+}
+
 /**
  * `redactText` over a text, or a part of a longer one that starts inside the strings `outer`, which the lenient
  * reading of them makes `lenientOuter`.
@@ -1357,7 +1578,7 @@ function redactPart(text: string, outer: readonly string[], lenientOuter: readon
   // A body cut before its END line (a long file read) is still a key.
   s = s.replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*$/, "[REDACTED PRIVATE KEY]");
   // Read before the header rules take the backslashes it goes by, and hidden with the rest, so that no rule reads less.
-  const tails = continuedQuoteSpans(s, outer);
+  const tails = valueTailSpans(s, outer);
   s = hideHeaderValue(s, API_KEY_HEADER, tails);
   // A value is taken up to its first backslash: `optionSpans` reads what that escapes.
   s = replaceMoving(s, PLAIN_OPTION_VALUE, (_match, name) => `${name}[REDACTED]`, tails);
@@ -1375,8 +1596,8 @@ function redactPart(text: string, outer: readonly string[], lenientOuter: readon
   const lines = [...lineSpans(s, LINE_PAIR), ...GREP_PAIRS.flatMap((pattern) => lineSpans(s, pattern)), ...markedLineSpans(s)];
   const lenientSpans = LENIENT_MAY_FIND_MORE.test(s) ? [...readingSpans(s, lenient), ...pairSpans(s, lenient, PREFIXED_PAIR_HEAD)] : [];
   // Apart from `pairs`: a line's value is dropped where one of those covers it, and these are only to add.
-  const broken = [...pairSpans(s, strict, BROKEN_PAIR_HEAD), ...barePairSpans(s, strict, BROKEN_BARE_PAIR_HEAD), ...splicedPairSpans(s, outer, BROKEN_SPLICED_PAIR_HEAD)];
-  const others = [...readingSpans(s, strict), ...lenientSpans, ...broken, ...splicedPairSpans(s, outer, SPLICED_PAIR_HEAD), ...continuedSpans(s), ...tails];
+  const broken = [...pairSpans(s, strict, BROKEN_PAIR_HEAD), ...barePairSpans(s, strict, BROKEN_BARE_PAIR_HEAD)];
+  const others = [...readingSpans(s, strict), ...lenientSpans, ...broken, ...everySplicedSpan(s, outer), ...continuedSpans(s), ...tails];
   s = redactSpans(s, [...others, ...pairs, ...outsidePairs(s, lines, pairs)]);
   s = s.replace(/\b((?:sk|pk|rk|xox[baprs]|gh[pousr]|glpat|hf|api)[-_][A-Za-z0-9._-]{8,})\b/g, "[REDACTED]");
   // The scheme is bounded: unbounded, a long run like `a.a.a.…` is rescanned from every `\b` in it.
@@ -1485,59 +1706,118 @@ function precedesUserOption(text: string, i: number): boolean {
   return text[i + 1] === "-" && AT_USER_OPTION.test(text);
 }
 
-/** What starts a pair's value: its quote, after any line breaks, spaces and a string's prefix. */
-const AT_PAIR_VALUE = new RegExp(String.raw`(?:\s|\\+[nrt]){0,64}(?:${PREFIX})?\\*["']`, "y");
-/** A character of a pair's key. */
+/** A character of a pair's key, and of what may close it: a quote, which can be written as a splice. */
 const KEY_CHAR = /[\w$.-]/;
-/** How far back from a cut a pair's colon is looked for, and how long its key can be. */
-const COLON_REACH = 64;
+const KEY_CLOSING = /["'\\]/;
 const KEY_LENGTH = 64;
+/** How far back from a pair's colon the end of its key is looked for, and how long what closes a key can be. */
+const BEFORE_COLON_REACH = 1024;
+const CLOSING_LENGTH = 24;
 
-/** Where the line breaks and spaces that end just before `end` start, real or written. */
-function breaksStart(text: string, end: number): number {
-  const reach = Math.max(0, end - COLON_REACH);
-  let at = end;
-  while (at > reach) {
-    if (WHITESPACE.test(text[at - 1]) || text[at - 1] === "\\") at -= 1;
-    else if (/[nrt]/.test(text[at - 1]) && text[at - 2] === "\\") at -= 2;
-    else break;
+const WHITESPACE = /\s/;
+const WHITESPACE_END = /\S/g;
+const BACKSLASHES_END = /[^\\]/g;
+const AT_PREFIX = new RegExp(PREFIX, "y");
+
+/**
+ * Where the whitespace, line continuations and written breaks from `from` end. Read in code: a pattern that repeats
+ * over a run of millions of them overflows the regex engine's stack.
+ */
+function pastBreaks(text: string, from: number): number {
+  let i = skipTo(text, from, WHITESPACE_END);
+  while (text[i] === "\\") {
+    const end = skipTo(text, i, BACKSLASHES_END);
+    if (!/[nrt\s]/.test(text.charAt(end))) return i;
+    i = skipTo(text, WHITESPACE.test(text.charAt(end)) ? end : end + 1, WHITESPACE_END);
   }
-  return at;
+  return i;
 }
 
-/** The key that ends before the colon at `colon`, with its closing quote and the backslashes of that. */
-function keyBefore(text: string, colon: number): string {
-  let end = colon;
-  while (end > colon - COLON_REACH && WHITESPACE.test(text.charAt(end - 1))) end -= 1;
-  if (text[end - 1] === '"' || text[end - 1] === "'") end -= 1;
-  while (end > colon - COLON_REACH && text[end - 1] === "\\") end -= 1;
+/** Whether a quoted value starts at `at`, with a string's prefix or without. */
+function opensQuoted(text: string, at: number): boolean {
+  AT_PREFIX.lastIndex = at;
+  const quoteAt = skipTo(text, AT_PREFIX.test(text) ? AT_PREFIX.lastIndex : at, BACKSLASHES_END);
+  return text[quoteAt] === '"' || text[quoteAt] === "'";
+}
+
+/** A splice that opens a value, after any string's prefix. */
+const AT_SPLICED_VALUE = new RegExp(String.raw`(?:${PREFIX})?(${SPLICE.source})`, "y");
+
+/**
+ * Where the text from a value's start that no cut may fall in ends: at the start, but for a value in splices, taken
+ * whole. The quotes of a splice are not ones that the cut's readings can pair up.
+ */
+function uncutValueEnd(text: string, at: number): number {
+  AT_SPLICED_VALUE.lastIndex = at;
+  const found = AT_SPLICED_VALUE.exec(text);
+  return found ? splicedValueEnd(text, at + found[0].length, found[1]) : at;
+}
+
+/** Where the run of characters that `kind` matches, ending just before `end`, starts, no further back than `reach`. */
+function runStart(text: string, end: number, kind: RegExp, reach: number): number {
   let start = end;
-  while (start > end - KEY_LENGTH && KEY_CHAR.test(text.charAt(start - 1))) start -= 1;
-  return text.slice(start, end);
+  while (start > end - reach && kind.test(text.charAt(start - 1))) start -= 1;
+  return start;
 }
 
-/** Whether a cut after `text[i]` would part a secret's key from its value, which stands on the far side of a break. */
-function followsKey(text: string, i: number): boolean {
-  // The value is looked for first: most places have no quote ahead, and are done with here.
-  AT_PAIR_VALUE.lastIndex = i + 1;
-  if (!AT_PAIR_VALUE.test(text)) return false;
-  const colon = breaksStart(text, i + 1) - 1;
-  return text[colon] === ":" && isSecretJsonKey(keyBefore(text, colon));
+/**
+ * Where a cut would part a secret's key from its value: between the two, however far a line break and an indent
+ * put them apart. Found over the whole text at once, as `[from, to)` of the characters that no cut may follow.
+ */
+function keyGaps(text: string): Span[] {
+  const gaps: Span[] = [];
+  let next = 0;
+  for (let colon = text.indexOf(":"); colon >= 0; colon = text.indexOf(":", next)) {
+    const valueAt = pastBreaks(text, colon + 1);
+    next = valueAt;
+    if (!opensQuoted(text, valueAt)) continue;
+    const to = uncutValueEnd(text, valueAt);
+    // With nothing but the colon between key and value, as in compact JSON, there is nowhere to cut.
+    if (to === colon + 1 && !WHITESPACE.test(text.charAt(colon - 1))) continue;
+    const keyEnd = runStart(text, colon, WHITESPACE, BEFORE_COLON_REACH);
+    const nameEnd = runStart(text, keyEnd, KEY_CLOSING, CLOSING_LENGTH);
+    const name = text.slice(runStart(text, nameEnd, KEY_CHAR, KEY_LENGTH), nameEnd);
+    // One longer than a chunk has a cut in it whatever happens, and keeping cuts out of it would only be searched over.
+    if (to - keyEnd > REDACT_CHUNK || !isSecretJsonKey(name)) continue;
+    gaps.push([keyEnd, to]);
+    // Not the keys inside the value: read again for each, a long one would take quadratic time.
+    next = to;
+  }
+  return gaps;
+}
+
+/** Whether a cut after `text[i]` falls in one of the `gaps`, which stand in order. */
+function isInGap(gaps: readonly Span[], i: number): boolean {
+  let low = 0;
+  let high = gaps.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (gaps[middle][1] <= i) low = middle + 1;
+    else high = middle;
+  }
+  return low < gaps.length && gaps[low][0] <= i;
+}
+
+/** A text being cut into chunks, and where its keys are apart from their values. */
+interface Cuttable {
+  text: string;
+  gaps: readonly Span[];
 }
 
 /** Whether a cut after `text[i]` would hide from the next chunk what a secret is told by. */
-function partsSecret(text: string, i: number): boolean {
-  return followsOption(text, i) || precedesUserOption(text, i) || followsKey(text, i);
+function partsSecret({ text, gaps }: Cuttable, i: number): boolean {
+  return followsOption(text, i) || precedesUserOption(text, i) || isInGap(gaps, i);
 }
 
 type CutKind = "nl" | "sp" | "dl" | "";
 
 /** What kind of cut point `text[i]` is, or "" when it is none. */
-function cutKind(text: string, i: number): CutKind {
+function cutKind(cuttable: Cuttable, i: number): CutKind {
+  const { text } = cuttable;
   const kind = separatorKind(text, i);
   // Of the delimiters only a comma can stand between an option and its value.
   if (!kind || (kind === "dl" && text[i] !== ",")) return kind;
-  return partsSecret(text, i) ? "" : kind;
+  return partsSecret(cuttable, i) ? "" : kind;
 }
 
 /** The same by the character and what stands right before it. */
@@ -1567,7 +1847,6 @@ const TAKES_VALUE = /[=\\]$|^\W*:$|^\W*(?:-u|--user)\W*$/;
 /** How far back from a quote the two words before it are looked for. */
 const PROSE_REACH = 200;
 
-const WHITESPACE = /\s/;
 const ONLY_WRITTEN_BREAKS = /^(?:\\+[nrt])+$/;
 
 /**
@@ -1688,7 +1967,8 @@ function skipBoth(text: string, reach: number, from: number, secondFrom: number)
 }
 
 /** The cut points from `from`. A quoted run is jumped whole, so a point inside a quoted value is not one. */
-function cutPoints(text: string, from: number, limit: number, reach: number, skip?: Skip): CutPoints {
+function cutPoints(cuttable: Cuttable, from: number, limit: number, reach: number, skip?: Skip): CutPoints {
+  const { text } = cuttable;
   const cuts: CutPoints = { newline: -1, space: -1, delimiter: -1, any: -1, after: -1 };
   for (let i = from; i < reach; i += 1) {
     const past = skip ? skip(i) : pastUncut(text, i, reach, APOSTROPHE);
@@ -1696,7 +1976,7 @@ function cutPoints(text: string, from: number, limit: number, reach: number, ski
       i = past - 1;
       continue;
     }
-    const kind = cutKind(text, i);
+    const kind = cutKind(cuttable, i);
     if (!kind) continue;
     const p = i + 1;
     if (p > limit) {
@@ -1720,7 +2000,8 @@ function startsWrittenBreak(text: string, i: number): boolean {
 }
 
 /** The last line break, space or delimiter before `limit`, quoted or not, else `limit` itself. */
-function lastCutBefore(text: string, from: number, limit: number): number {
+function lastCutBefore(cuttable: Cuttable, from: number, limit: number): number {
+  const { text, gaps } = cuttable;
   const windowStart = Math.max(from, limit - REDACT_CUT_WINDOW);
   const found = { nl: -1, sp: -1, dl: -1 };
   for (let i = windowStart; i < limit; i += 1) {
@@ -1729,11 +2010,11 @@ function lastCutBefore(text: string, from: number, limit: number): number {
       i = past - 1;
       continue;
     }
-    const kind = cutKind(text, i);
+    const kind = cutKind(cuttable, i);
     if (kind) found[kind] = i + 1;
     // The cut goes before one that a string writes, so that the next chunk sees where its line starts.
     // One written as `\\r\\n` is a single break: a cut in its middle would hide a continuation from the next chunk.
-    else if (startsWrittenBreak(text, i) && !/\\r$/.test(text.slice(Math.max(0, i - 2), i)) && !followsKey(text, i - 1)) found.nl = i;
+    else if (startsWrittenBreak(text, i) && !/\\r$/.test(text.slice(Math.max(0, i - 2), i)) && !isInGap(gaps, i - 1)) found.nl = i;
   }
   return [found.nl, found.sp, found.dl].find((p) => p >= 0) ?? limit;
 }
@@ -1751,20 +2032,21 @@ function outerStringEnd(text: string, from: number, open: readonly string[], lim
  * of a value it splits. Where there is no such point before the end, the first one after it is taken. Where
  * there is none at all, as in one long quoted string, the last one inside the quotes serves, so no word is split.
  */
-function cutAt(text: string, from: number, open: readonly string[], secondOpen: readonly string[] | undefined): number {
+function cutAt(cuttable: Cuttable, from: number, open: readonly string[], secondOpen: readonly string[] | undefined): number {
+  const { text } = cuttable;
   const limit = Math.min(from + REDACT_CHUNK, text.length);
   if (limit === text.length) return limit;
   const reach = Math.min(text.length, from + REDACT_CUT_REACH);
   const startOf = (strings: readonly string[]): number => (strings.length > 0 ? outerStringEnd(text, from, strings, reach) : from);
   const cuts = secondOpen
-    ? cutPoints(text, from, limit, reach, skipBoth(text, reach, startOf(open), startOf(secondOpen)))
-    : cutPoints(text, startOf(open), limit, reach);
+    ? cutPoints(cuttable, from, limit, reach, skipBoth(text, reach, startOf(open), startOf(secondOpen)))
+    : cutPoints(cuttable, startOf(open), limit, reach);
   const windowStart = limit - REDACT_CUT_WINDOW;
   // Compact JSON, minified output and base64 have neither a line break nor a space: a delimiter serves.
   for (const p of [cuts.newline, cuts.space, cuts.delimiter]) if (p >= windowStart) return p;
   if (cuts.any >= 0) return cuts.any;
   if (cuts.after >= 0) return cuts.after;
-  return reach === text.length ? text.length : lastCutBefore(text, from, limit);
+  return reach === text.length ? text.length : lastCutBefore(cuttable, from, limit);
 }
 
 /**
@@ -1788,12 +2070,13 @@ export function redactLargeText(input: string): string {
   const lenientAt = differs ? openStrings(withoutKeys, [], endsWord) : openAt;
   const openForCutAt = differs ? openStrings(withoutKeys, [], isApostrophe) : openAt;
   const twoCutReadings = MORE_THAN_CONTRACTIONS.test(withoutKeys);
+  const cuttable: Cuttable = { text: withoutKeys, gaps: keyGaps(withoutKeys) };
   let carry = "";
   for (let from = 0; from < withoutKeys.length;) {
     const seam = Math.max(0, from - REDACT_SEAM);
     const aroundSeam = [...openAt(seam)];
     const lenientAroundSeam = [...lenientAt(seam)];
-    const to = cutAt(withoutKeys, from, openAt(from), twoCutReadings ? openForCutAt(from) : undefined);
+    const to = cutAt(cuttable, from, openAt(from), twoCutReadings ? openForCutAt(from) : undefined);
     const chunk = redactPart(withoutKeys.slice(from, to), openAt(from), lenientAt(from));
     const current = redactPart(carry + chunk.slice(0, REDACT_SEAM), aroundSeam, lenientAroundSeam) + chunk.slice(REDACT_SEAM);
     from = to;
