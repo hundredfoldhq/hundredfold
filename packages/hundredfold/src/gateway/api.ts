@@ -434,6 +434,7 @@ import { choosesAccount, namesClaudeProfile, namesOwnLogin, resolvePrimaryEngine
 import { handleDepartmentsApi } from "./departments-api.js";
 import { handlePrivateBoardsApi } from "./private-boards-api.js";
 import { handleProjectsApi } from "./projects-api.js";
+import { projectBrief } from "./project-brief.js";
 import { mayTellAs, projectName } from "./project-events.js";
 import { applyRefToEdit, mayReadAs, PROJECT_CHANGE_REFUSAL, projectErrorAnswer, splitProjectRefs, writeProjectOf } from "./project-ref-request.js";
 import { ownerPersonalBoard } from "./private-boards.js";
@@ -3387,7 +3388,7 @@ export async function handleApiRequest(
           ...(note ? { note } : {}),
         });
         const activityReceiptId = persistTodoMutationActivity(req, context, archived, "archived", true, item.status);
-        return json(res, withActivityReceipt({ workItem: withDateOnly(initDb(), archived), archived: true }, activityReceiptId));
+        return json(res, withActivityReceipt({ workItem: writtenWorkItem(archived), archived: true }, activityReceiptId));
       } catch (err) {
         if (err instanceof TransitionError) {
           if (err.code === "not-found") return notFound(res);
@@ -4223,8 +4224,6 @@ export async function handleApiRequest(
         effortLevel: body.effortLevel,
       }, { ...(todoOverride.engine ? { employee: employeeName } : employeeDefaults), ...(fallbackMode ? { fallbackMode } : {}), ...(choosesAccount(primary) ? { namedProfile: true } : {}) });
       if (!selection.ok) return badRequest(res, selection.error || "invalid engine/model/effort");
-      // The Todo's skills are preloaded by prefixing the brief the delegate reads.
-      const brief = todoOverride.prefix + task;
       const engineName = selection.engine || config.engines.default;
 
       const title = (
@@ -4385,6 +4384,8 @@ export async function handleApiRequest(
           return json(res, { error: assignmentErr instanceof Error ? assignmentErr.message : String(assignmentErr) }, 409);
         }
       }
+      // The Todo's skills are preloaded by prefixing the brief the delegate reads; its project, when it has one, follows the task.
+      const brief = [todoOverride.prefix + task, ...projectBrief(workItem.id)].join("\n\n");
       const announcement = { context, activity: chatActivityContext(context), parentSessionId, delegatorSession, workItem, employeeName, engineName, delegateEmployee, roster, title };
       if (reused && employeeName) {
         try {

@@ -118,11 +118,11 @@ suite once at the end, with workers capped; screenshots of every changed screen 
 
 ## Unit E: agents (US4)
 
-- [ ] T040 Refs in the MCP tools' handling and the one description (contracts/mcp.md). The manifest
+- [x] T040 Refs in the MCP tools' handling and the one description (contracts/mcp.md). The manifest
   budget test passes with its ceiling unchanged (SC-005).
-- [ ] T041 The project's name and description in the dispatch and delegation briefs.
-- [ ] T042 [P] The project in the board walk's view and the hook payload; `docs/board-hooks.md`.
-- [ ] T043 [P] The ref form in the `todo-handling` skill.
+- [x] T041 The project's name and description in the dispatch and delegation briefs.
+- [x] T042 [P] The project in the board walk's view and the hook payload; `docs/board-hooks.md`.
+- [x] T043 [P] The ref form in the `todo-handling` skill.
 
 ## Unit F: boards in tabs (US3)
 

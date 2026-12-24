@@ -49,6 +49,12 @@ export function projectOfTodo(workItemId: string): TodoProject | null {
   return projectsOfTodos([workItemId]).get(parseTodoId(workItemId)) ?? null;
 }
 
+/** A Todo's project as the board walk's view and a hook's payload carry it: its ref and name, or null. */
+export function projectRefOfTodo(workItemId: string): Pick<TodoProject, "ref" | "name"> | null {
+  const project = projectOfTodo(workItemId);
+  return project && { ref: project.ref, name: project.name };
+}
+
 const onSubtask = (subject: string, rootId: string): ProjectError =>
   new ProjectError("project_on_subtask", `${subject}; sub-Todos are in their top-level Todo's project, so set the project on ${rootId}`);
 
