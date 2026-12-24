@@ -48,10 +48,27 @@ describe("a decision's markdown", () => {
     expect(body.textContent).toContain("[^note]: check first")
   })
 
-  it("links an image in the context rather than loading it", async () => {
-    renderWithClient(<DecisionCard decision={decision({ context: "![chart](https://example.com/chart.png)" })} surface="chat" />)
+  it.each([
+    ["an image", "![chart](https://example.com/chart.png)", "chart", "https://example.com/chart.png"],
+    ["an image with no alt text", "![](https://example.com/chart.png)", "https://example.com/chart.png", "https://example.com/chart.png"],
+    ["an image inside a link", "[![chart](https://example.com/chart.png)](https://example.com/report)", "chart", "https://example.com/report"],
+    ["an image with no alt text inside a formatted link", "[**![](https://example.com/chart.png)**](https://example.com/report)", "https://example.com/chart.png", "https://example.com/report"],
+    ["a link with no text", "[](https://example.com/report)", "https://example.com/report", "https://example.com/report"],
+  ])("shows %s as one readable link and loads nothing", async (_, context, name, href) => {
+    renderWithClient(<DecisionCard decision={decision({ context })} surface="chat" />)
     const body = screen.getByTestId("decision-context")
-    await waitFor(() => expect(within(body).getByRole("link", { name: "chart" }).getAttribute("href")).toBe("https://example.com/chart.png"))
+    await waitFor(() => expect(within(body).getByRole("link").getAttribute("href")).toBe(href))
+    expect(body.textContent).toBe(name)
+    expect(body.querySelector("img, a a")).toBeNull()
+  })
+
+  it("keeps a reference-style image as written", async () => {
+    const context = "**Ready.** ![chart][one]\n\n[one]: https://example.com/chart.png"
+    renderWithClient(<DecisionCard decision={decision({ context })} surface="chat" />)
+    const body = screen.getByTestId("decision-context")
+    await waitFor(() => expect(body.querySelector("strong")).toBeTruthy())
+    expect(body.textContent).toContain("![chart][one]")
+    expect(body.textContent).toContain("[one]: https://example.com/chart.png")
     expect(body.querySelector("img")).toBeNull()
   })
 

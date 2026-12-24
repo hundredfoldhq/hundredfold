@@ -13,9 +13,29 @@ function remarkWithout(this: unknown, constructs: string[]) {
   ;(data.micromarkExtensions ??= []).push({ disable: { null: constructs } })
 }
 
-// A definition draws nothing, so "[Risk]: irreversible" would vanish from what is being decided. An image would be
-// fetched from wherever it points as soon as the card is seen; unread, it is a link.
-const NOT_IN_CONTEXT = ["definition", "gfmFootnoteDefinition", "labelStartImage"]
+interface TextNode { type: string; value?: string; url?: string; alt?: string | null; children?: TextNode[] }
+
+const textOf = (node: TextNode): string => node.value ?? (node.children ?? []).map(textOf).join("")
+
+/** An image would be fetched from wherever it points as soon as the card is seen, so it becomes a link, or just its
+ *  words where it already sits in one. A link with no words shows its address: it would be invisible otherwise. */
+function linkImages(node: TextNode, inLink = false) {
+  const isLink = node.type === "link"
+  node.children = node.children?.map((child) => {
+    if (child.type !== "image") {
+      if (child.children) linkImages(child, inLink || isLink)
+      return child
+    }
+    const words = { type: "text", value: child.alt?.trim() || child.url || "" }
+    return inLink || isLink ? words : { type: "link", url: child.url, children: [words] }
+  })
+  if (isLink && !textOf(node).trim()) node.children = [{ type: "text", value: node.url ?? "" }]
+}
+
+const remarkLinkImages = () => (tree: unknown) => linkImages(tree as TextNode)
+
+// A definition draws nothing, so "[Risk]: irreversible" would vanish from what is being decided.
+const NOT_IN_CONTEXT = ["definition", "gfmFootnoteDefinition"]
 
 // A detail is drawn inside the option's button, so it holds no links, images or blocks.
 const NOT_IN_DETAIL = [
@@ -26,7 +46,7 @@ const NOT_IN_DETAIL = [
 export function ContextMarkdown({ text }: { text: string }) {
   const isDark = useIsDark()
   // As a Todo comment reads: `sessionTags` also keeps "~5 min or ~10" from striking through.
-  return <MarkdownView content={text} isDark={isDark} density="compact" mentions sessionTags fileLinks extraRemarkPlugins={[[remarkWithout, NOT_IN_CONTEXT]]} />
+  return <MarkdownView content={text} isDark={isDark} density="compact" mentions sessionTags fileLinks extraRemarkPlugins={[[remarkWithout, NOT_IN_CONTEXT], remarkLinkImages]} />
 }
 
 const INLINE: Options["components"] = {
