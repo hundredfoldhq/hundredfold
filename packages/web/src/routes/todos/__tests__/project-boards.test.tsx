@@ -371,7 +371,8 @@ describe("the title menu with projects", () => {
     expect(projects()).toEqual(["platform:billing", "platform:website"])
     expect(item("board-menu-platform").getAttribute("aria-expanded")).toBe("true")
     expect(item("board-menu-growth").getAttribute("aria-expanded")).toBe("false")
-    expect(item("board-menu-research").getAttribute("aria-expanded")).toBeNull()
+    // No project yet, but whoever manages it has "New project" to unfold to.
+    expect(item("board-menu-research").getAttribute("aria-expanded")).toBe("false")
     expect(item("board-menu-platform").getAttribute("aria-current")).toBe("page")
     expect(item("board-menu-platform").tabIndex).toBe(0)
   })

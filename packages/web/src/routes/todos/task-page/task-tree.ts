@@ -28,6 +28,11 @@ export function nodeOf(root: WorkItemTreeNodeWire | undefined, id: string): Work
   return undefined
 }
 
+/** Every Todo below this one, at any level. */
+export function countSubTodos(node: WorkItemTreeNodeWire | undefined): number {
+  return (node?.children ?? []).reduce((sum, child) => sum + 1 + countSubTodos(child), 0)
+}
+
 /** How long the live run has been going, for the chip cluster; null unless executing. */
 export function workingElapsed(detail: WorkItemDetailWire): string | null {
   if (detail.workItem.status !== "executing") return null

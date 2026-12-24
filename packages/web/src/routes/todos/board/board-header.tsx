@@ -14,6 +14,7 @@ import { useBoardAbilities, useMember } from "@/hooks/use-principal"
 import { ArchivedTag, BoardSwitcher } from "./board-switcher"
 import { DepartmentArchiveMenu } from "./department-archive-menu"
 import { BoardPrivacySwitch } from "./board-privacy"
+import { ProjectBoardMenu } from "./project-board-menu"
 import { useIsBoardMobile } from "./phone-board"
 import { PrivateBadge } from "@/components/private-badge"
 
@@ -173,6 +174,7 @@ export function BoardHeader({ board, title, departments, deptPrefix, project, ..
         <div className="flex items-center gap-2">
           {privacy.inActions}
           {department && <BoardShare department={department} />}
+          {board.kind === "project" && project && <ProjectBoardMenu project={project} />}
           {department && !member && !department.personal && <DepartmentArchiveMenu slug={department.slug} title={departmentTitleOf(department, department.slug)} prefix={department.prefix} archived={department.archived === true} />}
         </div>
       }

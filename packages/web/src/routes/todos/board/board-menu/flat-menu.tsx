@@ -22,7 +22,7 @@ const MENU_CLASS =
 const ROW_CLASS =
   "min-h-10 cursor-pointer gap-2.5 rounded-[9px] px-2.5 text-[length:var(--text-subheadline)] text-[var(--text-primary)] focus:bg-[var(--fill-tertiary)]"
 
-export default function FlatMenu({ board, open, departments, attentionCount, lenses, go, onNewBoard }: {
+export default function FlatMenu({ board, open, departments, attentionCount, lenses, go, onNewBoard, onNewProject }: {
   board: BoardId
   open: boolean
   departments: DepartmentRowWire[] | undefined
@@ -30,6 +30,8 @@ export default function FlatMenu({ board, open, departments, attentionCount, len
   lenses: boolean
   go: (target: BoardId) => void
   onNewBoard: () => void
+  /** Makes the instance's first project; absent where the reader manages no department. */
+  onNewProject?: () => void
 }) {
   const archive = useArchivedRows(board, departments)
   // Counts only for the rows the menu shows: every archived department would otherwise
@@ -46,7 +48,7 @@ export default function FlatMenu({ board, open, departments, attentionCount, len
         go={go}
       />
       {archive.toggleable && <ShowArchivedRow shown={archive.shown} count={archive.count} onToggle={archive.toggle} />}
-      {departments && <NewBoardRow onPick={onNewBoard} />}
+      {departments && <NewBoardRow onPick={onNewBoard} onNewProject={onNewProject} />}
     </DropdownMenuContent>
   )
 }
@@ -105,10 +107,16 @@ function BoardRow({ dept, count, onPick }: { dept: DepartmentRowWire; count: num
   )
 }
 
-function NewBoardRow({ onPick }: { onPick: () => void }) {
+function NewBoardRow({ onPick, onNewProject }: { onPick: () => void; onNewProject?: () => void }) {
   return (
     <>
       <DropdownMenuSeparator />
+      {onNewProject && (
+        <DropdownMenuItem className={ROW_CLASS} data-testid="board-new-project" onSelect={onNewProject}>
+          <LensIcon of={Plus} />
+          New project
+        </DropdownMenuItem>
+      )}
       <DropdownMenuItem className={ROW_CLASS} data-testid="board-new" onSelect={onPick}>
         <LensIcon of={Plus} />
         New board
