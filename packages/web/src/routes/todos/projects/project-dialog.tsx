@@ -84,7 +84,9 @@ function Fields({ name, onName, description, onDescription, taken, departmentNam
   )
 }
 
-function DepartmentField({ value, manageable, rows, onChange }: {
+function DepartmentField({ value, manageable, rows, onChange, locked }: {
+  /** The department is given: the form was opened from a Todo, which only a project there can take. */
+  locked: boolean | undefined
   value: string | null
   manageable: DepartmentRowWire[]
   rows: DepartmentRowWire[] | undefined
@@ -93,7 +95,7 @@ function DepartmentField({ value, manageable, rows, onChange }: {
   return (
     <div className="flex flex-col gap-1.5">
       <span className={LABEL} aria-hidden>Department</span>
-      <Select value={value ?? ""} onValueChange={onChange} disabled={manageable.length === 0}>
+      <Select value={value ?? ""} onValueChange={onChange} disabled={locked || manageable.length === 0}>
         <SelectTrigger aria-label="Department" data-testid="project-department" className="max-md:min-h-11">
           <SelectValue />
         </SelectTrigger>
@@ -101,7 +103,7 @@ function DepartmentField({ value, manageable, rows, onChange }: {
           {manageable.map((row) => <SelectItem key={row.slug} value={row.slug}>{departmentNameIn(rows, row.slug)}</SelectItem>)}
         </SelectContent>
       </Select>
-      <span className={HINT}>Only departments you manage are listed. A project stays in its department.</span>
+      <span className={HINT}>{locked ? "The Todo's department." : "Only departments you manage are listed."} A project stays in its department.</span>
     </div>
   )
 }
@@ -113,21 +115,23 @@ const intoOf = (manageable: DepartmentRowWire[], ...wanted: (string | null | und
 /** What the form sends: trimmed, and no description where none was typed. */
 const newProject = (name: string, description: string) => ({ name: name.trim(), ...(description.trim() ? { description: description.trim() } : {}) })
 
-export function NewProjectDialog({ department, onClose, onMade }: {
+export function NewProjectDialog({ department, locked, onClose, onMade }: {
   /** Preselected, where the reader manages it. */
   department?: string | null
+  /** The project can go in no other department than `department`. */
+  locked?: boolean
   onClose: () => void
   onMade?: (project: ProjectWire) => void
 }) {
   const refresh = useRefresh()
-  const manageable = useManageableDepartments()
+  const managed = useManageableDepartments()
+  const manageable = locked ? managed.filter((row) => row.slug === department) : managed
   const rows = useDepartments().data
   const projects = useProjectList()
   const [picked, setPicked] = useState<string | null>(null)
   const [name, setName] = useState("")
   const [description, setDescription] = useState("")
   const into = intoOf(manageable, picked, department)
-  const taken = into !== null && isTaken(projects, into, name)
   const make = useMutation({
     mutationFn: () => projectApi.create(into!, newProject(name, description)),
     onSuccess: async (project) => {
@@ -136,6 +140,8 @@ export function NewProjectDialog({ department, onClose, onMade }: {
       onClose()
     },
   })
+  // While it is being made, the list read again has this very project in it.
+  const taken = !make.isPending && into !== null && isTaken(projects, into, name)
   const unable = !into || !name.trim() || taken || make.isPending
 
   return (
@@ -151,7 +157,7 @@ export function NewProjectDialog({ department, onClose, onMade }: {
           }}
         >
           <Fields name={name} onName={setName} description={description} onDescription={setDescription} taken={taken} departmentName={into && departmentNameIn(rows, into)} />
-          <DepartmentField value={into} manageable={manageable} rows={rows} onChange={setPicked} />
+          <DepartmentField value={into} manageable={manageable} rows={rows} onChange={setPicked} locked={locked} />
           {make.error != null && <Failure error={make.error} />}
           <Actions label={make.isPending ? "Creating…" : "Create project"} disabled={unable} onCancel={onClose} />
         </form>

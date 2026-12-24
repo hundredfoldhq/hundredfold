@@ -57,10 +57,17 @@ export function ProjectMenuItems({ item, projects, onSheet }: { item: WorkItemCo
       </>
     )
   }
+  return <ProjectFlyout item={item} offered={offered} move={projects.move} />
+}
+
+/** The desktop's choice, beside the menu. */
+function ProjectFlyout({ item, offered, move }: { item: WorkItemCompactWire; offered: ProjectWire[]; move: CardProjects["move"] }) {
   const current = item.project?.ref ?? null
   const choose = (project: ProjectWire | null) => {
-    if ((project?.ref ?? null) !== current) projects.move(item, project)
+    if ((project?.ref ?? null) !== current) move(item, project)
   }
+  // The one it is in, where that takes nothing new (archived). First, so it is where the keyboard lands.
+  const kept = item.project && !offered.some((project) => project.ref === current) ? item.project : null
   return (
     <>
       <ContextMenuSeparator />
@@ -70,6 +77,7 @@ export function ProjectMenuItems({ item, projects, onSheet }: { item: WorkItemCo
           Move to project
         </ContextMenuSubTrigger>
         <ContextMenuSubContent data-testid="card-project-flyout" className="max-h-[min(420px,70vh)] w-[240px] overflow-y-auto rounded-[var(--radius-xl)] p-1.5">
+          {kept && <KeptItem project={kept} />}
           <ContextMenuItem className={MENU_ITEM_CLASS} data-testid="card-project-none" aria-current={current === null || undefined} onSelect={() => choose(null)}>
             No project
             <MenuCheck on={current === null} />
@@ -83,6 +91,17 @@ export function ProjectMenuItems({ item, projects, onSheet }: { item: WorkItemCo
         </ContextMenuSubContent>
       </ContextMenuSub>
     </>
+  )
+}
+
+/** Where the Todo is, checked: choosing it closes the menu and writes nothing. */
+function KeptItem({ project }: { project: NonNullable<WorkItemCompactWire["project"]> }) {
+  return (
+    <ContextMenuItem className={MENU_ITEM_CLASS} data-testid={`card-project-${project.ref}`} aria-current>
+      <span className="min-w-0 truncate">{project.name}</span>
+      {project.archived && <span className="flex-none text-[11px] text-[var(--text-tertiary)]">Archived</span>}
+      <MenuCheck on />
+    </ContextMenuItem>
   )
 }
 

@@ -538,7 +538,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
 
       {pickers.mobileSheet}
       {newProjectIn !== null && (
-        <LazyNewProjectDialog department={newProjectIn} onClose={() => setNewProjectIn(null)} onMade={(made) => pickers.commitProject(made.department, made)} />
+        <LazyNewProjectDialog department={newProjectIn} locked onClose={() => setNewProjectIn(null)} onMade={(made) => pickers.commitProject(made.department, made)} />
       )}
 
       {callout && (

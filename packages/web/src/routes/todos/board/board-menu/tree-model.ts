@@ -19,7 +19,7 @@ export type TreeRow =
       lens?: "attention" | "everything"
       personal?: boolean
       current: boolean
-      /** Its projects, when it has any to list. */
+      /** The rows under it: its projects, and New project for whoever manages it. */
       unfolds: number
       expanded: boolean
       /** The search found it by its own name or prefix. */
@@ -38,8 +38,7 @@ export interface TreeInput {
   projects: ProjectWire[]
   /** Attention and Everything, the operator's lenses. */
   lenses: boolean
-  /** The departments the reader may make projects in. Each that has projects offers it beneath them, and so does the
-   *  one being shown, which is how a department gets its first. */
+  /** The departments the reader may make projects in. Each offers it beneath its projects. */
   manageable: ReadonlySet<string>
   /** "Show archived" is on. */
   showArchived: boolean
@@ -55,8 +54,6 @@ export const listedProjects = (projects: ProjectWire[], department: string, curr
   projects.filter((project) => project.department === department && (!project.archived || showArchived || project.ref === current))
 
 interface Search extends Pick<TreeInput, "projects" | "expanded" | "chosen" | "manageable" | "showArchived"> {
-  /** The department whose board, or whose project's board, is open. */
-  shown: string | null
   needle: string
   current: string
 }
@@ -89,9 +86,8 @@ const made = (dept: DepartmentRowWire, current: string) => ({ key: dept.slug, ta
 
 /** The department a "New project" row is for, where there is to be one. While something is typed the rows are what was
  *  found, and nothing to make. */
-function offersNew(search: Search, dept: DepartmentRowWire | undefined, projects: number): string | null {
-  if (!dept || search.needle || !search.manageable.has(dept.slug)) return null
-  return projects > 0 || search.shown === dept.slug ? dept.slug : null
+function offersNew(search: Search, dept: DepartmentRowWire | undefined): string | null {
+  return dept && !search.needle && search.manageable.has(dept.slug) ? dept.slug : null
 }
 
 const projectRow = (search: Search, parent: string, project: ProjectWire): TreeRow => ({
@@ -109,7 +105,7 @@ function departmentRows(search: Search, dept: DepartmentRowWire | undefined, per
   if (!shown) return []
   const { found, open, match } = shown
   const place = dept ? made(dept, search.current) : NOT_MADE
-  const makes = offersNew(search, dept, found.length)
+  const makes = offersNew(search, dept)
   const under = [...found.map((project) => projectRow(search, place.key, project)), ...newProjectRows(makes, place.key, title)]
   const row: TreeRow = { kind: "board", ...place, title, dept, personal, unfolds: under.length, expanded: under.length > 0 && open, match }
   return row.expanded ? [row, ...under] : [row]
@@ -118,7 +114,7 @@ function departmentRows(search: Search, dept: DepartmentRowWire | undefined, per
 export function treeRows({ board, listed, projects, lenses, manageable, showArchived, expanded, query, chosen }: TreeInput): TreeRow[] {
   const needle = query.trim().toLowerCase()
   const current = boardKey(board)
-  const search: Search = { needle, current, projects, expanded, chosen, manageable, showArchived, shown: boardDepartmentOf(board) }
+  const search: Search = { needle, current, projects, expanded, chosen, manageable, showArchived }
   const { personal, yours, others } = menuGroups(listed ?? [])
 
   const lensRows = (["attention", "everything"] as const).flatMap((lens): TreeRow[] => {

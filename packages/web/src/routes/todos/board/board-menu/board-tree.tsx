@@ -68,8 +68,13 @@ function useTree(props: BoardTreeProps) {
       return next
     })
   }
+  // Archived projects are listed under their departments, so asking for them unfolds those.
+  const toggleArchived = () => {
+    if (!archive.shown) setExpanded((set) => new Set([...set, ...projects.flatMap((project) => (project.archived ? [project.department] : []))]))
+    archive.toggle()
+  }
   return {
-    rows, query, counts: counts.data, projectCounts, setFold, archive,
+    rows, query, counts: counts.data, projectCounts, setFold, toggleArchived,
     search: (next: string) => { setQuery(next); setChosen(new Map()) },
   }
 }
@@ -171,7 +176,7 @@ export function BoardTree(props: BoardTreeProps) {
   const tree = useTree(props)
   const items = tree.rows.filter((row): row is Item => row.kind !== "heading")
   const roving = useRoving(items)
-  const activate = useActivate(props, tree.archive.toggle)
+  const activate = useActivate(props, tree.toggleArchived)
   const box = useRef<HTMLInputElement>(null)
   const idBase = useId()
   const keys: Keys = { items, focus: roving.focus, activate, setFold: tree.setFold, toBox: () => box.current?.focus() }

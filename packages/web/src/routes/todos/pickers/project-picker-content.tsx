@@ -37,6 +37,19 @@ function NewProjectRow({ departmentName, sheet, onSelect }: { departmentName: st
   )
 }
 
+/** The project the Todo is in, where that takes nothing new (archived). It goes first, so focus lands on it, and
+ *  choosing it changes nothing. */
+function KeptRow({ current, projects, sheet, testPrefix, onSelect }: {
+  current: Pick<WorkItemProjectWire, "ref" | "name" | "archived"> | null
+  projects: ProjectWire[]
+  sheet: boolean | undefined
+  testPrefix: string
+  onSelect: () => void
+}) {
+  if (!current?.ref || projects.some((project) => project.ref === current.ref)) return null
+  return <PickerRow sheet={sheet} label={current.name} sub={current.archived ? "Archived" : undefined} checked onSelect={onSelect} testId={`${testPrefix}-${current.ref}`} />
+}
+
 export function ProjectPickerContent({
   projects,
   current,
@@ -69,6 +82,7 @@ export function ProjectPickerContent({
   }
   return (
     <>
+      <KeptRow current={current} projects={projects} sheet={sheet} testPrefix={testPrefix} onSelect={onDone} />
       <PickerRow
         sheet={sheet}
         label="No project"
@@ -76,8 +90,6 @@ export function ProjectPickerContent({
         onSelect={() => choose(null)}
         testId={`${testPrefix}-none`}
       />
-      {/* An archived one the Todo is still in reads here, and takes nothing new. */}
-      {current?.archived && <PickerRow sheet={sheet} label={current.name} sub="Archived" checked disabled testId={`${testPrefix}-${current.ref}`} />}
       {projects.map((project) => <ProjectRow key={project.ref} project={project} checked={current?.ref === project.ref} sheet={sheet} testId={`${testPrefix}-${project.ref}`} onSelect={() => choose(project)} />)}
       {onNewProject && <NewProjectRow departmentName={departmentName} sheet={sheet} onSelect={() => { onDone(); onNewProject() }} />}
       {subTodos > 0 && <PickerNote>{subTodos === 1 ? "Its sub-Todo follows this Todo." : `Its ${subTodos} sub-Todos follow this Todo.`}</PickerNote>}

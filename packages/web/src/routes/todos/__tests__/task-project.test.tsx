@@ -4,7 +4,9 @@ import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { WorkItemDetailWire, WorkItemFullWire, WorkItemTreeNodeWire } from "@/lib/api"
 import TaskPage from "../task-page/task-page"
+import "@/test/preload-dialogs"
 import "@/test/preload-menus"
+import userEvent from "@testing-library/user-event"
 
 /* A Todo's project on its page: what is offered, what is sent, and what a department move says. */
 
@@ -25,6 +27,7 @@ const getWorkItem = vi.fn()
 const getWorkItemTree = vi.fn()
 const updateWorkItem = vi.fn()
 const listProjects = vi.fn()
+const createProject = vi.fn()
 
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api")>()),
@@ -33,6 +36,7 @@ vi.mock("@/lib/api", async (importOriginal) => ({
     getWorkItemTree: (...args: unknown[]) => getWorkItemTree(...args),
     updateWorkItem: (...args: unknown[]) => updateWorkItem(...args),
     listProjects: () => listProjects(),
+    createProject: (...args: unknown[]) => createProject(...args),
     listWorkItemAttachments: async () => ({ attachments: [] }),
     listWorkItemComments: async () => ({ comments: [], total: 0 }),
     listWorkItemSessions: async () => [],
@@ -137,6 +141,34 @@ describe("the Project row", () => {
     await screen.findByTestId("rail-department")
     await waitFor(() => expect(listProjects).toHaveBeenCalled())
     expect(screen.queryByTestId("rail-project")).toBeNull()
+  })
+
+  it("leaves a Todo in an archived project alone when Enter is pressed on opening the picker", async () => {
+    const user = userEvent.setup()
+    renderTodo(full("TSK-12", { project: { id: "prj_old", ref: "platform:old", name: "Old", archived: true } }))
+    await openRow("rail-project")
+    const kept = await screen.findByTestId("project-option-platform:old")
+    await waitFor(() => expect(document.activeElement).toBe(kept))
+    await user.keyboard("{Enter}")
+    await waitFor(() => expect(screen.queryByTestId("picker-project")).toBeNull())
+    expect(updateWorkItem).not.toHaveBeenCalled()
+  })
+
+  it("makes a new project from a Todo in the Todo's own department, and files it there", async () => {
+    createProject.mockResolvedValue(project("platform:docs", "Docs"))
+    const user = userEvent.setup()
+    renderTodo(full("TSK-12"))
+    await waitFor(() => expect(screen.getByTestId("rail-project").textContent).toContain("Website"))
+    await openRow("rail-project")
+    fireEvent.click(await screen.findByTestId("project-new"))
+    const department = (await screen.findByTestId("project-department")) as HTMLButtonElement
+    await waitFor(() => expect(department.textContent).toContain("Platform"))
+    expect(department.disabled).toBe(true)
+    await user.type(screen.getByLabelText("Name"), "Docs")
+    await user.click(screen.getByTestId("project-submit"))
+    await waitFor(() => expect(updateWorkItem).toHaveBeenCalledTimes(1))
+    expect(createProject.mock.calls[0]?.[0]).toBe("platform")
+    expect(sentPatch().patch).toEqual({ department: "platform:docs" })
   })
 
   it("says what the gateway said when it refuses", async () => {

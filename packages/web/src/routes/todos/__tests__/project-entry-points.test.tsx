@@ -167,6 +167,12 @@ describe("the title menu as a tree", () => {
     await waitFor(() => expect(screen.getByTestId("project-department").textContent).toContain("Growth"))
   })
 
+  it("offers it under a managed department that has no project and is not the one shown", async () => {
+    await openTree("/todos/b/platform")
+    fireEvent.click(await screen.findByTestId("board-menu-fold-research"))
+    expect(await screen.findByTestId("board-menu-new-project-research")).toBeTruthy()
+  })
+
   it("offers it in the department being shown though it has no project yet", async () => {
     await openTree("/todos/b/research")
     fireEvent.click(await screen.findByTestId("board-menu-new-project-research"))
@@ -186,6 +192,30 @@ describe("the title menu as a tree", () => {
     expect(screen.queryByTestId("board-menu-project-platform:old")).toBeNull()
     fireEvent.click(screen.getByTestId("board-menu-show-archived"))
     expect(await screen.findByTestId("board-menu-project-platform:old")).toBeTruthy()
+  })
+
+  it("unfolds the departments that have archived projects when they are asked for", async () => {
+    await openTree("/todos/b/everything")
+    const toggle = await screen.findByTestId("board-menu-show-archived")
+    expect(screen.queryByTestId("board-menu-project-platform:old")).toBeNull()
+    fireEvent.click(toggle)
+    expect(await screen.findByTestId("board-menu-project-platform:old")).toBeTruthy()
+  })
+})
+
+describe("an archived project's board", () => {
+  it("has no New Todo, since the project takes none", async () => {
+    renderBoard("/todos/b/platform:old")
+    await screen.findByTestId("project-board-menu")
+    await screen.findByTestId("board-column-backlog")
+    expect(screen.queryByTestId("todo-new")).toBeNull()
+    expect(screen.queryByTestId("board-quick-add-backlog")).toBeNull()
+  })
+
+  it("has them on an open project's board", async () => {
+    renderBoard("/todos/b/platform:website")
+    expect(await screen.findByTestId("todo-new")).toBeTruthy()
+    expect(await screen.findByTestId("board-quick-add-backlog")).toBeTruthy()
   })
 })
 

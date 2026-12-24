@@ -22,25 +22,33 @@ const project = (ref: string, name: string, extra: object = {}) => {
   return { id: `prj_${slug}`, ref, department, slug, name, description: null as string | null, archived: false, ...extra }
 }
 const PROJECTS = [project("platform:website", "Website", { description: "The public site." }), project("platform:billing", "Billing", { archived: true })]
+/** What the gateway lists: a test that makes a project adds it. */
+let listed = [...PROJECTS]
+/** Holds the departments' next read, so a dialog's refresh after a create stays unfinished. */
+let departmentsHeld: Promise<void> | null = null
 
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api")>()),
   api: {
-    listProjects: async () => ({ projects: PROJECTS }),
+    listProjects: async () => ({ projects: [...listed] }),
     createProject: (...args: unknown[]) => createProject(...args),
     updateProject: (...args: unknown[]) => updateProject(...args),
     archiveProject: (...args: unknown[]) => archiveProject(...args),
     unarchiveProject: (...args: unknown[]) => unarchiveProject(...args),
-    getDepartments: async () => ({ departments: [
-      { slug: "platform", prefix: "PLT", createdAt: "", todoCount: 3 },
-      { slug: "secret", prefix: "SEC", createdAt: "", todoCount: 0, private: true, owned: false },
-      { slug: "growth", prefix: "GRO", createdAt: "", todoCount: 1 },
-    ] }),
+    getDepartments: async () => {
+      await departmentsHeld
+      return { departments: [
+        { slug: "platform", prefix: "PLT", createdAt: "", todoCount: 3 },
+        { slug: "secret", prefix: "SEC", createdAt: "", todoCount: 0, private: true, owned: false },
+        { slug: "growth", prefix: "GRO", createdAt: "", todoCount: 1 },
+      ] }
+    },
   },
 }))
 
+let client: QueryClient
 function draw(ui: React.ReactNode) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+  client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
   return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>)
 }
 const name = () => screen.getByLabelText("Name") as HTMLInputElement
@@ -48,6 +56,8 @@ const submit = () => screen.getByTestId("project-submit") as HTMLButtonElement
 
 beforeEach(() => {
   principal = null
+  listed = [...PROJECTS]
+  departmentsHeld = null
   vi.clearAllMocks()
   createProject.mockResolvedValue(project("platform:billing-2", "Invoices"))
   updateProject.mockResolvedValue(PROJECTS[0])
@@ -86,6 +96,24 @@ describe("New project", () => {
     await user.type(name(), "billing")
     await waitFor(() => expect(screen.getByTestId("project-name-hint").textContent).toContain("already"))
     expect(submit().disabled).toBe(true)
+  })
+
+  it("does not call the name it is making taken once the list has it", async () => {
+    let answer = () => {}
+    createProject.mockImplementation(async () => {
+      const made = project("platform:invoices", "Invoices")
+      listed.push(made)
+      return made
+    })
+    const user = userEvent.setup()
+    draw(<NewProjectDialog department="platform" onClose={vi.fn()} onMade={vi.fn()} />)
+    await waitFor(() => expect(screen.getByTestId("project-department").textContent).toContain("Platform"))
+    departmentsHeld = new Promise<void>((resolve) => { answer = resolve })
+    await user.type(name(), "Invoices")
+    await user.click(submit())
+    await waitFor(() => expect(client.getQueryData<{ id: string }[]>(["projects"])?.some((row) => row.id === "prj_invoices")).toBe(true))
+    expect(screen.getByTestId("project-name-hint").textContent).not.toContain("already")
+    answer()
   })
 
   it("says the gateway's refusal and stays open", async () => {

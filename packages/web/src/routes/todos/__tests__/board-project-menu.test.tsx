@@ -192,6 +192,18 @@ describe("Move to project, from a card's right-click menu", () => {
     expect(sent()[1]).toMatchObject({ patch: { department: "platform:-" } })
   })
 
+  it("puts an archived project the Todo is in first, where choosing it changes nothing", async () => {
+    rows.backlog = [compact("TSK-1", "backlog", { project: { id: "prj_old", ref: "platform:old", name: "Old", archived: true } })]
+    renderBoard()
+    const flyout = await openProjects("TSK-1")
+    const first = flyout.getAllByRole("menuitem")[0]!
+    expect(first.getAttribute("data-testid")).toBe("card-project-platform:old")
+    expect(first.textContent).toContain("Archived")
+    fireEvent.click(first)
+    await waitFor(() => expect(screen.queryByTestId("board-card-menu")).toBeNull())
+    expect(updateWorkItem).not.toHaveBeenCalled()
+  })
+
   it("says the gateway's refusal", async () => {
     updateWorkItem.mockRejectedValue(new ApiError(409, "archived", "project_archived"))
     renderBoard()
