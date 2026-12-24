@@ -1,6 +1,7 @@
-import { useCallback } from "react"
-import { useDepartments } from "@/hooks/use-departments"
-import { useProjects } from "@/hooks/use-projects"
+import { useCallback, useContext } from "react"
+import { QueryClient, QueryClientContext, useQuery } from "@tanstack/react-query"
+import { departmentsQuery } from "@/hooks/use-departments"
+import { projectsQuery } from "@/hooks/use-projects"
 import type { DepartmentRowWire } from "@/lib/department-api"
 import { departmentNameIn } from "@/lib/department-name"
 import type { ProjectWire } from "@/lib/project-api"
@@ -62,11 +63,17 @@ interface NamedItem {
   title: string
 }
 
+/* Stands in where a strip is drawn without an app client (a component on its own): the queries are disabled against
+ * it, so nothing is fetched. */
+const NO_CLIENT = new QueryClient()
+
 /** Puts its name on each `board:` tab of a strip. The lists are read only while such a tab is open. */
 export function useBoardTabNames(tabIds: readonly string[]) {
-  const open = tabIds.some(isBoardTabId)
-  const departments = useDepartments(open).data
-  const projects = useProjects(open).data
+  const provided = useContext(QueryClientContext)
+  const client = provided ?? NO_CLIENT
+  const enabled = provided !== undefined && tabIds.some(isBoardTabId)
+  const departments = useQuery({ ...departmentsQuery, enabled }, client).data
+  const projects = useQuery({ ...projectsQuery, enabled }, client).data
   return useCallback(
     <Item extends NamedItem>(item: Item): Item => (isBoardTabId(item.id) ? { ...item, title: boardTabName(item.id, { departments, projects }) } : item),
     [departments, projects],

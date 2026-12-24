@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useState, type ComponentProps, type ReactNode } from 'react'
 import type { ChatGrid } from '../chat-grid'
-import { focusedGroup, paneKeyOf, paneSessionForTab, setVisibleSplitSizes } from './split-layout'
-import { isChatTabId, isDocTabId } from './tab-kind'
+import { focusedGroup, groupIdsByPaneKey, paneKeyOf, paneSessionForTab, setVisibleSplitSizes } from './split-layout'
+import { isBoardTabId, isChatTabId, isDocTabId } from './tab-kind'
 import { usePaneTabsDocPane } from '@/components/chat/pane-tabs-context'
 import { splitGeometry, type Rect, type SplitHandle } from './split-geometry'
 import { PaneTabsProvider } from './pane-tabs-provider'
@@ -239,6 +239,16 @@ function SplitHandles({ handles, columns, split, setDrag }: {
   ))
 }
 
+/**
+ * Each pane's React key: its pane key, except for a board's own tab. A pane with no chat is keyed by the tab it shows,
+ * and that tab's id changes under it when it changes board (replaceDocTab), so it is keyed by its group instead: the
+ * board is drawn on, and what is open in it stays open.
+ */
+function frameKeys(layout: SplitLayout): (paneKey: string) => string {
+  const groups = groupIdsByPaneKey(layout)
+  return (paneKey) => (isBoardTabId(paneKey) ? `board-pane:${groups.get(paneKey)}` : paneKey)
+}
+
 function SplitLayoutGrid(binding: ChatGridProps & SplitGridBinding) {
   const props = { ...binding, ...useChatlessPaneProps(binding, binding.split) }
   const { sessionIds, focusedId, onFocus, renderPane, split } = props
@@ -250,6 +260,7 @@ function SplitLayoutGrid(binding: ChatGridProps & SplitGridBinding) {
   const singlePane = sessionIds.length <= 1
   const switchedIn = useTabSwitchedIn(split.layout)
   const paneFor = new Map(geometry.panes.map((pane) => [pane.key, pane]))
+  const frameKey = frameKeys(split.layout)
 
   return (
     <div
@@ -268,7 +279,7 @@ function SplitLayoutGrid(binding: ChatGridProps & SplitGridBinding) {
           on every switch (MultiChatGrid's crossfade), and must never commit a frame without it. */}
       {(grid.measured || singlePane) && sessionIds.map((paneKey) => (
         <PaneFrame
-          key={paneKey}
+          key={frameKey(paneKey)}
           paneKey={paneKey}
           active={paneKey === focusedId}
           singlePane={singlePane}
