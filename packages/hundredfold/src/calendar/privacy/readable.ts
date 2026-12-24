@@ -208,8 +208,11 @@ export class Visibility {
 
   private resolved: Reader | undefined;
 
-  /** `who` is asked only when a board is private, so identifying the caller costs nothing while none is. */
-  constructor(private readonly db: DatabaseType, private readonly who: Reader | (() => Reader)) {
+  /**
+   * `who` is asked only when a board is private, so identifying the caller costs nothing while none is. `holds` is given
+   * for a board member, who reads more than the boards they hold.
+   */
+  constructor(private readonly db: DatabaseType, private readonly who: Reader | (() => Reader), private readonly holds?: (department: string) => boolean) {
     this.boards = privateBoards(db);
   }
 
@@ -231,6 +234,14 @@ export class Visibility {
       this.answers.set(board.department, answer);
     }
     return answer;
+  }
+
+  /**
+   * Whether the reader may be told a board's things by name, its projects among them (specs/018-todo-projects): a board
+   * they read, and for a board member one they hold.
+   */
+  mayNameBoard(department: string): boolean {
+    return this.canReadBoard(department) && (this.holds?.(department) ?? true);
   }
 
   /** Whether everything private that this content carries is the reader's. */

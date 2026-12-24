@@ -70,11 +70,14 @@ const PROBLEM: Record<NonNullable<SeriesWire["problem"]>["code"], string> = {
   project_unavailable: "Its project is not on this board, so its Todos are in no project",
 }
 
+const stackFull = ({ atRisk }: SeriesWire): string => (atRisk ? `Stack full (${atRisk.open} of ${atRisk.limit}): ${atRisk.waiting} waiting` : "")
+
 /** What is wrong with a series, if anything: a board or an assignee that takes none of its Todos, or a full stack. */
 export function seriesWarning(series: SeriesWire): string {
-  if (series.problem) return PROBLEM[series.problem.code]
-  if (series.atRisk) return `Stack full (${series.atRisk.open} of ${series.atRisk.limit}): ${series.atRisk.waiting} waiting`
-  return ""
+  const code = series.problem?.code
+  if (!code) return stackFull(series)
+  // A project's problem stops nothing, so a full stack is still to be said, and first.
+  return [code.startsWith("project_") ? stackFull(series) : "", PROBLEM[code]].filter(Boolean).join(". ")
 }
 
 export const weekdayName = (day: string): string => weekdayShort(day)

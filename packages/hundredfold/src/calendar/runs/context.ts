@@ -33,7 +33,7 @@ function todoEntry(todo: PlacerTodo, title: string, { board, project }: Place) {
 interface Place { board?: string; project?: string }
 
 function placesOf(db: DatabaseType, visibility: Visibility, todoIds: readonly string[]): (todoId: string) => Place {
-  const boards = boardNamesOfTodos(db, todoIds);
+  const boards = boardNamesOfTodos(db, visibility, todoIds);
   const projects = projectsNamed(visibility, todoIds);
   return (todoId) => ({ board: boards.get(todoId), project: projects.get(todoId)?.name });
 }

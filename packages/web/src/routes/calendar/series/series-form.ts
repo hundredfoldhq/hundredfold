@@ -108,13 +108,19 @@ type Place = Pick<SeriesForm, "board" | "parentId" | "parentWas" | "project" | "
 /** The project a repeat holds itself; one under a Todo is in that Todo's, and holds none. */
 const ownProject = (series: SeriesWire): string => (series.parentId === null ? series.project?.ref ?? "" : "")
 
+/**
+ * What it had, for a save to compare with. One that is no longer on its board is not told, and is let go of by saying
+ * the board holds none.
+ */
+const projectHad = (series: SeriesWire): string => (series.problem?.code === "project_unavailable" ? noProjectRef(series.board) : ownProject(series))
+
 /** Where an existing repeat is made. One on a board its owner lost can only go to another, so none is chosen for it. */
 function placeOf(series: SeriesWire): Place {
   if (series.private) return { board: "", parentId: "", parentWas: false, project: "", projectWas: "", projectArchived: false }
   const project = ownProject(series)
   return {
     board: series.board, parentId: series.parentId ?? "", parentWas: series.parentId !== null,
-    project, projectWas: project, projectArchived: project !== "" && series.project?.archived === true,
+    project, projectWas: projectHad(series), projectArchived: project !== "" && series.project?.archived === true,
   }
 }
 

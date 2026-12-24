@@ -151,6 +151,17 @@ describe("a repeat with a project", () => {
     expect((await change(other.id, { board: "platform:website" })).body.code).toBe("project_archived");
   });
 
+  it("is refused a project of an archived board as a new Todo there would be", async () => {
+    const made = await make({ board: "ops" });
+    db.prepare("INSERT INTO department_archives (slug, archived_at) VALUES ('ops', '2027-01-04T08:00:00.000Z')").run();
+    try {
+      const refused = await change(made.id, { board: "ops:intake" });
+      expect([refused.status, refused.body.code]).toEqual([409, "todo_department_archived"]);
+    } finally {
+      db.prepare("DELETE FROM department_archives WHERE slug = 'ops'").run();
+    }
+  });
+
   it("shows a problem once its project is archived, and goes on making Todos in none", async () => {
     const made = await make({ board: "platform:website" });
     projects.archiveProject(ids["platform:website"]!, { confirm: true });

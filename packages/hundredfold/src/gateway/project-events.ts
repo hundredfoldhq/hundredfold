@@ -44,16 +44,19 @@ export const sessionMayTell = (sessionId: string, department: string, todoId: st
 /** The same for what is no Todo, a repeating Todo, which is on `boardNow`. */
 export function mayTellOn(visibility: Visibility, boardNow: string | undefined): MayTell {
   return (department) => {
-    if (!visibility.canReadBoard(department)) return false;
+    if (!visibility.mayNameBoard(department)) return false;
     const reader = visibility.reader;
     return reader.kind !== "session" || sessionMayTellOf(reader.sessionId, department, () => department === boardNow);
   };
 }
 
-/** A gateway caller's: whoever may read the project's department now, and for a session the two limits above. */
+/**
+ * A gateway caller's: whoever may read the project's department now (a board member, one they hold), and for a session
+ * the two limits above.
+ */
 export function mayTellAs(visibility: Visibility): MayTell {
   return (department, todoId) => {
-    if (!visibility.canReadBoard(department)) return false;
+    if (!visibility.mayNameBoard(department)) return false;
     const reader = visibility.reader;
     return reader.kind !== "session" || sessionMayTell(reader.sessionId, department, todoId);
   };

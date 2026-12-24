@@ -93,9 +93,11 @@ export function boardOfTodo(db: DatabaseType, todoId: string): BoardHue | null {
   return board === undefined ? null : describe(db, [board])[0]!;
 }
 
-/** What each of these Todos' board is called, a Todo on none left out. */
-export function boardNamesOfTodos(db: DatabaseType, todoIds: readonly string[]): Map<string, string> {
-  return new Map([...boardsBy(db, BOARD_OF_TODOS_SQL, todoIds)].map(([id, slug]) => [id, departmentRecord(slug).definition?.displayName ?? slug]));
+/** What each of these Todos' board is called to this reader; a Todo on none, or on one not named to them, is left out. */
+export function boardNamesOfTodos(db: DatabaseType, visibility: Visibility, todoIds: readonly string[]): Map<string, string> {
+  return new Map([...boardsBy(db, BOARD_OF_TODOS_SQL, todoIds)]
+    .filter(([, slug]) => visibility.mayNameBoard(slug))
+    .map(([id, slug]) => [id, departmentRecord(slug).definition?.displayName ?? slug]));
 }
 
 /** The boards, in the order they were made, the personal one last, as the key lists them. */

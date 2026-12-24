@@ -12,6 +12,7 @@ import { DesktopCalendar } from "../desktop-calendar"
 import SidebarDay from "../sidebar-day"
 import { changeWords } from "../runs/change-text"
 import { asNew, seriesForm, seriesInput, type SeriesForm } from "../series/series-form"
+import { seriesWarning } from "../series/series-text"
 import { calendarFixture, recentChange, SETTINGS } from "./fixtures"
 import { seriesFixture } from "./series-fixtures"
 
@@ -195,6 +196,20 @@ describe("what a save says of the project", () => {
     ["another board and back", form({ board: "ops" }, held), "ops"],
   ])("%s", (_case, made, board) => {
     expect(boardOf(made)).toBe(board)
+  })
+})
+
+describe("a repeat whose project has a problem", () => {
+  const problem = { code: "project_archived", message: "x" } as const
+
+  it("still says its stack is full, which the problem does not stop", () => {
+    const atRisk = { kind: "stack_full", open: 5, limit: 5, waiting: 3 } as const
+    expect(seriesWarning(seriesFixture({ problem, atRisk }))).toBe("Stack full (5 of 5): 3 waiting. Its project is archived, so its Todos are in no project")
+  })
+
+  it("lets go of one that is no longer on its board when it is saved", () => {
+    const stale = seriesFixture({ project: null, problem: { code: "project_unavailable", message: "x" } })
+    expect((seriesInput(seriesForm(stale, TODAY, "ops")) as { board?: string }).board).toBe("ops:-")
   })
 })
 

@@ -1,5 +1,6 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { mayTellOn } from "../gateway/project-events.js";
+import { DepartmentArchivedError } from "../work-items/department-archive.js";
 import type { WriteProject } from "../gateway/project-ref-request.js";
 import { assertMayName, projectIdOfTodo, type TodoProject } from "../work-items/project-membership.js";
 import { findProject, ProjectError, type Project } from "../work-items/project-model.js";
@@ -59,6 +60,7 @@ function assertMayGive(db: DatabaseType, projectId: string, series: Series, held
   try {
     assertMayName(db, projectId, series.board, held ?? null);
   } catch (error) {
+    if (error instanceof DepartmentArchivedError) throw new CalendarError(409, "todo_department_archived", error.message);
     if (!(error instanceof ProjectError)) throw error;
     throw new CalendarError(error.code === "project_archived" ? 409 : 400, error.code, error.message);
   }
