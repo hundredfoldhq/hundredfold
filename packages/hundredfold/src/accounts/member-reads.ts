@@ -56,18 +56,19 @@ export function boardTodos(ctx: MemberRouteContext): void {
   const department = ctx.params.department;
   if (!grantedBoard(ctx, department)) return;
   // A ref into another board is as unknown as any other: the list is this board's alone.
-  if (!splitProjectQuery(ctx.res, ctx.route.url, (named) => named === department)) return;
+  const viewer = viewerOf(ctx);
+  if (!splitProjectQuery(ctx.res, ctx.route.url, (named) => named === department && viewer.holdsBoard(named))) return;
   const parsed = readWorkItemQueryParams(ctx.route.url);
   if (!parsed.ok) return badRequest(ctx.res, parsed.error);
   const { filter, limit, offset } = parsed.value;
   // The operator's desk (Home, the attention queue) is not a board: only the board's own Todos, whatever else was asked for.
   const { kept: _kept, home: _home, needsAttentionFor: _attention, needsAttentionOperator: _operator, ...scoped } = filter;
-  const viewer = viewerOf(ctx);
   const scopedFilter = readFilterAsViewer(scoped, viewer);
   const db = ctx.deps.accounts.getDb();
   const privacy = new Visibility(db, () => ({ kind: "person", slots: personSlots(db, ctx.principal.userId) }));
   const page = queryWorkItems(visibleFilter(privacy, { ...scopedFilter, rootDepartment: department, limit, offset }));
-  json(ctx.res, { ...memberPagePayload(page, viewer), ...memberProjectFields(ctx.route.url, department) });
+  const listed = viewer.holdsBoard(department!) ? department : undefined;
+  json(ctx.res, { ...memberPagePayload(page, viewer), ...memberProjectFields(ctx.route.url, listed) });
 }
 
 /**

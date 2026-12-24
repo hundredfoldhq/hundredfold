@@ -154,14 +154,16 @@ function writeCreate(ctx: MemberRouteContext, db: DatabaseType, row: CreateWorkI
   }).immediate());
 }
 
+/** `department` is taken as a ref into this board and nothing else: the route's board is where the Todo is made. */
+const takeCreateRef = (ctx: MemberRouteContext, body: Record<string, unknown>, board: string): boolean =>
+  body.department === undefined || takeBoardRef(ctx, body.department, board);
+
 /** `POST /api/member/boards/:department/todos`: a root Todo, or a sub-task of one in a member-only tree. Unassigned, never auto-started. */
 export async function createTodo(ctx: MemberRouteContext): Promise<void> {
   const grant = grantedBoard(ctx, ctx.params.department);
   if (!grant || !requireRole(ctx, grant, "collaborator")) return;
   const body = await readObject(ctx);
-  if (!body || refuseUnsupported(ctx, body, CREATE_FIELDS)) return;
-  // `department` is taken as a ref into this board and nothing else: the route's board is where the Todo is made.
-  if (body.department !== undefined && !takeBoardRef(ctx, body.department, grant.department)) return;
+  if (!body || refuseUnsupported(ctx, body, CREATE_FIELDS) || !takeCreateRef(ctx, body, grant.department)) return;
   const input = parseCreate(body);
   if (!input.ok) return badRequest(ctx.res, input.error);
   const resolved = resolveParent(ctx, input.value.parentId, grant.department);

@@ -68,13 +68,16 @@ export function seriesBoardsIn(body: unknown): string[] {
 
 const PROJECT_ID = /^prj_[0-9a-f]{12}$/;
 
+interface NamedProjects { ids: string[]; refs: string[] }
+
+function collectProjectText(value: string, key: string, found: NamedProjects): void {
+  if (PROJECT_ID.test(value)) found.ids.push(value);
+  else if (key === "ref") found.refs.push(value);
+}
+
 /** The projects a reply names: an id anywhere, or the `ref` of a row under `project` or `projects`. */
-function collectProjects(value: unknown, key: string, found: { ids: string[]; refs: string[] }): void {
-  if (typeof value === "string") {
-    if (PROJECT_ID.test(value)) found.ids.push(value);
-    else if (key === "ref") found.refs.push(value);
-    return;
-  }
+function collectProjects(value: unknown, key: string, found: NamedProjects): void {
+  if (typeof value === "string") return collectProjectText(value, key, found);
   if (!value || typeof value !== "object") return;
   const row = key === "project" || key === "projects";
   for (const [name, entry] of Object.entries(value)) {

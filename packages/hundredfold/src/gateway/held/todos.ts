@@ -25,7 +25,7 @@ import { actorSession } from "../../work-items/origin.js";
 import { writeTodoPerson } from "../../work-items/todo-people.js";
 import {
   WorkItemVersionConflictError, createWorkItem, getWorkItem, getWorkItemBySourceRef, getWorkItemTree, queryWorkItems, updateWorkItemConditional,
-  type CreateWorkItemInput, type WorkItem,
+  type CreateWorkItemInput, type ListWorkItemsFilter, type WorkItem,
 } from "../../work-items/store.js";
 import { BLOCK_KINDS } from "../../work-items/blocks.js";
 import { TransitionError, transition } from "../../work-items/transitions.js";
@@ -93,26 +93,36 @@ function mergedPage(pages: ReadonlyArray<ReturnType<typeof queryWorkItems>>, off
   return { workItems: slice, total, totals: totals as never, limit, offset, nextOffset: offset + slice.length < total ? offset + slice.length : null };
 }
 
-/** A list or a search over every board its person is on, by the member's own rules; one board only when it names one. */
-export function listTodos(held: HeldContext): void {
-  const boards = boardsOfMember(held);
-  if (!splitProjectQuery(held.res, held.route.url, (department) => boards.includes(department))) return;
-  const parsed = readWorkItemQueryParams(held.route.url);
-  if (!parsed.ok) return badRequest(held.res, parsed.error);
-  const { filter, limit, offset } = parsed.value;
-  const { kept: _kept, home: _home, needsAttentionFor: _attention, needsAttentionOperator: _operator, sprint: _sprint, match: _match, ...withoutMatch } = filter as typeof filter & { sprint?: unknown };
+/** A list's filter as a personal list takes it, and as the member reads their rows. */
+function personalFilter(held: HeldContext, filter: ListWorkItemsFilter) {
+  const { kept: _kept, home: _home, needsAttentionFor: _attention, needsAttentionOperator: _operator, sprint: _sprint, match: _match, ...withoutMatch } = filter as ListWorkItemsFilter & { sprint?: unknown };
   // A sprint inside `match` is dropped like the `sprint` param: sprints are not something a personal list filters on.
   const kept = _match?.filter((entry) => entry.field !== "sprint");
   // What the member's rows hide, a filter cannot tell either.
-  const scoped = readFilterAsViewer(kept && kept.length > 0 ? { ...withoutMatch, match: kept } : withoutMatch, held.viewer);
+  return readFilterAsViewer(kept && kept.length > 0 ? { ...withoutMatch, match: kept } : withoutMatch, held.viewer);
+}
+
+/** A list or a search over every board its person is on, by the member's own rules; one board only when it names one. */
+export function listTodos(held: HeldContext): void {
+  if (!splitProjectQuery(held.res, held.route.url, (department) => held.viewer.holdsBoard(department))) return;
+  const parsed = readWorkItemQueryParams(held.route.url);
+  if (!parsed.ok) return badRequest(held.res, parsed.error);
+  const { filter, limit, offset } = parsed.value;
+  const scoped = personalFilter(held, filter);
+  const boards = boardsOfMember(held);
   const named = scoped.department ?? scoped.rootDepartment;
   if (named !== undefined && !boards.includes(named)) return json(held.res, memberPagePayload(queryWorkItems({ limit: 0, offset: 0, rootDepartment: "\0" } as never), held.viewer));
   const privacy = new Visibility(held.db, () => ({ kind: "person", slots: personSlots(held.db, held.userId) }));
   const { department: _department, rootDepartment: _root, ...rest } = scoped;
   const pages = (named !== undefined ? [named] : boards).map((board) => queryWorkItems(visibleFilter(privacy, { ...rest, rootDepartment: board, limit: offset + limit, offset: 0 })));
-  const [only, ...others] = new Set([named, ...(scoped.projectBoards ?? [])].filter((board): board is string => !!board));
-  const listed = only !== undefined && others.length === 0 && boards.includes(only) ? only : undefined;
+  const listed = onlyBoard(held, [named, ...(scoped.projectBoards ?? [])]);
   json(held.res, { ...memberPagePayload(mergedPage(pages, offset, limit), held.viewer), ...memberProjectFields(held.route.url, listed) });
+}
+
+/** The one board a list names, whose projects go beside it; undefined when it names none, several or one not held. */
+function onlyBoard(held: HeldContext, named: Array<string | undefined>): string | undefined {
+  const [only, ...others] = new Set(named.filter((board): board is string => !!board));
+  return only !== undefined && others.length === 0 && held.viewer.holdsBoard(only) ? only : undefined;
 }
 
 export function showTodo(held: HeldContext): void {
@@ -202,15 +212,19 @@ const CREATE_FIELDS = new Set(["title", "body", "department", "parentId", "prior
 
 interface CreateRequest { input: CreateInput; parent: WorkItem | undefined; board: string }
 
+/** The plain department a create names, its ref split (one of the boards its person holds); undefined once refused. */
+function createDepartment(held: HeldContext, ref: unknown): { department: string | undefined } | undefined {
+  if (ref !== undefined && typeof ref !== "string") return void badRequest(held.res, "department must be a string");
+  if (!ref?.includes(":")) return { department: ref };
+  return splitMemberRef(held.req, held.res, ref.trim(), (department) => held.viewer.holdsBoard(department));
+}
+
 /** What a create asks for, judged: its body, its parent and the board it lands on. Answers the refusal itself and gives undefined. */
 function createRequest(held: HeldContext, body: Record<string, unknown>): CreateRequest | undefined {
   const { department: ref, ...own } = body;
-  if (ref !== undefined && typeof ref !== "string") return void badRequest(held.res, "department must be a string");
-  // A ref names one of the boards its person holds; what follows sees the plain department.
-  const boards = boardsOfMember(held);
-  const split = ref?.includes(":") ? splitMemberRef(held.req, held.res, ref.trim(), (department) => boards.includes(department)) : { department: ref };
-  if (!split) return undefined;
-  const { department } = split;
+  const named = createDepartment(held, ref);
+  if (!named) return undefined;
+  const { department } = named;
   const input = parseCreate(own);
   if (!input.ok) return void badRequest(held.res, input.error);
   const parentId = input.value.parentId;
