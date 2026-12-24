@@ -13,7 +13,8 @@ import { useAuthOptional } from "@/routes/auth-provider"
 import { useBoardAbilities, useMember } from "@/hooks/use-principal"
 import { ArchivedTag, BoardSwitcher } from "./board-switcher"
 import { DepartmentArchiveMenu } from "./department-archive-menu"
-import { BoardLinkButtons, useBoardLinks } from "./board-link-controls"
+import { BoardLinkButtons, useBoardLinks, type BoardLinks } from "./board-link-controls"
+import { useManageableDepartments } from "../projects/project-access"
 import type { TodoFilters } from "@/lib/todo-filters"
 import { BoardPrivacySwitch } from "./board-privacy"
 import { ProjectBoardMenu } from "./project-board-menu"
@@ -144,8 +145,7 @@ function BoardShare({ department }: { department: DepartmentRowWire }) {
 
 /** "Copy link" and "Open in its own tab": in the menu of a department's board, which keeps Share, and buttons on
  *  every other. */
-function BoardLinkActions({ board, departments, filters, announce }: Pick<BoardHeaderProps, "board" | "departments" | "filters" | "announce">) {
-  const links = useBoardLinks(board, filters, announce)
+function BoardLinkActions({ board, departments, links }: Pick<BoardHeaderProps, "board" | "departments"> & { links: BoardLinks }) {
   const member = useMember()
   if (board.kind !== "department") return <BoardLinkButtons links={links} />
   const department = boardDepartment(board, departments)
@@ -158,6 +158,22 @@ function BoardLinkActions({ board, departments, filters, announce }: Pick<BoardH
       archivable={!!department && !member && !department.personal}
       links={links}
     />
+  )
+}
+
+/** A board's link controls and, on a project's board, the project's menu. A phone's header has room for two buttons
+ *  beside the title, so where the reader has that menu "Open in its own tab" is in it and not a third. */
+function BoardActions({ board, departments, project, filters, announce }: Pick<BoardHeaderProps, "board" | "departments" | "project" | "filters" | "announce">) {
+  const links = useBoardLinks(board, filters, announce)
+  const phone = useIsBoardMobile()
+  const manageable = useManageableDepartments()
+  const menuOf = board.kind === "project" ? project : undefined
+  const inMenu = phone && manageable.some((row) => row.slug === menuOf?.department)
+  return (
+    <>
+      <BoardLinkActions board={board} departments={departments} links={inMenu ? { ...links, openTab: null } : links} />
+      {menuOf && <ProjectBoardMenu project={menuOf} openTab={inMenu ? links.openTab : null} />}
+    </>
   )
 }
 
@@ -197,8 +213,7 @@ export function BoardHeader({ board, title, departments, deptPrefix, project, fi
         <div className="flex items-center gap-2">
           {privacy.inActions}
           {department && <BoardShare department={department} />}
-          <BoardLinkActions board={board} departments={departments} filters={filters} announce={announce} />
-          {board.kind === "project" && project && <ProjectBoardMenu project={project} />}
+          <BoardActions board={board} departments={departments} project={project} filters={filters} announce={announce} />
         </div>
       }
     />

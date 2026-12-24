@@ -167,6 +167,26 @@ describe("the controls", () => {
     }
   })
 
+  it("leave a phone's project header two buttons, with the tab in the project's menu", async () => {
+    window.matchMedia = ((query: string) => ({
+      matches: query === "(max-width: 700px)", media: "", onchange: null, addEventListener: () => {}, removeEventListener: () => {},
+      addListener: () => {}, removeListener: () => {}, dispatchEvent: () => false,
+    })) as unknown as typeof window.matchMedia
+    const host = { open: vi.fn(), replace: vi.fn() }
+    try {
+      renderBoard("/todos/b/platform:website", host)
+      const menu = await screen.findByTestId("project-board-menu")
+      expect(screen.getByTestId("board-copy-link")).toBeTruthy()
+      expect(screen.queryByTestId("board-open-tab")).toBeNull()
+      fireEvent.pointerDown(menu, { button: 0, pointerType: "mouse" })
+      fireEvent.click(menu)
+      fireEvent.click(await screen.findByTestId("board-open-tab"))
+      expect(host.open).toHaveBeenCalledWith("board:platform:website", "")
+    } finally {
+      delete (window as { matchMedia?: unknown }).matchMedia
+    }
+  })
+
   it("open a board's own tab with what it shows", async () => {
     const host = { open: vi.fn(), replace: vi.fn() }
     renderBoard("/todos/b/everything?status=all&project=platform:website&project=growth:launch", host)
