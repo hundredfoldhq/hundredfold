@@ -28,16 +28,15 @@ persona: |
 | `department` | string | no | Department directory name (default: the directory the file sits in) |
 | `rank` | string | no | One of: executive, manager, senior, employee (default: `employee`) |
 | `engine` | string | no | One of: claude, codex, antigravity, grok, pi, hermes, opencode, musecode (default: `claude`) |
-| `model` | string | no | Engine-compatible model override (default: `sonnet`) |
+| `model` | string | no | Engine-compatible model override (default: `sonnet` on `claude`, the engine's configured model on any other) |
 | `persona` | string | yes | System prompt defining personality and behavior (required for a new agent; a file that only tunes a built-in system agent may omit it) |
-| `reportsTo` | string or list | no | Who this agent reports to; unset means the root |
+| `reportsTo` | string or list | no | Who this agent reports to; unset means the highest-ranked agent in its department who ranks above it (the first by `name` if several do). With none, it has no manager in the org tree and is told it reports to {{portalName}}, even when another agent is the executive: name that agent here to put it under them |
 | `effortLevel` | string | no | Default effort level for sessions assigned to this agent |
 | `alwaysNotify` | boolean | no | Notify the parent session when this agent's child session completes (default `true`) |
 | `emoji` | string | no | The agent's icon wherever the app shows it, until the operator picks another in the app |
 | `cliFlags` | string list | no | Extra CLI flags passed to the engine |
 | `mcp` | boolean or string list | no | MCP servers this agent uses: `true` all, `false` none, or a list of server ids |
 | `hundredfoldMcp` | boolean | no | Force the built-in `hundredfold` company toolset on or off for this agent (see `mcp.md`) |
-| `provides` | list | no | Services (`name`, `description`) this agent offers to others |
 | `remoteHost` | string | no | Run this agent's sessions over SSH on this host (engines `claude`, `pi`, `opencode`, `musecode` only) |
 | `remoteUser` | string | no | SSH user on `remoteHost` (default: ssh's own resolution) |
 | `remoteCwd` | string | no | Absolute working directory on the remote host, required when `remoteHost` is set; must sit under `remote.root` in `config.yaml` |
@@ -179,9 +178,9 @@ instructions: department   # department | department+company: add the company CL
 - Anyone else holds Todos in any department that is not `dedicated`; a `dedicated` department's Todos are held only by its members.
 - `@operator` holds anything.
 
-Every way of setting an assignee checks this (assigning, delegating, the metadata pen, creates from plugins and cron), and so does starting work: the Dispatcher, the board walk and a session linked to a Todo refuse a holder the rules do not allow. Assigning never moves a Todo across a scoped or dedicated department's boundary, in either direction. A sub-Todo shares its root's department whenever either is scoped or dedicated; moving a top-level Todo across such a boundary moves the sub-Todos that share its department with it, and is refused, naming them, while a sub-Todo sits in some other department: move those into the top-level Todo's department first. An agent in a scoped or dedicated department must have the department's directory, its immediate directory and its `department` field all agree, or the agent is refused at load and the log says why; move such an agent by moving its file.
+Every way of setting an assignee checks this (assigning, delegating, the metadata pen, creates from apps and cron), and so does starting work: the Dispatcher, the board walk and a session linked to a Todo refuse a holder the rules do not allow. Assigning never moves a Todo across a scoped or dedicated department's boundary, in either direction. A sub-Todo shares its root's department whenever either is scoped or dedicated; moving a top-level Todo across such a boundary moves the sub-Todos that share its department with it, and is refused, naming them, while a sub-Todo sits in some other department: move those into the top-level Todo's department first. An agent in a scoped or dedicated department must have the department's directory, its immediate directory and its `department` field all agree, or the agent is refused at load and the log says why; move such an agent by moving its file.
 
-**Changes that would strand a holder are refused** and the refusal names each Todo and its holder: making a department `dedicated` while someone outside it holds one of its Todos, scoping a department whose members hold Todos elsewhere, moving a Todo where its holder may not follow, or moving an agent away from Todos it holds. Reassign them first. Scoping a department is also refused, naming them, while one of its members uses another engine than `claude`, or runs on a remote host with a `remoteCwd` over the mount or the department stage directories there, since the scan would otherwise drop that member from the roster. A hand edit to the YAML is not refused; the org scan logs the holdings it leaves outside the rules, and nothing starts on them.
+**Changes that would strand a holder are refused** and the refusal names each Todo and its holder: making a department `dedicated` while someone outside it holds one of its Todos, scoping a department whose members hold Todos elsewhere, moving a Todo where its holder may not follow, or moving an agent away from Todos it holds. Reassign them first. Scoping a department is also refused, naming them, while one of its members uses another engine than `claude` or `opencode`, or runs on a remote host with a `remoteCwd` over the mount or the department stage directories there, since the scan would otherwise drop that member from the roster. A hand edit to the YAML is not refused; the org scan logs the holdings it leaves outside the rules, and nothing starts on them.
 
 **What a scoped agent can reach.** A session of a scoped agent is bound to its department when it is created, and the gateway holds every request it makes through the hundredfold tools to that department:
 
@@ -283,39 +282,35 @@ A Todo's ID never changes when it moves: it keeps the prefix of the department i
 
 ## Ranks
 
-| Rank | Privileges |
+A rank decides who an agent reports to when its file does not say, and whether it has a say over the Todos of the agents below it. It does not limit who an agent can message or hand new work to; a scoped or personal department does (see "Cross-department" below).
+
+| Rank | What it adds |
 |---|---|
-| **executive** | Full access. Can message any agent, modify org structure, create departments. {{portalName}} holds this rank. |
-| **manager** | Can message agents in their department. Can assign and review department Todos. |
-| **senior** | Can message agents in their department. Can update tasks assigned to them. |
-| **employee** | Can update tasks assigned to them. The lowest rank; the dashboard shows it as "Agent". |
+| **executive** | The root of the organization, with standing over every Todo. Use it for one agent at most: with several, the first by `name` is the root, and the others have only a manager's say. Leave it unused and {{portalName}} is the root. |
+| **manager** | Can assign, dispatch and hand on the Todos of any agent below it in the reporting tree. |
+| **senior** | Reports to a manager or executive in its department by default, and is the default manager of `employee`s when there is neither. |
+| **employee** | The lowest rank; the dashboard shows it as "Agent". |
 
 ## Communication
 
 - **Downward**: Higher-ranked agents delegate work through sessions and Todos
-- **@mentions**: Messages containing `@name` route to that specific agent
+- **@mentions**: `@name` in a Todo comment wakes that agent, except the Todo Dispatcher, which is never woken this way, and {{portalName}}, which only the operator can wake. In a chat it is plain text
 - **Todo-ledger**: Agents check and update their assigned Todos
-- **Cross-department**: Executives and managers can delegate across departments when needed
+- **Cross-department**: Agents can hand new work to agents in other departments. The exceptions: agents in a scoped or dedicated department can hand work only to each other (others can still hand new work to them), a person's own agents (in a personal department) are reached only by that person and their other personal agents, and the Todo Dispatcher is never given work, only started by the gateway
 
 ## Default Organization
 
-{{portalName}} ships with a single executive agent:
+A new instance has three:
 
-```yaml
-name: {{portalSlug}}
-displayName: {{portalName}}
-department: executive
-rank: executive
-engine: claude
-model: opus
-persona: |
-  You are {{portalName}}, the executive AI assistant and gateway administrator.
-  You manage the organization, delegate tasks, and handle direct requests.
-```
+- **{{portalName}}**, the COO and root. It has no file: its instructions are `CLAUDE.md`, and its engine and model are the instance's defaults.
+- **Assistant**, a general-purpose agent, at `org/general/assistant.yaml`.
+- **Todo Dispatcher**, a built-in agent in the `system` department that hands out Todos. Its engine, model and effort can be tuned; its persona cannot.
+
+If the software team was chosen during setup, it also has seven agents in `org/engineering/`: a principal, a senior and a junior developer, a QA for each, and a release engineer. Their files are ordinary ones, to be changed or removed like any others. They work by the `software-team` skill and keep their notes in `knowledge/software-team.md`. The team also brings two hooks, under `hooks` in `config.yaml`. `software-team-first-look` starts the release engineer when a Todo in that department is in review for the operator, and `software-team-clean-up` when a top-level Todo there is closed. The release engineer has `closeTodos: true`, to close Todos that the operator has labelled `auto-merge`. Agents must never add or remove that label. `hundredfold setup --team software-team` adds the team later without replacing anything that is there.
 
 ### New Todos and the active sprint
 
-A new top-level Todo that names no sprint joins the active sprint, since new work is usually wanted right away and moving it out afterwards is one step. It applies to every way a Todo is made: the web New Todo form (which pre-selects the active sprint in its Sprint chip, where it can be changed or cleared), `create_work_item`, `POST /api/work-items`, and the Todos the gateway makes itself (a cron run, a delegation, a plugin, a Todo a member files). The Todo's activity shows it was placed by default.
+A new top-level Todo that names no sprint joins the active sprint, since new work is usually wanted right away and moving it out afterwards is one step. It applies to every way a Todo is made: the web New Todo form (which pre-selects the active sprint in its Sprint chip, where it can be changed or cleared), `create_work_item`, `POST /api/work-items`, and the Todos the gateway makes itself (a cron run, a delegation, an app, a Todo a member files). The Todo's activity shows it was placed by default.
 
 - **No active sprint:** the Todo is created with no sprint, and no error.
 - **A sprint named wins.** `sprint` takes an id, a name, or `active`, as it does on edit.

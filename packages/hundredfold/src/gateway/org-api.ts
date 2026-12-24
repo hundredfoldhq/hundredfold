@@ -21,7 +21,7 @@ import { fallbackCascadeReports, planFallbackCascade, splitApplyToReports, write
 
 /**
  * Who sees a board member's own employees in the roster: a person in the app (an owner, reading the company), and nobody else. A session reading
- * through its tools, a connector or a plugin is a turn that is not held, and the member chose those words (call C94).
+ * through its tools, a connector or a custom app is a turn that is not held, and the member chose those words (call C94).
  */
 export interface ShownEmployees { memberEmployees: boolean }
 const HIDE_MEMBER_EMPLOYEES: ShownEmployees = { memberEmployees: false };

@@ -69,7 +69,16 @@ export function sanitizeConfigForApi<T>(value: T, key = ""): T {
  */
 export function configDocumentForApi(config: object, savableKeys: string[]): Record<string, unknown> {
   const savable = Object.entries(config).filter(([key]) => savableKeys.includes(key));
-  return asServed(Object.fromEntries(savable)) as Record<string, unknown>;
+  return asServed(withoutAppSettings(Object.fromEntries(savable))) as Record<string, unknown>;
+}
+
+/** An app names its own settings, so a secret one need not look like a secret to `isSensitiveConfigKey`; and a redacted
+ *  value would be written back over the real one. `apps.settings` is left out of the document altogether: a PUT keeps what
+ *  it omits, and the app's own settings route reads and saves it. */
+function withoutAppSettings(document: Record<string, unknown>): Record<string, unknown> {
+  if (!isMapping(document.apps)) return document;
+  const { settings: _settings, ...apps } = document.apps;
+  return { ...document, apps };
 }
 
 /** A mapping of settings, as opposed to a scalar, a list or any other object. */

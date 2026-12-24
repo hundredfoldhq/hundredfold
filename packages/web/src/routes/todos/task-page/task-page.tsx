@@ -346,7 +346,6 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
               onCopyId={copyId}
               mobile={mobile}
               mobileBackLabel={routeState.returnBack ? "Back" : "Todos"}
-              pageSlots={!embedded}
             />
             <div
               data-testid="task-page-grid"
@@ -391,7 +390,6 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
             onAddRelation={relations.startAdding}
             mobile={mobile}
             mobileBackLabel={routeState.returnBack ? "Back" : "Todos"}
-            pageSlots={!embedded}
           />
 
           <div
@@ -456,7 +454,6 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
                   isDark={isDark}
                   onCommit={(markdown) => pickers.patchField({ body: markdown })}
                   onEditingChange={setDescribing}
-                  contributed={!embedded}
                 />
               )}
 

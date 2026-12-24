@@ -1,0 +1,162 @@
+# Connectors
+
+A connector lets you talk to your agents from Slack, Discord, Telegram or WhatsApp. You send a message there, an agent answers
+there, and the whole conversation is also an ordinary chat in Hundredfold.
+
+Each connector connects outwards from your machine, so you don't need a public address or an open port.
+
+> **Decide who may talk to it before you turn it on.** Whoever can message a connector gives instructions to an agent that runs
+> commands on your machine, and Hundredfold treats them as you. Except on WhatsApp, a connector with no list of allowed people
+> answers everyone who can reach it. See [Choose who can use it](#choose-who-can-use-it).
+
+## Set one up
+
+Follow the page for your app:
+
+- [Slack](connector-slack.md)
+- [Discord](connector-discord.md)
+- [Telegram](connector-telegram.md)
+- [WhatsApp](connector-whatsapp.md)
+
+You enter the tokens in **Settings > Connectors** or in `config.yaml`. Then press **Reload** beside **Connector Instances**. That
+restarts every connector with the new settings. A connector does not pick up a change on its own.
+
+## Choose who can use it
+
+Set `allowFrom` on every connector. What happens without it depends on the app:
+
+| App | With no `allowFrom` | What to list |
+|---|---|---|
+| Slack | Everyone in the workspace who can message the app or is in a channel with it | Member IDs, such as `"U0123ABCD"` |
+| Discord | Everyone in a server the bot has joined, and anyone who can message it directly | User IDs, in quotes |
+| Telegram | Anyone on Telegram who finds the bot | User IDs, as numbers |
+| WhatsApp | Only you, in your own "Message yourself" chat | Phone numbers in the form `"447700900000@s.whatsapp.net"` |
+
+A message from anyone else is ignored, with no reply.
+
+These people are not the same as [people with accounts](people.md). A connector has no viewer or collaborator role: someone is
+either allowed to talk to the agent or not.
+
+## Send an app to one agent
+
+Messages go to your main assistant unless the connector names an agent. Set `employee` to the agent's name:
+
+```yaml
+connectors:
+  slack:
+    appToken: "xapp-..."
+    botToken: "xoxb-..."
+    allowFrom: ["U0123ABCD"]
+    employee: support-lead
+```
+
+Two kinds of agent can't be reached through a connector: one in a [scoped department](departments.md), and one that belongs to a
+[personal board](private-boards.md). The sender is told why.
+
+## Run several of the same kind
+
+To give two agents a bot each, list them under `connectors.instances`. Each entry needs its own bot on the app's side.
+
+```yaml
+connectors:
+  instances:
+    - id: telegram-research
+      type: telegram
+      employee: research-lead
+      botToken: "123456:ABC..."
+      allowFrom: [123456789]
+    - id: telegram-writing
+      type: telegram
+      employee: writer
+      botToken: "654321:DEF..."
+      allowFrom: [123456789]
+```
+
+- `id` is the connector's name, in lowercase letters, numbers, hyphens and underscores. Use it wherever Hundredfold asks for a
+  connector, such as a [cron job's](cron.md) `delivery`.
+- `type` is `slack`, `discord`, `telegram` or `whatsapp`.
+- The other keys are the same as for a single connector.
+
+A connector written directly under `connectors`, such as `connectors.slack`, has its type as its name. You can use both forms
+together.
+
+**Settings > Connectors > Add Instance** does the same for all four apps.
+
+## How a conversation maps to a chat
+
+| App | One chat for each |
+|---|---|
+| Slack | direct message, or thread in a channel |
+| Discord | direct message, channel, or thread |
+| Telegram | private chat or group |
+| WhatsApp | person who writes to you |
+
+The chat keeps its history between messages. Everyone in a shared channel or group is in the same chat.
+
+The agent's answer arrives when its turn is finished, not word by word. While it works, the app shows it typing. A long answer is
+split into several messages.
+
+If you send another message while the agent is working, it waits for the turn to finish.
+
+## Commands
+
+Send one of these as a message of its own:
+
+| Command | What it does |
+|---|---|
+| `/new` | Starts afresh. The old chat is deleted, unless it is linked to a Todo |
+| `/status` | Shows the engine, model, state and queue of this conversation |
+| `/model <name>` | Changes the model for this conversation |
+| `/doctor` | Lists the engines and whether each connector is running |
+| `/cron list` | Lists cron jobs |
+| `/cron run <name>` | Runs a job now |
+| `/cron enable <name>`, `/cron disable <name>` | Turns a job on or off |
+
+Anyone allowed to use the connector can use all of them. Slack handles messages that start with `/` itself, so see
+[Slack](connector-slack.md#commands) before you try them there.
+
+## Files
+
+Send a file with your message and the agent can open it. The copy on your machine is deleted when the turn ends, so ask the agent
+to save anything you want kept.
+
+Agents send text back, not files. Open the chat in Hundredfold to see a file an agent made.
+
+[Telegram](connector-telegram.md#voice-messages) also turns voice messages into text.
+
+## Let agents post to a channel
+
+An agent can send a message through any connector you have set up, without being asked from there. Tell it which connector and
+which channel. A [cron job](cron.md) can post its result, and [alerts](alerts.md) go out the same way.
+
+## Settings
+
+These work for every connector:
+
+| Key | What it does | Default |
+|---|---|---|
+| `allowFrom` | Who may talk to it | See [the table above](#choose-who-can-use-it) |
+| `employee` | The agent that answers | The main assistant |
+| `ignoreOldMessagesOnBoot` | Skips messages sent while the gateway was stopped | `true` |
+
+The connectors in `config.yaml` hold live tokens. Keep that file private. See [Security](security.md#where-secrets-live).
+
+## When it doesn't answer
+
+1. Open **Activity** and look for the connector's name. A wrong token is logged there when the connector starts.
+2. Check that your own ID is in `allowFrom`, written the way the table above shows. An ignored message is not answered in the
+   chat. Some are reported in **Activity**, such as a [WhatsApp](connector-whatsapp.md) sender whose number is unknown or a
+   [Slack](connector-slack.md) thread that can't be read.
+3. Press **Reload** in **Settings > Connectors** after any change.
+4. From another connected app, send `/doctor` to see the state of each connector.
+
+## Limits
+
+- There are no connectors for email or iMessage.
+- A message sent while the gateway was stopped is skipped by default.
+
+## Related
+
+- [Alerts](alerts.md)
+- [Cron jobs](cron.md)
+- [Security](security.md)

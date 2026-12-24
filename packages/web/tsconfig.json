@@ -20,8 +20,8 @@
       "@/*": [
         "./src/*"
       ],
-      "@hundredfold/plugin-sdk": [
-        "./src/plugins/sdk/index.ts"
+      "@hundredfold/app": [
+        "./src/apps/sdk/app.ts"
       ],
       "@hundredfold/fallback-map-wire": [
         "../hundredfold/src/shared/fallback-map-wire.ts"

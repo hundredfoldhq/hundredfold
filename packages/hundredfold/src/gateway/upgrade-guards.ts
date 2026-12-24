@@ -88,8 +88,8 @@ export function rejectNonOperatorPtyUpgradeCaller(
  * stop a sibling subdomain behind the same tunnel domain, so without this a page
  * there could ride the cookie. Every socket that answers to the cookie needs
  * it: `/ws/pty` types into a terminal's shell or an agent's TUI,
- * which runs with every permission; `/ws` and a plugin's event
- * socket stream session activity, titles and payloads.
+ * which runs with every permission; `/ws` and an app's
+ * shared-data socket stream session activity, titles and app data.
  *
  * A browser always sends Origin on a WebSocket; a caller without one is not a
  * browser — the native shell's socket, an API client — and is left to the auth

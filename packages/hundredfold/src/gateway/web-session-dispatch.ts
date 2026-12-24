@@ -40,7 +40,7 @@ import { announceRemovedMessages } from "./announce-withdrawn.js";
  * How a turn on a web-surfaced session is dispatched and run.
  *
  * Lifted out of api.ts unchanged so a caller that is not an HTTP route — the
- * plugin host's `sessions.spawn` — starts a turn the same way every route does,
+ * apps' `sessions.spawn` — starts a turn the same way every route does,
  * rather than through a second copy of the queue, attempt and settlement dance.
  */
 
@@ -169,7 +169,7 @@ function requestForTurn(
   const parked = queueItemId ? getQueueItem(queueItemId) : undefined;
   if (!parked) return dispatched;
   // Its text always. Its attachments only if it recorded any. A gateway delivery
-  // with files does; other notifications and the workflow and plugin paths enqueue
+  // with files does; other notifications and the workflow and app paths enqueue
   // without a payload and still carry files on the closure, and overriding those
   // with "none" would silently drop them.
   const prompt = withVoiceEnvelope(

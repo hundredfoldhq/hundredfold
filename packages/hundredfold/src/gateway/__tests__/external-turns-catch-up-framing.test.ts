@@ -306,3 +306,36 @@ describe("a transcript user entry framed by the gateway's catch-up", () => {
     expect(userRows(session.id)).toEqual(["fix the parser", "carry on", "also run the linter"]);
   });
 });
+
+describe("the reply to an app's message", () => {
+  const rows = (sessionId: string) => reg.getMessages(sessionId).map((m) => `${m.role}: ${m.content}`);
+
+  /** "Done." answered the operator; then an app sent "Timer finished". */
+  async function told(ref: string) {
+    const { frameAppMessage } = await import("../../apps/app-message-frame.js");
+    const sent = frameAppMessage({ id: "pot", name: "Meal prep" }, "Timer finished");
+    const session = reg.createSession({ engine: "claude", source: "web", sourceRef: `web:${ref}`, prompt: "test" });
+    reg.insertMessage(session.id, "user", "start the oven");
+    reg.insertMessage(session.id, "assistant", "Done.");
+    reg.insertMessage(session.id, "notification", sent.displayMessage, undefined, undefined, undefined, sent.meta);
+    return { id: session.id, prompt: sent.message };
+  }
+  const BEFORE = ["user: start the oven", "assistant: Done.", "notification: 📦 Meal prep: Timer finished"];
+
+  it.each(["Done.", "Done. The oven is off."])("is stored as its own, '%s' after an equal or shorter one", async (reply) => {
+    for (const hopped of [false, true]) {
+      const { id, prompt } = await told(`app-${hopped}-${reply}`);
+      syncTurn(id, hopped ? hop.handoffPrompt(id, prompt) : prompt, reply);
+      expect(rows(id)).toEqual([...BEFORE, `assistant: ${reply}`]);
+    }
+  });
+
+  it("is asked for once in a catch-up, and an earlier app message is told as the app's", async () => {
+    const { id, prompt } = await told("app-catch-up");
+    expect(hop.handoffPrompt(id, prompt).match(/Timer finished/g)).toHaveLength(1);
+    const long = (await import("../../apps/app-message-frame.js")).frameAppMessage({ id: "pot", name: "Meal prep" }, `Long ${"x".repeat(20_000)}`);
+    reg.insertMessage(id, "notification", long.displayMessage, undefined, undefined, undefined, long.meta);
+    expect(hop.handoffPrompt(id, long.message).match(/Long xxx/g)).toHaveLength(1);
+    expect(hop.handoffPrompt(id, "carry on")).toContain('MESSAGE FROM THE APP "Meal prep": Timer finished');
+  });
+});

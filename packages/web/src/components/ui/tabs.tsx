@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils"
  * Tabs keep React Aria (a native element has no roving arrow-key behaviour), so
  * a route that renders them carries it.
  *
- * What a plugin author can rely on is what the types below name, which is what
+ * What an app author can rely on is what the types below name, which is what
  * the SDK declares: class, children, style, `aria-label`, `value`, `disabled`.
  * Against the Radix tabs this replaces: React Aria filters the DOM props it does
  * not know, so a `title` on a trigger or a key handler on the list does nothing,

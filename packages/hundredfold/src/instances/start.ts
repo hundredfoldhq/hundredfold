@@ -72,7 +72,7 @@ export async function startInstance(
     ...buildSandboxChildEnv({ home: input.instance.home, instance: input.instance.name }),
     HUNDREDFOLD_NO_OPEN: "1",
   };
-  await execFile(process.execPath, [dependencies.cliEntry ?? resolveCliEntry(), "start", "--daemon"], {
+  await execFile(process.execPath, [dependencies.cliEntry ?? resolveCliEntry(), "start", "--daemon", "--no-wait"], {
     env: childEnv,
     timeout: 30_000,
   });

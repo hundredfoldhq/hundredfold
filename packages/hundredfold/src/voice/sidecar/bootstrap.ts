@@ -345,7 +345,7 @@ export class SpeechInstaller {
       const modelOnly = this.environmentReady(marker);
       if (!modelOnly) {
         const python = (this.options.findPython ?? (() => findPython()))();
-        if (!python) throw new Error("Python 3.10+ with venv and pip not found; install it first (see docs/voice.md)");
+        if (!python) throw new Error("Python 3.10+ with venv and pip not found; install it first (see docs/voice-setup.md)");
         this.checkDisk(REQUIRED_BYTES[device]);
         await this.buildVenv(python);
         await this.installPackages(device);

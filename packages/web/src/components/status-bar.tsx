@@ -3,9 +3,6 @@ import { Moon, Palette, Sun } from "@/components/ui/icon"
 import { useTheme } from "@/routes/providers"
 import { THEMES, type ThemeId } from "@/lib/themes"
 import { WorkspaceSwitcher } from "@/components/workspaces/workspace-menu"
-import { contributions } from "@/contrib/registry"
-import { Slot } from "@/contrib/slot"
-import { AREAS } from "@/contrib/types"
 import { cn } from "@/lib/utils"
 
 // Keep compact desktop chrome while giving phone controls room to tap.
@@ -43,29 +40,9 @@ function ThemeToggle() {
   )
 }
 
-// The two persistent status affordances the app has, registered as core
-// contributions so the area ships with a real consumer instead of an empty
-// host. The rail's piano-reveal label has nowhere to escape to in a bottom bar
-// — it would slide over the next control or straight off the right edge — so it
-// is suppressed here and the button's `title` carries the name instead.
-contributions.registerMany([
-  {
-    id: "workspace",
-    area: AREAS.statusbarRight,
-    order: 0,
-    render: () => <WorkspaceSwitcher className={cn(CONTROL_CLASS, "[&_[data-rail-label]]:hidden")} />,
-  },
-  {
-    id: "theme",
-    area: AREAS.statusbarRight,
-    order: 10,
-    render: () => <ThemeToggle />,
-  },
-])
-
 /**
  * The app's status bar: a quiet strip along the bottom of the content column
- * that hosts the `statusbar.right` area.
+ * with the workspace switcher and the theme toggle.
  *
  * It clears the mobile tab bar itself. That bar is `fixed`, so a flow sibling
  * placed before it would sit underneath it rather than above it, and the
@@ -82,7 +59,9 @@ export function StatusBar() {
   return (
     // A bar in the flow under the content column: the panel surface, its top edge a separator.
     <div className="mb-[calc(var(--tab-bar-height)+max(var(--safe-bottom),6px))] flex shrink-0 items-center justify-end gap-1 border-t border-[var(--separator)] bg-surface px-2 py-1 lg:mb-0">
-      <Slot area={AREAS.statusbarRight} variant="chip" />
+      {/* The rail's piano-reveal label has nowhere to escape to in a bottom bar, so it is hidden and `title` names it. */}
+      <WorkspaceSwitcher className={cn(CONTROL_CLASS, "[&_[data-rail-label]]:hidden")} />
+      <ThemeToggle />
     </div>
   )
 }

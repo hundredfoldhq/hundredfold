@@ -6,7 +6,7 @@ import { engineDisplayName } from "@/lib/engine-names"
 import { blankGroup, blankLink, moveLink, offersOpencodeGroup, removeLink, replaceLink, selfSpellings, type ChainContext, type ChainItem } from "./chain-links"
 import { rowProblemsWithHost, type HostProblem } from "./chain-problems"
 import { ChainRow, type RowFields } from "./chain-row"
-import { rowShift, useChainDrag } from "./use-chain-drag"
+import { rowShift, useListDrag } from "@/hooks/use-list-drag"
 import { useRowIds } from "./use-row-ids"
 
 export { ROW_BUTTON_CLASS } from "./chain-row"
@@ -34,7 +34,7 @@ export interface ChainEditorProps {
   onChange: (links: ChainItem[]) => void
 }
 
-function dragStyle(drag: ReturnType<typeof useChainDrag>["drag"], index: number, reducedMotion: boolean): CSSProperties {
+function dragStyle(drag: ReturnType<typeof useListDrag>["drag"], index: number, reducedMotion: boolean): CSSProperties {
   const lifted = drag?.from === index
   return {
     transform: `translateY(${lifted ? drag.offsetY : rowShift(drag, index)}px)` + (lifted && !reducedMotion ? " scale(1.02)" : ""),
@@ -124,7 +124,7 @@ function AddButtons({ chainName, onAddLink, onAddGroup, onAddOpencodeGroup }: { 
 export function ChainEditor(props: ChainEditorProps) {
   const { chainName, ownEngine, self, where, links, expanded, fields, waitsAs, serverProblems = [], hostProblem, onChange } = props
   const moves = useChainMoves(links, onChange)
-  const { drag, listRef, liftPointerDown, reducedMotion } = useChainDrag(moves.move)
+  const { drag, listRef, liftPointerDown, reducedMotion } = useListDrag(moves.move, { row: "[data-chain-row]", grip: "[data-chain-grip]" })
   const ctx: ChainContext = {
     engines: Object.values(fields.registry.engines),
     profiles: fields.knownProfiles ?? fields.profiles,

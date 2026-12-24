@@ -4,6 +4,7 @@ import { STATUS_LABEL } from "@/lib/todos"
 import { displayNameOf, OPERATOR_ASSIGNEE, type Viewer } from "../util"
 import { EmployeeForMemberChip, EventActor, MemberChip, useViewer } from "../attribution"
 import { activityActorWord, describeCreation } from "./activity-words"
+import { AppName } from "./app-name"
 import { FeedLine } from "./feed-line"
 import { SessionRef } from "./session-ref"
 
@@ -219,6 +220,7 @@ function CreationText({ made, label, byName }: { made: ReturnType<typeof describ
       const who = made.employee ? displayNameOf(made.employee, byName, viewer) : "An agent"
       return <>{who} created this Todo {made.how === "from a session" ? <>from {session(made.sessionId, "a session")}</> : made.how}</>
     }
+    case "app": return <>Created by the app <AppName appId={made.appId} /></>
     default: return made.sessionId ? <>Created in {session(made.sessionId, "chat")}</> : <>{made.text}</>
   }
 }

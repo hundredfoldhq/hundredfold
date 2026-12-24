@@ -6,7 +6,7 @@ import { SessionDetachedFromTodoError, TODO_ANCESTRY_CTE_SQL } from './todo-deta
 
 /**
  * FR-004 and FR-015 at the store's writers, so every caller of them is covered: the
- * operator's metadata pen, the internal update path, creates from any route, plugins
+ * operator's metadata pen, the internal update path, creates from any route, apps
  * and cron, and assignment. A Todo's scope is its ROOT's department (FR-002).
  *
  * The rules, for a write that touches a non-open department:

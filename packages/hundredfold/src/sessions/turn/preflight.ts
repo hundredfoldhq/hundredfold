@@ -15,6 +15,7 @@ import { isCalendarRunSession } from "../../calendar/runs/confine.js";
 import { heldTurnGate } from "../held/turn-gate.js";
 import { heldMessage } from "../held/line.js";
 import { heldPlan } from "../held/plan.js";
+import { quickPlan } from "../quick-preset.js";
 import { personalEmployeeBrief } from "../../calendar/privacy/notice.js";
 import { initDb } from "../../shared/db.js";
 import { isWalkEngine } from "../../board-walk/settings.js";
@@ -38,7 +39,7 @@ import { findBuiltinMcp } from "../../mcp/builtin-name.js";
 import type { TurnAbort, TurnHierarchy, TurnInput, TurnPlan, TurnPreflight } from "./types.js";
 export { warnIfNearUsageLimit } from "./usage-warning.js";
 
-import { FROM_ANOTHER_SESSION, SYNC_TRANSCRIPT_MESSAGES, TRANSCRIPT_MAX_BYTES, TRANSCRIPT_MESSAGE_MAX_BYTES, engineText, syncTranscriptPrompt } from "./sync-transcript.js";
+import { SYNC_TRANSCRIPT_MESSAGES, TRANSCRIPT_MAX_BYTES, TRANSCRIPT_MESSAGE_MAX_BYTES, engineText, syncTranscriptPrompt, isRelayedMessage, relayLabel } from "./sync-transcript.js";
 import { clipToBytes } from "./clip-to-bytes.js";
 import { LOST_CONVERSATION_META_KEY, LOST_CONVERSATION_NOTICE_KIND, SYNC_MODE_META_KEY, withoutCatchUpMarkers } from "../sync-markers.js";
 import { historyPointerPrompt } from "./history-pointer.js";
@@ -185,9 +186,14 @@ export function preflightTurn(input: TurnInput): TurnPreflight {
   const refusal = refuseTurn(input);
   if (refusal) return { ok: false, ...refusal };
   const held = heldTurnGate(input.session, input.employee, input.config);
-  if (!held.held || !held.ok) return preflightPlan(input);
+  if (!held.held || !held.ok) return quickPreflight(input);
   const plan = preflightPlan({ ...input, prompt: heldMessage(input.prompt) });
   return plan.ok ? heldPlan(plan, input.employee, held.turn.tools, input.employee ? personalEmployeeBrief(initDb(), input.employee.name) : undefined) : plan;
+}
+
+function quickPreflight(input: TurnInput): TurnPreflight {
+  const plan = preflightPlan(input);
+  return plan.ok ? quickPlan(input.session, plan.engine, plan) : plan;
 }
 
 function preflightPlan(input: TurnInput): TurnPreflight {
@@ -477,8 +483,7 @@ const TRANSCRIPT_LABELS = new Map([
 ]);
 
 function notificationLabel(message: LoggedMessage): string {
-  const kind = message.meta?.["kind"];
-  return typeof kind === "string" && FROM_ANOTHER_SESSION.has(kind) ? "MESSAGE FROM ANOTHER SESSION" : "NOTICE";
+  return isRelayedMessage(message) ? relayLabel(message) : "NOTICE";
 }
 
 /** Strip the sync markers a settled synced turn consumed; `keepLostConversation` leaves a lost conversation's owed. */

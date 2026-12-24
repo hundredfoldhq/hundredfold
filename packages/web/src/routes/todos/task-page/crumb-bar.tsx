@@ -6,8 +6,6 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { Slot } from "@/contrib/slot"
-import { AREAS } from "@/contrib/types"
 import { gatewayTransport } from "@/lib/gateway-transport"
 import { todoPath } from "@/lib/todo-id"
 import { copyText as platformCopyText } from "@/platform"
@@ -54,7 +52,6 @@ export function CrumbBar({
   mobile,
   kept,
   onKeep,
-  pageSlots = true,
   mobileBackLabel = "Todos",
 }: {
   boardLabel: string
@@ -72,9 +69,6 @@ export function CrumbBar({
   /** Whether this Todo is on the operator's Home board. */
   kept?: boolean
   onKeep?: (vars: { id: string; kept: boolean }) => void
-  /** Plugin actions are page-scoped (a contribution reads its Todo from the URL), so a Todo shown
-   *  as a tab of the chat layout renders none. */
-  pageSlots?: boolean
   /** The phone's back control names where it goes: the Todos, or "Back" to the mention that opened it. */
   mobileBackLabel?: string
 }) {
@@ -159,15 +153,6 @@ export function CrumbBar({
       )}
 
       <div className="ml-auto flex min-w-0 items-center gap-0.5">
-        {/* Contributed actions lead the group so the app's own copy-link and ⋯
-            stay where the muscle memory expects them, at the bar's edge. However
-            many a plugin adds, they scroll within their own strip rather than
-            pushing the app's two buttons off a 390px bar. */}
-        {pageSlots && <Slot
-          area={AREAS.todoDetailActions}
-          variant="chip"
-          className="flex min-w-0 items-center gap-0.5 overflow-x-auto"
-        />}
         {/* Absent while the Todo is still loading: no state to toggle yet. */}
         {kept !== undefined && onKeep && <KeepToggle id={id} kept={kept} onToggle={onKeep} className="size-[34px] rounded-[10px]" />}
         <Button

@@ -8,8 +8,7 @@ reach for, what makes a test worth keeping, and what a plan has to show.
 
 ## Prerequisites
 
-- Node.js **24.13.0**, pinned by `.nvmrc` (`package.json` requires `>=24 <25`). Native modules
-  such as `better-sqlite3` are ABI-locked, so a different major will fail to load.
+- Node.js **24.13.0**, pinned by `.nvmrc` (`package.json` requires `>=24 <25`).
 - pnpm 10.6+
 - At least one engine CLI, e.g. [Claude Code](https://docs.anthropic.com/en/docs/claude-code)
   (`npm install -g @anthropic-ai/claude-code`)
@@ -23,8 +22,10 @@ reach for, what makes a test worth keeping, and what a plan has to show.
    ```
 3. Initialize Hundredfold (one-time - builds all packages and creates the instance home at `~/.hundredfold`):
    ```bash
-   pnpm setup
+   pnpm run setup
    ```
+   (`pnpm setup` without `run` is a command of pnpm's own and does nothing here.)
+
    This is safe to re-run; it skips files that already exist.
 4. Start development mode:
    ```bash
@@ -70,6 +71,10 @@ reach for, what makes a test worth keeping, and what a plan has to show.
 - ESM modules (no CommonJS).
 - Tailwind CSS for styling in the web package.
 - Follow existing patterns in the codebase.
+- Linting is [oxlint](https://oxc.rs/docs/guide/usage/linter) with type-aware rules, configured in `oxlint.config.mts`.
+- Type-checking is TypeScript 7 (`tsc`, pinned to an exact version). It ships no `tsserver`, so an editor's built-in TypeScript
+  cannot use the workspace version. In VS Code, install the recommended extensions (oxc, and TypeScript 7, which
+  `.vscode/settings.json` turns on), and the editor reports what `pnpm lint` and `pnpm typecheck` do.
 
 ## Footgun Checks
 

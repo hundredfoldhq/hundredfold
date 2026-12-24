@@ -77,6 +77,7 @@ export async function runEngineAttempt(args: EngineAttemptArgs): Promise<EngineA
     resumeSessionId: plan.resumeSessionId,
     systemPrompt: prepared.systemPrompt,
     platformContextRefresh: prepared.refresh,
+    quick: plan.quick,
     cwd: spawnCwd(input.session, isRemoteTarget(input.employee)),
     bin: plan.engineConfig.bin,
     model: args.model,

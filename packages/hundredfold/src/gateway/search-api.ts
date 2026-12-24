@@ -1,4 +1,6 @@
 import type { IncomingMessage as HttpRequest, ServerResponse } from "node:http";
+import { appRuntime } from "../apps/runtime.js";
+import { searchApps } from "../apps/search.js";
 import type { Visibility } from "../calendar/privacy/readable.js";
 import { hiddenSessionIds } from "../calendar/privacy/session-access.js";
 import { runGlobalSearch } from "../search/global-search.js";
@@ -224,21 +226,26 @@ function readGlobalSearchParams(url: URL): ReadResult<GlobalSearchParams> {
  * GET /api/search/global — one query, ranked results across Todos,
  * sessions, notes, people, cron jobs, skills and nav pages, each carrying why
  * it matched and a preview payload. The query grammar reads plain words and
- * explicit tokens both, and reports back how it understood them.
+ * explicit tokens both, and reports back how it understood them. Apps that
+ * export `search` add their own results beside those, under `apps`.
  */
-function searchGlobalRoute(res: ServerResponse, url: URL, options: SearchApiOptions): void {
+async function searchGlobalRoute(res: ServerResponse, url: URL, options: SearchApiOptions): Promise<void> {
   const params = readGlobalSearchParams(url);
   if (!params.ok) return badRequest(res, params.error);
+  const visibility = options.visibility();
   const outcome = runGlobalSearch({
     ...params.value,
     config: options.context.getConfig(),
     home: options.context.hundredfoldHome ?? HUNDREDFOLD_HOME,
-    visibility: options.visibility(),
-    mayReadPersona: personaReaderOfReader(options.visibility().reader),
-    showsMemberEmployees: options.visibility().reader.kind === "person",
+    visibility,
+    mayReadPersona: personaReaderOfReader(visibility.reader),
+    showsMemberEmployees: visibility.reader.kind === "person",
   });
   if (!outcome.ok) return badRequest(res, outcome.error);
-  return json(res, outcome.value);
+  // As the app routes (research R10): nobody unidentified reads an app. A search narrowed to one kind has no apps.
+  const runtime = appRuntime();
+  const asks = runtime && !params.value.scope && visibility.reader.kind !== "nobody";
+  return json(res, { ...outcome.value, apps: asks ? await searchApps(runtime, params.value.query) : [] });
 }
 
 export async function handleSearchApi(
@@ -252,7 +259,7 @@ export async function handleSearchApi(
   if (pathname === "/api/search/messages") searchMessagesRoute(res, url, options);
   else if (pathname === "/api/search/sessions") searchSessionsRoute(res, url, options);
   else if (pathname === "/api/search/work-items") searchWorkItemsRoute(req, res, url, options);
-  else if (pathname === "/api/search/global") searchGlobalRoute(res, url, options);
+  else if (pathname === "/api/search/global") await searchGlobalRoute(res, url, options);
   else return false;
   return true;
 }

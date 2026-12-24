@@ -112,4 +112,11 @@ describe("waitForDashboardReady", () => {
     const ready = await waitForDashboardReady(port, "127.0.0.1", 600);
     expect(ready).toBe(false);
   });
+
+  it("stops waiting once what was to answer is gone", async () => {
+    let asked = 0;
+    const started = Date.now();
+    expect(await waitForDashboardReady(await freePort(), "127.0.0.1", 20_000, () => ++asked > 1)).toBe(false);
+    expect(Date.now() - started).toBeLessThan(10_000);
+  });
 });

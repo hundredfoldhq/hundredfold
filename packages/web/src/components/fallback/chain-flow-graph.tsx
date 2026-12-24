@@ -146,7 +146,7 @@ export function ChainTargetNode({ data }: NodeProps) {
       </div>
       <div className="flex min-h-[16px] min-w-0 items-center gap-[4px]">
         <Badges data={target} />
-        {detail && <span className="truncate text-[length:var(--text-caption2)] text-[var(--text-tertiary)]">{detail}</span>}
+        {detail && <span title={detail} className="line-clamp-2 min-w-0 text-balance text-[length:var(--text-caption2)] leading-tight text-[var(--text-tertiary)]">{detail}</span>}
       </div>
       {target.startNote && <div data-chain-flow-start-note title={target.startNote} className="line-clamp-2 [overflow-wrap:anywhere] text-[length:var(--text-caption2)] leading-tight text-[var(--text-secondary)]">{target.startNote}</div>}
       <Handle type="source" position={vertical ? Position.Bottom : Position.Right} isConnectable={false} className="!opacity-0" />

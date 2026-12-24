@@ -150,6 +150,8 @@ export interface TurnPlan {
   pauseStamp?: import("../pause-notice.js").PauseStamp;
   /** This turn is `/compact`: the engine's own compaction, not a prompt. */
   compaction: boolean;
+  /** A quick side session's turn (sessions/quick-preset.ts). */
+  quick?: boolean;
   /** Built per model attempt, because a model fallback re-fingerprints context. */
   prepareContext: (model: string | undefined) => {
     fingerprint: string;

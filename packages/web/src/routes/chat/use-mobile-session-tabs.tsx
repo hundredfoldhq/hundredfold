@@ -1,3 +1,4 @@
+import { useAppDirectory } from '@/apps/directory'
 import { useCallback, useEffect, useMemo, type ReactNode } from 'react'
 import type { GatewayEventListener } from '@hundredfold/gateway-events'
 import { splitTitleId } from '@/components/chat/chat-tabs'
@@ -106,6 +107,8 @@ export function usePhoneStrip(args: PhoneStripArgs): ReactNode | undefined {
   const shownIds = useMemo(() => (frontChat ? [frontChat] : NO_IDS), [frontChat])
   useTrackTabUnread(enabled ? subscribe : null, chatIds, shownIds)
   const unread = useTabUnreadCounts()
+  // An app's tab is named from its row, which arrives after the layout is restored.
+  useAppDirectory()
   // Pressing a tab moves between tabs already open: it does not replay an open's entrance. Nor does closing the
   // tab in front, which brings the one beside it forward.
   const select = useTabSwitchSelect(frontId, onSelect)

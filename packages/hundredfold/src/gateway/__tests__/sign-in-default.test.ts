@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import yaml from "js-yaml";
 import WebSocket from "ws";
+import { buildWorkerEntry } from "../../apps/__tests__/worker-entry.js";
 
 /**
  * A config.yaml that says nothing about sign-in leaves it on, on a loopback host too: a proxy or tunnel makes such a
@@ -18,28 +19,33 @@ process.env.HUNDREDFOLD_HOME = tmpHome;
 
 const configFile = path.join(tmpHome, "config.yaml");
 
-const PLUGIN_ID = "streamer";
-const pluginDir = path.join(tmpHome, "plugins", PLUGIN_ID);
-fs.mkdirSync(pluginDir, { recursive: true });
-fs.writeFileSync(path.join(pluginDir, "plugin.json"), JSON.stringify({ id: PLUGIN_ID, name: "Streamer", version: "1.0.0" }));
-fs.writeFileSync(path.join(pluginDir, "client.js"), "export default {}");
+const APP_ID = "streamer";
+fs.mkdirSync(path.join(tmpHome, "apps", APP_ID), { recursive: true });
+fs.writeFileSync(path.join(tmpHome, "apps", APP_ID, "app.ts"), `import { shared } from "@hundredfold/app"\nexport const steps = shared.list("steps")\n`);
 
-/** Holds a plugin-events upgrade where the real one waits: between the gate and the socket, while the plugin loads. */
-const loading = vi.hoisted(() => ({ held: undefined as Promise<void> | undefined, waiting: 0 }));
-vi.mock("../../plugins/discovery.js", async (original) => {
-  const real = await original<typeof import("../../plugins/discovery.js")>();
+const workerEntry = await buildWorkerEntry();
+/** Holds a shared-data upgrade where the real one waits: between the gate and the socket, while the app is read. */
+const reading = vi.hoisted(() => ({ held: undefined as Promise<void> | undefined, waiting: 0 }));
+vi.mock("../../apps/runtime.js", async (original) => {
+  const real = await original<typeof import("../../apps/runtime.js")>();
   return {
     ...real,
-    loadPlugin: async (id: string) => {
-      if (loading.held) {
-        loading.waiting += 1;
-        await loading.held;
-      }
-      return real.loadPlugin(id);
+    startAppRuntime: (options: import("../../apps/runtime.js").AppRuntimeOptions) => {
+      const starting = real.startAppRuntime({ ...options, workerEntry, watch: false });
+      const { runtime } = starting;
+      const sharedFor = runtime.sharedFor.bind(runtime);
+      runtime.sharedFor = async (id) => {
+        if (reading.held) {
+          reading.waiting += 1;
+          await reading.held;
+        }
+        return sharedFor(id);
+      };
+      return starting;
     },
   };
 });
-const EVENTS = `/api/plugins/${PLUGIN_ID}/events`;
+const SHARED = `/api/apps/${APP_ID}/shared`;
 
 async function freePort(): Promise<number> {
   const probe = net.createServer();
@@ -59,7 +65,7 @@ function writeConfig(signIn: Record<string, unknown>): void {
     gateway: { port, host: "127.0.0.1", ...signIn },
     engines: { default: "claude", claude: { bin: "claude", model: "sonnet" } },
     portal: { portalName: "Sign-in default", setupComplete: true },
-    connectors: {}, mcp: {}, sessions: {}, voice: { enabled: true }, plugins: { enabled: [PLUGIN_ID] }, logging: { level: "error", stdout: false },
+    connectors: {}, mcp: {}, sessions: {}, voice: { enabled: true }, apps: { enabled: [APP_ID] }, logging: { level: "error", stdout: false },
   }));
 }
 
@@ -108,7 +114,7 @@ async function expectRefusedWithoutCredential(): Promise<void> {
     for (const pathname of ["/api/sessions", "/api/config", "/api/org"]) {
       expect((await get(pathname, headers)).status, `GET ${pathname} with ${shape}`).toBe(401);
     }
-    for (const pathname of ["/ws", `/ws/pty/${sessionId}`, EVENTS]) {
+    for (const pathname of ["/ws", `/ws/pty/${sessionId}`, SHARED]) {
       expect((await connect(pathname, headers)).status, `${pathname} with ${shape}`).toBe(401);
     }
     // The voice socket has a gate of its own, past the upgrade gate.
@@ -117,7 +123,7 @@ async function expectRefusedWithoutCredential(): Promise<void> {
   const bearer = { authorization: `Bearer ${token}` };
   expect((await get("/api/sessions", bearer)).status).toBe(200);
   expect((await get("/api/sessions", { ...PROXIED["a public Host and forwarded headers"], ...bearer })).status).toBe(200);
-  for (const pathname of ["/ws", `/ws/pty/${sessionId}`, `/ws/voice/${sessionId}`, EVENTS]) {
+  for (const pathname of ["/ws", `/ws/pty/${sessionId}`, `/ws/voice/${sessionId}`, SHARED]) {
     const { socket, status } = await connect(pathname, bearer);
     expect(status, `${pathname} with the token`).toBe("open");
     socket.close();
@@ -161,10 +167,12 @@ describe("sign-in changed while the gateway runs", () => {
     await reload({ authRequired: false }, false);
     const stranger = PROXIED["a public Host and forwarded headers"];
     expect((await get("/api/sessions", stranger)).status).toBe(200);
-    const feeds = await Promise.all(["/ws", EVENTS].map((pathname) => connect(pathname, stranger)));
-    // The terminal and voice sockets of a browser on this machine, which needed no credential either.
-    const others = await Promise.all([`/ws/pty/${sessionId}`, `/ws/voice/${sessionId}`].map((pathname) => connect(pathname)));
-    const admitted = [...feeds, ...others];
+    // An app's data is for the operator and proven sessions even now.
+    expect((await connect(SHARED, stranger)).status).toBe(403);
+    const feed = await connect("/ws", stranger);
+    // The app, terminal and voice sockets of a browser on this machine, which needed no credential either.
+    const others = await Promise.all([SHARED, `/ws/pty/${sessionId}`, `/ws/voice/${sessionId}`].map((pathname) => connect(pathname)));
+    const admitted = [feed, ...others];
     expect(admitted.map((one) => one.status)).toEqual(["open", "open", "open", "open"]);
 
     await reload(after, true);
@@ -172,18 +180,18 @@ describe("sign-in changed while the gateway runs", () => {
     await expectRefusedWithoutCredential();
   }, 60_000);
 
-  it("refuses a plugin socket still loading its plugin when sign-in came on", async () => {
+  it("refuses an app socket whose app is still being read when sign-in came on", async () => {
     await reload({ authRequired: false }, false);
     let release = (): void => {};
-    loading.held = new Promise<void>((resolve) => { release = resolve; });
-    const waitingBefore = loading.waiting;
-    const pending = connect(EVENTS, PROXIED["a public Host and forwarded headers"]);
-    await vi.waitFor(() => expect(loading.waiting).toBeGreaterThan(waitingBefore));
+    reading.held = new Promise<void>((resolve) => { release = resolve; });
+    const waitingBefore = reading.waiting;
+    const pending = connect(SHARED);
+    await vi.waitFor(() => expect(reading.waiting).toBeGreaterThan(waitingBefore));
 
     await reload({}, true);
-    loading.held = undefined;
+    reading.held = undefined;
     release();
-    expect((await pending).status).toBe(0);
+    expect((await pending).status).toBe(401);
   }, 60_000);
 
   it("stays off when authDisabled turns it off in writing", async () => {

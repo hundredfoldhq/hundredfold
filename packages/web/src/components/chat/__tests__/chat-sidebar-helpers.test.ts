@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { isFocusedSession } from '../chat-route-helpers'
+import { newestVisibleSessionId } from '../session-sources'
 import { isDirectSession, isVisibleSource, pickDeleteFallbackId, pickNeighborSessionId, resolveRowIdentity, shouldFloatPinned } from '../chat-sidebar'
 
 describe('chat sidebar grouping helpers', () => {
@@ -76,6 +77,23 @@ describe('plugin-spawned sessions in the chat sidebar', () => {
         employeeData: new Map(),
       }),
     ).toEqual({ avatarName: 'jimbo', displayName: 'Jimbo' })
+  })
+})
+
+describe('app-started sessions in the chat sidebar', () => {
+  const appSession = { id: 'prep', source: 'app', sourceRef: 'app:meal-prep:09f8059ad0ba' }
+
+  it('renders one in the list and in search results, in the direct lane when no employee runs it', () => {
+    expect(isVisibleSource(appSession)).toBe(true)
+    expect(shouldFloatPinned(appSession, new Set(['prep']))).toBe(true)
+    expect(isDirectSession(appSession, 'jimbo')).toBe(true)
+  })
+
+  it('is not the one a fresh load opens, however new', () => {
+    const chat = { id: 'mine', source: 'web', lastActivity: '2026-01-01T00:00:00.000Z' }
+    const newer = { ...appSession, lastActivity: '2026-01-02T00:00:00.000Z' }
+    expect(newestVisibleSessionId([newer, chat])).toBe('mine')
+    expect(newestVisibleSessionId([newer])).toBeNull()
   })
 })
 

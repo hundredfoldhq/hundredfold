@@ -1,5 +1,5 @@
 
-import { useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { RotateCcw, Trash2, Check, Loader2, Plus, EyeOff } from "@/components/ui/icon"
 import { useLocation } from "react-router-dom"
 import { PageLayout } from "@/components/page-layout"
@@ -25,12 +25,15 @@ import { ACCENT_PRESETS, ThemePicker, TextSizePicker } from "./appearance-picker
 import { BrandingSection } from "./branding-section"
 import { ConfigConflictNotice } from "./config-conflict-notice"
 import { ConfigSaveStatus } from "./config-save-status"
-import PluginsSettingsPage from "./plugins/page"
+import { AppsWriteProvider } from "./apps/config-write"
+import AppsSettingsPage from "./apps/page"
 import { DEFAULT_SETTINGS_SECTION, SettingsFrame, settingsSectionOf } from "./settings-frame"
+import { PluginsRemovedNotice } from "./plugins-removed-notice"
 import { EnginesSection } from "./engines/entry"
 import type { Config, ConnectorInstance } from "./config-shape"
 import { configSaveBlocker } from "./engines/model-map-model"
 import { refreshFallbackChains } from "@/hooks/use-fallback-chains"
+import { NavigationSection } from "./navigation-section"
 import { VoiceSection } from "./voice-section"
 import { VoiceModeSection } from "./voice-mode-section"
 import { VoiceStyleSection } from "./voice-style-section"
@@ -67,7 +70,7 @@ import { Input } from "@/components/ui/input"
 // ---------------------------------------------------------------------------
 
 /** The sections drawn from the gateway's config, which wait for it to load. */
-const CONFIG_SECTIONS: readonly SettingsSectionId[] = ["branding", "calendar", "gateway", "engines", "sessions", "connectors", "cron", "logging", "voice"]
+const CONFIG_SECTIONS: readonly SettingsSectionId[] = ["branding", "navigation", "calendar", "gateway", "engines", "sessions", "connectors", "cron", "logging", "voice"]
 
 export default function SettingsPage() {
   // The section is the address's (and so the tab's): /settings/<section>.
@@ -109,12 +112,17 @@ export default function SettingsPage() {
   const [configError, setConfigError] = useState<string | null>(null)
   const [conflict, setConflict] = useState<{ message: string; remedy?: string } | null>(null)
   const identity = useInstanceIdentity()
-  const { saveState, commit, savePortal, adoptRevision, settle } = useConfigCommit({
+  const { saveState, commit, savePortal, adoptRevision, settle, aroundWrite } = useConfigCommit({
     outgoing: identity.outgoing,
     blocker: (next) => configSaveBlocker(next.engines, modelRegistry?.engines, loadedEnginesRef.current),
     onSaved: () => { refreshFallbackChains() },
     onConflict: setConflict,
+    onSectionWritten: (merge) => {
+      configRef.current = merge(configRef.current)
+      setConfig(configRef.current)
+    },
   })
+  const aroundAppsWrite = useCallback(<T,>(write: () => Promise<T>) => aroundWrite("apps", write), [aroundWrite])
 
   async function saveBranding(patch: PortalPatch): Promise<PortalConfig> {
     setBrandingSaves((count) => count + 1)
@@ -229,6 +237,7 @@ export default function SettingsPage() {
       <SettingsFrame
         section={section}
         hidden={features?.calendarEnabled ? [] : ["calendar"]}
+        notice={<PluginsRemovedNotice />}
         status={
           <>
             {conflict && (
@@ -362,6 +371,9 @@ export default function SettingsPage() {
                   The calendar is switched off on this gateway.
                 </p>
               ))}
+
+              {/* -- Navigation: the order of the rail, the phone's bar and More -- */}
+              {shown("navigation") && <NavigationSection navigation={config.navigation} onChange={updateConfig} />}
 
               {/* -- Section 3: Gateway Configuration -- */}
               {shown("gateway") && <Section title="Gateway Configuration">
@@ -1085,8 +1097,8 @@ export default function SettingsPage() {
             </>
           ))}
 
-          {/* The plugins list is a page of its own, framed here as the section. */}
-          {shown("plugins") && <InTab><PluginsSettingsPage /></InTab>}
+          {/* The apps list is a page of its own, framed here as the section. */}
+          {shown("apps") && <AppsWriteProvider value={aroundAppsWrite}><InTab><AppsSettingsPage /></InTab></AppsWriteProvider>}
           {shown("reset") && <ResetSection resetAll={resetAll} />}
       </SettingsFrame>
     </PageLayout>

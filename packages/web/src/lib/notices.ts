@@ -2,14 +2,14 @@
  * How the app tells the person something no screen of its own is showing: a
  * lazy dialog that would not load, a failure with no place on the page. The
  * surface (`components/ui/notices.tsx`, mounted once for every route)
- * registers here as it mounts, mirroring `plugins/sdk/host-bridge.ts`: the
+ * registers here as it mounts, mirroring `apps/sdk/host-bridge.ts`: the
  * callers are event handlers and promise rejections, not renders, so a
  * module-level registration is how they reach it.
  *
- * Plugins reach the same surface through `host.notify`, which keeps its own
- * seam in the SDK; the surface registers on both and tags where each came
- * from, so a plugin in a loop can crowd out other plugin notices but never
- * an app one.
+ * Custom apps reach the same surface through `host.notify`, which keeps its
+ * own seam in the SDK; the surface registers on both and tags where each came
+ * from, so an app in a loop can crowd out other apps' notices but never one of
+ * the dashboard's.
  */
 
 /** How loud a notice is. Info stays on the neutral text ramp, the others take a status dot. */

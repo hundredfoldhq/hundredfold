@@ -139,6 +139,8 @@ export interface LiveStreamBlock {
 
 export interface Engine {
   name: string;
+  /** Can run a turn with no tools and a replaced system prompt (`EngineRunOpts.quick`). */
+  supportsQuick?: boolean;
   run(opts: EngineRunOpts): Promise<EngineResult>;
 }
 
@@ -403,6 +405,9 @@ export interface EngineRunOpts extends SessionRemoteTarget {
   onLateRecovery?: (info: { result: string; sessionId: string }) => void;
   /** A held session's turn (sessions/held): the engine holds it to the gateway's own tools, on every turn. */
   held?: import("../sessions/held/turn.js").HeldTurn;
+  /** The quick preset (sessions/quick-preset.ts): no tools, and `systemPrompt` replaces the engine's own. Set only for
+   *  an engine that says `supportsQuick`. */
+  quick?: boolean;
 }
 
 /**
