@@ -50,6 +50,7 @@ runs (contracts/http.md, "One place splits refs"). They go on comparing plain de
 | `calendar/privacy/feed.ts`, `todosNamed` | Learns `project` frames |
 | `gateway/private-read-rules.ts:59` | `/api/departments` stops being `no-content`; the project routes are classified |
 | `gateway/private-mark-recorder.ts:136` | Learns project ids |
+| `gateway/project-brief.ts`, `gateway/todo-dispatch.ts`, `gateway/api.ts` (delegations) | A chat given a private board's project in its brief is marked with that board as it is given it (013 FR-078, spec FR-014). The rule is 013's; the brief is a new way to receive its content |
 | `gateway/work-item-payload.ts:53`, `visibleEvents` | Looks up project names for the reader |
 | `accounts/member-serialise.ts:435` | Lists `project_changed` |
 | `apps/host/todos.ts` (custom apps, spec 022, on `main` since this plan was written) | Refuses a name with a colon that is no department, and makes nothing. The rows an app lists name no project |

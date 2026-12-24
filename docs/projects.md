@@ -9,7 +9,8 @@ Departments are unchanged. A project adds a board of its own, a filter and a nam
 
 - **It is not private.** Whoever can see the department can see its projects, with their names and descriptions. On a
   [private board](private-boards.md) that is the board's people and agents, and nobody else. To keep one piece of work from the
-  rest of a department, put it on a private board.
+  rest of a department, put it on a private board. A chat whose brief named such a project stays with that board, even
+  after its Todo has moved to another.
 - **It has no members or roles.** A role on a department covers all its projects, and an agent cannot be limited to one.
 - **It has no memory or notes of its own.** Agents working on its Todos use the department's, as before.
 - **It does not change ids.** `PLA-12` is still `PLA-12` in a project, out of it and after a move between projects.

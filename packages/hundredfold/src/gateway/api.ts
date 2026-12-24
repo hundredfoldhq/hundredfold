@@ -175,7 +175,7 @@ import { claimedDeliveryInto, deliveryIdOf, deliveryRefusal, stopRefusedHeartbea
 import { closedToItsSender, hidePrivateSession, mayDeleteInBulk, mayMessageSession, mayNameSession, messageClosedToSender } from "./private-session-gate.js";
 import { filterPrivateReplies } from "./private-read-filter.js";
 import { recordReceived } from "./private-mark-recorder.js";
-import { copyMarks } from "../calendar/privacy/marks.js";
+import { copyMarks, recordMarks } from "../calendar/privacy/marks.js";
 import { sessionReader } from "../calendar/privacy/session-access.js";
 import { endMemberChatsOf } from "./member-chat-ends.js";
 import { memberChats, noteOwnerStopOfChat } from "./member-chats.js";
@@ -4385,7 +4385,8 @@ export async function handleApiRequest(
         }
       }
       // The Todo's skills are preloaded by prefixing the brief the delegate reads; its project, when it has one, follows the task.
-      const brief = [todoOverride.prefix + task, ...projectBrief(workItem.id)].join("\n\n");
+      const project = projectBrief(workItem.id);
+      const brief = [todoOverride.prefix + task, ...project.paragraphs].join("\n\n");
       const announcement = { context, activity: chatActivityContext(context), parentSessionId, delegatorSession, workItem, employeeName, engineName, delegateEmployee, roster, title };
       if (reused && employeeName) {
         try {
@@ -4393,6 +4394,7 @@ export async function handleApiRequest(
           const landingClaim = claim;
           initDb().transaction(() => {
             if (asksToDetach) detachSession(parentSessionId!, reused.id, "creation");
+            recordMarks(initDb(), reused.id, project.boards);
             landInLiveSession({
               workItem, session: reused, employeeName, delegateEmployee, claim: landingClaim, actor: delegationActor, attachments,
               role: resolveDelegationLinkRole(intent, workItem.status), parentSessionId, brief, title, idempotencyDigest,
@@ -4459,6 +4461,7 @@ export async function handleApiRequest(
             return created;
           })()
           : createDelegate();
+        recordMarks(initDb(), session.id, project.boards);
         recordRequester(initDb(), session.id, requesterFromCaller(initDb(), delegationCaller, () => requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken), employeeName ?? null));
         chargeAccountStart(selection);
       } catch (spawnErr) {

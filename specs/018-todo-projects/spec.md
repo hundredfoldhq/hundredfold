@@ -274,6 +274,8 @@ calendar, its lists and a scheduler run's context. Make a repeat in a project an
   name its project, so the operator's own rules can refer to it.
 - **FR-014**: The brief of a session started on a Todo, by dispatch or delegation, MUST give the project's
   name and description, when there is one. One woken by a mention or an answered decision reads it from the Todo. Board hooks MUST carry the project in their payload.
+  A session given a private department's project in its brief MUST be marked with that board (spec 013 FR-078), so
+  that it stays the board's after the Todo has left it.
 
 **Boards**
 
