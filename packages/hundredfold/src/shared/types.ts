@@ -543,6 +543,8 @@ export interface IncomingMessage {
   /** The part of `text` its sender wrote. What the connector quotes or describes is left out, and the engine reads it as plain text. */
   typedText?: string;
   attachments: Attachment[];
+  /** Names of files the sender attached that could not be downloaded, so the turn is told they are missing. */
+  failedAttachments?: string[];
   raw: unknown;
   transportMeta?: JsonObject;
 }

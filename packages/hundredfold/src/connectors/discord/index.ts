@@ -242,12 +242,17 @@ export class DiscordConnector implements Connector {
     const replyContext = buildReplyContext(message);
 
     // Download attachments
+    const failedAttachments: string[] = [];
     const attachments = await Promise.all(
       Array.from(message.attachments.values()).map(async (att) => {
         try {
           const localPath = await downloadAttachment(att.url, TMP_DIR, att.name);
           return { name: att.name, localPath, mimeType: att.contentType ?? "application/octet-stream" };
-        } catch {
+        } catch (err) {
+          logger.warn(
+            `[discord] Failed to download attachment ${JSON.stringify(att.name)}: ${err instanceof Error ? err.message : err}`,
+          );
+          failedAttachments.push(att.name);
           return null;
         }
       }),
@@ -269,6 +274,7 @@ export class DiscordConnector implements Connector {
         mimeType: a.mimeType,
         localPath: a.localPath,
       })),
+      failedAttachments,
       replyContext,
       messageId: message.id,
       raw: message,
