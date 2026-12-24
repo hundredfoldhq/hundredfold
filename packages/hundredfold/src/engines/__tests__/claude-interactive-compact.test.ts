@@ -6,7 +6,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
  * native-command quiet window — capped at 90s, and blind to a summarizing
  * request still in flight. It now settles on Claude Code's PostCompact hook,
  * and a quiet PTY no longer ends it while the proxy still has that request
- * open. Driven through `engine.run` with the same fake PTY as the submit-wiring
+ * open, nor on the short window other commands use: a process still starting
+ * is as quiet as one that is done. Driven through `engine.run` with the same fake PTY as the submit-wiring
  * suite; the upstream check is stubbed because the SSE proxy is.
  */
 
@@ -15,6 +16,7 @@ interface FakePty {
   _exitCode: number | null;
   _exitCb?: (e: { exitCode: number }) => void;
   writes: string[];
+  _dataCbs: Array<(d: string) => void>;
   onData: (cb: (d: string) => void) => void;
   onExit: (cb: (e: { exitCode: number }) => void) => void;
   kill: (signal?: string) => void;
@@ -30,7 +32,8 @@ function makeFakePty(): FakePty {
     pid: 2000 + ptys.length,
     _exitCode: null,
     writes: [], // records instead of discarding — the CRs are the subject here
-    onData() {},
+    _dataCbs: [],
+    onData(cb) { p._dataCbs.push(cb); },
     onExit(cb) { p._exitCb = cb; },
     kill() {},
     write(d: string) { p.writes.push(d); },
@@ -118,6 +121,19 @@ describe("InteractiveClaudeEngine — /compact turns", () => {
     expect((await turn).error).toBeUndefined();
   }
 
+  /** What the newest process draws on its terminal. */
+  function print(): void {
+    for (const cb of ptys.at(-1)!._dataCbs) cb("\u280b");
+  }
+
+  /** A session whose process has gone, hours after it last drew anything. */
+  async function cold(sessionId: string): Promise<void> {
+    await warm(sessionId);
+    print();
+    lifecycle.releaseSession(sessionId);
+    await vi.advanceTimersByTimeAsync(2 * 60 * 60_000);
+  }
+
   /** Resolves to the settled result, or "pending" if the turn has not settled. */
   function settledOrPending(turn: Promise<unknown>): Promise<unknown> {
     return Promise.race([turn, Promise.resolve("pending")]);
@@ -138,6 +154,26 @@ describe("InteractiveClaudeEngine — /compact turns", () => {
     expect(result.error).toBeUndefined();
     // The summary is never the turn's reply.
     expect(result.result).toBe("");
+  });
+
+  it.each([
+    ["has drawn nothing yet", false],
+    ["drew once and went quiet while loading the conversation", true],
+  ])("waits for a cold process that %s to report the compaction", async (_name, drew) => {
+    vi.useFakeTimers();
+    const id = `s-cold-${drew}`;
+    await cold(id);
+    const turn = engine.run({ sessionId: id, prompt: "/compact", resumeSessionId: "c1", cwd: "/tmp" } as any);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(ptys).toHaveLength(2);
+    if (drew) print();
+    // Well past the 3s minimum, with no request sent and nothing on the terminal.
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(await settledOrPending(turn)).toBe("pending");
+    hookCb!({ hook_event_name: "SessionStart", source: "resume", session_id: "c1" });
+    hookCb!({ hook_event_name: "PostCompact", trigger: "manual" });
+    await vi.advanceTimersByTimeAsync(10);
+    expect((await turn as { compaction?: unknown }).compaction).toEqual({});
   });
 
   it("does not settle on a quiet PTY while the summarizing request is still open", async () => {
@@ -247,11 +283,14 @@ describe("InteractiveClaudeEngine — /compact turns", () => {
   });
 
   it("claims no compaction for a /compact that settled without PostCompact", async () => {
+    // "No messages to compact" is one: it fires no hook at all.
     vi.useFakeTimers();
     await warm("s-unconfirmed");
     upstream = false;
     const turn = engine.run({ sessionId: "s-unconfirmed", prompt: "/compact", cwd: "/tmp" } as any);
-    await vi.advanceTimersByTimeAsync(6_000);
+    await vi.advanceTimersByTimeAsync(29_000);
+    expect(await settledOrPending(turn)).toBe("pending");
+    await vi.advanceTimersByTimeAsync(2_000);
     const result = await turn as { error?: string; compaction?: unknown };
     expect(result.error).toBeUndefined();
     expect(result.compaction).toBeUndefined();
@@ -276,8 +315,14 @@ describe("nativeCommandSettles", () => {
     expect(nativeCommandSettles({ ...base, upstreamActive: true })).toBe(true);
     expect(nativeCommandSettles({ ...base, quietForMs: 0, elapsedMs: 90_000 })).toBe(true);
   });
-  it("holds /compact open while its request is in flight, up to its own longer bound", () => {
+  it("asks a much longer silence of /compact, which may not have started yet", () => {
     const compact = { ...base, compact: true };
+    expect(nativeCommandSettles(compact)).toBe(false);
+    expect(nativeCommandSettles({ ...compact, elapsedMs: 40_000, quietForMs: 29_000 })).toBe(false);
+    expect(nativeCommandSettles({ ...compact, elapsedMs: 40_000, quietForMs: 30_000 })).toBe(true);
+  });
+  it("holds /compact open while its request is in flight, up to its own longer bound", () => {
+    const compact = { ...base, compact: true, quietForMs: 60_000 };
     expect(nativeCommandSettles(compact)).toBe(true);
     expect(nativeCommandSettles({ ...compact, upstreamActive: true })).toBe(false);
     expect(nativeCommandSettles({ ...compact, upstreamActive: true, elapsedMs: 90_000 })).toBe(false);
