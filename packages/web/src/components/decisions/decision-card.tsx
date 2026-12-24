@@ -11,6 +11,7 @@ import { answerText, type DecisionWire, type DecisionWithdrawReasonWire } from "
 import { queryKeys } from "@/lib/query-keys"
 import { ThreadCardBand, threadCardClass } from "@/components/chat/thread-card-frame"
 import { formatRelativeTime } from "@/routes/todos/util"
+import { ContextText, DetailText } from "./decision-text"
 import { useAnswerDecision, type AnswerDecisionState, type DecisionNotice } from "./use-answer-decision"
 
 /**
@@ -81,7 +82,7 @@ function OptionText({ label, detail, strong }: { label: string; detail?: string;
       <span className={`text-[length:var(--text-body)] leading-[1.375rem] [overflow-wrap:anywhere] ${strong ? "font-[var(--weight-semibold)]" : "font-[var(--weight-medium)]"} text-[var(--text-primary)]`}>
         {label}
       </span>
-      {detail && <span className="text-[length:var(--text-footnote)] leading-[1.35] text-[var(--text-secondary)] [overflow-wrap:anywhere]">{detail}</span>}
+      {detail && <span className="text-[length:var(--text-footnote)] leading-[1.35] text-[var(--text-secondary)] [overflow-wrap:anywhere]"><DetailText text={detail} /></span>}
     </span>
   )
 }
@@ -181,7 +182,7 @@ function StaticOptions({ decision, chosen }: { decision: DecisionWire; chosen: n
                 {option.n === decision.recommended && <RecommendedChip />}
                 {isChosen && <Badge variant="success">Chosen</Badge>}
               </span>
-              {option.detail && <span className="text-[length:var(--text-footnote)] leading-[1.35] text-[var(--text-secondary)] [overflow-wrap:anywhere]">{option.detail}</span>}
+              {option.detail && <span className="text-[length:var(--text-footnote)] leading-[1.35] text-[var(--text-secondary)] [overflow-wrap:anywhere]"><DetailText text={option.detail} /></span>}
             </span>
           </li>
         )
@@ -378,11 +379,15 @@ function ResolvedBody({ decision, footer }: { decision: DecisionWire; footer?: R
 function Question({ decision, level }: { decision: DecisionWire; level: 2 | 3 }) {
   const Heading = level === 3 ? "h3" : "h2"
   const tone = decision.state === "withdrawn" ? "text-[var(--text-secondary)]" : "text-[var(--text-primary)]"
-  const showContext = decision.state === "open" && decision.context
+  const showContext = decision.state === "open" ? decision.context : null
   return (
     <>
       <Heading className={`text-[length:var(--text-body)] font-[var(--weight-semibold)] leading-6 text-pretty [overflow-wrap:anywhere] ${tone}`}>{decision.question}</Heading>
-      {showContext && <p className="-mt-1 text-[length:var(--text-subheadline)] leading-[1.5] text-[var(--text-secondary)] [overflow-wrap:anywhere]">{decision.context}</p>}
+      {showContext && (
+        <div data-testid="decision-context" className="-mt-1 min-w-0 text-[length:var(--text-subheadline)] leading-[1.55] text-[var(--text-secondary)] [overflow-wrap:anywhere] [&_.hundredfold-markdown>:first-child]:mt-0">
+          <ContextText text={showContext} />
+        </div>
+      )}
     </>
   )
 }
