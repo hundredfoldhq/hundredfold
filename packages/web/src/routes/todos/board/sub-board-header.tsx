@@ -74,6 +74,10 @@ function RetryAction({ onRetry }: { onRetry: () => void }) {
   )
 }
 
+/** Only where there is a project to place does a phone's line wrap: without one it reads as it always has. */
+const rootLineClass = (root: WorkItemTreeWire["root"] | undefined) =>
+  `flex min-w-0 flex-1 basis-64 items-center gap-2.5 ${root?.project ? "max-[700px]:flex-wrap max-[700px]:gap-y-1" : ""}`
+
 /** The project the root is in, which all its sub-Todos share. */
 function RootProject({ project }: { project: WorkItemTreeWire["root"]["project"] }) {
   if (!project) return null
@@ -103,8 +107,7 @@ function RootLine({ rootId, tree, missing, error, onRetry, onOpenRoot, pageHeadi
   const root = tree?.root
   const rollup = rollupOf(tree, root?.status ?? "backlog")
   return (
-    // Only where there is a project to place does a phone's line wrap: without one it reads as it always has.
-    <div className={`flex min-w-0 flex-1 basis-64 items-center gap-2.5 ${root?.project ? "max-[700px]:flex-wrap max-[700px]:gap-y-1" : ""}`}>
+    <div className={rootLineClass(root)}>
       {root && <StateCircle keyOf={stateKeyOf(root.status)} size={18} className="flex-none" />}
       <span
         className="flex-none text-[calc(12px*var(--text-scale))] tracking-[.04em] text-[var(--text-tertiary)]"
