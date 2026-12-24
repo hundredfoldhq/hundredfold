@@ -272,8 +272,8 @@ calendar, its lists and a scheduler run's context. Make a repeat in a project an
 - **FR-013**: Dispatch, auto-start and the board walk MUST decide what may start exactly as
   today. A project neither allows nor prevents a start. The board walk's view of a Todo MUST
   name its project, so the operator's own rules can refer to it.
-- **FR-014**: The brief of a session started on a Todo MUST give the project's name and
-  description, when there is one. Board hooks MUST carry the project in their payload.
+- **FR-014**: The brief of a session started on a Todo, by dispatch or delegation, MUST give the project's
+  name and description, when there is one. One woken by a mention or an answered decision reads it from the Todo. Board hooks MUST carry the project in their payload.
 
 **Boards**
 
