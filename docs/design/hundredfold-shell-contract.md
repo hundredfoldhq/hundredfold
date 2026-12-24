@@ -66,6 +66,8 @@ Collapse is CSS-only, and only where `PageScaffold` owns the scrollport:
 `.hundredfold-large-title` / `.hundredfold-inline-title`. No scroll listener, no
 `IntersectionObserver`, no collapsed `useState`. Unsupported engines and
 `prefers-reduced-motion: reduce` take the permanently-inline fallback.
+Only a string title in a collapsing header does either: the bar repeats nothing
+else, so a control in the title slot stays where it is in every setting.
 Carries no `--safe-top` — `PageLayout` already pays that inset.
 
 ### `PrimaryAction`
