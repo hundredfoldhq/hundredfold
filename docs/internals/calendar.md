@@ -136,7 +136,7 @@ seven days or a month (seven days in Agenda). Select a day's name to open the da
 2. Set an **Estimate**.
 3. Press **Add to calendar**, or turn on **Auto-schedule**.
 
-A few seconds later the Todo has one or more **work blocks** in the earliest free time that suits it. Without an
+Straight away the Todo has one or more **work blocks** in the earliest free time that suits it. Without an
 estimate it gets 30 minutes, marked **Default**, and is listed as needing one.
 
 A Todo goes on the calendar of the person it is assigned to. With no person, it goes on the operator's.
@@ -229,11 +229,37 @@ A block you place or move is **pinned**: nothing moves it until you choose **Unp
 Select a block for the rest:
 
 - **Why here** says why it is at that time.
-- **Mark done** counts its whole length as progress. When the Todo sets its own minimum chunk, a chunk-sized button such as **Mark 20m done** counts one chunk of it; with no chunk set of its own, or a Todo kept in one block, there is no part to mark.
+- **Mark done** counts its whole length as progress. Before its end, it also [frees the time it has left](#finish-early). When the Todo sets its own minimum chunk, a chunk-sized button such as **Mark 20m done** counts one chunk of it; with no chunk set of its own, or a Todo kept in one block, there is no part to mark.
 - **Pin here** keeps it where it is.
 - **Open Todo** opens the Todo.
 
 A block that has passed without being marked done does not count as progress. The work is planned again by itself.
+
+### Finish early
+
+Mark a block done, or close its Todo, before the block's end and the work after it moves up at once, starting now:
+
+- The block ends now, to the next 5 minutes, so it still shows when the work was done. All of its length counts as progress.
+- A block marked done before it has begun leaves the calendar, since it was worked on at no time the calendar knows of. Its
+  progress stays on the Todo.
+- The next work that may move takes the time, then the work after that, so the day closes up. It moves inside the freeze window too.
+- Pinned blocks, fixed times, events, Unavailable time, working hours, start dates, buffers, breaks and daily caps are kept, and so is
+  work aimed at a [preferred time](#give-a-todo-a-preferred-time). A block may be cut to fit, by its Todo's own smallest block.
+- A gap that was free before stays free: only time that has just opened is filled. **Re-plan from now** closes every gap.
+- **Undo** in the notice puts back the block, its progress and the work that moved up. If the next work has begun by then, the progress
+  goes back and the rest of the work is planned again. Opening a closed Todo again puts the plan back the same way.
+
+### When something changes
+
+The calendar plans again by itself within about a second of any change to it, made in the app or by an agent: an event, Unavailable
+time, Block time, a day off, a day's hours, or an auto-scheduled Todo added, changed or removed. Work moves out of time that is taken,
+and later work moves up into time that is freed, as above. This costs nothing and waits for no AI run. The
+[scheduler](#the-scheduler) may look at the plan afterwards. A change made in Google comes with the next
+[sync](#what-is-read-and-written), at most about two minutes later.
+
+Three things leave the time they free open, since they choose where work goes: a scheduler run, **Move lowest-priority work** and
+**Undo**. An Undo puts back only what the calendar moved for that one change. If that work has moved again since, it stays where it is
+now, and time an undone event gives up is filled as if you had deleted the event.
 
 ### Catch up after a bad day
 
@@ -262,7 +288,8 @@ Deadlines of Todos that have an estimate, a block or a fixed time are checked af
 
 The state says whether the work can still fit. When time frees up, a block that was placed after its deadline moves up to
 the earliest free time by itself, and its Todo is **On track** again. A block that you pinned, one that has begun, one
-inside the freeze window and one that ends before the deadline stay where they are.
+inside the freeze window and one that ends before the deadline stay where they are, unless
+[time before them has just opened](#finish-early).
 
 **Soft or hard.** Work for a **soft** deadline stays inside its schedule and may end late. Work for a **hard** deadline
 may use buffers and any free hour before the deadline, evenings and nights included. It never goes over busy time, time
@@ -1224,7 +1251,9 @@ Google asks you to allow:
 
 ### What is read and written
 
-Hundredfold syncs every 15 minutes, and when you press **Sync now**.
+Hundredfold syncs every 2 minutes, and when you press **Sync now**. An event added, moved or deleted in Google is planned around as
+soon as the sync has read it, so at most about two minutes later. When Google cannot be reached it tries again after 2 minutes, then
+4, 8 and so on, up to every 4 hours.
 
 **Reading.** For each of your calendars choose **Read** (events keep work out of their time), **Ignore** (shown, but
 the time stays free for work) or **Off**. From an event Hundredfold keeps its title, time, whether it is busy and

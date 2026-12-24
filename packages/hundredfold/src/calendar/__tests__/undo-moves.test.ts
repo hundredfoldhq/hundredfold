@@ -95,7 +95,8 @@ describe("a delete taken back after the day was lightened", () => {
     const id = await busy("08:00", "13:50");
     const todoId = await planned("Report", { estimateMin: 60 }, { priority: 1 });
     await blocksOf(todoId);
-    await expectStatus(call("DELETE", `/api/calendar/busy/${id}`, {}, sized), 200);
+    h.db.prepare("DELETE FROM calendar_busy_blocks WHERE id = ?").run(id);
+    h.repair.settle("@operator");
     const [block] = await blocksOf(todoId);
     expect(spans([block!])).toEqual(["04 14:00-15:00"]);
     await remove(block!);

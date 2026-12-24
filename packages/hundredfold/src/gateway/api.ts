@@ -3155,7 +3155,7 @@ export async function handleApiRequest(
       const operatorLane = hasOperatorLane(caller);
       const fields = parseStatusUpdateFields(body, target, operatorLane);
       if (!fields.ok) return json(res, { error: fields.error }, fields.status);
-      const { note, blockKind, cascade, stopCause } = fields;
+      const { note, blockKind, cascade, stopCause, undoClose } = fields;
       const resolved = resolveStatusLane(caller, item, target as WorkItemStatus, fields);
       if (!resolved.ok) return json(res, { error: resolved.error }, resolved.status);
       const lane = resolved.lane;
@@ -3187,8 +3187,9 @@ export async function handleApiRequest(
       // The operator's own surface blocks first and then opens the comment box,
       // so its move also records `blockerFollows`: the first comment the
       // operator writes after it is read as the reason (block-reason.ts).
+      // An undone close goes back to a stop that already has its reason.
       let blockerDetail: { blockerCommentId?: string; blockerFollows?: true } = {};
-      if (target === "blocked" && item.status !== "blocked") {
+      if (target === "blocked" && item.status !== "blocked" && !undoClose) {
         const sessionId = caller.kind === "session" ? { sessionId: caller.callerId } : {};
         const blocker = blockerCommentFor(item.id, operatorLane
           ? { operator: true, ...sessionId }
@@ -3223,7 +3224,7 @@ export async function handleApiRequest(
               // The parent's owner sending a child back from review is the review bounce.
               ...parentOwnerMoveOptions(lane, target as WorkItemStatus),
               callerSessionId: caller.kind === "session" ? caller.callerId : undefined, ...(blockKind ? { blockKind } : {}),
-              ...(cascade ? { cascade: true } : {}), ...(stopCause ? { stopCause } : {}),
+              ...(cascade ? { cascade: true } : {}), ...(stopCause ? { stopCause } : {}), ...(undoClose ? { undoClose: true } : {}),
               detail: Object.keys(blockerDetail).length > 0 ? { ...detail, ...blockerDetail } : detail,
             });
         // The coordinator's reason is the record of why the operator's decision

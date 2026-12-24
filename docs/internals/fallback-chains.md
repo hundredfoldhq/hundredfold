@@ -687,7 +687,11 @@ A session's own target is normally its agent's Claude login. A session created w
 - `GET /api/sessions/<id>`: `fallback.chain` (`SessionFallbackChainView`): the
   links, the position, the next hop, the hops, `servedBy`, and `origin`: where the
   chain is written (`source`, and `id`, the agent, account or engine), also
-  while the session has a fallback model of its own. A
+  while the session has a fallback model of its own. Each
+  link after the session's own target has the model a move from where the
+  session stands would run, in `model` and `label` (the link it is on: the model
+  it is running), and neither when that is the engine's default; `key` stays as
+  resolved. A
   department-scoped session reading its own session gets each link's `state`
   and `until`, but not `usedPercent` or `window`, and a balanced session's
   `pick` (its recorded `AccountPick`) and each member's `group.headroom` without

@@ -50,9 +50,9 @@ export function openDescendantsDeepestFirst(db: Database, item: WorkItem): Casca
     .sort((a, b) => b.depth - a.depth);
 }
 
-/** Close every open descendant of `item` as `done`, deepest first. */
-export function cascadeCloseDescendants(db: Database, item: WorkItem, actor: string): void {
-  for (const descendant of openDescendantsDeepestFirst(db, item)) {
-    transition(descendant.id, 'done', actor, { human: true, detail: { cascadeFrom: item.id } });
-  }
+/** Close every open descendant of `item` as `done`, deepest first. Returns the ids it closed, in that order. */
+export function cascadeCloseDescendants(db: Database, item: WorkItem, actor: string): string[] {
+  const ids = openDescendantsDeepestFirst(db, item).map((descendant) => descendant.id);
+  for (const id of ids) transition(id, 'done', actor, { human: true, detail: { cascadeFrom: item.id } });
+  return ids;
 }

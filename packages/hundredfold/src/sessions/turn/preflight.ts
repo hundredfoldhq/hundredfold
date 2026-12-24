@@ -1,6 +1,10 @@
+import fs from "node:fs";
+import path from "node:path";
 import { buildPlatformContextRefresh, fingerprintPlatformContext } from "../../engines/platform-context.js";
+import { expandPath } from "../../shared/file-read-policy.js";
 import { isBudgetExhausted } from "../../gateway/budgets.js";
 import { refuseScopedTurn } from "./scoped-turn.js";
+import { attachmentDisplayName } from "../../shared/remote-attachments.js";
 import { isRemoteTarget, sshDestination } from "../../shared/remote-target.js";
 import { refuseClaudeLogin } from "./claude-login-refusal.js";
 import { resolveEffort } from "../../shared/effort.js";
@@ -26,7 +30,7 @@ import { claudeThreadOnAnotherAccount, getEngineSessionRef, getMessages } from "
 import { openTurnMessages } from "../queue-item-registry.js";
 import { isRemoteMcpSession } from "../remote-mcp-session.js";
 import { isTerminalSession, TERMINAL_REFUSES_MESSAGES } from "../../terminals/session.js";
-import { readUnseenInterruptedPrompts } from "./superseded.js";
+import { readUnseenInterrupted, unseenInterruptedAttachments, unseenInterruptedTexts } from "./superseded.js";
 import { withLeftBackgroundNote } from "../left-background-tasks.js";
 import { withInterruptedPrompts } from "../../shared/interrupted-prompts.js";
 import { resolveBoardReminder } from "./board-reminder.js";
@@ -214,7 +218,9 @@ function preflightPlan(input: TurnInput): TurnPreflight {
 
   const baseContextOptions = contextOptionsFor(input, effortLevel, resolvedMcp, runtimeSource);
   const rawCommand = isRawEngineCommand(engineName, input.prompt);
-  const turnPrompt = rawCommand ? verbatimTurnPrompt(input.prompt) : withLeftBackgroundNote(session, resolveTurnPrompt(session, engineName, input.prompt, Boolean(resumeRef.id)));
+  const turnPrompt = rawCommand
+    ? verbatimTurnPrompt(input.prompt)
+    : withHeldFiles(session, input.attachments, withLeftBackgroundNote(session, resolveTurnPrompt(session, engineName, input.prompt, Boolean(resumeRef.id))));
 
   return {
     ok: true,
@@ -233,6 +239,34 @@ function preflightPlan(input: TurnInput): TurnPreflight {
     compaction,
     prepareContext: contextPreparer(baseContextOptions, resumeRef, rawCommand),
   };
+}
+
+/**
+ * The resolved turn with the files of any message an interrupt kept from the engine, less its own: the engine
+ * has not read those either. One that is gone is left out and the agent told, since sending it could fail the turn,
+ * and every turn after it. Settle clears the held ones with their text, once a turn has put them in front of the engine.
+ */
+export function withHeldFiles<T extends Pick<TurnPlan, "promptToRun">>(session: Session, attachments: string[], resolved: T): T & Pick<TurnPlan, "heldAttachments" | "heldFilesNotices"> {
+  const held = unseenInterruptedAttachments(readUnseenInterrupted(session));
+  if (held.length === 0) return resolved;
+  const present = held.filter(isReadableFile);
+  const gone = held.filter((file) => !present.includes(file)).map(attachmentDisplayName);
+  const carried = { ...resolved, heldAttachments: present.filter((file) => !attachments.includes(file)) };
+  if (gone.length === 0) return carried;
+  const what = `attached to an earlier message and no longer available: ${gone.join(", ")}.`;
+  return {
+    ...carried,
+    promptToRun: [resolved.promptToRun, `[Hundredfold: ${what} Tell the user if you need it.]`].filter(Boolean).join("\n\n"),
+    heldFilesNotices: [`Not sent to the agent: ${what} The agent was told.`],
+  };
+}
+
+function isReadableFile(file: string): boolean {
+  try {
+    return fs.statSync(path.resolve(expandPath(file))).isFile();
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -324,11 +358,11 @@ export function resolveTurnPrompt(
     return { ...resolveLostConversationPrompt(session, prompt), syncRequested: true };
   }
   const { promptToRun, syncRequested } = resolveSyncPrompt(session, engineName, prompt);
-  const unseen = readUnseenInterruptedPrompts(session);
+  const held = readUnseenInterrupted(session);
   return {
-    promptToRun: syncRequested ? promptToRun : withInterruptedPrompts(promptToRun, unseen),
+    promptToRun: syncRequested ? promptToRun : withInterruptedPrompts(promptToRun, unseenInterruptedTexts(held)),
     syncRequested,
-    carriedInterruptedPrompts: unseen.length > 0,
+    carriedInterruptedPrompts: held.length > 0,
   };
 }
 
@@ -394,14 +428,15 @@ export function resolveLostConversationPrompt(
   session: Session,
   prompt: string,
 ): Pick<TurnPlan, "promptToRun" | "carriedInterruptedPrompts"> {
-  const unseen = readUnseenInterruptedPrompts(session);
+  const held = readUnseenInterrupted(session);
+  const unseen = unseenInterruptedTexts(held);
   const open = openTurnMessages(session.id);
   const pending = { messageIds: open.messageIds, prompts: [prompt, ...open.prompts] };
   const lines = transcriptLines(getMessages(session.id).filter((message) => !isOpenTurnMessage(message, pending)), unseen);
-  const carriedInterruptedPrompts = unseen.length > 0;
+  const carriedInterruptedPrompts = held.length > 0;
   if (lines.length === 0) return { promptToRun: withInterruptedPrompts(prompt, unseen), carriedInterruptedPrompts };
   const intro = LOST_CONVERSATION_INTRO;
-  const current = carriedInterruptedPrompts ? withInterruptedPrompts(prompt, unseen) : prompt.trim() ? `CURRENT MESSAGE:\n${prompt}` : "";
+  const current = unseen.length > 0 ? withInterruptedPrompts(prompt, unseen) : prompt.trim() ? `CURRENT MESSAGE:\n${prompt}` : "";
   return { promptToRun: [intro, lines.join("\n\n"), current].filter(Boolean).join("\n\n"), carriedInterruptedPrompts };
 }
 

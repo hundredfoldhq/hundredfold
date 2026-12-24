@@ -167,7 +167,9 @@ function withVettedDescriptor<T>(
   let fd: number | null = null;
   try {
     const realPath = fs.realpathSync.native(requested);
-    fd = fs.openSync(realPath, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+    // O_NONBLOCK: opening a FIFO with no writer would otherwise block the calling
+    // process before the fstat below can refuse it.
+    fd = fs.openSync(realPath, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
     const opened = refuseOpened(fd, { requestedPath, lexicalPath: requested, realPath }, maxBytes, hundredfoldHome);
     return opened instanceof fs.Stats ? use(fd, realPath, opened) : opened;
   } catch (err) {

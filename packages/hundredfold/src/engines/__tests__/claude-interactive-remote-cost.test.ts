@@ -9,7 +9,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * same transcripts: once as a local session, once as a remote one whose ssh is a shell on this machine.
  */
 
-const hoisted = vi.hoisted(() => ({ hostUp: true, sshCalls: 0, whileReading: undefined as (() => void) | undefined }));
+const hoisted = vi.hoisted(() => ({ hostUp: true, sshCalls: 0, whileReading: undefined as (() => void) | undefined,
+  /** Holds an attachment's copy open until resolved. */
+  copy: undefined as Promise<void> | undefined, copies: 0 }));
 
 vi.mock("node-pty", () => ({
   spawn: vi.fn(() => ({ pid: 3000, _exitCode: null, onData() {}, onExit() {}, kill() {}, write() {}, resize() {}, on() {} })),
@@ -28,6 +30,11 @@ vi.mock("../remote-stage.js", async (importOriginal) => {
     gatherFacts: async () => facts,
     prepareRemoteSession: async () => ({ destination: "builder@build-box", tunnelPort: 44321, sessionHome: "/stage/s", settingsPath: "/stage/s/settings.json", envFilePath: "/stage/s/env.sh" }),
     sshRun: async (_destination: string, args: string[], opts: { stdin?: string }) => {
+      if (args.join(" ").includes("remote attachment:")) {
+        hoisted.copies += 1;
+        await hoisted.copy;
+        return { code: 0, stdout: "", stderr: "" };
+      }
       hoisted.sshCalls += 1;
       hoisted.whileReading?.();
       if (!hoisted.hostUp) return { code: 255, stdout: "", stderr: "No route to host" };
@@ -47,6 +54,7 @@ import { HookRegistry } from "../../gateway/hook-registry.js";
 import type { MarkedCost } from "../claude-between-turns.js";
 import type { StoredCostMark } from "../../shared/cost-mark.js";
 import { claudeProfileFromDir } from "../../shared/claude-profile.js";
+import { resolveHundredfoldHome } from "../../shared/paths.js";
 import type { EngineResult } from "../../shared/types.js";
 
 const REMOTE = { remoteHost: "build-box", remoteUser: "builder", remoteCwd: "/srv/agents/proj" };
@@ -70,6 +78,8 @@ describe.skipIf(process.platform === "win32")("what a remote Claude turn costs",
     hoisted.hostUp = true;
     hoisted.sshCalls = 0;
     hoisted.whileReading = undefined;
+    hoisted.copy = undefined;
+    hoisted.copies = 0;
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-remote-cost-"));
     transcript = path.join(dir, "c1.jsonl");
     agent = path.join(dir, "c1", "subagents", "agent-a1.jsonl");
@@ -124,6 +134,46 @@ describe.skipIf(process.platform === "win32")("what a remote Claude turn costs",
     expect(remote.numTurns).toBe(1);
   });
 
+
+  it("does not take a turn typed while attachments were being copied for part of the turn's own cost", async () => {
+    const registry = new HookRegistry(30_000, 5_000, 2_000);
+    engine = new InteractiveClaudeEngine(lifecycle, registry, { remote: () => ({ root: "/srv/agents", mount: "/mnt/home" }) as never, gatewayPort: () => 8722 });
+    const deliver = (h: Record<string, unknown>) => registry.deliver("s1", { session_id: "c1", transcript_path: transcript, ...h } as never);
+    const pause = () => new Promise((resolve) => setTimeout(resolve, 60));
+    const file = path.join(resolveHundredfoldHome(), "uploads", "2026-10-02", "s1", "h.csv");
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, "bytes");
+    const scoped = { ...REMOTE, remoteDepartment: "lab", remoteWorkArea: "/srv/agents/work" };
+    let release!: () => void;
+    hoisted.copy = new Promise<void>((resolve) => { release = resolve; });
+    try {
+      engine.ensureIdleSpawn("s1", { engineSessionId: "c1", cols: 80, rows: 24, ...scoped } as never);
+      await vi.waitFor(() => expect(engine.hasWarmPty("s1")).toBe(true));
+      // A warm PTY that already carries the persona takes the next prompt by paste.
+      (engine as unknown as { spawnParams: Map<string, object> }).spawnParams.set("s1", { model: "opus", effortLevel: undefined, appendApplied: true });
+      const settled = engine.run({ sessionId: "s1", prompt: "from the chat", resumeSessionId: "c1", cwd: "/tmp", model: "opus", ...scoped, attachments: [file] } as never);
+      await vi.waitFor(() => expect(hoisted.copies).toBe(1));
+
+      await pause();
+      deliver({ hook_event_name: "UserPromptSubmit", prompt: "typed" });
+      fs.appendFileSync(transcript, entry("typed", "typed answer"));
+      deliver({ hook_event_name: "Stop", last_assistant_message: "typed answer" });
+      await pause();
+      release();
+      await pause();
+      deliver({ hook_event_name: "UserPromptSubmit", prompt: "from the chat" });
+      fs.appendFileSync(transcript, entry("chat", "chat answer"));
+      deliver({ hook_event_name: "Stop", last_assistant_message: "chat answer" });
+
+      const result = await settled;
+      expect(result).toMatchObject({ result: "chat answer", numTurns: 2 });
+      // Both are still counted, as anything spent since the last cost is. Only the chat's request is the turn's own.
+      expect(result.cost).toBeCloseTo(2 * result.ownCost!, 10);
+    } finally {
+      release();
+      registry.dispose();
+    }
+  });
 
   it("counts a turn as cost unknown, and keeps its answer, when the host cannot be read", async () => {
     hoisted.hostUp = false;

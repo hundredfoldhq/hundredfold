@@ -1,6 +1,5 @@
 import type { EngineHealthReading } from "../shared/engine-health.js";
 import { sessionFallbackChain } from "../shared/fallback-chain.js";
-import { linkModelWritten } from "../shared/fallback-chain-links.js";
 import type { FallbackChainSource, ResolvedFallbackLink } from "../shared/fallback-chain-wire.js";
 import { getModelRegistry } from "../shared/models.js";
 import { sshDestination } from "../shared/remote-target.js";
@@ -9,6 +8,7 @@ import type { ChooseSubstituteInput } from "./rate-limit-substitute.js";
 import { availabilityRegistry, engineInstalledWhereRun } from "./availability-registry.js";
 import { sessionAtOwnTarget } from "./fallback-run.js";
 import { substituteScoped } from "./substitute-filters.js";
+import { namedLinkModel } from "./substitute-model.js";
 
 /**
  * A session's chain as a rate-limited turn walks it: the resolver's chain for
@@ -46,9 +46,6 @@ export function resolveSubstituteChain(input: ChooseSubstituteInput, health: Eng
   const scope = { scoped: substituteScoped(session, input.remoteTarget), remote: Boolean(remote), ...(remote ? { host: sshDestination(remote) } : {}) };
   const registry = runtimeRegistry(input);
   const { source, links } = sessionFallbackChain({ config, employee, session: own, registry, health, scope });
-  // An opencode group member names no model but stands for one: the session's own model key on the member's provider. It is the
-  // account the hop moves to, so the stand-in runs on it; every other link leaves its model to the stand-in as before.
-  const namedModel = (link: ResolvedFallbackLink): string | undefined => (linkModelWritten(link) || (link.engine === "opencode" && link.group) ? link.model : undefined);
   const accountMode = own.engine === "claude" && !remote;
-  return { source, links, accountMode, namedModel };
+  return { source, links, accountMode, namedModel: namedLinkModel };
 }

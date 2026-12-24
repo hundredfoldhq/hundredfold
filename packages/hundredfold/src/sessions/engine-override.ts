@@ -11,15 +11,14 @@
  */
 
 import { resolveEffort } from "../shared/effort.js";
-import { resolveSubstituteModel } from "../shared/engine-fallback.js";
 import { standingOverride } from "./engine-override-revert.js";
-import { effortLevelsForModel, getModelRegistry } from "../shared/models.js";
+import { effortLevelsForModel } from "../shared/models.js";
 import type { Employee, HundredfoldConfig, Session } from "../shared/types.js";
 import { getEngineSessionRef, getSession, nextEngineSessionFields, updateSessionForAttempt, withoutEngineThread } from "./registry.js";
 import { threadSlot } from "./session-account.js";
 import type { FallbackHop } from "../shared/fallback-chain-wire.js";
-import { sessionAtOwnTarget, withHop, withRun, type FallbackRunState } from "./fallback-run.js";
-import { accountSwapPin } from "./substitute-filters.js";
+import { withHop, withRun, type FallbackRunState } from "./fallback-run.js";
+import { derivedSubstituteModel } from "./substitute-model.js";
 
 export { maybeRevertEngineOverride, onEngineTargetMoved, ownTargetCleared, standingOverrideUntil } from "./engine-override-revert.js";
 
@@ -72,21 +71,6 @@ function overrideRecord(
 }
 
 type EngineConfig = { bin?: string; model?: string; effortLevel?: string; childEffortOverride?: string };
-
-/**
- * The model a stand-in nobody chose a model for runs. On the session's own engine it keeps the session's own pin, which a
- * standing stand-in's row no longer carries (a model id belongs to one provider, and an account swap stays on it: through
- * the swap's `fallbackModelMap`, `ownSwapMap`, when it maps it). On another engine the pin is the session's own too,
- * through its own engine's map, never the model of a stand-in it is leaving.
- */
-export function derivedSubstituteModel(config: HundredfoldConfig, session: Session, substitute: string, accounts: AccountSwap | undefined): string | undefined {
-  const own = sessionAtOwnTarget(session);
-  const from = substitute === own.engine ? own : session;
-  const registry = getModelRegistry(config);
-  if (accounts && from.engine === substitute) return accountSwapPin(registry, accounts.fallbackModelMap, from.model);
-  const mapped = resolveSubstituteModel(config, registry, { from: own.engine, to: substitute, model: own.model });
-  return mapped ?? (substitute === own.engine ? own.model ?? undefined : undefined);
-}
 
 /** What the stand-in runs as, once the session row has been flipped onto it. */
 export interface EngineSubstitution {

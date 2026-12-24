@@ -481,7 +481,8 @@ describe("formats still stored in clear", () => {
       // An escaped backslash escapes nothing after it.
       ["PASSWORD=fixture-leak\\\\ next", "PASSWORD=[REDACTED] next"],
       [encoded({ cmd: "PASSWORD=fixture-leak\\\\ next" }, 0), encoded({ cmd: "PASSWORD=[REDACTED] next" }, 0)],
-      ["PASSWORD=fixture-leak\\\nnext", "PASSWORD=[REDACTED]\nnext"],
+      // A continuation joins the next line to the word.
+      ["PASSWORD=fixture-leak\\\nnext", "PASSWORD=[REDACTED]"],
     ],
     "a quoted argument that is a whole assignment": [
       ["run -e 'PASSWORD=two fixture-leak' img", "run -e 'PASSWORD=[REDACTED]' img"],
@@ -862,5 +863,465 @@ describe("a long string that a dict prints", () => {
         for (const plain of ["some words of text", "a line", "say ", "now", "keep"]) expect(out.split(plain).length, plain).toBe(input.split(plain).length);
       }
     }
+  });
+});
+
+describe("an option's value quoted as the string around it is, with an escaped quote inside", () => {
+  it.each([
+    [String.raw`sh -c "x --password="fixture-leak fixture-leak\"fixture-leak" y"`, String.raw`sh -c "x --password=[REDACTED]" y"`],
+    [String.raw`sh -c "x --token="fixture-leak fixture-leak\"fixture-leak" y"`, String.raw`sh -c "x --token=[REDACTED]" y"`],
+    [String.raw`sh -c "x --password "fixture-leak fixture-leak\"fixture-leak" y"`, String.raw`sh -c "x --password [REDACTED]" y"`],
+    [String.raw`["--password="fixture-leak fixture-leak\"fixture-leak"", "n"]`, String.raw`["--password=[REDACTED]"", "n"]`],
+  ])("hides all of it: %s", (input, expected) => {
+    expect(redactText(input)).toBe(expected);
+    expect(redactLargeText(input)).toBe(expected);
+  });
+});
+
+describe("a value on the line after a shell continuation", () => {
+  it.each([
+    ["cmd --token \\\n  fixture-leak --x", "cmd --token \\\n  [REDACTED] --x"],
+    ["cmd --token=\\\nfixture-leak --x", "cmd --token=\\\n[REDACTED] --x"],
+    ["cmd --password\\\n  fixture-leak --x", "cmd --password\\\n  [REDACTED] --x"],
+    ["cmd --password \\\r\n  fixture-leak --x", "cmd --password \\\r\n  [REDACTED] --x"],
+    ["cmd --token \\\n  \\\n  fixture-leak --x", "cmd --token \\\n  \\\n  [REDACTED] --x"],
+    ["cmd --token \\\n  \"fixture-leak fixture-leak\" --x", "cmd --token \\\n  [REDACTED] --x"],
+    ["cmd --token fixture-\\\nleak --x", "cmd --token [REDACTED] --x"],
+    ["API_TOKEN=\\\nfixture-leak cmd", "API_TOKEN=\\\n[REDACTED] cmd"],
+    ["API_TOKEN=fixture-\\\r\nleak cmd", "API_TOKEN=[REDACTED] cmd"],
+    ["curl -u \\\n  user:fixture-leak --x", "curl -u \\\n  [REDACTED] --x"],
+    ["Authorization: Bearer \\\n  fixture-leak", "Authorization: Bearer \\\n  [REDACTED]"],
+    ["x-api-key: \\\n  fixture-leak", "x-api-key: [REDACTED]\n  [REDACTED]"],
+  ])("is redacted: %j", (input, expected) => {
+    expect(redactText(input)).toBe(expected);
+  });
+
+  it.each(["cmd --token \\\n  fixture-leak --x", "cmd --token=\\\n\tfixture-leak --x", "API_TOKEN=\\\n  fixture-leak cmd"])(
+    "is redacted where a JSON string holds the command: %j",
+    (command) => {
+      const input = JSON.stringify({ command });
+      expect(redactText(input)).toBe(JSON.stringify({ command: command.replace("fixture-leak", "[REDACTED]") }));
+      expect(redactText(JSON.stringify({ input }))).not.toContain("fixture-leak");
+    },
+  );
+
+  it.each([
+    "cmd --password\\\n  fixture-leak --x",
+    "cmd --password\\\r\n  fixture-leak --x",
+    "cmd --password\\\n\tfixture-leak --x",
+    "curl -u\\\n  user:fixture-leak --x",
+    "Authorization: Bearer\\\n  fixture-leak",
+  ])("is redacted where the continuation is glued to the name, raw or in a JSON string: %j", (command) => {
+    expect(redactText(command)).not.toContain("fixture-leak");
+    expect(redactText(JSON.stringify({ command }))).not.toContain("fixture-leak");
+  });
+
+  it.each([
+    "--token \\\n  fixture-leak --x",
+    "--token abc\\\nfixture-leak --x",
+    "--token \\\r\n  fixture-leak --x",
+    "API_TOKEN=abc\\\nfixture-leak cmd",
+    "API_TOKEN=abc\\\r\nfixture-leak cmd",
+    "Authorization: Bearer \\\n  fixture-leak",
+    "x-api-key: \\\n  fixture-leak",
+  ])("is redacted on either side of a chunk's cut: %j", (command) => {
+    for (let offset = 0; offset < 48; offset += 1) {
+      const text = `${"ab ".repeat(11_000).slice(0, 32_768 - offset)} ${command} ${"cd ".repeat(2_000)}`;
+      expect(redactLargeText(text), `offset ${offset}`).not.toContain("fixture-leak");
+    }
+  });
+
+  it("is redacted on either side of a cut inside one long string", () => {
+    for (let offset = 0; offset < 32; offset += 4) {
+      const command = `${"ab ".repeat(11_000).slice(0, 32_768 - offset)} --token \\\r\n  fixture-leak --x ${"cd ".repeat(100_000)}`;
+      expect(redactLargeText(JSON.stringify({ command })), `offset ${offset}`).not.toContain("fixture-leak");
+    }
+  });
+
+  it.each([
+    "mysql --password \\\n  --token fixture-leak",
+    "mysql --password\\\n  --token fixture-leak",
+    "mysql --password \\\n\t--token fixture-leak",
+    "cmd --password \\\n  -u root:fixture-leak",
+    "cmd --password \\\n  --api-key 'fixture-leak fixture-leak'",
+    "cmd --password \\\n  password: fixture-leak",
+    "cmd --password \\\n  API_TOKEN= fixture-leak",
+    "cmd --password \\\n  API_TOKEN='fixture-leak fixture-leak'",
+  ])("is not the name of the next credential, raw or in a JSON string: %j", (command) => {
+    expect(redactText(command)).not.toContain("fixture-leak");
+    expect(redactText(JSON.stringify({ command }))).not.toContain("fixture-leak");
+  });
+
+  it.each(["-fixture-leak", "ZmluLWxlYWs=", "fixture:leak"])("is hidden where it looks a little like a name: %s", (value) => {
+    expect(redactText(`cmd --token \\\n  ${value} --x`)).toBe("cmd --token \\\n  [REDACTED] --x");
+  });
+
+  it.each(["cmd --token \\\n  ", "cmd --token=\\\n", "API_TOKEN=\\\n", "curl -H Authorization: Bearer \\\n  ", "curl -H x-api-key: \\\n  "])(
+    "is hidden where it ends in one = and a quote closes after it: %j",
+    (opening) => {
+      const command = `${opening}fixture-leakAbc=`;
+      for (const input of [`sh -c "${command}" x`, `sh -c '${command}' x`, JSON.stringify({ command })]) {
+        expect(redactText(input), input).not.toContain("fixture-leak");
+      }
+    },
+  );
+
+  it("takes no quadratic time on one long word", () => {
+    const started = Date.now();
+    redactLargeText(`A_TOKEN= \\\n${"token".repeat(40_000)}`);
+    expect(Date.now() - started).toBeLessThan(2_000);
+  });
+
+  it.each(["API_TOKEN=\\\n'fixture-leak fixture-leak' cmd", "API_TOKEN=\\\n\t'fixture-leak fixture-leak' cmd"])(
+    "is redacted whole where a string's own escape comes before its quote: %j",
+    (command) => {
+      expect(redactText(command)).not.toContain("fixture-leak");
+      expect(redactText(JSON.stringify({ command }))).not.toContain("fixture-leak");
+    },
+  );
+
+  it("leaves the next line of a value that ends before it", () => {
+    expect(redactText("cmd --token abc123 \\\n  --verbose")).toBe("cmd --token [REDACTED] \\\n  --verbose");
+    expect(redactText("cmd --token abc123\\\n  --verbose")).toContain("--verbose");
+  });
+});
+
+describe("an apostrophe before a quoted secret in a long text", () => {
+  const filler = (length: number): string => "ab cd ef ".repeat(Math.ceil(length / 9)).slice(0, length);
+
+  it.each([
+    ["it's", "API_TOKEN='"],
+    ["it's", "--password '"],
+    [String.raw`it\'s`, "API_TOKEN='"],
+    ["(it's)", "API_TOKEN='"],
+    ["note: it's", "API_TOKEN='"],
+    ["say", "--password b'"],
+  ])("opens no quoted run for a cut to skip: %s, then %s", (word, opening) => {
+    for (const offset of [5, 60, 1_000]) {
+      const text = `${filler(32_700 - offset)} ${word} then ${opening}${"fixture-leak ".repeat(100)}' tail ${filler(5_000)}`;
+      expect(redactLargeText(text), `offset ${offset}`).not.toContain("fixture-leak");
+    }
+  });
+
+  it.each([
+    "--password=Ab'",
+    "--password abc'",
+    "--password Ab's3cret ",
+    "--password Ab't0p ",
+    "--password Ab'm4ster ",
+    "--password Ab's ",
+    "--password=Ab's ",
+    "--password my-pass't ",
+    "--password b's ",
+    "--password b's3cret ",
+    "--password \\\n  Ab's ",
+  ])("keeps a quote glued to letters as the opening of a value: %j", (opening) => {
+    for (let offset = 0; offset < 1_000; offset += 50) {
+      const text = `${filler(32_760 - offset)} x ${opening}${"fixture-leak ".repeat(70)}' --v ${"ab ".repeat(1_700)}`;
+      expect(redactLargeText(text), `offset ${offset}`).not.toContain("fixture-leak");
+    }
+  });
+});
+
+describe("a value that opens with a quote after a letter, a plural's apostrophe or a second pair of quotes", () => {
+  const long = "fixture-leak ".repeat(400);
+  /** The text so placed that a chunk of a long text ends at each offset of `lead`, and inside what follows it. */
+  const atEveryCut = (lead: string, rest: string): string[] => {
+    const offsets = [...Array.from({ length: lead.length + 8 }, (_, i) => i), 100, 2_048, 3_000];
+    return offsets.map((offset) => `${"w".repeat(32_767 - offset)} ${lead}${rest} ${"q ".repeat(2_000)}`);
+  };
+
+  it.each([
+    ["a quote after a prefix", "API_TOKEN=b'fixture-leak fixture-leak'", "API_TOKEN=[REDACTED]"],
+    ["a quote after other letters", "API_TOKEN=Ab'fixture-leak fixture-leak'", "API_TOKEN=[REDACTED]"],
+    ["a plural's apostrophe before a value", "the servers' API_TOKEN='fixture-leak fixture-leak'", "the servers' API_TOKEN=[REDACTED]'"],
+    ["a dict's value with a prefix", "{'password': b'fixture-leak fixture-leak'}", "{'password': b'[REDACTED]'}"],
+    ["a second pair of quotes", `sh -c "x API_TOKEN="fixture-leak fixture-leak" y"`, `sh -c "x API_TOKEN=[REDACTED]" y"`],
+    ["a second pair of quotes around an escaped one, in JSON", JSON.stringify(String.raw`sh -c "x --password="fixture-leak fixture-leak\"fixture-leak" y"`), JSON.stringify(`sh -c "x --password=[REDACTED]" y"`)],
+  ])("hides all of it: %s", (_name, input, expected) => {
+    expect(redactText(input)).toBe(expected);
+    expect(redactLargeText(input)).toBe(expected);
+    expect(redactText(expected)).toBe(expected);
+  });
+
+  it.each([
+    ["a code object's value with a prefix", "{ token: b'fixture-leak fixture-leak' }"],
+    ["a list's item with a prefix", `["--password", b'fixture-leak fixture-leak']`],
+    ["a printed quote after a prefix", `{'out': 'API_TOKEN=b\\'fixture-leak fixture-leak\\'', 'k': 'v'}`],
+    ["a prefix inside a second pair", `sh -c "x API_TOKEN=b"fixture-leak fixture-leak" y"`],
+    ["an option's prefix inside a second pair", `sh -c "x --password b"fixture-leak fixture-leak" y"`],
+    ["a plural's apostrophe before a prefix", "the servers' API_TOKEN=b'fixture-leak fixture-leak'"],
+    ["an earlier value with a prefix", "X_TOKEN=b'x' API_TOKEN='fixture-leak fixture-leak'"],
+  ])("hides %s", (_name, input) => {
+    expect(redactText(input)).not.toContain("fixture-leak");
+  });
+
+  it("keeps the text after a value that only holds an apostrophe", () => {
+    expect(redactText("API_TOKEN=it's what we don't show")).toBe("API_TOKEN=[REDACTED] what we don't show");
+    expect(redactText(`run("API_TOKEN=", "next")`)).toBe(`run("API_TOKEN=", "next")`);
+  });
+
+  it.each([
+    ["an option and its value", "x --password ", `'${long}' y`],
+    ["an option and a continued value", "x --password \\\n  ", `'${long}' y`],
+    ["a list's option and its value", `["--password", `, `"${long}"]`],
+    ["a plural's apostrophe and an assignment", "users' then API_TOKEN='", `${long}' y`],
+    ["a plural's apostrophe and an option", "users' --password '", `${long}' y`],
+    ["a second pair of quotes", `sh -c "x API_TOKEN="`, `${long}" y"`],
+  ])("is not cut between %s", (_name, lead, rest) => {
+    for (const input of atEveryCut(lead, rest)) expect(redactLargeText(input)).not.toContain("fixture-leak");
+  });
+});
+
+describe("a value that a line break, a name's apostrophe or a header's scheme stands in", () => {
+  it.each([
+    ["-u", "curl -u bob:fixture\\\nfixture-leak x", "curl -u [REDACTED] x"],
+    ["-u before its colon", "curl -u bo\\\nb:fixture-leak x", "curl -u [REDACTED] x"],
+    ["--user with a CRLF", "curl --user bob:fixture\\\r\nfixture-leak x", "curl --user [REDACTED] x"],
+    ["Authorization", "Authorization: Bearer abc\\\nfixture-leak x", "Authorization: Bearer [REDACTED] x"],
+    ["x-api-key", `curl -H "x-api-key: abc\\\nfixture-leak" x`, `curl -H "x-api-key: [REDACTED]" x`],
+  ])("hides a continued value: %s", (_name, input, expected) => {
+    expect(redactText(input)).toBe(expected);
+    expect(redactLargeText(input)).toBe(expected);
+  });
+
+  it("keeps the next line after a backslash that escapes no break", () => {
+    expect(redactText("x-api-key: abc\\\\\nkeep")).toBe("x-api-key: [REDACTED]\nkeep");
+  });
+
+  /** A long text in which a chunk ends at each offset of `lead`, and inside what follows it. */
+  const atEveryCut = (lead: string, rest: string): string[] => {
+    const offsets = [...Array.from({ length: lead.length + 8 }, (_, i) => i), 100, 2_048, 3_000];
+    // Words before the lead: a quote is told an apostrophe by the words that stand before it.
+    return offsets.map((offset) => `${"w".repeat(32_761 - offset)} then ${lead}${rest} ${"q ".repeat(2_000)}`);
+  };
+  const long = "fixture-leak".repeat(300);
+  const words = "fixture-leak ".repeat(300);
+
+  it.each([
+    ["a header's scheme and its value", "Authorization: Bearer ", long],
+    ["-u and its value", "curl -u ", `bob:${long}`],
+    ["a name's apostrophe and a pair", "O'Brien said {password: '", `${words}'} y`],
+    ["a name's apostrophe and an assignment", "O'Brien then API_TOKEN='", `${words}' y`],
+    ["two unpaired apostrophes and an option", "my key's users' --password='", `${words}' y`],
+    // One of the two is read as a plural's: the other one must not shift the pairs of quotes onto the value.
+    ["a plural, such a contraction and a second option", "password's users' then secret-ish it's --password=$'", `${words}' y`],
+  ])("is not cut between %s", (_name, lead, rest) => {
+    for (const input of atEveryCut(lead, rest)) expect(redactLargeText(input)).not.toContain("fixture-leak");
+  });
+});
+
+describe("what stands next to a continued header value or a nested value", () => {
+  it.each([
+    ["-u, then a pair", "curl -u bob:pw\\\npassword: fixture-leak"],
+    ["Authorization, then a pair", "Authorization: Bearer abc\\\npassword: fixture-leak"],
+    ["x-api-key, then a pair", "x-api-key: abc\\\npassword: fixture-leak"],
+    ["-u, then a quoted assignment", "curl -u bob:pw\\\nAPI_TOKEN='a fixture-leak'"],
+    ["Authorization, then a spaced assignment", "Authorization: Bearer abc\\\nDB_PASSWORD = fixture-leak"],
+  ])("hides the value on the line after a continued one: %s", (_name, input) => {
+    expect(redactText(input)).not.toContain("fixture-leak");
+    expect(redactText(input)).not.toContain("\u0001");
+  });
+
+  it("reads a long run of backslashes in linear time", () => {
+    const started = Date.now();
+    for (const lead of ["curl -u ", "x-api-key: ", "Authorization: Bearer "]) redactText(lead + "\\".repeat(64_000));
+    expect(Date.now() - started).toBeLessThan(2_000);
+  });
+
+  it.each(['API_TOKEN="/', 'API_TOKEN="!', 'API_TOKEN=b"', '--password=b"'])("is not cut inside a second pair of quotes: x %s", (opening) => {
+    for (let offset = 0; offset < 40; offset += 1) {
+      const out = redactLargeText(`${"w".repeat(32_740 - offset)} sh -c "x ${opening}${"fixture-leak ".repeat(300)}" y"`);
+      expect(out, `offset ${offset}`).not.toContain("fixture-leak");
+    }
+  });
+
+  it.each([
+    ["a list's item", JSON.stringify(`["--password",\n b'1 fixture-leak']`)],
+    ["a dict's value", JSON.stringify(`{'password':\n b'fixture-leak fixture-leak'}`)],
+    ["a code object's value", JSON.stringify(`{ password:\n b'fixture-leak fixture-leak'}`)],
+  ])("hides a prefixed value after a written line break: %s", (_name, input) => {
+    expect(redactText(input)).not.toContain("fixture-leak");
+  });
+
+  it("does not run from a contraction to the next quoted word", () => {
+    expect(redactText("API_TOKEN=isn't set, so run the 'setup' step")).toBe("API_TOKEN=[REDACTED] set, so run the 'setup' step");
+  });
+});
+
+describe("an option's value that is a word with an apostrophe", () => {
+  it.each(["users' --password it's --v --password=\"", "secret-ish it's --password it's (don't) --password my\\ '"])(
+    "does not lead a cut into the value after it: %s",
+    (lead) => {
+      // A value that a `"` quotes holds apostrophes of its own.
+      const value = (lead.endsWith('"') ? "fixture-leak's " : "fixture-leak ").repeat(60);
+      for (let offset = 0; offset < 1_400; offset += 1) {
+        const out = redactLargeText(`${"w".repeat(32_761 - offset)} then ${lead}${value}${lead.at(-1)} ${"q ".repeat(2_000)}`);
+        expect(out, `offset ${offset}`).not.toContain("fixture-leak");
+      }
+    },
+    20_000,
+  );
+});
+
+describe("a secret on the far side of a line break", () => {
+  const written = [
+    ["a code object in a JSON string", JSON.stringify("{ password:\n 'aa bb'}")],
+    ["a dict in a JSON string", JSON.stringify("{'password':\n 'aa bb'}")],
+    ["a dict with the break as written", "{'password':\\n 'aa bb'}"],
+    ["a dict spliced into a shell string", "sh -c '{'\\''password'\\'':\\n '\\''aa bb'\\''}'"],
+  ];
+  const continued = [
+    ["a header", "x-api-key: abc\\\n'zz1'"],
+    ["curl's -u", "curl -u bob:pw\\\n'zz1'"],
+    ["a header in a JSON string", JSON.stringify("x-api-key: abc\\\n'zz1'")],
+    ["curl's -u in a JSON string", JSON.stringify("curl -u bob:pw\\\n'zz1'")],
+  ];
+  const secret = /aa|bb|zz1/;
+
+  it.each([...written, ...continued])("is hidden: %s", (_name, input) => {
+    expect(redactText(input)).not.toMatch(secret);
+    expect(redactText(input)).not.toContain("\u0001");
+  });
+
+  it.each([...written, ...continued])("is hidden in a long text: %s", (_name, input) => {
+    for (let offset = 0; offset < input.length + 8; offset += 1) {
+      const out = redactLargeText(`${"w".repeat(32_761 - offset)} then ${input} ${"q ".repeat(2_000)}`);
+      expect(out, `offset ${offset}`).not.toMatch(secret);
+    }
+  });
+
+  it.each([
+    ["a written break", "{'password':\\n '", "'}"],
+    ["a written break in code", "{ password:\\n '", "'}"],
+    ["a real break", "{'password':\n '", "'}"],
+    ["a real break and no indent", '{"password":\n"', '"}'],
+  ])("is not cut from its key in a long text, at %s", (_name, lead, tail) => {
+    const input = `${lead}${"aa bb ".repeat(600)}${tail}`;
+    for (let offset = 0; offset < 40; offset += 1) {
+      const out = redactLargeText(`${"w".repeat(32_761 - offset)} then ${input} ${"q ".repeat(2_000)}`);
+      expect(out, `offset ${offset}`).not.toMatch(secret);
+    }
+  });
+
+  it.each([
+    ["a header's scheme", "Authorization: Bearer abc\\\n'zz1'"],
+    ["a value continued twice", "x-api-key: abc\\\ndef\\\n'zz1'"],
+    ["quotes after letters of the continued line", "curl -u bob:pw\\\nde'zz1 zz1'"],
+    ["a double-quoted tail", 'x-api-key: abc\\\n"zz1 zz1" next'],
+    ["a -u value broken before its colon", "curl -u bo\\\nb:pw\\\n'zz1'"],
+    ["CRLF line ends", "x-api-key: abc\\\r\n'zz1'"],
+    // The -u rule reads this one by the colon in its second line.
+    ["a quoted -u value over two lines", "curl -u 'aa\\\nbb:zz1'"],
+  ])("is hidden after %s", (_name, input) => {
+    expect(redactText(input)).not.toMatch(secret);
+    expect(redactText(input)).not.toContain("\u0001");
+  });
+
+  it("leaves what follows the quote that closes the string around a continued value", () => {
+    expect(redactText('sh -c "curl -H x-api-key: abc\\\n" https://example.com "next"')).toBe(
+      'sh -c "curl -H x-api-key: [REDACTED]\n" https://example.com "next"',
+    );
+  });
+
+  it.each([
+    ["a prompt in a JSON string", '{"msg":"Enter user, password:\\n","next":"kept"}'],
+    ["a prompt in a command", 'echo -e "Hi, token:\\n" && ls -la docs && echo "done"'],
+    ["a prompt in code", `print("Value for 'token':\\n"); deploy("prod", "eu")`],
+    ["a prompt before more text", 'echo "a, secret:\\n"$NEXT "kept"'],
+    ["a prompt in a string that opens on an earlier line", 'echo "\nHi, token:\\n" && echo "done"'],
+    ["a prompt joined to more text, in a string that opens on an earlier line", 'print("\nHi, token:\\n"+"kept"'],
+  ])("leaves %s", (_name, input) => {
+    expect(redactText(input)).toBe(input);
+    expect(redactLargeText(input)).toBe(input);
+  });
+
+  it.each(["'\\''", `'"'"'`])("leaves what follows a prompt spliced into a shell string with %s", (splice) => {
+    for (const rest of ["; ls -la docs && echo kept", " && echo kept", "$NEXT; echo kept", '"$NEXT"; echo kept', ""]) {
+      for (const prompt of ["Enter user, password:", '"token":', "\nHi, token:"]) {
+        const input = `sh -c 'printf ${splice}${prompt}\\n${splice}${rest}'`;
+        expect(redactText(input)).toBe(input);
+        expect(redactText(JSON.stringify(input))).toBe(JSON.stringify(input));
+      }
+    }
+  });
+
+  it("leaves what follows a prompt in double quotes with a spliced name", () => {
+    const input = `sh -c 'echo "Enter '\\''password'\\'':\\n"$NEXT; echo kept'`;
+    expect(redactText(input)).toBe(input);
+  });
+
+  it.each(["$", "/", "-", "+", ".", "(", ";"])("is hidden where the value starts with %s", (start) => {
+    const value = `${start}zz1 zz1`;
+    for (const pair of [`{"password":\n "${value}"}`, `{'password':\n '${value}'}`, `{'password':\n "${value}"}`, `{ password:\n '${value}'}`, `{"user": "x", "password":\n "${value}"}`]) {
+      for (const input of [pair.replace("\n", "\\n"), JSON.stringify(pair), JSON.stringify(JSON.stringify(pair))]) {
+        for (const before of ["", "the users' file\n", 'a 5" disk\n', "I don't know\n"]) expect(redactText(before + input), before + input).not.toMatch(secret);
+      }
+    }
+    const spliced = `sh -c '{'\\''password'\\'':\\n '\\''${value}'\\''}'`;
+    expect(redactText(spliced)).not.toMatch(secret);
+  });
+
+  it.each([" ", ",", "}", ")", "&&"])("is hidden where the value starts with %j and has the quotes of its key", (start) => {
+    expect(redactText(JSON.stringify(`{"password":\n "${start}zz1 zz1"}`))).not.toMatch(secret);
+    expect(redactText(`{'password':\\n '${start}zz1 zz1'}`)).not.toMatch(secret);
+  });
+
+  it("is hidden after one of several headers, where a later one has an open quote", () => {
+    expect(redactText('Authorization: Bearer abc\\\n"aa zz1"\nx-api-key: def\\\n"open')).not.toMatch(secret);
+  });
+
+  it.each(["x-api-key: abc", "curl -u bob:pw"])("is hidden after an escaped space: %s", (head) => {
+    const input = `${head}\\\n'q'\\ zz1`;
+    expect(redactText(input)).not.toMatch(secret);
+    expect(redactText(JSON.stringify(input))).not.toMatch(secret);
+  });
+
+  it.each(["the users' file\n", 'a 5" disk\n'])("is hidden in a continued value after %j", (before) => {
+    for (const quote of ["'", '"']) expect(redactText(`${before}x-api-key: abc\\\n${quote}$zz1${quote}`)).not.toMatch(secret);
+  });
+
+  it.each(['+"kept"', '$NEXT "kept"'])("leaves %s after a continued value, in a string that opens on an earlier line", (rest) => {
+    const command = `sh -c "curl \\\n -H x-api-key: abc\\\n"${rest}`;
+    expect(redactText(command)).toBe(`sh -c "curl \\\n -H x-api-key: [REDACTED]\n"${rest}`);
+    expect(redactText(JSON.stringify({ command, next: "kept" }))).toContain(`${JSON.stringify(rest).slice(1, -1)}","next":"kept"}`);
+  });
+
+  it.each(['"', "'"])("leaves what follows a %s that opens on an earlier line, after a continued value", (quote) => {
+    for (const [name, value] of [
+      ["-H x-api-key: ", "abc"],
+      ["-u ", "bob:pw"],
+      ["-H Authorization: Bearer ", "abc"],
+    ]) {
+      const tail = `${quote} https://example.com ${quote}next${quote}`;
+      expect(redactText(`sh -c ${quote}curl \\\n ${name}${value}\\\n${tail}`)).toBe(`sh -c ${quote}curl \\\n ${name}[REDACTED]\n${tail}`);
+    }
+  });
+
+  it.each(
+    ["x-api-key: abc", "curl -u bob:pw", "Authorization: Bearer abc"].flatMap((head) =>
+      ['"aa zz1"', "'aa zz1'", '$"zz1"', 'def"zz1"', "de'zz1 bb'", "'zz1'def"].map((tail) => `${head}\\\n${tail}`),
+    ),
+  )("is hidden in every written form: %j", (command) => {
+    for (const input of [command, command.replace("\n", "\r\n")]) {
+      for (const written of [input, JSON.stringify(input), JSON.stringify(JSON.stringify(input))]) {
+        expect(redactText(written), written).not.toMatch(secret);
+      }
+    }
+  });
+
+  it("leaves what follows the quote that closes the string around a word on the continued line", () => {
+    expect(redactText('sh -c "x-api-key: abc\\\ndef";echo "kept"')).toBe('sh -c "x-api-key: [REDACTED]";echo "kept"');
+  });
+
+  it("leaves what follows the quote that closes a JSON string after a written continuation", () => {
+    const input = JSON.stringify({ command: "curl -u bob:pw\\\n", next: "kept" });
+    expect(redactText(input)).toBe('{"command":"curl -u [REDACTED]","next":"kept"}');
+  });
+
+  it("reads a value continued over many lines in linear time", () => {
+    const started = Date.now();
+    redactText("x-api-key:a\\\n".repeat(20_000) + "'zz1'");
+    expect(Date.now() - started).toBeLessThan(2_000);
   });
 });

@@ -99,6 +99,8 @@ export interface PlacerTodo {
    * counts their time. Everything else of its future blocks is let go, as for a closed one.
    */
   keepsHandPlaced?: boolean
+  /** Set on a closed Todo that is done or cancelled: a block of it still under way ends now, and the rest of its time is free. */
+  finished?: true
   autoSchedule: boolean
   /** 0 to 3, higher first. */
   priority: number

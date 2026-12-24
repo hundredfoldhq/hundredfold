@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll, beforeEach, vi } from "vitest";
+import { execFileSync } from "node:child_process";
 import os from "node:os";
 import fs from "node:fs";
 import path from "node:path";
@@ -7,7 +8,11 @@ const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-s
 process.env.HUNDREDFOLD_HOME = tmp;
 
 const remoteRead = vi.fn();
-vi.mock("../../engines/remote-file-read.js", () => ({ readRemoteSessionFile: (...args: unknown[]) => remoteRead(...args) }));
+const remoteProbe = vi.fn();
+vi.mock("../../engines/remote-file-read.js", () => ({
+  readRemoteSessionFile: (...args: unknown[]) => remoteRead(...args),
+  probeRemoteSessionFiles: (...args: unknown[]) => remoteProbe(...args),
+}));
 
 const employees = new Map<string, Record<string, unknown>>();
 vi.mock("../org-registry.js", () => ({ orgRegistry: () => employees }));
@@ -39,10 +44,14 @@ beforeAll(async () => {
   fs.writeFileSync(path.join(outside, "build.log"), "Authorization: Bearer abc.def.ghi\n");
   fs.mkdirSync(path.join(tmp, "secrets"), { recursive: true });
   fs.writeFileSync(path.join(tmp, "secrets", "api-keys.json"), "{\"k\":\"v\"}");
+  for (const name of ["knowledge", "files"]) fs.mkdirSync(path.join(tmp, name), { recursive: true });
+  fs.writeFileSync(path.join(tmp, "knowledge", "playbook.md"), "# Playbook\n");
+  fs.writeFileSync(path.join(tmp, "files", "handoff.txt"), "handoff\n");
 });
 
 beforeEach(() => {
   remoteRead.mockReset();
+  remoteProbe.mockReset();
   employees.clear();
   employees.set("local-dev", { name: "local-dev" });
   employees.set("remote-dev", { name: "remote-dev", remoteHost: "build-box", remoteCwd: "/srv/work" });
@@ -212,6 +221,93 @@ describe("session file read — remote agent", () => {
   });
 });
 
+async function probe(
+  sessionId: string | null,
+  paths: string[],
+  caller: import("../session-comm-guards.js").CallerIdentity = { kind: "operator" },
+) {
+  const url = new URL(sessionId ? `http://gw/api/sessions/${sessionId}/files/probe` : "http://gw/api/files/probe");
+  for (const one of paths) url.searchParams.append("path", one);
+  const { res, out } = fakeRes();
+  await handler.handleSessionFileProbe(res, { sessionId, url, caller }, context);
+  return { status: out.status, json: JSON.parse(String(out.body)) };
+}
+
+describe("session file probe — which paths would open", () => {
+  it("is true only for a local file the reader would serve, judged without reading it", async () => {
+    const found = path.join(outside, "report.md");
+    const image = path.join(outside, "shot.png");
+    const missing = path.join(outside, "missing.md");
+    const secret = path.join(tmp, "secrets", "api-keys.json");
+    const reads = vi.spyOn(fs, "readSync");
+    const r = await probe("local-1", [found, image, "notes.txt", missing, secret, outside, "a\u0001/b.md"]);
+    expect(r.status).toBe(200);
+    expect(r.json.reachable).toEqual({
+      [found]: true, [image]: true, "notes.txt": true,
+      [missing]: false, [secret]: false, [outside]: false, "a\u0001/b.md": false,
+    });
+    expect(reads).not.toHaveBeenCalled();
+    reads.mockRestore();
+  });
+
+  it.skipIf(process.platform === "win32")("says no to a FIFO without opening it, which would block", async () => {
+    const fifo = path.join(outside, "pipe.log");
+    execFileSync("mkfifo", [fifo]);
+    expect((await probe("local-1", [fifo])).json.reachable).toEqual({ [fifo]: false });
+  });
+
+  it("asks the build host once for a remote session's paths, never the gateway's own disk", async () => {
+    const local = path.join(outside, "report.md");
+    remoteProbe.mockResolvedValue({ ok: true, readable: [true, false] });
+    const r = await probe("remote-1", ["out/log.txt", local]);
+    expect(r.json.reachable).toEqual({ "out/log.txt": true, [local]: false });
+    expect(remoteProbe).toHaveBeenCalledTimes(1);
+    expect(remoteProbe).toHaveBeenCalledWith(expect.objectContaining({
+      target: expect.objectContaining({ remoteHost: "build-box", remoteCwd: "/srv/work" }),
+      sessionId: "remote-1",
+      engine: "claude",
+      requestedPaths: ["out/log.txt", local],
+    }));
+  });
+
+  it("passes on that the build host could not be asked", async () => {
+    remoteProbe.mockResolvedValue({ ok: false, status: 502, error: "could not reach build-box" });
+    const r = await probe("remote-1", ["out/log.txt"]);
+    expect(r.status).toBe(502);
+    expect(r.json.error).toMatch(/build-box/);
+  });
+
+  it("opens only the instance's own roots when no session is behind the link", async () => {
+    const absolute = path.join(outside, "report.md");
+    const r = await probe(null, ["knowledge/playbook.md", "files/handoff.txt", "knowledge/gone.md", "files/gone.txt", "secrets/api-keys.json", "knowledge/../secrets/api-keys.json", absolute]);
+    expect(r.json.reachable).toEqual({
+      "knowledge/playbook.md": true, "files/handoff.txt": true,
+      "knowledge/gone.md": false, "files/gone.txt": false, "secrets/api-keys.json": false, "knowledge/../secrets/api-keys.json": false, [absolute]: false,
+    });
+  });
+
+  it.skipIf(process.platform === "win32").each(["files", "uploads"])("says no to a FIFO under %s/ with no session, without hanging", async (root) => {
+    fs.mkdirSync(path.join(tmp, root), { recursive: true });
+    execFileSync("mkfifo", [path.join(tmp, root, "pipe.log")]);
+    expect((await probe(null, [`${root}/pipe.log`])).json.reachable).toEqual({ [`${root}/pipe.log`]: false });
+  });
+
+  it("answers no, not 404, for a session that is gone", async () => {
+    const r = await probe("nope", ["notes.txt", "knowledge/playbook.md"]);
+    expect(r.status).toBe(200);
+    expect(r.json.reachable).toEqual({ "notes.txt": false, "knowledge/playbook.md": false });
+  });
+
+  it("is the operator's alone, and bounded", async () => {
+    const paths = ["knowledge/playbook.md"];
+    expect((await probe("local-1", paths, { kind: "session", callerId: "local-1" })).status).toBe(403);
+    expect((await probe(null, paths, { kind: "unauthenticated" })).status).toBe(403);
+    expect((await probe("local-1", [])).status).toBe(400);
+    expect((await probe("local-1", Array.from({ length: handler.MAX_PROBE_PATHS + 1 }, (_, i) => `a/${i}.md`))).status).toBe(400);
+    expect((await probe("local-1", Array.from({ length: 5 }, (_, i) => `a/${i}${"x".repeat(4000)}.md`))).status).toBe(400);
+  });
+});
+
 describe("handleSessionFileRoutes", () => {
   async function route(method: string, pathname: string) {
     const { res, out } = fakeRes();
@@ -229,6 +325,12 @@ describe("handleSessionFileRoutes", () => {
 
   it("answers 404 for an attachment to an unknown session", async () => {
     expect(await route("POST", "/api/sessions/nope/attachments")).toMatchObject({ handled: true, status: 404 });
+  });
+
+  it("dispatches both probes", async () => {
+    expect(await route("GET", "/api/sessions/local-1/files/probe?path=notes.txt")).toMatchObject({ handled: true, status: 200 });
+    expect(await route("GET", "/api/files/probe?path=knowledge%2Fplaybook.md")).toMatchObject({ handled: true, status: 200 });
+    expect((await route("GET", "/api/files/read?path=files%2Fhandoff.txt")).handled).toBe(false);
   });
 
   it("dispatches a file read", async () => {

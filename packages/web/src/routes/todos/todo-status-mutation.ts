@@ -107,6 +107,8 @@ export interface TodoStatusMutationArgs {
    *  Only the item itself moves in the caches here — the descendants arrive
    *  with the settle invalidation, which is the server's word for all of them. */
   cascade?: boolean
+  /** Take back the close this Todo stands on; `status` is the one it was closed from. */
+  undoClose?: boolean
 }
 
 type TodoStatusMutationFn = (variables: TodoStatusMutationArgs) => ReturnType<typeof api.setWorkItemStatus>

@@ -1,6 +1,7 @@
 import { getComment, type WorkItemComment } from './comments.js';
 import type { WorkItem, WorkItemEvent } from './store.js';
 import { operatorCommentAfter } from './blocker-comment.js';
+import { listWorkItemEvents, standingEvents } from './event-log.js';
 import { initDb } from '../shared/db.js';
 import { decisionOfComment, decisionsTableExists } from '../decisions/store.js';
 
@@ -74,15 +75,17 @@ function retiredFrom(event: WorkItemEvent): string | null {
  * newest event landing on it, read through a boot migration out of a retired
  * status (an escalation the migration rewrote as a block) to the move that
  * really entered it. A same-status `note` event that carries a note, written
- * when the banner annotated a stop, is newer than that move and wins.
+ * when the banner annotated a stop, is newer than that move and wins. The undo of a
+ * close states nothing of its own: the stop it brought back does.
  */
 export function blockReasonOf(
   item: Pick<WorkItem, 'id' | 'status'>,
-  events: readonly WorkItemEvent[],
+  trail: readonly WorkItemEvent[],
   find: (id: string) => WorkItemComment | undefined = getComment,
   after: CommentAfter = operatorCommentAfter,
 ): TodoBlockReason | null {
   if (item.status !== 'blocked') return null;
+  const events = standingEvents(trail);
   let status: string = item.status;
   for (let i = events.length - 1; i >= 0; i--) {
     const event = events[i];
@@ -105,8 +108,7 @@ export function blockReasonOf(
 
 /**
  * The words one recorded move carries for its stop: the note it came with, else
- * the live comment it names as its blocker. Readers of a single event (a
- * parent's wake, a board hook) use this; the Todo's current reason is
+ * the live comment it names as its blocker. The Todo's current reason is
  * {@link blockReasonOf}.
  */
 export function moveBlockerText(
@@ -117,4 +119,14 @@ export function moveBlockerText(
   const note = typeof detail?.note === 'string' ? detail.note.trim() : '';
   if (note) return note;
   return liveComment(workItemId, detail?.blockerCommentId, find)?.body;
+}
+
+/**
+ * What readers of a single event (a parent's wake, a board hook) are told a move
+ * said: its own words, or for the undo of a close, which has none, why the Todo
+ * was blocked when that is where it returned.
+ */
+export function toldMoveText({ workItemId, toStatus, detail }: Pick<WorkItemEvent, 'workItemId' | 'toStatus' | 'detail'>): string | undefined {
+  if (detail?.undoneClose === undefined || toStatus !== 'blocked') return moveBlockerText(workItemId, detail);
+  return blockReasonOf({ id: workItemId, status: toStatus }, listWorkItemEvents(workItemId))?.text;
 }

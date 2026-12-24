@@ -67,11 +67,14 @@ describe("a block placed after its deadline", () => {
     expect(spans(await blocksOf(started.todoId))).toEqual(["06 14:00-15:00"]);
   });
 
-  it("does not move when it meets its deadline, though earlier time is free", async () => {
+  it("does not move when it meets its deadline, though earlier time has been free all along", async () => {
     const meeting = await busy(at(MONDAY, "08:00"), at(MONDAY, "13:50"));
     const todoId = await planned("Report", { estimateMin: 60 }, { dueAt: at(WEDNESDAY, "17:00") });
     expect(spans(await blocksOf(todoId))).toEqual(["04 14:00-15:00"]);
-    await free(meeting);
+    // As a restart leaves it: the gateway has not seen the time open.
+    h.db.prepare("DELETE FROM calendar_busy_blocks WHERE id = ?").run(meeting);
+    h.repair.settle("@operator");
+    h.repair.run("@operator");
     expect(spans(await blocksOf(todoId))).toEqual(["04 14:00-15:00"]);
   });
 });

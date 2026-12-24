@@ -47,7 +47,7 @@ function upload(sessionId: string, name: string, content: Buffer | string = "byt
 const facts = () => ({ stageDir: path.join(tmp, "stage") }) as import("../remote-stage.js").RemoteFacts;
 const rebuild = () => rebuildScopedHome("box", facts(), sessionHome, 7);
 
-function deliver(attachments: string[], over: { prompt?: string; remoteDepartment?: string | undefined } = {}) {
+function deliver(attachments: string[], over: { prompt?: string; remoteDepartment?: string | undefined; heldAttachments?: string[] } = {}) {
   return deliverRemoteAttachments(
     { prompt: "look", remoteDepartment: "lab", ...over, attachments },
     { destination: "box", sessionHome, sessionId: "s1" },
@@ -171,6 +171,27 @@ describe.skipIf(process.platform === "win32")("attachments for a department-scop
     expect(hoisted.ssh).toHaveLength(sent + 1);
     expect(opts.attachments).toEqual([]);
     expect(notices[0]).toContain('"a.txt" (the copy to the host timed out); "b.txt" (not sent: the copy before it did not finish); "c.txt" (not sent: the copy before it did not finish)');
+  });
+
+  it("delivers the message's own files though one held from an earlier message never finishes, in the order given", async () => {
+    const held = [upload("s1", "early.txt"), upload("s1", "video.mp4")];
+    const own = upload("s1", "notes.md");
+    hoisted.rewrite = (command) => (command.includes("-video.mp4'") ? "kill -9 $$" : command);
+    const { opts, notices } = await deliver([...held, own], { heldAttachments: held });
+
+    expect(opts.attachments!.map((file) => path.basename(file).slice(17))).toEqual(["early.txt", "notes.md"]);
+    expect(notices).toEqual([expect.stringContaining('"video.mp4" (the copy to the host timed out). The agent')]);
+  });
+
+  it("sends nothing more once the connection to the host fails, and reports every file it did not get", async () => {
+    const sent = hoisted.ssh.length;
+    // ssh's own exit status for a connection it could not make, or lost.
+    hoisted.rewrite = () => "cat >/dev/null; echo 'ssh: connect to host box port 22: No route to host' >&2; exit 255";
+    const { opts, notices } = await deliver([upload("s1", "a.txt"), upload("s1", "b.txt"), upload("s1", "c.txt")]);
+
+    expect(hoisted.ssh).toHaveLength(sent + 1);
+    expect(opts.attachments).toEqual([]);
+    expect(notices[0]).toContain('"a.txt" (ssh: connect to host box port 22: No route to host); "b.txt" (not sent: the copy before it did not finish); "c.txt" (not sent: the copy before it did not finish)');
   });
 
   it("replaces a link planted under the partial file's name instead of writing through it", async () => {

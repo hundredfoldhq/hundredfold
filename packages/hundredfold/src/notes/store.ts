@@ -725,6 +725,28 @@ export function searchKnowledge(query: string, home: string = HUNDREDFOLD_HOME, 
  *  bytes, and symlink escapes are refused. `offset` is applied only after
  *  containment, so it can never influence which file is resolved. */
 export function readKnowledgeFile(relPath: string, home: string = HUNDREDFOLD_HOME, offset = 0): KnowledgeReadResult {
+  const resolved = resolveKnowledgeFile(relPath, home);
+  if (!resolved.ok) return resolved;
+  const { realFile } = resolved;
+
+  // Offset is read AFTER containment: it windows an already-resolved file and can
+  // never take part in resolving which file that is.
+  if (!Number.isInteger(offset) || offset < 0) return { ok: false, reason: "invalid-offset", detail: `offset must be a non-negative integer — got ${JSON.stringify(offset)}` };
+
+  let whole: string;
+  try {
+    whole = fs.readFileSync(realFile, "utf-8");
+  } catch {
+    return { ok: false, reason: "not-found", detail: `could not read ${relPath}` };
+  }
+  const content = whole.slice(offset, offset + KNOWLEDGE_FILE_CHAR_CAP);
+  const title = firstHeading(whole, path.basename(relPath));
+  return { ok: true, path: relPath, title, content, truncated: offset + content.length < whole.length, totalChars: whole.length, returnedChars: content.length, offset };
+}
+
+/** The regular file inside the instance that `relPath` names, found without reading it, or why
+ *  {@link readKnowledgeFile} would refuse it. */
+export function resolveKnowledgeFile(relPath: string, home: string = HUNDREDFOLD_HOME): { ok: true; realFile: string } | Extract<KnowledgeReadResult, { ok: false }> {
   if (typeof relPath !== "string" || relPath.length === 0 || relPath.length > 300) {
     return { ok: false, reason: "invalid-path", detail: "path must be a relative path inside the Hundredfold instance" };
   }
@@ -763,18 +785,5 @@ export function readKnowledgeFile(relPath: string, home: string = HUNDREDFOLD_HO
     return { ok: false, reason: "not-found", detail: `no such instance file: ${relPath}` };
   }
   if (!stat.isFile()) return { ok: false, reason: "not-found", detail: `${relPath} is not a regular file` };
-
-  // Offset is read AFTER containment: it windows an already-resolved file and can
-  // never take part in resolving which file that is.
-  if (!Number.isInteger(offset) || offset < 0) return { ok: false, reason: "invalid-offset", detail: `offset must be a non-negative integer — got ${JSON.stringify(offset)}` };
-
-  let whole: string;
-  try {
-    whole = fs.readFileSync(realFile, "utf-8");
-  } catch {
-    return { ok: false, reason: "not-found", detail: `could not read ${relPath}` };
-  }
-  const content = whole.slice(offset, offset + KNOWLEDGE_FILE_CHAR_CAP);
-  const title = firstHeading(whole, path.basename(relPath));
-  return { ok: true, path: relPath, title, content, truncated: offset + content.length < whole.length, totalChars: whole.length, returnedChars: content.length, offset };
+  return { ok: true, realFile };
 }

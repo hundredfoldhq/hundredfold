@@ -1,6 +1,7 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { getWorkItem } from "../work-items/store.js";
 import { isPlaced } from "./apply.js";
+import type { Arrived } from "./arrived.js";
 import { SETS_TIME } from "./change-log.js";
 import type { ChangeSet } from "./changes.js";
 import { LIGHTENED } from "./actions.js";
@@ -31,6 +32,7 @@ const MEETING = "A meeting or busy time is there now";
 const TAKEN = "Another block is there now, and can't make way";
 const PLANNED = "The work it was for is already planned or done";
 export const PASSED = "Its time has passed";
+export const TAKEN_SINCE = "Something else is there now";
 
 /** What the placer says when it would not leave a block where it is, as its owner is told it. */
 const WHY: ReadonlyArray<readonly [string, string]> = [
@@ -106,7 +108,7 @@ type Returning = Span & Pick<WorkBlock, "todoId" | "doneMin">;
 /** How many more minutes the Todo would have planned than it has work, with `block` back. */
 function excessWith(db: DatabaseType, owner: string, block: Returning, now: number): number {
   const planned = [...listBlocks(db, owner).filter((other) => other.todoId === block.todoId && Date.parse(other.end) > now), block]
-    .reduce((sum, one) => sum + minutes(one) - one.doneMin, 0);
+    .reduce((sum, one) => sum + Math.max(0, minutes(one) - one.doneMin), 0);
   const { estimateMin, progressMin } = readScheduleFields(db, block.todoId);
   return planned - ceilGrid(Math.max(0, (estimateMin ?? ownerSettings(owner).defaultEstimateMin) - progressMin));
 }
@@ -146,6 +148,25 @@ function standIns(db: DatabaseType, owner: string, block: Returning, since: numb
     excess -= minutes(other);
   }
   return going;
+}
+
+export interface Newcomers {
+  arrived: Arrived;
+  /** Blocks that are none, whatever changed about them. */
+  besides: ReadonlySet<string>;
+}
+
+/**
+ * Whether the time any of these spans take has been taken since: by another block, whether or not it could move (the next
+ * repair might move the one put back instead), a meeting or time off.
+ */
+export function timeTaken(db: DatabaseType, owner: string, spans: readonly Span[], { arrived, besides }: Newcomers, { config, now }: Placing): boolean {
+  const others = listBlocks(db, owner).filter((block) => !besides.has(block.id) && arrived.block(block));
+  if (spans.some((span) => others.some((other) => overlaps(other, span)))) return true;
+  if (!isPlaced(db, owner, config)) return false;
+  const { commitments } = buildCalendar(buildSnapshot(db, owner, config, undefined, now).snapshot, Math.ceil(now / 60_000));
+  const since = commitments.filter((time) => arrived.commitment(time));
+  return spans.some((span) => since.some((time) => time.start < toMin(span.end) && time.end > toMin(span.start)));
 }
 
 export interface Room extends Placing {

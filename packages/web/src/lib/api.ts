@@ -1006,11 +1006,12 @@ export const api = {
       throw error
     }
   },
-  /** Guarded status transition (legal edges only — the gateway owns legality); `cascade` closes the open descendants with it, which the gateway allows for done alone. */
-  setWorkItemStatus: (id: string, status: WorkItemStatusWire, note?: string, options?: { cascade?: boolean }) =>
+  /** Guarded status transition (legal edges only — the gateway owns legality); `cascade` closes the open descendants with it, which the gateway allows for done alone.
+   *  `undoClose` takes back the close a done Todo stands on, to the status it was closed from and with everything closed along with it. */
+  setWorkItemStatus: (id: string, status: WorkItemStatusWire, note?: string, options?: { cascade?: boolean; undoClose?: boolean }) =>
     put<{ workItem: WorkItemFullWire; escalated: boolean }>(
       `/api/work-items/${encodeURIComponent(id)}/status`,
-      { ...(note ? { status, note } : { status }), ...(options?.cascade ? { cascade: true } : {}) },
+      { ...(note ? { status, note } : { status }), ...(options?.cascade ? { cascade: true } : {}), ...(options?.undoClose ? { undoClose: true } : {}) },
     ),
   /** GRS-021c: create a Todo (the "+ New Todo" affordance). The operator caller
    *  mints a `human`-source item. */

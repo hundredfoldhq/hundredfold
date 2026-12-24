@@ -219,6 +219,21 @@ describe("a member's calendar", () => {
     }
   });
 
+  it("takes it too for a block that went when it was marked done before it began", async () => {
+    const { deleteBlock, readBlock } = await import("../../calendar/placement-store.js");
+    const { addProgress } = await import("../../calendar/progress.js");
+    const { todoId, blockId } = await placed(vic, "ahead");
+    calendar.commitChangeSet(h.db, `user:${vic.userId}`, { actor: "employee:helper", source: "tool" }, (set) => {
+      deleteBlock(h.db, set, readBlock(h.db, blockId)!, "Done before it began");
+      addProgress(h.db, set, todoId, 60, "employee:helper");
+    });
+    const gone = ((await h.as(vic, "GET", "/api/calendar/changes?source=tool")).body.changes as Array<{ id: string; todoId: string; entity: string }>)
+      .filter((change) => change.todoId === todoId);
+    expect(gone).toHaveLength(2);
+    for (const { id } of gone) expect((await h.as(vic, "POST", `/api/calendar/changes/${id}/undo`, {})).status).toBe(403);
+    expect(h.db.prepare("SELECT progress_min FROM todo_schedule WHERE todo_id = ?").pluck().get(todoId)).toBe(60);
+  });
+
   it("does not name to a member whose calendar a Todo came from, unless they know them", async () => {
     const otto = await h.join("otto@example.test", "collaborator", "design", "Otto");
     const { todoId } = await placed(mia, "handed over");

@@ -221,6 +221,18 @@ describe("an agent granted closeTodos", () => {
     expect([res.status, statusOf(a.id)]).toEqual([403, "in_review"]);
   });
 
+  it("still cannot close what it handed to review after the operator closed that and undid it", async () => {
+    const item = workItems.createWorkItem({ title: "Handed over, closed, undone", status: "executing", assignee: "plain-dev" });
+    const session = await sessionOf("closer-dev");
+    const post = (body: Record<string, unknown>) => as(session.id)("POST", `/api/work-items/${item.id}/status`, body);
+    expect((await post({ status: "in_review", note: "looks done" })).status).toBe(200);
+    expect((await call("PUT", `/api/work-items/${item.id}/status`, { status: "done" })).status).toBe(200);
+    expect((await call("PUT", `/api/work-items/${item.id}/status`, { status: "in_review", undoClose: true })).status).toBe(200);
+
+    expect((await post(closeBody)).body.error).toMatch(/closer-dev handed it to review/);
+    expect(statusOf(item.id)).toBe("in_review");
+  });
+
   it("cannot hand someone else's unreviewed work to review and then close it", async () => {
     const item = workItems.createWorkItem({ title: "Someone else's work", status: "executing", assignee: "plain-dev" });
     const session = await sessionOf("closer-dev");

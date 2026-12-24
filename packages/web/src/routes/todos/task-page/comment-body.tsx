@@ -20,12 +20,12 @@ function CommentMarkdown({ text, byName, isDark }: { text: string; byName: Map<s
   const hasPersonTag = scanMentions(text).some((token) => humanTag(token.name))
   return hasPersonTag
     ? <PersonTaggedMarkdown text={text} byName={byName} isDark={isDark} />
-    : <MarkdownView content={text} isDark={isDark} density="compact" mentions employees={byName} sessionTags />
+    : <MarkdownView content={text} isDark={isDark} density="compact" mentions employees={byName} sessionTags fileLinks />
 }
 
 function PersonTaggedMarkdown({ text, byName, isDark }: { text: string; byName: Map<string, Employee>; isDark: boolean }) {
   const humans = useHumanMentions()
-  return <MarkdownView content={text} isDark={isDark} density="compact" mentions employees={byName} humans={humans} sessionTags />
+  return <MarkdownView content={text} isDark={isDark} density="compact" mentions employees={byName} humans={humans} sessionTags fileLinks />
 }
 
 /** A comment's text: Markdown, folded to a three-line preview when long, with a toggle. A stored

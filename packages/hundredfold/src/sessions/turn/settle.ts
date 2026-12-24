@@ -224,11 +224,12 @@ function answeredMessageMeta(run: TurnRun, attempt: EngineAttempt) {
 /**
  * A newer message can cut a turn off before the engine reads its prompt, which
  * leaves the engine with no record of it at all. Hold it for the next turn to
- * carry, or it is lost from the conversation the engine sees.
+ * carry, or it is lost from the conversation the engine sees. Not a compaction:
+ * it is a command, which another message's prompt would carry as text to answer.
  */
 function holdPromptTheEngineNeverRead(run: TurnRun, verdict: TurnVerdict): void {
-  if (!verdict.superseded || verdict.enginePromptRead) return;
-  retainUnseenInterruptedPrompt(run.input.session.id, run.input.prompt);
+  if (run.plan.compaction || !verdict.superseded || verdict.enginePromptRead) return;
+  retainUnseenInterruptedPrompt(run.input.session.id, run.input.prompt, run.input.attachments);
 }
 
 /** The engine's own account of an interruption, for the session's last error.

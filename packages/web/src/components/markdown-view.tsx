@@ -40,6 +40,7 @@ import docker from "react-syntax-highlighter/dist/esm/languages/prism/docker";
 import markdown from "react-syntax-highlighter/dist/esm/languages/prism/markdown";
 import { CodeBlockChrome } from "./code-block-chrome";
 import { InAppLink } from "./in-app-link";
+import { renderFileTargetLink } from "./chat/message-file-link";
 import { useMarkdownMentions, type HumanMentions } from "./markdown-mentions";
 import type { Employee } from "@/lib/api";
 
@@ -66,6 +67,7 @@ export function MarkdownView({
   employees,
   humans,
   sessionTags,
+  fileLinks = false,
 }: {
   content: string;
   isDark: boolean;
@@ -80,6 +82,9 @@ export function MarkdownView({
   humans?: HumanMentions;
   /** Render a `~1f6a1e8b` session tag as a chip, where the gateway would deliver it. A single `~x~` is then not strikethrough (`~~x~~` still is), so tags on one line never strike out the words between them. */
   sessionTags?: boolean;
+  /** Treat a `[text](path/to/file.md)` target as a file link, checked before it is linked. Off, it is an
+   *  address relative to the page, as a document's own links are. */
+  fileLinks?: boolean;
 }) {
   const { rehypePlugins, components: mentionComponents } = useMarkdownMentions(mentions, employees, humans, sessionTags ? content : undefined);
   const codeTheme = isDark ? oneDark : oneLight;
@@ -155,13 +160,13 @@ export function MarkdownView({
           p: ({ children }) => (
             <p className={compact ? "mb-[var(--space-2)] last:mb-0" : "mb-[var(--space-4)]"}>{children}</p>
           ),
-          a: ({ children, href }) => href ? (
+          a: ({ children, href }) => (fileLinks && href ? renderFileTargetLink(href, children) : null) ?? (href ? (
             <InAppLink href={href} rel="noreferrer" style={{ color: "var(--accent)" }} className="underline">
               {children}
             </InAppLink>
           ) : (
             <a style={{ color: "var(--accent)" }} className="underline">{children}</a>
-          ),
+          )),
           ul: ({ children }) => (
             <ul
               className={

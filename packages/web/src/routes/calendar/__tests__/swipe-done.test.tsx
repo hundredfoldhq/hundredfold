@@ -19,12 +19,13 @@ import { calendarFixture, SETTINGS } from "./fixtures"
 
 /** A list's row swiped sideways on a phone is marked done, and can be taken back; the day's grid is never swiped done. Today is Friday 6 March 2026, 11:00 UTC. */
 
-const calls = vi.hoisted(() => ({ getCalendar: vi.fn(), patchBlock: vi.fn() }))
+const calls = vi.hoisted(() => ({ getCalendar: vi.fn(), patchBlock: vi.fn(), undoChange: vi.fn() }))
 
 vi.mock("@/lib/calendar-api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/calendar-api")>()),
   getCalendar: calls.getCalendar,
   patchBlock: calls.patchBlock,
+  undoChange: calls.undoChange,
   getCalendarSettings: async () => SETTINGS,
   getSeries: async () => ({ owner: "@operator", series: [] }),
 }))
@@ -123,6 +124,48 @@ describe("on a phone's Agenda", () => {
     // Back to what was counted before, and not to nothing.
     await waitFor(() => expect(calls.patchBlock).toHaveBeenLastCalledWith("a", { doneMin: 15 }))
     expect(screen.queryByText("Marked done: Todo a")).toBeNull()
+  })
+
+  describe("once the calendar has moved work up into its time", () => {
+    /** Marked done, with the change the gateway names, and Undo pressed. */
+    async function undone(reply: object = {}) {
+      const kept = calls.patchBlock.getMockImplementation()!
+      calls.patchBlock.mockImplementation(async (...args: unknown[]) => { await kept(...args); return { changeId: "chg_1", ...reply } })
+      await showAgenda({ blocks: [work("a", "13:00", "14:00", { doneMin: 15 })] })
+      swipe(await card("Todo a"), [100, 300], [260, 301], [320, 302])
+      fireEvent.click(await screen.findByRole("button", { name: "Undo" }))
+      await waitFor(() => expect(calls.undoChange).toHaveBeenCalledExactlyOnceWith("chg_1"))
+      await settle()
+    }
+
+    it("takes the whole change back, and does not only write the minutes", async () => {
+      calls.undoChange.mockResolvedValue({ undone: true })
+      await undone()
+      expect(calls.patchBlock).toHaveBeenCalledTimes(1)
+      expect(screen.queryByText("Couldn't undo: Todo a")).toBeNull()
+    })
+
+    it("puts back what was counted where the block has changed since", async () => {
+      calls.undoChange.mockRejectedValue(new ApiError(409, "What it changed has moved on since"))
+      await undone()
+      await waitFor(() => expect(calls.patchBlock).toHaveBeenLastCalledWith("a", { doneMin: 15 }))
+      expect(screen.queryByText("Couldn't undo: Todo a")).toBeNull()
+    })
+
+    it("says why where the mark took the block off the calendar, with nothing left to write the minutes on", async () => {
+      calls.undoChange.mockRejectedValue(new ApiError(409, "What it changed has moved on since"))
+      await undone({ removed: true })
+      expect(await screen.findByText("Couldn't undo: Todo a")).toBeTruthy()
+      expect(screen.getByText(/What it changed has moved on since/)).toBeTruthy()
+      expect(calls.patchBlock).toHaveBeenCalledTimes(1)
+    })
+
+    it("says so when it fails any other way, and writes nothing else", async () => {
+      calls.undoChange.mockRejectedValue(new ApiError(500, "The gateway fell over"))
+      await undone()
+      expect(await screen.findByText("Couldn't undo: Todo a")).toBeTruthy()
+      expect(calls.patchBlock).toHaveBeenCalledTimes(1)
+    })
   })
 
   it("shows what letting go will do as the card moves, and when it will", async () => {
