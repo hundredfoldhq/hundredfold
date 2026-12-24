@@ -1,5 +1,6 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { orgRegistry } from "../gateway/org-registry.js";
+import { seriesProjectAsked, writeProjectOf } from "../gateway/project-ref-request.js";
 import { json } from "../gateway/route-helpers.js";
 import { checkAssignee } from "../gateway/todo-assignee.js";
 import { initDb } from "../shared/db.js";
@@ -18,6 +19,7 @@ import { ownerSettings } from "./runs/config.js";
 import { LIVE_WORK_REFUSALS } from "./series-live-work.js";
 import { ownerReadsTodo, ownerStanding } from "./series-access.js";
 import { boardsFor, isBoard } from "./series-boards.js";
+import { toldSeriesProject, withSeriesProject } from "./series-project.js";
 import { hasOneDayPeriod, isSeriesRule, runningPeriodStart, samePeriods, type SeriesRule } from "./series-rule.js";
 import {
   DEFAULT_LEAD_MIN, endSeries, listSeries, MAX_LEAD_MIN, MAX_STACK_LIMIT, MAX_START_AGE_DAYS, newSeriesId, occurrenceOfTodo, owedFromAfter,
@@ -248,7 +250,8 @@ function namedSeries(write: Write): Named | undefined {
 /** A series as this caller is answered it. */
 function viewFor(r: CalendarRequest, db: DatabaseType, caller: CalendarCaller, series: Series, now: number) {
   const view = seriesView(db, series, r.deps.getConfig(), now);
-  return readsBoardOf(r, db, caller, series) ? view : withheldSeries(view);
+  if (!readsBoardOf(r, db, caller, series)) return { ...withheldSeries(view), project: null };
+  return { ...view, project: toldSeriesProject(db, series, r.deps.visibility()) };
 }
 
 interface FieldContext {
@@ -297,6 +300,7 @@ function applyBody(write: Write, series: Series, now: number, base?: SeriesTempl
   if (next.endsOn !== null && next.endsOn < next.startsOn) throw invalid("endsOn must not be before startsOn");
   next = oneTimeOf(write.body, next);
   next = onParentBoard(write, next);
+  next = withSeriesProject(write.db, { filed: writeProjectOf(write.r.req), before: series, next });
   if (changesFit(series, next)) checkFixedTimeFits(next);
   checkTemplate(write, series, next, context.operator);
   return next;
@@ -517,9 +521,12 @@ function listOwnSeries(r: CalendarRequest): void {
   // sees that one on a board they lost is there, without its words, so they can move or delete it.
   const hidden = new Set(caller.kind === "session" ? visibility.hiddenBoards(board ? new Set([board]) : new Set()) : []);
   const now = Date.now();
+  const asked = seriesProjectAsked(r.route.url);
   const series = (parent === null ? listSeries(db, owner) : listSeriesUnder(db, owner, parent))
     .filter((row) => !hidden.has(row.board) && (board === null || row.board === board))
-    .map((row) => viewFor(r, db, caller, row, now));
+    .map((row) => viewFor(r, db, caller, row, now))
+    // A ref asks for one project's repeats, or with a dash for those in none; a withheld one says neither.
+    .filter((view) => !asked || (!view.private && (view.project?.id ?? null) === asked.projectId));
   // For a person's picker: a session names its board.
   const boards = caller.kind === "person" ? { boards: boardsFor(db, r.deps.getConfig(), owner, visibility) } : {};
   json(r.res, { owner, series, ...boards });

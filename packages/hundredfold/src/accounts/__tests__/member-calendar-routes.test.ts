@@ -289,6 +289,36 @@ describe("a member's calendar", () => {
   });
 });
 
+describe("a member's repeating Todo and its project (specs/018-todo-projects)", () => {
+  const repeat = (board: string) =>
+    ({ board, template: { title: "Sweep the yard" }, rule: { freq: "weekly", interval: 1, days: ["fri"] }, kind: "must_do", startsOn: "2027-01-04" });
+
+  it("takes a ref on a board they hold, asking their role of that board, and tells no other board's projects apart", async () => {
+    const { createProject } = await import("../../work-items/projects.js");
+    createProject({ department: "ops", name: "Yard", createdBy: "@operator" });
+    createProject({ department: "design", name: "Rebrand", createdBy: "@operator" });
+    expect((await h.as(mia, "PATCH", "/api/calendar/settings", { enabled: true })).status).toBe(200);
+    const made = await h.as(mia, "POST", "/api/calendar/series", repeat("ops:yard"));
+    expect(made.status, made.text).toBe(201);
+    expect(made.body.series).toMatchObject({ board: "ops", project: { ref: "ops:yard", name: "Yard" } });
+    const listed = await h.as(mia, "GET", "/api/calendar/series?board=ops%3Ayard");
+    expect(listed.body.series.map((row: { id: string }) => row.id)).toEqual([made.body.series.id]);
+    for (const [method, url, body] of [
+      ["POST", "/api/calendar/series", repeat("design:rebrand")],
+      ["POST", "/api/calendar/series", repeat("design:nothing")],
+      ["PATCH", `/api/calendar/series/${made.body.series.id}`, { board: "design:rebrand" }],
+      ["GET", "/api/calendar/series?board=design%3Arebrand", undefined],
+    ] as const) {
+      const refused = await h.as(mia, method, url, body);
+      expect([url, refused.status, refused.body.code]).toEqual([url, 400, "project_unknown"]);
+      expect(refused.text).not.toContain("Rebrand");
+    }
+    // A viewer of the board reads its projects and may not make Todos there, ref or not.
+    expect((await h.as(vic, "PATCH", "/api/calendar/settings", { enabled: true })).status).toBe(200);
+    expect((await h.as(vic, "POST", "/api/calendar/series", repeat("ops:yard"))).status).toBe(403);
+  });
+});
+
 describe("a member and the Planned line (plan call C62)", () => {
   it("is told where their own Todo is on their own calendar, and the next block for its card", async () => {
     const { todoId } = await placed(mia, "gutters");

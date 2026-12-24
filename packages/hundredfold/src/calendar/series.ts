@@ -3,6 +3,7 @@ import { calendarOn } from "../shared/calendar-config.js";
 import { logger } from "../shared/logger.js";
 import { writeAutoStartRow } from "../work-items/auto-start.js";
 import { boardOfTodo } from "../work-items/board-of.js";
+import { fileOccurrence } from "../work-items/project-membership.js";
 import { memberIdOf } from "../work-items/member-identity.js";
 import { createWorkItem, getWorkItem, type WorkItem } from "../work-items/store.js";
 import { writeTodoPerson } from "../work-items/todo-people.js";
@@ -18,6 +19,7 @@ import { armOccurrence, leaveOpen, occurrenceStart, rearmOccurrences, seriesArme
 import { ownerSettings } from "./runs/config.js";
 import { hasOpenBelow, liveWorkOn } from "./series-live-work.js";
 import { seriesProblem } from "./series-access.js";
+import { seriesProjectProblem } from "./series-project.js";
 import { SERIES_BOARD_SQL } from "./series-schema.js";
 import { nextPeriodStart, periodStarts, runningPeriodStart, samePeriods, type SeriesRule } from "./series-rule.js";
 import { ownerTimeZone, type CalendarConfigSource } from "./store.js";
@@ -59,6 +61,8 @@ export interface SeriesTemplate {
    * calendar: such a Todo has no block and is not auto-scheduled.
    */
   autoStart?: boolean;
+  /** The project each Todo is filed in (series-project.ts). Set by a ref in `board`, never by a client, and left out of replies. */
+  projectId?: string;
 }
 
 export interface Series {
@@ -330,6 +334,7 @@ function createOccurrence(ctx: SweepContext, series: Series, zone: string, owed:
     });
     // Never started by the board walk: an occurrence is work for its owner's calendar.
     writeAutoStartRow(db, item.id, false, item.createdAt);
+    fileOccurrence({ id: item.id, projectId: template.projectId, actor: SERIES_ACTOR });
     if (member) writeTodoPerson(db, item.id, series.owner, SERIES_ACTOR, item.createdAt);
     const fields = fieldsOf(series, zone, owed.date, estimate);
     writeScheduleFields(db, item.id, fields, set.at);
@@ -608,14 +613,16 @@ export function seriesView(db: DatabaseType, series: Series, config: CalendarCon
   const overdue = open.filter((occurrence) => Date.parse(occurrence.dueAt) <= now).length;
   const problem = seriesProblem(db, series);
   const waiting = problem || series.endedAt || series.paused ? 0 : periodsWaiting(db, series, zone, now, open.length);
-  const { createdBy: _by, createdAt: _at, owedFrom: _from, ...fields } = series;
+  const { createdBy: _by, createdAt: _at, owedFrom: _from, template: { projectId: _project, ...template }, ...fields } = series;
   return {
     ...fields,
+    template,
     openCount: open.length,
     overdueCount: overdue,
     /** A must-do series with periods still owed and no room for them (FR-044). */
     atRisk: waiting > 0 ? { kind: "stack_full" as const, open: open.length, limit: series.stackLimit, waiting } : null,
-    problem: problem ?? null,
+    // A project's problem is told but stops nothing, so it is asked only where nothing else does.
+    problem: problem ?? seriesProjectProblem(db, series) ?? null,
     nextPeriod: series.paused || series.endedAt ? null : nextPeriodStart(series.rule, series.startsOn, localDate(now, zone)) ?? null,
     occurrences,
     private: false,
@@ -626,4 +633,8 @@ export function seriesView(db: DatabaseType, series: Series, config: CalendarCon
 export type SeriesView = ReturnType<typeof seriesView>;
 
 /** A series whose board its owner can no longer read: that it is there and why it is stuck, not what it or its Todos say. */
-export const withheldSeries = (view: SeriesView): SeriesView => ({ ...view, template: { title: "" }, parentId: null, occurrences: [], private: true });
+export const withheldSeries = (view: SeriesView): SeriesView => ({
+  ...view, template: { title: "" }, parentId: null, occurrences: [], private: true,
+  // That it had a project is part of what is withheld.
+  problem: view.problem?.code.startsWith("project_") ? null : view.problem,
+});

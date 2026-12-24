@@ -38,6 +38,20 @@ export function sessionMayTell(sessionId: string, department: string, todoId: st
   return !privateBoards(initDb()).has(department) || onBoard(todoId, department);
 }
 
+/**
+ * For what is on a board now and is no Todo, a repeating Todo: a project of that board may be told to whoever may read
+ * the board, a session scoped to another department aside.
+ */
+export function mayTellOfBoard(visibility: Visibility, board: string): MayTell {
+  return (department) => {
+    if (department !== board || !visibility.canReadBoard(board)) return false;
+    const reader = visibility.reader;
+    const session = reader.kind === "session" ? getSession(reader.sessionId) : undefined;
+    const scoped = session ? sessionScopeDepartment(session) : undefined;
+    return !scoped || scoped === board;
+  };
+}
+
 /** A gateway caller's: whoever may read the project's department now, and for a session the two limits above. */
 export function mayTellAs(visibility: Visibility): MayTell {
   return (department, todoId) => {
