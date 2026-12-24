@@ -1,0 +1,102 @@
+import {
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuSub,
+  ContextMenuSubContent,
+  ContextMenuSubTrigger,
+} from "@/components/ui/context-menu"
+import { Folder } from "@/components/ui/icon"
+import { useProjectList } from "@/hooks/use-projects"
+import type { WorkItemCompactWire } from "@/lib/api"
+import type { ProjectWire } from "@/lib/project-api"
+import { MenuCheck } from "../filter-chips"
+import { PickerSheet } from "../pickers/picker-shell"
+import { ProjectPickerContent } from "../pickers/project-picker-content"
+import { offeredProjects } from "../projects/project-access"
+import { MENU_ITEM_CLASS } from "../sprints/sprint-card-menu"
+
+/* "Move to project" in a card's or a list row's menu: a flyout on a desktop, a sheet on a phone. Only a top-level Todo
+ * has a project of its own, and only one whose department has a project to offer, or that is in one, has anything to
+ * choose here. */
+
+export interface CardProjects {
+  /** `project` null takes the Todo out of its project. */
+  move: (item: WorkItemCompactWire, project: ProjectWire | null) => void
+  /** A phone: the choice is a sheet, not a flyout. */
+  sheet: boolean
+}
+
+/** The projects a card's Todo may be moved between; null where the menu has nothing to offer about projects. */
+function useCardProjects(item: WorkItemCompactWire): ProjectWire[] | null {
+  const projects = useProjectList()
+  if (item.parentId || !item.department) return null
+  const offered = offeredProjects(projects, item.department)
+  return offered.length > 0 || item.project ? offered : null
+}
+
+/** The menu's rows. `separated` puts a rule above them, where they follow rows of another kind. */
+export function ProjectMenuItems({ item, projects, onSheet }: { item: WorkItemCompactWire; projects: CardProjects; onSheet: () => void }) {
+  const offered = useCardProjects(item)
+  if (!offered) return null
+  if (projects.sheet) {
+    return (
+      <>
+        <ContextMenuSeparator />
+        <ContextMenuItem
+          className={MENU_ITEM_CLASS}
+          data-testid="card-project-sheet-open"
+          onSelect={(event) => {
+            // The menu gives way to the sheet; the close that follows the choice would take the sheet down with it.
+            event.preventDefault()
+            onSheet()
+          }}
+        >
+          Move to project…
+        </ContextMenuItem>
+      </>
+    )
+  }
+  const current = item.project?.ref ?? null
+  const choose = (project: ProjectWire | null) => {
+    if ((project?.ref ?? null) !== current) projects.move(item, project)
+  }
+  return (
+    <>
+      <ContextMenuSeparator />
+      <ContextMenuSub>
+        <ContextMenuSubTrigger className={MENU_ITEM_CLASS} data-testid="card-project">
+          <Folder size={14} aria-hidden />
+          Move to project
+        </ContextMenuSubTrigger>
+        <ContextMenuSubContent data-testid="card-project-flyout" className="max-h-[min(420px,70vh)] w-[240px] overflow-y-auto rounded-[var(--radius-xl)] p-1.5">
+          <ContextMenuItem className={MENU_ITEM_CLASS} data-testid="card-project-none" aria-current={current === null || undefined} onSelect={() => choose(null)}>
+            No project
+            <MenuCheck on={current === null} />
+          </ContextMenuItem>
+          {offered.map((project) => (
+            <ContextMenuItem key={project.ref} className={MENU_ITEM_CLASS} data-testid={`card-project-${project.ref}`} aria-current={current === project.ref || undefined} onSelect={() => choose(project)}>
+              <span className="min-w-0 truncate">{project.name}</span>
+              <MenuCheck on={current === project.ref} />
+            </ContextMenuItem>
+          ))}
+        </ContextMenuSubContent>
+      </ContextMenuSub>
+    </>
+  )
+}
+
+export function ProjectSheet({ item, projects, onClose }: { item: WorkItemCompactWire; projects: CardProjects; onClose: () => void }) {
+  const offered = useCardProjects(item)
+  return (
+    <PickerSheet title={`Project for ${item.id}`} onClose={onClose} testId="card-project-sheet">
+      <ProjectPickerContent
+        projects={offered ?? []}
+        current={item.project ?? null}
+        onPick={(project) => projects.move(item, project)}
+        onDone={onClose}
+        sheet
+        testPrefix="card-project"
+      />
+    </PickerSheet>
+  )
+}
