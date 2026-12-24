@@ -12,15 +12,11 @@ use tauri::http::header::{HeaderMap, HeaderValue, ACCESS_CONTROL_ALLOW_ORIGIN, C
 
 pub const PAGE_PATH: &str = "/app-frame.html";
 
-/// Where the shell's own pages are served from: `tauri://localhost`, and on Windows the `.localhost` address.
-/// Named one by one because `'self'` matches nothing in a sandboxed page in WebKit.
+/// Where the shell's own pages are served from on Linux. Named because `'self'` matches nothing in a sandboxed page
+/// in WebKit.
 macro_rules! shell {
     ($path:literal) => {
-        concat!(
-            "tauri://localhost", $path, " ",
-            "http://tauri.localhost", $path, " ",
-            "https://tauri.localhost", $path
-        )
+        concat!("tauri://localhost", $path)
     };
 }
 

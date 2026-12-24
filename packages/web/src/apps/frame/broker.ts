@@ -104,7 +104,9 @@ function dashboardPath(value: unknown): string {
 
 function webAddress(value: unknown): string {
   const url = new URL(text(value))
-  return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : refuse('only web links open outside the app')
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') refuse('only web links open outside the app')
+  // An address some shells keep in their own window (navigation.rs).
+  return url.hostname === 'tauri.localhost' ? refuse('that address is the app\u2019s own') : url.href
 }
 
 /** A dashboard key: one held with Control or Command. Never a plain key, which would reach Delete Session. */

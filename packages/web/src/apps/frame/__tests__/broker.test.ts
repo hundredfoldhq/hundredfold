@@ -179,7 +179,7 @@ describe('the broker of an app frame', () => {
     activated = false
     b.receive({ type: 'open', url: 'https://example.com/' })
     activated = true
-    for (const url of ['file:///etc/passwd', 'javascript:alert(1)', 'hundredfold://pair', 'tauri://localhost/', 'not a url']) b.receive({ type: 'open', url })
+    for (const url of ['file:///etc/passwd', 'javascript:alert(1)', 'hundredfold://pair', 'tauri://localhost/', 'http://tauri.localhost:8080/pair', 'https://TAURI.localhost/', 'not a url']) b.receive({ type: 'open', url })
     expect(deps.openExternal).not.toHaveBeenCalled()
     b.receive({ type: 'open', url: 'https://example.com/a' })
     expect(deps.openExternal).toHaveBeenCalledWith('https://example.com/a')

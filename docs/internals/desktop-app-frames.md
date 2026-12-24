@@ -34,6 +34,8 @@ Not protected, by design:
 - Its policy is `default-src 'none'` with `connect-src 'none'`: no `fetch`, XHR or WebSocket, to the gateway, to
   `ipc://` or anywhere. Scripts come from `app-frame.js` and `blob:` (the app's own code).
 - The dashboard's policy (`default-src 'self'`) keeps a frame from navigating away from the app's own pages.
+- A link an app opens goes to the browser, never into the window: `tauri.localhost`, which is the shell's own address
+  on Windows and Android, is an ordinary web address to the Linux and macOS shell (`navigation.rs`).
 - The shell's scripts, the bridge and the IPC key included, are injected into the top frame only.
 
 ## The only way out
