@@ -79,12 +79,10 @@ export function BoardLinkMenuItems({ links, more }: { links: BoardLinks; more: b
   return (
     <>
       <DropdownMenuItem className={SESSION_MENU_ITEM_CLASS} data-testid="board-copy-link" onSelect={links.copy}>
-        <LinkIcon className="size-4" aria-hidden />
         Copy link
       </DropdownMenuItem>
       {openTab && (
         <DropdownMenuItem className={SESSION_MENU_ITEM_CLASS} data-testid="board-open-tab" onSelect={openTab}>
-          <ExternalLink className="size-4" aria-hidden />
           Open in its own tab
         </DropdownMenuItem>
       )}

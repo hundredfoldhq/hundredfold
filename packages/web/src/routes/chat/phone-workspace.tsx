@@ -15,6 +15,7 @@ import { isChatTabId, isNewChatTabId, paneTabKind, parseDocTabId, type DocTabRef
 import type { useSplitWorkingSet } from './layout/use-split-working-set'
 import { adoptLegacyPhoneTabs, phoneStripIds, takeLegacyPhoneTabs } from './phone-strip'
 import { usePhoneStrip } from './use-mobile-session-tabs'
+import { useBoardTabNames } from '@/routes/todos/board/board-tab-name'
 import type { TabSession } from './use-off-list-tab-sessions'
 
 type SplitWorkingSet = ReturnType<typeof useSplitWorkingSet>
@@ -119,7 +120,11 @@ export function usePhoneWorkspace(args: PhoneWorkspaceArgs) {
   })
 
   const back = usePhoneBack(layout, frontId, frontDoc, sessions, select)
-  return { frontId, strip, back, ...phoneFront(mobile, onList, frontId, frontDoc, front?.state) }
+  // A board's own tab is named after what it shows, in the header as on its tab.
+  const named = useBoardTabNames(mobile && frontId ? [frontId] : [])
+  const shownFront = phoneFront(mobile, onList, frontId, frontDoc, front?.state)
+  const title = frontId && shownFront.title ? named({ id: frontId, title: shownFront.title }).title : shownFront.title
+  return { frontId, strip, back, ...shownFront, title }
 }
 
 /** A pushed view in front (a gateway file in the viewer) has a back control: to the tab before it. */
