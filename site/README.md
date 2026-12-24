@@ -28,5 +28,15 @@ pnpm site:preview   # serve the build
 - **Look:** `.vitepress/theme/style.css` gives the docs the landing page's colours. Headings are Gabarito, in `site/fonts`;
   code is Geist Mono, from `packages/web/src/fonts`.
 - **Base path:** `/hundredfold/` for `hundredfoldhq.github.io/hundredfold/`. Build with
-  `SITE_BASE=/` for a custom domain.
-- **Deploy:** `.github/workflows/pages.yml`.
+  `SITE_BASE=/` for a custom domain, and `SITE_ORIGIN=https://docs.example.com` so link previews find their picture.
+- **Deploy to GitHub Pages:** `.github/workflows/pages.yml`.
+- **Deploy to AWS:** `sst.config.ts` puts the site in S3 behind CloudFront with [SST](https://sst.dev), on a domain whose DNS is
+  in Cloudflare. It builds the site itself. From `site/`, with AWS credentials and `CLOUDFLARE_API_TOKEN` and
+  `CLOUDFLARE_DEFAULT_ACCOUNT_ID` in the environment:
+
+  ```sh
+  SITE_DOMAIN=docs.example.com pnpm dlx sst@4.17.2 deploy --stage production
+  ```
+
+  `cssesc` is a dev dependency only because SST 4.17.2 needs it and does not install it.
+  Any other stage is a throwaway copy: give it its own `SITE_DOMAIN`, and `sst remove --stage <name>` takes it down.
