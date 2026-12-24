@@ -307,6 +307,58 @@ describe("a summary is silenced like any other speech, and is no part of the rep
     expect(texts(socket)).not.toContain("Run the release checks");
   });
 
+  for (const steerable of [false, true]) {
+    const how = steerable ? "steered into the turn" : "sent as the next message";
+    for (const held of ["summary", "reply text"] as const) {
+      it(`${held} held back by a barge-in and dropped for words ${how} is over: the next reply, heard whole, is not interrupted`, async () => {
+        const h = createHarness({ engine: { steerable, reportsWork: false } });
+        h.state.turnRunning = true;
+        const { socket, attachment } = h.connect();
+        h.event("session:started");
+        h.delta("text", "I will check the release now. ");
+        await settle();
+        h.vad().start();
+        h.audio(attachment, 10);
+        if (held === "summary") h.delta("tool_use", "Bash", call("t1", "Run the release checks"));
+        else h.delta("text", "It may take a while. ");
+        h.vad().end();
+        h.stt.last().final("check the logs instead");
+        await settle();
+        await played(socket, attachment);
+        if (held === "summary") expect(h.tts.signals[h.tts.calls.indexOf("Run the release checks")].aborted).toBe(true);
+        if (!steerable) {
+          h.event("session:completed", { result: "", error: null });
+          h.event("session:started", { userTurn: true });
+        }
+        h.delta("text", "The logs are clean. ");
+        h.event("session:completed", { result: "", error: null });
+        await settle();
+        await played(socket, attachment);
+        expect(socket.ofType("turn").at(-1)).toEqual({ type: "turn", state: "idle" });
+        h.merges.length = 0;
+        socket.clear();
+        await h.say(attachment, "thanks");
+        expect(socket.ofType("stop_playback")).toEqual([]);
+        expect(JSON.stringify(h.merges)).not.toContain("interrupted");
+        expect(h.delivered.at(-1)!.envelope).not.toContain("interrupted");
+      });
+    }
+  }
+
+  it("a long run of them does not push the reply out of what is recorded as spoken", async () => {
+    const { h, socket, attachment } = working();
+    h.delta("text", "I will check the release now.");
+    for (let n = 1; n <= 210; n += 1) {
+      h.delta("tool_use", "Bash", call(`t${n}`, `Step ${n}`));
+      await settle();
+      await played(socket, attachment);
+      socket.clear();
+    }
+    h.event("session:completed", { result: "", error: null });
+    await settle();
+    expect(h.merges.at(-1)?.patch).toMatchObject({ voice: { spokenText: "I will check the release now." } });
+  });
+
   it("is not kept for the client's return after a pause", async () => {
     const { h, socket, attachment } = working();
     h.delta("text", "Looking.");

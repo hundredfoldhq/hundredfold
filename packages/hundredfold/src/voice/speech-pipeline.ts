@@ -211,8 +211,6 @@ export class SpeechPipeline {
   private discardSummaries(dropped: Segment[]): void {
     if (dropped.length === 0) return;
     for (const segment of dropped) {
-      // The client never heard of one that was not sent, so nothing will ask after it.
-      if (segment.state !== "sent" && this.history.includes(segment)) this.history.splice(this.history.indexOf(segment), 1);
       segment.state = "cut";
       const job = this.jobs.get(segment.id);
       job?.abort.abort();
@@ -266,15 +264,20 @@ export class SpeechPipeline {
   discardQueuedReplies(): boolean {
     const dropped = this.queue.filter((s) => !s.holding && s.state !== "sent" && s !== this.sending);
     if (dropped.length === 0 && !this.splitter.hasPending()) return false;
+    this.dropUnsent(dropped);
+    this.splitter.reset();
+    this.trace.info("pipeline_discard_queued_replies", { dropped: dropped.length, queued: this.queue.length });
+    this.notifyIdle();
+    return true;
+  }
+
+  /** Queued segments that will never be sent: settled as cut, or they would count as unplayed for good. */
+  private dropUnsent(dropped: readonly Segment[]): void {
     for (const segment of dropped) {
       segment.state = "cut";
       this.jobs.delete(segment.id);
     }
     this.queue = this.queue.filter((s) => !dropped.includes(s));
-    this.splitter.reset();
-    this.trace.info("pipeline_discard_queued_replies", { dropped: dropped.length, queued: this.queue.length });
-    this.notifyIdle();
-    return true;
   }
 
   /** Whether any sentence is queued, being made, or sent and not yet reported played. */
@@ -349,7 +352,9 @@ export class SpeechPipeline {
   /** Sentences held since a cut are dropped: the new turn will bring its own reply. */
   discardQueued(): void {
     if (this.queue.length > 0) this.trace.info("pipeline_discard_queued", { queued: this.queue.length });
-    this.queue = [];
+    // Summaries first: one is made as soon as it is queued, so its synthesis has to be ended too.
+    this.dropSummaries(true);
+    this.dropUnsent(this.queue);
     this.cutUnheard = [];
     this.cutUnheardOthers = [];
     this.splitter.reset();
