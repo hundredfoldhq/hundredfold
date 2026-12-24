@@ -13,7 +13,8 @@ export type MatchField = (typeof MATCH_FIELDS)[number];
 
 /** Rows whose `field` is any of `values` (`not`: none of them). Values are already validated and normalised. */
 export interface MatchFilter {
-  /** `project` takes refs (project-filter.ts). It is not in `MATCH_FIELDS` until the list routes read refs. */
+  /** `project` takes refs (project-filter.ts). It is not in `MATCH_FIELDS`: the routes split `is.project` and
+   *  `not.project` themselves (gateway/project-ref-request.ts), ahead of the reader of the other filters. */
   field: MatchField | "project";
   values: string[];
   not: boolean;

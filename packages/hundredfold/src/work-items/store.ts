@@ -191,6 +191,8 @@ export interface ListWorkItemsFilter {
   descendantOf?: string;
   /** Only Todos whose root sits in this department: a Todo's scope is its root's (FR-002). */
   rootDepartment?: string;
+  /** The departments a `project` condition names. The query does not read it: a private board asked for this way is named. */
+  projectBoards?: readonly string[];
   /** Boards to leave out, by their root's department: the private boards this reader may not see. */
   excludeBoards?: readonly string[];
   /** Only tree roots (parentless items). */

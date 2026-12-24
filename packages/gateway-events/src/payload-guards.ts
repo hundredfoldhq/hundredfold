@@ -94,8 +94,13 @@ function isTodoChange(value: WireRecord): boolean {
     && (value.fromDepartment === undefined || isNullableString(value.fromDepartment))
 }
 
+function isProjectChange(value: WireRecord): boolean {
+  return isString(value.action) && isString(value.id) && isString(value.department)
+}
+
 function isCompanyChangedEvent(value: unknown): value is CompanyChangedEvent {
   if (!isRecord(value)) return false
+  if (value.entity === "project") return isProjectChange(value)
   switch (value.entity) {
     case "todo":
       return isTodoChange(value)
