@@ -79,8 +79,10 @@ describe("the project filter", () => {
   });
 
   it("reads a ref that an older build's department now has as that department, not the project", () => {
-    s.db.prepare("INSERT INTO departments (slug, prefix, created_at) VALUES ('platform:billing', 'ZZP', 'now')").run();
-    expect(names(is("platform:billing"))).toEqual([]);
-    s.db.prepare("DELETE FROM departments WHERE slug = 'platform:billing'").run();
+    for (const ref of ["platform:billing", "platform:-"]) {
+      s.db.prepare("INSERT INTO departments (slug, prefix, created_at) VALUES (?, 'ZZP', 'now')").run(ref);
+      expect(names(is(ref)), ref).toEqual([]);
+      s.db.prepare("DELETE FROM departments WHERE slug = ?").run(ref);
+    }
   });
 });

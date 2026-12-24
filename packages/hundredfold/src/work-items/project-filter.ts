@@ -27,7 +27,8 @@ export function projectFilterCondition(refs: readonly string[]): { sql: string; 
   if (none.length > 0) {
     roots.push(
       `SELECT r.id FROM work_items r
-        WHERE r.parent_id IS NULL AND r.department IN (${marks(none)}) AND NOT EXISTS (${IN_A_PROJECT})`,
+        WHERE r.parent_id IS NULL AND r.department IN (${marks(none)}) AND NOT EXISTS (${IN_A_PROJECT})
+          AND NOT EXISTS (SELECT 1 FROM departments d WHERE d.slug = r.department || ':-')`,
     );
   }
   if (roots.length === 0) return { sql: "0", values: [] };
