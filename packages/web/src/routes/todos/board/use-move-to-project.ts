@@ -1,6 +1,7 @@
 import { useCallback, useMemo } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { ApiError, isPositiveTodoVersion, type WorkItemCompactWire } from "@/lib/api"
+import { useProjectList } from "@/hooks/use-projects"
 import type { ProjectWire } from "@/lib/project-api"
 import { noProjectRef } from "@/lib/project-ref"
 import { TODO_WRITE_KEY } from "@/lib/query-keys"
@@ -18,6 +19,7 @@ interface Move {
 
 export function useMoveToProject(announce: (message: string) => void, sheet: boolean): CardProjects {
   const qc = useQueryClient()
+  const list = useProjectList()
   const { mutate } = useMutation({
     mutationKey: TODO_WRITE_KEY,
     mutationFn: async ({ item, project }: Move) => {
@@ -38,5 +40,5 @@ export function useMoveToProject(announce: (message: string) => void, sheet: boo
     },
   })
   const move = useCallback((item: WorkItemCompactWire, project: ProjectWire | null) => mutate({ item, project }), [mutate])
-  return useMemo(() => ({ move, sheet }), [move, sheet])
+  return useMemo(() => ({ list, move, sheet }), [list, move, sheet])
 }

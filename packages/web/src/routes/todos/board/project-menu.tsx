@@ -6,7 +6,6 @@ import {
   ContextMenuSubTrigger,
 } from "@/components/ui/context-menu"
 import { Folder } from "@/components/ui/icon"
-import { useProjectList } from "@/hooks/use-projects"
 import type { WorkItemCompactWire } from "@/lib/api"
 import type { ProjectWire } from "@/lib/project-api"
 import { MenuCheck } from "../filter-chips"
@@ -20,6 +19,9 @@ import { MENU_ITEM_CLASS } from "../sprints/sprint-card-menu"
  * choose here. */
 
 export interface CardProjects {
+  /** Every project the reader may read. Read by the board, never by a menu row: a query mounted inside the menu can
+   *  refetch and rebuild it under the pointer. */
+  list: ProjectWire[]
   /** `project` null takes the Todo out of its project. */
   move: (item: WorkItemCompactWire, project: ProjectWire | null) => void
   /** A phone: the choice is a sheet, not a flyout. */
@@ -27,8 +29,7 @@ export interface CardProjects {
 }
 
 /** The projects a card's Todo may be moved between; null where the menu has nothing to offer about projects. */
-function useCardProjects(item: WorkItemCompactWire): ProjectWire[] | null {
-  const projects = useProjectList()
+function cardProjects(projects: ProjectWire[], item: WorkItemCompactWire): ProjectWire[] | null {
   if (item.parentId || !item.department) return null
   const offered = offeredProjects(projects, item.department)
   return offered.length > 0 || item.project ? offered : null
@@ -36,7 +37,7 @@ function useCardProjects(item: WorkItemCompactWire): ProjectWire[] | null {
 
 /** The menu's rows. `separated` puts a rule above them, where they follow rows of another kind. */
 export function ProjectMenuItems({ item, projects, onSheet }: { item: WorkItemCompactWire; projects: CardProjects; onSheet: () => void }) {
-  const offered = useCardProjects(item)
+  const offered = cardProjects(projects.list, item)
   if (!offered) return null
   if (projects.sheet) {
     return (
@@ -86,7 +87,7 @@ export function ProjectMenuItems({ item, projects, onSheet }: { item: WorkItemCo
 }
 
 export function ProjectSheet({ item, projects, onClose }: { item: WorkItemCompactWire; projects: CardProjects; onClose: () => void }) {
-  const offered = useCardProjects(item)
+  const offered = cardProjects(projects.list, item)
   return (
     <PickerSheet title={`Project for ${item.id}`} onClose={onClose} testId="card-project-sheet">
       <ProjectPickerContent
