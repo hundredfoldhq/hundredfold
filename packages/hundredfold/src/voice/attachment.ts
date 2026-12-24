@@ -17,6 +17,7 @@ import { behindOfPrincipal, readerOfPrincipal, type CancelTimer, type VoiceHubDe
 import { phantomReason } from "./phantom-filter.js";
 import { ReplyVoice } from "./reply-voice.js";
 import { SpeakableSplitter } from "./speakable-splitter.js";
+import { toolSummary } from "./tool-summary.js";
 import type { ResolvedVoiceConfig } from "../shared/voice-config.js";
 import { createTracer, errorField, type Tracer } from "./trace.js";
 import { UtteranceCapture, vadLagFor, type FinishedUtterance } from "./utterance-capture.js";
@@ -451,11 +452,16 @@ export class VoiceAttachment {
     switch (payload.type) {
       case "text": return this.voice.onText(content, false);
       case "text_snapshot": return this.voice.onText(content, true);
-      case "tool_use": return this.voice.onToolUse(typeof payload.toolName === "string" ? payload.toolName : undefined);
-      case "tool_result": return this.voice.onToolResult();
+      case "tool_use": return this.onToolUse(payload);
+      case "tool_update": return this.voice.onToolInput(stringOf(payload.toolId), toolSummary(payload.toolName, payload.toolDetail));
+      case "tool_result": return this.voice.onToolResult(stringOf(payload.toolId));
       case "block": return this.onBlock(payload.block);
       default:
     }
+  }
+
+  private onToolUse(payload: Record<string, unknown>): void {
+    this.voice.onToolUse(stringOf(payload.toolName), stringOf(payload.toolId), toolSummary(payload.toolName, payload.toolDetail));
   }
 
   // ── decisions ──────────────────────────────────────────────────────────────
@@ -850,6 +856,8 @@ export class VoiceAttachment {
     this.socket?.close(code, reason);
   }
 }
+
+const stringOf = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
 
 function parseClientFrame(raw: string): VoiceClientFrame | null {
   try {

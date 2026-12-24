@@ -68,6 +68,10 @@ export class ReplyVoice {
   private exchange: Exchange | null = null;
   private engineTurn: "idle" | "thinking" | "working" = "idle";
   private tool: string | undefined;
+  /** The calls of this turn whose summary has been taken, so each is said at most once. */
+  private readonly summarised = new Set<string>();
+  /** The newest of those, and whether it has returned: one waiting to be said is stale once later work starts. */
+  private summary: { toolId: string | undefined; returned: boolean } | null = null;
   private lastTurnSent = "";
   private suppress = false;
   private suspended = false;
@@ -127,6 +131,7 @@ export class ReplyVoice {
   suppressUntilBoundary(): void {
     this.suppress = true;
     this.reply = null;
+    this.pipeline.dropSummaries(true);
   }
 
   speakHolding(line: string): void {
@@ -169,6 +174,8 @@ export class ReplyVoice {
    * queued behind) the reply's sentences wait. A holding line still goes out. Ended by {@link endDeliveryHold}.
    */
   holdForDelivery(): void {
+    // The words may change what is being done: a summary still unsaid no longer counts.
+    this.pipeline.dropSummaries(true);
     this.deliveryHold = true;
     this.speechHold = false;
     this.applyHolds();
@@ -307,6 +314,7 @@ export class ReplyVoice {
     if (this.exchange && turn.userTurn) this.exchange.turnStarted = true;
     this.engineTurn = "thinking";
     this.tool = undefined;
+    this.forgetSummaries();
     this.emitTurn();
   }
 
@@ -361,6 +369,8 @@ export class ReplyVoice {
     const fresh = snapshot ? snapshotRemainder(reply.text, content) : content;
     if (snapshot && !fresh) this.traceIgnoredSnapshot(reply, content);
     if (!fresh) return;
+    // The reply has moved on: a summary still waiting its turn would be said after what followed it.
+    this.pipeline.dropSummaries();
     reply.text += fresh;
     this.trace.debug("reply_text", () => ({ reply: reply.id, chars: fresh.length, total_chars: reply.text.length, snapshot, spoken_live: !this.suspended }));
     if (!this.suspended) this.pipeline.feed(fresh);
@@ -377,18 +387,40 @@ export class ReplyVoice {
     this.trace.warn("reply_snapshot_ignored", { reply: reply.id, fed_chars: reply.text.length, snapshot_chars: snapshot.length, common_prefix: commonPrefix(reply.text, snapshot) });
   }
 
-  onToolUse(name: string | undefined): void {
+  onToolUse(name: string | undefined, toolId?: string, summary?: string): void {
     if (this.suppress) return;
     // A tool call ends the text block before it: its last sentence is spoken now, not held until the text after
     // the call (or the turn's end) shows where it stops, and the text after is a sentence of its own.
     if (!this.suspended) this.pipeline.endReply();
     this.engineTurn = "working";
     this.tool = name;
+    if (this.summary?.returned) this.pipeline.dropSummaries();
+    this.sayToolSummary(toolId, summary);
     this.emitTurn();
   }
 
-  onToolResult(): void {
+  /** A call already announced, now with its input (Claude): its summary is only known here. */
+  onToolInput(toolId: string | undefined, summary: string | undefined): void {
+    if (this.suppress || this.engineTurn === "idle") return;
+    this.sayToolSummary(toolId, summary);
+  }
+
+  private sayToolSummary(toolId: string | undefined, summary: string | undefined): void {
+    if (!summary || this.suspended || (toolId !== undefined && this.summarised.has(toolId))) return;
+    if (toolId !== undefined) this.summarised.add(toolId);
+    this.summary = { toolId, returned: false };
+    this.pipeline.speakSummary(summary);
+  }
+
+  private forgetSummaries(): void {
+    this.pipeline.dropSummaries(true);
+    this.summarised.clear();
+    this.summary = null;
+  }
+
+  onToolResult(toolId?: string): void {
     if (this.suppress) return;
+    if (this.summary && this.summary.toolId === toolId) this.summary.returned = true;
     this.engineTurn = "thinking";
     this.tool = undefined;
     this.emitTurn();
@@ -417,6 +449,8 @@ export class ReplyVoice {
     this.reply = null;
     this.engineTurn = "idle";
     this.tool = undefined;
+    // The work is done: nothing still unsaid about it is worth hearing.
+    this.forgetSummaries();
     if (reply) this.finishReply(reply, flush);
     this.emitTurn();
     // The exchange is over once what it will say has gone out, not when the model finishes: an engine that answers

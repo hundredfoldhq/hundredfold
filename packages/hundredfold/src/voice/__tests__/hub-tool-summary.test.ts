@@ -1,0 +1,220 @@
+/** A tool call's summary in voice mode: said beside the beep, once, and dropped when it is no longer news. */
+import { describe, expect, it } from "vitest";
+import type { VoiceAttachment } from "../attachment.js";
+import { toolSummary, TOOL_SUMMARY_MAX } from "../tool-summary.js";
+import { createHarness, playedAll } from "./hub-harness.js";
+import { settle, type FakeSocket } from "./fakes.js";
+
+const texts = (socket: FakeSocket): unknown[] => socket.ofType("segment_start").map((f) => f.text);
+
+const call = (id: string, description?: string, toolName = "Bash") => ({
+  toolName, toolId: id,
+  toolDetail: { input: { command: "make release", ...(description ? { description } : {}) } },
+});
+
+/** A turn is running on an open call. */
+function working() {
+  const h = createHarness();
+  const { socket, attachment } = h.connect();
+  h.event("session:started");
+  return { h, socket, attachment };
+}
+
+async function played(socket: FakeSocket, attachment: VoiceAttachment): Promise<void> {
+  playedAll(socket, attachment);
+  await settle();
+}
+
+describe("what counts as a summary", () => {
+  it("is the description of a shell command or a sub-agent, and nothing else of a call", () => {
+    expect(toolSummary("Bash", { input: { command: "rm -r out", description: "Clear the build output" } })).toBe("Clear the build output");
+    expect(toolSummary("task", { input: { description: "  \nScan the docs\nsecond line" } })).toBe("Scan the docs");
+    expect(toolSummary("Bash", { input: { command: "git status" } })).toBeUndefined();
+    expect(toolSummary("Bash", { input: { description: "   " } })).toBeUndefined();
+    expect(toolSummary("Bash", undefined)).toBeUndefined();
+    // Elsewhere a field of this name can be a whole document.
+    expect(toolSummary("mcp__calendar__create_event", { input: { description: "Agenda" } })).toBeUndefined();
+  });
+
+  it("is cut at a word when it runs long", () => {
+    const long = `${"word ".repeat(60)}end`;
+    const cut = toolSummary("Bash", { input: { description: long } })!;
+    expect(cut.length).toBeLessThanOrEqual(TOOL_SUMMARY_MAX);
+    expect(cut.endsWith("word")).toBe(true);
+  });
+});
+
+describe("a tool call with a summary", () => {
+  it("is spoken once, as speech that is not the reply, while the turn stays working so the beep goes on", async () => {
+    const { h, socket, attachment } = working();
+    h.delta("tool_use", "Bash", call("t1", "Run the release checks"));
+    await settle();
+    expect(texts(socket)).toEqual(["Run the release checks"]);
+    expect(socket.audio().length).toBeGreaterThan(0);
+    expect(socket.ofType("holding")).toEqual([]);
+    await played(socket, attachment);
+    expect(socket.ofType("turn").at(-1)).toEqual({ type: "turn", state: "working", tool: "Bash" });
+    expect(h.tts.calls).toEqual(["Run the release checks"]);
+  });
+
+  it("is spoken when the input arrives after the call was announced, as on Claude, and only once", async () => {
+    const { h, socket, attachment } = working();
+    h.delta("tool_use", "Bash", { toolName: "Bash", toolId: "t1" });
+    await settle();
+    expect(texts(socket)).toEqual([]);
+    h.delta("tool_update", "Bash", call("t1", "Run the release checks"));
+    await settle();
+    await played(socket, attachment);
+    h.delta("tool_update", "Bash", call("t1", "Run the release checks"));
+    await settle();
+    expect(texts(socket)).toEqual(["Run the release checks"]);
+  });
+
+  it("waits until the client has played the text before the call", async () => {
+    const { h, socket, attachment } = working();
+    h.delta("text", "I will check the release now.");
+    h.delta("tool_use", "Bash", call("t1", "Run the release checks"));
+    await settle();
+    // Made ahead, so it follows without a gap, but not sent while the text before it is still playing.
+    expect(h.tts.calls).toEqual(["I will check the release now.", "Run the release checks"]);
+    expect(texts(socket)).toEqual(["I will check the release now."]);
+    await played(socket, attachment);
+    expect(texts(socket)).toEqual(["I will check the release now.", "Run the release checks"]);
+  });
+
+  it("is still said when its call returned before the text ahead of it had played", async () => {
+    const { h, socket, attachment } = working();
+    h.delta("text", "I will check the release now.");
+    h.delta("tool_use", "Bash", call("t1", "Run the release checks"));
+    h.delta("tool_result", "ok", { toolId: "t1" });
+    await settle();
+    await played(socket, attachment);
+    expect(texts(socket)).toEqual(["I will check the release now.", "Run the release checks"]);
+  });
+});
+
+describe("a tool call without a summary", () => {
+  it("is heard as the beep alone: never its command or name", async () => {
+    const { h, socket } = working();
+    h.delta("tool_use", "Bash", call("t1"));
+    h.delta("tool_update", "Bash", call("t1"));
+    h.delta("tool_use", "Using exec", { toolName: "exec", toolId: "t2", input: "ls -la" });
+    await settle();
+    expect(h.tts.calls).toEqual([]);
+    expect(socket.audio()).toEqual([]);
+    expect(socket.ofType("turn").at(-1)).toMatchObject({ state: "working" });
+  });
+
+  it("makes a finished call's unsaid summary stale", async () => {
+    const { h, socket, attachment } = working();
+    h.delta("text", "Looking.");
+    h.delta("tool_use", "Bash", call("t1", "List the files"));
+    h.delta("tool_result", "ok", { toolId: "t1" });
+    h.delta("tool_use", "Read", { toolName: "Read", toolId: "t2" });
+    await settle();
+    await played(socket, attachment);
+    expect(texts(socket)).toEqual(["Looking."]);
+  });
+});
+
+describe("summaries that are stale by the time they could be said", () => {
+  it("leaves only the newest of a burst of calls, and none once the turn is over", async () => {
+    const { h, socket, attachment } = working();
+    h.delta("text", "Looking.");
+    for (const n of [1, 2, 3, 4]) h.delta("tool_use", "Bash", call(`t${n}`, `Step ${n}`));
+    await settle();
+    await played(socket, attachment);
+    expect(texts(socket)).toEqual(["Looking.", "Step 4"]);
+    // More quick calls while that one plays: the work ends before any of them could be said.
+    for (const n of [5, 6, 7]) {
+      h.delta("tool_use", "Bash", call(`t${n}`, `Step ${n}`));
+      h.delta("tool_result", "ok", { toolId: `t${n}` });
+    }
+    h.event("session:completed", { result: "", error: null });
+    await settle();
+    await played(socket, attachment);
+    await settle();
+    expect(texts(socket)).toEqual(["Looking.", "Step 4"]);
+    expect(socket.ofType("turn").at(-1)).toEqual({ type: "turn", state: "idle" });
+  });
+
+  it("keeps the one being made when more arrive, so a quick run of calls is not left unsaid", async () => {
+    const { h, socket, attachment } = working();
+    let release!: () => void;
+    h.tts.gate = new Promise<void>((resolve) => { release = resolve; });
+    for (const n of [1, 2, 3]) h.delta("tool_use", "Bash", call(`t${n}`, `Step ${n}`));
+    release();
+    await settle();
+    await played(socket, attachment);
+    expect(texts(socket)).toEqual(["Step 1", "Step 3"]);
+  });
+
+  it("drops one whose audio is still being made when the turn ends", async () => {
+    const { h, socket } = working();
+    let release!: () => void;
+    h.tts.gate = new Promise<void>((resolve) => { release = resolve; });
+    h.delta("tool_use", "Bash", call("t1", "Run the release checks"));
+    h.event("session:completed", { result: "", error: null });
+    release();
+    await settle();
+    expect(texts(socket)).toEqual([]);
+    expect(socket.audio()).toEqual([]);
+  });
+
+  it("drops one still waiting when the reply moves on, and speaks the reply", async () => {
+    const { h, socket, attachment } = working();
+    h.delta("text", "Looking.");
+    h.delta("tool_use", "Bash", call("t1", "List the files"));
+    h.delta("tool_result", "ok", { toolId: "t1" });
+    h.delta("text", "There are two. ");
+    await settle();
+    await played(socket, attachment);
+    expect(texts(socket)).toEqual(["Looking.", "There are two."]);
+  });
+});
+
+describe("a summary is silenced like any other speech", () => {
+  it("is cut by a barge-in, and is no part of what the reply records as heard", async () => {
+    const { h, socket, attachment } = working();
+    h.delta("text", "I will check the release now.");
+    h.delta("tool_use", "Bash", call("t1", "Run the release checks"));
+    await settle();
+    await played(socket, attachment);
+    const summary = socket.ofType("segment_start")[1].segmentId as number;
+    attachment.onText(h.json({ type: "barge_in", segmentId: summary, playedMs: 10 }));
+    await h.say(attachment, "stop there");
+    h.event("session:completed", { result: "I will check the release now.", error: null });
+    await settle();
+    expect(texts(socket)).toEqual(["I will check the release now.", "Run the release checks"]);
+    expect(JSON.stringify(h.merges)).not.toContain("Run the release checks");
+  });
+
+  it("is not said over the person, and is dropped once their words are delivered", async () => {
+    const h = createHarness();
+    const { socket, attachment } = h.connect();
+    await h.say(attachment, "check the release");
+    h.event("session:started");
+    h.vad().start();
+    h.audio(attachment, 20);
+    h.delta("tool_use", "Bash", call("t1", "Run the release checks"));
+    await settle();
+    expect(texts(socket)).toEqual([]);
+    h.vad().end();
+    h.stt.last().final("actually leave it");
+    await settle();
+    expect(texts(socket)).not.toContain("Run the release checks");
+  });
+
+  it("is not kept for the client's return after a pause", async () => {
+    const { h, socket, attachment } = working();
+    h.delta("text", "Looking.");
+    h.delta("tool_use", "Bash", call("t1", "List the files"));
+    await settle();
+    h.hub.socketClosed(attachment, socket, 4000);
+    h.delta("tool_update", "Bash", call("t2", "Count the files"));
+    const back = h.connect({ resuming: true });
+    back.attachment.onText(h.json({ type: "resume" }));
+    await settle();
+    expect(texts(back.socket)).toEqual([]);
+  });
+});
