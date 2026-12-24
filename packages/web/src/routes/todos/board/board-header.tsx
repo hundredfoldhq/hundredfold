@@ -13,6 +13,9 @@ import { useAuthOptional } from "@/routes/auth-provider"
 import { useBoardAbilities, useMember } from "@/hooks/use-principal"
 import { ArchivedTag, BoardSwitcher } from "./board-switcher"
 import { DepartmentArchiveMenu } from "./department-archive-menu"
+import { BoardLinkButtons, useBoardLinks, type BoardLinks } from "./board-link-controls"
+import { useManageableDepartments } from "../projects/project-access"
+import type { TodoFilters } from "@/lib/todo-filters"
 import { BoardPrivacySwitch } from "./board-privacy"
 import { ProjectBoardMenu } from "./project-board-menu"
 import { useIsBoardMobile } from "./phone-board"
@@ -34,6 +37,9 @@ type BoardHeaderProps = BoardCounts & {
   deptPrefix: string | undefined
   /** On a project's board, the project once it is read. */
   project?: ProjectWire
+  /** What the board's link and its own tab take, and where they say how it went. */
+  filters: TodoFilters
+  announce: (message: string) => void
 }
 
 /** The department board's department, when there is one. */
@@ -137,6 +143,40 @@ function BoardShare({ department }: { department: DepartmentRowWire }) {
     : <ShareBoardButton {...shown} mode="operator" />
 }
 
+/** "Copy link" and "Open in its own tab": in the menu of a department's board, which keeps Share, and buttons on
+ *  every other. */
+function BoardLinkActions({ board, departments, links }: Pick<BoardHeaderProps, "board" | "departments"> & { links: BoardLinks }) {
+  const member = useMember()
+  if (board.kind !== "department") return <BoardLinkButtons links={links} />
+  const department = boardDepartment(board, departments)
+  return (
+    <DepartmentArchiveMenu
+      slug={board.slug}
+      title={departmentTitleOf(department, board.slug)}
+      prefix={department?.prefix}
+      archived={department?.archived === true}
+      archivable={!!department && !member && !department.personal}
+      links={links}
+    />
+  )
+}
+
+/** A board's link controls and, on a project's board, the project's menu. A phone's header has room for two buttons
+ *  beside the title, so where the reader has that menu "Open in its own tab" is in it and not a third. */
+function BoardActions({ board, departments, project, filters, announce }: Pick<BoardHeaderProps, "board" | "departments" | "project" | "filters" | "announce">) {
+  const links = useBoardLinks(board, filters, announce)
+  const phone = useIsBoardMobile()
+  const manageable = useManageableDepartments()
+  const menuOf = board.kind === "project" ? project : undefined
+  const inMenu = phone && manageable.some((row) => row.slug === menuOf?.department)
+  return (
+    <>
+      <BoardLinkActions board={board} departments={departments} links={inMenu ? { ...links, openTab: null } : links} />
+      {menuOf && <ProjectBoardMenu project={menuOf} openTab={inMenu ? links.openTab : null} />}
+    </>
+  )
+}
+
 /** The private switch and where it goes: a phone's title has no room beside it, so there it sits with the
  *  board's state under the title. */
 function usePrivacySwitch(department: DepartmentRowWire | undefined) {
@@ -157,9 +197,8 @@ function badgesOf(board: BoardId, departments: DepartmentRowWire[] | undefined, 
   }
 }
 
-export function BoardHeader({ board, title, departments, deptPrefix, project, ...counts }: BoardHeaderProps) {
+export function BoardHeader({ board, title, departments, deptPrefix, project, filters, announce, ...counts }: BoardHeaderProps) {
   const department = boardDepartment(board, departments)
-  const member = useMember()
   const privacy = usePrivacySwitch(department)
   return (
     <LargeTitleHeader
@@ -174,8 +213,7 @@ export function BoardHeader({ board, title, departments, deptPrefix, project, ..
         <div className="flex items-center gap-2">
           {privacy.inActions}
           {department && <BoardShare department={department} />}
-          {board.kind === "project" && project && <ProjectBoardMenu project={project} />}
-          {department && !member && !department.personal && <DepartmentArchiveMenu slug={department.slug} title={departmentTitleOf(department, department.slug)} prefix={department.prefix} archived={department.archived === true} />}
+          <BoardActions board={board} departments={departments} project={project} filters={filters} announce={announce} />
         </div>
       }
     />

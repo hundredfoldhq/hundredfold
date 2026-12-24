@@ -11,7 +11,7 @@ import type { ProjectStage } from "../projects/project-dialog"
 /* A project board's `⋯`, for whoever manages the project's department: rename and describe it, archive it, or bring it
  * back. Everyone else has no such button; the gateway refuses them whatever a page shows. */
 
-export function ProjectBoardMenu({ project }: { project: ProjectWire }) {
+export function ProjectBoardMenu({ project, openTab = null }: { project: ProjectWire; /** "Open in its own tab", where the header has no room for its button. */ openTab?: (() => void) | null }) {
   const manages = useManageableDepartments().some((row) => row.slug === project.department)
   const [stage, setStage] = useState<ProjectStage | null>(null)
   if (!manages) return null
@@ -25,6 +25,11 @@ export function ProjectBoardMenu({ project }: { project: ProjectWire }) {
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className={SESSION_MENU_CONTENT_CLASS}>
+          {openTab && (
+            <DropdownMenuItem className={SESSION_MENU_ITEM_CLASS} data-testid="board-open-tab" onSelect={openTab}>
+              Open in its own tab
+            </DropdownMenuItem>
+          )}
           <DropdownMenuItem className={SESSION_MENU_ITEM_CLASS} data-testid="project-edit" onSelect={() => setStage("edit")}>
             Rename and describe…
           </DropdownMenuItem>

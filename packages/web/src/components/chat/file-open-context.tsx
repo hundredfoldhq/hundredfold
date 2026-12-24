@@ -138,8 +138,23 @@ export function useOpenSession(): OpenSession {
   }, [open, navigate])
 }
 
+/**
+ * Opens a board in a tab of its own, or swaps one such tab for another; `search` is the filters the tab that is opened
+ * keeps (a tab already open keeps its own). Provided by the chat page; without it no board offers a tab.
+ */
+export interface BoardTabHost {
+  open: (tabId: string, search: string) => void
+  replace: (fromId: string, toId: string, search: string) => void
+}
+
+export const BoardTabHostContext = createContext<BoardTabHost | null>(null)
+
+export function useBoardTabHost(): BoardTabHost | null {
+  return useContext(BoardTabHostContext)
+}
+
 /** The chat page's openers for what a link inside the layout can name: a file, a gateway file, a Todo, a sub-agent, a chat, the Todos board. */
-export function LayoutOpenProviders({ file, view = null, todo, subagent, session, todos, todoBoard = null, children }: {
+export function LayoutOpenProviders({ file, view = null, todo, subagent, session, todos, todoBoard = null, boards = null, children }: {
   file: OpenFile
   view?: OpenViewTab | null
   todo: OpenTodo
@@ -147,6 +162,7 @@ export function LayoutOpenProviders({ file, view = null, todo, subagent, session
   session: OpenSession
   todos: OpenTodosTab
   todoBoard?: OpenTodoBoardTab | null
+  boards?: BoardTabHost | null
   children: ReactNode
 }) {
   return (
@@ -156,7 +172,9 @@ export function LayoutOpenProviders({ file, view = null, todo, subagent, session
         <SubagentOpenContext.Provider value={subagent}>
           <TodosTabOpenContext.Provider value={todos}>
             <TodoBoardTabContext.Provider value={todoBoard}>
-              <SessionOpenContext.Provider value={session}>{children}</SessionOpenContext.Provider>
+              <BoardTabHostContext.Provider value={boards}>
+                <SessionOpenContext.Provider value={session}>{children}</SessionOpenContext.Provider>
+              </BoardTabHostContext.Provider>
             </TodoBoardTabContext.Provider>
           </TodosTabOpenContext.Provider>
         </SubagentOpenContext.Provider>

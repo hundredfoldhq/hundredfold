@@ -5,8 +5,11 @@ import { useDepartments } from "./use-departments"
 
 /** The projects the reader may read. Refetched on `company:changed` for a project or a department. */
 export function useProjects(enabled = true) {
-  return useQuery({ queryKey: ["projects"], queryFn: projectApi.list, staleTime: 60_000, enabled })
+  return useQuery({ ...projectsQuery, enabled })
 }
+
+/** The options `useProjects` reads with, for a hook that must pass its own client. */
+export const projectsQuery = { queryKey: ["projects"], queryFn: projectApi.list, staleTime: 60_000 }
 
 const NO_PROJECTS: ProjectWire[] = []
 

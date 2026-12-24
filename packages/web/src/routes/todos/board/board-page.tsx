@@ -129,7 +129,7 @@ export function TodoBoard(props: TodoBoardProps) {
 interface TodoBoardProps { embedded?: boolean; /** A sub-board drawn as a page of its own: its Todo's title is the page's h1. */ pageHeading?: boolean }
 
 function Board({ embedded = false, pageHeading = false }: TodoBoardProps) {
-  const { board, setBoard, searchParams, setSearchParams, navigationType, openTodo } = useBoardLocation()
+  const { board, setBoard, searchParams, setSearchParams, navigationType, openTodo, ownFilters, scrollKey } = useBoardLocation()
   const key = boardKey(board)
   const Frame = embedded ? TAB_FRAME : ROUTE_FRAME
   const isAttention = board.kind === "attention"
@@ -148,9 +148,9 @@ function Board({ embedded = false, pageHeading = false }: TodoBoardProps) {
   // rather than filtering within one (useBoardData gates the queries).
   // The filter set rides the URL, but is reconciled with localStorage so a
   // board switch or a new tab restores it instead of resetting (see the hook).
-  // Attention has no filters of its own, so it neither reads nor writes them. A sub-board's location owns its filters, so it
-  // never touches the ones the main board remembers.
-  const { filters, setFilters } = useBoardFilters(searchParams, setSearchParams, !isAttention, !subtree)
+  // Attention has no filters of its own, so it neither reads nor writes them. A sub-board's location owns its filters, and so
+  // does a board in a tab of its own, so neither touches the ones the other boards remember.
+  const { filters, setFilters } = useBoardFilters(searchParams, setSearchParams, !isAttention, !subtree && !ownFilters, board)
   const { boardDepartment, boardProject, leavingByChip } = useBoardChips(filters, setFilters)
   const now = useMemo(() => Date.now(), [filters.date])
 
@@ -476,7 +476,7 @@ function Board({ embedded = false, pageHeading = false }: TodoBoardProps) {
   )
   // ── Scroll position (per board on POP, anchored across every reflow) ────────
   const { boardScrollRef, listScrollRef, onBoardScroll, onListScroll } =
-    useBoardScroll(key, navigationType, { dragging: drag !== null, attention: isAttention })
+    useBoardScroll(scrollKey ?? key, navigationType, { dragging: drag !== null, attention: isAttention })
 
   // ── Page chrome state ───────────────────────────────────────────────────────
   const [creating, setCreating] = useState<null | { department?: string; project?: string; parentId?: string }>(null)
@@ -698,7 +698,7 @@ function Board({ embedded = false, pageHeading = false }: TodoBoardProps) {
 
   // Said only after every hook has run: a link to a project there is not shows its own page, never another board.
   if (projectBoard.missing) {
-    return <Frame><Suspense fallback={null}><BoardUnavailable member={gate.member} /></Suspense></Frame>
+    return <Frame><Suspense fallback={null}><BoardUnavailable member={gate.member} onEverything={ownFilters ? () => setBoard({ kind: "everything" }) : undefined} /></Suspense></Frame>
   }
 
   return (
@@ -732,6 +732,8 @@ function Board({ embedded = false, pageHeading = false }: TodoBoardProps) {
             openCount={data.openTotal}
             blockedTotal={blockedTotal}
             scopeCount={scopeCount.data}
+            filters={filters}
+            announce={announce}
           />
         )}
         primaryAction={gate.canCreate && !subtree &&

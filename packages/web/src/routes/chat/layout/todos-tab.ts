@@ -43,7 +43,12 @@ export function openTodoBoardTab(layout: SplitLayout, todoId: string): SplitLayo
 /** The same for a Todo's sub-board opened as a tab: a board tab is no chat's, so a route left on no chat has the
  * page draw its composer over the tab until it is moved to the chat the layout keeps beside it. */
 export function routeChatForTodoBoardOpen(layout: SplitLayout, todoId: string): string | null {
-  return routeChatFor(openTodoBoardTab(layout, todoId), todoBoardTabId(todoId))
+  return routeChatForDocOpen(layout, todoBoardTabId(todoId))
+}
+
+/** And for a board of its own, or any other tab that is no chat's. */
+export function routeChatForDocOpen(layout: SplitLayout, tabId: string): string | null {
+  return routeChatFor(openDocTab(layout, null, tabId), tabId)
 }
 
 function routeChatFor(next: SplitLayout, tabId: string): string | null {
