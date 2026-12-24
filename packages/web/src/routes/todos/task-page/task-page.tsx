@@ -10,6 +10,7 @@ import { runConfirmingCascade } from "@/lib/cascade-close-confirm"
 import { withMentionRootByName } from "@/lib/mentions"
 import { copyText } from "@/platform"
 import { useDepartments } from "@/hooks/use-departments"
+import { useKnownBoards } from "@/hooks/use-projects"
 import { restrictRows, TodoCapabilitiesProvider, useTodoCapabilitiesFor } from "@/hooks/use-todo-capabilities"
 import { useMember, useMemberGrants } from "@/hooks/use-principal"
 import { NOT_SHARED } from "@/routes/member/board-not-shared"
@@ -17,6 +18,7 @@ import { useIsDark } from "@/hooks/use-is-dark"
 import { useEmployeesByName, useOrg, useTodoById } from "../use-todos"
 import { useDispatchWorkItem, useKeepWorkItem, useScheduleDispatchWorkItem } from "../board/use-board"
 import { parseBoardParam, boardPath, boardKey, subBoardRootOf } from "../board/board-route"
+import { useProjectBoard } from "../board/use-project-board"
 import { departmentNameIn } from "@/lib/department-name"
 import { CrumbBar } from "./crumb-bar"
 import { ancestorsOf, nodeOf, workingElapsed } from "./task-tree"
@@ -242,10 +244,13 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
   // A member's Todo that left their boards has no board of theirs to name: its crumb leads back to one they hold, not to "Everything".
   const memberBoard = member ? memberGrants?.[0]?.department : undefined
   const boardKeyRaw = routeState.fromBoard ?? item?.department ?? memberBoard ?? "everything"
-  const board = parseBoardParam(boardKeyRaw)
+  const knownBoards = useKnownBoards(boardKeyRaw)
+  const board = parseBoardParam(boardKeyRaw, knownBoards)
   // Reached from a sub-board's card: the crumb names the Todo whose board it was, and back is the history entry the pop-up was opened from.
   const subBoardRoot = subBoardRootOf(routeState.fromBoard)
+  const boardProject = useProjectBoard(board).project
   const boardLabel = subBoardRoot ?? (board.kind === "department" ? departmentNameIn(departments.data, board.slug)
+    : board.kind === "project" ? boardProject?.name ?? "Project"
     : board.kind === "attention" ? "Attention"
     : "Everything")
   const goBack = useCallback(() => {

@@ -4,13 +4,15 @@ import type { RowAnchor } from "@/lib/scroll-anchor"
 // Pure helpers: the /todos/b/:board param ⇄ BoardId mapping and the per-board
 // scroll cache the board restores on POP/breadcrumb return. No React in here.
 
-/** The board kinds. The first three are the ones the switcher serves (design-doc §1.1) and the URL can name.
+/** The board kinds. All but the last are the ones the switcher serves (design-doc §1.1) and the URL can name.
+ *  Several departments or several projects are filters on a board, never a kind of their own.
  *  A subtree is one Todo's sub-Todos as a board: only a location that holds it in memory or in a tab's own
  *  state can ask for it, so `parseBoardParam` never produces one and no route addresses it. */
 export type BoardId =
   | { kind: "attention" }
   | { kind: "everything" }
   | { kind: "department"; slug: string }
+  | { kind: "project"; ref: string }
   | { kind: "subtree"; rootId: string; depth: SubBoardDepth }
 
 /** `children`: the Todo's direct sub-Todos, each carrying its own tray. `all`: every level, flattened. */
@@ -18,23 +20,37 @@ export type SubBoardDepth = "children" | "all"
 
 export const DEFAULT_BOARD_PATH = "/todos/b/everything"
 
+const EVERYTHING: ReadonlySet<string> = new Set(["", "home", "my", "everything"])
+
 /** Parse the :board route param. Unknown/empty values fall back to Everything
  *  rather than erroring — a stale department link should land somewhere sane,
  *  not on a dead page. `home` and `my` name boards that no longer exist; they
  *  fall through to Everything too, so every link and bookmark written before
- *  the Home board was removed keeps working. */
-export function parseBoardParam(param: string | undefined | null): BoardId {
-  const value = (param ?? "").trim().toLowerCase()
-  if (!value || value === "home" || value === "my" || value === "everything") return { kind: "everything" }
+ *  the Home board was removed keeps working.
+ *
+ *  A segment with a colon is a project's (a department slug holds none). It never
+ *  falls back to Everything: one that names nothing says so on its own page.
+ *  `known` holds the slugs and refs there are, so an exact match is taken before
+ *  the lower-cased one. */
+export function parseBoardParam(param: string | undefined | null, known?: ReadonlySet<string>): BoardId {
+  const exact = (param ?? "").trim()
+  const value = exact.toLowerCase()
+  if (EVERYTHING.has(value)) return { kind: "everything" }
   if (value === "attention") return { kind: "attention" }
-  if (!/^[a-z0-9][a-z0-9-]*$/.test(value)) return { kind: "everything" }
-  return { kind: "department", slug: value }
+  const name = known?.has(exact) ? exact : value
+  if (name.includes(":")) return { kind: "project", ref: name }
+  if (!/^[a-z0-9][a-z0-9._-]*$/i.test(name)) return { kind: "everything" }
+  return { kind: "department", slug: name }
 }
+
+/** A department's board. One with a colon in its name has no link of its own: it is reached through Everything. */
+export const departmentBoard = (slug: string): BoardId => (slug.includes(":") ? { kind: "everything" } : { kind: "department", slug })
 
 /** The canonical key a BoardId serializes to: the URL for the route boards, and the cache keys, scroll memory and
  *  optimistic-move tag of every board. A subtree's key can never be a department slug (it holds a colon). */
 export function boardKey(id: BoardId): string {
   if (id.kind === "department") return id.slug
+  if (id.kind === "project") return id.ref
   if (id.kind === "subtree") return `sub:${id.rootId}:${id.depth}`
   return id.kind
 }
@@ -48,7 +64,8 @@ export function subBoardRootOf(key: string | undefined): string | null {
 /** The route of a board. A subtree has none: asking for it lands on the default board. */
 export function boardPath(id: BoardId): string {
   if (id.kind === "subtree") return DEFAULT_BOARD_PATH
-  return `/todos/b/${encodeURIComponent(boardKey(id))}`
+  // The colon of a ref may stand in a path as it is, and reads better that way.
+  return `/todos/b/${encodeURIComponent(boardKey(id)).replaceAll("%3A", ":")}`
 }
 
 export function isSameBoard(a: BoardId, b: BoardId): boolean {
