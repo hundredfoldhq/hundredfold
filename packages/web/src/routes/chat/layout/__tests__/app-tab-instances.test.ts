@@ -107,6 +107,14 @@ describe('which of an app\'s tabs an address means', () => {
     expect(appTabFor(away, 'shopping')).toBe(second)
   })
 
+  it('is, of two tabs at that address, the one last in front', () => {
+    const { layout } = twoTabs()
+    const doubled = duplicateAppTab(layout, FIRST)
+    const copy = front(doubled)
+    expect(routeAppTab(showTab(doubled, 'a'), at('/lists/one')).tabId).toBe(copy)
+    expect(routeAppTab(showTab(showTab(doubled, FIRST), 'a'), at('/lists/one')).tabId).toBe(FIRST)
+  })
+
   it('is the one the history entry opened before, closed since or not', () => {
     const { layout, second } = twoTabs()
     expect(routeAppTab(layout, at('/lists/one'), FIRST).tabId).toBe(FIRST)
