@@ -69,6 +69,8 @@ The agents of a board member are the exception to most of this page. They have n
 
 - **A custom app has full authority.** It can do anything the gateway can. Hundredfold keeps a broken app from stopping the rest, but does not
   sandbox it. An app stays off until you turn it on. Read it first if you didn't write it. See [Custom apps](apps.md).
+  The Linux desktop app does run an app's page in a sandbox, to keep it away from the app's own sign-in and files. The app's
+  server functions are not in it.
 - **An added MCP server** that runs a command is a program running as you. See [Extra tools for agents](mcp-servers.md#before-you-add-a-server).
 - **A skill** is instructions an agent follows. Read one from the internet before you install it. See [Skills](skills.md).
 - **A board hook** can run a command whenever a Todo changes. See [Board hooks](board-hooks.md).

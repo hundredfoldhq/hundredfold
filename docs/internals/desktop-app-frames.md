@@ -1,0 +1,73 @@
+# Custom apps in the desktop app: the isolation model
+
+Contributor notes. For how to use this, see [Custom apps: In the desktop app](../apps.md#in-the-desktop-app).
+
+In a browser an app's page runs in the dashboard's own realm, with the dashboard's authority. The installed desktop app
+cannot do the same: its dashboard holds the shell's bridge (the paired gateway's requests, saving to Downloads, starting a
+gateway). So there the page runs in a frame, and this is what holds it.
+
+## What is protected, and what is not
+
+Protected from an app's **page code**, assuming it is hostile and controls everything inside its frame:
+
+- the shell's bridge and IPC, and so the gateway credential and the person's files;
+- the dashboard's document, state and storage;
+- every other app's page, and its own server routes and shared data as seen from this app's frame.
+
+Not protected, by design:
+
+- **An app's server half.** `server`, `webhooks`, `search` and `background` run in a gateway worker with full Node access,
+  as before. The frame does not make an app safe to enable.
+- **The SDK's `host` verbs.** `host.sessions.spawn` starts an agent, `host.todos.*`, `host.notes.*`,
+  `host.connectors.send` and the rest act on the whole gateway. They are the agreed app API, the same as in the web UI.
+- The web UI, which is unchanged.
+
+## The frame
+
+`packages/web` builds `app-frame.html` and one classic script, `app-frame.js`, apart from the dashboard
+(`vite.app-frame.config.ts`). The shell bundles them and serves the page with a policy of its own
+(`packages/shell/src-tauri/src/app_frame.rs`); every other page keeps the dashboard's.
+
+- The `<iframe>` has `sandbox="allow-scripts allow-forms allow-modals"`, and the page's policy repeats it. Without
+  `allow-same-origin` the frame has an opaque origin: no access to the parent, to storage or to cookies. Without
+  `allow-top-navigation` and `allow-popups` it cannot move the window or open another.
+- Its policy is `default-src 'none'` with `connect-src 'none'`: no `fetch`, XHR or WebSocket, to the gateway, to
+  `ipc://` or anywhere. Scripts come from `app-frame.js` and `blob:` (the app's own code).
+- The dashboard's policy (`default-src 'self'`) keeps a frame from navigating away from the app's own pages.
+- The shell's scripts, the bridge and the IPC key included, are injected into the top frame only.
+
+## The only way out
+
+The frame gets a `MessagePort` from the dashboard, and then the app's source over it. `apps/frame/broker.ts` answers,
+and is made for one app id that no message can change. A message names an operation, never a path or a method.
+
+| Message | What the dashboard does |
+|---|---|
+| `call` | `POST /api/apps/<this app>/call/<fn>`; `fn` must be a JavaScript identifier |
+| `write` | `POST /api/apps/<this app>/shared/<key>`; `key` must be a shared key |
+| `socket` | opens or closes `GET /api/apps/<this app>/shared`, at most four |
+| `verb` | one of the SDK's host verbs, from a fixed table, each argument rebuilt from the declared fields |
+| `listen` | forwards a gateway event type, as `host.onEvent` does in the web UI |
+| `notify`, `navigate` | a notice; a path inside the dashboard |
+| `open` | an `http(s)` link, only from the focused frame right after a click |
+| `key`, `pointer` | a shortcut held with Control or Command (never Enter, Backspace or Delete), from the focused frame only |
+
+The dashboard also loads the app's source, its icon and its row, as it does in the browser.
+
+## Platforms
+
+**Linux only.** The model rests on the frame not having the bridge or the IPC key.
+
+- On Windows, WebView2 runs initialization scripts in every frame whatever is asked (wry documents it), and Tauri adds no
+  guard of its own, so a frame would hold both. The Windows app does not offer app frames.
+- macOS has not been run. The phone apps are out of scope.
+
+A shell offers frames by putting `appFrames: true` on its bridge; without it the dashboard shows "Open in the browser".
+
+## Residual risks
+
+- WebKitGTK registers its IPC message handler for every frame of a view. A frame can post to it; only the IPC key, which it
+  does not have, stops the command. Tauri writes a rejected attempt, with the expected key, to the app's error output. A
+  frame cannot read that.
+- A policy is not a network sandbox against every browser feature. It stops requests, sockets and remote images.
+- After a click in an app, that app chooses which `http(s)` address opens in the browser.

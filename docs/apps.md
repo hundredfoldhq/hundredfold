@@ -174,6 +174,21 @@ change. `hundredfold app list` shows every app, and `hundredfold app <id> help` 
 
 To move an app in the sidebar, on the phone's bottom bar or in **More**, use the navigation lists in [Settings](workspace.md).
 
+## In the desktop app
+
+The Linux desktop app runs your apps like the browser does: the page, the panel, palette commands, shared data, timers,
+webhooks, background tasks and notifications. There, an app's page runs in a sandboxed frame that can't reach the desktop app
+itself or another app's page. So a few things a page can do in the browser, it can't do there:
+
+- `fetch` anything but its own server functions, or show an image from another website. Do that in a server function.
+- Keep things in `localStorage` or cookies. Use [shared data](apps-reference.md), which also follows you to other devices.
+- Draw a menu or dialog outside its own frame.
+
+Links you click open in your web browser.
+
+The frame protects the desktop app from an app's page. It does not make an app safe to run: its server functions still have
+full authority on the gateway. The Mac, Windows and phone apps don't run custom apps yet.
+
 ## Turn an app off or remove it
 
 **Settings > Apps** lists every app with its switch, its settings, its webhooks and any error. Turning an app off keeps its data.
