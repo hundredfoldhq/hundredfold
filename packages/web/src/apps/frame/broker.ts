@@ -122,23 +122,17 @@ function dashboardKey(message: Record<string, unknown>): FrameKey | null {
   }
 }
 
-export function createAppBroker(appId: string, send: (message: ToFrame) => void, deps: BrokerDeps) {
-  if (!isAppId(appId)) throw new Error(`"${appId}" is not an app id`)
-  const base = `/api/apps/${appId}`
-  const sockets = new Map<number, BrokerSocket>()
-  const listening = new Map<string, () => void>()
-  let disposed = false
+type Message = Record<string, unknown>
+type Send = (message: ToFrame) => void
 
-  const post = (message: ToFrame) => {
-    if (!disposed) send(message)
-  }
-
+/** The requests that are answered. Each builds its own address under `base`, which is this app's. */
+function requestsFor(base: string, deps: BrokerDeps): Record<FrameRequest['type'], (message: Message) => Promise<unknown>> {
   async function gateway(path: string, body: string, headers: Record<string, string> = {}): Promise<FrameResponse> {
     const response = await deps.request(`${base}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body })
     return { status: response.status, body: await response.text() }
   }
 
-  const requests: Record<FrameRequest['type'], (message: Record<string, unknown>) => Promise<unknown>> = {
+  return {
     call: async (message) => {
       const fn = text(message.fn)
       if (!FUNCTION_NAME.test(fn)) refuse(`"${fn}" is not a function name`)
@@ -155,29 +149,27 @@ export function createAppBroker(appId: string, send: (message: ToFrame) => void,
       return VERBS[verb as keyof Verbs](deps.host, Array.isArray(message.args) ? message.args : [])
     },
   }
+}
 
-  async function answer(type: FrameRequest['type'], message: Record<string, unknown>): Promise<void> {
-    const id = message.id
-    if (typeof id !== 'number') return
-    try {
-      post({ type: 'reply', id, value: await requests[type](message) })
-    } catch (error) {
-      const failed = error instanceof Error ? error : new Error(String(error))
-      post({ type: 'reply', id, error: { name: failed.name, message: failed.message } })
-    }
+async function answer(run: (message: Message) => Promise<unknown>, message: Message, post: Send): Promise<void> {
+  const id = message.id
+  if (typeof id !== 'number') return
+  try {
+    post({ type: 'reply', id, value: await run(message) })
+  } catch (error) {
+    const failed = error instanceof Error ? error : new Error(String(error))
+    post({ type: 'reply', id, error: { name: failed.name, message: failed.message } })
   }
+}
 
-  /** The app's own shared-data socket, and no other: the frame says only when to open and close it. */
-  function socket(message: Record<string, unknown>): void {
-    const number = message.socket
-    if (typeof number !== 'number') return
-    if (message.action === 'close') {
-      sockets.get(number)?.close()
-      return
-    }
-    if (message.action !== 'open' || sockets.has(number)) return
+/** The app's own shared-data socket, and no other: the frame says only when to open and close it. */
+function socketsFor(path: string, deps: BrokerDeps, post: Send) {
+  const sockets = new Map<number, BrokerSocket>()
+
+  function open(number: number): void {
+    if (sockets.has(number)) return
     if (sockets.size >= MAX_SOCKETS) return post({ type: 'socket', socket: number, event: 'close' })
-    const opened = deps.openSocket(`${base}/shared`)
+    const opened = deps.openSocket(path)
     sockets.set(number, opened)
     opened.onopen = () => post({ type: 'socket', socket: number, event: 'open' })
     opened.onmessage = (event) => post({ type: 'socket', socket: number, event: 'message', data: String(event.data) })
@@ -187,18 +179,37 @@ export function createAppBroker(appId: string, send: (message: ToFrame) => void,
     }
   }
 
-  function listen(message: Record<string, unknown>): void {
-    const event = message.event
-    if (typeof event !== 'string' || listening.has(event) || listening.size >= MAX_EVENT_TYPES) return
-    listening.set(event, onHostEvent(event, (frame) => post({ type: 'event', frame })))
+  return {
+    handle(message: Message): void {
+      const number = message.socket
+      if (typeof number !== 'number') return
+      if (message.action === 'close') sockets.get(number)?.close()
+      else if (message.action === 'open') open(number)
+    },
+    closeAll(): void {
+      for (const opened of sockets.values()) opened.close()
+      sockets.clear()
+    },
   }
+}
 
-  const messages: Record<string, (message: Record<string, unknown>) => void> = {
-    call: (message) => void answer('call', message),
-    write: (message) => void answer('write', message),
-    verb: (message) => void answer('verb', message),
-    socket,
-    listen,
+function listenersFor(post: Send) {
+  const listening = new Map<string, () => void>()
+  return {
+    handle({ event }: Message): void {
+      if (typeof event !== 'string' || listening.has(event) || listening.size >= MAX_EVENT_TYPES) return
+      listening.set(event, onHostEvent(event, (frame) => post({ type: 'event', frame })))
+    },
+    stopAll(): void {
+      for (const stop of listening.values()) stop()
+      listening.clear()
+    },
+  }
+}
+
+/** The messages that ask the dashboard to do something in itself. */
+function dashboardMessages(deps: BrokerDeps): Record<string, (message: Message) => void> {
+  return {
     notify: (message) => deps.notify(noticeOf(message.notice)),
     navigate: (message) => deps.navigate(dashboardPath(message.path)),
     open: (message) => {
@@ -212,11 +223,31 @@ export function createAppBroker(appId: string, send: (message: ToFrame) => void,
     loaded: () => deps.onLoaded(),
     done: (message) => deps.onDone(typeof message.error === 'string' ? message.error : undefined),
   }
+}
+
+export function createAppBroker(appId: string, send: Send, deps: BrokerDeps) {
+  if (!isAppId(appId)) throw new Error(`"${appId}" is not an app id`)
+  const base = `/api/apps/${appId}`
+  let disposed = false
+  const post: Send = (message) => {
+    if (!disposed) send(message)
+  }
+  const requests = requestsFor(base, deps)
+  const sockets = socketsFor(`${base}/shared`, deps, post)
+  const listeners = listenersFor(post)
+  const messages: Record<string, (message: Message) => void> = {
+    ...dashboardMessages(deps),
+    call: (message) => void answer(requests.call, message, post),
+    write: (message) => void answer(requests.write, message, post),
+    verb: (message) => void answer(requests.verb, message, post),
+    socket: sockets.handle,
+    listen: listeners.handle,
+  }
 
   return {
     receive(data: unknown): void {
       if (disposed || !data || typeof data !== 'object') return
-      const message = data as Record<string, unknown>
+      const message = data as Message
       const type = message.type
       if (typeof type !== 'string' || !Object.hasOwn(messages, type)) return
       try {
@@ -227,10 +258,8 @@ export function createAppBroker(appId: string, send: (message: ToFrame) => void,
     },
     dispose(): void {
       disposed = true
-      for (const opened of sockets.values()) opened.close()
-      sockets.clear()
-      for (const stop of listening.values()) stop()
-      listening.clear()
+      sockets.closeAll()
+      listeners.stopAll()
     },
   }
 }

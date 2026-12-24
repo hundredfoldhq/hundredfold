@@ -8,15 +8,15 @@ import type { FrameRequest, FrameResponse, FromFrame, ToFrame } from '../protoco
 
 type Socket = ReturnType<SharedStoreDeps['openSocket']>
 
-export function createLink(port: Pick<MessagePort, 'postMessage'>) {
+type Send = (message: FromFrame) => void
+type Request = (message: FrameRequest) => Promise<unknown>
+
+/** Requests the dashboard answers with a `reply` of the same id. */
+function requests(send: Send) {
   let nextId = 0
-  let nextSocket = 0
   const waiting = new Map<number, { resolve(value: unknown): void; reject(error: Error): void }>()
-  const sockets = new Map<number, Socket>()
 
-  const send = (message: FromFrame) => port.postMessage(message)
-
-  function request(message: FrameRequest): Promise<unknown> {
+  const request: Request = (message) => {
     const id = ++nextId
     return new Promise((resolve, reject) => {
       waiting.set(id, { resolve, reject })
@@ -40,6 +40,31 @@ export function createLink(port: Pick<MessagePort, 'postMessage'>) {
     pending.reject(error)
   }
 
+  return { request, reply }
+}
+
+/** The shared-data socket, as the store expects one, with the dashboard at the other end. */
+function sharedSockets(send: Send) {
+  let nextSocket = 0
+  const sockets = new Map<number, Socket>()
+
+  function open(): Socket {
+    const number = ++nextSocket
+    const socket: Socket = {
+      onopen: null,
+      onmessage: null,
+      onclose: null,
+      onerror: null,
+      close: () => {
+        sockets.delete(number)
+        send({ type: 'socket', socket: number, action: 'close' })
+      },
+    }
+    sockets.set(number, socket)
+    send({ type: 'socket', socket: number, action: 'open' })
+    return socket
+  }
+
   function socketEvent(message: Extract<ToFrame, { type: 'socket' }>): void {
     const socket = sockets.get(message.socket)
     if (!socket) return
@@ -51,57 +76,47 @@ export function createLink(port: Pick<MessagePort, 'postMessage'>) {
     }
   }
 
-  const answered = (value: unknown) => {
-    const { status, body } = value as FrameResponse
-    return new Response([204, 205, 304].includes(status) ? null : body, { status, headers: { 'content-type': 'application/json' } })
-  }
+  return { open, socketEvent }
+}
 
-  /** The store's two ways to the gateway. The dashboard knows which app's they are; the address given here is not sent. */
-  const shared: SharedStoreDeps = {
-    openSocket: () => {
-      const number = ++nextSocket
-      const socket: Socket = {
-        onopen: null,
-        onmessage: null,
-        onclose: null,
-        onerror: null,
-        close: () => {
-          sockets.delete(number)
-          send({ type: 'socket', socket: number, action: 'close' })
-        },
-      }
-      sockets.set(number, socket)
-      send({ type: 'socket', socket: number, action: 'open' })
-      return socket
-    },
-    post: async (path, body) => {
-      const key = decodeURIComponent(path.slice(path.lastIndexOf('/') + 1))
-      const response = answered(await request({ type: 'write', key, op: body }))
-      return response
-    },
+function answered(value: unknown): Response {
+  const { status, body } = value as FrameResponse
+  return new Response([204, 205, 304].includes(status) ? null : body, { status, headers: { 'content-type': 'application/json' } })
+}
+
+/** The store's two ways to the gateway. The dashboard knows which app's they are; the address given here is not sent. */
+function sharedDeps(request: Request, openSocket: () => Socket): SharedStoreDeps {
+  return {
+    openSocket,
+    post: async (path, body) => answered(await request({ type: 'write', key: decodeURIComponent(path.slice(path.lastIndexOf('/') + 1)), op: body })),
     schedule: (run, ms) => {
       const timer = setTimeout(run, ms)
       return () => clearTimeout(timer)
     },
   }
+}
 
-  /**
-   * The page's `fetch`. A server function's stub posts to its app's call address; the frame has no network, so that one
-   * request is carried by the dashboard and every other is refused.
-   */
-  function fetchFor(appId: string) {
-    const call = new RegExp(`^/api/apps/${appId}/call/([^/?#]+)$`)
-    return async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
-      const fn = call.exec(url)?.[1]
-      if (!fn || init?.method?.toUpperCase() !== 'POST' || typeof init.body !== 'string') {
-        throw new TypeError(`an app's page cannot fetch ${url} in the desktop app: do it in a server function`)
-      }
-      return answered(await request({ type: 'call', fn: decodeURIComponent(fn), body: init.body }))
+/**
+ * The page's `fetch`. A server function's stub posts to its app's call address; the frame has no network, so that one
+ * request is carried by the dashboard and every other is refused.
+ */
+function appFetch(appId: string, request: Request) {
+  const call = new RegExp(`^/api/apps/${appId}/call/([^/?#]+)$`)
+  return async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+    const fn = call.exec(url)?.[1]
+    if (!fn || init?.method?.toUpperCase() !== 'POST' || typeof init.body !== 'string') {
+      throw new TypeError(`an app's page cannot fetch ${url} in the desktop app: do it in a server function`)
     }
+    return answered(await request({ type: 'call', fn: decodeURIComponent(fn), body: init.body }))
   }
+}
 
-  return { send, request, reply, socketEvent, shared, fetchFor }
+export function createLink(port: Pick<MessagePort, 'postMessage'>) {
+  const send: Send = (message) => port.postMessage(message)
+  const { request, reply } = requests(send)
+  const { open, socketEvent } = sharedSockets(send)
+  return { send, request, reply, socketEvent, shared: sharedDeps(request, open), fetchFor: (appId: string) => appFetch(appId, request) }
 }
 
 export type FrameLink = ReturnType<typeof createLink>

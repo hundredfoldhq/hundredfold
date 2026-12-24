@@ -91,14 +91,20 @@ function useAppRuntime(appId: string) {
   return { row, loaded }
 }
 
+/** The installed app's answer, or null in a browser: the app's own frame, or the way to a browser where there is none. */
+function nativeView(view: { appId: string; part: AppPart; path: string; build: string | undefined; name: string }): ReactNode | null {
+  if (appsBlockedHere()) return <NativeShellNotice appId={view.appId} path={view.path} />
+  return appsRunInFrame() ? <FramedAppView {...view} /> : null
+}
+
 export function AppView({ appId, part, path = '/' }: { appId: string; part: AppPart; path?: string }) {
   const { isLoading } = useApps()
   const { row, loaded } = useAppRuntime(appId)
   const name = row?.name || appId
   const notice = standIn(appId, row, isLoading && !appDirectoryLoaded())
   if (notice) return notice
-  if (appsBlockedHere()) return <NativeShellNotice appId={appId} path={path} />
-  if (appsRunInFrame()) return <FramedAppView appId={appId} part={part} path={path} build={row?.build} name={name} />
+  const native = nativeView({ appId, part, path, build: row?.build, name })
+  if (native) return native
   const pending = loadedStandIn(name, loaded)
   if (pending || !loaded) return pending
   return <AppBody appId={appId} part={part} path={path} loaded={loaded} name={name} />
