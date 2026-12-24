@@ -1,5 +1,5 @@
 import type { ReactNode } from "react"
-import { ExternalLink, RefreshCw } from "@/components/ui/icon"
+import { ExternalLink, Folder, RefreshCw } from "@/components/ui/icon"
 import type { WorkItemTreeWire } from "@/lib/api"
 import { stateKeyOf } from "@/lib/todos"
 import { StateCircle } from "../state-glyph"
@@ -102,6 +102,16 @@ function RootLine({ rootId, tree, missing, error, onRetry, onOpenRoot, pageHeadi
       >
         {rootHeading(root, missing, error)}
       </Heading>
+      {root?.project && (
+        <span
+          data-testid="sub-board-project"
+          title={root.project.name}
+          className="flex min-w-0 max-w-[40%] flex-none items-center gap-1.5 text-[calc(12px*var(--text-scale))] text-[var(--text-secondary)]"
+        >
+          <Folder size={12} aria-hidden className="flex-none" />
+          <span className="truncate">{root.project.name}{root.project.archived && " (archived)"}</span>
+        </span>
+      )}
       {rollup && (
         <span data-testid="sub-board-rollup" className="flex-none text-[calc(12px*var(--text-scale))] tabular-nums text-[var(--text-tertiary)]">
           {rollup.closed}/{rollup.total} done
