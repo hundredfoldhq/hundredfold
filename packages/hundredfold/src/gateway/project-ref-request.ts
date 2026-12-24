@@ -199,13 +199,19 @@ export async function splitProjectRefs(req: HttpRequest, res: ServerResponse, ro
   return !await splitWrite(req, res, route, mayRead);
 }
 
+/** The department a ref that resolves to nothing names: all before its last colon, or the whole text without one. */
+function departmentNamed(ref: string): string {
+  const colon = ref.lastIndexOf(":");
+  return colon < 0 ? ref : ref.slice(0, colon);
+}
+
 /**
  * The ref a board member's routes and a member's agent take, held beside the request. False once refused. `board`
  * narrows the refs to one department: a ref into any other answers as `elsewhere`.
  */
 export function splitMemberRef(req: HttpRequest, res: ServerResponse, ref: string, mayRead: MayRead, board?: { department: string; elsewhere: () => void }): { department: string } | undefined {
   const target = resolve(ref, mayRead);
-  if (board && (target ? target.department : ref.split(":", 1)[0]) !== board.department) {
+  if (board && (target?.department ?? departmentNamed(ref)) !== board.department) {
     board.elsewhere();
     return undefined;
   }

@@ -80,6 +80,16 @@ describe("a member's Todos", () => {
     expect((await h.as(writer, "POST", "/api/member/boards/ops/todos", { title: "x", project: "ops:website" })).status).toBe(400);
   });
 
+  it("are read at the last colon on an old board whose name holds one", async () => {
+    h.db.prepare("INSERT INTO departments (slug, prefix, created_at) VALUES ('a:b', 'ZZB', 'now')").run();
+    const member = await h.join("legacy@example.test", "collaborator", "a:b");
+    const make = (department: string) => h.as(member, "POST", "/api/member/boards/a:b/todos", { title: "old", department });
+    const typo = await make("a:b:nope");
+    expect([typo.status, typo.body.code], typo.text).toEqual([400, "project_unknown"]);
+    expect((await make("a:b")).status).toBe(201);
+    expect((await make("a")).status).toBe(404);
+  });
+
   it("are listed by ref, counting a ref of another board as not available", async () => {
     const page = await h.as(viewer, "GET", "/api/member/boards/ops/todos?is.project=ops:website&is.project=design:launch");
     expect(page.status, page.text).toBe(200);

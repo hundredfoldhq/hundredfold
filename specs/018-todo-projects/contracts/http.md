@@ -65,6 +65,9 @@ exception is a person's own agent and that person's personal board, whose projec
 carry that board's mark from the start, and its plain lists show the board's Todos already
 (`Visibility.hiddenBoards`, which decides both).
 
+`GET /api/departments/:slug` names its department: a session on that private board gets `projects` there, and
+is marked. A department's `PATCH`, archive and unarchive answers carry `projects` the same way.
+
 A Todo list that names exactly one department, or projects of exactly one, carries that department's
 `projects` beside the page. That is how a session reads a private board's projects: by naming it.
 
@@ -74,6 +77,7 @@ A Todo list that names exactly one department, or projects of exactly one, carri
 | Description too long | 400 | `project_invalid_description` |
 | Name taken in the department | 409 | `project_name_taken` |
 | Unknown project, or one the caller may not read | 404 | (the plain `Not found`) |
+| A project write on a private department by anyone but its owner | 403 | `not_board_owner` |
 | Archived project named for a Todo | 409 | `project_archived` |
 | A department given to make a project in is archived | 409 | `department-archived` (today's) |
 
@@ -94,6 +98,8 @@ A Todo list that names exactly one department, or projects of exactly one, carri
   that the caller may read does the answer also carry `projects`. It never carries a private
   department's: marks are recorded on successful answers only.
 - The answer's `project: { from, to }` hides what data-model.md, Events, hides.
+- A Todo's `project` sits on each row of a list and each node of a tree, and at top level on the `full` and `ids`
+  views of one Todo. Create, edit, status and assign answers carry it as `workItem.project`.
 - `GET /api/work-items` and `GET /api/search/work-items`:
   - `department` takes one ref. A plain department keeps its meaning, the Todo's own department. A
     project ref matches through the root, so sub-Todos are included unless `rootsOnly`. A ref with a colon that
@@ -105,10 +111,14 @@ A Todo list that names exactly one department, or projects of exactly one, carri
   - In `is.project` and `not.project` only, a ref that does not resolve, or that the caller may not read,
     matches nothing: a kept link must still show the rest. They are counted together in `unavailable: <n>` on
     the page, and the two cases are not told apart. An `is.project` whose refs all fail returns no Todos.
+  - A bare department in `is.project` or `not.project` is not a project ref, and counts in `unavailable`.
+  - The page carries `unavailable` only when it is above zero. Its `projects` may be `[]`.
   - `rootDepartment`, which exists, is what a department's board on the web now sends (FR-021).
   - For spec 013, a ref in `department` or `is.project` names its board. One in `not.project` does not.
 
 ## Repeating Todos (spec 013)
+
+Until the calendar work lands (tasks.md, Unit H), the series and Google routes do not split refs.
 
 The series routes take the project as a ref in `board`, split like every other ref, so their own check of
 `board` sees a plain department. The project must be open, in that board, and readable by the caller;
@@ -142,7 +152,7 @@ has a parent.
 |---|---|
 | `GET /api/member/projects` | Any member: projects of the departments they hold |
 | `POST /api/member/boards/:department/projects`, `PATCH /api/member/projects/:id`, `POST /api/member/projects/:id/archive`, `…/unarchive` | A member with the owner role on it |
-| `GET` and `POST /api/member/boards/:department/todos` | Today's roles. The list takes `is.project` refs of that department. A create takes one ref in `department`. A ref into another department is 404 |
+| `GET` and `POST /api/member/boards/:department/todos` | Today's roles. The list takes `is.project` refs of that department. A create takes one ref in `department`. A ref into another department, its plain name included, is 404. The split is at the last colon |
 | `PUT /api/member/todos/:id/project { project: <ref> }` | A member who may edit the Todo, within its department |
 
 A member's own agent (a held session) has the tools and routes `mcp/held-chat-tools.ts` lists. It files a new Todo by
