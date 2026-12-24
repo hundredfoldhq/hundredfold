@@ -4,7 +4,7 @@
  * SECURITY: treat every message as written by hostile code. The broker is made for one app id, which no message can
  * change; no message carries a gateway address or a method; each name that goes into an address is checked first; and
  * each object handed to a host verb is rebuilt from the fields the SDK declares. Nothing here reaches the shell's
- * bridge except opening an http(s) link on a click.
+ * bridge except opening an http(s) link on a click, and reading the app's own files.
  */
 import { requestHeaderName } from '@/lib/codename'
 import type { HostNotice } from '../sdk/host-bridge'
@@ -13,6 +13,8 @@ import type { HostVerb } from '../sdk/host-permissions'
 import type { PageHost } from '../sdk/host'
 import { SHARED_KEY } from '../shared-store'
 import { isAppId } from '../types'
+import { assetPath, dashboardPath, refuse, text, webAddress } from './addresses'
+import { dashboardKey } from './forwarded-keys'
 import type { FrameKey, FrameRequest, FrameResponse, ToFrame } from './protocol'
 
 export interface BrokerSocket {
@@ -30,8 +32,15 @@ export interface BrokerDeps {
   navigate(path: string): void
   notify(notice: HostNotice): void
   openExternal(url: string): void
-  /** Whether the person is using this frame: it has the focus. A frame left in the background cannot press keys. */
+  /** The paired gateway's origin, which no app's link may open. */
+  gatewayOrigin(): string
+  /** Whether the person is using this frame: it has the focus, and they gave it (person.ts). */
   focused(): boolean
+  /** Whether this frame is under the pointer, so that a press it reports can be the person's. */
+  underPointer(): boolean
+  /** Takes a turn to open a link, or to move the dashboard, if there is one. */
+  claimOpen(): boolean
+  claimNavigation(): boolean
   /** Whether the person has just clicked or pressed a key. */
   activated(): boolean
   pressKey(key: FrameKey): void
@@ -45,14 +54,6 @@ const FUNCTION_NAME = /^[$_\p{ID_Start}][$\u200c\u200d\p{ID_Continue}]*$/u
 
 const MAX_SOCKETS = 4
 const MAX_EVENT_TYPES = 50
-
-function refuse(what: string): never {
-  throw new Error(`not allowed: ${what}`)
-}
-
-function text(value: unknown): string {
-  return typeof value === 'string' ? value : refuse('that argument must be a string')
-}
 
 /** A string that goes into an address as one segment: encoding it leaves `.` and `..` able to climb out. */
 function segment(value: unknown): string {
@@ -96,34 +97,6 @@ function noticeOf(value: unknown): HostNotice {
   return { title: text(notice.title), ...(notice.description === undefined ? {} : { description: text(notice.description) }), level }
 }
 
-/** A path inside the dashboard: never another origin's. */
-function dashboardPath(value: unknown): string {
-  const path = text(value)
-  return path.startsWith('/') && !path.startsWith('//') && !path.includes('\\') ? path : refuse(`"${path}" is not a page of the dashboard`)
-}
-
-function webAddress(value: unknown): string {
-  const url = new URL(text(value))
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') refuse('only web links open outside the app')
-  // An address some shells keep in their own window (navigation.rs).
-  return url.hostname === 'tauri.localhost' ? refuse('that address is the app\u2019s own') : url.href
-}
-
-/** A dashboard key: one held with Control or Command. Never a plain key, which would reach Delete Session. */
-function dashboardKey(message: Record<string, unknown>): FrameKey | null {
-  const key = typeof message.key === 'string' ? message.key : ''
-  const held = message.ctrlKey === true || message.metaKey === true || key === 'F1'
-  if (!held || key === 'Enter' || key === 'Backspace' || key === 'Delete') return null
-  return {
-    key,
-    code: typeof message.code === 'string' ? message.code : '',
-    ctrlKey: message.ctrlKey === true,
-    metaKey: message.metaKey === true,
-    shiftKey: message.shiftKey === true,
-    altKey: message.altKey === true,
-  }
-}
-
 type Message = Record<string, unknown>
 type Send = (message: ToFrame) => void
 
@@ -144,6 +117,12 @@ function requestsFor(base: string, deps: BrokerDeps): Record<FrameRequest['type'
       const key = text(message.key)
       if (!SHARED_KEY.test(key)) refuse(`"${key}" is not a shared key`)
       return gateway(`/shared/${key}`, JSON.stringify(message.op ?? null))
+    },
+    asset: async (message) => {
+      const path = assetPath(message.path)
+      const response = await deps.request(`${base}/assets/${path}`, { method: 'GET' })
+      if (!response.ok) throw new Error(`the app has no file "${path}"`)
+      return response.blob()
     },
     verb: async (message) => {
       const verb = text(message.verb)
@@ -213,14 +192,22 @@ function listenersFor(post: Send) {
 function dashboardMessages(deps: BrokerDeps): Record<string, (message: Message) => void> {
   return {
     notify: (message) => deps.notify(noticeOf(message.notice)),
-    navigate: (message) => deps.navigate(dashboardPath(message.path)),
-    open: (message) => {
-      if (deps.focused() && deps.activated()) deps.openExternal(webAddress(message.url))
+    navigate: (message) => {
+      const path = dashboardPath(message.path)
+      if (deps.claimNavigation()) deps.navigate(path)
     },
-    pointer: () => deps.pointerDown(),
+    open: (message) => {
+      if (!deps.focused() || !deps.activated()) return
+      const url = webAddress(message.url, deps.gatewayOrigin())
+      if (deps.claimOpen()) deps.openExternal(url)
+      else deps.notify({ title: 'One link at a time', description: 'Wait a few seconds, then click it again.', level: 'info' })
+    },
+    pointer: () => {
+      if (deps.underPointer()) deps.pointerDown()
+    },
     key: (message) => {
       const key = dashboardKey(message)
-      if (key && deps.focused()) deps.pressKey(key)
+      if (key && deps.focused() && deps.activated()) deps.pressKey(key)
     },
     loaded: () => deps.onLoaded(),
     done: (message) => deps.onDone(typeof message.error === 'string' ? message.error : undefined),
@@ -241,6 +228,7 @@ export function createAppBroker(appId: string, send: Send, deps: BrokerDeps) {
     ...dashboardMessages(deps),
     call: (message) => void answer(requests.call, message, post),
     write: (message) => void answer(requests.write, message, post),
+    asset: (message) => void answer(requests.asset, message, post),
     verb: (message) => void answer(requests.verb, message, post),
     socket: sockets.handle,
     listen: listeners.handle,

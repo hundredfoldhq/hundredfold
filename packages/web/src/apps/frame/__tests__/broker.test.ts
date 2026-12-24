@@ -14,6 +14,9 @@ let sockets: (BrokerSocket & { path: string; closed: boolean })[]
 let verbs: unknown[][]
 let focused: boolean
 let activated: boolean
+let underPointer: boolean
+let opens: number
+let navigations: number
 let deps: BrokerDeps
 
 function verb(name: string) {
@@ -31,6 +34,9 @@ beforeEach(() => {
   verbs = []
   focused = true
   activated = true
+  underPointer = true
+  opens = 1
+  navigations = 100
   const host = {
     todos: { list: verb('todos.list'), create: verb('todos.create'), comment: verb('todos.comment') },
     sessions: { spawn: verb('sessions.spawn') },
@@ -54,7 +60,11 @@ beforeEach(() => {
     navigate: vi.fn(),
     notify: vi.fn(),
     openExternal: vi.fn(),
+    gatewayOrigin: () => 'http://127.0.0.1:7777',
     focused: () => focused,
+    underPointer: () => underPointer,
+    claimOpen: () => opens-- > 0,
+    claimNavigation: () => navigations-- > 0,
     activated: () => activated,
     pressKey: vi.fn(),
     pointerDown: vi.fn(),
@@ -168,6 +178,100 @@ describe('the broker of an app frame', () => {
     expect(deps.navigate).not.toHaveBeenCalled()
     b.receive({ type: 'navigate', path: '/apps/meal-prep' })
     expect(deps.navigate).toHaveBeenCalledWith('/apps/meal-prep')
+  })
+
+  it('moves the dashboard only as often as it is let', () => {
+    navigations = 2
+    const b = broker()
+    for (let i = 0; i < 5; i += 1) b.receive({ type: 'navigate', path: `/apps/meal-prep/${i}` })
+    expect(deps.navigate).toHaveBeenCalledTimes(2)
+  })
+
+  it('opens one link for one turn, and says so for the next', () => {
+    const b = broker()
+    b.receive({ type: 'open', url: 'https://example.com/a' })
+    b.receive({ type: 'open', url: 'https://example.com/b' })
+    expect(vi.mocked(deps.openExternal).mock.calls).toEqual([['https://example.com/a']])
+    expect(deps.notify).toHaveBeenCalledWith(expect.objectContaining({ title: 'One link at a time' }))
+  })
+
+  it.each([
+    'http://127.0.0.1:7777/apps/meal-prep',
+    'http://localhost:7777/',
+    'http://LOCALHOST.:7777/',
+    'http://app.localhost:7777/',
+    'http://127.1:7777/',
+    'http://2130706433:7777/',
+    'http://0.0.0.0:7777/',
+    'http://[::1]:7777/',
+    'http://[::ffff:127.0.0.1]:7777/',
+    'https://127.0.0.1:7777/',
+  ])('does not open the gateway’s own address, spelt %s', (url) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    broker().receive({ type: 'open', url })
+    expect(deps.openExternal).not.toHaveBeenCalled()
+  })
+
+  it('opens another port of this computer, and another computer on that port', () => {
+    opens = 2
+    const b = broker()
+    b.receive({ type: 'open', url: 'http://localhost:3000/' })
+    b.receive({ type: 'open', url: 'http://example.com:7777/' })
+    expect(deps.openExternal).toHaveBeenCalledTimes(2)
+  })
+
+  it('passes on a press only from the frame under the pointer', () => {
+    const b = broker()
+    underPointer = false
+    b.receive({ type: 'pointer' })
+    expect(deps.pointerDown).not.toHaveBeenCalled()
+    underPointer = true
+    b.receive({ type: 'pointer' })
+    expect(deps.pointerDown).toHaveBeenCalledTimes(1)
+  })
+
+  it('reads a file of the app’s own assets', async () => {
+    broker().receive({ type: 'asset', id: 1, path: 'images/a%20b.png?v=2' })
+    await settle()
+    expect(requested).toEqual([{ path: '/api/apps/meal-prep/assets/images/a%20b.png', init: { method: 'GET' } }])
+    expect(replyTo(1)?.value).toBeDefined()
+  })
+
+  it.each(['../app.tsx', 'a/../../b', '%2e%2e/app.tsx', 'a%2f..%2fb', 'a\\b', '', '/etc/passwd', '%'])('refuses the asset path %j', async (path) => {
+    broker().receive({ type: 'asset', id: 1, path })
+    await settle()
+    expect(requested).toEqual([])
+    expect(replyTo(1)?.error).toBeDefined()
+  })
+
+  it.each([
+    ['Ctrl+R, reload', { key: 'r', ctrlKey: true }],
+    ['Ctrl+Shift+W, close window', { key: 'W', ctrlKey: true, shiftKey: true }],
+    ['Ctrl+K, the prefix of Close All Tabs', { key: 'k', ctrlKey: true }],
+    ['Ctrl+Q', { key: 'q', ctrlKey: true }],
+    ['Alt+F4', { key: 'F4', altKey: true }],
+  ])('does not press %s', (_, pressed) => {
+    broker().receive({ type: 'key', code: '', ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, ...pressed })
+    expect(deps.pressKey).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { key: 'w', ctrlKey: true },
+    { key: 'P', ctrlKey: true, shiftKey: true },
+    { key: 'F1' },
+    { key: 'Tab', ctrlKey: true },
+    { key: '}', ctrlKey: true, shiftKey: true },
+    { key: '3', ctrlKey: true },
+    { key: ',', ctrlKey: true },
+  ])('presses a shortcut that opens or moves about: %j', (pressed) => {
+    broker().receive({ type: 'key', code: '', ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, ...pressed })
+    expect(deps.pressKey).toHaveBeenCalledTimes(1)
+  })
+
+  it('presses nothing unless the person has just acted', () => {
+    activated = false
+    broker().receive({ type: 'key', key: 'p', code: '', ctrlKey: true, metaKey: false, shiftKey: false, altKey: false })
+    expect(deps.pressKey).not.toHaveBeenCalled()
   })
 
   it('opens a web link only for a click in the focused frame', () => {

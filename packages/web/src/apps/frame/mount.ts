@@ -8,6 +8,7 @@ import { hostNavigator, hostNotificationSink } from '../sdk/host-bridge'
 import { host } from '../sdk/host'
 import { getHostState, subscribeHostState } from '../sdk/host-state'
 import { createAppBroker, type BrokerDeps } from './broker'
+import { claimNavigation, claimOpen, watchPerson } from './person'
 import { CONNECT_MESSAGE, READY_MESSAGE, type FrameKey, type FrameLook, type FrameTask, type ToFrame } from './protocol'
 
 export interface FrameSpec {
@@ -59,7 +60,7 @@ function press(key: FrameKey): void {
   document.body.dispatchEvent(new KeyboardEvent('keydown', { ...key, bubbles: true, cancelable: true }))
 }
 
-function depsFor(frame: HTMLIFrameElement, spec: FrameSpec): BrokerDeps {
+function depsFor(frame: HTMLIFrameElement, spec: FrameSpec, person: ReturnType<typeof watchPerson>): BrokerDeps {
   return {
     request: (path, init) => authFetch(path, init),
     openSocket: (path) => gatewayTransport().openSocket(path),
@@ -69,7 +70,11 @@ function depsFor(frame: HTMLIFrameElement, spec: FrameSpec): BrokerDeps {
     // A navigation the shell takes over and hands to the browser (navigation.rs); it never leaves the dashboard. A
     // `window.open` would be refused here, where the click was the frame's and not this document's.
     openExternal: (url) => window.location.assign(url),
-    focused: () => document.activeElement === frame,
+    gatewayOrigin: () => gatewayTransport().profile.origin,
+    focused: person.holds,
+    underPointer: person.pressed,
+    claimOpen,
+    claimNavigation,
     activated: () => navigator.userActivation?.isActive === true,
     pressKey: press,
     // A click inside a frame is not one the dashboard hears: this one puts the pane in front and shuts open menus.
@@ -79,34 +84,43 @@ function depsFor(frame: HTMLIFrameElement, spec: FrameSpec): BrokerDeps {
   }
 }
 
-export function mountAppFrame(frame: HTMLIFrameElement, spec: FrameSpec): MountedFrame {
-  let path = spec.task.kind === 'view' ? spec.task.path : '/'
-  let send: ((message: ToFrame) => void) | null = null
-  let close: (() => void) | null = null
-  let connects = 0
-
-  const connect = () => {
-    close?.()
-    close = null
-    send = null
-    if (++connects > MAX_CONNECTS || !frame.contentWindow) return
-    const channel = new MessageChannel()
-    const post = (message: ToFrame) => channel.port1.postMessage(message)
-    const broker = createAppBroker(spec.appId, post, depsFor(frame, spec))
-    channel.port1.onmessage = (event) => broker.receive(event.data)
-    // `*` because the frame's origin is its own and unnameable. The port reaches that one document and nothing else.
-    frame.contentWindow.postMessage({ type: CONNECT_MESSAGE }, '*', [channel.port2])
-    const task = spec.task.kind === 'view' ? { ...spec.task, path } : spec.task
-    post({ type: 'load', appId: spec.appId, name: spec.name, source: spec.source, task, state: getHostState(), look: readLook() })
-    const stopState = subscribeHostState((state) => post({ type: 'state', state }))
-    const stopLook = watchLook((look) => post({ type: 'look', look }))
-    send = post
-    close = () => {
+/** Gives the frame's document a port with a broker at the other end, and the app to run. */
+function connectFrame(target: Window, spec: FrameSpec, deps: BrokerDeps, task: FrameTask) {
+  const channel = new MessageChannel()
+  const post = (message: ToFrame) => channel.port1.postMessage(message)
+  const broker = createAppBroker(spec.appId, post, deps)
+  channel.port1.onmessage = (event) => broker.receive(event.data)
+  // `*` because the frame's origin is its own and unnameable. The port reaches that one document and nothing else.
+  target.postMessage({ type: CONNECT_MESSAGE }, '*', [channel.port2])
+  post({ type: 'load', appId: spec.appId, name: spec.name, source: spec.source, task, state: getHostState(), look: readLook() })
+  const stopState = subscribeHostState((state) => post({ type: 'state', state }))
+  const stopLook = watchLook((look) => post({ type: 'look', look }))
+  return {
+    post,
+    close(): void {
       stopState()
       stopLook()
       broker.dispose()
       channel.port1.close()
-    }
+    },
+  }
+}
+
+export function mountAppFrame(frame: HTMLIFrameElement, spec: FrameSpec): MountedFrame {
+  let path = spec.task.kind === 'view' ? spec.task.path : '/'
+  let connected: ReturnType<typeof connectFrame> | null = null
+  let connects = 0
+  const person = watchPerson(frame)
+
+  const disconnect = () => {
+    connected?.close()
+    connected = null
+  }
+  const connect = () => {
+    disconnect()
+    if (++connects > MAX_CONNECTS || !frame.contentWindow) return
+    const task = spec.task.kind === 'view' ? { ...spec.task, path } : spec.task
+    connected = connectFrame(frame.contentWindow, spec, depsFor(frame, spec, person), task)
   }
 
   const ready = (event: MessageEvent) => {
@@ -117,13 +131,12 @@ export function mountAppFrame(frame: HTMLIFrameElement, spec: FrameSpec): Mounte
     setPath(next) {
       if (next === path) return
       path = next
-      send?.({ type: 'path', path })
+      connected?.post({ type: 'path', path })
     },
     dispose() {
       window.removeEventListener('message', ready)
-      close?.()
-      close = null
-      send = null
+      disconnect()
+      person.dispose()
     },
   }
 }

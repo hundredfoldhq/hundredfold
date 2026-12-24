@@ -12,7 +12,8 @@ Protected from an app's **page code**, assuming it is hostile and controls every
 
 - the shell's bridge and IPC, and so the gateway credential and the person's files;
 - the dashboard's document, state and storage;
-- every other app's page, and its own server routes and shared data as seen from this app's frame.
+- every other app's page, and its own server routes and shared data as seen from this app's frame;
+- what the person types outside the frame, the microphone and the camera.
 
 Not protected, by design:
 
@@ -20,6 +21,8 @@ Not protected, by design:
   as before. The frame does not make an app safe to enable.
 - **The SDK's `host` verbs.** `host.sessions.spawn` starts an agent, `host.todos.*`, `host.notes.*`,
   `host.connectors.send` and the rest act on the whole gateway. They are the agreed app API, the same as in the web UI.
+- **The window staying usable.** A frame shares the window's main thread, so an app that loops hangs the app, and one can
+  fill its frame with anything. Turn it off in **Settings > Apps** from a browser.
 - The web UI, which is unchanged.
 
 ## The frame
@@ -30,7 +33,9 @@ Not protected, by design:
 
 - The `<iframe>` has `sandbox="allow-scripts allow-forms allow-modals"`, and the page's policy repeats it. Without
   `allow-same-origin` the frame has an opaque origin: no access to the parent, to storage or to cookies. Without
-  `allow-top-navigation` and `allow-popups` it cannot move the window or open another.
+  `allow-top-navigation` and `allow-popups` it cannot move the window or open another. Its `allow` refuses the camera,
+  the microphone, screen capture and location: the shell answers a microphone request from its window with a yes
+  (`linux_media.rs`), and the request does not say which frame asked.
 - Its policy is `default-src 'none'` with `connect-src 'none'`: no `fetch`, XHR or WebSocket, to the gateway, to
   `ipc://` or anywhere. Scripts come from `app-frame.js` and `blob:` (the app's own code).
 - The dashboard's policy (`default-src 'self'`) keeps a frame from navigating away from the app's own pages.
@@ -41,20 +46,27 @@ Not protected, by design:
 ## The only way out
 
 The frame gets a `MessagePort` from the dashboard, and then the app's source over it. `apps/frame/broker.ts` answers,
-and is made for one app id that no message can change. A message names an operation, never a path or a method.
+and is made for one app id that no message can change. A message names an operation, never a gateway address or a method.
 
 | Message | What the dashboard does |
 |---|---|
 | `call` | `POST /api/apps/<this app>/call/<fn>`; `fn` must be a JavaScript identifier |
 | `write` | `POST /api/apps/<this app>/shared/<key>`; `key` must be a shared key |
+| `asset` | `GET /api/apps/<this app>/assets/<path>`; no part of the path may be `.`, `..` or hold a slash |
 | `socket` | opens or closes `GET /api/apps/<this app>/shared`, at most four |
 | `verb` | one of the SDK's host verbs, from a fixed table, each argument rebuilt from the declared fields |
 | `listen` | forwards a gateway event type, as `host.onEvent` does in the web UI |
-| `notify`, `navigate` | a notice; a path inside the dashboard |
-| `open` | an `http(s)` link, only from the focused frame right after a click |
-| `key`, `pointer` | a shortcut held with Control or Command (never Enter, Backspace or Delete), from the focused frame only |
+| `notify` | a notice |
+| `navigate` | a path inside the dashboard, at most twenty in ten seconds |
+| `open` | an `http(s)` link: from the frame the person is using, right after a press, at most one in five seconds, and never the gateway's own address |
+| `key` | a shortcut from a fixed list (`forwarded-keys.ts`), from the frame the person is using, right after a press |
+| `pointer` | a press, from the frame under the pointer: its pane comes forward and open menus shut |
 
 The dashboard also loads the app's source, its icon and its row, as it does in the browser.
+
+**The frame the person is using** is one they gave the focus to (`person.ts`). The dashboard hears nothing that happens
+inside a frame, and WebKit lets a frame that has been used focus itself again, so focus that arrives with no pointer over
+the frame and no Tab is handed back to where it was.
 
 ## Platforms
 
@@ -72,4 +84,10 @@ A shell offers frames by putting `appFrames: true` on its bridge; without it the
   does not have, stops the command. Tauri writes a rejected attempt, with the expected key, to the app's error output. A
   frame cannot read that.
 - A policy is not a network sandbox against every browser feature. It stops requests, sockets and remote images.
-- After a click in an app, that app chooses which `http(s)` address opens in the browser.
+- After a click in an app, that app chooses which `http(s)` address opens in the browser, and which of the listed shortcuts
+  run, Close Tab among them.
+- The gateway's own address is refused as this computer knows it, loopback spellings included. A gateway that also answers
+  to another name can still be opened by that name, where a signed-in browser runs the app's page with full authority.
+- The focus check reads the pointer. An app under a resting pointer can take the keyboard, and any other can hold it for the
+  moment before it is handed back. Moving between two app frames tells the dashboard nothing, so one app can take the
+  keyboard from another's frame.

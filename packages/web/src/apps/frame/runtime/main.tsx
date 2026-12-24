@@ -14,6 +14,7 @@ import { appImportMap, evaluate, type AppModule } from '../../rewrite'
 import { installSharedStoreDeps, sharedStoreFor, whenCurrent } from '../../shared-store'
 import { AppBody, findCommand, Notice } from '../../view-parts'
 import { CONNECT_MESSAGE, READY_MESSAGE, type ToFrame } from '../protocol'
+import { showAssets } from './assets'
 import { createLink, type FrameLink } from './link'
 import { applyLook, joinDashboard } from './page'
 import { frameSdk } from './sdk'
@@ -21,6 +22,10 @@ import { frameSdk } from './sdk'
 type Load = Extract<ToFrame, { type: 'load' }>
 
 let path = '/'
+let appId = ''
+
+/** The dashboard address the app is at. */
+const page = () => `/apps/${appId}${path === '/' ? '' : path}`
 const pathListeners = new Set<() => void>()
 
 function setPath(next: string): void {
@@ -50,6 +55,7 @@ async function run(link: FrameLink, load: Load): Promise<void> {
   const root = createRoot(document.getElementById('root')!)
   const map = appImportMap(load.appId, frameSdk(load.appId, link))
   window.fetch = link.fetchFor(load.appId)
+  showAssets(link, load.appId)
   // Held for as long as the frame lives, as the dashboard holds it while a view is open.
   const store = sharedStoreFor(load.appId)
   store.acquire()
@@ -78,10 +84,11 @@ function start(port: MessagePort): void {
   installSharedStoreDeps(link.shared)
   registerHostNavigator((to) => link.send({ type: 'navigate', path: to }))
   registerHostNotificationSink((notice) => link.send({ type: 'notify', notice }))
-  joinDashboard(link)
+  joinDashboard(link, page)
 
   const handlers: { [Type in ToFrame['type']]: (message: Extract<ToFrame, { type: Type }>) => void } = {
     load: (message) => {
+      appId = message.appId
       if (message.task.kind === 'view') path = message.task.path
       publishHostState(message.state)
       applyLook(message.look)

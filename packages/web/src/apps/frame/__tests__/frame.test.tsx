@@ -59,6 +59,7 @@ describe('an app’s frame', () => {
     expect(FRAME_SANDBOX).not.toContain('allow-top-navigation')
     expect(FRAME_SANDBOX).not.toContain('allow-popups')
     expect(frame.element.getAttribute('src')).toBe('/app-frame.html')
+    for (const feature of ['camera', 'microphone']) expect(frame.element.getAttribute('allow')).toContain(`${feature} 'none'`)
     frame.dispose()
     expect(document.querySelector('iframe')).toBeNull()
   })

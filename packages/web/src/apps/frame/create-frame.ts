@@ -5,7 +5,8 @@ import { mountAppFrame, type FrameSpec, type MountedFrame } from './mount'
 export function createAppFrame(container: HTMLElement, spec: FrameSpec, title: string): MountedFrame & { element: HTMLIFrameElement } {
   const element = document.createElement('iframe')
   element.setAttribute('sandbox', FRAME_SANDBOX)
-  element.setAttribute('allow', 'clipboard-write')
+  // The shell answers a microphone request from its window with a yes (linux_media.rs): a frame must not get to ask.
+  element.setAttribute('allow', "clipboard-write; camera 'none'; display-capture 'none'; geolocation 'none'; microphone 'none'")
   element.setAttribute('data-app-frame', spec.appId)
   element.title = title
   element.className = 'block h-full w-full flex-1 border-0'

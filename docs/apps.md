@@ -183,8 +183,13 @@ itself or another app's page. So a few things a page can do in the browser, it c
 - `fetch` anything but its own server functions, or show an image from another website. Do that in a server function.
 - Keep things in `localStorage` or cookies. Use [shared data](apps-reference.md), which also follows you to other devices.
 - Draw a menu or dialog outside its own frame.
+- Save a file to your computer, or open a `mailto:` or `tel:` link. The app says so instead.
+- Show a file from its `assets/` folder any other way than as an element's `src` or `poster`: not from a stylesheet, as a font
+  or with `new Audio()`.
 
-Links you click open in your web browser.
+Links you click open in your web browser, one every few seconds, and never to the gateway's own address. An app passes
+your keyboard shortcuts on to the desktop app only if they open or move about, and not the two-key ones. It can't have the
+desktop app reload, close the window or close every tab.
 
 The frame protects the desktop app from an app's page. It does not make an app safe to run: its server functions still have
 full authority on the gateway. The Mac, Windows and phone apps don't run custom apps yet.
@@ -198,7 +203,8 @@ remove the folder yourself.
 
 ## Limits
 
-- Apps run in the browser. In the desktop and phone apps, an app offers **Open in the browser** instead.
+- Apps run in a browser and in the Linux desktop app. In the Mac, Windows and phone apps, an app offers **Open in the browser**
+  instead.
 - A server function has 30 seconds. Longer work goes in the app's [background task](apps-reference.md#background-task) or a
   [side session](apps-reference.md#side-sessions-and-messages). A timer has the same 30 seconds.
 - An app can store 5 MB of shared data and have 100 timers waiting.

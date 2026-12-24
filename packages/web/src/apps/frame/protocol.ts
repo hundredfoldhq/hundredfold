@@ -49,6 +49,8 @@ export type ToFrame =
 export type FrameRequest =
   | { type: 'call'; fn: string; body: string }
   | { type: 'write'; key: string; op: unknown }
+  /** A file under the app's `assets/`, answered with its `Blob`. */
+  | { type: 'asset'; path: string }
   | { type: 'verb'; verb: string; args: unknown[] }
 
 export interface FrameKey {
