@@ -20,6 +20,7 @@ import {
   memberAttachments, memberCommentPage, memberDetailPayload, memberPagePayload, memberTreePayload, readFilterAsViewer, viewerOf,
 } from "./member-serialise.js";
 import { getUserById } from "./users.js";
+import { skipUnnamableDepartment } from "../work-items/departments.js";
 import { initialsOf } from "./initials.js";
 
 /** `GET /api/member/boards`: the boards the member holds, with the Todo-id prefix the web needs to name a Todo. */
@@ -27,7 +28,8 @@ export function listBoards(ctx: MemberRouteContext): void {
   const db = ctx.deps.accounts.getDb();
   const privacy = privateBoards(db);
   const made = new Set(db.prepare("SELECT department FROM board_privacy WHERE created_by = ?").pluck().all(`user:${ctx.principal.userId}`) as string[]);
-  const boards = listGrantsForUser(db, ctx.principal.userId).map((grant) => {
+  const grants = listGrantsForUser(db, ctx.principal.userId).filter((grant) => !skipUnnamableDepartment(initDb(), grant.department));
+  const boards = grants.map((grant) => {
     const record = departmentRecord(grant.department);
     // A board with no Todos yet has no registry row, and the contract gives every board a prefix, so it is registered on
     // read, as the departments API registers a scoped one. Unlike that list, an open department is registered too: here it

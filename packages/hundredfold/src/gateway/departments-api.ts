@@ -12,7 +12,9 @@ import { isBuiltinMcpName } from "../mcp/builtin-name.js";
 import { configuredMcpServerNames } from "../mcp/resolver.js";
 import { skillRefusal } from "../shared/skill-inspection.js";
 import type { DepartmentScope } from "../work-items/department-scope.js";
-import { departmentSpend, listDepartmentsWithCounts, type DepartmentSummary } from "../work-items/departments.js";
+import {
+  canBeDepartment, DepartmentNameRefusedError, departmentSpend, listDepartmentsWithCounts, skipUnnamableDepartment, type DepartmentSummary,
+} from "../work-items/departments.js";
 import { ensureDepartmentRegistered, resolveCompanyPrefix, resolveTodoDepartments } from "../work-items/store.js";
 import { isDepartmentArchived, openTodoCount, setDepartmentArchived } from "../work-items/department-archive.js";
 import { departmentRecord, departmentSlugsWithFiles, type DepartmentRecord } from "./department-registry.js";
@@ -117,16 +119,21 @@ function forReader(rows: DepartmentRow[], reader: Reader | undefined): Departmen
   });
 }
 
+/** Register a department a listing was told of, unless its name is one no new department may have. */
+function registerListed(slug: string): void {
+  if (!skipUnnamableDepartment(initDb(), slug)) ensureDepartmentRegistered(slug);
+}
+
 /** The `GET /api/departments` rows; the department-scope gate narrows them to one. */
 export function listDepartmentRows(context: ApiContext, { includeArchived = true, reader }: { includeArchived?: boolean; reader?: Reader } = {}): DepartmentRow[] {
   const policy = resolveTodoDepartments();
   // A department that has been given a scope is on the board before its first Todo,
   // like a department a closed policy allows.
-  for (const slug of policy?.allowed ?? []) ensureDepartmentRegistered(slug);
+  for (const slug of policy?.allowed ?? []) registerListed(slug);
   // Not one whose file was refused: that is held dedicated until it loads, and a read does not mint it a permanent prefix.
   for (const slug of departmentSlugsWithFiles()) {
     const record = departmentRecord(slug);
-    if (record.scope !== "open" && !record.definitionError) ensureDepartmentRegistered(slug);
+    if (record.scope !== "open" && !record.definitionError) registerListed(slug);
   }
   const members = membersByDepartment(context);
   const boards = privateBoards(initDb());
@@ -284,6 +291,8 @@ function archiveConfirmation(slug: string, context: ApiContext): Record<string, 
 /** Why an archive is refused as asked, as the 409 body, or null. */
 function archiveRefusal(slug: string, confirmed: boolean, context: ApiContext): Record<string, unknown> | null {
   if (isDepartmentArchived(initDb(), slug)) return null;
+  // Archiving registers the department first, which a new name with a colon cannot be.
+  if (!canBeDepartment(initDb(), slug)) return { error: new DepartmentNameRefusedError(slug).message, code: "department-name" };
   // Every create that names no department lands in the configured default, so archiving
   // it would refuse them all.
   if (resolveTodoDepartments()?.defaultDepartment === slug) {

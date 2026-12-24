@@ -52,6 +52,15 @@ import {
   V2_APPROVAL_WORK_ITEMS_TABLE_DDL,
 } from "./frozen-schemas.js";
 import { reconcileDepartmentRegistry } from "./departments.js";
+import { reconcileProjectMemberships } from "./project-membership.js";
+import {
+  logProjectRefClashes,
+  PROJECTS_DDL,
+  PROJECTS_TABLE_DDL,
+  projectRowsAreSound,
+  WORK_ITEM_PROJECTS_DDL,
+  WORK_ITEM_PROJECTS_TABLE_DDL,
+} from "./projects-schema.js";
 import { DEPARTMENT_SCOPES_DDL, DEPARTMENT_SCOPES_TABLE_DDL } from "./department-scopes-schema.js";
 import { DEPARTMENT_ARCHIVES_DDL, DEPARTMENT_ARCHIVES_TABLE_DDL } from "./department-archives-schema.js";
 import { SPRINTS_DDL, SPRINTS_TABLE_DDL, sprintRowsAreSound, WORK_ITEM_SPRINTS_DDL, WORK_ITEM_SPRINTS_TABLE_DDL } from "./sprints-schema.js";
@@ -515,6 +524,8 @@ const REQUIRED_TABLE_SQL = new Map<string, string>([
   ["work_item_labels", WORK_ITEM_LABELS_TABLE_DDL],
   ["sprints", SPRINTS_TABLE_DDL],
   ["work_item_sprints", WORK_ITEM_SPRINTS_TABLE_DDL],
+  ["projects", PROJECTS_TABLE_DDL],
+  ["work_item_projects", WORK_ITEM_PROJECTS_TABLE_DDL],
   ["work_item_start_dates", WORK_ITEM_START_DATES_TABLE_DDL],
   ["work_item_dispatch_schedules", WORK_ITEM_DISPATCH_SCHEDULES_TABLE_DDL],
   ["work_item_child_settles", WORK_ITEM_CHILD_SETTLES_TABLE_DDL],
@@ -578,6 +589,8 @@ const V2_ADDITIVE_TABLES: ReadonlyArray<{ name: string; ddl: string }> = [
   { name: "work_item_auto_start", ddl: WORK_ITEM_AUTO_START_DDL },
   { name: "sprints", ddl: SPRINTS_DDL }, // before its membership, which references it
   { name: "work_item_sprints", ddl: WORK_ITEM_SPRINTS_DDL },
+  { name: "projects", ddl: PROJECTS_DDL }, // before its membership, which references it
+  { name: "work_item_projects", ddl: WORK_ITEM_PROJECTS_DDL },
   { name: "department_scopes", ddl: DEPARTMENT_SCOPES_DDL },
   { name: "department_archives", ddl: DEPARTMENT_ARCHIVES_DDL }, // after `departments`, which it references
   { name: "work_item_start_dates", ddl: WORK_ITEM_START_DATES_DDL },
@@ -810,6 +823,7 @@ export function verifyCurrentWorkItemSchema(db: DatabaseType): void {
     if (!byId.has(pair.work_item_id) || !labelIds.has(pair.label_id)) refusal();
   }
   if (!sprintRowsAreSound(db, (id) => byId.has(id))) refusal();
+  if (!projectRowsAreSound(db, (id) => byId.has(id))) refusal();
   if (!startDateRowsAreSound(db, (id) => byId.has(id))) refusal();
   // Approvals: every row references a live item, and at most one PENDING row per
   // item. The partial unique index makes the latter unforgeable through SQL, but
@@ -955,6 +969,9 @@ export function migrateWorkItemsSchema(
       // Slice-5 review F2: departments that gained Todos through pre-fix
       // move-only writes get their registry rows.
       reconcileDepartmentRegistry(db);
+      // An older build moves Todos without knowing of their projects: repaired, never refused.
+      reconcileProjectMemberships(db);
+      logProjectRefClashes(db);
     }
     // The read-only preflight necessarily precedes the write lock. Reclassify after
     // BEGIN IMMEDIATE so a concurrent winner's committed schema is never dropped.
