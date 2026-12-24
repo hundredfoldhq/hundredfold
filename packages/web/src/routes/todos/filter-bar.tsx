@@ -7,7 +7,7 @@ import type { Employee } from "@/lib/api"
 import { activeFilterCount, dateOf, fieldOf, withDate, withField, type DateName, type TodoFilters } from "@/lib/todo-filters"
 import type { FieldFilter, FilterField } from "@/lib/todo-filter-params"
 import { DUE_CHOICES, START_CHOICES, UPDATED_CHOICES } from "./filter-options"
-import { DATE_FIELD_LABEL, dateChipText, dateValueText, fieldChipName, fieldChipText, fieldValueText, useFilterFields, type BoardDepartment, type FieldSpec } from "./filter-fields"
+import { DATE_FIELD_LABEL, dateChipText, dateValueText, fieldChipName, fieldChipText, fieldValueText, hiddenFields, useDepartmentValue, useFilterFields, type BoardDepartment, type BoardProject, type FieldSpec } from "./filter-fields"
 import { LazyDatePanel, LazyFieldPanel, preloadFilterPanels } from "./filter-panels-lazy"
 import { SearchLauncher } from "./search-launcher"
 import { ShowSubTodosToggle } from "./board/show-sub-todos"
@@ -149,6 +149,7 @@ export function FilterBar({
   departmentRows,
   byName,
   boardDepartment,
+  boardProject,
   personBoard,
   onManageSprints,
   showSubTodos,
@@ -163,6 +164,9 @@ export function FilterBar({
   byName: Map<string, Employee>
   /** Set on a department board; anywhere else the Department chip is a filter like the others. */
   boardDepartment?: BoardDepartment
+  /** The Project chip as the board has it; `null` where the board offers none (a sub-board), absent where it is a
+   *  filter like the others. */
+  boardProject?: BoardProject | null
   /** The department whose people the Person filter offers; none (Everything) offers every active person. */
   personBoard?: string | null
   /** Opens the sprint planner; the Sprint panel's last row. */
@@ -171,7 +175,8 @@ export function FilterBar({
   showSubTodos?: boolean
   onShowSubTodos?: (on: boolean) => void
 }) {
-  const { specs } = useFilterFields({ employees, byName, departments, departmentRows, personBoard })
+  const departmentValue = useDepartmentValue(filters, boardDepartment)
+  const { specs, hasProjects } = useFilterFields({ employees, byName, departments, departmentRows, personBoard, projectDepartments: departmentValue })
   const { openSearch } = useSearchOverlay()
   const openTodoSearch = useCallback((query?: string) => openSearch({ scope: "todo", query }), [openSearch])
 
@@ -190,7 +195,8 @@ export function FilterBar({
   }, [openTodoSearch])
 
   // A department board does not apply a held department filter, so it neither counts it nor shows it.
-  const active = activeFilterCount(filters, { hideDepartment: !!boardDepartment })
+  // Likewise a remembered project this board does not apply: the filters handed in are all the held ones.
+  const active = activeFilterCount(filters, hiddenFields(boardDepartment, boardProject))
   // A field that lives behind ⋯ shows as a chip of its own once it is set.
   const extra = (["priority", "source"] as const).filter((field) => fieldOf(filters, field))
   const field = (name: FilterField) => ({
@@ -199,13 +205,16 @@ export function FilterBar({
     onPick: (next: FieldFilter | undefined) => onChange(withField(filters, name, next)),
   })
   const department = boardDepartment
-    ? { spec: specs.department, value: { values: [boardDepartment.slug] }, onPick: boardDepartment.onPick }
+    ? { spec: specs.department, value: departmentValue, onPick: boardDepartment.onPick }
     : field("department")
+  const project = boardProject ? { spec: specs.project, ...boardProject } : field("project")
+  const offersProject = boardProject !== null && (hasProjects || project.value !== undefined)
 
   return (
     <div className="flex flex-wrap items-center gap-2" data-testid="todos-filters">
       {/* First, as it is the board's scope; it stays mounted across a board change so its open panel does too. */}
       <FieldChip {...department} />
+      {offersProject && <FieldChip {...project} />}
       <FieldChip {...field("person")} />
       <FieldChip {...field("agent")} />
       <FieldChip {...field("label")} />
