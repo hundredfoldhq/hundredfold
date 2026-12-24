@@ -34,11 +34,12 @@ function Frame({ appId, part, path, name, source }: { appId: string; part: AppPa
   const mounted = useRef<ReturnType<typeof createAppFrame> | null>(null)
   const latestPath = useRef(path)
   latestPath.current = path
+  const [stopped, setStopped] = useState(false)
 
   useEffect(() => {
     if (!container.current) return
     shieldFramesWhilePressed()
-    const frame = createAppFrame(container.current, { appId, name, source, task: { kind: 'view', part, path: latestPath.current } }, name)
+    const frame = createAppFrame(container.current, { appId, name, source, task: { kind: 'view', part, path: latestPath.current }, onStopped: () => setStopped(true) }, name)
     mounted.current = frame
     return () => {
       mounted.current = null
@@ -49,7 +50,16 @@ function Frame({ appId, part, path, name, source }: { appId: string; part: AppPa
 
   useEffect(() => mounted.current?.setPath(path), [path])
 
-  return <div ref={container} className="flex min-h-0 w-full flex-1 flex-col" data-testid="app-frame" />
+  return (
+    <>
+      {stopped && (
+        <Notice testId="app-stopped" tone="error" title={`${name} was stopped`}>
+          It kept taking the keyboard. Open it again to restart it.
+        </Notice>
+      )}
+      <div ref={container} className="flex min-h-0 w-full flex-1 flex-col" data-testid="app-frame" hidden={stopped} />
+    </>
+  )
 }
 
 export function FramedAppView({ appId, part, path, build, name }: { appId: string; part: AppPart; path: string; build: string | undefined; name: string }) {

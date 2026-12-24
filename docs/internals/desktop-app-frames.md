@@ -59,14 +59,15 @@ and is made for one app id that no message can change. A message names an operat
 | `notify` | a notice |
 | `navigate` | a path inside the dashboard, at most twenty in ten seconds |
 | `open` | an `http(s)` link: from the frame the person is using, right after a press, at most one in five seconds, and never the gateway's own address |
-| `key` | a shortcut from a fixed list (`forwarded-keys.ts`), from the frame the person is using, right after a press |
+| `key` | a shortcut from a fixed list (`forwarded-keys.ts`), from the frame the person is using, right after a press; one that closes, opens or splits at most once in five seconds |
 | `pointer` | a press, from the frame under the pointer: its pane comes forward and open menus shut |
 
 The dashboard also loads the app's source, its icon and its row, as it does in the browser.
 
 **The frame the person is using** is one they gave the focus to (`person.ts`). The dashboard hears nothing that happens
 inside a frame, and WebKit lets a frame that has been used focus itself again, so focus that arrives with no pointer over
-the frame and no Tab is handed back to where it was.
+the frame and no Tab is handed back to where it was, unless the dashboard gave it (a closing palette does). A frame that
+takes it a third time in ten seconds is taken down, with a notice naming the app.
 
 ## Platforms
 
@@ -86,8 +87,9 @@ A shell offers frames by putting `appFrames: true` on its bridge; without it the
 - A policy is not a network sandbox against every browser feature. It stops requests, sockets and remote images.
 - After a click in an app, that app chooses which `http(s)` address opens in the browser, and which of the listed shortcuts
   run, Close Tab among them.
-- The gateway's own address is refused as this computer knows it, loopback spellings included. A gateway that also answers
-  to another name can still be opened by that name, where a signed-in browser runs the app's page with full authority.
+- The gateway's own address is refused as this computer knows it, loopback spellings included. It can still be reached by
+  another name the gateway answers to, or by an address of the app's own that redirects there, and a signed-in browser then
+  runs the app's page with full authority.
 - The focus check reads the pointer. An app under a resting pointer can take the keyboard, and any other can hold it for the
-  moment before it is handed back. Moving between two app frames tells the dashboard nothing, so one app can take the
+  moment before it is handed back, twice before it is taken down. Moving between two app frames tells the dashboard nothing, so one app can take the
   keyboard from another's frame.

@@ -41,6 +41,7 @@ export interface BrokerDeps {
   /** Takes a turn to open a link, or to move the dashboard, if there is one. */
   claimOpen(): boolean
   claimNavigation(): boolean
+  claimKey(changes: boolean): boolean
   /** Whether the person has just clicked or pressed a key. */
   activated(): boolean
   pressKey(key: FrameKey): void
@@ -206,8 +207,8 @@ function dashboardMessages(deps: BrokerDeps): Record<string, (message: Message) 
       if (deps.underPointer()) deps.pointerDown()
     },
     key: (message) => {
-      const key = dashboardKey(message)
-      if (key && deps.focused() && deps.activated()) deps.pressKey(key)
+      const pressed = dashboardKey(message)
+      if (pressed && deps.focused() && deps.activated() && deps.claimKey(pressed.changes)) deps.pressKey(pressed.key)
     },
     loaded: () => deps.onLoaded(),
     done: (message) => deps.onDone(typeof message.error === 'string' ? message.error : undefined),

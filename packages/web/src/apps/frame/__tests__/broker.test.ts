@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PageHost } from '../../sdk/host'
 import { dispatchHostEvent, resetHostEvents } from '../../sdk/host-events'
 import { createAppBroker, type BrokerDeps, type BrokerSocket } from '../broker'
+import { claimKey, resetPerson } from '../person'
 import type { ToFrame } from '../protocol'
 
 /**
@@ -28,6 +29,7 @@ function verb(name: string) {
 
 beforeEach(() => {
   resetHostEvents()
+  resetPerson()
   sent = []
   requested = []
   sockets = []
@@ -65,6 +67,7 @@ beforeEach(() => {
     underPointer: () => underPointer,
     claimOpen: () => opens-- > 0,
     claimNavigation: () => navigations-- > 0,
+    claimKey,
     activated: () => activated,
     pressKey: vi.fn(),
     pointerDown: vi.fn(),
@@ -266,6 +269,16 @@ describe('the broker of an app frame', () => {
   ])('presses a shortcut that opens or moves about: %j', (pressed) => {
     broker().receive({ type: 'key', code: '', ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, ...pressed })
     expect(deps.pressKey).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['Ctrl+W', 'w', 1],
+    ['Ctrl+N', 'n', 1],
+    ['Ctrl+Tab', 'Tab', 30],
+  ])('presses %s, sent fifty times, no more than its turn allows', (_, key, times) => {
+    const b = broker()
+    for (let i = 0; i < 50; i += 1) b.receive({ type: 'key', key, code: '', ctrlKey: true, metaKey: false, shiftKey: false, altKey: false })
+    expect(deps.pressKey).toHaveBeenCalledTimes(times)
   })
 
   it('presses nothing unless the person has just acted', () => {

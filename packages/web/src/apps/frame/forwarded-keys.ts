@@ -10,15 +10,15 @@ import type { FrameKey } from './protocol'
 
 const NUMBERS = [1, 2, 3, 4, 5, 6, 7, 8, 9] as const
 
+/** Those that close, open or split something. */
+const CHANGING: readonly CommandId[] = ['close-tab', 'new-tab', 'reopen-tab', 'split-right']
+
 const FORWARDED: readonly CommandId[] = [
+  ...CHANGING,
   'show-commands',
   'quick-open',
   'open-settings',
   'toggle-sidebar',
-  'split-right',
-  'close-tab',
-  'new-tab',
-  'reopen-tab',
   'prev-tab',
   'next-tab',
   'prev-tab-ctrl',
@@ -29,15 +29,16 @@ const FORWARDED: readonly CommandId[] = [
 ]
 
 /** Held with Control or Command, or F1: a plain key is typing, and would reach Delete Session. */
-function runsAForwardedCommand(key: FrameKey): boolean {
-  if (!key.ctrlKey && !key.metaKey && key.key !== 'F1') return false
-  return FORWARDED.some((id) => {
+function forwardedCommand(key: FrameKey): CommandId | undefined {
+  if (!key.ctrlKey && !key.metaKey && key.key !== 'F1') return undefined
+  return FORWARDED.find((id) => {
     const meta = commandMeta(id)
     return !!meta && keybindingsFor(meta, 'desktop').some(({ sequence }) => sequence.length === 1 && matchesKeyStroke(key as unknown as KeyboardEvent, sequence[0]))
   })
 }
 
-export function dashboardKey(message: Record<string, unknown>): FrameKey | null {
+/** The key a message asks to press, and whether it changes what is open; null for one a frame may not press. */
+export function dashboardKey(message: Record<string, unknown>): { key: FrameKey; changes: boolean } | null {
   const key: FrameKey = {
     key: typeof message.key === 'string' ? message.key : '',
     code: typeof message.code === 'string' ? message.code : '',
@@ -46,5 +47,6 @@ export function dashboardKey(message: Record<string, unknown>): FrameKey | null 
     shiftKey: message.shiftKey === true,
     altKey: message.altKey === true,
   }
-  return runsAForwardedCommand(key) ? key : null
+  const command = forwardedCommand(key)
+  return command ? { key, changes: CHANGING.includes(command) } : null
 }

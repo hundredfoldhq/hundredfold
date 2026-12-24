@@ -189,7 +189,8 @@ itself or another app's page. So a few things a page can do in the browser, it c
 
 Links you click open in your web browser, one every few seconds, and never to the gateway's own address. An app passes
 your keyboard shortcuts on to the desktop app only if they open or move about, and not the two-key ones. It can't have the
-desktop app reload, close the window or close every tab.
+desktop app reload or close the window, and it closes or opens at most one tab for each click or key press. An app that
+keeps taking the keyboard from the rest of the window is stopped.
 
 The frame protects the desktop app from an app's page. It does not make an app safe to run: its server functions still have
 full authority on the gateway. The Mac, Windows and phone apps don't run custom apps yet.

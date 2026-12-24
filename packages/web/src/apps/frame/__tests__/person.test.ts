@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { claimNavigation, claimOpen, resetPerson, watchPerson } from '../person'
+import { claimKey, claimNavigation, claimOpen, resetPerson, watchPerson } from '../person'
 
 /** A frame can focus itself. What counts is that the person gave it the focus. */
 let composer: HTMLTextAreaElement
 let frame: HTMLIFrameElement
 let under: boolean
 let person: ReturnType<typeof watchPerson>
+let grabbing: ReturnType<typeof vi.fn<() => void>>
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
@@ -15,7 +16,8 @@ beforeEach(() => {
   under = false
   const matches = frame.matches.bind(frame)
   vi.spyOn(frame, 'matches').mockImplementation((selector) => (selector === ':hover' ? under : matches(selector)))
-  person = watchPerson(frame)
+  grabbing = vi.fn<() => void>()
+  person = watchPerson(frame, grabbing)
   composer.focus()
 })
 
@@ -25,8 +27,9 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
+/** As app code takes it: not through the dashboard's own `focus()` of the element. */
 function takeFocus(): void {
-  frame.focus()
+  HTMLElement.prototype.focus.call(frame)
   vi.runAllTimers()
 }
 
@@ -77,11 +80,42 @@ describe('a frame taking the focus', () => {
   })
 })
 
+  it('keeps a focus the dashboard itself gives', () => {
+    frame.focus()
+    vi.runAllTimers()
+    expect(document.activeElement).toBe(frame)
+    expect(person.holds()).toBe(true)
+  })
+
+  it('does not take one arriving a moment after Tab for Tab’s', () => {
+    composer.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }))
+    vi.advanceTimersByTime(100)
+    takeFocus()
+    expect(document.activeElement).toBe(composer)
+  })
+
+  it('reports an app that goes on taking it', () => {
+    takeFocus()
+    takeFocus()
+    expect(grabbing).not.toHaveBeenCalled()
+    takeFocus()
+    expect(grabbing).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('a press the frame reports', () => {
   it('is believed only under the pointer', () => {
-    expect(person.pressed()).toBe(false)
+    expect(person.under()).toBe(false)
     under = true
-    expect(person.pressed()).toBe(true)
+    expect(person.under()).toBe(true)
+  })
+
+  it('leaves the frame nothing once the pointer has gone', () => {
+    under = true
+    person.under()
+    under = false
+    takeFocus()
+    expect(document.activeElement).toBe(composer)
   })
 })
 
@@ -93,10 +127,20 @@ describe('turns', () => {
     expect(claimOpen()).toBe(true)
   })
 
-  it('gives twenty moves in ten seconds', () => {
+  it('gives twenty moves of the dashboard in ten seconds', () => {
     for (let i = 0; i < 20; i += 1) expect(claimNavigation()).toBe(true)
     expect(claimNavigation()).toBe(false)
     vi.advanceTimersByTime(10_000)
     expect(claimNavigation()).toBe(true)
+  })
+
+  it('gives one changing key in five seconds, and moving keys as fast as they repeat', () => {
+    expect(claimKey(true)).toBe(true)
+    expect(claimKey(true)).toBe(false)
+    for (let i = 0; i < 30; i += 1) expect(claimKey(false)).toBe(true)
+    expect(claimKey(false)).toBe(false)
+    vi.advanceTimersByTime(1000)
+    expect(claimKey(false)).toBe(true)
+    expect(claimKey(true)).toBe(false)
   })
 })

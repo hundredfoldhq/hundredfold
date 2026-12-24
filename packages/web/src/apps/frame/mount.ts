@@ -8,7 +8,7 @@ import { hostNavigator, hostNotificationSink } from '../sdk/host-bridge'
 import { host } from '../sdk/host'
 import { getHostState, subscribeHostState } from '../sdk/host-state'
 import { createAppBroker, type BrokerDeps } from './broker'
-import { claimNavigation, claimOpen, watchPerson } from './person'
+import { claimKey, claimNavigation, claimOpen, watchPerson } from './person'
 import { CONNECT_MESSAGE, READY_MESSAGE, type FrameKey, type FrameLook, type FrameTask, type ToFrame } from './protocol'
 
 export interface FrameSpec {
@@ -18,6 +18,8 @@ export interface FrameSpec {
   task: FrameTask
   onLoaded?: () => void
   onDone?: (error?: string) => void
+  /** The frame was taken down: its app kept taking the keyboard. */
+  onStopped?: () => void
 }
 
 export interface MountedFrame {
@@ -72,9 +74,10 @@ function depsFor(frame: HTMLIFrameElement, spec: FrameSpec, person: ReturnType<t
     openExternal: (url) => window.location.assign(url),
     gatewayOrigin: () => gatewayTransport().profile.origin,
     focused: person.holds,
-    underPointer: person.pressed,
+    underPointer: person.under,
     claimOpen,
     claimNavigation,
+    claimKey,
     activated: () => navigator.userActivation?.isActive === true,
     pressKey: press,
     // A click inside a frame is not one the dashboard hears: this one puts the pane in front and shuts open menus.
@@ -110,12 +113,16 @@ export function mountAppFrame(frame: HTMLIFrameElement, spec: FrameSpec): Mounte
   let path = spec.task.kind === 'view' ? spec.task.path : '/'
   let connected: ReturnType<typeof connectFrame> | null = null
   let connects = 0
-  const person = watchPerson(frame)
-
   const disconnect = () => {
     connected?.close()
     connected = null
   }
+  const person = watchPerson(frame, () => {
+    disconnect()
+    frame.remove()
+    spec.onStopped?.()
+    spec.onDone?.('it kept taking the keyboard')
+  })
   const connect = () => {
     disconnect()
     if (++connects > MAX_CONNECTS || !frame.contentWindow) return
