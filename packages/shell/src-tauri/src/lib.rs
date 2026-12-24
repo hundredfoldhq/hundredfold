@@ -2,7 +2,7 @@
 
 #[cfg(target_os = "android")]
 mod android;
-#[cfg(desktop)]
+#[cfg(target_os = "linux")]
 mod app_frame;
 mod commands;
 mod credentials;
@@ -116,11 +116,13 @@ const DOWNLOAD_METHODS: &str = "saveToDownloads: (input) => invoke('save_to_down
 #[cfg(not(desktop))]
 const DOWNLOAD_METHODS: &str = "";
 
-/// Custom apps run in the sandboxed frame this shell serves (app_frame.rs). Desktop only; the page reads the entry's
-/// absence as "apps do not run here".
-#[cfg(desktop)]
+/// Custom apps run in the sandboxed frame this shell serves (app_frame.rs); the page reads the entry's absence as
+/// "apps do not run here". Linux only: the frame holds because it has neither the bridge nor the IPC key, which are
+/// injected into the top frame alone. Windows' WebView2 runs initialization scripts in every frame whatever is asked,
+/// so the frame would hold both there; macOS has not been run.
+#[cfg(target_os = "linux")]
 const APP_FRAME_ENTRY: &str = "appFrames: true,";
-#[cfg(not(desktop))]
+#[cfg(not(target_os = "linux"))]
 const APP_FRAME_ENTRY: &str = "";
 
 /// Starting the gateway on this computer when it is not running (local_gateway). Desktop only: a phone has no
@@ -366,7 +368,7 @@ pub fn run() {
             // restored it, and the `show` below is for a saved state that says it was hidden.
             #[cfg(target_os = "linux")]
             let builder = builder.visible(false);
-            #[cfg(desktop)]
+            #[cfg(target_os = "linux")]
             let builder = builder.on_web_resource_request(|request, response| {
                 app_frame::serve(request.uri().path(), response.headers_mut());
             });
@@ -446,6 +448,14 @@ mod tests {
         assert_eq!(script.contains("saveToDownloads"), cfg!(desktop));
         assert_eq!(script.contains("invoke('save_to_downloads', input)"), cfg!(desktop));
         assert!(!script.contains("/*download*/"));
+    }
+
+    #[test]
+    fn the_bridge_offers_app_frames_on_linux_only() {
+        assert_eq!(
+            bridge_script(false).contains("appFrames: true"),
+            cfg!(target_os = "linux")
+        );
     }
 
     #[test]

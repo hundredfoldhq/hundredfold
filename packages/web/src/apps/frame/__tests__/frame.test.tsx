@@ -1,0 +1,92 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { HOST_VERBS } from '../../sdk/host-permissions'
+import { appSdkFor } from '../../sdk/app'
+import * as app from '../../sdk/app'
+import { appsBlockedHere, appsRunInFrame } from '../../native-block'
+import { createAppFrame } from '../create-frame'
+import { readLook } from '../mount'
+import { FRAME_SANDBOX, READY_MESSAGE, CONNECT_MESSAGE } from '../protocol'
+import { createLink } from '../runtime/link'
+import { frameSdk } from '../runtime/sdk'
+import { shieldFramesWhilePressed } from '../shield'
+
+const bridge = vi.hoisted(() => ({ value: undefined as { platform?: string; appFrames?: boolean } | undefined }))
+vi.mock('@/platform/native-bridge', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/platform/native-bridge')>()), nativeBridge: () => bridge.value }))
+
+describe('where an app’s page runs', () => {
+  beforeEach(() => {
+    bridge.value = undefined
+  })
+
+  it.each([
+    ['a browser', undefined, false, false],
+    ['a desktop shell that serves the frame', { platform: 'linux', appFrames: true }, true, false],
+    ['a desktop shell that does not', { platform: 'windows' }, false, true],
+    ['a phone shell', { platform: 'android', appFrames: true }, false, true],
+  ])('in %s', (_name, value, framed, blocked) => {
+    bridge.value = value
+    expect([appsRunInFrame(), appsBlockedHere()]).toEqual([framed, blocked])
+  })
+})
+
+describe('@hundredfold/app in a frame', () => {
+  const posted: unknown[] = []
+  const link = createLink({ postMessage: (message: unknown) => void posted.push(message) })
+  const inFrame = frameSdk('meal-prep', link)
+  const inDashboard = appSdkFor('meal-prep', app as Record<string, unknown>)
+
+  it('exports exactly what the web UI’s pages import', () => {
+    expect(Object.keys(inFrame).sort()).toEqual(Object.keys(inDashboard).sort())
+  })
+
+  it('has every host member, and sends every verb to the dashboard', async () => {
+    const frameHost = inFrame.host as Record<string, Record<string, (...args: unknown[]) => unknown>>
+    expect(Object.keys(frameHost).sort()).toEqual(Object.keys(inDashboard.host as object).sort())
+    for (const verb of HOST_VERBS.filter((name) => name !== 'notify')) {
+      const [domain, method] = verb.split('.') as [string, string]
+      posted.length = 0
+      void frameHost[domain]![method]!('a', 'b')
+      expect(posted[0]).toMatchObject({ type: 'verb', verb })
+    }
+  })
+})
+
+describe('an app’s frame', () => {
+  it('is sandboxed without the dashboard’s origin before it has a document', () => {
+    const frame = createAppFrame(document.body, { appId: 'meal-prep', name: 'Meal prep', source: '', task: { kind: 'view', part: 'page', path: '/' } }, 'Meal prep')
+    expect(frame.element.getAttribute('sandbox')).toBe(FRAME_SANDBOX)
+    expect(FRAME_SANDBOX).not.toContain('allow-same-origin')
+    expect(FRAME_SANDBOX).not.toContain('allow-top-navigation')
+    expect(FRAME_SANDBOX).not.toContain('allow-popups')
+    expect(frame.element.getAttribute('src')).toBe('/app-frame.html')
+    frame.dispose()
+    expect(document.querySelector('iframe')).toBeNull()
+  })
+
+  it('is connected when its own document says it is ready, and not on a load event', () => {
+    const frame = createAppFrame(document.body, { appId: 'meal-prep', name: 'Meal prep', source: 'src', task: { kind: 'view', part: 'page', path: '/' } }, 'Meal prep')
+    const posted = vi.spyOn(frame.element.contentWindow!, 'postMessage').mockImplementation(() => undefined)
+    // WebKit fires `load` on a frame whose navigation it refused, with the old document still there.
+    frame.element.dispatchEvent(new Event('load'))
+    window.dispatchEvent(new MessageEvent('message', { data: { type: READY_MESSAGE }, source: window }))
+    expect(posted).not.toHaveBeenCalled()
+    window.dispatchEvent(new MessageEvent('message', { data: { type: READY_MESSAGE }, source: frame.element.contentWindow }))
+    expect(posted).toHaveBeenCalledWith({ type: CONNECT_MESSAGE }, '*', [expect.anything()])
+    frame.dispose()
+  })
+
+  it('takes the look of the dashboard but not the state of its window', () => {
+    document.documentElement.setAttribute('data-theme', 'light')
+    document.documentElement.setAttribute('data-pointer-held', '')
+    document.documentElement.setAttribute('data-window-corners', 'rounded')
+    expect(readLook().attributes).toEqual([['data-theme', 'light']])
+    for (const name of ['data-theme', 'data-pointer-held', 'data-window-corners']) document.documentElement.removeAttribute(name)
+  })
+
+  it('is not deadened by the press it reports to the dashboard', () => {
+    shieldFramesWhilePressed()
+    // A synthetic event, as `pointerDown` in mount.ts raises: holding here would lift the frame from under its click.
+    document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }))
+    expect(document.documentElement.hasAttribute('data-pointer-held')).toBe(false)
+  })
+})

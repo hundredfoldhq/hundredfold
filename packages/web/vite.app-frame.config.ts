@@ -13,7 +13,7 @@ const PAGE = `<!doctype html>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Hundredfold app</title>
-    <style>html,body,#root{height:100%;margin:0;background:transparent}#root{display:flex;flex-direction:column;overflow:auto}</style>
+    <style>html,body,#root{height:100%;margin:0;background:transparent!important}#root{display:flex;flex-direction:column;overflow:auto}</style>
   </head>
   <body>
     <div id="root"></div>

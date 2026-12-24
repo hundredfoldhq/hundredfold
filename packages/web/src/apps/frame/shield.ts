@@ -16,7 +16,9 @@ export function shieldFramesWhilePressed(): void {
     document.documentElement.removeAttribute(PRESSED)
   }
   window.addEventListener('pointerdown', (event) => {
-    if (event.button === 0) hold()
+    // Not the press a frame reports (mount.ts): its button is down inside the frame, and holding here would lift the
+    // frame out from under its own click.
+    if (event.isTrusted && event.button === 0) hold()
   }, true)
   window.addEventListener('dragstart', () => {
     dragging = true

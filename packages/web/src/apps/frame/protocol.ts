@@ -9,7 +9,12 @@ import type { HostNotice } from '../sdk/host-bridge'
 import type { HostState } from '../sdk/host-state'
 import type { AppPart } from '../view-parts'
 
-/** The one message that crosses by `window.postMessage`: it hands the frame its port. */
+/**
+ * The two messages that cross by `window.postMessage`. The frame's script says it is ready as its document starts, and
+ * the dashboard answers with its port. Not the `<iframe>`'s `load` event: WebKit fires that for a navigation it has
+ * just refused too, when the document and its port are still the ones in use.
+ */
+export const READY_MESSAGE = 'hundredfold:app-frame-ready'
 export const CONNECT_MESSAGE = 'hundredfold:app-frame-connect'
 
 export const FRAME_PAGE = '/app-frame.html'

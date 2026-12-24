@@ -4,12 +4,11 @@
  */
 import { authFetch } from '@/lib/auth'
 import { gatewayTransport } from '@/lib/gateway-transport'
-import { openExternal } from '@/platform'
 import { hostNavigator, hostNotificationSink } from '../sdk/host-bridge'
 import { host } from '../sdk/host'
 import { getHostState, subscribeHostState } from '../sdk/host-state'
 import { createAppBroker, type BrokerDeps } from './broker'
-import { CONNECT_MESSAGE, type FrameKey, type FrameLook, type FrameTask, type ToFrame } from './protocol'
+import { CONNECT_MESSAGE, READY_MESSAGE, type FrameKey, type FrameLook, type FrameTask, type ToFrame } from './protocol'
 
 export interface FrameSpec {
   appId: string
@@ -26,22 +25,30 @@ export interface MountedFrame {
   dispose(): void
 }
 
-/** A frame that reloads itself is connected again, but not for ever. */
+/** A frame that reloads is connected again, but not for ever: app code can send the ready message too. */
 const MAX_CONNECTS = 5
 
 export function readLook(): FrameLook {
   const root = document.documentElement
   return {
-    // The window's own corners are the shell's business, and would clip the frame's.
-    attributes: [...root.attributes].filter((a) => !a.name.startsWith('data-window')).map((a) => [a.name, a.value]),
+    // The window's corners and the held pointer are about this window: copied, they would clip or deaden the frame.
+    attributes: [...root.attributes].filter((a) => !a.name.startsWith('data-window') && a.name !== 'data-pointer-held').map((a) => [a.name, a.value]),
     bodyClass: document.body.className,
     sheets: [...document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')].map((link) => link.href),
     css: [...document.querySelectorAll('style')].map((style) => style.textContent ?? ''),
   }
 }
 
-function watchLook(changed: () => void): () => void {
-  const observer = new MutationObserver(changed)
+/** Calls back with the new look when it has changed; most changes to the root and head are not to the look. */
+function watchLook(changed: (look: FrameLook) => void): () => void {
+  let last = JSON.stringify(readLook())
+  const observer = new MutationObserver(() => {
+    const look = readLook()
+    const next = JSON.stringify(look)
+    if (next === last) return
+    last = next
+    changed(look)
+  })
   observer.observe(document.documentElement, { attributes: true })
   observer.observe(document.body, { attributes: true, attributeFilter: ['class'] })
   observer.observe(document.head, { childList: true, subtree: true, characterData: true })
@@ -59,7 +66,9 @@ function depsFor(frame: HTMLIFrameElement, spec: FrameSpec): BrokerDeps {
     host,
     navigate: (path) => hostNavigator()?.(path),
     notify: (notice) => hostNotificationSink()?.({ ...notice, level: notice.level ?? 'info' }),
-    openExternal: (url) => void openExternal(url),
+    // A navigation the shell takes over and hands to the browser (navigation.rs); it never leaves the dashboard. A
+    // `window.open` would be refused here, where the click was the frame's and not this document's.
+    openExternal: (url) => window.location.assign(url),
     focused: () => document.activeElement === frame,
     activated: () => navigator.userActivation?.isActive === true,
     pressKey: press,
@@ -90,7 +99,7 @@ export function mountAppFrame(frame: HTMLIFrameElement, spec: FrameSpec): Mounte
     const task = spec.task.kind === 'view' ? { ...spec.task, path } : spec.task
     post({ type: 'load', appId: spec.appId, name: spec.name, source: spec.source, task, state: getHostState(), look: readLook() })
     const stopState = subscribeHostState((state) => post({ type: 'state', state }))
-    const stopLook = watchLook(() => post({ type: 'look', look: readLook() }))
+    const stopLook = watchLook((look) => post({ type: 'look', look }))
     send = post
     close = () => {
       stopState()
@@ -100,7 +109,10 @@ export function mountAppFrame(frame: HTMLIFrameElement, spec: FrameSpec): Mounte
     }
   }
 
-  frame.addEventListener('load', connect)
+  const ready = (event: MessageEvent) => {
+    if (event.source === frame.contentWindow && event.data?.type === READY_MESSAGE) connect()
+  }
+  window.addEventListener('message', ready)
   return {
     setPath(next) {
       if (next === path) return
@@ -108,7 +120,7 @@ export function mountAppFrame(frame: HTMLIFrameElement, spec: FrameSpec): Mounte
       send?.({ type: 'path', path })
     },
     dispose() {
-      frame.removeEventListener('load', connect)
+      window.removeEventListener('message', ready)
       close?.()
       close = null
       send = null

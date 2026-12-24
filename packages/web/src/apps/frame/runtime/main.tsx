@@ -13,7 +13,7 @@ import { publishHostState } from '../../sdk/host-state'
 import { appImportMap, evaluate, type AppModule } from '../../rewrite'
 import { installSharedStoreDeps, sharedStoreFor, whenCurrent } from '../../shared-store'
 import { AppBody, findCommand, Notice } from '../../view-parts'
-import { CONNECT_MESSAGE, type ToFrame } from '../protocol'
+import { CONNECT_MESSAGE, READY_MESSAGE, type ToFrame } from '../protocol'
 import { createLink, type FrameLink } from './link'
 import { applyLook, joinDashboard } from './page'
 import { frameSdk } from './sdk'
@@ -106,4 +106,6 @@ if (window.parent !== window) {
     start(event.ports[0])
   }
   window.addEventListener('message', connect)
+  // `*`: this origin is its own and cannot name the other. The message holds nothing.
+  window.parent.postMessage({ type: READY_MESSAGE }, '*')
 }
