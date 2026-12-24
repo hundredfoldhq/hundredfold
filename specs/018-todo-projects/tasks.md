@@ -50,36 +50,36 @@ suite once at the end, with workers capped; screenshots of every changed screen 
 
 ## Unit B: routes (US1, US4, US5)
 
-- [ ] T010 `gateway/projects-api.ts` with the routes, roles and errors of contracts/http.md. Add the
+- [x] T010 `gateway/projects-api.ts` with the routes, roles and errors of contracts/http.md. Add the
   writes to `control-plane-routes.ts`.
-- [ ] T011 `gateway/project-ref-request.ts`, before every gate, on `POST` and `PATCH /api/work-items`, the
+- [x] T011 `gateway/project-ref-request.ts`, before every gate, on `POST` and `PATCH /api/work-items`, the
   department move route, both list routes and the held router. The `is.project` / `not.project` filters with
   `unavailable`. Tests: whoever may change labels moves a Todo between projects and not between departments,
   and an agent who may not is refused; a filter whose refs all fail returns nothing, while
   `department=platform:nope` on both list routes is refused; `platfrom:website` makes no
   department; `project_unknown` is word for word the same for an unknown project, an unknown department
   and an unreadable one.
-- [ ] T012 `project` on compact, full and tree payloads; `projects` on department rows, and on a Todo
+- [x] T012 `project` on compact, full and tree payloads; `projects` on department rows, and on a Todo
   list that names one department.
-- [ ] T013 Classify every new route in `department-scope/rules.ts`, and keep the project in
+- [x] T013 Classify every new route in `department-scope/rules.ts`, and keep the project in
   `department-scope/gate.ts`. Tests: a scoped session's create with its own department's ref lands in the
   project; a scoped session's answers for another department's project, an unknown project
   and an unknown department are identical.
-- [ ] T014 [P] `accounts/member-projects.ts` and refs on the member board routes. Tests per role, and
+- [x] T014 [P] `accounts/member-projects.ts` and refs on the member board routes. Tests per role, and
   for a member's own agent.
-- [ ] T015 Project reads and errors go through spec 013's visibility check, and the mark recorder
+- [x] T015 Project reads and errors go through spec 013's visibility check, and the mark recorder
   learns the project answers. Tests: FR-042, US5 scenarios 1 to 3 (a
   person's own agent among them, through `GET /api/projects` as well as `/api/departments`), and that neither listing departments nor a `project_unknown` error gives a session a private project or marks it.
-- [ ] T015a One test per row of the tables "What keeps project names private" and "No edit, but a test" in
+- [x] T015a One test per row of the tables "What keeps project names private" and "No edit, but a test" in
   changes-to-other-specs.md.
-- [ ] T015b Event reads look up project names for the reader, for the operator, members and sessions.
+- [x] T015b Event reads look up project names for the reader, for the operator, members and sessions.
   Tests: a Todo moved off a private board, and a board made private afterwards. A session on the
   private board reads the moved Todo, is not marked, and can still comment on it; so does a
   session that moved it by id without reading it first. (One that read it on the private board was
   marked then, correctly.) A person on the board still sees the old project, and a non-member sees no event.
   A scoped session sees no other department's project in any event, since `department-scope/redact.ts`
   hides only session and Todo ids.
-- [ ] T016 [P] Live frames for projects, sent only to those who may read the department
+- [x] T016 [P] Live frames for projects, sent only to those who may read the department
   (`calendar/privacy/feed.ts`).
 
 **Checkpoint**: everything in quickstart.md's API section works with curl.
