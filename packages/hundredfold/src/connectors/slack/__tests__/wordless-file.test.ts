@@ -55,6 +55,7 @@ describe("Slack bare mention in a channel", () => {
     const msg = (await mention("1.1", "report.csv"))!;
 
     expect(msg.attachments.map((a) => a.name)).toEqual(["report.csv"]);
+    expect([msg.text, msg.typedText]).toEqual(["", ""]);
     const run = await engineRunFor(msg);
     expect(run.attachments).toEqual([msg.attachments[0]!.localPath]);
   }, 60_000);

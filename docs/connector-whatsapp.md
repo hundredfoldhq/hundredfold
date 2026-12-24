@@ -54,6 +54,7 @@ says why.
 - Groups, channels and broadcasts are ignored.
 - Photos, videos, documents and voice messages reach the agent with or without a caption. A voice message arrives as
   an audio file and is not turned into text. Stickers and video notes are ignored.
+- Each item of an album is a message of its own, so sending several photos at once can get several replies.
 - Settings shows each WhatsApp connector's own QR code, under **WhatsApp** or under its instance.
 
 ## Common problems

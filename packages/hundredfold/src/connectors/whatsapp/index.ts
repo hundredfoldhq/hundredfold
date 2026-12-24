@@ -65,7 +65,8 @@ function isSecondUpload(...contents: MessageContent[]): boolean {
   return contents.some((content) => SECOND_UPLOADS.has(content?.messageContextInfo?.messageAssociation?.associationType ?? 0));
 }
 
-const AUDIO_EXTENSIONS: Record<string, string> = { "audio/ogg": "ogg", "audio/mp4": "m4a", "audio/mpeg": "mp3", "audio/aac": "aac", "audio/amr": "amr" };
+// A Map: the type is the sender's to choose, and an object would answer to "constructor".
+const AUDIO_EXTENSIONS = new Map([["audio/ogg", "ogg"], ["audio/mp4", "m4a"], ["audio/mpeg", "mp3"], ["audio/aac", "aac"], ["audio/amr", "amr"]]);
 
 /** How the file a message carries is saved and, should it not arrive, named; null when it carries none. */
 function mediaOf(content: MessageContent): { ext: string; mimeType: string; name: string } | null {
@@ -73,7 +74,7 @@ function mediaOf(content: MessageContent): { ext: string; mimeType: string; name
   if (content?.videoMessage) return { ext: "mp4", mimeType: "video/mp4", name: "unnamed video" };
   if (content?.audioMessage) {
     const mimeType = content.audioMessage.mimetype?.split(";")[0] || "audio/ogg";
-    return { ext: AUDIO_EXTENSIONS[mimeType] ?? "bin", mimeType, name: "unnamed audio" };
+    return { ext: AUDIO_EXTENSIONS.get(mimeType) ?? "bin", mimeType, name: "unnamed audio" };
   }
   if (content?.documentMessage) {
     return { ext: "bin", mimeType: "application/octet-stream", name: content.documentMessage.fileName || "unnamed document" };

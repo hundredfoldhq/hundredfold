@@ -45,6 +45,7 @@ describe("WhatsApp file with no words of its own", () => {
     ["a document", document, ".bin", "application/octet-stream"],
     ["a voice note", voiceNote, ".ogg", "audio/ogg"],
     ["an audio file", { audioMessage: { mimetype: "audio/mpeg" } }, ".mp3", "audio/mpeg"],
+    ["audio of an unknown type", { audioMessage: { mimetype: "constructor" } }, ".bin", "constructor"],
     ["a video", { videoMessage: { mimetype: "video/mp4" } }, ".mp4", "video/mp4"],
     ["a disappearing image", { ephemeralMessage: { message: image } }, ".jpg", "image/jpeg"],
     ["a view-once image", { viewOnceMessageV2: { message: image } }, ".jpg", "image/jpeg"],
