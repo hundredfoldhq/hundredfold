@@ -7,22 +7,26 @@ import { useIsDark } from "@/hooks/use-is-dark"
  * it shows a decision. Raw HTML is never parsed into elements by either.
  */
 
-export function ContextMarkdown({ text }: { text: string }) {
-  const isDark = useIsDark()
-  // As a Todo comment reads: `sessionTags` also keeps "~5 min or ~10" from striking through.
-  return <MarkdownView content={text} isDark={isDark} density="compact" mentions sessionTags fileLinks />
+/** Leaves the named micromark constructs unread, so they stay as the characters written. */
+function remarkWithout(this: unknown, constructs: string[]) {
+  const data = (this as { data: () => { micromarkExtensions?: unknown[] } }).data()
+  ;(data.micromarkExtensions ??= []).push({ disable: { null: constructs } })
 }
 
-// What an option's detail may not start or hold. It is drawn inside the option's button, so no links, images or
-// blocks: each stays as the characters written, so nothing ("10. ", a URL) is lost.
-const NOT_INLINE = [
+// A definition draws nothing, so "[Risk]: irreversible" would vanish from what is being decided. An image would be
+// fetched from wherever it points as soon as the card is seen; unread, it is a link.
+const NOT_IN_CONTEXT = ["definition", "gfmFootnoteDefinition", "labelStartImage"]
+
+// A detail is drawn inside the option's button, so it holds no links, images or blocks.
+const NOT_IN_DETAIL = [
   "autolink", "blockQuote", "codeFenced", "codeIndented", "definition", "headingAtx", "htmlFlow", "htmlText",
   "labelStartImage", "labelStartLink", "list", "setextUnderline", "thematicBreak",
 ]
 
-function remarkInlineOnly(this: unknown) {
-  const data = (this as { data: () => { micromarkExtensions?: unknown[] } }).data()
-  ;(data.micromarkExtensions ??= []).push({ disable: { null: NOT_INLINE } })
+export function ContextMarkdown({ text }: { text: string }) {
+  const isDark = useIsDark()
+  // As a Todo comment reads: `sessionTags` also keeps "~5 min or ~10" from striking through.
+  return <MarkdownView content={text} isDark={isDark} density="compact" mentions sessionTags fileLinks extraRemarkPlugins={[[remarkWithout, NOT_IN_CONTEXT]]} />
 }
 
 const INLINE: Options["components"] = {
@@ -32,5 +36,5 @@ const INLINE: Options["components"] = {
 }
 
 export function DetailMarkdown({ text }: { text: string }) {
-  return <ReactMarkdown remarkPlugins={[remarkInlineOnly]} components={INLINE}>{text}</ReactMarkdown>
+  return <ReactMarkdown remarkPlugins={[[remarkWithout, NOT_IN_DETAIL]]} components={INLINE}>{text}</ReactMarkdown>
 }

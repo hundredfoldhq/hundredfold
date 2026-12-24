@@ -1,9 +1,14 @@
 import { screen, waitFor, within } from "@testing-library/react"
-import { describe, expect, it, vi } from "vitest"
+import { beforeAll, describe, expect, it, vi } from "vitest"
 import { DecisionCard } from "../decision-card"
 import { decision, renderWithClient } from "./fixtures"
 
 vi.mock("@/components/ui/employee-avatar", () => ({ EmployeeAvatar: () => <span /> }))
+
+// The renderer is a lazy chunk; a cold import of it on a busy machine outlasts a test's waits.
+beforeAll(async () => {
+  await import("../decision-markdown")
+}, 60_000)
 
 const CONTEXT = [
   "**The fault:** something sometimes fails.",
@@ -25,6 +30,29 @@ describe("a decision's markdown", () => {
     expect(within(context).getByRole("link", { name: "the change" }).getAttribute("href")).toBe("https://example.com/change")
     expect(context.querySelector("del")).toBeNull()
     expect(context.textContent).not.toContain("**")
+  })
+
+  it("keeps the numbers a list was written with", async () => {
+    const context = "10. of 12 tenants failed.\n\nRisk: high.\n\n12. Archive them"
+    renderWithClient(<DecisionCard decision={decision({ context })} surface="chat" />)
+    const body = screen.getByTestId("decision-context")
+    await waitFor(() => expect([...body.querySelectorAll("ol")].map((list) => list.getAttribute("start"))).toEqual(["10", "12"]))
+  })
+
+  it("drops no line of the context that reads as a definition", async () => {
+    const context = "**Ready.**\n\n[Risk]: irreversible\n\n[^note]: check first"
+    renderWithClient(<DecisionCard decision={decision({ context })} surface="chat" />)
+    const body = screen.getByTestId("decision-context")
+    await waitFor(() => expect(body.querySelector("strong")).toBeTruthy())
+    expect(body.textContent).toContain("[Risk]: irreversible")
+    expect(body.textContent).toContain("[^note]: check first")
+  })
+
+  it("links an image in the context rather than loading it", async () => {
+    renderWithClient(<DecisionCard decision={decision({ context: "![chart](https://example.com/chart.png)" })} surface="chat" />)
+    const body = screen.getByTestId("decision-context")
+    await waitFor(() => expect(within(body).getByRole("link", { name: "chart" }).getAttribute("href")).toBe("https://example.com/chart.png"))
+    expect(body.querySelector("img")).toBeNull()
   })
 
   it("never turns raw HTML in the context or a detail into elements", async () => {
