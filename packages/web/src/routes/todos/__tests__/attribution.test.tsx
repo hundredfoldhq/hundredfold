@@ -184,6 +184,12 @@ describe("the Todo page's created-by row", () => {
     expect(touched.textContent).not.toContain("·")
   })
 
+  it("names the app that made it, not its id", () => {
+    rail(detailOf({ item: { createdBy: "app:meal-prep", source: "connector" } }))
+    // Nothing here lists the apps, as on an instance that has removed this one: the id stands in.
+    expect(screen.getByTestId("rail-created-by-creator").textContent).toBe("meal-prep (app)")
+  })
+
   it("keeps the same stacked layout for a plain label", () => {
     rail(detailOf())
     const creator = screen.getByTestId("rail-created-by-creator")

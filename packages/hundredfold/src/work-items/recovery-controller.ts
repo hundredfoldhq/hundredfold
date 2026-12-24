@@ -12,7 +12,7 @@ import {
 } from "./recovery.js";
 import { isExecutionAttempt } from "./link-role.js";
 import { isDetachClosedRun, listWorkItemAttemptRuns } from "./runs.js";
-import { latestOperatorResumeAt, listWorkItemEvents } from "./event-log.js";
+import { latestOperatorResumeAt, listWorkItemEvents, standingEvents } from "./event-log.js";
 import { appendWorkItemEvent, listWorkItems, type WorkItem } from "./store.js";
 import { initDb } from "../shared/db.js";
 import type { Session } from "../shared/types.js";
@@ -61,7 +61,7 @@ export function attemptActivity(workItemId: string, now = Date.now()): AttemptAc
   return {
     inFlight: attempts.some(isSessionInFlight) || hasOpenDelegations(workItemId, attempts, now),
     lastActivityAt: attempts[0]?.lastActivity ?? null,
-    executingSince: listWorkItemEvents(workItemId)
+    executingSince: standingEvents(listWorkItemEvents(workItemId))
       .filter((event) => event.kind === "status_change" && event.toStatus === "executing").at(-1)?.createdAt ?? null,
   };
 }

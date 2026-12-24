@@ -1095,6 +1095,16 @@ h1, h2, h3, h4, h5, h6 {
   }
 }
 
+/* `AppLink` in an app looks like a link. In the base layer, so any class the app gives it wins, and not on one drawn
+ * as a button. */
+@layer base {
+  a.app-link:not(.button) {
+    color: var(--accent);
+    text-decoration-line: underline;
+    text-underline-offset: 4px;
+  }
+}
+
 /* A board card's ring: the card is a container and its title the one focus stop, so the ring follows the title's focus
  * (keyboard only) round the whole card, as it did when the card itself held focus. */
 [data-board-card]:has([data-board-card-open]:focus-visible) {

@@ -7,6 +7,9 @@ import { STRUCTURED_MESSAGE_BODY_MAX_CHARS } from "./types.js";
  * reading a transcript must get the body, not the banner.
  */
 
+/** The `meta.kind` of a message an app sent (apps/app-message-frame.ts). */
+export const APP_MESSAGE_KIND = "app-message";
+
 /**
  * The stored body, and for a copy clipped at the cap the whole message's
  * length and a digest of its trimmed text, so a caller can tell whether a
@@ -68,6 +71,7 @@ function notificationHeading(content: string, meta: Record<string, unknown>): st
     const verb = via ? "relayed from" : "from";
     return fromSessionId ? `📨 Message ${verb} session ${fromSessionId} (${fromLabel})${via}:` : `📨 Message ${verb} ${fromLabel}${via}:`;
   }
+  if (meta.kind === APP_MESSAGE_KIND) return `📦 Message from the app ${metaString(meta, "fromLabel")}:`;
   // A child callback's banner opens with who replied ("📩 X replied"); the rest of it is the clipped body.
   const heading = content.split("\n", 1)[0]!.trim() || "📩 Notification:";
   const childSessionId = metaString(meta, "childSessionId");

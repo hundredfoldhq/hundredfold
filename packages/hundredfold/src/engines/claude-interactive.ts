@@ -62,6 +62,9 @@ import {
 import { RemoteProfileNotReadyError } from "../shared/remote-profile-error.js";
 import { CallsInMessage } from "./claude-calls-in-message.js";
 import { employeeSessionEnv } from "../sessions/employee-env.js";
+import { assertClaudeSignedIn } from "./claude-sign-in.js";
+import { CLAUDE_ALTERNATE_AUTH_ENV } from "../shared/claude-cli-control.js";
+import { ClaudeSignedOutError } from "../shared/login-refusal.js";
 import { applyHeldClaudeEnv, assertHeldClaudeTurn, ensureHeldFolderTrust, heldRequestCheck } from "./claude-held.js";
 import { beginHandover, currentProcessToken, endHandover, TOOLS_NOT_ATTACHED } from "../sessions/held/handover.js";
 import { isHeldSession } from "../sessions/held/held-sessions.js";
@@ -104,6 +107,15 @@ interface InteractiveArgsOpts {
    *  KEY is ignored by claude CLI ≥2.1.x, so this flag is the only path that
    *  actually lands it in the request `system` (and thus lets the SSE proxy tee). */
   appendSystemPrompt?: string;
+  /** The quick preset: no tools, and `appendSystemPrompt` replaces Claude Code's own prompt instead of adding to it. */
+  quick?: boolean;
+}
+
+/** The flags that decide what a session has to work with. The quick preset has nothing: `--tools ""` drops the built-in
+ *  tools, `--strict-mcp-config` with no `--mcp-config` every MCP server, and `--no-chrome` the browser ones. The project's
+ *  instructions are not loaded either; user settings stay, since signing in can depend on them. */
+function toolFlags(quick: boolean | undefined): string[] {
+  return quick ? ["--no-chrome", "--tools", "", "--strict-mcp-config", "--disable-slash-commands", "--setting-sources", "user"] : ["--chrome"];
 }
 
 /** The login a process started with these options runs on: what the Claude it spends between turns is recorded under. */
@@ -503,13 +515,13 @@ export function buildInteractiveArgs(o: InteractiveArgsOpts): string[] {
     prompt += buildAttachmentSuffix(o.attachments);
   }
 
-  args.push("--chrome");
+  args.push(...toolFlags(o.quick));
   if (o.effortLevel && o.effortLevel !== "default") args.push("--effort", o.effortLevel);
   if (o.model) args.push("--model", o.model);
   args.push("--dangerously-skip-permissions");
   args.push("--disallowedTools", ...claudeDisallowedTools(o.disableSubagents ?? true));
   args.push("--settings", o.settingsPath);
-  if (o.appendSystemPrompt) args.push("--append-system-prompt", o.appendSystemPrompt);
+  if (o.appendSystemPrompt) args.push(o.quick ? "--system-prompt" : "--append-system-prompt", o.appendSystemPrompt);
   if (o.cliFlags?.length) args.push(...o.cliFlags);
   if (o.mcpConfigPath) args.push("--mcp-config", o.mcpConfigPath);
   args.push("--", prompt);
@@ -552,7 +564,7 @@ function waitsForTools(opts: EngineRunOpts): boolean {
  *  that names the one that was too long. */
 export function describeInteractiveArgument(args: readonly string[], index: number): string {
   if (index === args.length - 1 && args[index - 1] === "--") return "the message (with its attachment list)";
-  if (args[index - 1] === "--append-system-prompt") return "the system prompt";
+  if (args[index - 1] === "--append-system-prompt" || args[index - 1] === "--system-prompt") return "the system prompt";
   return `command-line argument ${index + 1}`;
 }
 
@@ -683,14 +695,15 @@ export function sseEventToDeltas(e: SseDataEvent): StreamDelta[] {
 /** Claude Code runs auto-compaction (and `/compact`) as an ordinary API call through
  *  this same proxy — same tools, same sentinel system prompt — so it passes every
  *  tee gate and its summarizer output used to stream into the chat as one enormous
- *  `<analysis>…</analysis><summary>This session is being continued…</summary>`
- *  bubble. The reliable marker is that this is the one assistant message that OPENS
- *  with `<analysis>`, so hold each message's first characters until that is decided
- *  and drop the whole message when it matches. */
-const COMPACTION_OPENER = "<analysis>";
+ *  `<analysis>…</analysis><summary>…</summary>` bubble. The marker is how the message
+ *  OPENS: with `<analysis>`, or with `<summary>` straight away (what 2.1.357 writes),
+ *  so hold each message's first characters until that is decided and drop the whole
+ *  message when it matches. A `/compact` turn's stream is dropped by the turn itself
+ *  (sessions/turn/compaction-stream.ts); this is for a compaction inside another turn. */
+const COMPACTION_OPENERS = ["<analysis>", "<summary>"];
 
 /** The other engine meta-tag that must never reach a transcript: a suggested next
- *  user turn (issue #102). Unlike `<analysis>` this is STRIPPED, not dropped — it is
+ *  user turn (issue #102). Unlike a summary this is STRIPPED, not dropped — it is
  *  usually fused to the front of a genuine reply, so dropping the message would lose
  *  real content. The gate only needs the head-of-message case; `last_assistant_message`
  *  is sanitized independently by sanitizeAssistantText, which handles every position. */
@@ -703,7 +716,7 @@ const SUGGESTION_CLOSE_RE = /<\s*\/\s*suggestion\s*>/i;
  *  stream deltas (`<sugg` + `estion>`). */
 function couldBeOpener(s: string): boolean {
   if (!s) return true;
-  if (COMPACTION_OPENER.startsWith(s)) return true; // case-sensitive: unchanged behaviour
+  if (COMPACTION_OPENERS.some((opener) => opener.startsWith(s))) return true; // case-sensitive: unchanged behaviour
   const lower = s.toLowerCase();
   if (SUGGESTION_TAG.startsWith(lower)) return true;
   // `<suggestion …` with attributes still arriving — not yet a prefix of any literal.
@@ -757,7 +770,7 @@ export class CompactionStreamGate {
       this.opening += String(d.content ?? "");
       this.held.push(d);
       const trimmed = this.opening.trimStart();
-      if (trimmed.startsWith(COMPACTION_OPENER)) { this.verdict = "drop"; this.held = []; continue; }
+      if (COMPACTION_OPENERS.some((opener) => trimmed.startsWith(opener))) { this.verdict = "drop"; this.held = []; continue; }
       const open = SUGGESTION_OPEN_RE.exec(trimmed);
       if (open) {
         // Discard the held opener text; keep scanning for the close tag.
@@ -1851,6 +1864,7 @@ function localClaudeBin(opts: Pick<EngineRunOpts, "bin"> & Parameters<typeof isR
 }
 
 export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInterruptibleEngine, SteerableEngine, SoftInterruptibleEngine, PtyViewEngine, BackgroundTasksSource {
+  readonly supportsQuick = true;
   name = "claude" as const;
   /** Active turn resolvers keyed by Hundredfold session id. `boundProc` is the specific
    *  PTY serving this turn (captured at spawn / warm-reuse). A PTY's onExit only
@@ -3127,7 +3141,13 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
         entry.startedByTurn = true;
         // The prompt travels in argv, and staging a remote host (attachments
         // copied there included) can outlast a stop: a stopped turn spawns nothing.
-        const handle = await this.spawn(hundredfoldSessionId, opts, settingsPath, () => resolver.isSettled);
+        // Undefined then, and when Claude Code is signed out: the turn has settled.
+        const handle = await this.spawn(hundredfoldSessionId, opts, settingsPath, () => resolver.isSettled).catch((err: unknown) => {
+          if (!(err instanceof ClaudeSignedOutError)) throw err;
+          // A result, as a refusal from the API is: that is what the login watch reads.
+          resolver.interrupt(err.message);
+          return undefined;
+        });
         if (handle) {
           this.lifecycle.adopt(hundredfoldSessionId, handle, { turnRunning: true, hostKey: ptyHostKey(opts) });
           this.lifecycle.turnStarted(hundredfoldSessionId);
@@ -3482,7 +3502,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       // (gateway launched from inside another hundredfold claude PTY) would point the
       // child at a dead loopback proxy and, worse, fail claude's first-party host
       // check without the assertion below — silently halving its context window.
-      denyExact: ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL"],
+      denyExact: CLAUDE_ALTERNATE_AUTH_ENV,
     });
     // Use claude's main-screen renderer (NOT the alt-screen fullscreen one).
     // xterm.js's `scrollback` ring only applies to the main buffer — the alt
@@ -3743,9 +3763,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
    *  node-pty owns here is the LOCAL ssh client, whose stream carries the
    *  remote TUI, so scrollback, resize, kill and the safety-prompt parser all
    *  work against it unchanged. */
-  private async spawnRemote(hundredfoldSessionId: string, opts: EngineRunOpts): Promise<PtyHandle>;
-  private async spawnRemote(hundredfoldSessionId: string, opts: EngineRunOpts, standDown: () => boolean): Promise<PtyHandle | undefined>;
-  private async spawnRemote(hundredfoldSessionId: string, opts: EngineRunOpts, standDown?: () => boolean): Promise<PtyHandle | undefined> {
+  private async spawnRemote(hundredfoldSessionId: string, opts: EngineRunOpts, standDown: () => boolean): Promise<PtyHandle | undefined> {
     // Any turn's spawn can outlive its turn — stopped during the seconds staging
     // takes — and must then write nothing: staging repoints this session's
     // gateway.json at a tunnel only this spawn would open.
@@ -3759,7 +3777,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
     if (!prepared) return undefined;
     // Staged, but a stopped turn still must not attach to the session's stream
     // or record its model as the live PTY's.
-    if (standDown?.()) return undefined;
+    if (standDown()) return undefined;
     const { facts, staging, remote } = prepared;
     const claudeConfigDir = resolveRemoteClaudeConfigDir(opts, remote);
     // The attachments as the remote session can open them: the gateway's own
@@ -3767,7 +3785,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
     const turn = opts.attachments?.length
       ? await this.deliverAttachments(hundredfoldSessionId, opts, { destination: staging.destination, sessionHome: staging.sessionHome })
       : opts;
-    if (standDown?.()) return undefined;
+    if (standDown()) return undefined;
 
     const args = buildInteractiveArgs({
       prompt: spawnPrompt(turn),
@@ -3779,6 +3797,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       model: opts.model,
       effortLevel: opts.effortLevel,
       cliFlags: opts.cliFlags,
+      quick: opts.quick,
       disableSubagents: this.readDisableSubagents(),
       appendSystemPrompt: opts.systemPrompt
         ? `${opts.systemPrompt}\n\n${MAIN_AGENT_SENTINEL}`
@@ -3828,16 +3847,14 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
   }
 
   /** node-pty spawn of the genuine claude binary (no -p → cc_entrypoint=cli).
-   *  Allocates a per-PTY SSE forward proxy first and points the child at it. */
-  private async spawn(hundredfoldSessionId: string, opts: EngineRunOpts, settingsPath: string): Promise<PtyHandle>;
-  /** With `standDown`: resolves undefined, having spawned nothing, if it turns
-   *  true before the process starts (see redeliverByRespawn). */
-  private async spawn(hundredfoldSessionId: string, opts: EngineRunOpts, settingsPath: string, standDown: () => boolean): Promise<PtyHandle | undefined>;
-  private async spawn(hundredfoldSessionId: string, opts: EngineRunOpts, settingsPath: string, standDown?: () => boolean): Promise<PtyHandle | undefined> {
+   *  Allocates a per-PTY SSE forward proxy first and points the child at it.
+   *  Resolves undefined, having spawned nothing, if `standDown` turns true
+   *  before the process starts: the turn was stopped meanwhile. */
+  private async spawn(hundredfoldSessionId: string, opts: EngineRunOpts, settingsPath: string, standDown: () => boolean): Promise<PtyHandle | undefined> {
     // A remote employee never spawns claude on the gateway — not even as a
     // fallback. Every path that could quietly relocate the session back here is
     // closed on purpose; this is the last of them.
-    if (isRemoteTarget(opts)) return standDown ? await this.spawnRemote(hundredfoldSessionId, opts, standDown) : await this.spawnRemote(hundredfoldSessionId, opts);
+    if (isRemoteTarget(opts)) return await this.spawnRemote(hundredfoldSessionId, opts, standDown);
     const args = buildInteractiveArgs({
       prompt: spawnPrompt(opts),
       settingsPath,
@@ -3846,6 +3863,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       effortLevel: opts.effortLevel,
       mcpConfigPath: opts.mcpConfigPath,
       cliFlags: opts.cliFlags,
+      quick: opts.quick,
       disableSubagents: this.readDisableSubagents(),
       attachments: opts.attachments,
       // Persona/org context + main-agent sentinel via the CLI flag (the settings-file
@@ -3859,6 +3877,9 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
     // turn here, with its size, instead of as a process that died at birth.
     if (argumentLimitApplies(false)) assertArgumentsFit("Claude Code", args, (index) => describeInteractiveArgument(args, index));
     assertClaudeProfileDirExists(opts.claudeProfile);
+    const bin = resolveBin("claude", opts.bin);
+    await assertClaudeSignedIn(bin, { env: this.buildPtyEnv(hundredfoldSessionId, { claudeProfile: opts.claudeProfile, held: !!opts.held }), cwd: opts.cwd || HUNDREDFOLD_HOME, cliFlags: [...toolFlags(opts.quick), ...(opts.cliFlags ?? [])] });
+    if (standDown()) return undefined;
     const confined = waitsForTools(opts);
     const { proxy, port } = await this.startProxy(hundredfoldSessionId, opts.held, confined);
     // Where the gateway cannot see the requests, a held turn does not start.
@@ -3866,14 +3887,13 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       proxy.stop();
       throw new Error("held: the gateway cannot see the engine's requests, so the turn does not start");
     }
-    if (standDown?.()) {
+    if (standDown()) {
       proxy.stop();
       return undefined;
     }
     const env = this.buildPtyEnv(hundredfoldSessionId, { proxyPort: port || undefined, claudeProfile: opts.claudeProfile, held: !!opts.held });
     if (opts.held) ensureHeldFolderTrust(opts.claudeProfile, opts.cwd);
     else ensureClaudeProfileTrust(opts.claudeProfile, opts.cwd || HUNDREDFOLD_HOME);
-    const bin = resolveBin("claude", opts.bin);
     const geom = this.lastGeom.get(hundredfoldSessionId);
     // The prompt is in argv and Claude Code does not wait for an MCP server before it sends it. A session with other
     // tools catches up (tool search); one confined to the gateway's is held at its UserPromptSubmit hook until it has them.

@@ -4,11 +4,11 @@ import { describe, expect, it, vi } from "vitest";
 import type { Employee, HundredfoldConfig } from "../../shared/types.js";
 import { ACCOUNT_A, CLAUDE_B, DIR_A, DIR_B, DIR_C, HOUR, OPENCODE_X, OPENCODE_Y, answer, catalogue, claudeProfileFromDir, config, employee, failed, handleRateLimit, hopsOf, limited, limitedTurn, newSession, overrideOf, readEngineHealth, reg, resetsIn, runOf, scripted, signedOut, tmp, who, useWalkHarness } from "./fallback-walk-harness.js";
 
-/** What a fallback hop's thread carries (docs/fallback-chains.md, Context across a hop). */
+/** What a fallback hop's thread carries (docs/internals/fallback-chains.md, Context across a hop). */
 
 useWalkHarness();
 
-describe("what a hop's thread carries (docs/fallback-chains.md, Context across a hop)", () => {
+describe("what a hop's thread carries (docs/internals/fallback-chains.md, Context across a hop)", () => {
   it("resumes the same thread, with the new model, for another model on the same account", async () => {
     const { engines, calls } = scripted((call) => answer(`on ${who(call)}`, "a-thread"));
     const id = newSession();

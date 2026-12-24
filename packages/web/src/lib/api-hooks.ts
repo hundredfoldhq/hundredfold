@@ -6,7 +6,7 @@ import { ApiError, get, post } from "@/lib/api"
  * which is at its size budget, in the shape `api-auto-dispatch.ts` set.
  *
  * The types mirror the gateway's `board_hook_*` tables and the `hooks:` block
- * of `config.yaml`, as the API section of `docs/board-hooks.md` spells them;
+ * of `config.yaml`, as the API section of `docs/internals/board-hooks.md` spells them;
  * nothing runtime crosses from the gateway package into the bundle. The page
  * can read a hook and flip `enabled`; a hook's events, matcher and actions are
  * config, edited as a file.
@@ -27,6 +27,8 @@ export interface HookMatch {
   label?: string | string[]
   assignee?: string | string[]
   actor?: string | string[]
+  reviewAddressee?: string | string[]
+  level?: string | string[]
 }
 
 export type HookRunStatus = "running" | "ok" | "error" | "suppressed" | "interrupted"

@@ -4,5 +4,4 @@ packages:
 
 onlyBuiltDependencies:
   - "@swc/core"
-  - better-sqlite3
   - classic-level

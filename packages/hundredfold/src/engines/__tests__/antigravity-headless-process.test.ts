@@ -1,6 +1,7 @@
 import { EventEmitter } from "node:events";
 import { execFileSync } from "node:child_process";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { initDb } from "../../shared/db.js";
 import * as headless from "../antigravity-headless.js";
 
 interface FakeProc extends EventEmitter {
@@ -60,6 +61,11 @@ vi.mock("node:child_process", () => ({
     return proc;
   }),
 }));
+
+// A turn opens the database, and better-sqlite3 picks its bundled binary by platform: open it before a test fakes one.
+beforeAll(() => {
+  initDb();
+});
 
 beforeEach(() => {
   spawnCalls.length = 0;

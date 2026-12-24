@@ -18,7 +18,7 @@ export interface QueueDispatch {
 /**
  * Null and empty are NOT the same thing here, and conflating them drops files.
  * Null means no payload was ever recorded for this row - a gateway delivery that
- * carries files records one, other notifications and the workflow and plugin
+ * carries files records one, other notifications and the workflow and app
  * paths do not - so the dispatch closure still decides. An empty recorded payload means "this row runs with nothing extra",
  * which is what a message sent without a file must say, so that it never falls back
  * to whatever the dispatch closure captured.

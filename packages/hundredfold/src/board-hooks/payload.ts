@@ -1,6 +1,6 @@
 import { findLinks } from "../board-walk/pr-state.js";
 import type { BoardHookEvent } from "../shared/board-hooks-config.js";
-import { moveBlockerText } from "../work-items/block-reason.js";
+import { toldMoveText } from "../work-items/block-reason.js";
 import { commentsTail, getComment, type WorkItemComment } from "../work-items/comments.js";
 import { getWorkItemLabels } from "../work-items/labels.js";
 import { reviewAddressee } from "../work-items/review-addressee.js";
@@ -25,12 +25,14 @@ function commentOf(event: WorkItemEvent): WorkItemComment | undefined {
   return event.kind === "comment_added" && typeof id === "string" ? getComment(id) : undefined;
 }
 
-/** The comment body, or the note on the event; a move to blocked with no note carries its blocker comment. */
+const isMove = (event: WorkItemEvent): boolean => event.kind === "status_change" || event.kind === "escalated";
+
+/** The comment body, or the note on the event; a move to blocked with no note carries why it is blocked. */
 function textOf(event: WorkItemEvent, comment: WorkItemComment | undefined): string | null {
   if (comment) return comment.body;
   const note = event.detail?.note;
   if (typeof note === "string" && note) return note;
-  return (event.kind === "status_change" || event.kind === "escalated") && event.toStatus === "blocked" ? moveBlockerText(event.workItemId, event.detail) ?? null : null;
+  return isMove(event) && event.toStatus === "blocked" ? toldMoveText(event) ?? null : null;
 }
 
 /** The first pull-request URL in the event's text, the latest comments (newest first), then the Todo body. */
@@ -45,7 +47,10 @@ function linkedSessionId(event: WorkItemEvent): string | null {
   return typeof id === "string" ? id : null;
 }
 
-function todoOf(item: WorkItem): BasePayload["todo"] {
+/** Where a Todo stood in its tree when the event was written. */
+export type TodoPlace = Pick<WorkItem, "parentId" | "rootId">;
+
+function todoOf(item: WorkItem, place: TodoPlace): BasePayload["todo"] {
   return {
     id: item.id,
     title: item.title,
@@ -53,8 +58,8 @@ function todoOf(item: WorkItem): BasePayload["todo"] {
     department: item.department,
     labels: getWorkItemLabels(item.id).map((label) => label.name),
     assignee: item.assignee,
-    parentId: item.parentId,
-    rootId: item.rootId,
+    parentId: place.parentId,
+    rootId: place.rootId,
     childIds: listWorkItems({ parentId: item.id }).map((child) => child.id),
     reviewAddressee: reviewAddressee(item),
     url: `/todos/${item.id}`,
@@ -62,11 +67,12 @@ function todoOf(item: WorkItem): BasePayload["todo"] {
 }
 
 /**
- * The part of a payload every hook on this event shares (docs/board-hooks.md,
+ * The part of a payload every hook on this event shares (docs/internals/board-hooks.md,
  * Payload). `from` and `to` are the status move and are null on every other
- * event. Returns null when the Todo no longer exists.
+ * event. `place` is where the Todo stood when the event was written, for a caller that builds the payload later.
+ * Returns null when the Todo no longer exists.
  */
-export function buildBasePayload(event: WorkItemEvent, name: BoardHookEvent): BasePayload | null {
+export function buildBasePayload(event: WorkItemEvent, name: BoardHookEvent, place?: TodoPlace): BasePayload | null {
   const item = getWorkItem(event.workItemId);
   if (!item) return null;
   const comment = commentOf(event);
@@ -77,7 +83,7 @@ export function buildBasePayload(event: WorkItemEvent, name: BoardHookEvent): Ba
     event: name,
     eventId: event.id,
     at: event.createdAt,
-    todo: todoOf(item),
+    todo: todoOf(item, place ?? item),
     from: status ? event.fromStatus : null,
     to: status ? event.toStatus : null,
     actor: event.kind === "created" ? creatorOf(event, item) : actorOf(event, comment),

@@ -1,6 +1,7 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { getWorkItem } from "../work-items/store.js";
 import { PLACER } from "./apply.js";
+import type { Since } from "./arrived.js";
 import { CHANGE_SELECT, changeAfter, ofOneSet } from "./change-log.js";
 import { commitChangeSet, parseChange, type CalendarChange } from "./changes.js";
 import { deleteBlock, insertBlock, readBlock, updateBlock, type WorkBlock } from "./placement-store.js";
@@ -20,9 +21,6 @@ import { withItsRun } from "./runs/store.js";
 type Image = Omit<WorkBlock, "id" | "owner" | "version">;
 
 interface Step { id: string; before: Image | null; after: Image | null }
-
-/** Where in the log a change ended, and when it was made. */
-export interface Since { row: number; at: string }
 
 /** `back`: the plan is as it was. `none`: nothing had moved. `moved_on`: something had, and it can't go back whole; nothing was written. */
 export type PlanBack = "back" | "none" | "moved_on";
@@ -73,11 +71,15 @@ function mayGoBack(db: DatabaseType, { id, before, after }: Step, now: number): 
 
 const WHY = "Put back with what was undone";
 
+/** A last say on the blocks about to go back, given the ids of those the repair touched: true stops all of them. */
+export type Refusal = (going: readonly Image[], repaired: ReadonlySet<string>) => boolean;
+
 /** Put the plan back as it was before the calendar answered a change. */
-export function putPlanBack(db: DatabaseType, owner: string, since: Since, now: number): PlanBack {
+export function putPlanBack(db: DatabaseType, owner: string, since: Since, now: number, refused?: Refusal): PlanBack {
   const steps = answerTo(db, owner, since)?.filter((step) => !wasOver(step, now));
   if (steps?.length === 0) return "none";
   if (!steps?.every((step) => mayGoBack(db, step, now))) return "moved_on";
+  if (refused?.(steps.flatMap(({ before }) => before ?? []), new Set(steps.map(({ id }) => id)))) return "moved_on";
   commitChangeSet(db, owner, PLACER, (set) => {
     for (const { id, before: image } of steps) {
       const block = readBlock(db, id);

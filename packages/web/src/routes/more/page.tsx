@@ -1,7 +1,7 @@
 import { useCallback, useRef, type TouchEvent } from "react"
 import { Button } from "@/components/ui/button"
 import { Link, useLocation, useNavigate } from "react-router-dom"
-import { ChevronRight, Sun, Moon, Palette, SquareTerminal, type IconComponent } from "@/components/ui/icon"
+import { ChevronRight, Sun, Moon, Palette, type IconComponent } from "@/components/ui/icon"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { useTheme } from "@/routes/providers"
 import { THEMES, type ThemeId } from "@/lib/themes"
@@ -10,10 +10,9 @@ import { useNavigation } from "@/lib/use-navigation"
 import { cn } from "@/lib/utils"
 import { useFeatures } from "@/hooks/use-features"
 import { WorkspacesGroup } from "./workspaces-group"
-import { CONSOLES_LIST_STATE } from "@/components/consoles/use-phone-consoles"
 // GRS-022, plan D12: the phone's "More" overflow. The 4th bottom-tab slot opens
-// this grouped iOS-Settings-style sheet holding every destination that isn't a
-// primary tab. Its address is /more (deep-linkable); it is drawn over the tab in
+// this grouped iOS-Settings-style sheet holding every destination that isn't on
+// the bar, in the operator's order. Its address is /more (deep-linkable); it is drawn over the tab in
 // front (components/shell/workspace-shell.tsx), never in its place, and a row
 // opens or focuses its destination's tab. The mobile tab bar keeps its More icon
 // lit while any of these children is open. Desktop reaches all of these from the
@@ -23,10 +22,6 @@ import { CONSOLES_LIST_STATE } from "@/components/consoles/use-phone-consoles"
 // chat list draw theirs: colour stays for selection and state.
 const ROW_TILE = "flex size-7 shrink-0 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--fill-primary)] text-[var(--text-secondary)]"
 
-/** The workspace's consoles list (plan D10): no route of its own, so the row goes to the workspace asking for it. */
-const CONSOLES_ROW = { href: "/", label: "Consoles", icon: SquareTerminal, state: CONSOLES_LIST_STATE }
-
-type RowItem = Pick<NavItem, "href" | "label" | "icon"> & { state?: unknown }
 
 function RowIcon({ Icon }: { Icon: IconComponent }) {
   return (
@@ -36,7 +31,7 @@ function RowIcon({ Icon }: { Icon: IconComponent }) {
   )
 }
 
-function LinkRow({ item, first }: { item: RowItem; first: boolean }) {
+function LinkRow({ item, first }: { item: NavItem; first: boolean }) {
   const Icon = item.icon
   return (
     // In place of the sheet's own entry: the sheet closes as the tab opens, and Back does not reopen it.
@@ -82,10 +77,10 @@ function ThemeIcon({ theme }: { theme: ThemeId }) {
 
 /** Appearance row — an inline Light/Dark/System segmented control wired to the
  *  live theme. Re-homes the theme cycle that used to live in the nav footer. */
-function AppearanceRow() {
+function AppearanceRow({ first }: { first: boolean }) {
   const { theme, setTheme } = useTheme()
   return (
-    <div className="flex min-h-[52px] flex-wrap items-center gap-3 py-1.5 border-t border-[var(--separator)] px-3.5">
+    <div className={cn("flex min-h-[52px] flex-wrap items-center gap-3 py-1.5 px-3.5", !first && "border-t border-[var(--separator)]")}>
       <span className={ROW_TILE}>
         <ThemeIcon theme={theme} />
       </span>
@@ -145,11 +140,12 @@ function useCloseSheet() {
 export default function MorePage() {
   const { data: features } = useFeatures()
   // Subscribed, not a module-time snapshot: this list is the phone's only route
-  // to an overflow destination, so a sidebar.nav row from a plugin enabled after
-  // boot has to reach it. Settings is held out for the App group below.
-  const navigation = useNavigation(features?.notesEnabled === true, features?.calendarEnabled === true)
-  const overflowLinks = navigation.overflowItems.filter((item) => item.href !== "/settings")
-  const settings = navigation.items.find((item) => item.href === "/settings")!
+  // to an overflow destination, so an app enabled after boot has to reach it.
+  const { moreItems } = useNavigation(features?.notesEnabled === true, features?.calendarEnabled === true)
+  // Settings sits with Appearance in the App group while it is last; ordered anywhere else, it stays where it was put.
+  const last = moreItems.at(-1)
+  const settings = last?.id === "settings" ? last : null
+  const links = moreItems.filter((item) => item !== settings)
   const close = useCloseSheet()
   const swipe = useSwipeDown(close)
 
@@ -161,17 +157,18 @@ export default function MorePage() {
           <DialogTitle className="text-[length:var(--text-headline)]">More</DialogTitle>
         </div>
         <div data-more-sheet-body className="min-h-0 overflow-y-auto overscroll-contain px-4 pb-2">
-          <Card>
-            <LinkRow item={CONSOLES_ROW} first />
-            {overflowLinks.map((item) => (
-              <LinkRow key={item.href} item={item} first={false} />
-            ))}
-          </Card>
+          {links.length > 0 && (
+            <Card>
+              {links.map((item, index) => (
+                <LinkRow key={item.id} item={item} first={index === 0} />
+              ))}
+            </Card>
+          )}
 
           <GroupLabel>App</GroupLabel>
           <Card>
-            <LinkRow item={settings} first />
-            <AppearanceRow />
+            {settings && <LinkRow item={settings} first />}
+            <AppearanceRow first={!settings} />
           </Card>
 
           <WorkspacesGroup />

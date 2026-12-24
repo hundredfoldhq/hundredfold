@@ -40,9 +40,6 @@ vi.mock('@/routes/auth-provider', () => ({
   }),
 }))
 
-// Plugins has suites of its own; here it says it is on screen.
-vi.mock('../plugins/page', () => ({ default: () => <div data-testid="plugins-page" /> }))
-
 const sectionList = () => screen.getByRole('navigation', { name: 'Settings sections' })
 const current = () => within(sectionList()).getAllByRole('link').filter((link) => link.getAttribute('aria-current') === 'page').map((link) => link.textContent)
 const shownSection = () => document.querySelector<HTMLElement>('[data-settings-section]')!.dataset.settingsSection
@@ -71,11 +68,10 @@ describe('Settings, a section at a time', () => {
     expect(screen.queryByRole('switch', { name: 'Interrupt on new message' })).toBeNull()
   })
 
-  it('has Plugins as a section, and /settings/plugins opens it', () => {
-    renderSettingsAt(SettingsPage, 'plugins')
+  it('has no Plugins section', () => {
+    renderSettingsAt(SettingsPage, '')
 
-    expect(screen.getByTestId('plugins-page')).toBeTruthy()
-    expect(current()).toEqual(['Plugins'])
+    expect(within(sectionList()).queryByRole('link', { name: 'Plugins' })).toBeNull()
   })
 
   it('offers no transparency choice in Appearance', () => {

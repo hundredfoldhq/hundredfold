@@ -256,10 +256,10 @@ export const payloadGuards: Record<GatewayEventName, PayloadGuard> = {
   "org:changed": isEmptyPayload,
   "config:reloaded": isEmptyPayload,
   "skills:changed": isEmptyPayload,
-  "plugins:changed": isEmptyPayload,
-  "plugin:notice": (value) =>
+  "apps:changed": (value) => isRecord(value) && isOptionalString(value.id),
+  "app:notice": (value) =>
     isRecord(value)
-      && isString(value.pluginId)
+      && isString(value.appId)
       && isString(value.message)
       && (value.level === "info" || value.level === "warning" || value.level === "error"),
   "cron:reloaded": isEmptyPayload,

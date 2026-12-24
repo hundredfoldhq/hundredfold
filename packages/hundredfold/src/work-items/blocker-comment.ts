@@ -1,3 +1,4 @@
+import { standsSql } from './event-log.js';
 import { initDb } from '../shared/db.js';
 import type { WorkItemComment } from './comments.js';
 import { reviewHandoffCommentId } from './review-handoff.js';
@@ -58,10 +59,10 @@ function rowToComment(row: Record<string, unknown>): WorkItemComment {
 function movesOf(workItemId: string): { since: string; ownComments: Set<string> } {
   const db = initDb();
   const moves = db
-    .prepare("SELECT id, created_at FROM work_item_events WHERE work_item_id = ? AND kind IN ('status_change', 'escalated') ORDER BY created_at, rowid")
-    .all(workItemId) as Array<{ id: string; created_at: string }>;
+    .prepare(`SELECT id, created_at, ${standsSql()} AS stands FROM work_item_events WHERE work_item_id = ? AND kind IN ('status_change', 'escalated') ORDER BY created_at, rowid`)
+    .all(workItemId) as Array<{ id: string; created_at: string; stands: number }>;
   const ownComments = new Set(moves.map((move) => reviewHandoffCommentId(move.id)));
-  const last = moves.at(-1)?.created_at;
+  const last = moves.filter((move) => move.stands === 1).at(-1)?.created_at;
   if (last) return { since: last, ownComments };
   return { since: (db.prepare('SELECT created_at FROM work_items WHERE id = ?').pluck().get(workItemId) as string | undefined) ?? '', ownComments };
 }

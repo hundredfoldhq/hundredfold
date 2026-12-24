@@ -238,7 +238,7 @@ describe("right-clicking a card on the board", () => {
 
     await waitFor(() => expect(setWorkItemStatus).toHaveBeenCalledWith("TSK-3", "done"))
     await waitFor(() => expect(screen.queryByTestId("board-card-menu")).toBeNull())
-    await waitFor(() => expect(screen.getByTestId("board-callout").textContent).toBe("TSK-3 moved to Done"))
+    expect(await screen.findByText("TSK-3 moved to Done")).toBeTruthy()
     expect(screen.queryByTestId("task-probe")).toBeNull()
   })
 
@@ -287,7 +287,7 @@ describe("right-clicking a card on the board", () => {
     await answerCascadeClose("confirm")
 
     await waitFor(() => expect(setWorkItemStatus).toHaveBeenCalledWith("TSK-3", "done", undefined, { cascade: true }))
-    await waitFor(() => expect(screen.getByTestId("board-callout").textContent).toBe("TSK-3 moved to Done"))
+    expect(await screen.findByText("TSK-3 moved to Done")).toBeTruthy()
   })
 
   it("changes nothing when the menu is dismissed instead of choosing the close", async () => {

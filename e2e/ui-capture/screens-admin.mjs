@@ -6,7 +6,7 @@ const SETTINGS_SECTIONS = [
   'appearance', 'branding', 'pairing', 'people', 'shortcuts', 'gateway', 'engines', 'sessions', 'connectors', 'cron', 'logging', 'voice', 'calendar', 'reset',
 ]
 
-// One Settings section by its address (Plugins is screens-pages.mjs's settings-plugins). It is ready when its pane is.
+// One Settings section by its address (Apps is screens-pages.mjs's settings-apps). It is ready when its pane is.
 const settingsSection = (id) => ({
   name: `settings-section-${id}`,
   title: `Settings, ${id}`,

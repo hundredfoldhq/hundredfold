@@ -17,6 +17,8 @@ const RAW = 'https://raw.githubusercontent.com/hundredfoldhq/hundredfold/main'
 // Served from https://hundredfoldhq.github.io/hundredfold/ today. A custom domain
 // serves from the root, so set SITE_BASE=/ for that build (and add the domain in Settings > Pages).
 const base = normaliseBase(process.env.SITE_BASE || '/hundredfold/')
+// Link previews need a full address for their picture.
+const origin = process.env.SITE_ORIGIN || 'https://hundredfoldhq.github.io'
 
 function normaliseBase(value: string): string {
   const trimmed = value.replace(/^\/+|\/+$/g, '')
@@ -24,43 +26,34 @@ function normaliseBase(value: string): string {
 }
 
 /**
- * Pages in docs/ that are working notes, generated inventories, internal
- * design or operator-only runbooks rather than user documentation. They are not
+ * Pages in docs/ that are working notes, contributor notes (`internals/`),
+ * internal design or operator-only runbooks rather than user documentation. They are not
  * built; links to them from published pages point at the file on GitHub.
  */
-const EXCLUDED_DOC_DIRS = ['plans', 'qa', 'superpowers', 'design', 'adr', 'research']
-const EXCLUDED_DOC_FILES = [
-  'codename-compatibility.md', // how a fork survives a change of codename
-  'platform.md', // typed platform intents: a code contract for contributors
-  'workspace-deliverables.md', // internal build-pipeline design
-]
-
-/** The only Markdown the site reads, in place: the README, docs/*.md and the landing page. */
-const PUBLISHED_ROOT_FILES = new Set(['README.md'])
+const EXCLUDED_DOC_DIRS = ['plans', 'qa', 'superpowers', 'design', 'adr', 'research', 'internals']
 
 function listExcluded(): string[] {
   const excluded: string[] = []
   for (const entry of fs.readdirSync(repoRoot, { withFileTypes: true })) {
-    if (entry.name === 'docs' || entry.name === 'site' || PUBLISHED_ROOT_FILES.has(entry.name)) continue
+    if (entry.name === 'docs' || entry.name === 'site') continue
     excluded.push(entry.isDirectory() ? `${entry.name}/**` : entry.name)
   }
   for (const dir of EXCLUDED_DOC_DIRS) excluded.push(`docs/${dir}/**`)
-  for (const file of EXCLUDED_DOC_FILES) excluded.push(`docs/${file}`)
   // Everything under site/ except the landing page.
-  excluded.push('site/node_modules/**', 'site/public/**', 'site/README.md')
+  excluded.push('site/node_modules/**', 'site/.sst/**', 'site/public/**', 'site/README.md')
   return excluded
 }
 
-const publishedPages = new Set<string>(['README.md', 'site/index.md'])
+const publishedPages = new Set<string>(['site/index.md'])
 for (const file of fs.readdirSync(path.join(repoRoot, 'docs'))) {
-  if (file.endsWith('.md') && !EXCLUDED_DOC_FILES.includes(file)) publishedPages.add(`docs/${file}`)
+  if (file.endsWith('.md')) publishedPages.add(`docs/${file}`)
 }
 
 const srcRoot = repoRoot
 const originalOf = new Map<string, string>()
 
 function listRewrites(): Record<string, string> {
-  const rewrites: Record<string, string> = { 'README.md': 'getting-started.md', 'site/index.md': 'index.md' }
+  const rewrites: Record<string, string> = { 'site/index.md': 'index.md' }
   for (const page of publishedPages) {
     if (page.startsWith('docs/')) rewrites[page] = page.slice('docs/'.length)
   }
@@ -144,7 +137,7 @@ function resolveRepoTarget(sourceDir: string, href: string): string | undefined 
   const abs = path.resolve(sourceDir, decodeURI(file))
   const rel = path.relative(repoRoot, abs).split(path.sep).join('/')
   if (rel.startsWith('..')) return undefined
-  // Served paths differ from repo paths (README.md is /getting-started), so link by route.
+  // Served paths differ from repo paths (docs/cron.md is /cron), so link by route.
   if (publishedPages.has(rel)) return `/${rewrites[rel].replace(/(^|\/)index\.md$|\.md$/, '')}${hash ? `#${hash}` : ''}`
   const isDir = fs.existsSync(abs) && fs.statSync(abs).isDirectory()
   return `${REPO}/${isDir ? 'tree' : 'blob'}/main/${rel}${hash ? `#${hash}` : ''}`
@@ -164,9 +157,10 @@ export default defineConfig({
   // Local addresses in the quickstart are for the reader's own machine, not pages of this site.
   ignoreDeadLinks: [/^https?:\/\/localhost(:\d+)?/],
   lastUpdated: false,
+  transformHead: ({ page }) => (page === 'index.md' ? [['meta', { property: 'og:image', content: `${origin}${base}share.jpg` }]] : []),
   head: [
     ['link', { rel: 'icon', type: 'image/svg+xml', href: `${base}favicon.svg` }],
-    ['meta', { name: 'theme-color', content: '#0B1422' }],
+    ['meta', { name: 'theme-color', content: '#0A1233' }],
   ],
   markdown: {
     config: (md) => {
@@ -183,7 +177,7 @@ export default defineConfig({
     logo: '/logo.svg',
     siteTitle: 'Hundredfold',
     nav: [
-      { text: 'Docs', link: '/getting-started' },
+      { text: 'Docs', link: '/introduction' },
       { text: 'GitHub', link: REPO },
     ],
     socialLinks: [{ icon: 'github', link: REPO }],
@@ -191,60 +185,186 @@ export default defineConfig({
     outline: { level: [2, 3] },
     sidebar: [
       {
-        text: 'Getting started',
+        text: 'Start here',
+        collapsed: false,
         items: [
-          { text: 'Install and first run', link: '/getting-started' },
-          { text: 'Running in Docker', link: '/docker' },
-          { text: 'Behind a proxy or tunnel', link: '/behind-a-proxy' },
-          { text: 'Claude sign-in on a gateway host', link: '/claude-auth' },
+          { text: 'What Hundredfold is', link: '/introduction' },
+          { text: 'Install and first run', link: '/install' },
+          { text: 'The software team', link: '/software-team' },
+          { text: 'Run it in Docker', link: '/docker' },
+          { text: 'Upgrade', link: '/upgrading' },
         ],
       },
       {
-        text: 'Engines',
+        text: 'Your agents',
+        collapsed: false,
         items: [
-          { text: 'opencode', link: '/engines-opencode' },
-          { text: 'Upgrading opencode to 2', link: '/opencode-2-upgrade' },
-          { text: 'Hermes', link: '/engines-hermes' },
-          { text: 'Muse Code', link: '/engines-musecode' },
+          { text: 'Agents', link: '/agents' },
+          { text: 'Delegation', link: '/delegation' },
+          { text: 'Departments', link: '/departments' },
+          { text: 'Skills', link: '/skills' },
+          { text: 'Notes', link: '/notes' },
+          { text: 'Detach a chat', link: '/session-detach' },
         ],
       },
       {
-        text: 'Remote',
-        items: [{ text: 'Remote (SSH) execution', link: '/remote-execution' }],
-      },
-      {
-        text: 'Sessions',
+        text: 'Todos',
+        collapsed: false,
         items: [
-          { text: 'Fallback chains', link: '/fallback-chains' },
-          { text: 'Per-session fallback mode', link: '/session-fallback-mode' },
-          { text: 'Auto-compaction', link: '/auto-compaction' },
-          { text: 'Session statuses', link: '/session-statuses' },
-        ],
-      },
-      {
-        text: 'Todos and automation',
-        items: [
+          { text: 'Todos', link: '/todos' },
+          { text: 'The Todo page', link: '/todo-page' },
+          { text: 'What needs you', link: '/needs-you' },
+          { text: 'Board filters', link: '/todo-board-filters' },
+          { text: 'Auto-Dispatch', link: '/auto-dispatch' },
           { text: 'Board hooks', link: '/board-hooks' },
-          { text: 'The board walk', link: '/idle-capacity' },
+          { text: 'Stalled work', link: '/stalled-work' },
         ],
       },
       {
-        text: 'Workspace',
+        text: 'Calendar',
+        collapsed: true,
         items: [
+          { text: 'Turn it on and look around', link: '/calendar' },
+          { text: 'Plan your week', link: '/calendar-planning' },
+          { text: 'Deadlines', link: '/calendar-deadlines' },
+          { text: 'Repeating Todos', link: '/calendar-repeating' },
+          { text: 'Block time and days off', link: '/calendar-time-off' },
+          { text: 'The scheduler', link: '/calendar-scheduler' },
+          { text: 'Agents and your calendar', link: '/calendar-agents' },
+          { text: 'Google Calendar', link: '/calendar-google' },
+          { text: 'Notifications', link: '/calendar-notifications' },
+          { text: 'Settings', link: '/calendar-settings' },
+          { text: 'Privacy', link: '/calendar-privacy' },
+        ],
+      },
+      {
+        text: 'Chat and workspace',
+        collapsed: true,
+        items: [
+          { text: 'Chats', link: '/chats' },
+          { text: 'The workspace', link: '/workspace' },
+          { text: 'Search and the command palette', link: '/search' },
+          { text: 'Keyboard shortcuts', link: '/keyboard-shortcuts' },
+          { text: 'View files', link: '/files' },
+          { text: 'The CLI view', link: '/cli-terminal' },
           { text: 'Terminals', link: '/terminals' },
-          { text: 'The CLI terminal view', link: '/cli-terminal' },
+          { text: 'Tool calls and thinking', link: '/chat-tool-detail' },
+          { text: 'What the chat dots mean', link: '/session-statuses' },
+          { text: 'Appearance and branding', link: '/appearance' },
         ],
       },
       {
-        text: 'Integrations',
+        text: 'Voice',
+        collapsed: true,
         items: [
-          { text: 'Remote MCP connector', link: '/remote-mcp' },
-          { text: 'Plugins', link: '/plugins' },
+          { text: 'Voice mode', link: '/voice' },
+          { text: 'Set up voice mode', link: '/voice-setup' },
+          { text: 'Read messages aloud', link: '/read-aloud' },
         ],
       },
       {
-        text: 'Compared with Hundredfold',
-        items: [{ text: 'Hundredfold and upstream', link: '/hundredfold-vs-upstream' }],
+        text: 'Custom apps',
+        collapsed: false,
+        items: [
+          { text: 'Custom apps', link: '/apps' },
+          { text: 'App reference', link: '/apps-reference' },
+        ],
+      },
+      {
+        text: 'Engines and accounts',
+        collapsed: true,
+        items: [
+          { text: 'Engines', link: '/engines' },
+          { text: 'Accounts', link: '/accounts' },
+          { text: 'Engine sign-ins', link: '/engine-logins' },
+          { text: 'Claude sign-in on a server', link: '/claude-auth' },
+          { text: 'Usage limits', link: '/usage-limits' },
+          { text: 'Fallback chains', link: '/fallback-chains' },
+          { text: 'Fallback for one chat', link: '/session-fallback-mode' },
+          { text: 'Account boost', link: '/account-boost' },
+          { text: 'Compacting long chats', link: '/auto-compaction' },
+          { text: 'Engine subagents', link: '/native-subagents' },
+          { text: 'opencode', link: '/engines-opencode' },
+          { text: 'Upgrade to OpenCode 2', link: '/opencode-2-upgrade' },
+          { text: 'Muse Code', link: '/engines-musecode' },
+          { text: 'Hermes', link: '/engines-hermes' },
+        ],
+      },
+      {
+        text: 'Usage and cost',
+        collapsed: true,
+        items: [
+          { text: 'Statistics', link: '/statistics' },
+          { text: 'Spending caps', link: '/spending-caps' },
+        ],
+      },
+      {
+        text: 'Automation',
+        collapsed: true,
+        items: [
+          { text: 'Cron jobs', link: '/cron' },
+          { text: 'Heartbeats', link: '/heartbeats' },
+          { text: 'Alerts', link: '/alerts' },
+        ],
+      },
+      {
+        text: 'Connections',
+        collapsed: true,
+        items: [
+          { text: 'Connectors', link: '/connectors' },
+          { text: 'Slack', link: '/connector-slack' },
+          { text: 'Discord', link: '/connector-discord' },
+          { text: 'Telegram', link: '/connector-telegram' },
+          { text: 'WhatsApp', link: '/connector-whatsapp' },
+          { text: 'Company tools', link: '/mcp' },
+          { text: 'Extra tools for agents', link: '/mcp-servers' },
+          { text: 'Use Hundredfold from Claude', link: '/remote-mcp' },
+        ],
+      },
+      {
+        text: 'People and access',
+        collapsed: true,
+        items: [
+          { text: 'People', link: '/people' },
+          { text: 'Private boards', link: '/private-boards' },
+          { text: 'Sign-in', link: '/sign-in' },
+          { text: 'Security', link: '/security' },
+        ],
+      },
+      {
+        text: 'Running it',
+        collapsed: true,
+        items: [
+          { text: 'Run an agent on another machine', link: '/remote-execution' },
+          { text: 'Desktop and phone apps', link: '/desktop-and-mobile' },
+          { text: 'Behind a proxy or tunnel', link: '/behind-a-proxy' },
+          { text: 'Several instances', link: '/instances' },
+          { text: 'Backups', link: '/backups' },
+          { text: 'Logs and troubleshooting', link: '/logs' },
+        ],
+      },
+      {
+        text: 'Reference',
+        collapsed: true,
+        items: [
+          { text: 'Configuration', link: '/configuration' },
+          { text: 'Command line', link: '/cli' },
+        ],
+      },
+      {
+        text: 'Compared with other tools',
+        collapsed: true,
+        items: [
+          { text: 'How Hundredfold compares', link: '/compare' },
+          { text: 'Paperclip', link: '/compare-paperclip' },
+          { text: 'Multica', link: '/compare-multica' },
+          { text: 'Orca', link: '/compare-orca' },
+          { text: 'T3 Code', link: '/compare-t3-code' },
+          { text: 'Orchestrator.inc', link: '/compare-orchestrator-inc' },
+          { text: 'OpenClaw', link: '/compare-openclaw' },
+          { text: 'Hermes Agent', link: '/compare-hermes-agent' },
+          { text: 'Claude Code agent teams', link: '/compare-claude-code-agent-teams' },
+        ],
       },
     ],
     footer: {

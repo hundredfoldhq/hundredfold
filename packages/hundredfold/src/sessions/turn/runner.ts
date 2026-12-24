@@ -22,7 +22,7 @@ import { runEngineAttempt, resolveModelFallback, type EngineAttempt } from "./en
 import { compactColdSessionFirst, settlePreemptedBeforeEngine } from "./auto-compact.js";
 import { armTurnHeartbeat } from "./heartbeat.js";
 import { clearTurnOutput, markTurnOutput } from "./output-clock.js";
-import { preflightTurn, resolveTurnPrompt, warnIfNearUsageLimit } from "./preflight.js";
+import { preflightTurn, resolveTurnPrompt, warnIfNearUsageLimit, withHeldFiles } from "./preflight.js";
 import { withLeftBackgroundNote } from "../left-background-tasks.js";
 import { backgroundSessionMayHoldPrompt, isConversationOnAnotherAccount, isLostConversationError, isProcessStartFailure, missingConversationReport } from "../../shared/process-start.js";
 import { isRawEngineCommand } from "../../shared/skill-commands.js";
@@ -30,6 +30,7 @@ import { ensureRemoteHostReady } from "./remote-ready.js";
 import { settleHundredfoldAttachGate } from "../../mcp/attachment.js";
 import { runRateLimitTurn } from "./rate-limit-turn.js";
 import { settleTurn } from "./completion.js";
+import { compactionSurface, DISCARDED_STREAM } from "./compaction-stream.js";
 import {
   clearDeadEngineSession,
   markConversationOnAnotherAccount,
@@ -39,9 +40,10 @@ import {
   settleRefusedTurn,
   settleThrownTurn,
 } from "./settle.js";
+import { postEngineNotices } from "./engine-notices.js";
 import { COMPACT_STARTED_STATUS } from "../compact-command.js";
-import { clearSupersededTurnMeta, isTurnSuperseded } from "./superseded.js";
-import type { TurnInput, TurnRun, TurnSurface } from "./types.js";
+import { clearSupersededTurnMeta, heldFiles, isTurnSuperseded, removeSpentDownloads } from "./superseded.js";
+import type { TurnInput, TurnPlan, TurnRun, TurnSurface } from "./types.js";
 import { confineRunEmployee } from "../../calendar/runs/confine.js";
 import { recordEngineReached } from "../engine-reach.js";
 import { noteTurnServed } from "./served-health.js";
@@ -58,6 +60,8 @@ import { closeLoginVerdict, isUnreachableError, noteLoginVerdict } from "./login
 export async function runTurn(input: TurnInput, surface: TurnSurface): Promise<void> {
   // A scheduler run's session is clamped to its own tools on every turn and transport.
   let turn: TurnInput | undefined = { ...input, employee: confineRunEmployee(input.session, input.employee) };
+  // Files an earlier interrupt kept for this turn to carry; a downloaded one is removed once no longer owed.
+  const carried = heldFiles(input.session.id);
   try {
     while (turn) turn = await runTurnOnce(turn, surface);
   } catch (err) {
@@ -66,6 +70,7 @@ export async function runTurn(input: TurnInput, surface: TurnSurface): Promise<v
   } finally {
     // The turn is over, every pass of it: a stale clock must not speak for the next one.
     clearTurnOutput(input.session.id);
+    removeSpentDownloads(carried);
     const { session: { id: sessionId }, attemptToken, queueItemId } = input;
     closeLoginVerdict(input, (verdict) => settleLoginStops({ sessionId, attemptToken, queueItemId, answered: verdict === "accepted" }));
   }
@@ -120,22 +125,29 @@ async function runTurnOnce(input: TurnInput, surface: TurnSurface): Promise<Turn
   logger.info(`Session ${sessionId} running engine "${plan.engineName}" (model: ${plan.model || "default"})`);
   recordEngineReached(sessionId);
   await surface.started();
-  // A compaction streams nothing the chat shows, so say what is happening.
+  // Nothing a compaction streams is shown (see compaction-stream.ts), so say what is happening.
   if (plan.compaction) surface.delta({ type: "status", content: COMPACT_STARTED_STATUS });
   await warnIfNearUsageLimit(input, plan, surface);
+  await postEngineNotices(surface, sessionId, plan.heldFilesNotices);
 
   const run: TurnRun = {
     input,
     plan,
-    surface,
+    ...streamDestinations(input, plan, surface),
     heartbeat: armTurnHeartbeat(sessionId, input.attemptToken),
-    partialStream: createPartialStreamWriter(sessionId, input.attemptToken),
     turnStartedAt: Date.now(),
+    postedNotices: new Set(),
     terminalFields,
   };
   markTurnOutput(sessionId, run.turnStartedAt);
 
   return await runPlannedTurn(run);
+}
+
+/** Where what the engine streams goes: the chat and its stored rows, or nowhere for a compaction's summary. */
+function streamDestinations(input: TurnInput, plan: TurnPlan, surface: TurnSurface): Pick<TurnRun, "surface" | "partialStream"> {
+  if (plan.compaction) return { surface: compactionSurface(surface), partialStream: DISCARDED_STREAM };
+  return { surface, partialStream: createPartialStreamWriter(input.session.id, input.attemptToken) };
 }
 
 /**
@@ -271,9 +283,9 @@ async function startAfresh(run: TurnRun, why: "gone" | "other-account", reported
     resumeRefused: undefined,
     threadOnAnotherAccount: undefined,
     // The session is marked as having lost the conversation, so this is the
-    // lost-conversation prompt. The note about tasks left behind is recomposed
-    // with it: the plan's own is gone.
-    ...withLeftBackgroundNote(session, resolveTurnPrompt(session, run.plan.engineName, run.input.prompt, false)),
+    // lost-conversation prompt. The notes about tasks left behind and held files
+    // that are gone are recomposed with it: the plan's own are gone.
+    ...withHeldFiles(session, run.input.attachments, withLeftBackgroundNote(session, resolveTurnPrompt(session, run.plan.engineName, run.input.prompt, false))),
   };
 }
 

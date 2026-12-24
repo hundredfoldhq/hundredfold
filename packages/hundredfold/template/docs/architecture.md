@@ -56,7 +56,7 @@ Uses `chokidar` to watch parts of `~/.hundredfold/` and trigger appropriate relo
 - `cron/jobs.json` changes → reschedule cron jobs
 - `org/` changes → rebuild agent registry
 - `skills/` (top level only) → a skill folder added or removed re-syncs the `.claude/skills/` and `.agents/skills/` links and notifies clients
-- `plugins/` → rescan installed plugins
+- `apps/` → rebuild the custom apps that changed
 
 ### SQLite Session Registry
 Stores session metadata (id, engine, agent, connector source, timestamps) in `sessions/registry.db`.

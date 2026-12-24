@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { LOGS_DIR } from "./paths.js";
 import { redactText } from "./redact.js";
+import { scrubSecretValues } from "./secret-values.js";
 
 const LEVELS = { debug: 0, info: 1, warn: 2, error: 3 } as const;
 type LogLevel = keyof typeof LEVELS;
@@ -64,7 +65,7 @@ export function closeLogger(): Promise<void> {
 
 function log(level: LogLevel, message: string) {
   if (LEVELS[level] < LEVELS[minLevel]) return;
-  const safeMessage = redactText(message);
+  const safeMessage = redactText(scrubSecretValues(message));
   const line = `${new Date().toISOString()} [${level.toUpperCase()}] ${safeMessage}`;
   if (writeToStdout) printLine(line);
   if (logStream) {

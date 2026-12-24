@@ -17,6 +17,12 @@ import { formatClock, formatDay, toMin, weekdayOf } from "../time.js"
 
 const DAY_MIN = 24 * 60
 
+/** Why a closed Todo's blocks go, as the change that took them says it. */
+export const TODO_CLOSED = "Todo closed"
+
+/** Why a block under way ends when its Todo is finished. */
+export const TODO_FINISHED = "Its Todo was finished early"
+
 export interface PlanBlock extends Span {
   /** null for a block this pass adds. */
   id: string | null
@@ -125,13 +131,13 @@ export const handPlaced = (block: { source: BlockSource; pinned: boolean }): boo
 /** A closed Todo's future block goes, unless its Todo is only planned elsewhere and a person placed this one. */
 function leaveWithTodo(state: State, block: PlanBlock, job: Job): void {
   if (job.todo.keepsHandPlaced && handPlaced(block)) return keep(state, block)
-  release(state, block, "Todo closed")
+  release(state, block, TODO_CLOSED)
 }
 
 /** A block under way when its Todo was finished ends then: the rest of its time is free, and what is left is when it was worked on. */
 function endedWithTodo({ calendar }: State, block: PlanBlock, { todo }: Job): PlanBlock {
   return todo.finished && block.start < calendar.earliest && block.end > calendar.earliest
-    ? { ...block, end: calendar.earliest, reason: "Its Todo was finished early" } : block
+    ? { ...block, end: calendar.earliest, reason: TODO_FINISHED } : block
 }
 
 /** Sorts one existing block into kept, released or movable. */
@@ -160,7 +166,7 @@ function fixedSpan(job: Job): Span | null {
 }
 
 function goneReason({ todo }: Job): string {
-  if (todo.closed) return "Todo closed"
+  if (todo.closed) return TODO_CLOSED
   return todo.fixed ? "Fixed time changed" : "Fixed time cleared"
 }
 

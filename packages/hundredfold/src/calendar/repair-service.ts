@@ -14,10 +14,13 @@ import { onCalendarChanges } from "./changes.js";
 import { causeOfEvent, causeOfSet } from "./hooks/actor.js";
 import type { OpenTime } from "./placer/place.js";
 import type { PlaceMode } from "./placer/types.js";
-import { endOfLogAt, putPlanBack } from "./plan-back.js";
+import { arrivedSince } from "./arrived.js";
+import { endOfLogAt, putPlanBack, type Refusal } from "./plan-back.js";
+import { timeTaken, type Placing } from "./put-back.js";
 import type { CalendarConfigSource } from "./store.js";
 import { occurrenceOfTodo, SERIES_ACTOR, sweepOneSeries, sweepSeries } from "./series.js";
 import { CALENDAR_OF_TODO_SQL } from "./todo-schedule.js";
+import { returnBlocksOfReopened } from "./undo-change.js";
 import { sendDeadlineWarnings, type Notify } from "./warnings.js";
 
 /**
@@ -79,6 +82,8 @@ export class CalendarRepair {
   private readonly unsubscribe: Array<() => void>;
   private sweeping: NodeJS.Timeout | undefined;
   private readonly causes = new CauseLedger("repair");
+  /** Todos opened again that have not had their plan put back yet: an undo of a cascade opens several at once. */
+  private readonly reopenings: WorkItemEvent[] = [];
   /**
    * What each calendar had open once it was last placed, which tells the next repair what has opened since. Kept in memory: after a
    * restart the first sweep takes it down afresh, and time that opened while the gateway was down stays open until a re-plan.
@@ -143,20 +148,62 @@ export class CalendarRepair {
   private reopened(event: WorkItemEvent): void {
     const closed = (status: string | null) => status === "done" || status === "cancelled";
     if (event.kind !== "status_change" || !closed(event.fromStatus) || closed(event.toStatus)) return;
-    // After the status write that raised this has committed.
-    setImmediate(() => {
-      try {
-        const db = initDb();
-        const closedAt = db.prepare(CLOSED_AT_SQL).pluck().get(event.workItemId, event.id) as string | undefined;
-        if (closedAt === undefined) return;
-        const now = this.options.now?.() ?? Date.now();
-        for (const owner of db.prepare(CLOSED_ON_SQL).pluck().all(event.workItemId, closedAt) as string[]) {
-          if (putPlanBack(db, owner, endOfLogAt(db, owner, closedAt), now) === "back") this.settle(owner);
-        }
-      } catch (error) {
-        logger.warn(`[calendar] could not put back the plan of ${event.workItemId}: ${message(error)}`);
-      }
-    }).unref?.();
+    // After the status write that raised this has committed. The first to wait takes all those raised with it.
+    if (this.reopenings.push(event) === 1) setImmediate(() => this.putBackReopened()).unref?.();
+  }
+
+  /**
+   * Every plan goes back first, then every block an undone close took that is still away, and only then are the calendars
+   * repaired: a repair between two of them would place work in time the next one is about to hold again.
+   */
+  private putBackReopened(): void {
+    const events = this.reopenings.splice(0);
+    const changed = new Set<string>();
+    for (const event of events) this.quietly(event, () => this.putPlansBack(event, changed));
+    for (const event of events.filter((one) => typeof one.detail?.undoneClose === "string")) {
+      this.quietly(event, () => this.returnBlocks(event, changed));
+    }
+    for (const owner of changed) {
+      this.open.delete(owner);
+      this.runQuietly(owner);
+    }
+  }
+
+  private quietly({ workItemId }: WorkItemEvent, putBack: () => void): void {
+    try {
+      putBack();
+    } catch (error) {
+      logger.warn(`[calendar] could not put back the plan of ${workItemId}: ${message(error)}`);
+    }
+  }
+
+  private closedAt({ workItemId, id }: WorkItemEvent): string | undefined {
+    return initDb().prepare(CLOSED_AT_SQL).pluck().get(workItemId, id) as string | undefined;
+  }
+
+  private placing(): Placing {
+    return { config: this.options.config(), now: this.options.now?.() ?? Date.now() };
+  }
+
+  /** The repair that answered the close is taken back whole, on each calendar it touched, where its time is still free. */
+  private putPlansBack(event: WorkItemEvent, changed: Set<string>): void {
+    const closedAt = this.closedAt(event);
+    if (closedAt === undefined) return;
+    const db = initDb();
+    const placing = this.placing();
+    for (const owner of db.prepare(CLOSED_ON_SQL).pluck().all(event.workItemId, closedAt) as string[]) {
+      const since = endOfLogAt(db, owner, closedAt);
+      const taken: Refusal = (going, repaired) => timeTaken(db, owner, going, { arrived: arrivedSince(db, owner, since), besides: repaired }, placing);
+      if (putPlanBack(db, owner, since, placing.now, taken) === "back") changed.add(owner);
+    }
+  }
+
+  /** The Todo's own blocks that are still away go back one by one, those a person placed included. */
+  private returnBlocks(event: WorkItemEvent, changed: Set<string>): void {
+    const closedAt = this.closedAt(event);
+    if (closedAt === undefined) return;
+    const owner = returnBlocksOfReopened(initDb(), event.workItemId, closedAt, this.placing());
+    if (owner !== undefined) changed.add(owner);
   }
 
   /**
@@ -202,6 +249,8 @@ export class CalendarRepair {
 
   /** Repair (or plan again) now, filling the time that has opened, then warn of the deadlines that came out at risk. */
   run(owner: string, mode: PlaceMode = "repair"): Applied | undefined {
+    // A Todo opened again gets its plan back first: a repair that went before would plan its work again, and the plan then can't go back.
+    if (this.reopenings.length > 0) this.putBackReopened();
     this.cancel(owner);
     const db = initDb();
     const config = this.options.config();

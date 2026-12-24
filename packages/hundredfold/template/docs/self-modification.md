@@ -12,17 +12,17 @@
 | `skills/<name>/` added or removed | File watcher re-syncs the `.claude/skills/` and `.agents/skills/` links and notifies clients |
 | `skills/*/SKILL.md` | Read on demand by engines; edits need no watcher |
 | `skills/**/*` | Supporting skill data; read on demand |
-| `plugins/**` | File watcher rescans installed plugins |
+| `apps/**` | File watcher rebuilds the custom apps that changed |
 
 ## File Watcher Reactions
 
 The gateway uses chokidar to watch for changes:
 
-- **config.yaml** → Re-read the configuration in memory: sessions, the model and capability registry and the built-in `hundredfold` MCP gate pick up the new values, as does the plugin enable/disable state. The listening `port` and `host` and the `logging` settings are applied once at startup, and running connectors are not restarted by a config edit (`POST /api/connectors/reload` does that)
+- **config.yaml** → Re-read the configuration in memory: sessions, the model and capability registry and the built-in `hundredfold` MCP gate pick up the new values, as does which custom apps are enabled. The listening `port` and `host` and the `logging` settings are applied once at startup, and running connectors are not restarted by a config edit (`POST /api/connectors/reload` does that)
 - **cron/jobs.json** → Parse JSON, validate each job, reschedule the valid ones (an invalid job is skipped with a warning, not allowed to block the rest)
 - **org/\*\*/\*.yaml** → Rebuild the agent registry from all persona and department YAML files
 - **skills/** (top level only) → Re-sync the skill links and tell connected clients
-- **plugins/** → Rescan installed plugins
+- **apps/** → Rebuild the custom apps that changed
 
 These reloads take effect without a restart. A changed `port`, `host` or `logging` setting needs `hundredfold restart`: they are applied once at startup.
 
@@ -64,5 +64,5 @@ An engine can create a new cron job by reading `cron/jobs.json`, appending a new
 ```
 1. Create ~/.hundredfold/org/<department>/<name>.yaml with required fields
 2. The file watcher detects the new file and rebuilds the agent registry
-3. The new agent is immediately available for @mention routing
+3. The new agent can be given Todos, chatted with and mentioned as `@name` in Todo comments
 ```

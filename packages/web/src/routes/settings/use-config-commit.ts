@@ -25,6 +25,8 @@ export interface ConfigCommitOptions {
   outgoing: (config: Config) => Outgoing
   onSaved: () => void
   onConflict: (conflict: { message: string; remedy?: string }) => void
+  /** A section was written through its own route: `merge` brings a document up to date with it. */
+  onSectionWritten?: (merge: (config: Config) => Config) => void
 }
 
 interface PortalSave {
@@ -109,6 +111,53 @@ function send<T extends { revision: string }>(
       queue.sending = null
       drain(queue, options, setSaveState)
     })
+}
+
+type Loaded = Awaited<ReturnType<typeof api.getConfig>> | null
+
+const readConfig = (): Promise<Loaded> => api.getConfig().catch(() => null)
+
+/** Whether two reads differ in nothing but `section`: anything else changed is somebody else's edit. */
+function onlyChanged(section: string, before: NonNullable<Loaded>, after: NonNullable<Loaded>): boolean {
+  const rest = ({ config }: NonNullable<Loaded>) => JSON.stringify({ ...config, [section]: undefined })
+  return rest(before) === rest(after)
+}
+
+interface BesideWrite<T> {
+  section: string
+  write: () => Promise<T>
+  onWritten: (merge: (config: Config) => Config) => void
+  /** Sends what is queued. */
+  resume: () => void
+}
+
+/**
+ * Runs a write that changes one section of the same file through a route of its own (an app's switch or settings), and
+ * takes that section as the write left it, so the page's next edit is not refused for the page's own doing. Edits made
+ * meanwhile wait and keep. If the file was not the one this page knows, or anything else in it changed meanwhile, nothing
+ * is taken, and the next edit is refused as it should be.
+ */
+async function writeBeside<T>(queue: CommitQueue, { section, write, onWritten, resume }: BesideWrite<T>): Promise<T> {
+  while (queue.sending) await queue.sending
+  let done = () => {}
+  queue.sending = new Promise((resolve) => (done = resolve))
+  const before = await readConfig()
+  try {
+    return await write()
+  } finally {
+    // Read after a failure too: the answer may have been lost, and the write not.
+    const after = await readConfig()
+    if (before && after && before.revision === queue.revision && onlyChanged(section, before, after)) {
+      const merge = (config: Config): Config => ({ ...config, [section]: (after.config as Record<string, unknown>)[section] })
+      queue.revision = after.revision
+      if (queue.pending) queue.pending = merge(queue.pending)
+      onWritten(merge)
+    }
+    queue.sending = null
+    done()
+    // A Branding save, or an edit whose wait ended meanwhile, goes out now; an edit still waiting has its timer.
+    if (!queue.timer || queue.portalSaves.length > 0) resume()
+  }
 }
 
 /**
@@ -242,8 +291,17 @@ export function useConfigCommit(options: ConfigCommitOptions) {
 
   const adoptRevision = useCallback((next: string) => rebase(queue.current, next), [])
 
+  /** {@link writeBeside} for this page. */
+  const aroundWrite = useCallback(<T,>(section: string, write: () => Promise<T>): Promise<T> =>
+    writeBeside(queue.current, {
+      section,
+      write,
+      onWritten: (merge) => latest.current.onSectionWritten?.(merge),
+      resume: () => drain(queue.current, latest.current, setSaveState),
+    }), [])
+
   const settle = useCallback(() => settled(queue.current, flush), [flush])
   useFlushOnLeave(queue, flush)
 
-  return { saveState, commit, savePortal, adoptRevision, settle }
+  return { saveState, commit, savePortal, adoptRevision, settle, aroundWrite }
 }

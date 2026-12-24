@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest"
-import type { WorkItemTreeNodeWire } from "@/lib/api"
-import { ancestorsOf, nodeOf } from "../task-page/task-tree"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import type { WorkItemDetailWire, WorkItemTreeNodeWire } from "@/lib/api"
+import { ancestorsOf, nodeOf, workingElapsed } from "../task-page/task-tree"
+import { event } from "./fixtures/task-wire"
 
 function treeNode(id: string, parentId: string | null, children: WorkItemTreeNodeWire[] = []): WorkItemTreeNodeWire {
   return { id, title: `Item ${id}`, parentId, children } as WorkItemTreeNodeWire
@@ -21,5 +22,22 @@ describe("ancestor helpers", () => {
   it("finds the item's own node", () => {
     expect(nodeOf(root, "TSK-4")?.id).toBe("TSK-4")
     expect(nodeOf(root, "TSK-9")).toBeUndefined()
+  })
+})
+
+describe("how long a Todo has been worked on", () => {
+  afterEach(() => vi.useRealTimers())
+
+  const working = (events: WorkItemDetailWire["events"]) =>
+    workingElapsed({ workItem: { id: "TSK-12", status: "executing", updatedAt: "2026-08-13T10:00:00.000Z" }, events } as WorkItemDetailWire)
+  const started = event("e1", "status_change", "2026-08-13T08:00:00.000Z", { toStatus: "executing" })
+  const closed = event("e2", "status_change", "2026-08-13T09:50:00.000Z", { fromStatus: "executing", toStatus: "done" })
+
+  it("counts from the last start, and through a close that was undone", () => {
+    vi.useFakeTimers({ now: new Date("2026-08-13T10:00:00.000Z") })
+    const alone = working([started])
+    const again = event("e3", "status_change", "2026-08-13T09:51:00.000Z", { fromStatus: "done", toStatus: "executing" })
+    expect(working([started, closed, { ...again, detail: { undoneClose: "e2" } }])).toBe(alone)
+    expect(working([started, closed, again])).not.toBe(alone)
   })
 })

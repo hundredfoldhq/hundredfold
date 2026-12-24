@@ -1,5 +1,6 @@
 import { isHeldSession } from "../sessions/held/held-sessions.js";
-import { deliverRemoteAttachments, type DeliveredAttachments } from "./remote-scoped-attachments.js";
+import { withNotices, type DeliveredAttachments } from "../shared/remote-attachments.js";
+import { deliverRemoteAttachments } from "./remote-scoped-attachments.js";
 import { spawn, type ChildProcess } from "node:child_process";
 import readline from "node:readline";
 import type { BoundaryInterruptibleEngine, EngineRunOpts, EngineResult, ForegroundWork, SteerableEngine, SteerOutcome, StreamDelta, ToolBoundaryOutcome } from "../shared/types.js";
@@ -449,7 +450,7 @@ export class OpencodeEngine implements BoundaryInterruptibleEngine, SteerableEng
       gatewayPort: this.readGatewayPort(),
       ...processOptions,
     });
-    return await this.launch(plan, trackingId, onStream);
+    return withNotices(await this.launch(plan, trackingId, onStream), plan.notices ?? []);
   }
 
   /**
@@ -835,10 +836,6 @@ async function turnForServer(server: OpencodeServer, slot: ServerTurnSlot, opts:
   return await deliverRemoteAttachments(opts, { destination, sessionHome, sessionId, signal: copying.signal });
 }
 
-/** `result` with what the turn has to tell the operator added. */
-function withNotices(result: EngineResult, notices: string[]): EngineResult {
-  return notices.length ? { ...result, notices: [...(result.notices ?? []), ...notices] } : result;
-}
 
 /** A server-mode turn from its start: the interrupt that arrived before it had
  *  a server, and the turn once it has one. */

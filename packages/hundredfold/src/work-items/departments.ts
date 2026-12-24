@@ -132,6 +132,11 @@ export function departmentSpend(db: DatabaseType): Map<string, number> {
   return new Map(rows.map((row) => [row.department, row.spend]));
 }
 
+/** Whether the board has, or ever had, Todos in this department: its registry row outlives them. */
+export function boardKnowsDepartment(db: DatabaseType, slug: string): boolean {
+  return db.prepare("SELECT 1 FROM departments WHERE slug = ? UNION ALL SELECT 1 FROM work_items WHERE department = ? LIMIT 1").get(slug, slug) !== undefined;
+}
+
 /**
  * Register any department that holds Todos but is missing from the registry
  * (review F2). Department-changing writes now mint the row in their own
@@ -160,7 +165,7 @@ export function reconcileDepartmentRegistry(db: DatabaseType): number {
  * across that boundary is refused. Between open departments nothing changes: a
  * sub-task may still name its own, and otherwise inherits its parent's.
  *
- * Lives in the store's create path, not in a route, because plugin and cron creates
+ * Lives in the store's create path, not in a route, because app and cron creates
  * pass a draft straight through.
  */
 export function resolveSubtaskDepartment(

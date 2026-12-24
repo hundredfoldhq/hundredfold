@@ -217,6 +217,7 @@ async function handleMcp(state: HandlerState, req: http.IncomingMessage, res: ht
   const auth = resolveRemoteMcpAuth(config.gateway.remoteMcp);
   const early = requestRefusal(req, auth);
   if (early || !auth) return refuse(state, res, early!);
+  // The assertion is a credential: listed in shared/credential-headers.ts, as whatever else is read here must be.
   const verified = await verifierFor(state, auth).verify(header(req, "cf-access-jwt-assertion"));
   const denied = identityRefusal(verified, auth);
   if (denied || !verified.ok) return refuse(state, res, denied!);

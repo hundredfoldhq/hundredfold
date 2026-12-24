@@ -123,11 +123,13 @@ import { ensureFilesDir, cleanupOldUploads } from "./files.js";
 import { setDictationConfig } from "../voice/dictation.js";
 import { startWatchers, stopWatchers, syncSkillSymlinks } from "./watcher.js";
 import { gatewayWatchCallbacks } from "./watch-callbacks.js";
-import { createPluginEventsChannel, matchPluginEventsPath } from "./plugin-events-ws.js";
+import { createAppSharedChannel, matchAppSharedPath } from "./apps-shared-ws.js";
 import { createAccountsRuntime } from "../accounts/runtime.js";
 import { isKnownDepartmentSlug } from "./departments-api.js";
 import { routeMemberUpgrade, startMemberSocketSweep } from "../accounts/member-upgrade.js";
-import { startPluginRuntime, stopPluginRuntime } from "../plugins/runtime.js";
+import { retirePlugins } from "../shared/retired-plugins.js";
+import { stopAppRuntime } from "../apps/runtime.js";
+import { failAbandonedSideSessions, startApps } from "./apps-boot.js";
 import { SlackConnector } from "../connectors/slack/index.js";
 import { DiscordConnector, type DiscordConnectorConfig } from "../connectors/discord/index.js";
 import { WhatsAppConnector } from "../connectors/whatsapp/index.js";
@@ -450,6 +452,7 @@ export async function startGateway(
   logger.info(productBanner(getPackageVersion()));
   logger.info(`Starting ${gatewayName} gateway (boot ${bootId}, pid ${process.pid})...`);
   if (config.engines.opencode) warnOpencodeInternalFallback();
+  retirePlugins(HUNDREDFOLD_HOME);
 
   // Initialize database and recover any sessions stuck from a previous run
   initDb();
@@ -636,7 +639,9 @@ export async function startGateway(
     try {
       // Every lifecycle the gateway made, so an engine's terminal is tracked by being made through createPtyLifecycle.
       const pids = [...ptyLifecycles.flatMap((lifecycle) => lifecycle.livePids()), ...opencodeViewPids()];
-      updateGatewayPtyPids(GATEWAY_INFO_FILE, pids);
+      updateGatewayPtyPids(GATEWAY_INFO_FILE, pids.filter((pid) => pid > 0));
+      // A Windows terminal has no pid until its console connects, which it does or fails to do within 5 seconds.
+      if (pids.includes(0)) setTimeout(refreshPtyPids, 1000).unref();
     } catch { /* best effort */ }
   }
   function enforceGlobalIdleCap(): void {
@@ -1177,16 +1182,18 @@ export async function startGateway(
   // separate from the global broadcast `wss` so its connections aren't added to
   // the broadcast client set.
   const ptyWss = new WebSocketServer({ noServer: true });
-  const pluginEvents = createPluginEventsChannel(() => currentConfig);
+  // An operator's upgrade as `readerOfUpgrade` trusts it: past the auth gate, with the token, or from our own page.
+  const appShared = createAppSharedChannel((req) =>
+    authRequiredNow() || verifyGatewayAuth(req.headers, gatewayAuthToken, HUNDREDFOLD_HOME) || isSameOriginBrowserRequest(req, currentConfig, { upgradeHandshake: true }));
   // Board members' sockets: tied to their sessions, outside the general broadcast.
   const memberWss = new WebSocketServer({ noServer: true });
   const stopMemberSocketSweep = startMemberSocketSweep(accounts);
-  dropOpenSockets = () => dropSockets([wss, ptyWss, pluginEvents.wss, ...(voice ? [voice.wss] : [])]);
+  dropOpenSockets = () => dropSockets([wss, ptyWss, appShared.wss, ...(voice ? [voice.wss] : [])]);
 
   // Protocol-level ping/pong sweep across both WS servers. Terminates half-open
   // (dead but readyState===OPEN) sockets; terminating a PTY socket fires its
   // close handler -> onDisconnect -> viewerCount decrement, fixing the leak.
-  const stopWsHeartbeat = startWsHeartbeat([wss, ptyWss, pluginEvents.wss, memberWss, ...(voice ? [voice.wss] : [])], {
+  const stopWsHeartbeat = startWsHeartbeat([wss, ptyWss, appShared.wss, memberWss, ...(voice ? [voice.wss] : [])], {
     onSweep: (r) => { if (r.terminated > 0) logger.info(`WS heartbeat reaped ${r.terminated} dead socket(s)`); },
   });
 
@@ -1244,13 +1251,12 @@ export async function startGateway(
       });
       return;
     }
-    // A plugin's own event stream. It reaches here having passed the same gate
-    // `/ws` did above, and takes the same origin check; plugin-events-ws.ts adds
-    // the enable gate and no auth of its own.
-    const pluginEventsId = matchPluginEventsPath(pathname);
-    if (pluginEventsId) {
+    // An app's shared data, live. It reaches here having passed the same gate `/ws` did above, and takes the same
+    // origin check.
+    const appSharedId = matchAppSharedPath(pathname);
+    if (appSharedId) {
       if (rejectCrossOriginUpgrade(req, socket)) return;
-      pluginEvents.handleUpgrade(req, socket, head, pluginEventsId, admissionCheck(authRequiredNow));
+      appShared.handleUpgrade(req, socket, head, appSharedId, admissionCheck(authRequiredNow));
       return;
     }
     // FR-078: neither socket below streams a session to someone who may not read it.
@@ -1313,11 +1319,9 @@ export async function startGateway(
   setDictationConfig(() => currentConfig);
 
   // Start file watchers
-  startWatchers(gatewayWatchCallbacks({ reloadConfig, getConfig: () => currentConfig, reloadOrg, emit }));
+  startWatchers(gatewayWatchCallbacks({ reloadConfig, reloadOrg, emit }));
 
-  // Start every enabled plugin: the typed host verbs get their gateway, then the
-  // watchers start. Not awaited — boot does not wait on third-party code.
-  void startPluginRuntime(apiContext, () => currentConfig);
+  startApps(apiContext, () => currentConfig);
 
   // Start listening (port/host resolved earlier at boot). During `hundredfold restart`
   // the replacement daemon can race the old process' graceful shutdown; retry
@@ -1420,6 +1424,10 @@ export async function startGateway(
   if (callbackRecovery.orphanedRecovered > 0) {
     logger.warn(`Surfaced ${callbackRecovery.orphanedRecovered} orphaned delegation completion claim(s) after restart`);
   }
+
+  // An app's side session that none of the steps above woke, and that the next one will not, has failed. Between them
+  // because the marks the next step takes are what says which sessions it resumes.
+  failAbandonedSideSessions();
 
   // Every session the previous process was mid-turn on is still sitting on a
   // half-finished turn. Nudge each one to carry on. Last of the recovery steps
@@ -1545,9 +1553,7 @@ export async function startGateway(
     // Stop watchers
     await stopWatchers();
 
-    // Plugin watchers each carry their own stop deadline, so one that refuses to
-    // stop is abandoned rather than holding shutdown open.
-    await stopPluginRuntime();
+    await stopAppRuntime();
 
     // Stop the WS heartbeat sweep before tearing down the WS servers.
     stopWsHeartbeat();
@@ -1567,15 +1573,11 @@ export async function startGateway(
       client.terminate();
     }
     terminalEngine.killAll();
-    for (const client of pluginEvents.wss.clients) {
-      client.terminate();
-    }
-
     // Close WebSocket servers
     await new Promise<void>((resolve) => wss.close(() => resolve()));
     await new Promise<void>((resolve) => ptyWss.close(() => resolve()));
     await new Promise<void>((resolve) => memberWss.close(() => resolve()));
-    await new Promise<void>((resolve) => pluginEvents.wss.close(() => resolve()));
+    await appShared.close();
 
     // Close HTTP server
     await new Promise<void>((resolve, reject) => {

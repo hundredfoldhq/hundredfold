@@ -3,12 +3,14 @@ import * as React from "react"
 
 import { cn } from "@/lib/utils"
 
+/** A filled well on the panel it sits on, like a Settings section: the fill is the separation, so it has no border.
+ *  A plain badge has nearly the same fill, so on a card it takes the panel's. */
 function Card({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="card"
       className={cn(
-        "bg-card text-card-foreground flex flex-col gap-6 rounded-xl border py-6 shadow-sm",
+        "bg-surface-secondary text-card-foreground flex flex-col gap-6 rounded-[var(--radius-lg)] py-6 [&_[data-slot=badge].chip--default]:bg-surface",
         className
       )}
       {...props}

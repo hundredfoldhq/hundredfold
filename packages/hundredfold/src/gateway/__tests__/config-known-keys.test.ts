@@ -174,11 +174,26 @@ describe("PUT /api/config top-level key allowlist", () => {
     expect(savedConfig().realtime).toEqual({ apiKey: "sk-account-key" });
   });
 
-  it("accepts and persists the plugins block the toggle writes", async () => {
-    const response = await call("PUT", "/api/config", { plugins: { enabled: ["inbox"], disabled: [] } });
+  // A Settings page open since before plugins were removed still holds the block, and saves the whole document back.
+  it("drops a plugins block without writing it or refusing the save", async () => {
+    const response = await call("PUT", "/api/config", { plugins: { enabled: ["inbox"], disabled: [] }, budgets: { employees: {} } });
 
     expect(response.status).toBe(200);
-    expect(savedConfig().plugins).toEqual({ enabled: ["inbox"], disabled: [] });
+    expect(savedConfig()).not.toHaveProperty("plugins");
+  });
+
+  it("drops only that block: the rest of the body is saved as it is without it", async () => {
+    // `plugins` below the top level, and a key that only looks like it, are somebody else's.
+    const rest = { portal: { portalName: "Plugins desk" }, budgets: { employees: { plugins: 25 } }, navigation: { sidebar: ["chat", "app:plugins"] } };
+    const start = fs.readFileSync(path.join(hundredfoldHome, "config.yaml"), "utf-8");
+
+    expect((await call("PUT", "/api/config", rest)).status).toBe(200);
+    const without = savedConfig();
+    fs.writeFileSync(path.join(hundredfoldHome, "config.yaml"), start);
+    expect((await call("PUT", "/api/config", { plugins: { enabled: ["inbox"] }, ...rest })).status).toBe(200);
+
+    expect(savedConfig()).toEqual(without);
+    expect(without).toMatchObject(rest);
   });
 
   it("accepts and persists the budgets block", async () => {
@@ -188,8 +203,8 @@ describe("PUT /api/config top-level key allowlist", () => {
     expect(savedConfig().budgets).toEqual({ employees: { "a-lead": 25 } });
   });
 
-  // The Settings page saves back the whole document it was served, so a plugin the operator toggled must survive it.
-  it("round-trips a gateway that already has plugins decided", async () => {
+  // The Settings page saves back the whole document it was served, so a key this build does not declare must not break it.
+  it("round-trips a gateway whose config still carries a plugins block", async () => {
     currentConfig = { ...baseConfig(), plugins: { enabled: ["inbox"], disabled: [] } } as HundredfoldConfig;
     fs.writeFileSync(path.join(hundredfoldHome, "config.yaml"), yaml.dump(currentConfig));
 

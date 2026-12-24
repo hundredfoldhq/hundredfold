@@ -8,9 +8,7 @@ import type { PersonalWorld } from "./personal-world.js";
 
 process.env.HUNDREDFOLD_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-personal-department-reach-"));
 
-// A plugin may list the roster only when its manifest says so; what matters here is what the list holds.
-vi.mock("../../plugins/host/permissions.js", () => ({ assertVerbAllowed: () => undefined }));
-
+// An app may list the roster; what matters here is what the list holds.
 /**
  * The ways in to a person's own employee other than the routes of T105's table: cron and connectors, the paths that carry
  * its persona, a reply to its comment, a chat of one that has since gone, a message to its chat, and what Dispatch makes of a
@@ -191,6 +189,7 @@ describe("every place that makes a delivery", () => {
     "sessions/callbacks.ts": { claims: 4, note: "a child's reply or state to the parent named where the child was made (mayNameSession with reach, the caller of a delegation), a nudge to the child itself, and a manager's skip-level notice; judged live by the standing and, for the notice, the Todo it names" },
     "sessions/restart-resume.ts": { claims: 2, note: "the gateway's own nudge into the session it interrupted; judged live by the chat's standing" },
     "sessions/lost-background-tasks.ts": { claims: 1, note: "the gateway's own nudge into the session that lost them; judged live by the chat's standing" },
+    "apps/app-message.ts": { claims: 1, note: "what an app says into a session: an app is nobody the gateway can name, so it is judged as anybody; judged live by the chat's standing" },
     "decisions/service.ts": { claims: 1, note: "an answer to the asker or the Todo's owner: answerReaches at the route, starterOfRecordedAnswer at the boot retry, deliveryRefused; judged live again" },
   };
   /** What puts a person's words into a chat without a ledger row, and how it is judged. */
@@ -230,7 +229,7 @@ describe("every place that makes a delivery", () => {
   const SAYS_WHO: Record<string, string> = {
     "work-items/quiet-watch.ts": "nobody", "work-items/child-settle-wake.ts": "nobody", "heartbeats/delivery.ts": "nobody",
     "gateway/delegation-handoff.ts": "the delegator", "gateway/todo-employee-session.ts": "the comment, the press or the answer",
-    "decisions/service.ts": "whoever answered",
+    "decisions/service.ts": "whoever answered", "apps/app-message.ts": "unknown: an app is nobody the gateway can name",
     "gateway/self-compaction-api.ts": "a session's own, as its source", "gateway/lateral-send-watch.ts": "a session's own, as its source",
     "sessions/callbacks.ts": "a session's own, as its source", "sessions/restart-resume.ts": "a session's own, as its source",
     "sessions/lost-background-tasks.ts": "a session's own, as its source",
@@ -295,9 +294,9 @@ describe("where its persona is read", () => {
     expect((await sam("GET", `/api/knowledge/read?path=${encodeURIComponent(`org/ops/${s.outsider}.yaml`)}`)).status).toBe(200);
   });
 
-  it("is not in what a plugin lists", async () => {
-    const { employeeVerbs } = await import("../../plugins/host/employees.js");
-    const listed = employeeVerbs("a-plugin").list();
+  it("is not in what an app lists", async () => {
+    const { employeeVerbs } = await import("../../apps/host/employees.js");
+    const listed = employeeVerbs({ id: "an-app" }).list();
     expect(listed.find((employee) => employee.name === s.planner)?.persona).toBe("");
     expect(listed.find((employee) => employee.name === s.outsider)?.persona).not.toBe("");
   });
@@ -1055,7 +1054,7 @@ describe("every way of writing into a session records who wrote", () => {
 
   /** The ways that start or write into a session without a route naming it, from the callers in the source. */
   const CALLERS_SAY_WHO: Record<string, string[]> = {
-    "spawnSession(": ["gateway/api.ts", "gateway/held/chats.ts", "gateway/member-chats.ts", "board-hooks/actions.ts", "calendar/hooks/actions.ts", "calendar/runs/session.ts", "plugins/runtime.ts"],
+    "spawnSession(": ["gateway/api.ts", "gateway/held/chats.ts", "gateway/member-chats.ts", "board-hooks/actions.ts", "calendar/hooks/actions.ts", "calendar/runs/session.ts", "apps/host/context-gateway.ts"],
     "runCronJob(": ["cron/scheduler.ts", "gateway/cron-api.ts"],
     "startTodoDispatcher(": ["gateway/api.ts", "gateway/todo-redispatch.ts", "board-walk/walk.ts", "gateway/member-start.ts"],
     "startPuttingInProgress(": ["gateway/held/todos.ts", "gateway/member-start.ts"],
@@ -1068,10 +1067,10 @@ describe("every way of writing into a session records who wrote", () => {
         .filter((file) => new RegExp(`(?<![.\\w])${call.replace("(", "\\(")}`).test(fs.readFileSync(file, "utf-8")))
         .map((file) => path.relative(src, file)).filter((file) => !/(^|\/)(spawn-session|todo-dispatch|todo-employee-session|runner)\.ts$/.test(file) || files.includes(file));
       expect(callers.sort(), call).toEqual([...files].sort());
-      // The plugin host hands on what its verb builds, which says who (`plugins/host/sessions.ts`).
-      for (const file of files.filter((one) => one !== "plugins/runtime.ts")) expect(sourceOf(file), `${file} says who is behind ${call}`).toMatch(/\bbehind\b/);
+      // The app host hands on what its verb builds, which says who (`apps/host/sessions.ts`).
+      for (const file of files.filter((one) => one !== "apps/host/context-gateway.ts")) expect(sourceOf(file), `${file} says who is behind ${call}`).toMatch(/\bbehind\b/);
     }
-    expect(sourceOf("plugins/host/sessions.ts")).toContain("behind: UNKNOWN_BEHIND");
+    expect(sourceOf("apps/host/sessions.ts")).toContain("behind: UNKNOWN_BEHIND");
     // A scheduled dispatch goes through the same start by the function it names, and says who armed it.
     expect(sourceOf("gateway/dispatch-schedule-fire.ts")).toMatch(/behind: caller\.kind === "session"/);
     // And the one door every connector message comes through, and the one place a session row is made.

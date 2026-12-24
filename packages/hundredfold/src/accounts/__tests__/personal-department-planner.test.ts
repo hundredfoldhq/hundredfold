@@ -8,7 +8,6 @@ import type { Owner, Seeded } from "./operator-world.js";
 
 process.env.HUNDREDFOLD_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-personal-department-planner-"));
 
-vi.mock("../../plugins/host/permissions.js", () => ({ assertVerbAllowed: () => undefined }));
 // From source the template is not where `TEMPLATE_DIR` looks for it, which is for the built tree.
 vi.mock("../../shared/paths.js", async (original) => ({
   ...(await original<typeof import("../../shared/paths.js")>()),

@@ -44,7 +44,7 @@ export function ClientSettings({ client, onSave }: { client: GoogleClient; onSav
         </div>
       </form>
       <WellHint>
-        Create a Desktop app client in your own Google Cloud project and publish its consent screen. docs/calendar.md has
+        Create a Desktop app client in your own Google Cloud project and publish its consent screen. docs/calendar-google.md has
         the steps.
       </WellHint>
     </Section>

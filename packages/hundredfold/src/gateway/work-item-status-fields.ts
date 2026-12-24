@@ -13,7 +13,7 @@ import {
  *
  * They are the parts of `POST|PUT /api/work-items/:id/status` that say HOW a
  * move was meant rather than where it goes: the reason, the kind of block, and
- * the two authority flags. The route keeps the lifecycle decisions; this keeps
+ * the authority flags. The route keeps the lifecycle decisions; this keeps
  * the reading of them out of a handler already long enough to hide one.
  */
 
@@ -25,6 +25,8 @@ export interface StatusUpdateFields {
   stopCause: TodoStopCause | undefined;
   asOperator: boolean;
   cascade: boolean;
+  /** Take back the close the Todo stands on; `status` names where it came from. */
+  undoClose: boolean;
 }
 
 export type StatusUpdateFieldsResult =
@@ -37,15 +39,21 @@ function refuse(status: number, error: string): Refusal {
   return { ok: false, status, error };
 }
 
-/** `asOperator`, `cascade` — who a move is recorded as, and how far it
- *  reaches. Their authority is the route's to grant, but the shape and the two
- *  rules that make a cascade meaningless are checked here. */
+/** Why a close cannot be taken back by this move. Leaving done is the operator's, whichever way it leaves. */
+function undoCloseRefusal(target: string, operatorLane: boolean): Refusal | undefined {
+  if (target === "done" || target === "cancelled") return refuse(400, "undoClose puts a done Todo back in the open status it was closed from");
+  return operatorLane ? undefined : refuse(403, "undoing a Todo's close is an operator-surface decision");
+}
+
+/** `asOperator`, `cascade`, `undoClose` — who a move is recorded as, how far it
+ *  reaches, and whether it takes a close back. Their authority is the route's to
+ *  grant, but the shape and the rules that make one meaningless are checked here. */
 function parseAuthorityFlags(
   body: Record<string, unknown>,
   target: string,
   operatorLane: boolean,
-): Pick<StatusUpdateFields, "asOperator" | "cascade"> | Refusal {
-  for (const key of ["asOperator", "cascade"] as const) {
+): Pick<StatusUpdateFields, "asOperator" | "cascade" | "undoClose"> | Refusal {
+  for (const key of ["asOperator", "cascade", "undoClose"] as const) {
     if (body[key] !== undefined && typeof body[key] !== "boolean") return refuse(400, `${key} must be a boolean`);
   }
   const cascade = body.cascade === true;
@@ -61,7 +69,8 @@ function parseAuthorityFlags(
   if (cascade && !operatorLane) {
     return refuse(403, "closing a Todo's open descendants with it is an operator-surface decision");
   }
-  return { asOperator: body.asOperator === true, cascade };
+  const undoClose = body.undoClose === true;
+  return (undoClose ? undoCloseRefusal(target, operatorLane) : undefined) ?? { asOperator: body.asOperator === true, cascade, undoClose };
 }
 
 /** The park, if the move can hold one. A park only survives a move that stops

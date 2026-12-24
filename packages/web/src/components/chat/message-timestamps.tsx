@@ -1,4 +1,5 @@
 import type { Message } from '@/lib/conversations'
+import { localDay, localTime } from '@/lib/local-time'
 
 /* When a transcript shows a timestamp, and how that timestamp reads. */
 
@@ -6,7 +7,7 @@ export function validTimestamp(value: number): number | null {
   return Number.isFinite(value) && value > 0 ? value : null
 }
 
-export function formatTimestamp(ts: number): string {
+export function formatTimestamp(ts: number, locale?: string): string {
   if (validTimestamp(ts) === null) return ''
   const now = new Date()
   const date = new Date(ts)
@@ -14,11 +15,11 @@ export function formatTimestamp(ts: number): string {
   const yesterday = new Date(now)
   yesterday.setDate(yesterday.getDate() - 1)
   const isYesterday = yesterday.toDateString() === date.toDateString()
-  const time = date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true })
+  const time = localTime(date, locale)
 
   if (isToday) return `Today ${time}`
   if (isYesterday) return `Yesterday ${time}`
-  return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) + ` ${time}`
+  return `${localDay(date, locale)} ${time}`
 }
 
 /** `previous` is the row drawn before this one, where that is not simply the one before it. */

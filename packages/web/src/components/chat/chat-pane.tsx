@@ -27,7 +27,6 @@ import { VoiceControl } from '@/components/chat/voice-control'
 import { VoiceDecision } from '@/components/chat/voice-decision'
 import { QueuedBar } from '@/components/chat/queued-bar'
 import { useReloadOnDelivery, useScheduledMessages } from '@/components/chat/use-scheduled-messages'
-import { CHAT_COMPOSER_MEASURE } from '@/components/chat/chat-composer-presentation'
 import { splitParkedMessages } from '@/components/chat/parked-messages'
 import { BackgroundActivityStatus } from '@/components/chat/background-activity-status'
 import { hasActivityStatus } from '@/components/chat/pending-work'
@@ -59,8 +58,6 @@ import type { CliTerminalHandle } from '@/components/cli-terminal'
 import { buildNewSessionParams, composeSessionEngine, resolveNewSessionSelector, UNKNOWN_SESSION_PROFILE, sessionProfileValue, sessionChoseOwnLogin, shouldPersistNewSessionSelector } from '@/components/chat/new-chat-helpers'
 import { readNewSessionSelector, writeNewSessionSelector } from '@/components/chat/new-session-selector'
 import { ParentDetachedNotice, TodoDetachedNotice, useSessionChildren } from '@/components/chat/session-detach-panel'
-import { Slot } from '@/contrib/slot'
-import { AREAS } from '@/contrib/types'
 import type { EnginesResponse } from '@/lib/api'
 import type { Message, MediaAttachment } from '@/lib/conversations'
 import type { GatewayEventListener } from '@hundredfold/gateway-events'
@@ -799,15 +796,6 @@ export function ChatPane({
       )}
 
       {terminalPane ? null : (<>
-      {/* Contributed chat surface. Composer-adjacent rather than in the message
-          list, because this is mounted for every view including CLI — a
-          contribution's visibility does not depend on host state it cannot see. */}
-      <Slot
-        area={AREAS.chatComposer}
-        variant="chip"
-        className={`relative z-[12] mb-[var(--composer-overlap,0px)] flex shrink-0 flex-wrap items-center gap-1 py-[var(--space-1)] ${CHAT_COMPOSER_MEASURE}`}
-      />
-
       {/* Queued messages wait above the composer too: force-send them all,
           in order, without hunting for each card in the transcript. */}
       {sessionId ? <QueuedBar count={sessionQueue.pendingCount} onSendAllNow={sessionQueue.sendAllNow} /> : null}

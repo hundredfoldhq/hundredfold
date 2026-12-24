@@ -20,7 +20,79 @@ async function showLabelsField(page) {
   await page.waitForTimeout(300)
 }
 
+const REVIEWED = { title: 'Add keyboard shortcuts to the board', status: 'in_review', subTodos: false }
+const BLOCKED = { title: 'Investigate slow search results', status: 'blocked', subTodos: false }
+const PARENT = { title: 'Draft the release checklist', status: 'executing', subTodos: true }
+
+/** Closes a Todo from its card, with its open sub-Todos when it has some, and waits for the board to say so. Every shot shares one sandbox, so a Todo an earlier one moved is put in its status first. */
+async function closeTodo(page, { title, status, subTodos }) {
+  const card = page.locator('[data-board-card]').filter({ hasText: title }).first()
+  if (!(await card.count())) await page.getByTestId('board-closed-rail').click()
+  const id = await card.getAttribute('data-board-card')
+  const read = async () => (await (await page.request.get(new URL(`/api/work-items/${id}`, page.url()).href)).json()).workItem.status
+  if ((await read()) !== status) {
+    const reset = await page.request.put(new URL(`/api/work-items/${id}/status`, page.url()).href, { data: { status } })
+    if (!reset.ok()) throw new Error(`could not put ${id} in ${status}: ${reset.status()}`)
+    await page.reload({ waitUntil: 'networkidle' })
+  }
+  await card.scrollIntoViewIfNeeded()
+  if (page.viewportSize().width > 700) {
+    await card.click({ button: 'right' })
+    await page.getByTestId('board-card-move-done').click()
+  } else {
+    await page.getByTestId(`board-move-${id}`).click()
+    await page.getByRole('menuitemradio', { name: 'Done' }).click()
+  }
+  if (subTodos) await page.getByTestId('cascade-close-confirm').click()
+  await page.getByText(`${id} moved to Done`).waitFor({ timeout: 10_000 })
+  return id
+}
+
+/** Closes a Todo and presses Undo: its card is back in the column it was closed from. */
+async function closeAndUndo(page, todo, label) {
+  const id = await closeTodo(page, todo)
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await page.getByText(`${id} moved to ${label}`).waitFor({ timeout: 10_000 })
+  await page.getByTestId(`board-column-${todo.status}`).locator(`[data-board-card="${id}"]`).waitFor({ timeout: 10_000 })
+  await page.waitForTimeout(500)
+}
+
 export const TODOS_SCREENS = [
+  {
+    // The message a close leaves on the board, with the way back.
+    name: 'board-done-message',
+    title: 'Todos board, a Todo moved to Done',
+    url: () => '/todos',
+    ready: 'Draft the release checklist',
+    prepare: async (page) => {
+      await closeTodo(page, REVIEWED)
+      await page.waitForTimeout(500)
+    },
+  },
+  {
+    // The board once Undo is pressed: the Todo is in review again.
+    name: 'board-done-undone',
+    title: 'Todos board, after Undo',
+    url: () => '/todos',
+    ready: 'Draft the release checklist',
+    prepare: (page) => closeAndUndo(page, REVIEWED, 'In review'),
+  },
+  {
+    // The same for a blocked Todo: it is blocked again, still saying what it waits on.
+    name: 'board-done-undone-blocked',
+    title: 'Todos board, after Undo on a blocked Todo',
+    url: () => '/todos',
+    ready: 'Draft the release checklist',
+    prepare: (page) => closeAndUndo(page, BLOCKED, 'Blocked'),
+  },
+  {
+    // And for one closed together with its open sub-Todos: they are open again with it.
+    name: 'board-done-undone-tree',
+    title: 'Todos board, after Undo on a Todo with sub-Todos',
+    url: () => '/todos',
+    ready: 'Draft the release checklist',
+    prepare: (page) => closeAndUndo(page, PARENT, 'In progress'),
+  },
   {
     // The Labels field of a Todo that has none.
     name: 'todo-labels',

@@ -12,7 +12,7 @@ import { getWorkItemLabels } from "../work-items/labels.js";
 import { getTodoDispatchConfig } from "../work-items/dispatch-config.js";
 import { readStopCause } from "../work-items/stop-cause.js";
 import { readBlockRecord } from "../work-items/blocks.js";
-import { listWorkItemEvents } from "../work-items/event-log.js";
+import { listWorkItemEvents, standingEvents } from "../work-items/event-log.js";
 import { OPERATOR_ASSIGNEE } from "../work-items/assignment.js";
 import { findLinks, type LinkResolver, type LinkState } from "./pr-state.js";
 import { startDateHold, startDateName } from "../work-items/start-date.js";
@@ -81,7 +81,7 @@ export const truncate = (text: string | null | undefined, max: number): string |
 
 /** When the Todo last changed status: its newest `status_change` event, or its creation. */
 export function statusSince(item: WorkItem): string {
-  const events = listWorkItemEvents(item.id);
+  const events = standingEvents(listWorkItemEvents(item.id));
   for (let i = events.length - 1; i >= 0; i--) {
     if (events[i].kind === "status_change" && events[i].toStatus === item.status) return events[i].createdAt;
   }

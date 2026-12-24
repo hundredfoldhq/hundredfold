@@ -95,6 +95,18 @@ describe("a blocked Todo that tags the operator", () => {
     expect(await queued(todo.id)).toBe(false);
   });
 
+  it("is back in the queue when the operator closed it and undid that, which answers nothing", async () => {
+    const todo = await blockedWithTag("Closed by mistake");
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const move = (body: Record<string, unknown>) => call("PUT", `/api/work-items/${todo.id}/status`, body);
+    for (let slip = 0; slip < 2; slip++) {
+      expect((await move({ status: "done" })).status).toBe(200);
+      expect(await queued(todo.id)).toBe(false);
+      expect((await move({ status: "blocked", undoClose: true })).status).toBe(200);
+      expect(await queued(todo.id)).toBe(true);
+    }
+  });
+
   it("stays out while it waits on other work, or on an unexpired park", async () => {
     const waiting = await held("Waiting on a sub-task");
     workItems.createWorkItem({ title: "Open sub-task", status: "executing", parentId: waiting.id });

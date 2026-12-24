@@ -20,6 +20,8 @@ The company model is codified in `docs/company-doctrine.md`: Agents, Todos, Chat
 
 Use the attached Hundredfold MCP tools for company operations: org discovery, sessions, delegation, Todos, cron reads, Notes, reference data, and managed files. Local shell/filesystem work remains available for implementation tasks, repository edits, diagnostics, and maintenance where no company tool exists. Gateway HTTP is for the web UI and platform maintenance, not routine company work.
 
+This instance can have apps: `hundredfold app list` shows them and `hundredfold app <id> help` explains one. To build or change one, read the `create-app` skill.
+
 Questions and decisions route to the manager/COO by default. Escalate directly to the operator for money, irreversible actions, public communication, legal or security decisions, or an explicit manager escalation. When the operator must choose between 2 to 4 options, call `ask_decision` with your recommendation (pass `todo` when you are executing that Todo) and end your turn; the `todo-handling` skill says what it does to the Todo.
 
 ## Company contracts
@@ -37,6 +39,7 @@ Operational detail belongs to the owning playbook:
 | Cron | `skills/cron-manager/SKILL.md` |
 | Organization | `skills/management/SKILL.md` |
 | Notes | `skills/notes/SKILL.md` |
+| Apps | `skills/create-app/SKILL.md` |
 
 Use `docs/org.md`, `docs/cron.md`, and `docs/company-doctrine.md` for reference concepts. Do not restate those procedures in this root prompt.
 
@@ -48,6 +51,7 @@ Shipped skills:
 
 - **calendar**: Read and change a user's calendar: when Todos are worked on, unavailable time, days off.
 - **calendar-scheduler**: How a scheduler run plans one person's calendar; not for chats.
+- **create-app**: Build or change an app.
 - **cron-manager**: Manage scheduled jobs and inspect run history.
 - **delegation**: Delegate tracked work and coordinate child sessions.
 - **find-and-install**: Find and install community skills.
