@@ -87,6 +87,28 @@ describe("a member's own agent", () => {
     expect(detail.body.project).toMatchObject({ ref: `${board}:tax` });
   });
 
+  it("is told nothing of a project on its person's own board once the Todo has left it", async () => {
+    const store = await import("../../work-items/store.js");
+    const made = await as("POST", "/api/work-items", { title: "leaving", department: `${board}:tax` });
+    const id = made.body.workItem.id as string;
+    store.updateWorkItem(id, { department: "ops" });
+    const detail = await as("GET", `/api/work-items/${id}`);
+    expect(detail.status, detail.text).toBe(200);
+    expect(detail.text).not.toContain("Tax");
+    expect(detail.text).not.toContain(`${board}:tax`);
+  });
+
+  it("is told nothing of a project on a board its person does not hold", async () => {
+    const store = await import("../../work-items/store.js");
+    const launch = h.db.prepare("SELECT id FROM projects WHERE department = 'design'").pluck().get() as string;
+    const { id } = store.createWorkItem({ title: "arriving", department: "design", projectId: launch });
+    store.updateWorkItem(id, { department: "ops" });
+    const detail = await as("GET", `/api/work-items/${id}`);
+    expect(detail.status, detail.text).toBe(200);
+    expect(detail.text).not.toContain("Launch");
+    expect((await h.operator("GET", `/api/work-items/${id}`)).text).toContain("Launch");
+  });
+
   it("does not refile a Todo and makes no project", async () => {
     expect((await as("PATCH", `/api/work-items/${filed}`, { department: `${board}:-`, expectedVersion: 1 })).status).toBe(400);
     expect((await as("POST", `/api/work-items/${filed}/department`, { department: `${board}:-` })).status).toBe(404);

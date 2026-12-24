@@ -117,6 +117,28 @@ describe("changing a Todo's project", () => {
   });
 });
 
+describe("the move route, asked for a project", () => {
+  const move = (id: string, headers: Record<string, string>) => call("POST", `/api/work-items/${id}/department`, { department: "platform:website" }, headers);
+
+  it("is refused to an agent that may not change the Todo's labels", async () => {
+    const id = await h.todo("not theirs", "platform");
+    const reply = await move(id, h.session("route-worker").headers);
+    expect([reply.status, reply.body.error]).toEqual([403, "changing a Todo's project requires the operator, the item creator, or the assignee"]);
+    expect(await projectOf(id)).toBeNull();
+  });
+
+  it("is refused to a session that was detached from the Todo", async () => {
+    const agent = h.session("route-worker");
+    const made = await call("POST", "/api/work-items", { title: "detached", department: "platform" }, agent.headers);
+    const id = made.body.workItem.id as string;
+    h.db.prepare("UPDATE sessions SET work_item_id = ? WHERE id = ?").run(id, agent.id);
+    expect((await call("POST", `/api/work-items/${id}/sessions/${agent.id}/detach`, {})).status).toBe(200);
+    const reply = await move(id, agent.headers);
+    expect([reply.status, reply.body.code]).toEqual([403, "SESSION_DETACHED_FROM_TODO"]);
+    expect(await projectOf(id)).toBeNull();
+  });
+});
+
 describe("listing by ref", () => {
   let filed: string;
   let child: string;

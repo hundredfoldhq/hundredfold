@@ -77,7 +77,7 @@ A Todo list that names exactly one department, or projects of exactly one, carri
 | Description too long | 400 | `project_invalid_description` |
 | Name taken in the department | 409 | `project_name_taken` |
 | Unknown project, or one the caller may not read | 404 | (the plain `Not found`) |
-| A project write on a private department by anyone but its owner | 403 | `not_board_owner` |
+| A project write on a private department by someone who may read it and does not own it | 403 | `not_board_owner` |
 | Archived project named for a Todo | 409 | `project_archived` |
 | A department given to make a project in is archived | 409 | `department-archived` (today's) |
 

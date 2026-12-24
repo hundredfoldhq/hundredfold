@@ -22,10 +22,15 @@ import type { CallerIdentity } from "./session-comm-guards.js";
 /** Whether the caller may read a department: a ref into one they may not read is as unknown. */
 export type MayRead = (department: string) => boolean;
 
-/** A gateway caller's: a private board's members read it, and a session scoped to a department reads that one alone. */
-export function mayReadAs(visibility: Visibility, caller: CallerIdentity): MayRead {
-  const scoped = resolveScopedCaller(caller)?.department;
-  return (department) => (scoped === undefined || department === scoped) && visibility.canReadBoard(department);
+/**
+ * A gateway caller's: a private board's members read it, and a session scoped to a department reads that one alone.
+ * Undefined for a session that has lost its department binding: the scope gate refuses it whatever it asks, so none of
+ * its refs is read.
+ */
+export function mayReadAs(visibility: Visibility, caller: CallerIdentity): MayRead | undefined {
+  const scoped = resolveScopedCaller(caller);
+  if (scoped?.lost) return undefined;
+  return (department) => (!scoped || department === scoped.department) && visibility.canReadBoard(department);
 }
 
 /** What a write's ref said, beside the plain department left in its body. */
@@ -112,8 +117,10 @@ const BODY_ROUTES: ReadonlyArray<readonly [method: string, route: string]> = [
 /** A create's body had no cap of its own, so reading it here must not give it a small one. */
 const CREATE_PEEK_MAX_BYTES = 64 * 1024 * 1024;
 
-async function splitWrite(req: HttpRequest, res: ServerResponse, route: ParsedRoute, mayRead: () => MayRead): Promise<boolean> {
+async function splitWrite(req: HttpRequest, res: ServerResponse, route: ParsedRoute, reader: () => MayRead | undefined): Promise<boolean> {
   if (!BODY_ROUTES.some(([method, pattern]) => method === route.method && matchRoute(pattern, route.pathname) !== null)) return true;
+  const mayRead = reader();
+  if (!mayRead) return true;
   const body = await peekJsonObject(req, res, route.pathname === "/api/work-items" ? CREATE_PEEK_MAX_BYTES : undefined);
   if (body === null) return false;
   if (!body) return true;
@@ -122,7 +129,7 @@ async function splitWrite(req: HttpRequest, res: ServerResponse, route: ParsedRo
     badRequest(res, "Unsupported field: project. Name it in department, as <department>:<project>");
     return false;
   }
-  return splitBody(req, res, mayRead(), body);
+  return splitBody(req, res, mayRead, body);
 }
 
 const FILTER_PARAMS = ["is.project", "not.project"] as const;
@@ -194,9 +201,10 @@ export function splitProjectQuery(res: ServerResponse, url: URL, mayRead: MayRea
 const LIST_ROUTES = new Set(["/api/work-items", "/api/search/work-items"]);
 
 /** The gateway's own routes that take a ref. True once answered. */
-export async function splitProjectRefs(req: HttpRequest, res: ServerResponse, route: ParsedRoute, mayRead: () => MayRead): Promise<boolean> {
-  if (route.method === "GET") return LIST_ROUTES.has(route.pathname) && !splitProjectQuery(res, route.url, mayRead());
-  return !await splitWrite(req, res, route, mayRead);
+export async function splitProjectRefs(req: HttpRequest, res: ServerResponse, route: ParsedRoute, reader: () => MayRead | undefined): Promise<boolean> {
+  if (route.method !== "GET") return !await splitWrite(req, res, route, reader);
+  const mayRead = LIST_ROUTES.has(route.pathname) ? reader() : undefined;
+  return !!mayRead && !splitProjectQuery(res, route.url, mayRead);
 }
 
 /** The department a ref that resolves to nothing names: all before its last colon, or the whole text without one. */

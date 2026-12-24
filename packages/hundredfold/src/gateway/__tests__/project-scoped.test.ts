@@ -1,5 +1,8 @@
+import fs from "node:fs";
+import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { as, call, sessionOf, startScopedHarness } from "./department-scope-harness.js";
+import { as, call, context, home, sessionOf, startScopedHarness } from "./department-scope-harness.js";
+import { writeEmployeeFile } from "./department-fixtures.js";
 import { stopRouteHarness } from "./todo-route-harness.js";
 
 /** specs/018-todo-projects, T013: a session of a department-scoped employee, with projects in three departments. */
@@ -64,5 +67,41 @@ describe("a scoped session", () => {
     const changes = read.body.events.filter((event: { kind: string }) => event.kind === "project_changed");
     expect(changes.map((event: { detail: { project: { name: string } | null; from: unknown } }) => [event.detail.project?.name ?? null, event.detail.from]))
       .toEqual([["Ship", null]]);
+  });
+
+  it("is told no other department's project by a create it sends again", async () => {
+    const send = () => dev("POST", "/api/work-items", { title: "handover", department: "side-project", idempotencyKey: "handover-1" });
+    const id = (await send()).body.workItem.id as string;
+    expect((await call("POST", `/api/work-items/${id}/department`, { department: "engineering:secret-rewrite" })).status).toBe(200);
+    const again = await send();
+    expect([again.status, again.body.replayed, again.body.workItem.project]).toEqual([200, true, null]);
+  });
+});
+
+describe("a scoped session whose agent has moved out", () => {
+  it("is refused whatever ref it gives, and told no project of the department it left", async () => {
+    const refresh = async () => (await import("../org-registry.js")).refreshOrg(context.getConfig());
+    writeEmployeeFile("side-project", "mover-dev", { department: "side-project" });
+    await refresh();
+    const mover = as((await sessionOf("mover-dev")).id);
+    const id = (await mover("POST", "/api/work-items", { title: "mine", department: "side-project" })).body.workItem.id as string;
+    fs.rmSync(path.join(home, "org", "side-project", "mover-dev.yaml"));
+    writeEmployeeFile("engineering", "mover-dev");
+    await refresh();
+    for (const ref of ["side-project:nope", "side-project:ship"]) {
+      const asked: Array<[string, string, unknown?]> = [
+        ["GET", `/api/work-items?department=${ref}`],
+        ["GET", `/api/search/work-items?department=${ref}`],
+        ["POST", "/api/work-items", { title: "x", department: ref }],
+        ["PATCH", `/api/work-items/${id}`, { department: ref, expectedVersion: 1 }],
+        ["POST", `/api/work-items/${id}/department`, { department: ref }],
+      ];
+      for (const [method, url, body] of asked) {
+        const reply = await mover(method, url, body);
+        expect([method, url, reply.status]).toEqual([method, url, 403]);
+        expect(reply.body.error).toMatch(/This department-scoped session cannot act/);
+        expect(reply.body).not.toHaveProperty("projects");
+      }
+    }
   });
 });

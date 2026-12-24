@@ -4,11 +4,15 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { home, stopRouteHarness } from "./todo-route-harness.js";
 import { call, config, startProjectHarness, type ProjectHarness } from "./project-fixture.js";
 import { clearPrivacy, grantEmployee, makePrivate } from "../../calendar/__tests__/private-boards-fixture.js";
+import { recordRequester, startedRequester } from "../../calendar/privacy/requesters.js";
 
 /** specs/018-todo-projects, T015b: an event holds ids, and each reader is told only the names they may be told. */
 
 fs.writeFileSync(path.join(home, "org", "insider.yaml"),
   "name: insider\ndisplayName: Insider\ndepartment: platform\nrank: employee\nengine: codex\nmodel: gpt-5.6-sol\npersona: test\n");
+// May move a Todo's department on a turn the operator started.
+fs.writeFileSync(path.join(home, "org", "mover.yaml"),
+  "name: mover\ndisplayName: Mover\ndepartment: platform\nrank: employee\nengine: codex\nmodel: gpt-5.6-sol\npersona: test\ncloseTodos: true\n");
 
 let h: ProjectHarness;
 
@@ -58,6 +62,26 @@ describe("a Todo moved off a private board", () => {
       const said = await call("POST", `/api/work-items/${todo}/comments`, { body: "still here" }, session.headers);
       expect(said.status, employee).toBeLessThan(300);
     }
+  });
+});
+
+describe("a session that moves a Todo off a private board by its id, without reading it first", () => {
+  it("is told no old project, is not marked, and can still comment", async () => {
+    h.workItems.ensureDepartmentRegistered("cellar");
+    const project = await h.project("cellar", "Newt survey");
+    const todo = await h.todo("from the cellar", project.ref);
+    makePrivate(h.db, "cellar");
+    grantEmployee(h.db, "cellar", "mover");
+    // A session the operator started acts for them, so it may move the Todo off their board.
+    const mover = h.session("mover");
+    recordRequester(h.db, mover.id, startedRequester(undefined));
+    expect((await call("POST", `/api/sessions/${mover.id}/message`, { message: "Move that Todo to platform." })).status).toBe(200);
+    const moved = await call("POST", `/api/work-items/${todo}/department`, { department: "platform", confirm: true }, mover.headers);
+    expect(moved.status, JSON.stringify(moved.body)).toBe(200);
+    expect(moved.body.project).toEqual({ from: null, to: null });
+    expect(marksOf(mover.id)).toEqual([]);
+    const said = await call("POST", `/api/work-items/${todo}/comments`, { body: "moved" }, mover.headers);
+    expect(said.status).toBeLessThan(300);
   });
 });
 

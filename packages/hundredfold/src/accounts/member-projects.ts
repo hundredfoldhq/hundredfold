@@ -10,7 +10,6 @@ import { findProject } from "../work-items/project-model.js";
 import { setWorkItemProject } from "../work-items/project-membership.js";
 import { listProjects } from "../work-items/projects.js";
 import { getWorkItem } from "../work-items/store.js";
-import { getGrant } from "./board-members.js";
 import { assertWritableTodo, grantedBoard, grantedTodo, requireBoardRole, requireRole } from "./member-access.js";
 import type { MemberRouteContext } from "./member-context.js";
 import { BODY_MAX_BYTES, readObject, refuseUnsupported } from "./member-input.js";
@@ -41,30 +40,36 @@ async function readProjectBody(ctx: MemberRouteContext): Promise<Record<string, 
   return undefined;
 }
 
-async function answerWrite(ctx: MemberRouteContext, write: (body: Record<string, unknown>) => ProjectAnswer): Promise<void> {
+/** 404 for a board the member does not hold, then the owner role. False once refused. */
+function ownsAsMember(ctx: MemberRouteContext, department: string | undefined): boolean {
+  const grant = grantedBoard(ctx, department);
+  if (!grant) return false;
+  if (viewerOf(ctx).holdsBoard(grant.department)) return requireRole(ctx, grant, "owner");
+  notFound(ctx.res);
+  return false;
+}
+
+/** One project write on a board: its owner's, asked before the body is read and again once it is in. */
+async function answerWrite(ctx: MemberRouteContext, department: string | undefined, write: (body: Record<string, unknown>) => ProjectAnswer): Promise<void> {
+  if (!ownsAsMember(ctx, department)) return;
   const body = await readProjectBody(ctx);
-  if (!body) return;
+  // The role may have been lowered while the body was arriving.
+  if (!body || !ownsAsMember(ctx, department)) return;
   const answer = write(body);
   json(ctx.res, answer.body, answer.status);
 }
 
 /** `POST /api/member/boards/:department/projects`: the board's owner. */
 export async function createMemberProject(ctx: MemberRouteContext): Promise<void> {
-  const grant = grantedBoard(ctx, ctx.params.department);
-  if (!grant || !viewerOf(ctx).holdsBoard(grant.department)) return grant ? notFound(ctx.res) : undefined;
-  if (!requireRole(ctx, grant, "owner")) return;
-  await answerWrite(ctx, (body) => createFromBody(ctx.deps.emit, grant.department, body, actorOf(ctx)));
+  const department = ctx.params.department;
+  await answerWrite(ctx, department, (body) => createFromBody(ctx.deps.emit, department!, body, actorOf(ctx)));
 }
 
-/** A write to a project by id: 404 for one of a board the member does not hold, then the owner role. */
+/** A write to a project by id: a project that is not there is a 404, as one of a board the member does not hold is. */
 const ownerOfProject = (write: typeof updateFromBody) => async (ctx: MemberRouteContext): Promise<void> => {
   const project = findProject(initDb(), ctx.params.id ?? "");
-  const grant = project && viewerOf(ctx).holdsBoard(project.department)
-    ? getGrant(ctx.deps.accounts.getDb(), ctx.principal.userId, project.department)
-    : undefined;
-  if (!project || !grant) return notFound(ctx.res);
-  if (!requireRole(ctx, grant, "owner")) return;
-  await answerWrite(ctx, (body) => write(ctx.deps.emit, project.id, body));
+  if (!project) return notFound(ctx.res);
+  await answerWrite(ctx, project.department, (body) => write(ctx.deps.emit, project.id, body));
 };
 
 export const patchMemberProject = ownerOfProject(updateFromBody);

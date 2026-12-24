@@ -107,10 +107,30 @@ describe("a session on the board", () => {
     expect(marksOf(insider.id)).toEqual(["vault"]);
   });
 
+  it.each(["department", "is.project"])("sees the Todos of a private project it names by `%s`", async (param) => {
+    const id = await h.todo(`listed by ${param}`, secret.ref);
+    for (const route of ["/api/work-items", "/api/search/work-items"]) {
+      const reply = await get(`${route}?${param}=${secret.ref}&sprint=all`, h.session("insider").headers);
+      expect(reply.body.workItems.map((item: { id: string }) => item.id), route).toContain(id);
+    }
+  });
+
   it("is told by the answer that it carries private content", async () => {
     const insider = h.session("insider");
     const { PRIVATE_NOTICE_KEY } = await import("../../calendar/privacy/notice.js");
     expect((await get("/api/projects?department=vault", insider.headers)).body).toHaveProperty(PRIVATE_NOTICE_KEY);
+  });
+});
+
+describe("a create sent again", () => {
+  it("names no project of a private board its sender is not on, though the Todo has since been put in one", async () => {
+    const send = () => call("POST", "/api/work-items", { title: "rsvp", department: "vault", idempotencyKey: "rsvp-1" }, outsider);
+    const made = await send();
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    const { id, version } = made.body.workItem;
+    expect((await call("PATCH", `/api/work-items/${id}`, { department: secret.ref, expectedVersion: version })).status).toBe(200);
+    const again = await send();
+    expect([again.status, again.body.replayed, again.body.workItem.project]).toEqual([200, true, null]);
   });
 });
 

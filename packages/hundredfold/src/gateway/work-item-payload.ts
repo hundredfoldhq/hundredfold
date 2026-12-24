@@ -23,7 +23,7 @@ import { deadlineLane, deadlineLanesOf } from "../calendar/attention.js";
 import { onPersonalBoards } from "../calendar/privacy/todo-boards.js";
 import { openDecisionOf, withComments } from "../decisions/readers.js";
 import { projectOfTodo, projectsOfTodos, type TodoProject } from "../work-items/project-membership.js";
-import { toldEvents, type MayTell } from "./project-events.js";
+import { projectName, toldEvents, type MayTell } from "./project-events.js";
 import type { DecisionReader, DecisionWire } from "../decisions/types.js";
 
 /** The wire projections of a Todo the API routes return: one compact shape for
@@ -75,6 +75,15 @@ function visibleWaits(ids: string[] | undefined, canSee: CanSee | undefined): st
 /** The row a write answers with: the Todo as stored, its date flags, and the project it now reads. */
 export function writtenWorkItem(item: WorkItem) {
   return { ...withDateOnly(initDb(), item), project: projectOfTodo(item.id) };
+}
+
+/**
+ * What a create sent again answers with. No gate has looked at the Todo, which may since have gone where its sender may
+ * not read, so its project is named only to one who may read it now.
+ */
+export function replayedWorkItem(item: WorkItem, tell: MayTell) {
+  const written = writtenWorkItem(item);
+  return written.project && !projectName(written.project.id, item.id, tell) ? { ...written, project: null } : written;
 }
 
 /** Compact wire summary (Todos v2 slice 3 adds `labels` + `blocked` — the

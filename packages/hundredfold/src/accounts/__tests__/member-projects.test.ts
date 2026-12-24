@@ -130,3 +130,33 @@ describe("a member's Todos", () => {
     expect(moved.text).not.toMatch(/Launch|design:launch/);
   });
 });
+
+describe("the operator's routes on a member's private board", () => {
+  it("refuse an owner account that may read the board and does not own it", async () => {
+    const { upsertGrant } = await import("../board-members.js");
+    const { ACT_AS_HEADER } = await import("../../gateway/auth.js");
+    const maker = await h.join("maker@example.test", "collaborator");
+    const board = (await h.as(maker, "POST", "/api/member/boards", { name: "Plans" })).body.department as string;
+    const made = await h.as(maker, "POST", `/api/member/boards/${board}/projects`, { name: "Trip" });
+    expect(made.status, made.text).toBe(201);
+    const second = await h.join("second-owner@example.test", "viewer");
+    h.db.prepare("UPDATE users SET instance_role = 'owner' WHERE id = ?").run(second.userId);
+    const writes = [
+      ["POST", `/api/departments/${board}/projects`, { name: "Theirs" }],
+      ["PATCH", `/api/projects/${made.body.id}`, { name: "Theirs" }],
+      ["POST", `/api/projects/${made.body.id}/archive`, {}],
+      ["POST", `/api/projects/${made.body.id}/unarchive`, {}],
+    ] as const;
+    const asSecond = (method: string, url: string, body: unknown) =>
+      h.request(method, url, { bearer: true, body, headers: { [ACT_AS_HEADER]: `user:${second.userId}` } });
+    // Off the board they are told nothing is there; on it, without owning it, that it is not theirs to change.
+    for (const [method, url, body] of writes) expect((await asSecond(method, url, body)).status, url).toBe(404);
+    upsertGrant(h.db, { userId: second.userId, department: board, role: "collaborator", grantedBy: `user:${maker.userId}` });
+    for (const [method, url, body] of writes) {
+      const refused = await asSecond(method, url, body);
+      expect([refused.status, refused.body.code], url).toEqual([403, "not_board_owner"]);
+    }
+    expect((await h.as(maker, "GET", "/api/member/projects")).body.projects.find((p: { id: string }) => p.id === made.body.id))
+      .toMatchObject({ name: "Trip", archived: false });
+  });
+});
