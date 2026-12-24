@@ -206,9 +206,45 @@ export async function useProject(w: SweepWorld, secret: Secret, titles: string):
   return { root, sub, other };
 }
 
-async function plan(op: Caller, todoId: string): Promise<void> {
-  const held = await expectOk(op.send("GET", `/api/work-items/${todoId}/schedule`), "schedule");
-  await expectOk(op.send("PATCH", `/api/work-items/${todoId}/schedule`, { expectedVersion: held.version, estimateMin: 60, autoSchedule: true }), "estimate");
-  await expectOk(op.send("POST", "/api/calendar/blocks", { todoId, start: `${day(2)}T09:00:00.000Z`, end: `${day(2)}T10:00:00.000Z` }), "block");
+/** An estimate and a block on the caller's calendar, or on `owner`'s when named. */
+async function plan(who: Caller, todoId: string, owner?: string, todos = "/api/work-items"): Promise<void> {
+  const held = await expectOk(who.send("GET", `${todos}/${todoId}/schedule`), "schedule");
+  const on = owner ? { owner } : {};
+  await expectOk(who.send("PATCH", `${todos}/${todoId}/schedule`, { ...on, expectedVersion: held.version, estimateMin: 60, autoSchedule: true }), "estimate");
+  await expectOk(who.send("POST", "/api/calendar/blocks", { ...on, todoId, start: `${day(2)}T09:00:00.000Z`, end: `${day(2)}T10:00:00.000Z` }), "block");
 }
 
+
+/**
+ * While the board is still open, the people who will be left outside it put its project's Todos on their own calendars, and
+ * one of them files a Todo that is then moved into it: what is theirs to be told of once the board is closed to them.
+ */
+export async function useAsOthers(w: SweepWorld, secret: Secret, titles: string): Promise<void> {
+  const op = ownerCaller(w.h, "op", w.s.op);
+  const department = secret.ref.split(":")[0]!;
+  const { upsertGrant } = await import("../board-members.js");
+  upsertGrant(w.h.db, { userId: w.member.userId, department, role: "collaborator", grantedBy: w.s.op.id });
+  const other = ownerCaller(w.h, "another owner", w.s.other);
+  const member = ownerCaller(w.h, "member", w.member);
+
+  const theirs = (await expectOk(op.send("POST", "/api/work-items", { title: `${titles} for another owner`, department: secret.ref }), "theirs")).workItem.id as string;
+  await plan(other, theirs, w.s.other.slot);
+  await expectOk(other.send("POST", "/api/calendar/series", {
+    template: { title: `${titles} of another owner` }, rule: { freq: "weekly", interval: 1 }, kind: "must_do", startsOn: day(1), leadMin: 0, board: secret.ref,
+  }), "their series");
+
+  const filed = (await expectOk(member.send("POST", "/api/member/boards/ops/todos", { title: `${titles} filed by a member`, department: "ops" }), "member's Todo")).workItem.id as string;
+  await expectOk(op.send("POST", `/api/work-items/${filed}/department`, { department: secret.ref, confirm: true }), "move it in");
+  const held = (await expectOk(op.send("POST", "/api/work-items", { title: `${titles} on a member's calendar`, department: secret.ref }), "held")).workItem.id as string;
+  await plan(member, held, `user:${w.member.userId}`, "/api/member/todos");
+  // One they keep after the board closes, so their calendar is not an empty one.
+  const kept = (await expectOk(op.send("POST", "/api/work-items", { title: `${titles} kept by a member`, department: "ops" }), "kept")).workItem.id as string;
+  await plan(member, kept, `user:${w.member.userId}`, "/api/member/todos");
+  await settleHooks();
+  w.used.push(theirs, filed, held, kept);
+}
+
+/** Whoever was let on only while it was open. */
+export async function takeOffBoard(w: SweepWorld, department: string): Promise<void> {
+  await expectOk(ownerCaller(w.h, "op", w.s.op).send("DELETE", `/api/boards/${department}/members/${w.member.userId}`), "take the member off");
+}

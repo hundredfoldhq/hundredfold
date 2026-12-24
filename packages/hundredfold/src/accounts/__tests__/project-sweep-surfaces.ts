@@ -3,6 +3,7 @@ import { READ_RULES } from "../../gateway/private-read-rules.js";
 import { HELD_ROUTES } from "../../gateway/held-router.js";
 import { MEMBER_ROUTES } from "../member-routes.js";
 import { day, type Secret } from "./project-sweep-world.js";
+import { TODO_DISPATCHER_NAME } from "../../gateway/system-employees.js";
 
 /**
  * Every route the gateway serves, as the project privacy sweep asks for it. The list is the gateway's own tables: the
@@ -22,10 +23,19 @@ export function sweptRoutes(): string[] {
   return [...new Set(all.map(bare))].filter((route) => route !== "/api" && route !== "").sort();
 }
 
+/** The routes that serve a read, by the same tables: everything the inventory does not mark write-only, and the two GET tables. */
+export function readRoutes(): string[] {
+  const listed = Object.entries(READ_RULES).filter(([route, rule]) => rule !== "write-only" && bare(route) === route).map(([route]) => route);
+  const tabled = [...MEMBER_ROUTES, ...HELD_ROUTES].filter((route) => route.method === "GET").map((route) => route.pattern);
+  return [...new Set([...listed, ...tabled])].sort();
+}
+
 /** The ids a route's parameters may stand for, read from the database as it is now. */
 export interface Ids {
   todos: string[];
   sessions: string[];
+  /** A real message of each chat, its first: what a search hit would hand to the routes that read around one. */
+  messageOf: (sessionId: string) => string;
   projects: string[];
   departments: string[];
   comments: string[];
@@ -36,6 +46,7 @@ export interface Ids {
   blocks: string[];
   hookRuns: string[];
   sprints: string[];
+  accounts: string[];
 }
 
 /**
@@ -50,19 +61,25 @@ export function idsNow(db: DatabaseType, used: readonly string[]): Ids {
     todos: [...used],
     sessions: [...new Set([
       ...all("SELECT id FROM sessions WHERE work_item_id IN (SELECT value FROM json_each(?)) ORDER BY rowid DESC LIMIT 4", todos),
+      // A chat given a brief keeps it after its Todo has moved on and the link is gone.
+      ...all("SELECT id FROM sessions WHERE employee = ? ORDER BY rowid DESC LIMIT 6", TODO_DISPATCHER_NAME),
       ...all("SELECT id FROM sessions WHERE source = 'hook' ORDER BY rowid DESC LIMIT 1"),
+      ...all("SELECT id FROM sessions WHERE employee = 'mallorys-planner' ORDER BY rowid DESC LIMIT 2"),
       ...all("SELECT id FROM sessions ORDER BY rowid LIMIT 1"),
     ])],
+    messageOf: (sessionId) => all("SELECT id FROM messages WHERE session_id = ? ORDER BY rowid LIMIT 1", sessionId)[0] ?? "m1",
     projects: all("SELECT id FROM projects ORDER BY rowid"),
     departments: all(`SELECT slug FROM departments WHERE slug IN (SELECT department FROM projects) OR slug IN ('ops', 'lab') ORDER BY rowid`),
     comments: all("SELECT id FROM work_item_comments WHERE work_item_id IN (SELECT value FROM json_each(?)) ORDER BY rowid DESC LIMIT 2", todos),
     decisions: newest("decisions"),
-    runs: newest("calendar_runs"),
+    // One of each calendar's: a run is read by its own owner.
+    runs: all("SELECT id FROM calendar_runs GROUP BY owner"),
     series: newest("calendar_series"),
     changes: newest("calendar_changes", 3),
     blocks: newest("calendar_work_blocks"),
     hookRuns: newest("board_hook_runs", 4),
     sprints: newest("sprints", 1),
+    accounts: all("SELECT id FROM users WHERE instance_role = 'owner' ORDER BY rowid"),
   };
 }
 
@@ -123,34 +140,47 @@ export function pathsOf(route: string, ids: Ids): string[] {
 
 const range = () => `from=${day(-2)}&to=${day(20)}`;
 
-/** The query strings a route is asked with besides none: the ones that narrow it to the private board, its project or words of it. */
-export function queriesFor(route: string, secret: Secret): string[] {
+/** A word of the project's name and one of its description, which a search would find it by. */
+export const wordsOf = (secret: Secret): [string, string] => [secret.name, secret.description].map((text) => text.split(" ")[0]!.toLowerCase()) as [string, string];
+
+/**
+ * The query strings a route is asked with besides none: the ones that narrow it to the private board, its project or words of
+ * it, and the ids or message it cannot be asked without.
+ */
+export function queriesFor(route: string, secret: Secret, ids: Ids, url: string): string[] {
   const board = secret.ref.split(":")[0]!;
+  const [named, described] = wordsOf(secret);
+  const searched = [`q=${named}`, `q=${described}`];
+  const todos = `ids=${ids.todos.slice(-100).join(",")}`;
+  const chat = decodeURIComponent(url.split("/")[3] ?? "");
   const todoList = [
     "sprint=all", `sprint=all&department=${board}`, `sprint=all&rootDepartment=${board}`, `sprint=all&is.project=${secret.ref}`,
-    `sprint=all&not.project=${board}:-`, `sprint=all&department=${secret.ref}`, "sprint=all&rootDepartment=ops", "sprint=all&text=zebrafish", "sprint=all&q=zebrafish",
+    `sprint=all&not.project=${board}:-`, `sprint=all&department=${secret.ref}`, "sprint=all&rootDepartment=ops", `sprint=all&text=${named}`, `sprint=all&q=${named}`,
   ];
   const table: Record<string, string[]> = {
     "/api/work-items": todoList,
     "/api/search/work-items": todoList,
-    "/api/work-items/trees": ["sprint=all", `sprint=all&department=${board}`],
+    "/api/work-items/trees": [todos],
     "/api/member/boards/:department/todos": [`is.project=${secret.ref}`, "sprint=all"],
-    "/api/search/global": ["q=zebrafish", "q=quokka", `q=${board}`],
-    "/api/search": ["q=zebrafish", "q=quokka", `q=${board}`],
-    "/api/search/sessions": ["q=zebrafish", "q=quokka"],
-    "/api/search/messages": ["q=zebrafish", "q=quokka", "q=Project"],
-    "/api/knowledge/search": ["q=zebrafish", "q=quokka"],
+    "/api/search/global": [...searched, `q=${board}`],
+    "/api/search": [...searched, `q=${board}`],
+    "/api/search/sessions": [`text=${named}`, `text=${described}`, "employee=insider"],
+    "/api/calendar/operator-account/closing": ids.accounts.map((id) => `accountId=${id}`),
+    "/api/search/messages": [...searched, "q=Project"],
+    "/api/knowledge/search": searched,
+    "/api/knowledge/file": [`path=knowledge/departments/${board}/state.md`],
     "/api/projects": ["includeArchived=true", `department=${board}&includeArchived=true`],
     "/api/departments": ["includeArchived=true"],
     "/api/member/projects": ["includeArchived=true", `department=${board}`],
     "/api/calendar": [range()],
     "/api/calendar/changes": [range()],
-    "/api/calendar/planned": [range()],
+    "/api/calendar/planned": [todos],
     "/api/calendar/series": [`board=${board}`, `board=${secret.ref}`],
     "/api/calendar/runs": ["limit=50"],
     "/api/hooks/runs": ["limit=200"],
     "/api/sessions": ["limit=200", "scope=recent&limit=200"],
     "/api/sessions/:id/messages": ["limit=200"],
+    "/api/sessions/:id/context": [`message=${ids.messageOf(chat)}&radius=10`],
   };
   return ["", ...(table[route] ?? []).map((query) => `?${query}`)];
 }

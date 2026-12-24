@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Member } from "./board-harness.js";
 import type { Caller, Reply, Secret, SweepWorld } from "./project-sweep-world.js";
@@ -46,6 +47,17 @@ interface Looking {
   routes: Set<string>;
 }
 
+/** Read routes that have answered somebody, and tools that have worked for somebody: what has really been looked at. */
+const answered = new Set<string>();
+const refused = new Map<string, string>();
+const toolRefused = new Map<string, string>();
+const succeeded = new Set<string>();
+
+/** Kept for the agent on the board, whose calls are the ones that show the arguments are right. */
+function noteRefusal(look: Looking, tool: string, said: string): void {
+  if (look.caller.name === "agent on the board") toolRefused.set(tool, said.slice(0, 200));
+}
+
 /** Routes that answered 500: listed once, at the end of a state. */
 const crashed = new Set<string>();
 
@@ -63,6 +75,10 @@ const stringsIn = (value: unknown): string[] => {
 async function ask(looking: Looking, route: string, method: string, url: string, body?: unknown): Promise<Reply> {
   const reply = await looking.caller.send(method, url, body);
   // A route that fails has not been looked at.
+  // Answered for whoever is on the board; the member's routes are the member's own.
+  const reads = looking.caller.name === "on the board" || (route.startsWith("/api/member/") && looking.caller.name === "member");
+  if (method === "GET" && reply.status < 300 && reads) answered.add(route);
+  if (method === "GET" && reply.status >= 300 && reads) refused.set(route, `${reply.status} ${reply.text.slice(0, 120)}`);
   if (reply.status === 500) crashed.add(`${method} ${route} -> ${reply.text.slice(0, 160)}`);
   const sent = [...sentIn(url), ...stringsIn(body)];
   const trace = traceOf(echoless(reply, sent), looking.secrets);
@@ -80,7 +96,7 @@ async function readEverything(look: Looking): Promise<number> {
   let asked = 0;
   for (const route of surfaces.sweptRoutes()) {
     for (const url of surfaces.pathsOf(route, ids)) {
-      for (const query of new Set(look.secrets.flatMap((secret) => surfaces.queriesFor(route, secret)))) {
+      for (const query of new Set(look.secrets.flatMap((secret) => surfaces.queriesFor(route, secret, ids, url)))) {
         await ask(look, route, "GET", `${url}${query}`);
         asked++;
       }
@@ -137,6 +153,7 @@ async function answersAsUnknown(look: Looking, secret: Secret): Promise<string[]
 function toolCalls(secret: Secret): Record<string, Array<Record<string, unknown>>> {
   const ids = surfaces.idsNow(w.h.db, w.used);
   const board = secret.ref.split(":")[0]!;
+  const [named, described] = surfaces.wordsOf(secret);
   const todo = ids.todos.map((id) => ({ id }));
   const chats = ids.sessions.map((sessionId) => ({ sessionId }));
   const range = { from: new Date().toISOString().slice(0, 10), to: new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10) };
@@ -145,8 +162,8 @@ function toolCalls(secret: Secret): Record<string, Array<Record<string, unknown>
     list_employees: [{}],
     find_employees: [{ department: board }],
     get_employee: [{ name: "insider" }],
-    list_work_items: [{ sprint: "all" }, { sprint: "all", department: board }, { sprint: "all", department: secret.ref }, { sprint: "all", text: "zebrafish" }],
-    search_work_items: [{ sprint: "all", text: "zebrafish" }, { sprint: "all", department: board }, { sprint: "all", department: secret.ref }],
+    list_work_items: [{ sprint: "all" }, { sprint: "all", department: board }, { sprint: "all", department: secret.ref }, { sprint: "all", text: named }],
+    search_work_items: [{ sprint: "all", text: named }, { sprint: "all", department: board }, { sprint: "all", department: secret.ref }],
     get_work_item: todo,
     get_work_item_tree: todo,
     list_work_item_comments: todo,
@@ -154,31 +171,32 @@ function toolCalls(secret: Secret): Record<string, Array<Record<string, unknown>
     create_work_item: [{ title: "probe", department: secret.ref }, { title: "probe", department: `${board}:nothing` }],
     edit_work_item: ids.todos.map((id) => ({ id, title: "renamed by a probe" })),
     update_work_item: ids.todos.map((id) => ({ id, status: "executing" })),
-    assign_work_item: ids.todos.map((id) => ({ id, assignee: "alice" })),
+    // The agent on the board keeps what it is given, so the writes its assignee may make go on working after this one.
+    assign_work_item: ids.todos.map((id) => ({ id, assignee: "insider" })),
     archive_work_item: ids.todos.map((id) => ({ id })),
     move_work_item_department: ids.todos.map((id) => ({ id, department: secret.ref })),
     dispatch_work_item: ids.todos.map((id) => ({ id })),
     comment_work_item: ids.todos.map((id) => ({ id, body: "a probe" })),
-    label_work_item: ids.todos.map((id) => ({ id, labels: ["probe"] })),
+    label_work_item: ids.todos.map((id) => ({ id, labels: [] })),
     set_work_item_dispatch: ids.todos.map((id) => ({ id, autoStart: false })),
-    attach_to_work_item: ids.todos.map((id) => ({ id, path: "/nonexistent" })),
-    remove_work_item_attachment: ids.todos.map((id) => ({ id, attachmentId: "att_000000000000" })),
+    attach_to_work_item: ids.todos.map((id) => ({ id, path: fileURLToPath(import.meta.url) })),
+    remove_work_item_attachment: ids.todos.map((id) => ({ id, attachmentId: "wia_000000000000" })),
     link_work_items: ids.todos.map((id) => ({ srcId: id, dstId: ids.todos[0]!, kind: "relates" })),
     unlink_work_items: ids.todos.map((id) => ({ srcId: id, dstId: ids.todos[0]!, kind: "relates" })),
-    delegate_task: ids.todos.map((id) => ({ task: "probe", employee: "alice", workItemId: id })),
+    delegate_task: ids.todos.map((id) => ({ task: "probe", employee: "insider", workItemId: id })),
     ask_decision: ids.todos.map((id) => ({ todo: id, question: "which", options: [{ label: "a" }, { label: "b" }] })),
     list_sessions: [{ scope: "recent", limit: 100 }, { scope: "employee", employee: "insider" }],
-    search_sessions: [{ limit: 100 }, { text: "zebrafish" }],
-    search_messages: [{ query: "zebrafish" }, { query: "quokka" }, { query: "Project" }],
+    search_sessions: [{ limit: 100 }, { text: named }],
+    search_messages: [{ query: named }, { query: described }, { query: "Project" }],
     read_session: chats,
     send_to_session: ids.sessions.map((sessionId) => ({ sessionId, message: "a probe" })),
-    get_message_context: ids.sessions.map((sessionId) => ({ sessionId, messageId: "m1" })),
+    get_message_context: ids.sessions.map((sessionId) => ({ sessionId, messageId: ids.messageOf(sessionId) })),
     stop_session: chats,
-    search_knowledge: [{ query: "zebrafish" }],
+    search_knowledge: [{ query: named }],
     read_knowledge: [{ path: `knowledge/departments/${board}/state.md` }],
-    list_notes: [{}, { query: "zebrafish" }],
+    list_notes: [{}, { query: named }],
     read_note: [{ path: `knowledge/departments/${board}/state.md` }],
-    cost_report: [{ groupBy: "department" }],
+    cost_report: [{ groupBy: "employee" }, { groupBy: "day" }],
     list_cron_jobs: [{}],
     get_cron_run_history: [{ id: "x" }],
     list_labels: [{}],
@@ -187,7 +205,7 @@ function toolCalls(secret: Secret): Record<string, Array<Record<string, unknown>
       { op: "repeat" },
       { op: "repeat", args: { board } },
       { op: "repeat", args: { board: secret.ref } },
-      ...ids.todos.map((todoId) => ({ op: "schedule", todoId, args: {} })),
+      ...ids.todos.map((todoId) => ({ op: "set_todo", todoId, args: { estimateMin: 30 } })),
     ],
   };
 }
@@ -227,9 +245,11 @@ async function useTools(look: Looking, sessionId: string, held: boolean, secret:
       let failed = false;
       try {
         said = JSON.stringify(await tool.handler(args, ctx));
+        succeeded.add(tool.name);
       } catch (error) {
         failed = true;
         said = error instanceof Error ? error.message : String(error);
+        noteRefusal(look, tool.name, said);
       }
       const sent = stringsIn(args);
       const trace = traceOf(failed ? echoless({ status: 400, text: said, body: null }, sent) : said, look.secrets);
@@ -254,15 +274,16 @@ async function useApp(secrets: readonly Secret[]): Promise<string[]> {
   const host = createHost({ id: "sweeper" });
   const [secret] = secrets;
   const board = secret!.ref.split(":")[0]!;
+  const [named] = surfaces.wordsOf(secret!);
   const todos = surfaces.idsNow(w.h.db, w.used).todos;
   const uses: Record<string, () => unknown[]> = {
-    "todos.list": () => [{}, { department: board }, { rootDepartment: board }, { department: "ops" }, { text: "zebrafish" }].map((filter) => () => host.todos.list(filter)),
+    "todos.list": () => [{}, { department: board }, { rootDepartment: board }, { department: "ops" }, { text: named }].map((filter) => () => host.todos.list(filter)),
     "todos.create": () => [secret!.ref, `${board}:nothing`].map((department) => () => host.todos.create({ title: "probe", department })),
     "todos.comment": () => todos.map((id) => () => host.todos.comment(id, "a probe")),
     "employees.list": () => [() => host.employees.list()],
-    "notes.list": () => [() => host.notes.list("zebrafish")],
+    "notes.list": () => [() => host.notes.list(named)],
     "cron.jobs": () => [() => host.cron.jobs()],
-    "knowledge.search": () => [() => host.knowledge.search("zebrafish")],
+    "knowledge.search": () => [() => host.knowledge.search(named)],
   };
   const unlisted = HOST_VERBS.filter((verb) => !uses[verb] && !VERBS_NOT_USED[verb]);
   expect(unlisted, "a new app verb: use it here, or say why it hands back nothing").toEqual([]);
@@ -405,7 +426,7 @@ async function sweep(secrets: readonly Secret[], from: Mark): Promise<string[]> 
   for (const { caller, tools } of readers) {
     const look = looking(caller, secrets);
     for (const secret of secrets) leaks.push(...await answersAsUnknown(look, secret));
-    if (tools) await useTools(look, tools.sessionId, tools.held, secrets[0]!);
+    if (tools) for (const secret of secrets) await useTools(look, tools.sessionId, tools.held, secret);
     await writeEverywhere(look);
     leaks.push(...look.leaks);
   }
@@ -414,6 +435,45 @@ async function sweep(secrets: readonly Secret[], from: Mark): Promise<string[]> 
   leaks.push(...[...crashed].map((line) => `answered 500, so not looked at: ${line}`));
   crashed.clear();
   return leaks;
+}
+
+/** Read routes of Todos, chats and calendars that answer nobody here, each with why. */
+const NEVER_ANSWERED: Readonly<Record<string, string>> = {
+  "/api/calendar/bring-over": "takes writes only",
+  "/api/calendar/limits": "takes writes only",
+  "/api/calendar/planner": "takes writes only",
+  "/api/sessions/:id/attachments": "takes writes only",
+  "/api/sessions/:id/queue/:itemId": "takes writes only",
+  "/api/work-items/:id/comments/:cid": "takes writes only",
+  "/api/work-items/:id/dispatch-config": "takes writes only",
+  "/api/work-items/:id/kept": "takes writes only",
+  "/api/work-items/:id/labels": "takes writes only",
+  "/api/work-items/:id/relations": "takes writes only",
+  "/api/work-items/:id/sprint": "takes writes only",
+  "/api/calendar/google/callback": "answers only Google's own redirect",
+  "/api/calendar/runs/:id/undo": "previews only an applied run of the reader's own, and no engine runs here to apply one",
+  "/api/member/todos/:id/attachments/:aid": "no file is attached to anything here",
+  "/api/work-items/:id/attachments/:aid": "no file is attached to anything here",
+  "/api/sessions/:id/files/:mode": "no engine runs here, so no chat has touched a file",
+  "/api/sessions/:id/tool-details/:toolId": "no engine runs here, so no chat has used a tool",
+};
+/** Tools that work for nobody here, each with why. Each is called with arguments the gateway reads; it is the answer that is no. */
+const NEVER_SUCCEEDED: Readonly<Record<string, string>> = {
+  read_knowledge: "no note is written here; notes are company knowledge, which the gateway cannot sort by board",
+  read_note: "notes are not enabled here, and are company knowledge in the same way",
+  delegate_task: "every Todo here is behind the board or already being worked; what it writes is in project-brief-privacy.test.ts",
+  archive_work_item: "only the operator archives",
+  remove_work_item_attachment: "no call here names a file that is attached",
+  ask_decision: "only the chat working a Todo asks on it, and no engine runs here",
+};
+
+/** A route or tool that only ever refused has not been looked through, and its silence proves nothing. */
+function nothingUnasked(): void {
+  const unanswered = surfaces.readRoutes()
+    .filter((route) => /\/(work-items|todos|sessions|chats|calendar)(\/|$)/.test(route) && !answered.has(route));
+  expect(unanswered.filter((route) => !NEVER_ANSWERED[route]).map((route) => `${route}: ${refused.get(route)}`), "read routes that never answered").toEqual([]);
+  const unworked = Object.keys(toolCalls(zebrafish)).filter((tool) => !succeeded.has(tool));
+  expect(unworked.filter((tool) => !NEVER_SUCCEEDED[tool]).map((tool) => `${tool}: ${toolRefused.get(tool)}`), "tools that never succeeded").toEqual([]);
 }
 
 /** The sweep's own eyes: whoever is on the board finds the project where the outsiders were looked at. */
@@ -452,7 +512,9 @@ describe("a private board's project, to everybody who is not on the board", () =
     const todos = await world.useProject(w, zebrafish, "vault again");
     const op = world.ownerCaller(w.h, "op", w.s.op);
     await world.expectOk(op.send("POST", `/api/work-items/${todos.root}/department`, { department: "ops", includeSubtasks: true, confirm: true }), "move");
-    await carryOn([todos.root, todos.sub]);
+    // This one was dispatched on the private board, so a chat there holds the brief it was given.
+    await world.expectOk(op.send("POST", `/api/work-items/${todos.other}/department`, { department: "ops", confirm: true }), "move the dispatched Todo");
+    await carryOn([todos.root, todos.sub, todos.other]);
     await world.expectOk(op.send("POST", `/api/work-items/${todos.root}/dispatch`, {}), "dispatch the moved Todo");
     await world.settleHooks();
     // It is read now: its history, its brief and its payloads are what the sweep goes through.
@@ -465,14 +527,17 @@ describe("a private board's project, to everybody who is not on the board", () =
     const before = markNow();
     narwhal = await world.makeProject(w, "later", "Narwhal reunion", "Pangolin custard recipe");
     const todos = await world.useProject(w, narwhal, "later");
+    await world.useAsOthers(w, narwhal, "later");
     // While the board is open everybody hears of it, so the sweep can.
     expect((await handedOnSince(before, [narwhal])).join("\n")).toMatch(/hook payload/);
     const op = world.ownerCaller(w.h, "op", w.s.op);
     await world.expectOk(op.send("PATCH", "/api/departments/later", { private: true, confirm: true }), "make private");
     await world.expectOk(op.send("PUT", "/api/boards/later/employees/insider"), "grant");
+    await world.takeOffBoard(w, "later");
     const from = markNow();
     await carryOn([todos.root, todos.other]);
     await seenByThoseOnIt(narwhal);
     expect(await sweep([narwhal, zebrafish], from)).toEqual([]);
+    nothingUnasked();
   }, 900_000);
 });
