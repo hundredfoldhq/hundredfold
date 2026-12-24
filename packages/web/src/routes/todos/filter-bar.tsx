@@ -195,7 +195,7 @@ export function FilterBar({
   }, [openTodoSearch])
 
   // A department board does not apply a held department filter, so it neither counts it nor shows it.
-  // (The filters handed in are the ones the board applies, so a project it does not apply is not counted either.)
+  // Likewise a remembered project this board does not apply: the filters handed in are all the held ones.
   const active = activeFilterCount(filters, hiddenFields(boardDepartment, boardProject))
   // A field that lives behind ⋯ shows as a chip of its own once it is set.
   const extra = (["priority", "source"] as const).filter((field) => fieldOf(filters, field))

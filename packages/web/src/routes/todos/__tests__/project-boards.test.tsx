@@ -38,6 +38,8 @@ const PROJECTS = [
 
 const listWorkItems = vi.fn()
 const listProjects = vi.fn()
+/** Departments a test adds to the three every test has. */
+const extraDepartments: { slug: string; prefix: string; createdAt: string; todoCount: number }[] = []
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>()
   return {
@@ -51,6 +53,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
         { slug: "platform", prefix: "PLT", createdAt: "", todoCount: 3 },
         { slug: "growth", prefix: "GRO", createdAt: "", todoCount: 1 },
         { slug: "research", prefix: "RSH", createdAt: "", todoCount: 0 },
+        ...extraDepartments,
       ] }),
       getOrg: async () => ({ departments: ["platform", "growth", "research"], employees: [] }),
     },
@@ -105,6 +108,7 @@ const line = (id: string) => {
 
 beforeEach(() => {
   principal = null
+  extraDepartments.length = 0
   peopleOf.mockClear()
   clearBoardScrollCache()
   localStorage.clear()
@@ -236,6 +240,17 @@ describe("with no projects on the instance", () => {
     await screen.findByTestId("board-menu-everything")
     expect(screen.getByRole("menu")).toBeTruthy()
     expect(screen.queryByRole("tree")).toBeNull()
+  })
+
+  it("opens Everything for a department whose name holds a colon, which has no link of its own", async () => {
+    extraDepartments.push({ slug: "ops:eu", prefix: "OPS", createdAt: "", todoCount: 0 })
+    renderBoard("/todos/b/platform")
+    await screen.findByTestId("board-card-PLT-2")
+    const trigger = screen.getByTestId("board-switcher")
+    fireEvent.pointerDown(trigger, { button: 0, pointerType: "mouse" })
+    fireEvent.click(trigger)
+    fireEvent.click(await screen.findByTestId("board-menu-ops:eu"))
+    await waitFor(() => expect(address()).toBe("/todos/b/everything"))
   })
 })
 
@@ -395,6 +410,58 @@ describe("the title menu with projects", () => {
     expect(projects()).toEqual([])
   })
 
+  const frame = () => act(() => new Promise<void>((done) => requestAnimationFrame(() => done())))
+  const search = (value: string) => fireEvent.change(screen.getByRole("searchbox"), { target: { value } })
+  const enter = () => fireEvent.keyDown(screen.getByRole("searchbox"), { key: "Enter" })
+
+  it("closes on a press on the title and stays closed", async () => {
+    await openTree("/todos/b/everything")
+    const trigger = screen.getByTestId("board-switcher")
+    fireEvent.pointerDown(trigger, { button: 0, pointerType: "mouse" })
+    // A press lasts longer than a frame, so whatever the pointer going down started has run by the click.
+    await frame()
+    fireEvent.click(trigger)
+    await frame()
+    expect(screen.queryByRole("tree")).toBeNull()
+    expect(trigger.getAttribute("aria-expanded")).toBe("false")
+  })
+
+  it("gives focus back to the title on Escape", async () => {
+    await openTree("/todos/b/everything")
+    fireEvent.keyDown(screen.getByRole("searchbox"), { key: "Escape" })
+    await waitFor(() => expect(screen.queryByRole("tree")).toBeNull())
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("board-switcher")))
+  })
+
+  it("leaves focus where a press outside it put it", async () => {
+    await openTree("/todos/b/everything")
+    const field = document.body.appendChild(document.createElement("input"))
+    try {
+      fireEvent.pointerDown(field, { button: 0, pointerType: "mouse" })
+      act(() => field.focus())
+      await frame()
+      await frame()
+      expect(screen.queryByRole("tree")).toBeNull()
+      expect(document.activeElement).toBe(field)
+    } finally {
+      field.remove()
+    }
+  })
+
+  it("keeps a department's projects and its fold button when the search names the department", async () => {
+    await openTree("/todos/b/platform")
+    search("platform")
+    expect(projects()).toEqual(["platform:billing", "platform:website"])
+    fireEvent.click(screen.getByRole("button", { name: "Fold Platform" }))
+    expect(projects()).toEqual([])
+    search("growth")
+    expect(projects()).toEqual([])
+    fireEvent.click(screen.getByRole("button", { name: "Unfold Growth" }))
+    expect(projects()).toEqual(["growth:launch"])
+    enter()
+    await waitFor(() => expect(address()).toBe("/todos/b/growth"))
+  })
+
   it("finds a board or project by what is typed", async () => {
     await openTree("/todos/b/everything")
     const box = screen.getByRole("searchbox", { name: "Find a board or project" })
@@ -403,8 +470,8 @@ describe("the title menu with projects", () => {
     expect(screen.queryByTestId("board-menu-platform")).toBeNull()
     expect(screen.queryByTestId("board-menu-everything")).toBeNull()
     fireEvent.keyDown(box, { key: "Enter" })
-    // The first match is the department that holds it.
-    await waitFor(() => expect(address()).toBe("/todos/b/growth"))
+    // The project typed, not the department shown above it to say where it is.
+    await waitFor(() => expect(address()).toBe("/todos/b/growth:launch"))
   })
 
   it("says when nothing matches", async () => {

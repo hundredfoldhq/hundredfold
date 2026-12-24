@@ -41,8 +41,8 @@ function useTree(props: BoardTreeProps) {
   const archive = useArchivedRows(board, departments)
   const [expanded, setExpanded] = useState(() => startExpanded(board))
   const [query, setQuery] = useState("")
-  const [folded, setFolded] = useState<Set<string>>(() => new Set())
-  const rows: Row[] = treeRows({ board, listed: departments && archive.listed, projects, lenses, expanded, query, folded })
+  const [chosen, setChosen] = useState<ReadonlyMap<string, boolean>>(() => new Map())
+  const rows: Row[] = treeRows({ board, listed: departments && archive.listed, projects, lenses, expanded, query, chosen })
   const searching = query.trim() !== ""
   if (!searching && archive.toggleable) rows.push({ kind: "action", key: "archived", title: archive.shown ? "Hide archived" : `Show archived (${archive.count})` })
   if (!searching && departments) rows.push({ kind: "action", key: "new", title: "New board" })
@@ -53,18 +53,17 @@ function useTree(props: BoardTreeProps) {
   const setFold = (row: BoardRow, open: boolean) => {
     const slug = row.dept?.slug
     if (!slug) return
-    const toggle = (set: Set<string>, present: boolean) => {
+    if (searching) return setChosen((map) => new Map(map).set(slug, open))
+    setExpanded((set) => {
       const next = new Set(set)
-      if (present) next.add(slug)
+      if (open) next.add(slug)
       else next.delete(slug)
       return next
-    }
-    if (searching) setFolded((set) => toggle(set, !open))
-    else setExpanded((set) => toggle(set, open))
+    })
   }
   return {
     rows, query, counts: counts.data, projectCounts, setFold, archive,
-    search: (next: string) => { setQuery(next); setFolded(new Set()) },
+    search: (next: string) => { setQuery(next); setChosen(new Map()) },
   }
 }
 
@@ -132,7 +131,7 @@ function treeKey(event: KeyboardEvent, row: Item, keys: Keys) {
   } else if (event.key.length === 1) keys.toBox()
 }
 
-/** From the box: Down enters the tree, Enter opens the first match. */
+/** From the box: Down enters the tree, Enter opens the first row the search found by its own name. */
 function searchKey(event: KeyboardEvent, query: string, active: string | undefined, { items, focus, activate }: Keys) {
   if (event.key === "ArrowDown") {
     event.preventDefault()
@@ -140,7 +139,9 @@ function searchKey(event: KeyboardEvent, query: string, active: string | undefin
   }
   if (event.key === "Enter" && query.trim()) {
     event.preventDefault()
-    const first = items.find((row) => row.kind !== "action")
+    const found = items.filter((row) => row.kind !== "action")
+    // Its match folded away by hand, the department above it is what is left to open.
+    const first = found.find((row) => row.match) ?? found[0]
     if (first) activate(first)
   }
 }

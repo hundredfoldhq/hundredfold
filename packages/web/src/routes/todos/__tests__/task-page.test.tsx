@@ -355,6 +355,21 @@ describe("the task page", () => {
     await waitFor(() => expect(screen.getByTestId("task-crumb-board").textContent).toContain("Website"))
   })
 
+  it("names a project's board in the crumb when its department is spelled in mixed case", async () => {
+    const getDepartments = vi.mocked(api.getDepartments)
+    const listProjects = vi.mocked(api.listProjects)
+    const plain = { slug: "platform", prefix: "TSK", createdAt: "2026-07-01T00:00:00.000Z", todoCount: 4 }
+    getDepartments.mockResolvedValue({ departments: [{ ...plain, slug: "Platform" }] } as never)
+    listProjects.mockResolvedValueOnce({ projects: [{ id: "prj_2", ref: "Platform:website", department: "Platform", slug: "website", name: "Website", description: null, archived: false }] })
+    try {
+      getWorkItem.mockResolvedValue(detailOf(full("TSK-12")))
+      renderTask("/todos/TSK-12", { fromBoard: "Platform:website" })
+      await waitFor(() => expect(screen.getByTestId("task-crumb-board").textContent).toContain("Website"))
+    } finally {
+      getDepartments.mockResolvedValue({ departments: [plain] } as never)
+    }
+  })
+
   it("names the crumb's board by its display name, falling back to the slug", async () => {
     const getDepartments = vi.mocked(api.getDepartments)
     const plain = { slug: "platform", prefix: "TSK", createdAt: "2026-07-01T00:00:00.000Z", todoCount: 4 }

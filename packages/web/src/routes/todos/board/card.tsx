@@ -76,9 +76,9 @@ export function reasonOf(item: WorkItemCompactWire, detail: WorkItemOpenDetailWi
 /** Vertical anatomy used by the column FLIP dependency. Variant A's four rows
  *  all render unconditionally, so nothing enrichment brings — a cost, a set of
  *  bars, a roll-up chip — can change a card's height any more. What is left is
- *  the stop lead, and that arrives on the compact wire with the first paint. */
+ *  the stop lead and the project line, and both arrive on the compact wire. */
 export function cardLayoutKey(item: WorkItemCompactWire, _enrichment: CardEnrichment | undefined): string {
-  return `${stopLeadKey(item)}${Number(!!item.openDecision)}`
+  return `${stopLeadKey(item)}${Number(!!item.openDecision)}${item.project?.ref ?? ""}`
 }
 
 /** Priority bars (polish law 14: bars ride 0.5px high). 3=High strong bars,

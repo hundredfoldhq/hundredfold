@@ -10,7 +10,7 @@ import { PrivateBadge } from "@/components/private-badge"
 import type { DepartmentRowWire } from "@/lib/department-api"
 import { departmentTitleOf } from "@/lib/department-name"
 import { ArchivedTag } from "../board-switcher"
-import type { BoardId } from "../board-route"
+import { departmentBoard, type BoardId } from "../board-route"
 import { useMakePersonalBoard } from "../own-boards"
 import { menuGroups, useArchivedRows } from "./groups"
 import { useBoardMenuCounts } from "./use-menu-counts"
@@ -130,7 +130,7 @@ function BoardRows({ departments, listed, counts, attentionCount, lenses, go }: 
   go: (target: BoardId) => void
 }) {
   const makePersonal = useMakePersonalBoard()
-  const openBoard = (slug: string) => go({ kind: "department", slug })
+  const openBoard = (slug: string) => go(departmentBoard(slug))
   const { personal, yours, others } = menuGroups(listed)
   const rows = (group: DepartmentRowWire[]) =>
     group.map((dept) => <BoardRow key={dept.slug} dept={dept} count={counts?.byDepartment[dept.slug]} onPick={openBoard} />)

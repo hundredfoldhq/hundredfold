@@ -1,4 +1,4 @@
-import { useCallback, useRef, type RefObject } from "react"
+import { useCallback, useEffect, useRef, type RefObject } from "react"
 import { AnchoredPopover } from "@/components/ui/popover"
 import { Dialog, DialogContent } from "@/components/ui/dialog"
 import { X } from "@/components/ui/icon"
@@ -6,17 +6,33 @@ import { useIsBoardMobile } from "../phone-board"
 import { BoardTree, type BoardTreeProps } from "./board-tree"
 
 /* Where the tree stands: a popover under the title, or on a phone a sheet. */
+
+/** Whether Escape is being pressed at this moment. */
+function useEscaping(): RefObject<boolean> {
+  const escaping = useRef(false)
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return
+      escaping.current = true
+      setTimeout(() => { escaping.current = false })
+    }
+    document.addEventListener("keydown", onKeyDown, true)
+    return () => document.removeEventListener("keydown", onKeyDown, true)
+  }, [])
+  return escaping
+}
+
 export default function TreeMenu({ anchor, ...props }: BoardTreeProps & { anchor: RefObject<HTMLButtonElement | null> }) {
   const phone = useIsBoardMobile()
   const { onClose } = props
-  const back = useRef(true)
-  // A press on the title is its own toggle, so it does not count as a press outside.
-  const holds = useCallback((target?: Element | Node) => !!target && !!anchor.current?.contains(target), [anchor])
-  /** Closed without going anywhere: focus returns to the title. */
+  const escaping = useEscaping()
+  /** Closed without going anywhere. Focus returns to the title from the sheet and on Escape; a press elsewhere keeps
+   *  the focus it made. */
   const dismiss = useCallback(() => {
+    const back = phone || escaping.current
     onClose()
-    if (back.current) requestAnimationFrame(() => anchor.current?.focus())
-  }, [onClose, anchor])
+    if (back) requestAnimationFrame(() => anchor.current?.focus())
+  }, [phone, escaping, onClose, anchor])
 
   if (phone) {
     return (
@@ -44,7 +60,7 @@ export default function TreeMenu({ anchor, ...props }: BoardTreeProps & { anchor
     <AnchoredPopover
       anchor={anchor}
       onClose={dismiss}
-      holds={holds}
+      toggledByAnchor
       side="bottom"
       align="start"
       aria-label="Boards and projects"

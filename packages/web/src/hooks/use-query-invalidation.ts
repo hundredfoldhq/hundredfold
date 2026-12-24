@@ -364,6 +364,8 @@ export function useQueryInvalidation() {
     if (connectionSeq === previousConnectionSeqRef.current) return
     previousConnectionSeqRef.current = connectionSeq
     pendingRef.current.add('todos')
+    // A project made, renamed or archived while the socket was down sent no event this tab heard.
+    pendingRef.current.add('projects')
     qc.invalidateQueries({ queryKey: queryKeys.sessions.all })
     scheduleFlushRef.current()
   }, [connectionSeq, qc])

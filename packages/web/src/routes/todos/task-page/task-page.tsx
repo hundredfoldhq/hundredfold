@@ -10,6 +10,7 @@ import { runConfirmingCascade } from "@/lib/cascade-close-confirm"
 import { withMentionRootByName } from "@/lib/mentions"
 import { copyText } from "@/platform"
 import { useDepartments } from "@/hooks/use-departments"
+import { useKnownBoards } from "@/hooks/use-projects"
 import { restrictRows, TodoCapabilitiesProvider, useTodoCapabilitiesFor } from "@/hooks/use-todo-capabilities"
 import { useMember, useMemberGrants } from "@/hooks/use-principal"
 import { NOT_SHARED } from "@/routes/member/board-not-shared"
@@ -243,7 +244,8 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
   // A member's Todo that left their boards has no board of theirs to name: its crumb leads back to one they hold, not to "Everything".
   const memberBoard = member ? memberGrants?.[0]?.department : undefined
   const boardKeyRaw = routeState.fromBoard ?? item?.department ?? memberBoard ?? "everything"
-  const board = parseBoardParam(boardKeyRaw)
+  const knownBoards = useKnownBoards(boardKeyRaw)
+  const board = parseBoardParam(boardKeyRaw, knownBoards)
   // Reached from a sub-board's card: the crumb names the Todo whose board it was, and back is the history entry the pop-up was opened from.
   const subBoardRoot = subBoardRootOf(routeState.fromBoard)
   const boardProject = useProjectBoard(board).project

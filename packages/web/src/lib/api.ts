@@ -975,9 +975,9 @@ export const api = {
     q.set("limit", String(params?.limit ?? 20))
     return get<WorkItemListWire>(`/api/work-items?${q.toString()}`, signal ? { signal } : undefined)
   },
-  /** The open Todos a board member filed on this board that have since left their boards (`movedToAnotherBoard` rows); the operator's list never sends this. */
   /** Every project the reader may read, archived ones included: links and filters keep naming them. */
   listProjects: () => get<{ projects?: ProjectWire[] }>("/api/projects?includeArchived=true"),
+  /** The open Todos a board member filed on this board that have since left their boards (`movedToAnotherBoard` rows); the operator's list never sends this. */
   listMovedOffBoard: (department: string, signal?: AbortSignal) =>
     get<WorkItemListWire>(`/api/work-items?movedOff=true&department=${encodeURIComponent(department)}`, signal ? { signal } : undefined),
   /** GRS-021c: deterministic AND-composed Todo search (escaped-LIKE text over

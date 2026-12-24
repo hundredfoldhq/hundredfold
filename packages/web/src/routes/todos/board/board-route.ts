@@ -43,6 +43,9 @@ export function parseBoardParam(param: string | undefined | null, known?: Readon
   return { kind: "department", slug: name }
 }
 
+/** A department's board. One with a colon in its name has no link of its own: it is reached through Everything. */
+export const departmentBoard = (slug: string): BoardId => (slug.includes(":") ? { kind: "everything" } : { kind: "department", slug })
+
 /** The canonical key a BoardId serializes to: the URL for the route boards, and the cache keys, scroll memory and
  *  optimistic-move tag of every board. A subtree's key can never be a department slug (it holds a colon). */
 export function boardKey(id: BoardId): string {
