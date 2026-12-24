@@ -8,6 +8,9 @@ import { preloadable } from "@/lib/preloadable"
 import { useSwitchBoard } from "./board-location"
 import { useMember } from "@/hooks/use-principal"
 import { isSameBoard, type BoardId } from "./board-route"
+import { boardDepartmentOf } from "./board-scope"
+import { useManageableDepartments } from "../projects/project-access"
+import { LazyNewProjectDialog } from "../projects/project-dialog-lazy"
 
 const NewBoardDialog = lazy(() => import("./new-board-dialog").then((module) => ({ default: module.NewBoardDialog })))
 // The menu's rows are not part of the board's first paint: each shape of it loads as the title is reached for.
@@ -45,6 +48,9 @@ export function BoardSwitcher({ board, title, departments, attentionCount }: Boa
   const tree = useProjectList().length > 0
   const [open, setOpen] = useState(false)
   const [creating, setCreating] = useState(false)
+  // The department a New project form is open for; undefined while it is shut.
+  const [projectIn, setProjectIn] = useState<string | null | undefined>(undefined)
+  const manages = useManageableDepartments().length > 0
   const trigger = useRef<HTMLButtonElement>(null)
   const Menu = tree ? TreeMenu : FlatMenu
   // Mounted from the first opening on, so what the reader unfolded or showed stays so.
@@ -55,6 +61,7 @@ export function BoardSwitcher({ board, title, departments, attentionCount }: Boa
     if (!isSameBoard(board, target)) switchBoard(target)
   }
   const rows = { board, departments, attentionCount, lenses, go, onNewBoard: () => setCreating(true) }
+  const newProject = manages ? () => setProjectIn(boardDepartmentOf(board)) : undefined
   const button = (
     <button
       ref={trigger}
@@ -80,7 +87,7 @@ export function BoardSwitcher({ board, title, departments, attentionCount }: Boa
           {open && (
             <LoadBoundary what="The board menu" onFailed={() => setOpen(false)}>
               <Suspense fallback={null}>
-                <TreeMenu {...rows} anchor={trigger} onClose={() => setOpen(false)} />
+                <TreeMenu {...rows} onNewProject={setProjectIn} anchor={trigger} onClose={() => setOpen(false)} />
               </Suspense>
             </LoadBoundary>
           )}
@@ -91,12 +98,13 @@ export function BoardSwitcher({ board, title, departments, attentionCount }: Boa
           {opened.current && (
             <LoadBoundary what="The board menu" onFailed={() => setOpen(false)}>
               <Suspense fallback={null}>
-                <FlatMenu {...rows} open={open} />
+                <FlatMenu {...rows} onNewProject={newProject} open={open} />
               </Suspense>
             </LoadBoundary>
           )}
         </DropdownMenu>
       )}
+      {projectIn !== undefined && <LazyNewProjectDialog department={projectIn} onClose={() => setProjectIn(undefined)} />}
       {creating && (
         <LoadBoundary what="The new board dialog" onFailed={() => setCreating(false)}>
           <Suspense fallback={null}>

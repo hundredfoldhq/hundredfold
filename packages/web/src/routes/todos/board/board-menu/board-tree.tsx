@@ -1,13 +1,14 @@
-import { useId, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from "react"
+import { useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from "react"
 import { Archive, Bell, Check, ChevronDown, ChevronRight, Globe, Plus, Search } from "@/components/ui/icon"
 import { Input } from "@/components/ui/input"
 import { DepartmentScopeBadge } from "@/components/department-scope-badge"
 import { PrivateBadge } from "@/components/private-badge"
 import { useProjectList } from "@/hooks/use-projects"
 import type { DepartmentRowWire } from "@/lib/department-api"
+import { useManageableDepartments } from "../../projects/project-access"
 import { useProjectCounts } from "../../projects/use-project-counts"
 import { ArchivedTag } from "../board-switcher"
-import type { BoardId } from "../board-route"
+import { boardKey, type BoardId } from "../board-route"
 import { useMakePersonalBoard } from "../own-boards"
 import { useArchivedRows } from "./groups"
 import { startExpanded, treeRows, type BoardRow, type TreeRow } from "./tree-model"
@@ -23,6 +24,8 @@ export interface BoardTreeProps {
   lenses: boolean
   go: (target: BoardId) => void
   onNewBoard: () => void
+  /** Makes a project in a department the reader manages. */
+  onNewProject: (department: string) => void
   onClose: () => void
   /** A phone's sheet: 44px rows, and no keyboard raised on opening. */
   touch?: boolean
@@ -42,9 +45,13 @@ function useTree(props: BoardTreeProps) {
   const [expanded, setExpanded] = useState(() => startExpanded(board))
   const [query, setQuery] = useState("")
   const [chosen, setChosen] = useState<ReadonlyMap<string, boolean>>(() => new Map())
-  const rows: Row[] = treeRows({ board, listed: departments && archive.listed, projects, lenses, expanded, query, chosen })
+  const managed = useManageableDepartments()
+  const manageable = useMemo(() => new Set(managed.map((row) => row.slug)), [managed])
+  const rows: Row[] = treeRows({ board, listed: departments && archive.listed, projects, lenses, manageable, showArchived: archive.shown, expanded, query, chosen })
   const searching = query.trim() !== ""
-  if (!searching && archive.toggleable) rows.push({ kind: "action", key: "archived", title: archive.shown ? "Hide archived" : `Show archived (${archive.count})` })
+  // Archived departments and projects wait behind the one row. The project whose board is open is listed already.
+  const archived = archive.count + projects.filter((project) => project.archived && project.ref !== boardKey(board)).length
+  if (!searching && archived > 0) rows.push({ kind: "action", key: "archived", title: archive.shown ? "Hide archived" : `Show archived (${archived})` })
   if (!searching && departments) rows.push({ kind: "action", key: "new", title: "New board" })
 
   const counts = useBoardMenuCounts(departments && archive.listed, true)
@@ -107,7 +114,7 @@ function stepIn({ items, focus, setFold }: Keys, row: Item) {
 /** Left folds, or steps out from a project to its department. */
 function stepOut({ items, focus, setFold }: Keys, row: Item) {
   if (row.kind === "board" && row.expanded) setFold(row, false)
-  if (row.kind === "project") focus(items.find((item) => item.key === row.parent))
+  if (row.kind === "project" || row.kind === "new-project") focus(items.find((item) => item.key === row.parent))
 }
 
 const TREE_KEYS: Record<string, (keys: Keys, row: Item) => void> = {
@@ -139,7 +146,7 @@ function searchKey(event: KeyboardEvent, query: string, active: string | undefin
   }
   if (event.key === "Enter" && query.trim()) {
     event.preventDefault()
-    const found = items.filter((row) => row.kind !== "action")
+    const found = items.filter((row) => row.kind === "board" || row.kind === "project")
     // Its match folded away by hand, the department above it is what is left to open.
     const first = found.find((row) => row.match) ?? found[0]
     if (first) activate(first)
@@ -147,12 +154,13 @@ function searchKey(event: KeyboardEvent, query: string, active: string | undefin
 }
 
 /** What opening a row does: its board (the personal one made first), or the action it names. */
-function useActivate({ go, onNewBoard, onClose }: BoardTreeProps, toggleArchived: () => void) {
+function useActivate({ go, onNewBoard, onNewProject, onClose }: BoardTreeProps, toggleArchived: () => void) {
   const makePersonal = useMakePersonalBoard()
   return (row: Item) => {
     if (row.kind === "action" && row.key === "archived") return toggleArchived()
     onClose()
     if (row.kind === "action") return onNewBoard()
+    if (row.kind === "new-project") return onNewProject(row.department)
     if (row.target) go(row.target)
     else makePersonal.mutate()
   }
@@ -199,9 +207,12 @@ export function BoardTree(props: BoardTreeProps) {
   )
 }
 
-/** Places in the set a screen reader counts: top-level rows together, a department's projects together. */
+/** A row under a department: one of its projects, or the way to make one. */
+const isUnder = (row: Item) => row.kind === "project" || row.kind === "new-project"
+
+/** Places in the set a screen reader counts: top-level rows together, the rows under one department together. */
 const siblings = (items: Item[], row: Item): Item[] =>
-  items.filter((item) => (row.kind === "project" ? item.kind === "project" && item.parent === row.parent : item.kind !== "project"))
+  items.filter((item) => (isUnder(row) ? "parent" in item && item.parent === (row as { parent: string }).parent : !isUnder(item)))
 
 function SearchBox({ ref, touch, value, onChange, onKeyDown }: {
   ref: Ref<HTMLInputElement>
@@ -269,12 +280,13 @@ function TreeItem({ row, set, labelId, tabbable, touch, hold, onActivate, onFocu
 
 /** Where a row sits: how deep, and whether it is the board that is open. */
 const placeOf = (row: Item) => ({
-  "aria-level": row.kind === "project" ? 2 : 1,
+  "aria-level": isUnder(row) ? 2 : 1,
   "aria-current": "current" in row && row.current ? ("page" as const) : undefined,
 })
 
 function testIdOf(row: Row): string {
   if (row.kind === "project") return `board-menu-project-${row.key}`
+  if (row.kind === "new-project") return `board-menu-new-project-${row.department}`
   if (row.key === "personal" || (row.kind === "board" && row.personal)) return "board-personal"
   if (row.key === "new") return "board-new"
   return row.key === "archived" ? "board-menu-show-archived" : `board-menu-${row.key}`
@@ -324,6 +336,14 @@ function RowText({ row, attentionCount, counts, projectCounts }: {
         <span className={LEAD}>{row.key === "new" ? <Plus size={15} aria-hidden /> : <Archive size={15} aria-hidden />}</span>
         <span className="truncate">{row.title}</span>
         {row.key === "new" && <span className="ml-auto flex-none text-[length:var(--text-caption1)] text-[var(--text-secondary)]">Private by default</span>}
+      </>
+    )
+  }
+  if (row.kind === "new-project") {
+    return (
+      <>
+        <span className={LEAD}><Plus size={15} aria-hidden className="text-[var(--accent-soft-foreground)]" /></span>
+        <span className="truncate text-[var(--accent-soft-foreground)]">{row.title}</span>
       </>
     )
   }
