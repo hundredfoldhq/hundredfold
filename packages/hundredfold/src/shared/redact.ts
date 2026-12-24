@@ -416,8 +416,9 @@ function singleQuotes(text: string): { at: number; backslashes: number }[] {
 }
 
 /**
- * Whether a quote escaped like `token` is still open where the key stands, in the printed string that holds both:
- * an odd number of them stand before it, and the last one follows no word, as a plural's apostrophe does.
+ * Whether a quote escaped like `token` is still open where the key stands, in the printed string that holds both,
+ * with only prose after it: an odd number of them stand before the key, the last one follows no word, as a plural's
+ * apostrophe does, and no bracket stands between it and the key, which would then be a dict's or a call's.
  */
 function followsOpenEscape(text: string, token: Quote, keyAt: number): boolean {
   const before = text.slice(Math.max(0, keyAt - PRINTED_BEFORE), keyAt).split("\n").at(-1) ?? "";
@@ -426,7 +427,10 @@ function followsOpenEscape(text: string, token: Quote, keyAt: number): boolean {
   // A splice's quotes are not ones that a printed string escapes.
   if (opening < 0 || SPLICE.test(before)) return false;
   const alike = quotes.slice(opening + 1).filter((q) => q.backslashes === token.backslashes && !isContraction(before, q.at));
-  return alike.length % 2 === 1 && !/\w/.test(before.charAt((alike.at(-1)?.at ?? 0) - 1));
+  const last = alike.at(-1)?.at ?? 0;
+  if (alike.length % 2 === 0 || /\w/.test(before.charAt(last - 1))) return false;
+  // A bare key's place is that of the bracket or comma before it.
+  return !OPENING_BRACKET.test(before.slice(last) + text.charAt(keyAt));
 }
 
 /** Whether no quote escaped like `token` follows it before the printed string ends, as one that closes a value would. */
@@ -438,8 +442,8 @@ function endsItsEscapes(text: string, token: Quote): boolean {
   return quotes.slice(0, closing).every((q) => q.backslashes !== token.backslashes);
 }
 
-/** A key right after a bracket, as a dict, a list or a call has it, and prose does not. */
-const AFTER_BRACKET = /[{[(](?:\s|\\+[nrt])*["'\\]?$/;
+/** A bracket that opens a dict, a list or a call, which a prompt seldom has. */
+const OPENING_BRACKET = /[{[(]/;
 
 /** A shell variable glued to a quote, then the next command: what a prompt's string goes on with. */
 const AT_VARIABLE_THEN_COMMAND = /"?\$\{?[A-Za-z_]\w*\}?"?(?=[ \t]*;[ \t]|[ \t]+(?:&&|\|\||\|)[ \t])/y;
@@ -452,7 +456,6 @@ const AT_VARIABLE_THEN_COMMAND = /"?\$\{?[A-Za-z_]\w*\}?"?(?=[ \t]*;[ \t]|[ \t]+
 function closesEscapedQuote(text: string, token: Quote, keyAt: number): boolean {
   AT_VARIABLE_THEN_COMMAND.lastIndex = token.end;
   if (token.quote !== "'" || token.backslashes === 0 || !AT_VARIABLE_THEN_COMMAND.test(text)) return false;
-  if (AFTER_BRACKET.test(text.slice(Math.max(0, keyAt - 16), keyAt + 1))) return false;
   return followsOpenEscape(text, token, keyAt) && endsItsEscapes(text, token);
 }
 
@@ -469,13 +472,26 @@ function precedesCommand(text: string, at: number): boolean {
 
 const QUOTES_WITH_BACKSLASHES = /(\\*)(["'])/g;
 
-/** Whether the quotes like `token` on the rest of its line pair up, as they do not after one that opens a value. */
+/** What stands before a quote that opens a string of a command: `echo "x"`, `A="x"`, `$("x"`. */
+const BEFORE_COMMAND_STRING = /[\s=(]/;
+
+/** Whether the quotes at `open` and `close` hold a string of a command, and are not a value's end and a later quote. */
+function holdsCommandString(text: string, open: RegExpExecArray, close: RegExpExecArray): boolean {
+  const start = open.index + open[0].length;
+  if (!BEFORE_COMMAND_STRING.test(text.charAt(open.index - 1)) || /\s/.test(text.charAt(start))) return false;
+  return close.index > start && closesBefore(text, close.index + close[0].length);
+}
+
+/**
+ * Whether the quotes like `token` on the rest of its line are those of whole strings, as after a prompt. After one
+ * that opens a value, the first of them closes it, whether or not their number is even.
+ */
 function pairsUpAfter(text: string, token: Quote): boolean {
   const rest = text.slice(token.end, token.end + PRINTED_AFTER).split("\n")[0];
   // A line read only in part says nothing.
   if (rest.length === PRINTED_AFTER) return false;
   const alike = [...rest.matchAll(QUOTES_WITH_BACKSLASHES)].filter((m) => m[2] === token.quote && m[1].length === token.backslashes);
-  return alike.length % 2 === 0;
+  return alike.length % 2 === 0 && alike.every((open, i) => i % 2 === 1 || holdsCommandString(rest, open, alike[i + 1]));
 }
 
 /**
@@ -1690,8 +1706,6 @@ function precedesUserOption(text: string, i: number): boolean {
   return text[i + 1] === "-" && AT_USER_OPTION.test(text);
 }
 
-/** A pair's colon and what stands after it, up to the quote of its value or the string's prefix before that. */
-const COLON_AND_BREAKS = new RegExp(String.raw`:(?:\s|\\+(?:[nrt]|(?=\s)))*(?=(?:${PREFIX})?\\*["'])`, "g");
 /** A character of a pair's key, and of what may close it: a quote, which can be written as a splice. */
 const KEY_CHAR = /[\w$.-]/;
 const KEY_CLOSING = /["'\\]/;
@@ -1701,6 +1715,30 @@ const BEFORE_COLON_REACH = 1024;
 const CLOSING_LENGTH = 24;
 
 const WHITESPACE = /\s/;
+const WHITESPACE_END = /\S/g;
+const BACKSLASHES_END = /[^\\]/g;
+const AT_PREFIX = new RegExp(PREFIX, "y");
+
+/**
+ * Where the whitespace, line continuations and written breaks from `from` end. Read in code: a pattern that repeats
+ * over a run of millions of them overflows the regex engine's stack.
+ */
+function pastBreaks(text: string, from: number): number {
+  let i = skipTo(text, from, WHITESPACE_END);
+  while (text[i] === "\\") {
+    const end = skipTo(text, i, BACKSLASHES_END);
+    if (!/[nrt\s]/.test(text.charAt(end))) return i;
+    i = skipTo(text, WHITESPACE.test(text.charAt(end)) ? end : end + 1, WHITESPACE_END);
+  }
+  return i;
+}
+
+/** Whether a quoted value starts at `at`, with a string's prefix or without. */
+function opensQuoted(text: string, at: number): boolean {
+  AT_PREFIX.lastIndex = at;
+  const quoteAt = skipTo(text, AT_PREFIX.test(text) ? AT_PREFIX.lastIndex : at, BACKSLASHES_END);
+  return text[quoteAt] === '"' || text[quoteAt] === "'";
+}
 
 /** A splice that opens a value, after any string's prefix. */
 const AT_SPLICED_VALUE = new RegExp(String.raw`(?:${PREFIX})?(${SPLICE.source})`, "y");
@@ -1728,17 +1766,22 @@ function runStart(text: string, end: number, kind: RegExp, reach: number): numbe
  */
 function keyGaps(text: string): Span[] {
   const gaps: Span[] = [];
-  for (const m of text.matchAll(COLON_AND_BREAKS)) {
-    // A key inside the value before it: read again for each, a long one would take quadratic time.
-    if (m.index < (gaps.at(-1)?.[1] ?? 0)) continue;
-    const to = uncutValueEnd(text, m.index + m[0].length);
+  let next = 0;
+  for (let colon = text.indexOf(":"); colon >= 0; colon = text.indexOf(":", next)) {
+    const valueAt = pastBreaks(text, colon + 1);
+    next = valueAt;
+    if (!opensQuoted(text, valueAt)) continue;
+    const to = uncutValueEnd(text, valueAt);
     // With nothing but the colon between key and value, as in compact JSON, there is nowhere to cut.
-    if (to === m.index + 1 && !WHITESPACE.test(text.charAt(m.index - 1))) continue;
-    const keyEnd = runStart(text, m.index, WHITESPACE, BEFORE_COLON_REACH);
+    if (to === colon + 1 && !WHITESPACE.test(text.charAt(colon - 1))) continue;
+    const keyEnd = runStart(text, colon, WHITESPACE, BEFORE_COLON_REACH);
     const nameEnd = runStart(text, keyEnd, KEY_CLOSING, CLOSING_LENGTH);
     const name = text.slice(runStart(text, nameEnd, KEY_CHAR, KEY_LENGTH), nameEnd);
     // One longer than a chunk has a cut in it whatever happens, and keeping cuts out of it would only be searched over.
-    if (to - keyEnd <= REDACT_CHUNK && isSecretJsonKey(name)) gaps.push([keyEnd, to]);
+    if (to - keyEnd > REDACT_CHUNK || !isSecretJsonKey(name)) continue;
+    gaps.push([keyEnd, to]);
+    // Not the keys inside the value: read again for each, a long one would take quadratic time.
+    next = to;
   }
   return gaps;
 }

@@ -1404,6 +1404,13 @@ describe("a secret in a rare quote shape", () => {
   it.each([
     ["a cut-off value in a printed string, after a quote left open", "{'out': 'run(\\'{user: 1, password:\\n\\'$zz1'}"],
     ["a value that starts with an operator, after a quoted key in prose", 'title: "Setup notes\nSet the "password":\\n " && zz1"'],
+    ["the same before two quotes", 'title: "Setup notes\nSet the "password":\\n " && zz1""'],
+    ["the same before a word and a quote", 'title: "Setup notes\nSet the "password":\\n " && zz1" and "x'],
+    ["the same before three quotes", 'title: "Setup notes\nSet the "password":\\n " ; zz1" in "x" or "'],
+    ["the same before a space and two quotes", 'title: "Setup notes\nSet the "password":\\n " && zz1 ""'],
+    ["the same before a quote glued to a word", 'title: "Setup notes\nSet the "password":\\n " && zz1 "x"y'],
+    ["a cut-off value and a command, after a comma in a dict", "{'out': 'run(\\'{user: 1, password:\\n\\'$zz1; ls'}"],
+    ["the same after a brace in a string of the dict", "{'out': 'run(\\'{user: \"}\", password:\\n\\'$zz1; ls'}"],
     ["what follows a comma after a quoted part", 'curl -u "bob:pa"x,zz1'],
     ["what follows an escaped operator after a quoted part", "curl -u bob:'pa'\\;zz1"],
   ])("is hidden: %s", (_name, input) => {
@@ -1413,6 +1420,15 @@ describe("a secret in a rare quote shape", () => {
   it.each(["curl -u 'a:b'} rest", "[curl -u 'a:b']", "run curl -u 'a:b'."])("keeps the punctuation that trails a quoted value: %s", (input) => {
     expect(redactText(input)).toBe(input.replace("'a:b'", "[REDACTED]"));
   });
+
+  it.each([
+    ["spaces", " ".repeat(9_000_000)],
+    ["line breaks", "\n".repeat(9_000_000)],
+    ["written line breaks", "\\n".repeat(5_000_000)],
+  ])("reads millions of %s after a colon without overflowing the stack", (_name, run) => {
+    const input = `a:${run}x`;
+    expect(redactLargeText(input) === input).toBe(true);
+  }, 60_000);
 
   it("takes an apostrophe after a header value for prose, not for a quote of the value", () => {
     expect(redactText("send x-api-key: abc's old value, see 'docs'")).toBe("send x-api-key: [REDACTED]'s old value, see 'docs'");
