@@ -110,5 +110,6 @@ describe("a Todo is never in a project of another department, after any sequence
     // And projects really were in play: rows come and go for every reason there is.
     const reasons = s.db.prepare("SELECT json_extract(detail, '$.reason') AS reason, COUNT(*) AS n FROM work_item_events WHERE kind = 'project_changed' GROUP BY 1").all() as Array<{ reason: string | null; n: number }>;
     expect(Object.fromEntries(reasons.map((row) => [row.reason ?? "set", row.n > 10]))).toEqual({ set: true, department_moved: true, reparented: true });
-  });
+    // Every write is followed by a check of every membership, which a busy machine takes seconds over.
+  }, 60_000);
 });

@@ -118,7 +118,7 @@ A Todo list that names exactly one department, or projects of exactly one, carri
 
 ## Repeating Todos (spec 013)
 
-Until the calendar work lands (tasks.md, Unit H), the series and Google routes do not split refs.
+The Google routes take no ref: what they make is in no project.
 
 The series routes take the project as a ref in `board`, split like every other ref, so their own check of
 `board` sees a plain department. The project must be open, in that board, and readable by the caller;

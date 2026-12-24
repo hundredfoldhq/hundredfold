@@ -133,20 +133,20 @@ suite once at the end, with workers capped; screenshots of every changed screen 
 
 ## Unit H: the calendar (US6)
 
-- [ ] T070 Repeats keep a project (FR-015): the template, the routes (contracts/http.md, Repeating Todos), the
+- [x] T070 Repeats keep a project (FR-015): the template, the routes (contracts/http.md, Repeating Todos), the
   occurrences, and `op: "repeat"`. A repeat whose project is archived shows a problem, as one whose board cannot
   be read does. Tests: changing the title keeps the project; changing the board clears it; giving it a parent clears it;
   a parent moved between projects takes the next occurrence with it; a client that sends `projectId` is refused; a
   series' answer with its title changed can be sent back, and keeps its project.
-- [ ] T071 [P] The project beside the board on calendar rows and the Planned line (FR-032). Tests: a reader off the
+- [x] T071 [P] The project beside the board on calendar rows and the Planned line (FR-032). Tests: a reader off the
   board gets neither; a preview of a repeat under a Todo names that Todo's project.
-- [ ] T072 The project in block details, the Agenda, the lists and accessible names, desktop and phone.
-- [ ] T073 [P] Board and project on each Todo of a run's context, and the line in the `calendar-scheduler` skill (FR-033).
+- [x] T072 The project in block details, the Agenda, the lists and accessible names, desktop and phone.
+- [x] T073 [P] Board and project on each Todo of a run's context, and the line in the `calendar-scheduler` skill (FR-033).
   Tests: a Todo the person may not read is still only busy time; filing a Todo leaves the fingerprint as it was. Then one
   real run with a rule that names a project.
-- [ ] T074 [P] Project beside Board in the repeat's form, hidden when it has a parent. The changes list says a repeat's
+- [x] T074 [P] Project beside Board in the repeat's form, hidden when it has a parent. The changes list says a repeat's
   project by name.
-- [ ] T075 [P] `docs/calendar.md` and the `calendar` skill.
+- [x] T075 [P] `docs/calendar.md` and the `calendar` skill.
 
 ## Unit G: the whole
 
