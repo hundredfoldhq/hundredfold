@@ -26,11 +26,7 @@ use yaml_rust2::{Yaml, YamlLoader};
 
 const PACKAGE: &str = "hundredfold";
 const DEFAULT_PORT: u16 = 7777;
-/// The oldest Node the gateway runs on (its package.json `engines`).
-const MIN_NODE_MAJOR: u32 = 22;
 const VERSION_WAIT: Duration = Duration::from_secs(5);
-/// The Node the Homebrew formula depends on, and so builds its native modules for (Formula/hundredfold.rb).
-const FORMULA_NODE: &str = "node@22";
 
 /// The parts of this computer the search reads, so a test can stand in its own.
 #[derive(Clone, Debug)]
@@ -312,6 +308,15 @@ fn parse_version(text: &str) -> Option<Version> {
     Some((parts.next()??, parts.next()??, parts.next()??))
 }
 
+/// Whether the gateway runs on this Node: its package.json `engines`, `^22.14 || >=23.6`.
+fn runs_gateway((major, minor, _): Version) -> bool {
+    match major {
+        22 => minor >= 14,
+        23 => minor >= 6,
+        _ => major > 23,
+    }
+}
+
 /// What `node --version` says, for a Node the gateway can run on.
 fn node_version(node: &Path) -> Option<Version> {
     if !node.is_file() {
@@ -333,7 +338,7 @@ fn node_version(node: &Path) -> Option<Version> {
     }
     let mut said = String::new();
     child.stdout.take()?.read_to_string(&mut said).ok()?;
-    parse_version(&said).filter(|version| version.0 >= MIN_NODE_MAJOR)
+    parse_version(&said).filter(|version| runs_gateway(*version))
 }
 
 /// The entry point and version of the Hundredfold package in `package`, if it is one.
@@ -464,17 +469,12 @@ fn volta_node(host: &Host) -> Option<PathBuf> {
     Some(node_in(&volta_home(host).join("tools/image/node").join(version)))
 }
 
-/// The Node to run a package kept apart from any: the major it was last run on, else what its package
-/// manager pinned it to, else the newest.
+/// The Node to run a package kept apart from any: the major it was last run on, else the one volta pinned it
+/// to, else the newest.
 fn node_for(host: &Host, entry: &Path, nodes: &[(Version, PathBuf)], major: Option<u32>) -> Option<(Version, PathBuf)> {
     let same_major = nodes.iter().rev().find(|(version, _)| Some(version.0) == major);
     let volta = volta_node(host).filter(|_| entry.starts_with(volta_home(host)));
-    let formula = host
-        .system_prefixes
-        .iter()
-        .find(|brew| entry.starts_with(brew.join("opt").join(PACKAGE)))
-        .map(|brew| node_in(&brew.join("opt").join(FORMULA_NODE)));
-    let pinned = volta.or(formula).and_then(|pinned| nodes.iter().find(|(_, node)| *node == pinned));
+    let pinned = volta.and_then(|pinned| nodes.iter().find(|(_, node)| *node == pinned));
     same_major.or(pinned).or(nodes.last()).cloned()
 }
 
@@ -522,6 +522,6 @@ fn discover(host: &Host, record: &LaunchRecord) -> Result<(PathBuf, PathBuf), St
             start_once(host, &record.home)
         )
     } else {
-        format!("Could not find Node.js {MIN_NODE_MAJOR} or newer to run Hundredfold.")
+        "Could not find Node.js 22.14 or newer (23.6 on version 23) to run Hundredfold.".to_owned()
     })
 }
