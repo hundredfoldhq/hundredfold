@@ -2,7 +2,8 @@
 import { describe, expect, it } from "vitest";
 import type { VoiceAttachment } from "../attachment.js";
 import { toolSummary, TOOL_SUMMARY_MAX } from "../tool-summary.js";
-import { createHarness, playedAll } from "./hub-harness.js";
+import { BARGE_IN_GRACE_MS } from "../barge-in.js";
+import { advanceAnswering, createHarness, playedAll } from "./hub-harness.js";
 import { settle, type FakeSocket } from "./fakes.js";
 
 const texts = (socket: FakeSocket): unknown[] => socket.ofType("segment_start").map((f) => f.text);
@@ -41,6 +42,9 @@ describe("what counts as a summary", () => {
     const cut = toolSummary("Bash", { input: { description: long } })!;
     expect(cut.length).toBeLessThanOrEqual(TOOL_SUMMARY_MAX);
     expect(cut.endsWith("word")).toBe(true);
+    const token = "x".repeat(300);
+    expect(toolSummary("Bash", { input: { description: token } })).toHaveLength(TOOL_SUMMARY_MAX);
+    expect(toolSummary("Bash", { input: { description: `Run ${token}` } })).toHaveLength(TOOL_SUMMARY_MAX);
   });
 });
 
@@ -161,6 +165,23 @@ describe("summaries that are stale by the time they could be said", () => {
     expect(socket.audio()).toEqual([]);
   });
 
+  it("drops one still being made when another turn starts, or when words cut the running turn's reply off", async () => {
+    for (const boundary of ["turn", "words"] as const) {
+      const h = createHarness({ engine: { reportsWork: true }, config: { bargeIn: { enabled: false, minSpeechMs: 250, onsetThreshold: 0.02 } } });
+      h.state.turnRunning = true;
+      const { socket, attachment } = h.connect();
+      h.event("session:started");
+      let release!: () => void;
+      h.tts.gate = new Promise<void>((resolve) => { release = resolve; });
+      h.delta("tool_use", "Bash", call("t1", "Run the release checks"));
+      if (boundary === "turn") h.event("session:started", { userTurn: false });
+      else await h.say(attachment, "new question");
+      release();
+      await settle();
+      expect(texts(socket)).not.toContain("Run the release checks");
+    }
+  });
+
   it("drops one still waiting when the reply moves on, and speaks the reply", async () => {
     const { h, socket, attachment } = working();
     h.delta("text", "Looking.");
@@ -173,20 +194,101 @@ describe("summaries that are stale by the time they could be said", () => {
   });
 });
 
-describe("a summary is silenced like any other speech", () => {
-  it("is cut by a barge-in, and is no part of what the reply records as heard", async () => {
+/** The reply's text has played in full; a call's summary is now what there is to talk over. */
+async function overSummary(when: "playing" | "being made", text = "I will check the release now.") {
+  const { h, socket, attachment } = working();
+  if (text) h.delta("text", text);
+  let release = (): void => {};
+  h.delta("tool_use", "Bash", { toolName: "Bash", toolId: "t1" });
+  await settle();
+  await played(socket, attachment);
+  if (when === "being made") h.tts.gate = new Promise<void>((resolve) => { release = resolve; });
+  h.delta("tool_update", "Bash", call("t1", "Run the release checks"));
+  await settle();
+  const summary = socket.ofType("segment_start").find((f) => f.text === "Run the release checks")?.segmentId as number | undefined;
+  socket.clear();
+  return { h, socket, attachment, summary, release };
+}
+
+/** Nothing of the reply counts as interrupted: not on its stored message, not in what the session is told. */
+async function expectNothingInterrupted(h: ReturnType<typeof createHarness>): Promise<void> {
+  h.event("session:completed", { result: "I will check the release now.", error: null });
+  await settle();
+  expect(JSON.stringify(h.merges)).not.toContain("interrupted");
+  expect(JSON.stringify(h.merges)).not.toContain("Run the release checks");
+  expect(h.delivered.map((d) => d.envelope).join("\n")).not.toContain("interrupted");
+}
+
+describe("a summary is silenced like any other speech, and is no part of the reply", () => {
+  for (const when of ["playing", "being made"] as const) {
+    const stops = when === "playing" ? [{ type: "stop_playback", reason: "speech" }] : [];
+
+    it(`words over one ${when} drop it and interrupt nothing`, async () => {
+      const { h, socket, attachment, release } = await overSummary(when);
+      await h.say(attachment, "also check the logs");
+      release();
+      await settle();
+      expect(socket.ofType("stop_playback")).toEqual(stops);
+      expect(texts(socket)).toEqual([]);
+      expect(h.delivered).not.toHaveLength(0);
+      await expectNothingInterrupted(h);
+    });
+
+    it(`noise over one ${when} interrupts nothing, and the next summary is still said`, async () => {
+      const { h, socket, attachment, release } = await overSummary(when);
+      await h.say(attachment, "");
+      release();
+      h.tts.gate = null;
+      h.delta("tool_use", "Bash", call("t2", "Count the files"));
+      await settle();
+      expect(socket.ofType("stop_playback")).toEqual(stops);
+      expect(texts(socket)).toEqual(["Count the files"]);
+      await expectNothingInterrupted(h);
+    });
+  }
+
+  it("the client's own barge-in over one interrupts nothing and holds what follows for the words", async () => {
+    const { h, socket, attachment, summary } = await overSummary("playing");
+    attachment.onText(h.json({ type: "barge_in", segmentId: summary, playedMs: 10 }));
+    h.delta("tool_use", "Bash", call("t2", "Count the files"));
+    await settle();
+    expect(texts(socket)).toEqual([]);
+    await h.say(attachment, "stop there");
+    expect(socket.ofType("stop_playback")).toEqual([]);
+    expect(texts(socket)).toEqual([]);
+    await expectNothingInterrupted(h);
+  });
+
+  it("the client's barge-in with no words after it lets what follows be said", async () => {
+    const { h, socket, attachment, summary } = await overSummary("playing");
+    attachment.onText(h.json({ type: "barge_in", segmentId: summary, playedMs: 10 }));
+    h.delta("tool_use", "Bash", call("t2", "Count the files"));
+    advanceAnswering(h, socket, attachment, BARGE_IN_GRACE_MS);
+    await settle();
+    expect(texts(socket)).toEqual(["Count the files"]);
+  });
+
+  it("the client's barge-in that arrives after the gateway already dropped it cuts no earlier reply", async () => {
+    const { h, attachment, summary } = await overSummary("playing", "");
+    h.event("session:completed", { result: "", error: null });
+    await h.say(attachment, "never mind");
+    attachment.onText(h.json({ type: "barge_in", segmentId: summary, playedMs: 10 }));
+    await settle();
+    expect(JSON.stringify(h.merges)).not.toContain("interrupted");
+  });
+
+  it("dropping one ends its synthesis, and a failed one is not reported as the reply's speech failing", async () => {
     const { h, socket, attachment } = working();
-    h.delta("text", "I will check the release now.");
-    h.delta("tool_use", "Bash", call("t1", "Run the release checks"));
+    h.delta("text", "Looking.");
+    for (const n of [1, 2, 3, 4]) h.delta("tool_use", "Bash", call(`t${n}`, `Step ${n}`));
+    await settle();
+    expect(h.tts.signals.map((signal) => signal.aborted)).toEqual([false, true, true, true, false]);
+    h.tts.failOn = "Step 5";
+    h.delta("tool_use", "Bash", call("t5", "Step 5"));
     await settle();
     await played(socket, attachment);
-    const summary = socket.ofType("segment_start")[1].segmentId as number;
-    attachment.onText(h.json({ type: "barge_in", segmentId: summary, playedMs: 10 }));
-    await h.say(attachment, "stop there");
-    h.event("session:completed", { result: "I will check the release now.", error: null });
-    await settle();
-    expect(texts(socket)).toEqual(["I will check the release now.", "Run the release checks"]);
-    expect(JSON.stringify(h.merges)).not.toContain("Run the release checks");
+    expect(socket.ofType("error")).toEqual([]);
+    expect(h.warnings.join("\n")).toContain("synthesis failed");
   });
 
   it("is not said over the person, and is dropped once their words are delivered", async () => {

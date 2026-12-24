@@ -113,7 +113,7 @@ export class ReplyVoice {
       trace: this.trace,
       sink: { json: (frame) => options.send(frame), audio: (frame) => options.sendAudio(frame) },
       onAudio: (segment) => this.onAudio(segment),
-      onSynthesisError: (error) => this.onSynthesisError(error),
+      onSynthesisError: (error, segment) => this.onSynthesisError(error, segment),
     });
   }
 
@@ -222,6 +222,18 @@ export class ReplyVoice {
   private applyHolds(): void {
     this.pipeline.holdReplies(this.speechHold || this.deliveryHold);
     this.emitTurn();
+  }
+
+  /**
+   * A tool call's summary is no part of the reply: when summaries are all there is to talk over, they are silenced
+   * and nothing counts as interrupted. Null when there is a reply or line to cut (or nothing at all); otherwise
+   * whether the client was sent one and has to be told to stop.
+   */
+  silenceLoneSummary(playing: number | null = null): { stop: boolean } | null {
+    if (!this.pipeline.onlySummaries(playing)) return null;
+    const stop = this.pipeline.silenceSummaries();
+    this.emitTurn();
+    return { stop };
   }
 
   /** Stop speaking and keep what was not heard; returns what was. */
@@ -708,8 +720,10 @@ export class ReplyVoice {
     this.options.send({ type: "metrics", utteranceId: exchange.utteranceId, sttMs: exchange.sttMs, ttfaMs: null });
   }
 
-  private onSynthesisError(error: unknown): void {
+  private onSynthesisError(error: unknown, segment: Segment): void {
     this.options.deps.log.warn(`voice: synthesis failed for ${this.options.sessionId}: ${error instanceof Error ? error.message : String(error)}`);
+    // A summary that cannot be made leaves the beep; the reply's speech has not failed.
+    if (segment.summary) return;
     if (this.ttsFailedFor === this.exchange && this.exchange) return;
     this.ttsFailedFor = this.exchange;
     this.options.send({ type: "error", code: "tts_failed", message: "Speech failed for this reply; it is still shown as text." });

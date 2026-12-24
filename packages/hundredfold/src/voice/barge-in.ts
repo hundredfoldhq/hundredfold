@@ -56,6 +56,13 @@ export class BargeIn {
       this.trace.info("barge_in_ignored", { by: "client", reason: !this.options.enabled ? "disabled" : "already_active", segment: segmentId });
       return;
     }
+    // Over a tool call's summary alone nothing is cut: a reply still on its way is held for the words, as before any of it plays.
+    if (this.options.voice.silenceLoneSummary(segmentId)) {
+      if (!this.options.voice.replyPending()) return;
+      this.hold();
+      this.startGrace();
+      return;
+    }
     if (segmentId === null && !this.options.voice.speaking()) {
       this.trace.info("barge_in_ignored", { by: "client", reason: "nothing_playing", segment: segmentId });
       return;
@@ -129,6 +136,10 @@ export class BargeIn {
     this.state = { heard: cut.heard, unheard: cut.unheard, utteranceId: null };
     this.origin = { by, at: this.options.clock.now() };
     this.trace.info("barge_in_begin", { by, segment: segmentId, played_ms: Math.round(playedMs), heard_chars: cut.heard.length, unheard_sentences: cut.unheard.length, grace_ms: BARGE_IN_GRACE_MS });
+    this.startGrace();
+  }
+
+  private startGrace(): void {
     this.cancelGrace = this.options.clock.setTimeout(() => this.noUtteranceFollowed(), BARGE_IN_GRACE_MS);
   }
 

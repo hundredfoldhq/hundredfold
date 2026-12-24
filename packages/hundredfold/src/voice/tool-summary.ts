@@ -17,5 +17,7 @@ export function toolSummary(toolName: unknown, toolDetail: unknown): string | un
   const line = description.split("\n").map((part) => part.trim()).find(Boolean);
   if (!line) return undefined;
   if (line.length <= TOOL_SUMMARY_MAX) return line;
-  return line.slice(0, TOOL_SUMMARY_MAX + 1).replace(/\s+\S*$/, "");
+  const atWord = line.slice(0, TOOL_SUMMARY_MAX + 1).replace(/\s+\S*$/, "");
+  // One unbroken token can leave no word to cut at, or nothing but the word before it: it is then cut where it is.
+  return atWord.length > TOOL_SUMMARY_MAX / 2 && atWord.length <= TOOL_SUMMARY_MAX ? atWord : line.slice(0, TOOL_SUMMARY_MAX);
 }

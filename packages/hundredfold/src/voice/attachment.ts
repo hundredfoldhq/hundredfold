@@ -761,6 +761,9 @@ export class VoiceAttachment {
 
   private onUtteranceStart(id: string): void {
     this.holdHangup();
+    // A tool call's summary alone is silenced first, so what follows sees no reply to cut.
+    const free = this.config.bargeIn.enabled && !this.bargeIn.active;
+    if (free && this.voice.silenceLoneSummary()?.stop) this.send({ type: "stop_playback", reason: "speech" });
     const spoke = this.voice.speaking();
     // A reply still being written (the person paused, it went to the session, and they carried on): held back, not cut.
     const pending = !spoke && this.voice.replyPending();
