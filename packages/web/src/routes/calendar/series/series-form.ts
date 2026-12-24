@@ -1,5 +1,6 @@
 import type { SeriesInput, SeriesRuleWire, SeriesWire, Weekday } from "@/lib/calendar-api"
 import { DEFAULT_FLEX } from "@/lib/preferred-time"
+import { noProjectRef, refDepartment } from "@/lib/project-ref"
 import type { Typed } from "@/routes/todos/task-page/schedule/editors"
 import type { RepeatSchedule } from "@/routes/todos/task-page/schedule/fields"
 
@@ -34,6 +35,12 @@ export interface SeriesForm extends TemplateFields {
   parentId: string
   /** It was under one when the editor was opened, so that taking it off says so. */
   parentWas: boolean
+  /** The project its Todos are filed in, as a ref; "" for none. It counts only while its board is the form's. */
+  project: string
+  /** The one it had when the editor was opened, so that a save says only what changed. */
+  projectWas: string
+  /** That one is archived: this repeat keeps it, and no new one can be filed in it. */
+  projectArchived: boolean
   kind: SeriesInput["kind"]
   freq: RepeatFreq
   interval: string
@@ -80,7 +87,7 @@ function preferredFields({ template }: SeriesWire): Pick<SeriesForm, "preferredT
 
 /** A new repeat's form: on a board, or under a Todo (a Todo's page opened the editor), which gives it its board. */
 const blankForm = (today: string, board: string, parentId: string): SeriesForm => ({
-  title: "", board, parentId, parentWas: false, kind: "must_do", freq: "weekly", interval: "1", days: [], monthDay: "", fixedTime: "",
+  title: "", board, parentId, parentWas: false, project: "", projectWas: "", projectArchived: false, kind: "must_do", freq: "weekly", interval: "1", days: [], monthDay: "", fixedTime: "",
   preferredTime: "", preferredFlex: String(DEFAULT_FLEX), preferredWas: false,
   // Left out, both are the owner's configured defaults.
   estimateMin: null, startsOn: today, endsOn: "", stackLimit: "", paused: false,
@@ -92,13 +99,42 @@ const blankForm = (today: string, board: string, parentId: string): SeriesForm =
  * say, so a board member's begins with nobody.
  */
 export function asNew(form: SeriesForm, member: boolean): SeriesForm {
-  return { ...form, ...(member ? { employee: "", start: false } : {}), was: PLAIN, parentWas: false, preferredWas: false, typed: {} }
+  const project = form.projectArchived && form.project === form.projectWas ? "" : form.project
+  return { ...form, ...(member ? { employee: "", start: false } : {}), was: PLAIN, parentWas: false, preferredWas: false, project, projectWas: "", projectArchived: false, typed: {} }
 }
 
+type Place = Pick<SeriesForm, "board" | "parentId" | "parentWas" | "project" | "projectWas" | "projectArchived">
+
+/** The project a repeat holds itself; one under a Todo is in that Todo's, and holds none. */
+const ownProject = (series: SeriesWire): string => (series.parentId === null ? series.project?.ref ?? "" : "")
+
+/**
+ * What it had, for a save to compare with. One that is no longer on its board is not told, and is let go of by saying
+ * the board holds none.
+ */
+const projectHad = (series: SeriesWire): string => (series.problem?.code === "project_unavailable" ? noProjectRef(series.board) : ownProject(series))
+
 /** Where an existing repeat is made. One on a board its owner lost can only go to another, so none is chosen for it. */
-function placeOf(series: SeriesWire): Pick<SeriesForm, "board" | "parentId" | "parentWas"> {
-  if (series.private) return { board: "", parentId: "", parentWas: false }
-  return { board: series.board, parentId: series.parentId ?? "", parentWas: series.parentId !== null }
+function placeOf(series: SeriesWire): Place {
+  if (series.private) return { board: "", parentId: "", parentWas: false, project: "", projectWas: "", projectArchived: false }
+  const project = ownProject(series)
+  return {
+    board: series.board, parentId: series.parentId ?? "", parentWas: series.parentId !== null,
+    project, projectWas: projectHad(series), projectArchived: project !== "" && series.project?.archived === true,
+  }
+}
+
+/** The project of `ref` while it is one of the form's board: another board's is left behind. */
+export const onBoard = (form: Pick<SeriesForm, "board">, ref: string): string => (ref && refDepartment(ref) === form.board ? ref : "")
+
+/**
+ * The board as it is sent, which says the project too. The plain board leaves a project as it is and another board clears
+ * it, so a ref is sent only for one that was chosen, and `<board>:-` only for one that was taken away.
+ */
+function boardSent(form: SeriesForm): string {
+  const project = onBoard(form, form.project)
+  if (project) return project === form.projectWas ? form.board : project
+  return onBoard(form, form.projectWas) ? noProjectRef(form.board) : form.board
 }
 
 export function seriesForm(series: SeriesWire | undefined, today: string, board: string, parentId = ""): SeriesForm {
@@ -204,7 +240,7 @@ function templatePreferred(form: SeriesForm): Pick<SeriesInput["template"], "pre
  */
 function placement(form: SeriesForm): Pick<SeriesInput, "board" | "parentId"> {
   if (form.parentId) return { parentId: form.parentId }
-  return { board: form.board, ...(form.parentWas ? { parentId: null } : {}) }
+  return { board: boardSent(form), ...(form.parentWas ? { parentId: null } : {}) }
 }
 
 /** The body for the gateway, or what is wrong with the form. */

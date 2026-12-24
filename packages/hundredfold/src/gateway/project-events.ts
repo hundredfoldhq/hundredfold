@@ -28,20 +28,35 @@ function onBoard(todoId: string, department: string): boolean {
 
 /**
  * What a session is told on top of what it may read: its own department's alone when it is scoped to one, and a
- * private department's only while the Todo is on that board. Handed an old project from a Todo that has left, it
- * would be marked for life and its chat closed to everyone not on that board.
+ * private department's only while what named it is still on that board. Handed an old project from a Todo that has
+ * left, it would be marked for life and its chat closed to everyone not on that board.
  */
-export function sessionMayTell(sessionId: string, department: string, todoId: string): boolean {
+function sessionMayTellOf(sessionId: string, department: string, stillThere: () => boolean): boolean {
   const session = getSession(sessionId);
   const scoped = session ? sessionScopeDepartment(session) : undefined;
   if (scoped && scoped !== department) return false;
-  return !privateBoards(initDb()).has(department) || onBoard(todoId, department);
+  return !privateBoards(initDb()).has(department) || stillThere();
 }
 
-/** A gateway caller's: whoever may read the project's department now, and for a session the two limits above. */
+export const sessionMayTell = (sessionId: string, department: string, todoId: string): boolean =>
+  sessionMayTellOf(sessionId, department, () => onBoard(todoId, department));
+
+/** The same for what is no Todo, a repeating Todo, which is on `boardNow`. */
+export function mayTellOn(visibility: Visibility, boardNow: string | undefined): MayTell {
+  return (department) => {
+    if (!visibility.mayNameBoard(department)) return false;
+    const reader = visibility.reader;
+    return reader.kind !== "session" || sessionMayTellOf(reader.sessionId, department, () => department === boardNow);
+  };
+}
+
+/**
+ * A gateway caller's: whoever may read the project's department now (a board member, one they hold), and for a session
+ * the two limits above.
+ */
 export function mayTellAs(visibility: Visibility): MayTell {
   return (department, todoId) => {
-    if (!visibility.canReadBoard(department)) return false;
+    if (!visibility.mayNameBoard(department)) return false;
     const reader = visibility.reader;
     return reader.kind !== "session" || sessionMayTell(reader.sessionId, department, todoId);
   };

@@ -22,7 +22,7 @@ const listed = (words: string[]): string => (words.length < 2 ? words.join("") :
 function dueLine(deadline: DeadlineWire, day: DayModel, data: CalendarWire, zone: string): string {
   const time = dueTime(deadline, zone)
   const planned = data.blocks.filter((block) => block.todoId === deadline.todoId && zoned(block.start, zone).day === day.day).map((block) => clock(zoned(block.start, zone).minute)).sort()
-  const said = [boardLook(data, deadline.board).name, time && `by ${time}`, isLate(deadline) && DEADLINE_STATE[deadline.state!].toLowerCase()].filter(Boolean).join(", ")
+  const said = [boardLook(data, deadline.board, deadline.project).said, time && `by ${time}`, isLate(deadline) && DEADLINE_STATE[deadline.state!].toLowerCase()].filter(Boolean).join(", ")
   return [said || "Due that day", planned.length > 0 && `Planned ${listed(planned)}`].filter(Boolean).join(". ")
 }
 
@@ -55,7 +55,7 @@ export function DueSheet({ day, data, owner, zone, onClose }: SheetProps) {
   const open = (todoId: string) => { onClose(); void navigate(`/todos/${encodeURIComponent(todoId)}`) }
   const anyLine = (entry: AnyTimeEntry) => {
     const rule = entry.kind === "preview" ? series.find((one) => one.id === entry.preview.seriesId)?.rule : undefined
-    return [entry.board.name, entry.kind === "event" ? "All day" : entry.said ?? (rule ? ruleText(rule).toLowerCase() : "Repeating")].filter(Boolean).join(", ")
+    return [entry.board.said, entry.kind === "event" ? "All day" : entry.said ?? (rule ? ruleText(rule).toLowerCase() : "Repeating")].filter(Boolean).join(", ")
   }
   return (
     <Dialog open onOpenChange={(next) => { if (!next) onClose() }}>

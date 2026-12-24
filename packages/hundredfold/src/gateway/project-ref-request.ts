@@ -52,10 +52,13 @@ export interface ListProjects {
 }
 
 const writes = new WeakMap<HttpRequest, WriteProject>();
+const seriesAsked = new WeakMap<URL, WriteProject>();
 const lists = new WeakMap<URL, ListProjects>();
 
 export const writeProjectOf = (req: HttpRequest): WriteProject | undefined => writes.get(req);
 export const listProjectsOf = (url: URL): ListProjects | undefined => lists.get(url);
+/** What the ref in `board` of a list of repeating Todos asked for, when it named a project or `<department>:-`. */
+export const seriesProjectAsked = (url: URL): WriteProject | undefined => seriesAsked.get(url);
 
 /**
  * The one answer for an unknown project, an unknown department and a department the caller may not read, so the three
@@ -89,11 +92,14 @@ function writeProject(target: ProjectRefTarget): WriteProject | undefined {
 }
 
 /**
- * Split the ref in a body's `department`, leaving the plain department there. False once refused. A body that repeats
- * a key is left as it came: rewriting it would hide the repeat from the route that refuses it.
+ * Split the ref in a body's `field`, leaving the plain department there. False once refused. A body that repeats a key
+ * is left as it came: rewriting it would hide the repeat from the route that refuses it.
  */
-async function splitBody(req: HttpRequest, res: ServerResponse, mayRead: MayRead, body: Record<string, unknown>): Promise<boolean> {
-  const text = typeof body.department === "string" ? body.department.trim() : "";
+async function splitBody(
+  req: HttpRequest, res: ServerResponse, mayRead: MayRead, body: Record<string, unknown>, field: "department" | "board" = "department",
+): Promise<boolean> {
+  const given = body[field];
+  const text = typeof given === "string" ? given.trim() : "";
   if (!text.includes(":") || hasDuplicateTopLevelObjectKeys(peekedBody(req) ?? "")) return true;
   const target = resolve(text, mayRead);
   if (!target) {
@@ -103,7 +109,7 @@ async function splitBody(req: HttpRequest, res: ServerResponse, mayRead: MayRead
   const project = writeProject(target);
   if (project) {
     writes.set(req, project);
-    setPeekedBody(req, { ...body, department: target.department });
+    setPeekedBody(req, { ...body, [field]: target.department });
   }
   return true;
 }
@@ -200,8 +206,49 @@ export function splitProjectQuery(res: ServerResponse, url: URL, mayRead: MayRea
 
 const LIST_ROUTES = new Set(["/api/work-items", "/api/search/work-items"]);
 
+const SERIES_WRITES: ReadonlyArray<readonly [method: string, route: string]> = [
+  ["POST", "/api/calendar/series"],
+  ["PATCH", "/api/calendar/series/:id"],
+];
+
+/** A calendar route's own body cap (calendar/request.ts), so reading the body here changes nothing about it. */
+const SERIES_PEEK_MAX_BYTES = 64 * 1024;
+
+/** `board` of the list of repeating Todos. False once refused. */
+function splitSeriesList(res: ServerResponse, url: URL, mayRead: MayRead): boolean {
+  const text = stripControlChars(url.searchParams.get("board") ?? "").trim();
+  if (!text.includes(":")) return true;
+  const target = resolve(text, mayRead);
+  if (!target) {
+    projectUnknown(res, text, mayRead);
+    return false;
+  }
+  const project = writeProject(target);
+  if (project) {
+    seriesAsked.set(url, project);
+    url.searchParams.set("board", target.department);
+  }
+  return true;
+}
+
+/**
+ * The repeating Todo routes, which take a ref in `board` ahead of their own check of it: the gateway's and a board
+ * member's alike. True once answered.
+ */
+export async function splitSeriesRefs(req: HttpRequest, res: ServerResponse, route: ParsedRoute, reader: () => MayRead | undefined): Promise<boolean> {
+  const list = route.method === "GET" && route.pathname === "/api/calendar/series";
+  if (!list && !SERIES_WRITES.some(([method, pattern]) => method === route.method && matchRoute(pattern, route.pathname) !== null)) return false;
+  const mayRead = reader();
+  if (!mayRead) return false;
+  if (list) return !splitSeriesList(res, route.url, mayRead);
+  const body = await peekJsonObject(req, res, SERIES_PEEK_MAX_BYTES);
+  if (body === null) return true;
+  return !!body && !await splitBody(req, res, mayRead, body, "board");
+}
+
 /** The gateway's own routes that take a ref. True once answered. */
 export async function splitProjectRefs(req: HttpRequest, res: ServerResponse, route: ParsedRoute, reader: () => MayRead | undefined): Promise<boolean> {
+  if (route.pathname.startsWith("/api/calendar/series")) return splitSeriesRefs(req, res, route, reader);
   if (route.method !== "GET") return !await splitWrite(req, res, route, reader);
   const mayRead = LIST_ROUTES.has(route.pathname) ? reader() : undefined;
   return !!mayRead && !splitProjectQuery(res, route.url, mayRead);

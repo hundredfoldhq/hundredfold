@@ -1,5 +1,6 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { heldChangeLabels } from "../gateway/held/annotation.js";
+import { mayTellOn, projectName } from "../gateway/project-events.js";
 import { getWorkItem } from "../work-items/store.js";
 import { memberIdOf } from "../work-items/member-identity.js";
 import { CHANGE_SELECT } from "./change-log.js";
@@ -10,6 +11,7 @@ import { personSlots, readsExternalEvents, type Visibility } from "./privacy/rea
 import { hearWords, wordsOfChanges, type ChangeWords, type WordSet } from "./privacy/words.js";
 import { readRun } from "./runs/store.js";
 import { ownerStanding } from "./series-access.js";
+import { readSeries } from "./series.js";
 import { isUndoable, todoOfChange } from "./undo-change.js";
 
 /**
@@ -86,14 +88,34 @@ function reasonOf(
   return heldBack ? { reason: null, reasonWithheld: true } : { reason };
 }
 
+type Image = CalendarChange["before"];
+
+/**
+ * A repeating Todo's two images with its project by name for this reader, and never by id: a change keeps the id, as the
+ * Todo's history does (specs/018-todo-projects, Events). Neither says anything of a project where the reader may be told
+ * neither's.
+ */
+function withProjects(db: DatabaseType, visibility: Visibility, change: CalendarChange, images: Image[]): Image[] {
+  if (change.entity !== "series") return images;
+  const tell = mayTellOn(visibility, readSeries(db, change.entityId)?.board);
+  const read = images.map((image) => {
+    const template = image?.template as { projectId?: string } | undefined;
+    if (!image || !template) return { image, project: null };
+    const { projectId, ...rest } = template;
+    return { image: { ...image, template: rest }, project: projectName(projectId, "", tell) };
+  });
+  if (read.every(({ project }) => !project)) return read.map(({ image }) => image);
+  return read.map(({ image, project }) => image && { ...image, project: project && { ref: project.ref, name: project.name } });
+}
+
 /** The images and the reason of a change as this reader may have them: with the private words they may read put back in. */
 function told(db: DatabaseType, visibility: Visibility, change: CalendarChange, held: ChangeWords | undefined, heard: Set<string>) {
   const todoId = todoOfChange(change);
-  return {
-    before: withWords(db, visibility, listed(change.before, todoId), held?.before, heard),
-    after: withWords(db, visibility, listed(change.after, todoId), held?.after, heard),
-    ...reasonOf(db, visibility, change, held, heard),
-  };
+  const [before, after] = withProjects(db, visibility, change, [
+    withWords(db, visibility, listed(change.before, todoId), held?.before, heard),
+    withWords(db, visibility, listed(change.after, todoId), held?.after, heard),
+  ]);
+  return { before, after, ...reasonOf(db, visibility, change, held, heard) };
 }
 
 export interface ChangesQuery {

@@ -55,7 +55,8 @@ list for a day, swiping an item [marks it done](calendar-planning.md#change-the-
 
 ## Read a block
 
-The colour says which board the work is from. The shape says what it is:
+The colour says which board the work is from. The shape says what it is. Where the calendar names the board in words, in a
+block's details, in Agenda, in the lists and to a screen reader, it names the project too. The colour stays the board's.
 
 | Looks | Is |
 |---|---|

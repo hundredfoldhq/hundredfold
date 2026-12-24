@@ -59,7 +59,7 @@ const onSubtask = (subject: string, rootId: string): ProjectError =>
   new ProjectError("project_on_subtask", `${subject}; sub-Todos are in their top-level Todo's project, so set the project on ${rootId}`);
 
 /** Why a project cannot be named for a Todo of `department`. The one already held needs no leave to stay. */
-function assertMayName(db: DatabaseType, projectId: string, department: string | null, held: string | null): void {
+export function assertMayName(db: DatabaseType, projectId: string, department: string | null, held: string | null): void {
   const project = findProject(db, projectId);
   if (!project || project.department !== department) {
     throw new ProjectError("project_unknown", `no project ${projectId} in ${department ? `department "${department}"` : "a Todo with no department"}`);
