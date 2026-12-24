@@ -72,10 +72,12 @@ describe("a member's create is stored so that every reader that does not know ab
   });
 
   it("is attributed by the server: the body cannot name another creator, source or assignee", async () => {
-    for (const field of ["createdBy", "source", "sourceRef", "assignee", "department", "status", "autoStart", "dueAt", "sprint"]) {
+    for (const field of ["createdBy", "source", "sourceRef", "assignee", "status", "autoStart", "dueAt", "sprint"]) {
       const reply = await create(collab, { title: "x", [field]: field === "autoStart" ? true : "operator" });
       expect([field, reply.status]).toEqual([field, 403]);
     }
+    // `department` is a ref into the route's board: another board answers as its Todos do, as not there.
+    expect((await create(collab, { title: "x", department: "operator" })).status).toBe(404);
     expect((await create(collab, { title: "x", surprise: 1 })).status).toBe(400);
     expect((await create(collab, { title: "" })).status).toBe(400);
     expect((await create(collab, { title: "x", priority: 9 })).status).toBe(400);

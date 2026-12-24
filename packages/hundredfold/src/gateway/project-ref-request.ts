@@ -205,7 +205,7 @@ export async function splitProjectRefs(req: HttpRequest, res: ServerResponse, ro
  */
 export function splitMemberRef(req: HttpRequest, res: ServerResponse, ref: string, mayRead: MayRead, board?: { department: string; elsewhere: () => void }): { department: string } | undefined {
   const target = resolve(ref, mayRead);
-  if (board && (target ? target.department : ref.slice(0, ref.lastIndexOf(":"))) !== board.department) {
+  if (board && (target ? target.department : ref.split(":", 1)[0]) !== board.department) {
     board.elsewhere();
     return undefined;
   }
