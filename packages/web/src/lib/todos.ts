@@ -54,6 +54,9 @@ const SAFE_TODO_ERROR_BY_CODE: Readonly<Record<string, string>> = {
   WORK_ITEM_NOT_FOUND: "This Todo no longer exists.",
   DECISION_OPEN: "This comment holds an open decision. Answer or withdraw the decision first.",
   DECISION_COMMENT: "A decision comment can't be edited. Its text comes from the decision.",
+  PROJECT_ARCHIVED: "That project is archived and takes no new Todos.",
+  PROJECT_UNKNOWN: "That project is not available. Pick another one.",
+  PROJECT_ON_SUBTASK: "A sub-Todo is in its top-level Todo's project. Set it there.",
   TODO_ALREADY_EXECUTING: "Someone is already working this Todo. Message their session instead of dispatching it again.",
 }
 

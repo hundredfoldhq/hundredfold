@@ -37,7 +37,7 @@ export function LazyNewTodoDialog({ onFailed, ...props }: ComponentProps<typeof 
     <LoadBoundary what="The new Todo dialog" onFailed={onFailed}>
       <Suspense fallback={<LoadingScrim testId="todo-new-loading" />}>
         {member && department
-          ? <MemberNewTodoDialog department={department} parentId={props.defaults?.parentId} onClose={props.onClose} onCreated={props.onCreated} onTodoMade={props.onTodoMade} />
+          ? <MemberNewTodoDialog department={department} project={props.defaults?.project} parentId={props.defaults?.parentId} onClose={props.onClose} onCreated={props.onCreated} onTodoMade={props.onTodoMade} />
           : <NewTodoDialog {...props} />}
       </Suspense>
     </LoadBoundary>
