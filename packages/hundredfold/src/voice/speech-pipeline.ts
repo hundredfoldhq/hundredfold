@@ -431,11 +431,11 @@ export class SpeechPipeline {
 
   private heardAndUnheard(segmentId: number | null, playedMs: number): { result: CutResult; wholeIds: Set<number>; unheard: Segment[]; othersUnheard: Array<{ key: number; segments: Segment[] }> } {
     const key = this.replyOfCut(segmentId);
-    const main = this.heardOfReply(key, segmentId, playedMs);
-    const wholeIds = new Set(main.wholeIds);
-    // Replies that were mid-speech beside it (not the one the client was playing): what the client played before the
-    // playing sentence was heard whole, the rest of what went out or waited was not heard.
+    // Of a reply the client was not playing (it was playing another, a holding line or a tool's summary), what it played
+    // before the playing segment was heard whole, the rest of what went out or waited was not heard.
     const anchor = segmentId === null ? undefined : this.history.find((s) => s.id === segmentId && (s.state === "sent" || s.state === "played"));
+    const main = this.heardOfReply(key, segmentId, playedMs, anchor);
+    const wholeIds = new Set(main.wholeIds);
     const others: CutResult[] = [];
     const othersUnheard: Array<{ key: number; segments: Segment[] }> = [];
     const keys = new Set(this.history.filter((s) => !s.holding && s.replyKey !== undefined && s.replyKey !== key).map((s) => s.replyKey as number));
@@ -450,7 +450,7 @@ export class SpeechPipeline {
     return { result, wholeIds, unheard: main.unheard, othersUnheard };
   }
 
-  /** What a cut left of one reply: `anchor` is the playing sentence when it belongs to another reply. */
+  /** What a cut left of one reply: `anchor` is the playing segment, whatever it belongs to. */
   private heardOfReply(key: number | undefined, segmentId: number | null, playedMs: number, anchor?: Segment): { result: CutResult; wholeIds: Set<number>; unheard: Segment[] } {
     // Only the interrupted reply: sentences of earlier replies, and holding lines, are neither heard of it nor resumed.
     // A sentence already spoken again is not of it twice.

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { VoiceAttachment } from "../attachment.js";
 import { toolSummary, TOOL_SUMMARY_MAX } from "../tool-summary.js";
 import { BARGE_IN_GRACE_MS } from "../barge-in.js";
+import type { ReplyVoice } from "../reply-voice.js";
 import { advanceAnswering, createHarness, playedAll } from "./hub-harness.js";
 import { settle, type FakeSocket } from "./fakes.js";
 
@@ -122,6 +123,19 @@ describe("a tool call without a summary", () => {
 });
 
 describe("summaries that are stale by the time they could be said", () => {
+  it("drops a returned call's when the next starts, for calls announced together as on Claude", async () => {
+    const { h, socket, attachment } = working();
+    h.delta("text", "Looking.");
+    h.delta("tool_use", "Bash", { toolName: "Bash", toolId: "t1" });
+    h.delta("tool_use", "Read", { toolName: "Read", toolId: "t2" });
+    h.delta("tool_update", "Bash", call("t1", "List the files"));
+    h.delta("tool_result", "ok", { toolId: "t1" });
+    h.delta("tool_update", "Read", { toolName: "Read", toolId: "t2", toolDetail: { input: { file_path: "a" } } });
+    await settle();
+    await played(socket, attachment);
+    expect(texts(socket)).toEqual(["Looking."]);
+  });
+
   it("leaves only the newest of a burst of calls, and none once the turn is over", async () => {
     const { h, socket, attachment } = working();
     h.delta("text", "Looking.");
@@ -344,6 +358,61 @@ describe("a summary is silenced like any other speech, and is no part of the rep
       });
     }
   }
+
+  it("sentences replayed after a cough and then heard are recorded as heard when a summary is talked over next", async () => {
+    const { h, socket, attachment } = working();
+    h.delta("text", "The first part is done. The second part is done. ");
+    await settle();
+    attachment.onText(h.json({ type: "barge_in", segmentId: socket.ofType("segment_start")[0].segmentId, playedMs: 0 }));
+    // Queued during the hold, so its id is lower than those of the sentences spoken again before it.
+    h.delta("tool_use", "Bash", call("t1", "Run the release checks"));
+    socket.clear();
+    advanceAnswering(h, socket, attachment, BARGE_IN_GRACE_MS);
+    await settle();
+    await played(socket, attachment);
+    expect(texts(socket)).toEqual(["The first part is done.", "The second part is done.", "Run the release checks"]);
+    h.delta("text", "The third part is next. ");
+    await settle();
+    attachment.onText(h.json({ type: "barge_in", segmentId: socket.ofType("segment_start")[2].segmentId, playedMs: 10 }));
+    await h.say(attachment, "stop there");
+    h.event("session:completed", { result: "", error: null });
+    await settle();
+    expect(h.merges.at(-1)?.patch).toMatchObject({ voice: { spokenText: "The first part is done. The second part is done.", interrupted: true } });
+    expect(h.delivered.at(-1)!.envelope).toContain('heard only: "The first part is done. The second part is done."');
+  });
+
+  for (const reported of [true, false]) {
+    it(`one the client dropped with barge-in off, ${reported ? "saying so" : "without a word"}, does not silence those after it`, async () => {
+      const h = createHarness({ config: { bargeIn: { enabled: false, minSpeechMs: 250, onsetThreshold: 0.02 } } });
+      const { socket, attachment } = h.connect();
+      h.event("session:started");
+      h.delta("tool_use", "Bash", call("t1", "Run the release checks"));
+      await settle();
+      const dropped = socket.ofType("segment_start")[0].segmentId;
+      if (reported) attachment.onText(h.json({ type: "barge_in", segmentId: dropped, playedMs: 10 }));
+      else {
+        h.event("session:completed", { result: "", error: null });
+        h.event("session:started", { userTurn: true });
+      }
+      h.delta("tool_use", "Bash", call("t2", "Count the files"));
+      await settle();
+      expect(texts(socket)).toEqual(["Run the release checks", "Count the files"]);
+      expect(socket.ofType("stop_playback")).toEqual(reported ? [] : [{ type: "stop_playback", reason: "new_reply" }]);
+      expect(JSON.stringify(h.merges)).not.toContain("interrupted");
+    });
+  }
+
+  it("a new turn silences one still playing and leaves a holding line behind it alone", async () => {
+    const { h, socket, attachment } = working();
+    h.delta("tool_use", "Bash", call("t1", "Run the release checks"));
+    await settle();
+    (attachment as unknown as { voice: ReplyVoice }).voice.speakHolding("One moment.");
+    await settle();
+    h.event("session:started", { userTurn: true });
+    await settle();
+    expect(texts(socket)).toEqual(["Run the release checks", "One moment."]);
+    expect(socket.ofType("stop_playback")).toEqual([]);
+  });
 
   it("a long run of them does not push the reply out of what is recorded as spoken", async () => {
     const { h, socket, attachment } = working();

@@ -54,6 +54,8 @@ export class BargeIn {
   fromClient(segmentId: number | null, playedMs: number): void {
     if (!this.options.enabled || this.state) {
       this.trace.info("barge_in_ignored", { by: "client", reason: !this.options.enabled ? "disabled" : "already_active", segment: segmentId });
+      // A client that stops playback whatever the setting has stopped a tool call's summary for good: it is not awaited.
+      if (!this.state) this.options.voice.silenceLoneSummary(segmentId);
       return;
     }
     // Over a tool call's summary alone nothing is cut: a reply still on its way is held for the words, as before any of it plays.

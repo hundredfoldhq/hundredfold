@@ -336,7 +336,13 @@ export class ReplyVoice {
    * holding line on its own are left alone.
    */
   private jumpToNewText(): void {
-    if (this.suspended || this.pipeline.isHeld() || !this.pipeline.hasUnplayedReply()) return;
+    if (this.suspended || this.pipeline.isHeld()) return;
+    if (!this.pipeline.hasUnplayedReply()) {
+      // A tool's summary of the older turn stops too. A client that dropped it without a word would otherwise leave it
+      // counted as playing, and every later one waiting for it.
+      if (this.pipeline.silenceSummaries() && !this.pipeline.hasUnplayed()) this.options.send({ type: "stop_playback", reason: "new_reply" });
+      return;
+    }
     const cut = this.pipeline.cut(null, 0);
     this.trace.info("reply_superseded", { heard_chars: cut.heard.length, unheard_sentences: cut.unheard.length, old_reply: cut.replyKey });
     this.options.send({ type: "stop_playback", reason: "new_reply" });
@@ -406,7 +412,7 @@ export class ReplyVoice {
     if (!this.suspended) this.pipeline.endReply();
     this.engineTurn = "working";
     this.tool = name;
-    if (this.summary?.returned) this.pipeline.dropSummaries();
+    this.dropReturnedSummary(toolId);
     this.sayToolSummary(toolId, summary);
     this.emitTurn();
   }
@@ -414,7 +420,14 @@ export class ReplyVoice {
   /** A call already announced, now with its input (Claude): its summary is only known here. */
   onToolInput(toolId: string | undefined, summary: string | undefined): void {
     if (this.suppress || this.engineTurn === "idle") return;
+    // Calls announced together start one by one, and this is where the later ones do.
+    this.dropReturnedSummary(toolId);
     this.sayToolSummary(toolId, summary);
+  }
+
+  /** A call starts: the summary of one that has returned, still unsaid, is no longer what is being done. */
+  private dropReturnedSummary(starting: string | undefined): void {
+    if (this.summary?.returned && (starting === undefined || starting !== this.summary.toolId)) this.pipeline.dropSummaries();
   }
 
   private sayToolSummary(toolId: string | undefined, summary: string | undefined): void {
