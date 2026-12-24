@@ -28,7 +28,7 @@ describe("the project filter in a link and in memory", () => {
   })
 
   it("drops what cannot be a ref, and keeps a well-formed ref that names nothing", () => {
-    expect(read("project=website&project=platform:&project=:x&project=a%20b:c&project=nope:gone").project).toEqual({ values: ["nope:gone"] })
+    expect(read("project=website&project=platform:&project=:x&project=a:b%20c&project=nope:gone").project).toEqual({ values: ["nope:gone"] })
   })
 
   it("round-trips with the other filters", () => {

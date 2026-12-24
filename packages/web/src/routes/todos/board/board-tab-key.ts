@@ -1,5 +1,5 @@
 import { filtersFromSearchParams, filtersToSearchParams, type TodoFilters } from "@/lib/todo-filters"
-import { boardTabIdOf, parseBoardTabId } from "@/routes/chat/layout/core-tab-ids"
+import { boardSegmentName, boardTabIdOf, parseBoardTabId } from "@/routes/chat/layout/core-tab-ids"
 import { boardKey, boardPath, type BoardId } from "./board-route"
 import { appliedFilter, shownFilters } from "./board-scope"
 
@@ -34,9 +34,11 @@ export function boardTabId(board: BoardId, filters: TodoFilters): string | null 
 export function boardOfTabId(tabId: string): { board: BoardId; filters: TodoFilters } | null {
   const ref = parseBoardTabId(tabId)
   if (!ref) return null
-  const board: BoardId = ref.board === "everything" || ref.board === "attention" ? { kind: ref.board }
-    : ref.board.includes(":") ? { kind: "project", ref: ref.board }
-    : { kind: "department", slug: ref.board }
+  // Never null: an id whose segment does not decode is not a board tab's.
+  const name = boardSegmentName(ref.board)!
+  const board: BoardId = name === "everything" || name === "attention" ? { kind: name }
+    : name.includes(":") ? { kind: "project", ref: name }
+    : { kind: "department", slug: name }
   return { board, filters: filtersFromSearchParams(new URLSearchParams(ref.filters)) }
 }
 

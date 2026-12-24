@@ -1,5 +1,6 @@
 import type { ReactNode } from "react"
 import { LargeTitleHeader } from "@/components/shell/large-title-header"
+import { Button } from "@/components/ui/button"
 import { Building2 } from "@/components/ui/icon"
 import type { ProjectWire } from "@/lib/project-api"
 import { refDepartment } from "@/lib/project-ref"
@@ -40,6 +41,8 @@ type BoardHeaderProps = BoardCounts & {
   /** What the board's link and its own tab take, and where they say how it went. */
   filters: TodoFilters
   announce: (message: string) => void
+  /** Where filters narrow the board of a reader with no filter row (a member's). */
+  onClearFilters?: () => void
 }
 
 /** The department board's department, when there is one. */
@@ -62,6 +65,14 @@ function DepartmentTag({ department, slug }: { department: DepartmentRowWire | u
   )
 }
 
+function ClearFilters({ onClick }: { onClick: () => void }) {
+  return (
+    <Button variant="secondary" size="sm" data-testid="board-member-clear-filters" onClick={onClick}>
+      Clear filters
+    </Button>
+  )
+}
+
 function BoardSubtitle({
   tag,
   deptPrefix,
@@ -72,7 +83,8 @@ function BoardSubtitle({
   openCount,
   blockedTotal,
   scopeCount,
-}: BoardCounts & { deptPrefix: string | undefined; archived: boolean; isPrivate: boolean; tag?: ReactNode }) {
+  onClearFilters,
+}: BoardCounts & Pick<BoardHeaderProps, "onClearFilters"> & { deptPrefix: string | undefined; archived: boolean; isPrivate: boolean; tag?: ReactNode }) {
   return (
     <>
       <div className="flex items-center gap-2">
@@ -104,6 +116,7 @@ function BoardSubtitle({
                 <span data-testid="board-scope-count" className="tabular-nums">{scopeCount.shown} of {scopeCount.total} shown</span>
               </>
             )}
+            {onClearFilters && <ClearFilters onClick={onClearFilters} />}
           </>
         )}
       </div>
@@ -197,7 +210,7 @@ function badgesOf(board: BoardId, departments: DepartmentRowWire[] | undefined, 
   }
 }
 
-export function BoardHeader({ board, title, departments, deptPrefix, project, filters, announce, ...counts }: BoardHeaderProps) {
+export function BoardHeader({ board, title, departments, deptPrefix, project, filters, announce, onClearFilters, ...counts }: BoardHeaderProps) {
   const department = boardDepartment(board, departments)
   const privacy = usePrivacySwitch(department)
   return (
@@ -205,7 +218,7 @@ export function BoardHeader({ board, title, departments, deptPrefix, project, fi
       title={<BoardSwitcher board={board} title={title} departments={departments} attentionCount={counts.attentionCount} />}
       subtitle={
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <BoardSubtitle deptPrefix={deptPrefix} {...badgesOf(board, departments, project)} {...counts} />
+          <BoardSubtitle deptPrefix={deptPrefix} onClearFilters={onClearFilters} {...badgesOf(board, departments, project)} {...counts} />
           {privacy.underTitle}
         </div>
       }

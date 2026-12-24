@@ -25,8 +25,9 @@ const EVERYTHING: BoardId = { kind: "everything" }
  * which reads and writes the URL exactly as before.
  *
  * `persist` is false for a board whose location owns its filters (a sub-board's
- * pop-up): the set lives only in the location's search params, and the main
- * board's remembered filters are neither read nor written.
+ * pop-up) and for a board member's, who has no filter row: the set lives only in
+ * the location's search params, and the remembered filters are neither read nor
+ * written.
  */
 export function useBoardFilters(
   searchParams: URLSearchParams,

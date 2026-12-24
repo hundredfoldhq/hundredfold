@@ -123,3 +123,23 @@ describe("what a tab is called", () => {
     expect(name("board:everything?project=platform:nowhere&project=platform:website")).toBe("Not available, Website")
   })
 })
+
+describe("a tab of a department with spaces and punctuation in its name", () => {
+  const ref = "Why? R&D 100%:launch"
+  const board: BoardId = { kind: "project", ref }
+
+  it("reads back as the project it was built from", () => {
+    const id = boardTabId(board, filters(undefined))!
+    expect(boardOfTabId(id)).toEqual({ board, filters: { status: "open" } })
+    expect(boardTabName(id, { departments: [], projects: [] })).toBe("Not available")
+  })
+
+  it("keeps the filters of Everything that name it", () => {
+    const set = filters({ project: { values: [ref] } })
+    expect(boardOfTabId(boardTabId(everything, set)!)).toEqual({ board: everything, filters: set })
+  })
+
+  it("is nothing where the segment is not a written one", () => {
+    expect(boardOfTabId("board:%E0%A4%A:web")).toBeNull()
+  })
+})

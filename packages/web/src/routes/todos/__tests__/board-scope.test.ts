@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import type { TodoFilters } from "@/lib/todo-filters"
 import type { BoardId } from "../board/board-route"
-import { pickDepartment, pickProject, shownFilters } from "../board/board-scope"
+import { pickDepartment, pickProject, shownFilters, withRemembered } from "../board/board-scope"
 import { boardMatch, boardScopeParams } from "../board/use-board"
 
 /* The two tables of specs/018-todo-projects/contracts/board-link.md: which filters a board sends, and what a choice in
@@ -91,5 +91,40 @@ describe("leaving a board by a chip", () => {
       board: platform,
       filters: { status: "open", fields: { label: { values: ["bug"] }, department: { values: ["growth", "platform"] }, project: { values: ["platform:website"] } } },
     })
+  })
+})
+
+describe("a Department filter the board does not show", () => {
+  const growth: TodoFilters = { status: "open", fields: { department: { values: ["growth"] } } }
+  const notPlatform: TodoFilters = { status: "open", fields: { department: { values: ["platform"], not: true } } }
+  const billing = { values: ["platform:billing"] }
+  const research: BoardId = { kind: "department", slug: "research" }
+
+  it.each([["is", growth], ["is not", notPlatform]])("is dropped by a choice of a project it rules out (%s)", (_name, remembered) => {
+    expect(pickProject(platform, remembered, billing)?.filters).toEqual({ status: "open", fields: { project: billing } })
+    expect(pickProject(website, remembered, billing)?.filters).toEqual({ status: "open", fields: { project: billing } })
+  })
+
+  it.each([["is", growth], ["is not", notPlatform]])("is dropped by a link that names a project it rules out (%s)", (_name, remembered) => {
+    expect(withRemembered(platform, { status: "open", fields: { project: billing } }, remembered)).toEqual({ status: "open", fields: { project: billing } })
+  })
+
+  it("is kept when it allows every chosen project", () => {
+    const platformOnly: TodoFilters = { status: "open", fields: { department: { values: ["platform"] } } }
+    expect(pickProject(platform, platformOnly, billing)?.filters.fields?.department).toEqual({ values: ["platform"] })
+    expect(withRemembered(platform, { status: "open", fields: { project: billing } }, platformOnly).fields?.department).toEqual({ values: ["platform"] })
+  })
+
+  it("is kept by 'is not' a project, and by no project at all", () => {
+    const except = { values: ["platform:billing"], not: true }
+    expect(pickProject(platform, growth, except)?.filters.fields?.department).toEqual({ values: ["growth"] })
+    expect(pickProject(platform, growth, undefined)?.filters.fields?.department).toEqual({ values: ["growth"] })
+    expect(withRemembered(platform, { status: "open", fields: { project: except } }, growth).fields?.department).toEqual({ values: ["growth"] })
+    expect(withRemembered(research, { status: "open", fields: { label: { values: ["bug"] } } }, growth).fields?.department).toEqual({ values: ["growth"] })
+  })
+
+  it("is kept on Everything, where it shows", () => {
+    expect(pickProject(everything, growth, billing)?.filters.fields?.department).toEqual({ values: ["growth"] })
+    expect(withRemembered(everything, { status: "open", fields: { department: { values: ["growth"] }, project: billing } }, growth).fields?.department).toEqual({ values: ["growth"] })
   })
 })

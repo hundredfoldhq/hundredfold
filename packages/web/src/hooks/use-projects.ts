@@ -19,13 +19,22 @@ export function useProjectList(enabled = true): ProjectWire[] {
 }
 
 /** The department slugs and project refs there are, so a link's exact spelling is taken before the lower-cased one.
- *  Read only for a segment whose case could matter. */
-export function useKnownBoards(segment: string | undefined): ReadonlySet<string> | undefined {
+ *  Read only for a segment whose case could matter. `reading` until the lists have answered: till then the board is
+ *  not the one to act on, since rewriting the address for the wrong one drops filters. `known` holds the segment as
+ *  written meanwhile, and after a failed read where nothing names it lower-cased. */
+export function useKnownBoards(segment: string | undefined): { known: ReadonlySet<string> | undefined; reading: boolean } {
   const mixed = segment !== undefined && segment !== segment.toLowerCase()
   const departments = useDepartments(mixed)
-  const projects = useProjectList(mixed)
-  return useMemo(
-    () => (mixed ? new Set([...(departments.data ?? []).map((row) => row.slug), ...projects.map((project) => project.ref)]) : undefined),
-    [mixed, departments.data, projects],
-  )
+  const projects = useProjects(mixed)
+  // `isFetched`, not `isPending`: a failed list is read again when the board mounts its own observer, and waiting on
+  // that would unmount the board and ask again for ever.
+  const answered = departments.isFetched && projects.isFetched
+  const failed = !departments.data || !projects.data
+  return useMemo(() => {
+    if (!mixed) return { known: undefined, reading: false }
+    const known = new Set([...(departments.data ?? []).map((row) => row.slug), ...(projects.data?.map((project) => project.ref) ?? [])])
+    const named = known.has(segment)
+    if (!named && (!answered || (failed && !known.has(segment.toLowerCase())))) known.add(segment)
+    return { known, reading: !named && !answered }
+  }, [mixed, segment, departments.data, projects.data, answered, failed])
 }

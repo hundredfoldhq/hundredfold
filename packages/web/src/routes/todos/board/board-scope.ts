@@ -33,6 +33,16 @@ export function shownFilters(board: BoardId, filters: TodoFilters): TodoFilters 
   return withField(withField(filters, "project", project), "department", department)
 }
 
+/** The filters for `board` once `chosen` is picked or linked to on it: without a Department filter the board does not
+ *  show and that rules one of those projects out, which would empty the next board that applies both. A "not" Project
+ *  filter chooses none. */
+function freedFor(board: BoardId, filters: TodoFilters, chosen: FieldFilter | undefined): TodoFilters {
+  const department = fieldOf(filters, "department")
+  if (!department || !chosen || chosen.not || appliedFilter(board, filters, "department")) return filters
+  const ruledOut = chosen.values.some((ref) => department.values.includes(refDepartment(ref)) === (department.not === true))
+  return ruledOut ? withField(filters, "department", undefined) : filters
+}
+
 const SCOPE_FIELDS = ["department", "project"] as const
 
 const sameChoice = (a: FieldFilter | undefined, b: FieldFilter | undefined): boolean =>
@@ -48,7 +58,8 @@ function unapplied(board: BoardId, remembered: TodoFilters, field: FilterField):
 
 /** The filters of a board's link with the remembered Department and Project choices it leaves out put back, so they are
  *  there for the next board that applies them. A link that says what `board` applies of a remembered choice stands for
- *  the whole of it; one that says something else replaces it, and one that says nothing keeps what it could not. */
+ *  the whole of it; one that says something else replaces it, and one that says nothing keeps what it could not. A
+ *  Department filter that rules out a project the link names does not come back (`freedFor`). */
 export function withRemembered(board: BoardId, linked: TodoFilters, remembered: TodoFilters | null): TodoFilters {
   if (!remembered) return linked
   let out = linked
@@ -58,7 +69,7 @@ export function withRemembered(board: BoardId, linked: TodoFilters, remembered: 
       : held ?? unapplied(board, remembered, field)
     if (kept !== held) out = { ...out, fields: { ...out.fields, [field]: kept } }
   }
-  return out
+  return freedFor(board, out, fieldOf(linked, "project"))
 }
 
 /** Where a choice in a chip goes: the board that then shows, and the filters that replace the remembered ones. */
@@ -81,7 +92,7 @@ export function pickDepartment(board: BoardId, filters: TodoFilters, next: Field
 
 /** A choice in the Project chip. A project's board shows one project, so another choice opens its department's. */
 export function pickProject(board: BoardId, filters: TodoFilters, next: FieldFilter | undefined): ScopeMove | null {
-  if (board.kind !== "project") return { board, filters: withField(filters, "project", next) }
-  if (isOnly(next, board.ref)) return null
-  return { board: { kind: "department", slug: refDepartment(board.ref) }, filters: withField(filters, "project", next) }
+  if (board.kind === "project" && isOnly(next, board.ref)) return null
+  const to: BoardId = board.kind === "project" ? { kind: "department", slug: refDepartment(board.ref) } : board
+  return { board: to, filters: freedFor(to, withField(filters, "project", next), next) }
 }

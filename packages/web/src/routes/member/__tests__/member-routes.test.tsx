@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { MemoryRouter, useLocation, useNavigate } from "react-router-dom"
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import type { BoardRole } from "@/lib/accounts-api"
@@ -39,6 +39,12 @@ vi.mock("@/hooks/use-features", () => ({
   useFeatures: () => ({ data: { notesEnabled: false, calendarEnabled: calendarEnabled.current }, isPending: false }),
 }))
 
+const getDepartments = vi.fn()
+vi.mock("@/lib/api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/api")>()
+  return { ...actual, api: { ...actual.api, getDepartments: () => getDepartments(), listProjects: async () => ({ projects: [] }) } }
+})
+
 vi.mock("@/lib/calendar-api", async (importOriginal) => (await import("@/routes/calendar/__tests__/fixtures")).calendarApiStub(importOriginal))
 
 import "@/test/preload-dialogs"
@@ -60,6 +66,8 @@ function renderAt(path: string) {
 const grant = (department: string, role: BoardRole = "viewer") => ({ department, role })
 
 beforeEach(() => {
+  getDepartments.mockReset()
+  getDepartments.mockResolvedValue({ departments: [] })
   boardSlot.content = null
   calendarEnabled.current = false
   principal = { kind: "member", user: { id: "me", email: "me@example.test", displayName: "Mia" }, boards: [grant("platform")] }
@@ -70,6 +78,26 @@ describe("the member app's routes", () => {
   // The calendar page is a chunk of its own, and the one page here that is not a probe. Fetched by the test that opens it, its
   // transform takes most of that test's wait on an idle host and all of it on a loaded one.
   beforeAll(async () => { await import("@/routes/calendar/calendar-page") }, 60_000)
+
+  it("says nothing of a board with capitals until it knows how the board is spelled", async () => {
+    principal = { kind: "member", user: { id: "me", email: "me@example.test", displayName: "Mia" }, boards: [grant("Eng")] }
+    listMemberBoards.mockResolvedValue([grant("Eng")])
+    let answer = () => {}
+    getDepartments.mockReturnValue(new Promise((resolve) => { answer = () => resolve({ departments: [{ slug: "Eng" }] }) }))
+    renderAt("/todos/b/Eng")
+    expect(screen.queryByTestId("board-not-shared")).toBeNull()
+    expect(screen.queryByTestId("board-probe")).toBeNull()
+    await act(async () => answer())
+    expect(await screen.findByTestId("board-probe")).toBeTruthy()
+  })
+
+  it("opens a board with capitals as the link spells it when the departments cannot be read", async () => {
+    principal = { kind: "member", user: { id: "me", email: "me@example.test", displayName: "Mia" }, boards: [grant("Eng")] }
+    listMemberBoards.mockResolvedValue([grant("Eng")])
+    getDepartments.mockRejectedValue(new Error("unreachable"))
+    renderAt("/todos/b/Eng")
+    expect(await screen.findByTestId("board-probe")).toBeTruthy()
+  })
 
   it("opens a project's board for a member who holds its department, and no other", async () => {
     const first = renderAt("/todos/b/platform:website")

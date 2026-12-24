@@ -38,6 +38,8 @@ const PROJECTS = [
 
 const listWorkItems = vi.fn()
 const listProjects = vi.fn()
+/** What the departments list waits on before it answers, where a test holds it back or fails it. */
+let departmentsRead: () => Promise<void> = async () => {}
 /** Departments a test adds to the three every test has. */
 const extraDepartments: { slug: string; prefix: string; createdAt: string; todoCount: number }[] = []
 vi.mock("@/lib/api", async (importOriginal) => {
@@ -49,12 +51,15 @@ vi.mock("@/lib/api", async (importOriginal) => {
       listProjects: () => listProjects(),
       getWorkItemTrees: async () => ({ trees: {} }),
       getWorkItems: async () => ({ workItems: [] }),
-      getDepartments: async () => ({ departments: [
-        { slug: "platform", prefix: "PLT", createdAt: "", todoCount: 3 },
-        { slug: "growth", prefix: "GRO", createdAt: "", todoCount: 1 },
-        { slug: "research", prefix: "RSH", createdAt: "", todoCount: 0 },
-        ...extraDepartments,
-      ] }),
+      getDepartments: async () => {
+        await departmentsRead()
+        return { departments: [
+          { slug: "platform", prefix: "PLT", createdAt: "", todoCount: 3 },
+          { slug: "growth", prefix: "GRO", createdAt: "", todoCount: 1 },
+          { slug: "research", prefix: "RSH", createdAt: "", todoCount: 0 },
+          ...extraDepartments,
+        ] }
+      },
       getOrg: async () => ({ departments: ["platform", "growth", "research"], employees: [] }),
     },
   }
@@ -109,6 +114,7 @@ const line = (id: string) => {
 beforeEach(() => {
   principal = null
   extraDepartments.length = 0
+  departmentsRead = async () => {}
   peopleOf.mockClear()
   clearBoardScrollCache()
   localStorage.clear()
@@ -522,5 +528,83 @@ describe("the Project filter", () => {
     } finally {
       delete (window as { matchMedia?: unknown }).matchMedia
     }
+  })
+})
+
+describe("a Department filter remembered from Everything, and a project chosen elsewhere", () => {
+  beforeEach(() => localStorage.setItem(BOARD_FILTERS_STORAGE_KEY, "department=growth"))
+
+  it("is dropped by ticking a project it rules out", async () => {
+    renderBoard("/todos/b/platform")
+    await openChip("project")
+    await tick(/^Billing/)
+    await waitFor(() => expect(address()).toBe("/todos/b/platform?project=platform:billing"))
+    expect(localStorage.getItem(BOARD_FILTERS_STORAGE_KEY)).toBe("project=platform%3Abilling")
+  })
+
+  it("is dropped by a link that names such a project", async () => {
+    renderBoard("/todos/b/platform?project=platform:billing")
+    await waitFor(() => expect(matched("project")).toEqual(["platform:billing"]))
+    await waitFor(() => expect(localStorage.getItem(BOARD_FILTERS_STORAGE_KEY)).toBe("project=platform%3Abilling"))
+  })
+})
+
+describe("a project of a department with spaces in its name", () => {
+  beforeEach(() => listProjects.mockResolvedValue({ projects: [project("Customer Success", "onboarding", "Onboarding")] }))
+
+  it("narrows Everything when ticked", async () => {
+    extraDepartments.push({ slug: "Customer Success", prefix: "CUS", createdAt: "", todoCount: 1 })
+    renderBoard("/todos/b/everything")
+    await openChip("project")
+    await tick(/^Onboarding/)
+    await waitFor(() => expect(matched("project")).toEqual(["Customer Success:onboarding"]))
+  })
+
+  it("has a board of its own", async () => {
+    extraDepartments.push({ slug: "Customer Success", prefix: "CUS", createdAt: "", todoCount: 1 })
+    renderBoard("/todos/b/Customer%20Success:onboarding")
+    await waitFor(() => expect(sent()).toMatchObject({ department: "Customer Success:onboarding" }))
+    await waitFor(() => expect(title()).toBe("Onboarding"))
+  })
+})
+
+describe("a department with capitals, before its spelling is known", () => {
+  const link = "/todos/b/Eng?priority=1&project=Eng:web"
+  const stored = "priority=1&project=Eng%3Aweb"
+  beforeEach(() => {
+    extraDepartments.push({ slug: "Eng", prefix: "ENG", createdAt: "", todoCount: 2 })
+    listProjects.mockResolvedValue({ projects: [project("Eng", "web", "Web")] })
+    localStorage.setItem(BOARD_FILTERS_STORAGE_KEY, stored)
+  })
+
+  it("leaves the address and what is stored alone while the departments are slow", async () => {
+    let answer = () => {}
+    departmentsRead = () => new Promise<void>((resolve) => { answer = resolve })
+    renderBoard(link)
+    await waitFor(() => expect(listProjects).toHaveBeenCalled())
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)) })
+    expect(address()).toBe(link)
+    expect(localStorage.getItem(BOARD_FILTERS_STORAGE_KEY)).toBe(stored)
+    await act(async () => answer())
+    await waitFor(() => expect(sent()).toMatchObject({ rootDepartment: "Eng" }))
+    expect(matched("project")).toEqual(["Eng:web"])
+    expect(address()).toBe(link)
+    expect(localStorage.getItem(BOARD_FILTERS_STORAGE_KEY)).toBe(stored)
+  })
+
+  it.each(["departments", "projects"])("shows the board as the link spells it when the %s cannot be read", async (which) => {
+    const failing = () => Promise.reject(new Error("unreachable"))
+    if (which === "departments") departmentsRead = failing
+    else listProjects.mockImplementation(failing)
+    renderBoard(link)
+    await waitFor(() => expect(sent()).toMatchObject({ rootDepartment: "Eng" }))
+    expect(matched("project")).toEqual(["Eng:web"])
+    expect(await screen.findByTestId("board-column-backlog")).toBeTruthy()
+    expect(address()).toBe(link)
+  })
+
+  it("still takes the lower-cased spelling where that is the department there is", async () => {
+    renderBoard("/todos/b/Platform")
+    await waitFor(() => expect(sent()).toMatchObject({ rootDepartment: "platform" }))
   })
 })

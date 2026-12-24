@@ -123,7 +123,7 @@ export default function TodoBoardPage() {
 /** The board over whatever location it is given (board-location.tsx). `embedded` is the chat layout
  *  tab: its pane supplies the chrome, so the route's shell is left out. */
 export function TodoBoard(props: TodoBoardProps) {
-  return <ExactBoard><Board {...props} /></ExactBoard>
+  return <ExactBoard embedded={props.embedded}><Board {...props} /></ExactBoard>
 }
 
 interface TodoBoardProps { embedded?: boolean; /** A sub-board drawn as a page of its own: its Todo's title is the page's h1. */ pageHeading?: boolean }
@@ -149,8 +149,9 @@ function Board({ embedded = false, pageHeading = false }: TodoBoardProps) {
   // The filter set rides the URL, but is reconciled with localStorage so a
   // board switch or a new tab restores it instead of resetting (see the hook).
   // Attention has no filters of its own, so it neither reads nor writes them. A sub-board's location owns its filters, and so
-  // does a board in a tab of its own, so neither touches the ones the other boards remember.
-  const { filters, setFilters } = useBoardFilters(searchParams, setSearchParams, !isAttention, !subtree && !ownFilters, board)
+  // does a board in a tab of its own, so neither touches the ones the other boards remember. A member has no filter row
+  // to take a remembered filter off with, so theirs are the link's alone.
+  const { filters, setFilters } = useBoardFilters(searchParams, setSearchParams, !isAttention, !subtree && !ownFilters && !gate.member, board)
   const { boardDepartment, boardProject, leavingByChip } = useBoardChips(filters, setFilters)
   const now = useMemo(() => Date.now(), [filters.date])
 
@@ -734,6 +735,7 @@ function Board({ embedded = false, pageHeading = false }: TodoBoardProps) {
             scopeCount={scopeCount.data}
             filters={filters}
             announce={announce}
+            onClearFilters={gate.member && filterCount > 0 ? clearAllFilters : undefined}
           />
         )}
         primaryAction={gate.canCreate && !subtree &&
