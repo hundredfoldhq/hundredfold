@@ -24,12 +24,14 @@ export function applyLook(look: FrameLook): void {
 
 const notice = (title: string, description: string): FromFrame => ({ type: 'notify', notice: { title, description, level: 'info' } })
 
+const schemeOf = (href: string) => /^([a-z][a-z0-9+.-]*):/i.exec(href)?.[1]?.toLowerCase()
+
 /**
  * What a link asks of the dashboard. Followed by the frame itself it would replace the app with another document, or do
  * nothing at all. `page` is the dashboard address the app is at, which a relative link is read against, as a browser would.
  */
 function linkMessage(href: string, saves: boolean, page: string): FromFrame | null {
-  const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(href)?.[1]?.toLowerCase()
+  const scheme = schemeOf(href)
   if (saves || scheme === 'blob' || scheme === 'data') return notice('The desktop app can\u2019t save a file from an app', 'Open the app in a browser to download it.')
   if (scheme === 'http' || scheme === 'https') return { type: 'open', url: href }
   if (href.startsWith('//')) return { type: 'open', url: `https:${href}` }

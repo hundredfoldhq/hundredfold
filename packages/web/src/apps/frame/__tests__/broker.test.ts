@@ -62,7 +62,7 @@ beforeEach(() => {
     navigate: vi.fn(),
     notify: vi.fn(),
     openExternal: vi.fn(),
-    gatewayOrigin: () => 'http://127.0.0.1:7777',
+    gatewayOrigin: () => 'http://127.0.0.1:8123',
     focused: () => focused,
     underPointer: () => underPointer,
     claimOpen: () => opens-- > 0,
@@ -199,16 +199,16 @@ describe('the broker of an app frame', () => {
   })
 
   it.each([
-    'http://127.0.0.1:7777/apps/meal-prep',
-    'http://localhost:7777/',
-    'http://LOCALHOST.:7777/',
-    'http://app.localhost:7777/',
-    'http://127.1:7777/',
-    'http://2130706433:7777/',
-    'http://0.0.0.0:7777/',
-    'http://[::1]:7777/',
-    'http://[::ffff:127.0.0.1]:7777/',
-    'https://127.0.0.1:7777/',
+    'http://127.0.0.1:8123/apps/meal-prep',
+    'http://localhost:8123/',
+    'http://LOCALHOST.:8123/',
+    'http://app.localhost:8123/',
+    'http://127.1:8123/',
+    'http://2130706433:8123/',
+    'http://0.0.0.0:8123/',
+    'http://[::1]:8123/',
+    'http://[::ffff:127.0.0.1]:8123/',
+    'https://127.0.0.1:8123/',
   ])('does not open the gateway’s own address, spelt %s', (url) => {
     vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     broker().receive({ type: 'open', url })
@@ -219,7 +219,7 @@ describe('the broker of an app frame', () => {
     opens = 2
     const b = broker()
     b.receive({ type: 'open', url: 'http://localhost:3000/' })
-    b.receive({ type: 'open', url: 'http://example.com:7777/' })
+    b.receive({ type: 'open', url: 'http://example.com:8123/' })
     expect(deps.openExternal).toHaveBeenCalledTimes(2)
   })
 

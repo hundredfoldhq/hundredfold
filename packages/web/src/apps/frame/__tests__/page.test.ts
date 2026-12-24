@@ -32,7 +32,7 @@ describe('a link in a frame', () => {
     expect(clicked({ href: '//example.com/' })).toEqual([{ type: 'open', url: 'https://example.com/' }])
   })
 
-  it.each([{ href: 'blob:x', download: 'a.csv' }, { href: 'data:text/csv,a' }, { href: 'mailto:a@example.com' }, { href: 'tel:100' }])('says so for %j, which the desktop app can’t do', (attributes) => {
+  it.each<Record<string, string>>([{ href: 'blob:x', download: 'a.csv' }, { href: 'data:text/csv,a' }, { href: 'mailto:a@example.com' }, { href: 'tel:100' }])('says so for %j, which the desktop app can’t do', (attributes) => {
     expect(clicked(attributes)).toEqual([expect.objectContaining({ type: 'notify' })])
   })
 
