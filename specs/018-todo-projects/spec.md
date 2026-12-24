@@ -373,7 +373,7 @@ calendar, its lists and a scheduler run's context. Make a repeat in a project an
 ## Success Criteria *(mandatory)*
 
 - **SC-001**: From any board, opening one project takes at most three clicks. On Everything, showing
-  two projects together takes three.
+  two projects together takes three on a desktop and four on a phone, whose filters are in a sheet.
 - **SC-002**: In a test over two departments, four projects and each of FR-020's five, each column's
   Todos and count equal what the database holds.
 - **SC-003**: In a test that applies every write which can change a Todo's department or parent,
@@ -383,8 +383,10 @@ calendar, its lists and a scheduler run's context. Make a repeat in a project an
   calendar answers and scheduler runs of other people, errors.
 - **SC-005**: The tool manifest token counts are equal to or below those before the change.
 - **SC-006**: On a database with no projects, the existing web and gateway tests for boards pass
-  unchanged, apart from those that pin a department board's query, which now goes by the root
-  (FR-021).
+  unchanged, apart from those that pin what this spec changes: a department board's query, which now goes by
+  the root (FR-021); Copy link on every board (FR-029); `project` on every Todo answer, and the page reading
+  projects; a ref where a member's create names a board; the new routes; and the pinned hashes of the tool
+  manifest, whose size SC-005 holds.
 - **SC-007**: A several-project column over 10,000 Todos answers within 1.5 times the time of a
   department column on the same data.
 
