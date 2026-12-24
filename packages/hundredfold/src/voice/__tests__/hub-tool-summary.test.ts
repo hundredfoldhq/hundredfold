@@ -2,9 +2,9 @@
 import { describe, expect, it } from "vitest";
 import type { VoiceAttachment } from "../attachment.js";
 import { toolSummary, TOOL_SUMMARY_MAX } from "../tool-summary.js";
-import { BARGE_IN_GRACE_MS } from "../barge-in.js";
+import { BARGE_IN_GRACE_MS, CLIENT_GUARD_MS } from "../barge-in.js";
 import type { ReplyVoice } from "../reply-voice.js";
-import { advanceAnswering, createHarness, playedAll } from "./hub-harness.js";
+import { advanceAnswering, createHarness, playedAll, type Harness } from "./hub-harness.js";
 import { settle, type FakeSocket } from "./fakes.js";
 
 const texts = (socket: FakeSocket): unknown[] => socket.ofType("segment_start").map((f) => f.text);
@@ -20,6 +20,24 @@ function working() {
   const { socket, attachment } = h.connect();
   h.event("session:started");
   return { h, socket, attachment };
+}
+
+const voiceOf = (attachment: VoiceAttachment): ReplyVoice => (attachment as unknown as { voice: ReplyVoice }).voice;
+
+/** Synthesis of `text` stops after its first chunk until the returned function is called. */
+function stallAfterFirstChunk(h: Harness, text: string): () => void {
+  const synthesize = h.tts.synthesize.bind(h.tts);
+  let finish!: () => void;
+  const gate = new Promise<void>((resolve) => { finish = resolve; });
+  h.tts.synthesize = async function* (sentence, options) {
+    let first = true;
+    for await (const chunk of synthesize(sentence, options)) {
+      yield chunk;
+      if (first && sentence === text) await gate;
+      first = false;
+    }
+  };
+  return finish;
 }
 
 async function played(socket: FakeSocket, attachment: VoiceAttachment): Promise<void> {
@@ -381,37 +399,84 @@ describe("a summary is silenced like any other speech, and is no part of the rep
     expect(h.delivered.at(-1)!.envelope).toContain('heard only: "The first part is done. The second part is done."');
   });
 
-  for (const reported of [true, false]) {
-    it(`one the client dropped with barge-in off, ${reported ? "saying so" : "without a word"}, does not silence those after it`, async () => {
+  it("one the client dropped without a word does not silence those after it, once a new turn starts", async () => {
+    const { h, socket } = working();
+    h.delta("tool_use", "Bash", call("t1", "Run the release checks"));
+    await settle();
+    h.event("session:completed", { result: "", error: null });
+    h.event("session:started", { userTurn: true });
+    h.delta("tool_use", "Bash", call("t2", "Count the files"));
+    await settle();
+    expect(texts(socket)).toEqual(["Run the release checks", "Count the files"]);
+    expect(socket.ofType("stop_playback")).toEqual([{ type: "stop_playback", reason: "new_reply" }]);
+    expect(JSON.stringify(h.merges)).not.toContain("interrupted");
+  });
+
+  for (const [what, speak, text] of [
+    ["a summary", (h) => h.delta("tool_use", "Bash", call("t1", "Run the release checks")), "Run the release checks"],
+    ["a holding line", (_h, attachment) => voiceOf(attachment).speakHolding("One moment."), "One moment."],
+    ["a sentence of the reply", (h) => h.delta("text", "Looking now. "), "Looking now."],
+  ] as Array<[string, (h: Harness, attachment: VoiceAttachment) => void, string]>) {
+    it(`${what} the client dropped itself with barge-in off does not silence the summaries after it`, async () => {
       const h = createHarness({ config: { bargeIn: { enabled: false, minSpeechMs: 250, onsetThreshold: 0.02 } } });
       const { socket, attachment } = h.connect();
       h.event("session:started");
-      h.delta("tool_use", "Bash", call("t1", "Run the release checks"));
+      speak(h, attachment);
       await settle();
-      const dropped = socket.ofType("segment_start")[0].segmentId;
-      if (reported) attachment.onText(h.json({ type: "barge_in", segmentId: dropped, playedMs: 10 }));
-      else {
-        h.event("session:completed", { result: "", error: null });
-        h.event("session:started", { userTurn: true });
-      }
+      attachment.onText(h.json({ type: "barge_in", segmentId: socket.ofType("segment_start")[0].segmentId, playedMs: 10 }));
       h.delta("tool_use", "Bash", call("t2", "Count the files"));
+      h.clock.advance(CLIENT_GUARD_MS - 1);
       await settle();
-      expect(texts(socket)).toEqual(["Run the release checks", "Count the files"]);
-      expect(socket.ofType("stop_playback")).toEqual(reported ? [] : [{ type: "stop_playback", reason: "new_reply" }]);
+      // The client still drops whatever starts now.
+      expect(texts(socket)).toEqual([text]);
+      h.clock.advance(1);
+      await settle();
+      expect(texts(socket)).toEqual([text, "Count the files"]);
+      expect(socket.ofType("stop_playback")).toEqual([]);
       expect(JSON.stringify(h.merges)).not.toContain("interrupted");
     });
   }
 
-  it("a new turn silences one still playing and leaves a holding line behind it alone", async () => {
+  for (const made of ["sent whole", "still being made"]) {
+    it(`a new turn lets one ${made} be said to its end when a holding line waits behind it`, async () => {
+      const { h, socket, attachment } = working();
+      const finish = made === "sent whole" ? () => {} : stallAfterFirstChunk(h, "Run the release checks");
+      h.delta("tool_use", "Bash", call("t1", "Run the release checks"));
+      await settle();
+      expect(texts(socket)).toEqual(["Run the release checks"]);
+      voiceOf(attachment).speakHolding("One moment.");
+      await settle();
+      h.event("session:completed", { result: "", error: null });
+      h.event("session:started", { userTurn: true });
+      finish();
+      await settle();
+      expect(texts(socket)).toEqual(["Run the release checks", "One moment."]);
+      expect(socket.ofType("stop_playback")).toEqual([]);
+      // A segment the client is never told the end of counts as speech for good, and keeps the beeps quiet.
+      expect(socket.ofType("segment_end").map((f) => f.segmentId)).toEqual(socket.ofType("segment_start").map((f) => f.segmentId));
+    });
+  }
+
+  it("talked over in a new turn with a holding line behind it, the sentences heard before it still count as heard", async () => {
     const { h, socket, attachment } = working();
+    h.delta("text", "The first part is done. The second part is done. ");
+    await settle();
+    attachment.onText(h.json({ type: "barge_in", segmentId: socket.ofType("segment_start")[0].segmentId, playedMs: 0 }));
     h.delta("tool_use", "Bash", call("t1", "Run the release checks"));
+    socket.clear();
+    advanceAnswering(h, socket, attachment, BARGE_IN_GRACE_MS);
     await settle();
-    (attachment as unknown as { voice: ReplyVoice }).voice.speakHolding("One moment.");
+    await played(socket, attachment);
+    voiceOf(attachment).speakHolding("One moment.");
     await settle();
+    h.event("session:completed", { result: "", error: null });
     h.event("session:started", { userTurn: true });
     await settle();
-    expect(texts(socket)).toEqual(["Run the release checks", "One moment."]);
-    expect(socket.ofType("stop_playback")).toEqual([]);
+    const summary = socket.ofType("segment_start").find((f) => f.text === "Run the release checks")!;
+    attachment.onText(h.json({ type: "barge_in", segmentId: summary.segmentId, playedMs: 10 }));
+    await h.say(attachment, "stop there");
+    expect(h.delivered.at(-1)!.envelope).not.toContain("heard none of it");
+    expect(h.merges.at(-1)?.patch).toMatchObject({ voice: { spokenText: "The first part is done. The second part is done." } });
   });
 
   it("a long run of them does not push the reply out of what is recorded as spoken", async () => {

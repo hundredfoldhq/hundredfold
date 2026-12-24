@@ -39,6 +39,8 @@ export interface Segment {
   replyKey?: number;
   /** Milliseconds of audio sent to the client for this segment so far. */
   sentMs: number;
+  /** The client dropped it on its own (see `playbackFlushed`), so it will never be reported played. */
+  flushed?: boolean;
   /** The segment this one speaks again after a barge-in cut it: once this has been sent, that one no longer counts. */
   replaces?: number;
   /** Where it fell in what the client was sent (so in what it plays), set when its audio starts: a replay jumps ahead of the queue, so ids do not say. */
@@ -220,6 +222,15 @@ export class SpeechPipeline {
     this.queue = this.queue.filter((s) => !dropped.includes(s));
     this.trace.info("pipeline_drop_summaries", { dropped: dropped.length, queued: this.queue.length });
     this.notifyIdle();
+    this.kick();
+  }
+
+  /**
+   * The client stopped its own playback and nothing is cut for it (barge-in is off): what it was sent will not be
+   * reported played, so a summary no longer waits for that. What was heard of it is not known, so its state stays.
+   */
+  playbackFlushed(): void {
+    for (const segment of this.history) if (segment.state === "sent") segment.flushed = true;
     this.kick();
   }
 
@@ -537,9 +548,9 @@ export class SpeechPipeline {
     return this.repliesHeld ? this.queue.filter((s) => s.holding && !s.summary) : this.queue;
   }
 
-  /** A summary starts only once the client has played all it was sent. */
+  /** A summary starts only once the client has played, or dropped, all it was sent. */
   private awaitsPlayback(segment: Segment): boolean {
-    return segment.summary === true && this.history.some((s) => s.state === "sent");
+    return segment.summary === true && this.history.some((s) => s.state === "sent" && !s.flushed);
   }
 
   private notifyIdle(): void {

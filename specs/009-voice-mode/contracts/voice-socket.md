@@ -109,7 +109,7 @@ by itself, with no tap, as above (`4001` on the old socket if it will still take
 | `transcript` | `utteranceId`, `text`, `final` | partial or final |
 | `stop_playback` | `reason: "speech" \| "new_reply"` | stop playing and drop what is buffered: the gateway's VAD heard speech over playback before the client's onset did (`speech`), or a newer reply is about to be spoken and the older one, or a tool call's description still playing, is abandoned (`new_reply`). After a `new_reply` stop the next segments are meant to be heard at once: a client that drops audio for a short window after a stop (the native client's interruption guard) must not apply that window to `new_reply` |
 | `turn` | `state`, `tool?` | `idle` / `thinking` / `working` / `speaking` |
-| `segment_start` | `segmentId`, `messageId`, `text` | before that segment's audio. A tool call's description is read out as a segment of its own (`messageId` null, no `holding` frame), sent only once every earlier segment has been reported `played` or was cut |
+| `segment_start` | `segmentId`, `messageId`, `text` | before that segment's audio. A tool call's description is read out as a segment of its own (`messageId` null, no `holding` frame), sent only once every earlier segment has been reported `played`, was cut, or was dropped by the client itself (a `barge_in` with barge-in off) |
 | `segment_end` | `segmentId` | after its last audio frame |
 | `holding` | `text` | a holding line is being spoken (also sent as a segment) |
 | `background` | `taskId`, `description` | long work moved to the background |

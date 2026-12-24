@@ -236,6 +236,11 @@ export class ReplyVoice {
     return { stop };
   }
 
+  /** The client dropped what it was sent, with barge-in off: nothing is cut, and later summaries do not wait for it. */
+  playbackFlushed(): void {
+    this.pipeline.playbackFlushed();
+  }
+
   /** Stop speaking and keep what was not heard; returns what was. */
   cutPlayback(segmentId: number | null, playedMs: number): CutResult {
     const result = this.pipeline.cut(segmentId, playedMs);
@@ -339,8 +344,10 @@ export class ReplyVoice {
     if (this.suspended || this.pipeline.isHeld()) return;
     if (!this.pipeline.hasUnplayedReply()) {
       // A tool's summary of the older turn stops too. A client that dropped it without a word would otherwise leave it
-      // counted as playing, and every later one waiting for it.
-      if (this.pipeline.silenceSummaries() && !this.pipeline.hasUnplayed()) this.options.send({ type: "stop_playback", reason: "new_reply" });
+      // counted as playing, and every later one waiting for it. With a holding line behind it there is no telling the
+      // client to stop, so one already started is said to its end: broken off, it would never end for the client.
+      if (!this.pipeline.onlySummaries()) this.pipeline.dropSummaries(true);
+      else if (this.pipeline.silenceSummaries()) this.options.send({ type: "stop_playback", reason: "new_reply" });
       return;
     }
     const cut = this.pipeline.cut(null, 0);
