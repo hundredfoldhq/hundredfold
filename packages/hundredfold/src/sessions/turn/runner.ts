@@ -30,6 +30,7 @@ import { ensureRemoteHostReady } from "./remote-ready.js";
 import { settleHundredfoldAttachGate } from "../../mcp/attachment.js";
 import { runRateLimitTurn } from "./rate-limit-turn.js";
 import { settleTurn } from "./completion.js";
+import { compactionSurface, DISCARDED_STREAM } from "./compaction-stream.js";
 import {
   clearDeadEngineSession,
   markConversationOnAnotherAccount,
@@ -42,7 +43,7 @@ import {
 import { postEngineNotices } from "./engine-notices.js";
 import { COMPACT_STARTED_STATUS } from "../compact-command.js";
 import { clearSupersededTurnMeta, heldFiles, isTurnSuperseded, removeSpentDownloads } from "./superseded.js";
-import type { TurnInput, TurnRun, TurnSurface } from "./types.js";
+import type { TurnInput, TurnPlan, TurnRun, TurnSurface } from "./types.js";
 import { confineRunEmployee } from "../../calendar/runs/confine.js";
 import { recordEngineReached } from "../engine-reach.js";
 import { noteTurnServed } from "./served-health.js";
@@ -124,7 +125,7 @@ async function runTurnOnce(input: TurnInput, surface: TurnSurface): Promise<Turn
   logger.info(`Session ${sessionId} running engine "${plan.engineName}" (model: ${plan.model || "default"})`);
   recordEngineReached(sessionId);
   await surface.started();
-  // A compaction streams nothing the chat shows, so say what is happening.
+  // Nothing a compaction streams is shown (see compaction-stream.ts), so say what is happening.
   if (plan.compaction) surface.delta({ type: "status", content: COMPACT_STARTED_STATUS });
   await warnIfNearUsageLimit(input, plan, surface);
   await postEngineNotices(surface, sessionId, plan.heldFilesNotices);
@@ -132,9 +133,8 @@ async function runTurnOnce(input: TurnInput, surface: TurnSurface): Promise<Turn
   const run: TurnRun = {
     input,
     plan,
-    surface,
+    ...streamDestinations(input, plan, surface),
     heartbeat: armTurnHeartbeat(sessionId, input.attemptToken),
-    partialStream: createPartialStreamWriter(sessionId, input.attemptToken),
     turnStartedAt: Date.now(),
     postedNotices: new Set(),
     terminalFields,
@@ -142,6 +142,12 @@ async function runTurnOnce(input: TurnInput, surface: TurnSurface): Promise<Turn
   markTurnOutput(sessionId, run.turnStartedAt);
 
   return await runPlannedTurn(run);
+}
+
+/** Where what the engine streams goes: the chat and its stored rows, or nowhere for a compaction's summary. */
+function streamDestinations(input: TurnInput, plan: TurnPlan, surface: TurnSurface): Pick<TurnRun, "surface" | "partialStream"> {
+  if (plan.compaction) return { surface: compactionSurface(surface), partialStream: DISCARDED_STREAM };
+  return { surface, partialStream: createPartialStreamWriter(input.session.id, input.attemptToken) };
 }
 
 /**

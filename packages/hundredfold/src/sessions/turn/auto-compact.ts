@@ -19,7 +19,6 @@ import {
   type AutoCompactSkip,
   type BudgetHold,
 } from "../auto-compaction.js";
-import type { PartialStreamWriter } from "../partial-stream.js";
 import {
   deletePartialMessages,
   getSession,
@@ -34,7 +33,8 @@ import { runEngineAttempt, type EngineAttempt } from "./engine-run.js";
 import { settleTurn } from "./completion.js";
 import { preflightTurn } from "./preflight.js";
 import { clearSupersededTurnMeta, isTurnSuperseded, retainUnseenInterruptedPrompt } from "./superseded.js";
-import type { TurnPlan, TurnRun, TurnSurface } from "./types.js";
+import { compactionSurface, DISCARDED_STREAM } from "./compaction-stream.js";
+import type { TurnPlan, TurnRun } from "./types.js";
 import { reportedSessionStatus } from "../background-work.js";
 
 /**
@@ -66,19 +66,6 @@ export type PreTurnCompaction =
   | { kind: "run"; plan: TurnPlan }
   /** A stop or a newer message took the turn while it compacted. */
   | { kind: "preempted" };
-
-/** The compaction's stream is not the turn's answer: nothing of it is kept. */
-const DISCARDED_STREAM: PartialStreamWriter = { persist: (delta) => delta, finish() {} };
-
-/** The chat sees the compaction's status and the meter moving, not its prose. */
-function compactionSurface(surface: TurnSurface): TurnSurface {
-  return {
-    ...surface,
-    delta: (delta) => {
-      if (delta.type === "status" || delta.type === "context") surface.delta(delta);
-    },
-  };
-}
 
 function childrenInFlight(sessionId: string): Session[] {
   try {
