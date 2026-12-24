@@ -176,7 +176,7 @@ export const night: readonly { room: string; size: readonly [w: number, h: numbe
 
 export const directory: readonly { title: string; links: readonly Link[] }[] = [
   { title: 'Your agents', links: [['Agents', '/agents'], ['Delegation', '/delegation'], ['Departments', '/departments'], ['Skills', '/skills'], ['Notes', '/notes']] },
-  { title: 'The work', links: [['Todos', '/todos'], ['What needs you', '/needs-you'], ['Board hooks', '/board-hooks'], ['Auto-Dispatch', '/auto-dispatch'], ['Stalled work', '/stalled-work']] },
+  { title: 'The work', links: [['Todos', '/todos'], ['Projects', '/projects'], ['What needs you', '/needs-you'], ['Board hooks', '/board-hooks'], ['Auto-Dispatch', '/auto-dispatch'], ['Stalled work', '/stalled-work']] },
   { title: 'Calendar', links: [['Plan your week', '/calendar-planning'], ['Deadlines', '/calendar-deadlines'], ['Repeating Todos', '/calendar-repeating'], ['Days off', '/calendar-time-off'], ['Google Calendar', '/calendar-google']] },
   { title: 'Talk and see', links: [['Custom apps', '/apps'], ['Voice mode', '/voice'], ['Workspace', '/workspace'], ['Search', '/search'], ['Files', '/files']] },
   { title: 'Engines', links: [['All eight engines', '/engines'], ['Accounts', '/accounts'], ['Usage limits', '/usage-limits'], ['Fallback chains', '/fallback-chains'], ['Statistics', '/statistics'], ['Spending caps', '/spending-caps']] },

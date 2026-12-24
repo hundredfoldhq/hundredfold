@@ -13,6 +13,7 @@ an agent in a [chat](chats.md).
 Open **Todos**. The board's name is a menu: choose **Everything**, one department, or **Attention**, which lists
 work that [needs you](needs-you.md). Where departments have projects, the menu lists them beneath each department:
 open one for a board of its own. A card names its project wherever the board shows more than that one.
+See [Projects](projects.md) for what they are.
 
 Make a project from the same menu, and rename or archive it from the `⋯` on its own board; that is for you and for
 a department's owner. Put a Todo in one from **Project** on the New Todo form, on the Todo's page, or with **Move to
