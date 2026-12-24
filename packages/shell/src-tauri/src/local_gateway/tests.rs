@@ -252,6 +252,61 @@ fn when_the_recorded_install_is_gone_it_finds_the_one_a_version_manager_holds() 
 }
 
 #[test]
+fn it_only_picks_a_node_the_gateway_runs_on() {
+    let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../hundredfold/package.json");
+    let manifest: serde_json::Value = serde_json::from_str(&fs::read_to_string(manifest).unwrap()).unwrap();
+    assert_eq!(manifest["engines"]["node"], "^22.14 || >=23.6", "the range `runs_gateway` and its message follow");
+
+    let computer = computer("engines");
+    let user = computer.host.home.clone();
+    gateway_home(&computer, &user.join(".hundredfold"), 4011, DEVICE);
+    let entry = package(&user.join(".npm-global/lib/node_modules/hundredfold"), "1.0.0");
+    let add_node = |version: &str| {
+        let node = user.join(format!(".nvm/versions/node/v{version}/bin/node"));
+        fake_node(&node, version, "");
+        node
+    };
+    for refused in ["18.20.0", "22.13.1", "23.5.0"] {
+        add_node(refused);
+    }
+    let reason = install::find(&computer.host, DEVICE, 4011).unwrap_err();
+    assert!(reason.contains("Could not find Node.js 22.14 or newer"), "{reason}");
+    // Each is the newest so far that will do. 22.14 is picked over the newer 23.5, which will not.
+    for accepted in ["22.14.0", "23.6.0", "24.0.0"] {
+        let node = add_node(accepted);
+        let found = install::find(&computer.host, DEVICE, 4011).unwrap();
+        assert_eq!((found.node, &found.entry), (node, &entry));
+    }
+}
+
+#[test]
+fn a_recorded_entry_left_with_only_an_old_node_is_not_reported_as_gone() {
+    let computer = computer("old-node-left");
+    let user = computer.host.home.clone();
+    let home = user.join(".hundredfold");
+    unlaunched_home(&home, 4012, DEVICE);
+    // Somewhere the search does not look, like a source checkout.
+    let entry = package(&computer.root.join("pkg"), "1.0.0");
+    launch_record(&computer, &home, &computer.root.join("removed/bin/node"), &entry);
+    fake_node(&user.join(".nvm/versions/node/v22.9.0/bin/node"), "22.9.0", "");
+    let reason = install::find(&computer.host, DEVICE, 4012).unwrap_err();
+    assert!(reason.contains("Could not find Node.js 22.14 or newer"), "{reason}");
+}
+
+#[test]
+fn an_install_under_an_old_node_is_not_reported_as_a_missing_node() {
+    let computer = computer("old-node-beside");
+    let user = computer.host.home.clone();
+    gateway_home(&computer, &user.join(".hundredfold"), 4013, DEVICE);
+    nvm_install(&user, "22.9.0", "1.0.0", "");
+    let reason = install::find(&computer.host, DEVICE, 4013).unwrap_err();
+    assert!(reason.contains("Could not find Node.js 22.14 or newer"), "{reason}");
+    fake_node(&user.join(".nvm/versions/node/v24.0.0/bin/node"), "24.0.0", "");
+    let reason = install::find(&computer.host, DEVICE, 4013).unwrap_err();
+    assert!(reason.contains("Install it again under Node.js 22.14 or newer"), "{reason}");
+}
+
+#[test]
 fn a_package_kept_apart_from_node_runs_on_the_newest_node_found() {
     let computer = computer("detached");
     let user = computer.host.home.clone();
@@ -268,12 +323,12 @@ fn volta_runs_the_package_on_the_node_it_pinned() {
     let computer = computer("volta");
     let user = computer.host.home.clone();
     gateway_home(&computer, &user.join(".hundredfold"), 4004, DEVICE);
-    fake_node(&user.join(".volta/tools/image/node/22.9.0/bin/node"), "22.9.0", "");
+    fake_node(&user.join(".volta/tools/image/node/22.14.0/bin/node"), "22.14.0", "");
     fake_node(&user.join(".volta/tools/image/node/24.0.0/bin/node"), "24.0.0", "");
     let entry = package(&user.join(".volta/tools/image/packages/hundredfold/lib/node_modules/hundredfold"), "1.0.0");
-    write(&user.join(".volta/tools/user/packages/hundredfold.json"), r#"{"platform":{"node":"22.9.0"}}"#);
+    write(&user.join(".volta/tools/user/packages/hundredfold.json"), r#"{"platform":{"node":"22.14.0"}}"#);
     let found = install::find(&computer.host, DEVICE, 4004).unwrap();
-    assert_eq!((found.node, found.entry), (user.join(".volta/tools/image/node/22.9.0/bin/node"), entry));
+    assert_eq!((found.node, found.entry), (user.join(".volta/tools/image/node/22.14.0/bin/node"), entry));
 }
 
 #[test]
@@ -300,7 +355,7 @@ fn it_says_when_node_or_hundredfold_cannot_be_found() {
     assert!(reason.contains("no other install was found"), "{reason}");
     package(&user.join(".npm-global/lib/node_modules/hundredfold"), "1.0.0");
     let reason = install::find(&computer.host, DEVICE, 4006).unwrap_err();
-    assert!(reason.contains("Could not find Node.js 22 or newer"), "{reason}");
+    assert!(reason.contains("Could not find Node.js 22.14 or newer (23.6 on version 23)"), "{reason}");
 }
 
 #[test]
@@ -576,7 +631,7 @@ fn the_newest_hundredfold_wins_wherever_it_is_installed() {
 }
 
 #[test]
-fn a_homebrew_formula_runs_on_the_node_it_depends_on() {
+fn a_homebrew_formula_stays_on_the_node_major_it_last_ran_on() {
     let mut computer = computer("brew");
     let user = computer.host.home.clone();
     let brew = computer.root.join("brew");
@@ -584,18 +639,16 @@ fn a_homebrew_formula_runs_on_the_node_it_depends_on() {
     let home = user.join(".hundredfold");
     gateway_home(&computer, &home, 4010, DEVICE);
     let keg_only = brew.join("opt/node@22/bin/node");
-    fake_node(&keg_only, "22.9.0", "");
+    fake_node(&keg_only, "22.23.0", "");
     fake_node(&brew.join("bin/node"), "25.0.0", "");
     let entry = package(&brew.join("opt/hundredfold/libexec/lib/node_modules/hundredfold"), "1.0.0");
-    let found = install::find(&computer.host, DEVICE, 4010).unwrap();
-    assert_eq!((found.node, found.entry), (keg_only.clone(), entry.clone()));
 
     // What `brew upgrade` and its cleanup leave: the recorded Cellar paths are gone.
     let record = fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/local_gateway/fixtures/launch-record.json")).unwrap();
     let mut record: serde_json::Value = serde_json::from_str(&record).unwrap();
     record["home"] = home.to_str().unwrap().into();
-    record["node"] = brew.join("Cellar/node@22/22.1.0/bin/node").to_str().unwrap().into();
-    record["nodeVersion"] = "22.1.0".into();
+    record["node"] = brew.join("Cellar/node@22/22.14.0/bin/node").to_str().unwrap().into();
+    record["nodeVersion"] = "22.14.0".into();
     record["entry"] = brew.join("Cellar/hundredfold/0.9.0/libexec/x.js").to_str().unwrap().into();
     record["homeMark"] = MARK.into();
     write(&record_file(&computer), &record.to_string());
