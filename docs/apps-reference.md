@@ -216,6 +216,7 @@ The page has its own `host`, imported from `@hundredfold/app`: the same verbs, p
 Every enabled app with a full view or a panel gets a sidebar item on the desktop and an entry on the phone.
 
 - Pressing the sidebar item opens the panel, or folds it if it is open. Without a `Panel`, it opens the full view as a tab. Dragging the item into the tab area opens the full view.
+- An app can have several tabs open: drag its sidebar item into the tab area again, or pick **Duplicate tab** from a tab's menu. Each keeps its own path. Links and `openTab` move the app's tab in front, else the one already at that path, else the one you used last.
 - On the phone there is no sidebar: the entry opens the full view, or the panel full screen when there is no full view.
 - The panel and the full view are drawn inside padding, so an app needs none of its own at the edge.
 - `<AppLink to="/">` is a link to the full view; a path below it works too. `openTab(path?)` does the same from code, and `useAppPath()` gives the full view the path below `/apps/<id>`. It looks like a link unless you give it a look of your own: `<Button asChild><AppLink to="/">Open full view</AppLink></Button>` draws it as a button.
