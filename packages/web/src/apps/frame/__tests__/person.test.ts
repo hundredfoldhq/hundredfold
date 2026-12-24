@@ -75,10 +75,24 @@ describe('a frame taking the focus', () => {
     under = true
     takeFocus()
     under = false
-    document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))
+    vi.runAllTimers()
     expect(person.holds()).toBe(false)
   })
-})
+
+  it('stays theirs through a press that leaves the focus in the frame, and is not counted as taking it', () => {
+    under = true
+    takeFocus()
+    under = false
+    composer.addEventListener('mousedown', (event) => event.preventDefault())
+    composer.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))
+    vi.runAllTimers()
+    // Switching to another window and back.
+    window.dispatchEvent(new Event('blur'))
+    vi.runAllTimers()
+    expect(person.holds()).toBe(true)
+    expect(document.activeElement).toBe(frame)
+  })
 
   it('keeps a focus the dashboard itself gives', () => {
     frame.focus()

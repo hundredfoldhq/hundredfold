@@ -49,6 +49,26 @@ export function resetPerson(): void {
 /** This frame, or another app's: neither is a place in the dashboard. */
 const isApp = (target: EventTarget | null, frame: HTMLIFrameElement) => target === frame || (target instanceof Element && target.hasAttribute('data-app-frame'))
 
+/** Ends the frame's hold when the focus or a press is out in the dashboard: it is not what the person is using then. */
+function letGoOutHere(frame: HTMLIFrameElement): () => void {
+  const returned = (event: Event) => {
+    if (!isApp(event.target, frame)) holder = null
+  }
+  // A press on something that takes no focus moves it all the same, and says so nowhere else. One whose default is
+  // prevented leaves the focus where it is, in the frame perhaps; that is known once every handler has had it.
+  const pressed = (event: Event) => {
+    setTimeout(() => {
+      if (!event.defaultPrevented) returned(event)
+    })
+  }
+  document.addEventListener('focusin', returned)
+  document.addEventListener('mousedown', pressed, true)
+  return () => {
+    document.removeEventListener('focusin', returned)
+    document.removeEventListener('mousedown', pressed, true)
+  }
+}
+
 /**
  * Hands the focus back to the dashboard when the frame takes it: unless the pointer is over the frame as it arrives, or
  * Tab has just been pressed out here. An app that goes on taking it is reported to `grabbing`: each time it has it for a
@@ -79,25 +99,18 @@ function handBackTakenFocus(frame: HTMLIFrameElement, grabbing: () => void): () 
     if (event.target instanceof HTMLElement && !isApp(event.target, frame)) left = event.target
     setTimeout(arrived)
   }
-  // The focus or a press out here: the frame is no longer what the person is using. A press on something that takes no
-  // focus moves none, so it is listened for too.
-  const returned = (event: Event) => {
-    if (!isApp(event.target, frame)) holder = null
-  }
   const tab = (event: KeyboardEvent) => {
     // Without a modifier: Ctrl+Tab is a key a frame can have the dashboard press.
     if (event.key === 'Tab' && !event.ctrlKey && !event.metaKey && !event.altKey) tabbedAt = performance.now()
   }
 
+  const stopLettingGo = letGoOutHere(frame)
   document.addEventListener('focusout', leaving)
-  document.addEventListener('focusin', returned)
-  document.addEventListener('pointerdown', returned, true)
   window.addEventListener('blur', leaving)
   window.addEventListener('keydown', tab, true)
   return () => {
+    stopLettingGo()
     document.removeEventListener('focusout', leaving)
-    document.removeEventListener('focusin', returned)
-    document.removeEventListener('pointerdown', returned, true)
     window.removeEventListener('blur', leaving)
     window.removeEventListener('keydown', tab, true)
   }
