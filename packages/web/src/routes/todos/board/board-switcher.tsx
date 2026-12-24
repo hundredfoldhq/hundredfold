@@ -69,7 +69,7 @@ export function BoardSwitcher({ board, title, departments, attentionCount }: Boa
       <h1 className="min-w-0 truncate">
         {title}
       </h1>
-      <ChevronDown size={18} aria-hidden className="mt-1.5 text-[var(--text-quaternary)]" />
+      <ChevronDown size={18} aria-hidden className="mt-1.5 flex-none text-[var(--text-quaternary)]" />
     </button>
   )
   return (
