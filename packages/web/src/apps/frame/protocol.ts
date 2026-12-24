@@ -1,0 +1,74 @@
+/**
+ * What the dashboard and an app's frame say to each other in the desktop app (docs/internals/desktop-app-frames.md).
+ *
+ * The frame holds code nobody has reviewed, so nothing it sends is trusted: every request names an operation, never a
+ * gateway address, and the dashboard builds the address from the app the frame was made for (broker.ts).
+ */
+import type { HostEvent } from '../sdk/host-events'
+import type { HostNotice } from '../sdk/host-bridge'
+import type { HostState } from '../sdk/host-state'
+import type { AppPart } from '../view-parts'
+
+/** The one message that crosses by `window.postMessage`: it hands the frame its port. */
+export const CONNECT_MESSAGE = 'hundredfold:app-frame-connect'
+
+export const FRAME_PAGE = '/app-frame.html'
+/** `allow-same-origin` is never here: without it the frame has an origin of its own, with no way into the dashboard. */
+export const FRAME_SANDBOX = 'allow-scripts allow-forms allow-modals'
+
+/** How the dashboard looks, so the frame looks the same: the root element's attributes and the stylesheets. */
+export interface FrameLook {
+  attributes: [string, string][]
+  bodyClass: string
+  sheets: string[]
+  css: string[]
+}
+
+export type FrameTask = { kind: 'view'; part: AppPart; path: string } | { kind: 'command'; commandId: string }
+
+export interface FrameError {
+  name: string
+  message: string
+}
+
+export type ToFrame =
+  | { type: 'load'; appId: string; name: string; source: string; task: FrameTask; state: HostState; look: FrameLook }
+  | { type: 'path'; path: string }
+  | { type: 'look'; look: FrameLook }
+  | { type: 'state'; state: HostState }
+  | { type: 'event'; frame: HostEvent }
+  | { type: 'reply'; id: number; value?: unknown; error?: FrameError }
+  | { type: 'socket'; socket: number; event: 'open' | 'message' | 'close'; data?: string }
+
+/** A request the dashboard answers with a `reply` of the same `id`. */
+export type FrameRequest =
+  | { type: 'call'; fn: string; body: string }
+  | { type: 'write'; key: string; op: unknown }
+  | { type: 'verb'; verb: string; args: unknown[] }
+
+export interface FrameKey {
+  key: string
+  code: string
+  ctrlKey: boolean
+  metaKey: boolean
+  shiftKey: boolean
+  altKey: boolean
+}
+
+export type FromFrame =
+  | (FrameRequest & { id: number })
+  | { type: 'socket'; socket: number; action: 'open' | 'close' }
+  | { type: 'listen'; event: string }
+  | { type: 'notify'; notice: HostNotice }
+  | { type: 'navigate'; path: string }
+  | { type: 'open'; url: string }
+  | { type: 'pointer' }
+  | ({ type: 'key' } & FrameKey)
+  | { type: 'loaded' }
+  | { type: 'done'; error?: string }
+
+/** What a `call` or a `write` answers: the gateway's status and body, as the page would have had them. */
+export interface FrameResponse {
+  status: number
+  body: string
+}

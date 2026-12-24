@@ -2,6 +2,8 @@
 
 #[cfg(target_os = "android")]
 mod android;
+#[cfg(desktop)]
+mod app_frame;
 mod commands;
 mod credentials;
 mod deep_link;
@@ -95,6 +97,7 @@ const BRIDGE_SCRIPT: &str = r#"
       readWorkspaceState: () => internals.invoke('workspace_state_read', {}),
       writeWorkspaceState: (input) => invoke('workspace_state_write', input),
       /*download*/
+      /*appFrames*/
       /*localGateway*/
       /*voice*/
       /*notices*/
@@ -112,6 +115,13 @@ const BRIDGE_SCRIPT: &str = r#"
 const DOWNLOAD_METHODS: &str = "saveToDownloads: (input) => invoke('save_to_downloads', input),";
 #[cfg(not(desktop))]
 const DOWNLOAD_METHODS: &str = "";
+
+/// Custom apps run in the sandboxed frame this shell serves (app_frame.rs). Desktop only; the page reads the entry's
+/// absence as "apps do not run here".
+#[cfg(desktop)]
+const APP_FRAME_ENTRY: &str = "appFrames: true,";
+#[cfg(not(desktop))]
+const APP_FRAME_ENTRY: &str = "";
 
 /// Starting the gateway on this computer when it is not running (local_gateway). Desktop only: a phone has no
 /// gateway of its own. The page reads the entry's absence as "cannot start one".
@@ -237,6 +247,7 @@ fn bridge_script(page_rounds_corners: bool) -> String {
     BRIDGE_SCRIPT
         .replace("/*platform*/", PLATFORM)
         .replace("/*download*/", DOWNLOAD_METHODS)
+        .replace("/*appFrames*/", APP_FRAME_ENTRY)
         .replace("/*localGateway*/", LOCAL_GATEWAY_METHODS)
         .replace("/*voice*/", VOICE_METHODS)
         .replace("/*notices*/", NOTICE_METHODS)
@@ -355,6 +366,10 @@ pub fn run() {
             // restored it, and the `show` below is for a saved state that says it was hidden.
             #[cfg(target_os = "linux")]
             let builder = builder.visible(false);
+            #[cfg(desktop)]
+            let builder = builder.on_web_resource_request(|request, response| {
+                app_frame::serve(request.uri().path(), response.headers_mut());
+            });
             let window = builder
                 .initialization_script(bridge_script(page_rounds_corners))
                 .on_navigation(move |url| match navigation::decide(url) {

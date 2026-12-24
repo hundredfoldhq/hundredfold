@@ -1,18 +1,17 @@
-import { Suspense, useEffect, useState, type ComponentType, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { ContribBoundary } from '@/contrib/boundary'
 import { Button } from '@/components/ui/button'
 import { gatewayTransport } from '@/lib/gateway-transport'
 import { openExternal } from '@/platform'
-import { TriangleAlert } from '@/components/ui/icon'
 import { appPath } from './types'
 import { appDirectoryLoaded, useAppRow } from './directory'
 import { loadAppModule, type AppModule } from './loader'
-import { appsBlockedHere } from './native-block'
-import { AppViewProvider } from './sdk/page'
+import { appsBlockedHere, appsRunInFrame } from './native-block'
+import { FramedAppView } from './frame/framed-app-view'
 import { sharedStoreFor } from './shared-store'
 import type { AppRow } from './types'
 import { useApps } from './use-apps'
+import { AppBody, Notice, type AppPart } from './view-parts'
 
 /**
  * An app's page or panel, drawn from its row and its browser half.
@@ -23,17 +22,7 @@ import { useApps } from './use-apps'
  * A throw in the app's component stays in its boundary, with a Retry; an app whose row went to `error` shows its error
  * in the same place.
  */
-export type AppPart = 'page' | 'panel'
-
-function Notice({ title, children, tone = 'neutral', testId }: { title: string; children?: ReactNode; tone?: 'neutral' | 'error'; testId: string }) {
-  return (
-    <div role={tone === 'error' ? 'alert' : 'status'} data-testid={testId} className="flex flex-1 flex-col items-center justify-center gap-2 p-8 text-center text-[length:var(--text-subheadline)] text-[var(--text-secondary)]">
-      {tone === 'error' ? <TriangleAlert size={20} className="text-[var(--system-red)]" aria-hidden /> : null}
-      <div className="font-[var(--weight-medium)] text-[var(--text-primary)]">{title}</div>
-      {children ? <div className="max-w-[48ch] whitespace-pre-wrap break-words">{children}</div> : null}
-    </div>
-  )
-}
+export type { AppPart }
 
 interface Loaded {
   appId: string
@@ -58,17 +47,6 @@ function useAppModule(appId: string, build: string | undefined, runnable: boolea
   }, [appId, build, runnable])
   // A view that moved to another app must not draw the last one's module under it while its own is fetched.
   return loaded?.appId === appId ? loaded : null
-}
-
-/** A function or class, or what `memo`, `forwardRef` and `lazy` return: an object React knows by its `$$typeof`. */
-function isComponent(value: unknown): value is ComponentType {
-  return typeof value === 'function' || (typeof value === 'object' && value !== null && '$$typeof' in value)
-}
-
-function componentOf(module: AppModule, part: AppPart): ComponentType | null {
-  const pick = (name: string) => (isComponent(module[name]) ? (module[name] as ComponentType) : null)
-  // An app with a panel and no full view has the panel in a tab, and on a phone.
-  return part === 'panel' ? pick('Panel') : pick('default') ?? pick('Panel')
 }
 
 /** What stands in for the view while there is none to draw: the row says the app is off, failed, or is not there. */
@@ -105,26 +83,12 @@ function NativeShellNotice({ appId, path }: { appId: string; path: string }) {
 /** The row for an app, and the module of the build it names once the app is on and loaded. */
 function useAppRuntime(appId: string) {
   const row = useAppRow(appId)
-  const runnable = !!row && row.enabled && row.status === 'ok' && !appsBlockedHere()
+  // In the desktop app the app's code and its data live in the frame, so the dashboard loads and holds neither.
+  const runnable = !!row && row.enabled && row.status === 'ok' && !appsBlockedHere() && !appsRunInFrame()
   const loaded = useAppModule(appId, row?.build, runnable)
   // Open while the view is: the store keeps its copy between views, but only an open socket keeps the copy current.
   useEffect(() => (runnable ? sharedStoreFor(appId).acquire() : undefined), [appId, runnable])
   return { row, loaded }
-}
-
-function AppBody({ appId, part, path, loaded, name }: { appId: string; part: AppPart; path: string; loaded: Loaded; name: string }) {
-  const View = loaded.module ? componentOf(loaded.module, part) : null
-  if (!View) return <Notice testId="app-no-view" title={`${name} has no ${part === 'panel' ? 'panel' : 'full view'}`} />
-  return (
-    <AppViewProvider value={{ appId, path }}>
-      {/* Keyed by the build, so an edit remounts the app's component rather than patching a tree built by old code. */}
-      <ContribBoundary key={`${appId}@${loaded.build ?? ''}`} id={appId}>
-        <Suspense fallback={<Notice testId="app-loading" title="Loading…" />}>
-          <View />
-        </Suspense>
-      </ContribBoundary>
-    </AppViewProvider>
-  )
 }
 
 export function AppView({ appId, part, path = '/' }: { appId: string; part: AppPart; path?: string }) {
@@ -134,6 +98,7 @@ export function AppView({ appId, part, path = '/' }: { appId: string; part: AppP
   const notice = standIn(appId, row, isLoading && !appDirectoryLoaded())
   if (notice) return notice
   if (appsBlockedHere()) return <NativeShellNotice appId={appId} path={path} />
+  if (appsRunInFrame()) return <FramedAppView appId={appId} part={part} path={path} build={row?.build} name={name} />
   const pending = loadedStandIn(name, loaded)
   if (pending || !loaded) return pending
   return <AppBody appId={appId} part={part} path={path} loaded={loaded} name={name} />
