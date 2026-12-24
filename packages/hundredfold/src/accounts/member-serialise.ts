@@ -20,6 +20,8 @@ import { readStopCause } from "../work-items/stop-cause.js";
 import { initDb } from "../shared/db.js";
 import { readDateOnlyOf, withDateOnly } from "../calendar/precision.js";
 import { onPersonalBoards } from "../calendar/privacy/todo-boards.js";
+import { toldEvents, type MayTell } from "../gateway/project-events.js";
+import { projectOfTodo, projectsOfTodos, type TodoProject } from "../work-items/project-membership.js";
 import { TODO_ID_PATTERN } from "../work-items/id.js";
 import { MEMBER_NAME_PREFIX } from "../gateway/own-employee-words.js";
 import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
@@ -240,9 +242,15 @@ export function memberWorkItem<T extends WorkItem>(item: T, viewer: Viewer): T {
     ...item, sourceRef: null, budgetUsd: null, createdBy: memberWho(item.createdBy, viewer), department: memberDepartment(item.department, viewer),
     assignee: memberAgent(item.assignee),
     humanAssignee: memberHuman(item.humanAssignee, viewer),
+    project: memberProject(item, "project" in item ? item.project as TodoProject | null : projectOfTodo(item.id), viewer),
     ...creatorLabelOf(item),
     ...movedMarker(item, viewer),
   };
+}
+
+/** A Todo's project is its board's: one that has left the reader's boards names none. */
+function memberProject(item: Pick<WorkItem, "id" | "rootId" | "department">, project: TodoProject | null, viewer: Viewer): TodoProject | null {
+  return viewer.movedOff(item) ? null : project;
 }
 
 /** A Todo a board member's employee made: what it is shown as made by, beside the member it is the Todo of. */
@@ -285,6 +293,7 @@ function memberCompact(item: WorkItem, extras: CompactExtras, viewer: Viewer): R
     assignee: memberAgent(item.assignee),
     humanAssignee: memberHuman(item.humanAssignee, viewer),
     department: memberDepartment(item.department, viewer),
+    project: memberProject(item, row.project as TodoProject | null, viewer),
     sourceRef: null,
     kept: false,
     attentionLane: null,
@@ -308,6 +317,7 @@ export function memberPagePayload(page: ReturnType<typeof queryWorkItems>, viewe
     waitingOn: dependencyWaitsFor(page.workItems.filter((item) => item.status === "blocked").map((item) => item.id)),
     dateOnly: readDateOnlyOf(initDb(), ids),
     personal: onPersonalBoards(initDb(), ids),
+    projects: projectsOfTodos(ids),
   };
   const workItems = page.workItems.map((item) => memberCompact(item, extras, viewer));
   // As the operator's list does: the names of the people the rows name, so a reader can say who they are.
@@ -440,6 +450,7 @@ const MEMBER_DETAIL_KEYS: Readonly<Record<string, readonly string[]>> = {
   relation_added: ["srcId", "dstId", "kind"],
   relation_removed: ["srcId", "dstId", "kind"],
   label_changed: ["labels"],
+  project_changed: ["project", "from", "reason"],
   sprint_changed: ["sprint", "from", "reason"],
   attachment_added: ["attachmentId", "filename", "commentId", "supersedes"],
   attachment_removed: ["attachmentId", "filename"],
@@ -512,10 +523,11 @@ function memberBlockReason(item: WorkItem, viewer: Viewer): TodoBlockReason | nu
 }
 
 /** `GET /api/member/todos/:id`: the operator's detail shape (comments and events included) minus the session fields. */
-export function memberDetailPayload(viewer: Viewer, item: WorkItem): Record<string, unknown> {
-  const events = visibleEvents(memberEvents(listWorkItemEvents(item.id), item.createdBy, viewer, heldCreatorLabel(initDb(), item)), viewer.canSeePrivate);
+export function memberDetailPayload(viewer: Viewer, item: WorkItem, tell: MayTell = (department) => viewer.holdsBoard(department)): Record<string, unknown> {
+  const told = toldEvents(memberEvents(listWorkItemEvents(item.id), item.createdBy, viewer, heldCreatorLabel(initDb(), item)), tell);
+  const events = visibleEvents(told, viewer.canSeePrivate);
   const comments = memberCommentPage(commentsTail(item.id), viewer, item);
-  const workItem = { ...memberWorkItem(withDateOnly(initDb(), item), viewer), ...personalBoardOf(item) };
+  const workItem: WorkItem & { project?: TodoProject | null } = { ...memberWorkItem(withDateOnly(initDb(), item), viewer), ...personalBoardOf(item) };
   const members = membersNamed([workItem.createdBy, workItem.humanAssignee, ...events.map((event) => event.actor), ...comments.comments.map((comment) => comment.author)]);
   const stop = item.status === "blocked" ? readStopCause(initDb(), item.id) ?? {} : {};
   return {
@@ -527,6 +539,7 @@ export function memberDetailPayload(viewer: Viewer, item: WorkItem): Record<stri
     relations: memberRelations(viewer, item),
     labels: memberLabels(getWorkItemLabels(item.id), viewer),
     sprint: getWorkItemSprint(item.id),
+    project: workItem.project,
     kept: false,
     attentionLane: null,
     reviewAddressee: reviewAddressee(item),

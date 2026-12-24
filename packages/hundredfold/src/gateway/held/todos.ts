@@ -4,6 +4,10 @@ import { getGrant } from "../../accounts/board-members.js";
 import { keyDigest, parseCreate, parsePatch, scopedKey, type CreateInput, type Parsed, type PatchInput } from "../../accounts/member-input.js";
 import { memberAttachments, memberCommentPage, memberDetailPayload, memberPagePayload, memberTreePayload, memberWorkItem, readFilterAsViewer } from "../../accounts/member-serialise.js";
 import { personalBoardFor } from "../../calendar/privacy/boards.js";
+import { memberProjectFields } from "../../accounts/member-projects.js";
+import { sessionMayTell, type MayTell } from "../project-events.js";
+import { projectErrorAnswer, splitMemberRef, splitProjectQuery, writeProjectOf } from "../project-ref-request.js";
+import { ProjectError } from "../../work-items/project-model.js";
 import { COMMENT_PAGE_DEFAULT_LIMIT, COMMENT_PAGE_MAX_LIMIT, WorkItemCommentError, addComment, listComments } from "../../work-items/comments.js";
 import { isOwnEmployeeOf } from "../../calendar/privacy/personal-employees.js";
 import { dispatchRefusal } from "../../calendar/privacy/dispatch-refusal.js";
@@ -91,6 +95,8 @@ function mergedPage(pages: ReadonlyArray<ReturnType<typeof queryWorkItems>>, off
 
 /** A list or a search over every board its person is on, by the member's own rules; one board only when it names one. */
 export function listTodos(held: HeldContext): void {
+  const boards = boardsOfMember(held);
+  if (!splitProjectQuery(held.res, held.route.url, (department) => boards.includes(department))) return;
   const parsed = readWorkItemQueryParams(held.route.url);
   if (!parsed.ok) return badRequest(held.res, parsed.error);
   const { filter, limit, offset } = parsed.value;
@@ -99,18 +105,19 @@ export function listTodos(held: HeldContext): void {
   const kept = _match?.filter((entry) => entry.field !== "sprint");
   // What the member's rows hide, a filter cannot tell either.
   const scoped = readFilterAsViewer(kept && kept.length > 0 ? { ...withoutMatch, match: kept } : withoutMatch, held.viewer);
-  const boards = boardsOfMember(held);
   const named = scoped.department ?? scoped.rootDepartment;
   if (named !== undefined && !boards.includes(named)) return json(held.res, memberPagePayload(queryWorkItems({ limit: 0, offset: 0, rootDepartment: "\0" } as never), held.viewer));
   const privacy = new Visibility(held.db, () => ({ kind: "person", slots: personSlots(held.db, held.userId) }));
   const { department: _department, rootDepartment: _root, ...rest } = scoped;
   const pages = (named !== undefined ? [named] : boards).map((board) => queryWorkItems(visibleFilter(privacy, { ...rest, rootDepartment: board, limit: offset + limit, offset: 0 })));
-  json(held.res, memberPagePayload(mergedPage(pages, offset, limit), held.viewer));
+  const [only, ...others] = new Set([named, ...(scoped.projectBoards ?? [])].filter((board): board is string => !!board));
+  const listed = only !== undefined && others.length === 0 && boards.includes(only) ? only : undefined;
+  json(held.res, { ...memberPagePayload(mergedPage(pages, offset, limit), held.viewer), ...memberProjectFields(held.route.url, listed) });
 }
 
 export function showTodo(held: HeldContext): void {
   const found = readable(held);
-  if (found) json(held.res, memberDetailPayload(held.viewer, found.item));
+  if (found) json(held.res, memberDetailPayload(held.viewer, found.item, heldMayTell(held)));
 }
 
 export function showTree(held: HeldContext): void {
@@ -145,6 +152,10 @@ export function showAttachments(held: HeldContext): void {
   json(held.res, { attachments: attachments.map(({ id, filename, mime, bytes, createdAt }) => ({ id, filename, mime, bytes, createdAt })) });
 }
 
+/** A member's agent is told a project's name as its member would be, and as any session is. */
+const heldMayTell = (held: HeldContext): MayTell => (department, todoId) =>
+  held.viewer.holdsBoard(department) && sessionMayTell(held.session.id, department, todoId);
+
 // ---- writes ---------------------------------------------------------------------------------------------
 
 /** An edit of a Todo that is neither one the employee made nor one it holds. */
@@ -164,6 +175,7 @@ const ANSWERS: readonly Answer[] = [
   [RoleRefusedError, (held) => void json(held.res, { error: ROLE_REFUSAL }, 403)],
   [WorkItemVersionConflictError, (held, err: WorkItemVersionConflictError) => void json(held.res, { error: "Todo changed since it was loaded.", code: "todo_version_conflict", currentVersion: err.currentVersion }, 409)],
   [WorkItemCommentError, (held, err: WorkItemCommentError) => void json(held.res, { error: err.message }, err.code === "comment-not-found" ? 404 : 409)],
+  [ProjectError, (held, err: ProjectError) => { const answer = projectErrorAnswer(err)!; json(held.res, answer.body, answer.status); }],
   [TransitionError, (held, err: TransitionError) => (err.code === "not-found" ? notFound(held.res) : void json(held.res, { error: err.message }, err.code === "human-required" || err.code === "self-review-banned" ? 403 : 409))],
 ];
 
@@ -192,8 +204,13 @@ interface CreateRequest { input: CreateInput; parent: WorkItem | undefined; boar
 
 /** What a create asks for, judged: its body, its parent and the board it lands on. Answers the refusal itself and gives undefined. */
 function createRequest(held: HeldContext, body: Record<string, unknown>): CreateRequest | undefined {
-  const { department, ...own } = body;
-  if (department !== undefined && typeof department !== "string") return void badRequest(held.res, "department must be a string");
+  const { department: ref, ...own } = body;
+  if (ref !== undefined && typeof ref !== "string") return void badRequest(held.res, "department must be a string");
+  // A ref names one of the boards its person holds; what follows sees the plain department.
+  const boards = boardsOfMember(held);
+  const split = ref?.includes(":") ? splitMemberRef(held.req, held.res, ref.trim(), (department) => boards.includes(department)) : { department: ref };
+  if (!split) return undefined;
+  const { department } = split;
   const input = parseCreate(own);
   if (!input.ok) return void badRequest(held.res, input.error);
   const parentId = input.value.parentId;
@@ -207,7 +224,9 @@ function createRequest(held: HeldContext, body: Record<string, unknown>): Create
 /** The row a create writes: the session that wrote it is in the reference, which the label of its author is read from (held/annotation.ts). */
 function createRow(held: HeldContext, { input, board }: CreateRequest): CreateWorkItemInput {
   const unique = input.key ? keyDigest(input.key) : Math.random().toString(36).slice(2, 10);
+  const filed = writeProjectOf(held.req);
   return {
+    ...(filed ? { projectId: filed.projectId } : {}),
     title: input.title, body: input.body,
     ...(input.parentId ? {} : { department: board, createdOnBoard: board }),
     source: "connector" as const, sourceRef: memberSourceRef(held.userId, `held-${held.session.id}-${unique}`),

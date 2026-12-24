@@ -15,6 +15,8 @@ import { personSlots, privateBoards, visibleFilter, Visibility } from "../calend
 import { listGrantsForBoard, listGrantsForUser } from "./board-members.js";
 import { creatorAccess, grantedBoard, grantedTodo, mayWriteTodo } from "./member-access.js";
 import { memberTodoWork } from "./member-todo-work.js";
+import { memberProjectFields } from "./member-projects.js";
+import { splitProjectQuery } from "../gateway/project-ref-request.js";
 import type { MemberRouteContext } from "./member-context.js";
 import {
   memberAttachments, memberCommentPage, memberDetailPayload, memberPagePayload, memberTreePayload, readFilterAsViewer, viewerOf,
@@ -53,6 +55,8 @@ export function listBoards(ctx: MemberRouteContext): void {
 export function boardTodos(ctx: MemberRouteContext): void {
   const department = ctx.params.department;
   if (!grantedBoard(ctx, department)) return;
+  // A ref into another board is as unknown as any other: the list is this board's alone.
+  if (!splitProjectQuery(ctx.res, ctx.route.url, (named) => named === department)) return;
   const parsed = readWorkItemQueryParams(ctx.route.url);
   if (!parsed.ok) return badRequest(ctx.res, parsed.error);
   const { filter, limit, offset } = parsed.value;
@@ -62,7 +66,8 @@ export function boardTodos(ctx: MemberRouteContext): void {
   const scopedFilter = readFilterAsViewer(scoped, viewer);
   const db = ctx.deps.accounts.getDb();
   const privacy = new Visibility(db, () => ({ kind: "person", slots: personSlots(db, ctx.principal.userId) }));
-  json(ctx.res, memberPagePayload(queryWorkItems(visibleFilter(privacy, { ...scopedFilter, rootDepartment: department, limit, offset })), viewer));
+  const page = queryWorkItems(visibleFilter(privacy, { ...scopedFilter, rootDepartment: department, limit, offset }));
+  json(ctx.res, { ...memberPagePayload(page, viewer), ...memberProjectFields(ctx.route.url, department) });
 }
 
 /**
