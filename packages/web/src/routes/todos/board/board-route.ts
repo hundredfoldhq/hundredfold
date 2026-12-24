@@ -20,6 +20,8 @@ export type SubBoardDepth = "children" | "all"
 
 export const DEFAULT_BOARD_PATH = "/todos/b/everything"
 
+const EVERYTHING: ReadonlySet<string> = new Set(["", "home", "my", "everything"])
+
 /** Parse the :board route param. Unknown/empty values fall back to Everything
  *  rather than erroring — a stale department link should land somewhere sane,
  *  not on a dead page. `home` and `my` name boards that no longer exist; they
@@ -33,7 +35,7 @@ export const DEFAULT_BOARD_PATH = "/todos/b/everything"
 export function parseBoardParam(param: string | undefined | null, known?: ReadonlySet<string>): BoardId {
   const exact = (param ?? "").trim()
   const value = exact.toLowerCase()
-  if (!value || value === "home" || value === "my" || value === "everything") return { kind: "everything" }
+  if (EVERYTHING.has(value)) return { kind: "everything" }
   if (value === "attention") return { kind: "attention" }
   const name = known?.has(exact) ? exact : value
   if (name.includes(":")) return { kind: "project", ref: name }

@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
+import { useId, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from "react"
 import { Archive, Bell, Check, ChevronDown, ChevronRight, Globe, Plus, Search } from "@/components/ui/icon"
 import { Input } from "@/components/ui/input"
 import { DepartmentScopeBadge } from "@/components/department-scope-badge"
@@ -68,130 +68,128 @@ function useTree(props: BoardTreeProps) {
   }
 }
 
-export function BoardTree(props: BoardTreeProps) {
-  const { go, onNewBoard, onClose, touch, attentionCount } = props
-  const tree = useTree(props)
-  const makePersonal = useMakePersonalBoard()
-  const items = tree.rows.filter((row) => row.kind !== "heading")
+type Item = Exclude<Row, { kind: "heading" }>
+
+/** One row is in the tab order: the one last focused, else the board that is open. */
+function useRoving(items: Item[]) {
   const [focused, setFocused] = useState<string | null>(null)
-  // One row is in the tab order: the one last focused, else the board that is open.
-  const active = items.find((row) => row.key === focused)?.key ?? items.find((row) => "current" in row && row.current)?.key ?? items[0]?.key
   const elements = useRef(new Map<string, HTMLElement>())
-  const box = useRef<HTMLInputElement>(null)
-  const idBase = useId()
-
-  const focus = (row: Row | undefined) => {
-    if (!row) return
-    setFocused(row.key)
-    elements.current.get(row.key)?.focus()
+  const active = items.find((row) => row.key === focused)?.key ?? items.find((row) => "current" in row && row.current)?.key ?? items[0]?.key
+  return {
+    active,
+    setFocused,
+    focus: (row: Item | undefined) => {
+      if (!row) return
+      setFocused(row.key)
+      elements.current.get(row.key)?.focus()
+    },
+    hold: (key: string) => (element: HTMLElement | null) => {
+      if (element) elements.current.set(key, element)
+      else elements.current.delete(key)
+    },
   }
+}
 
-  const activate = (row: Row) => {
-    if (row.kind === "heading") return
-    if (row.kind === "action") {
-      if (row.key === "archived") return tree.archive.toggle()
-      onClose()
-      return onNewBoard()
-    }
+interface Keys {
+  items: Item[]
+  focus: (row: Item | undefined) => void
+  activate: (row: Item) => void
+  setFold: (row: BoardRow, open: boolean) => void
+  toBox: () => void
+}
+
+/** Right unfolds, then steps in. */
+function stepIn({ items, focus, setFold }: Keys, row: Item) {
+  if (row.kind !== "board" || row.unfolds === 0) return
+  if (row.expanded) focus(items[items.indexOf(row) + 1])
+  else setFold(row, true)
+}
+
+/** Left folds, or steps out from a project to its department. */
+function stepOut({ items, focus, setFold }: Keys, row: Item) {
+  if (row.kind === "board" && row.expanded) setFold(row, false)
+  if (row.kind === "project") focus(items.find((item) => item.key === row.parent))
+}
+
+const TREE_KEYS: Record<string, (keys: Keys, row: Item) => void> = {
+  ArrowDown: (keys, row) => keys.focus(keys.items[keys.items.indexOf(row) + 1]),
+  ArrowUp: (keys, row) => (keys.items.indexOf(row) === 0 ? keys.toBox() : keys.focus(keys.items[keys.items.indexOf(row) - 1])),
+  Home: (keys) => keys.focus(keys.items[0]),
+  End: (keys) => keys.focus(keys.items[keys.items.length - 1]),
+  ArrowRight: stepIn,
+  ArrowLeft: stepOut,
+  Enter: (keys, row) => keys.activate(row),
+  " ": (keys, row) => keys.activate(row),
+}
+
+function treeKey(event: KeyboardEvent, row: Item, keys: Keys) {
+  if (event.target !== event.currentTarget || event.metaKey || event.ctrlKey || event.altKey) return
+  const run = TREE_KEYS[event.key]
+  if (run) {
+    event.preventDefault()
+    run(keys, row)
+    // Typing on a row goes to the box.
+  } else if (event.key.length === 1) keys.toBox()
+}
+
+/** From the box: Down enters the tree, Enter opens the first match. */
+function searchKey(event: KeyboardEvent, query: string, active: string | undefined, { items, focus, activate }: Keys) {
+  if (event.key === "ArrowDown") {
+    event.preventDefault()
+    focus(items.find((row) => row.key === active))
+  }
+  if (event.key === "Enter" && query.trim()) {
+    event.preventDefault()
+    const first = items.find((row) => row.kind !== "action")
+    if (first) activate(first)
+  }
+}
+
+/** What opening a row does: its board (the personal one made first), or the action it names. */
+function useActivate({ go, onNewBoard, onClose }: BoardTreeProps, toggleArchived: () => void) {
+  const makePersonal = useMakePersonalBoard()
+  return (row: Item) => {
+    if (row.kind === "action" && row.key === "archived") return toggleArchived()
     onClose()
+    if (row.kind === "action") return onNewBoard()
     if (row.target) go(row.target)
     else makePersonal.mutate()
   }
+}
 
-  const onKeyDown = (event: KeyboardEvent, row: Row) => {
-    if (event.target !== event.currentTarget || event.metaKey || event.ctrlKey || event.altKey) return
-    const at = items.findIndex((item) => item.key === row.key)
-    const board = row.kind === "board" ? row : null
-    const act: Record<string, () => void> = {
-      ArrowDown: () => focus(items[at + 1]),
-      ArrowUp: () => (at === 0 ? box.current?.focus() : focus(items[at - 1])),
-      Home: () => focus(items[0]),
-      End: () => focus(items[items.length - 1]),
-      ArrowRight: () => {
-        if (board && board.unfolds > 0) return board.expanded ? focus(items[at + 1]) : tree.setFold(board, true)
-      },
-      ArrowLeft: () => {
-        if (board?.expanded) return tree.setFold(board, false)
-        if (row.kind === "project") focus(items.find((item) => item.key === row.parent))
-      },
-      Enter: () => activate(row),
-      " ": () => activate(row),
-    }
-    const run = act[event.key]
-    if (!run) {
-      // Typing on a row goes to the box.
-      if (event.key.length === 1) box.current?.focus()
-      return
-    }
-    event.preventDefault()
-    run()
-  }
-
-  const onSearchKey = (event: KeyboardEvent) => {
-    if (event.key === "ArrowDown") {
-      event.preventDefault()
-      focus(items.find((row) => row.key === active))
-    }
-    if (event.key === "Enter" && tree.query.trim()) {
-      event.preventDefault()
-      const first = items.find((row) => row.kind !== "action")
-      if (first) activate(first)
-    }
-  }
-
-  const size = touch ? "min-h-11" : "min-h-9"
-  // Places in the set a screen reader counts: top-level rows together, a department's projects together.
-  const siblings = (row: Row) => items.filter((item) => (row.kind === "project" ? item.kind === "project" && item.parent === row.parent : item.kind !== "project"))
+export function BoardTree(props: BoardTreeProps) {
+  const { touch, attentionCount } = props
+  const tree = useTree(props)
+  const items = tree.rows.filter((row): row is Item => row.kind !== "heading")
+  const roving = useRoving(items)
+  const activate = useActivate(props, tree.archive.toggle)
+  const box = useRef<HTMLInputElement>(null)
+  const idBase = useId()
+  const keys: Keys = { items, focus: roving.focus, activate, setFold: tree.setFold, toBox: () => box.current?.focus() }
+  const onSearchKey = (event: KeyboardEvent) => searchKey(event, tree.query, roving.active, keys)
 
   return (
     <div className="flex min-h-0 flex-col gap-1">
-      <div className="relative flex-none p-1">
-        <Search size={14} aria-hidden className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--text-tertiary)]" />
-        <Input
-          ref={box}
-          type="search"
-          autoFocus={!touch}
-          aria-label="Find a board or project"
-          placeholder="Find a board or project"
-          className={`${touch ? "h-11" : "h-9"} pl-9`}
-          value={tree.query}
-          onChange={(event) => tree.search(event.target.value)}
-          onKeyDown={onSearchKey}
-        />
-      </div>
+      <SearchBox ref={box} touch={touch} value={tree.query} onChange={tree.search} onKeyDown={onSearchKey} />
       <div role="tree" aria-label="Boards and projects" className="min-h-0 flex-1 overflow-y-auto px-1 pb-1" data-scrollable>
         {tree.rows.map((row) => {
           if (row.kind === "heading") return <div key={row.key} role="none" className={HEADING}>{row.label}</div>
-          const set = siblings(row)
-          const labelId = `${idBase}${row.key}`
-          const unfolds = row.kind === "board" && row.unfolds > 0
           return (
-            <div
+            <TreeItem
               key={row.key}
-              ref={(element) => { if (element) elements.current.set(row.key, element); else elements.current.delete(row.key) }}
-              role="treeitem"
-              tabIndex={row.key === active ? 0 : -1}
-              aria-level={row.kind === "project" ? 2 : 1}
-              aria-posinset={set.findIndex((item) => item.key === row.key) + 1}
-              aria-setsize={set.length}
-              aria-expanded={unfolds ? (row as BoardRow).expanded : undefined}
-              aria-current={"current" in row && row.current ? "page" : undefined}
-              aria-labelledby={labelId}
-              data-testid={testIdOf(row)}
-              onClick={() => activate(row)}
-              onFocus={() => setFocused(row.key)}
-              onKeyDown={(event) => onKeyDown(event, row)}
-              className={`${ROW} ${size} ${row.kind === "action" && row.key === "new" ? "mt-1 border-t border-[var(--separator)]" : ""}`}
+              row={row}
+              set={siblings(items, row)}
+              labelId={`${idBase}${row.key}`}
+              tabbable={row.key === roving.active}
+              touch={touch}
+              hold={roving.hold(row.key)}
+              onActivate={() => activate(row)}
+              onFocus={() => roving.setFocused(row.key)}
+              onKeyDown={(event) => treeKey(event, row, keys)}
+              onFold={(open) => row.kind === "board" && tree.setFold(row, open)}
             >
-              {unfolds ? (
-                <FoldButton row={row as BoardRow} touch={touch} onToggle={() => tree.setFold(row as BoardRow, !(row as BoardRow).expanded)} />
-              ) : (
-                <span aria-hidden className={`${touch ? "w-11" : "w-6"} flex-none`} />
-              )}
-              <span id={labelId} className="flex min-w-0 flex-1 items-center gap-2">
-                <RowText row={row} attentionCount={attentionCount} counts={tree.counts} projectCounts={tree.projectCounts} />
-              </span>
-            </div>
+              <RowText row={row} attentionCount={attentionCount} counts={tree.counts} projectCounts={tree.projectCounts} />
+            </TreeItem>
           )
         })}
         {items.length === 0 && <p role="status" className="px-2.5 py-3 text-[length:var(--text-footnote)] text-[var(--text-secondary)]">No board or project matches.</p>}
@@ -199,6 +197,80 @@ export function BoardTree(props: BoardTreeProps) {
     </div>
   )
 }
+
+/** Places in the set a screen reader counts: top-level rows together, a department's projects together. */
+const siblings = (items: Item[], row: Item): Item[] =>
+  items.filter((item) => (row.kind === "project" ? item.kind === "project" && item.parent === row.parent : item.kind !== "project"))
+
+function SearchBox({ ref, touch, value, onChange, onKeyDown }: {
+  ref: Ref<HTMLInputElement>
+  touch: boolean | undefined
+  value: string
+  onChange: (next: string) => void
+  onKeyDown: (event: KeyboardEvent) => void
+}) {
+  return (
+    <div className="relative flex-none p-1">
+      <Search size={14} aria-hidden className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--text-tertiary)]" />
+      <Input
+        ref={ref}
+        type="search"
+        autoFocus={!touch}
+        aria-label="Find a board or project"
+        placeholder="Find a board or project"
+        className={`${touch ? "h-11" : "h-9"} pl-9`}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        onKeyDown={onKeyDown}
+      />
+    </div>
+  )
+}
+
+function TreeItem({ row, set, labelId, tabbable, touch, hold, onActivate, onFocus, onKeyDown, onFold, children }: {
+  row: Item
+  set: Item[]
+  labelId: string
+  tabbable: boolean
+  touch: boolean | undefined
+  hold: (element: HTMLElement | null) => void
+  onActivate: () => void
+  onFocus: () => void
+  onKeyDown: (event: KeyboardEvent) => void
+  onFold: (open: boolean) => void
+  children: ReactNode
+}) {
+  const folding = row.kind === "board" && row.unfolds > 0 ? row : null
+  const rule = row.key === "new" ? "mt-1 border-t border-[var(--separator)]" : ""
+  return (
+    <div
+      ref={hold}
+      role="treeitem"
+      tabIndex={tabbable ? 0 : -1}
+      aria-posinset={set.findIndex((item) => item.key === row.key) + 1}
+      aria-setsize={set.length}
+      aria-expanded={folding?.expanded}
+      {...placeOf(row)}
+      aria-labelledby={labelId}
+      data-testid={testIdOf(row)}
+      onClick={onActivate}
+      onFocus={onFocus}
+      onKeyDown={onKeyDown}
+      className={`${ROW} ${touch ? "min-h-11" : "min-h-9"} ${rule}`}
+    >
+      {folding
+        ? <FoldButton row={folding} touch={touch} onToggle={() => onFold(!folding.expanded)} />
+        : <span aria-hidden className={`${touch ? "w-11" : "w-6"} flex-none`} />}
+      <span id={labelId} className="flex min-w-0 flex-1 items-center gap-2">{children}</span>
+    </div>
+  )
+}
+
+/** Where a row sits: how deep, and whether it is the board that is open. */
+const placeOf = (row: Item) => ({
+  "aria-level": row.kind === "project" ? 2 : 1,
+  "aria-current": "current" in row && row.current ? ("page" as const) : undefined,
+})
 
 function testIdOf(row: Row): string {
   if (row.kind === "project") return `board-menu-project-${row.key}`
@@ -242,7 +314,7 @@ function OpenMark() {
 function RowText({ row, attentionCount, counts, projectCounts }: {
   row: Exclude<Row, { kind: "heading" }>
   attentionCount: number
-  counts: ReturnType<typeof useBoardMenuCounts>["data"]
+  counts: MenuCounts
   projectCounts: ReadonlyMap<string, number>
 }) {
   if (row.kind === "action") {
@@ -272,29 +344,48 @@ function Named({ current, muted, children }: { current: boolean; muted?: boolean
   return <span className={`truncate ${current ? "font-semibold" : ""} ${muted ? "text-[var(--text-tertiary)]" : ""}`}>{children}</span>
 }
 
-function BoardText({ row, attentionCount, counts }: { row: BoardRow; attentionCount: number; counts: ReturnType<typeof useBoardMenuCounts>["data"] }) {
-  const dept = row.dept
+type MenuCounts = ReturnType<typeof useBoardMenuCounts>["data"]
+
+/** A board's place in the Todo-id scheme, in the column the lens icons stand in. */
+function Lead({ row }: { row: BoardRow }) {
   const Lens = row.lens === "attention" ? Bell : Globe
-  const count = row.lens === "everything" ? counts?.everything : dept && counts?.byDepartment[dept.slug]
+  return (
+    <span className={LEAD} style={{ fontFamily: "var(--font-code)", letterSpacing: ".04em" }}>
+      {row.lens ? <Lens size={15} aria-hidden /> : row.dept?.prefix}
+    </span>
+  )
+}
+
+function Badges({ row }: { row: BoardRow }) {
+  const dept = row.dept
   return (
     <>
-      <span className={LEAD} style={{ fontFamily: "var(--font-code)", letterSpacing: ".04em" }}>
-        {row.lens ? <Lens size={15} aria-hidden /> : dept?.prefix}
-      </span>
-      <Named current={row.current} muted={dept?.archived}>{row.title}</Named>
       {row.personal && <span className="hidden flex-none text-[length:var(--text-caption1)] text-[var(--text-tertiary)] sm:inline">Only you</span>}
       {dept?.archived ? <ArchivedTag /> : <DepartmentScopeBadge scope={dept?.scope} />}
       {(row.personal || dept?.private) && <PrivateBadge />}
+    </>
+  )
+}
+
+/** A row's number: Attention's is its badge, every other board's its open Todos. */
+function Tally({ row, attentionCount, counts }: { row: BoardRow; attentionCount: number; counts: MenuCounts }) {
+  if (row.lens !== "attention") return <Count of={row.lens ? counts?.everything : counts?.byDepartment[row.dept?.slug ?? ""]} />
+  if (attentionCount === 0) return null
+  return (
+    <span className="ml-auto flex-none rounded-full bg-[var(--accent-fill)] px-2 py-0.5 text-[11px] font-semibold tabular-nums text-[var(--accent-soft-foreground)]">
+      {attentionCount}
+    </span>
+  )
+}
+
+function BoardText({ row, attentionCount, counts }: { row: BoardRow; attentionCount: number; counts: MenuCounts }) {
+  return (
+    <>
+      <Lead row={row} />
+      <Named current={row.current} muted={row.dept?.archived}>{row.title}</Named>
+      <Badges row={row} />
       {row.current && <OpenMark />}
-      {row.lens === "attention" ? (
-        attentionCount > 0 && (
-          <span className="ml-auto flex-none rounded-full bg-[var(--accent-fill)] px-2 py-0.5 text-[11px] font-semibold tabular-nums text-[var(--accent-soft-foreground)]">
-            {attentionCount}
-          </span>
-        )
-      ) : (
-        <Count of={count} />
-      )}
+      <Tally row={row} attentionCount={attentionCount} counts={counts} />
     </>
   )
 }

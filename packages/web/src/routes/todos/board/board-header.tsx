@@ -6,6 +6,7 @@ import { refDepartment } from "@/lib/project-ref"
 import type { DepartmentRowWire } from "@/lib/department-api"
 import { departmentTitleOf } from "@/lib/department-name"
 import type { BoardId } from "./board-route"
+import { boardDepartmentOf } from "./board-scope"
 import { ShareBoardButton } from "@/components/people/share-board-button"
 import { useNavigate } from "react-router-dom"
 import { useAuthOptional } from "@/routes/auth-provider"
@@ -143,10 +144,20 @@ function usePrivacySwitch(department: DepartmentRowWire | undefined) {
   return phone ? { underTitle: control, inActions: null } : { underTitle: null, inActions: control }
 }
 
+/** The badges under the title. A project's board shows its department's, and names the department: sharing and the
+ *  department's own actions stay on the department's board. */
+function badgesOf(board: BoardId, departments: DepartmentRowWire[] | undefined, project: ProjectWire | undefined) {
+  const slug = boardDepartmentOf(board)
+  const home = departments?.find((dept) => dept.slug === slug)
+  return {
+    archived: home?.archived === true || project?.archived === true,
+    isPrivate: home?.private === true,
+    tag: board.kind === "project" && <DepartmentTag department={home} slug={refDepartment(board.ref)} />,
+  }
+}
+
 export function BoardHeader({ board, title, departments, deptPrefix, project, ...counts }: BoardHeaderProps) {
   const department = boardDepartment(board, departments)
-  // The department a project's board is in: its badges show, while sharing and the department's own actions stay on the department's board.
-  const home = board.kind === "project" ? departments?.find((dept) => dept.slug === refDepartment(board.ref)) : department
   const member = useMember()
   const privacy = usePrivacySwitch(department)
   return (
@@ -154,13 +165,7 @@ export function BoardHeader({ board, title, departments, deptPrefix, project, ..
       title={<BoardSwitcher board={board} title={title} departments={departments} attentionCount={counts.attentionCount} />}
       subtitle={
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <BoardSubtitle
-            deptPrefix={deptPrefix}
-            archived={home?.archived === true || project?.archived === true}
-            isPrivate={home?.private === true}
-            tag={board.kind === "project" && <DepartmentTag department={home} slug={refDepartment(board.ref)} />}
-            {...counts}
-          />
+          <BoardSubtitle deptPrefix={deptPrefix} {...badgesOf(board, departments, project)} {...counts} />
           {privacy.underTitle}
         </div>
       }
