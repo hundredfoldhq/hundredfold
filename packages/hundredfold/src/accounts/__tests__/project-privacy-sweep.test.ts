@@ -452,8 +452,8 @@ const NEVER_ANSWERED: Readonly<Record<string, string>> = {
   "/api/work-items/:id/sprint": "takes writes only",
   "/api/calendar/google/callback": "answers only Google's own redirect",
   "/api/calendar/runs/:id/undo": "previews only an applied run of the reader's own, and no engine runs here to apply one",
-  "/api/member/todos/:id/attachments/:aid": "no file is attached to anything here",
-  "/api/work-items/:id/attachments/:aid": "no file is attached to anything here",
+  "/api/member/todos/:id/attachments/:aid": "no call here names a file that is attached",
+  "/api/work-items/:id/attachments/:aid": "no call here names a file that is attached",
   "/api/sessions/:id/files/:mode": "no engine runs here, so no chat has touched a file",
   "/api/sessions/:id/tool-details/:toolId": "no engine runs here, so no chat has used a tool",
 };
