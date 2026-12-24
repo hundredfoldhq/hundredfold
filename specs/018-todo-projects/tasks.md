@@ -126,10 +126,10 @@ suite once at the end, with workers capped; screenshots of every changed screen 
 
 ## Unit F: boards in tabs (US3)
 
-- [ ] T050 `board:` tab ids, kind, icon and title; the tab's own filters; one tab per key (contracts/board-link.md).
-- [ ] T051 "Open in its own tab" and "Copy link" on every board: "Copy link" is in the menu on a
+- [x] T050 `board:` tab ids, kind, icon and title; the tab's own filters; one tab per key (contracts/board-link.md).
+- [x] T051 "Open in its own tab" and "Copy link" on every board: "Copy link" is in the menu on a
   department's board, which keeps Share, and a button on every other board (FR-029).
-- [ ] T052 Changing the board, or the Department or Project filter, inside such a tab. Reload and restore.
+- [x] T052 Changing the board, or the Department or Project filter, inside such a tab. Reload and restore.
 
 ## Unit H: the calendar (US6)
 

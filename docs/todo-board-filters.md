@@ -59,14 +59,14 @@ Filters stay when you reload, open another tab or change board. They are also in
 
 The address holds only the filters the board applies. A project you ticked on **Everything** stays out of the address of a department that doesn't have it, and is still ticked when you go back.
 
+On a department's board, **Department** is already set. Ticking a second one takes you to **Everything** with your other filters kept.
+
 ## Keep a board in a tab, or send it
 
 - **Open in its own tab** keeps the board as a tab beside your chats, named after what it shows. It keeps its own filters, which survive a reload. There is one tab for each board, department and project choice. Changing any of those inside the tab swaps it for the matching one.
 - **Copy link** copies the board's address with the filters it applies. Whoever opens it sees only what they are allowed to read.
 
 On a department's board both are in the **⋯** menu. On every other board they are buttons beside **New Todo**.
-
-On a department's board, **Department** is already set. Ticking a second one takes you to **Everything** with your other filters kept.
 
 ## Limits
 
