@@ -25,9 +25,16 @@ export function mutationResult(body: unknown, hint: string): Record<string, unkn
   return { ...value, hint: `${hint} ${ACTIVITY_RECEIPT_HINT}` };
 }
 
+/** What a `project_unknown` refusal says of the department's projects, when the gateway sent them: the refs to choose from. */
+function projectChoices(refusal: Record<string, unknown>): string {
+  if (refusal.code !== "project_unknown" || !Array.isArray(refusal.projects)) return "";
+  const named = (refusal.projects as Array<{ ref: string; name: string }>).map(({ ref, name }) => `${ref} (${name})`);
+  return named.length > 0 ? `. Its projects: ${named.join(", ")}` : ". It has no projects";
+}
+
 export function gatewayFailure(what: string, status: number, body: unknown): HundredfoldMcpToolError {
   const rec = body && typeof body === "object" ? (body as Record<string, unknown>) : {};
-  const detail = typeof rec.error === "string" ? rec.error : asText(body);
+  const detail = typeof rec.error === "string" ? rec.error + projectChoices(rec) : asText(body);
   if (status === 400) return new HundredfoldMcpToolError(`${what} rejected (400): ${detail}`);
   if (status === 403) return new HundredfoldMcpToolError(`${what} refused (403): ${detail}`);
   if (status === 404) return new HundredfoldMcpToolError(`${what} failed (404): ${detail || "not found"}`);

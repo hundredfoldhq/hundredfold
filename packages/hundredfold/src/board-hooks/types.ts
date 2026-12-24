@@ -25,6 +25,8 @@ export interface BasePayload {
     title: string;
     status: string;
     department: string | null;
+    /** Its root's project (specs/018-todo-projects, FR-014), null when it is in none. */
+    project: { ref: string; name: string } | null;
     labels: string[];
     assignee: string | null;
     parentId: string | null;

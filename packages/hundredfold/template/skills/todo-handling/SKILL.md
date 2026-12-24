@@ -50,6 +50,10 @@ Only independently assignable or independently reviewable deliverables become ch
 
 If another skill asks for one Todo per checklist step, use engine-local progress tracking unless each step passes this durable-work boundary. This Hundredfold Todo doctrine governs the company ledger. Keep trees shallow and outcome-shaped; do not turn implementation procedures into ledger clutter.
 
+## Projects
+
+A department may group its Todos into projects. `list_departments` gives each project's ref, `department:project` (a private department's once you name it, as in `list_work_items { department }`), and that ref goes wherever `department` does: `create_work_item` files the Todo there, `list_work_items` and `search_work_items` read its Todos, and `move_work_item_department { id, department: "platform:website" }` moves a Todo between projects of its own department (`platform:-` takes it out of them), open to whoever may change its labels. A sub-Todo is always in its top-level Todo's project, so set it on that one. A ref with no such project is refused; agents do not create projects.
+
 ## Create and assign
 
 Create a Todo only for durable work that needs an owner or review trail:
@@ -131,7 +135,7 @@ Example:
 
 Archiving (`archive_work_item`) and cancelling are the operator's decisions: an agent that finds obsolete clutter says so in a comment instead.
 
-Moving a Todo to another department is the operator's too. `edit_work_item` cannot do it and `assign_work_item` never crosses departments. When the operator asks in their own chat to move Todos, call `move_work_item_department { id, department, includeSubtasks? }`: `includeSubtasks: true` takes the whole tree, otherwise only the Todo asked about moves (its sub-Todos stay unless a scoped department's boundary takes them along). The answer lists what moved, what was already there and what was refused and why. IDs keep their prefix when a Todo moves. From any session the operator is not talking through, the tool is refused: ask the operator instead. An agent can call it only with the `closeTodos` grant, in a web chat the operator opened with it, on a turn the operator's own message started.
+Moving a Todo to another department is the operator's too (a ref into its own department only changes the project: see "Projects"). `edit_work_item` cannot do it and `assign_work_item` never crosses departments. When the operator asks in their own chat to move Todos, call `move_work_item_department { id, department, includeSubtasks? }`: `includeSubtasks: true` takes the whole tree, otherwise only the Todo asked about moves (its sub-Todos stay unless a scoped department's boundary takes them along). The answer lists what moved, what was already there and what was refused and why. IDs keep their prefix when a Todo moves. From any session the operator is not talking through, the tool is refused: ask the operator instead. An agent can call it only with the `closeTodos` grant, in a web chat the operator opened with it, on a turn the operator's own message started.
 
 Delegating onto a Todo that already exists asks for standing over it: its owner, that owner's manager, or the org root. The top-level orchestrator session holds that standing over any Todo despite having no agent identity. A session spawned beneath it does not inherit it.
 
