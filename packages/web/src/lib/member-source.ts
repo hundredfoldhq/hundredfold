@@ -277,8 +277,6 @@ const NEW_BOARD = /^\/api\/boards$/
 // The projects of the boards they hold.
 const PROJECTS = /^\/api\/projects(?:\?.*)?$/
 const BOARD_SETTING = new RegExp(`^/api/departments/${ID}$`)
-// The projects of the boards they hold.
-const PROJECTS = /^\/api\/projects(?:\?.*)?$/
 
 const RULES: Rule[] = [
   { pattern: PERSONAL_BOARD, verbs: ["GET"], handle: (_m, _p, init) => forward("/api/member/boards/personal", init) },
