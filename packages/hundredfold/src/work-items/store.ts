@@ -4,6 +4,7 @@ import { initDb } from '../shared/db.js';
 import { loadConfig } from '../shared/config.js';
 import { CONFIG_PATH } from '../shared/paths.js';
 import { assertDepartmentTakesNewTodos, usableDefaultDepartment } from './department-archive.js';
+import { assertCreateMayFile, projectEditChanges, projectIdOfTodo, settleProject, settleProjectAfterEdit } from './project-membership.js';
 import { assertTodoDepartmentAllowed, resolveTodoDepartmentPolicy, type TodoDepartmentPolicy } from '../shared/todo-departments-config.js';
 import { parseTodoId, resolveTodoIdPrefix } from './id.js';
 import { resolveDepartmentPrefix, resolveSubtaskDepartment } from './departments.js';
@@ -157,6 +158,9 @@ export interface CreateWorkItemInput {
   sprint?: string | null;
   /** Who the `sprint_changed` event is attributed to; defaults to the creator. */
   sprintActor?: string;
+  /** The project of its department a root is filed in (project-membership.ts). A sub-Todo follows its root and takes
+   *  none: naming one, or null for none, is refused. */
+  projectId?: string | null;
   origin?: WriteOrigin;
   /** The board a board member filed a root Todo on, kept on its `created` event: where a board member's creator access is anchored. */
   createdOnBoard?: string;
@@ -420,6 +424,7 @@ export function createWorkItem(input: CreateWorkItemInput): WorkItem {
   // sub-task inheriting an archived parent's department is a new Todo in it too.
   assertDepartmentTakesNewTodos(db, department);
   assertCreateMayHold(db, parent, department, input.assignee);
+  assertCreateMayFile(db, parent, department, input.projectId);
   const prefix = department ? resolveDepartmentPrefix(db, department, companyPrefix) : companyPrefix;
   const claim = allocateWorkItemId(db, now, prefix);
   const id = claim.id;
@@ -485,6 +490,7 @@ export function createWorkItem(input: CreateWorkItemInput): WorkItem {
     appendWorkItemEvent({ workItemId: id, kind: 'created', toStatus: status, actor: source, detail: createdEventDetail(sourceRef, input.origin, input.createdOnBoard) });
     // Only a Todo this call inserted is placed: the early returns above hand back an existing one untouched.
     if (!parent) placeNewTodoInTxn(db, id, input.sprint, todoDefaultSprintEnabled, { actor: input.sprintActor ?? input.createdBy ?? source, origin: input.origin });
+    if (input.projectId !== undefined) settleProject(db, { id, before: null, named: input.projectId, actor: input.createdBy ?? source, origin: input.origin, versionEffect: 'state' });
     if (parent) {
       // Re-verify the parent under the write lock before auditing the link.
       const liveParent = db.prepare('SELECT depth FROM work_items WHERE id = ?').get(parent.id) as { depth: number } | undefined;
@@ -845,6 +851,8 @@ export interface UpdateWorkItemInput {
   /** The date written beside it names a whole day; held in `todo_time_precision` (calendar/precision.ts). A write that names the date without this clears it. */
   dueDateOnly?: boolean;
   startDateOnly?: boolean;
+  /** A root's project within its department, null for none; held in `work_item_projects` (project-membership.ts). */
+  projectId?: string | null;
 }
 
 export interface ConditionalWorkItemUpdateOptions {
@@ -920,13 +928,15 @@ export function updateWorkItemConditional(
     }
 
     let item = current;
-    if (updateChangesItem(current, input) || dateOnlyChanges(db, id, input)) {
+    if (updateChangesItem(current, input) || dateOnlyChanges(db, id, input) || projectEditChanges(db, current, input.projectId)) {
       // Both slots move by the ownership rules (person-write.ts): an edit of one can move the other, never by a second writer.
       // On a personal board the person is the owner and stays so: a change of it is refused, the agent slot moves alone.
       const refusal = boardPersonRefusal(db, current, input);
       if (refusal) throw refusal;
       const owner = landingOwner(db, current, input.department);
       const plan = planOwnership(current, storedTodoPerson(db, id), input, owner);
+      const projectBefore = projectIdOfTodo(db, current.id);
+      const changesBesideProject = updateChangesItem(current, input) || dateOnlyChanges(db, id, input);
       const assignee = plan.assignee !== current.assignee ? plan.assignee : undefined;
       const owned: UpdateWorkItemInput = { ...input, assignee };
       const fields = (Object.keys(UPDATE_FIELD_COLUMNS) as Array<keyof typeof UPDATE_FIELD_COLUMNS>)
@@ -945,6 +955,7 @@ export function updateWorkItemConditional(
         if (!latest) return undefined;
         throw new WorkItemVersionConflictError(latest.version);
       }
+      const projectMoved = settleProjectAfterEdit(db, current, input, { before: projectBefore, actor: opts.actor ?? null, origin: opts.origin });
       const releasedSessions = releaseOnOwnerChange(db, current, owned.assignee);
       // The person is a label beside the agent: its own `person_changed` event, never `metadata_edited`, which a board hook reads.
       // An assignee the person slot cleared is not an assignment either; one it set (the operator chosen with no agent) is.
@@ -965,7 +976,9 @@ export function updateWorkItemConditional(
           versionEffect: 'companion',
         });
       }
-      if (updatedFields.length > 0 || input.humanAssignee === undefined) {
+      // A change of person or of project alone has its own event, and is no metadata edit.
+      const projectAlone = projectMoved && !changesBesideProject;
+      if (!projectAlone && (updatedFields.length > 0 || input.humanAssignee === undefined)) {
         appendWorkItemEvent({
           workItemId: id,
           kind: 'metadata_edited',
@@ -1005,7 +1018,7 @@ export function updateWorkItem(id: string, input: UpdateWorkItemInput, actor?: s
   if (input.department !== undefined) fields.push({ column: 'department', name: 'department', value: input.department });
   if (input.priority !== undefined) fields.push({ column: 'priority', name: 'priority', value: input.priority });
   if (input.rank !== undefined) fields.push({ column: 'rank', name: 'rank', value: input.rank });
-  if (fields.length === 0) return getWorkItem(id);
+  if (fields.length === 0 && input.projectId === undefined) return getWorkItem(id);
 
   const txn = db.transaction((): WorkItem | undefined => {
     const current = getWorkItem(id);
@@ -1016,28 +1029,32 @@ export function updateWorkItem(id: string, input: UpdateWorkItemInput, actor?: s
     const changedFields = fields
       .map((field) => (field.name === 'assignee' ? { ...field, value: plan.assignee } : field))
       .filter((field) => current[field.name] !== field.value);
-    if (changedFields.length === 0) return current;
+    if (changedFields.length === 0 && !projectEditChanges(db, current, input.projectId)) return current;
     guardWorkItemUpdate(db, current, { ...input, ...(input.assignee !== undefined ? { assignee: plan.assignee } : {}) }, actor, appendWorkItemEvent);
     if (changedFields.some((field) => field.name === 'department' && typeof field.value === 'string')) {
       ensureDepartmentRegistered(input.department as string);
     }
     const now = new Date().toISOString();
+    const projectBefore = projectIdOfTodo(db, current.id);
     const result = db
-      .prepare(`UPDATE work_items SET ${changedFields.map((field) => `${field.column} = ?`).join(', ')}, updated_at = ?, version = version + 1 WHERE id = ?`)
+      .prepare(`UPDATE work_items SET ${[...changedFields.map((field) => `${field.column} = ?`), 'updated_at = ?'].join(', ')}, version = version + 1 WHERE id = ?`)
       .run(...changedFields.map((field) => field.value), now, id);
     if (result.changes === 0) return undefined;
+    settleProjectAfterEdit(db, current, input, { before: projectBefore, actor: actor ?? null });
     const releasedSessions = releaseOnOwnerChange(db, current, input.assignee !== undefined ? plan.assignee : undefined);
     writeOwnership(db, current, plan, { actor: actor ?? 'operator', effect: 'companion', append: appendWorkItemEvent });
     if (owner !== null && changedFields.some((field) => field.name === 'department')) {
       fillBoardPerson(db, treeOf(db, id), { setBy: actor ?? 'operator', skipClosed: true, bumpVersion: true, except: id });
     }
-    appendWorkItemEvent({
-      workItemId: id,
-      kind: 'note',
-      actor: actor ?? null,
-      detail: { updatedFields: changedFields.map((field) => field.name), ...onBehalfOf(person), ...(releasedSessions.length > 0 ? { releasedSessions } : {}) },
-      versionEffect: 'companion',
-    });
+    if (changedFields.length > 0) {
+      appendWorkItemEvent({
+        workItemId: id,
+        kind: 'note',
+        actor: actor ?? null,
+        detail: { updatedFields: changedFields.map((field) => field.name), ...onBehalfOf(person), ...(releasedSessions.length > 0 ? { releasedSessions } : {}) },
+        versionEffect: 'companion',
+      });
+    }
     return getWorkItem(id);
   });
   return txn();

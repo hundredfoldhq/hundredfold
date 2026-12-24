@@ -285,6 +285,7 @@ import { fullWorkItemPayload, openWorkItemPayloads, outwardCommentPage, workItem
 import { memberIdentity, outwardComment } from "../work-items/member-identity.js";
 import { departmentBefore } from "../work-items/board-of.js";
 import { TodoDepartmentNotAllowedError } from "../shared/todo-departments-config.js";
+import { canBeDepartment } from "../work-items/departments.js";
 import { DepartmentArchivedError, isDepartmentArchived } from "../work-items/department-archive.js";
 import { DepartmentBoundaryError, scopedDepartmentOf } from "../work-items/department-scope.js";
 import { parseStatusUpdateFields } from "./work-item-status-fields.js";
@@ -1103,9 +1104,9 @@ function departmentArchivedRefusal(res: ServerResponse, err: DepartmentArchivedE
   json(res, { error: err.message, code: "todo_department_archived", department: err.department }, 409);
 }
 
-/** A delegate's department, or none once it is archived. */
+/** A delegate's department, or none once it is archived, or when its name is one no new department may have. */
 function unarchivedDepartment(department: string | null | undefined): string | null {
-  return department && !isDepartmentArchived(initDb(), department) ? department : null;
+  return department && !isDepartmentArchived(initDb(), department) && canBeDepartment(initDb(), department) ? department : null;
 }
 
 /** Projection lanes (comments, attachments, relations, labels) don't

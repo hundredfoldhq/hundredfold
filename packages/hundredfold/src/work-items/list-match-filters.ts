@@ -1,3 +1,4 @@
+import { projectFilterCondition } from "./project-filter.js";
 import { sprintFilterCondition } from "./sprints-schema.js";
 import { HUMAN_ASSIGNEE_EXPR_SQL } from "./todo-people.js";
 
@@ -11,7 +12,12 @@ export const MATCH_FIELDS = ["assignee", "humanAssignee", "department", "source"
 export type MatchField = (typeof MATCH_FIELDS)[number];
 
 /** Rows whose `field` is any of `values` (`not`: none of them). Values are already validated and normalised. */
-export interface MatchFilter { field: MatchField; values: string[]; not: boolean }
+export interface MatchFilter {
+  /** `project` takes refs (project-filter.ts). It is not in `MATCH_FIELDS` until the list routes read refs. */
+  field: MatchField | "project";
+  values: string[];
+  not: boolean;
+}
 
 /** The `none` choice of each field, as the wire spells it. */
 export const MATCH_NONE: Record<MatchField, string> = {
@@ -60,6 +66,19 @@ function listTerms(column: string, values: readonly (string | number)[], none: s
   return { sql: terms.length > 0 ? `(${terms.join(" OR ")})` : "0", values: out };
 }
 
+function labelCondition(values: string[]): Condition {
+  const terms: string[] = [];
+  const out: unknown[] = [];
+  const named = values.filter((value) => value !== MATCH_NONE.label);
+  if (named.length !== values.length) terms.push("NOT EXISTS (SELECT 1 FROM work_item_labels any_label WHERE any_label.work_item_id = work_items.id)");
+  if (named.length > 0) {
+    const marks = named.map(() => "?").join(", ");
+    terms.push(`EXISTS (SELECT 1 FROM work_item_labels wil JOIN labels l ON l.id = wil.label_id WHERE wil.work_item_id = work_items.id AND (l.id IN (${marks}) OR l.name IN (${marks})))`);
+    out.push(...named, ...named);
+  }
+  return { sql: `(${terms.join(" OR ")})`, values: out };
+}
+
 function isCondition({ field, values }: MatchFilter): Condition {
   switch (field) {
     case "assignee":
@@ -74,18 +93,10 @@ function isCondition({ field, values }: MatchFilter): Condition {
       return listTerms("work_items.priority", values.map(Number) as never, undefined);
     case "sprint":
       return sprintFilterCondition(values);
-    case "label": {
-      const terms: string[] = [];
-      const out: unknown[] = [];
-      const named = values.filter((value) => value !== MATCH_NONE.label);
-      if (named.length !== values.length) terms.push("NOT EXISTS (SELECT 1 FROM work_item_labels any_label WHERE any_label.work_item_id = work_items.id)");
-      if (named.length > 0) {
-        const marks = named.map(() => "?").join(", ");
-        terms.push(`EXISTS (SELECT 1 FROM work_item_labels wil JOIN labels l ON l.id = wil.label_id WHERE wil.work_item_id = work_items.id AND (l.id IN (${marks}) OR l.name IN (${marks})))`);
-        out.push(...named, ...named);
-      }
-      return { sql: `(${terms.join(" OR ")})`, values: out };
-    }
+    case "project":
+      return projectFilterCondition(values);
+    case "label":
+      return labelCondition(values);
   }
 }
 

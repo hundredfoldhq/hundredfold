@@ -2,6 +2,7 @@ import { visibleFilter, Visibility } from "../../calendar/privacy/readable.js";
 import { initDb } from "../../shared/db.js";
 import { addComment, type WorkItemComment } from "../../work-items/comments.js";
 import { usableDefaultDepartment } from "../../work-items/department-archive.js";
+import { canBeDepartment } from "../../work-items/departments.js";
 import { createWorkItem, listWorkItems, resolveTodoDepartments, type ListWorkItemsFilter, type WorkItem } from "../../work-items/store.js";
 import { ownerName, provenanceRef, type HostOwner } from "./owner.js";
 import { assertVerbAllowed } from "./permissions.js";
@@ -40,7 +41,8 @@ export function todoVerbs(owner: HostOwner): HostTodos {
       if (draft.parentId && !privacy().canReadTodo(draft.parentId)) throw new Error(`parent Todo ${draft.parentId} not found`);
       // A root with no department named lands on the default one, which may be private too.
       const board = draft.department ?? (draft.parentId ? undefined : usableDefaultDepartment(initDb(), resolveTodoDepartments()?.defaultDepartment));
-      if (board && !privacy().canReadBoard(board)) throw new Error(`department ${board} not found`);
+      // Apps take no refs: a name with a colon that is not already a department's is one that does not exist.
+      if (board && (!privacy().canReadBoard(board) || !canBeDepartment(initDb(), board))) throw new Error(`department ${board} not found`);
       return createWorkItem({
         title: draft.title,
         body: draft.body,
