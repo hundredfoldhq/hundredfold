@@ -29,8 +29,9 @@ const characters = (text: string): number => [...text].length;
 /** The name as stored, and the key it is unique by: SQLite's NOCASE folds ASCII alone. */
 function readName(raw: string): { name: string; key: string } {
   const name = raw.trim();
-  if (!name || characters(name) > PROJECT_NAME_MAX) {
-    throw new ProjectError("project_invalid_name", `a project name is 1 to ${PROJECT_NAME_MAX} characters`);
+  // No control characters: SQLite's length() stops at a NUL, and a name goes into one line of a list or a brief.
+  if (!name || characters(name) > PROJECT_NAME_MAX || /\p{Cc}/u.test(name)) {
+    throw new ProjectError("project_invalid_name", `a project name is 1 to ${PROJECT_NAME_MAX} characters on one line`);
   }
   return { name, key: name.normalize("NFKC").toLowerCase() };
 }

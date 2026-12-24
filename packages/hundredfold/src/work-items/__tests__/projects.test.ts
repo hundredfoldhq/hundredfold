@@ -71,6 +71,8 @@ describe("creating a project", () => {
   it("refuses a missing or too long name, and a too long description", () => {
     expect(code(() => s.project("platform", "   "))).toBe("project_invalid_name");
     expect(code(() => s.project("platform", "n".repeat(81)))).toBe("project_invalid_name");
+    // SQLite's length() stops at a NUL, so one would reach the column's own check.
+    for (const name of ["\0abc", "a\0bc", "two\nlines"]) expect(code(() => s.project("platform", name))).toBe("project_invalid_name");
     expect(s.project("growth", "🚀".repeat(80)).name).toHaveLength(160);
     expect(code(() => s.projects.createProject({ department: "platform", name: "Long", description: "d".repeat(2001), createdBy: "@operator" })))
       .toBe("project_invalid_description");

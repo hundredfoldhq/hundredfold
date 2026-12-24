@@ -936,6 +936,7 @@ export function updateWorkItemConditional(
       const owner = landingOwner(db, current, input.department);
       const plan = planOwnership(current, storedTodoPerson(db, id), input, owner);
       const projectBefore = projectIdOfTodo(db, current.id);
+      const changesBesideProject = updateChangesItem(current, input) || dateOnlyChanges(db, id, input);
       const assignee = plan.assignee !== current.assignee ? plan.assignee : undefined;
       const owned: UpdateWorkItemInput = { ...input, assignee };
       const fields = (Object.keys(UPDATE_FIELD_COLUMNS) as Array<keyof typeof UPDATE_FIELD_COLUMNS>)
@@ -976,7 +977,8 @@ export function updateWorkItemConditional(
         });
       }
       // A change of person or of project alone has its own event, and is no metadata edit.
-      if (updatedFields.length > 0 || (input.humanAssignee === undefined && !projectMoved)) {
+      const projectAlone = projectMoved && !changesBesideProject;
+      if (!projectAlone && (updatedFields.length > 0 || input.humanAssignee === undefined)) {
         appendWorkItemEvent({
           workItemId: id,
           kind: 'metadata_edited',

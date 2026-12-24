@@ -179,6 +179,16 @@ describe("assigning a root", () => {
   });
 });
 
+describe("assigning a Todo an older build moved", () => {
+  it("does not bring its old project back when it lands in that department again", () => {
+    const item = root(web);
+    // The older build moves it and leaves the row, which no read shows.
+    s.db.prepare("UPDATE work_items SET department = 'growth' WHERE id = ?").run(item.id);
+    expect(s.transitions.assignWorkItem(item.id, "platformer", "platform", "operator")!.department).toBe("platform");
+    expect([s.row(item.id), shown(item.id)]).toEqual([undefined, null]);
+  });
+});
+
 describe("assigning a sub-Todo", () => {
   it("may change its own department, and its project is still its root's", () => {
     const top = root(web);
@@ -295,6 +305,18 @@ describe("setting the project", () => {
     expect(edited.version).toBe(item.version + 1);
     expect(s.changes(item.id).at(-1)).toEqual({ project: api, from: web });
     expect(s.store.listWorkItemEvents(item.id).some((e) => e.kind === "metadata_edited")).toBe(false);
+  });
+
+  it("is no metadata edit beside the department the Todo is already in, and is one beside a date flag", () => {
+    const metadata = (id: string) => s.store.listWorkItemEvents(id).filter((e) => e.kind === "metadata_edited").map((e) => e.detail?.updatedFields);
+    const item = root(web);
+    edit(item.id, { department: "platform", projectId: api });
+    expect(s.row(item.id)).toBe(api);
+    expect(metadata(item.id)).toEqual([]);
+    const dated = s.store.createWorkItem({ title: "dated", department: "platform", dueAt: "2026-12-31T00:00:00.000Z" });
+    // The same instant, now read as a whole day.
+    edit(dated.id, { dueAt: dated.dueAt, dueDateOnly: true, projectId: web });
+    expect(metadata(dated.id)).toHaveLength(1);
   });
 });
 
