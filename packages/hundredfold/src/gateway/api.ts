@@ -100,7 +100,8 @@ import { isScheduledReplay } from "../sessions/message-events-schema.js";
 import { claimIncomingTurn, IDEMPOTENCY_KEY_WINDOW_MS, isDuplicateSend, lateralSendDedupeKey, lateralSendKeyedDedupeKey } from "../sessions/incoming-turn.js";
 import { sendReceipt, supersedeRequestError, type SupersedeOutcome } from "../sessions/queued-send-supersede.js";
 import { blockFallbackText, validateBlockEnvelope } from "../shared/blocks.js";
-import { USER_MESSAGE_INTERRUPTION_REASON } from "../sessions/interruption-reasons.js";
+import { SESSION_RESET_INTERRUPTION_REASON, USER_MESSAGE_INTERRUPTION_REASON } from "../sessions/interruption-reasons.js";
+import { LOST_CONVERSATION_META_KEY, UNHEARD_CONVERSATION_META_KEY } from "../sessions/sync-markers.js";
 import { endStopOnDeliberateSend, isStoppedByUser, refuseStoppedSession, STOPPED_SESSION_NOT_DELIVERED, stopReply, stopSession } from "./session-stop.js";
 import { LEGACY_PORTAL_NAME, PRODUCT_NAME } from "../shared/brand.js";
 import { interruptSessionTurn, killSessionEngines } from "./session-interrupt.js";
@@ -113,11 +114,12 @@ import { getLiveStreamBlock } from "../sessions/partial-stream.js";
 import { forkEngineSession } from "../sessions/fork.js";
 import { spawnCwd } from "../sessions/session-cwd.js";
 import { sessionScopeDepartment } from "../sessions/session-scope.js";
+import { resumableConversationId } from "./claude-conversation-id.js";
 import { claudeProfileForSession, findTranscriptOfSession } from "./session-claude-profile.js";
 import { parseProfileField, patchSessionTarget } from "./session-target-patch.js";
 import { cleanUpDeletedSession } from "./session-cleanup.js";
 import { ptySnapshotStore } from "../engines/pty-snapshot.js";
-import { configDocumentForApi, deepMerge } from "./config-payload.js";
+import { ConfigRefusal, configDocumentForApi, mergeConfigUpdate } from "./config-payload.js";
 export { isSensitiveConfigKey, sanitizeConfigForApi } from "./config-payload.js";
 import {
   CONFIG_UNLOADABLE_BODY,
@@ -131,7 +133,6 @@ import {
 import {
   CONFIG_PATH,
   ORG_DIR,
-  LOGS_DIR,
   FILES_DIR,
   resolveHomeIdentity,
 } from "../shared/paths.js";
@@ -161,6 +162,7 @@ import { handleFallbackChainsApi } from "./fallback-chains-api.js";
 import { handleUsageAnalyticsApi } from "./usage-analytics-api.js";
 import { unchangedDuplicates } from "../shared/fallback-chain-load.js";
 import { handleSkillsApi } from "./skills-api.js";
+import { handleLogsApi } from "./logs-api.js";
 import { handleSearchApi, type NeedsAttentionTarget } from "./search-api.js";
 import { operatorOnlyControlPlaneRoute } from "./control-plane-routes.js";
 import { handleTodoDoneArchiveApi } from "./todo-done-archive-api.js";
@@ -379,7 +381,8 @@ import { claudeAccountKey } from "../shared/engine-account.js";
 import { handleTtsApi } from "./tts-api.js";
 import { handleVoiceApi } from "./voice-api.js";
 import { retiredSpeakingChoice } from "../shared/voice-config.js";
-import { onboardingNeeded, applyEngineChoice, personalizeOperatingManual } from "./onboarding-policy.js";
+import { onboardingNeeded, addChosenTeam, applyEngineChoice, personalizeOperatingManual, starterTeamHome } from "./onboarding-policy.js";
+import { starterTeamsIn } from "../teams/starter-teams.js";
 import {
   CONTAINER_RESTART_UNSUPPORTED_MESSAGE,
   restartDetached,
@@ -1133,8 +1136,8 @@ const FORWARDED_REQUEST_HEADERS = new Set([
 
 export const PROXIED_OPERATOR_AUTH_ERROR =
   "operator authentication failed: this request reached the gateway through a proxy " +
-  "(forwarded headers present) but the gateway has no auth configured, so it cannot be trusted as the operator. " +
-  "Enable gateway auth (gateway.authRequired: true) and pair your device; same-origin operator trust does not apply to proxied requests.";
+  "(forwarded headers present) but sign-in is turned off, so it cannot be trusted as the operator. " +
+  "Turn sign-in on (remove gateway.authDisabled or gateway.authRequired: false) and pair your device; same-origin operator trust does not apply to proxied requests.";
 
 function isLoopbackAuthorityHost(hostname: string): boolean {
   return isLoopback(hostname)
@@ -2578,19 +2581,21 @@ export async function handleApiRequest(
       const session = getSession(params.id);
       if (!session) return notFound(res);
       if (isTerminalSession(session)) return json(res, { error: TERMINAL_HAS_NO_TURN }, 409);
-      killSessionEngines(context, session, "Interrupted: session reset");
+      killSessionEngines(context, session, SESSION_RESET_INTERRUPTION_REASON);
       context.sessionManager.getQueue().clearQueue(session.sessionKey || session.sourceRef || session.id);
       // Read after the kill, which may have marked the row (an app's side session is settled by it).
       const meta = { ...(getSession(params.id)?.transportMeta || {}) } as Record<string, unknown>;
       delete meta["engineOverride"];
       delete meta["fallbackRun"]; // off a stand-in, so no run; the hops stay
+      delete meta[LOST_CONVERSATION_META_KEY]; // a clean start is owed nothing of what was said before
+      delete meta[UNHEARD_CONVERSATION_META_KEY];
       clearEngineSessionRefs(params.id);
       ptySnapshotStore.deleteSync(params.id);
       updateSession(params.id, {
         status: "interrupted",
         attemptOutcome: "interrupted",
         lastActivity: new Date().toISOString(),
-        lastError: "Interrupted: session reset",
+        lastError: SESSION_RESET_INTERRUPTION_REASON,
         transportMeta: meta as any,
       });
       logger.info(`Session ${params.id} reset via API (cleared engine session refs, engineOverride, engineSessionId, lastError)`);
@@ -5367,7 +5372,13 @@ export async function handleApiRequest(
         // ENOENT is the one honest "start fresh": any other failure means rewriting a file we could not read.
         if ((err as NodeJS.ErrnoException).code !== "ENOENT") return serverError(res, unreadable);
       }
-      const merged = deepMerge(existing, body);
+      let merged: Record<string, unknown>;
+      try {
+        merged = mergeConfigUpdate(existing, body);
+      } catch (err) {
+        if (!(err instanceof ConfigRefusal)) throw err;
+        return json(res, { error: err.message, code: err.code, instanceId: err.instanceId }, 400);
+      }
       // A value the shape validator would reject must not reach the file: loadConfig() then throws and the gateway cannot restart.
       const problems = validateConfigShape(merged, { tolerateDuplicates: unchangedDuplicates(existing) });
       if (problems.length > 0) return badRequest(res, `Invalid config: ${problems.join("; ")}`);
@@ -5382,23 +5393,7 @@ export async function handleApiRequest(
       return json(res, { status: "ok" });
     }
 
-    // GET /api/logs
-    if (method === "GET" && pathname === "/api/logs") {
-      const logFile = path.join(LOGS_DIR, "gateway.log");
-      if (!fs.existsSync(logFile)) return json(res, { lines: [] });
-      const n = parseInt(url.searchParams.get("n") || "100", 10);
-      // Read only the last 64KB to avoid loading the entire file into memory
-      const MAX_BYTES = 64 * 1024;
-      const stat = fs.statSync(logFile);
-      const readSize = Math.min(stat.size, MAX_BYTES);
-      const fd = fs.openSync(logFile, "r");
-      const buf = Buffer.alloc(readSize);
-      fs.readSync(fd, buf, 0, readSize, stat.size - readSize);
-      fs.closeSync(fd);
-      const allLines = redactText(buf.toString("utf-8")).split("\n").filter(Boolean);
-      const lines = allLines.slice(-n);
-      return json(res, { lines });
-    }
+    if (await handleLogsApi(req, res, { method, pathname, url })) return;
 
     // POST /api/connectors/reload — stop all instance connectors and restart from config
     if (method === "POST" && pathname === "/api/connectors/reload") {
@@ -5491,6 +5486,8 @@ export async function handleApiRequest(
         portalName: config.portal?.portalName ?? null,
         operatorName: config.portal?.operatorName ?? null,
         operatorEmoji: config.portal?.operatorEmoji ?? null,
+        language: config.portal?.language ?? null,
+        starterTeams: starterTeamsIn(starterTeamHome(HUNDREDFOLD_HOME, config)),
       });
     }
 
@@ -5499,7 +5496,7 @@ export async function handleApiRequest(
       const _parsed = await readJsonBody(req, res);
       if (!_parsed.ok) return;
       const body = _parsed.body as any;
-      const { companyName, companyPrefix, portalName, operatorName, operatorEmoji, language, engine, model, effortLevel } = body;
+      const { companyName, companyPrefix, portalName, operatorName, operatorEmoji, language, engine, model, effortLevel, team } = body;
       // The whole document is written back, so it starts from the file: the in-memory one can be behind a hand edit.
       const { config, revision: current, loads } = readConfigSnapshot(context.getConfig);
       if (!loads) return json(res, CONFIG_UNLOADABLE_BODY, 409);
@@ -5541,11 +5538,15 @@ export async function handleApiRequest(
         },
       };
 
+      const withTeam = addChosenTeam(team, HUNDREDFOLD_HOME, updated);
+      if ("failure" in withTeam) return json(res, withTeam.failure.body, withTeam.failure.status);
+
       // Write updated config, then refresh the in-memory copy synchronously so
       // GET /api/onboarding reflects onboarded:true immediately (not after the
       // debounced file-watcher fires ~1s later).
-      const revision = configRevisionOf(saveConfigAtomic(updated, { lineWidth: -1 }));
+      const revision = configRevisionOf(saveConfigAtomic(withTeam.config));
       context.reloadConfig?.();
+      if (team) context.reloadOrg?.();
       logger.info(`Onboarding: company configured=${companyName !== undefined}, portal name="${portalName}", operator="${operatorName}", language="${language}"`);
 
       // Partial posts (e.g. just an operator emoji) must not rewrite the manual:
@@ -5661,24 +5662,23 @@ export async function handleApiRequest(
       }
       await context.hookRegistry.deliver(hundredfoldSessionId, hook);
       // Central engineSessionId capture: persist claude's OWN session id the moment
-      // it reports one (SessionStart, or Stop as backup), independent of turn state.
-      // Without this, an interrupted turn or an idle CLI-view spawn never persisted
-      // the id, so the next cold respawn ran `claude` with resume:none → a fresh
-      // conversation (the convo-wipe bug). Write-once guarded so it's not chatty.
-      if (
-        (hook.hook_event_name === "SessionStart" || hook.hook_event_name === "Stop") &&
-        typeof hook.session_id === "string" &&
-        hook.session_id
-      ) {
+      // the conversation it names can be resumed (claude-conversation-id.ts),
+      // independent of turn state. Without this, an interrupted turn or a turn typed
+      // in the terminal never persisted the id, so the next cold respawn ran `claude`
+      // with resume:none → a fresh conversation (the convo-wipe bug). Write-once
+      // guarded so it's not chatty.
+      const proven = resumableConversationId(hook);
+      if (proven) {
+        const conversationId = proven.id;
         const existing = getSession(hundredfoldSessionId);
         const previous = existing ? getEngineSessionRef(existing, "claude").id : undefined;
-        if (existing && previous !== hook.session_id) {
+        if (existing && previous !== conversationId && (!proven.backup || (!previous && existing.status === "running"))) {
           // Logged because the next turn resumes this id: a conversation that
           // is later missing is traced back to the hook that filed it.
           const source = typeof hook.source === "string" ? ` (${hook.source})` : "";
           const where = hook.transcript_path ? `, transcript ${hook.transcript_path}` : "";
-          logger.info(`Session ${hundredfoldSessionId}: claude ${hook.hook_event_name}${source} filed conversation ${hook.session_id} in place of ${previous ?? "none"}${where}`);
-          recordEngineSessionId(hundredfoldSessionId, "claude", hook.session_id);
+          logger.info(`Session ${hundredfoldSessionId}: claude ${hook.hook_event_name}${source} filed conversation ${conversationId} in place of ${previous ?? "none"}${where}`);
+          recordEngineSessionId(hundredfoldSessionId, "claude", conversationId);
         }
       }
       // Claude Code runs this hook after it compacts the conversation; what the relay prints from

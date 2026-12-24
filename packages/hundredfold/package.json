@@ -5,7 +5,7 @@
   "license": "MIT",
   "type": "module",
   "engines": {
-    "node": ">=22"
+    "node": "^22.14 || >=23.6"
   },
   "bin": {
     "hundredfold": "./dist/bin/hundredfold.js",
@@ -19,12 +19,11 @@
     "THIRD-PARTY-NOTICES.md",
     "dist/",
     "template/",
+    "teams/",
     "assets/",
-    "app-sdk/",
-    "scripts/fix-node-pty-permissions.mjs"
+    "app-sdk/"
   ],
   "scripts": {
-    "postinstall": "node scripts/fix-node-pty-permissions.mjs",
     "build": "node scripts/build.mjs",
     "dev": "tsc && (tsc --watch &) && node --watch-path=dist dist/bin/hundredfold.js start",
     "typecheck": "tsc --noEmit",
@@ -44,7 +43,7 @@
     "@xterm/headless": "^6.0.0",
     "acorn": "^8.18.0",
     "axios": "^1.18.1",
-    "better-sqlite3": "^12.11.1",
+    "better-sqlite3": "13.2.0",
     "busboy": "^1.6.0",
     "chokidar": "^4.0.0",
     "commander": "^13.1.0",
@@ -54,7 +53,7 @@
     "js-yaml": "^4.3.0",
     "lodash": "^4.18.0",
     "node-cron": "^3.0.0",
-    "node-pty": "^1.1.0",
+    "node-pty": "1.2.0-beta.19",
     "node-telegram-bot-api": "^1.2.0",
     "path-to-regexp": "^8.4.0",
     "protobufjs": "^7.6.5",

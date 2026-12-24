@@ -135,7 +135,8 @@ describe("useStt", () => {
       await start
     })
     expect(result.current.state).toBe("unavailable")
-    expect(result.current.unavailableReason).toMatch(/turn voice mode on/i)
+    expect(result.current.unavailable?.reason).toMatch(/voice\.enabled: true in config\.yaml/)
+    expect(result.current.unavailable?.fix).toBe("voiceOff")
   })
 
   it("says why when voice mode is on but its speech engine is not ready", async () => {
@@ -148,11 +149,34 @@ describe("useStt", () => {
     })
 
     expect(result.current.state).toBe("unavailable")
-    expect(result.current.unavailableReason).toContain("Local speech is installing")
+    expect(result.current.unavailable?.reason).toContain("Local speech is installing")
+    expect(result.current.unavailable?.fix).toBeNull()
 
     act(() => result.current.dismissUnavailable())
     expect(result.current.state).toBe("idle")
-    expect(result.current.unavailableReason).toBeNull()
+    expect(result.current.unavailable).toBeNull()
+  })
+
+  const local = (install: string, extra: object = {}, provider = "local") => ({
+    enabled: true, available: false, install: { state: install },
+    stt: { provider, status: { available: false, reason: "Not ready", ...extra } },
+  })
+
+  it.each([
+    ["local speech not installed", local("not_installed"), "install"],
+    ["a failed install", local("failed"), "retry"],
+    ["a machine without Python", local("not_installed", { needs: "python" }), null],
+    ["a hosted provider", local("ready", {}, "openai"), null],
+  ])("offers only the step that works for %s", async (_label, config, fix) => {
+    getVoiceConfig.mockResolvedValue(config)
+    installMediaMocks()
+    const { result } = renderHook(() => useStt())
+
+    await act(async () => {
+      await result.current.handleMicClick()
+    })
+
+    expect(result.current.unavailable?.fix).toBe(fix)
   })
 
   it("records when only the text-to-speech half of voice mode is down", async () => {

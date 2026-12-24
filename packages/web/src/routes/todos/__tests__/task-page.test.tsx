@@ -443,9 +443,9 @@ describe("the task page", () => {
     expect(screen.queryByTestId("task-relations")).toBeNull()
     expect(screen.getByTestId("task-props-rail")).toBeTruthy()
     // Sub-tasks and files are a tab away, counted on their tabs.
-    await waitFor(() => expect(screen.getByRole("tab", { name: /^Sub-tasks/ }).textContent).toContain("0/1"))
+    await waitFor(() => expect(screen.getByRole("tab", { name: /^Sub-Todos/ }).textContent).toContain("0/1"))
     await waitFor(() => expect(screen.getByRole("tab", { name: /^Files/ }).textContent).toContain("1"))
-    await openTaskTab("Sub-tasks")
+    await openTaskTab("Sub-Todos")
     expect(await screen.findByTestId("task-subtasks")).toBeTruthy()
     await openTaskTab("Files")
     expect(await screen.findByTestId("task-attachments")).toBeTruthy()

@@ -199,7 +199,7 @@ function preflightPlan(input: TurnInput): TurnPreflight {
   const compaction = isCompactCommand(input.prompt);
   const declined = commandRefusal(input, engineName, compaction, Boolean(resumeRef.id));
   if (declined) return { ok: false, error: declined, declined: true };
-  const { mcpConfigPath, resolvedMcp } = resolveEngineRunMcp({
+  const { resolvedMcp } = resolveEngineRunMcp({
     config: input.config,
     employee: input.employee,
     engine: engineName,
@@ -224,7 +224,6 @@ function preflightPlan(input: TurnInput): TurnPreflight {
     effortLevel,
     model: session.model ?? engineConfig.model,
     ...resumeFields(session, resumeRef),
-    mcpConfigPath,
     resolvedMcp,
     runtimeSource,
     ...turnPrompt,
@@ -346,6 +345,11 @@ function syncSince(session: Session, engineName: string): { sinceMs: number; eng
     return { sinceMs: claudeSinceMs, engineSwitch: false, ...(meta.claudeSyncAccount === true ? { accountSwap: true } : {}) };
   }
   return undefined;
+}
+
+/** Whether the next turn on `engineName` already carries a catch-up of its own: a pasted transcript or a history pointer. */
+export function owesCatchUp(session: Session, engineName: string): boolean {
+  return syncSince(session, engineName) !== undefined;
 }
 
 /**

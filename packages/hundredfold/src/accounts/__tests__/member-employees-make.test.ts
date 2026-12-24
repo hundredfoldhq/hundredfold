@@ -166,25 +166,28 @@ describe("making one", () => {
     await allow(cleo);
   });
 
-  it("offers the engine's own ids for what the owners ticked from the price table, each once, and every one offered makes an agent", async () => {
+  it("offers what the owners ticked from the price table as ticked, and every one offered makes an agent", async () => {
     const { pricedModels } = await import("../../shared/model-pricing.js");
-    const { sameModel } = await import("../../sessions/held/member-allowance.js");
-    // What the owner's screen offers to tick is the price table's own ids, never the engine's short names.
-    const priced = pricedModels().filter((model) => ["sonnet", "opus"].some((alias) => sameModel(alias, model)));
-    expect(priced.length).toBeGreaterThan(0);
-    for (const ticked of [priced, [...priced, "sonnet", "opus"]]) {
-      await allow(cleo, { engines: ["claude"], models: ticked });
-      const offered = (await mine(cleo, "GET", "/api/member/employees")).body.choices.engines[0].models as string[];
-      expect(offered.length).toBeGreaterThan(0);
-      for (const id of offered) expect(priced, `${id} is the engine's own id, not the table's`).not.toContain(id);
-      for (const [at, id] of offered.entries()) for (const other of offered.slice(at + 1)) expect(sameModel(id, other), `${id} and ${other} are one model`).toBe(false);
-      for (const model of offered) {
-        const reply = await mine(cleo, "POST", "/api/member/employees", { ...GOOD, model });
-        expect(reply.status, `${model}: ${reply.text}`).toBe(201);
-        // And the pair it was made with can be changed to another that is offered, and back.
-        for (const other of offered) expect((await mine(cleo, "PATCH", `/api/member/employees/${reply.body.employee.name}`, { model: other })).status, `${model} to ${other}`).toBe(200);
-        await mine(cleo, "DELETE", `/api/member/employees/${reply.body.employee.name}`);
-      }
+    // What the owner's screen offers to tick is the price table's own ids. The engine here lists only its short names.
+    const ticked = pricedModels().filter((model) => model.startsWith("claude-"));
+    await allow(cleo, { engines: ["claude"], models: [...ticked, "gpt-5"] });
+    const offered = (await mine(cleo, "GET", "/api/member/employees")).body.choices.engines[0].models as string[];
+    expect(offered).toEqual(ticked);
+    for (const model of offered) {
+      const reply = await mine(cleo, "POST", "/api/member/employees", { ...GOOD, model });
+      expect(reply.status, `${model}: ${reply.text}`).toBe(201);
+      expect(reply.body.employee.model).toBe(model);
+      // And the pair it was made with can be changed to another that is offered.
+      expect((await mine(cleo, "PATCH", `/api/member/employees/${reply.body.employee.name}`, { model: ticked[0] })).status, `${model} to ${ticked[0]}`).toBe(200);
+      await mine(cleo, "DELETE", `/api/member/employees/${reply.body.employee.name}`);
+    }
+    await allow(cleo);
+  });
+
+  it("refuses a model the owners did not tick, however close its name", async () => {
+    await allow(cleo, { engines: ["claude"], models: ["claude-sonnet-5-5"] });
+    for (const model of ["claude-sonnet-5", "claude-sonnet-5-6", "opus"]) {
+      expect((await mine(cleo, "POST", "/api/member/employees", { ...GOOD, model })).status, model).toBe(400);
     }
     await allow(cleo);
   });

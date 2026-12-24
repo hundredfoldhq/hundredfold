@@ -39,7 +39,7 @@ const WHISPERS: Record<string, WhisperRule> = {
   created: { Icon: Plus, text: "created this Todo" },
   child_created: (detail) => ({
     Icon: Plus,
-    text: `added a sub-task${typeof detail.childId === "string" ? ` ${detail.childId}` : ""}`,
+    text: `added a sub-Todo${typeof detail.childId === "string" ? ` ${detail.childId}` : ""}`,
   }),
   status_change: (detail, event) => {
     if (detail.bounce === true) {
@@ -134,7 +134,7 @@ const FIELD_WORD: Record<string, string> = {
 /** The one word a folded group of field changes lists for a kind of event. */
 const KIND_WORD: Record<string, string> = {
   created: "created",
-  child_created: "sub-task",
+  child_created: "sub-Todo",
   status_change: "status",
   person_changed: "person",
   attachment_added: "attachment",
@@ -183,12 +183,12 @@ function reparentedWhisper(detail: Record<string, unknown>): Whisper | undefined
   if (moved) return movedWhisper(moved)
   const child = detail.childReparented as { child?: unknown; to?: unknown } | undefined
   if (typeof child?.child !== "string") return undefined
-  return { Icon: CornerDownRight, text: `moved sub-task ${child.child} ${typeof child.to === "string" ? `under ${child.to}` : "to top level"}` }
+  return { Icon: CornerDownRight, text: `moved sub-Todo ${child.child} ${typeof child.to === "string" ? `under ${child.to}` : "to top level"}` }
 }
 
 function movedWhisper(moved: { from?: unknown; to?: unknown; with?: unknown }): Whisper {
   if (typeof moved.with === "string") return { Icon: CornerDownRight, text: `moved along with ${moved.with}` }
-  if (typeof moved.to === "string") return { Icon: CornerDownRight, text: `made it a sub-task of ${moved.to}` }
+  if (typeof moved.to === "string") return { Icon: CornerDownRight, text: `made it a sub-Todo of ${moved.to}` }
   return { Icon: CornerDownRight, text: `moved it to top level${typeof moved.from === "string" ? `, out of ${moved.from}` : ""}` }
 }
 

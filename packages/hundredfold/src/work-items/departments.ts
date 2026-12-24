@@ -132,6 +132,11 @@ export function departmentSpend(db: DatabaseType): Map<string, number> {
   return new Map(rows.map((row) => [row.department, row.spend]));
 }
 
+/** Whether the board has, or ever had, Todos in this department: its registry row outlives them. */
+export function boardKnowsDepartment(db: DatabaseType, slug: string): boolean {
+  return db.prepare("SELECT 1 FROM departments WHERE slug = ? UNION ALL SELECT 1 FROM work_items WHERE department = ? LIMIT 1").get(slug, slug) !== undefined;
+}
+
 /**
  * Register any department that holds Todos but is missing from the registry
  * (review F2). Department-changing writes now mint the row in their own
@@ -179,5 +184,5 @@ export function resolveSubtaskDepartment(
 function boundaryRefusal(root: WorkItem, named: string | null): DepartmentBoundaryError {
   const where = root.department ? `department "${root.department}"` : 'the company';
   const target = named ? `department "${named}"` : 'the company';
-  return new DepartmentBoundaryError(`a sub-task of ${root.id} stays in ${where}: it cannot be created in ${target} because one of them is scoped`);
+  return new DepartmentBoundaryError(`a sub-Todo of ${root.id} stays in ${where}: it cannot be created in ${target} because one of them is scoped`);
 }

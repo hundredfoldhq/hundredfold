@@ -46,7 +46,8 @@ vi.mock("@/lib/api", async (importOriginal) => {
       setWorkItemKept: (...args: unknown[]) => keepWorkItem(...args),
       dispatchTodo: (...args: unknown[]) => dispatchTodo(...args),
       scheduleDispatch: (...args: unknown[]) => scheduleDispatch(...args),
-      getWorkItemTree: vi.fn().mockRejectedValue(new Error("no tree")),
+      // A card the board holds no tree for has its menu read the Todo's own: these have no sub-Todos.
+      getWorkItemTree: vi.fn((id: string) => Promise.resolve({ tree: { root: { id, children: [] }, totals: {}, spendUsd: 0 } })),
       getWorkItemTrees: (...args: unknown[]) => getWorkItemTrees(...args),
       getWorkItem: vi.fn().mockRejectedValue(Object.assign(new Error("nf"), { status: 404 })),
       getWorkItems: vi.fn().mockResolvedValue({ workItems: [] }),
@@ -198,6 +199,7 @@ describe("right-clicking a card on the board", () => {
     expect(menu.getByText("TSK-3")).toBeTruthy()
     expect(menu.getByTestId("board-card-open")).toBeTruthy()
     // Every column but the one it is in. The card's own legal moves are the rows: In review would have no To do.
+    await waitFor(() => expect(screen.getByTestId("board-card-move-done").getAttribute("aria-disabled")).toBeNull())
     const moves = screen.getAllByTestId(/^board-card-move-/).map((row) => row.textContent)
     expect(moves).toEqual(["Move to To do", "Move to Blocked", "Move to In review", "Move to Done", "Move to Cancelled"])
     // The page behind it did not open.
@@ -230,6 +232,7 @@ describe("right-clicking a card on the board", () => {
     renderBoard()
     rightClick(await screen.findByTestId("board-card-TSK-3"))
     await menuOf()
+    await waitFor(() => expect(screen.getByTestId("board-card-move-done").getAttribute("aria-disabled")).toBeNull())
 
     fireEvent.click(screen.getByTestId("board-card-move-done"))
 
@@ -276,7 +279,7 @@ describe("right-clicking a card on the board", () => {
 
     const done = screen.getByRole("menuitem", { name: /Move to Done/ })
     expect(done.getAttribute("aria-disabled")).toBeNull()
-    expect(done.textContent).toContain("also closes 1 open sub-task")
+    expect(done.textContent).toContain("also closes 1 open sub-Todo")
     fireEvent.click(done)
     // Nothing moves until the dialog is answered.
     await screen.findByTestId("cascade-close-dialog")
@@ -290,7 +293,7 @@ describe("right-clicking a card on the board", () => {
   it("changes nothing when the menu is dismissed instead of choosing the close", async () => {
     withOpenSubTask()
     await openMenuOnTreeCard()
-    expect(screen.getByRole("menuitem", { name: /Move to Done/ }).textContent).toContain("also closes 1 open sub-task")
+    expect(screen.getByRole("menuitem", { name: /Move to Done/ }).textContent).toContain("also closes 1 open sub-Todo")
 
     fireEvent.keyDown(screen.getByTestId("board-card-menu"), { key: "Escape" })
 
@@ -328,7 +331,7 @@ describe("right-clicking a card on the board", () => {
     await openMenuOnTreeCard()
     const cancelled = screen.getByRole("menuitem", { name: /Move to Cancelled/ })
     expect(cancelled.getAttribute("aria-disabled")).toBe("true")
-    expect(cancelled.textContent).toContain("1 sub-task still open")
+    expect(cancelled.textContent).toContain("1 sub-Todo still open")
     fireEvent.click(cancelled)
     expect(setWorkItemStatus).not.toHaveBeenCalled()
   })

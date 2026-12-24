@@ -38,6 +38,9 @@ Things to know about the move itself:
 
 - The first command on a large home takes a full snapshot before it moves anything, and prints nothing while it does.
   A second process that meets the lock waits up to a minute, then uses the home under its old name for that command.
+- The snapshot holds attachments, uploads and apps too. If the disk might not have room for it, nothing is written and
+  the home stays where it is, and the command prints how much space it may need. The move is tried again at the next
+  command or start with nothing running there.
 - A move that is killed after the rename leaves a note, `state/home-move-pending.json`, in the moved home. The next
   command or start finishes the remaining steps (the link, the conversations, the stage root, the registry, the
   receipt) and removes it.
@@ -97,7 +100,7 @@ the old name keep working. To switch cleanly, remove the old global package firs
 
 ```bash
 npm uninstall -g <old package>
-npm install -g --allow-scripts=better-sqlite3,node-pty hundredfold
+npm install -g hundredfold
 ```
 
 Installing the new package while the old one is still there fails with `EEXIST` on the old command's link (npm's own message), and nothing is changed; uninstall the old package and run the install again.

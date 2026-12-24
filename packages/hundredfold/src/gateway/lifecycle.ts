@@ -1,4 +1,4 @@
-import { execFileSync, execSync, spawn } from "node:child_process";
+import { execFileSync, execSync, spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
@@ -13,9 +13,11 @@ import { loadConfig } from "../shared/config.js";
 import { gatewayBaseUrl, readGatewayInfo, recordedByAnotherHome } from "./gateway-info.js";
 import { ensureGatewayAuthToken } from "./auth.js";
 import { buildRestartEntryArgv } from "./restart-entry-options.js";
+import { describePortHolder, formatPortHeldError, formatPortUncheckedError } from "./port-holder.js";
 import { syncShippedSkills } from "../migrations/sync-on-boot.js";
 import { pidBelongsToAnotherHome, readProcessHundredfoldHome } from "./process-home.js";
 import { withOpencodeAccountKeys } from "../shared/child-env.js";
+import { pidsHoldingSockets, readProcListeners } from "./proc-port-owner.js";
 import { launchUnderway, recordLaunch } from "./launch-record.js";
 
 export { resolveLocalGatewayConnection, type LocalGatewayConnection } from "./local-gateway-connection.js";
@@ -73,7 +75,7 @@ function resolveEntryScript(name: string): string {
   return candidates.find((candidate) => fs.existsSync(candidate)) ?? candidates[0];
 }
 
-export function startDaemon(config: HundredfoldConfig, options: { ifStopped?: boolean } = {}): void {
+export function startDaemon(config: HundredfoldConfig, options: { ifStopped?: boolean } = {}): ChildProcess {
   const entryScript = resolveEntryScript("daemon-entry.js");
 
   const child = spawn(process.execPath, [entryScript, ...(options.ifStopped ? [IF_STOPPED_FLAG] : [])], {
@@ -89,6 +91,7 @@ export function startDaemon(config: HundredfoldConfig, options: { ifStopped?: bo
   }
 
   child.unref();
+  return child;
 }
 
 /**
@@ -218,8 +221,8 @@ export function selectPortOwnerPid(
 }
 
 export class PortOwnershipError extends Error {
-  constructor(port: number, ownerHundredfoldHome: string) {
-    super(formatPortOwnedByAnotherInstanceError(port, ownerHundredfoldHome));
+  constructor(message: string) {
+    super(message);
     this.name = "PortOwnershipError";
   }
 }
@@ -239,10 +242,6 @@ function assertContainerTakeoverSafe(options: LifecycleKillOptions): void {
   }
 }
 
-export function formatPortOwnedByAnotherInstanceError(port: number, ownerHundredfoldHome: string): string {
-  return `port ${port} is owned by another hundredfold instance (HUNDREDFOLD_HOME=${ownerHundredfoldHome}); give this instance its own port (hundredfold setup --port <port>, or edit ${CONFIG_PATH}). --take-port would stop that instance and take its port.`;
-}
-
 export function shouldSignalPidFileProcess(
   pid: number,
   portOwner: PortOwnerLookup,
@@ -258,7 +257,7 @@ export function assertPortTakeoverAllowed(port: number, options: LifecycleKillOp
 
   const portOwner = lookupPidOnPort(port);
   if (portOwner.status === "none") return;
-  if (portOwner.status === "unknown") throw new PortOwnershipError(port, "unknown");
+  if (portOwner.status === "unknown") throw new PortOwnershipError(formatPortUncheckedError(port));
 
   assertPidBelongsToThisInstance(portOwner.pid, port, options);
 }
@@ -289,8 +288,8 @@ function assertPidBelongsToThisInstance(
   if (recordsThisPid && !recordedByAnotherHome(info, HUNDREDFOLD_HOME_IDENTITY)) return;
 
   if (!pidIsAlive(pid)) return;
-  const ownerHome = owner.status === "found" ? owner.hundredfoldHome : recordsThisPid && info?.home ? info.home : "unknown";
-  throw new PortOwnershipError(port, ownerHome);
+  const holder = describePortHolder({ pid, port, env: owner, copiedFrom: recordsThisPid ? info?.home : undefined });
+  throw new PortOwnershipError(formatPortHeldError(port, holder, CONFIG_PATH));
 }
 
 /**
@@ -599,6 +598,8 @@ export function lookupPidOnPort(port: number): PortOwnerLookup {
       }).trim();
       if (!output) return { status: "unknown" }; // netstat always prints a header
       return selectNetstatPortOwnerPid(output, resolveHost(), port);
+    } else if (process.platform === "linux") {
+      return lookupPidInProc(port);
     } else {
       const host = resolveHost();
       const output = execFileSync(
@@ -616,6 +617,14 @@ export function lookupPidOnPort(port: number): PortOwnerLookup {
   }
 }
 
+function lookupPidInProc(port: number): PortOwnerLookup {
+  const host = resolveHost();
+  const listeners = readProcListeners(port).filter((listener) => listenerOverlapsHost(listener.host, host));
+  if (listeners.length === 0) return { status: "none" };
+  const pid = selectPortOwnerPid(pidsHoldingSockets(listeners.map((listener) => listener.inode)));
+  return pid === undefined ? { status: "unknown" } : { status: "found", pid };
+}
+
 function findPidOnPort(port: number): number | null {
   const lookup = lookupPidOnPort(port);
   return lookup.status === "found" ? lookup.pid : null;
@@ -624,7 +633,7 @@ function findPidOnPort(port: number): number | null {
 function pidLooksLikeGateway(pid: number): boolean {
   try {
     if (process.platform === "win32") return false;
-    const output = execSync(`ps -p ${pid} -o command=`, { encoding: "utf-8" }).trim();
+    const output = execSync(`ps -p ${pid} -o command=`, { encoding: "utf-8", stdio: ["ignore", "pipe", "ignore"] }).trim();
     return output.includes("daemon-entry.js");
   } catch {
     return false;
@@ -671,9 +680,10 @@ export async function waitForPortListening(port: number, host = "127.0.0.1", tim
   return false;
 }
 
-export async function waitForDashboardReady(port: number, host = "127.0.0.1", timeoutMs = 20_000): Promise<boolean> {
+/** `gaveUp` ends the wait early: what was to serve the dashboard is no longer running. */
+export async function waitForDashboardReady(port: number, host = "127.0.0.1", timeoutMs = 20_000, gaveUp: () => boolean = () => false): Promise<boolean> {
   const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
+  while (Date.now() < deadline && !gaveUp()) {
     if (await dashboardIsReady(port, host)) return true;
     await new Promise((resolve) => setTimeout(resolve, 250));
   }

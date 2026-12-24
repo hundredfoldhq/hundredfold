@@ -9,6 +9,7 @@ type LogLevel = keyof typeof LEVELS;
 
 let minLevel: LogLevel = "info";
 let writeToStdout = true;
+let printLine = (line: string): void => console.log(line);
 let logStream: fs.WriteStream | null = null;
 
 // Bound gateway.log growth: an unrotated log grew to 11MB+ and, on a full disk,
@@ -48,6 +49,11 @@ export function configureLogger(opts: {
   }
 }
 
+/** For a command whose stdout is its answer (`--json`): log lines go to stderr, so nothing else is on stdout. */
+export function logToStderr(): void {
+  printLine = (line) => console.error(line);
+}
+
 export function closeLogger(): Promise<void> {
   const stream = logStream;
   if (!stream) return Promise.resolve();
@@ -61,7 +67,7 @@ function log(level: LogLevel, message: string) {
   if (LEVELS[level] < LEVELS[minLevel]) return;
   const safeMessage = redactText(scrubSecretValues(message));
   const line = `${new Date().toISOString()} [${level.toUpperCase()}] ${safeMessage}`;
-  if (writeToStdout) console.log(line);
+  if (writeToStdout) printLine(line);
   if (logStream) {
     const chunk = line + "\n";
     const bytes = Buffer.byteLength(chunk);

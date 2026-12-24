@@ -452,7 +452,7 @@ opencode is one of the four engines that can relocate a turn to another machine 
 - **Nothing relocates opencode's data directory.** Its session store and its `auth.json` sit side by side under the remote user's home, so moving the store would take the login with it and every turn would start unauthenticated. opencode generates its own session ids, so sessions sharing that one store cannot collide the way Pi's would — which is why there is no opencode equivalent of Pi's staged `--session-dir`.
 - `OPENCODE_DISABLE_AUTOUPDATE=1` is set on every turn, local and remote: a self-upgrade between two turns of one session would swap the binary under a conversation opencode is still holding in its own store.
 - **Provider keys in the remote login environment are left alone** (except for a [department-scoped](#department-scoped-agents) agent, which is cut off from them). This is deliberate, and the opposite of the Claude engine's rule: Claude Code runs on subscription auth, where an inherited `ANTHROPIC_API_KEY` would silently move the session onto metered billing, so it is stripped. opencode drives whichever provider the operator authenticated on that machine, and for a key-authenticated provider an inherited key is how it works at all. Only the markers that tell a nested CLI it is running inside another agent are stripped (`CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`, `HUNDREDFOLD_HOME_IDENTITY`, `HUNDREDFOLD_TAKE_PORT`).
-- **Attachments** on a remote turn are named by the path the session's staged home gives them (`shared/remote-attachments.ts`), as for Pi and remote Claude.
+- **Attachments** on a remote turn are named by the path the session's staged home gives them (`shared/remote-attachments.ts`), as for Pi and remote Claude. A department-scoped agent gets copies sent into the session's own home before the turn (see [remote execution](remote-execution.md#department-scoped-agents)).
 
 ---
 
@@ -468,6 +468,17 @@ An agent in a `scoped` or `dedicated` department may run on `claude` or `opencod
 - **Keys.** The server's environment is cut to the scoped allow-list, so a provider key in the gateway's environment does not reach it. It gets the key of a declared `engines.opencode.accounts` entry only when its session may reach that account (see "A session gets only the accounts its chain reaches" above), plus whatever it is signed in with through opencode. So OpenRouter (or any provider) for a scoped opencode agent is declared as an opencode account, or signed in through opencode; setting `OPENROUTER_API_KEY` in the gateway's environment does nothing for it.
 - **Remote hosts.** The same confinement is staged on the host: the config home and empty opencode home are built in the session's home there, the serve command starts from an empty environment holding only the allow-listed names from the remote login's environment (so a provider key in the host's profile reaches nothing), and the read-back runs through the SSH forward before the first prompt. Claude's folder-trust seed and `claudeMdExcludes` do not apply. See [remote execution](remote-execution.md#department-scoped-agents).
 - **Fallback chains.** A chain may mix opencode accounts, Claude accounts and models on a provider an opencode account declares (OpenRouter among them), and every link stays scoped: a Claude link runs as a scoped Claude session in the stage directory, an opencode link as above. Links on other engines are passed over as `scoped` ([fallback chains](fallback-chains.md#why-a-link-is-passed-over)).
+
+---
+
+## Held sessions
+
+A held session (a board member's chat with their employee, and that employee's runs) runs on opencode only in server mode, on OpenCode 2, on the gateway's own machine. Its server gets a home and config folder of its own, empty, loads no plugin, and keeps the real `XDG_DATA_HOME`, where the sign-ins are.
+
+- **Read back before each message.** The gateway asks the server what it has loaded (MCP servers, skills, configuration sources and plugins). Anything it did not stage, apart from opencode's own built-in skills and plugins, means the message is not sent: the person is told to try later, the chat stays open, the server is stopped, and the gateway's log says what was found. Then it reads the permissions, as before.
+- **An OpenCode Console organisation stops held sessions on OpenCode 2.6.** While opencode is signed in to one, 2.6 loads the organisation's configuration, instructions, skills and MCP servers into every server, a held one among them, so held sessions are refused, even when the organisation's configuration is empty. Run `opencode auth logout` on the gateway's host and give opencode its models through `engines.opencode.accounts`; or put the employee on the `claude` engine. A version of opencode cannot pass its hold check while this is so; the check is tried again later.
+- **System configuration counts too.** A system-wide or managed opencode configuration (`/etc/opencode` and its equivalents) is not the gateway's, so it refuses held sessions in the same way.
+- **Not covered.** What arrives while a turn is running is found before the next message, not in that turn.
 
 ---
 

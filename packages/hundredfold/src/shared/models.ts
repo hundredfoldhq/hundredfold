@@ -7,6 +7,7 @@ import type {
   EngineModelsConfig,
 } from "./types.js";
 import { logger } from "./logger.js";
+import { isPricedClaudeModelId, warnUnpricedAliasTargets } from "./model-pricing.js";
 import { logClaudeCatalogShortfall, readClaudeCredentialStatus } from "./claude-auth.js";
 import { learnedClaudeContextWindows } from "./claude-context-windows.js";
 import { resolveBin, isInstalled } from "./resolve-bin.js";
@@ -228,9 +229,14 @@ const ENGINE_INSTALL_HINT: Record<EngineName, string> = {
   grok: "npm install -g @xai-official/grok, then run grok once to authenticate",
   pi: "install the Pi CLI",
   hermes: "install the Hermes CLI: curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash",
-  opencode: "install the opencode CLI: curl -fsSL https://opencode.ai/install | bash, then run `opencode auth login`",
+  opencode: "install the opencode CLI: curl -fsSL https://opencode.ai/v2/install | bash, then run `opencode auth login`",
   musecode: "install Muse Code: curl -fsSL https://dev.meta.ai/install.sh | bash, then run `muse login` or set META_API_KEY",
 };
+
+/** How to install an engine's CLI. */
+export function engineInstallHint(name: EngineName): string {
+  return ENGINE_INSTALL_HINT[name];
+}
 
 /** Actionable error message for a session blocked by a missing engine binary. */
 export function engineUnavailableMessage(config: HundredfoldConfig, name: EngineName): string {
@@ -294,6 +300,8 @@ async function readClaudeModels(bin: string, current: () => boolean): Promise<vo
     discoveredClaudeEffortLevels = effortLevels;
     const discovered = await discoverClaudeModels({ bin, effortLevels: effortLevels.length > 0 ? effortLevels : undefined });
     if (!current()) return;
+    // Judged on every list the CLI gives, one not kept below included: it is what the aliases run now.
+    warnUnpricedAliasTargets(discovered.aliasTargets ?? {});
     keepOrReplaceClaudeCatalog(discovered);
   } catch (err) {
     if (!current()) return;
@@ -316,6 +324,16 @@ function keepOrReplaceClaudeCatalog(discovered: ClaudeModelDiscovery): void {
   discoveredClaudeModels = discovered;
   logger.info(`Claude model discovery: ${discovered.models.length} model(s)`);
   if (discovered.authenticated !== true) logClaudeCatalogShortfall(readClaudeCredentialStatus(), false, "reported no signed-in account");
+}
+
+/** The concrete model the Claude CLI said a family alias runs when it listed its models; undefined when it has not said. */
+export function claudeAliasTarget(alias: string): string | undefined {
+  return discoveredClaudeModels?.aliasTargets?.[alias];
+}
+
+/** Whether the engine serves this model: one its catalogue lists, or a Claude id in the price table as written, which the CLI runs whether or not it offers it in its picker. */
+export function engineServesModel(engine: string, entry: { models: readonly { id: string }[] }, modelId: string): boolean {
+  return entry.models.some((model) => model.id === modelId) || (engine === "claude" && isPricedClaudeModelId(modelId));
 }
 
 export function setDiscoveredClaudeModelsForTest(models: ClaudeModelDiscovery | null): void {

@@ -64,6 +64,21 @@ describe("scopedReadbackViolations", () => {
     expect(out.join("\n")).toContain('"escape"');
   });
 
+  it("accepts the built-ins as 2.6 names them, and nothing else under that scheme", () => {
+    const builtin = (id: string, at = id) => ({ id, path: `skill://${at}/SKILL.md` });
+    expect(violations({ skills: [builtin("opencode"), builtin("report"), builtin("browser")] })).toEqual([]);
+    const out = violations({ skills: [builtin("deploy"), builtin("report", "elsewhere"), { id: "opencode", path: "skill://opencode/OTHER.md" }, builtin("wiki:browser")] });
+    expect(out).toHaveLength(4);
+    expect(out[3]).toContain('the skill "wiki:browser" from skill://wiki:browser/SKILL.md, which the department does not list');
+    expect(out[0]).toContain('built-in skill "deploy"');
+    expect(out[1]).toContain("skill://elsewhere/SKILL.md, which the department does not list");
+  });
+
+  it("lets a skill of an MCP server the department has stand, since the staged rules deny it, but not a file that only takes such a name", () => {
+    expect(violations({ skills: [{ id: "crm:late", path: "skill://late/SKILL.md" }] })).toEqual([]);
+    expect(violations({ skills: [{ id: "crm:late", path: "/home/u/.claude/skills/late/SKILL.md" }, { id: "crm", path: "skill://crm-notes/SKILL.md" }] })).toHaveLength(2);
+  });
+
   it("names a skill whose folder in the stage is a link to somewhere else", () => {
     const stage = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "readback-link-")));
     try {
@@ -98,6 +113,15 @@ describe("scopedReadbackViolations", () => {
     expect(out).toHaveLength(4);
     expect(out.join("\n")).toContain("/etc/opencode/opencode.json");
     expect(out.join("\n")).toContain("/stage/.opencode");
+  });
+
+  it("names a source with no path by its settings, never their values: a refusal is shown in the chat", () => {
+    const org = { type: "document", info: { mcp: { servers: { org: { type: "remote", url: "https://mcp.example.com/k-SECRET", headers: { Authorization: "Bearer SECRET" } } } }, agents: { build: { system: "SECRET" } } } };
+    const out = violations({ config: [...(clean().config as unknown[]), org, { type: "document", info: {} }] });
+    expect(out).toEqual([
+      "it loaded a configuration with no path (a signed-in OpenCode Console organisation adds one), which sets: mcp, agents",
+      "it loaded a configuration with no path (a signed-in OpenCode Console organisation adds one), which is empty",
+    ]);
   });
 
   it("names a plugin that is not built in and that Hundredfold did not stage", () => {

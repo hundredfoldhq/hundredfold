@@ -6,6 +6,8 @@ interface EmojiPickerProps {
   current: string
   onSelect: (emoji: string) => void
   onClose: () => void
+  /** Drops the choice made here, going back to the default. Absent while there is none. */
+  onClear?: () => void
 }
 
 interface EmojiEntry {
@@ -13,7 +15,7 @@ interface EmojiEntry {
   keywords: string[]
 }
 
-export function EmojiPicker({ current, onSelect, onClose }: EmojiPickerProps) {
+export function EmojiPicker({ current, onSelect, onClose, onClear }: EmojiPickerProps) {
   const [search, setSearch] = useState("")
   const [emojis, setEmojis] = useState<EmojiEntry[] | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -74,6 +76,16 @@ export function EmojiPicker({ current, onSelect, onClose }: EmojiPickerProps) {
         placeholder="Search emojis (gym, happy, food...)"
         className="mb-2 w-full rounded-[var(--radius-md)] bg-[var(--fill-tertiary)] px-3 py-1.5 text-sm text-[var(--text-primary)] outline-none placeholder:text-[var(--text-tertiary)]"
       />
+
+      {onClear && (
+        <button
+          type="button"
+          onClick={onClear}
+          className="focus-outline mb-2 min-h-9 w-full rounded-[var(--radius-md)] border-0 bg-[var(--fill-secondary)] text-[length:var(--text-footnote)] text-[var(--text-secondary)] hover:bg-[var(--fill-tertiary)]"
+        >
+          Use the default
+        </button>
+      )}
 
       <div style={{ maxHeight: 240, overflowY: "auto" }}>
         {filtered === null ? (

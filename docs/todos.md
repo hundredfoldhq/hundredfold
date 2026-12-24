@@ -24,7 +24,8 @@ work that [needs you](needs-you.md).
 Each card shows the Todo's id, the person and the agent on it, its priority, its sprint and what it has cost so far. `0/3` means
 none of its three sub-tasks is done.
 
-To move a card, drag it, or right-click it and choose **Move to**. On a phone, use the move button on the card. Moving a card
+To move a card, drag it, or click the status circle beside its title and choose a status. You can also right-click the card and choose **Move to**. On a
+phone, tap the circle or use the move button on the card. Moving a card
 starts nothing, even into **In progress**. Use **Dispatch** for that.
 
 ## Create a Todo

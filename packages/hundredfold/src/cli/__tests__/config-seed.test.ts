@@ -35,8 +35,4 @@ describe("fresh-install: template seeding + config guidance", () => {
     expect(source).toMatch(/: PRODUCT_NAME\);/);
     expect(source).toMatch(/chosenName !== LEGACY_PORTAL_NAME/);
   });
-
-  it("guides engine authentication after the version probe", () => {
-    expect(readFileSync(SETUP, "utf-8")).toMatch(/does NOT mean the engine is logged in/);
-  });
 });

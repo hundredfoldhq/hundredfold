@@ -37,6 +37,9 @@ export interface MemberTurn {
 
 const refuse = (reason: TurnRefusal["reason"], message: string, startsAgain: string): TurnRefusal => ({ ok: false, reason, message, startsAgain });
 
+/** Whether the owners' ticked engines and models judge a turn: a chat or Todo work, and a scheduler run with an agent. */
+export const judgedByTicks = (toolset: MemberTurn["toolset"], withEmployee: boolean): boolean => toolset === "held-chat" || withEmployee;
+
 /**
  * Whether the member's next turn may start.
  *
@@ -53,7 +56,7 @@ export function checkMemberTurn(db: DatabaseType, config: HundredfoldConfig, tur
   if (turn.person === HOLD_CHECK_PERSON) return { ok: true };
   const allowance = readAllowance(db, turn.person);
   const { since, startsAgain } = monthOfPerson(db, config, turn.person, now);
-  if (turn.toolset === "held-chat" || turn.withEmployee === true) {
+  if (judgedByTicks(turn.toolset, turn.withEmployee === true)) {
     const notAllowed = chatRefusal(allowance, turn, startsAgain);
     if (notAllowed) return notAllowed;
   }

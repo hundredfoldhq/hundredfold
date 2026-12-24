@@ -60,7 +60,7 @@ async function readParentId(req: HttpRequest, res: ServerResponse): Promise<Pare
   }
   if (requested === null) return { parentId: null, confirmed: confirm === true };
   if (typeof requested === "string" && isTodoId(requested.trim())) return { parentId: requested.trim(), confirmed: confirm === true };
-  badRequest(res, "parentId is required: a Todo id to make this a sub-task of it, or null to detach it to a root");
+  badRequest(res, "parentId is required: a Todo id to make this a sub-Todo of it, or null to detach it to a root");
   return undefined;
 }
 

@@ -27,7 +27,7 @@ export function writeConfig(apps: Record<string, unknown> = {}): void {
   fs.writeFileSync(
     configPath,
     yaml.dump({
-      gateway: {},
+      gateway: { authRequired: false },
       engines: { default: "codex", claude: {}, codex: { bin: "codex", model: "gpt-5.5" } },
       portal: { portalName: "Portal COO", setupComplete: true },
       connectors: {},

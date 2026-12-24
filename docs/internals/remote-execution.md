@@ -55,7 +55,7 @@ locally.
 2. **Node.js**. Note the PATH caveat below — this is the single most likely
    thing to bite you.
 3. **`hundredfold` at the gateway's exact version**, installed globally:
-   `npm install -g --allow-scripts=better-sqlite3,node-pty hundredfold@<version>`. It is never started as a daemon there —
+   `npm install -g hundredfold@<version>`. It is never started as a daemon there —
    it supplies the MCP server entrypoints, which are absolute paths that must
    exist on that machine. A version mismatch is refused at spawn with the
    command that fixes it.
@@ -680,6 +680,11 @@ An agent in a `scoped` or `dedicated` department (see the instance's
 - **The scope is the gateway's**, exactly as for a local scoped session. The
   environment file carries `HUNDREDFOLD_DEPARTMENT`, and the hundredfold MCP server on the
   host attaches files only from the work area and the stage directory.
+- **Chat attachments are copied in.** With nothing linked from the mount, the files attached to a message are
+  sent over SSH into `chat-attachments/` in that session's own home before the turn starts, and the prompt names
+  them there; no other session's uploads are reachable from it. A file that cannot be delivered (the copy fails,
+  it is over 50 MB, or the file-read policy refuses it) is left out, the message tells the agent so, and the chat
+  shows a notice. The copies go when the session's home is reaped, after seven days without a turn that stages it.
 
 This is the same guardrail as locally, not a sandbox: the session's shell can
 still reach the mounted instance home.
@@ -905,7 +910,9 @@ and keep the copies from step 4 for diagnosis.
   them; a host asleep since boot has none.
 - **Attachments are renamed for the host.** A file under the instance home is
   named as the session's staged home sees it; one the mount cannot reach is
-  copied into `uploads/` first (`shared/remote-attachments.ts`).
+  copied into `uploads/` first (`shared/remote-attachments.ts`). A
+  department-scoped session gets copies of its own instead (see
+  [above](#department-scoped-agents)).
 - **The write guardrail is defence in depth, not a sandbox.** The `PreToolUse`
   policy refuses writes to an instance-home-shaped path outside the verified
   mount, and understands `/`, `~/` and `$HOME/` targets. It cannot see a path

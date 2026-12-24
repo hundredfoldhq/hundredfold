@@ -208,6 +208,21 @@ describe.skipIf(process.platform === "win32")("staging a scoped opencode session
     expect(fs.statSync(staging.opencodeConfigPath!).mode & 0o777).toBe(0o600);
   });
 
+  it("allows a skill nested in a listed one, with no stage directory of this department on the gateway", async () => {
+    const instance = path.join(tmp, "instance");
+    for (const dir of ["triage", "triage/parts/inner"]) {
+      fs.mkdirSync(path.join(instance, "skills", dir), { recursive: true });
+      fs.writeFileSync(path.join(instance, "skills", dir, "SKILL.md"), "x");
+    }
+    vi.stubEnv("HUNDREDFOLD_HOME", instance);
+    try {
+      const config = JSON.parse(fs.readFileSync((await stage()).opencodeConfigPath!, "utf8")) as { permissions: Array<{ action: string; resource: string; effect: string }> };
+      expect(config.permissions.filter((rule) => rule.action === "skill" && rule.effect === "allow").map((rule) => rule.resource)).toEqual(["opencode", "report", "browser", "triage", "inner"]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("re-points the hundredfold tools' file roots at the host: the work area and the stage directory, not the gateway's paths", async () => {
     const { DEPARTMENT_FILE_ROOTS_ENV } = await import("../../shared/department-file-roots.js");
     const mcp = { mcpServers: { hundredfold: { command: "node", args: ["/opt/hundredfold/mcp.js"], env: { HUNDREDFOLD_SESSION_ID: SESSION, HUNDREDFOLD_DEPARTMENT: "lab", [DEPARTMENT_FILE_ROOTS_ENV]: JSON.stringify(["/gateway/home/knowledge"]) } } } } as unknown as ResolvedMcpConfig;
@@ -520,6 +535,24 @@ describe.skipIf(process.platform === "win32")("a scoped remote turn and its term
     expect(result.result).toContain("build it");
     expect(pool.get(SESSION)?.scoped).toBeDefined();
     expect(hoisted.commands.filter((command) => command.includes("'run'"))).toEqual([]);
+    engine.killAll();
+  });
+
+  it("gives the turn its attachments as copies in the session's own home", async () => {
+    const { resolveHundredfoldHome } = await import("../../shared/paths.js");
+    const upload = path.join(resolveHundredfoldHome(), "uploads", "2026-10-02", SESSION, "notes.txt");
+    fs.mkdirSync(path.dirname(upload), { recursive: true });
+    fs.writeFileSync(upload, "the notes");
+    const pool = newPool();
+    const engine = new OpencodeEngine({ mode: () => "server", servers: pool, remote: () => remote });
+    const result = await engine.run({
+      prompt: "read it", cwd: localStage, sessionId: SESSION, model: "mock/m1", resolvedMcp: MCP, attachments: [upload], ...target(),
+    });
+    expect(result.error).toBeUndefined();
+    expect(result.notices).toBeUndefined();
+    const given = /(\/\S+\/chat-attachments\/[0-9a-f]{16}-notes\.txt)/.exec(result.result)?.[1] ?? "";
+    expect(given.startsWith(path.join(hostFacts().stageDir, "sessions", `${SESSION}__opencode`))).toBe(true);
+    expect(fs.readFileSync(given, "utf-8")).toBe("the notes");
     engine.killAll();
   });
 

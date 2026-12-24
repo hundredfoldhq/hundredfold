@@ -20,6 +20,7 @@ const SCAN_PATHS = [
   "LICENSE",
   "docs",
   "packages/hundredfold/template",
+  "packages/hundredfold/teams",
   "packages/hundredfold/src",
   "packages/web/src",
 ];

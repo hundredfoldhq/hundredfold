@@ -94,7 +94,7 @@ describe("POST /api/work-items — sprint at creation", () => {
 
     const refused = await create({ title: "child 2", parentId: root.id, sprint: "Route Sub Running" });
     expect(refused.status).toBe(400);
-    expect(refused.body.error).toMatch(new RegExp(`sub-tasks follow their top-level Todo, so set the sprint on ${root.id}`));
+    expect(refused.body.error).toMatch(new RegExp(`sub-Todos follow their top-level Todo, so set the sprint on ${root.id}`));
     // null on a sub-Todo is no opinion at all, not an opt-out of the root's sprint.
     for (const sprint of [null, "none", " None "]) {
       const nulled = await create({ title: "child 3", parentId: root.id, sprint });

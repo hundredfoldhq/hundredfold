@@ -23,10 +23,10 @@ const { assertPortTakeoverAllowed, buildGatewayChildEnv, lookupPidOnPort, select
 const { CONFIG_PATH, PID_FILE, GATEWAY_INFO_FILE } = await import("../../shared/paths.js");
 const tmpHomeIdentity = fs.realpathSync.native(tmpHome);
 
-// Every port lookup shells out to lsof, which walks the whole process table: about a
+// Every port lookup walks the whole process table (lsof on macOS, /proc on Linux): up to a
 // second per call on a busy host, and these tests make several. The default 5s test
 // timeout is not enough headroom, so the suites that probe real listeners get their own.
-const LSOF_PROBE_TIMEOUT_MS = 30_000;
+const PORT_PROBE_TIMEOUT_MS = 30_000;
 
 /** Pick a free ephemeral port (nothing will be listening on it afterwards). */
 async function freePort(): Promise<number> {
@@ -125,7 +125,7 @@ async function waitForListening(port: number, host = "127.0.0.1"): Promise<void>
  *  fixtures are plain listeners with no gateway.json, so that path cannot apply. */
 const itNeedsProcessEnvReads = it.skipIf(process.platform === "win32");
 
-describe("stop / stopAndWait PID-file race", { timeout: LSOF_PROBE_TIMEOUT_MS }, () => {
+describe("stop / stopAndWait PID-file race", { timeout: PORT_PROBE_TIMEOUT_MS }, () => {
   const children: ChildProcess[] = [];
   const tempDirs: string[] = [];
 
@@ -233,6 +233,8 @@ describe("stop / stopAndWait PID-file race", { timeout: LSOF_PROBE_TIMEOUT_MS },
     children.push(child);
     await waitForSpawn(child);
     await waitForListening(port);
+    // A running gateway records itself in its own home, which is how it is told from a program that inherited that home.
+    fs.writeFileSync(path.join(foreignHome, "gateway.json"), JSON.stringify({ port, pid: child.pid, secret: "s" }));
 
     const expected = `port ${port} is owned by another hundredfold instance (HUNDREDFOLD_HOME=${foreignHome}); give this instance its own port (hundredfold setup --port <port>, or edit ${CONFIG_PATH}). --take-port would stop that instance and take its port.`;
     try {
@@ -336,7 +338,7 @@ describe("stop / stopAndWait PID-file race", { timeout: LSOF_PROBE_TIMEOUT_MS },
  * spawns in daemon shape, because the helper merges process.env (which the
  * harness sets) — which is exactly why the gap went uncovered.
  */
-describe("foreground gateway ownership (no HUNDREDFOLD_HOME in env)", { timeout: LSOF_PROBE_TIMEOUT_MS }, () => {
+describe("foreground gateway ownership (no HUNDREDFOLD_HOME in env)", { timeout: PORT_PROBE_TIMEOUT_MS }, () => {
   const children: ChildProcess[] = [];
 
   afterEach(async () => {
@@ -401,6 +403,7 @@ describe("foreground gateway ownership (no HUNDREDFOLD_HOME in env)", { timeout:
       await waitForSpawn(child);
       await waitForListening(port);
       writeGatewayJson(port, child.pid!);
+      fs.writeFileSync(path.join(foreignHome, "gateway.json"), JSON.stringify({ port, pid: child.pid, secret: "s" }));
 
       expect(() => stop(port)).toThrow(/owned by another hundredfold instance/i);
     } finally {
@@ -416,7 +419,19 @@ describe("foreground gateway ownership (no HUNDREDFOLD_HOME in env)", { timeout:
     await waitForListening(port);
     writeGatewayJson(port + 1, child.pid!);
 
-    expect(() => stop(port)).toThrow(/owned by another hundredfold instance/i);
+    expect(() => stop(port)).toThrow(/in use by another program/);
+    expect(() => process.kill(child.pid!, 0)).not.toThrow();
+  });
+
+  it("says another program has the port when the listener is no gateway", async () => {
+    const port = await freePort();
+    const child = spawnForegroundGatewayChild(port);
+    children.push(child);
+    await waitForSpawn(child);
+    await waitForListening(port);
+
+    expect(() => stop(port)).toThrow(new RegExp(`port ${port} is in use by another program \\(.*pid ${child.pid}\\), not by a hundredfold instance`));
+    expect(() => stop(port)).not.toThrow(/--take-port/);
   });
 
 });

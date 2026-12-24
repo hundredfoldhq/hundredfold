@@ -9,7 +9,7 @@ import type { ResolvedMcpConfig } from "../../shared/types.js";
 import type { OpencodeAccountStaging } from "../opencode-accounts.js";
 import { OpencodeServerPool, ScopedServerRefusal, type OpencodeServer, type OpencodeServerSpec } from "../opencode-server.js";
 import { PtyLifecycleManager } from "../pty-lifecycle.js";
-import { removeScopedOpencodeDirs } from "../opencode-scoped.js";
+import { removeScopedOpencodeDirs, SCOPED_OPENCODE_BUILTIN_SKILLS } from "../opencode-scoped.js";
 import { confinedScopedMcp } from "../opencode-scoped-session.js";
 import { record } from "../opencode-v2-events.js";
 import { v2Request } from "../opencode-v2-api.js";
@@ -198,8 +198,9 @@ describe.skipIf(!RUN || process.platform === "win32")("a department-scoped openc
     const farm = server.scoped!.dirs.configHome;
     note(`scoped server, read back: skills=${JSON.stringify(skills)} mcp=${JSON.stringify(mcpNames)}`);
     note(`scoped server, config sources: ${JSON.stringify(rawConfig).replaceAll(root, "<root>").replaceAll(path.dirname(farm), "<session dir>")}`);
-    // API: skills are the department's and opencode's two built-ins.
-    expect([...skills].sort()).toEqual([SKILLS.allowed, "opencode", "report"].sort());
+    // API: skills are the department's and opencode's built-ins (two on 2.0.32, three on 2.6.6).
+    expect(skills).toEqual(expect.arrayContaining([SKILLS.allowed, "opencode", "report"]));
+    expect(skills.filter((name) => name !== SKILLS.allowed && !SCOPED_OPENCODE_BUILTIN_SKILLS.includes(name!))).toEqual([]);
     // API: MCP is the confined set (the company server in the spec was dropped, so was every discovered one).
     expect(mcpNames).toEqual(["hundredfold"]);
     // API: configuration sources are the staged file and the empty config folder, nothing above the stage, in the config home or the system folder.
@@ -219,6 +220,22 @@ describe.skipIf(!RUN || process.platform === "win32")("a department-scoped openc
     expect(fs.readdirSync(path.join(farm, "opencode"))).toEqual([]);
     await pool.stop("live-scoped");
     expect(fs.existsSync(path.dirname(farm))).toBe(false);
+  }, 180_000);
+
+  it("keeps a skill that arrives after the read-back from the model", async () => {
+    const late = { command: process.execPath, args: [MCP_STUB], env: { STUB_MARK: "confined", STUB_SKILL_DELAY_MS: "8000" } };
+    const server = await start("live-late", spec({ resolvedMcp: { mcpServers: { hundredfold: late } } as ResolvedMcpConfig }));
+    // Only 2.6 takes skills from an MCP server; on 2.0 the server is never asked.
+    const version = execFileSync(BIN, ["--version"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    if (/v2\.0\./.test(version)) return void (await pool.stop("live-late"));
+    for (let i = 0; i < 100 && !names(await get(server, "/api/skill")).includes("hundredfold:late"); i++) await new Promise((r) => setTimeout(r, 200));
+    expect(names(await get(server, "/api/skill"))).toContain("hundredfold:late");
+    const sent = await promptAndRead(server);
+    expect(sent.all).toContain(SKILLS.allowed);
+    expect(sent.all).not.toContain("LATE_SKILL_MARKER");
+    // Read back again for the next turn, the skill listed: the session goes on, on the same server.
+    expect(await start("live-late", spec({ resolvedMcp: { mcpServers: { hundredfold: late } } as ResolvedMcpConfig }))).toBe(server);
+    await pool.stop("live-late");
   }, 180_000);
 
   it("refuses, and stops, a server that loaded a skill the department does not list", async () => {

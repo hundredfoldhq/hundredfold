@@ -9,6 +9,18 @@
  */
 const LOGIN_REFUSAL_RE = /\b(?:HTTP|status)(?:\s+code)?\s*[:=]?\s*401\b|\b401\s+unauthori[sz]ed\b|\b(?:invalid|incorrect|revoked)\s+api[ _-]?key\b|\binvalid_api_key\b|\bnot (?:logged|signed) in\b|\bplease\s+(?:run\s+\S+\s+)?(?:log|sign)\s?in\b|\bauthentication_failed\b/i;
 
+/** Claude Code said it is signed out before a turn was sent to it. The words are what the login watch and the retry guards go by. */
+export class ClaudeSignedOutError extends Error {
+  static readonly WORDS = "Claude Code is not signed in";
+
+  constructor(configDir?: string) {
+    const account = configDir ? ` for the account in ${configDir}` : "";
+    const env = configDir ? `CLAUDE_CONFIG_DIR=${/\s/.test(configDir) ? JSON.stringify(configDir) : configDir} ` : "";
+    super(`${ClaudeSignedOutError.WORDS}${account}. On the computer Hundredfold runs on, run \`${env}claude auth login\`, then send your message again.`);
+    this.name = "ClaudeSignedOutError";
+  }
+}
+
 export function isLoginRefusal(error: string | null | undefined): boolean {
   return typeof error === "string" && LOGIN_REFUSAL_RE.test(error);
 }

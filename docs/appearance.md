@@ -38,6 +38,14 @@ Spanish, French, German, Portuguese, Italian, Dutch, Russian, Chinese, Japanese,
 
 The app's own menus and buttons stay in English.
 
+## Go back to the defaults
+
+Open **Settings > Reset** and press **Reset All Settings**. It undoes what this browser remembers: the theme, text size, accent
+colour, **Portal Emoji** and any agent emojis you picked. It doesn't change `config.yaml`, your agents or your chats.
+
+**Re-run Onboarding**, on the same page, opens the setup wizard again, filled in with what you have saved. Closing it
+changes nothing. **Get Started**, at the end, saves only what you changed and starts a new chat with your assistant.
+
 ## Related
 
 - [Rearrange the navigation](workspace.md#rearrange-the-navigation)

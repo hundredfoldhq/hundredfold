@@ -14,8 +14,10 @@ const mocks = vi.hoisted(() => {
     end: vi.fn().mockResolvedValue(undefined),
     sendMessage: vi.fn(),
     sendPresenceUpdate: vi.fn().mockResolvedValue(undefined),
+    signalRepository: { lidMapping: { getPNForLID: vi.fn<(lid: string) => Promise<string | null>>() } },
   };
   return {
+    socket,
     eventOn,
     useMultiFileAuthState,
     makeWASocket: vi.fn(() => socket),
@@ -41,6 +43,7 @@ vi.mock("../../../shared/logger.js", () => ({
 }));
 
 const { WhatsAppConnector } = await import("../index.js");
+const { logger } = await import("../../../shared/logger.js");
 
 describe("WhatsAppConnector identity", () => {
   beforeEach(() => {
@@ -88,5 +91,103 @@ describe("WhatsAppConnector messages", () => {
     await vi.waitFor(() => expect(handler).toHaveBeenCalledOnce());
     expect(handler.mock.calls[0]![0]).toMatchObject({ text: "Hello" });
     expect(handler.mock.calls[0]![0].typedText).toBe(typedText);
+  });
+});
+
+describe("WhatsAppConnector: a sender addressed by linked ID", () => {
+  const phone = "15550100@s.whatsapp.net";
+  const lid = "990011223344@lid";
+  const lookup = mocks.socket.signalRepository.lidMapping.getPNForLID;
+
+  async function receive(allowFrom: string[], key: Record<string, unknown>) {
+    vi.clearAllMocks();
+    const connector = new WhatsAppConnector({ allowFrom, ignoreOldMessagesOnBoot: false });
+    const onMessage = vi.fn();
+    connector.onMessage(onMessage);
+    await connector.start();
+    const upsert = mocks.eventOn.mock.calls.find(([event]) => event === "messages.upsert")![1];
+    await upsert({ type: "notify", messages: [{ key: { remoteJid: lid, id: "m1", ...key }, message: { conversation: "Hello" }, messageTimestamp: 1 }] });
+    return onMessage;
+  }
+
+  it("is matched by the phone number that came with the message", async () => {
+    const onMessage = await receive([phone], { remoteJidAlt: phone });
+    expect(onMessage).toHaveBeenCalledTimes(1);
+    expect(onMessage.mock.calls[0]![0].channel).toBe(lid);
+  });
+
+  it("is matched by the phone number the library has on record, whichever device it names", async () => {
+    lookup.mockResolvedValueOnce("15550100:7@s.whatsapp.net");
+    const onMessage = await receive([phone], {});
+    expect(lookup).toHaveBeenCalledWith(lid);
+    expect(onMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["no number is known", () => lookup.mockResolvedValueOnce(null)],
+    ["the lookup fails", () => lookup.mockRejectedValueOnce(new Error("store unreadable"))],
+  ])("is refused, with a line saying why, when %s", async (_why, arrange) => {
+    arrange();
+    const onMessage = await receive([phone], {});
+    expect(onMessage).not.toHaveBeenCalled();
+    expect(logger.warn).toHaveBeenCalledWith(expect.stringMatching(/no phone number.*allowFrom/));
+  });
+
+  it("is refused when its number is not on the list", async () => {
+    const onMessage = await receive([phone], { remoteJidAlt: "15550199@s.whatsapp.net" });
+    expect(onMessage).not.toHaveBeenCalled();
+  });
+
+  it("is let in by a list that names the linked ID itself", async () => {
+    const onMessage = await receive([lid], {});
+    expect(onMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it("is refused without a lookup when there is no list", async () => {
+    const onMessage = await receive([], { remoteJidAlt: phone });
+    expect(onMessage).not.toHaveBeenCalled();
+    expect(lookup).not.toHaveBeenCalled();
+  });
+});
+
+describe("WhatsAppConnector health", () => {
+  async function started() {
+    vi.clearAllMocks();
+    const connector = new WhatsAppConnector({});
+    await connector.start();
+    const update = mocks.eventOn.mock.calls.find(([event]) => event === "connection.update")![1];
+    return { connector, update };
+  }
+
+  it("stops showing typing when the turn ends while it reconnects", async () => {
+    vi.useFakeTimers();
+    try {
+      const { connector, update } = await started();
+      update({ connection: "open" });
+      await connector.setTypingStatus("15550100@s.whatsapp.net", undefined, "is thinking...");
+      update({ connection: "close", lastDisconnect: { error: { output: { statusCode: 428 } } } });
+      await connector.setTypingStatus("15550100@s.whatsapp.net", undefined, "");
+      update({ connection: "open" });
+      mocks.socket.sendPresenceUpdate.mockClear();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(mocks.socket.sendPresenceUpdate).not.toHaveBeenCalled();
+      await connector.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stops saying it is connected when the connection drops", async () => {
+    vi.useFakeTimers();
+    try {
+      const { connector, update } = await started();
+      update({ connection: "open" });
+      expect(connector.getHealth().status).toBe("running");
+      update({ connection: "close", lastDisconnect: { error: { output: { statusCode: 428 } } } });
+      expect(connector.getHealth().status).toBe("stopped");
+      await connector.stop();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

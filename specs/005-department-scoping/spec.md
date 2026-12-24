@@ -558,11 +558,17 @@ scoped agent; D is that session's binding)
   path-based `attach_to_work_item` and the JSON `{path}` attachment route accept only
   realpaths inside D's working directories or D's stage dir. `list_files` and `read_file` are
   refused. Unscoped callers are unchanged (Q6-b).
+  - Managed files named by id (`attachments` on a spawn, a message or a delegation) hand the
+    receiving session the file, so a scoped caller may name only a file D holds: one a session
+    bound to D has on a message, or one stored under such a session's upload directory, and in
+    either case a session the caller may read. Any other id, unknown ones included, is refused
+    with the same 400 and nothing is sent. The gate checks it
+    (`gateway/department-scope/attachments.ts`).
   - The two MCP tools read the file themselves, in the session's hundredfold MCP server, and upload
     the bytes (`packages/hundredfold/src/mcp/file-tools.ts:98`,
     `packages/hundredfold/src/mcp/work-item-attachments.ts:103`). They never use the JSON `{path}`
     route. So the check runs **in each tool**, with the allowed roots taken from the scoped
-    session's MCP config. The gate checks only the JSON `{path}` route.
+    session's MCP config. For path-based reads, the gate checks only the JSON `{path}` route.
 - **FR-019**: **Tool profile.** A scoped session's MCP manifest omits every tool whose routes
   are all refused. Unscoped manifests are unchanged.
 
@@ -971,7 +977,12 @@ is staged differently. Unscoped remote sessions are unchanged.
     closed: if the facts are missing, the spawn is refused.
 - **FR-062**: **No company home on the remote host.** A scoped remote session's `$HUNDREDFOLD_HOME`
   MUST hold only what reaches the gateway: `gateway.json`, `tmp/` (settings, MCP config and the
-  environment file) and the stage marker. The farm links to the company home are not made, and
+  environment file) and the stage marker; and `chat-attachments/`, the files attached to this
+  session's own turns. Those are copied in one by one over ssh, at most 50 MB each and only when
+  the gateway's file-read policy allows the file; `uploads/`, which holds every session's files,
+  is never linked or copied whole. A file that cannot be delivered does not fail the turn: the
+  agent and the operator are both told. The folder (0700, files 0600) lasts as long as the
+  session's stage. The farm links to the company home are not made, and
   the company `CLAUDE.md` is not linked into any cwd. The scoped variant of the farm script
   keeps the rest:
   - reaping old session stages;

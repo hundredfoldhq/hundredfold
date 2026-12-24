@@ -382,9 +382,11 @@ const ATTESTED = {
   // upload that names its target and every other rule (local read, vetting, department scope, 25 MB) is the upload's.
   // Measured: +74 rpc, +83 Pi, +77 OpenAI (rpc 4475 -> 4549, Pi 4877 -> 4960, OpenAI 4620 -> 4697), so the ceiling moves by
   // exactly Pi's 83 and Pi sits ON it again. The tool count is 54. Nothing on this surface is dead prose to buy it back with.
-  rpc: { tokens: 4549, sha256: "41cf4175f73222150ec929f8bcd3d1161d91452c380710bda3e61d8d6db73f81" },
-  pi: { tokens: 4960, sha256: "aa8bb860ab11c072b161375a6c58b46a218163d72856ed359a8a15148fe2876c" },
-  openai: { tokens: 4697, sha256: "677e659040d1e87d18cdec9aad8c7ed3adcc1026da4d1508c13ea803984149ec" },
+  // Reattested for "sub-task" reading "sub-Todo" in the tools' descriptions, which costs 2 more on each wrapper. Bought back by
+  // cutting "sub-task " from get_work_item_tree's ("a Todo's tree"), which saves 3, so every total is 1 lower and Pi sits 1 under.
+  rpc: { tokens: 4548, sha256: "3bc11ad32393347be4f69bc818de9c4c907193008592e2220400d0b62fdc29a8" },
+  pi: { tokens: 4959, sha256: "278a8217bd136691af40f1f3cd42b9bd754858e5c593bcef7f3db0a4d4cad823" },
+  openai: { tokens: 4696, sha256: "e075df24334aa21f9eb4a5cd303f991e5835d9f9398a8729601e5f89d8b60012" },
 } as const;
 
 // The belt an instance serves unless `calendar.enabled` is false: one tool more (specs/013-todo-calendar, research R4). Its ceiling is the
@@ -399,7 +401,7 @@ const ATTESTED = {
 // the default schedule and the work-hour schedules are `args` of `settings`, which the schema does not list, so they cost nothing.
 // Up 2 on every wrapper for `changes`, the op that reads what changed on a calendar lately and one run's record (why a block moved):
 // one enum value. Which run is `args.runId`, which the schema does not list, so it costs nothing.
-const WITH_CALENDAR = { rpc: 4731, pi: 5148, openai: 4882 } as const;
+const WITH_CALENDAR = { rpc: 4730, pi: 5147, openai: 4881 } as const;
 
 type TokenizerLoader = () => Promise<[{ Tiktoken: typeof import("js-tiktoken/lite").Tiktoken }, { default: typeof import("js-tiktoken/ranks/o200k_base").default }]>;
 const loadPinnedTokenizer: TokenizerLoader = () => Promise.all([

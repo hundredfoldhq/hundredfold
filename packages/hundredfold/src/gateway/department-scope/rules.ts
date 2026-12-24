@@ -157,6 +157,7 @@ export const REFUSED_ROUTES: Readonly<Record<string, string>> = {
   "/api/pins*": "the operator's pins",
   "/api/auth*": "authentication",
   "/api/logs": "logs",
+  "/api/logs/tail": "logs",
   "/api/system/restart": "the gateway itself",
   "/api/callback-deliveries*": "callback recovery",
   "/api/sessions/bulk-delete": "session administration",

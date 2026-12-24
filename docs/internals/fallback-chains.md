@@ -253,6 +253,20 @@ A chain is resolved to its **effective** chain by expanding each string entry
 in place into the order the old walker visited it, skipping targets already in
 the list. A chain written only in strings therefore runs exactly as before.
 `fallbackModelMap` keeps working as the model rule for links without a model.
+A Claude session's move to another Claude account reads the map of the session's
+own account, by the session's own model, so the maps of the accounts and engines
+in between don't count. Any other move to another engine, Claude included, reads
+`engines.<from>.fallbackModelMap`, where `<from>` is the engine being left, by
+the model the session row holds there. For a session on Claude that is
+`engines.claude`'s, whichever account it is on. A later move reads the map of the
+engine it then leaves, so engine maps apply one after another. With no model on
+the row (the engine's default), or no entry the new engine serves, the new
+engine's default runs. A new session that starts on another engine because its
+own is at its limit reads no map and runs that engine's default (an
+[account boost](#account-boost) does read it). A session from another engine that
+moves between Claude accounts reads no map and keeps the model it has there. A
+map holds one target per model. An entry naming another engine's model does
+nothing on a move to another Claude account, which runs the session's own model.
 The Settings editor shows the effective chain; saving an edited legacy chain
 writes it as explicit links.
 

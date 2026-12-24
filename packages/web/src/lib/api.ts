@@ -13,6 +13,7 @@ import type {
 } from "@/routes/notes/types"
 import { createConfigApi } from "@/lib/api-config"
 import { createDictationApi } from "@/lib/api-dictation"
+import { createSkillsApi } from "./api-skills"
 import { createVoiceApi } from "@/lib/api-voice"
 import type { EngineLimitReadState, EngineLimitsResponse } from "@/lib/api-engine-limits"
 import type { SessionWaitsResponse } from "@/lib/session-waits"
@@ -197,6 +198,8 @@ export class ApiError extends Error {
   /** Operator-actionable guidance from the server, when the failure is one the
    *  operator can fix locally (e.g. a missing OS privilege). Shown verbatim. */
   readonly remedy?: string
+  /** The connector instance a refused config save is about. */
+  instanceId?: string
 
   constructor(status: number, message: string, code?: string, currentVersion?: number, remedy?: string) {
     super(message)
@@ -221,6 +224,7 @@ async function responseError(res: Response): Promise<ApiError> {
   let code: string | undefined
   let currentVersion: number | undefined
   let remedy: string | undefined
+  let instanceId: string | undefined
   try {
     const body = await res.json();
     if (body.error) message = String(body.error)
@@ -230,10 +234,11 @@ async function responseError(res: Response): Promise<ApiError> {
       currentVersion = body.currentVersion
     }
     if (typeof body.remedy === "string" && body.remedy.trim()) remedy = body.remedy.trim()
+    if (typeof body.instanceId === "string") instanceId = body.instanceId
   } catch {
     // Response wasn't JSON; status remains the typed UI-safe discriminator.
   }
-  return new ApiError(res.status, message, code, currentVersion, remedy)
+  return Object.assign(new ApiError(res.status, message, code, currentVersion, remedy), { instanceId })
 }
 
 export async function get<T>(path: string, init?: RequestInit): Promise<T> {
@@ -708,6 +713,35 @@ export interface ListFieldMatch {
 /** Todo list params that pass straight through as a same-named query param. */
 const TODO_LIST_PARAMS = ["status", "assignee", "humanAssignee", "department", "source", "needsAttentionFor", "since", "until", "q", "createdBy", "order", "offset", "parent", "descendantOf"] as const
 
+/** `GET /api/onboarding`: whether setup has been done, and what it saved. */
+export interface OnboardingStatus {
+  needed: boolean
+  onboarded: boolean
+  sessionsCount: number
+  hasEmployees: boolean
+  companyName: string | null
+  companyPrefix: string | null
+  todoPrefix: string | null
+  todoPrefixFrozen: boolean
+  portalName: string | null
+  operatorName: string | null
+  operatorEmoji: string | null
+  language?: string | null
+  starterTeams?: StarterTeam[]
+}
+
+/** A ready-made team the setup wizard offers. `installed` when this home already has all of its agents. */
+export interface StarterTeam {
+  id: string
+  name: string
+  summary: string
+  agents: { name: string; displayName: string; does: string }[]
+  tryFirst: string[]
+  installed: boolean
+  /** What its board hooks start and use; null when the team is here and none of them is running. */
+  hookNote: string | null
+}
+
 export const api = {
   listWorkspaces: () => get<WorkspaceInfo[]>('/api/instances'),
   createWorkspace: (input: { name: string }) => post<CreateWorkspaceResult>('/api/instances', input),
@@ -828,19 +862,19 @@ export const api = {
       `/api/org/employees/${name}`,
       data,
     ),
-  getSkills: () => get<{ name: string; description?: string }[]>("/api/skills"),
-  getSkill: (name: string) =>
-    get<{ name: string; content: string }>(`/api/skills/${encodeURIComponent(name)}`),
-  updateSkill: (name: string, content: string) =>
-    put<{ status: string }>(`/api/skills/${encodeURIComponent(name)}`, { content }),
+  ...createSkillsApi({ get, post, put, del }),
   ...createConfigApi({ responseError }),
+  getConnectors: () =>
+    get<Array<{ name: string; instanceId: string; status: "running" | "stopped" | "error" | "qr_pending" }>>("/api/connectors"),
+  /** The QR code of a WhatsApp connector waiting to be linked, as a data URL. */
+  getConnectorQr: (id: string) => get<{ qr: string | null }>(`/api/connectors/${encodeURIComponent(id)}/qr`),
   reloadConnectors: () =>
     post<{ started: string[]; stopped: string[]; errors: string[] }>("/api/connectors/reload", {}),
   getLogs: (n?: number) =>
     get<{ lines: string[] }>(`/api/logs${n ? `?n=${n}` : ""}`),
   getOnboarding: () =>
-    get<{ needed: boolean; onboarded: boolean; sessionsCount: number; hasEmployees: boolean; companyName: string | null; companyPrefix: string | null; todoPrefix: string | null; todoPrefixFrozen: boolean; portalName: string | null; operatorName: string | null; operatorEmoji: string | null }>("/api/onboarding"),
-  completeOnboarding: (data: { companyName?: string; companyPrefix?: string | null; portalName?: string; operatorName?: string; operatorEmoji?: string; language?: string; engine?: string; model?: string; effortLevel?: string }) =>
+    get<OnboardingStatus>("/api/onboarding"),
+  completeOnboarding: (data: { companyName?: string; companyPrefix?: string | null; portalName?: string; operatorName?: string; operatorEmoji?: string; language?: string; engine?: string; model?: string; effortLevel?: string; team?: string }) =>
     post<{ status: string; portal: { companyName?: string; companyPrefix?: string; portalName?: string; operatorName?: string; operatorEmoji?: string; language?: string } }>("/api/onboarding", data),
   ...createDictationApi({ authFetch }),
   ...createVoiceApi({ get, post }),

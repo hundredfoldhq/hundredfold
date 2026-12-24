@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { logger } from "../logger.js";
 import { CLAUDE_ALIAS_IDS, parseClaudeCliModels } from "../claude-models.js";
-import { CLI_INITIALIZE_MODELS } from "./helpers/claude-cli-fixtures.js";
-import { costOfUsage, priceFor } from "../model-pricing.js";
+import { CLI_SIGNED_OUT_MODELS } from "./helpers/claude-cli-fixtures.js";
+import { costOfUsage, priceFor, warnUnpricedAliasTargets } from "../model-pricing.js";
 import { synthesizeFromEngineConfig } from "../models.js";
 import type { HundredfoldConfig } from "../types.js";
 
@@ -19,17 +20,26 @@ describe("model pricing", () => {
   });
 
   it("prices the current Claude generation by its concrete ids", () => {
-    const ids = ["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"];
+    const ids = ["claude-fable-5-2", "claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5"];
     expect(ids.filter((id) => priceFor(id) === undefined)).toEqual([]);
   });
 
-  it("prices an alias as the model the catalogue resolves it to", () => {
-    const catalogue = parseClaudeCliModels({ models: CLI_INITIALIZE_MODELS });
-    for (const alias of CLAUDE_ALIAS_IDS) {
-      const label = catalogue.models.find((model) => model.id === alias)?.label;
-      const concrete = catalogue.models.find((model) => model.id !== alias && model.label === label)?.id;
-      expect(priceFor(alias), alias).toEqual(priceFor(concrete));
+  it("prices every alias target the CLI reports, and each alias as its target", () => {
+    const { aliasTargets = {} } = parseClaudeCliModels({ models: CLI_SIGNED_OUT_MODELS });
+    expect(Object.keys(aliasTargets).sort()).toEqual([...CLAUDE_ALIAS_IDS].sort());
+    for (const [alias, target] of Object.entries(aliasTargets)) {
+      expect(priceFor(target), target).toBeDefined();
+      expect(priceFor(alias), alias).toBe(priceFor(target));
     }
+  });
+
+  it("warns once about an alias that resolves to a model with no price", () => {
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+    warnUnpricedAliasTargets({ opus: "claude-opus-99", sonnet: "claude-sonnet-5-6[1m]" });
+    warnUnpricedAliasTargets({ opus: "claude-opus-99" });
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]?.[0]).toContain('"opus" to "claude-opus-99"');
+    warn.mockRestore();
   });
 
   it("prices Claude Code's extended-context variant as its base model", () => {
