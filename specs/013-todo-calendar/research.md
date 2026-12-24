@@ -160,9 +160,9 @@ Other users' personal boards are filtered out of the operator's lists, search an
 anyone else's. The documentation states that the instance owner can still read the database
 on disk: the app enforces privacy between users, not against the person running the host.
 
-**Call C16**: users may create boards for their projects (FR-076), through a new
+**Call C16**: users may create boards of their own (FR-076), through a new
 `POST /api/boards`; a board a user creates is private by default with the user as its owner,
-because the operator's answer framed boards as projects and personal work as private.
+because the operator's answer framed personal work as private.
 
 ## R13. Where warnings go (call C12)
 
