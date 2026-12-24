@@ -121,16 +121,18 @@ describe("InteractiveClaudeEngine — /compact turns", () => {
     expect((await turn).error).toBeUndefined();
   }
 
-  /** What the newest process draws on its terminal. */
-  function print(): void {
-    for (const cb of ptys.at(-1)!._dataCbs) cb("\u280b");
+  /** What a process draws on its terminal: the newest one's, unless named. */
+  function print(pty: FakePty = ptys.at(-1)!): void {
+    for (const cb of pty._dataCbs) cb("\u280b");
   }
 
-  /** A session whose process has gone, hours after it last drew anything. */
+  /** A session whose process has gone, hours ago. */
   async function cold(sessionId: string): Promise<void> {
     await warm(sessionId);
-    print();
+    const dying = ptys.at(-1)!;
     lifecycle.releaseSession(sessionId);
+    // Claude Code draws as it exits, after the release has cleared the session's last-output time.
+    print(dying);
     await vi.advanceTimersByTimeAsync(2 * 60 * 60_000);
   }
 
