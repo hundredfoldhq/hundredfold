@@ -675,6 +675,8 @@ export interface WorkItemBlockReasonWire {
  *  match what the compact row carries for the same Todo. */
 export interface WorkItemDetailWire extends TodoStopCauseWire {
   workItem: WorkItemFullWire
+  /** The root's project, beside `workItem` here; `getWorkItem` puts it on the Todo too, where every page reads it. */
+  project?: WorkItemProjectWire | null
   /** Present only while the Todo is armed to start its Dispatcher at `at` (its start date). Beside `workItem` here; on a list row it is on the row. */
   scheduledDispatch?: ScheduledDispatchWire | null
   kept?: boolean
@@ -736,6 +738,10 @@ export interface ListFieldMatch {
   values: readonly string[]
   not?: boolean
 }
+
+/** One Todo's answer with its project on the Todo, as a list row and a tree node have it. */
+const withProjectOnTodo = (detail: WorkItemDetailWire): WorkItemDetailWire =>
+  detail.project === undefined ? detail : { ...detail, workItem: { ...detail.workItem, project: detail.project } }
 
 /** Todo list params that pass straight through as a same-named query param. */
 const TODO_LIST_PARAMS = ["status", "assignee", "humanAssignee", "department", "rootDepartment", "source", "needsAttentionFor", "since", "until", "q", "createdBy", "order", "offset", "parent", "descendantOf"] as const
@@ -1099,8 +1105,8 @@ export const api = {
   // department still shows where it lives. Each surface filters for itself.
   getDepartments: () => get<{ departments: DepartmentSummaryWire[] }>("/api/departments?includeArchived=true"),
   /** GRS-021a: full Todo detail (property stack + live spend + audit). */
-  getWorkItem: (id: string, signal?: AbortSignal) =>
-    get<WorkItemDetailWire>(`/api/work-items/${encodeURIComponent(id)}`, signal ? { signal } : undefined),
+  getWorkItem: async (id: string, signal?: AbortSignal) =>
+    withProjectOnTodo(await get<WorkItemDetailWire>(`/api/work-items/${encodeURIComponent(id)}`, signal ? { signal } : undefined)),
   /** Lightweight open-detail enrichment through the existing list route. */
   getWorkItems: (ids: string[], signal?: AbortSignal) => {
     const q = new URLSearchParams({ ids: ids.join(",") })
