@@ -28,6 +28,7 @@ import {
   beginSessionAttempt,
 } from "./registry.js";
 import { SessionQueue } from "./queue.js";
+import { enqueueRowlessTurn } from "./compaction-in-flight.js";
 import { logger } from "../shared/logger.js";
 import { AUTO_COMPACT_BUDGET_HOLD_KEY } from "../shared/auto-compact-config.js";
 import { loadJobs } from "../cron/jobs.js";
@@ -225,8 +226,11 @@ export class SessionManager {
       }
     }
 
-    await this.queue.enqueue(msg.sessionKey, () =>
-      this.runSession(session!, msg, attachmentPaths, connector, target, opts.employee),
+    await enqueueRowlessTurn(
+      sessionId,
+      msg.text,
+      (slot) => this.queue.enqueue(msg.sessionKey, slot),
+      () => this.runSession(session!, msg, attachmentPaths, connector, target, opts.employee),
     );
 
     return { sessionId };
