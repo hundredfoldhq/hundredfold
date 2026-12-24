@@ -24,6 +24,22 @@ interface MemberNewTodoDialogProps {
 /** The select's value for no project: its items need one, and no ref is a single character. */
 const NO_PROJECT = "-"
 
+/** Which project the new Todo goes into, where the board has any. */
+function ProjectSelect({ project }: { project: ReturnType<typeof useDraftProject> }) {
+  if (project.offered.length === 0) return null
+  return (
+    <Select value={project.chosen?.ref ?? NO_PROJECT} onValueChange={(ref) => project.choose(project.offered.find((row) => row.ref === ref) ?? null)}>
+      <SelectTrigger aria-label="Project" data-testid="member-new-todo-project" className="max-md:min-h-11">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        <SelectItem value={NO_PROJECT}>No project</SelectItem>
+        {project.offered.map((row) => <SelectItem key={row.ref} value={row.ref}>{row.name}</SelectItem>)}
+      </SelectContent>
+    </Select>
+  )
+}
+
 /** A member's new Todo: a title and an optional description, filed on the board they are looking at.
  *  Nothing here assigns, schedules or starts anyone: the Todo lands unassigned in To do. */
 export function MemberNewTodoDialog({ department, project: seeded, parentId, onClose, onCreated, onTodoMade }: MemberNewTodoDialogProps) {
@@ -58,17 +74,7 @@ export function MemberNewTodoDialog({ department, project: seeded, parentId, onC
         <form onSubmit={(event) => void submit(event)} className="mt-2 flex flex-col gap-3" data-testid="member-new-todo">
           <Input autoFocus aria-label="Title" placeholder="What needs doing?" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={300} className="max-md:h-11" />
           <Textarea aria-label="Description" placeholder="Details (optional)" value={body} onChange={(e) => setBody(e.target.value)} rows={4} />
-          {project.offered.length > 0 && (
-            <Select value={project.chosen?.ref ?? NO_PROJECT} onValueChange={(ref) => project.choose(project.offered.find((row) => row.ref === ref) ?? null)}>
-              <SelectTrigger aria-label="Project" data-testid="member-new-todo-project" className="max-md:min-h-11">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={NO_PROJECT}>No project</SelectItem>
-                {project.offered.map((row) => <SelectItem key={row.ref} value={row.ref}>{row.name}</SelectItem>)}
-              </SelectContent>
-            </Select>
-          )}
+          <ProjectSelect project={project} />
           {error && <div role="alert" className="text-[length:var(--text-footnote)] text-[var(--system-red)]">{error}</div>}
           <div className="flex justify-end gap-2">
             <button type="button" onClick={onClose} className={DIALOG_CANCEL_CLASS}>Cancel</button>

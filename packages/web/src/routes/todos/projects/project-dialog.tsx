@@ -8,6 +8,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { useDepartments } from "@/hooks/use-departments"
 import { useProjectList } from "@/hooks/use-projects"
 import { ApiError } from "@/lib/api"
+import type { DepartmentRowWire } from "@/lib/department-api"
 import { departmentNameIn } from "@/lib/department-name"
 import { projectApi, type ProjectWire } from "@/lib/project-api"
 import { useManageableDepartments } from "./project-access"
@@ -83,6 +84,35 @@ function Fields({ name, onName, description, onDescription, taken, departmentNam
   )
 }
 
+function DepartmentField({ value, manageable, rows, onChange }: {
+  value: string | null
+  manageable: DepartmentRowWire[]
+  rows: DepartmentRowWire[] | undefined
+  onChange: (slug: string) => void
+}) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span className={LABEL} aria-hidden>Department</span>
+      <Select value={value ?? ""} onValueChange={onChange} disabled={manageable.length === 0}>
+        <SelectTrigger aria-label="Department" data-testid="project-department" className="max-md:min-h-11">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {manageable.map((row) => <SelectItem key={row.slug} value={row.slug}>{departmentNameIn(rows, row.slug)}</SelectItem>)}
+        </SelectContent>
+      </Select>
+      <span className={HINT}>Only departments you manage are listed. A project stays in its department.</span>
+    </div>
+  )
+}
+
+/** Where the new project goes: what was picked, else what the form was opened for, else the first managed. */
+const intoOf = (manageable: DepartmentRowWire[], ...wanted: (string | null | undefined)[]): string | null =>
+  [...wanted, manageable[0]?.slug].find((slug) => manageable.some((row) => row.slug === slug)) ?? null
+
+/** What the form sends: trimmed, and no description where none was typed. */
+const newProject = (name: string, description: string) => ({ name: name.trim(), ...(description.trim() ? { description: description.trim() } : {}) })
+
 export function NewProjectDialog({ department, onClose, onMade }: {
   /** Preselected, where the reader manages it. */
   department?: string | null
@@ -96,10 +126,10 @@ export function NewProjectDialog({ department, onClose, onMade }: {
   const [picked, setPicked] = useState<string | null>(null)
   const [name, setName] = useState("")
   const [description, setDescription] = useState("")
-  const into = [picked, department, manageable[0]?.slug].find((slug) => manageable.some((row) => row.slug === slug)) ?? null
+  const into = intoOf(manageable, picked, department)
   const taken = into !== null && isTaken(projects, into, name)
   const make = useMutation({
-    mutationFn: () => projectApi.create(into!, { name: name.trim(), ...(description.trim() ? { description: description.trim() } : {}) }),
+    mutationFn: () => projectApi.create(into!, newProject(name, description)),
     onSuccess: async (project) => {
       await refresh()
       onMade?.(project)
@@ -121,18 +151,7 @@ export function NewProjectDialog({ department, onClose, onMade }: {
           }}
         >
           <Fields name={name} onName={setName} description={description} onDescription={setDescription} taken={taken} departmentName={into && departmentNameIn(rows, into)} />
-          <div className="flex flex-col gap-1.5">
-            <span className={LABEL} aria-hidden>Department</span>
-            <Select value={into ?? ""} onValueChange={setPicked} disabled={manageable.length === 0}>
-              <SelectTrigger aria-label="Department" data-testid="project-department" className="max-md:min-h-11">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {manageable.map((row) => <SelectItem key={row.slug} value={row.slug}>{departmentNameIn(rows, row.slug)}</SelectItem>)}
-              </SelectContent>
-            </Select>
-            <span className={HINT}>Only departments you manage are listed. A project stays in its department.</span>
-          </div>
+          <DepartmentField value={into} manageable={manageable} rows={rows} onChange={setPicked} />
           {make.error != null && <Failure error={make.error} />}
           <Actions label={make.isPending ? "Creating…" : "Create project"} disabled={unable} onCancel={onClose} />
         </form>

@@ -94,6 +94,14 @@ function offersNew(search: Search, dept: DepartmentRowWire | undefined, projects
   return projects > 0 || search.shown === dept.slug ? dept.slug : null
 }
 
+const projectRow = (search: Search, parent: string, project: ProjectWire): TreeRow => ({
+  kind: "project", key: project.ref, parent, target: { kind: "project", ref: project.ref },
+  title: project.name, project, current: search.current === project.ref, match: has(search.needle, project.name),
+})
+
+const newProjectRows = (department: string | null, parent: string, title: string): TreeRow[] =>
+  department === null ? [] : [{ kind: "new-project", key: `new-project:${department}`, parent, department, title: `New project in ${title}` }]
+
 /** One department's row, then its projects' when unfolded. */
 function departmentRows(search: Search, dept: DepartmentRowWire | undefined, personal = false): TreeRow[] {
   const title = personal ? "Personal" : departmentTitleOf(dept, dept?.slug ?? "")
@@ -102,15 +110,9 @@ function departmentRows(search: Search, dept: DepartmentRowWire | undefined, per
   const { found, open, match } = shown
   const place = dept ? made(dept, search.current) : NOT_MADE
   const makes = offersNew(search, dept, found.length)
-  const unfolds = found.length + (makes ? 1 : 0)
-  const row: TreeRow = { kind: "board", ...place, title, dept, personal, unfolds, expanded: unfolds > 0 && open, match }
-  if (!row.expanded) return [row]
-  const projects = found.map((project): TreeRow => ({
-    kind: "project", key: project.ref, parent: place.key, target: { kind: "project", ref: project.ref },
-    title: project.name, project, current: search.current === project.ref, match: has(search.needle, project.name),
-  }))
-  const make: TreeRow[] = makes ? [{ kind: "new-project", key: `new-project:${makes}`, parent: place.key, department: makes, title: `New project in ${title}` }] : []
-  return [row, ...projects, ...make]
+  const under = [...found.map((project) => projectRow(search, place.key, project)), ...newProjectRows(makes, place.key, title)]
+  const row: TreeRow = { kind: "board", ...place, title, dept, personal, unfolds: under.length, expanded: under.length > 0 && open, match }
+  return row.expanded ? [row, ...under] : [row]
 }
 
 export function treeRows({ board, listed, projects, lenses, manageable, showArchived, expanded, query, chosen }: TreeInput): TreeRow[] {

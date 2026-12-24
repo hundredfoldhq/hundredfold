@@ -74,6 +74,21 @@ function RetryAction({ onRetry }: { onRetry: () => void }) {
   )
 }
 
+/** The project the root is in, which all its sub-Todos share. */
+function RootProject({ project }: { project: WorkItemTreeWire["root"]["project"] }) {
+  if (!project) return null
+  return (
+    <span
+      data-testid="sub-board-project"
+      title={project.name}
+      className="flex min-w-0 max-w-[40%] flex-none items-center gap-1.5 text-[calc(12px*var(--text-scale))] text-[var(--text-secondary)]"
+    >
+      <Folder size={12} aria-hidden className="flex-none" />
+      <span className="truncate">{project.name}{project.archived && " (archived)"}</span>
+    </span>
+  )
+}
+
 function RootLine({ rootId, tree, missing, error, onRetry, onOpenRoot, pageHeading }: {
   rootId: string
   tree: WorkItemTreeWire | undefined
@@ -102,16 +117,7 @@ function RootLine({ rootId, tree, missing, error, onRetry, onOpenRoot, pageHeadi
       >
         {rootHeading(root, missing, error)}
       </Heading>
-      {root?.project && (
-        <span
-          data-testid="sub-board-project"
-          title={root.project.name}
-          className="flex min-w-0 max-w-[40%] flex-none items-center gap-1.5 text-[calc(12px*var(--text-scale))] text-[var(--text-secondary)]"
-        >
-          <Folder size={12} aria-hidden className="flex-none" />
-          <span className="truncate">{root.project.name}{root.project.archived && " (archived)"}</span>
-        </span>
-      )}
+      <RootProject project={root?.project} />
       {rollup && (
         <span data-testid="sub-board-rollup" className="flex-none text-[calc(12px*var(--text-scale))] tabular-nums text-[var(--text-tertiary)]">
           {rollup.closed}/{rollup.total} done

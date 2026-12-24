@@ -36,8 +36,8 @@ function cardProjects(projects: ProjectWire[], item: WorkItemCompactWire): Proje
 }
 
 /** The menu's rows. `separated` puts a rule above them, where they follow rows of another kind. */
-export function ProjectMenuItems({ item, projects, onSheet }: { item: WorkItemCompactWire; projects: CardProjects; onSheet: () => void }) {
-  const offered = cardProjects(projects.list, item)
+export function ProjectMenuItems({ item, projects, onSheet }: { item: WorkItemCompactWire; projects: CardProjects | undefined; onSheet: () => void }) {
+  const offered = projects && cardProjects(projects.list, item)
   if (!offered) return null
   if (projects.sheet) {
     return (
@@ -86,7 +86,8 @@ export function ProjectMenuItems({ item, projects, onSheet }: { item: WorkItemCo
   )
 }
 
-export function ProjectSheet({ item, projects, onClose }: { item: WorkItemCompactWire; projects: CardProjects; onClose: () => void }) {
+export function ProjectSheet({ item, projects, onClose }: { item: WorkItemCompactWire; projects: CardProjects | undefined; onClose: () => void }) {
+  if (!projects) return null
   const offered = cardProjects(projects.list, item)
   return (
     <PickerSheet title={`Project for ${item.id}`} onClose={onClose} testId="card-project-sheet">

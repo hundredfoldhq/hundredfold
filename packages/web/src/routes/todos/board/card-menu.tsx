@@ -291,7 +291,7 @@ function CardMenuHost({ target, options, onClose, onMoved, onSheet, onProjectShe
   const { item } = target
   const { assign } = options
   if (target.view === "sheet" && assign) return options.ownOnly ? <OwnAssignSheet item={item} assign={assign} onClose={onClose} /> : <AssignSheet item={item} assign={assign} onClose={onClose} />
-  if (target.view === "projects" && options.projects) return <ProjectSheet item={item} projects={options.projects} onClose={onClose} />
+  if (target.view === "projects") return <ProjectSheet item={item} projects={options.projects} onClose={onClose} />
   const picker = controlPicker({ target, options, onClose, onMoved })
   if (picker) return picker
   if (target.view === "slot" && assign && target.slot) return <AssignPopover item={item} slot={target.slot} assign={assign} point={target.point} onClose={onClose} />
@@ -364,7 +364,7 @@ function BoardCardMenu({ target, options, onClose, onSheet, onProjectSheet, onPi
             <AssignMenuItems item={item} assign={assign} onSheet={onSheet} />
           </>
         )}
-        {options.projects && <ProjectMenuItems item={item} projects={options.projects} onSheet={onProjectSheet} />}
+        <ProjectMenuItems item={item} projects={options.projects} onSheet={onProjectSheet} />
         <MoveItems item={item} moves={moves} onMove={onMove} />
         {sprints && (
           <>
@@ -404,6 +404,12 @@ function FinishItems({ item, onMove }: { item: WorkItemCompactWire; onMove: Boar
   )
 }
 
+/** Theirs to file while no company employee holds it, as the gateway's rule for editing it has it. */
+function OwnProjectItems({ item, options, onSheet }: { item: WorkItemCompactWire; options: BoardCardMenuOptions; onSheet: () => void }) {
+  if (!heldByNoCompanyEmployee(options.assign?.employees ?? [], item)) return null
+  return <ProjectMenuItems item={item} projects={options.projects} onSheet={onSheet} />
+}
+
 /** A member's menu on their own personal board: Open, Start, Mark done, Back to To do, and the Employee choice, and only while the Todo is no company employee's. */
 function OwnMenu({ target, options, onClose, onSheet, onProjectSheet }: { target: MenuTarget; options: BoardCardMenuOptions; onClose: () => void; onSheet: () => void; onProjectSheet: () => void }) {
   const { item } = target
@@ -418,8 +424,7 @@ function OwnMenu({ target, options, onClose, onSheet, onProjectSheet }: { target
         </ContextMenuItem>
         {give && dispatch && <DispatchItem item={item} dispatch={dispatch} keyboard={target.point.keyboard === true} scope={options.scope} />}
         {canFinish(item, assign) && <FinishItems item={item} onMove={options.onMove} />}
-        {/* Theirs to file while no company employee holds it, as the gateway's rule for editing it has it. */}
-        {options.projects && heldByNoCompanyEmployee(assign?.employees ?? [], item) && <ProjectMenuItems item={item} projects={options.projects} onSheet={onProjectSheet} />}
+        <OwnProjectItems item={item} options={options} onSheet={onProjectSheet} />
         {give && assign && (
           <>
             <ContextMenuSeparator />

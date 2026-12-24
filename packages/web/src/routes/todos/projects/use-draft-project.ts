@@ -9,13 +9,15 @@ import { offeredProjects } from "./project-access"
 
 const NONE: ProjectWire[] = []
 
+const inDepartment = (ref: string | null, department: string | null) => (ref !== null && refDepartment(ref) === department ? ref : null)
+
 export function useDraftProject(department: string | null, hasParent: boolean, seeded: string | null) {
   const [ref, setRef] = useState(seeded)
   const list = useProjects()
   const offered = hasParent ? NONE : offeredProjects(list.data ?? NONE, department)
   const chosen = offered.find((project) => project.ref === ref) ?? null
   // Sent before the list has answered, a board's project still goes: the gateway says if it cannot take a Todo.
-  const unread = !list.data && !hasParent && ref !== null && refDepartment(ref) === department ? ref : null
+  const unread = list.data || hasParent ? null : inDepartment(ref, department)
   return {
     offered,
     chosen,

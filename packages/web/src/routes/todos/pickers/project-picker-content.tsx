@@ -11,6 +11,32 @@ function OpenCount({ of }: { of: number | undefined }) {
   return of === undefined ? null : <span className="text-[11px] tabular-nums text-[var(--text-tertiary)]">{of}</span>
 }
 
+function ProjectRow({ project, checked, sheet, testId, onSelect }: { project: ProjectWire; checked: boolean; sheet: boolean | undefined; testId: string; onSelect: () => void }) {
+  return (
+    <PickerRow
+      sheet={sheet}
+      glyph={<Folder size={14} aria-hidden className="flex-none text-[var(--text-tertiary)]" />}
+      label={project.name}
+      checked={checked}
+      trailing={<OpenCount of={project.openTodos} />}
+      onSelect={onSelect}
+      testId={testId}
+    />
+  )
+}
+
+function NewProjectRow({ departmentName, sheet, onSelect }: { departmentName: string | undefined; sheet: boolean | undefined; onSelect: () => void }) {
+  return (
+    <PickerRow
+      sheet={sheet}
+      glyph={<Plus size={14} aria-hidden className="flex-none text-[var(--accent-soft-foreground)]" />}
+      label={<span className="text-[var(--accent-soft-foreground)]">New project{departmentName ? ` in ${departmentName}` : ""}</span>}
+      onSelect={onSelect}
+      testId="project-new"
+    />
+  )
+}
+
 export function ProjectPickerContent({
   projects,
   current,
@@ -52,30 +78,8 @@ export function ProjectPickerContent({
       />
       {/* An archived one the Todo is still in reads here, and takes nothing new. */}
       {current?.archived && <PickerRow sheet={sheet} label={current.name} sub="Archived" checked disabled testId={`${testPrefix}-${current.ref}`} />}
-      {projects.map((project) => (
-        <PickerRow
-          key={project.ref}
-          sheet={sheet}
-          glyph={<Folder size={14} aria-hidden className="flex-none text-[var(--text-tertiary)]" />}
-          label={project.name}
-          checked={current?.ref === project.ref}
-          trailing={<OpenCount of={project.openTodos} />}
-          onSelect={() => choose(project)}
-          testId={`${testPrefix}-${project.ref}`}
-        />
-      ))}
-      {onNewProject && (
-        <PickerRow
-          sheet={sheet}
-          glyph={<Plus size={14} aria-hidden className="flex-none text-[var(--accent-soft-foreground)]" />}
-          label={<span className="text-[var(--accent-soft-foreground)]">New project{departmentName ? ` in ${departmentName}` : ""}</span>}
-          onSelect={() => {
-            onDone()
-            onNewProject()
-          }}
-          testId="project-new"
-        />
-      )}
+      {projects.map((project) => <ProjectRow key={project.ref} project={project} checked={current?.ref === project.ref} sheet={sheet} testId={`${testPrefix}-${project.ref}`} onSelect={() => choose(project)} />)}
+      {onNewProject && <NewProjectRow departmentName={departmentName} sheet={sheet} onSelect={() => { onDone(); onNewProject() }} />}
       {subTodos > 0 && <PickerNote>{subTodos === 1 ? "Its sub-Todo follows this Todo." : `Its ${subTodos} sub-Todos follow this Todo.`}</PickerNote>}
     </>
   )
