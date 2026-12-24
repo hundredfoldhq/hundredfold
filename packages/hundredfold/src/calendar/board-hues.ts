@@ -1,6 +1,8 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { departmentRecord } from "../gateway/department-registry.js";
 import { isPersonalBoard } from "./privacy/private-board.js";
+import type { Visibility } from "./privacy/readable.js";
+import { projectsNamed, seriesProjectsNamed, type CalendarProject } from "./project-names.js";
 import { SERIES_BOARD_SQL } from "./series-schema.js";
 
 /**
@@ -60,21 +62,27 @@ interface Reply {
 /** The Todo a row is about; none on one whose reader may not read it. */
 const todoOf = (row: object): string | undefined => (row as { todoId?: string }).todoId;
 
-/** The reply, with the board of each thing it names, and once for each of those boards what it is called and its hue. */
-export function withBoards<T extends Reply>(db: DatabaseType, reply: T) {
+/**
+ * The reply, with the board of each thing it names and the project on it (project-names.ts), and once for each of those
+ * boards what it is called and its hue.
+ */
+export function withBoards<T extends Reply>(db: DatabaseType, visibility: Visibility, reply: T) {
   const lists = [reply.blocks, reply.deadlines, reply.overdue, reply.starts, reply.unscheduled, reply.atRisk, reply.changedSinceSeen];
   const ofTodo = boardsBy(db, BOARD_OF_TODOS_SQL, lists.flat().flatMap((row) => todoOf(row) ?? []));
   const ofSeries = boardsBy(db, BOARD_OF_SERIES_SQL, reply.previews.flatMap((preview) => (preview.private ? [] : preview.seriesId)));
+  const projectOf = projectsNamed(visibility, ofTodo.keys());
+  const comingProjectOf = seriesProjectsNamed(db, visibility, ofSeries.keys());
   const named = new Set<string>();
-  const onBoard = (row: object, board: string | undefined): object => {
+  const onBoard = (row: object, board: string | undefined, project: CalendarProject | undefined): object => {
     if (board === undefined) return row;
     named.add(board);
-    return { ...row, board };
+    return { ...row, board, ...(project ? { project } : {}) };
   };
-  const todos = (rows: object[]) => rows.map((row) => onBoard(row, ofTodo.get(todoOf(row) ?? "")));
+  const todos = (rows: object[]) => rows.map((row) => onBoard(row, ofTodo.get(todoOf(row) ?? ""), projectOf.get(todoOf(row) ?? "")));
   const hued = {
     blocks: todos(reply.blocks), deadlines: todos(reply.deadlines), overdue: todos(reply.overdue), starts: todos(reply.starts), unscheduled: todos(reply.unscheduled), atRisk: todos(reply.atRisk),
-    changedSinceSeen: todos(reply.changedSinceSeen), previews: reply.previews.map((preview) => onBoard(preview, ofSeries.get(preview.seriesId))),
+    changedSinceSeen: todos(reply.changedSinceSeen),
+    previews: reply.previews.map((preview) => onBoard(preview, ofSeries.get(preview.seriesId), comingProjectOf.get(preview.seriesId))),
   };
   return { ...reply, ...hued, boards: describe(db, [...named]) };
 }
@@ -83,6 +91,11 @@ export function withBoards<T extends Reply>(db: DatabaseType, reply: T) {
 export function boardOfTodo(db: DatabaseType, todoId: string): BoardHue | null {
   const board = boardsBy(db, BOARD_OF_TODOS_SQL, [todoId]).get(todoId);
   return board === undefined ? null : describe(db, [board])[0]!;
+}
+
+/** What each of these Todos' board is called, a Todo on none left out. */
+export function boardNamesOfTodos(db: DatabaseType, todoIds: readonly string[]): Map<string, string> {
+  return new Map([...boardsBy(db, BOARD_OF_TODOS_SQL, todoIds)].map(([id, slug]) => [id, departmentRecord(slug).definition?.displayName ?? slug]));
 }
 
 /** The boards, in the order they were made, the personal one last, as the key lists them. */

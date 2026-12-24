@@ -133,7 +133,8 @@ function readCalendar(r: CalendarRequest): void {
   const range = readRange(query.get("from"), query.get("to"), ownerTimeZone(db, owner, config));
   if (!range.ok) return badRequest(r.res, range.error);
   r.deps.repair().flush(owner);
-  const reply = withBoards(db, calendarReply(db, r.deps.visibility(), calendarView(db, owner, range.range, config)));
+  const visibility = r.deps.visibility();
+  const reply = withBoards(db, visibility, calendarReply(db, visibility, calendarView(db, owner, range.range, config)));
   json(r.res, { ...reply, enabled: readCalendarOwner(db, owner)?.enabled === true, nextRunAt: r.deps.runs().nextRunAt(owner) });
 }
 

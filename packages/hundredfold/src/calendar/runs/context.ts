@@ -1,11 +1,13 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { ownerVisibility } from "../../accounts/member-visibility.js";
 import { expandBusy, place } from "../placer/place.js";
+import { boardNamesOfTodos } from "../board-hues.js";
 import type { PlacerResult, PlacerSnapshot, PlacerTodo } from "../placer/types.js";
 import { listBusy } from "../placement-store.js";
 import { calendarsNamedIn, privateBoardsCarried } from "../privacy/detect.js";
 import { recordMarks } from "../privacy/marks.js";
 import type { Visibility } from "../privacy/readable.js";
+import { projectsNamed } from "../project-names.js";
 import { buildSnapshot } from "../snapshot.js";
 import type { CalendarConfigSource } from "../store.js";
 import { DAY_MS, MINUTE_MS, toInstant, toMin, zoneOf } from "../time.js";
@@ -21,10 +23,19 @@ export function runReader(db: DatabaseType, owner: string): Visibility {
   return ownerVisibility(db, owner);
 }
 
-function todoEntry(todo: PlacerTodo, title: string) {
+function todoEntry(todo: PlacerTodo, title: string, { board, project }: Place) {
   const { id: todoId, closed: _closed, createdAt, progressMin, estimateMin, ...rest } = todo;
   const remainingMin = estimateMin === null ? null : Math.max(0, estimateMin - progressMin);
-  return { todoId, title, createdAt, estimateMin, remainingMin, ...rest };
+  return { todoId, title, ...(board ? { board } : {}), ...(project ? { project } : {}), createdAt, estimateMin, remainingMin, ...rest };
+}
+
+/** Where a Todo is, by name, for a person's own rules to speak of (specs/018-todo-projects, FR-033). The placer reads neither. */
+interface Place { board?: string; project?: string }
+
+function placesOf(db: DatabaseType, visibility: Visibility, todoIds: readonly string[]): (todoId: string) => Place {
+  const boards = boardNamesOfTodos(db, todoIds);
+  const projects = projectsNamed(visibility, todoIds);
+  return (todoId) => ({ board: boards.get(todoId), project: projects.get(todoId)?.name });
 }
 
 /** Busy time from the run's start to the end of the horizon, one entry per occurrence. */
@@ -95,6 +106,7 @@ export function runContext({ db, owner, runId, sessionId, config, now }: RunCont
   const readableIds = snapshot.todos.map((todo) => todo.id).filter((id) => visibility.canReadTodo(id));
   const readable = new Set(readableIds);
   const titles = titlesOf(db, readableIds);
+  const placeOf = placesOf(db, visibility, readableIds);
   const at = new Date(now).toISOString();
   const settings = ownerSettings(owner);
   const context = {
@@ -116,7 +128,7 @@ export function runContext({ db, owner, runId, sessionId, config, now }: RunCont
     busy: busyAhead(db, owner, snapshot, now),
     external: meetingsAhead(snapshot, now),
     blocks: blocksAhead(snapshot, now, readable),
-    todos: snapshot.todos.filter((todo) => !todo.closed && readable.has(todo.id)).map((todo) => todoEntry(todo, titles.get(todo.id) ?? "")),
+    todos: snapshot.todos.filter((todo) => !todo.closed && readable.has(todo.id)).map((todo) => todoEntry(todo, titles.get(todo.id) ?? "", placeOf(todo.id))),
     proposal: proposalOf(place(snapshot, at, "replan"), readable),
   };
   // The session has read these boards: what it may then write or say is held to them (FR-078).

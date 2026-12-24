@@ -1,5 +1,5 @@
 import type { Database as DatabaseType } from "better-sqlite3";
-import { mayTellOfBoard } from "../gateway/project-events.js";
+import { mayTellOn } from "../gateway/project-events.js";
 import type { WriteProject } from "../gateway/project-ref-request.js";
 import { assertMayName, projectIdOfTodo, type TodoProject } from "../work-items/project-membership.js";
 import { findProject, ProjectError, type Project } from "../work-items/project-model.js";
@@ -31,7 +31,7 @@ export function seriesProject(db: DatabaseType, series: Series): TodoProject | n
 /** The same as this reader may be told it. */
 export function toldSeriesProject(db: DatabaseType, series: Series, visibility: Visibility): TodoProject | null {
   const project = seriesProject(db, series);
-  return project && mayTellOfBoard(visibility, series.board)(series.board, series.parentId ?? "") ? project : null;
+  return project && mayTellOn(visibility, series.board)(series.board, series.parentId ?? "") ? project : null;
 }
 
 export interface SeriesProjectProblem {
