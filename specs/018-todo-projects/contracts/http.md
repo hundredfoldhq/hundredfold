@@ -70,7 +70,8 @@ A Todo list that names exactly one department, or projects of exactly one, carri
 
 | Error | Status | `code` |
 |---|---|---|
-| Name missing or too long | 400 | `project_invalid_name` |
+| Name missing, too long or on more than one line | 400 | `project_invalid_name` |
+| Description too long | 400 | `project_invalid_description` |
 | Name taken in the department | 409 | `project_name_taken` |
 | Unknown project, or one the caller may not read | 404 | (the plain `Not found`) |
 | Archived project named for a Todo | 409 | `project_archived` |

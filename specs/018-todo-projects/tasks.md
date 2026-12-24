@@ -24,25 +24,25 @@ suite once at the end, with workers capped; screenshots of every changed screen 
 
 - [x] T001 Re-pin plan.md's references and the module table in changes-to-other-specs.md on the new
   base, and correct any that moved.
-- [ ] T002 `work-items/projects-schema.ts`: the two tables, their boot check and the repair
+- [x] T002 `work-items/projects-schema.ts`: the two tables, their boot check and the repair
   (data-model.md). Register them in `work-items/migrate.ts`. Test: a database an older build has
   changed boots, and the repair logs its count.
-- [ ] T003 `work-items/projects.ts`: create (slug making included), rename, describe, archive,
+- [x] T003 `work-items/projects.ts`: create (slug making included), rename, describe, archive,
   un-archive, list with counts. Tests: a 40-character name with a clash, "!Urgent", "Été" against
   "été", and a slug whose ref is an existing department.
-- [ ] T004 `work-items/project-ref.ts`: read a ref as contracts/http.md orders it. Tests: a department
+- [x] T004 `work-items/project-ref.ts`: read a ref as contracts/http.md orders it. Tests: a department
   already registered with a colon, an unknown project, an unknown department, `-`, an archived
   project. A test for each
   row of contracts/http.md's table on names with a colon, boot on a version 1 database and a custom app's create
   among them. The store itself refuses to make such a department, so a caller that skips the routes cannot.
-- [ ] T005 `work-items/project-membership.ts`: `settleProject` and the `project_changed` event.
-- [ ] T006 Call it from create and both edits (`store.ts`), assignment (`assignment.ts`, FR-006) and
+- [x] T005 `work-items/project-membership.ts`: `settleProject` and the `project_changed` event.
+- [x] T006 Call it from create and both edits (`store.ts`), assignment (`assignment.ts`, FR-006) and
   `reparent.ts`. One red test per row of data-model.md's table.
-- [ ] T006a The project in the create and edit fingerprints. Test: same key, other project, conflict;
+- [x] T006a The project in the create and edit fingerprints. Test: same key, other project, conflict;
   a receipt from before the change still replays.
-- [ ] T007 SC-003: a property test that applies random creates, edits, assignments, moves, reparents
+- [x] T007 SC-003: a property test that applies random creates, edits, assignments, moves, reparents
   and detaches, and checks the rule after each.
-- [ ] T008 [P] `work-items/project-filter.ts`: several refs as one condition, and `project` in
+- [x] T008 [P] `work-items/project-filter.ts`: several refs as one condition, and `project` in
   `list-match-filters.ts`. Tests: one and several, across departments, `-`, "is not", with and without `rootsOnly`,
   and a stale membership row.
 
