@@ -1,5 +1,6 @@
 import type { Behind } from "../calendar/privacy/session-people.js";
 import { heldCreatorLabel } from "./held/annotation.js";
+import { projectBrief } from "./project-brief.js";
 import { dispatchRefusal, dispatcherRefusal } from "../calendar/privacy/dispatch-refusal.js";
 import { BOARD_ONLY, employeeStanding, NOBODY, type Starter } from "../calendar/privacy/personal-employees.js";
 import { privateBoardOfTodo } from "../calendar/privacy/readable.js";
@@ -179,6 +180,7 @@ export function dispatcherPrompt(item: WorkItem, prefix: string, suffix: string 
     `Status: ${item.status}`,
     `Assignee: ${item.assignee ?? "(none)"}`,
     ...madeBy(item),
+    ...projectBrief(item.id),
     item.body ? `Body:\n${item.body}` : "Body: (none)",
     ...(suffix ? [suffix] : []),
   ].join("\n\n");
@@ -328,6 +330,7 @@ function personalPrompt(item: WorkItem, suffix: string | undefined, status: stri
     `Title: ${item.title}`,
     `Status: ${status}`,
     ...madeBy(item),
+    ...projectBrief(item.id),
     item.body ? `Body:\n${item.body}` : "Body: (none)",
     ...(suffix ? [suffix] : []),
   ].join("\n\n");
