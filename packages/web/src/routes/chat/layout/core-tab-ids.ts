@@ -1,3 +1,4 @@
+import { isProjectRef } from '@/lib/project-ref'
 import { isTodoId } from '@/lib/todo-id'
 
 /** The ids of the tab kinds the layout core needs and the registry builds on (components/shell/tabs/registry.ts).
@@ -5,6 +6,7 @@ import { isTodoId } from '@/lib/todo-id'
 
 const TODO_TAB_PREFIX = 'todo:'
 const TODO_BOARD_TAB_PREFIX = 'todo-board:'
+const BOARD_TAB_PREFIX = 'board:'
 const NEW_CHAT_TAB_PREFIX = 'new:'
 
 /** The Todos board's tab. There is only ever one, so its id is fixed: opening it again shows it. */
@@ -46,6 +48,36 @@ export function isTodoBoardTabId(tabId: string): boolean {
 /** A `todo-board:` id that names no valid Todo, so no tab can show it: nothing a stored layout should keep. */
 export function isMalformedTodoBoardTabId(tabId: string): boolean {
   return tabId.startsWith(TODO_BOARD_TAB_PREFIX) && !isTodoBoardTabId(tabId)
+}
+
+/**
+ * A board in a tab of its own (specs/018-todo-projects/contracts/board-link.md, Tabs): `board:<key>`, the key being the
+ * board's link segment and then the department and project filters that board sends. `board` is the segment decoded,
+ * `filters` the query. routes/todos/board/board-tab-key.ts builds the ids; this only reads them back.
+ */
+export interface BoardTabRef {
+  board: string
+  filters: string
+}
+
+const BOARD_SEGMENT = /^[a-z0-9][a-z0-9._-]*$/i
+const KEY_PARAMS: ReadonlySet<string> = new Set(['department', 'not.department', 'project', 'not.project'])
+
+export function boardTabIdOf({ board, filters }: BoardTabRef): string {
+  return `${BOARD_TAB_PREFIX}${board}${filters ? `?${filters}` : ''}`
+}
+
+/** Null for any other id, and for one that names no board: nothing a stored layout should keep. */
+export function parseBoardTabId(tabId: string): BoardTabRef | null {
+  if (!tabId.startsWith(BOARD_TAB_PREFIX)) return null
+  const [segment, ...query] = tabId.slice(BOARD_TAB_PREFIX.length).split('?')
+  const filters = query.join('?')
+  if (!BOARD_SEGMENT.test(segment) && !isProjectRef(segment)) return null
+  return [...new URLSearchParams(filters).keys()].every((name) => KEY_PARAMS.has(name)) ? { board: segment, filters } : null
+}
+
+export function isBoardTabId(tabId: string): boolean {
+  return parseBoardTabId(tabId) !== null
 }
 
 export function isNewChatTabId(tabId: string): boolean {

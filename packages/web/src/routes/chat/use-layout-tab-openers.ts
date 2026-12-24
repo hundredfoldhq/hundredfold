@@ -4,8 +4,10 @@ import { hasCalendarOpenIntent, hasTodoBoardOpenParam, hasTodosOpenIntent, hasVi
 import { hasAppPageBehind, VIEW_NO_TAB_STATE, viewHref, type GatewayFileRef } from '@/lib/gateway-file'
 import type { Message } from '@/lib/conversations'
 import { resolveDeepLink } from '@/components/chat/chat-route-helpers'
-import type { OpenSubagent, OpenTodo, OpenViewTab, OpenTodoBoardTab } from '@/components/chat/file-open-context'
+import type { BoardTabHost, OpenSubagent, OpenTodo, OpenViewTab, OpenTodoBoardTab } from '@/components/chat/file-open-context'
 import type { useSplitWorkingSet } from './layout/use-split-working-set'
+import { groupOfSession } from './layout/split-layout'
+import { writeBoardTabSearch } from '@/routes/todos/board/board-tab-state'
 import { holdsAfterClose, isPinned } from './layout/pinned-tabs'
 
 type SplitWorkingSet = ReturnType<typeof useSplitWorkingSet>
@@ -222,4 +224,29 @@ export function usePageTodoBoardTabOpener(openTodoBoard: (todoId: string) => boo
     openTodoBoard(todoId)
     return true
   }, [openTodoBoard])
+}
+
+/**
+ * A board's own tab (routes/todos/board/board-tab-location.tsx): opened, or shown where it is open, and swapped for
+ * another when it changes board. A tab that is new takes the filters it is opened with; one already open keeps its own.
+ * `follow` moves the route to the chat of the pane that takes an opened tab, as for a sub-board's.
+ */
+export function useBoardTabs(workingSet: ReturnType<typeof useSplitWorkingSet>, follow: (tabId: string) => void): BoardTabHost {
+  const { split, openBoardTab, replaceBoardTab } = workingSet
+  return useMemo(() => {
+    const keep = (tabId: string, search: string) => {
+      if (!groupOfSession(split.layout, tabId)) writeBoardTabSearch(tabId, search)
+    }
+    return {
+      open: (tabId, search) => {
+        keep(tabId, search)
+        follow(tabId)
+        openBoardTab(tabId)
+      },
+      replace: (fromId, toId, search) => {
+        keep(toId, search)
+        replaceBoardTab(fromId, toId)
+      },
+    }
+  }, [split.layout, openBoardTab, replaceBoardTab, follow])
 }

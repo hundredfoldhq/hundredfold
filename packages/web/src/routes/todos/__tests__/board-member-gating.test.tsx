@@ -85,7 +85,13 @@ describe("the board for a member", () => {
     await screen.findByTestId("board-card-PLT-1")
     expect(screen.queryByTestId("todo-new")).toBeNull()
     expect(screen.queryByTestId("board-share")).toBeNull()
-    expect(screen.queryByTestId("department-board-menu")).toBeNull()
+    // The board's menu holds its link and nothing that changes the department.
+    fireEvent.pointerDown(screen.getByTestId("department-board-menu"), { button: 0, pointerType: "mouse" })
+    fireEvent.click(screen.getByTestId("department-board-menu"))
+    expect(await screen.findByTestId("board-copy-link")).toBeTruthy()
+    expect(screen.queryByTestId("department-archive")).toBeNull()
+    expect(screen.queryByTestId("board-open-tab")).toBeNull()
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" })
     expect(screen.queryByTestId("tree-add-subtask")).toBeNull()
     expect(screen.queryByTestId("keep-toggle-PLT-1")).toBeNull()
     // What a Todo has cost is the operator's to see.

@@ -13,6 +13,8 @@ import { useAuthOptional } from "@/routes/auth-provider"
 import { useBoardAbilities, useMember } from "@/hooks/use-principal"
 import { ArchivedTag, BoardSwitcher } from "./board-switcher"
 import { DepartmentArchiveMenu } from "./department-archive-menu"
+import { BoardLinkButtons, useBoardLinks } from "./board-link-controls"
+import type { TodoFilters } from "@/lib/todo-filters"
 import { BoardPrivacySwitch } from "./board-privacy"
 import { useIsBoardMobile } from "./phone-board"
 import { PrivateBadge } from "@/components/private-badge"
@@ -33,6 +35,9 @@ type BoardHeaderProps = BoardCounts & {
   deptPrefix: string | undefined
   /** On a project's board, the project once it is read. */
   project?: ProjectWire
+  /** What the board's link and its own tab take, and where they say how it went. */
+  filters: TodoFilters
+  announce: (message: string) => void
 }
 
 /** The department board's department, when there is one. */
@@ -136,6 +141,25 @@ function BoardShare({ department }: { department: DepartmentRowWire }) {
     : <ShareBoardButton {...shown} mode="operator" />
 }
 
+/** "Copy link" and "Open in its own tab": in the menu of a department's board, which keeps Share, and buttons on
+ *  every other. */
+function BoardLinkActions({ board, departments, filters, announce }: Pick<BoardHeaderProps, "board" | "departments" | "filters" | "announce">) {
+  const links = useBoardLinks(board, filters, announce)
+  const member = useMember()
+  if (board.kind !== "department") return <BoardLinkButtons links={links} />
+  const department = boardDepartment(board, departments)
+  return (
+    <DepartmentArchiveMenu
+      slug={board.slug}
+      title={departmentTitleOf(department, board.slug)}
+      prefix={department?.prefix}
+      archived={department?.archived === true}
+      archivable={!!department && !member && !department.personal}
+      links={links}
+    />
+  )
+}
+
 /** The private switch and where it goes: a phone's title has no room beside it, so there it sits with the
  *  board's state under the title. */
 function usePrivacySwitch(department: DepartmentRowWire | undefined) {
@@ -156,9 +180,8 @@ function badgesOf(board: BoardId, departments: DepartmentRowWire[] | undefined, 
   }
 }
 
-export function BoardHeader({ board, title, departments, deptPrefix, project, ...counts }: BoardHeaderProps) {
+export function BoardHeader({ board, title, departments, deptPrefix, project, filters, announce, ...counts }: BoardHeaderProps) {
   const department = boardDepartment(board, departments)
-  const member = useMember()
   const privacy = usePrivacySwitch(department)
   return (
     <LargeTitleHeader
@@ -173,7 +196,7 @@ export function BoardHeader({ board, title, departments, deptPrefix, project, ..
         <div className="flex items-center gap-2">
           {privacy.inActions}
           {department && <BoardShare department={department} />}
-          {department && !member && !department.personal && <DepartmentArchiveMenu slug={department.slug} title={departmentTitleOf(department, department.slug)} prefix={department.prefix} archived={department.archived === true} />}
+          <BoardLinkActions board={board} departments={departments} filters={filters} announce={announce} />
         </div>
       }
     />

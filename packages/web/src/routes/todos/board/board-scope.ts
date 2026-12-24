@@ -33,6 +33,34 @@ export function shownFilters(board: BoardId, filters: TodoFilters): TodoFilters 
   return withField(withField(filters, "project", project), "department", department)
 }
 
+const SCOPE_FIELDS = ["department", "project"] as const
+
+const sameChoice = (a: FieldFilter | undefined, b: FieldFilter | undefined): boolean =>
+  !!a?.not === !!b?.not && [...(a?.values ?? [])].sort().join("\n") === [...(b?.values ?? [])].sort().join("\n")
+
+/** The part of a remembered choice the board does not apply, so its link never held it. */
+function unapplied(board: BoardId, remembered: TodoFilters, field: FilterField): FieldFilter | undefined {
+  const entry = fieldOf(remembered, field)
+  const applied = new Set(appliedFilter(board, remembered, field)?.values)
+  const values = entry?.values.filter((value) => !applied.has(value)) ?? []
+  return values.length > 0 ? { ...entry, values } : undefined
+}
+
+/** The filters of a board's link with the remembered Department and Project choices it leaves out put back, so they are
+ *  there for the next board that applies them. A link that says what `board` applies of a remembered choice stands for
+ *  the whole of it; one that says something else replaces it, and one that says nothing keeps what it could not. */
+export function withRemembered(board: BoardId, linked: TodoFilters, remembered: TodoFilters | null): TodoFilters {
+  if (!remembered) return linked
+  let out = linked
+  for (const field of SCOPE_FIELDS) {
+    const held = fieldOf(linked, field)
+    const kept = sameChoice(held, appliedFilter(board, remembered, field)) ? fieldOf(remembered, field)
+      : held ?? unapplied(board, remembered, field)
+    if (kept !== held) out = { ...out, fields: { ...out.fields, [field]: kept } }
+  }
+  return out
+}
+
 /** Where a choice in a chip goes: the board that then shows, and the filters that replace the remembered ones. */
 export interface ScopeMove {
   board: BoardId
