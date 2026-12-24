@@ -40,6 +40,7 @@ import { maybeRevertEngineOverride } from "./engine-override.js";
 export { maybeRevertEngineOverride };
 import { runTurn } from "./turn/runner.js";
 import { removeSpentDownloads } from "./turn/superseded.js";
+import { noteFailedAttachments } from "./failed-attachments.js";
 import { resolveTurnHierarchy } from "./turn/preflight.js";
 import { createConnectorTurnSurface } from "./turn/connector-surface.js";
 import type { GatewayEmit } from "../shared/gateway-events.js";
@@ -149,6 +150,8 @@ export class SessionManager {
 
   async route(msg: IncomingMessage, connector: Connector, opts: RouteOptions = {}): Promise<{ sessionId: string } | void> {
     if (await this.handleCommand(msg, connector)) return;
+    // After the commands, which match on exactly what the sender wrote.
+    msg = noteFailedAttachments(msg);
     if (refusePersonalEmployeeSession(msg, opts.employee?.name, connector)) return;
 
     let session = getSessionBySessionKey(msg.sessionKey);
