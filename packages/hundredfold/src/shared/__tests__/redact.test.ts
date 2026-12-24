@@ -1448,6 +1448,11 @@ describe("a header or -u value read as the shell reads a word", () => {
     ["a quoted part that reads as a contraction", "curl -u bob:pw'd'zz1 u"],
     ["a password that starts quoted with a space", "curl -u bob:' zz1' u"],
     ["escaped quotes in a printed command", String.raw`{'cmd': 'curl -u bob:\'aa zz1\' u'}`],
+    ["a quoted password that starts with punctuation and holds ;", `curl -u "$USER":'!p;zz1' u`],
+    ["a quoted password that starts with punctuation and holds &", "curl --user=bob:'@ab&zz1' u"],
+    ["a quoted header value that starts with punctuation and holds |", "curl -H x-api-key:'+ab|zz1' u"],
+    ["a user name on a continued line", 'curl -u \\\n  "$USER":"zz1" u'],
+    ["a quoted header on a continued line", `curl -H \\\n  "x-api-key: ab'cd;zz1" u`],
   ])("hides %s", (_name, input) => {
     expect(redactText(input)).not.toMatch(/zz1|aa/);
   });
@@ -1479,6 +1484,15 @@ describe("a value in splices, or in a dict after a stray quote", () => {
     ["a cut-off value after one that ends in punctuation", String.raw`{'out': 'run(\'{user: \'b!\', password:\n\'$zz1; ls'}`],
   ])("hides %s", (_name, input) => {
     expect(redactText(input)).not.toMatch(/zz1|aa/);
+  });
+
+  it.each([
+    [String.raw`{'cmd': 'echo \'Name (full)\'; echo \'Enter user, password:\\n\'$NEXT; echo kept', 'out': 'kept2'}`],
+    [String.raw`{'cmd': 'read -p \'[y/n] \' a; echo \'Enter user, password:\\n\'$NEXT; echo kept', 'out': 'kept2'}`],
+    [String.raw`{'cmd': 'echo \'{\'; echo \'Enter user, password:\\n\'$NEXT; echo kept', 'out': 'kept2'}`],
+    [String.raw`{'cmd': 'echo \'{a: 1}\'; echo \'Enter user, password:\\n\'$NEXT; echo kept', 'out': 'kept2'}`],
+  ])("leaves a prompt's command after brackets in an earlier string: %s", (input) => {
+    expect(redactText(input)).toBe(input);
   });
 
   it("leaves what follows a splice that is not closed", () => {

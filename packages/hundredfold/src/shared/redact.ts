@@ -429,9 +429,26 @@ function followsOpenEscape(text: string, token: Quote, keyAt: number): boolean {
   const alike = quotes.slice(opening + 1).filter((q) => q.backslashes === token.backslashes && !isContraction(before, q.at));
   const last = alike.at(-1)?.at ?? 0;
   if (alike.length % 2 === 0 || /\w/.test(before.charAt(last - 1))) return false;
+  // A value may end in punctuation before its quote (`b!\\'`), after the brace of the dict that holds the key.
+  if (holdsOpenDict(before.slice(alike[0].at, last))) return false;
   // A bare key's place is that of the bracket or comma before it.
-  // Searched from the first of them: a value may end in punctuation before its quote (`b!\\'`), after the dict's brace.
-  return !OPENING_BRACKET.test(before.slice(alike[0].at) + text.charAt(keyAt));
+  return !OPENING_BRACKET.test(before.slice(last) + text.charAt(keyAt));
+}
+
+/** A `{` with a key after it. */
+const AT_DICT_KEY = /\{\s{0,4}(?:\\{0,7}["'])?[\w.-]{1,64}(?:\\{0,7}["'])?\s{0,4}:/y;
+
+/** Whether a dict is still open where `text` ends: a `{` before a key, that no `}` has closed. */
+function holdsOpenDict(text: string): boolean {
+  const open: number[] = [];
+  for (const brace of text.matchAll(/[{}]/g)) {
+    if (brace[0] === "{") open.push(brace.index);
+    else open.pop();
+  }
+  return open.some((at) => {
+    AT_DICT_KEY.lastIndex = at;
+    return AT_DICT_KEY.test(text);
+  });
 }
 
 /** Whether no quote escaped like `token` follows it before the printed string ends, as one that closes a value would. */
@@ -1511,12 +1528,14 @@ function valueTail(text: string, from: number, headEnd: number, readers: TailRea
 const QUOTED_NAME_PART = String.raw`\\{0,7}"[^"\\\n]{0,128}\\{0,7}"|\\{0,7}'[^'\\\n]{0,128}\\{0,7}'`;
 /** The rest of a `-u` name. Only a quoted part can follow it: two in a row would split one word in countless ways. */
 const PLAIN_NAME_PART = String.raw`[^\s"':\\]{0,128}`;
+/** The space between an option and what it takes, also over lines that the command is continued on. */
+const COMMAND_GAP = String.raw`(?:\s+(?:${CONTINUATION}\s*){0,4}|(?:${CONTINUATION}\s*){1,4})`;
 /** `-u name:` or `--user=name:`, up to the password. */
-const USER_WORD = new RegExp(String.raw`\s(?:-u\s+|--user(?:\s+|=))(?=[^\s:])${PLAIN_NAME_PART}(?:(?:${QUOTED_NAME_PART})${PLAIN_NAME_PART}){0,4}:`, "g");
+const USER_WORD = new RegExp(String.raw`\s(?:-u${COMMAND_GAP}|--user(?:${COMMAND_GAP}|=))(?=[^\s:])${PLAIN_NAME_PART}(?:(?:${QUOTED_NAME_PART})${PLAIN_NAME_PART}){0,4}:`, "g");
 /** A header given to curl as an unquoted word, up to its value: `-H x-api-key:`. */
-const HEADER_WORD = /\s(?:-H|--header)(?:\s+|=)x-api-key:(?=\S)/gi;
+const HEADER_WORD = new RegExp(String.raw`\s(?:-H|--header)(?:${COMMAND_GAP}|=)x-api-key:(?=\S)`, "gi");
 /** The same with the header quoted, up to its value: the quote is captured. */
-const QUOTED_HEADER = /\s(?:-H|--header)(?:\s+|=)?(\\{0,7}["'])x-api-key[ \t]*:[ \t]*/gi;
+const QUOTED_HEADER = new RegExp(String.raw`\s(?:-H|--header)(?:${COMMAND_GAP}|=)?(\\{0,7}["'])x-api-key[ \t]*:[ \t]*`, "gi");
 
 /** What ends the unquoted part of a shell word, or starts what reads differently. */
 const SHELL_STOP = /[\s"'\\;|&<>()`]/g;
@@ -1529,13 +1548,18 @@ function endsWordString(text: string, token: Quote, { around, overLines }: TailR
   return mayFollowString(text, token.end) && (closesOneOf(text, token, around) || closesOneOf(text, token, overLines));
 }
 
+/** What can stand after the quote that ends a string, and seldom starts a value. */
+const AFTER_A_STRING = /[\s;|&,)\]}.:]/;
+
 /**
  * Whether a quoted run of a shell word is a value's. One that does not start with a letter, a digit or a `$` may be
- * from a quote left over, running over the next command to a later one: it has to end as a word does, with no operator.
+ * from a quote left over, running to the quote that opens a later string: it has to end as a word does. One that also
+ * starts as the text after a string goes on may run over the next command, so it has to hold no operator.
  */
 function holdsValue(text: string, from: number, close: RunClose): boolean {
   if (/[\w$]/.test(text.charAt(from))) return true;
-  return mayFollowString(text, close.end) && !/[;|&]/.test(text.slice(from, close.start));
+  if (!mayFollowString(text, close.end)) return false;
+  return !AFTER_A_STRING.test(text.charAt(from)) || !/[;|&]/.test(text.slice(from, close.start));
 }
 
 /** The step over a quote in a shell word, or undefined where the word ends. */
