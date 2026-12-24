@@ -3,7 +3,7 @@
  * state current, and answers it through a broker bound to that app.
  */
 import { authFetch } from '@/lib/auth'
-import { gatewayTransport } from '@/lib/gateway-transport'
+import { gatewayTransport, openThroughShell } from '@/lib/gateway-transport'
 import { hostNavigator, hostNotificationSink } from '../sdk/host-bridge'
 import { host } from '../sdk/host'
 import { getHostState, subscribeHostState } from '../sdk/host-state'
@@ -69,9 +69,7 @@ function depsFor(frame: HTMLIFrameElement, spec: FrameSpec, person: ReturnType<t
     host,
     navigate: (path) => hostNavigator()?.(path),
     notify: (notice) => hostNotificationSink()?.({ ...notice, level: notice.level ?? 'info' }),
-    // A navigation the shell takes over and hands to the browser (navigation.rs); it never leaves the dashboard. A
-    // `window.open` would be refused here, where the click was the frame's and not this document's.
-    openExternal: (url) => window.location.assign(url),
+    openExternal: openThroughShell,
     gatewayOrigin: () => gatewayTransport().profile.origin,
     focused: person.holds,
     underPointer: person.under,
