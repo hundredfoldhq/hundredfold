@@ -37,9 +37,11 @@ export const isCalendarHookEvent = (name: string): name is CalendarHookEvent => 
 /** A Todo status, as `match.from` / `match.to` name it. */
 const HOOK_STATUSES: ReadonlySet<string> = new Set(["backlog", "executing", "in_review", "blocked", "done", "cancelled"]);
 const HOOK_NAME = /^[a-z0-9-]{1,64}$/;
-const MATCH_FIELDS = ["from", "to", "department", "label", "assignee", "actor", "reviewAddressee"] as const;
+const MATCH_FIELDS = ["from", "to", "department", "label", "assignee", "actor", "reviewAddressee", "level"] as const;
 /** Who a Todo's review is addressed to, as `match.reviewAddressee` names it. */
 const REVIEW_ADDRESSEES: ReadonlySet<string> = new Set(["operator", "employee"]);
+/** Whether a Todo stands on its own or is a sub-task, as `match.level` names it. */
+const LEVELS: ReadonlySet<string> = new Set(["top", "sub"]);
 const ACTION_KINDS = ["spawn", "command", "notify"] as const;
 
 export interface BoardHookMatch {
@@ -50,6 +52,7 @@ export interface BoardHookMatch {
   assignee?: string | string[];
   actor?: string | string[];
   reviewAddressee?: string | string[];
+  level?: string | string[];
 }
 
 export interface BoardHookSpawn {
@@ -128,13 +131,19 @@ function matchProblems(match: unknown): string[] {
     const bad = asList(match[key]).filter((status) => !HOOK_STATUSES.has(status as string));
     if (bad.length > 0) problems.push(`match.${key} names an unknown status ${bad.map((status) => JSON.stringify(status)).join(", ")}`);
   }
-  return [...problems, ...reviewAddresseeProblems(match.reviewAddressee)];
+  return [...problems, ...reviewAddresseeProblems(match.reviewAddressee), ...levelProblems(match.level)];
 }
 
 function reviewAddresseeProblems(value: unknown): string[] {
   if (!isStringOrList(value)) return [];
   const bad = asList(value).filter((kind) => !REVIEW_ADDRESSEES.has(kind as string));
   return bad.length === 0 ? [] : [`match.reviewAddressee names an unknown addressee ${bad.map((kind) => JSON.stringify(kind)).join(", ")} (operator, employee)`];
+}
+
+function levelProblems(value: unknown): string[] {
+  if (!isStringOrList(value)) return [];
+  const bad = asList(value).filter((level) => !LEVELS.has(level as string));
+  return bad.length === 0 ? [] : [`match.level names an unknown level ${bad.map((level) => JSON.stringify(level)).join(", ")} (top, sub)`];
 }
 
 function requireStrings(owner: string, block: Mapping, keys: readonly string[]): string[] {

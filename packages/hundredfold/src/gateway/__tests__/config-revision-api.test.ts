@@ -305,9 +305,9 @@ describe("/api/onboarding between a hand edit and the reload", () => {
   const onDisk = () => yaml.load(fs.readFileSync(configPath, "utf-8")) as any;
 
   it("serves the names the file holds", async () => {
-    handEdit((doc) => { doc.portal = { portalName: "Edited" }; });
+    handEdit((doc) => { doc.portal = { portalName: "Edited", language: "French" }; });
 
-    expect((await call("GET", "/api/onboarding")).body.portalName).toBe("Edited");
+    expect((await call("GET", "/api/onboarding")).body).toMatchObject({ portalName: "Edited", language: "French" });
   });
 
   it("keeps the hand edit when it saves", async () => {

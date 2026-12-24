@@ -1,6 +1,6 @@
 # Hundredfold vs upstream, feature by feature
 
-Contributor notes. For the short version, see [Compared with upstream](../hundredfold-vs-upstream.md).
+Contributor notes. To move an upstream install over, see [Upgrade](../upgrading.md#from-the-upstream-project).
 
 Most of the code here comes from the upstream project: the gateway, the org model, Todos, the web dashboard and most of the engine adapters. Hundredfold keeps the upstream internals recognisable so upstream fixes can still be merged. See [`NOTICE`](../../NOTICE) for the credit.
 

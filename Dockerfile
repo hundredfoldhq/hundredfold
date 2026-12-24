@@ -6,10 +6,10 @@
 
 FROM node:24-bookworm-slim AS builder
 
-# g++/make/python3 compile better-sqlite3 and node-pty. No git: pnpm-lock.yaml has
-# zero git specifiers and the install below is --frozen-lockfile.
+# No compiler: every native module ships its binaries in its npm package. No git:
+# pnpm-lock.yaml has zero git specifiers and the install below is --frozen-lockfile.
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends ca-certificates g++ make python3 \
+  && apt-get install -y --no-install-recommends ca-certificates \
   && rm -rf /var/lib/apt/lists/*
 
 # pnpm version comes from the root package.json "packageManager" field.
@@ -17,30 +17,23 @@ RUN corepack enable
 WORKDIR /src
 
 # Manifests first so dependency installation caches independently of source edits.
-# The two postinstall scripts by name, not the whole scripts/ trees: pnpm needs them on
-# disk before the install, and copying their siblings too made editing any of them
-# recompile better-sqlite3 and node-pty. The rest arrives with `COPY . .` below.
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml turbo.json tsconfig.base.json .npmrc ./
-COPY scripts/fix-prebuild-permissions.mjs ./scripts/
 COPY packages/gateway-events/package.json ./packages/gateway-events/
 COPY packages/hundredfold/package.json ./packages/hundredfold/
-COPY packages/hundredfold/scripts/fix-node-pty-permissions.mjs ./packages/hundredfold/scripts/
 COPY packages/web/package.json ./packages/web/
 COPY packages/shell/package.json ./packages/shell/
 # `patchedDependencies` names this file, and pnpm reads it during the install.
 COPY patches ./patches/
 
-# The base image is already the Node pin. Honouring `use-node-version` would compile
-# better-sqlite3/node-pty under a second Node fetched from nodejs.org while the runtime
-# stage runs them under the image's own — an ABI pairing nothing enforces.
+# The base image is already the Node pin. Honouring `use-node-version` would fetch a
+# second Node from nodejs.org, and build under one the runtime stage does not run.
 RUN sed -i '/^use-node-version=/d' .npmrc
 
 RUN pnpm install --frozen-lockfile
 
 COPY . .
 
-# Again: `COPY . .` restored the tracked .npmrc over the stripped one, and the two steps
-# below are the ones that compile and re-run the native lifecycle scripts.
+# Again: `COPY . .` restored the tracked .npmrc over the stripped one.
 RUN sed -i '/^use-node-version=/d' .npmrc
 
 # The ROOT build, not `pnpm --filter hundredfold build`: the root script also runs
@@ -51,7 +44,7 @@ RUN pnpm build
 # Ship the build, not the tree that produced it: `deploy` writes a self-contained
 # hundredfold at 215MB against 650MB of workspace. The difference is the build toolchain —
 # nothing opens it at runtime, and an agent running without the permission gate should
-# not find one here. Lifecycle scripts still run, so the native addons stay loadable.
+# not find one here.
 #
 # --legacy because the workspace does not set inject-workspace-packages; pnpm 10
 # refuses to deploy without one or the other (ERR_PNPM_DEPLOY_NONINJECTED_WORKSPACE).
@@ -60,7 +53,7 @@ RUN pnpm deploy --legacy --filter=hundredfold --prod /deploy
 
 FROM node:24-bookworm-slim AS runtime
 
-# procps/lsof: the gateway inspects its own processes and port ownership.
+# procps: the gateway inspects its own processes. lsof: for the agents.
 # util-linux: flock holds the cross-container service lock on the shared home volume.
 # git: agents work inside mounted repositories.
 # curl: sessions/context.ts tells every agent to reach the gateway with it.

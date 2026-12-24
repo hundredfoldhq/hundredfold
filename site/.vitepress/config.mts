@@ -157,7 +157,7 @@ export default defineConfig({
   lastUpdated: false,
   head: [
     ['link', { rel: 'icon', type: 'image/svg+xml', href: `${base}favicon.svg` }],
-    ['meta', { name: 'theme-color', content: '#0B1422' }],
+    ['meta', { name: 'theme-color', content: '#0A1233' }],
   ],
   markdown: {
     config: (md) => {
@@ -187,6 +187,7 @@ export default defineConfig({
         items: [
           { text: 'What Hundredfold is', link: '/introduction' },
           { text: 'Install and first run', link: '/install' },
+          { text: 'The software team', link: '/software-team' },
           { text: 'Run it in Docker', link: '/docker' },
           { text: 'Upgrade', link: '/upgrading' },
         ],
@@ -345,7 +346,21 @@ export default defineConfig({
         items: [
           { text: 'Configuration', link: '/configuration' },
           { text: 'Command line', link: '/cli' },
-          { text: 'Compared with upstream', link: '/hundredfold-vs-upstream' },
+        ],
+      },
+      {
+        text: 'Compared with other tools',
+        collapsed: true,
+        items: [
+          { text: 'How Hundredfold compares', link: '/compare' },
+          { text: 'Paperclip', link: '/compare-paperclip' },
+          { text: 'Multica', link: '/compare-multica' },
+          { text: 'Orca', link: '/compare-orca' },
+          { text: 'T3 Code', link: '/compare-t3-code' },
+          { text: 'Orchestrator.inc', link: '/compare-orchestrator-inc' },
+          { text: 'OpenClaw', link: '/compare-openclaw' },
+          { text: 'Hermes Agent', link: '/compare-hermes-agent' },
+          { text: 'Claude Code agent teams', link: '/compare-claude-code-agent-teams' },
         ],
       },
     ],

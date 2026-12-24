@@ -20,11 +20,13 @@ hundredfold -i work status
 ### `hundredfold setup`
 
 Creates the home folder, the config and the database, and reports which engines it found. In a terminal it asks for a company name, a
-name for your assistant and an engine. Run it again at any time: it adds what is missing and changes nothing else.
+name for your assistant, an engine and [who to start with](software-team.md). Run it again at any time: it adds what is missing. If the
+default engine is no longer installed, it moves the home to one that is.
 
 | Option | What it does |
 |---|---|
 | `-p, --port <port>` | Save this port in `config.yaml` |
+| `--team software-team` | Add the [software team](software-team.md). Works on an existing home too, and never replaces your own files. Its board hooks start an agent when work is ready for you and when a Todo is done |
 | `--force` | **Delete the whole home first**, with every chat and setting, and start again. It does not ask |
 
 ### `hundredfold start`
@@ -68,7 +70,7 @@ Prints a code that lets another browser in. It works once, for five minutes. `--
 
 ### `hundredfold unpair`
 
-Lists the paired browsers. Give it an id from that list to remove one:
+Lists the paired browsers. Give it an id from that list to remove one. `--json` prints the result as JSON:
 
 ```bash
 hundredfold unpair

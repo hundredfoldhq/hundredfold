@@ -45,7 +45,10 @@ function linkedSessionId(event: WorkItemEvent): string | null {
   return typeof id === "string" ? id : null;
 }
 
-function todoOf(item: WorkItem): BasePayload["todo"] {
+/** Where a Todo stood in its tree when the event was written. */
+export type TodoPlace = Pick<WorkItem, "parentId" | "rootId">;
+
+function todoOf(item: WorkItem, place: TodoPlace): BasePayload["todo"] {
   return {
     id: item.id,
     title: item.title,
@@ -53,8 +56,8 @@ function todoOf(item: WorkItem): BasePayload["todo"] {
     department: item.department,
     labels: getWorkItemLabels(item.id).map((label) => label.name),
     assignee: item.assignee,
-    parentId: item.parentId,
-    rootId: item.rootId,
+    parentId: place.parentId,
+    rootId: place.rootId,
     childIds: listWorkItems({ parentId: item.id }).map((child) => child.id),
     reviewAddressee: reviewAddressee(item),
     url: `/todos/${item.id}`,
@@ -64,9 +67,10 @@ function todoOf(item: WorkItem): BasePayload["todo"] {
 /**
  * The part of a payload every hook on this event shares (docs/internals/board-hooks.md,
  * Payload). `from` and `to` are the status move and are null on every other
- * event. Returns null when the Todo no longer exists.
+ * event. `place` is where the Todo stood when the event was written, for a caller that builds the payload later.
+ * Returns null when the Todo no longer exists.
  */
-export function buildBasePayload(event: WorkItemEvent, name: BoardHookEvent): BasePayload | null {
+export function buildBasePayload(event: WorkItemEvent, name: BoardHookEvent, place?: TodoPlace): BasePayload | null {
   const item = getWorkItem(event.workItemId);
   if (!item) return null;
   const comment = commentOf(event);
@@ -77,7 +81,7 @@ export function buildBasePayload(event: WorkItemEvent, name: BoardHookEvent): Ba
     event: name,
     eventId: event.id,
     at: event.createdAt,
-    todo: todoOf(item),
+    todo: todoOf(item, place ?? item),
     from: status ? event.fromStatus : null,
     to: status ? event.toStatus : null,
     actor: event.kind === "created" ? creatorOf(event, item) : actorOf(event, comment),

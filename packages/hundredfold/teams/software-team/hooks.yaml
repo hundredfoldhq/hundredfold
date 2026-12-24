@@ -1,0 +1,24 @@
+# Added to `hooks` in the home's config.yaml. The Release Engineer's own file says how to do both jobs.
+- name: software-team-first-look
+  event: todo.status_changed
+  match:
+    to: in_review
+    department: engineering
+    reviewAddressee: operator
+  action:
+    spawn:
+      employee: release-engineer
+      prompt: |
+        {{todo.id}} is ready for the operator. Take a first look at it, as your instructions describe: check that QA has passed the last commit, decide whether it is low risk or needs the operator, and leave one comment on the Todo. Merge only if its history shows that the operator added the label auto-merge and everything else your instructions ask for is true. The details are below.
+- name: software-team-clean-up
+  event: todo.status_changed
+  match:
+    to: done
+    department: engineering
+    # One start for a Todo that is closed together with its sub-tasks.
+    level: top
+  action:
+    spawn:
+      employee: release-engineer
+      prompt: |
+        {{todo.id}} is closed. Clean up what it and its sub-tasks left behind, as your instructions describe. When in doubt, keep it. If there is nothing to clean up, finish without a comment. The details are below.

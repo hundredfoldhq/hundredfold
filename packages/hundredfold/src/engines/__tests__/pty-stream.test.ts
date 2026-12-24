@@ -284,6 +284,13 @@ describe("PtyStreamManager snapshot subscriptions", () => {
 });
 
 describe("createPtyHandle", () => {
+  it("follows the pid, which node-pty reports as 0 on Windows until the console connects", () => {
+    const proc = Object.assign(makeFakePty(), { pid: 0 });
+    const handle = createPtyHandle(proc);
+    proc.pid = 77;
+    expect(handle.pid).toBe(77);
+  });
+
   it("exposes pid/killed/kill and stashes the proc on _proc", () => {
     const proc = makeFakePty();
     const handle = createPtyHandle(proc);

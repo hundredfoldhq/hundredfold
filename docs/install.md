@@ -14,7 +14,7 @@ Paste this into the agent you already use:
 Install Hundredfold on this computer and get it set up for me. Follow https://raw.githubusercontent.com/hundredfoldhq/hundredfold/main/INSTALL.md
 ```
 
-Your agent checks the machine and installs Hundredfold. Before starting it, your agent tells you that agents run with their
+Your agent checks the machine, asks whether you want the [software team](software-team.md) or just the assistant, and installs Hundredfold. Before starting it, your agent tells you that agents run with their
 permission prompts turned off, as your own account, and waits for your yes. At the end you get a link and a one-time code that lasts
 five minutes.
 
@@ -26,12 +26,14 @@ takes a few minutes longer.
 
 ## Your first few minutes
 
-1. Open the link, and enter the code if the page asks for one. A new code comes from `hundredfold pair`.
-2. Answer the short wizard: a company name, a look, and the engine to use.
-3. Your assistant starts a chat. It asks what you do, suggests a first agent to create, gives that agent a small task so you can
-   watch the work being handed over, and offers to schedule a job. Say "skip" to any of it.
+1. Open the link and enter the code. A new code comes from `hundredfold pair`. If you start Hundredfold yourself with `hundredfold start`, the browser it
+   opens is signed in already.
+2. Answer the short wizard: a company name, a look, the engine to use, and whether to start with the [software team](software-team.md) or just the assistant.
+3. Your assistant starts a chat. It asks what you do. If you chose the team, it introduces them and offers to fit them to your work. If not,
+   it suggests a first agent to create. Then it gives one of them a small task so you can watch the work being handed over, and offers to
+   schedule a job. Say "skip" to any of it.
 
-Then try [creating a Todo](todos.md) and giving it to the new agent.
+Then try [creating a Todo](todos.md) and giving it to one of your agents.
 
 ## Stop and start
 
@@ -48,6 +50,7 @@ If the first chat fails, the engine is usually signed out. Sign in with the tool
 ## Related
 
 - [What Hundredfold is](introduction.md)
+- [The software team](software-team.md)
 - [Engines](engines.md)
 - [Run it in Docker](docker.md)
 - [Upgrade](upgrading.md)

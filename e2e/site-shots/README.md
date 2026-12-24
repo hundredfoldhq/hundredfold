@@ -23,8 +23,8 @@ are public.
 | `organization`, `terminal`, `chat` | The org map, split panes with a live terminal, and a chat on a phone |
 
 Desktop shots are 1440×900 and phone shots 390×844, both at twice the pixels. The headline is also taken at 1120×700
-(`headline-close` and so on), for a page that shows it small. `todos-board` and `calendar-week` are taken at
-both sizes; `chat` is phone only.
+(`headline-close` and so on), for a page that shows it small. `todos-board`, `calendar-week`,
+`decision` and `engines` are taken at both sizes; `chat` is phone only.
 
 ## What is real
 

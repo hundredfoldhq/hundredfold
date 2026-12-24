@@ -92,7 +92,7 @@ function handEdit(change: (doc: Doc) => void) {
 const portalName = () => screen.getByPlaceholderText('Hundredfold') as HTMLInputElement
 const operatorName = () => screen.getByPlaceholderText('Your Name') as HTMLInputElement
 const companyName = () => screen.getByPlaceholderText('Acme Labs') as HTMLInputElement
-const prefix = () => screen.getByPlaceholderText('Optional, e.g. MRD') as HTMLInputElement
+const prefix = () => screen.getByPlaceholderText('Optional, e.g. ACM') as HTMLInputElement
 const language = () => screen.getByRole('combobox', { name: 'Language' }) as HTMLSelectElement
 
 async function openBranding() {

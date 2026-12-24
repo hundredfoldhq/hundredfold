@@ -64,5 +64,5 @@ An engine can create a new cron job by reading `cron/jobs.json`, appending a new
 ```
 1. Create ~/.hundredfold/org/<department>/<name>.yaml with required fields
 2. The file watcher detects the new file and rebuilds the agent registry
-3. The new agent is immediately available for @mention routing
+3. The new agent can be given Todos, chatted with and mentioned as `@name` in Todo comments
 ```

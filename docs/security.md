@@ -52,7 +52,7 @@ seat belt, not a barrier.
 ## Departments
 
 You can confine a department's agents with `scope: scoped` or `scope: dedicated`. Through Hundredfold's tools they then reach only that department's
-Todos, colleagues, chats and notes. This works for agents on Claude.
+Todos, colleagues, chats and notes. Its agents must run on Claude or opencode.
 
 It does not confine their shell. Such an agent can still read other files on the machine if it tries. Don't use a department to hold
 something its agents mustn't see. See [Departments](departments.md).
