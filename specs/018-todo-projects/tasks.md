@@ -150,17 +150,17 @@ suite once at the end, with workers capped; screenshots of every changed screen 
 
 ## Unit G: the whole
 
-- [ ] T060 SC-004: a private project with a distinctive name, looked for by a non-member user, an
+- [x] T060 SC-004: a private project with a distinctive name, looked for by a non-member user, an
   open agent and a scoped one, on every route in the gateway's table and in frames, briefs, hook
   payloads, the board walk's view, calendar answers, other people's scheduler runs, and what a custom app can list. Repeat it after one of the project's Todos has moved to an open
   department, and for a board made private after its project was used.
-- [ ] T061 SC-002 and the journeys of US1 to US6 in a sandbox instance, desktop and phone, with
+- [x] T061 SC-002 and the journeys of US1 to US6 in a sandbox instance, desktop and phone, with
   SC-001's clicks counted.
-- [ ] T062 [P] SC-007's benchmark on 10,000 Todos.
-- [ ] T063 [P] `docs/projects.md`: what a project is and is not (no privacy, roles or memory of its
+- [x] T062 [P] SC-007's benchmark on 10,000 Todos.
+- [x] T063 [P] `docs/projects.md`: what a project is and is not (no privacy, roles or memory of its
   own), refs, links, and that a link shows its slugs.
-- [ ] T064 An older build starts on the upgraded database, and the new build starts on it again.
-- [ ] T065 Contrast and clipping checks on every new surface (FR-070).
+- [x] T064 An older build starts on the upgraded database, and the new build starts on it again.
+- [x] T065 Contrast and clipping checks on every new surface (FR-070).
 
 ## Requirements to tasks
 
