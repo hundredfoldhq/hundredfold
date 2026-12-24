@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-15 | **Revised**: 2026-12-23, against `main` with the calendar on it
 
-**Status**: Draft, waiting for the operator's approval. No product code is written until then.
+**Status**: Approved by the operator on 2026-12-24, with the three recommendations at the end accepted. Being built.
 
 **Input**: Add projects as a level inside departments: a department holds projects, and a Todo
 belongs to one project, or to none and sits directly in its department. Projects come in
@@ -398,10 +398,9 @@ The full list is in [changes-to-other-specs.md](changes-to-other-specs.md). In s
 - **Spec 005 (department scoping)**: no rule changes. "Departments, not a new project concept" was
   about confining agents, and stands. Its gate learns refs.
 
-## Open questions for the operator
+## Questions, answered
 
-Each has a recommendation, which the spec already follows. An answer that differs changes the
-sections named.
+The operator approved the plan on 2026-12-24 as recommended here, so each recommendation is the answer.
 
 1. **Is the private setting on departments enough?** Recommended: yes. A private project inside a
    shared department would be a second privacy boundary through every check that now asks about a
@@ -411,8 +410,6 @@ sections named.
    first version. A role on the department covers its projects. (FR-040, FR-041)
 3. **May agents create projects?** Recommended: not yet. They can use the ones you make. A
    later version can allow it in a chat where you asked for it. (FR-009)
-
-The build can start once these are answered: the calendar release it waited for is on `main`.
 
 ## Assumptions
 

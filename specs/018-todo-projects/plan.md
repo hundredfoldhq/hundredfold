@@ -2,12 +2,11 @@
 
 **Branch**: `spec/todo-projects` | **Date**: 2026-12-15, revised 2026-12-23 | **Spec**: [spec.md](spec.md)
 
-**Status**: waiting for the operator's approval. Nothing here is built before it.
+**Status**: approved on 2026-12-24; being built on `feat/todo-projects`.
 
 ## What exists today
 
-Read on `main` at 754e44d1e, which has the calendar (spec 013) and the board's multi-value filters. Re-pin
-all of them when the build starts. Paths are under `packages/`.
+Re-pinned on `main` at c3ff74948, where the build starts. Paths are under `packages/`.
 
 | `path:line` | What it is | Used how |
 |---|---|---|
@@ -17,11 +16,11 @@ all of them when the build starts. Paths are under `packages/`.
 | `hundredfold/src/work-items/migrate.ts:517`, `:580`, `:812` | How an additive table is registered, created and checked | The two new tables join here |
 | `hundredfold/src/work-items/sprints-schema.ts:32`, `:47`, `:61` | Membership held by the root, its boot check, its OR filter | The pattern followed |
 | `hundredfold/src/work-items/board-of.ts:7` | `boardOfTodo`: the root's department | Unchanged: the unit of roles and privacy |
-| `hundredfold/src/work-items/departments.ts:92`, `:141`, `:166` | Department rows with counts; boot repair; a sub-Todo's department | Rows gain projects; the repair is the model for ours |
+| `hundredfold/src/work-items/departments.ts:92`, `:146`, `:171` | Department rows with counts; boot repair; a sub-Todo's department | Rows gain projects; the repair is the model for ours |
 | `hundredfold/src/work-items/department-archive.ts:13` | Archived: no new Todos, nothing else changes | The same meaning for a project |
 | `hundredfold/src/work-items/assignment.ts:98` | `departmentAfterAssignment` | One more case: in a project, stay (R8) |
 | `hundredfold/src/work-items/reparent.ts:317` | `reparentWorkItem` | Settles the project |
-| `hundredfold/src/work-items/store.ts:382`, `:624`, `:695`, `:884`, `:994` | Create, the root-department condition, list, and the two edits | Extended |
+| `hundredfold/src/work-items/store.ts:383`, `:625`, `:700`, `:889`, `:999` | Create, the root-department condition, list, and the two edits | Extended |
 | `hundredfold/src/gateway/work-item-standing.ts:20` | `mayRetagTodo`: operator, creator or assignee | Who may change a project (P8) |
 | `hundredfold/src/gateway/department-scope/gate.ts`, `createInDepartment` | Puts a scoped session's create in its own department | Keeps the project |
 | `hundredfold/src/gateway/work-item-department-move-api.ts:59`, `:185` | Who counts as the operator asking; the move route | Takes refs; a move within the department opens to whoever may change the Todo's labels |
@@ -35,10 +34,11 @@ all of them when the build starts. Paths are under `packages/`.
 | `hundredfold/src/calendar/privacy/readable.ts:205` | `Visibility`: what a reader may see | Asked about a project's department |
 | `hundredfold/src/gateway/private-mark-recorder.ts:136` | Marks a session that received private content | Learns the project answers |
 | `hundredfold/src/board-walk/board.ts:159`, `board-render.ts:72` | A Todo as the board walk reads it | Names the project |
-| `hundredfold/src/board-hooks/payload.ts:53` | The hook payload's Todo | Gains `project` |
+| `hundredfold/src/board-hooks/payload.ts:58` | The hook payload's Todo | Gains `project` |
 | `hundredfold/src/shared/board-hooks-config.ts:40` | Hook match fields | Not extended: nobody has asked (Principle V) |
+| `hundredfold/src/apps/host/todos.ts:37` | A custom app's Todo verbs. They call the store, not a route | Takes no refs: a name with a colon that is no department is refused |
 | `hundredfold/src/mcp/work-item-tools.ts:159`, `:231`, `:271`, `:503`, `:733` | List, search, create, move, list departments | Accept refs, same schemas |
-| `hundredfold/src/mcp/__tests__/tool-manifest-budget.test.ts:11`, `:386` | Ceiling 4,960; Pi at 4,960 | No headroom (R4) |
+| `hundredfold/src/mcp/__tests__/tool-manifest-budget.test.ts:11`, `:388` | Ceiling 4,960; Pi at 4,959 | No headroom (R4) |
 | `web/src/routes/todos/board/board-route.ts:10`, `:26`, `:36` | `BoardId`, link to board, board to key | One new kind |
 | `web/src/routes/todos/board/board-switcher.tsx:50` | The title menu | Projects beneath their department |
 | `web/src/routes/todos/board/use-board.ts:43`, `:82`, `:180` | Board to query; which filters a board sends; its cache key | Extended |
@@ -137,7 +137,7 @@ There is no separate page.
 
 ## Order
 
-1. The operator approves this spec and answers the open questions. Merging it also makes spec 013's wording
+1. Done on 2026-12-24: the operator approved this spec. Merging it also makes spec 013's wording
    changes, which are in the same pull request.
 2. The build starts from `main` on `feat/todo-projects`, in the units of [tasks.md](tasks.md), each
    with its own pull request into that branch.

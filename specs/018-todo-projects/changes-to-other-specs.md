@@ -1,6 +1,6 @@
 # Changes to other specs
 
-Read against spec 013 and spec 005 on `main` at 754e44d1e, and spec 017 on `spec/memory-stores` at
+Read against spec 013 and spec 005 on `main` at 754e44d1e, checked again at c3ff74948, and spec 017 on `spec/memory-stores` at
 ecef27d91.
 
 ## Spec 013 (calendar): no change to its rules or tables
@@ -51,14 +51,15 @@ runs (contracts/http.md, "One place splits refs"). They go on comparing plain de
 | `gateway/private-read-rules.ts:59` | `/api/departments` stops being `no-content`; the project routes are classified |
 | `gateway/private-mark-recorder.ts:136` | Learns project ids |
 | `gateway/work-item-payload.ts:53`, `visibleEvents` | Looks up project names for the reader |
-| `accounts/member-serialise.ts:424` | Lists `project_changed` |
+| `accounts/member-serialise.ts:435` | Lists `project_changed` |
+| `apps/host/todos.ts` (custom apps, spec 022, on `main` since this plan was written) | Refuses a name with a colon that is no department, and makes nothing. The rows an app lists name no project |
 | `gateway/held-router.ts`, `gateway/held/todos.ts` | Take refs, split before them, into the boards the person holds |
 
 **No edit, but a test**
 
 | Module, under `packages/hundredfold/src` | What the test shows |
 |---|---|
-| `gateway/api.ts:1052` and `gateway/todo-board-move.ts` (the board-change rule) | A move between two projects of one private board is not a board move, and a personal board's "only its owner" check still runs |
+| `gateway/api.ts:1058` and `gateway/todo-board-move.ts` (the board-change rule) | A move between two projects of one private board is not a board move, and a personal board's "only its owner" check still runs |
 | `calendar/privacy/dispatch-refusal.ts` | A Todo in a project on a personal board starts its person's own agents and no others |
 | `calendar/privacy/calendar-replies.ts` | A row withheld from a reader names no project |
 | `accounts/member-calendar-routes.ts` | Series writes check the member's role on the board, with the ref split before that |

@@ -1,6 +1,6 @@
 # Tasks: Projects inside departments, and boards at any scope
 
-**Nothing here starts before the operator approves the spec** (plan.md, Order).
+The operator approved the spec on 2026-12-24.
 
 Units are pull requests into `feat/todo-projects`, which has one pull request to `main`. At most
 five units run at once. `[P]` marks a task that can run beside the others of its unit.
@@ -22,7 +22,7 @@ suite once at the end, with workers capped; screenshots of every changed screen 
 
 ## Unit A: storage and the rule (US1)
 
-- [ ] T001 Re-pin plan.md's references and the module table in changes-to-other-specs.md on the new
+- [x] T001 Re-pin plan.md's references and the module table in changes-to-other-specs.md on the new
   base, and correct any that moved.
 - [ ] T002 `work-items/projects-schema.ts`: the two tables, their boot check and the repair
   (data-model.md). Register them in `work-items/migrate.ts`. Test: a database an older build has
@@ -33,7 +33,8 @@ suite once at the end, with workers capped; screenshots of every changed screen 
 - [ ] T004 `work-items/project-ref.ts`: read a ref as contracts/http.md orders it. Tests: a department
   already registered with a colon, an unknown project, an unknown department, `-`, an archived
   project. A test for each
-  row of contracts/http.md's table on names with a colon, boot on a version 1 database among them.
+  row of contracts/http.md's table on names with a colon, boot on a version 1 database and a custom app's create
+  among them. The store itself refuses to make such a department, so a caller that skips the routes cannot.
 - [ ] T005 `work-items/project-membership.ts`: `settleProject` and the `project_changed` event.
 - [ ] T006 Call it from create and both edits (`store.ts`), assignment (`assignment.ts`, FR-006) and
   `reparent.ts`. One red test per row of data-model.md's table.
@@ -151,7 +152,7 @@ suite once at the end, with workers capped; screenshots of every changed screen 
 
 - [ ] T060 SC-004: a private project with a distinctive name, looked for by a non-member user, an
   open agent and a scoped one, on every route in the gateway's table and in frames, briefs, hook
-  payloads, the board walk's view, calendar answers and other people's scheduler runs. Repeat it after one of the project's Todos has moved to an open
+  payloads, the board walk's view, calendar answers, other people's scheduler runs, and what a custom app can list. Repeat it after one of the project's Todos has moved to an open
   department, and for a board made private after its project was used.
 - [ ] T061 SC-002 and the journeys of US1 to US6 in a sandbox instance, desktop and phone, with
   SC-001's clicks counted.

@@ -15,7 +15,7 @@ No tool and no parameter is added. `department` takes a ref wherever it is taken
 ## Token arithmetic
 
 The ceiling is 4,960 (`mcp/__tests__/tool-manifest-budget.test.ts:11`), and the Pi wrapper is at
-exactly 4,960 (`:386`). With the calendar tool the pinned totals are their own ceiling (`:402`). One
+4,959 (`:388`). With the calendar tool the pinned totals are their own ceiling (`:402`). One
 description changes, counted again on 2026-12-23 with the test's own tokenizer (js-tiktoken 1.0.21,
 `o200k_base`) on the JSON string:
 

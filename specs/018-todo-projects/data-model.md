@@ -42,9 +42,9 @@ the transaction of each write that can break the rule:
 
 | Write | Where | What happens to the project |
 |---|---|---|
-| Create a root | `work-items/store.ts:382` | The named project, checked against the department and for archive |
+| Create a root | `work-items/store.ts:383` | The named project, checked against the department and for archive |
 | Create a sub-Todo | same | Naming a project is refused, with the root's id |
-| Edit `department` | `work-items/store.ts:884`, and `updateWorkItem` at `:994`, which can write it though nothing on `main` does: it calls the module too | The named project of the new department, else none. Reason `department_moved` |
+| Edit `department` | `work-items/store.ts:889`, and `updateWorkItem` at `:999`, which can write it though nothing on `main` does: it calls the module too | The named project of the new department, else none. Reason `department_moved` |
 | Department move, sub-Todos included | `gateway/work-item-department-move-api.ts:185` (uses the edit above) | As above, for the root |
 | Assign | `work-items/assignment.ts:98` | Unchanged: a root in a project keeps its department |
 | Assign a sub-Todo | same | Its own department may change as today. Its project is its root's |

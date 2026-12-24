@@ -26,6 +26,7 @@ name. What that means depends on who asks, because registering one must never st
 | An org file, the config or a board role names it, and a listing would register it | Skipped and logged. The rest is listed |
 | A Todo is assigned to an agent whose department it is | The Todo stays in its department |
 | Work is delegated to that agent with a new Todo | The Todo is made in no department, as for an archived one |
+| A custom app names it for a new Todo (`apps/host/todos.ts`) | Refused as a department that is not found. Apps take no refs in this version, and the rows they list carry no project |
 
 If an older build ran in between and made such a department, it wins over a project with the same ref,
 and boot logs the clash.

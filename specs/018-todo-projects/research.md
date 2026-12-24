@@ -66,7 +66,7 @@ goes through one visibility check. Nothing here makes it harder.
 ## R4. One `department:project` form everywhere, and no new tool parameter
 
 The tool manifest is at its ceiling: 4,960 of 4,960 tokens for the Pi wrapper
-(`mcp/__tests__/tool-manifest-budget.test.ts:11` and `:386`). A `project` string on the four Todo
+(`mcp/__tests__/tool-manifest-budget.test.ts:11` and `:388`; 4,959 when the build started). A `project` string on the four Todo
 tools that need it would have to be paid for by cutting something else.
 
 **Decision**: the existing `department` values also accept a ref, `platform:website` or
@@ -118,7 +118,7 @@ menu, and "New Todo" does not know where to start.
 
 **Decision**: the link holds the board and its filters, and a tab of its own keeps them. One tab for each
 combination of board, departments and projects, built like the sub-Todo board's tab
-(`routes/chat/layout/tab-kind.ts:25`).
+(`routes/chat/layout/tab-kind.ts:26`).
 
 **Rejected for now**: named boards saved on the gateway. They need an owner, sharing, privacy and
 a screen to manage them. A pinned tab covers the operator's own use and a link covers sharing.
