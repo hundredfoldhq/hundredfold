@@ -1,7 +1,8 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useState, type ComponentProps, type ReactNode } from 'react'
 import type { ChatGrid } from '../chat-grid'
-import { focusedGroup, groupIdsByPaneKey, paneKeyOf, paneSessionForTab, setVisibleSplitSizes } from './split-layout'
+import { focusedGroup, paneKeyOf, paneSessionForTab, setVisibleSplitSizes } from './split-layout'
 import { isBoardTabId, isChatTabId, isDocTabId } from './tab-kind'
+import { boardViewOf } from './board-view'
 import { usePaneTabsDocPane } from '@/components/chat/pane-tabs-context'
 import { splitGeometry, type Rect, type SplitHandle } from './split-geometry'
 import { PaneTabsProvider } from './pane-tabs-provider'
@@ -241,13 +242,10 @@ function SplitHandles({ handles, columns, split, setDrag }: {
 
 /**
  * Each pane's React key: its pane key, except for a board's own tab. A pane with no chat is keyed by the tab it shows,
- * and that tab's id changes under it when it changes board (replaceDocTab), so it is keyed by its group instead: the
- * board is drawn on, and what is open in it stays open.
+ * and that tab's id changes under it when it changes board (replaceDocTab), so it is keyed by the tab's view instead
+ * (board-view.ts): the board is drawn on, and what is open in it stays open.
  */
-function frameKeys(layout: SplitLayout): (paneKey: string) => string {
-  const groups = groupIdsByPaneKey(layout)
-  return (paneKey) => (isBoardTabId(paneKey) ? `board-pane:${groups.get(paneKey)}` : paneKey)
-}
+const frameKey = (paneKey: string): string => (isBoardTabId(paneKey) ? boardViewOf(paneKey) : paneKey)
 
 function SplitLayoutGrid(binding: ChatGridProps & SplitGridBinding) {
   const props = { ...binding, ...useChatlessPaneProps(binding, binding.split) }
@@ -260,7 +258,6 @@ function SplitLayoutGrid(binding: ChatGridProps & SplitGridBinding) {
   const singlePane = sessionIds.length <= 1
   const switchedIn = useTabSwitchedIn(split.layout)
   const paneFor = new Map(geometry.panes.map((pane) => [pane.key, pane]))
-  const frameKey = frameKeys(split.layout)
 
   return (
     <div

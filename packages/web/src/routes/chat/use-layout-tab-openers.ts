@@ -7,6 +7,7 @@ import { resolveDeepLink } from '@/components/chat/chat-route-helpers'
 import type { BoardTabHost, OpenSubagent, OpenTodo, OpenViewTab, OpenTodoBoardTab } from '@/components/chat/file-open-context'
 import type { useSplitWorkingSet } from './layout/use-split-working-set'
 import { groupOfSession } from './layout/split-layout'
+import { handOnBoardView } from './layout/board-view'
 import { writeBoardTabSearch } from '@/routes/todos/board/board-tab-state'
 import { holdsAfterClose, isPinned } from './layout/pinned-tabs'
 
@@ -234,17 +235,19 @@ export function usePageTodoBoardTabOpener(openTodoBoard: (todoId: string) => boo
 export function useBoardTabs(workingSet: ReturnType<typeof useSplitWorkingSet>, follow: (tabId: string) => void): BoardTabHost {
   const { split, openBoardTab, replaceBoardTab } = workingSet
   return useMemo(() => {
-    const keep = (tabId: string, search: string) => {
-      if (!groupOfSession(split.layout, tabId)) writeBoardTabSearch(tabId, search)
-    }
+    const isOpen = (tabId: string) => groupOfSession(split.layout, tabId) !== null
     return {
       open: (tabId, search) => {
-        keep(tabId, search)
+        if (!isOpen(tabId)) writeBoardTabSearch(tabId, search)
         follow(tabId)
         openBoardTab(tabId)
       },
       replace: (fromId, toId, search) => {
-        keep(toId, search)
+        // A tab that becomes `toId` hands it its view; one already open is brought forward as it was.
+        if (!isOpen(toId)) {
+          writeBoardTabSearch(toId, search)
+          handOnBoardView(fromId, toId)
+        }
         replaceBoardTab(fromId, toId)
       },
     }

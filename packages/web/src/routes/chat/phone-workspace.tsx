@@ -119,22 +119,26 @@ export function usePhoneWorkspace(args: PhoneWorkspaceArgs) {
     onSelect: select, onClose: close, dropChat,
   })
 
-  const back = usePhoneBack(layout, frontId, frontDoc, sessions, select)
-  // A board's own tab is named after what it shows, in the header as on its tab.
-  const named = useBoardTabNames(mobile && frontId ? [frontId] : [])
+  // A board's own tab is named after what it shows: in the header and on the back control as on its tab.
+  const named = useBoardTabNames(mobile ? phoneStripIds(layout) : [])
+  const labelOf = useCallback(
+    (tabId: string) => (isChatTabId(tabId) ? chatLabel(sessions, tabId) : named({ id: tabId, title: tabTitle(tabId, layout.tabState[tabId]) }).title),
+    [layout, named, sessions],
+  )
+  const back = usePhoneBack(layout, frontId, frontDoc, labelOf, select)
   const shownFront = phoneFront(mobile, onList, frontId, frontDoc, front?.state)
   const title = frontId && shownFront.title ? named({ id: frontId, title: shownFront.title }).title : shownFront.title
   return { frontId, strip, back, ...shownFront, title }
 }
 
 /** A pushed view in front (a gateway file in the viewer) has a back control: to the tab before it. */
-function usePhoneBack(layout: SplitLayout, frontId: string | null, frontDoc: DocTabRef | null, sessions: ReadonlyArray<TabSession> | undefined, select: (tabId: string) => void) {
+function usePhoneBack(layout: SplitLayout, frontId: string | null, frontDoc: DocTabRef | null, labelOf: (tabId: string) => string, select: (tabId: string) => void) {
   return useMemo(() => {
     if (!frontId || !isPushedView(frontDoc)) return undefined
     const to = previousTab(layout, frontId)
     if (!to) return undefined
-    return { label: isChatTabId(to) ? chatLabel(sessions, to) : tabTitle(to, layout.tabState[to]), onClick: () => select(to) }
-  }, [frontDoc, frontId, layout, select, sessions])
+    return { label: labelOf(to), onClick: () => select(to) }
+  }, [frontDoc, frontId, labelOf, layout, select])
 }
 
 function phoneFront(mobile: boolean, onList: boolean, frontId: string | null, frontDoc: DocTabRef | null, frontState: Parameters<typeof tabTitle>[1]) {

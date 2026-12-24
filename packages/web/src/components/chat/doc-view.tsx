@@ -1,5 +1,6 @@
 import { Component, lazy, Suspense, type ErrorInfo, type ReactNode } from 'react'
 import type { DocTabRef } from '@/routes/chat/layout/tab-kind'
+import { boardViewOf } from '@/routes/chat/layout/board-view'
 import { ExternalLink } from '@/components/ui/icon'
 import { isCustomAppTabId } from '@/apps/app-tabs'
 import { isInstalledApp } from '@/lib/app-shell'
@@ -76,8 +77,8 @@ function docKey(doc: DocTabRef): string {
   if (doc.kind === 'todos') return 'todos'
   if (doc.kind === 'calendar') return 'calendar'
   if (doc.kind === 'todo') return `todo:${doc.todoId}`
-  // One key for every board tab: a tab that changes board is the same view moved on, so what is open in it stays open.
-  if (doc.kind === 'board') return 'board'
+  // Each board tab's own view, which a tab that changes board hands on to the one it becomes (board-view.ts).
+  if (doc.kind === 'board') return boardViewOf(doc.tabId)
   if (doc.kind === 'todo-board') return `todo-board:${doc.todoId}`
   if (doc.kind === 'view') return `view:${doc.view.url}`
   if (doc.kind === 'app') return doc.tabId

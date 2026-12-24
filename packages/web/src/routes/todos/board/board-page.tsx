@@ -128,7 +128,7 @@ export function TodoBoard(props: TodoBoardProps) {
 interface TodoBoardProps { embedded?: boolean; /** A sub-board drawn as a page of its own: its Todo's title is the page's h1. */ pageHeading?: boolean }
 
 function Board({ embedded = false, pageHeading = false }: TodoBoardProps) {
-  const { board, setBoard, searchParams, setSearchParams, navigationType, openTodo, ownFilters } = useBoardLocation()
+  const { board, setBoard, searchParams, setSearchParams, navigationType, openTodo, ownFilters, scrollKey } = useBoardLocation()
   const key = boardKey(board)
   const Frame = embedded ? TAB_FRAME : ROUTE_FRAME
   const isAttention = board.kind === "attention"
@@ -475,7 +475,7 @@ function Board({ embedded = false, pageHeading = false }: TodoBoardProps) {
   )
   // ── Scroll position (per board on POP, anchored across every reflow) ────────
   const { boardScrollRef, listScrollRef, onBoardScroll, onListScroll } =
-    useBoardScroll(key, navigationType, { dragging: drag !== null, attention: isAttention })
+    useBoardScroll(scrollKey ?? key, navigationType, { dragging: drag !== null, attention: isAttention })
 
   // ── Page chrome state ───────────────────────────────────────────────────────
   const [creating, setCreating] = useState<null | { department?: string; parentId?: string }>(null)

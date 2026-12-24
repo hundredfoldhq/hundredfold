@@ -15,6 +15,8 @@ export interface BoardLocation {
   searchParams: URLSearchParams
   /** The location holds the board's filters itself: the ones the other boards remember are neither read nor written. */
   ownFilters?: boolean
+  /** What the reader's place on the board is remembered under, where that is not the board alone. */
+  scrollKey?: string
   setSearchParams: (next: URLSearchParams, opts?: { replace?: boolean }) => void
   /** How the board was reached, for putting the reader's scroll position back (use-board-scroll). */
   navigationType: NavigationType

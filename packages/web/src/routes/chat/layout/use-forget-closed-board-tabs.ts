@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import { clearBoardTabState } from '@/routes/todos/board/board-tab-state'
 import { clearSubBoardTabState } from '@/routes/todos/board/sub-board-tab-state'
 import { groupsOf, type SplitLayout } from './split-layout'
+import { forgetBoardView } from './board-view'
 import { isBoardTabId, parseTodoBoardTabId } from './tab-kind'
 
 /** A board tab's stored record (a sub-board's depth and filters, a board's own filters) goes with the tab: closing it,
@@ -16,7 +17,10 @@ export function useForgetClosedBoardTabs(layout: SplitLayout) {
       if (open.has(tabId)) continue
       const todoId = parseTodoBoardTabId(tabId)
       if (todoId) clearSubBoardTabState(todoId)
-      else if (isBoardTabId(tabId)) clearBoardTabState(tabId)
+      else if (isBoardTabId(tabId)) {
+        clearBoardTabState(tabId)
+        forgetBoardView(tabId)
+      }
     }
     previous.current = open
   }, [layout])
