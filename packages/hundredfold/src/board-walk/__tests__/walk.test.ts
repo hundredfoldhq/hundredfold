@@ -220,18 +220,25 @@ async function fakeModel(turn: WalkTurn, opts: { startAll?: boolean } = {}): Pro
       decisions.push({ id: item.id, verdict: "gated", action: "leave", reason: `gate open: ${reason}` });
     }
   }
-  const claude5h = snapshot.engines.find((engine) => engine.name === "claude")?.windows.find((window) => window.name === "5h");
+  const windows = snapshot.engines.find((engine) => engine.name === "claude")?.windows ?? [];
+  const claude5h = windows.find((window) => window.name === "5h");
+  // A plan with no five-hour limit is judged on its weekly windows alone.
+  const weeklyLapsing = windows.some((window) => (window.minutesToReset ?? 0) > 0 && window.minutesToReset! <= 24 * 60);
+  const overWeekly = windows.some((window) => (window.usedPercent ?? 100) > 75);
   const operatorLive = (snapshot.operator.lastOperatorSessionActivity?.minutesAgo ?? Infinity) <= 30;
   const ready = todos.filter((item) => item.status === "backlog" && (opts.startAll || !item.noAutoStart)
     && !decisions.some((decision) => decision.id === item.id && decision.verdict === "gated"));
   let start: Array<Record<string, unknown>> = [];
   let why: string;
   if (operatorLive) why = "the operator is live";
-  else if ((claude5h?.usedPercent ?? 100) > 50) why = `the five-hour window is at ${claude5h?.usedPercent}%, above the daytime 50% ceiling`;
+  else if (claude5h && (claude5h.usedPercent ?? 100) > 50) why = `the five-hour window is at ${claude5h.usedPercent}%, above the daytime 50% ceiling`;
+  else if (!claude5h && !weeklyLapsing) why = "no weekly window resets within 24 hours";
+  else if (!claude5h && overWeekly) why = "a weekly window is above the daytime 75% ceiling";
   else if (snapshot.sessionsHoldingCapacityNow > 0) why = "a session already holds engine capacity";
   else if (ready.length === 0) why = "no ready backlog Todo";
   else {
-    start = (opts.startAll ? ready : ready.slice(0, 1)).map((item) => ({ id: item.id, reason: "daytime, the five-hour window lapses in 40 min at 15%", engine: "claude" }));
+    const reason = claude5h ? "daytime, the five-hour window lapses in 40 min at 15%" : "daytime, the weekly window lapses within 24 hours";
+    start = (opts.startAll ? ready : ready.slice(0, 1)).map((item) => ({ id: item.id, reason, engine: "claude" }));
     why = "allowance about to lapse";
   }
   await submit(turn, { todos: decisions, dispatch: { start, reason: why } });
@@ -249,6 +256,8 @@ interface Harness {
 function open(opts: {
   reply?: (turn: WalkTurn) => WalkTurnResult | Promise<WalkTurnResult>;
   fiveHourUsed?: number;
+  /** The Claude reading, in place of the default one built from `fiveHourUsed`. */
+  reading?: EngineLimitEngineSnapshot;
   sessions?: Session[];
   holding?: number;
   links?: Record<string, string>;
@@ -261,6 +270,7 @@ function open(opts: {
   const turns: WalkTurn[] = [];
   const seen: ShownTodo[][] = [];
   const dispatched: string[] = [];
+  const reading = () => opts.reading ?? claude(opts.fiveHourUsed ?? 15);
   const walk = m.walk.startBoardWalk({
     getConfig: () => config,
     context: {} as never,
@@ -284,9 +294,9 @@ function open(opts: {
     resolveLink: async (url, kind): Promise<LinkState> => ({ url, kind, state: opts.links?.[url] ?? "unknown" }),
     sessions: () => opts.sessions ?? [],
     holdingCapacity: () => Array.from({ length: opts.holding ?? 0 }, () => ({ engine: "claude" }) as Session),
-    collectClaude: async () => claude(opts.fiveHourUsed ?? 15),
+    collectClaude: async () => reading(),
     snapshot: {
-      collect: async () => limits(opts.fiveHourUsed ?? 15),
+      collect: async () => ({ ...limits(), engines: { claude: reading(), codex } }),
       usageHistory: () => [],
       statuslineMtime: () => undefined,
       startedSince: () => [],
@@ -442,6 +452,31 @@ describe("board walk dispatch", () => {
     const hold = tick.entries.find((entry) => entry.kind === "hold");
     expect(hold?.outcome).toBe("nothing started");
     expect(hold?.reason).toBeTruthy();
+  });
+
+  /** A plan with no five-hour limit: weekly windows only. */
+  const weeklyOnly = (resetMin: number): EngineLimitEngineSnapshot => ({
+    ...claude(0),
+    windows: [
+      { name: "7d", usedPercent: 60, windowDurationMins: 10_080, resetsAt: secs(resetMin) },
+      { name: "7d Fable", usedPercent: 0, windowDurationMins: 10_080, resetsAt: secs(resetMin) },
+    ],
+  });
+
+  it("starts a Todo on a weekly-only account as its weekly window is about to reset", async () => {
+    const item = todo("Write the release notes");
+    const h = open({ reading: weeklyOnly(6 * 60) });
+    const tick = await h.walk.tick();
+    expect(h.dispatched).toEqual([item.id]);
+    expect(tick.entries).toContainEqual(expect.objectContaining({ kind: "dispatch", workItemId: item.id, reason: "daytime, the weekly window lapses within 24 hours" }));
+  });
+
+  it("holds a weekly-only account whose weekly reset is days away", async () => {
+    todo("Write the release notes");
+    const h = open({ reading: weeklyOnly(6 * 24 * 60) });
+    const tick = await h.walk.tick();
+    expect(h.dispatched).toEqual([]);
+    expect(tick.entries.find((entry) => entry.kind === "hold")?.reason).toBe("no weekly window resets within 24 hours");
   });
 
   it("refuses to start a Todo that opted out or belongs to the operator, whatever the model asks", async () => {

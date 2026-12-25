@@ -87,6 +87,19 @@ describe("capacity snapshot", () => {
     });
   });
 
+  it("counts a plan with no five-hour window over the last five hours, with no five-hour usage delta", async () => {
+    const weekly = { name: "7d", usedPercent: 85, windowDurationMins: 10_080, resetsAt: Math.floor(NOW / 1000) + 6 * 3600 };
+    const snapshot = await buildCapacitySnapshot({
+      config, timezone: "UTC", now: NOW, sessions: [], holdingCapacity: () => [],
+      prior: { resetsAt: RESET, usedPercent: 18, atMs: NOW - 60 * 60_000 },
+      collect: async () => ({ ...limits, engines: { claude: { ...limits.engines.claude, windows: [weekly] } } }),
+      usageHistory: () => [], statuslineMtime: () => undefined, startedSince: () => [], exhausted: () => false,
+    });
+    expect(snapshot.engines[0].windows).toEqual([expect.objectContaining({ name: "7d", usedPercent: 85, minutesToReset: 360 })]);
+    expect(snapshot.engines[0].startedThisWindow.since).toBe(new Date(NOW - 5 * 3600_000).toISOString());
+    expect(snapshot.operator).toEqual({});
+  });
+
   it("leaves the usage delta out when the previous reading was of another window", async () => {
     const snapshot = await buildCapacitySnapshot({
       config, timezone: "UTC", now: NOW, sessions: [], holdingCapacity: () => [],

@@ -135,6 +135,13 @@ describe("converting gateway.idleCapacity into prose", () => {
     expect(renderDispatchSection(resolveLegacyPolicy(undefined))).toBe(dispatchSection(TEMPLATE));
   });
 
+  it("does not require a five-hour window of an account", () => {
+    const section = dispatchSection(TEMPLATE).replace(/\n/g, " ");
+    expect(section).toContain("**Not every plan has a five-hour limit.**");
+    expect(section).toContain("lacks a weekly window with a reset still ahead");
+    expect(section).not.toContain("lacks a five-hour or weekly window");
+  });
+
   it("carries a custom block's numbers, zone, interval and label, and keeps dispatch off when the loop was off", () => {
     const block = {
       intervalMinutes: 15,

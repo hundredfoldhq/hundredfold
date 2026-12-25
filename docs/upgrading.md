@@ -52,6 +52,9 @@ These can affect an instance that ran an earlier version.
 
 **After you upgrade:**
 
+- **[Auto-Dispatch](auto-dispatch.md) on a Claude plan with no five-hour limit:** an existing `board-walk.md` keeps its old
+  **Dispatch** section, which never starts work on such a plan. If you haven't edited that section, delete it and the built-in one
+  applies. If you have, change its **Hold, never guess** paragraph so that a missing five-hour window is not a reason to hold.
 - **[Sign-in](sign-in.md) is on unless `config.yaml` turns it off.** On a gateway that only this machine can reach, with no
   `gateway.authRequired` line, each browser now has to pair once: run `hundredfold pair`. Reload open tabs. Your own scripts that
   call the API without a token are refused.

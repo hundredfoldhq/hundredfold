@@ -35,6 +35,9 @@ The rules that come with Hundredfold are careful. In short:
 | Daytime, and you are away | Under 50% of the five-hour limit and 75% of the weekly one is used, and one resets soon |
 | You are working | Under 20% of the five-hour limit and 60% of the weekly one is used, and one is about to reset |
 
+Not every Claude plan has a five-hour limit. On one that has only weekly limits, the five-hour figures don't apply: work starts
+only as the weekly limit is about to reset, and the counts below are per five hours.
+
 It starts at most one Todo in each check on each account, highest priority first, and none while that account is already
 working on something. In each five-hour window it starts at most three on an account overnight, two in the daytime, and one while
 you are working. If it can't read your usage, it starts nothing, apart from an occasional single start on an extra

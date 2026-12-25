@@ -127,15 +127,19 @@ outranks the clock.
 | Daytime | outside quiet hours, operator not live | 50% | 75% | 2 hours (5-hour window) or 24 hours (weekly) | 2 |
 | Operator live | any time | 20% | 60% | 30 minutes (5-hour window) or 24 hours (weekly) | 1 |
 
-A start needs a reason to go: the five-hour window resets within its lookahead
-with its usage under the ceiling, or the weekly window resets within its
-lookahead with every window under its ceiling. Otherwise the allowance is not
-about to lapse, so hold.
+**Not every plan has a five-hour limit.** A live reading with weekly windows and
+no `5h` window is complete, not a failed one: there is no five-hour ceiling or
+lookahead to meet, so judge that account on its weekly windows alone.
+
+A start needs a reason to go: the five-hour window, where there is one, resets
+within its lookahead with its usage under the ceiling, or the weekly window
+resets within its lookahead with every window under its ceiling. Otherwise the
+allowance is not about to lapse, so hold.
 
 **Hold, never guess.** Start nothing on an account whose reading is stale,
-errored, or lacks a five-hour or weekly window with a reset still ahead, or that
-is recorded as exhausted. The gateway refuses a start on an exhausted account
-itself.
+errored, or lacks a weekly window with a reset still ahead, or reports a
+five-hour window with no reset still ahead, or that is recorded as exhausted.
+The gateway refuses a start on an exhausted account itself.
 
 **No live reading.** An account marked `noReading` (an idle profile whose token
 has expired, or a remote host that is asleep) may get one probing start, if it
@@ -147,8 +151,8 @@ later tick.
 **Concurrency.** Start nothing on an account while any session on it already holds capacity (running, queued or waiting).
 
 **How many.** At most one start per tick on each account. Count the starts in
-the account's current five-hour window from its sessions started by the board
-walk.
+the account's current five-hour window (the last five hours when it has none)
+from its sessions started by the board walk.
 
 **Which Todo.** Only Todos in `backlog` that are ready. Highest priority first,
 then the oldest. Skip a Todo whose dispatch override names an engine other than

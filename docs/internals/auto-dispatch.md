@@ -78,6 +78,7 @@ The shipped Dispatch section restates the old numeric policy in plain English:
 - quiet hours;
 - the operator-activity signals;
 - one start per tick, and the starts per five-hour window;
+- an account whose plan has no five-hour limit is judged on its weekly windows alone, with its starts counted over the last five hours;
 - no start while a session holds capacity;
 - priority first, then the oldest.
 
@@ -126,7 +127,7 @@ A tick whose turn fails (an engine error, or a turn that does not finish in time
 
 The prompt carries one structure with readings and predictions, and no verdict:
 
-- **Every engine with a reading.** Claude, Codex, and opencode when `engines.opencode.usageLimits` is set. Each has its windows (used share, reset time, minutes to reset), whether it is recorded as exhausted, how many sessions on it hold capacity now, and the sessions started on it in the current five-hour window, broken down by what started them.
+- **Every engine with a reading.** Claude, Codex, and opencode when `engines.opencode.usageLimits` is set. Each has its windows (used share, reset time, minutes to reset), whether it is recorded as exhausted, how many sessions on it hold capacity now, and the sessions started on it in the current five-hour window (the last five hours when it reports none), broken down by what started them.
 
   Engines the registry knows but that have no usable reading are listed by name, with the reason.
 - **Predictions for the Claude windows.** These come from the retained readings (`tmp/engine-limits/claude-usage-history.json`): the rate, the share expected at the reset, the share expected to lapse unused, and the exhaustion time if it comes before the reset. A prediction needs three readings, over half an hour for the five-hour window and six hours for a weekly one. Otherwise it says why it has none.
