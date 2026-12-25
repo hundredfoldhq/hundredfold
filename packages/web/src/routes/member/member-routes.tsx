@@ -20,10 +20,11 @@ const EmployeeChatPage = lazyRoute(() => import("./employees/member-chat-page"),
 function MemberBoardRoute() {
   const { board } = useParams()
   const grants = useMemberGrants()
-  const known = useKnownBoards(board)
+  const { known, reading } = useKnownBoards(board)
   const department = boardDepartmentOf(parseBoardParam(board, known))
   // The Attention and Everything boards are the operator's: a member's boards are departments they were granted, and
   // the projects in them.
+  if (reading) return <RouteLoading />
   if (department === null || !grants?.some((grant) => grant.department === department)) {
     return <BoardNotShared />
   }

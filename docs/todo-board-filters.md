@@ -28,7 +28,7 @@ Once a department has a project, **Project** is in the row beside **Department**
 
 To see one project, open its board from the board's name: each department lists its projects beneath it. Type in the box there to find a board or project by name.
 
-On a project's board, **Department** and **Project** read what the board is. Ticking another project opens the department's board with your choice. Ticking another department opens **Everything** with it, and clears the Project filter.
+On a project's board, **Department** and **Project** read what the board is. Ticking another project opens the department's board with your choice. A department whose name has a space has no board of its own, so **Everything** opens, filtered to it. Ticking another department opens **Everything** with it, and clears the Project filter.
 
 A link can name a project that has been removed or that you may not see. The board then says part of it is not available, and you can untick **Not available** in the filter.
 
@@ -61,6 +61,8 @@ The address holds only the filters the board applies. A project you ticked on **
 
 On a department's board, **Department** is already set. Ticking a second one takes you to **Everything** with your other filters kept.
 
+If the **Department** filter you set on **Everything** leaves out a project you then choose on a department's board, or open from a link, the **Department** filter is dropped, so **Everything** doesn't come up empty.
+
 ## Keep a board in a tab, or send it
 
 - **Open in its own tab** keeps the board as a tab beside your chats, named after what it shows. It keeps its own filters, which survive a reload. There is one tab for each board, department and project choice. Changing any of those inside the tab swaps it for the matching one.
@@ -71,7 +73,7 @@ On a department's board both are in the **⋯** menu. On every other board they 
 ## Limits
 
 - **Attention** has no filters.
-- People you [share a board with](people.md) don't get the filter row.
+- People you [share a board with](people.md) don't get the filter row. A link with filters still applies them: the board says how many Todos are showing and has **Clear filters**. Their filters aren't remembered.
 
 ## Related
 

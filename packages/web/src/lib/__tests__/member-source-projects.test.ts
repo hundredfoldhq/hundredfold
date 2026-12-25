@@ -59,3 +59,15 @@ describe("a member's project writes", () => {
     expect(calls()).toEqual([{ path: "/api/member/boards/platform/todos", method: "POST", body: { title: "New", department: "platform:website" } }])
   })
 })
+
+describe("a member and a department with spaces in its name", () => {
+  it("lists a project's board on its department's, narrowed to the project", async () => {
+    await send("/api/work-items?department=Customer+Success%3Aonboarding", "GET")
+    expect(calls()[0]!.path).toBe("/api/member/boards/Customer%20Success/todos?is.project=Customer+Success%3Aonboarding")
+  })
+
+  it("files a new Todo there, keeping the ref", async () => {
+    await send("/api/work-items", "POST", { title: "New", department: "Customer Success:onboarding" })
+    expect(calls()).toEqual([{ path: "/api/member/boards/Customer%20Success/todos", method: "POST", body: { title: "New", department: "Customer Success:onboarding" } }])
+  })
+})

@@ -248,7 +248,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
   // A member's Todo that left their boards has no board of theirs to name: its crumb leads back to one they hold, not to "Everything".
   const memberBoard = member ? memberGrants?.[0]?.department : undefined
   const boardKeyRaw = routeState.fromBoard ?? item?.department ?? memberBoard ?? "everything"
-  const knownBoards = useKnownBoards(boardKeyRaw)
+  const { known: knownBoards } = useKnownBoards(boardKeyRaw)
   const board = parseBoardParam(boardKeyRaw, knownBoards)
   // Reached from a sub-board's card: the crumb names the Todo whose board it was, and back is the history entry the pop-up was opened from.
   const subBoardRoot = subBoardRootOf(routeState.fromBoard)

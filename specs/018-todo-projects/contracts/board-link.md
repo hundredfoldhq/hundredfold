@@ -14,9 +14,13 @@
 - `:` may stand in a path unencoded. A department slug may not hold one, so a board segment with a colon
   is a project. The one kind of department that breaks this, an old one with a colon in its name, is
   reached through Everything, as today.
-- Each half accepts what a department slug may hold: letters, digits, `.`, `_` and `-`. Today's link pattern
-  (`packages/web/src/routes/todos/board/board-route.ts:30`) is narrower and sends such a department to
-  Everything, so this also mends those links. An exact match is tried before the lower-cased one.
+- A ref is split at its last colon. After it comes `-` or a project slug (`[a-z0-9][a-z0-9-]*`, at most 40
+  characters). Before it comes any non-empty department name, such as `Customer Success`, since a department
+  of any name can hold projects. A department's own link accepts only letters, digits, `.`, `_` and `-`, and
+  one with any other character falls back to Everything.
+- An exact match is tried before the lower-cased one. Until the departments and projects have been read, a
+  link with capitals is not acted on: the board waits, and neither the address nor the remembered filters are
+  rewritten. If either cannot be read, the link is taken as written, unless the other names it lower-cased.
 - A board segment that holds a colon and names no project the reader may read says that the board is not
   available, with a way to Everything. It never shows Everything itself, because that would look like
   the wrong Todos.
@@ -38,6 +42,14 @@
 Setting the Department filter to "is" some departments drops the project refs outside them; to "is not"
 some, the refs inside them.
 
+The other way round holds on a board that does not send the Department filter. Choosing a project there, or
+opening a link whose Project filter names one, drops a remembered Department filter that rules out any of those
+projects. A "not" Project filter chooses none, so it drops nothing. On Everything both filters show, so
+neither is dropped.
+
+**A board member** has no filter row. A member's board neither reads nor writes the remembered filters: it
+applies only what its link says, shows how many Todos that leaves and offers **Clear filters**.
+
 **Leaving a board by a chip.** The board that opens has the other filters as they are, and these two:
 
 | From | Choice | Opens | Project filter there |
@@ -46,10 +58,15 @@ some, the refs inside them.
 | A project's board | Another choice of projects | Its department's board | Exactly that choice |
 | A department's board | Another choice of departments, or none | Everything, with that choice | The refs that board was applying, less any the choice rules out. Remembered refs it was not applying are dropped |
 
+A department whose name a link cannot hold has no board of its own. Where the table opens a department's
+board for one, it opens Everything with the Department filter set to that department, and no tab id names
+such a department.
+
 So a filter the reader could not see never decides what the next board shows. The new filters replace the
 remembered ones, as they do today (`packages/web/src/routes/todos/board/use-board-department.ts`).
 
 **Tabs.** A board in a tab of its own has the tab id `board:<key>`. The key is the board's link segment,
+percent-encoded as in the link,
 then its `department` and `project` filters when it sends any, sorted, so two people who tick the same
 things in another order get the same tab. One tab per key. The tab keeps all its filters in its own state,
 as a sub-Todo board's does (`packages/web/src/routes/todos/board/sub-board-tab-state.ts`). Changing the

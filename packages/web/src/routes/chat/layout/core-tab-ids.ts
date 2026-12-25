@@ -52,8 +52,9 @@ export function isMalformedTodoBoardTabId(tabId: string): boolean {
 
 /**
  * A board in a tab of its own (specs/018-todo-projects/contracts/board-link.md, Tabs): `board:<key>`, the key being the
- * board's link segment and then the department and project filters that board sends. `board` is the segment decoded,
- * `filters` the query. routes/todos/board/board-tab-key.ts builds the ids; this only reads them back.
+ * board's link segment and then the department and project filters that board sends. `board` is the segment as the
+ * link writes it (percent-encoded), `filters` the query. routes/todos/board/board-tab-key.ts builds the ids; this only
+ * reads them back.
  */
 export interface BoardTabRef {
   board: string
@@ -62,6 +63,15 @@ export interface BoardTabRef {
 
 const BOARD_SEGMENT = /^[a-z0-9][a-z0-9._-]*$/i
 const KEY_PARAMS: ReadonlySet<string> = new Set(['department', 'not.department', 'project', 'not.project'])
+
+/** The board a link segment names, or null for one that is not validly encoded. */
+export function boardSegmentName(segment: string): string | null {
+  try {
+    return decodeURIComponent(segment)
+  } catch {
+    return null
+  }
+}
 
 export function boardTabIdOf({ board, filters }: BoardTabRef): string {
   return `${BOARD_TAB_PREFIX}${board}${filters ? `?${filters}` : ''}`
@@ -72,7 +82,8 @@ export function parseBoardTabId(tabId: string): BoardTabRef | null {
   if (!tabId.startsWith(BOARD_TAB_PREFIX)) return null
   const [segment, ...query] = tabId.slice(BOARD_TAB_PREFIX.length).split('?')
   const filters = query.join('?')
-  if (!BOARD_SEGMENT.test(segment) && !isProjectRef(segment)) return null
+  const name = boardSegmentName(segment)
+  if (name === null || (!BOARD_SEGMENT.test(name) && !isProjectRef(name))) return null
   return [...new URLSearchParams(filters).keys()].every((name) => KEY_PARAMS.has(name)) ? { board: segment, filters } : null
 }
 

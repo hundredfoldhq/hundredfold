@@ -1,7 +1,7 @@
 import { fieldOf, withField, type TodoFilters } from "@/lib/todo-filters"
 import type { FieldFilter, FilterField } from "@/lib/todo-filter-params"
 import { refDepartment } from "@/lib/project-ref"
-import type { BoardId } from "./board-route"
+import { departmentBoard, type BoardId } from "./board-route"
 
 /* What a board applies of the filters held, and what a choice in the Department or Project chip opens
  * (specs/018-todo-projects/contracts/board-link.md). Pure: a filter the reader cannot see on a board never
@@ -33,6 +33,16 @@ export function shownFilters(board: BoardId, filters: TodoFilters): TodoFilters 
   return withField(withField(filters, "project", project), "department", department)
 }
 
+/** The filters for `board` once `chosen` is picked or linked to on it: without a Department filter the board does not
+ *  show and that rules one of those projects out, which would empty the next board that applies both. A "not" Project
+ *  filter chooses none. */
+function freedFor(board: BoardId, filters: TodoFilters, chosen: FieldFilter | undefined): TodoFilters {
+  const department = fieldOf(filters, "department")
+  if (!department || !chosen || chosen.not || appliedFilter(board, filters, "department")) return filters
+  const ruledOut = chosen.values.some((ref) => department.values.includes(refDepartment(ref)) === (department.not === true))
+  return ruledOut ? withField(filters, "department", undefined) : filters
+}
+
 const SCOPE_FIELDS = ["department", "project"] as const
 
 const sameChoice = (a: FieldFilter | undefined, b: FieldFilter | undefined): boolean =>
@@ -48,7 +58,8 @@ function unapplied(board: BoardId, remembered: TodoFilters, field: FilterField):
 
 /** The filters of a board's link with the remembered Department and Project choices it leaves out put back, so they are
  *  there for the next board that applies them. A link that says what `board` applies of a remembered choice stands for
- *  the whole of it; one that says something else replaces it, and one that says nothing keeps what it could not. */
+ *  the whole of it; one that says something else replaces it, and one that says nothing keeps what it could not. A
+ *  Department filter that rules out a project the link names does not come back (`freedFor`). */
 export function withRemembered(board: BoardId, linked: TodoFilters, remembered: TodoFilters | null): TodoFilters {
   if (!remembered) return linked
   let out = linked
@@ -58,7 +69,7 @@ export function withRemembered(board: BoardId, linked: TodoFilters, remembered: 
       : held ?? unapplied(board, remembered, field)
     if (kept !== held) out = { ...out, fields: { ...out.fields, [field]: kept } }
   }
-  return out
+  return freedFor(board, out, fieldOf(linked, "project"))
 }
 
 /** Where a choice in a chip goes: the board that then shows, and the filters that replace the remembered ones. */
@@ -79,9 +90,13 @@ export function pickDepartment(board: BoardId, filters: TodoFilters, next: Field
   return { board: own === null ? board : { kind: "everything" }, filters: withField(carried, "department", next) }
 }
 
-/** A choice in the Project chip. A project's board shows one project, so another choice opens its department's. */
+/** A choice in the Project chip. A project's board shows one project, so another choice opens its department's, or
+ *  Everything filtered to the department where that has no board of its own. */
 export function pickProject(board: BoardId, filters: TodoFilters, next: FieldFilter | undefined): ScopeMove | null {
-  if (board.kind !== "project") return { board, filters: withField(filters, "project", next) }
+  const picked = withField(filters, "project", next)
+  if (board.kind !== "project") return { board, filters: freedFor(board, picked, next) }
   if (isOnly(next, board.ref)) return null
-  return { board: { kind: "department", slug: refDepartment(board.ref) }, filters: withField(filters, "project", next) }
+  const own = refDepartment(board.ref)
+  const to = departmentBoard(own)
+  return { board: to, filters: to.kind === "everything" ? withField(picked, "department", { values: [own] }) : freedFor(to, picked, next) }
 }
