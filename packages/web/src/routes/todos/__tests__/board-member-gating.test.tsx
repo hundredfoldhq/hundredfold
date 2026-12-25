@@ -190,6 +190,8 @@ describe("a member and a filtered link", () => {
     principal = memberOf("collaborator")
     renderBoard(`/todos/b/platform?${query}`)
     expect(await screen.findByTestId("board-scope-count")).toBeTruthy()
+    // The row wraps, so a phone keeps the button on screen (jsdom lays nothing out: the class is what can be held).
+    expect(screen.getByTestId("board-member-clear-filters").parentElement!.className).toContain("flex-wrap")
     fireEvent.click(screen.getByTestId("board-member-clear-filters"))
     await waitFor(() => expect(address()).toBe(""))
     expect(screen.queryByTestId("board-member-clear-filters")).toBeNull()

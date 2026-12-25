@@ -73,6 +73,7 @@ function ClearFilters({ onClick }: { onClick: () => void }) {
   )
 }
 
+/** With Clear filters in it the row wraps, so that a narrow screen never holds the button off its edge. */
 function BoardSubtitle({
   tag,
   deptPrefix,
@@ -87,7 +88,7 @@ function BoardSubtitle({
 }: BoardCounts & Pick<BoardHeaderProps, "onClearFilters"> & { deptPrefix: string | undefined; archived: boolean; isPrivate: boolean; tag?: ReactNode }) {
   return (
     <>
-      <div className="flex items-center gap-2">
+      <div className={onClearFilters ? "flex flex-wrap items-center gap-2" : "flex items-center gap-2"}>
         {archived && <ArchivedTag />}
         {isPrivate && <PrivateBadge />}
         {tag}
