@@ -139,6 +139,12 @@ describe("a tab of a department with spaces and punctuation in its name", () => 
     expect(boardOfTabId(boardTabId(everything, set)!)).toEqual({ board: everything, filters: set })
   })
 
+  it("is never an id that cannot be read back, for the department's own board", () => {
+    const department: BoardId = { kind: "department", slug: "Customer Success" }
+    expect(boardTabId(department, filters(undefined))).toBe("board:everything")
+    expect(boardTabId({ kind: "department", slug: "R&D" }, filters({ project: { values: ["R&D:launch"] } }))).toBe("board:everything?project=R%26D:launch")
+  })
+
   it("is nothing where the segment is not a written one", () => {
     expect(boardOfTabId("board:%E0%A4%A:web")).toBeNull()
   })

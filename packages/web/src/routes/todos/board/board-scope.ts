@@ -1,7 +1,7 @@
 import { fieldOf, withField, type TodoFilters } from "@/lib/todo-filters"
 import type { FieldFilter, FilterField } from "@/lib/todo-filter-params"
 import { refDepartment } from "@/lib/project-ref"
-import type { BoardId } from "./board-route"
+import { departmentBoard, type BoardId } from "./board-route"
 
 /* What a board applies of the filters held, and what a choice in the Department or Project chip opens
  * (specs/018-todo-projects/contracts/board-link.md). Pure: a filter the reader cannot see on a board never
@@ -90,9 +90,13 @@ export function pickDepartment(board: BoardId, filters: TodoFilters, next: Field
   return { board: own === null ? board : { kind: "everything" }, filters: withField(carried, "department", next) }
 }
 
-/** A choice in the Project chip. A project's board shows one project, so another choice opens its department's. */
+/** A choice in the Project chip. A project's board shows one project, so another choice opens its department's, or
+ *  Everything filtered to the department where that has no board of its own. */
 export function pickProject(board: BoardId, filters: TodoFilters, next: FieldFilter | undefined): ScopeMove | null {
-  if (board.kind === "project" && isOnly(next, board.ref)) return null
-  const to: BoardId = board.kind === "project" ? { kind: "department", slug: refDepartment(board.ref) } : board
-  return { board: to, filters: freedFor(to, withField(filters, "project", next), next) }
+  const picked = withField(filters, "project", next)
+  if (board.kind !== "project") return { board, filters: freedFor(board, picked, next) }
+  if (isOnly(next, board.ref)) return null
+  const own = refDepartment(board.ref)
+  const to = departmentBoard(own)
+  return { board: to, filters: to.kind === "everything" ? withField(picked, "department", { values: [own] }) : freedFor(to, picked, next) }
 }

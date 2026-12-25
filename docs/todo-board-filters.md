@@ -28,7 +28,7 @@ Once a department has a project, **Project** is in the row beside **Department**
 
 To see one project, open its board from the board's name: each department lists its projects beneath it. Type in the box there to find a board or project by name.
 
-On a project's board, **Department** and **Project** read what the board is. Ticking another project opens the department's board with your choice. Ticking another department opens **Everything** with it, and clears the Project filter.
+On a project's board, **Department** and **Project** read what the board is. Ticking another project opens the department's board with your choice. A department whose name has a space has no board of its own, so **Everything** opens, filtered to it. Ticking another department opens **Everything** with it, and clears the Project filter.
 
 A link can name a project that has been removed or that you may not see. The board then says part of it is not available, and you can untick **Not available** in the filter.
 

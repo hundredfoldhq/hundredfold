@@ -58,6 +58,10 @@ applies only what its link says, shows how many Todos that leaves and offers **C
 | A project's board | Another choice of projects | Its department's board | Exactly that choice |
 | A department's board | Another choice of departments, or none | Everything, with that choice | The refs that board was applying, less any the choice rules out. Remembered refs it was not applying are dropped |
 
+A department whose name a link cannot hold has no board of its own. Where the table opens a department's
+board for one, it opens Everything with the Department filter set to that department, and no tab id names
+such a department.
+
 So a filter the reader could not see never decides what the next board shows. The new filters replace the
 remembered ones, as they do today (`packages/web/src/routes/todos/board/use-board-department.ts`).
 

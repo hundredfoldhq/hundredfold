@@ -22,6 +22,9 @@ export const DEFAULT_BOARD_PATH = "/todos/b/everything"
 
 const EVERYTHING: ReadonlySet<string> = new Set(["", "home", "my", "everything"])
 
+/** The names a department's own link and tab can hold. */
+const LINKABLE = /^[a-z0-9][a-z0-9._-]*$/i
+
 /** Parse the :board route param. Unknown/empty values fall back to Everything
  *  rather than erroring — a stale department link should land somewhere sane,
  *  not on a dead page. `home` and `my` name boards that no longer exist; they
@@ -39,12 +42,12 @@ export function parseBoardParam(param: string | undefined | null, known?: Readon
   if (value === "attention") return { kind: "attention" }
   const name = known?.has(exact) ? exact : value
   if (name.includes(":")) return { kind: "project", ref: name }
-  if (!/^[a-z0-9][a-z0-9._-]*$/i.test(name)) return { kind: "everything" }
+  if (!LINKABLE.test(name)) return { kind: "everything" }
   return { kind: "department", slug: name }
 }
 
-/** A department's board. One with a colon in its name has no link of its own: it is reached through Everything. */
-export const departmentBoard = (slug: string): BoardId => (slug.includes(":") ? { kind: "everything" } : { kind: "department", slug })
+/** A department's board. One whose name a link cannot hold (a space, a colon) has none: it is reached through Everything. */
+export const departmentBoard = (slug: string): BoardId => (LINKABLE.test(slug) ? { kind: "department", slug } : { kind: "everything" })
 
 /** The canonical key a BoardId serializes to: the URL for the route boards, and the cache keys, scroll memory and
  *  optimistic-move tag of every board. A subtree's key can never be a department slug (it holds a colon). */

@@ -128,3 +128,19 @@ describe("a Department filter the board does not show", () => {
     expect(withRemembered(everything, { status: "open", fields: { department: { values: ["growth"] }, project: billing } }, growth).fields?.department).toEqual({ values: ["growth"] })
   })
 })
+
+describe("leaving a project's board in a department with no link of its own", () => {
+  const onboarding: BoardId = { kind: "project", ref: "Customer Success:onboarding" }
+  const department = { values: ["Customer Success"] }
+  const remembered: TodoFilters = { status: "open", fields: { department: { values: ["growth"] } } }
+
+  it("opens Everything filtered to that department, whatever Department filter was hidden", () => {
+    const another = { values: ["Customer Success:onboarding", "Customer Success:-"] }
+    expect(pickProject(onboarding, remembered, another)).toEqual({ board: everything, filters: { status: "open", fields: { department, project: another } } })
+    expect(pickProject(onboarding, remembered, undefined)).toEqual({ board: everything, filters: { status: "open", fields: { department } } })
+  })
+
+  it("stays put where the choice is the project it shows", () => {
+    expect(pickProject(onboarding, remembered, { values: ["Customer Success:onboarding"] })).toBeNull()
+  })
+})

@@ -560,6 +560,15 @@ describe("a project of a department with spaces in its name", () => {
     await waitFor(() => expect(matched("project")).toEqual(["Customer Success:onboarding"]))
   })
 
+  it("is left for Everything, filtered to the department, by unticking it", async () => {
+    extraDepartments.push({ slug: "Customer Success", prefix: "CUS", createdAt: "", todoCount: 1 })
+    renderBoard("/todos/b/Customer%20Success:onboarding")
+    await openChip("project")
+    await tick(/^Onboarding/)
+    await waitFor(() => expect(address()).toBe("/todos/b/everything?department=Customer+Success"))
+    await waitFor(() => expect(matched("department")).toEqual(["Customer Success"]))
+  })
+
   it("has a board of its own", async () => {
     extraDepartments.push({ slug: "Customer Success", prefix: "CUS", createdAt: "", todoCount: 1 })
     renderBoard("/todos/b/Customer%20Success:onboarding")

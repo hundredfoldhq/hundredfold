@@ -1,6 +1,6 @@
 import { filtersFromSearchParams, filtersToSearchParams, type TodoFilters } from "@/lib/todo-filters"
 import { boardSegmentName, boardTabIdOf, parseBoardTabId } from "@/routes/chat/layout/core-tab-ids"
-import { boardKey, boardPath, type BoardId } from "./board-route"
+import { boardKey, boardPath, departmentBoard, type BoardId } from "./board-route"
 import { appliedFilter, shownFilters } from "./board-scope"
 
 /* A board's two written forms (specs/018-todo-projects/contracts/board-link.md): the link that is copied and the id of
@@ -26,8 +26,10 @@ function keyFilters(board: BoardId, filters: TodoFilters): string {
 /** The id of `board`'s own tab. Null for a sub-board, which has a `todo-board:` tab of its own kind. */
 export function boardTabId(board: BoardId, filters: TodoFilters): string | null {
   if (board.kind === "subtree") return null
-  const segment = encodeURIComponent(boardKey(board)).replaceAll("%3A", ":")
-  return boardTabIdOf({ board: segment, filters: keyFilters(board, filters) })
+  // A department with no link of its own has no tab of its own either: its id would not be read back.
+  const at = board.kind === "department" ? departmentBoard(board.slug) : board
+  const segment = encodeURIComponent(boardKey(at)).replaceAll("%3A", ":")
+  return boardTabIdOf({ board: segment, filters: keyFilters(at, filters) })
 }
 
 /** The board a tab id names and the department and project filters in it; null for any other id. */
