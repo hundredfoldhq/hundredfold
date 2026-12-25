@@ -277,8 +277,8 @@ calendar, its lists and a scheduler run's context. Make a repeat in a project an
   A session given a private department's project in its brief MUST be marked with that board (spec 013 FR-078), so
   that it stays the board's after the Todo has left it. What a session was told while the department was open is not
   marked, here as anywhere. Made private later, the department MUST keep the chats of the Todos then in it: the link
-  holds them, and when a Todo that was ever in a project there leaves, by a move or a new parent, its chats are marked
-  first. A chat whose Todo had already moved away stays open.
+  holds them, and when a Todo leaves a private department that has projects, archived ones included, by a move or a new
+  parent, its chats are marked first, whether or not it was in one. A chat whose Todo had already moved away stays open.
 
 **Boards**
 
