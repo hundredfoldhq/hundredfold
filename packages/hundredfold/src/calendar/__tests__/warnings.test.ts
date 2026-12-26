@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   at, blocksOf, calendar, call, emptyCalendar, expectStatus, MONDAY, planned, readCalendar, sent, setDelivered, settle,
   spans, startCalendar, stopCalendar,
@@ -120,6 +120,83 @@ describe("warnings", () => {
     await settle();
     expect(await queue()).toEqual([]);
     await expectStatus(call("PATCH", "/api/calendar/settings", { enabled: true }), 200);
+  });
+});
+
+describe("a skippable repeating Todo", () => {
+  // Thursday, so that 17h of Work hours are left before the week's occurrence is due.
+  beforeEach(() => {
+    vi.setSystemTime(new Date(at("2027-01-07", "08:00")));
+  });
+  afterEach(() => {
+    for (const table of ["calendar_series", "calendar_occurrences"]) db.prepare(`DELETE FROM ${table}`).run();
+  });
+
+  /** The week's occurrence of a repeating Todo, due as the next Monday begins. */
+  const repeating = async (kind: "must_do" | "skippable", title: string, estimateMin: number): Promise<string> => {
+    const { series } = await expectStatus(call("POST", "/api/calendar/series", {
+      board: "platform", template: { title, estimateMin }, rule: { freq: "weekly", interval: 1 }, kind, startsOn: MONDAY,
+    }), 201);
+    return series.occurrences[0].todoId as string;
+  };
+  const ordinary = (title: string, estimateMin: number) => planned(title, { estimateMin }, { dueAt: at("2027-01-11", "00:00") });
+
+  /** 15h ends inside the warning margin before the deadline; 20h cannot fit at all. */
+  const sizes = [["at_risk", 15 * 60], ["will_miss", 20 * 60]] as const;
+
+  it.each(sizes)("shows %s on the calendar and sends the operator nothing", async (expected, estimateMin) => {
+    const id = await repeating("skippable", "habit", estimateMin);
+    await settle();
+    repair.sweep();
+    await settle();
+    expect(state(id)).toMatchObject({ state: expected, toldState: null });
+    expect(sent).toEqual([]);
+    const view = await readCalendar();
+    expect(view.blocks).toContainEqual(expect.objectContaining({ todoId: id, deadlineState: expected }));
+    expect(view.atRisk).toContainEqual(expect.objectContaining({ kind: "deadline", todoId: id, state: expected }));
+    expect(await expectStatus(call("GET", `/api/work-items/${id}/schedule`), 200)).toMatchObject({ deadlineState: expected });
+  });
+
+  it.each(sizes)("still warns of a must-do occurrence and of a Todo that does not repeat when %s", async (expected, estimateMin) => {
+    for (const make of [() => repeating("must_do", "review", estimateMin), () => ordinary("report", estimateMin)]) {
+      emptyCalendar(db);
+      sent.length = 0;
+      const id = await make();
+      await settle();
+      expect(state(id)).toMatchObject({ state: expected, toldState: expected });
+      expect(sent).toHaveLength(1);
+      expect(sent[0]).toContain(id);
+    }
+  });
+
+  it("warns of one left open after its repeat is deleted, as nothing will skip it", async () => {
+    const id = await repeating("skippable", "habit", 20 * 60);
+    await settle();
+    expect(sent).toEqual([]);
+    const series = db.prepare("SELECT series_id FROM calendar_occurrences WHERE todo_id = ?").pluck().get(id);
+    await expectStatus(call("DELETE", `/api/calendar/series/${series}`), 200);
+    repair.sweep();
+    await settle();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toContain(`${id} habit`);
+    expect(state(id)).toMatchObject({ state: "will_miss", toldState: "will_miss" });
+  });
+
+  it("is left out of a message that names the others", async () => {
+    // Nothing gets through at first, so both deadlines wait for the same message.
+    setDelivered(false);
+    const skipped = await repeating("skippable", "habit", 20 * 60);
+    const told = await ordinary("report", 20 * 60);
+    await settle();
+    setDelivered(true);
+    sent.length = 0;
+    vi.setSystemTime(new Date(at("2027-01-07", "08:06")));
+    repair.sweep();
+    await settle();
+    expect(state(skipped)).toMatchObject({ state: "will_miss", toldState: null });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toContain(`${told} report`);
+    expect(sent[0]).not.toContain(`${skipped} habit`);
   });
 });
 

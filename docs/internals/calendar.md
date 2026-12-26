@@ -311,7 +311,7 @@ Each fix says where it would leave the deadline. Choosing one applies it and pla
 ![Why a deadline will be missed, and the quick fixes](../../assets/docs/calendar-deadlines-quick-fixes.png)
 
 For the operator's own calendar, these Todos are also under **Attention** on the Todos page, and the operator gets a
-message when one becomes at risk or will miss. It goes to the channel set under `notifications` in `config.yaml`, and
+message when one becomes at risk or will miss. A [skippable repeating Todo](#when-one-is-missed) sends none. It goes to the channel set under `notifications` in `config.yaml`, and
 `notifications.events.calendar: false` stops it.
 
 The **At risk** list also holds work that found no time, Todos that need an estimate, blocks that overlap something, and
@@ -494,6 +494,9 @@ The [deadline rules](#deadlines) apply, with one difference. The warning before 
 cover the whole time a Todo has. A daily one is therefore **On track** wherever it is in its day, and goes straight to
 **Will miss** when it does not fit before the end of the day. One with a longer time, such as a weekly one, is warned
 about as usual.
+
+A skippable one shows its state like any other but sends no message, because it is skipped when the next one is due. That
+holds while the repeating Todo is paused. Delete the repeating Todo and one it left open sends messages again.
 
 ## Block out time
 
