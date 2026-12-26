@@ -69,6 +69,35 @@ function isSecondUpload(...contents: MessageContent[]): boolean {
 // A Map: the type is the sender's to choose, and an object would answer to "constructor".
 const AUDIO_EXTENSIONS = new Map([["audio/ogg", "ogg"], ["audio/mp4", "m4a"], ["audio/mpeg", "mp3"], ["audio/aac", "aac"], ["audio/amr", "amr"]]);
 
+const DOCUMENT_EXTENSIONS = new Map([
+  ...AUDIO_EXTENSIONS,
+  ["application/pdf", "pdf"],
+  ["application/msword", "doc"],
+  ["application/vnd.openxmlformats-officedocument.wordprocessingml.document", "docx"],
+  ["application/vnd.ms-excel", "xls"],
+  ["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "xlsx"],
+  ["application/vnd.ms-powerpoint", "ppt"],
+  ["application/vnd.openxmlformats-officedocument.presentationml.presentation", "pptx"],
+  ["application/vnd.oasis.opendocument.text", "odt"],
+  ["application/vnd.oasis.opendocument.spreadsheet", "ods"],
+  ["application/vnd.oasis.opendocument.presentation", "odp"],
+  ["application/rtf", "rtf"],
+  ["application/json", "json"],
+  ["application/xml", "xml"],
+  ["application/zip", "zip"],
+  ["text/plain", "txt"],
+  ["text/csv", "csv"],
+  ["text/markdown", "md"],
+  ["text/html", "html"],
+  ["image/jpeg", "jpg"],
+  ["image/png", "png"],
+  ["image/gif", "gif"],
+  ["image/webp", "webp"],
+  ["image/heic", "heic"],
+  ["video/mp4", "mp4"],
+  ["video/quicktime", "mov"],
+]);
+
 /** How the file a message carries is saved and, should it not arrive, named; null when it carries none. */
 function mediaOf(content: MessageContent): { ext: string; mimeType: string; name: string } | null {
   if (content?.imageMessage) return { ext: "jpg", mimeType: "image/jpeg", name: "unnamed image" };
@@ -78,7 +107,8 @@ function mediaOf(content: MessageContent): { ext: string; mimeType: string; name
     return { ext: AUDIO_EXTENSIONS.get(mimeType) ?? "bin", mimeType, name: "unnamed audio" };
   }
   if (content?.documentMessage) {
-    return { ext: "bin", mimeType: "application/octet-stream", name: content.documentMessage.fileName || "unnamed document" };
+    const mimeType = content.documentMessage.mimetype?.split(";")[0] || "application/octet-stream";
+    return { ext: DOCUMENT_EXTENSIONS.get(mimeType) ?? "bin", mimeType, name: content.documentMessage.fileName || "unnamed document" };
   }
   return null;
 }
@@ -371,7 +401,9 @@ export class WhatsAppConnector implements Connector {
         const localPath = path.join(tmpDir, filename);
         fs.mkdirSync(tmpDir, { recursive: true });
         fs.writeFileSync(localPath, buffer as Buffer);
-        attachments.push({ name: filename, localPath, mimeType: media.mimeType, url: localPath });
+        // The sender's name for a document is for reading only; it never becomes part of a path.
+        const name = content?.documentMessage?.fileName || filename;
+        attachments.push({ name, localPath, mimeType: media.mimeType, url: localPath });
       } catch (err) {
         // Non-fatal: the turn runs without the file and is told it is missing.
         logger.warn(`[whatsapp] Failed to download attachment ${JSON.stringify(media.name)}: ${err instanceof Error ? err.message : err}`);

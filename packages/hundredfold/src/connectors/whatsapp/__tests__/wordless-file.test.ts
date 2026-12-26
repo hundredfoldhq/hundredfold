@@ -42,7 +42,7 @@ const association = (associationType: number) => ({ messageContextInfo: { messag
 describe("WhatsApp file with no words of its own", () => {
   it.each([
     ["an image", image, ".jpg", "image/jpeg"],
-    ["a document", document, ".bin", "application/octet-stream"],
+    ["a document", document, ".csv", "text/csv"],
     ["a voice note", voiceNote, ".ogg", "audio/ogg"],
     ["an audio file", { audioMessage: { mimetype: "audio/mpeg" } }, ".mp3", "audio/mpeg"],
     ["audio of an unknown type", { audioMessage: { mimetype: "constructor" } }, ".bin", "constructor"],
