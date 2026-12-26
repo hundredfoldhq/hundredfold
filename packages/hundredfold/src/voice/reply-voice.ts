@@ -27,7 +27,7 @@ interface Reply {
   closed?: boolean;
 }
 
-/** How many recent spoken passes of such replies are remembered, for the barge-in that cuts one. */
+/** How many recent finished replies, and spoken passes of such replies, are remembered for the barge-in that cuts one. */
 const RETAINED_PASSES = 8;
 
 /** The exchange whose time to first audio is being measured. */
@@ -64,10 +64,16 @@ const SUPERSEDED_MAX = 8;
 export class ReplyVoice {
   readonly pipeline: SpeechPipeline;
   private reply: Reply | null = null;
-  private last: Reply | null = null;
+  /** The latest replies to have finished being written, oldest first: a cut, or what follows it, may still record one. */
+  private readonly finished: Reply[] = [];
   private exchange: Exchange | null = null;
   private engineTurn: "idle" | "thinking" | "working" = "idle";
   private tool: string | undefined;
+  /**
+   * The calls announced and not yet returned, oldest first, with each one's tool name: the engine is working while
+   * there is one, whether calls announced together run in turn or side by side.
+   */
+  private readonly running = new Map<string | symbol, string | undefined>();
   /** The calls of this turn whose summary has been taken, so each is said at most once. */
   private readonly summarised = new Set<string>();
   /** The newest of those, and whether it has returned: one waiting to be said is stale once later work starts. */
@@ -115,6 +121,10 @@ export class ReplyVoice {
       onAudio: (segment) => this.onAudio(segment),
       onSynthesisError: (error, segment) => this.onSynthesisError(error, segment),
     });
+  }
+
+  private get last(): Reply | null {
+    return this.finished[this.finished.length - 1] ?? null;
   }
 
   // ── what the dispatcher tells it ───────────────────────────────────────────
@@ -197,12 +207,7 @@ export class ReplyVoice {
     this.trace.info("reply_hold_settled", { discarded, replies: replies.map((reply) => reply.id).join(",") || undefined, passes: passes.length, record: recordUnheard });
     if (!recordUnheard) return discarded;
     for (const pass of passes) this.recordNothingHeard(pass);
-    for (const reply of replies) {
-      reply.heard = this.spokenOf(reply);
-      // A reply still being written has no stored message of its own yet: it is told when its turn ends.
-      if (reply === this.reply) this.pendingMeta = reply;
-      else this.safeApplyMeta(reply);
-    }
+    for (const reply of replies) this.recordHeard(reply, this.spokenOf(reply));
     return discarded || replies.length > 0 || passes.length > 0;
   }
 
@@ -279,32 +284,54 @@ export class ReplyVoice {
     if (finished) void this.pipeline.whenIdle().then(() => this.safeApplyMeta(finished));
   }
 
-  /** Words were said: the new turn brings its own reply. */
-  abandonHeld(heard: string): void {
+  /**
+   * Words were said: the new turn brings its own reply. Each reply the cut caught records what was heard of it.
+   * Returns what was heard of what was cut off, or null when nothing was: every reply had been heard to its end (the
+   * person talked over a holding line, say).
+   */
+  abandonHeld(): string | null {
     const cut = this.lastCut;
     this.lastCut = null;
-    this.dropOtherReplies(cut);
-    const pass = cut && cut.heard === heard && cut.replyKey !== undefined ? this.passes.find((p) => p.id === cut.replyKey) : undefined;
-    if (cut && pass) return this.recordPassHeard(cut, pass);
-    const reply = this.reply ?? this.last;
-    if (!reply) return;
-    reply.heard = heard;
-    // A reply still being written has no stored message of its own yet: it is told when its turn ends.
-    if (reply === this.reply) this.pendingMeta = reply;
-    else this.safeApplyMeta(reply);
+    if (!cut) return null;
+    // Both asked before the queue is discarded below: it is what says what joined it, or was written, since the cut.
+    const cutShort = this.wasCutShort(cut);
+    const left = this.leftUnsaid(cut);
+    const othersCut = this.dropOtherReplies(cut);
+    if (cutShort) this.recordCut(cut);
+    for (const reply of left) this.recordHeard(reply, this.spokenOf(reply));
+    if (cutShort) return cut.heard;
+    if (!othersCut && left.length === 0) return null;
+    return [...(cut.others ?? []), ...left].map((part) => part.heard).filter(Boolean).join(" ");
+  }
+
+  /** A finished reply was cut off only if some of it was left to hear, or joined it since; one still being written was. */
+  private wasCutShort({ unheard, replyKey, unfinishedOf }: CutResult): boolean {
+    if (unheard.length > 0) return true;
+    if (replyKey === undefined) return false;
+    return replyKey === this.reply?.id || replyKey === unfinishedOf || this.pipeline.hasUnplayedFor(replyKey);
+  }
+
+  /**
+   * The streamed replies, besides those the cut caught, with something written that will now never be said: one written
+   * (and perhaps finished) while the cut was held, or one whose only sentence the cut caught half written.
+   */
+  private leftUnsaid(cut: CutResult): Reply[] {
+    const caught = new Set([cut, ...(cut.others ?? [])].map((part) => part.replyKey));
+    return this.streamed().filter((reply) => !caught.has(reply.id) && (this.keptBack(reply) || cut.unfinishedOf === reply.id));
   }
 
   /**
    * Words were said, so the sentences of every reply but the cut one are dropped. A report that became a pass of its
    * own while the cut was held has only queued sentences, so it was not heard at all; replies the cut caught
-   * mid-speech were not said either: each records only what of it was heard.
+   * mid-speech were not said either: each records only what of it was heard. Returns whether there was any.
    */
-  private dropOtherReplies(cut: CutResult | null): void {
-    const dropped = this.passes.filter((p) => !p.closed && p.id !== cut?.replyKey && this.pipeline.hasUnplayedFor(p.id));
+  private dropOtherReplies(cut: CutResult): boolean {
+    const dropped = this.passes.filter((p) => !p.closed && p.id !== cut.replyKey && this.pipeline.hasUnplayedFor(p.id));
     this.pipeline.discardQueued();
     this.pipeline.release();
     for (const pass of dropped) this.recordNothingHeard(pass);
-    for (const other of cut?.others ?? []) this.recordCut(other);
+    for (const other of cut.others ?? []) this.recordCut(other);
+    return dropped.length > 0 || (cut.others?.length ?? 0) > 0;
   }
 
   markPlayed(segmentId: number): void {
@@ -329,6 +356,7 @@ export class ReplyVoice {
     this.reply = this.newReply();
     // Only a person's message is what an exchange waits for: a notification turn ahead of it is not its answer.
     if (this.exchange && turn.userTurn) this.exchange.turnStarted = true;
+    this.running.clear();
     this.engineTurn = "thinking";
     this.tool = undefined;
     this.forgetSummaries();
@@ -353,10 +381,12 @@ export class ReplyVoice {
     const cut = this.pipeline.cut(null, 0);
     this.trace.info("reply_superseded", { heard_chars: cut.heard.length, unheard_sentences: cut.unheard.length, old_reply: cut.replyKey });
     this.options.send({ type: "stop_playback", reason: "new_reply" });
-    this.recordCut(cut);
-    for (const other of cut.others ?? []) this.recordCut(other);
     // Oldest reply first: `others` are the replies older than the one `cut` names.
-    for (const part of [...(cut.others ?? []), cut]) this.rememberSuperseded(part);
+    for (const part of [...(cut.others ?? []), cut]) {
+      // One heard to its end was not cut off by the newer reply.
+      if (this.wasCutShort(part)) this.recordCut(part);
+      this.rememberSuperseded(part);
+    }
   }
 
   private rememberSuperseded(cut: CutResult): void {
@@ -367,9 +397,14 @@ export class ReplyVoice {
     this.superseded = [...this.superseded.filter((entry) => now - entry.at < SUPERSEDED_KEEP_MS), { at: now, missed: { messageId, text: cut.unheard.join(" ") } }].slice(-SUPERSEDED_MAX);
   }
 
-  /** The streamed reply a cut belongs to, when it is the one still streaming or the last that finished. */
+  /** The streamed reply a cut belongs to, when it is the one still streaming or one that lately finished. */
   private replyOf(cut: CutResult): Reply | undefined {
-    return [this.reply, this.last].find((r) => r !== null && r.id === cut.replyKey) ?? undefined;
+    return this.streamed().find((r) => r.id === cut.replyKey);
+  }
+
+  /** The reply still being written, then those lately finished. */
+  private streamed(): Reply[] {
+    return this.reply ? [this.reply, ...this.finished] : [...this.finished];
   }
 
   /** A cut reply's stored message(s) learn what was heard of it. */
@@ -377,8 +412,13 @@ export class ReplyVoice {
     const pass = cut.replyKey === undefined ? undefined : this.passes.find((p) => p.id === cut.replyKey);
     if (pass) return this.recordPassHeard(cut, pass);
     const reply = this.replyOf(cut);
-    if (!reply) return;
-    reply.heard = cut.heard;
+    if (reply) this.recordHeard(reply, cut.heard);
+  }
+
+  /** A streamed reply was cut off: its stored message is told what was heard of it. */
+  private recordHeard(reply: Reply, heard: string): void {
+    reply.heard = heard;
+    // A reply still being written has no stored message of its own yet: it is told when its turn ends.
     if (reply === this.reply) this.pendingMeta = reply;
     else this.safeApplyMeta(reply);
   }
@@ -417,19 +457,34 @@ export class ReplyVoice {
     // A tool call ends the text block before it: its last sentence is spoken now, not held until the text after
     // the call (or the turn's end) shows where it stops, and the text after is a sentence of its own.
     if (!this.suspended) this.pipeline.endReply();
-    this.engineTurn = "working";
-    this.tool = name;
+    this.work(toolId ?? Symbol(), name);
     this.dropReturnedSummary(toolId);
     this.sayToolSummary(toolId, summary);
     this.emitTurn();
   }
 
   /** A call already announced, now with its input (Claude): its summary is only known here. */
-  onToolInput(toolId: string | undefined, summary: string | undefined): void {
+  onToolInput(toolId: string | undefined, name: string | undefined, summary: string | undefined): void {
     if (this.suppress || this.engineTurn === "idle") return;
     // Calls announced together start one by one, and this is where the later ones do.
+    if (toolId !== undefined) this.work(toolId, name);
     this.dropReturnedSummary(toolId);
     this.sayToolSummary(toolId, summary);
+    this.emitTurn();
+  }
+
+  /**
+   * The model began a new message, which it does only once every call of the last has been answered. One the engine
+   * never reported a result for (it was refused before it ran) is not still running.
+   */
+  onModelMessage(): void {
+    this.running.clear();
+  }
+
+  private work(call: string | symbol, name: string | undefined): void {
+    this.running.set(call, name);
+    this.engineTurn = "working";
+    this.tool = name;
   }
 
   /** A call starts: the summary of one that has returned, still unsaid, is no longer what is being done. */
@@ -453,8 +508,11 @@ export class ReplyVoice {
   onToolResult(toolId?: string): void {
     if (this.suppress) return;
     if (this.summary && this.summary.toolId === toolId) this.summary.returned = true;
-    this.engineTurn = "thinking";
-    this.tool = undefined;
+    // A result that names no call ends the oldest; one naming a call never announced here (a sub-agent's) ends none.
+    const call = toolId ?? this.running.keys().next().value;
+    if (call !== undefined) this.running.delete(call);
+    this.engineTurn = this.running.size > 0 ? "working" : "thinking";
+    this.tool = this.running.values().next().value;
     this.emitTurn();
   }
 
@@ -479,6 +537,7 @@ export class ReplyVoice {
     }
     const reply = this.reply;
     this.reply = null;
+    this.running.clear();
     this.engineTurn = "idle";
     this.tool = undefined;
     // The work is done: nothing still unsaid about it is worth hearing.
@@ -580,7 +639,8 @@ export class ReplyVoice {
       return;
     }
     if (flush) this.pipeline.endReply();
-    this.last = reply;
+    this.finished.push(reply);
+    if (this.finished.length > RETAINED_PASSES) this.finished.shift();
     this.trace.info("reply_finished", { reply: reply.id, chars: reply.text.length, flush, duration_ms: this.options.deps.clock.now() - reply.startedAt });
     // Pin the stored message now, while it is the newest: a later reply must not be taken for it.
     this.resolveMessage(reply);

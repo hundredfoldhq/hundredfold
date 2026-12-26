@@ -4,7 +4,7 @@ import type { VoiceAttachment } from "../attachment.js";
 import { toolSummary, TOOL_SUMMARY_MAX } from "../tool-summary.js";
 import { BARGE_IN_GRACE_MS, CLIENT_GUARD_MS } from "../barge-in.js";
 import type { ReplyVoice } from "../reply-voice.js";
-import { advanceAnswering, createHarness, playedAll, type Harness } from "./hub-harness.js";
+import { advanceAnswering, createHarness, playedAll, SESSION, type Harness } from "./hub-harness.js";
 import { settle, type FakeSocket } from "./fakes.js";
 
 const texts = (socket: FakeSocket): unknown[] => socket.ofType("segment_start").map((f) => f.text);
@@ -436,6 +436,48 @@ describe("a summary is silenced like any other speech, and is no part of the rep
       expect(JSON.stringify(h.merges)).not.toContain("interrupted");
     });
   }
+
+  for (const [what, speak] of [
+    ["a summary", (h) => h.delta("tool_use", "Bash", call("t1", "Run the release checks"))],
+    ["a holding line", (_h, attachment) => voiceOf(attachment).speakHolding("One moment.")],
+    ["a sentence of the reply", (h) => h.delta("text", "Looking now. ")],
+  ] as Array<[string, (h: Harness, attachment: VoiceAttachment) => void]>) {
+    it(`with barge-in off, a hang-up does not wait for ${what} the client dropped, only for the goodbye`, async () => {
+      const h = createHarness({ config: { bargeIn: { enabled: false, minSpeechMs: 250, onsetThreshold: 0.02 } } });
+      const { socket, attachment } = h.connect();
+      h.event("session:started");
+      speak(h, attachment);
+      await settle();
+      const dropped = socket.ofType("segment_start")[0].segmentId;
+      attachment.onText(h.json({ type: "barge_in", segmentId: dropped, playedMs: 10 }));
+      h.clock.advance(CLIENT_GUARD_MS);
+      h.hub.endCall(SESSION);
+      h.delta("text", "Goodbye. ");
+      h.event("session:completed", { result: "", error: null });
+      await settle();
+      expect(socket.ofType("detached")).toEqual([]);
+      for (const end of socket.ofType("segment_end")) {
+        if (end.segmentId !== dropped) attachment.onText(h.json({ type: "played", segmentId: end.segmentId }));
+      }
+      expect(socket.ofType("detached")).toEqual([{ type: "detached", reason: "ended" }]);
+    });
+  }
+
+  it("with barge-in off, a new message stops a playing one although a dropped holding line was never played", async () => {
+    const h = createHarness({ config: { bargeIn: { enabled: false, minSpeechMs: 250, onsetThreshold: 0.02 } } });
+    const { socket, attachment } = h.connect();
+    h.event("session:started");
+    voiceOf(attachment).speakHolding("One moment.");
+    await settle();
+    attachment.onText(h.json({ type: "barge_in", segmentId: socket.ofType("segment_start")[0].segmentId, playedMs: 10 }));
+    h.clock.advance(CLIENT_GUARD_MS);
+    h.delta("tool_use", "Bash", call("t1", "Run the release checks"));
+    await settle();
+    expect(texts(socket)).toEqual(["One moment.", "Run the release checks"]);
+    h.event("session:completed", { result: "", error: null });
+    h.event("session:started", { userTurn: true });
+    expect(socket.ofType("stop_playback")).toEqual([{ type: "stop_playback", reason: "new_reply" }]);
+  });
 
   for (const made of ["sent whole", "still being made"]) {
     it(`a new turn lets one ${made} be said to its end when a holding line waits behind it`, async () => {

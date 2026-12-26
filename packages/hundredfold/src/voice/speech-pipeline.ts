@@ -76,6 +76,8 @@ export interface CutResult {
   unheard: string[];
   /** The reply the cut belongs to (as `markReply` named it), when it had one. */
   replyKey?: number;
+  /** The reply whose sentence, still being written, the cut threw away: it is in neither `heard` nor `unheard`. */
+  unfinishedOf?: number;
   /** `heard`, split by the stored message each sentence belongs to, for a reply made of several stored messages. */
   heardBy: HeardPart[];
   /** The stored message of each of `unheard`, in step with it; undefined for a streamed reply. */
@@ -122,6 +124,8 @@ export class SpeechPipeline {
   private nextId = 1;
   private sentCount = 0;
   private replyKey: number | undefined;
+  /** The reply the splitter's unfinished sentence was last fed by. */
+  private fedKey: number | undefined;
   private seq = 0;
   private generation = 0;
   private abort = new AbortController();
@@ -146,6 +150,7 @@ export class SpeechPipeline {
 
   /** A reply delta; sentences it completes are queued to be spoken. */
   feed(delta: string): void {
+    this.fedKey = this.replyKey;
     for (const sentence of this.splitter.push(delta)) this.enqueue(sentence);
   }
 
@@ -198,7 +203,7 @@ export class SpeechPipeline {
    * unplayed either, `playing` (what the client says it was playing) may still name one.
    */
   onlySummaries(playing: number | null = null): boolean {
-    const unplayed = [...this.queue, ...this.history].filter((s) => s.state === "queued" || s.state === "synthesising" || s.state === "sent");
+    const unplayed = [...this.queue, ...this.history].filter(toBePlayed);
     if (unplayed.some((s) => !s.summary)) return false;
     return unplayed.length > 0 || this.history.some((s) => s.summary && s.id === playing);
   }
@@ -291,9 +296,9 @@ export class SpeechPipeline {
     this.queue = this.queue.filter((s) => !dropped.includes(s));
   }
 
-  /** Whether any sentence is queued, being made, or sent and not yet reported played. */
+  /** Whether any sentence is queued, being made, or sent and not yet reported played or dropped by the client. */
   hasUnplayed(): boolean {
-    return this.queue.length > 0 || this.history.some((s) => s.state === "queued" || s.state === "synthesising" || s.state === "sent");
+    return this.queue.length > 0 || this.history.some(toBePlayed);
   }
 
   /** As `hasUnplayed`, for the reply's own sentences: a holding line is not the reply being spoken. */
@@ -355,9 +360,16 @@ export class SpeechPipeline {
       other_replies: result.others?.length ?? 0,
     });
     this.queue = [];
-    this.splitter.reset();
+    const unfinishedOf = this.dropUnfinished();
     this.notifyIdle();
-    return result;
+    return { ...result, unfinishedOf };
+  }
+
+  /** Forget the sentence still being written; returns the reply it was of, when there was one. */
+  private dropUnfinished(): number | undefined {
+    const key = this.splitter.hasPending() ? this.fedKey : undefined;
+    this.splitter.reset();
+    return key;
   }
 
   /** Sentences held since a cut are dropped: the new turn will bring its own reply. */
@@ -716,6 +728,9 @@ export class SpeechPipeline {
 }
 
 const byOrder = (a: Segment, b: Segment): number => (a.sentOrder ?? 0) - (b.sentOrder ?? 0);
+
+/** Whether the client still has this to play: not yet reported played, and not dropped by it (see `playbackFlushed`). */
+const toBePlayed = (s: Segment): boolean => s.state === "queued" || s.state === "synthesising" || (s.state === "sent" && !s.flushed);
 
 /** What was heard of each stored message of a cut reply, in order; a streamed reply is one part with no message id. */
 function heardParts(scope: readonly Segment[], wholeIds: ReadonlySet<number>, playing: Segment | undefined, ratio: number): HeardPart[] {
