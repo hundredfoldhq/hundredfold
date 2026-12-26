@@ -47,6 +47,51 @@ For Codex and Muse Code, the figures are for the sign-in on the gateway's machin
 New chats start on the next engine or account in the [fallback chain](fallback-chains.md). A chat that is already running moves
 along its chain or waits for the reset, depending on its [fallback mode](session-fallback-mode.md).
 
+## Use Claude's weekly limit reset automatically
+
+Claude Code can have a `/limit-reset` command that resets your 5-hour limit once a week. Hundredfold can use it for you when a
+Claude account reaches that limit. It is **off** until you switch it on, one account at a time.
+
+**It cannot be undone, and what you use after a reset still counts towards your weekly limit.**
+
+Open **Engines** and switch on **Use the weekly limit reset** on the account's card. Only the operator can. It is offered for
+the default sign-in and for [accounts](accounts.md) under `engines.claude.accounts` on the gateway's machine, not for remote
+ones.
+
+### When it acts
+
+Hundredfold looks after each reading of your limits, about every 15 minutes, and when a chat finds the account at its limit.
+It takes a new reading and uses the reset only if all of these are true:
+
+- the 5-hour limit is at 100%
+- the limit would not reopen by itself for at least 60 minutes
+- the weekly limit is known and under 90%
+- no earlier attempt was made in this 5-hour window
+- no known date says the reset is still spent
+
+If anything is missing or unreadable, it does nothing.
+
+To use it, Hundredfold opens Claude Code in a terminal of its own, with hooks, plugins and MCP servers off, types
+`/limit-reset`, and presses Enter once, only if the menu offers exactly that command. It never answers a question Claude Code
+asks. It then reads your usage again. Only that reading counts as proof. Waiting chats carry on as they do after any reset.
+
+### What you are told
+
+You get a [notification](alerts.md) when the reset is used, when an attempt could not be confirmed or stopped at a question,
+and, at most once a week, when the command is not offered. An attempt that could not be confirmed is not repeated in that
+5-hour window.
+
+The card and `hundredfold limits` show the last thing that happened. Neither says that a reset is available, because that
+cannot be read.
+
+### What it depends on
+
+- Anthropic has to have enabled `/limit-reset` for the account. Where it has not, nothing is used.
+- The gateway's Claude Code has to be new enough to have the command.
+- Two profiles signed in to one Claude account share one reset, and it is tried once for both.
+- The record of attempts is `state/claude-weekly-reset-ledger.json` in the instance home. If it cannot be read, nothing is
+  used until you move it aside.
+
 ## Check from a terminal
 
 ```bash

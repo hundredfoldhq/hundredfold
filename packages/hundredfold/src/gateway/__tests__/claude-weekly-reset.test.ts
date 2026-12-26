@@ -1,0 +1,284 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { pressLimitReset, type PressResult } from "../../engines/claude-limit-reset-press.js";
+import { fakeCli, TEST_TIMINGS } from "../../engines/__tests__/fake-limit-reset-cli.js";
+import { claudeProfileFromDir } from "../../shared/claude-profile.js";
+import { readWeeklyResetLedger, setWeeklyResetOptIn, writeWeeklyResetLedger } from "../../shared/claude-weekly-reset-store.js";
+import { readEngineHealth } from "../../shared/engine-health.js";
+import { CLAUDE_WEEKLY_RESET_FILE, CLAUDE_WEEKLY_RESET_LEDGER_FILE } from "../../shared/paths.js";
+import { recordAccountRateLimit } from "../../sessions/rate-limit-account.js";
+import { onClaudeAccountLimited } from "../../shared/claude-weekly-reset-store.js";
+import type { HundredfoldConfig } from "../../shared/types.js";
+import { ClaudeWeeklyReset, claudeIdentity, type WeeklyResetDeps } from "../claude-weekly-reset.js";
+
+/** Never the real CLI: the reading and the press are stand-ins, or the press runs against a fake terminal. */
+
+const HOUR = 3_600_000;
+const iso = (hours: number) => new Date(Date.now() + hours * HOUR).toISOString();
+const dirs = ["work", "twin"].map((name) => fs.mkdtempSync(path.join(os.tmpdir(), `hf-reset-${name}-`)));
+const [workKey, twinKey] = dirs.map((dir) => `claude:${claudeProfileFromDir(dir).key}`);
+const config = { engines: { claude: { bin: "/nonexistent/claude", accounts: { work: { configDir: dirs[0] }, twin: { configDir: dirs[1] } } } } } as unknown as HundredfoldConfig;
+
+const atLimit = () => ({ five_hour: { utilization: 100, resets_at: iso(3) }, seven_day: { utilization: 40, resets_at: iso(70) } });
+const afterReset = () => ({ five_hour: null, seven_day: { utilization: 40, resets_at: iso(70) } });
+const entered: PressResult = { kind: "entered", entered: true };
+
+/** A press that records as the real one does, then comes to `result`. */
+function pressing(result: PressResult = entered) {
+  const spy = vi.fn(async (_config: HundredfoldConfig, _profile: unknown, commit: () => boolean): Promise<PressResult> => {
+    if (result.entered || result.kind === "failed") return commit() ? result : { kind: "declined", entered: false };
+    return result;
+  });
+  return spy;
+}
+
+/** Readings: at the limit until something has been pressed, then the reset's. */
+function world(over: Partial<WeeklyResetDeps> = {}, after: () => Record<string, unknown> | undefined = afterReset) {
+  let pressed = false;
+  const press = pressing();
+  const notices: string[] = [];
+  const deps: Partial<WeeklyResetDeps> = {
+    identity: (profile) => profile?.dir ?? "default",
+    readUsage: vi.fn(async () => (pressed ? after() : atLimit())),
+    press: vi.fn(async (...args: Parameters<WeeklyResetDeps["press"]>) => {
+      const result = await (over.press ?? press)(...args);
+      pressed ||= result.entered;
+      return result;
+    }),
+    cleared: vi.fn(async () => {}),
+    notify: (message, done) => { notices.push(message); done(true); },
+    proofDelaysMs: [0],
+  };
+  // What a test overrides wins; its press is still the one wrapped above.
+  const all = { ...deps, ...over, press: deps.press };
+  const service = new ClaudeWeeklyReset(all);
+  return { service, deps: all as Required<Pick<WeeklyResetDeps, "readUsage" | "press" | "cleared">>, notices };
+}
+
+const outcomes = () => readWeeklyResetLedger()!.attempts.map((attempt) => attempt.outcome);
+
+beforeEach(() => {
+  fs.rmSync(CLAUDE_WEEKLY_RESET_FILE, { force: true });
+  fs.rmSync(CLAUDE_WEEKLY_RESET_LEDGER_FILE, { force: true });
+});
+
+describe("off by default", () => {
+  it("reads nothing and starts nothing until an account is switched on", async () => {
+    const { service, deps } = world();
+    await service.evaluate(config);
+    await service.accountLimited(config, "claude");
+    expect([vi.mocked(deps.readUsage).mock.calls, vi.mocked(deps.press).mock.calls]).toEqual([[], []]);
+    expect(fs.existsSync(CLAUDE_WEEKLY_RESET_LEDGER_FILE)).toBe(false);
+  });
+
+  it("ignores a switched-on key that is not the default login or a local declared account", async () => {
+    setWeeklyResetOptIn("claude@user@host", true);
+    const { service, deps } = world();
+    await service.evaluate(config);
+    expect(vi.mocked(deps.readUsage).mock.calls).toEqual([]);
+  });
+});
+
+describe("a press", () => {
+  beforeEach(() => setWeeklyResetOptIn("claude", true));
+
+  it("is proven by a new reading, recorded as used for a week, told once, and clears the limit", async () => {
+    const { service, deps, notices } = world();
+    await service.evaluate(config);
+    await service.evaluate(config);
+    const [attempt] = readWeeklyResetLedger()!.attempts;
+    expect(outcomes()).toEqual(["used"]);
+    expect(Date.parse(attempt.nextAvailableAt!) - Date.now()).toBeGreaterThan(6.9 * 24 * HOUR);
+    expect([vi.mocked(deps.press).mock.calls.length, notices.length, vi.mocked(deps.cleared).mock.calls.length]).toEqual([1, 1, 1]);
+    expect(notices[0]).toContain("Used this week's 5-hour limit reset");
+  });
+
+  it("takes the next-available date the CLI states, when it parses", async () => {
+    const at = new Date(Date.now() + 100 * HOUR);
+    at.setMinutes(0, 0, 0);
+    const stated = `next reset available ${at.toLocaleString("en-US", { month: "short" })} ${at.getDate()}, ${at.getFullYear()}, ${at.getHours() % 12 || 12}${at.getHours() < 12 ? "am" : "pm"}`;
+    const { service } = world({ press: pressing({ kind: "entered", entered: true, answer: stated }) });
+    await service.evaluate(config);
+    expect(readWeeklyResetLedger()!.attempts[0].nextAvailableAt).toBe(at.toISOString());
+  });
+
+  it.each<[string, () => Record<string, unknown> | undefined]>([
+    ["no reading", () => undefined],
+    ["a window still full", atLimit],
+  ])("is uncertain with %s afterwards, told once, and not tried again", async (_name, after) => {
+    const { service, deps, notices } = world({}, after);
+    await service.evaluate(config);
+    await service.evaluate(config);
+    expect([outcomes(), vi.mocked(deps.press).mock.calls.length, notices.length, vi.mocked(deps.cleared).mock.calls.length]).toEqual([["uncertain"], 1, 1, 0]);
+  });
+
+  it.each<[PressResult, string[], number]>([
+    [{ kind: "needs-person", entered: true }, ["needs-person"], 1],
+    [{ kind: "needs-person", entered: false }, ["needs-person"], 1],
+    [{ kind: "not-offered", entered: false }, ["not-offered"], 1],
+    [{ kind: "failed", entered: false }, [], 0],
+  ])("that comes to %o leaves %j and tells the operator %i time(s)", async (result, recorded, told) => {
+    const { service, notices } = world({ press: pressing(result) });
+    await service.evaluate(config);
+    expect([outcomes(), notices.length]).toEqual([recorded, told]);
+  });
+
+  it("tells of a command that is not offered at most once a week", async () => {
+    let now = Date.now();
+    const { service, notices } = world({ press: pressing({ kind: "not-offered", entered: false }), now: () => now, readUsage: async () => ({ five_hour: { utilization: 100, resets_at: new Date(now + 3 * HOUR).toISOString() }, seven_day: { utilization: 1 } }) });
+    for (let window = 0; window < 4; window += 1) {
+      await service.evaluate(config);
+      now += 6 * HOUR;
+    }
+    expect([outcomes().length, notices.length]).toEqual([4, 1]);
+    now += 7 * 24 * HOUR;
+    await service.evaluate(config);
+    expect(notices.length).toBe(2);
+  });
+
+  it("is made once when two triggers land together", async () => {
+    const { service, deps } = world();
+    await Promise.all([service.evaluate(config), service.evaluate(config), service.accountLimited(config, "claude")]);
+    expect(vi.mocked(deps.press).mock.calls.length).toBe(1);
+  });
+
+  it("runs one at a time across accounts, however many triggers land", async () => {
+    setWeeklyResetOptIn(workKey, true);
+    let out = 0;
+    let most = 0;
+    const press = async (_c: HundredfoldConfig, _p: unknown, commit: () => boolean): Promise<PressResult> => {
+      most = Math.max(most, (out += 1));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      out -= 1;
+      return commit() ? entered : { kind: "declined", entered: false };
+    };
+    const { service, deps } = world({ press, readUsage: vi.fn(async () => atLimit()) });
+    const first = service.evaluate(config);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await Promise.all([first, service.evaluate(config), service.accountLimited(config, workKey)]);
+    expect([most, vi.mocked(deps.press).mock.calls.length]).toEqual([1, 2]);
+  });
+
+  it("is not made when the switch is turned off while the CLI starts", async () => {
+    const press = vi.fn(async (_c: HundredfoldConfig, _p: unknown, commit: () => boolean): Promise<PressResult> => {
+      setWeeklyResetOptIn("claude", false);
+      return commit() ? entered : { kind: "declined", entered: false };
+    });
+    const { service } = world({ press });
+    await service.evaluate(config);
+    expect([outcomes(), await press.mock.results[0].value]).toEqual([[], { kind: "declined", entered: false }]);
+  });
+});
+
+describe("the ledger", () => {
+  beforeEach(() => setWeeklyResetOptIn("claude", true));
+
+  /** The real press against a fake terminal, noting what was on disk as Enter arrived. */
+  function realPress(seen: string[][]) {
+    const cli = fakeCli({ onEnter: () => seen.push(outcomes()) });
+    const press: WeeklyResetDeps["press"] = (_c, _p, commit) => pressLimitReset({ bin: "claude", cwd: ".", env: {}, commit, timings: TEST_TIMINGS, spawn: cli.spawn });
+    return { cli, press };
+  }
+
+  it("holds the attempt as submitting before Enter is sent, and Enter is sent once", async () => {
+    const seen: string[][] = [];
+    const { cli, press } = realPress(seen);
+    const { service } = world({ press });
+    await service.evaluate(config);
+    expect([seen, cli.log.filter((key) => key === "\r").length, outcomes()]).toEqual([[["submitting"]], 1, ["used"]]);
+  });
+
+  it("that cannot be written means no Enter", async () => {
+    const seen: string[][] = [];
+    const { cli, press } = realPress(seen);
+    const { service } = world({ press, writeLedger: () => { throw new Error("disk full"); } });
+    await service.evaluate(config);
+    expect([seen, cli.log.includes("\r")]).toEqual([[], false]);
+  });
+
+  it("that cannot be read means nothing is read or pressed, and it is left as it is", async () => {
+    fs.mkdirSync(path.dirname(CLAUDE_WEEKLY_RESET_LEDGER_FILE), { recursive: true });
+    fs.writeFileSync(CLAUDE_WEEKLY_RESET_LEDGER_FILE, "{ half");
+    const { service, deps } = world();
+    await service.evaluate(config);
+    setWeeklyResetOptIn("claude", false);
+    expect([vi.mocked(deps.press).mock.calls, fs.readFileSync(CLAUDE_WEEKLY_RESET_LEDGER_FILE, "utf-8")]).toEqual([[], "{ half"]);
+  });
+
+  it("with a submitting record after a restart reads it as uncertain, tells the operator and never retries it", async () => {
+    writeWeeklyResetLedger({ attempts: [{ account: "claude", identity: "default", at: iso(-0.1), windowResetsAt: iso(3), outcome: "submitting" }], notOfferedToldAt: {} });
+    const { service, deps, notices } = world();
+    await service.evaluate(config);
+    await world({ notify: (message) => notices.push(message) }).service.evaluate(config);
+    expect([outcomes(), vi.mocked(deps.press).mock.calls.length, notices.length]).toEqual([["uncertain"], 0, 1]);
+    expect(notices[0]).toContain("could not confirm");
+  });
+
+  it("is still honoured by a new service", async () => {
+    const first = world();
+    await first.service.evaluate(config);
+    const second = world();
+    await second.service.evaluate(config);
+    expect([vi.mocked(first.deps.press).mock.calls.length, vi.mocked(second.deps.press).mock.calls.length]).toEqual([1, 0]);
+  });
+});
+
+describe("two profiles on one Claude account", () => {
+  it("press once between them", async () => {
+    setWeeklyResetOptIn(workKey, true);
+    setWeeklyResetOptIn(twinKey, true);
+    // Both read at their limit throughout: only the account they share can stop the second press.
+    const { service, deps } = world({ identity: () => "the-same-account", readUsage: vi.fn(async () => atLimit()) });
+    await service.evaluate(config);
+    await service.evaluate(config);
+    expect(vi.mocked(deps.press).mock.calls.length).toBe(1);
+  });
+
+  it("press once each when they are two accounts", async () => {
+    setWeeklyResetOptIn(workKey, true);
+    setWeeklyResetOptIn(twinKey, true);
+    const { service, deps } = world({ readUsage: vi.fn(async () => atLimit()) });
+    await service.evaluate(config);
+    expect(vi.mocked(deps.press).mock.calls.length).toBe(2);
+  });
+
+  it("are told apart by the account the CLI records, which an unreadable profile has none of", () => {
+    for (const dir of dirs) fs.writeFileSync(path.join(dir, ".claude.json"), JSON.stringify({ oauthAccount: { accountUuid: "u-1" } }));
+    const [work, twin] = dirs.map((dir) => claudeIdentity(claudeProfileFromDir(dir)));
+    expect([work, work === twin, work?.includes("u-1")]).toEqual([expect.stringMatching(/^[0-9a-f]{16}$/), true, false]);
+    fs.writeFileSync(path.join(dirs[1], ".claude.json"), "{}");
+    expect(claudeIdentity(claudeProfileFromDir(dirs[1]))).toBeUndefined();
+  });
+
+  it("press nothing for a profile whose account is unknown", async () => {
+    setWeeklyResetOptIn(workKey, true);
+    const { service, deps } = world({ identity: () => undefined });
+    await service.evaluate(config);
+    expect(vi.mocked(deps.readUsage).mock.calls).toEqual([]);
+  });
+});
+
+describe("a turn that finds an account at its limit", () => {
+  it("is announced to the gateway, for Claude accounts only", () => {
+    const heard: string[] = [];
+    onClaudeAccountLimited((account) => heard.push(account));
+    recordAccountRateLimit("claude", "claude", "Claude", undefined);
+    recordAccountRateLimit("codex", "codex", "Codex", undefined);
+    onClaudeAccountLimited(undefined);
+    expect(heard).toEqual(["claude"]);
+  });
+});
+
+describe("after a proven reset", () => {
+  it("ends the account's limit record, though the new reading lists no 5-hour window", async () => {
+    setWeeklyResetOptIn("claude", true);
+    recordAccountRateLimit("claude", "claude", "Claude", Math.floor(Date.now() / 1000) + 3 * 3600);
+    expect(readEngineHealth().claude?.state).toBe("exhausted");
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const service = new ClaudeWeeklyReset({ identity: () => "default", press: pressing(), readUsage: vi.fn().mockResolvedValueOnce(atLimit()).mockResolvedValue(afterReset()), notify: () => {}, proofDelaysMs: [0] });
+    await service.evaluate(config);
+    expect(readEngineHealth().claude?.state).toBe("ok");
+  });
+});

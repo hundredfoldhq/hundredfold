@@ -11,6 +11,8 @@ import { ENGINE_HEALTH_REFRESH_INTERVAL_MS } from "../shared/engine-health-inter
 import type { HundredfoldConfig } from "../shared/types.js";
 import { logger } from "../shared/logger.js";
 import { engineLimitsFeed } from "./engine-limits-feed.js";
+import { claudeWeeklyReset } from "./claude-weekly-reset.js";
+import { onClaudeAccountLimited } from "../shared/claude-weekly-reset-store.js";
 import { readEngineHealth } from "../shared/engine-health.js";
 import { onLateOpencodeDetails } from "../shared/opencode-catalogue.js";
 import { observeClaudeCredentialsValid } from "../sessions/claude-auth-watch.js";
@@ -111,12 +113,17 @@ export function startBackgroundRefreshes(getConfig: () => HundredfoldConfig, emi
           .filter(([, health]) => health.state !== "ok")
           .map(([name, health]) => `${name}=${health.state}${health.until ? ` until ${health.until}` : ""}`);
         if (unhealthy.length > 0) logger.info(`Engine health: ${unhealthy.join(", ")}`);
+        return claudeWeeklyReset.evaluate(getConfig());
       })
       .catch((error) => logger.warn(`Engine health refresh failed: ${String(error)}`));
   };
 
   // A slow first `opencode models --verbose` lands its details after the refresh announced the plain list.
   const stopLateDetails = onLateOpencodeDetails(() => emit("engines:updated", {}));
+
+  onClaudeAccountLimited((account) => {
+    claudeWeeklyReset.accountLimited(getConfig(), account).catch((error) => logger.warn(`Claude weekly reset check failed: ${String(error)}`));
+  });
 
   refreshModels(opencodeAfter);
   refreshEngineHealth();
@@ -126,5 +133,5 @@ export function startBackgroundRefreshes(getConfig: () => HundredfoldConfig, emi
   ];
   for (const timer of timers) timer.unref?.();
 
-  return { refreshModels, stop: () => { for (const timer of timers) clearInterval(timer); stopLateDetails(); } };
+  return { refreshModels, stop: () => { for (const timer of timers) clearInterval(timer); stopLateDetails(); onClaudeAccountLimited(undefined); } };
 }

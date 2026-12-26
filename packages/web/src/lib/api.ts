@@ -396,6 +396,7 @@ export interface EngineLimitEngineSnapshot extends EngineLimitReadState {
   stale?: boolean;
   /** The provider's own usage for opencode's default provider, when no account covers it (api-engine-limits.ts). */
   providerUsage?: import("./api-engine-limits").ProviderUsage;
+  weeklyReset?: import("./api-engine-limits").WeeklyResetView;
 }
 
 export type WorkItemStatusWire =

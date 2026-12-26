@@ -63,6 +63,22 @@ export function recordClaudeRateLimit(resetsAtSeconds?: number, account: string 
   }
 }
 
+/** Forgets that an account was at its limit, after its window was reset early. */
+export function clearClaudeRateLimit(account: string = DEFAULT_CLAUDE_ACCOUNT): void {
+  const file = readUsageFile();
+  const { accounts = {}, lastRateLimitAt, lastResetsAt, ...rest } = file;
+  const { [account]: _cleared, ...others } = accounts;
+  const own = isDefaultClaudeAccount(account) ? {} : { lastRateLimitAt, lastResetsAt };
+  try {
+    ensureStateDir();
+    const tmp = `${STATE_PATH}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify({ ...rest, ...own, accounts: others }, null, 2), "utf-8");
+    fs.renameSync(tmp, STATE_PATH);
+  } catch {
+    // best-effort only
+  }
+}
+
 export function getClaudeExpectedResetAt(now = new Date(), account: string = DEFAULT_CLAUDE_ACCOUNT): Date | undefined {
   const state = readClaudeUsageState(account);
   if (!state.lastResetsAt) return undefined;

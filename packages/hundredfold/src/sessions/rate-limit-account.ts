@@ -3,6 +3,7 @@ import { DEFAULT_CLAUDE_ACCOUNT, isRemoteClaudeAccount } from "../shared/engine-
 import type { HundredfoldConfig } from "../shared/config-types.js";
 import { recordEngineUnavailable, type EngineHealthReading } from "../shared/engine-health.js";
 import { recordOpencodeFailure } from "../shared/engine-health-opencode.js";
+import { announceClaudeAccountLimited } from "../shared/claude-weekly-reset-store.js";
 import { recordClaudeRateLimit } from "../shared/usageAwareness.js";
 import type { Employee, Session } from "../shared/types.js";
 import { accountOverride, ownClaudeAccountOf, ownClaudeProfile, sessionClaudeProfile } from "./session-account.js";
@@ -47,7 +48,9 @@ export function recordAccountRateLimit(
   const { healthKey = account, model } = held;
   if (engine === "opencode" && recordOpencodeFailure({ healthKey, model, error: held.error, resetsAt, config: held.config, host: held.host })) return;
   recordEngineUnavailable(healthKey, `${engineLabel} usage limit`, resetsAt, new Date(), model === undefined ? {} : { model });
-  if (engine === "claude") recordClaudeRateLimit(resetsAt, account);
+  if (engine !== "claude") return;
+  recordClaudeRateLimit(resetsAt, account);
+  announceClaudeAccountLimited(account);
 }
 
 /**
