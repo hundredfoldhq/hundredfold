@@ -10,8 +10,8 @@ vi.mock("../../sessions/held/check/attempts.js", async (original) => ({ ...await
 vi.mock("../../engines/engine-version.js", async (original) => ({ ...await original<object>(), readEngineVersion: () => "9.9.9" }));
 
 /**
- * A board member is told the project of a board they hold and of no other, though they read more than they hold: a
- * Todo they filed stays theirs to read when it moves to a shared board they are not on. The member's own routes, their
+ * A board member is told the name and project of a board they hold and of no other, though they read more than they hold:
+ * a Todo they filed stays theirs to read when it moves to a shared board they are not on. The member's own routes, their
  * own agent and a scheduler run on their calendar each tell them nothing of where it went (specs/018-todo-projects).
  */
 
@@ -26,6 +26,9 @@ let moved: string;
 
 const day = () => new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10);
 const range = () => `from=${new Date().toISOString().slice(0, 10)}&to=${new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10)}`;
+
+/** Where the moved Todos go: its slug, the name it is shown by and its project. */
+const ELSEWHERE = /design|atelier|rebrand/i;
 
 /** A Todo Mia files in `ops:yard`, hers, with a block of time on her calendar. */
 async function filed(title: string, hour: string): Promise<string> {
@@ -56,6 +59,9 @@ beforeAll(async () => {
   expect((await h.as(mia, "PATCH", "/api/calendar/settings", { enabled: true })).status).toBe(200);
   const store = await import("../../work-items/store.js");
   for (const department of ["ops", "design"]) store.createWorkItem({ title: "seed", department });
+  fs.mkdirSync(path.join(process.env.HUNDREDFOLD_HOME!, "org", "design"), { recursive: true });
+  fs.writeFileSync(path.join(process.env.HUNDREDFOLD_HOME!, "org", "design", "department.yaml"), "name: design\ndisplayName: Atelier\n");
+  await personal.reloadOrg(h);
   const { createProject } = await import("../../work-items/projects.js");
   createProject({ department: "ops", name: "Yard", createdBy: "@operator" });
   createProject({ department: "design", name: "Rebrand", createdBy: "@operator" });
@@ -68,6 +74,7 @@ beforeAll(async () => {
 afterAll(async () => { await h?.close(); });
 
 interface Row { todoId?: string; board?: string; project?: { ref: string } }
+const slugsOf = (body: { boards: Array<{ slug: string }> }) => body.boards.map((board) => board.slug);
 const blocksOf = (body: { blocks: Row[] }) => ({ kept: body.blocks.find((row) => row.todoId === kept), moved: body.blocks.find((row) => row.todoId === moved) });
 
 function heldSession(): Record<string, string> {
@@ -83,31 +90,36 @@ function heldSession(): Record<string, string> {
   };
 }
 
-describe("a member and the project of a board they do not hold", () => {
-  it("is not told it on their calendar, where the one on their board names its own", async () => {
+describe("a member and a board they do not hold", () => {
+  it("is not told its name or project on their calendar, where the one on their board names its own", async () => {
     const reply = await h.as(mia, "GET", `/api/calendar?${range()}`);
     expect(reply.status, reply.text).toBe(200);
     const rows = blocksOf(reply.body);
-    expect(rows.kept?.project).toMatchObject({ ref: "ops:yard" });
+    expect(rows.kept).toMatchObject({ board: "ops", project: { ref: "ops:yard" } });
     expect(rows.moved).toBeDefined();
+    expect(rows.moved).not.toHaveProperty("board");
     expect(rows.moved).not.toHaveProperty("project");
-    expect(reply.text).not.toMatch(/rebrand/i);
+    expect(slugsOf(reply.body)).toEqual(["ops"]);
+    expect(reply.text).not.toMatch(ELSEWHERE);
   });
 
   it("nor on the Planned line", async () => {
-    expect((await h.as(mia, "GET", `/api/member/todos/${kept}/schedule`)).body.project).toMatchObject({ ref: "ops:yard" });
+    expect((await h.as(mia, "GET", `/api/member/todos/${kept}/schedule`)).body).toMatchObject({ board: { slug: "ops" }, project: { ref: "ops:yard" } });
     const line = await h.as(mia, "GET", `/api/member/todos/${moved}/schedule`);
     expect(line.status, line.text).toBe(200);
+    expect(line.body.board).toBeNull();
     expect(line.body).not.toHaveProperty("project");
+    expect(line.text).not.toMatch(ELSEWHERE);
   });
 
   it("nor through their own agent", async () => {
     const reply = await h.request("GET", `/api/calendar?owner=user:${mia.userId}&${range()}`, { bearer: true, headers: heldSession() });
     expect(reply.status, reply.text).toBe(200);
     const rows = blocksOf(reply.body);
-    expect(rows.kept?.project).toMatchObject({ ref: "ops:yard" });
+    expect(rows.kept).toMatchObject({ board: "ops", project: { ref: "ops:yard" } });
     expect(rows.moved).toBeDefined();
-    expect(reply.text).not.toMatch(/rebrand/i);
+    expect(slugsOf(reply.body)).toEqual(["ops"]);
+    expect(reply.text).not.toMatch(ELSEWHERE);
   });
 
   it("is held to for a repeat's projects too, which no route of theirs reaches today", async () => {
@@ -129,6 +141,32 @@ describe("a member and the project of a board they do not hold", () => {
     expect(todos.find((todo) => todo.todoId === moved)).toBeDefined();
     expect(todos.find((todo) => todo.todoId === moved)).not.toHaveProperty("board");
     expect(todos.find((todo) => todo.todoId === moved)).not.toHaveProperty("project");
-    expect(JSON.stringify(told)).not.toMatch(/rebrand|design/i);
+    expect(JSON.stringify(told)).not.toMatch(ELSEWHERE);
+  });
+});
+
+describe("a repeat under a Todo that moved to a board its member does not hold", () => {
+  let repeat: string;
+  beforeAll(async () => {
+    const parent = (await h.as(mia, "POST", "/api/member/boards/ops/todos", { title: "Tidy", department: "ops" })).body.workItem.id as string;
+    const made = await h.as(mia, "POST", "/api/calendar/series", { parentId: parent, kind: "skippable", template: { title: "Weekly" }, rule: { freq: "weekly", interval: 1 } });
+    expect(made.status, made.text).toBe(201);
+    repeat = made.body.series.id as string;
+    const version = (await h.operator("GET", `/api/work-items/${parent}`)).body.workItem.version as number;
+    const gone = await h.operator("PATCH", `/api/work-items/${parent}`, { department: "design", expectedVersion: version });
+    expect(gone.status, gone.text).toBe(200);
+  });
+
+  it("is listed without the board, and asking for that board finds nothing", async () => {
+    const listed = await h.as(mia, "GET", "/api/calendar/series");
+    expect(listed.body.series).toEqual([expect.objectContaining({ id: repeat, private: true, board: "" })]);
+    expect(listed.text).not.toMatch(ELSEWHERE);
+    expect((await h.as(mia, "GET", "/api/calendar/series?board=design")).body.series).toEqual([]);
+  });
+
+  it("is not told the board by a refused save", async () => {
+    const refused = await h.as(mia, "PATCH", `/api/calendar/series/${repeat}`, { board: "ops", template: { title: "Weekly again" } });
+    expect(refused.status, refused.text).toBe(400);
+    expect(refused.text).not.toMatch(ELSEWHERE);
   });
 });

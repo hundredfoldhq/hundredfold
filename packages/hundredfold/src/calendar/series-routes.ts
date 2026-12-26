@@ -11,7 +11,7 @@ import { isTodoId } from "../work-items/id.js";
 import { getWorkItem, MAX_SUBTASK_DEPTH, type WorkItem } from "../work-items/store.js";
 import { resolveCalendarOwner, type CalendarCaller } from "./caller.js";
 import { PERSONAL_BOARD_CODE, reachRefusalFor } from "./privacy/dispatch-refusal.js";
-import { starterOfReader } from "./privacy/readable.js";
+import { starterOfReader, type Visibility } from "./privacy/readable.js";
 import { personalBoardFor } from "./privacy/boards.js";
 import { employeeStanding, isOwnEmployeeOf, isPersonalDepartment, personalEmployeePerson } from "./privacy/personal-employees.js";
 import { onlyFields, readDay, readInteger, readReason, readText, type Body } from "./input.js";
@@ -53,6 +53,9 @@ function readOptional<T>(value: unknown, read: (value: unknown) => T): T | null 
   return value === null ? null : read(value);
 }
 
+/** A board as a refusal quotes it: not at all to a caller who is not told it. */
+const quoted = (visibility: Visibility, board: string): string => (visibility.mayNameBoard(board) ? ` "${board}"` : "");
+
 /** The board a series makes Todos on: one that exists, that this caller may read, and that takes new Todos. */
 function readBoard(db: DatabaseType, r: CalendarRequest, value: unknown): string {
   const board = readText(value, "board", 64);
@@ -81,7 +84,7 @@ function isOwnTodo(db: DatabaseType, seriesId: string, todo: WorkItem): boolean 
  * it (sub-Todos nest at most `MAX_SUBTASK_DEPTH` levels), or on a board that takes no new Todos or its calendar's owner may not read
  * or add to, which is not for whoever saves it to decide.
  */
-function parentRefusal(db: DatabaseType, series: Series, parent: WorkItem, board: string): CalendarError | undefined {
+function parentRefusal({ db, r }: Write, series: Series, parent: WorkItem, board: string): CalendarError | undefined {
   const { owner } = series;
   if (isOwnTodo(db, series.id, parent)) {
     return new CalendarError(409, "calendar_parent_own_todo", `${parent.id} is, or is under, a Todo this repeating Todo made, and it cannot make its Todos under them`);
@@ -92,7 +95,9 @@ function parentRefusal(db: DatabaseType, series: Series, parent: WorkItem, board
   if (parent.depth >= MAX_SUBTASK_DEPTH) {
     return new CalendarError(409, "calendar_parent_too_deep", `${parent.id} is at depth ${parent.depth}, and sub-Todos nest at most ${MAX_SUBTASK_DEPTH} levels`);
   }
-  if (isDepartmentArchived(db, board)) return new CalendarError(409, "todo_department_archived", `The board "${board}" is archived and takes no new Todos`);
+  if (isDepartmentArchived(db, board)) {
+    return new CalendarError(409, "todo_department_archived", `The board${quoted(r.deps.visibility(), board)} is archived and takes no new Todos`);
+  }
   if (ownerStanding(db, owner, board) !== "write" || !ownerReadsTodo(db, owner, parent.id)) {
     return new CalendarError(403, "calendar_parent_unreadable", `The calendar's owner may not add Todos under ${parent.id}`);
   }
@@ -113,7 +118,7 @@ function readParent(write: Write, series: Series, value: unknown): Partial<Serie
   if (!parent || !write.r.deps.visibility().canReadTodo(parent.id)) throw missing("parent Todo");
   const board = boardOfTodo(parent);
   if (board === null) throw invalid("parentId must name a Todo on a board: a repeat makes its Todos on one");
-  const refused = parentRefusal(write.db, series, parent, board);
+  const refused = parentRefusal(write, series, parent, board);
   if (refused) throw refused;
   return { parentId: parent.id, board };
 }
@@ -250,8 +255,12 @@ function namedSeries(write: Write): Named | undefined {
 /** A series as this caller is answered it. */
 function viewFor(r: CalendarRequest, db: DatabaseType, caller: CalendarCaller, series: Series, now: number) {
   const view = seriesView(db, series, r.deps.getConfig(), now);
-  if (!readsBoardOf(r, db, caller, series)) return { ...withheldSeries(view), project: null };
-  return { ...view, project: toldSeriesProject(db, series, r.deps.visibility()) };
+  const visibility = r.deps.visibility();
+  if (!readsBoardOf(r, db, caller, series)) {
+    // A repeat under a Todo goes where that Todo goes, which can be a board this caller is not told of.
+    return { ...withheldSeries(view), board: visibility.mayNameBoard(series.board) ? series.board : "", project: null };
+  }
+  return { ...view, project: toldSeriesProject(db, series, visibility) };
 }
 
 interface FieldContext {
@@ -335,7 +344,8 @@ function onParentBoard(write: Write, series: Series): Series {
   const board = boardOfParent(series.parentId);
   if (board === null || board === undefined) return series;
   if (write.body.board !== undefined && write.body.board !== board) {
-    throw invalid(`A repeating Todo under ${series.parentId} is on its board "${board}": leave board out, or give parentId null to put it on another`);
+    const named = quoted(write.r.deps.visibility(), board);
+    throw invalid(`A repeating Todo under ${series.parentId} is on its board${named}: leave board out, or give parentId null to put it on another`);
   }
   return series.board === board ? series : { ...series, board };
 }
@@ -523,7 +533,8 @@ function listOwnSeries(r: CalendarRequest): void {
   const now = Date.now();
   const asked = seriesProjectAsked(r.route.url);
   const series = (parent === null ? listSeries(db, owner) : listSeriesUnder(db, owner, parent))
-    .filter((row) => !hidden.has(row.board) && (board === null || row.board === board))
+    // Asking for a board that is not named to the caller would say which repeats are on it.
+    .filter((row) => !hidden.has(row.board) && (board === null || (row.board === board && visibility.mayNameBoard(board))))
     .map((row) => viewFor(r, db, caller, row, now))
     // A ref asks for one project's repeats, or with a dash for those in none; a withheld one says neither.
     .filter((view) => !asked || (!view.private && (view.project?.id ?? null) === asked.projectId));
