@@ -53,7 +53,7 @@ describe("Discord attachment that fails to download", () => {
     const run = await engineRunFor(msg);
     expect(run.prompt).toContain("compare these");
     expect(run.prompt).toContain('the download failed: "report.csv"]');
-    expect(run.prompt).not.toContain("notes.txt\"");
+    expect(run.prompt).toContain('[Names the sender gave the attached files: "notes.txt" (saved as ');
     expect(run.typedText).toBe("compare these");
     expect(run.attachments).toEqual([expect.stringContaining("notes.txt")]);
   }, 60_000);

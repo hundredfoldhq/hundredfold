@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { createTestHome } from "../../../sessions/__tests__/helpers/turn-parity-harness.js";
 import { engineRunFor } from "../../../sessions/__tests__/helpers/connector-turn.js";
@@ -61,6 +62,27 @@ describe("WhatsApp file with no words of its own", () => {
 
     const run = await engineRunFor(msg);
     expect(run.attachments).toEqual([msg.attachments[0]!.localPath]);
+  }, 60_000);
+
+  it.each([
+    ["Application/PDF", ".pdf", "application/pdf"],
+    ["text/plain ; charset=utf-8", ".txt", "text/plain"],
+    ["  TEXT/CSV  ", ".csv", "text/csv"],
+  ])("reads a document's type whatever its spelling: %s", async (mimetype, extension, mimeType) => {
+    const msg = (await receive(`type-${extension}`, { documentMessage: { fileName: "notes", mimetype } }))!;
+
+    expect(msg.attachments[0]!.mimeType).toBe(mimeType);
+    expect(msg.attachments[0]!.localPath!.endsWith(extension)).toBe(true);
+  });
+
+  it("tells the turn the name of a document beside where it was saved, and no name for an image", async () => {
+    const named = (await receive("named", document))!;
+    const run = await engineRunFor(named);
+    expect(run.attachments).toEqual([named.attachments[0]!.localPath]);
+    expect(run.prompt).toContain(`"report.csv" (saved as "${path.basename(named.attachments[0]!.localPath!)}")`);
+
+    const unnamed = (await receive("unnamed", image))!;
+    expect((await engineRunFor(unnamed)).prompt).not.toContain("Names the sender gave");
   }, 60_000);
 
   it.each([
