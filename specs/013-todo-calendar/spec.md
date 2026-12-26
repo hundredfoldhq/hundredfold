@@ -664,7 +664,8 @@ personal-department.md, sections 1 and 3, through the API and the tools.
   of state: in the app, and for the operator also through the operator's connector (other
   users' connectors are a later change; plan call C12). A skippable occurrence of a repeating Todo
   is not sent to the connector: it shows in the app only, being skipped when its successor is due
-  (FR-045). The warning
+  (FR-045). That holds while the repeat is paused; one left open after the repeat is deleted is sent,
+  since nothing skips it. The warning
   names the Todo, the deadline, the shortfall in minutes, and the quickest fixes the placer can
   check: move the deadline, raise the priority, allow work outside the schedule (make the
   deadline hard), shorten the estimate, or free a named block. Choosing a fix applies it and

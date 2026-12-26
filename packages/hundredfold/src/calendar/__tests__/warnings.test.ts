@@ -169,6 +169,19 @@ describe("a skippable repeating Todo", () => {
     }
   });
 
+  it("warns of one left open after its repeat is deleted, as nothing will skip it", async () => {
+    const id = await repeating("skippable", "habit", 20 * 60);
+    await settle();
+    expect(sent).toEqual([]);
+    const series = db.prepare("SELECT series_id FROM calendar_occurrences WHERE todo_id = ?").pluck().get(id);
+    await expectStatus(call("DELETE", `/api/calendar/series/${series}`), 200);
+    repair.sweep();
+    await settle();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toContain(`${id} habit`);
+    expect(state(id)).toMatchObject({ state: "will_miss", toldState: "will_miss" });
+  });
+
   it("is left out of a message that names the others", async () => {
     // Nothing gets through at first, so both deadlines wait for the same message.
     setDelivered(false);

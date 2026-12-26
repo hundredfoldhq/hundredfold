@@ -60,7 +60,7 @@ Freeing blocked time deletes it. Blocks that repeat, days off and fixed events a
 
 When a Todo on the operator's calendar becomes at risk, the operator gets one message in the channel set up for
 [alerts](alerts.md). A [skippable repeating Todo](calendar-repeating.md#when-you-miss-one) sends no message, since a missed one is
-skipped. It still shows as at risk in the calendar. To stop these and keep your other alerts:
+skipped. It still shows as at risk in the calendar. If you delete the repeat, a Todo it left open warns like any other. To stop these and keep your other alerts:
 
 ```yaml
 notifications:
