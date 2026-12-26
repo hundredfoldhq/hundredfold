@@ -35,7 +35,7 @@ export function BodyEditor({
     return () => onEditingChange?.(false)
   }, [editing, onEditingChange])
   const readView = body ? (
-    <MarkdownView content={body} isDark={isDark} mentions />
+    <MarkdownView content={body} isDark={isDark} mentions underPageTitle />
   ) : (
     <p className="text-[16px] leading-[1.6] text-[var(--text-quaternary)]">{BODY_PLACEHOLDER}</p>
   )

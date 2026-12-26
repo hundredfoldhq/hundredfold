@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Link, useNavigate, useParams } from "react-router-dom"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { ChevronLeft, PencilLine } from "@/components/ui/icon"
-import { api } from "@/lib/api"
+import { api, ApiError } from "@/lib/api"
 import { extraFrontmatter, parseSkillMd } from "@/lib/skills"
 import { MarkdownView } from "@/components/markdown-view"
 import { PageLayout } from "@/components/page-layout"
@@ -25,6 +25,11 @@ function saveErrorMessage(e: unknown): string {
     return "This gateway version can't save skills yet — update the gateway to edit skills from here."
   }
   return msg || "Couldn't save the skill"
+}
+
+/** By status: the message is the gateway's own wording. */
+function isMissing(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 404
 }
 
 function DetailSkeleton() {
@@ -64,8 +69,7 @@ export default function SkillDetailPage() {
     queryKey: ["skill", name],
     queryFn: () => api.getSkill(name),
     enabled: !!name,
-    retry: (failureCount, error) =>
-      !(error instanceof Error && /API error: 404/.test(error.message)) && failureCount < 2,
+    retry: (failureCount, error) => !isMissing(error) && failureCount < 2,
   })
 
   const [editing, setEditing] = useState(false)
@@ -138,8 +142,7 @@ export default function SkillDetailPage() {
     [commit, cancelEdit],
   )
 
-  const notFound =
-    skillQuery.isError && skillQuery.error instanceof Error && /API error: 404/.test(skillQuery.error.message)
+  const notFound = skillQuery.isError && isMissing(skillQuery.error)
 
   return (
     <PageLayout>

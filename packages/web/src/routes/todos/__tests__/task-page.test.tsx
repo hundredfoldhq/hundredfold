@@ -180,6 +180,19 @@ afterEach(() => {
 })
 
 describe("the task page", () => {
+  it("has one level-1 heading, with the description's and a comment's `#` below it", async () => {
+    getWorkItem.mockResolvedValue(detailOf(full("TSK-12", { body: "# In the description" })))
+    listWorkItemComments.mockResolvedValue({
+      comments: [{ id: "wic_1", workItemId: "TSK-12", parentCommentId: null, authorKind: "operator", author: "operator", body: "# In a comment", createdAt: "2026-07-23T08:00:00.000Z", editedAt: null, deletedAt: null }],
+      total: 1,
+    })
+    renderTask()
+
+    expect(await screen.findByRole("heading", { level: 2, name: "In the description" })).toBeTruthy()
+    expect(await screen.findByRole("heading", { level: 2, name: "In a comment" })).toBeTruthy()
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1)
+  })
+
   it("holds ordinary task geometry until the detail resolves", async () => {
     let resolveDetail!: (detail: WorkItemDetailWire) => void
     getWorkItem.mockImplementation(

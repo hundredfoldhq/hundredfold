@@ -126,7 +126,10 @@ export function MarkdownView({
               {children}
             </H1>
           ),
-          h2: ({ children }) => (
+          h2: ({ children, id, className }) => className === "sr-only" ? (
+            // GFM's own "Footnotes" label: announced, never drawn, and named by the footnote references.
+            <H2 id={id} className="sr-only">{children}</H2>
+          ) : (
             <H2
               className={
                 compact
