@@ -15,6 +15,8 @@ import { formatDuration } from "./time.js";
  * What is newly at risk goes in one message, so a calendar turned on over old deadlines does not send a hundred.
  * Fixes cost many placements each, so only the first few deadlines are given them; the Todo lists the rest. For the
  * same reason a warning that did not get through is not rebuilt at every placement, only once a while has passed.
+ *
+ * A skippable occurrence of a repeating Todo is never warned of: it is skipped when the next one is due (FR-045).
  */
 
 export type Notify = typeof notifyOperatorChannel;
@@ -30,6 +32,7 @@ const UNTOLD_SQL = `
   SELECT d.todo_id AS todoId, w.title AS title, d.state AS state, d.shortfall_min AS shortfallMin, d.why AS why
     FROM calendar_deadline_states d JOIN work_items w ON w.id = d.todo_id
    WHERE d.owner = ? AND d.state IN ('at_risk', 'will_miss') AND d.told_state IS NOT d.state
+     AND NOT EXISTS (SELECT 1 FROM calendar_occurrences o WHERE o.todo_id = d.todo_id AND o.kind = 'skippable')
    ORDER BY d.state DESC, w.due_at, d.todo_id`;
 
 function markTold(db: DatabaseType, row: UntoldRow): void {

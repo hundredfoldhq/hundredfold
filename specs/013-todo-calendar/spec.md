@@ -662,7 +662,9 @@ personal-department.md, sections 1 and 3, through the API and the tools.
   tools.
 - **FR-033**: When a Todo enters at risk or will miss, its owner MUST be told once per change
   of state: in the app, and for the operator also through the operator's connector (other
-  users' connectors are a later change; plan call C12). The warning
+  users' connectors are a later change; plan call C12). A skippable occurrence of a repeating Todo
+  is not sent to the connector: it shows in the app only, being skipped when its successor is due
+  (FR-045). The warning
   names the Todo, the deadline, the shortfall in minutes, and the quickest fixes the placer can
   check: move the deadline, raise the priority, allow work outside the schedule (make the
   deadline hard), shorten the estimate, or free a named block. Choosing a fix applies it and
