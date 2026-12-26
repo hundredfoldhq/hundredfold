@@ -1587,9 +1587,7 @@ describe("a secret behind an escaped, spliced or glued quote", () => {
     ["a glued -u on a continued line", "curl -s https://a.test \\\n  -ubob:' zz1' u"],
     ["a glued -u with an escaped quote", String.raw`{"cmd":"curl -u\"bob:zz1\" u"}`],
     ["a glued -u on a line continued inside double quotes", "bash -c \"curl -s x \\\\\n  -ubob:' zz1'\""],
-    ["a glued -u with an escaped quote", String.raw`{"cmd":"curl -u\"bob:zz1\" u"}`],
     ["a -u with its value on a continued line and no curl before it", "x -u\\\nbob:=zz1"],
-    ["a glued -u on a line continued inside double quotes", `bash -c "curl -s x ${"\\".repeat(2)}\n  -ubob:' zz1'"`],
     ["a glued -u after a long quoted argument", `curl -H "Authorization: Bearer ${"a".repeat(300)}" -ubob:' zz1' u`],
   ])("still hides %s", (_name, input) => {
     expect(redactText(input)).not.toContain("zz1");
