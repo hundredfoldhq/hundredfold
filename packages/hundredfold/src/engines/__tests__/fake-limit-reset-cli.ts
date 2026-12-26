@@ -35,8 +35,8 @@ export function fakeCli(screens: Screens = {}) {
     else if (keys === "\x15") show(IDLE);
     else if (keys === "\r") { screens.onEnter?.(); show(screens.entered ?? ANSWER); }
   };
-  const spawn = ((_command: string, argv: string[]) => {
-    args.push(...argv);
+  const spawn = ((_command: string, argv: string[] | string) => {
+    args.push(...(Array.isArray(argv) ? argv : [argv]));
     return {
       pid: 1,
       write: onKeys,

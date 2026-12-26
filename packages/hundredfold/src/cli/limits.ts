@@ -9,8 +9,8 @@ import type { EngineLimitAccountSnapshot } from "../shared/engine-limits-account
 import type { OpencodeAccountLimitSnapshot } from "../shared/engine-limits-opencode-accounts.js";
 import { opencodeDiscoveryEnv } from "../engines/opencode-launch.js";
 import { clearEngineHealthByOperator } from "../shared/engine-health.js";
-import { claudeWeeklyReset, weeklyResetAccounts } from "../gateway/claude-weekly-reset.js";
-import { readWeeklyResetOptIns } from "../shared/claude-weekly-reset-store.js";
+import { resetAccountView, weeklyResetAccounts } from "../shared/claude-weekly-reset-accounts.js";
+import { readWeeklyResetLedger, readWeeklyResetOptIns } from "../shared/claude-weekly-reset-store.js";
 import type { WeeklyResetView } from "../shared/claude-weekly-reset-rules.js";
 import type { EngineHealth } from "../shared/engine-health.js";
 
@@ -221,8 +221,9 @@ const RESET_STATES: Record<WeeklyResetView["state"], string> = {
 /** One line per account the weekly 5-hour limit reset is switched on for. */
 export function weeklyResetLines(config: HundredfoldConfig): string[] {
   const optedIn = readWeeklyResetOptIns();
+  const ledger = readWeeklyResetLedger();
   return weeklyResetAccounts(config).filter((account) => optedIn.has(account.key)).map((account) => {
-    const view = claudeWeeklyReset.view(account, true);
+    const view = resetAccountView({ account, enabled: true, ledger, now: Date.now() });
     const used = view.lastUsedAt ? `, last used ${formatTime(view.lastUsedAt)}` : "";
     const next = view.nextAvailableAt ? `, next available ${formatTime(view.nextAvailableAt)}` : "";
     return `Weekly 5-hour limit reset, ${account.label}: ${RESET_STATES[view.state]}${used}${next}`;

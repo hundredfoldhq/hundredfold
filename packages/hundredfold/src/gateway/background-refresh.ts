@@ -121,6 +121,7 @@ export function startBackgroundRefreshes(getConfig: () => HundredfoldConfig, emi
   // A slow first `opencode models --verbose` lands its details after the refresh announced the plain list.
   const stopLateDetails = onLateOpencodeDetails(() => emit("engines:updated", {}));
 
+  claudeWeeklyReset.start();
   onClaudeAccountLimited((account) => {
     claudeWeeklyReset.accountLimited(getConfig(), account).catch((error) => logger.warn(`Claude weekly reset check failed: ${String(error)}`));
   });
@@ -133,5 +134,5 @@ export function startBackgroundRefreshes(getConfig: () => HundredfoldConfig, emi
   ];
   for (const timer of timers) timer.unref?.();
 
-  return { refreshModels, stop: () => { for (const timer of timers) clearInterval(timer); stopLateDetails(); onClaudeAccountLimited(undefined); } };
+  return { refreshModels, stop: () => { for (const timer of timers) clearInterval(timer); stopLateDetails(); onClaudeAccountLimited(undefined); claudeWeeklyReset.stop(); } };
 }

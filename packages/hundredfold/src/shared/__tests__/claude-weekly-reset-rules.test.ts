@@ -39,8 +39,17 @@ describe("readingDecision", () => {
     ["a week 90% spent", reading({ seven_day: { utilization: 90 } })],
     ["the two statements of the week disagreeing", reading({ limits: [{ kind: "weekly_all", percent: 95 }] })],
     ["a limits list that is not a list", reading({ limits: {} })],
+    ["one model's week spent", reading({ limits: [{ kind: "session", percent: 100, resets_at: iso(3) }, { kind: "weekly_all", percent: 40 }, { kind: "weekly_scoped", percent: 100, scope: { model: { display_name: "Fable" } } }] })],
+    ["one model's week spent, in a named bucket", reading({ seven_day_opus: { utilization: 100, resets_at: iso(70) } })],
+    ["a bucket that engine health would round up to spent", reading({ limits: [{ kind: "weekly_scoped", percent: 99.6 }] })],
+    ["a spent limit of a kind not seen before", reading({ limits: [{ kind: "monthly_all", percent: 100 }] })],
   ])("does nothing with %s", (_name, raw) => {
     expect(decide(raw)).toMatchObject({ press: false });
+  });
+
+  it("is not held back by other windows with room, or by spent paid extra usage", () => {
+    const limits = [{ kind: "session", percent: 100, resets_at: iso(3) }, { kind: "weekly_all", percent: 40 }, { kind: "weekly_scoped", percent: 80 }];
+    expect(decide(reading({ limits, seven_day_opus: { utilization: 80 }, extra_usage: { utilization: 100 } }))).toMatchObject({ press: true });
   });
 });
 

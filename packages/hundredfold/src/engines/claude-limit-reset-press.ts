@@ -76,7 +76,9 @@ interface Terminal {
 function openTerminal(input: PressInput): Terminal {
   const plan = spawnableCommand(input.bin, [...LIMIT_RESET_CLI_ARGS]);
   const snapshot = new PtySnapshot({ cols: COLS, rows: ROWS });
-  const proc = (input.spawn ?? pty.spawn)(plan.command, plan.args, { name: "xterm-256color", cols: COLS, rows: ROWS, cwd: input.cwd, env: input.env });
+  // A `.cmd` shim's command line is quoted already, and node-pty would quote a list of arguments again.
+  const args = plan.options.windowsVerbatimArguments ? plan.args.join(" ") : plan.args;
+  const proc = (input.spawn ?? pty.spawn)(plan.command, args, { name: "xterm-256color", cols: COLS, rows: ROWS, cwd: input.cwd, env: input.env });
   let gone = false;
   proc.onData((data) => { void snapshot.write(data); });
   proc.onExit(() => { gone = true; });
@@ -153,7 +155,16 @@ async function stillOffered(run: Run): Promise<PressResult | undefined> {
   return NOT_OFFERED;
 }
 
-/** The one Enter. The screen is read before the attempt is recorded, and again right before the key. */
+/**
+ * Lets the event loop read what the CLI has drawn. `commit` writes to disk without yielding, so whatever arrived
+ * meanwhile is still unread: a timer and then a turn of the loop both go past a read of the terminal.
+ */
+async function catchUp(run: Run): Promise<void> {
+  await delay(run.times.pollMs);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+}
+
+/** The one Enter. The screen is read before the attempt is recorded, and again, caught up, right before the key. */
 async function enterOnce(run: Run, commit: () => boolean): Promise<PressResult | undefined> {
   const before = await stillOffered(run);
   if (before) return before;
@@ -161,6 +172,7 @@ async function enterOnce(run: Run, commit: () => boolean): Promise<PressResult |
     clear(run);
     return { kind: "declined", entered: false };
   }
+  await catchUp(run);
   const after = await stillOffered(run);
   if (after) return after;
   run.terminal.write("\r");

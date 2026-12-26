@@ -1,3 +1,4 @@
+import { windowsFromClaudeUsage } from "./engine-limits-claude-usage.js";
 import { isRecord, num, type JsonRecord } from "./engine-limits-util.js";
 import type { LimitResetAttempt, LimitResetLedger } from "./claude-weekly-reset-store.js";
 
@@ -30,6 +31,21 @@ interface WindowReading {
 export interface UsageForReset {
   fiveHour: WindowReading & { statedNull: boolean };
   weekly: WindowReading;
+  /** A window other than the 5-hour one is spent. It holds the account out whatever the 5-hour window does. */
+  otherSpent: boolean;
+}
+
+/** Spent as engine health judges it (rounded), or as the raw figure of any bucket but the 5-hour one and paid extra usage. */
+function anotherWindowSpent(rateLimits: JsonRecord): boolean {
+  const limits = Array.isArray(rateLimits.limits) ? rateLimits.limits.filter(isRecord) : [];
+  const percents = [
+    ...limits.filter((item) => item.kind !== "session").map((item) => num(item.percent)),
+    ...Object.entries(rateLimits)
+      .filter(([name]) => name !== "five_hour" && name !== "extra_usage")
+      .map(([, bucket]) => (isRecord(bucket) ? num(bucket.utilization) : undefined)),
+    ...windowsFromClaudeUsage(rateLimits).filter((window) => window.name !== "5h").map((window) => window.usedPercent),
+  ];
+  return percents.some((percent) => percent !== undefined && percent >= 100);
 }
 
 /** One statement of a window (`utilization` or `percent`, with `resets_at`) added to the reading; false when it is malformed. */
@@ -64,27 +80,35 @@ export function usageForReset(rateLimits: JsonRecord | undefined): UsageForReset
   const weekly = { percents: [] as number[], resets: [] as number[] };
   const whole = addNamed(fiveHour, rateLimits.five_hour) && addListed(fiveHour, rateLimits.limits, "session")
     && addNamed(weekly, rateLimits.seven_day) && addListed(weekly, rateLimits.limits, "weekly_all");
-  return whole ? { fiveHour, weekly } : undefined;
+  return whole ? { fiveHour, weekly, otherSpent: anotherWindowSpent(rateLimits) } : undefined;
 }
 
 export type ResetDecision = { press: true; windowResetsAt: number } | { press: false; why: string };
 
 const no = (why: string): ResetDecision => ({ press: false, why });
 
-/** Whether the reading itself calls for a reset: at the limit, with its own reopening far off and the week unspent. */
-export function readingDecision(usage: UsageForReset | undefined, now: number): ResetDecision {
-  if (!usage) return no("no readable usage");
-  const { fiveHour, weekly } = usage;
-  if (fiveHour.percents.length === 0 || !fiveHour.percents.every((p) => p >= FIVE_HOUR_SPENT_PERCENT)) return no("5-hour window not at its limit");
-  if (fiveHour.resets.length === 0) return no("5-hour reset time unknown");
-  const soonest = Math.min(...fiveHour.resets);
-  const latest = Math.max(...fiveHour.resets);
+/** The 5-hour window's side of it: at its limit, with one plausible reset time far enough off. */
+function fiveHourDecision({ percents, resets }: WindowReading, now: number): ResetDecision {
+  if (percents.length === 0 || !percents.every((p) => p >= FIVE_HOUR_SPENT_PERCENT)) return no("5-hour window not at its limit");
+  if (resets.length === 0) return no("5-hour reset time unknown");
+  const soonest = Math.min(...resets);
+  const latest = Math.max(...resets);
   if (latest - soonest > RESET_MOVED_TOLERANCE_MS) return no("two different 5-hour reset times");
   if (soonest - now < MIN_TIME_TO_NATURAL_RESET_MS) return no("5-hour window reopens by itself soon");
   if (latest - now > FIVE_HOUR_WINDOW_MS + WINDOW_SKEW_MS) return no("5-hour reset time is implausible");
-  if (weekly.percents.length === 0) return no("weekly window unknown");
-  if (!weekly.percents.every((p) => p < WEEKLY_MAX_PERCENT)) return no("weekly window too far spent");
   return { press: true, windowResetsAt: soonest };
+}
+
+/** Whether the reading itself calls for a reset: the 5-hour window says so, and nothing else in it holds the account. */
+export function readingDecision(usage: UsageForReset | undefined, now: number): ResetDecision {
+  if (!usage) return no("no readable usage");
+  const fiveHour = fiveHourDecision(usage.fiveHour, now);
+  if (!fiveHour.press) return fiveHour;
+  const { percents } = usage.weekly;
+  if (percents.length === 0) return no("weekly window unknown");
+  if (!percents.every((p) => p < WEEKLY_MAX_PERCENT)) return no("weekly window too far spent");
+  if (usage.otherSpent) return no("another window is spent, which a 5-hour reset would not lift");
+  return fiveHour;
 }
 
 /** Whose attempts these are: the same key, or the same Claude account under another. */

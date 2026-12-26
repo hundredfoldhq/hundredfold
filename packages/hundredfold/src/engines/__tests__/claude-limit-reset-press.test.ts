@@ -42,6 +42,25 @@ describe("pressLimitReset", () => {
     expect(enters(cli.log)).toBe(0);
   });
 
+  it("does not press on a dialog the CLI draws while the attempt is recorded, though nothing has read it yet", async () => {
+    const cli = fakeCli();
+    // As terminal output does, the dialog arrives through the event loop, which the record does not give a turn.
+    await expect(run(cli, { commit: () => { setTimeout(() => cli.show(DIALOG), 0); return true; } })).resolves.toEqual({ kind: "needs-person", entered: false });
+    expect([enters(cli.log), cli.log.includes("\x1b")]).toEqual([0, true]);
+  });
+
+  it("hands a Windows .cmd shim its command line whole, so it is not quoted twice", async () => {
+    const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+    Object.defineProperty(process, "platform", { value: "win32" });
+    try {
+      const cli = fakeCli();
+      await run(cli, { bin: "claude.cmd" });
+      expect(cli.args).toEqual([expect.stringMatching(/^\/d \/s \/c ""claude\.cmd" "--safe-mode" /)]);
+    } finally {
+      Object.defineProperty(process, "platform", platform);
+    }
+  });
+
   it.each<[string, Parameters<typeof fakeCli>[0]]>([
     ["at start", { start: DIALOG }],
     ["while typing", { typed: () => DIALOG }],

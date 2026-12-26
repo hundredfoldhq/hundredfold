@@ -69,10 +69,10 @@ export function sampleFromSnapshot(snapshot: EngineLimitEngineSnapshot, nowMs: n
 }
 
 /** The history with one more sample: collapsed onto the last one when it is
- *  within the collapse window, trimmed to the retention, and capped. Pure. */
-export function appendSample(history: readonly UsageSample[], sample: UsageSample): UsageSample[] {
+ *  within the collapse window (unless it is to be kept apart), trimmed to the retention, and capped. Pure. */
+export function appendSample(history: readonly UsageSample[], sample: UsageSample, keepApart = false): UsageSample[] {
   const last = history[history.length - 1];
-  const collapsed = last !== undefined && sample.at - last.at < USAGE_HISTORY_COLLAPSE_MS;
+  const collapsed = !keepApart && last !== undefined && sample.at - last.at < USAGE_HISTORY_COLLAPSE_MS;
   const floor = sample.at - USAGE_HISTORY_RETENTION_MS;
   const kept = history.filter((entry) => entry.at >= floor && entry.at <= sample.at);
   return (collapsed ? kept : [...kept, sample]).slice(-USAGE_HISTORY_MAX_SAMPLES);
@@ -115,10 +115,10 @@ export function recordClaudeUsageSample(snapshot: EngineLimitEngineSnapshot, now
 }
 
 /** Append a sample already built to a history file, with the same collapse, retention and cap. Never throws. */
-export function recordUsageSample(sample: UsageSample, file: string): void {
+export function recordUsageSample(sample: UsageSample, file: string, options: { keepApart?: boolean } = {}): void {
   try {
     const history = readClaudeUsageHistory(0, file);
-    const next = appendSample(history, sample);
+    const next = appendSample(history, sample, options.keepApart);
     if (!sameHistory(history, next)) writeHistory(next, file);
   } catch {
     // Advisory: a sample lost is the accepted cost; the reading still returns.

@@ -9,9 +9,12 @@ import { readWeeklyResetLedger, setWeeklyResetOptIn, writeWeeklyResetLedger } fr
 import { readEngineHealth } from "../../shared/engine-health.js";
 import { CLAUDE_WEEKLY_RESET_FILE, CLAUDE_WEEKLY_RESET_LEDGER_FILE } from "../../shared/paths.js";
 import { recordAccountRateLimit } from "../../sessions/rate-limit-account.js";
+import { earlyResetWatch } from "../../sessions/rate-limit-early-reset.js";
+import { recordUsageSample, usageHistoryPath } from "../../shared/claude-usage-history.js";
 import { onClaudeAccountLimited } from "../../shared/claude-weekly-reset-store.js";
 import type { HundredfoldConfig } from "../../shared/types.js";
-import { ClaudeWeeklyReset, claudeIdentity, usageFetchedAt, type WeeklyResetDeps } from "../claude-weekly-reset.js";
+import { claudeIdentity } from "../../shared/claude-weekly-reset-accounts.js";
+import { ClaudeWeeklyReset, usageFetchedAt, type WeeklyResetDeps } from "../claude-weekly-reset.js";
 
 /** Never the real CLI: the reading and the press are stand-ins, or the press runs against a fake terminal. */
 
@@ -117,7 +120,6 @@ describe("a press", () => {
   });
 
   it.each<[PressResult, string[], number]>([
-    [{ kind: "needs-person", entered: true }, ["needs-person"], 1],
     [{ kind: "needs-person", entered: false }, ["needs-person"], 1],
     [{ kind: "not-offered", entered: false }, ["not-offered"], 1],
     [{ kind: "failed", entered: false }, [], 0],
@@ -171,6 +173,55 @@ describe("a press", () => {
     const { service } = world({ press });
     await service.evaluate(config);
     expect([outcomes(), await press.mock.results[0].value]).toEqual([[], { kind: "declined", entered: false }]);
+  });
+});
+
+describe("what changes between the reading and Enter", () => {
+  beforeEach(() => setWeeklyResetOptIn("claude", true));
+
+  /** A press that runs `meanwhile` while the CLI starts, then asks to record as the real one does. */
+  function after(meanwhile: () => void) {
+    return vi.fn(async (_c: HundredfoldConfig, _p: unknown, commit: () => boolean): Promise<PressResult> => {
+      meanwhile();
+      return commit() ? entered : { kind: "declined", entered: false };
+    });
+  }
+
+  it("is not made when the profile is signed in to another Claude account by then", async () => {
+    let who = "first";
+    const press = after(() => { who = "second"; });
+    const { service } = world({ identity: () => who, press });
+    await service.evaluate(config);
+    expect([outcomes(), await press.mock.results[0].value]).toEqual([[], { kind: "declined", entered: false }]);
+  });
+
+  it("is not made once the gateway is stopping, and nothing is read after that", async () => {
+    let stop = () => {};
+    const press = after(() => stop());
+    const { service, deps } = world({ press });
+    stop = () => service.stop();
+    await service.evaluate(config);
+    const readings = vi.mocked(deps.readUsage).mock.calls.length;
+    await service.evaluate(config);
+    expect([outcomes(), vi.mocked(deps.readUsage).mock.calls.length]).toEqual([[], readings]);
+  });
+});
+
+describe("a question Claude Code asks after Enter", () => {
+  beforeEach(() => setWeeklyResetOptIn("claude", true));
+
+  const asked = (): WeeklyResetDeps["press"] => pressing({ kind: "needs-person", entered: true });
+
+  it("is recorded as used when a new reading shows the reset", async () => {
+    const { service, deps, notices } = world({ press: asked() });
+    await service.evaluate(config);
+    expect([outcomes(), vi.mocked(deps.cleared).mock.calls.length, notices]).toEqual([["used"], 1, [expect.stringContaining("Used")]]);
+  });
+
+  it("is left for a person, who is told the reset may have been used, when no reading shows it", async () => {
+    const { service, deps, notices } = world({ press: asked() }, atLimit);
+    await service.evaluate(config);
+    expect([outcomes(), vi.mocked(deps.cleared).mock.calls.length, notices]).toEqual([["needs-person"], 0, [expect.stringContaining("may have been used")]]);
   });
 });
 
@@ -308,5 +359,19 @@ describe("after a proven reset", () => {
     const service = new ClaudeWeeklyReset({ identity: () => "default", fetchedAt: () => Date.now() + 60_000, press: pressing(), readUsage: vi.fn().mockResolvedValueOnce(atLimit()).mockResolvedValue(afterReset()), notify: () => {}, proofDelaysMs: [0] });
     await service.evaluate(config);
     expect(readEngineHealth().claude?.state).toBe("ok");
+  });
+
+  it("wakes a waiting chat at once, though a reading of the spent window was stored seconds before", async () => {
+    setWeeklyResetOptIn("claude", true);
+    fs.rmSync(usageHistoryPath("claude"), { force: true });
+    const spentUntil = Math.floor(Date.now() / 1000) + 3 * 3600;
+    const watch = earlyResetWatch("claude", "claude", () => Date.now())!;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    recordUsageSample({ at: Date.now(), windows: [{ name: "5h", usedPercent: 100, resetsAt: spentUntil }] }, usageHistoryPath("claude"));
+    expect(watch.wakeAt(spentUntil * 1000)).toBeUndefined();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const service = new ClaudeWeeklyReset({ identity: () => "default", fetchedAt: () => Date.now() + 60_000, press: pressing(), readUsage: vi.fn().mockResolvedValueOnce(atLimit()).mockResolvedValue(afterReset()), notify: () => {}, proofDelaysMs: [0] });
+    await service.evaluate(config);
+    expect(watch.wakeAt(spentUntil * 1000)?.reset.kind).toBe("lifted");
   });
 });

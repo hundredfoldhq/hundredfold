@@ -1,22 +1,23 @@
-import { createHash } from "node:crypto";
 import fs from "node:fs";
 import { pressLimitReset, type PressResult } from "../engines/claude-limit-reset-press.js";
 import { statedNextAvailable } from "../engines/claude-limit-reset-screen.js";
 import { notifyOperatorChannel } from "../sessions/operator-notification.js";
 import { engineLimitsFeed } from "./engine-limits-feed.js";
 import { buildEngineChildEnv } from "../shared/child-env.js";
-import { declaredClaudeAccounts } from "../shared/claude-accounts-config.js";
 import { CLAUDE_ALTERNATE_AUTH_ENV, claudeControlRequest } from "../shared/claude-cli-control.js";
 import { claudeJsonPathFor, claudeProfileDirExists, type ClaudeProfile } from "../shared/claude-profile.js";
 import { seedTrust } from "../shared/claude-settings.js";
+import { recordUsageSample, sampleFromSnapshot, usageHistoryPath } from "../shared/claude-usage-history.js";
 import {
-  attemptsFor, ledgerRefusal, NEXT_AVAILABLE_DEFAULT_MS, provesReset, readingDecision, usageForReset, weeklyResetView,
+  accountDigest, claudeIdentity, cliRecord, resetAccountView, weeklyResetAccounts, type ResetAccount,
+} from "../shared/claude-weekly-reset-accounts.js";
+import {
+  attemptsFor, ledgerRefusal, NEXT_AVAILABLE_DEFAULT_MS, provesReset, readingDecision, usageForReset,
   type ResetDecision, type UsageForReset, type WeeklyResetView,
 } from "../shared/claude-weekly-reset-rules.js";
 import {
   readWeeklyResetLedger, readWeeklyResetOptIns, writeWeeklyResetLedger, type LimitResetAttempt, type LimitResetLedger, type LimitResetOutcome,
 } from "../shared/claude-weekly-reset-store.js";
-import { DEFAULT_CLAUDE_ACCOUNT } from "../shared/engine-account.js";
 import { clearContradictedHealth } from "../shared/engine-health-clear.js";
 import { collectClaudeLimits } from "../shared/engine-limits-claude.js";
 import { windowsFromClaudeUsage } from "../shared/engine-limits-claude-usage.js";
@@ -36,42 +37,9 @@ import { clearClaudeRateLimit } from "../shared/usageAwareness.js";
  * the usage and the CLI presses the key.
  */
 
-export interface ResetAccount {
-  key: string;
-  label: string;
-  profile: ClaudeProfile;
-}
-
-/** The accounts the reset can be switched on for: the default login and those declared on this machine. */
-export function weeklyResetAccounts(config: HundredfoldConfig): ResetAccount[] {
-  return [
-    { key: DEFAULT_CLAUDE_ACCOUNT, label: "claude", profile: null },
-    ...declaredClaudeAccounts(config).map((account) => ({ key: account.key, label: account.name, profile: account.profile })),
-  ];
-}
-
 /** The environment both the reading and the press run in, so the two are of one login: the stored one. */
 function cliEnv(profile: ClaudeProfile): Record<string, string> {
   return buildEngineChildEnv(process.env, { claudeProfile: profile, scrubClaudeCode: true, denyExact: CLAUDE_ALTERNATE_AUTH_ENV });
-}
-
-/** A record in the CLI's own global config for the profile; undefined when there is none to read. */
-function cliRecord(profile: ClaudeProfile, key: "oauthAccount" | "cachedUsageUtilization"): JsonRecord | undefined {
-  try {
-    const parsed: unknown = JSON.parse(fs.readFileSync(claudeJsonPathFor(profile), "utf-8"));
-    const record = isRecord(parsed) ? parsed[key] : undefined;
-    return isRecord(record) ? record : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-const digest = (account: unknown): string | undefined =>
-  typeof account === "string" && account ? createHash("sha256").update(account).digest("hex").slice(0, 16) : undefined;
-
-/** A digest of the Claude account a profile is signed in as, from the CLI's own record; undefined when it says none. */
-export function claudeIdentity(profile: ClaudeProfile): string | undefined {
-  return digest(cliRecord(profile, "oauthAccount")?.accountUuid);
 }
 
 /**
@@ -80,7 +48,7 @@ export function claudeIdentity(profile: ClaudeProfile): string | undefined {
  */
 export function usageFetchedAt(profile: ClaudeProfile, identity: string): number | undefined {
   const copy = cliRecord(profile, "cachedUsageUtilization");
-  return copy && digest(copy.accountUuid) === identity && typeof copy.fetchedAtMs === "number" ? copy.fetchedAtMs : undefined;
+  return copy && accountDigest(copy.accountUuid) === identity && typeof copy.fetchedAtMs === "number" ? copy.fetchedAtMs : undefined;
 }
 
 /** A little past how long the CLI answers from its copy. */
@@ -90,8 +58,9 @@ const claudeBin = (config: HundredfoldConfig): string => resolveBin("claude", co
 
 /** A reading taken now by the CLI, past every cache. Undefined when it cannot be had. */
 async function readUsageNow(config: HundredfoldConfig, profile: ClaudeProfile): Promise<JsonRecord | undefined> {
-  if (process.env.HUNDREDFOLD_CLAUDE_USAGE_API === "off") return undefined;
-  const read = await claudeControlRequest({ bin: claudeBin(config), subtype: "get_usage", profile, env: cliEnv(profile) });
+  const env = cliEnv(profile);
+  if (env.HUNDREDFOLD_CLAUDE_USAGE_API === "off") return undefined;
+  const read = await claudeControlRequest({ bin: claudeBin(config), subtype: "get_usage", profile, env });
   return read.ok && isRecord(read.response.rate_limits) ? read.response.rate_limits : undefined;
 }
 
@@ -104,8 +73,8 @@ function press(config: HundredfoldConfig, profile: ClaudeProfile, commit: () => 
 }
 
 /**
- * After a proven reset: read the account again, which records the usage a waiting session wakes on, and end its limit
- * record. The reading proved the 5-hour window open even when it no longer lists one, so that is stated here.
+ * After a proven reset: read the account again, record the usage a waiting session wakes on, and end its limit record.
+ * The reading proved the 5-hour window open even when it no longer lists one, so that is stated here.
  */
 async function clearLimitRecords(config: HundredfoldConfig, account: ResetAccount, rateLimits: JsonRecord): Promise<void> {
   const readAt = Date.now();
@@ -114,7 +83,11 @@ async function clearLimitRecords(config: HundredfoldConfig, account: ResetAccoun
   const identity = claudeIdentity(account.profile);
   const same = weeklyResetAccounts(config).filter((other) => other.key === account.key || (identity !== undefined && claudeIdentity(other.profile) === identity));
   for (const each of same) {
-    await collectClaudeLimits(config, each.profile, { fresh: true });
+    const snapshot = await collectClaudeLimits(config, each.profile, { fresh: true });
+    // The history folds a reading into one taken minutes before, which here is the spent one a waiting session would
+    // go on reading; so the proof is kept as a sample of its own.
+    const proof = sampleFromSnapshot({ ...snapshot, status: "live", windows }, Date.now());
+    if (proof) recordUsageSample(proof, usageHistoryPath(each.key), { keepApart: true });
     clearContradictedHealth(each.key, windows, readAt);
     clearClaudeRateLimit(each.key);
   }
@@ -167,10 +140,13 @@ interface Run {
   attempt?: LimitResetAttempt;
 }
 
-const NOTICES: Record<Exclude<LimitResetOutcome, "submitting">, (label: string) => string> = {
+type Notice = Exclude<LimitResetOutcome, "submitting"> | "needs-person-entered";
+
+const NOTICES: Record<Notice, (label: string) => string> = {
   used: (label) => `Used this week's 5-hour limit reset on the Claude account "${label}". The usage still counts towards the weekly limit.`,
   uncertain: (label) => `Tried the weekly 5-hour limit reset on the Claude account "${label}" and could not confirm it. It may or may not have been used. It will not be tried again in this 5-hour window.`,
   "needs-person": (label) => `The weekly 5-hour limit reset on the Claude account "${label}" stopped at a question from Claude Code, which was not answered. Open Claude Code on that account to see it.`,
+  "needs-person-entered": (label) => `The weekly 5-hour limit reset on the Claude account "${label}" was entered and Claude Code then asked a question, which was not answered. The reset may have been used. Open Claude Code on that account to see it.`,
   "not-offered": (label) => `The Claude account "${label}" is at its 5-hour limit, but Claude Code does not offer /limit-reset on it. Anthropic enables it per account.`,
 };
 
@@ -181,9 +157,19 @@ export class ClaudeWeeklyReset {
   /** The account being pressed now. */
   private pressing: string | undefined;
   private recovered = false;
+  /** The gateway is stopping: nothing further is pressed, as its proof would never be read. */
+  private stopped = false;
 
   constructor(deps: Partial<WeeklyResetDeps> = {}) {
     this.deps = { ...DEFAULT_DEPS, ...deps };
+  }
+
+  start(): void {
+    this.stopped = false;
+  }
+
+  stop(): void {
+    this.stopped = true;
   }
 
   /** Looks at every opted-in account. A call made while a run is out gets one more look after it, never a second run. */
@@ -218,20 +204,20 @@ export class ClaudeWeeklyReset {
   }
 
   view(account: ResetAccount, enabled: boolean, ledger: LimitResetLedger | undefined = this.deps.readLedger()): WeeklyResetView {
-    // The CLI's record of who is signed in can be large, and says nothing while there are no attempts to match.
-    const identity = ledger?.attempts.length ? this.deps.identity(account.profile) : undefined;
-    return weeklyResetView({
-      account: account.key, identity, enabled, ledger,
-      pressing: this.pressing === account.key, now: this.deps.now(),
+    return resetAccountView({
+      account, enabled, ledger,
+      identity: this.deps.identity, pressing: this.pressing === account.key, now: this.deps.now(),
     });
   }
 
   private async sweep(config: HundredfoldConfig): Promise<void> {
+    if (this.stopped) return;
     if (!this.recovered) this.recover(config);
     do {
       this.again = false;
       const optedIn = this.deps.optIns();
       for (const account of weeklyResetAccounts(config).filter((entry) => optedIn.has(entry.key))) {
+        if (this.stopped) return;
         await this.consider(config, account).catch((error: unknown) => {
           logger.warn(`Claude weekly reset on ${account.label} failed: ${error instanceof Error ? error.message : String(error)}`);
         });
@@ -284,7 +270,9 @@ export class ClaudeWeeklyReset {
   private commit(run: Run): boolean {
     const now = this.deps.now();
     const ledger = this.deps.readLedger();
-    if (!ledger || !this.deps.optIns().has(run.account.key)) return false;
+    if (this.stopped || !ledger || !this.deps.optIns().has(run.account.key)) return false;
+    // The login can be changed while the CLI starts; the account read is the only one that may be pressed.
+    if (this.deps.identity(run.account.profile) !== run.identity) return false;
     if (ledgerRefusal(attemptsFor(ledger, run.account.key, run.identity), now, run.windowResetsAt)) return false;
     const attempt = this.attemptOf(run, "submitting");
     ledger.attempts.push(attempt);
@@ -324,7 +312,9 @@ export class ClaudeWeeklyReset {
 
   private async settle(run: Run, result: PressResult): Promise<void> {
     logger.info(`Claude weekly reset on ${run.account.label}: ${result.kind}${result.entered ? " (Enter sent)" : ""}`);
-    if (result.kind === "entered") return this.prove(run, result.answer);
+    if (result.kind === "entered") return this.prove(run, "uncertain", result.answer);
+    // A question after Enter: the reading still says whether the reset went through.
+    if (result.kind === "needs-person" && result.entered) return this.prove(run, "needs-person");
     // Declined: another reading of the record already covers it. Failed: nothing was sent, so a later refresh may try.
     if (result.kind === "declined") return;
     if (result.kind === "failed") return this.withdraw(run);
@@ -341,13 +331,14 @@ export class ClaudeWeeklyReset {
     this.save(ledger);
   }
 
-  private async prove(run: Run, answer: string | undefined): Promise<void> {
+  /** `unproven`: what the attempt is left as when no reading shows the reset. */
+  private async prove(run: Run, unproven: "uncertain" | "needs-person", answer?: string): Promise<void> {
     const reading = await this.provingReading(run);
     const now = this.deps.now();
     const stated = answer === undefined ? undefined : statedNextAvailable(answer, now);
     if (!reading) {
-      this.record(run, "uncertain", stated);
-      return this.tell("uncertain", run.account.label);
+      this.record(run, unproven, stated);
+      return this.tell(unproven === "needs-person" ? "needs-person-entered" : "uncertain", run.account.label);
     }
     this.record(run, "used", stated ?? now + NEXT_AVAILABLE_DEFAULT_MS);
     this.tell("used", run.account.label);
@@ -365,8 +356,8 @@ export class ClaudeWeeklyReset {
     return undefined;
   }
 
-  private tell(outcome: Exclude<LimitResetOutcome, "submitting">, label: string, onResult: (sent: boolean) => void = () => {}): void {
-    this.deps.notify(NOTICES[outcome](label), onResult);
+  private tell(notice: Notice, label: string, onResult: (sent: boolean) => void = () => {}): void {
+    this.deps.notify(NOTICES[notice](label), onResult);
   }
 
   /** At most once a week per account, counted from a notice that was delivered. */
