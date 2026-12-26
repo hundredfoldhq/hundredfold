@@ -210,10 +210,10 @@ interface SendReceipt {
   interrupt?: string;
 }
 
-/** A message that joins a turn has none of its own whose end would be reported. */
 /** The watch's promise for a message that asked to interrupt (gateway/lateral-send-watch.ts). */
 const TOLD_IF_UNREAD = "If it is still unread after 5 minutes, you are told.";
 
+/** A message that joins a turn has none of its own whose end would be reported. */
 const NO_NOTICE = "Nothing comes back to you by itself when that turn ends, unless you asked for it: ask for a reply if you need one.";
 
 /** Why a message that asked to interrupt has not been read yet, undefined when it did not ask or has been. */
@@ -232,7 +232,7 @@ function interruptRefusal(interrupt: string | undefined): string | undefined {
     case "held":
       return "Queued, not interrupted: the target is compacting or its queue is paused, or its turn had just ended; it reads this next.";
     case "refused":
-      return "Queued, not read yet: the operator started the target's current turn, or that turn cannot take a message now, and only the session it reports to may cut it short; it reads this when its turn ends. " + TOLD_IF_UNREAD;
+      return "Queued, not read yet: the operator started the target's current turn, or that turn cannot take a message now, and only the session it reports to may cut it short; it reads this when its turn ends.";
     case "reading":
       return "Queued: the target is reading this message in its current turn already.";
     default:

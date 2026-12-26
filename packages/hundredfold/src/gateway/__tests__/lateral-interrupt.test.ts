@@ -22,6 +22,7 @@ import {
 } from "../../mcp/identity.js";
 import { USER_MESSAGE_INTERRUPTION_REASON } from "../../sessions/interruption-reasons.js";
 import { LATERAL_STALL_AFTER_MS, sweepLateralSends } from "../lateral-send-watch.js";
+import { recoverStaleQueueItems } from "../../sessions/queue-item-registry.js";
 import * as completion from "../../sessions/turn/completion.js";
 import { noticeTargetSessionId } from "../../sessions/turn-requester.js";
 import type { BoundaryInterruptibleEngine, EngineRunOpts, InterruptibleEngine, SteerableEngine, SteerOutcome, ToolBoundaryOutcome } from "../../shared/types.js";
@@ -701,7 +702,49 @@ describe("a send that asked to interrupt and is still unread", () => {
     expect(sweepLateralSends(context, later()).reported).toEqual([]);
 
     expect(noticesTo(caller.id)).toHaveLength(1);
-    expect(noticesTo(caller.id)[0]).toContain(`${sent.body.queueItemId} asked to interrupt and has not been read inside the running turn`);
+    expect(noticesTo(caller.id)[0]).toContain(`${sent.body.queueItemId} asked to interrupt and has not been read.`);
+    finish();
+  });
+
+  it("is reported again for a later send in the same turn, which was promised the same", async () => {
+    const { context, target, caller, finish } = await busyTarget("unread-twice", "waiting");
+    const first = await post(context, target.id, { message: "stop, do X instead", interrupt: true }, toolHeaders(caller.id));
+    expect(sweepLateralSends(context, later()).reported).toContain(first.body.queueItemId);
+    const second = await post(context, target.id, { message: "and Y after it", interrupt: true }, toolHeaders(caller.id));
+
+    expect(sweepLateralSends(context, later()).reported).toContain(second.body.queueItemId);
+    expect(sweepLateralSends(context, later()).reported).toEqual([]);
+    expect(noticesTo(caller.id)).toHaveLength(2);
+    finish();
+  });
+
+  it("is still reported after a crash, when the cut-off turn is replayed ahead of it", async () => {
+    const { context, target, caller, finish } = await busyTarget("unread-crash", "waiting");
+    const sent = await post(context, target.id, { message: "stop, do X instead", interrupt: true }, toolHeaders(caller.id));
+
+    // What a boot after a crash does: the row left running goes back to the head of the lane, and is run again.
+    recoverStaleQueueItems();
+    const restarted = boundaryEngine("waiting");
+    const after = makeContext(restarted.engine, new queueModule.SessionQueue(), []);
+    api.resumePendingWebQueueItems(after);
+    await eventually(() => expect(restarted.prompts).toHaveLength(1));
+
+    expect(sweepLateralSends(after, later()).reported).toContain(sent.body.queueItemId);
+    expect(noticesTo(caller.id)).toHaveLength(1);
+    restarted.finish();
+    finish();
+  });
+
+  it("is not told to replace a message already being handed to the running turn", { timeout: 15_000 }, async () => {
+    const { context, target, stranger, settles, finish } = await joinableTarget("unread-handed");
+    const sent = await post(context, target.id, { message: "one more thing", interrupt: true }, toolHeaders(stranger.id));
+    expect(sent.body).toMatchObject({ interrupt: "joining" });
+
+    expect(sweepLateralSends(context, later()).reported).toContain(sent.body.queueItemId);
+    const notice = noticesTo(stranger.id)[0]!;
+    expect(notice).toContain("can no longer be replaced");
+    expect(notice).not.toContain("supersedes");
+    settles[0]!("steered");
     finish();
   });
 

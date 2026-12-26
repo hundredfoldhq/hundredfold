@@ -8,7 +8,7 @@ import { LATERAL_STALL_DELIVERY_KIND, retireClosedLateralNotices } from "../sess
 import { deliverClaimedSessionDelivery } from "../sessions/callbacks.js";
 import { isStoppedByUser } from "../sessions/stopped-marker.js";
 import { parseLateralSendKey } from "../sessions/queued-send-supersede.js";
-import { isMidTurnSend } from "../sessions/mid-turn-sends.js";
+import { steerInFlight } from "../sessions/steered-deliveries.js";
 import type { ApiContext } from "./api.js";
 import { resumePendingQueueItem } from "./callback-queue-recovery.js";
 
@@ -62,13 +62,15 @@ interface PendingSend {
   sessionKey: string;
   dedupeKey: string;
   createdAt: string;
+  /** 1 when its sender was promised it would be read inside the running turn. */
+  midTurn: number;
 }
 
 /** The agent-to-agent rows that have waited longer than `afterMs`, oldest first. */
 function stalledSends(now: number, afterMs: number): PendingSend[] {
   const cutoff = new Date(now - afterMs).toISOString();
   return initDb().prepare(
-    `SELECT id, session_id AS sessionId, session_key AS sessionKey, dedupe_key AS dedupeKey, created_at AS createdAt
+    `SELECT id, session_id AS sessionId, session_key AS sessionKey, dedupe_key AS dedupeKey, created_at AS createdAt, mid_turn AS midTurn
      FROM queue_items
      WHERE status = 'pending' AND dedupe_key LIKE 'lateral:%' AND created_at <= ?
      ORDER BY created_at ASC, rowid ASC`,
@@ -144,8 +146,15 @@ function targetState(turn: TargetTurn, targetStatus: string): string {
 /** One sentence per fate the sender's messages met, for the fates there are. */
 function fateSentences(sends: WaitingSends): string[] {
   const sentences: string[] = [];
-  if (sends.queued.length > 0) {
-    sentences.push(aboutMessages(sends.queued, (one) => `still queued and will run in order once the session reaches ${one ? "it" : "them"}.`));
+  // One being handed to the running turn may be read at any moment: `supersedes` answers `too-late` for it.
+  const handed = sends.queued.filter((id) => steerInFlight(id) !== undefined);
+  const queued = sends.queued.filter((id) => !handed.includes(id));
+  if (handed.length > 0) {
+    sentences.push(aboutMessages(handed, (one) => `waiting to be handed to the running turn, which reads ${one ? "it" : "them"} between tool calls; `
+      + `${one ? "it" : "they"} can no longer be replaced.`));
+  }
+  if (queued.length > 0) {
+    sentences.push(aboutMessages(queued, (one) => `still queued and will run in order once the session reaches ${one ? "it" : "them"}.`));
   }
   if (sends.unowned.length > 0) {
     sentences.push(aboutMessages(sends.unowned, (one) => `still stored but nothing in this gateway is running ${one ? "it, and it will not run by itself" : "them, and they will not run by themselves"}.`));
@@ -154,18 +163,17 @@ function fateSentences(sends: WaitingSends): string[] {
     sentences.push(aboutMessages(sends.dropped, (one) => `dropped and will not run: the session cannot run ${one ? "it" : "them"} as it stands. Send again if still needed.`));
   }
   sentences.push("Read the session to see where it stands.");
-  if (sends.queued.length + sends.unowned.length > 0) {
+  if (queued.length + sends.unowned.length > 0) {
     sentences.push("To change what the session receives, send again with `supersedes` set to a message's id, or message another agent if the work cannot wait.");
   }
   return sentences;
 }
 
-/** Why a message sent with `interrupt: true` is being reported while its target still looks busy. */
+/** Why a message sent with `interrupt: true` is being reported, though its target may look busy. */
 function unreadInterrupt(ids: string[]): string[] {
   if (ids.length === 0) return [];
   const one = ids.length === 1;
-  return [`${one ? `Message ${ids[0]}` : `Messages ${listIds(ids)}`} asked to interrupt and ${one ? "has" : "have"} not been read inside the running turn: `
-    + "the tool call that turn is on has not ended, or it could not be handed over."];
+  return [`${one ? `Message ${ids[0]}` : `Messages ${listIds(ids)}`} asked to interrupt and ${one ? "has" : "have"} not been read.`];
 }
 
 function overallState(sends: WaitingSends): StalledSendState {
@@ -206,14 +214,15 @@ export function stalledSendPayload(input: {
  * dropped message is. Messages merely queued behind an already-reported state
  * are not.
  */
-function reportIdentity(target: Session, turn: TargetTurn, sends: WaitingSends, midTurn: boolean): string {
+function reportIdentity(target: Session, turn: TargetTurn, sends: WaitingSends, midTurn: string[]): string {
   const signature = [
     turn.kind === "other" ? `other:${turn.laneRunning ? "lane" : "nolane"}` : turn.kind,
-    midTurn ? "midturn" : "",
     target.status,
     target.attemptToken ?? "",
     [...sends.unowned].sort().join(","),
     [...sends.dropped].sort().join(","),
+    // The newest unread `interrupt` send: each was promised a report. Absent otherwise, so other reports keep their identity.
+    ...midTurn.slice(-1),
   ].join("|");
   return `stalled:${createHash("sha256").update(signature).digest("hex").slice(0, 16)}`;
 }
@@ -238,7 +247,7 @@ function reportGroup(group: SenderTargetGroup, turn: TargetTurn, now: number): b
     targetSessionId: callerSessionId,
     sourceKind: "session",
     sourceId: target.id,
-    sourceAttempt: reportIdentity(target, turn, sends, midTurn.length > 0),
+    sourceAttempt: reportIdentity(target, turn, sends, midTurn),
     sourceOutcome: "stalled",
     sourceVersion: 1,
     deliveryKind: LATERAL_STALL_DELIVERY_KIND,
@@ -295,7 +304,7 @@ function addToGroup(groups: Map<string, SenderTargetGroup>, send: PendingSend, r
     groups.set(groupKey, group);
   }
   group.sends[rowState].push(send.id);
-  if (rowState === "queued" && isMidTurnSend(send.id)) group.midTurn.push(send.id);
+  if (rowState === "queued" && send.midTurn) group.midTurn.push(send.id);
 }
 
 /** Tell one sender about its messages waiting on one target, if the target needs it to act. The ids reported. */

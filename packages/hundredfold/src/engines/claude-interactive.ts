@@ -572,7 +572,7 @@ export function describeInteractiveArgument(args: readonly string[], index: numb
  * The hook that ends a tool call. A call that succeeds fires PostToolUse; one that fails (a Bash that
  * exits non-zero, a Read of a missing file) fires PostToolUseFailure and no PostToolUse (verified on
  * Claude Code 2.1.330). The failure hook is registered only for a build that knows the event (see
- * claude-tool-failure-hook.ts), so on an older one only PostToolUse ever arrives.
+ * claude-hook-support.ts), so on an older one only PostToolUse ever arrives.
  */
 export function endsToolCall(event: unknown): boolean {
   return event === "PostToolUse" || event === "PostToolUseFailure";

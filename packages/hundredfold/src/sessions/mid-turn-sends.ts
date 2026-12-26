@@ -1,21 +1,11 @@
-import { getQueueItem } from "./queue-item-registry.js";
+import { initDb } from "../shared/db.js";
 
 /**
- * The queue rows whose sender asked for them to be read inside the running turn (`interrupt: true`) and was
- * not yet told they were. One still pending after the watch's window is reported to its sender, however busy
- * the turn looks (gateway/lateral-send-watch.ts). Held in memory: after a restart the turn they were meant
- * for is over, and the rows run as any queued message does.
+ * Marks the queue rows whose sender was promised they would be read inside the running turn (`interrupt:
+ * true`). One still pending after the watch's window is reported to its sender, however busy the turn looks
+ * (gateway/lateral-send-watch.ts). Kept on the row: after a crash the turn it was waiting in is replayed
+ * first, and the message is still unread behind it.
  */
-const midTurn = new Set<string>();
-
-export function noteMidTurnSend(queueItemId: string): void {
-  for (const id of midTurn) {
-    const status = getQueueItem(id)?.status;
-    if (status !== "pending" && status !== "running") midTurn.delete(id);
-  }
-  midTurn.add(queueItemId);
-}
-
-export function isMidTurnSend(queueItemId: string): boolean {
-  return midTurn.has(queueItemId);
+export function setMidTurnSend(queueItemId: string, awaited: boolean): void {
+  initDb().prepare("UPDATE queue_items SET mid_turn = ? WHERE id = ?").run(awaited ? 1 : 0, queueItemId);
 }

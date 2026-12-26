@@ -36,14 +36,14 @@ export function claudeHookSupport(versionOutput: string): ClaudeHookSupport {
 }
 
 /**
- * Binaries that know everything, by path, size and modification time, so an upgrade is noticed. Only a
- * full pass is kept, as in claude-md-excludes.ts: a refusal is asked again, so a run that merely failed
- * or timed out under load is not held against every later session, and an upgrade behind a version
- * manager's unchanging shim is picked up. A bare name that does not resolve to a file is never kept either.
+ * Binaries that passed, by path, size and modification time, so an upgrade is noticed. Only a pass (the
+ * failure hook at least) is kept, as in claude-md-excludes.ts: a refusal is asked again, so a run that
+ * merely failed or timed out under load is not held against every later session, and an upgrade behind a
+ * version manager's unchanging shim is picked up. A bare name that does not resolve to a file is never kept either.
  */
-const passed = new Set<string>();
+const passed = new Map<string, ClaudeHookSupport>();
 
-/** The local check: run `bin --version`, remembering a full pass. Nothing when it cannot be run. */
+/** The local check: run `bin --version`, remembering a pass. Nothing when it cannot be run or reports an older build. */
 export function localClaudeHookSupport(bin: string): ClaudeHookSupport {
   let key: string | undefined;
   try {
@@ -53,7 +53,8 @@ export function localClaudeHookSupport(bin: string): ClaudeHookSupport {
   } catch {
     // Not a path we can see (a bare name, say): asked every time, never cached.
   }
-  if (key !== undefined && passed.has(key)) return { toolFailureHook: true, toolBatchHook: true };
+  const known = key === undefined ? undefined : passed.get(key);
+  if (known) return known;
   let output = "";
   try {
     output = execFileSync(bin, ["--version"], { encoding: "utf8", timeout: 15_000, stdio: ["ignore", "pipe", "ignore"] });
@@ -61,7 +62,7 @@ export function localClaudeHookSupport(bin: string): ClaudeHookSupport {
     output = "";
   }
   const support = claudeHookSupport(output);
-  if (support.toolBatchHook && key !== undefined) passed.add(key);
+  if (support.toolFailureHook && key !== undefined) passed.set(key, support);
   return support;
 }
 
