@@ -4,6 +4,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { ImageLightbox, type ImageLightboxItem } from "../image-lightbox"
 import { installGatewayTransport } from "@/lib/gateway-transport"
+import { mediaResponse } from "@/test/media-response"
 
 const gallery: ImageLightboxItem[] = [
   { id: "one", url: "/images/one.png", name: "one.png" },
@@ -400,7 +401,7 @@ describe("ImageLightbox gateway media", () => {
     setNative()
     vi.spyOn(URL, "createObjectURL").mockImplementation(() => "blob:shell/lightbox")
     vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {})
-    const restore = transport(async () => new Response(new Blob(["png"]), { status: 200 }))
+    const restore = transport(async () => mediaResponse("image/png"))
     try {
       render(<ImageLightbox image={item} gallery={[item]} onNavigate={vi.fn()} onClose={vi.fn()} />)
       await waitFor(() => expect(screen.getByTestId("attachment-lightbox-image").getAttribute("src")).toBe("blob:shell/lightbox"))
@@ -417,7 +418,7 @@ describe("ImageLightbox gateway media", () => {
     Object.defineProperty(navigator, "canShare", { value: () => true, configurable: true })
     vi.spyOn(URL, "createObjectURL").mockImplementation(() => "blob:shell/lightbox")
     vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {})
-    const restore = transport(async () => new Response(new Blob(["png"], { type: "image/png" }), { status: 200 }))
+    const restore = transport(async () => mediaResponse("image/png"))
     try {
       render(<ImageLightbox image={item} gallery={[item]} onNavigate={vi.fn()} onClose={vi.fn()} />)
       await waitFor(() => expect(screen.getByTestId("attachment-lightbox-image").getAttribute("src")).toBe("blob:shell/lightbox"))
