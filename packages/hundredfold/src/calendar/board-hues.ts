@@ -10,6 +10,8 @@ import { SERIES_BOARD_SQL } from "./series-schema.js";
  * in the order they were made, so adding a board never recolours another. It is worked out over every board there is, so
  * that two people see one board in one colour whatever else each may read, and it is told only of what the reply already
  * names: this runs on the narrowed reply (privacy/calendar-replies.ts), and a thing with no Todo or title there gets none.
+ * Reading a thing is not being told its board (`mayNameBoard`): a board member reads a Todo they filed after it has moved
+ * to a board they do not hold, and is not told which.
  */
 
 /** The personal hue. The others are 1 to `SHARED_HUES`, and then begin again (`--board-N` in the app's globals.css). */
@@ -74,7 +76,7 @@ export function withBoards<T extends Reply>(db: DatabaseType, visibility: Visibi
   const comingProjectOf = seriesProjectsNamed(db, visibility, ofSeries.keys());
   const named = new Set<string>();
   const onBoard = (row: object, board: string | undefined, project: CalendarProject | undefined): object => {
-    if (board === undefined) return row;
+    if (board === undefined || !visibility.mayNameBoard(board)) return row;
     named.add(board);
     return { ...row, board, ...(project ? { project } : {}) };
   };
@@ -87,10 +89,10 @@ export function withBoards<T extends Reply>(db: DatabaseType, visibility: Visibi
   return { ...reply, ...hued, boards: describe(db, [...named]) };
 }
 
-/** The board a Todo is on and its hue, or null for one on none. */
-export function boardOfTodo(db: DatabaseType, todoId: string): BoardHue | null {
+/** The board a Todo is on and its hue, or null for one on none, or on one not named to this reader. */
+export function boardOfTodo(db: DatabaseType, visibility: Visibility, todoId: string): BoardHue | null {
   const board = boardsBy(db, BOARD_OF_TODOS_SQL, [todoId]).get(todoId);
-  return board === undefined ? null : describe(db, [board])[0]!;
+  return board === undefined || !visibility.mayNameBoard(board) ? null : describe(db, [board])[0]!;
 }
 
 /** What each of these Todos' board is called to this reader; a Todo on none, or on one not named to them, is left out. */

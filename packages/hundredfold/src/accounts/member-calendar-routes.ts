@@ -173,6 +173,16 @@ function permitted(ctx: MemberRouteContext, check: () => void): boolean {
 }
 
 /**
+ * The board a body asks a role on. The one the series is already on asks none, unless the member may not be told it:
+ * answering that one differently would say they had guessed it.
+ */
+function movedTo(ctx: MemberRouteContext, sent: unknown, current: string | undefined): string | undefined {
+  if (typeof sent !== "string") return undefined;
+  const visibility = ownerVisibility(ctx.deps.accounts.getDb(), memberIdentity(ctx.principal.userId));
+  return sent === current && visibility.mayNameBoard(sent) ? undefined : sent;
+}
+
+/**
  * The boards a series write takes a role on: the one a body makes it on or moves it to, and for somebody else's series
  * the one it is on. A member's own series takes none where it is: it makes nothing there without the role, and they
  * must be able to pause, move or delete it once that role is gone.
@@ -181,7 +191,7 @@ async function seriesBoards(ctx: MemberRouteContext, stored: Series | undefined)
   const body = ctx.route.method === "DELETE" ? {} : await peekJsonObject(ctx.req, ctx.res);
   if (body === null) return null;
   const own = stored?.owner === memberIdentity(ctx.principal.userId);
-  const named = typeof body?.board === "string" && body.board !== stored?.board ? body.board : undefined;
+  const named = movedTo(ctx, body?.board, stored?.board);
   return [own ? undefined : stored?.board, named].filter((board): board is string => board !== undefined);
 }
 
