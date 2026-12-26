@@ -17,6 +17,9 @@ import { silentTracer, type Tracer } from "./trace.js";
 /** How long a stopped reply waits for an utterance to follow before it carries on: a cough the VAD never heard. */
 export const BARGE_IN_GRACE_MS = 1500;
 
+/** How long a client that stopped its own playback goes on dropping what it is sent (the native client's interruption guard). */
+export const CLIENT_GUARD_MS = 400;
+
 export interface BargeInState {
   /** What the person heard of the reply before talking over it. */
   heard: string;
@@ -38,6 +41,7 @@ export interface BargeInOptions {
 export class BargeIn {
   private state: BargeInState | null = null;
   private cancelGrace: CancelTimer | null = null;
+  private cancelFlush: CancelTimer | null = null;
   private readonly trace: Tracer;
   /** Diagnostics only: what started the interruption in progress, and when. */
   private origin: { by: "client" | "gateway"; at: number } | null = null;
@@ -54,6 +58,14 @@ export class BargeIn {
   fromClient(segmentId: number | null, playedMs: number): void {
     if (!this.options.enabled || this.state) {
       this.trace.info("barge_in_ignored", { by: "client", reason: !this.options.enabled ? "disabled" : "already_active", segment: segmentId });
+      if (!this.options.enabled) this.clientFlushed();
+      return;
+    }
+    // Over a tool call's summary alone nothing is cut: a reply still on its way is held for the words, as before any of it plays.
+    if (this.options.voice.silenceLoneSummary(segmentId)) {
+      if (!this.options.voice.replyPending()) return;
+      this.hold();
+      this.startGrace();
       return;
     }
     if (segmentId === null && !this.options.voice.speaking()) {
@@ -120,6 +132,18 @@ export class BargeIn {
     this.stopGrace();
   }
 
+  /**
+   * With barge-in off a client may stop its playback all the same. Everything it was sent is lost to it, and so is what
+   * starts while its guard is open, so that is settled once the guard is over: what waits until then is heard.
+   */
+  private clientFlushed(): void {
+    this.cancelFlush?.();
+    this.cancelFlush = this.options.clock.setTimeout(() => {
+      this.cancelFlush = null;
+      this.options.voice.playbackFlushed();
+    }, CLIENT_GUARD_MS);
+  }
+
   private sinceBegin(): number | undefined {
     return this.origin ? this.options.clock.now() - this.origin.at : undefined;
   }
@@ -129,6 +153,10 @@ export class BargeIn {
     this.state = { heard: cut.heard, unheard: cut.unheard, utteranceId: null };
     this.origin = { by, at: this.options.clock.now() };
     this.trace.info("barge_in_begin", { by, segment: segmentId, played_ms: Math.round(playedMs), heard_chars: cut.heard.length, unheard_sentences: cut.unheard.length, grace_ms: BARGE_IN_GRACE_MS });
+    this.startGrace();
+  }
+
+  private startGrace(): void {
     this.cancelGrace = this.options.clock.setTimeout(() => this.noUtteranceFollowed(), BARGE_IN_GRACE_MS);
   }
 
