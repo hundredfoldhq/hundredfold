@@ -22,6 +22,8 @@ import {
 } from "../../mcp/identity.js";
 import { USER_MESSAGE_INTERRUPTION_REASON } from "../../sessions/interruption-reasons.js";
 import { LATERAL_STALL_AFTER_MS, sweepLateralSends } from "../lateral-send-watch.js";
+import { stopSession } from "../session-stop.js";
+import { foldParkedLateralSends } from "../../sessions/queued-send-supersede.js";
 import { recoverStaleQueueItems } from "../../sessions/queue-item-registry.js";
 import * as completion from "../../sessions/turn/completion.js";
 import { noticeTargetSessionId } from "../../sessions/turn-requester.js";
@@ -718,6 +720,25 @@ describe("a send that asked to interrupt and is still unread", () => {
     finish();
   });
 
+  it("is reported once however many turns the target works through, and a withdrawn later one does not raise it again", async () => {
+    const { context, target, caller, finish } = await busyTarget("unread-turns", "waiting");
+    const first = await post(context, target.id, { message: "stop, do X instead", interrupt: true }, toolHeaders(caller.id));
+    const second = await post(context, target.id, { message: "and Y after it", interrupt: true }, toolHeaders(caller.id));
+    expect(sweepLateralSends(context, later()).reported).toEqual([first.body.queueItemId, second.body.queueItemId]);
+
+    // Another turn started ahead of them, as when the lane has older work.
+    const nextTurn = (token: string) => dbModule.initDb().prepare("UPDATE sessions SET attempt_token = ? WHERE id = ?").run(token, target.id);
+    for (const token of ["turn-2", "turn-3"]) {
+      nextTurn(token);
+      expect(registry.getSession(target.id)!.attemptToken).toBe(token);
+      expect(sweepLateralSends(context, later()).reported).toEqual([]);
+    }
+    dbModule.initDb().prepare("UPDATE queue_items SET status = 'cancelled' WHERE id = ?").run(second.body.queueItemId);
+    expect(sweepLateralSends(context, later()).reported).toEqual([]);
+    expect(noticesTo(caller.id)).toHaveLength(1);
+    finish();
+  });
+
   it("is still reported after a crash, when the cut-off turn is replayed ahead of it", async () => {
     const { context, target, caller, finish } = await busyTarget("unread-crash", "waiting");
     const sent = await post(context, target.id, { message: "stop, do X instead", interrupt: true }, toolHeaders(caller.id));
@@ -779,6 +800,64 @@ describe("stopping a session with agents' messages waiting", () => {
     expect(noticesTo(caller.id)).toEqual([]);
     expect(noticesTo(other.id)).toHaveLength(1);
     expect(noticesTo(other.id)[0]).toContain(`- ${theirs.body.queueItemId}: your review is back`);
+    expect(noticesTo(other.id)[0]).toContain("Send again if still needed, once the session has been started again.");
     finish();
+  });
+
+  it("leaves the telling to a caller that is replacing the session, who can tell its own sender too when no answer will", async () => {
+    const { context, target, caller, finish } = await busyTarget("stop-replacing", "waiting");
+    const other = createParent("interrupt-stop-replacing-other");
+    await post(context, target.id, { message: "mine" }, toolHeaders(caller.id));
+    await post(context, target.id, { message: "theirs" }, toolHeaders(other.id));
+
+    const { dropped } = stopSession(context, registry.getSession(target.id)!, "running", { stoppedBy: caller.id, replacing: true });
+    expect([...noticesTo(caller.id), ...noticesTo(other.id)]).toEqual([]);
+
+    // The replacement could not be made: there is no successor to name.
+    dropped.tell({ ownToo: true });
+    for (const id of [caller.id, other.id]) expect(noticesTo(id)).toEqual([expect.stringContaining("once the session has been started again")]);
+    finish();
+  });
+
+  /** One sender's sends folded twice: the first two into the third, then all of those into the fourth, with a fifth sent after it. */
+  async function foldedSends(suffix: string) {
+    const { context, target, caller, finish } = await busyTarget(suffix, "waiting");
+    const sender = createParent(`interrupt-${suffix}-sender`);
+    const words = [`plan one ${"x".repeat(300)}`, "plan one again", "correction: plan two", "plan two", "and plan three"];
+    const ids: string[] = [];
+    const say = async (message: string) => { ids.push((await post(context, target.id, { message }, toolHeaders(sender.id))).body.queueItemId as string); };
+    for (const message of words.slice(0, 3)) await say(message);
+    expect(foldParkedLateralSends(target.sessionKey, ids[2])).toHaveLength(2);
+    await say(words[3]);
+    await say(words[4]);
+    expect(foldParkedLateralSends(target.sessionKey, ids[3])).toEqual([ids[2], ids[4]]);
+    return { context, target, caller, sender, finish, words, ids };
+  }
+
+  it("counts and shows each message folded into another under its own id, a correction included", async () => {
+    const t = await foldedSends("stop-folded");
+
+    const stopped = stopSession(t.context, registry.getSession(t.target.id)!, "running", { stoppedBy: t.caller.id });
+
+    expect(stopped.cancelled).toBe(5);
+    const [notice] = noticesTo(t.sender.id);
+    expect(notice).toContain("5 messages you sent");
+    for (const [i, id] of t.ids.entries()) {
+      const shown = t.words[i].length > 200 ? `${t.words[i].slice(0, 200)}…` : t.words[i];
+      expect(notice).toContain(`\n- ${id}: ${shown}\n`);
+    }
+    t.finish();
+  });
+
+  it("gives them back one by one, whole, when their sender asked for the stop", async () => {
+    const t = await foldedSends("stop-folded-own");
+
+    const { own } = stopSession(t.context, registry.getSession(t.target.id)!, "running", { stoppedBy: t.sender.id }).dropped;
+
+    const byId = new Map(own.map((send) => [send.id, send.message]));
+    expect(own).toHaveLength(5);
+    expect(t.ids.map((id) => byId.get(id))).toEqual(t.words);
+    expect(noticesTo(t.sender.id)).toEqual([]);
+    t.finish();
   });
 });

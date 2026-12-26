@@ -9,7 +9,7 @@ import { clearClaudeHookSupportCacheForTests } from "../../shared/claude-hook-su
  * The per-session settings of a local Claude session register PostToolUseFailure and PostToolBatch only for a
  * Claude Code that knows them: an older one answers an unknown hook event with a dialog that stops an
  * unattended PTY at startup. A remote session passes no local binary; its host's build is judged where its
- * settings are staged (claude-remote-hooks.test.ts).
+ * settings are staged (remote-claude-profile-consent.test.ts).
  */
 describe("the settings file a local session writes", () => {
   let dir: string;

@@ -8,7 +8,7 @@ import { logger } from "../shared/logger.js";
 import { FARM_FILTERED_DIRS, REMOTE_STAGE_MARKER } from "../shared/remote-farm.js";
 import { runLocalWakeCommand, sendWakeOnLan } from "./remote-wake.js";
 import { ancestorMemoryExcludes } from "../shared/remote-department.js";
-import { assertRemoteClaudeSkipsAncestors, clearRemoteClaudeCheckCache } from "./remote-claude-check.js";
+import { assertRemoteClaudeSkipsAncestors, clearRemoteClaudeCheckCache, remoteClaudeHookSupport } from "./remote-claude-check.js";
 import { clearRemoteMountQueue, DEFAULT_MOUNT_WAIT_MS, verifyMount, type MountWait } from "./remote-mount.js";
 import { buildScopedOpencodeDirsOnHost, rebuildScopedHome, remoteDepartmentEnv, remoteDepartmentFileRoots, scopedRemoteDepartment, scopedRemoteOpencodeConfig, syncRemoteDepartmentStage, type RemoteScopedOpencodeDirs } from "./remote-department-stage.js";
 import { scopedOpencodeVersionProblem, type ScopedOpencodeConfig, type ScopedOpencodeDirs } from "./opencode-scoped.js";
@@ -16,7 +16,6 @@ import { parseVersionOutput } from "../shared/brand.js";
 import { getPackageRoot, getPackageVersion } from "../shared/version.js";
 import { remoteOperatorSettingsCarry } from "../shared/claude-profile-settings.js";
 import { buildSessionSettings, type SessionSettingsOpts } from "../shared/claude-settings.js";
-import { claudeHookSupport } from "../shared/claude-hook-support.js";
 import { readGatewayInfo } from "../gateway/gateway-info.js";
 import { GATEWAY_INFO_FILE } from "../shared/paths.js";
 import { assertRemoteTarget, resolveRemoteClaudeConfigDir, sshDestination, REMOTE_STAGE_DIR_NAME } from "../shared/remote-target.js";
@@ -247,8 +246,6 @@ export interface RemoteFacts {
   museBin?: string;
   /** What that opencode's `--version` said: which config shape it reads. */
   opencodeVersion?: string;
-  /** What that Claude Code's `--version` said: which hook events it knows. */
-  claudeVersion?: string;
   hundredfoldVersion: string;
   /** Directory holding the remote install's `server-entry.js` / `scrub-entry.js`. */
   entryDir: string;
@@ -296,9 +293,6 @@ printf 'claude=%s\\n' "$(command -v claude 2>/dev/null || true)"
 printf 'pi=%s\\n' "$(command -v pi 2>/dev/null || true)"
 printf 'opencode=%s\\n' "$(command -v opencode 2>/dev/null || true)"
 printf 'muse=%s\\n' "$(command -v muse 2>/dev/null || true)"
-if command -v claude >/dev/null 2>&1; then
-  printf 'claudeversion=%s\\n' "$(claude --version 2>/dev/null </dev/null | tr -d '\\r' | head -n 1)"
-fi
 if command -v opencode >/dev/null 2>&1; then
   printf 'opencodeversion=%s\\n' "$(OPENCODE_DISABLE_AUTOUPDATE=1 opencode --version 2>/dev/null | tr -d '\\r' | head -n 1)"
 ${FALLBACK_FACTS_SNIPPET}
@@ -470,11 +464,10 @@ export function assertRemoteVersion(destination: string, versionLine: string, lo
 }
 
 /** The agent CLIs the facts script found, and what the opencode one is. */
-function engineFacts(kv: Record<string, string>): Pick<RemoteFacts, "claudeBin" | "claudeVersion" | "piBin" | "opencodeBin" | "museBin" | "opencodeVersion"> {
+function engineFacts(kv: Record<string, string>): Pick<RemoteFacts, "claudeBin" | "piBin" | "opencodeBin" | "museBin" | "opencodeVersion"> {
   const opencodeVersion = parseOpencodeVersion(kv.opencodeversion ?? "");
   return {
     ...(kv.claude ? { claudeBin: kv.claude } : {}),
-    ...(kv.claudeversion ? { claudeVersion: kv.claudeversion } : {}),
     ...(kv.pi ? { piBin: kv.pi } : {}),
     ...(kv.opencode ? { opencodeBin: kv.opencode } : {}),
     ...(kv.muse ? { museBin: kv.muse } : {}),
@@ -1645,7 +1638,7 @@ async function stageSettings(
     ...keys,
     sessionId: hundredfoldSessionId,
     relayScript: remoteRelayScript(facts),
-    ...claudeHookSupport(facts.claudeVersion ?? ""),
+    ...await remoteClaudeHookSupport(destination, facts),
     // No statusLineDir: the recorder would write engine-limit JSON the gateway
     // cannot read from here. `claudeResetsAtSeconds()` simply returns undefined,
     // which the retry path already handles.

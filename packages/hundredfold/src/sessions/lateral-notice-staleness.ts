@@ -15,6 +15,15 @@ function reportedIdsOf(payload: string): Set<string> | null {
   }
 }
 
+/** Every message to `targetSessionId` that a notice to `callerSessionId` has named and still stands for, a retired notice's left out. */
+export function reportedSends(callerSessionId: string, targetSessionId: string): Set<string> {
+  const payloads = initDb().prepare(
+    `SELECT payload FROM callback_deliveries
+     WHERE delivery_kind = ? AND target_session_id = ? AND source_id = ? AND source_attempt NOT LIKE '%${RETIRED_SUFFIX}%'`,
+  ).pluck().all(LATERAL_STALL_DELIVERY_KIND, callerSessionId, targetSessionId) as string[];
+  return new Set(payloads.flatMap((payload) => [...(reportedIdsOf(payload) ?? [])]));
+}
+
 /** The message ids a notice reported as still waiting (queued or unowned), from its stored payload. */
 function waitingIdsOf(payload: string): { waiting: string[]; dropped: number } | null {
   try {

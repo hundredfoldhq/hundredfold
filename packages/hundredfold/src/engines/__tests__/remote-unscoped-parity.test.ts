@@ -43,15 +43,16 @@ const sha256 = (text: string): string => crypto.createHash("sha256").update(text
  *  probe has since learned to read the host's `opencode --version` (OpenCode 2
  *  support), to look for an opencode internal fallback (a read-only probe) and to
  *  look for Muse Code's `muse` (Muse runs remotely too), deliberate changes for
- *  every session, scoped or not. It also asks `claude --version`, for the hooks the host's build knows. */
+ *  every session, scoped or not. `prepareCommands` was
+ *  re-pinned when staging learned to ask `claude --version`, for the hooks the host's build knows. */
 const MAIN = {
   farmScript: "2e9a6a0d1df5b1a10a0de28c7e3ea5ebd02c90973736bf11b2383e53ab073f8e",
-  factsScript: "43d6f27c70eba3fc78e6ecde0be9b357abcdf48b9e7bc30d24c4df388f9b3f86",
+  factsScript: "1307ac278103761afd19bc01c428cb02ef5c97a26b55540bc300286dcd25aa1e",
   killScript: "d400383f3c8c055691322b6513249351035165e2aae839d87bb95c250e89eaf6",
   trustSeedCommand: "c84fddf24e3f5e6c2859e545b41984701928cf80567bdd7b78b7da7a0dc90f48",
   sessionEnvFile: "d866e3facb784d5441be3395dc892ca6874089d870f8659da7ec5932aa47eb92",
   sshSpawnArgv: "4e3b7485da1d3eb17de4a70e1cd974346fe7a0c2dd3fe70e4be31cf7d8cdb707",
-  prepareCommands: "1d1d66d71b490c7b13a1e438f6ccfd8457ecb1991487965b470cd7de7532bd58",
+  prepareCommands: "bc88d0aff7d3bb9ca817342a0bfd7dff1e80d6a42b66ff545aacb6baa90fe349",
 };
 
 const FIXED_FACTS = {

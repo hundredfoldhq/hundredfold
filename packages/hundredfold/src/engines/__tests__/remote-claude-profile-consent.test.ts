@@ -313,10 +313,16 @@ describe.skipIf(process.platform === "win32")("a confined remote session's stage
 });
 
 describe.skipIf(process.platform === "win32")("the hooks a remote session registers", { timeout: 30_000 }, () => {
-  /** The hooks staged for a host whose `claude --version` said `version`. */
-  async function stagedHooks(version: string | null): Promise<string[]> {
+  /** Put a `claude` on the host that says it is `version`, through the host's own node as an npm install does, and notes each time it is asked. */
+  function installClaude(version: string): void {
+    const bin = path.join(tmp, "host", "claude");
+    fs.writeFileSync(bin, `#!/usr/bin/env node\nrequire("node:fs").appendFileSync(${JSON.stringify(`${bin}.asked`)}, "x"); console.log("${version} (Claude Code)");\n`, { mode: 0o755 });
+  }
+  const timesAsked = () => fs.readFileSync(path.join(tmp, "host", "claude.asked"), "utf-8").length;
+
+  /** The hooks staged for the host as it is now. The host's facts are gathered once and kept, as a running gateway keeps them. */
+  async function stagedHooks(): Promise<string[]> {
     writeJson(path.join(profile, "settings.json"), { skipDangerousModePermissionPrompt: true });
-    if (version) hoisted.facts += `claudeversion=${version} (Claude Code)\n`;
     const t = target();
     const readiness = await ready(t);
     if (!readiness.ready) throw new Error(readiness.reason);
@@ -325,18 +331,31 @@ describe.skipIf(process.platform === "win32")("the hooks a remote session regist
   }
 
   it("include the end of a failed call and of a batch, judged by the host's own build", async () => {
-    expect(await stagedHooks("2.1.358")).toEqual(expect.arrayContaining(["PostToolUse", "PostToolUseFailure", "PostToolBatch"]));
+    installClaude("2.1.358");
+    expect(await stagedHooks()).toEqual(expect.arrayContaining(["PostToolUse", "PostToolUseFailure", "PostToolBatch"]));
   });
 
   it("leave out an event the host's build is too old for", async () => {
-    const older = await stagedHooks("2.1.200");
+    installClaude("2.1.200");
+    const older = await stagedHooks();
     expect(older).toContain("PostToolUseFailure");
     expect(older).not.toContain("PostToolBatch");
   });
 
   it("leave both out when the host did not say its version", async () => {
-    const silent = await stagedHooks(null);
+    const silent = await stagedHooks();
     expect(silent).not.toContain("PostToolUseFailure");
     expect(silent).not.toContain("PostToolBatch");
+  });
+
+  it("are judged again at the next staging after a host that did not answer, or was too old, and only a pass is kept", async () => {
+    expect(await stagedHooks()).not.toContain("PostToolBatch");
+    installClaude("2.1.200");
+    expect(await stagedHooks()).not.toContain("PostToolBatch");
+    installClaude("2.1.358");
+    expect(await stagedHooks()).toEqual(expect.arrayContaining(["PostToolUseFailure", "PostToolBatch"]));
+    expect(timesAsked()).toBe(2);
+    expect(await stagedHooks()).toContain("PostToolBatch");
+    expect(timesAsked()).toBe(2);
   });
 });

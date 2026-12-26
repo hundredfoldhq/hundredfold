@@ -4,7 +4,7 @@ import { logger } from "../shared/logger.js";
 import { reportsTurnProgress, type Session, type SessionDeliveryPayload } from "../shared/types.js";
 import { claimSessionDelivery, getQueueItem, getSession } from "../sessions/registry.js";
 import { lastTurnOutputAt } from "../sessions/turn/output-clock.js";
-import { LATERAL_STALL_DELIVERY_KIND, retireClosedLateralNotices } from "../sessions/lateral-notice-staleness.js";
+import { LATERAL_STALL_DELIVERY_KIND, reportedSends, retireClosedLateralNotices } from "../sessions/lateral-notice-staleness.js";
 import { deliverClaimedSessionDelivery } from "../sessions/callbacks.js";
 import { isStoppedByUser } from "../sessions/stopped-marker.js";
 import { parseLateralSendKey } from "../sessions/queued-send-supersede.js";
@@ -27,7 +27,7 @@ import { resumePendingQueueItem } from "./callback-queue-recovery.js";
  *   in a turn that is still getting somewhere, that is the expected wait: the
  *   send already answered "queued", and the sender hears nothing more. A send
  *   that asked to interrupt was promised more than that, so one still unread
- *   after the window is reported even then. Otherwise only a
+ *   after the window is reported even then, once. Otherwise only a
  *   target that needs the sender to act (a turn gone silent, a usage-limit
  *   wait, an error, no turn running) is reported, with how to replace or
  *   withdraw the message.
@@ -241,8 +241,6 @@ interface SenderTargetGroup {
 /** Tell the sender, once per target state: the outbox key makes a repeat a no-op. */
 function reportGroup(group: SenderTargetGroup, turn: TargetTurn, now: number): boolean {
   const { callerSessionId, target, sends, midTurn } = group;
-  // A notice for this sender that closed without running must not hold the state it reported.
-  retireClosedLateralNotices(callerSessionId, target.id, [...sends.queued, ...sends.unowned, ...sends.dropped]);
   const { delivery, claimed } = claimSessionDelivery({
     targetSessionId: callerSessionId,
     sourceKind: "session",
@@ -307,13 +305,23 @@ function addToGroup(groups: Map<string, SenderTargetGroup>, send: PendingSend, r
   if (rowState === "queued" && send.midTurn) group.midTurn.push(send.id);
 }
 
+/** Whether a message that asked to interrupt is unread and its sender has not heard so. A target working through one turn after another is no news of it. */
+function hasUnreportedInterrupt(group: SenderTargetGroup): boolean {
+  const told = reportedSends(group.callerSessionId, group.target.id);
+  return group.midTurn.some((id) => !told.has(id));
+}
+
 /** Tell one sender about its messages waiting on one target, if the target needs it to act. The ids reported. */
 function settleGroup(group: SenderTargetGroup, context: ApiContext, now: number): string[] {
   // Read after the re-dispatches: a row dispatched again may have started the target's turn.
   const target = getSession(group.target.id) ?? group.target;
   const turn = judgeTargetTurn(target, group.laneKey, context, now, Date.parse(group.oldest));
   const { queued, unowned, dropped } = group.sends;
-  if (unowned.length + dropped.length + group.midTurn.length === 0 && turn.kind === "working") return [];
+  const expected = unowned.length + dropped.length === 0 && turn.kind === "working";
+  if (expected && group.midTurn.length === 0) return [];
+  // A notice for this sender that closed without running must not hold the state it reported.
+  retireClosedLateralNotices(group.callerSessionId, target.id, [...queued, ...unowned, ...dropped]);
+  if (expected && !hasUnreportedInterrupt(group)) return [];
   return reportGroup({ ...group, target }, turn, now) ? [...queued, ...unowned, ...dropped] : [];
 }
 
