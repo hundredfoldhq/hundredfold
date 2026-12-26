@@ -8,8 +8,8 @@ import { readSeries, type Series } from "./series.js";
 
 /**
  * The repeating Todo a Todo was made by, for the Todo's page (plan call C64): that it repeats, how, and which repeat. Told
- * only to a reader of the repeat's calendar and of its board, as the calendar's own list of repeats is: anyone else is told
- * nothing, which is also what a Todo that no repeat made is told.
+ * only to a reader of the repeat's calendar and of its board, and only while the calendar's owner still holds that board,
+ * whoever asks for them: anyone else is told nothing, which is also what a Todo that no repeat made is told.
  */
 
 export interface RepeatOf {
@@ -32,9 +32,7 @@ export function repeatOf(db: DatabaseType, caller: CalendarCaller, visibility: V
   if (seriesId === null) return null;
   const series = readSeries(db, seriesId);
   if (!series || series.endedAt !== null || !mayReadCalendar(db, caller, series.owner)) return null;
-  const readsBoard = visibility.canReadBoard(series.board)
-    && (visibility.reader.kind !== "person" || ownerStanding(db, series.owner, series.board) !== "none");
-  if (!readsBoard) return null;
+  if (!visibility.canReadBoard(series.board) || ownerStanding(db, series.owner, series.board) === "none") return null;
   return { seriesId: series.id, title: series.template.title, owner: series.owner, rule: series.rule, fixedTime: series.fixedTime, ...preferredOf(series), paused: series.paused, endsOn: series.endsOn };
 }
 

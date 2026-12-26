@@ -135,6 +135,19 @@ describe("which days have a preview", () => {
     }
   });
 
+  it.each([["listed before", true], ["listed after", false]])("shows none for a repeat whose parent is closed, %s one like it with no parent", async (_order, underFirst) => {
+    const parent = await createTodo({ title: "Quarter close", department: "platform" });
+    const under = await make({ parentId: parent, stackLimit: 20, template: { title: "Under" } });
+    const alone = await make({ stackLimit: 20, template: { title: "Alone" } });
+    // Repeats are asked in the order they were made, which the held clock would otherwise leave to their ids.
+    const madeAt = db.prepare("UPDATE calendar_series SET created_at = ? WHERE id = ?");
+    madeAt.run("2027-01-04T07:00:00.000Z", underFirst ? under.id : alone.id);
+    madeAt.run("2027-01-04T07:01:00.000Z", underFirst ? alone.id : under.id);
+    db.prepare("UPDATE work_items SET status = 'done', closed_at = ? WHERE id = ?").run(new Date().toISOString(), parent);
+    const shown = new Set((await previewsOf()).map((preview) => preview.seriesId));
+    expect([...shown]).toEqual([alone.id]);
+  });
+
   it("shows none while the calendar is off", async () => {
     await make();
     await expectStatus(call("PATCH", "/api/calendar/settings", { enabled: false }), 200);
