@@ -1434,3 +1434,100 @@ describe("a secret in a rare quote shape", () => {
     expect(redactText("send x-api-key: abc's old value, see 'docs'")).toBe("send x-api-key: [REDACTED]'s old value, see 'docs'");
   });
 });
+
+describe("a header or -u value read as the shell reads a word", () => {
+  it.each([
+    ["a quoted header value", String.raw`curl -H x-api-key:'zz1' u`],
+    ["a quoted part with a leading space", String.raw`curl -H x-api-key:abc' zz1' u`],
+    ["an apostrophe and a separator in a quoted header", String.raw`curl -H "x-api-key: ab'cd;zz1" u`],
+    ["a quoted part after a stray quote earlier on the line", String.raw`size (5") curl -H x-api-key:abc"zz1" u`],
+    ["a second header after prose's apostrophe", String.raw`use x-api-key: abc's value, or x-api-key: def"zz1 q" and 'docs'`],
+    ["a quoted user name and password", String.raw`curl -u "$USER":"zz1 x" u`],
+    ["--user with =", "curl --user=bob:zz1 u"],
+    ["an escaped quote in a password", String.raw`curl -u bob:pa\'zz1 u`],
+    ["a quoted part that reads as a contraction", "curl -u bob:pw'd'zz1 u"],
+    ["a password that starts quoted with a space", "curl -u bob:' zz1' u"],
+    ["escaped quotes in a printed command", String.raw`{'cmd': 'curl -u bob:\'aa zz1\' u'}`],
+    ["a quoted password that starts with punctuation and holds ;", `curl -u "$USER":'!p;zz1' u`],
+    ["a quoted password that starts with punctuation and holds &", "curl --user=bob:'@ab&zz1' u"],
+    ["a quoted header value that starts with punctuation and holds |", "curl -H x-api-key:'+ab|zz1' u"],
+    ["a user name on a continued line", 'curl -u \\\n  "$USER":"zz1" u'],
+    ["a quoted header on a continued line", `curl -H \\\n  "x-api-key: ab'cd;zz1" u`],
+  ])("hides %s", (_name, input) => {
+    expect(redactText(input)).not.toMatch(/zz1|aa/);
+  });
+
+  it.each([
+    ['curl -u bob:" && echo "kept"'],
+    ["curl -u bob:' && echo 'kept'"],
+    ['curl -u bob:", "next": "kept"'],
+    ["curl -u bob:' then 'kept'"],
+    ['echo "curl -u bob:" && echo "kept"'],
+    ['echo "set -H x-api-key:" && echo "kept"'],
+    ['run("curl -u bob:" + name)'],
+  ])("leaves the text after a quote that opens no value: %s", (input) => {
+    expect(redactText(input)).toContain(input.slice(input.indexOf(":") + 1).replace(/^["']/, ""));
+  });
+
+  it("reads one long word after -u in linear time", () => {
+    const input = ` -u ${"aa,bb,".repeat(5_000)}`;
+    const started = Date.now();
+    expect(redactText(input)).toBe(input);
+    expect(Date.now() - started).toBeLessThan(3_000);
+  });
+});
+
+describe("a value in splices, or in a dict after a stray quote", () => {
+  it.each([
+    ["a double-quoted key with a spliced value", String.raw`sh -c '{"password": '\''aa zz1'\''}'`],
+    ["a dict after a quote left open by an earlier command", String.raw`tr -d '\'' x; {'password':\n '$zz1 aa'}`],
+    ["a cut-off value after one that ends in punctuation", String.raw`{'out': 'run(\'{user: \'b!\', password:\n\'$zz1; ls'}`],
+  ])("hides %s", (_name, input) => {
+    expect(redactText(input)).not.toMatch(/zz1|aa/);
+  });
+
+  it.each([
+    [String.raw`{'cmd': 'echo \'Name (full)\'; echo \'Enter user, password:\\n\'$NEXT; echo kept', 'out': 'kept2'}`],
+    [String.raw`{'cmd': 'read -p \'[y/n] \' a; echo \'Enter user, password:\\n\'$NEXT; echo kept', 'out': 'kept2'}`],
+    [String.raw`{'cmd': 'echo \'{\'; echo \'Enter user, password:\\n\'$NEXT; echo kept', 'out': 'kept2'}`],
+    [String.raw`{'cmd': 'echo \'{a: 1}\'; echo \'Enter user, password:\\n\'$NEXT; echo kept', 'out': 'kept2'}`],
+  ])("leaves a prompt's command after brackets in an earlier string: %s", (input) => {
+    expect(redactText(input)).toBe(input);
+  });
+
+  it("leaves what follows a splice that is not closed", () => {
+    const input = String.raw`sh -c '{"password": '\'' kept`;
+    expect(redactText(input)).toContain("kept");
+  });
+});
+
+describe("a long text cut between a key and its value", () => {
+  const value = "zz1 ".repeat(750).trim();
+  const filler = " and more".repeat(460);
+  const leakingOffsets = (input: string, last: number): number[] => {
+    const leaking: number[] = [];
+    for (let offset = -8; offset <= last; offset += 1) {
+      const out = redactLargeText(`${"w".repeat(32_761 - offset)} then ${input}${filler}`);
+      if (out.includes("zz1")) leaking.push(offset);
+    }
+    return leaking;
+  };
+
+  it.each([
+    ["a bare key after a comma", `{ user: 'x', password:\n  '${value}' }`, 57],
+    ["an assignment with spaces around =", `DB_PASSWORD = "${value}"`, 40],
+    ["an assignment in a spliced command", `sh -c 'DB_PASSWORD='\\''${value}'\\'' run'`, 40],
+  ])("hides %s at every offset", (_name, input, last) => {
+    expect(leakingOffsets(input, last)).toEqual([]);
+  }, 120_000);
+
+  const spaces = " ".repeat(40_000);
+  it.each([
+    ["a quoted key, after its colon", `"password":${spaces}"${value}"`],
+    ["a quoted key, before its colon", `"password"${spaces}:"${value}"`],
+    ["a bare key", `{ password:${"\n".repeat(40_000)}'${value}' }`],
+    ["an assignment", `API_TOKEN${spaces}= "${value}"`],
+  ])("hides a value more than a chunk away from %s", (_name, input) => {
+    expect(redactLargeText(`${"w ".repeat(100)}${input}${filler}`).includes("zz1")).toBe(false);
+  }, 60_000);
+});
