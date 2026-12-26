@@ -130,6 +130,8 @@ export class BargeIn {
     this.state = null;
     this.origin = null;
     this.stopGrace();
+    this.cancelFlush?.();
+    this.cancelFlush = null;
   }
 
   /**

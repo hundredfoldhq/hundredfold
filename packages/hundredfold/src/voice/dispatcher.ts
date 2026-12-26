@@ -105,14 +105,15 @@ export class Dispatcher {
   async dispatch(input: DispatchInput): Promise<void> {
     const { voice, send, deps } = this.options;
     const { interrupted } = input;
-    if (interrupted && !interrupted.held) voice.abandonHeld(interrupted.heard);
+    // What was cut off, for the session to be told: null when nothing was, or when that is only known at delivery.
+    const cutOff = interrupted && !interrupted.held ? voice.abandonHeld() : null;
     if (interrupted) voice.holdForDelivery();
     try {
       // Before anything is planned or delivered, so what the decision takes never reaches the session. Inside the try, so
       // the hold taken for an interruption is let go of whichever way this ends.
       if (this.takenByDecision(input)) return;
       const plan = await this.plan();
-      if (this.options.live()) await this.carryOut(plan, input);
+      if (this.options.live()) await this.carryOut(plan, input, cutOff);
     } catch (error) {
       deps.log.warn(`voice: could not deliver a message to ${this.options.sessionId}: ${error instanceof Error ? error.message : String(error)}`);
       this.trace.warn("dispatch_failed", { utterance: input.utterance.id, error: errorField(error) });
@@ -174,9 +175,9 @@ export class Dispatcher {
 
   // ── delivering ─────────────────────────────────────────────────────────────
 
-  private async carryOut(plan: Plan, input: DispatchInput): Promise<void> {
+  private async carryOut(plan: Plan, input: DispatchInput, cutOff: string | null): Promise<void> {
     const { voice, deps, config, sessionId } = this.options;
-    const delivery = await this.prepare(plan, input);
+    const delivery = await this.prepare(plan, cutOff);
     // The soft interrupt can take seconds; the person may have left, or the session been stopped, in that time.
     if (!this.options.live()) return;
     this.settleInterruption(input, delivery);
@@ -218,8 +219,8 @@ export class Dispatcher {
   }
 
   /** The mode, notes and spoken extras for the decision; a soft interrupt happens here. */
-  private async prepare(plan: Plan, input: DispatchInput): Promise<Delivery> {
-    const notes = input.interrupted && !input.interrupted.held ? [interruptedNote(input.interrupted.heard)] : [];
+  private async prepare(plan: Plan, cutOff: string | null): Promise<Delivery> {
+    const notes = cutOff === null ? [] : [interruptedNote(cutOff)];
     if (plan.decision.kind === "soft_then_turn") return this.soft(plan, notes);
     return deliveryFor(plan.decision.kind, notes);
   }

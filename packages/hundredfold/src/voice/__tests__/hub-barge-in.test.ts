@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { BARGE_IN_GRACE_MS } from "../barge-in.js";
 import { interruptedNote } from "../envelope.js";
-import { createHarness, OPERATOR, SESSION, type Harness } from "./hub-harness.js";
+import { createHarness, OPERATOR, playedAll, SESSION, type Harness } from "./hub-harness.js";
 import { settle, type FakeEngineOptions } from "./fakes.js";
 import type { VoiceAttachment } from "../attachment.js";
+import type { ReplyVoice } from "../reply-voice.js";
 
 /** A reply mid-way: sentence one has gone out, two and three are made but held back by the gate. */
 async function midReply(h: Harness): Promise<void> {
@@ -124,6 +125,44 @@ describe("barge-in (US2)", () => {
     h.event("session:completed", { result: "", error: null });
     await settle();
     expect(h.merges).toEqual([{ id: "assistant-1", patch: { voice: { spokenText: "", interrupted: true } } }]);
+  });
+
+  it("words over a holding line after a reply heard in full record nothing against it, and tell the session nothing", async () => {
+    const h = createHarness();
+    const { socket, attachment } = h.connect();
+    await h.reply("Answer one.");
+    playedAll(socket, attachment);
+    await settle();
+    h.event("session:started");
+    (attachment as unknown as { voice: ReplyVoice }).voice.speakHolding("One moment.");
+    await settle();
+    bargeIn(attachment, socket.ofType("segment_start").at(-1)!.segmentId as number, 10);
+    await h.say(attachment, "actually wait");
+    h.event("session:completed", { result: "", error: null });
+    await settle();
+    expect(h.merges).toEqual([{ id: "assistant-1", patch: { voice: { spokenText: "Answer one." } } }]);
+    expect(h.delivered[0].envelope).not.toContain("interrupted");
+  });
+
+  it("words over a holding line cut off a new reply that was written and not yet spoken, not the one heard before it", async () => {
+    const h = createHarness();
+    h.state.turnRunning = true;
+    const { socket, attachment } = h.connect();
+    await h.reply("Answer one.");
+    playedAll(socket, attachment);
+    await settle();
+    h.merges.length = 0;
+    h.state.replyMessage = "assistant-2";
+    h.event("session:started");
+    (attachment as unknown as { voice: ReplyVoice }).voice.speakHolding("One moment.");
+    await settle();
+    h.delta("text", "Answer two, still being written");
+    bargeIn(attachment, socket.ofType("segment_start").at(-1)!.segmentId as number, 10);
+    await h.say(attachment, "actually wait");
+    h.event("session:completed", { result: "", error: null });
+    await settle();
+    expect(h.merges).toEqual([{ id: "assistant-2", patch: { voice: { spokenText: "", interrupted: true } } }]);
+    expect(h.delivered[0].envelope).toContain(interruptedNote(""));
   });
 
   it("the unfinished-speech hold delays only the end of an utterance: speaking over a reply still stops playback at once, and a trailing-off barge-in is answered once the hold passes", async () => {

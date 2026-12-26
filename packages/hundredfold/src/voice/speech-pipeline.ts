@@ -198,7 +198,7 @@ export class SpeechPipeline {
    * unplayed either, `playing` (what the client says it was playing) may still name one.
    */
   onlySummaries(playing: number | null = null): boolean {
-    const unplayed = [...this.queue, ...this.history].filter((s) => s.state === "queued" || s.state === "synthesising" || s.state === "sent");
+    const unplayed = [...this.queue, ...this.history].filter(toBePlayed);
     if (unplayed.some((s) => !s.summary)) return false;
     return unplayed.length > 0 || this.history.some((s) => s.summary && s.id === playing);
   }
@@ -291,9 +291,9 @@ export class SpeechPipeline {
     this.queue = this.queue.filter((s) => !dropped.includes(s));
   }
 
-  /** Whether any sentence is queued, being made, or sent and not yet reported played. */
+  /** Whether any sentence is queued, being made, or sent and not yet reported played or dropped by the client. */
   hasUnplayed(): boolean {
-    return this.queue.length > 0 || this.history.some((s) => s.state === "queued" || s.state === "synthesising" || s.state === "sent");
+    return this.queue.length > 0 || this.history.some(toBePlayed);
   }
 
   /** As `hasUnplayed`, for the reply's own sentences: a holding line is not the reply being spoken. */
@@ -716,6 +716,9 @@ export class SpeechPipeline {
 }
 
 const byOrder = (a: Segment, b: Segment): number => (a.sentOrder ?? 0) - (b.sentOrder ?? 0);
+
+/** Whether the client still has this to play: not yet reported played, and not dropped by it (see `playbackFlushed`). */
+const toBePlayed = (s: Segment): boolean => s.state === "queued" || s.state === "synthesising" || (s.state === "sent" && !s.flushed);
 
 /** What was heard of each stored message of a cut reply, in order; a streamed reply is one part with no message id. */
 function heardParts(scope: readonly Segment[], wholeIds: ReadonlySet<number>, playing: Segment | undefined, ratio: number): HeardPart[] {
