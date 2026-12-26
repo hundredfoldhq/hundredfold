@@ -27,7 +27,7 @@ interface Reply {
   closed?: boolean;
 }
 
-/** How many recent spoken passes of such replies are remembered, for the barge-in that cuts one. */
+/** How many recent finished replies, and spoken passes of such replies, are remembered for the barge-in that cuts one. */
 const RETAINED_PASSES = 8;
 
 /** The exchange whose time to first audio is being measured. */
@@ -64,7 +64,8 @@ const SUPERSEDED_MAX = 8;
 export class ReplyVoice {
   readonly pipeline: SpeechPipeline;
   private reply: Reply | null = null;
-  private last: Reply | null = null;
+  /** The latest replies to have finished being written, oldest first: a cut, or what follows it, may still record one. */
+  private readonly finished: Reply[] = [];
   private exchange: Exchange | null = null;
   private engineTurn: "idle" | "thinking" | "working" = "idle";
   private tool: string | undefined;
@@ -120,6 +121,10 @@ export class ReplyVoice {
       onAudio: (segment) => this.onAudio(segment),
       onSynthesisError: (error, segment) => this.onSynthesisError(error, segment),
     });
+  }
+
+  private get last(): Reply | null {
+    return this.finished[this.finished.length - 1] ?? null;
   }
 
   // ── what the dispatcher tells it ───────────────────────────────────────────
@@ -202,12 +207,7 @@ export class ReplyVoice {
     this.trace.info("reply_hold_settled", { discarded, replies: replies.map((reply) => reply.id).join(",") || undefined, passes: passes.length, record: recordUnheard });
     if (!recordUnheard) return discarded;
     for (const pass of passes) this.recordNothingHeard(pass);
-    for (const reply of replies) {
-      reply.heard = this.spokenOf(reply);
-      // A reply still being written has no stored message of its own yet: it is told when its turn ends.
-      if (reply === this.reply) this.pendingMeta = reply;
-      else this.safeApplyMeta(reply);
-    }
+    for (const reply of replies) this.recordHeard(reply, this.spokenOf(reply));
     return discarded || replies.length > 0 || passes.length > 0;
   }
 
@@ -293,28 +293,31 @@ export class ReplyVoice {
     const cut = this.lastCut;
     this.lastCut = null;
     if (!cut) return null;
-    // Asked before the queue is discarded below: it is what says whether anything joined the cut reply since.
+    // Both asked before the queue is discarded below: it is what says what joined it, or was written, since the cut.
     const cutShort = this.wasCutShort(cut);
+    const left = this.leftUnsaid(cut);
     const othersCut = this.dropOtherReplies(cut);
     if (cutShort) this.recordCut(cut);
-    const unsaid = this.recordUnsaid(cut);
+    for (const reply of left) this.recordHeard(reply, this.spokenOf(reply));
     if (cutShort) return cut.heard;
-    return othersCut || unsaid ? (cut.others ?? []).map((other) => other.heard).join(" ").trim() : null;
+    if (!othersCut && left.length === 0) return null;
+    return [...(cut.others ?? []), ...left].map((part) => part.heard).filter(Boolean).join(" ");
   }
 
   /** A finished reply was cut off only if some of it was left to hear, or joined it since; one still being written was. */
-  private wasCutShort({ unheard, replyKey }: CutResult): boolean {
+  private wasCutShort({ unheard, replyKey, unfinishedOf }: CutResult): boolean {
     if (unheard.length > 0) return true;
-    return replyKey !== undefined && (replyKey === this.reply?.id || this.pipeline.hasUnplayedFor(replyKey));
+    if (replyKey === undefined) return false;
+    return replyKey === this.reply?.id || replyKey === unfinishedOf || this.pipeline.hasUnplayedFor(replyKey);
   }
 
-  /** The reply still being written, when the cut fell elsewhere and not a sentence of it had gone out. */
-  private recordUnsaid(cut: CutResult): boolean {
-    const reply = this.reply;
-    if (!reply || reply.id === cut.replyKey || !reply.text.trim() || this.spokenOf(reply)) return false;
-    reply.heard = "";
-    this.pendingMeta = reply;
-    return true;
+  /**
+   * The streamed replies, besides those the cut caught, with something written that will now never be said: one written
+   * (and perhaps finished) while the cut was held, or one whose only sentence the cut caught half written.
+   */
+  private leftUnsaid(cut: CutResult): Reply[] {
+    const caught = new Set([cut, ...(cut.others ?? [])].map((part) => part.replyKey));
+    return this.streamed().filter((reply) => !caught.has(reply.id) && (this.keptBack(reply) || cut.unfinishedOf === reply.id));
   }
 
   /**
@@ -378,10 +381,12 @@ export class ReplyVoice {
     const cut = this.pipeline.cut(null, 0);
     this.trace.info("reply_superseded", { heard_chars: cut.heard.length, unheard_sentences: cut.unheard.length, old_reply: cut.replyKey });
     this.options.send({ type: "stop_playback", reason: "new_reply" });
-    this.recordCut(cut);
-    for (const other of cut.others ?? []) this.recordCut(other);
     // Oldest reply first: `others` are the replies older than the one `cut` names.
-    for (const part of [...(cut.others ?? []), cut]) this.rememberSuperseded(part);
+    for (const part of [...(cut.others ?? []), cut]) {
+      // One heard to its end was not cut off by the newer reply.
+      if (this.wasCutShort(part)) this.recordCut(part);
+      this.rememberSuperseded(part);
+    }
   }
 
   private rememberSuperseded(cut: CutResult): void {
@@ -392,9 +397,14 @@ export class ReplyVoice {
     this.superseded = [...this.superseded.filter((entry) => now - entry.at < SUPERSEDED_KEEP_MS), { at: now, missed: { messageId, text: cut.unheard.join(" ") } }].slice(-SUPERSEDED_MAX);
   }
 
-  /** The streamed reply a cut belongs to, when it is the one still streaming or the last that finished. */
+  /** The streamed reply a cut belongs to, when it is the one still streaming or one that lately finished. */
   private replyOf(cut: CutResult): Reply | undefined {
-    return [this.reply, this.last].find((r) => r !== null && r.id === cut.replyKey) ?? undefined;
+    return this.streamed().find((r) => r.id === cut.replyKey);
+  }
+
+  /** The reply still being written, then those lately finished. */
+  private streamed(): Reply[] {
+    return this.reply ? [this.reply, ...this.finished] : [...this.finished];
   }
 
   /** A cut reply's stored message(s) learn what was heard of it. */
@@ -402,8 +412,13 @@ export class ReplyVoice {
     const pass = cut.replyKey === undefined ? undefined : this.passes.find((p) => p.id === cut.replyKey);
     if (pass) return this.recordPassHeard(cut, pass);
     const reply = this.replyOf(cut);
-    if (!reply) return;
-    reply.heard = cut.heard;
+    if (reply) this.recordHeard(reply, cut.heard);
+  }
+
+  /** A streamed reply was cut off: its stored message is told what was heard of it. */
+  private recordHeard(reply: Reply, heard: string): void {
+    reply.heard = heard;
+    // A reply still being written has no stored message of its own yet: it is told when its turn ends.
     if (reply === this.reply) this.pendingMeta = reply;
     else this.safeApplyMeta(reply);
   }
@@ -624,7 +639,8 @@ export class ReplyVoice {
       return;
     }
     if (flush) this.pipeline.endReply();
-    this.last = reply;
+    this.finished.push(reply);
+    if (this.finished.length > RETAINED_PASSES) this.finished.shift();
     this.trace.info("reply_finished", { reply: reply.id, chars: reply.text.length, flush, duration_ms: this.options.deps.clock.now() - reply.startedAt });
     // Pin the stored message now, while it is the newest: a later reply must not be taken for it.
     this.resolveMessage(reply);
