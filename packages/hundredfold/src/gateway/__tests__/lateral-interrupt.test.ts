@@ -21,7 +21,7 @@ import {
   ensureSessionCapability,
 } from "../../mcp/identity.js";
 import { USER_MESSAGE_INTERRUPTION_REASON } from "../../sessions/interruption-reasons.js";
-import { LATERAL_STALL_AFTER_MS, sweepLateralSends } from "../lateral-send-watch.js";
+import { LATERAL_SILENT_AFTER_MS, LATERAL_STALL_AFTER_MS, sweepLateralSends } from "../lateral-send-watch.js";
 import { stopSession } from "../session-stop.js";
 import { foldParkedLateralSends } from "../../sessions/queued-send-supersede.js";
 import { recoverStaleQueueItems } from "../../sessions/queue-item-registry.js";
@@ -736,6 +736,36 @@ describe("a send that asked to interrupt and is still unread", () => {
     dbModule.initDb().prepare("UPDATE queue_items SET status = 'cancelled' WHERE id = ?").run(second.body.queueItemId);
     expect(sweepLateralSends(context, later()).reported).toEqual([]);
     expect(noticesTo(caller.id)).toHaveLength(1);
+    finish();
+  });
+
+  it("is reported when an earlier notice named it as merely waiting, before it was sent again asking to interrupt", async () => {
+    const { context, target, caller, finish } = await busyTarget("unread-resent", "waiting");
+    const plain = await post(context, target.id, { message: "please do X" }, toolHeaders(caller.id));
+    const silent = { now: Date.now() + LATERAL_SILENT_AFTER_MS + 60_000 };
+    expect(sweepLateralSends(context, silent).reported).toEqual([plain.body.queueItemId]);
+
+    const again = await post(context, target.id, { message: "please do X", interrupt: true }, toolHeaders(caller.id));
+    expect(again.body).toMatchObject({ status: "duplicate", interrupt: "waiting", queueItemId: plain.body.queueItemId });
+
+    expect(sweepLateralSends(context, later()).reported).toEqual([plain.body.queueItemId]);
+    expect(noticesTo(caller.id)[1]).toContain(`${plain.body.queueItemId} asked to interrupt and has not been read.`);
+    expect(sweepLateralSends(context, later()).reported).toEqual([]);
+    expect(noticesTo(caller.id)).toHaveLength(2);
+    finish();
+  });
+
+  it("is reported when it is an older message sent again as an interrupt, behind a newer one already reported", async () => {
+    const { context, target, caller, finish } = await busyTarget("unread-older", "waiting");
+    const older = await post(context, target.id, { message: "please do X" }, toolHeaders(caller.id));
+    const newer = await post(context, target.id, { message: "and Y", interrupt: true }, toolHeaders(caller.id));
+    expect(sweepLateralSends(context, later()).reported).toContain(newer.body.queueItemId);
+
+    await post(context, target.id, { message: "please do X", interrupt: true }, toolHeaders(caller.id));
+
+    expect(sweepLateralSends(context, later()).reported).toContain(older.body.queueItemId);
+    expect(sweepLateralSends(context, later()).reported).toEqual([]);
+    expect(noticesTo(caller.id)).toHaveLength(2);
     finish();
   });
 

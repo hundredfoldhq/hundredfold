@@ -4,7 +4,7 @@ import { logger } from "../shared/logger.js";
 import { reportsTurnProgress, type Session, type SessionDeliveryPayload } from "../shared/types.js";
 import { claimSessionDelivery, getQueueItem, getSession } from "../sessions/registry.js";
 import { lastTurnOutputAt } from "../sessions/turn/output-clock.js";
-import { LATERAL_STALL_DELIVERY_KIND, reportedSends, retireClosedLateralNotices } from "../sessions/lateral-notice-staleness.js";
+import { LATERAL_STALL_DELIVERY_KIND, reportedUnreadInterrupts, retireClosedLateralNotices } from "../sessions/lateral-notice-staleness.js";
 import { deliverClaimedSessionDelivery } from "../sessions/callbacks.js";
 import { isStoppedByUser } from "../sessions/stopped-marker.js";
 import { parseLateralSendKey } from "../sessions/queued-send-supersede.js";
@@ -203,7 +203,10 @@ export function stalledSendPayload(input: {
     message: [head, ...unreadInterrupt(midTurn), ...fateSentences(sends), "You are told again about this session only if its state changes."].join(" "),
     displayMessage: `${one ? `Message ${all[0].slice(0, 8)}` : `${all.length} messages`} to ${targetSessionId.slice(0, 8)} ${state === "dropped" ? "dropped" : "undelivered"} after ${waitedMinutes} min`,
     // waitingQueueItemIds: what the dispatch re-checks before the notice's turn runs (lateral-notice-staleness.ts).
-    meta: { kind: LATERAL_STALL_DELIVERY_KIND, targetSessionId, queueItemIds: all, waitingQueueItemIds: [...sends.queued, ...sends.unowned], state },
+    meta: {
+      kind: LATERAL_STALL_DELIVERY_KIND, targetSessionId, queueItemIds: all, waitingQueueItemIds: [...sends.queued, ...sends.unowned], state,
+      ...(midTurn.length > 0 ? { unreadInterruptIds: midTurn } : {}),
+    },
   };
 }
 
@@ -221,8 +224,8 @@ function reportIdentity(target: Session, turn: TargetTurn, sends: WaitingSends, 
     target.attemptToken ?? "",
     [...sends.unowned].sort().join(","),
     [...sends.dropped].sort().join(","),
-    // The newest unread `interrupt` send: each was promised a report. Absent otherwise, so other reports keep their identity.
-    ...midTurn.slice(-1),
+    // The unread `interrupt` sends: each was promised a report, an older message sent again as one included. Absent otherwise, so other reports keep their identity.
+    ...(midTurn.length > 0 ? [midTurn.join(",")] : []),
   ].join("|");
   return `stalled:${createHash("sha256").update(signature).digest("hex").slice(0, 16)}`;
 }
@@ -305,9 +308,9 @@ function addToGroup(groups: Map<string, SenderTargetGroup>, send: PendingSend, r
   if (rowState === "queued" && send.midTurn) group.midTurn.push(send.id);
 }
 
-/** Whether a message that asked to interrupt is unread and its sender has not heard so. A target working through one turn after another is no news of it. */
+/** Whether a message that asked to interrupt is unread and its sender has not been told that. A target working through one turn after another is no news of it. */
 function hasUnreportedInterrupt(group: SenderTargetGroup): boolean {
-  const told = reportedSends(group.callerSessionId, group.target.id);
+  const told = reportedUnreadInterrupts(group.callerSessionId, group.target.id);
   return group.midTurn.some((id) => !told.has(id));
 }
 

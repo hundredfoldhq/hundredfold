@@ -149,6 +149,34 @@ describe("messages still waiting for the session a fresh delegation replaces", (
     expect(notice).not.toContain("once the session has been started again");
   });
 
+  it.each([
+    ["its brief cannot be stored", "BEFORE INSERT ON messages WHEN NEW.role = 'user'"],
+    ["it cannot be linked to the Todo", "BEFORE UPDATE OF work_item_id ON sessions WHEN NEW.work_item_id IS NOT NULL"],
+  ])("are told to every sender, the delegator included, naming no successor, when the new session is made but %s", async (_why, when) => {
+    const item = h.store.createWorkItem({ title: "replacement fails" });
+    const orchestrator = h.employeeSession("org-root");
+    const first = await h.delegate(item.id, "worker", sessionHeaders(orchestrator.id));
+    const old = h.registry.getSession(first.body.sessionId)!;
+    const other = h.employeeSession("alpha");
+    waiting(orchestrator.id, old, "use the new schema");
+    waiting(other.id, old, "your review is back");
+    db.initDb().exec(`CREATE TEMP TRIGGER replacement_fails ${when} BEGIN SELECT RAISE(ABORT, 'no'); END`);
+    let res: Awaited<ReturnType<typeof delegateFresh>>;
+    try {
+      res = await delegateFresh(item.id, { headers: sessionHeaders(orchestrator.id), idempotencyKey: `${item.id}-fails` });
+    } finally {
+      db.initDb().exec("DROP TRIGGER replacement_fails");
+    }
+
+    expect(res.status).toBe(500);
+    for (const id of [orchestrator.id, other.id]) {
+      const [notice, ...more] = noticesTo(id);
+      expect(more).toEqual([]);
+      expect(notice).toContain("once the session has been started again");
+      expect(notice).not.toContain("took its place");
+    }
+  });
+
   it("are all told by notice when the operator delegates", async () => {
     const item = h.store.createWorkItem({ title: "replaced by the operator", assignee: "worker", status: "executing" });
     const old = h.registry.getSession(h.executing(item.id).id)!;

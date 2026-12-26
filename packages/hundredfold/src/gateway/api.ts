@@ -4446,10 +4446,15 @@ export async function handleApiRequest(
           : createDelegate();
         recordRequester(initDb(), session.id, requesterFromCaller(initDb(), delegationCaller, () => requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken), employeeName ?? null));
         chargeAccountStart(selection);
+        rehomeAttachmentsToSession(attachments, session.id);
+        const delegationMedia = fileIdsToMedia(attachments);
+        insertMessage(session.id, "user", spawnBrief, delegationMedia.length > 0 ? delegationMedia : undefined);
+        recordMessageEvent(session.id, incomingKindOf("user", undefined, delegationCaller.kind === "session" ? "agent" : "operator"));
       } catch (spawnErr) {
         claim.release();
         const replay = idempotencySessionKey ? getSessionBySessionKey(idempotencySessionKey) : undefined;
-        dropped?.tell({ successorId: replay?.id, ownToo: true });
+        // A session made and not linked is no successor: a message would start it as a turn no Todo tracks.
+        dropped?.tell({ successorId: replay?.workItemId ? replay.id : undefined, ownToo: true });
         if (replay?.workItemId) {
           return json(res, {
             workItemId: replay.workItemId,
@@ -4467,10 +4472,6 @@ export async function handleApiRequest(
         }
         throw spawnErr;
       }
-      rehomeAttachmentsToSession(attachments, session.id);
-      const delegationMedia = fileIdsToMedia(attachments);
-      insertMessage(session.id, "user", spawnBrief, delegationMedia.length > 0 ? delegationMedia : undefined);
-      recordMessageEvent(session.id, incomingKindOf("user", undefined, delegationCaller.kind === "session" ? "agent" : "operator"));
 
       // 3. LINK — BEFORE any dispatch step (017d codex review finding 1). The
       //    whole point of the in-process transaction is that the work item ↔
@@ -4488,7 +4489,7 @@ export async function handleApiRequest(
         if (employeeName) recordNewDelegateSession(workItem.id, employeeName, session.id, parentSessionId);
       } catch (linkErr) {
         claim.release();
-        dropped?.tell({ successorId: session.id, ownToo: true });
+        dropped?.tell({ ownToo: true });
         logger.warn(`Delegation ${workItem.id} link failed before dispatch: ${linkErr instanceof Error ? linkErr.message : linkErr}`);
         return json(res, {
           error: "delegation halted before dispatch — linking the work item to the spawned session failed",
