@@ -78,7 +78,8 @@ describe("a member's repeating Todos", () => {
     await h.as(lee, "PATCH", "/api/calendar/settings", { enabled: true });
     const parent = (await h.as(lee, "POST", "/api/member/boards/ops/todos", { title: "Greenhouse" })).body.workItem.id as string;
     const made = (await h.as(lee, "POST", "/api/calendar/series", { ...series("ops"), board: undefined, parentId: parent })).body.series;
-    h.db.prepare("UPDATE work_items SET department = 'design' WHERE id = ?").run(parent);
+    const expectedVersion = store.getWorkItem(parent)!.version;
+    expect((await h.operator("PATCH", `/api/work-items/${parent}`, { department: "design", expectedVersion })).status).toBe(200);
     const [listed] = (await h.as(lee, "GET", "/api/calendar/series")).body.series;
     expect(listed).toMatchObject({ private: true, parentId: null, template: { title: "" } });
 
