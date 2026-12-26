@@ -1531,3 +1531,66 @@ describe("a long text cut between a key and its value", () => {
     expect(redactLargeText(`${"w ".repeat(100)}${input}${filler}`).includes("zz1")).toBe(false);
   }, 60_000);
 });
+
+describe("a secret behind an escaped, spliced or glued quote", () => {
+  it.each([
+    ["a quoted name with a backslash", String.raw`curl --ntlm -u "CORP\bob":'zz1' u`],
+    ["the same in a JSON string", String.raw`{"cmd":"curl -u \"CORP\\bob\":'zz1' u"}`],
+    ["-u in a JSON string", String.raw`{"cmd":"curl -u \"bob:zz1\" u"}`],
+    ["-u in a JSON string after a written tab", String.raw`{"cmd":"curl -u \t\"$USER\":\"zz1\" u"}`],
+    ["-u in a printed string", String.raw`{"cmd":"curl -u \'bob:zz1\' u"}`],
+    ["a password in splices", String.raw`sh -c 'curl -u bob:'\''zz1'\'' u'`],
+    ["a name and password in splices", String.raw`sh -c 'curl -u '\''bob:a;zz1'\'' u'`],
+    ["a header value in splices", String.raw`sh -c 'curl -H x-api-key:'\''zz1'\'' u'`],
+    ["what is glued to a quoted header", String.raw`curl -H "x-api-key: ab"zz1 u`],
+    ["the same in a JSON string", String.raw`{"cmd":"curl -H \"x-api-key: ab\"zz1 u"}`],
+    ["an apostrophe spliced into a quoted header", String.raw`curl -H 'x-api-key: ab'\''cd;zz1' u`],
+    ["a quoted Authorization header with a quote and a semicolon", String.raw`curl -H "Authorization: Bearer ab'cd;zz1" u`],
+    ["a pair after a spliced value that ran into it", String.raw`{"token": '\'' x, "password": '\''zz1'\''}`],
+    ["a continuation after --user=", "curl --user=\\\nbob:zz1 u"],
+    ["a quoted --user= value", String.raw`curl --user='bob:zz1' u`],
+    ["a password that starts with a space and holds a semicolon", String.raw`curl -u bob:' a;zz1' u`],
+    ["a value glued to curl's -u", String.raw`curl -ubob:zz1 u`],
+    ["a quoted password glued to curl's -u", String.raw`curl -ubob:' zz1' u`],
+    ["a cut-off value after a dict with a brace in a value", String.raw`{'out': 'run(\'{user: \'b}\', password:\n\'$zz1; ls'}`],
+    ["a cut-off value in a dict with breaks after its brace", String.raw`{'out': 'run(\'{\n\'user\': \'b!\', password:\n\'$zz1; ls'}`],
+    ["a cut-off value in a list", String.raw`{'out': 'run(\'[\'b!\', password:\n\'$zz1; ls'}`],
+  ])("hides %s", (_name, input) => {
+    expect(redactText(input)).not.toContain("zz1");
+  });
+
+  it.each([
+    String.raw`sh -c 'echo '\''usage: -u user:'\'' ; ls '\''kept'\'''`,
+    String.raw`sh -c 'echo '\''set -H "x-api-key: "'\'' kept '\''kept2'\'''`,
+    String.raw`curl -s x; tool -unified:kept`,
+    String.raw`tool -url:http://kept.test`,
+    String.raw`{"cmd":"date -u \"+%H:%M\""}`,
+    String.raw`echo 'curl -u bob:' ; rm 'kept'`,
+  ])("leaves %s", (input) => {
+    expect(redactText(input)).toBe(input);
+  });
+
+  it("leaves what follows a header whose quote was never closed", () => {
+    expect(redactText(String.raw`curl -H "x-api-key: ab -H "Accept: kept"`)).toContain(`-H "Accept: kept"`);
+  });
+
+  it("leaves the command after an Authorization header whose quote was never closed", () => {
+    const input = String.raw`tr -d '\'' x; sh -c 'curl -H "Authorization: Bearer zz1 u; echo '"'"'kept'"'"''`;
+    expect(redactText(input)).toContain("u; echo");
+  });
+
+  it.each([
+    ["glued -u values", `curl ${"-ua:".repeat(20_000)}`],
+    ["one long word after curl", `curl ${"a".repeat(200_000)} -ubob:x`],
+    ["written tabs after -u", `curl -u ${String.raw`\t`.repeat(20_000)}x`],
+    ["a long quoted name", `curl -u "${"\\a".repeat(50_000)}":x`],
+    ["splices after -u", `sh -c 'curl -u bob:${String.raw`'\''a`.repeat(20_000)}`],
+    ["wrapped names with no end", String.raw`curl -u \"a:b `.repeat(5_000)],
+    ["quoted headers", String.raw`curl -H 'x-api-key: a'\''b `.repeat(5_000)],
+    ["lists that stay open", `'${String.raw`[\'a\', `.repeat(20_000)}password:\\n\\'$x; ls`],
+  ])("takes linear time over %s", (_name, input) => {
+    const started = Date.now();
+    redactText(input);
+    expect(Date.now() - started).toBeLessThan(3_000);
+  });
+});
