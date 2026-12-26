@@ -68,7 +68,7 @@ describe("Telegram attachment that fails to download", () => {
 
     const run = await engineRunFor(msg);
     const saved = path.basename(msg.attachments[0]!.localPath!);
-    expect(run.prompt).toContain(`[Names the sender gave the attached files: "report.csv" (saved as "${saved}")]`);
+    expect(run.prompt).toContain(`[Names the sender gave the attached files: "report.csv" (path ends in "${saved}")]`);
   }, 60_000);
 
   it("is described when Telegram gives it no name", async () => {

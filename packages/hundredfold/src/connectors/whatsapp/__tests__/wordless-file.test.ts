@@ -79,7 +79,7 @@ describe("WhatsApp file with no words of its own", () => {
     const named = (await receive("named", document))!;
     const run = await engineRunFor(named);
     expect(run.attachments).toEqual([named.attachments[0]!.localPath]);
-    expect(run.prompt).toContain(`"report.csv" (saved as "${path.basename(named.attachments[0]!.localPath!)}")`);
+    expect(run.prompt).toContain(`"report.csv" (path ends in "${path.basename(named.attachments[0]!.localPath!)}")`);
 
     const unnamed = (await receive("unnamed", image))!;
     expect((await engineRunFor(unnamed)).prompt).not.toContain("Names the sender gave");
