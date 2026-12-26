@@ -11,7 +11,7 @@ import { CLAUDE_WEEKLY_RESET_FILE, CLAUDE_WEEKLY_RESET_LEDGER_FILE } from "../..
 import { recordAccountRateLimit } from "../../sessions/rate-limit-account.js";
 import { onClaudeAccountLimited } from "../../shared/claude-weekly-reset-store.js";
 import type { HundredfoldConfig } from "../../shared/types.js";
-import { ClaudeWeeklyReset, claudeIdentity, type WeeklyResetDeps } from "../claude-weekly-reset.js";
+import { ClaudeWeeklyReset, claudeIdentity, usageFetchedAt, type WeeklyResetDeps } from "../claude-weekly-reset.js";
 
 /** Never the real CLI: the reading and the press are stand-ins, or the press runs against a fake terminal. */
 
@@ -41,6 +41,8 @@ function world(over: Partial<WeeklyResetDeps> = {}, after: () => Record<string, 
   const notices: string[] = [];
   const deps: Partial<WeeklyResetDeps> = {
     identity: (profile) => profile?.dir ?? "default",
+    fetchedAt: () => Date.now() + 60_000,
+    usageCopyMs: 5,
     readUsage: vi.fn(async () => (pressed ? after() : atLimit())),
     press: vi.fn(async (...args: Parameters<WeeklyResetDeps["press"]>) => {
       const result = await (over.press ?? press)(...args);
@@ -127,7 +129,7 @@ describe("a press", () => {
 
   it("tells of a command that is not offered at most once a week", async () => {
     let now = Date.now();
-    const { service, notices } = world({ press: pressing({ kind: "not-offered", entered: false }), now: () => now, readUsage: async () => ({ five_hour: { utilization: 100, resets_at: new Date(now + 3 * HOUR).toISOString() }, seven_day: { utilization: 1 } }) });
+    const { service, notices } = world({ press: pressing({ kind: "not-offered", entered: false }), now: () => now, fetchedAt: () => now, readUsage: async () => ({ five_hour: { utilization: 100, resets_at: new Date(now + 3 * HOUR).toISOString() }, seven_day: { utilization: 1 } }) });
     for (let window = 0; window < 4; window += 1) {
       await service.evaluate(config);
       now += 6 * HOUR;
@@ -169,6 +171,32 @@ describe("a press", () => {
     const { service } = world({ press });
     await service.evaluate(config);
     expect([outcomes(), await press.mock.results[0].value]).toEqual([[], { kind: "declined", entered: false }]);
+  });
+});
+
+describe("a reading the CLI answered from its own copy", () => {
+  beforeEach(() => setWeeklyResetOptIn("claude", true));
+
+  it("is waited out and asked again before anything is pressed", async () => {
+    const fetched = [Date.now() - 30_000];
+    const { service, deps } = world({ fetchedAt: () => fetched.shift() ?? Date.now() + 60_000 });
+    await service.evaluate(config);
+    expect([vi.mocked(deps.press).mock.calls.length, outcomes()]).toEqual([1, ["used"]]);
+  });
+
+  it.each<[string, () => number | undefined]>([
+    ["still is one", () => Date.now() - 30_000],
+    ["cannot be dated", () => undefined],
+  ])("presses nothing when the second reading %s", async (_name, fetchedAt) => {
+    const { service, deps } = world({ fetchedAt });
+    await service.evaluate(config);
+    expect([vi.mocked(deps.press).mock.calls.length, vi.mocked(deps.readUsage).mock.calls.length]).toEqual([0, 2]);
+  });
+
+  it("is dated, and matched to the account, from the CLI's record", () => {
+    const profile = claudeProfileFromDir(dirs[0]);
+    fs.writeFileSync(path.join(dirs[0], ".claude.json"), JSON.stringify({ oauthAccount: { accountUuid: "u-1" }, cachedUsageUtilization: { fetchedAtMs: 1234, accountUuid: "u-1" } }));
+    expect([usageFetchedAt(profile, claudeIdentity(profile)!), usageFetchedAt(profile, "someone-else")]).toEqual([1234, undefined]);
   });
 });
 
@@ -277,7 +305,7 @@ describe("after a proven reset", () => {
     recordAccountRateLimit("claude", "claude", "Claude", Math.floor(Date.now() / 1000) + 3 * 3600);
     expect(readEngineHealth().claude?.state).toBe("exhausted");
     await new Promise((resolve) => setTimeout(resolve, 5));
-    const service = new ClaudeWeeklyReset({ identity: () => "default", press: pressing(), readUsage: vi.fn().mockResolvedValueOnce(atLimit()).mockResolvedValue(afterReset()), notify: () => {}, proofDelaysMs: [0] });
+    const service = new ClaudeWeeklyReset({ identity: () => "default", fetchedAt: () => Date.now() + 60_000, press: pressing(), readUsage: vi.fn().mockResolvedValueOnce(atLimit()).mockResolvedValue(afterReset()), notify: () => {}, proofDelaysMs: [0] });
     await service.evaluate(config);
     expect(readEngineHealth().claude?.state).toBe("ok");
   });

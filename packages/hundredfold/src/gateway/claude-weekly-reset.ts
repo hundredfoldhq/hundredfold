@@ -11,7 +11,7 @@ import { claudeJsonPathFor, claudeProfileDirExists, type ClaudeProfile } from ".
 import { seedTrust } from "../shared/claude-settings.js";
 import {
   attemptsFor, ledgerRefusal, NEXT_AVAILABLE_DEFAULT_MS, provesReset, readingDecision, usageForReset, weeklyResetView,
-  type UsageForReset, type WeeklyResetView,
+  type ResetDecision, type UsageForReset, type WeeklyResetView,
 } from "../shared/claude-weekly-reset-rules.js";
 import {
   readWeeklyResetLedger, readWeeklyResetOptIns, writeWeeklyResetLedger, type LimitResetAttempt, type LimitResetLedger, type LimitResetOutcome,
@@ -55,16 +55,36 @@ function cliEnv(profile: ClaudeProfile): Record<string, string> {
   return buildEngineChildEnv(process.env, { claudeProfile: profile, scrubClaudeCode: true, denyExact: CLAUDE_ALTERNATE_AUTH_ENV });
 }
 
-/** A digest of the Claude account a profile is signed in as, from the CLI's own record; undefined when it says none. */
-export function claudeIdentity(profile: ClaudeProfile): string | undefined {
+/** A record in the CLI's own global config for the profile; undefined when there is none to read. */
+function cliRecord(profile: ClaudeProfile, key: "oauthAccount" | "cachedUsageUtilization"): JsonRecord | undefined {
   try {
     const parsed: unknown = JSON.parse(fs.readFileSync(claudeJsonPathFor(profile), "utf-8"));
-    const account = isRecord(parsed) && isRecord(parsed.oauthAccount) ? parsed.oauthAccount.accountUuid : undefined;
-    return typeof account === "string" && account ? createHash("sha256").update(account).digest("hex").slice(0, 16) : undefined;
+    const record = isRecord(parsed) ? parsed[key] : undefined;
+    return isRecord(record) ? record : undefined;
   } catch {
     return undefined;
   }
 }
+
+const digest = (account: unknown): string | undefined =>
+  typeof account === "string" && account ? createHash("sha256").update(account).digest("hex").slice(0, 16) : undefined;
+
+/** A digest of the Claude account a profile is signed in as, from the CLI's own record; undefined when it says none. */
+export function claudeIdentity(profile: ClaudeProfile): string | undefined {
+  return digest(cliRecord(profile, "oauthAccount")?.accountUuid);
+}
+
+/**
+ * When the CLI last fetched this account's usage from Anthropic. It answers `get_usage` from that copy for about a
+ * minute, so a reading older than the question was not a new one. Undefined when it keeps no copy for this account.
+ */
+export function usageFetchedAt(profile: ClaudeProfile, identity: string): number | undefined {
+  const copy = cliRecord(profile, "cachedUsageUtilization");
+  return copy && digest(copy.accountUuid) === identity && typeof copy.fetchedAtMs === "number" ? copy.fetchedAtMs : undefined;
+}
+
+/** A little past how long the CLI answers from its copy. */
+const CLI_USAGE_COPY_MS = 65_000;
 
 const claudeBin = (config: HundredfoldConfig): string => resolveBin("claude", config.engines.claude?.bin);
 
@@ -106,6 +126,9 @@ export interface WeeklyResetDeps {
   now: () => number;
   identity: typeof claudeIdentity;
   readUsage: typeof readUsageNow;
+  fetchedAt: typeof usageFetchedAt;
+  /** How long to wait out a copy the CLI answered from. */
+  usageCopyMs: number;
   press: typeof press;
   cleared: typeof clearLimitRecords;
   notify: (message: string, onResult: (sent: boolean) => void) => void;
@@ -121,6 +144,8 @@ const DEFAULT_DEPS: WeeklyResetDeps = {
   now: Date.now,
   identity: claudeIdentity,
   readUsage: readUsageNow,
+  fetchedAt: usageFetchedAt,
+  usageCopyMs: CLI_USAGE_COPY_MS,
   press,
   cleared: clearLimitRecords,
   notify: (message, onResult) => notifyOperatorChannel(message, onResult),
@@ -223,10 +248,26 @@ export class ClaudeWeeklyReset {
     return ledgerRefusal(attemptsFor(ledger, account.key, identity), this.deps.now()) ? undefined : identity;
   }
 
+  /** What a reading fetched for this very question says. One that calls for a press and was not fetched for it is asked again. */
+  private async decide(config: HundredfoldConfig, account: ResetAccount, identity: string): Promise<ResetDecision> {
+    const first = await this.newReading(config, account, identity);
+    if (first.fetched || !first.decision.press) return first.decision;
+    await new Promise((resolve) => setTimeout(resolve, this.deps.usageCopyMs));
+    const second = await this.newReading(config, account, identity);
+    return second.fetched ? second.decision : { press: false, why: "the CLI gave no newly fetched reading" };
+  }
+
+  private async newReading(config: HundredfoldConfig, account: ResetAccount, identity: string): Promise<{ decision: ResetDecision; fetched: boolean }> {
+    const askedAt = this.deps.now();
+    const decision = readingDecision(usageForReset(await this.deps.readUsage(config, account.profile)), this.deps.now());
+    const fetchedAt = this.deps.fetchedAt(account.profile, identity);
+    return { decision, fetched: fetchedAt !== undefined && fetchedAt >= askedAt };
+  }
+
   private async consider(config: HundredfoldConfig, account: ResetAccount): Promise<void> {
     const identity = this.candidate(account);
     if (!identity) return;
-    const decision = readingDecision(usageForReset(await this.deps.readUsage(config, account.profile)), this.deps.now());
+    const decision = await this.decide(config, account, identity);
     if (!decision.press) return logger.debug(`Claude weekly reset on ${account.label}: not now (${decision.why})`);
     const run: Run = { config, account, identity, windowResetsAt: decision.windowResetsAt };
     const ledger = this.deps.readLedger();
