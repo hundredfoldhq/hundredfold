@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => {
     eventOn,
     useMultiFileAuthState,
     makeWASocket: vi.fn(() => socket),
+    downloadMediaMessage: vi.fn(),
   };
 });
 
@@ -30,7 +31,7 @@ vi.mock("@whiskeysockets/baileys", () => ({
   DisconnectReason: { loggedOut: 401 },
   fetchLatestWaWebVersion: vi.fn().mockResolvedValue({ version: undefined }),
   useMultiFileAuthState: mocks.useMultiFileAuthState,
-  downloadMediaMessage: vi.fn(),
+  downloadMediaMessage: mocks.downloadMediaMessage,
 }));
 
 vi.mock("../../../shared/logger.js", () => ({
@@ -91,6 +92,27 @@ describe("WhatsAppConnector messages", () => {
     await vi.waitFor(() => expect(handler).toHaveBeenCalledOnce());
     expect(handler.mock.calls[0]![0]).toMatchObject({ text: "Hello" });
     expect(handler.mock.calls[0]![0].typedText).toBe(typedText);
+  });
+
+  it("saves an attachment in the tmp directory under a generated name", async () => {
+    mocks.eventOn.mockClear();
+    mocks.downloadMediaMessage.mockResolvedValueOnce(Buffer.from("picture"));
+    const jid = "15550100@s.whatsapp.net";
+    const connector = new WhatsAppConnector({ allowFrom: [jid], ignoreOldMessagesOnBoot: false });
+    const handler = vi.fn();
+    connector.onMessage(handler);
+    await connector.start();
+    const upsert = mocks.eventOn.mock.calls.find(([event]) => event === "messages.upsert")![1] as (batch: unknown) => unknown;
+
+    const key = { remoteJid: jid, fromMe: false, id: "a/../../m1" };
+    await upsert({ type: "notify", messages: [{ key, message: { imageMessage: { caption: "Hello" } } }] });
+
+    await vi.waitFor(() => expect(handler).toHaveBeenCalledOnce());
+    const [attachment] = handler.mock.calls[0]![0].attachments;
+    expect(path.dirname(attachment.localPath)).toBe(path.join(testHome, "tmp"));
+    expect(path.basename(attachment.localPath)).toMatch(/^wa-attachment-[0-9a-f-]{36}\.jpg$/);
+    expect(attachment.name).toBe(path.basename(attachment.localPath));
+    expect(fs.readFileSync(attachment.localPath, "utf-8")).toBe("picture");
   });
 });
 

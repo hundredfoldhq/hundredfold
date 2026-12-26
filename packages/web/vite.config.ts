@@ -110,6 +110,31 @@ const forwardDialledHostOnUpgrade: NonNullable<ProxyOptions['configure']> = (pro
   })
 }
 
+/** What the dashboard's source imports by name, shared with the build of the desktop app's frame. */
+export const appAliases: Record<string, string> = {
+  '@': path.resolve(__dirname, 'src'),
+  // The app SDK is a specifier, not a package: a real package would need its own build and React peer, and a
+  // second React copy is what an app's page must never get.
+  '@hundredfold/app': path.resolve(__dirname, 'src/apps/sdk/app.ts'),
+  // This one resolves at build time: the module is runtime code the bundle
+  // really carries. It is a pure leaf with an empty import list, which is
+  // what keeps that safe with no polyfills.
+  '@hundredfold/fallback-map-wire': path.resolve(__dirname, '../hundredfold/src/shared/fallback-map-wire.ts'),
+  // Another pure leaf: the chain editor refuses a chain in the config loader's words.
+  '@hundredfold/fallback-chain-wire': path.resolve(__dirname, '../hundredfold/src/shared/fallback-chain-wire.ts'),
+  // A pure leaf again: what the token analytics screen asks for and is answered.
+  '@hundredfold/usage-analytics-wire': path.resolve(__dirname, '../hundredfold/src/shared/usage-analytics-wire.ts'),
+  // The same leaf treatment as the line above, and for the same reason: the
+  // editor has to judge a model id by the rule the config loader judges it
+  // by, and a second copy of that rule is a second answer waiting to drift.
+  '@hundredfold/model-id': path.resolve(__dirname, '../hundredfold/src/shared/model-id.ts'),
+  '@hundredfold/calendar-settings': path.resolve(__dirname, '../hundredfold/src/shared/calendar-settings.ts'),
+  // The codename is one literal for the whole repo: the gateway's names and the
+  // browser's are built from the same line, so they cannot disagree.
+  '@hundredfold/codename': path.resolve(__dirname, '../hundredfold/src/shared/codename-constant.ts'),
+  '@hundredfold/legacy-names': path.resolve(__dirname, '../hundredfold/src/shared/legacy/names.ts'),
+}
+
 export default defineConfig(() => {
   const gatewayPort = process.env.GATEWAY_PORT ?? '7777'
   return {
@@ -185,31 +210,7 @@ export default defineConfig(() => {
         },
       }),
     ],
-    resolve: {
-      alias: {
-        '@': path.resolve(__dirname, 'src'),
-        // The app SDK is a specifier, not a package: a real package would need its own build and React peer, and a
-        // second React copy is what an app's page must never get.
-        '@hundredfold/app': path.resolve(__dirname, 'src/apps/sdk/app.ts'),
-        // This one resolves at build time: the module is runtime code the bundle
-        // really carries. It is a pure leaf with an empty import list, which is
-        // what keeps that safe with no polyfills.
-        '@hundredfold/fallback-map-wire': path.resolve(__dirname, '../hundredfold/src/shared/fallback-map-wire.ts'),
-        // Another pure leaf: the chain editor refuses a chain in the config loader's words.
-        '@hundredfold/fallback-chain-wire': path.resolve(__dirname, '../hundredfold/src/shared/fallback-chain-wire.ts'),
-        // A pure leaf again: what the token analytics screen asks for and is answered.
-        '@hundredfold/usage-analytics-wire': path.resolve(__dirname, '../hundredfold/src/shared/usage-analytics-wire.ts'),
-        // The same leaf treatment as the line above, and for the same reason: the
-        // editor has to judge a model id by the rule the config loader judges it
-        // by, and a second copy of that rule is a second answer waiting to drift.
-        '@hundredfold/model-id': path.resolve(__dirname, '../hundredfold/src/shared/model-id.ts'),
-        '@hundredfold/calendar-settings': path.resolve(__dirname, '../hundredfold/src/shared/calendar-settings.ts'),
-        // The codename is one literal for the whole repo: the gateway's names and the
-        // browser's are built from the same line, so they cannot disagree.
-        '@hundredfold/codename': path.resolve(__dirname, '../hundredfold/src/shared/codename-constant.ts'),
-        '@hundredfold/legacy-names': path.resolve(__dirname, '../hundredfold/src/shared/legacy/names.ts'),
-      },
-    },
+    resolve: { alias: appAliases },
     build: {
       outDir: 'out',
       emptyOutDir: true,

@@ -1,0 +1,46 @@
+import { defineConfig, type Plugin } from 'vite'
+import react from '@vitejs/plugin-react-swc'
+import { appAliases } from './vite.config'
+
+/**
+ * The page of the frame a custom app runs in inside the desktop app (src/apps/frame/runtime). It is not part of the
+ * web UI: the desktop shell copies `out-app-frame/` into its own bundle (packages/shell/scripts/prepare-frontend.mjs).
+ * The script is a classic one, because the frame's origin is opaque and a module script would fail its CORS check.
+ */
+const PAGE = `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Hundredfold app</title>
+    <style>html,body,#root{height:100%;margin:0;background:transparent!important}#root{display:flex;flex-direction:column;overflow:auto}</style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script src="/app-frame.js"></script>
+  </body>
+</html>
+`
+
+function framePage(): Plugin {
+  return {
+    name: 'hundredfold-app-frame-page',
+    generateBundle() {
+      this.emitFile({ type: 'asset', fileName: 'app-frame.html', source: PAGE })
+    },
+  }
+}
+
+export default defineConfig({
+  plugins: [react(), framePage()],
+  resolve: { alias: appAliases },
+  define: { 'process.env.NODE_ENV': '"production"' },
+  publicDir: false,
+  build: {
+    outDir: 'out-app-frame',
+    emptyOutDir: true,
+    sourcemap: false,
+    lib: { entry: 'src/apps/frame/runtime/main.tsx', formats: ['iife'], name: 'HundredfoldAppFrame', fileName: () => 'app-frame.js' },
+    rollupOptions: { output: { inlineDynamicImports: true } },
+  },
+})

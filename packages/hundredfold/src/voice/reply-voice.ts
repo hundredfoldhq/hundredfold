@@ -68,6 +68,10 @@ export class ReplyVoice {
   private exchange: Exchange | null = null;
   private engineTurn: "idle" | "thinking" | "working" = "idle";
   private tool: string | undefined;
+  /** The calls of this turn whose summary has been taken, so each is said at most once. */
+  private readonly summarised = new Set<string>();
+  /** The newest of those, and whether it has returned: one waiting to be said is stale once later work starts. */
+  private summary: { toolId: string | undefined; returned: boolean } | null = null;
   private lastTurnSent = "";
   private suppress = false;
   private suspended = false;
@@ -109,7 +113,7 @@ export class ReplyVoice {
       trace: this.trace,
       sink: { json: (frame) => options.send(frame), audio: (frame) => options.sendAudio(frame) },
       onAudio: (segment) => this.onAudio(segment),
-      onSynthesisError: (error) => this.onSynthesisError(error),
+      onSynthesisError: (error, segment) => this.onSynthesisError(error, segment),
     });
   }
 
@@ -127,6 +131,7 @@ export class ReplyVoice {
   suppressUntilBoundary(): void {
     this.suppress = true;
     this.reply = null;
+    this.pipeline.dropSummaries(true);
   }
 
   speakHolding(line: string): void {
@@ -169,6 +174,8 @@ export class ReplyVoice {
    * queued behind) the reply's sentences wait. A holding line still goes out. Ended by {@link endDeliveryHold}.
    */
   holdForDelivery(): void {
+    // The words may change what is being done: a summary still unsaid no longer counts.
+    this.pipeline.dropSummaries(true);
     this.deliveryHold = true;
     this.speechHold = false;
     this.applyHolds();
@@ -215,6 +222,23 @@ export class ReplyVoice {
   private applyHolds(): void {
     this.pipeline.holdReplies(this.speechHold || this.deliveryHold);
     this.emitTurn();
+  }
+
+  /**
+   * A tool call's summary is no part of the reply: when summaries are all there is to talk over, they are silenced
+   * and nothing counts as interrupted. Null when there is a reply or line to cut (or nothing at all); otherwise
+   * whether the client was sent one and has to be told to stop.
+   */
+  silenceLoneSummary(playing: number | null = null): { stop: boolean } | null {
+    if (!this.pipeline.onlySummaries(playing)) return null;
+    const stop = this.pipeline.silenceSummaries();
+    this.emitTurn();
+    return { stop };
+  }
+
+  /** The client dropped what it was sent, with barge-in off: nothing is cut, and later summaries do not wait for it. */
+  playbackFlushed(): void {
+    this.pipeline.playbackFlushed();
   }
 
   /** Stop speaking and keep what was not heard; returns what was. */
@@ -307,6 +331,7 @@ export class ReplyVoice {
     if (this.exchange && turn.userTurn) this.exchange.turnStarted = true;
     this.engineTurn = "thinking";
     this.tool = undefined;
+    this.forgetSummaries();
     this.emitTurn();
   }
 
@@ -316,7 +341,15 @@ export class ReplyVoice {
    * holding line on its own are left alone.
    */
   private jumpToNewText(): void {
-    if (this.suspended || this.pipeline.isHeld() || !this.pipeline.hasUnplayedReply()) return;
+    if (this.suspended || this.pipeline.isHeld()) return;
+    if (!this.pipeline.hasUnplayedReply()) {
+      // A tool's summary of the older turn stops too. A client that dropped it without a word would otherwise leave it
+      // counted as playing, and every later one waiting for it. With a holding line behind it there is no telling the
+      // client to stop, so one already started is said to its end: broken off, it would never end for the client.
+      if (!this.pipeline.onlySummaries()) this.pipeline.dropSummaries(true);
+      else if (this.pipeline.silenceSummaries()) this.options.send({ type: "stop_playback", reason: "new_reply" });
+      return;
+    }
     const cut = this.pipeline.cut(null, 0);
     this.trace.info("reply_superseded", { heard_chars: cut.heard.length, unheard_sentences: cut.unheard.length, old_reply: cut.replyKey });
     this.options.send({ type: "stop_playback", reason: "new_reply" });
@@ -361,6 +394,8 @@ export class ReplyVoice {
     const fresh = snapshot ? snapshotRemainder(reply.text, content) : content;
     if (snapshot && !fresh) this.traceIgnoredSnapshot(reply, content);
     if (!fresh) return;
+    // The reply has moved on: a summary still waiting its turn would be said after what followed it.
+    this.pipeline.dropSummaries();
     reply.text += fresh;
     this.trace.debug("reply_text", () => ({ reply: reply.id, chars: fresh.length, total_chars: reply.text.length, snapshot, spoken_live: !this.suspended }));
     if (!this.suspended) this.pipeline.feed(fresh);
@@ -377,18 +412,47 @@ export class ReplyVoice {
     this.trace.warn("reply_snapshot_ignored", { reply: reply.id, fed_chars: reply.text.length, snapshot_chars: snapshot.length, common_prefix: commonPrefix(reply.text, snapshot) });
   }
 
-  onToolUse(name: string | undefined): void {
+  onToolUse(name: string | undefined, toolId?: string, summary?: string): void {
     if (this.suppress) return;
     // A tool call ends the text block before it: its last sentence is spoken now, not held until the text after
     // the call (or the turn's end) shows where it stops, and the text after is a sentence of its own.
     if (!this.suspended) this.pipeline.endReply();
     this.engineTurn = "working";
     this.tool = name;
+    this.dropReturnedSummary(toolId);
+    this.sayToolSummary(toolId, summary);
     this.emitTurn();
   }
 
-  onToolResult(): void {
+  /** A call already announced, now with its input (Claude): its summary is only known here. */
+  onToolInput(toolId: string | undefined, summary: string | undefined): void {
+    if (this.suppress || this.engineTurn === "idle") return;
+    // Calls announced together start one by one, and this is where the later ones do.
+    this.dropReturnedSummary(toolId);
+    this.sayToolSummary(toolId, summary);
+  }
+
+  /** A call starts: the summary of one that has returned, still unsaid, is no longer what is being done. */
+  private dropReturnedSummary(starting: string | undefined): void {
+    if (this.summary?.returned && (starting === undefined || starting !== this.summary.toolId)) this.pipeline.dropSummaries();
+  }
+
+  private sayToolSummary(toolId: string | undefined, summary: string | undefined): void {
+    if (!summary || this.suspended || (toolId !== undefined && this.summarised.has(toolId))) return;
+    if (toolId !== undefined) this.summarised.add(toolId);
+    this.summary = { toolId, returned: false };
+    this.pipeline.speakSummary(summary);
+  }
+
+  private forgetSummaries(): void {
+    this.pipeline.dropSummaries(true);
+    this.summarised.clear();
+    this.summary = null;
+  }
+
+  onToolResult(toolId?: string): void {
     if (this.suppress) return;
+    if (this.summary && this.summary.toolId === toolId) this.summary.returned = true;
     this.engineTurn = "thinking";
     this.tool = undefined;
     this.emitTurn();
@@ -417,6 +481,8 @@ export class ReplyVoice {
     this.reply = null;
     this.engineTurn = "idle";
     this.tool = undefined;
+    // The work is done: nothing still unsaid about it is worth hearing.
+    this.forgetSummaries();
     if (reply) this.finishReply(reply, flush);
     this.emitTurn();
     // The exchange is over once what it will say has gone out, not when the model finishes: an engine that answers
@@ -674,8 +740,10 @@ export class ReplyVoice {
     this.options.send({ type: "metrics", utteranceId: exchange.utteranceId, sttMs: exchange.sttMs, ttfaMs: null });
   }
 
-  private onSynthesisError(error: unknown): void {
+  private onSynthesisError(error: unknown, segment: Segment): void {
     this.options.deps.log.warn(`voice: synthesis failed for ${this.options.sessionId}: ${error instanceof Error ? error.message : String(error)}`);
+    // A summary that cannot be made leaves the beep; the reply's speech has not failed.
+    if (segment.summary) return;
     if (this.ttsFailedFor === this.exchange && this.exchange) return;
     this.ttsFailedFor = this.exchange;
     this.options.send({ type: "error", code: "tts_failed", message: "Speech failed for this reply; it is still shown as text." });

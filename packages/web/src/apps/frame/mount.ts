@@ -1,0 +1,147 @@
+/**
+ * Connects one `<iframe>` to the dashboard: hands it a port, sends it the app to run, keeps its look and the host's
+ * state current, and answers it through a broker bound to that app.
+ */
+import { authFetch } from '@/lib/auth'
+import { gatewayTransport, openThroughShell } from '@/lib/gateway-transport'
+import { hostNavigator, hostNotificationSink } from '../sdk/host-bridge'
+import { host } from '../sdk/host'
+import { getHostState, subscribeHostState } from '../sdk/host-state'
+import { createAppBroker, type BrokerDeps } from './broker'
+import { claimKey, claimNavigation, claimOpen, watchPerson } from './person'
+import { CONNECT_MESSAGE, READY_MESSAGE, type FrameKey, type FrameLook, type FrameTask, type ToFrame } from './protocol'
+
+export interface FrameSpec {
+  appId: string
+  name: string
+  source: string
+  task: FrameTask
+  onLoaded?: () => void
+  onDone?: (error?: string) => void
+  /** The frame was taken down: its app kept taking the keyboard. */
+  onStopped?: () => void
+}
+
+export interface MountedFrame {
+  /** The path below the app's address moved. */
+  setPath(path: string): void
+  dispose(): void
+}
+
+/** A frame that reloads is connected again, but not for ever: app code can send the ready message too. */
+const MAX_CONNECTS = 5
+
+export function readLook(): FrameLook {
+  const root = document.documentElement
+  return {
+    // The window's corners and the held pointer are about this window: copied, they would clip or deaden the frame.
+    attributes: [...root.attributes].filter((a) => !a.name.startsWith('data-window') && a.name !== 'data-pointer-held').map((a) => [a.name, a.value]),
+    bodyClass: document.body.className,
+    sheets: [...document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')].map((link) => link.href),
+    css: [...document.querySelectorAll('style')].map((style) => style.textContent ?? ''),
+  }
+}
+
+/** Calls back with the new look when it has changed; most changes to the root and head are not to the look. */
+function watchLook(changed: (look: FrameLook) => void): () => void {
+  let last = JSON.stringify(readLook())
+  const observer = new MutationObserver(() => {
+    const look = readLook()
+    const next = JSON.stringify(look)
+    if (next === last) return
+    last = next
+    changed(look)
+  })
+  observer.observe(document.documentElement, { attributes: true })
+  observer.observe(document.body, { attributes: true, attributeFilter: ['class'] })
+  observer.observe(document.head, { childList: true, subtree: true, characterData: true })
+  return () => observer.disconnect()
+}
+
+function press(key: FrameKey): void {
+  document.body.dispatchEvent(new KeyboardEvent('keydown', { ...key, bubbles: true, cancelable: true }))
+}
+
+function depsFor(frame: HTMLIFrameElement, spec: FrameSpec, person: ReturnType<typeof watchPerson>): BrokerDeps {
+  return {
+    request: (path, init) => authFetch(path, init),
+    openSocket: (path) => gatewayTransport().openSocket(path),
+    host,
+    navigate: (path) => hostNavigator()?.(path),
+    notify: (notice) => hostNotificationSink()?.({ ...notice, level: notice.level ?? 'info' }),
+    openExternal: openThroughShell,
+    gatewayOrigin: () => gatewayTransport().profile.origin,
+    focused: person.holds,
+    underPointer: person.under,
+    claimOpen,
+    claimNavigation,
+    claimKey,
+    activated: () => navigator.userActivation?.isActive === true,
+    pressKey: press,
+    // A click inside a frame is not one the dashboard hears: this one puts the pane in front and shuts open menus.
+    pointerDown: () => frame.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })),
+    onLoaded: () => spec.onLoaded?.(),
+    onDone: (error) => spec.onDone?.(error),
+  }
+}
+
+/** Gives the frame's document a port with a broker at the other end, and the app to run. */
+function connectFrame(target: Window, spec: FrameSpec, deps: BrokerDeps, task: FrameTask) {
+  const channel = new MessageChannel()
+  const post = (message: ToFrame) => channel.port1.postMessage(message)
+  const broker = createAppBroker(spec.appId, post, deps)
+  channel.port1.onmessage = (event) => broker.receive(event.data)
+  // `*` because the frame's origin is its own and unnameable. The port reaches that one document and nothing else.
+  target.postMessage({ type: CONNECT_MESSAGE }, '*', [channel.port2])
+  post({ type: 'load', appId: spec.appId, name: spec.name, source: spec.source, task, state: getHostState(), look: readLook() })
+  const stopState = subscribeHostState((state) => post({ type: 'state', state }))
+  const stopLook = watchLook((look) => post({ type: 'look', look }))
+  return {
+    post,
+    close(): void {
+      stopState()
+      stopLook()
+      broker.dispose()
+      channel.port1.close()
+    },
+  }
+}
+
+export function mountAppFrame(frame: HTMLIFrameElement, spec: FrameSpec): MountedFrame {
+  let path = spec.task.kind === 'view' ? spec.task.path : '/'
+  let connected: ReturnType<typeof connectFrame> | null = null
+  let connects = 0
+  const disconnect = () => {
+    connected?.close()
+    connected = null
+  }
+  const person = watchPerson(frame, () => {
+    disconnect()
+    frame.remove()
+    spec.onStopped?.()
+    spec.onDone?.('it kept taking the keyboard')
+  })
+  const connect = () => {
+    disconnect()
+    if (++connects > MAX_CONNECTS || !frame.contentWindow) return
+    const task = spec.task.kind === 'view' ? { ...spec.task, path } : spec.task
+    connected = connectFrame(frame.contentWindow, spec, depsFor(frame, spec, person), task)
+  }
+
+  const ready = (event: MessageEvent) => {
+    if (event.source === frame.contentWindow && event.data?.type === READY_MESSAGE) connect()
+  }
+  window.addEventListener('message', ready)
+  return {
+    setPath(next) {
+      if (next === path) return
+      path = next
+      connected?.post({ type: 'path', path })
+    },
+    dispose() {
+      window.removeEventListener('message', ready)
+      disconnect()
+      person.dispose()
+    },
+  }
+}

@@ -156,6 +156,8 @@ export interface HundredfoldNativeBridge {
    * Absent on a shell that predates it.
    */
   credentialStoreStatus?(): Promise<{ persistent: boolean }>
+  /** The shell serves the sandboxed frame custom apps run in (the desktop shell only). */
+  readonly appFrames?: boolean
   /** Starting the gateway on this computer (the desktop shell only; absent on a shell that predates it). */
   readonly localGateway?: NativeLocalGateway
   /**
