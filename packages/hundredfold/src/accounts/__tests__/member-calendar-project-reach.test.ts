@@ -169,4 +169,10 @@ describe("a repeat under a Todo that moved to a board its member does not hold",
     expect(refused.status, refused.text).toBe(400);
     expect(refused.text).not.toMatch(ELSEWHERE);
   });
+
+  it("is not told whether a board it guesses is the one", async () => {
+    const save = (board: string) => h.as(mia, "PATCH", `/api/calendar/series/${repeat}`, { board, template: { title: "Weekly again" } });
+    const [right, wrong] = [await save("design"), await save("nowhere")];
+    expect([right.status, right.body]).toEqual([wrong.status, wrong.body]);
+  });
 });
