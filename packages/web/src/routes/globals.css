@@ -909,9 +909,14 @@ h1, h2, h3, h4, h5, h6 {
 
    Where the timeline is unsupported the header is permanently inline: no large
    title, the inline one always visible, the bar's material always applied. One
-   line shorter and entirely correct — nothing is animated badly. */
+   line shorter and entirely correct — nothing is animated badly.
+
+   The large title is visually hidden, never display:none: it holds the page's
+   only <h1>, and the inline copy is aria-hidden. */
 @supports not (animation-timeline: scroll()) {
-  .hundredfold-large-title[data-collapses] { display: none; }
+  .hundredfold-large-title[data-collapses] {
+    @variant max-lg { @apply sr-only; animation: none; }
+  }
   .hundredfold-inline-title { opacity: 1; }
 }
 
@@ -919,12 +924,14 @@ h1, h2, h3, h4, h5, h6 {
    animation is not time-driven, so neither the --duration-* collapse nor the
    global `animation-duration: 0.01ms` reset reaches it. */
 @media (prefers-reduced-motion: reduce) {
-  .hundredfold-large-title[data-collapses] { display: none; }
+  .hundredfold-large-title[data-collapses] {
+    @variant max-lg { @apply sr-only; animation: none; }
+  }
   .hundredfold-inline-title { opacity: 1; animation: none; }
 }
 
 .hundredfold-large-title[data-collapses] {
-  @variant lg { animation: none; display: block; opacity: 1; transform: none; }
+  @variant lg { animation: none; opacity: 1; transform: none; }
 }
 .hundredfold-inline-title {
   @variant lg { display: none; animation: none; }
