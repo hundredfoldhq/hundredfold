@@ -5,6 +5,7 @@ import { notifyOperatorChannel } from "../sessions/operator-notification.js";
 import { engineLimitsFeed } from "./engine-limits-feed.js";
 import { buildEngineChildEnv } from "../shared/child-env.js";
 import { CLAUDE_ALTERNATE_AUTH_ENV, claudeControlRequest } from "../shared/claude-cli-control.js";
+import { CLAUDE_USAGE_TTL_MS } from "../shared/claude-cli-usage.js";
 import { claudeJsonPathFor, claudeProfileDirExists, type ClaudeProfile } from "../shared/claude-profile.js";
 import { seedTrust } from "../shared/claude-settings.js";
 import { recordUsageSample, sampleFromSnapshot, usageHistoryPath } from "../shared/claude-usage-history.js";
@@ -54,6 +55,14 @@ export function usageFetchedAt(profile: ClaudeProfile, identity: string): number
 /** A little past how long the CLI answers from its copy. */
 const CLI_USAGE_COPY_MS = 65_000;
 
+/**
+ * How long after the press the first proving reading is asked for: until nothing can still say the window is spent. In
+ * any profile signed in to the account, the CLI may answer from a copy fetched just before the press, and the gateway
+ * then hands that answer out for as long as it keeps a reading. Asked sooner, a limit written down from such an answer
+ * would be newer than the proof, and would hold the account out until the window's old reopening.
+ */
+export const PROOF_AFTER_MS = CLI_USAGE_COPY_MS + CLAUDE_USAGE_TTL_MS + 5_000;
+
 const claudeBin = (config: HundredfoldConfig): string => resolveBin("claude", config.engines.claude?.bin);
 
 /** A reading taken now by the CLI, past every cache. Undefined when it cannot be had. */
@@ -74,9 +83,9 @@ function press(config: HundredfoldConfig, profile: ClaudeProfile, commit: () => 
 
 /**
  * After a proven reset: read the account again, record the usage a waiting session wakes on, and end the record of the
- * 5-hour limit that was there when the proving reading was asked for (`provenAtMs`). That is later than the press: until
- * the CLI's copy of the old usage runs out, any reading writes the spent window down again. A record of anything else, or
- * a later one, is left to the readings.
+ * 5-hour limit that was there when the proving reading was asked for (`provenAtMs`). That is later than the press: a
+ * reading answered from a copy of the old usage writes the spent window down again. A record of anything else, or a
+ * later one, is left to the readings.
  */
 async function clearLimitRecords(config: HundredfoldConfig, account: ResetAccount, rateLimits: JsonRecord, provenAtMs: number): Promise<void> {
   const windows = windowsFromClaudeUsage(rateLimits);
@@ -111,8 +120,7 @@ export interface WeeklyResetDeps {
   optIns: () => Set<string>;
   readLedger: () => LimitResetLedger | undefined;
   writeLedger: (ledger: LimitResetLedger) => void;
-  /** Waits before each reading taken to prove a reset. The CLI answers from its own copy of a reading for about a
-   *  minute, so the last of these reaches well past that. */
+  /** Waits before each reading taken to prove a reset. */
   proofDelaysMs: readonly number[];
 }
 
@@ -128,7 +136,7 @@ const DEFAULT_DEPS: WeeklyResetDeps = {
   optIns: () => readWeeklyResetOptIns(),
   readLedger: () => readWeeklyResetLedger(),
   writeLedger: (ledger) => writeWeeklyResetLedger(ledger),
-  proofDelaysMs: [0, 20_000, 30_000, 30_000],
+  proofDelaysMs: [PROOF_AFTER_MS, 20_000, 30_000],
 };
 
 const NOT_OFFERED_NOTICE_MS = 7 * 86_400_000;

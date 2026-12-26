@@ -74,7 +74,8 @@ If anything is missing or unreadable, it does nothing.
 
 To use it, Hundredfold opens Claude Code in a terminal of its own, with hooks, plugins and MCP servers off, types
 `/limit-reset`, and presses Enter once, only if the menu offers exactly that command. It never answers a question Claude Code
-asks. It then reads your usage again. Only that reading counts as proof. Waiting chats carry on as they do after any reset.
+asks. About two minutes later, once no older reading is still in use, it reads your usage again. Only that reading counts as
+proof. Waiting chats carry on as they do after any reset.
 
 ### What you are told
 

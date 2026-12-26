@@ -6,7 +6,7 @@ import { pressLimitReset, type PressResult } from "../../engines/claude-limit-re
 import { fakeCli, TEST_TIMINGS } from "../../engines/__tests__/fake-limit-reset-cli.js";
 import { claudeProfileFromDir } from "../../shared/claude-profile.js";
 import { readWeeklyResetLedger, setWeeklyResetOptIn, writeWeeklyResetLedger } from "../../shared/claude-weekly-reset-store.js";
-import { readEngineHealth, recordEngineUnavailable } from "../../shared/engine-health.js";
+import { noteLimitReading, readEngineHealth, recordEngineUnavailable } from "../../shared/engine-health.js";
 import { readClaudeUsageState, recordClaudeRateLimit } from "../../shared/usageAwareness.js";
 import { CLAUDE_WEEKLY_RESET_FILE, CLAUDE_WEEKLY_RESET_LEDGER_FILE, HUNDREDFOLD_HOME } from "../../shared/paths.js";
 import { recordAccountRateLimit } from "../../sessions/rate-limit-account.js";
@@ -15,7 +15,7 @@ import { recordUsageSample, usageHistoryPath } from "../../shared/claude-usage-h
 import { onClaudeAccountLimited } from "../../shared/claude-weekly-reset-store.js";
 import type { HundredfoldConfig } from "../../shared/types.js";
 import { claudeIdentity } from "../../shared/claude-weekly-reset-accounts.js";
-import { ClaudeWeeklyReset, usageFetchedAt, type WeeklyResetDeps } from "../claude-weekly-reset.js";
+import { ClaudeWeeklyReset, PROOF_AFTER_MS, usageFetchedAt, type WeeklyResetDeps } from "../claude-weekly-reset.js";
 
 /** Never the real CLI: the reading and the press are stand-ins, or the press runs against a fake terminal. */
 
@@ -347,6 +347,40 @@ describe("two profiles on one Claude account", () => {
     expect([work, work === twin, work?.includes("u-1")]).toEqual([expect.stringMatching(/^[0-9a-f]{16}$/), true, false]);
     fs.writeFileSync(path.join(dirs[1], ".claude.json"), "{}");
     expect(claudeIdentity(claudeProfileFromDir(dirs[1]))).toBeUndefined();
+  });
+
+  it("are both let go after the reset, though a kept reading writes the spent window down again for each until nearly two minutes on", async () => {
+    for (const dir of dirs) fs.writeFileSync(path.join(dir, ".claude.json"), JSON.stringify({ oauthAccount: { accountUuid: "u-1" } }));
+    setWeeklyResetOptIn(workKey, true);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    try {
+      const spent = { status: "live" as const, windows: [{ name: "5h", usedPercent: 100, resetsAt: Math.floor(Date.now() / 1000) + 3 * 3600 }] };
+      const stale = () => { for (const key of [workKey, twinKey]) noteLimitReading(key, { ...spent, refreshedAt: new Date().toISOString() }); };
+      const states = () => [workKey, twinKey].map((key) => readEngineHealth()[key]?.state);
+      let enteredAt = 0;
+      const press = vi.fn(async (_c: HundredfoldConfig, _p: unknown, commit: () => boolean): Promise<PressResult> => {
+        commit();
+        enteredAt = Date.now();
+        // The CLI answers from its copy for a minute, and the gateway keeps that answer for another.
+        for (const after of [1_000, 59_000, 119_000]) setTimeout(stale, after);
+        return entered;
+      });
+      const askedAfter: number[] = [];
+      const readUsage = vi.fn(async () => {
+        if (enteredAt === 0) return atLimit();
+        askedAfter.push(Date.now() - enteredAt);
+        return afterReset();
+      });
+      const run = new ClaudeWeeklyReset({ now: () => Date.now(), identity: claudeIdentity, fetchedAt: () => Date.now() + 60_000, press, readUsage, notify: () => {} }).evaluate(config);
+      await vi.waitFor(() => expect(enteredAt).toBeGreaterThan(0));
+      await vi.advanceTimersByTimeAsync(119_500);
+      expect([states(), askedAfter]).toEqual([["exhausted", "exhausted"], []]);
+      await vi.advanceTimersByTimeAsync(PROOF_AFTER_MS - 119_500);
+      await run;
+      expect([outcomes(), states(), askedAfter]).toEqual([["used"], ["ok", "ok"], [PROOF_AFTER_MS]]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("press nothing for a profile whose account is unknown", async () => {
