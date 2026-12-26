@@ -56,6 +56,11 @@ for (const [name, grammar] of Object.entries(PRISM_LANGUAGES)) {
 
 export { SyntaxHighlighter, oneDark, oneLight };
 
+/** The elements a document's `#` to `#####` headings are drawn as. */
+function headingTags(underPageTitle: boolean | undefined) {
+  return underPageTitle ? (["h2", "h3", "h4", "h5", "h6"] as const) : (["h1", "h2", "h3", "h4", "h5"] as const);
+}
+
 /** GitHub-flavored markdown rendering with highlighted fenced code blocks.
  *  Shared by the file viewer and the skills pages so documents read the same
  *  everywhere. */
@@ -69,6 +74,7 @@ export function MarkdownView({
   sessionTags,
   fileLinks = false,
   extraRemarkPlugins,
+  underPageTitle,
 }: {
   content: string;
   isDark: boolean;
@@ -88,7 +94,10 @@ export function MarkdownView({
   fileLinks?: boolean;
   /** Run after GFM, for a surface that reads less of the syntax. */
   extraRemarkPlugins?: NonNullable<Options["remarkPlugins"]>;
+  /** For a document on a page that has its own level-1 heading: each of the document's headings is announced one level down and looks the same. */
+  underPageTitle?: boolean;
 }) {
+  const [H1, H2, H3, H4, H5] = headingTags(underPageTitle);
   const { rehypePlugins, components: mentionComponents } = useMarkdownMentions(mentions, employees, humans, sessionTags ? content : undefined);
   const codeTheme = isDark ? oneDark : oneLight;
   const compact = density === "compact";
@@ -106,7 +115,7 @@ export function MarkdownView({
         components={{
           ...mentionComponents,
           h1: ({ children }) => (
-            <h1
+            <H1
               className={
                 compact
                   ? "mb-[var(--space-2)] mt-[var(--space-3)] text-title3 font-[var(--weight-bold)]"
@@ -115,10 +124,10 @@ export function MarkdownView({
               style={{ color: "var(--text-primary)" }}
             >
               {children}
-            </h1>
+            </H1>
           ),
           h2: ({ children }) => (
-            <h2
+            <H2
               className={
                 compact
                   ? "mb-[var(--space-2)] mt-[var(--space-3)] text-headline font-[var(--weight-semibold)]"
@@ -134,10 +143,10 @@ export function MarkdownView({
               }
             >
               {children}
-            </h2>
+            </H2>
           ),
           h3: ({ children }) => (
-            <h3
+            <H3
               className={
                 compact
                   ? "mb-[var(--space-1)] mt-[var(--space-3)] text-subheadline font-[var(--weight-semibold)]"
@@ -146,10 +155,10 @@ export function MarkdownView({
               style={{ color: "var(--text-primary)" }}
             >
               {children}
-            </h3>
+            </H3>
           ),
           h4: ({ children }) => (
-            <h4
+            <H4
               className={
                 compact
                   ? "mb-[var(--space-1)] mt-[var(--space-2)] text-footnote font-[var(--weight-semibold)]"
@@ -158,8 +167,9 @@ export function MarkdownView({
               style={{ color: "var(--text-primary)" }}
             >
               {children}
-            </h4>
+            </H4>
           ),
+          h5: ({ children }) => <H5>{children}</H5>,
           p: ({ children }) => (
             <p className={compact ? "mb-[var(--space-2)] last:mb-0" : "mb-[var(--space-4)]"}>{children}</p>
           ),

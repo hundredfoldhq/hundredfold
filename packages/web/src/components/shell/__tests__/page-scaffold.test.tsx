@@ -1,6 +1,6 @@
 import { render, screen, waitFor } from "@testing-library/react"
 import { useLayoutEffect, useRef, type RefObject } from "react"
-import { describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { useScrollAnchor } from "@/hooks/use-scroll-anchor"
 import { LargeTitleHeader } from "../large-title-header"
 import {
@@ -167,5 +167,33 @@ describe("Todos windowing and scroll anchoring", () => {
       expect(anchorEl).toBe(virtualizerEl)
       expect(virtualizerEl?.hasAttribute("data-scrollable")).toBe(true)
     })
+  })
+})
+
+// The stylesheet changes the large title's height with no render: it leaves the flow under reduced motion.
+describe("PageScaffold's collapse distance", () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it("is measured again when the large title changes size", () => {
+    let resize = () => {}
+    const observed: Element[] = []
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(callback: () => void) { resize = callback }
+      observe(element: Element) { observed.push(element) }
+      disconnect() {}
+    })
+    const { container } = render(
+      <PageScaffold header={<LargeTitleHeader title="Settings" />}>
+        <p>Body</p>
+      </PageScaffold>,
+    )
+    const scroll = container.querySelector<HTMLElement>("[data-scrollable]")!
+    const title = container.querySelector<HTMLElement>(".hundredfold-large-title")!
+    expect(observed.at(-1)).toBe(title)
+
+    Object.defineProperty(title, "offsetHeight", { configurable: true, value: 41 })
+    resize()
+
+    expect(scroll.style.getPropertyValue("--hundredfold-collapse-distance")).toBe("41px")
   })
 })

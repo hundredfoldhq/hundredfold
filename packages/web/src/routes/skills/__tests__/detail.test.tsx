@@ -83,3 +83,22 @@ describe("a skill the operator added", () => {
     expect(client.getQueryData(["skills"])).toEqual([{ name: "another" }])
   })
 })
+
+describe("a skill page's headings", () => {
+  const levelOne = () => screen.getAllByRole("heading", { level: 1 }).map((heading) => heading.textContent)
+
+  it("has one level-1 heading, with the document's own `#` a level below it", async () => {
+    getSkill.mockImplementation(async (name: string) => ({ name, content: "# Body\n\n## Part\n", shipped: false }))
+    open("house-style")
+    expect(await screen.findByRole("heading", { level: 2, name: "Body" })).toBeTruthy()
+    expect(screen.getByRole("heading", { level: 3, name: "Part" })).toBeTruthy()
+    expect(levelOne()).toEqual(["house-style"])
+  })
+
+  it("has one level-1 heading when there is no such skill", async () => {
+    getSkill.mockRejectedValue(new Error("API error: 404 Not Found"))
+    open("gone")
+    expect(await screen.findByRole("heading", { level: 2, name: "Skill not found" })).toBeTruthy()
+    expect(levelOne()).toEqual(["gone"])
+  })
+})

@@ -151,9 +151,9 @@ export default function CronDetailPage() {
             <DetailSkeleton />
           ) : notFound ? (
             <div className="px-2 py-12 text-center" data-testid="cron-not-found">
-              <h1 className="text-[length:var(--text-title3)] font-bold tracking-[var(--tracking-tight)] text-[var(--text-primary)]">
+              <h2 className="text-[length:var(--text-title3)] font-bold tracking-[var(--tracking-tight)] text-[var(--text-primary)]">
                 Job not found
-              </h1>
+              </h2>
               <p className="mt-2 text-[length:var(--text-subheadline)] text-[var(--text-tertiary)]">
                 “{id}” isn't scheduled on this gateway.
               </p>
