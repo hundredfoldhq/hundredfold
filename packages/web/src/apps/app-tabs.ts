@@ -1,24 +1,46 @@
 import { appPath, isAppId } from './types'
 
 /**
- * An app's full view as a tab: `apps:<id>`, one per app, at `/apps/<id>` and below. The prefix is `apps:`, not the
- * built-in pages' `app:`, so an app named `settings` has a tab beside the Settings page's and the two never meet.
- * The path below the app's address is the tab's state, so the tab stays one while its address still deep-links.
+ * An app's full view as a tab, at `/apps/<id>` and below. An app may have several open: the first is `apps:<id>` and
+ * each further one `apps:<id>:<serial>` (split-layout.ts `newAppTab`), and which of them an address means is decided
+ * by app-tab-instances.ts. The prefix is `apps:`, not the built-in pages' `app:`, so an app named `settings` has a
+ * tab beside the Settings page's and the two never meet. The path below the app's address is the tab's state, so a
+ * tab stays one while its address still deep-links.
  */
 export const CUSTOM_APP_TAB_PREFIX = 'apps:'
 
 export interface CustomAppTabRef {
   appId: string
+  /** Set on a further tab of an app, absent on its first. */
+  serial?: number
 }
 
-export function customAppTabId(appId: string): string {
-  return `${CUSTOM_APP_TAB_PREFIX}${appId}`
+export function customAppTabId(appId: string, serial?: number): string {
+  return serial === undefined ? `${CUSTOM_APP_TAB_PREFIX}${appId}` : `${CUSTOM_APP_TAB_PREFIX}${appId}:${serial}`
 }
 
 export function parseCustomAppTabId(tabId: string): CustomAppTabRef | null {
   if (!tabId.startsWith(CUSTOM_APP_TAB_PREFIX)) return null
-  const appId = tabId.slice(CUSTOM_APP_TAB_PREFIX.length)
-  return isAppId(appId) ? { appId } : null
+  const [appId = '', serial, ...rest] = tabId.slice(CUSTOM_APP_TAB_PREFIX.length).split(':')
+  if (!isAppId(appId) || rest.length) return null
+  if (serial === undefined) return { appId }
+  return /^[1-9]\d*$/.test(serial) ? { appId, serial: Number(serial) } : null
+}
+
+const DRAG_SUFFIX = ':new'
+
+/**
+ * What a drag of an app's rail item carries: a request for a tab of the app where it is let go, which becomes one
+ * there (split-layout.ts `resolveDragTab`), another one when a tab of it is already open. It is never a tab's own id.
+ */
+export function customAppDragId(appId: string): string {
+  return `${CUSTOM_APP_TAB_PREFIX}${appId}${DRAG_SUFFIX}`
+}
+
+export function parseCustomAppDragId(dragId: string): string | null {
+  if (!dragId.startsWith(CUSTOM_APP_TAB_PREFIX) || !dragId.endsWith(DRAG_SUFFIX)) return null
+  const appId = dragId.slice(CUSTOM_APP_TAB_PREFIX.length, -DRAG_SUFFIX.length)
+  return isAppId(appId) ? appId : null
 }
 
 export function isCustomAppTabId(tabId: string): boolean {

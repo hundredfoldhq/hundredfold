@@ -13,6 +13,8 @@ export function useTabState(tabId: string): unknown {
 export interface TabHost {
   focusedTabId: string | null
   setTabState: (tabId: string, state: unknown) => void
+  /** Puts a tab and its pane in front (app-doc-view.tsx). */
+  show?: (tabId: string) => void
 }
 
 export const TabHostContext = createContext<TabHost | null>(null)

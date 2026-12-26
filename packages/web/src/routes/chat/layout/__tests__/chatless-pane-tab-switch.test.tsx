@@ -50,6 +50,7 @@ function Grid({ start, latest }: { start: SplitLayout; latest: { current: SplitL
     keep: (id: string) => apply((current) => keepTab(current, id)),
     pin: (id: string) => apply((current) => pinTab(current, id)),
     unpin: (id: string) => apply((current) => unpinTab(current, id)),
+    duplicate: vi.fn(),
     show: (id: string) => apply((current) => showTab(current, id)),
     focusPane: (id: string) => apply((current) => focusGroupOfTab(current, id)),
     snap: vi.fn(),

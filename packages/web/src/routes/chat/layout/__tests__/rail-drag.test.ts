@@ -61,8 +61,8 @@ describe('the drag of a control that opens a tab', () => {
     expect(tabOnlyDragId(dataTransfer as unknown as DataTransfer)).toBeNull()
   })
 
-  it('is what a drop may open from outside the layout: pages, the Todos board, the calendar, a new chat, and no other tab', () => {
-    for (const tabId of OPENED_FROM_OUTSIDE) expect(opensFromOutside(tabId)).toBe(true)
+  it('is what a drop may open from outside the layout: pages, apps, the Todos board, the calendar, a new chat, and no other tab', () => {
+    for (const tabId of [...OPENED_FROM_OUTSIDE, 'apps:meal-prep:new']) expect(opensFromOutside(tabId)).toBe(true)
     for (const tabId of [fileTabId({ path: 'docs/a.md', sessionId: 'a' }), todoTabId('ACM-7'), 'todo-board:ACM-7', 'a', 'app:nonsense', 'mystery:1']) expect(opensFromOutside(tabId)).toBe(false)
   })
 })

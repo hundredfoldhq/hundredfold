@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react'
+import { isCustomAppTabId } from '@/apps/app-tabs'
 import { useAppDirectory } from '@/apps/directory'
 import { PaneTabsContext, type PaneTabActions, type PaneTabsBinding } from '@/components/chat/pane-tabs-context'
 import { useOrg } from '@/hooks/use-employees'
@@ -126,6 +127,7 @@ function paneTabActions(layout: SplitLayout, split: SplitLayoutControls, closeTa
     canClose: closeTab !== undefined && canCloseTab(layout, tabId),
     pin: () => split.pin(tabId),
     unpin: () => split.unpin(tabId),
+    duplicate: isCustomAppTabId(tabId) ? () => split.duplicate(tabId) : undefined,
     close: () => closeTab?.(tabId),
     // Only a chat's tab has a title of its own to change: it is its session's.
     rename: isChatTabId(tabId) ? (title) => renameChat(tabId, title) : undefined,
@@ -257,7 +259,7 @@ function useGroupStrip({ split, lookup, closeTab, selectTab, renameChat }: {
   // An app's tab is named and drawn from its row, which arrives after the layout is restored and changes with an edit.
   const apps = useAppDirectory()
   return useCallback((group: LayoutGroup) => {
-    const ops = { layout, place: split.place, close: closeTab, select: selectTab, keep: split.keep, pin: split.pin, unpin: split.unpin, rename: renameChat }
+    const ops = { layout, place: split.place, close: closeTab, select: selectTab, keep: split.keep, pin: split.pin, unpin: split.unpin, duplicate: split.duplicate, rename: renameChat }
     const snapPane = (kind: SnapId, columns: number) => {
       const after = snapLayout(layout, group.id, kind, columns)
       if (after === layout) return

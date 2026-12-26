@@ -17,7 +17,7 @@ import { CHATS_SEARCH_SCOPE, useSearchOverlay } from "@/components/search-overla
 import { PortalMark } from "@/components/brand-mark"
 import { activateRailSection, CALENDAR_SECTION, CHATS_SECTION, CONSOLES_SECTION, isAppSection, useShellSection, type ShellSection } from "@/components/shell/shell-section"
 import { CALENDAR_NAV_ITEM, CONSOLES_NAV_ITEM, type NavItem } from "@/lib/nav"
-import { customAppTabId } from "@/apps/app-tabs"
+import { customAppDragId, matchCustomAppPath } from "@/apps/app-tabs"
 import { routeTabFor } from "@/components/shell/tabs/route-location"
 import { CALENDAR_TAB_ID, NEW_CHAT_DRAG_TAB_ID } from "@/routes/chat/layout/core-tab-ids"
 import { openTabDragProps } from "@/routes/chat/layout/pane-tab-dnd"
@@ -244,7 +244,7 @@ function CalendarRailRow({ shell, chatsOpen, onToggle }: { shell: ShellSection |
 function AppRailRow({ item, shell, chatsOpen, onToggle }: { item: NavItem; shell: ShellSection | null; chatsOpen: boolean; onToggle?: () => void }) {
   const appId = item.app!.id
   if (shell) {
-    return <RibbonRow Icon={item.icon} label={item.label} isActive={shell.section === item.id} onClick={() => activateRailSection(shell, item.id, chatsOpen, onToggle)} dragTab={customAppTabId(appId)} />
+    return <RibbonRow Icon={item.icon} label={item.label} isActive={shell.section === item.id} onClick={() => activateRailSection(shell, item.id, chatsOpen, onToggle)} dragTab={customAppDragId(appId)} />
   }
   return <RibbonRow Icon={item.icon} label={item.label} href="/" state={{ section: item.id }} />
 }
@@ -288,11 +288,13 @@ export function NavRibbon({
   const { settings } = useSettings()
   // In the workspace the rail picks a section (plan D10); a page at its own address has none, and the path decides.
   const shell = useShellSection()
-  /** What dragging a page's rail item into the tab area opens: Chats a new chat, any other the page's own tab. Only in the
-   *  workspace, which is the only place with a tab area to drop in. */
+  /** What dragging a page's rail item into the tab area opens: Chats a new chat, an app another tab of it, any other the
+   *  page's own tab. Only in the workspace, which is the only place with a tab area to drop in. */
   const dragTabOf = (href: string): string | undefined => {
     if (!shell) return undefined
-    return href === CHATS_SECTION ? NEW_CHAT_DRAG_TAB_ID : routeTabFor({ pathname: href, search: "" })?.tabId
+    if (href === CHATS_SECTION) return NEW_CHAT_DRAG_TAB_ID
+    const app = matchCustomAppPath(href)
+    return app ? customAppDragId(app.ref.appId) : routeTabFor({ pathname: href, search: "" })?.tabId
   }
   useDismissLabelOnEscape()
   const portalName = settings.portalName ?? PRODUCT_NAME
