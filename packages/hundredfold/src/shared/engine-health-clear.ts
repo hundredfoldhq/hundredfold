@@ -65,13 +65,13 @@ export function clearContradictedHealth(
 /**
  * Clear `key` after a 5-hour limit reset the gateway itself made and then proved by a reading. Such a reading often has
  * no 5-hour window at all, which {@link showsHeadroom} rightly does not take as headroom; here the proof stands in for
- * it. Only a record of that limit observed before the press is cleared: one naming the `5h` window, or one naming none
- * (as a turn records it) while the reading shows no other window spent.
+ * it. Only a record of that limit observed before the proving reading was asked for is cleared: one naming the `5h`
+ * window, or one naming none (as a turn records it) while the reading shows no other window spent.
  */
-export function clearResetFiveHourHealth(key: string, pressedAtMs: number, otherSpent: boolean, now: Date = new Date()): void {
+export function clearResetFiveHourHealth(key: string, provenAtMs: number, otherSpent: boolean, now: Date = new Date()): void {
   const store = readStore();
   const record = clearable(store, key, now);
-  if (!record || !newerThanRecord(record, pressedAtMs)) return;
+  if (!record || !newerThanRecord(record, provenAtMs)) return;
   if (record.window !== "5h" && (record.window !== undefined || otherSpent)) return;
   clearRecord(store, key, "the 5-hour limit was reset", now);
 }

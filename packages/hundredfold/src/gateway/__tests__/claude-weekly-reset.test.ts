@@ -208,6 +208,23 @@ describe("what changes between the reading and Enter", () => {
   });
 });
 
+describe("a profile signed in to another Claude account after the press", () => {
+  it("proves nothing with that account's reading", async () => {
+    setWeeklyResetOptIn("claude", true);
+    let who = "default";
+    const { service, deps } = world({
+      identity: () => who,
+      press: vi.fn(async (_c: HundredfoldConfig, _p: unknown, commit: () => boolean): Promise<PressResult> => {
+        commit();
+        who = "someone-else";
+        return entered;
+      }),
+    });
+    await service.evaluate(config);
+    expect([outcomes(), vi.mocked(deps.cleared).mock.calls.length]).toEqual([["uncertain"], 0]);
+  });
+});
+
 describe("a question Claude Code asks after Enter", () => {
   beforeEach(() => setWeeklyResetOptIn("claude", true));
 
@@ -355,8 +372,8 @@ describe("after a proven reset", () => {
   const spentUntil = () => Math.floor(Date.now() / 1000) + 3 * 3600;
   const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
   /** The real clearing, over readings that list no 5-hour window once the reset is in. */
-  function proven(press: WeeklyResetDeps["press"] = pressing()) {
-    return new ClaudeWeeklyReset({ identity: () => "default", fetchedAt: () => Date.now() + 60_000, press, readUsage: vi.fn().mockResolvedValueOnce(atLimit()).mockResolvedValue(afterReset()), notify: () => {}, proofDelaysMs: [0] });
+  function proven(over: Partial<WeeklyResetDeps> = {}) {
+    return new ClaudeWeeklyReset({ identity: () => "default", fetchedAt: () => Date.now() + 60_000, press: pressing(), readUsage: vi.fn().mockResolvedValueOnce(atLimit()).mockResolvedValue(afterReset()), notify: () => {}, proofDelaysMs: [0], ...over });
   }
   const record = (window?: string, about: { host?: string } = {}) =>
     recordEngineUnavailable("claude", "a limit", spentUntil(), new Date(), { ...(window ? { window } : {}), ...about });
@@ -393,15 +410,28 @@ describe("after a proven reset", () => {
     expect([outcomes(), readEngineHealth().claude?.state]).toEqual([["used"], "exhausted"]);
   });
 
-  it("leaves a limit recorded after the press", async () => {
-    const press = vi.fn(async (_c: HundredfoldConfig, _p: unknown, commit: () => boolean): Promise<PressResult> => {
-      commit();
-      await tick();
-      recordAccountRateLimit("claude", "claude", "Claude", spentUntil());
-      return entered;
-    });
-    await proven(press).evaluate(config);
-    expect([outcomes(), readEngineHealth().claude?.state, readClaudeUsageState("claude").lastResetsAt !== undefined]).toEqual([["used"], "exhausted", true]);
+  /** What writes the limit down again: a reading of the CLI's old copy, or a turn that was already out. */
+  const limitedAgain = () => {
+    recordAccountRateLimit("claude", "claude", "Claude", spentUntil());
+    record("5h");
+  };
+  const limitState = () => [outcomes(), readEngineHealth().claude?.state, readClaudeUsageState("claude").lastResetsAt !== undefined];
+
+  it("ends a limit recorded between the press and the reading that proves the reset", async () => {
+    const readUsage = vi.fn()
+      .mockResolvedValueOnce(atLimit())
+      .mockImplementationOnce(async () => { limitedAgain(); return atLimit(); })
+      .mockResolvedValue(afterReset());
+    await proven({ readUsage, proofDelaysMs: [0, 10] }).evaluate(config);
+    expect(limitState()).toEqual([["used"], "ok", false]);
+  });
+
+  it("leaves a limit recorded after the proving reading was asked for", async () => {
+    const readUsage = vi.fn()
+      .mockResolvedValueOnce(atLimit())
+      .mockImplementationOnce(async () => { await tick(); limitedAgain(); return afterReset(); });
+    await proven({ readUsage }).evaluate(config);
+    expect(limitState()).toEqual([["used"], "exhausted", true]);
   });
 
   it("forgets the CLI limit remembered from before the press", async () => {

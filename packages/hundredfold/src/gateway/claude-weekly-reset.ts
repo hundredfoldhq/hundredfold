@@ -74,9 +74,11 @@ function press(config: HundredfoldConfig, profile: ClaudeProfile, commit: () => 
 
 /**
  * After a proven reset: read the account again, record the usage a waiting session wakes on, and end the record of the
- * 5-hour limit that was there before the press. A record of anything else, or a later one, is left to the readings.
+ * 5-hour limit that was there when the proving reading was asked for (`provenAtMs`). That is later than the press: until
+ * the CLI's copy of the old usage runs out, any reading writes the spent window down again. A record of anything else, or
+ * a later one, is left to the readings.
  */
-async function clearLimitRecords(config: HundredfoldConfig, account: ResetAccount, rateLimits: JsonRecord, pressedAtMs: number): Promise<void> {
+async function clearLimitRecords(config: HundredfoldConfig, account: ResetAccount, rateLimits: JsonRecord, provenAtMs: number): Promise<void> {
   const windows = windowsFromClaudeUsage(rateLimits);
   const otherSpent = usageForReset(rateLimits)?.otherSpent ?? true;
   // Every profile signed in to the same Claude account had the same window reset.
@@ -88,9 +90,9 @@ async function clearLimitRecords(config: HundredfoldConfig, account: ResetAccoun
     // go on reading; so the proof is kept as a sample of its own.
     const proof = sampleFromSnapshot({ ...snapshot, status: "live", windows }, Date.now());
     if (proof) recordUsageSample(proof, usageHistoryPath(each.key), { keepApart: true });
-    clearResetFiveHourHealth(each.key, pressedAtMs, otherSpent);
+    clearResetFiveHourHealth(each.key, provenAtMs, otherSpent);
     const limitedAt = readClaudeUsageState(each.key).lastRateLimitAt;
-    if (limitedAt === undefined || Date.parse(limitedAt) < pressedAtMs) clearClaudeRateLimit(each.key);
+    if (limitedAt === undefined || Date.parse(limitedAt) < provenAtMs) clearClaudeRateLimit(each.key);
   }
   // The Engines page answers from what it holds.
   engineLimitsFeed.refresh(config, { engine: "claude" });
@@ -334,25 +336,28 @@ export class ClaudeWeeklyReset {
 
   /** `unproven`: what the attempt is left as when no reading shows the reset. */
   private async prove(run: Run, unproven: "uncertain" | "needs-person", answer?: string): Promise<void> {
-    const reading = await this.provingReading(run);
+    const proof = await this.provingReading(run);
     const now = this.deps.now();
     const stated = answer === undefined ? undefined : statedNextAvailable(answer, now);
-    if (!reading) {
+    if (!proof) {
       this.record(run, unproven, stated);
       return this.tell(unproven === "needs-person" ? "needs-person-entered" : "uncertain", run.account.label);
     }
     this.record(run, "used", stated ?? now + NEXT_AVAILABLE_DEFAULT_MS);
     this.tell("used", run.account.label);
-    await this.deps.cleared(run.config, run.account, reading, Date.parse(run.attempt?.at ?? ""));
+    await this.deps.cleared(run.config, run.account, proof.rateLimits, proof.askedAtMs);
   }
 
-  /** The first reading after the press that shows the reset, if any of a few does. */
-  private async provingReading(run: Run): Promise<JsonRecord | undefined> {
+  /** The first reading after the press that shows the reset, if any of a few does, and when it was asked for. */
+  private async provingReading(run: Run): Promise<{ rateLimits: JsonRecord; askedAtMs: number } | undefined> {
     for (const wait of this.deps.proofDelaysMs) {
       await new Promise((resolve) => setTimeout(resolve, wait));
+      const askedAtMs = this.deps.now();
       const rateLimits = await this.deps.readUsage(run.config, run.account.profile).catch(() => undefined);
+      // Signed in to another Claude account since the press: what it reads says nothing of the one pressed.
+      if (this.deps.identity(run.account.profile) !== run.identity) continue;
       const usage: UsageForReset | undefined = usageForReset(rateLimits);
-      if (rateLimits && provesReset(usage, run.windowResetsAt)) return rateLimits;
+      if (rateLimits && provesReset(usage, run.windowResetsAt)) return { rateLimits, askedAtMs };
     }
     return undefined;
   }
