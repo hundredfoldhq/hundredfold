@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import type React from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -12,6 +13,7 @@ const apiMocks = vi.hoisted(() => ({
 }))
 
 vi.mock('@/lib/api', () => ({ api: apiMocks }))
+vi.mock('@/apps/api', () => ({ appsApi: { list: async () => [] } }))
 vi.mock('@/components/page-layout', () => ({ PageLayout: ({ children }: { children: React.ReactNode }) => <>{children}</> }))
 vi.mock('@/routes/providers', () => ({ useTheme: () => ({ theme: 'dark', setTheme: vi.fn() }) }))
 vi.mock('@/routes/settings-provider', () => ({
@@ -97,3 +99,28 @@ describe('Settings, a section at a time', () => {
     expect(screen.getByRole('link', { name: 'Settings' }).getAttribute('href')).toBe('/settings')
   })
 })
+
+// Both columns are in the document here: which one a narrow pane hides is the stylesheet's.
+describe('the level-1 heading of Settings', () => {
+  const levelOne = () => screen.getAllByRole('heading', { level: 1 }).map((heading) => heading.textContent)
+
+  beforeEach(() => {
+    apiMocks.getConfig.mockResolvedValue({ config: {}, revision: 'rev-1' })
+    apiMocks.getOrg.mockResolvedValue({ employees: [] })
+  })
+
+  it('is the Apps page’s own when that section is shown, with the list’s name a level below', () => {
+    const client = new QueryClient()
+    renderSettingsAt(() => <QueryClientProvider client={client}><SettingsPage /></QueryClientProvider>, 'apps')
+
+    expect(levelOne()).toEqual(['Apps'])
+    expect(screen.getByRole('heading', { level: 2, name: 'Settings' })).toBeTruthy()
+  })
+
+  it('is the list’s name beside any other section', () => {
+    renderSettingsAt(SettingsPage, 'logging')
+
+    expect(levelOne()).toEqual(['Settings'])
+  })
+})
+

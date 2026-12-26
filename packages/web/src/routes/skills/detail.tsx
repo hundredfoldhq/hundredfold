@@ -217,9 +217,9 @@ export default function SkillDetailPage() {
             <DetailSkeleton />
           ) : notFound ? (
             <div className="px-2 py-12 text-center" data-testid="skill-not-found">
-              <h1 className="text-[length:var(--text-title3)] font-bold tracking-[var(--tracking-tight)] text-[var(--text-primary)]">
+              <h2 className="text-[length:var(--text-title3)] font-bold tracking-[var(--tracking-tight)] text-[var(--text-primary)]">
                 Skill not found
-              </h1>
+              </h2>
               <p className="mt-2 text-[length:var(--text-subheadline)] text-[var(--text-tertiary)]">
                 “{name}” isn't installed on this gateway.
               </p>
@@ -269,7 +269,7 @@ export default function SkillDetailPage() {
                 </>
               ) : (
                 <article className="mt-6" data-testid="skill-body">
-                  <MarkdownView content={parsed.body || content} isDark={isDark} />
+                  <MarkdownView content={parsed.body || content} isDark={isDark} underPageTitle />
                 </article>
               )}
             </>
