@@ -6,8 +6,9 @@ import { pressLimitReset, type PressResult } from "../../engines/claude-limit-re
 import { fakeCli, TEST_TIMINGS } from "../../engines/__tests__/fake-limit-reset-cli.js";
 import { claudeProfileFromDir } from "../../shared/claude-profile.js";
 import { readWeeklyResetLedger, setWeeklyResetOptIn, writeWeeklyResetLedger } from "../../shared/claude-weekly-reset-store.js";
-import { readEngineHealth } from "../../shared/engine-health.js";
-import { CLAUDE_WEEKLY_RESET_FILE, CLAUDE_WEEKLY_RESET_LEDGER_FILE } from "../../shared/paths.js";
+import { readEngineHealth, recordEngineUnavailable } from "../../shared/engine-health.js";
+import { readClaudeUsageState, recordClaudeRateLimit } from "../../shared/usageAwareness.js";
+import { CLAUDE_WEEKLY_RESET_FILE, CLAUDE_WEEKLY_RESET_LEDGER_FILE, HUNDREDFOLD_HOME } from "../../shared/paths.js";
 import { recordAccountRateLimit } from "../../sessions/rate-limit-account.js";
 import { earlyResetWatch } from "../../sessions/rate-limit-early-reset.js";
 import { recordUsageSample, usageHistoryPath } from "../../shared/claude-usage-history.js";
@@ -351,27 +352,62 @@ describe("a turn that finds an account at its limit", () => {
 });
 
 describe("after a proven reset", () => {
-  it("ends the account's limit record, though the new reading lists no 5-hour window", async () => {
-    setWeeklyResetOptIn("claude", true);
-    recordAccountRateLimit("claude", "claude", "Claude", Math.floor(Date.now() / 1000) + 3 * 3600);
-    expect(readEngineHealth().claude?.state).toBe("exhausted");
-    await new Promise((resolve) => setTimeout(resolve, 5));
-    const service = new ClaudeWeeklyReset({ identity: () => "default", fetchedAt: () => Date.now() + 60_000, press: pressing(), readUsage: vi.fn().mockResolvedValueOnce(atLimit()).mockResolvedValue(afterReset()), notify: () => {}, proofDelaysMs: [0] });
-    await service.evaluate(config);
-    expect(readEngineHealth().claude?.state).toBe("ok");
-  });
+  const spentUntil = () => Math.floor(Date.now() / 1000) + 3 * 3600;
+  const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
+  /** The real clearing, over readings that list no 5-hour window once the reset is in. */
+  function proven(press: WeeklyResetDeps["press"] = pressing()) {
+    return new ClaudeWeeklyReset({ identity: () => "default", fetchedAt: () => Date.now() + 60_000, press, readUsage: vi.fn().mockResolvedValueOnce(atLimit()).mockResolvedValue(afterReset()), notify: () => {}, proofDelaysMs: [0] });
+  }
+  const record = (window?: string, about: { host?: string } = {}) =>
+    recordEngineUnavailable("claude", "a limit", spentUntil(), new Date(), { ...(window ? { window } : {}), ...about });
 
-  it("wakes a waiting chat at once, though a reading of the spent window was stored seconds before", async () => {
+  beforeEach(() => {
     setWeeklyResetOptIn("claude", true);
     fs.rmSync(usageHistoryPath("claude"), { force: true });
-    const spentUntil = Math.floor(Date.now() / 1000) + 3 * 3600;
+    fs.rmSync(path.join(HUNDREDFOLD_HOME, "tmp", "engine-health.json"), { force: true });
+  });
+
+  it.each<[string, () => void]>([
+    ["names the 5-hour window, as a reading records it", () => record("5h")],
+    ["names no window, as a turn records it", () => recordAccountRateLimit("claude", "claude", "Claude", spentUntil())],
+  ])("ends a limit record that %s, though the new reading lists no 5-hour window, and wakes a waiting chat", async (_name, limited) => {
     const watch = earlyResetWatch("claude", "claude", () => Date.now())!;
-    await new Promise((resolve) => setTimeout(resolve, 5));
-    recordUsageSample({ at: Date.now(), windows: [{ name: "5h", usedPercent: 100, resetsAt: spentUntil }] }, usageHistoryPath("claude"));
-    expect(watch.wakeAt(spentUntil * 1000)).toBeUndefined();
-    await new Promise((resolve) => setTimeout(resolve, 5));
-    const service = new ClaudeWeeklyReset({ identity: () => "default", fetchedAt: () => Date.now() + 60_000, press: pressing(), readUsage: vi.fn().mockResolvedValueOnce(atLimit()).mockResolvedValue(afterReset()), notify: () => {}, proofDelaysMs: [0] });
-    await service.evaluate(config);
-    expect(watch.wakeAt(spentUntil * 1000)?.reset.kind).toBe("lifted");
+    await tick();
+    limited();
+    // A reading of the spent window stored seconds before, which the history would fold the next one into.
+    recordUsageSample({ at: Date.now(), windows: [{ name: "5h", usedPercent: 100, resetsAt: spentUntil() }] }, usageHistoryPath("claude"));
+    expect([readEngineHealth().claude?.state, watch.wakeAt(spentUntil() * 1000)]).toEqual(["exhausted", undefined]);
+    await tick();
+    await proven().evaluate(config);
+    expect([readEngineHealth().claude?.state, watch.wakeAt(spentUntil() * 1000)?.reset.kind]).toEqual(["ok", "lifted"]);
+  });
+
+  it.each<[string, () => void]>([
+    ["the week", () => record("7d")],
+    ["one model's week", () => record("7d Fable")],
+    ["a signed-out login", () => record(undefined, { host: os.hostname() })],
+  ])("leaves a record of %s", async (_name, limited) => {
+    limited();
+    await tick();
+    await proven().evaluate(config);
+    expect([outcomes(), readEngineHealth().claude?.state]).toEqual([["used"], "exhausted"]);
+  });
+
+  it("leaves a limit recorded after the press", async () => {
+    const press = vi.fn(async (_c: HundredfoldConfig, _p: unknown, commit: () => boolean): Promise<PressResult> => {
+      commit();
+      await tick();
+      recordAccountRateLimit("claude", "claude", "Claude", spentUntil());
+      return entered;
+    });
+    await proven(press).evaluate(config);
+    expect([outcomes(), readEngineHealth().claude?.state, readClaudeUsageState("claude").lastResetsAt !== undefined]).toEqual([["used"], "exhausted", true]);
+  });
+
+  it("forgets the CLI limit remembered from before the press", async () => {
+    recordClaudeRateLimit(spentUntil(), "claude");
+    await tick();
+    await proven().evaluate(config);
+    expect(readClaudeUsageState("claude").lastResetsAt).toBeUndefined();
   });
 });

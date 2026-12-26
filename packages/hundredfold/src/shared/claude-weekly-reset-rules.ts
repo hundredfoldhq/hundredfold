@@ -35,17 +35,13 @@ export interface UsageForReset {
   otherSpent: boolean;
 }
 
-/** Spent as engine health judges it (rounded), or as the raw figure of any bucket but the 5-hour one and paid extra usage. */
+/**
+ * A window engine health would count as spent, other than the 5-hour one: the same list it reads. Paid extra usage is a
+ * balance, which a login with none reads as used up, and no window of the plan waits on it.
+ */
 function anotherWindowSpent(rateLimits: JsonRecord): boolean {
-  const limits = Array.isArray(rateLimits.limits) ? rateLimits.limits.filter(isRecord) : [];
-  const percents = [
-    ...limits.filter((item) => item.kind !== "session").map((item) => num(item.percent)),
-    ...Object.entries(rateLimits)
-      .filter(([name]) => name !== "five_hour" && name !== "extra_usage")
-      .map(([, bucket]) => (isRecord(bucket) ? num(bucket.utilization) : undefined)),
-    ...windowsFromClaudeUsage(rateLimits).filter((window) => window.name !== "5h").map((window) => window.usedPercent),
-  ];
-  return percents.some((percent) => percent !== undefined && percent >= 100);
+  return windowsFromClaudeUsage(rateLimits)
+    .some((window) => window.name !== "5h" && window.name !== "extra_usage" && (window.usedPercent ?? 0) >= 100);
 }
 
 /** One statement of a window (`utilization` or `percent`, with `resets_at`) added to the reading; false when it is malformed. */

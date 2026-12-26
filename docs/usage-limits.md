@@ -66,7 +66,7 @@ It takes a new reading and uses the reset only if all of these are true:
 - the 5-hour limit is at 100%
 - the limit would not reopen by itself for at least 60 minutes
 - the weekly limit is known and under 90%
-- no other limit in the reading, such as one model's weekly limit, is at 100%: a reset would not lift it
+- no other limit in the reading, such as one model's weekly limit, is at 100%: a reset would not lift it (paid extra usage does not count)
 - no earlier attempt was made in this 5-hour window
 - no known date says the reset is still spent
 

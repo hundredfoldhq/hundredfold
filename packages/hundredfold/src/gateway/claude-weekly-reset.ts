@@ -18,7 +18,7 @@ import {
 import {
   readWeeklyResetLedger, readWeeklyResetOptIns, writeWeeklyResetLedger, type LimitResetAttempt, type LimitResetLedger, type LimitResetOutcome,
 } from "../shared/claude-weekly-reset-store.js";
-import { clearContradictedHealth } from "../shared/engine-health-clear.js";
+import { clearResetFiveHourHealth } from "../shared/engine-health-clear.js";
 import { collectClaudeLimits } from "../shared/engine-limits-claude.js";
 import { windowsFromClaudeUsage } from "../shared/engine-limits-claude-usage.js";
 import { isRecord, type JsonRecord } from "../shared/engine-limits-util.js";
@@ -26,7 +26,7 @@ import { logger } from "../shared/logger.js";
 import { CLAUDE_WEEKLY_RESET_DIR } from "../shared/paths.js";
 import { resolveBin } from "../shared/resolve-bin.js";
 import type { HundredfoldConfig } from "../shared/types.js";
-import { clearClaudeRateLimit } from "../shared/usageAwareness.js";
+import { clearClaudeRateLimit, readClaudeUsageState } from "../shared/usageAwareness.js";
 
 /**
  * Using Claude Code's weekly 5-hour limit reset for the operator (docs/usage-limits.md). Off until switched on per
@@ -73,12 +73,12 @@ function press(config: HundredfoldConfig, profile: ClaudeProfile, commit: () => 
 }
 
 /**
- * After a proven reset: read the account again, record the usage a waiting session wakes on, and end its limit record.
- * The reading proved the 5-hour window open even when it no longer lists one, so that is stated here.
+ * After a proven reset: read the account again, record the usage a waiting session wakes on, and end the record of the
+ * 5-hour limit that was there before the press. A record of anything else, or a later one, is left to the readings.
  */
-async function clearLimitRecords(config: HundredfoldConfig, account: ResetAccount, rateLimits: JsonRecord): Promise<void> {
-  const readAt = Date.now();
-  const windows = [{ name: "5h", usedPercent: 0 }, ...windowsFromClaudeUsage(rateLimits).filter((window) => window.name !== "5h")];
+async function clearLimitRecords(config: HundredfoldConfig, account: ResetAccount, rateLimits: JsonRecord, pressedAtMs: number): Promise<void> {
+  const windows = windowsFromClaudeUsage(rateLimits);
+  const otherSpent = usageForReset(rateLimits)?.otherSpent ?? true;
   // Every profile signed in to the same Claude account had the same window reset.
   const identity = claudeIdentity(account.profile);
   const same = weeklyResetAccounts(config).filter((other) => other.key === account.key || (identity !== undefined && claudeIdentity(other.profile) === identity));
@@ -88,8 +88,9 @@ async function clearLimitRecords(config: HundredfoldConfig, account: ResetAccoun
     // go on reading; so the proof is kept as a sample of its own.
     const proof = sampleFromSnapshot({ ...snapshot, status: "live", windows }, Date.now());
     if (proof) recordUsageSample(proof, usageHistoryPath(each.key), { keepApart: true });
-    clearContradictedHealth(each.key, windows, readAt);
-    clearClaudeRateLimit(each.key);
+    clearResetFiveHourHealth(each.key, pressedAtMs, otherSpent);
+    const limitedAt = readClaudeUsageState(each.key).lastRateLimitAt;
+    if (limitedAt === undefined || Date.parse(limitedAt) < pressedAtMs) clearClaudeRateLimit(each.key);
   }
   // The Engines page answers from what it holds.
   engineLimitsFeed.refresh(config, { engine: "claude" });
@@ -342,7 +343,7 @@ export class ClaudeWeeklyReset {
     }
     this.record(run, "used", stated ?? now + NEXT_AVAILABLE_DEFAULT_MS);
     this.tell("used", run.account.label);
-    await this.deps.cleared(run.config, run.account, reading);
+    await this.deps.cleared(run.config, run.account, reading, Date.parse(run.attempt?.at ?? ""));
   }
 
   /** The first reading after the press that shows the reset, if any of a few does. */

@@ -47,9 +47,15 @@ describe("readingDecision", () => {
     expect(decide(raw)).toMatchObject({ press: false });
   });
 
-  it("is not held back by other windows with room, or by spent paid extra usage", () => {
-    const limits = [{ kind: "session", percent: 100, resets_at: iso(3) }, { kind: "weekly_all", percent: 40 }, { kind: "weekly_scoped", percent: 80 }];
-    expect(decide(reading({ limits, seven_day_opus: { utilization: 80 }, extra_usage: { utilization: 100 } }))).toMatchObject({ press: true });
+  const listed = [{ kind: "session", percent: 100, resets_at: iso(3) }, { kind: "weekly_all", percent: 40 }, { kind: "weekly_scoped", percent: 80 }];
+  const spent = { utilization: 100, resets_at: null };
+
+  it.each<[string, Record<string, unknown>]>([
+    ["other windows with room", { limits: listed, seven_day_opus: { utilization: 80 } }],
+    ["spent credits beside the list", { limits: listed, extra_usage: spent, spend: spent, usage_credits: spent }],
+    ["spent extra usage, with no list", { extra_usage: spent }],
+  ])("is not held back by %s", (_name, over) => {
+    expect(decide(reading(over))).toMatchObject({ press: true });
   });
 });
 
