@@ -195,7 +195,7 @@ export class TelegramConnector implements Connector {
             const localPath = path.join(TMP_DIR, `${randomUUID()}${ext}`);
             fs.renameSync(downloaded, localPath);
             attachments.push({
-              name: spec.name || path.basename(downloaded),
+              name: spec.name || path.basename(localPath),
               url: localPath,
               mimeType: spec.mime || "application/octet-stream",
               localPath,
