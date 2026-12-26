@@ -345,7 +345,7 @@ export function NoteEditor({
               )}
             >
               {hasBody
-                ? <MarkdownView content={editor.draft.body} isDark={isDark} />
+                ? <MarkdownView content={editor.draft.body} isDark={isDark} underPageTitle />
                 : "Start writing…"}
             </div>
           )}

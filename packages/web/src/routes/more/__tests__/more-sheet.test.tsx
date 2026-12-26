@@ -57,6 +57,12 @@ describe("the More sheet: Consoles", () => {
 })
 
 describe("the More sheet (g)", () => {
+  it("is named by a level-1 heading, being a page of its own", async () => {
+    renderMore()
+    const sheet = await screen.findByRole("dialog", { name: "More" })
+    expect(within(sheet).getAllByRole("heading", { level: 1 }).map((heading) => heading.textContent)).toEqual(["More"])
+  })
+
   it("is a sheet-bottom dialog whose body scrolls inside it, under the 85dvh cap", async () => {
     renderMore()
     const sheet = await screen.findByRole("dialog", { name: "More" })

@@ -64,6 +64,8 @@ export function SettingsFrame({ section, hidden, status, notice, children }: {
             <ChevronLeft size={16} aria-hidden />
             Settings
           </Link>
+          {/* Narrower than 640px the list, and its heading with it, is not shown beside a section. */}
+          {section && shown !== "apps" && <h1 className="sr-only @min-[640px]/settings:hidden">{SETTINGS_SECTION_TITLES[shown]}</h1>}
           {shown === "apps" ? children : (
             // Forms read best narrow, so the column is 640px.
             <PageScaffold contentWidth="640px" scrollLabel={SETTINGS_SECTION_TITLES[shown]}>

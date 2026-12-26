@@ -318,9 +318,9 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
     return (
       <TaskFrame embedded={embedded}>
         <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center" data-testid="task-load-error">
-          <div className="text-[20px] font-bold tracking-[-0.41px] text-[var(--text-primary)]">
+          <h1 className="text-[20px] font-bold tracking-[-0.41px] text-[var(--text-primary)]">
             Couldn&rsquo;t load {id}.
-          </div>
+          </h1>
           <p className="max-w-[340px] text-[14px] leading-[1.5] text-[var(--text-tertiary)]">
             {operatorSafeTodoError(detailQuery.error, "The gateway didn't answer. It may be restarting.")}
           </p>

@@ -7,7 +7,7 @@ import { chat } from "./fixtures"
 
 vi.mock("@/hooks/use-gateway", () => import("./fake-gateway"))
 vi.mock("@/components/page-layout", () => ({ PageLayout: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }))
-vi.mock("@/components/markdown-view", () => ({ MarkdownView: ({ content }: { content: string }) => <span>{content}</span> }))
+vi.mock("@/components/markdown-view", () => ({ MarkdownView: ({ content, underPageTitle }: { content: string; underPageTitle?: boolean }) => <span data-under-title={underPageTitle ? "yes" : "no"}>{content}</span> }))
 vi.mock("@/routes/providers", () => ({ useTheme: () => ({ theme: "light" }) }))
 const api = vi.hoisted(() => ({ openMemberChat: vi.fn(), writeInMemberChat: vi.fn(), stopMemberChat: vi.fn(), archiveMemberChat: vi.fn() }))
 vi.mock("@/lib/accounts-api", async (importActual) => {
@@ -41,6 +41,8 @@ describe("one chat of a member's with their own agent", () => {
     renderChat()
     expect((await screen.findByTestId("chat-title")).textContent).toBe("Plan the week")
     expect(screen.getByText("Two meetings.")).toBeTruthy()
+    // The chat's title is the page's level-1 heading, so a message's `#` sits under it.
+    expect(screen.getByText("Two meetings.").getAttribute("data-under-title")).toBe("yes")
     expect(screen.getByTestId("chat-composer")).toBeTruthy()
     expect(screen.queryByTestId("chat-stopped")).toBeNull()
   })

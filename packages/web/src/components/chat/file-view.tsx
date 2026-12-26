@@ -168,7 +168,7 @@ export function FileView({
         !data.binary &&
         data.content !== undefined &&
         (isMarkdown ? (
-          <MarkdownView content={data.content} isDark={isDark} />
+          <MarkdownView content={data.content} isDark={isDark} underPageTitle={!embedded} />
         ) : (
           <SyntaxHighlighter
             language={lang}
