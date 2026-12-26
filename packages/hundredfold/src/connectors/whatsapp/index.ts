@@ -4,6 +4,8 @@ import makeWASocketImport, {
   fetchLatestWaWebVersion,
   useMultiFileAuthState,
   downloadMediaMessage,
+  normalizeMessageContent,
+  proto,
   type WASocket,
   type WAMessage,
 } from "@whiskeysockets/baileys";
@@ -44,8 +46,71 @@ const silentLogger = {
   error: () => {},
 };
 
-function isForwarded({ message }: WAMessage): boolean {
-  return [message?.extendedTextMessage, message?.imageMessage, message?.documentMessage].some((part) => part?.contextInfo?.isForwarded === true);
+type MessageContent = ReturnType<typeof normalizeMessageContent>;
+
+function isForwarded(content: MessageContent): boolean {
+  return [content?.extendedTextMessage, content?.imageMessage, content?.documentMessage, content?.videoMessage, content?.audioMessage]
+    .some((part) => part?.contextInfo?.isForwarded === true);
+}
+
+const { AssociationType } = proto.MessageAssociation;
+/** Extra uploads of a photo or video that has its own message (its HD or motion version). */
+const SECOND_UPLOADS: ReadonlySet<number> = new Set([
+  AssociationType.HD_IMAGE_DUAL_UPLOAD,
+  AssociationType.HD_VIDEO_DUAL_UPLOAD,
+  AssociationType.HEVC_VIDEO_DUAL_UPLOAD,
+  AssociationType.MOTION_PHOTO,
+]);
+
+function isSecondUpload(...contents: MessageContent[]): boolean {
+  return contents.some((content) => SECOND_UPLOADS.has(content?.messageContextInfo?.messageAssociation?.associationType ?? 0));
+}
+
+// A Map: the type is the sender's to choose, and an object would answer to "constructor".
+const AUDIO_EXTENSIONS = new Map([["audio/ogg", "ogg"], ["audio/mp4", "m4a"], ["audio/mpeg", "mp3"], ["audio/aac", "aac"], ["audio/amr", "amr"]]);
+
+const DOCUMENT_EXTENSIONS = new Map([
+  ...AUDIO_EXTENSIONS,
+  ["application/pdf", "pdf"],
+  ["application/msword", "doc"],
+  ["application/vnd.openxmlformats-officedocument.wordprocessingml.document", "docx"],
+  ["application/vnd.ms-excel", "xls"],
+  ["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "xlsx"],
+  ["application/vnd.ms-powerpoint", "ppt"],
+  ["application/vnd.openxmlformats-officedocument.presentationml.presentation", "pptx"],
+  ["application/vnd.oasis.opendocument.text", "odt"],
+  ["application/vnd.oasis.opendocument.spreadsheet", "ods"],
+  ["application/vnd.oasis.opendocument.presentation", "odp"],
+  ["application/rtf", "rtf"],
+  ["application/json", "json"],
+  ["application/xml", "xml"],
+  ["application/zip", "zip"],
+  ["text/plain", "txt"],
+  ["text/csv", "csv"],
+  ["text/markdown", "md"],
+  ["text/html", "html"],
+  ["image/jpeg", "jpg"],
+  ["image/png", "png"],
+  ["image/gif", "gif"],
+  ["image/webp", "webp"],
+  ["image/heic", "heic"],
+  ["video/mp4", "mp4"],
+  ["video/quicktime", "mov"],
+]);
+
+/** How the file a message carries is saved and, should it not arrive, named; null when it carries none. */
+function mediaOf(content: MessageContent): { ext: string; mimeType: string; name: string } | null {
+  if (content?.imageMessage) return { ext: "jpg", mimeType: "image/jpeg", name: "unnamed image" };
+  if (content?.videoMessage) return { ext: "mp4", mimeType: "video/mp4", name: "unnamed video" };
+  if (content?.audioMessage) {
+    const mimeType = content.audioMessage.mimetype?.split(";")[0] || "audio/ogg";
+    return { ext: AUDIO_EXTENSIONS.get(mimeType) ?? "bin", mimeType, name: "unnamed audio" };
+  }
+  if (content?.documentMessage) {
+    const mimeType = content.documentMessage.mimetype?.split(";")[0] || "application/octet-stream";
+    return { ext: DOCUMENT_EXTENSIONS.get(mimeType) ?? "bin", mimeType, name: content.documentMessage.fileName || "unnamed document" };
+  }
+  return null;
 }
 
 export class WhatsAppConnector implements Connector {
@@ -305,44 +370,44 @@ export class WhatsAppConnector implements Connector {
     if (!isSelfChat && !(await this.isAllowed(message, jid))) return;
     if (!this.handler) return;
 
-    const text =
-      message.message?.conversation ||
-      message.message?.extendedTextMessage?.text ||
-      message.message?.imageMessage?.caption ||
-      message.message?.documentMessage?.caption ||
-      "";
+    // Disappearing, view-once and captioned-document messages hold the words and the file inside a wrapper.
+    const content = normalizeMessageContent(message.message);
+    if (isSecondUpload(message.message ?? undefined, content)) return;
 
-    if (!text.trim()) return;
+    const text =
+      content?.conversation ||
+      content?.extendedTextMessage?.text ||
+      content?.imageMessage?.caption ||
+      content?.documentMessage?.caption ||
+      content?.videoMessage?.caption ||
+      "";
+    const media = mediaOf(content);
+
+    // A file counts without words: a voice note never has any.
+    if (!text.trim() && !media) return;
     logger.info(`WhatsApp message received from ${jid}`);
 
     // Download media attachment if present
     const attachments: Array<{ name: string; localPath: string; mimeType: string; url: string }> = [];
     const failedAttachments: string[] = [];
-    const hasMedia = message.message?.imageMessage || message.message?.documentMessage || message.message?.audioMessage;
-    if (hasMedia && this.sock) {
+    if (media && this.sock) {
       try {
         const buffer = await downloadMediaMessage(message, "buffer", {}, {
           logger: silentLogger as never,
           reuploadRequest: this.sock.updateMediaMessage,
         });
-        const ext = message.message?.imageMessage ? "jpg"
-          : message.message?.audioMessage ? "ogg"
-          : "bin";
-        const filename = `wa-attachment-${randomUUID()}.${ext}`;
+        const filename = `wa-attachment-${randomUUID()}.${media.ext}`;
         const tmpDir = path.join(HUNDREDFOLD_HOME, "tmp");
         const localPath = path.join(tmpDir, filename);
         fs.mkdirSync(tmpDir, { recursive: true });
         fs.writeFileSync(localPath, buffer as Buffer);
-        const mimeType = ext === "jpg" ? "image/jpeg"
-          : ext === "ogg" ? "audio/ogg"
-          : "application/octet-stream";
-        attachments.push({ name: filename, localPath, mimeType, url: localPath });
+        // The sender's name for a document is for reading only; it never becomes part of a path.
+        const name = content?.documentMessage?.fileName || filename;
+        attachments.push({ name, localPath, mimeType: media.mimeType, url: localPath });
       } catch (err) {
         // Non-fatal: the turn runs without the file and is told it is missing.
-        const name = message.message?.documentMessage?.fileName
-          || (message.message?.imageMessage ? "unnamed image" : message.message?.audioMessage ? "unnamed audio" : "unnamed document");
-        logger.warn(`[whatsapp] Failed to download attachment ${JSON.stringify(name)}: ${err instanceof Error ? err.message : err}`);
-        failedAttachments.push(name);
+        logger.warn(`[whatsapp] Failed to download attachment ${JSON.stringify(media.name)}: ${err instanceof Error ? err.message : err}`);
+        failedAttachments.push(media.name);
       }
     }
 
@@ -359,7 +424,7 @@ export class WhatsAppConnector implements Connector {
       userId: jid,
       text,
       // A forwarded message is somebody else's words.
-      typedText: isForwarded(message) ? undefined : text,
+      typedText: isForwarded(content) ? undefined : text,
       attachments,
       failedAttachments,
       replyContext,

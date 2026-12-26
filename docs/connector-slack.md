@@ -82,7 +82,7 @@ What the permissions are for:
 ## Use it in a channel
 
 Invite the app to the channel, then mention it: `@Hundredfold what changed this week?` It answers in a thread. Reply in that thread
-to carry on. You don't need to mention it again.
+to carry on. You don't need to mention it again. To hand it a file, attach it to the mention; no words are needed.
 
 Two things to know before you add it to a busy channel:
 
