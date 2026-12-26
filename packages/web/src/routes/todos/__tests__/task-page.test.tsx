@@ -834,7 +834,7 @@ describe("the task page", () => {
   it("unknown ids land on the not-found state, not a crash", async () => {
     getWorkItem.mockRejectedValue(Object.assign(new Error("nf"), { status: 404 }))
     renderTask("/todos/ZZZ-99")
-    expect(await screen.findByText(/doesn't exist/)).toBeTruthy()
+    expect(await screen.findByRole("heading", { level: 1, name: /doesn't exist/ })).toBeTruthy()
   })
 
   it("a transport failure shows a visible Retry — never the missing state — and resolves on retry (cutover migration)", async () => {
@@ -843,6 +843,7 @@ describe("the task page", () => {
     renderTask()
     const error = await screen.findByTestId("task-load-error")
     expect(error.textContent).not.toContain("doesn't exist")
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toContain("load TSK-12")
     fireEvent.click(screen.getByTestId("task-load-retry"))
     await waitFor(() => expect(screen.getByTestId("task-title").textContent).toContain("Recovered title"))
   })

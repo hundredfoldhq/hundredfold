@@ -25,6 +25,7 @@ const pages = [
   { route: '/settings/apps', title: 'Apps', ready: 'No apps yet' },
   // A skill that ships with every gateway, whose document opens with a `#` heading.
   { route: '/skills/management', title: 'management', ready: 'ships with Hundredfold' },
+  { route: '/todos/ZZZ-999', title: "ZZZ-999 doesn't exist (anymore).", ready: "doesn't exist" },
   { route: '/skills/no-such-skill', title: 'no-such-skill', ready: 'Skill not found' },
   // Below 640px the section list, and its heading with it, is not beside the section.
   { route: '/settings/logging', title: { narrow: 'Logging', wide: 'Settings' } },

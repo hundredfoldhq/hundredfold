@@ -102,11 +102,13 @@ export function MarkdownView({
   const codeTheme = isDark ? oneDark : oneLight;
   const compact = density === "compact";
   return (
+    // `relative` holds the screen-reader-only footnotes label, which is positioned absolutely, inside the document:
+    // going to it then scrolls whatever scrolls the document, not a clipping frame further out.
     <div
       className={
         compact
-          ? "hundredfold-markdown min-w-0 max-w-full break-words [overflow-wrap:anywhere] text-subheadline leading-[1.55] text-[var(--text-secondary)]"
-          : "hundredfold-markdown min-w-0 max-w-full break-words [overflow-wrap:anywhere] text-body leading-[1.7] text-[var(--text-secondary)]"
+          ? "hundredfold-markdown relative min-w-0 max-w-full break-words [overflow-wrap:anywhere] text-subheadline leading-[1.55] text-[var(--text-secondary)]"
+          : "hundredfold-markdown relative min-w-0 max-w-full break-words [overflow-wrap:anywhere] text-body leading-[1.7] text-[var(--text-secondary)]"
       }
     >
       <ReactMarkdown
@@ -127,7 +129,7 @@ export function MarkdownView({
             </H1>
           ),
           h2: ({ children, id, className }) => className === "sr-only" ? (
-            // GFM's own "Footnotes" label: announced, never drawn, and named by the footnote references.
+            // GFM's own "Footnotes" label: announced, never drawn.
             <H2 id={id} className="sr-only">{children}</H2>
           ) : (
             <H2

@@ -40,7 +40,7 @@ describe('a document with footnotes', () => {
 
     const label = screen.getByRole('heading', { level, name: 'Footnotes' })
     expect(label.className).toBe('sr-only')
-    // The footnote references are described by it.
+    // With the id GFM gave it.
     expect(label.id).toBe('footnote-label')
     // A heading the document wrote itself is drawn as before.
     expect(screen.getByRole('heading', { name: 'Part' }).className).not.toContain('sr-only')
