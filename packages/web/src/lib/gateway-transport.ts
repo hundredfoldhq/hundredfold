@@ -36,6 +36,17 @@ export interface BrowserGatewayEnvironment {
   openSocket?(url: string): GatewaySocketConnection
 }
 
+/**
+ * The desktop shell takes a navigation to a web address over and opens it in the person's browser (`navigation.rs`), so
+ * the window stays where it is. Only for that shell: in a browser this would leave the dashboard. A `window.open` is
+ * refused there when the click was in an app's frame and not in this document.
+ */
+export function openThroughShell(url: string): void {
+  const { protocol } = new URL(url)
+  if (protocol !== "http:" && protocol !== "https:") throw new Error(`Only web addresses open in the browser: ${protocol}`)
+  window.location.assign(url)
+}
+
 function gatewayPath(path: string): string {
   if (!path.startsWith("/") || path.startsWith("//")) {
     throw new Error(`Gateway paths must be root-relative: ${path}`)

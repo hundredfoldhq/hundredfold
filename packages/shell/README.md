@@ -21,6 +21,9 @@ only: `pair`, `request`, `stream`, and `forget`. Those commands accept
 root-relative gateway paths, reject credential-bearing headers and redirects,
 and return no cookie or token to JavaScript.
 
+Custom apps run in a sandboxed frame of `app-frame.html` (`src/app_frame.rs`, Linux only), which has neither the
+bridge nor the IPC key. The isolation model is in `docs/internals/desktop-app-frames.md`.
+
 Two more commands, `workspace_state_read` and `workspace_state_write`, keep the
 record of which gateways are paired and which one is active in a small file in the
 app's data directory (written atomically and synced before the call returns, at

@@ -1,4 +1,5 @@
 .next
 out
+out-app-frame
 dist
 node_modules
