@@ -361,7 +361,8 @@ describe("InteractiveClaudeEngine — background re-invocations never claim a ga
       await vi.advanceTimersByTimeAsync(1000);
       expect(pastes(pty)).toBe(before + 1);
       expect(unclaimed.map((u) => u.text)).toEqual(["BGDONE"]);
-      await vi.advanceTimersByTimeAsync(5000);
+      registry.deliver(sid, { hook_event_name: "PostCompact", trigger: "manual" });
+      await vi.advanceTimersByTimeAsync(10);
       const r = await t.p;
       expect(r.error).toBeUndefined();
       expect(r.result).toBe("");
