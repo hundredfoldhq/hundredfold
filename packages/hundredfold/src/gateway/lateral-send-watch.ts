@@ -8,6 +8,7 @@ import { LATERAL_STALL_DELIVERY_KIND, retireClosedLateralNotices } from "../sess
 import { deliverClaimedSessionDelivery } from "../sessions/callbacks.js";
 import { isStoppedByUser } from "../sessions/stopped-marker.js";
 import { parseLateralSendKey } from "../sessions/queued-send-supersede.js";
+import { isMidTurnSend } from "../sessions/mid-turn-sends.js";
 import type { ApiContext } from "./api.js";
 import { resumePendingQueueItem } from "./callback-queue-recovery.js";
 
@@ -24,7 +25,9 @@ import { resumePendingQueueItem } from "./callback-queue-recovery.js";
  *   forever. It is dispatched again, in the order the lane keeps.
  * - **The row is owned but the lane has not reached it.** While the target is
  *   in a turn that is still getting somewhere, that is the expected wait: the
- *   send already answered "queued", and the sender hears nothing more. Only a
+ *   send already answered "queued", and the sender hears nothing more. A send
+ *   that asked to interrupt was promised more than that, so one still unread
+ *   after the window is reported even then. Otherwise only a
  *   target that needs the sender to act (a turn gone silent, a usage-limit
  *   wait, an error, no turn running) is reported, with how to replace or
  *   withdraw the message.
@@ -157,6 +160,14 @@ function fateSentences(sends: WaitingSends): string[] {
   return sentences;
 }
 
+/** Why a message sent with `interrupt: true` is being reported while its target still looks busy. */
+function unreadInterrupt(ids: string[]): string[] {
+  if (ids.length === 0) return [];
+  const one = ids.length === 1;
+  return [`${one ? `Message ${ids[0]}` : `Messages ${listIds(ids)}`} asked to interrupt and ${one ? "has" : "have"} not been read inside the running turn: `
+    + "the tool call that turn is on has not ended, or it could not be handed over."];
+}
+
 function overallState(sends: WaitingSends): StalledSendState {
   if (sends.queued.length + sends.unowned.length === 0) return "dropped";
   return sends.unowned.length > 0 ? "unowned" : "queued";
@@ -170,8 +181,10 @@ export function stalledSendPayload(input: {
   targetNote?: string | null;
   turn: TargetTurn;
   sends: WaitingSends;
+  /** Those of `sends` that asked to interrupt and have not been read. */
+  midTurn?: string[];
 }): SessionDeliveryPayload {
-  const { targetSessionId, waitedMinutes, targetStatus, targetNote, turn, sends } = input;
+  const { targetSessionId, waitedMinutes, targetStatus, targetNote, turn, sends, midTurn = [] } = input;
   const all = [...sends.queued, ...sends.unowned, ...sends.dropped];
   const one = all.length === 1;
   const note = targetNote?.trim() ? ` Its last error: ${targetNote.trim().slice(0, 200)}.` : "";
@@ -179,7 +192,7 @@ export function stalledSendPayload(input: {
     + `after ${waitedMinutes} minutes: ${targetState(turn, targetStatus)}.${note}`;
   const state = overallState(sends);
   return {
-    message: [head, ...fateSentences(sends), "You are told again about this session only if its state changes."].join(" "),
+    message: [head, ...unreadInterrupt(midTurn), ...fateSentences(sends), "You are told again about this session only if its state changes."].join(" "),
     displayMessage: `${one ? `Message ${all[0].slice(0, 8)}` : `${all.length} messages`} to ${targetSessionId.slice(0, 8)} ${state === "dropped" ? "dropped" : "undelivered"} after ${waitedMinutes} min`,
     // waitingQueueItemIds: what the dispatch re-checks before the notice's turn runs (lateral-notice-staleness.ts).
     meta: { kind: LATERAL_STALL_DELIVERY_KIND, targetSessionId, queueItemIds: all, waitingQueueItemIds: [...sends.queued, ...sends.unowned], state },
@@ -193,9 +206,10 @@ export function stalledSendPayload(input: {
  * dropped message is. Messages merely queued behind an already-reported state
  * are not.
  */
-function reportIdentity(target: Session, turn: TargetTurn, sends: WaitingSends): string {
+function reportIdentity(target: Session, turn: TargetTurn, sends: WaitingSends, midTurn: boolean): string {
   const signature = [
     turn.kind === "other" ? `other:${turn.laneRunning ? "lane" : "nolane"}` : turn.kind,
+    midTurn ? "midturn" : "",
     target.status,
     target.attemptToken ?? "",
     [...sends.unowned].sort().join(","),
@@ -209,20 +223,22 @@ interface SenderTargetGroup {
   target: Session;
   /** The target's lane, as its queue rows are keyed. */
   laneKey: string;
+  /** The waiting rows that were meant to be read inside the running turn. */
+  midTurn: string[];
   oldest: string;
   sends: WaitingSends;
 }
 
 /** Tell the sender, once per target state: the outbox key makes a repeat a no-op. */
 function reportGroup(group: SenderTargetGroup, turn: TargetTurn, now: number): boolean {
-  const { callerSessionId, target, sends } = group;
+  const { callerSessionId, target, sends, midTurn } = group;
   // A notice for this sender that closed without running must not hold the state it reported.
   retireClosedLateralNotices(callerSessionId, target.id, [...sends.queued, ...sends.unowned, ...sends.dropped]);
   const { delivery, claimed } = claimSessionDelivery({
     targetSessionId: callerSessionId,
     sourceKind: "session",
     sourceId: target.id,
-    sourceAttempt: reportIdentity(target, turn, sends),
+    sourceAttempt: reportIdentity(target, turn, sends, midTurn.length > 0),
     sourceOutcome: "stalled",
     sourceVersion: 1,
     deliveryKind: LATERAL_STALL_DELIVERY_KIND,
@@ -233,6 +249,7 @@ function reportGroup(group: SenderTargetGroup, turn: TargetTurn, now: number): b
       targetNote: target.lastError,
       turn,
       sends,
+      midTurn,
     }),
   });
   if (!claimed) return false;
@@ -274,10 +291,11 @@ function addToGroup(groups: Map<string, SenderTargetGroup>, send: PendingSend, r
     const target = getSession(send.sessionId);
     if (!target) return;
     // Rows come oldest first, so the first one opens the group.
-    group = { callerSessionId: key.callerSessionId, target, laneKey: send.sessionKey, oldest: send.createdAt, sends: { queued: [], unowned: [], dropped: [] } };
+    group = { callerSessionId: key.callerSessionId, target, laneKey: send.sessionKey, oldest: send.createdAt, midTurn: [], sends: { queued: [], unowned: [], dropped: [] } };
     groups.set(groupKey, group);
   }
   group.sends[rowState].push(send.id);
+  if (rowState === "queued" && isMidTurnSend(send.id)) group.midTurn.push(send.id);
 }
 
 /** Tell one sender about its messages waiting on one target, if the target needs it to act. The ids reported. */
@@ -286,7 +304,7 @@ function settleGroup(group: SenderTargetGroup, context: ApiContext, now: number)
   const target = getSession(group.target.id) ?? group.target;
   const turn = judgeTargetTurn(target, group.laneKey, context, now, Date.parse(group.oldest));
   const { queued, unowned, dropped } = group.sends;
-  if (unowned.length + dropped.length === 0 && turn.kind === "working") return [];
+  if (unowned.length + dropped.length + group.midTurn.length === 0 && turn.kind === "working") return [];
   return reportGroup({ ...group, target }, turn, now) ? [...queued, ...unowned, ...dropped] : [];
 }
 

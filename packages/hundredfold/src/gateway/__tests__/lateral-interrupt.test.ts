@@ -21,6 +21,7 @@ import {
   ensureSessionCapability,
 } from "../../mcp/identity.js";
 import { USER_MESSAGE_INTERRUPTION_REASON } from "../../sessions/interruption-reasons.js";
+import { LATERAL_STALL_AFTER_MS, sweepLateralSends } from "../lateral-send-watch.js";
 import * as completion from "../../sessions/turn/completion.js";
 import { noticeTargetSessionId } from "../../sessions/turn-requester.js";
 import type { BoundaryInterruptibleEngine, EngineRunOpts, InterruptibleEngine, SteerableEngine, SteerOutcome, ToolBoundaryOutcome } from "../../shared/types.js";
@@ -678,5 +679,61 @@ describe("a send from the session the turn reports to", () => {
     t.finish();
     await t.idle();
     expect(t.notices).toEqual([{ outcome: "succeeded", notifies: true, noticeTo: t.waiter.id }]);
+  });
+});
+
+/** The notices a session was sent about its own messages, as their text. */
+function noticesTo(sessionId: string): string[] {
+  return (dbModule.initDb()
+    .prepare("SELECT payload FROM callback_deliveries WHERE target_session_id = ? AND delivery_kind = 'lateral-send-stalled' ORDER BY rowid")
+    .pluck().all(sessionId) as string[]).map((payload) => (JSON.parse(payload) as { message: string }).message);
+}
+
+describe("a send that asked to interrupt and is still unread", () => {
+  const later = () => ({ now: Date.now() + LATERAL_STALL_AFTER_MS + 60_000 });
+
+  it("is reported to its sender although the target's turn looks busy, once", async () => {
+    const { context, target, caller, finish } = await busyTarget("unread", "waiting");
+    const sent = await post(context, target.id, { message: "stop, do X instead", interrupt: true }, toolHeaders(caller.id));
+    expect(sent.body).toMatchObject({ interrupt: "waiting" });
+
+    expect(sweepLateralSends(context, later()).reported).toContain(sent.body.queueItemId);
+    expect(sweepLateralSends(context, later()).reported).toEqual([]);
+
+    expect(noticesTo(caller.id)).toHaveLength(1);
+    expect(noticesTo(caller.id)[0]).toContain(`${sent.body.queueItemId} asked to interrupt and has not been read inside the running turn`);
+    finish();
+  });
+
+  it("says nothing of a busy target for a send that did not ask", async () => {
+    const { context, target, caller, finish } = await busyTarget("not-asked", "waiting");
+    await post(context, target.id, { message: "when you are done" }, toolHeaders(caller.id));
+
+    expect(sweepLateralSends(context, later()).reported).toEqual([]);
+    expect(noticesTo(caller.id)).toEqual([]);
+    finish();
+  });
+});
+
+describe("stopping a session with agents' messages waiting", () => {
+  it("gives the caller its own words back, and tells every other sender theirs were dropped", async () => {
+    const { context, target, caller, finish } = await busyTarget("stopped", "waiting");
+    const other = createParent("interrupt-stopped-other");
+    const mine = await post(context, target.id, { message: "the plan changed: use the new schema" }, toolHeaders(caller.id));
+    const theirs = await post(context, target.id, { message: "your review is back" }, toolHeaders(other.id));
+
+    const stop = makeResponse();
+    const req = Object.assign(Readable.from([Buffer.from("{}")]), {
+      method: "POST", url: `/api/sessions/${target.id}/stop`,
+      headers: { host: "gateway.test", authorization: "Bearer test-token", "content-type": "application/json", ...toolHeaders(caller.id) },
+    });
+    await api.handleApiRequest(req as never, stop.res, context);
+
+    expect(stop.body).toMatchObject({ status: "stopped", droppedSends: [{ id: mine.body.queueItemId, message: "the plan changed: use the new schema" }] });
+    expect(stop.body.droppedSends).toHaveLength(1);
+    expect(noticesTo(caller.id)).toEqual([]);
+    expect(noticesTo(other.id)).toHaveLength(1);
+    expect(noticesTo(other.id)[0]).toContain(`- ${theirs.body.queueItemId}: your review is back`);
+    finish();
   });
 });

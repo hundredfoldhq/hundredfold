@@ -311,3 +311,32 @@ describe.skipIf(process.platform === "win32")("a confined remote session's stage
     expect(await stagedSettings(false)).not.toHaveProperty("permissions");
   });
 });
+
+describe.skipIf(process.platform === "win32")("the hooks a remote session registers", { timeout: 30_000 }, () => {
+  /** The hooks staged for a host whose `claude --version` said `version`. */
+  async function stagedHooks(version: string | null): Promise<string[]> {
+    writeJson(path.join(profile, "settings.json"), { skipDangerousModePermissionPrompt: true });
+    if (version) hoisted.facts += `claudeversion=${version} (Claude Code)\n`;
+    const t = target();
+    const readiness = await ready(t);
+    if (!readiness.ready) throw new Error(readiness.reason);
+    const staging = await prepareRemoteSession({ target: t, remote, facts: readiness.facts, engine: "claude", hundredfoldSessionId: "s1", gatewayPort: 40123 });
+    return Object.keys(JSON.parse(fs.readFileSync(staging.settingsPath, "utf-8")).hooks);
+  }
+
+  it("include the end of a failed call and of a batch, judged by the host's own build", async () => {
+    expect(await stagedHooks("2.1.358")).toEqual(expect.arrayContaining(["PostToolUse", "PostToolUseFailure", "PostToolBatch"]));
+  });
+
+  it("leave out an event the host's build is too old for", async () => {
+    const older = await stagedHooks("2.1.200");
+    expect(older).toContain("PostToolUseFailure");
+    expect(older).not.toContain("PostToolBatch");
+  });
+
+  it("leave both out when the host did not say its version", async () => {
+    const silent = await stagedHooks(null);
+    expect(silent).not.toContain("PostToolUseFailure");
+    expect(silent).not.toContain("PostToolBatch");
+  });
+});

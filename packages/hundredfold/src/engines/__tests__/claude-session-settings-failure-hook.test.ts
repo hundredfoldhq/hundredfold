@@ -3,17 +3,18 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { writeClaudeSessionSettings } from "../claude-profile-launch.js";
-import { clearToolFailureHookCacheForTests } from "../../shared/claude-tool-failure-hook.js";
+import { clearClaudeHookSupportCacheForTests } from "../../shared/claude-hook-support.js";
 
 /**
- * The per-session settings of a local Claude session register PostToolUseFailure only for a Claude Code
- * that knows the event: an older one answers an unknown hook event with a dialog that stops an unattended
- * PTY at startup. A remote session passes no local binary and never registers it.
+ * The per-session settings of a local Claude session register PostToolUseFailure and PostToolBatch only for a
+ * Claude Code that knows them: an older one answers an unknown hook event with a dialog that stops an
+ * unattended PTY at startup. A remote session passes no local binary; its host's build is judged where its
+ * settings are staged (claude-remote-hooks.test.ts).
  */
 describe("the settings file a local session writes", () => {
   let dir: string;
   beforeEach(() => {
-    clearToolFailureHookCacheForTests();
+    clearClaudeHookSupportCacheForTests();
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "claude-settings-failure-"));
   });
   afterEach(() => {
@@ -44,10 +45,15 @@ describe("the settings file a local session writes", () => {
     expect(hooksWritten("sfh-remote")).not.toHaveProperty("PostToolUseFailure");
   });
 
+  it("registers PostToolBatch for a build that knows it", () => {
+    expect(hooksWritten("sfh-batch", fakeClaude("batch", "2.1.358"))).toHaveProperty("PostToolBatch");
+    expect(hooksWritten("sfh-nobatch", fakeClaude("nobatch", "2.1.200"))).not.toHaveProperty("PostToolBatch");
+  });
+
   it("keeps every other hook either way", () => {
     const withIt = hooksWritten("sfh-a", fakeClaude("a", "2.1.330"));
     const without = hooksWritten("sfh-b");
-    const { PostToolUseFailure: _ignored, ...rest } = withIt;
+    const { PostToolUseFailure: _ignored, PostToolBatch: _batch, ...rest } = withIt;
     expect(Object.keys(rest).sort()).toEqual(Object.keys(without).sort());
   });
 });

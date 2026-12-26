@@ -2569,7 +2569,8 @@ export async function handleApiRequest(
         verb: "stop",
         instead: "Ask the operator or the session's parent instead.",
       })) return;
-      const stopped = stopSession(context, session, effectiveSessionStatus(session, currentRuntimeActivity(session, context)));
+      const stopped = stopSession(context, session, effectiveSessionStatus(session, currentRuntimeActivity(session, context)),
+        stopCaller.kind === "session" ? stopCaller.callerId : undefined);
       noteOwnerStopOfChat(session.id, stopped);
       // A stop on an idle session changes no status, so nothing else tells open pages (the Todo rail reads the stop mark).
       if (stopped.changed) context.emit("session:updated", { sessionId: params.id });

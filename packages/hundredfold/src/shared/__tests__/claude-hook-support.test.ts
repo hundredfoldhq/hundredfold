@@ -2,7 +2,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { clearToolFailureHookCacheForTests, localClaudeKnowsToolFailureHook, TOOL_FAILURE_HOOK_MIN_VERSION, toolFailureHookSupported } from "../claude-tool-failure-hook.js";
+import {
+  claudeHookSupport, clearClaudeHookSupportCacheForTests, localClaudeHookSupport, TOOL_BATCH_HOOK_MIN_VERSION, TOOL_FAILURE_HOOK_MIN_VERSION,
+} from "../claude-hook-support.js";
+
+const toolFailureHookSupported = (output: string) => claudeHookSupport(output).toolFailureHook === true;
+const localClaudeKnowsToolFailureHook = (bin: string) => localClaudeHookSupport(bin).toolFailureHook === true;
 
 describe("toolFailureHookSupported", () => {
   it("accepts a build at or past the oldest verified version", () => {
@@ -19,10 +24,18 @@ describe("toolFailureHookSupported", () => {
   });
 });
 
-describe("localClaudeKnowsToolFailureHook", () => {
+describe("PostToolBatch", () => {
+  it("is asked of the builds whose changelog names it, and of no older one", () => {
+    expect(claudeHookSupport(`${TOOL_BATCH_HOOK_MIN_VERSION} (Claude Code)`)).toEqual({ toolFailureHook: true, toolBatchHook: true });
+    expect(claudeHookSupport("2.1.327 (Claude Code)")).toEqual({ toolFailureHook: true });
+    expect(claudeHookSupport("command not found")).toEqual({});
+  });
+});
+
+describe("localClaudeHookSupport", () => {
   let dir: string;
   beforeEach(() => {
-    clearToolFailureHookCacheForTests();
+    clearClaudeHookSupportCacheForTests();
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "claude-failure-hook-"));
   });
   afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));

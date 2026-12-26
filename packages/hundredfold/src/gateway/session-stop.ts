@@ -13,6 +13,7 @@ import { removePendingSwitch } from "../sessions/pending-switch.js";
 import { hasOpenTypedTurn, interruptSessionTurn, killSessionEngines, sessionBackgroundTasks } from "./session-interrupt.js";
 import type { ApiContext } from "./api.js";
 import { announceRemovedMessages } from "./announce-withdrawn.js";
+import { reportDroppedSends, type DroppedSend } from "./stopped-sends.js";
 import { recordMessageEvent } from "../sessions/message-events.js";
 import { isScheduledReplay } from "../sessions/message-events-schema.js";
 
@@ -47,6 +48,8 @@ export interface SessionStopResult {
   changed: boolean;
   /** Parked messages dropped by this stop, delivery-owned ones included. */
   cancelled: number;
+  /** Those the session asking for the stop had sent itself. */
+  droppedOwn: DroppedSend[];
   /** Background tasks the engine was tracking for it, told to end with its process. That takes it a moment, so one may still be running when this returns. */
   endingTasks: BackgroundTaskWait[];
   /** Tracked tasks the stop left running, in a process it left up. */
@@ -64,6 +67,8 @@ export function stopReply(sessionId: string, stopped: SessionStopResult, mayRead
   return {
     status: "stopped", sessionId, noop: !stopped.changed, wasRunning: stopped.wasRunning, cancelledMessages: stopped.cancelled,
     endingBackgroundTasks: told(stopped.endingTasks), runningBackgroundTasks: told(stopped.runningTasks), processLeftRunning: stopped.processLeftRunning,
+    // The caller's own words, so a stopper that may not read the session still gets them back.
+    ...(stopped.droppedOwn.length > 0 ? { droppedSends: stopped.droppedOwn } : {}),
   };
 }
 
@@ -115,8 +120,10 @@ function endEngines(context: ApiContext, session: Session, turnRunning: boolean)
  * between turns and opens a turn of its own when a background command or Monitor
  * in it reports, which no check on messages sees: a stopped session worked on
  * that way, in a worktree already handed to its successor.
+ *
+ * `stoppedBy` is the session asking, when one is: see stopped-sends.ts.
  */
-export function stopSession(context: ApiContext, session: Session, effectiveStatus: Session["status"]): SessionStopResult {
+export function stopSession(context: ApiContext, session: Session, effectiveStatus: Session["status"], stoppedBy?: string): SessionStopResult {
   // Rows first: the turn's slot settles as soon as the kill lands, and the next
   // slot must find nothing `pending` left to claim.
   const { withdrawn, cancelledDeliveries, removedNoticeMessageIds } = withdrawPendingQueueItemsForStop(session.id);
@@ -130,8 +137,9 @@ export function stopSession(context: ApiContext, session: Session, effectiveStat
   // After the write above, which was built from the row as it stood and would bring the switch back.
   const withdrewSwitch = removePendingSwitch(session.id);
   announceWithdrawn(context, session, withdrawn, removedNoticeMessageIds);
+  const droppedOwn = reportDroppedSends(session.id, withdrawn, stoppedBy);
   releaseHeldParentCompletions(context, session);
   const cancelled = withdrawn.length + cancelledDeliveries;
   const changed = wasRunning || !alreadyStopped || cancelled > 0 || ended.endingTasks.length > 0 || transportMeta !== undefined || withdrewSwitch;
-  return { wasRunning, changed, cancelled, ...ended };
+  return { wasRunning, changed, cancelled, droppedOwn, ...ended };
 }

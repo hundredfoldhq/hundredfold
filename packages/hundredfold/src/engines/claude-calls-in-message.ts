@@ -26,6 +26,7 @@ export class CallsInMessage {
   }
 
   onHook(h: HookPayload): void {
+    if (h.hook_event_name === "PostToolBatch" && typeof h.agent_id !== "string") this.unfinished.clear();
     const ended = h.hook_event_name === "PostToolUse" || h.hook_event_name === "PostToolUseFailure";
     if (ended && typeof h.tool_use_id === "string") this.unfinished.delete(h.tool_use_id);
   }

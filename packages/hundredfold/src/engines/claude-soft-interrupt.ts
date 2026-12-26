@@ -77,7 +77,9 @@ export class ForegroundCalls {
   /** Feed one hook of the turn this tracks. */
   onHook(h: HookPayload, now: number = Date.now()): void {
     if (typeof h.agent_id === "string") return;
-    if (h.hook_event_name === "PreToolUse") this.started(h, now);
+    // The whole message's calls are resolved, a refused one (which fires no end hook of its own) included.
+    if (h.hook_event_name === "PostToolBatch") this.clear();
+    else if (h.hook_event_name === "PreToolUse") this.started(h, now);
     // A tool that failed fires PostToolUseFailure, and no PostToolUse.
     else if (h.hook_event_name === "PostToolUse" || h.hook_event_name === "PostToolUseFailure") this.ended(h);
   }
@@ -123,6 +125,11 @@ export class ForegroundCalls {
 
   clear(): void {
     this.calls.clear();
+  }
+
+  /** How many calls are tracked as running. */
+  get size(): number {
+    return this.calls.size;
   }
 
   private dropOldestOf(tool: string | undefined): void {

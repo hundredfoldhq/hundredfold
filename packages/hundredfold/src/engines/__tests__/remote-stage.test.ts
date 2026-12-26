@@ -401,7 +401,7 @@ describe.skipIf(process.platform === "win32")("FACTS_SCRIPT node resolution", ()
     fs.mkdirSync(dir, { recursive: true });
     // `sh` is here for Node's own lookup, not the script's: execFileSync
     // resolves the executable against the PATH it is handed.
-    for (const tool of ["sh", "cat", "ls", "sort", "tail"]) {
+    for (const tool of ["sh", "cat", "ls", "sort", "tail", "tr", "head"]) {
       const link = path.join(dir, tool);
       const src = ["/bin", "/usr/bin"].map((d) => path.join(d, tool)).find((p) => fs.existsSync(p));
       if (src && !fs.existsSync(link)) fs.symlinkSync(src, link);
@@ -436,6 +436,16 @@ describe.skipIf(process.platform === "win32")("FACTS_SCRIPT node resolution", ()
   });
   afterEach(() => {
     fs.rmSync(home, { recursive: true, force: true });
+  });
+
+  it("reports what claude says its version is, without letting it read the script", () => {
+    const bin = path.join(home, "bin");
+    fs.mkdirSync(bin, { recursive: true });
+    fs.writeFileSync(path.join(bin, "claude"), "#!/bin/sh\ncat >/dev/null\necho '2.1.358 (Claude Code)'\n", { mode: 0o755 });
+    const facts = runFacts(`${withoutNode()}:${bin}`);
+    expect(facts.claudeversion).toBe("2.1.358 (Claude Code)");
+    // Everything after the probe still ran: the node lines came before it, and the script exits cleanly.
+    expect(facts.home).toBe(home);
   });
 
   it("reports $HOME even when nothing else is installed", () => {
