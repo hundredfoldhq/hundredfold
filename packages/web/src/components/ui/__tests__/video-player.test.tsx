@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { VideoPlayer } from "../video-player"
 import { installGatewayTransport, type GatewayTransport } from "@/lib/gateway-transport"
+import { mediaResponse } from "@/test/media-response"
 
 describe("VideoPlayer", () => {
   it("shows a poster play affordance without fetching video bytes before play", () => {
@@ -121,7 +122,7 @@ describe("VideoPlayer in the native shell", () => {
     request,
     navigate: vi.fn(),
   })
-  const bytes = (type: string) => async () => new Response(new Blob(["x"], { type }), { status: 200 })
+  const bytes = (type: string) => async () => mediaResponse(type)
 
   afterEach(() => {
     restore?.()
@@ -148,7 +149,7 @@ describe("VideoPlayer in the native shell", () => {
   })
 
   it("plays the video from a blob fetched through the transport", async () => {
-    const request = vi.fn(async (path: string) => new Response(new Blob(["x"], { type: path.includes("poster") ? "image/jpeg" : "video/mp4" }), { status: 200 }))
+    const request = vi.fn(async (path: string) => mediaResponse(path.includes("poster") ? "image/jpeg" : "video/mp4"))
     native(request)
     render(<VideoPlayer src="/api/files/clip" name="clip.mp4" />)
     fireEvent.click(screen.getByLabelText("Play clip.mp4"))
@@ -160,7 +161,7 @@ describe("VideoPlayer in the native shell", () => {
   it("fetches nothing but the poster when the poster is a 404 (a gateway without ffmpeg), until the reader presses Play", async () => {
     const request = vi.fn(async (path: string) => (path.includes("poster")
       ? new Response("missing", { status: 404 })
-      : new Response(new Blob(["x"], { type: "video/mp4" }), { status: 200 })))
+      : mediaResponse("video/mp4")))
     native(request)
     render(<VideoPlayer src="/api/files/missing" name="clip.mp4" />)
 
@@ -180,7 +181,7 @@ describe("VideoPlayer in the native shell", () => {
   it("keeps the poster and shows a loading state while the video downloads, then plays it", async () => {
     let release: (r: Response) => void = () => {}
     const request = vi.fn((path: string) => (path.includes("poster")
-      ? Promise.resolve(new Response(new Blob(["x"], { type: "image/jpeg" }), { status: 200 }))
+      ? Promise.resolve(mediaResponse("image/jpeg"))
       : new Promise<Response>((resolve) => { release = resolve })))
     native(request)
     render(<VideoPlayer src="/api/files/slow" name="clip.mp4" />)
@@ -190,7 +191,7 @@ describe("VideoPlayer in the native shell", () => {
     expect(screen.getByTestId("video-player-loading")).toBeTruthy()
     expect(screen.getByAltText("clip.mp4 preview")).toBeTruthy()
     expect(screen.queryByTestId("video-player-element")).toBeNull()
-    release(new Response(new Blob(["x"], { type: "video/mp4" }), { status: 200 }))
+    release(mediaResponse("video/mp4"))
     await waitFor(() => expect((screen.getByTestId("video-player-element") as HTMLVideoElement).getAttribute("src")).toMatch(/^blob:/))
     expect(screen.queryByTestId("video-player-loading")).toBeNull()
   })
@@ -198,8 +199,8 @@ describe("VideoPlayer in the native shell", () => {
   it("says so when the video cannot be fetched, and fetches again on Try again", async () => {
     let fail = true
     const request = vi.fn(async (path: string) => {
-      if (path.includes("poster")) return new Response(new Blob(["x"], { type: "image/jpeg" }), { status: 200 })
-      return fail ? new Response("boom", { status: 500 }) : new Response(new Blob(["x"], { type: "video/mp4" }), { status: 200 })
+      if (path.includes("poster")) return mediaResponse("image/jpeg")
+      return fail ? new Response("boom", { status: 500 }) : mediaResponse("video/mp4")
     })
     native(request)
     render(<VideoPlayer src="/api/files/flaky" name="clip.mp4" />)
@@ -216,7 +217,7 @@ describe("VideoPlayer in the native shell", () => {
 
   it("leaves the name out of the failure notice when told the player's surroundings already show it", async () => {
     const request = vi.fn(async (path: string) =>
-      path.includes("poster") ? new Response(new Blob(["x"], { type: "image/jpeg" }), { status: 200 }) : new Response("boom", { status: 500 }),
+      path.includes("poster") ? mediaResponse("image/jpeg") : new Response("boom", { status: 500 }),
     )
     native(request)
     render(<VideoPlayer src="/api/files/nameless" name="clip.mp4" nameless />)

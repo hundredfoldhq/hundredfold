@@ -9,6 +9,7 @@ import { AttachmentChips } from "../task-page/comment-attachments"
 import { ViewTabOpenContext, type OpenViewTab } from "@/components/chat/file-open-context"
 import { installGatewayTransport, type GatewayTransport } from "@/lib/gateway-transport"
 import { clearGalleries, galleryOf } from "@/lib/gateway-gallery"
+import { mediaResponse } from "@/test/media-response"
 
 /* Tapping a Todo's attachment opens it inside the app, never a browser tab and never a modal: in the viewer, as a tab
  * beside the chat on desktop in the layout, else the viewer route. An image too. */
@@ -152,7 +153,7 @@ describe("a Todo's attachments", () => {
       httpUrl: (path) => `https://gw.example${path}`,
       socketUrl: (path) => `wss://gw.example${path}`,
       openSocket: vi.fn(),
-      request: async (path) => { requests.push(path); return new Response(new Blob(["png"], { type: "image/png" }), { status: 200 }) },
+      request: async (path) => { requests.push(path); return mediaResponse("image/png") },
       navigate: vi.fn(),
     }
     const restore = installGatewayTransport(transport)

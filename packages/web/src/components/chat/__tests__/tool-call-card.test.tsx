@@ -12,6 +12,7 @@ import type { ReactElement } from 'react'
 import { ToolCallCard } from '../tool-call-card'
 import { toolDetailFromWire } from '@/lib/tool-summary'
 import { installGatewayTransport } from '@/lib/gateway-transport'
+import { mediaResponse } from '@/test/media-response'
 
 // Every path opens here: whether one does is file-link-reachability.test.tsx's to say.
 vi.mock("@/lib/file-reachability", () => ({ useFileReachable: (path: string | null) => path !== null }))
@@ -379,7 +380,7 @@ describe('a tool call that returned pictures', () => {
 
   it('opens a picture in an app tab from the viewer button where the shell has no browser tab', async () => {
     ;(window as { __HUNDREDFOLD_NATIVE__?: unknown }).__HUNDREDFOLD_NATIVE__ = {}
-    const request = vi.fn(async () => new Response(new Blob(['png'], { type: 'image/png' }), { status: 200 }))
+    const request = vi.fn(async () => mediaResponse('image/png'))
     vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:test/shot')
     vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
     const restore = installGatewayTransport({
@@ -419,7 +420,7 @@ describe('a tool call that returned pictures', () => {
 
   it('opens the picture in the app viewer, not a dead new-tab link, where the shell has no tab to open', async () => {
     ;(window as { __HUNDREDFOLD_NATIVE__?: unknown }).__HUNDREDFOLD_NATIVE__ = {}
-    const request = vi.fn(async () => new Response(new Blob(['png'], { type: 'image/png' }), { status: 200 }))
+    const request = vi.fn(async () => mediaResponse('image/png'))
     vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:test/shot')
     vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
     const restore = installGatewayTransport({
