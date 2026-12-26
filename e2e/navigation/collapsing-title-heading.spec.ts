@@ -1,0 +1,38 @@
+import path from 'node:path'
+import { expect, test } from '@playwright/test'
+
+/**
+ * A collapsing page has one level-1 heading, whether its large title is on screen or the inline bar stands in.
+ * Run it against a throwaway gateway seeded by `scripts/hundredfold-sandbox.sh`:
+ *   HUNDREDFOLD_VERIFY_URL=http://127.0.0.1:<port> pnpm test:e2e collapsing-title-heading
+ */
+
+const url = process.env.HUNDREDFOLD_VERIFY_URL
+const artifacts = process.env.HUNDREDFOLD_VERIFY_ARTIFACTS
+
+test.skip(!url, 'HUNDREDFOLD_VERIFY_URL is required')
+
+const pages = [['/skills', 'Skills'], ['/logs', 'Activity Console'], ['/limits', 'Engines']] as const
+const screens = [
+  { name: 'phone, reduced motion reduce', viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' },
+  { name: 'phone, reduced motion no-preference', viewport: { width: 390, height: 844 }, reducedMotion: 'no-preference' },
+  { name: 'desktop', viewport: { width: 1440, height: 900 }, reducedMotion: 'no-preference' },
+  { name: 'desktop, reduced motion reduce', viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' },
+] as const
+
+for (const { name, viewport, reducedMotion } of screens) {
+  test(`${name}: each collapsing page has exactly one level-1 heading`, async ({ browser }) => {
+    const context = await browser.newContext({ baseURL: url, viewport, reducedMotion, serviceWorkers: 'block' })
+    await context.addInitScript(() => localStorage.setItem('hundredfold-onboarded', 'true'))
+    const page = await context.newPage()
+    for (const [route, title] of pages) {
+      await page.goto(route)
+      // getByRole reads the accessibility tree's view: a display:none heading does not count.
+      const headings = page.getByRole('heading', { level: 1 })
+      await expect(headings).toHaveCount(1)
+      await expect(headings).toHaveAccessibleName(title)
+      if (artifacts) await page.screenshot({ path: path.join(artifacts, `${title}-${viewport.width}-${reducedMotion}.png`), animations: 'disabled' })
+    }
+    await context.close()
+  })
+}

@@ -11,8 +11,8 @@ const INLINE_TITLE_CLASS =
 // The gap between a header and the content under it, owned here so every page
 // that scrolls its header (the collapsing title) spaces its body the same way.
 // The subtitle carries it; with no subtitle a spacer does. Never the title: the
-// large title is display:none under reduced motion and without scroll timelines,
-// and a hidden box takes its margin with it.
+// large title is visually hidden and out of flow under reduced motion and without
+// scroll timelines, so its margin would space nothing.
 // Where the title does not collapse (a page that scrolls its own body under the
 // header, like the Todos board) the same gap applies, but the header carries it
 // rather than the subtitle: when the trailing actions wrap under the title in a
@@ -58,8 +58,9 @@ function TitleBar({ title, trailing }: { title: ReactNode; trailing: ReactNode }
           trailing width on the leading side: JS measurement, or a mirrored copy
           of the buttons. Neither is worth those 39px. The bar is a constant 44px,
           so one line is all the title gets either way.
-          `aria-hidden` because the real <h1> is still in the scroll flow above:
-          announced, this copy would give the page a second heading. */}
+          `aria-hidden` because the large title's <h1> is always in the accessibility
+          tree, even where it is visually hidden: announced, this copy would give
+          the page a second heading. */}
       <div aria-hidden="true" className={cn("hundredfold-inline-title pointer-events-none col-start-2 truncate text-center lg:hidden", INLINE_TITLE_CLASS)}>
         {typeof title === "string" ? title : null}
       </div>
