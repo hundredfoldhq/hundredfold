@@ -7,7 +7,7 @@ import { OPERATOR_ONLY_SCHEDULE_FIELDS } from "../../accounts/member-calendar.js
 import type { WorkItem } from "../../work-items/store.js";
 import { liveWorkOn } from "../../calendar/series-live-work.js";
 import { sessionCalendars } from "../../calendar/privacy/session-calendars.js";
-import { Visibility } from "../../calendar/privacy/readable.js";
+import { heldVisibility } from "../../accounts/member-visibility.js";
 import type { HeldContext } from "./context.js";
 
 /**
@@ -37,14 +37,14 @@ function writeRules({ db, userId }: HeldContext): TodoWriteRules {
 }
 
 function depsOf(held: HeldContext): CalendarApiDeps {
-  const { db, session, employee, context } = held;
+  const { db, session, employee, context, userId } = held;
   const reader = { kind: "session" as const, sessionId: session.id, employee };
   const services = calendarServices(context);
   return {
     getConfig: context.getConfig,
     todoWrites: writeRules(held),
     caller: () => ({ kind: "session", calendars: sessionCalendars(db, reader), actor: employee, sessionId: session.id }),
-    visibility: () => new Visibility(db, () => reader),
+    visibility: () => heldVisibility(db, reader, userId),
     refuseDetached: () => false,
     mayClose: () => true,
     liveWork: (todoId) => liveWorkOn(db, todoId, session.id),

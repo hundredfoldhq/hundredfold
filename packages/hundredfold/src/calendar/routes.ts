@@ -228,12 +228,13 @@ function changeSettings(r: CalendarRequest, owner: string, patch: OwnerSettingsP
   return patch.enabled === true ? { planner: turnOnCalendar(r, owner, { planner: !wasOn && !plannerSetAside(initDb(), owner) }) } : {};
 }
 
-/** The Todo a schedule route names, else undefined once the 404 is written. */
+/** The Todo a schedule route names; one the caller may not read is answered as one that does not exist (FR-073). */
 function namedTodo(r: CalendarRequest): WorkItem | undefined {
   const id = r.params.id;
   const item = isTodoId(id) ? getWorkItem(id) : undefined;
-  if (!item) notFound(r.res);
-  return item;
+  if (item && r.deps.visibility().canReadTodo(item.id)) return item;
+  notFound(r.res);
+  return undefined;
 }
 
 /** The most Todos one read of the next blocks answers for: what a board shows at once. */
