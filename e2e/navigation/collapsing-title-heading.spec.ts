@@ -12,7 +12,7 @@ const artifacts = process.env.HUNDREDFOLD_VERIFY_ARTIFACTS
 
 test.skip(!url, 'HUNDREDFOLD_VERIFY_URL is required')
 
-const pages = [['/skills', 'Skills'], ['/logs', 'Logs'], ['/limits', 'Limits']] as const
+const pages = [['/skills', 'Skills'], ['/logs', 'Activity Console'], ['/limits', 'Engines']] as const
 const screens = [
   { name: 'phone, reduced motion reduce', viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' },
   { name: 'phone, reduced motion no-preference', viewport: { width: 390, height: 844 }, reducedMotion: 'no-preference' },
