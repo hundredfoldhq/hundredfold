@@ -722,6 +722,8 @@ describe("a send that asked to interrupt and is still unread", () => {
     const { context, target, caller, finish } = await busyTarget("unread-crash", "waiting");
     const sent = await post(context, target.id, { message: "stop, do X instead", interrupt: true }, toolHeaders(caller.id));
 
+    // On the row, not in memory: this process survives what the gateway would not.
+    expect(dbModule.initDb().prepare("SELECT mid_turn FROM queue_items WHERE id = ?").pluck().get(sent.body.queueItemId)).toBe(1);
     // What a boot after a crash does: the row left running goes back to the head of the lane, and is run again.
     recoverStaleQueueItems();
     const restarted = boundaryEngine("waiting");

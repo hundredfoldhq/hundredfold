@@ -38,8 +38,9 @@ export function claudeHookSupport(versionOutput: string): ClaudeHookSupport {
 /**
  * Binaries that passed, by path, size and modification time, so an upgrade is noticed. Only a pass (the
  * failure hook at least) is kept, as in claude-md-excludes.ts: a refusal is asked again, so a run that
- * merely failed or timed out under load is not held against every later session, and an upgrade behind a
- * version manager's unchanging shim is picked up. A bare name that does not resolve to a file is never kept either.
+ * merely failed or timed out under load is not held against every later session. Behind a version manager's
+ * unchanging shim, an upgrade from a build that passed is not seen until the gateway restarts: it goes without
+ * the newer event until then. A bare name that does not resolve to a file is never kept either.
  */
 const passed = new Map<string, ClaudeHookSupport>();
 
