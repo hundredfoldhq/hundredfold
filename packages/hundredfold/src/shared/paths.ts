@@ -78,6 +78,11 @@ export const TMP_DIR = path.join(HUNDREDFOLD_HOME, "tmp");
 export const PTY_SNAPSHOTS_DIR = path.join(HUNDREDFOLD_HOME, "state", "pty-snapshots");
 /** The operator's temporary account boost: runtime state that survives a restart and is never config (shared/account-boost-store.ts). */
 export const ACCOUNT_BOOST_FILE = path.join(HUNDREDFOLD_HOME, "state", "account-boost.json");
+/** The accounts the weekly 5-hour limit reset is switched on for, and the record of every attempt (shared/claude-weekly-reset-store.ts). */
+export const CLAUDE_WEEKLY_RESET_FILE = path.join(HUNDREDFOLD_HOME, "state", "claude-weekly-reset.json");
+export const CLAUDE_WEEKLY_RESET_LEDGER_FILE = path.join(HUNDREDFOLD_HOME, "state", "claude-weekly-reset-ledger.json");
+/** The working directory of the short-lived CLI that presses it. */
+export const CLAUDE_WEEKLY_RESET_DIR = path.join(HUNDREDFOLD_HOME, "state", "claude-weekly-reset");
 export const ENGINE_LIMITS_DIR = path.join(TMP_DIR, "engine-limits");
 export const CLAUDE_LIMITS_DIR = path.join(ENGINE_LIMITS_DIR, "claude");
 export const PID_FILE = path.join(HUNDREDFOLD_HOME, "gateway.pid");
