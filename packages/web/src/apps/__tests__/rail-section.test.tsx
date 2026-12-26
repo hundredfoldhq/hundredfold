@@ -49,11 +49,12 @@ import { NavRibbon } from '@/components/pill-nav'
 import { CHATS_SECTION, ShellSectionProvider } from '@/components/shell/shell-section'
 import { SidebarColumn } from '@/routes/chat/sidebar-column'
 import { toggleWorkspaceSidebar, useWorkspaceSection } from '@/routes/chat/use-workspace-section'
-import { createSplitLayout } from '@/routes/chat/layout/split-layout'
+import { createSplitLayout, openStandaloneTab } from '@/routes/chat/layout/split-layout'
 import { clearAppDirectory } from '../directory'
 import { clearAppIcons } from '../app-icon'
 
 const LAYOUT = createSplitLayout(['chat-a'], 'chat-a')
+let seeded = LAYOUT
 let path = ''
 
 function Where() {
@@ -64,7 +65,7 @@ function Where() {
 
 function Workspace() {
   const location = useLocation()
-  const [layout] = useState(LAYOUT)
+  const [layout] = useState(seeded)
   const [listOpen, setListOpen] = useState(true)
   const showChats = useCallback(() => setListOpen(true), [])
   const shell = useWorkspaceSection(location, layout, showChats)
@@ -105,6 +106,7 @@ const JOURNAL = appRow('journal', { name: 'Journal', hasPage: true, hasPanel: fa
 
 beforeEach(() => {
   localStorage.clear()
+  seeded = LAYOUT
   state.rows = []
   state.navigation = undefined
   state.fetched = []
@@ -140,10 +142,23 @@ describe('an app with a panel in the rail', () => {
     expect(screen.getByTestId('chat-list').closest('[hidden]')).toBeNull()
   })
 
-  it('can be dragged into the tab area as the app\'s full view', async () => {
-    renderWorkspace([MEAL])
-    const item = await rail('Meal prep')
-    expect(item.getAttribute('draggable')).toBe('true')
+  it('can be dragged into the tab area as a new tab of the app\'s full view, as an app without a panel can', async () => {
+    renderWorkspace([MEAL, JOURNAL])
+    for (const [name, appId] of [['Meal prep', 'meal-prep'], ['Journal', 'journal']] as const) {
+      const item = await rail(name)
+      expect(item.getAttribute('draggable')).toBe('true')
+      let carried = ''
+      fireEvent.dragStart(item, { dataTransfer: { setData: (_type: string, value: string) => { carried = value }, effectAllowed: '' } })
+      expect(JSON.parse(carried)).toEqual({ groupId: '', tabId: `apps:${appId}:new` })
+    }
+  })
+
+  it('goes to whichever tab of an app is open, at that tab\'s path, though its first is closed', async () => {
+    const open = openStandaloneTab(LAYOUT, 'apps:journal:3')
+    seeded = { ...open, tabState: { 'apps:journal:3': { path: '/week' } } }
+    renderWorkspace([JOURNAL])
+    fireEvent.click(await rail('Journal'))
+    expect(path).toBe('/apps/journal/week')
   })
 
   it('opens on the app\'s panel when the rail outside the workspace asked for it', async () => {

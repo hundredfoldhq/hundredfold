@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react"
+import type { ReactElement } from "react"
 import { describe, expect, it } from "vitest"
 import { LargeTitleHeader } from "../large-title-header"
 import { PageScaffold } from "../page-scaffold"
@@ -28,6 +29,25 @@ describe("LargeTitleHeader", () => {
     )
     expect(screen.getByTestId("title-control").textContent).toBe("Home")
     expect(document.querySelector(".hundredfold-large-title")).toBeTruthy()
+  })
+
+  // The stylesheet hides only a marked title, under reduced motion and without scroll timelines.
+  it("marks a title as collapsing only where the inline bar repeats it", () => {
+    const marked = (header: ReactElement, scroll?: "external") => {
+      const { container, unmount } = render(
+        <PageScaffold scroll={scroll} header={header}>
+          <div />
+        </PageScaffold>,
+      )
+      const result = container.querySelector(".hundredfold-large-title")?.hasAttribute("data-collapses")
+      unmount()
+      return result
+    }
+
+    expect(marked(<LargeTitleHeader title="Settings" />)).toBe(true)
+    expect(marked(<LargeTitleHeader title={<button type="button">Home</button>} />)).toBe(false)
+    expect(marked(<LargeTitleHeader title="Todos" />, "external")).toBe(false)
+    expect(marked(<LargeTitleHeader title={<button type="button">Home</button>} />, "external")).toBe(false)
   })
 
   it("renders trailing in the sticky bar", () => {

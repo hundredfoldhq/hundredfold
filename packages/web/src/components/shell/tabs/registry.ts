@@ -254,8 +254,8 @@ const appsKind: TabKindDef<CustomAppTabRef, CustomAppTabState> = {
   kind: 'apps',
   prefixes: ['apps:'],
   parse: parseCustomAppTabId,
-  idOf: ({ appId }) => customAppTabId(appId),
-  singleton: true,
+  idOf: ({ appId, serial }) => customAppTabId(appId, serial),
+  singleton: false,
   // The query is the view's, kept with the tab as a page's is.
   matchPath: (location) => {
     const match = matchCustomAppPath(location.pathname)
@@ -326,7 +326,8 @@ export function tabMinWidth(tabId: string): number {
   return resolveTabId(tabId)?.def.minWidth ?? DEFAULT_TAB_MIN_WIDTH
 }
 
-/** An app tab: a singleton page tab, ordered first in its group (plan D9). A custom app's view is one too. */
+/** An app tab: a page's singleton tab, ordered first in its group (plan D9). A custom app's views are app tabs too,
+ *  and it may have several. */
 export function isAppTabId(tabId: string): boolean {
   const kind = tabKindOf(tabId)
   return kind === 'app' || kind === 'apps'

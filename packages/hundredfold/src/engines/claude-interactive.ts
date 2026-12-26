@@ -1220,18 +1220,24 @@ const NATIVE_COMMAND_MAX_MS = 90_000;
  *  session outlasts NATIVE_COMMAND_MAX_MS. It settles on PostCompact instead
  *  (see nativeCommandSettles); this is only the bound if that hook is lost. */
 const COMPACT_COMMAND_MAX_MS = 15 * 60_000;
+/** How long a `/compact` turn's terminal must be silent, with nothing in flight,
+ *  to be taken as over without PostCompact. Far longer than other commands': a
+ *  cold process still loading its conversation is just as silent. */
+const COMPACT_COMMAND_QUIET_MS = 30_000;
 
 /**
  * Whether a native command's turn is over, by the quiet-window rule every
  * native command uses: a short minimum, then PTY output quiet for a beat.
  *
- * `/compact` adds two things. It is over at once when Claude Code reports
+ * `/compact` adds three things. It is over at once when Claude Code reports
  * PostCompact (verified on 2.1.283: `/compact <instructions>` fires PreCompact,
  * SessionStart{source:"compact"}, PostCompact{trigger:"manual"}, and no Stop) —
- * handled by the hook listener, not here. And a quiet PTY is not enough while
- * the summarizing request is still in flight through the proxy: a turn settled
- * then would let the next queued prompt (a self-compaction's resume) be pasted
- * into a TUI that is still compacting.
+ * handled by the hook listener, not here. A quiet PTY is not enough while the
+ * summarizing request is still in flight through the proxy: a turn settled then
+ * would let the next queued prompt (a self-compaction's resume) be pasted into a
+ * TUI that is still compacting. Nor is it enough before that request is sent,
+ * where only time tells a slow start from a command that did nothing ("No
+ * messages to compact" fires no hook), so the silence asked for is much longer.
  */
 export function nativeCommandSettles(o: {
   compact: boolean;
@@ -1240,7 +1246,8 @@ export function nativeCommandSettles(o: {
   upstreamActive: boolean;
 }): boolean {
   if (o.elapsedMs >= (o.compact ? COMPACT_COMMAND_MAX_MS : NATIVE_COMMAND_MAX_MS)) return true;
-  if (o.elapsedMs < NATIVE_COMMAND_MIN_MS || o.quietForMs < NATIVE_COMMAND_QUIET_MS) return false;
+  const quietMs = o.compact ? COMPACT_COMMAND_QUIET_MS : NATIVE_COMMAND_QUIET_MS;
+  if (o.elapsedMs < NATIVE_COMMAND_MIN_MS || o.quietForMs < quietMs) return false;
   return !(o.compact && o.upstreamActive);
 }
 const LOST_STOP_RECOVERY_QUIET_MS = 60_000;
@@ -3216,7 +3223,8 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
           if (checkingScreen || !nativeCommandSettles({
             compact: compactCommand,
             elapsedMs: now - startedAt,
-            quietForMs: now - (this.lastOutputAt.get(hundredfoldSessionId) ?? startedAt),
+            // From the turn's start at the earliest: a cold session's last output is its previous process's.
+            quietForMs: now - Math.max(startedAt, this.lastOutputAt.get(hundredfoldSessionId) ?? 0),
             upstreamActive: this.hasActiveUpstream(hundredfoldSessionId),
           })) return;
           // Quiet is also what a process stuck on the account dialog looks like:

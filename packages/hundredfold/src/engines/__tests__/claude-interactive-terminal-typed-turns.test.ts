@@ -324,7 +324,8 @@ describe("InteractiveClaudeEngine — turns typed into the terminal (G1)", () =>
     const native = engine.run({ sessionId: "s-qa-native", prompt: "/compact", cwd: "/tmp", resumeSessionId: "c1" } as any);
     await vi.advanceTimersByTimeAsync(200);
     deliver("s-qa-native", { hook_event_name: "UserPromptSubmit", prompt: "operator question" });
-    // The native command settles on its own quiet window.
+    deliver("s-qa-native", { hook_event_name: "PostCompact", trigger: "manual" });
+    // PostCompact ends it; the wait after is for the confirmation of its sizes.
     await vi.advanceTimersByTimeAsync(4_000);
     expect((await native).error).toBeUndefined();
 

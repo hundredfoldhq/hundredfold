@@ -26,14 +26,21 @@ export interface Segment {
   id: number;
   text: string;
   state: SegmentState;
-  /** A line spoken with no model turn behind it (a holding line). */
+  /** A line that is no part of any reply: a holding line, a decision's read-out, or a tool call's summary. */
   holding?: boolean;
+  /**
+   * A tool call's summary: not part of any reply, and only worth saying while it is fresh. It starts once the client
+   * has played everything sent before it, so until then it can still be dropped (see `dropSummaries`).
+   */
+  summary?: boolean;
   /** The stored assistant message the sentence belongs to, when it is known (a reply the client missed). */
   messageId?: string;
   /** The reply this sentence belongs to, for `spokenFor`. */
   replyKey?: number;
   /** Milliseconds of audio sent to the client for this segment so far. */
   sentMs: number;
+  /** The client dropped it on its own (see `playbackFlushed`), so it will never be reported played. */
+  flushed?: boolean;
   /** The segment this one speaks again after a barge-in cut it: once this has been sent, that one no longer counts. */
   replaces?: number;
   /** Where it fell in what the client was sent (so in what it plays), set when its audio starts: a replay jumps ahead of the queue, so ids do not say. */
@@ -56,7 +63,7 @@ export interface PipelineOptions {
   /** The first audio frame of a segment went out. */
   onAudio?: (segment: Segment) => void;
   /** Synthesis of a sentence failed; the reply stays as text. The cause is for the log, never the client. */
-  onSynthesisError?: (error: unknown) => void;
+  onSynthesisError?: (error: unknown, segment: Segment) => void;
   /** Diagnostic lines for the segment lifecycle; absent: nothing is logged. */
   trace?: Tracer;
 }
@@ -93,6 +100,8 @@ interface Job {
   chunks: Buffer[];
   done: boolean;
   error?: unknown;
+  /** Ends this segment's synthesis alone, for one dropped unsaid; a cut ends every job's. */
+  abort: AbortController;
   wake: (() => void) | null;
   /** Diagnostics only: what the provider yielded and what went on to the wire. */
   startedAt: number;
@@ -159,6 +168,72 @@ export class SpeechPipeline {
     this.enqueue(line, true);
   }
 
+  /**
+   * Speak a tool call's summary behind whatever is queued, newest only: one still waiting its turn is dropped for it.
+   * It is made at once, so it can follow the speech before it without a gap.
+   */
+  speakSummary(text: string): void {
+    const line = speakableSentence(text);
+    if (!line || this.closed || this.options.tts.off) return;
+    this.dropSummaries();
+    const segment = this.newSegment(line, true);
+    segment.summary = true;
+    this.queue.push(segment);
+    this.trace.info("segment_queued", { segment: segment.id, chars: line.length, summary: true, queued: this.queue.length, held: this.held });
+    this.ensureJob(segment);
+    this.kick();
+    this.prefetch();
+  }
+
+  /**
+   * Drop the summaries that have not started. The one next to go, its audio still being made, stays unless `all`:
+   * dropping it for every newer call would leave a quick run of calls unsaid.
+   */
+  dropSummaries(all = false): void {
+    this.discardSummaries(this.queue.filter((s) => s.summary && s.state !== "sent" && (all || s !== this.sending)));
+  }
+
+  /**
+   * Whether tool summaries are all there is to talk over: nothing else is queued, being made or unplayed. With none
+   * unplayed either, `playing` (what the client says it was playing) may still name one.
+   */
+  onlySummaries(playing: number | null = null): boolean {
+    const unplayed = [...this.queue, ...this.history].filter((s) => s.state === "queued" || s.state === "synthesising" || s.state === "sent");
+    if (unplayed.some((s) => !s.summary)) return false;
+    return unplayed.length > 0 || this.history.some((s) => s.summary && s.id === playing);
+  }
+
+  /** Drop every summary, a playing one too; true when the client was sent one it has not reported played. */
+  silenceSummaries(): boolean {
+    const sent = this.history.filter((s) => s.summary && s.state === "sent");
+    this.discardSummaries([...sent, ...this.queue.filter((s) => s.summary && !sent.includes(s))]);
+    return sent.length > 0;
+  }
+
+  private discardSummaries(dropped: Segment[]): void {
+    if (dropped.length === 0) return;
+    for (const segment of dropped) {
+      segment.state = "cut";
+      const job = this.jobs.get(segment.id);
+      job?.abort.abort();
+      if (job) this.wake(job);
+      this.jobs.delete(segment.id);
+    }
+    this.queue = this.queue.filter((s) => !dropped.includes(s));
+    this.trace.info("pipeline_drop_summaries", { dropped: dropped.length, queued: this.queue.length });
+    this.notifyIdle();
+    this.kick();
+  }
+
+  /**
+   * The client stopped its own playback and nothing is cut for it (barge-in is off): what it was sent will not be
+   * reported played, so a summary no longer waits for that. What was heard of it is not known, so its state stays.
+   */
+  playbackFlushed(): void {
+    for (const segment of this.history) if (segment.state === "sent") segment.flushed = true;
+    this.kick();
+  }
+
   /** Sentences queued from now on belong to this reply. */
   markReply(key: number): void {
     this.replyKey = key;
@@ -200,15 +275,20 @@ export class SpeechPipeline {
   discardQueuedReplies(): boolean {
     const dropped = this.queue.filter((s) => !s.holding && s.state !== "sent" && s !== this.sending);
     if (dropped.length === 0 && !this.splitter.hasPending()) return false;
+    this.dropUnsent(dropped);
+    this.splitter.reset();
+    this.trace.info("pipeline_discard_queued_replies", { dropped: dropped.length, queued: this.queue.length });
+    this.notifyIdle();
+    return true;
+  }
+
+  /** Queued segments that will never be sent: settled as cut, or they would count as unplayed for good. */
+  private dropUnsent(dropped: readonly Segment[]): void {
     for (const segment of dropped) {
       segment.state = "cut";
       this.jobs.delete(segment.id);
     }
     this.queue = this.queue.filter((s) => !dropped.includes(s));
-    this.splitter.reset();
-    this.trace.info("pipeline_discard_queued_replies", { dropped: dropped.length, queued: this.queue.length });
-    this.notifyIdle();
-    return true;
   }
 
   /** Whether any sentence is queued, being made, or sent and not yet reported played. */
@@ -243,6 +323,7 @@ export class SpeechPipeline {
       since_end_ms: segment?.endedAt === undefined ? undefined : Date.now() - segment.endedAt,
       sent_ms: segment ? Math.round(segment.sentMs) : undefined,
     });
+    this.kick();
     this.notifyIdle();
   }
 
@@ -282,7 +363,9 @@ export class SpeechPipeline {
   /** Sentences held since a cut are dropped: the new turn will bring its own reply. */
   discardQueued(): void {
     if (this.queue.length > 0) this.trace.info("pipeline_discard_queued", { queued: this.queue.length });
-    this.queue = [];
+    // Summaries first: one is made as soon as it is queued, so its synthesis has to be ended too.
+    this.dropSummaries(true);
+    this.dropUnsent(this.queue);
     this.cutUnheard = [];
     this.cutUnheardOthers = [];
     this.splitter.reset();
@@ -359,11 +442,11 @@ export class SpeechPipeline {
 
   private heardAndUnheard(segmentId: number | null, playedMs: number): { result: CutResult; wholeIds: Set<number>; unheard: Segment[]; othersUnheard: Array<{ key: number; segments: Segment[] }> } {
     const key = this.replyOfCut(segmentId);
-    const main = this.heardOfReply(key, segmentId, playedMs);
-    const wholeIds = new Set(main.wholeIds);
-    // Replies that were mid-speech beside it (not the one the client was playing): what the client played before the
-    // playing sentence was heard whole, the rest of what went out or waited was not heard.
+    // Of a reply the client was not playing (it was playing another, a holding line or a tool's summary), what it played
+    // before the playing segment was heard whole, the rest of what went out or waited was not heard.
     const anchor = segmentId === null ? undefined : this.history.find((s) => s.id === segmentId && (s.state === "sent" || s.state === "played"));
+    const main = this.heardOfReply(key, segmentId, playedMs, anchor);
+    const wholeIds = new Set(main.wholeIds);
     const others: CutResult[] = [];
     const othersUnheard: Array<{ key: number; segments: Segment[] }> = [];
     const keys = new Set(this.history.filter((s) => !s.holding && s.replyKey !== undefined && s.replyKey !== key).map((s) => s.replyKey as number));
@@ -378,7 +461,7 @@ export class SpeechPipeline {
     return { result, wholeIds, unheard: main.unheard, othersUnheard };
   }
 
-  /** What a cut left of one reply: `anchor` is the playing sentence when it belongs to another reply. */
+  /** What a cut left of one reply: `anchor` is the playing segment, whatever it belongs to. */
   private heardOfReply(key: number | undefined, segmentId: number | null, playedMs: number, anchor?: Segment): { result: CutResult; wholeIds: Set<number>; unheard: Segment[] } {
     // Only the interrupted reply: sentences of earlier replies, and holding lines, are neither heard of it nor resumed.
     // A sentence already spoken again is not of it twice.
@@ -422,12 +505,19 @@ export class SpeechPipeline {
     if (holding) segment.holding = true;
     else if (key !== undefined) segment.replyKey = key;
     this.history.push(segment);
-    if (this.history.length > RETAINED_SEGMENTS) this.history.shift();
+    if (this.history.length > RETAINED_SEGMENTS) this.forgetOldest();
     return segment;
   }
 
+  /** A finished summary goes first: it must not push out sentences `spokenFor` still reads. */
+  private forgetOldest(): void {
+    const spent = this.history.findIndex((s) => s.summary && (s.state === "played" || s.state === "cut"));
+    this.history.splice(Math.max(spent, 0), 1);
+  }
+
   private kick(): void {
-    if (this.running || this.held || this.closed || this.playable().length === 0) return;
+    const [first] = this.playable();
+    if (this.running || this.held || this.closed || !first || this.awaitsPlayback(first)) return;
     this.running = true;
     void this.drain().finally(() => {
       this.running = false;
@@ -439,7 +529,7 @@ export class SpeechPipeline {
   private async drain(): Promise<void> {
     while (!this.held && !this.closed) {
       const [segment, next] = this.playable();
-      if (!segment) break;
+      if (!segment || this.awaitsPlayback(segment)) break;
       const generation = this.generation;
       this.ensureJob(segment);
       if (next) this.ensureJob(next);
@@ -455,7 +545,12 @@ export class SpeechPipeline {
 
   /** The queued segments that may go out now, in order: all of them, or only holding lines while replies are held. */
   private playable(): Segment[] {
-    return this.repliesHeld ? this.queue.filter((s) => s.holding) : this.queue;
+    return this.repliesHeld ? this.queue.filter((s) => s.holding && !s.summary) : this.queue;
+  }
+
+  /** A summary starts only once the client has played, or dropped, all it was sent. */
+  private awaitsPlayback(segment: Segment): boolean {
+    return segment.summary === true && this.history.some((s) => s.state === "sent" && !s.flushed);
   }
 
   private notifyIdle(): void {
@@ -468,10 +563,10 @@ export class SpeechPipeline {
   private ensureJob(segment: Segment): Job {
     const existing = this.jobs.get(segment.id);
     if (existing) return existing;
-    const job: Job = { chunks: [], done: false, wake: null, startedAt: Date.now(), providerChunks: 0, providerBytes: 0, wireBytes: 0, firstChunkAt: null, oddChunks: 0 };
+    const job: Job = { chunks: [], done: false, abort: new AbortController(), wake: null, startedAt: Date.now(), providerChunks: 0, providerBytes: 0, wireBytes: 0, firstChunkAt: null, oddChunks: 0 };
     this.jobs.set(segment.id, job);
     if (segment.state === "queued") segment.state = "synthesising";
-    void this.synthesise(segment, job, this.abort.signal);
+    void this.synthesise(segment, job, AbortSignal.any([this.abort.signal, job.abort.signal]));
     return job;
   }
 
@@ -557,7 +652,9 @@ export class SpeechPipeline {
     const job = this.ensureJob(segment);
     let index = 0;
     let started = false;
-    while (generation === this.generation) {
+    // A summary dropped while its audio was being made ends here too: nothing of it has been sent.
+    const dropped = () => generation !== this.generation || segment.state === "cut";
+    while (!dropped()) {
       if (index < job.chunks.length) {
         started = this.sendChunk(segment, job.chunks[index++], started);
         continue;
@@ -565,7 +662,7 @@ export class SpeechPipeline {
       if (job.done) break;
       await new Promise<void>((resolve) => { job.wake = resolve; });
     }
-    if (generation !== this.generation) {
+    if (dropped()) {
       this.trace.info("segment_send_abandoned", { segment: segment.id, sent_frames: segment.sentFrames ?? 0, sent_ms: Math.round(segment.sentMs), chunks_sent: index, chunks_made: job.chunks.length, synth_done: job.done });
       return;
     }
@@ -600,7 +697,7 @@ export class SpeechPipeline {
   }
 
   private finishSegment(segment: Segment, job: Job, started: boolean): void {
-    if (job.error !== undefined) this.options.onSynthesisError?.(job.error);
+    if (job.error !== undefined) this.options.onSynthesisError?.(job.error, segment);
     segment.endedAt = Date.now();
     if (started) {
       this.trace.info("segment_end", {

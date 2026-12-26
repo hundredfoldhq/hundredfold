@@ -3,7 +3,7 @@ import { parseSubagentTabId, type SubagentTabRef } from './subagent-tab'
 import { parseViewTabId, type ViewTabRef } from './view-tab'
 import { tabKindOf, type TabKindName } from '@/components/shell/tabs/registry'
 import { parseAppTabId, type AppTabRef } from '@/components/shell/tabs/app-tabs'
-import { parseCustomAppTabId, type CustomAppTabRef } from '@/apps/app-tabs'
+import { parseCustomAppDragId, parseCustomAppTabId, type CustomAppTabRef } from '@/apps/app-tabs'
 import { NEW_CHAT_DRAG_TAB_ID, isCalendarTabId, isTodosTabId, parseTodoBoardTabId, parseTodoTabId } from './core-tab-ids'
 
 export * from './core-tab-ids'
@@ -52,11 +52,12 @@ export function isChatTabId(tabId: string): boolean {
 /**
  * The tabs a drag may bring into the layout from outside it, where every other non-chat tab dragged in is
  * refused as a stale drop: the page tabs and the calendar (a rail item, a sidebar's View all) and a new chat
- * (the rail's Chats item, the New chat button). A page's tab is a singleton, so one already open is moved instead.
+ * (the rail's Chats item, the New chat button). A built-in page's tab is a singleton, so one already open is moved
+ * instead; a custom app's rail item opens another.
  */
 export function opensFromOutside(tabId: string): boolean {
   const kind = paneTabKind(tabId)
-  return kind === 'app' || kind === 'todos' || kind === 'calendar' || kind === 'new-chat' || tabId === NEW_CHAT_DRAG_TAB_ID
+  return kind === 'app' || kind === 'todos' || kind === 'calendar' || kind === 'new-chat' || tabId === NEW_CHAT_DRAG_TAB_ID || parseCustomAppDragId(tabId) !== null
 }
 
 export function paneTabKind(tabId: string): PaneTabKind {

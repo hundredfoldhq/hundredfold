@@ -1,0 +1,95 @@
+# Custom apps in the desktop app: the isolation model
+
+Contributor notes. For how to use this, see [Custom apps: In the desktop app](../apps.md#in-the-desktop-app).
+
+In a browser an app's page runs in the dashboard's own realm, with the dashboard's authority. The installed desktop app
+cannot do the same: its dashboard holds the shell's bridge (the paired gateway's requests, saving to Downloads, starting a
+gateway). So there the page runs in a frame, and this is what holds it.
+
+## What is protected, and what is not
+
+Protected from an app's **page code**, assuming it is hostile and controls everything inside its frame:
+
+- the shell's bridge and IPC, and so the gateway credential and the person's files;
+- the dashboard's document, state and storage;
+- every other app's page, and its own server routes and shared data as seen from this app's frame;
+- what the person types outside the frame, the microphone and the camera.
+
+Not protected, by design:
+
+- **An app's server half.** `server`, `webhooks`, `search` and `background` run in a gateway worker with full Node access,
+  as before. The frame does not make an app safe to enable.
+- **The SDK's `host` verbs.** `host.sessions.spawn` starts an agent, `host.todos.*`, `host.notes.*`,
+  `host.connectors.send` and the rest act on the whole gateway. They are the agreed app API, the same as in the web UI.
+- **The window staying usable.** A frame shares the window's main thread, so an app that loops hangs the app, and one can
+  fill its frame with anything. Turn it off in **Settings > Apps** from a browser.
+- The web UI, which is unchanged.
+
+## The frame
+
+`packages/web` builds `app-frame.html` and one classic script, `app-frame.js`, apart from the dashboard
+(`vite.app-frame.config.ts`). The shell bundles them and serves the page with a policy of its own
+(`packages/shell/src-tauri/src/app_frame.rs`); every other page keeps the dashboard's.
+
+- The `<iframe>` has `sandbox="allow-scripts allow-forms allow-modals"`, and the page's policy repeats it. Without
+  `allow-same-origin` the frame has an opaque origin: no access to the parent, to storage or to cookies. Without
+  `allow-top-navigation` and `allow-popups` it cannot move the window or open another. Its `allow` refuses the camera,
+  the microphone, screen capture and location: the shell answers a microphone request from its window with a yes
+  (`linux_media.rs`), and the request does not say which frame asked.
+- Its policy is `default-src 'none'` with `connect-src 'none'`: no `fetch`, XHR or WebSocket, to the gateway, to
+  `ipc://` or anywhere. Scripts come from `app-frame.js` and `blob:` (the app's own code).
+- The dashboard's policy (`default-src 'self'`) keeps a frame from navigating away from the app's own pages.
+- A link an app opens goes to the browser, never into the window: `tauri.localhost`, which is the shell's own address
+  on Windows and Android, is an ordinary web address to the Linux and macOS shell (`navigation.rs`).
+- The shell's scripts, the bridge and the IPC key included, are injected into the top frame only.
+
+## The only way out
+
+The frame gets a `MessagePort` from the dashboard, and then the app's source over it. `apps/frame/broker.ts` answers,
+and is made for one app id that no message can change. A message names an operation, never a gateway address or a method.
+
+| Message | What the dashboard does |
+|---|---|
+| `call` | `POST /api/apps/<this app>/call/<fn>`; `fn` must be a JavaScript identifier |
+| `write` | `POST /api/apps/<this app>/shared/<key>`; `key` must be a shared key |
+| `asset` | `GET /api/apps/<this app>/assets/<path>`; no part of the path may be `.`, `..` or hold a slash |
+| `socket` | opens or closes `GET /api/apps/<this app>/shared`, at most four |
+| `verb` | one of the SDK's host verbs, from a fixed table, each argument rebuilt from the declared fields |
+| `listen` | forwards a gateway event type, as `host.onEvent` does in the web UI |
+| `notify` | a notice |
+| `navigate` | a path inside the dashboard, at most twenty in ten seconds |
+| `open` | an `http(s)` link: from the frame the person is using, right after a press, at most one in five seconds, and never the gateway's own address |
+| `key` | a shortcut from a fixed list (`forwarded-keys.ts`), from the frame the person is using, right after a press; one that closes, opens or splits at most once in five seconds |
+| `pointer` | a press, from the frame under the pointer: its pane comes forward and open menus shut |
+
+The dashboard also loads the app's source, its icon and its row, as it does in the browser.
+
+**The frame the person is using** is one they gave the focus to (`person.ts`). The dashboard hears nothing that happens
+inside a frame, and WebKit lets a frame that has been used focus itself again, so focus that arrives with no pointer over
+the frame and no Tab is handed back to where it was, unless the dashboard gave it (a closing palette does). A frame that
+takes it a third time in ten seconds is taken down, with a notice naming the app.
+
+## Platforms
+
+**Linux only.** The model rests on the frame not having the bridge or the IPC key.
+
+- On Windows, WebView2 runs initialization scripts in every frame whatever is asked (wry documents it), and Tauri adds no
+  guard of its own, so a frame would hold both. The Windows app does not offer app frames.
+- macOS has not been run. The phone apps are out of scope.
+
+A shell offers frames by putting `appFrames: true` on its bridge; without it the dashboard shows "Open in the browser".
+
+## Residual risks
+
+- WebKitGTK registers its IPC message handler for every frame of a view. A frame can post to it; only the IPC key, which it
+  does not have, stops the command. Tauri writes a rejected attempt, with the expected key, to the app's error output. A
+  frame cannot read that.
+- A policy is not a network sandbox against every browser feature. It stops requests, sockets and remote images.
+- After a click in an app, that app chooses which `http(s)` address opens in the browser, and which of the listed shortcuts
+  run, Close Tab among them.
+- The gateway's own address is refused as this computer knows it, loopback spellings included. It can still be reached by
+  another name the gateway answers to, or by an address of the app's own that redirects there, and a signed-in browser then
+  runs the app's page with full authority.
+- The focus check reads the pointer. An app under a resting pointer can take the keyboard, and any other can hold it for the
+  moment before it is handed back, twice before it is taken down. Moving between two app frames tells the dashboard nothing, so one app can take the
+  keyboard from another's frame.

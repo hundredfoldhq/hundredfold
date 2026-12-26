@@ -1,0 +1,4 @@
+/* See shield.ts. */
+:root[data-pointer-held] iframe[data-app-frame] {
+  pointer-events: none;
+}

@@ -8,12 +8,12 @@ pub enum NavigationDecision {
 }
 
 pub fn decide(url: &Url) -> NavigationDecision {
-    if matches!(
-        (url.scheme(), url.host_str()),
-        ("tauri", Some("localhost"))
-            | ("http", Some("tauri.localhost"))
-            | ("https", Some("tauri.localhost"))
-    ) {
+    // `tauri.localhost` is the shell's own address on Windows and Android only. Anywhere else it is an ordinary name
+    // for this computer, and a page served there on any port must not take the window.
+    let own_localhost = cfg!(any(windows, target_os = "android"))
+        && matches!(url.scheme(), "http" | "https")
+        && url.host_str() == Some("tauri.localhost");
+    if own_localhost || (url.scheme(), url.host_str()) == ("tauri", Some("localhost")) {
         NavigationDecision::Local
     } else if matches!(url.scheme(), "http" | "https") {
         NavigationDecision::External
@@ -26,6 +26,18 @@ pub fn decide(url: &Url) -> NavigationDecision {
 mod tests {
     use super::{decide, NavigationDecision};
     use tauri::Url;
+
+    #[test]
+    fn a_loopback_name_takes_the_window_only_where_it_is_the_shell() {
+        let expected = if cfg!(any(windows, target_os = "android")) {
+            NavigationDecision::Local
+        } else {
+            NavigationDecision::External
+        };
+        for url in ["http://tauri.localhost/", "http://tauri.localhost:8080/pair"] {
+            assert_eq!(decide(&Url::parse(url).unwrap()), expected, "{url}");
+        }
+    }
 
     #[test]
     fn only_bundled_routes_stay_in_the_webview() {

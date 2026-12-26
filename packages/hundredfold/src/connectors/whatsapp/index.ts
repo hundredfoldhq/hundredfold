@@ -21,6 +21,7 @@ import type {
 import { logger } from "../../shared/logger.js";
 import { HUNDREDFOLD_HOME } from "../../shared/paths.js";
 import { formatResponse } from "./format.js";
+import { randomUUID } from "node:crypto";
 import path from "node:path";
 import fs from "node:fs";
 
@@ -365,7 +366,7 @@ export class WhatsAppConnector implements Connector {
           logger: silentLogger as never,
           reuploadRequest: this.sock.updateMediaMessage,
         });
-        const filename = `wa-attachment-${message.key.id}.${media.ext}`;
+        const filename = `wa-attachment-${randomUUID()}.${media.ext}`;
         const tmpDir = path.join(HUNDREDFOLD_HOME, "tmp");
         const localPath = path.join(tmpDir, filename);
         fs.mkdirSync(tmpDir, { recursive: true });

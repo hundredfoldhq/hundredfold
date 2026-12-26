@@ -63,6 +63,7 @@ export interface PaneTabStripProps {
   /** Pin or unpin a tab: its context menu pins and unpins, and a pinned tab also carries the unpin X button. Without them the strip offers neither. */
   onPin?: (tabId: string) => void
   onUnpin?: (tabId: string) => void
+  onDuplicate?: (tabId: string) => void
   /** Saves a new title for a chat tab (its session's); documents and new chats have none to change. Without it the strip offers no Rename. */
   onRename?: (tabId: string, title: string) => void
   /** Whether this strip's group is the focused one; only its shown tab carries the marker, in the accent. */
@@ -347,6 +348,7 @@ interface PaneTabProps {
   onKeep?: () => void
   onPin?: () => void
   onUnpin?: () => void
+  onDuplicate?: () => void
   onRename?: (title: string) => void
   /** A pinned tab with an unpinned one after it carries the divider. */
   dividerAfter: boolean
@@ -395,9 +397,9 @@ function middleClickCloses(tab: PaneTabItem, onClose: () => void) {
  * (as the mock-ups draw it). The cell takes the pointer (click, drag, middle-click, right-click) and carries the flags
  * it is drawn by; the tab takes the keyboard, the name and the tooltip.
  */
-function PaneTab({ tab, groupId, active, focused, tabStop, dropEdge, dividerAfter, appLast, onActivate, onClose, onKeep, onPin, onUnpin, onRename, onKeyDown }: PaneTabProps) {
+function PaneTab({ tab, groupId, active, focused, tabStop, dropEdge, dividerAfter, appLast, onActivate, onClose, onKeep, onPin, onUnpin, onDuplicate, onRename, onKeyDown }: PaneTabProps) {
   const tabRef = useRef<HTMLDivElement>(null)
-  const actions = menuActions(tab, { onPin, onUnpin, onClose, onRename })
+  const actions = menuActions(tab, { onPin, onUnpin, onDuplicate, onClose, onRename })
   // Ending an edit hands focus back to the tab, whose arrows and menu key the keyboard goes on with.
   const edit = useInlineRename(actions?.rename, () => focusAfterKeyboardEdit(tabRef.current))
   const onTabKeyDown = (event: KeyboardEvent) => {
@@ -507,7 +509,7 @@ function handleTabKey(
 
 /** The strip's tabs, each Todo's run in its tinted wrapper. */
 function StripTabs(props: PaneTabStripProps & { tabStop: number; dropSlot: number | null; onKeyDown: (event: KeyboardEvent, index: number) => void }) {
-  const { groupId, tabs, activeId, onActivate, onClose, onKeep, onPin, onUnpin, onRename, tabStop, dropSlot, onKeyDown } = props
+  const { groupId, tabs, activeId, onActivate, onClose, onKeep, onPin, onUnpin, onDuplicate, onRename, tabStop, dropSlot, onKeyDown } = props
   return runsOfTabs(tabs).map((run) => {
     const drawn = run.indexes.map((index) => {
       const tab = tabs[index]
@@ -525,6 +527,7 @@ function StripTabs(props: PaneTabStripProps & { tabStop: number; dropSlot: numbe
           onKeep={onKeep ? () => onKeep(tab.id) : undefined}
           onPin={onPin ? () => onPin(tab.id) : undefined}
           onUnpin={onUnpin ? () => onUnpin(tab.id) : undefined}
+          onDuplicate={onDuplicate ? () => onDuplicate(tab.id) : undefined}
           onRename={onRename ? (title) => onRename(tab.id, title) : undefined}
           dividerAfter={endsPinnedRun(tabs, index)}
           appLast={isAppTabId(tab.id) && !isAppTabId(tabs[index + 1]?.id ?? '')}
