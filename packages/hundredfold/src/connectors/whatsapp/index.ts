@@ -19,6 +19,7 @@ import type {
 import { logger } from "../../shared/logger.js";
 import { HUNDREDFOLD_HOME } from "../../shared/paths.js";
 import { formatResponse } from "./format.js";
+import { randomUUID } from "node:crypto";
 import path from "node:path";
 import fs from "node:fs";
 
@@ -327,7 +328,7 @@ export class WhatsAppConnector implements Connector {
         const ext = message.message?.imageMessage ? "jpg"
           : message.message?.audioMessage ? "ogg"
           : "bin";
-        const filename = `wa-attachment-${message.key.id}.${ext}`;
+        const filename = `wa-attachment-${randomUUID()}.${ext}`;
         const tmpDir = path.join(HUNDREDFOLD_HOME, "tmp");
         const localPath = path.join(tmpDir, filename);
         fs.mkdirSync(tmpDir, { recursive: true });
