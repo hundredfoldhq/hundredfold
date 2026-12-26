@@ -7,6 +7,7 @@ import { EVENT_PATH, EVENT_TODO_PATH } from "../calendar/google/event-routes.js"
 import { readBlock } from "../calendar/placement-store.js";
 import { countsProgress, todoOfChange } from "../calendar/undo-change.js";
 import { peekJsonObject } from "../gateway/department-scope/body.js";
+import { splitSeriesRefs } from "../gateway/project-ref-request.js";
 import { json, matchRoute } from "../gateway/route-helpers.js";
 import { employeesOf } from "../gateway/todo-board-move.js";
 import { tapSuccess } from "../gateway/response-tap.js";
@@ -229,6 +230,9 @@ export async function runMemberCalendar(ctx: MemberRouteContext): Promise<boolea
   }
   // With the calendar off the routes answer for themselves, before anything here reads or refuses.
   const enabled = calendarOn(ctx.deps.getConfig());
+  // A ref in a repeat's `board` is split before the roles are asked of the board. Into one the member does not hold it
+  // reads as unknown, whether or not the project is there.
+  if (enabled && await splitSeriesRefs(ctx.req, ctx.res, ctx.route, () => (department) => viewerOf(ctx).holdsBoard(department))) return true;
   if (enabled && !(await mayWrite(ctx))) return true;
   const named = ctx.route.pathname === "/api/calendar/changes" ? memberRecentChanges : memberChanges;
   if (ctx.route.method === "GET") tapSuccess(ctx.res, (body, isJson) => (body !== undefined && isJson ? named(ctx, body) : body));

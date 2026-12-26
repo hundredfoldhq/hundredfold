@@ -44,7 +44,7 @@ function depsOf(held: HeldContext): CalendarApiDeps {
     getConfig: context.getConfig,
     todoWrites: writeRules(held),
     caller: () => ({ kind: "session", calendars: sessionCalendars(db, reader), actor: employee, sessionId: session.id }),
-    visibility: () => new Visibility(db, () => reader),
+    visibility: () => new Visibility(db, () => reader, (department) => held.viewer.holdsBoard(department)),
     refuseDetached: () => false,
     mayClose: () => true,
     liveWork: (todoId) => liveWorkOn(db, todoId, session.id),

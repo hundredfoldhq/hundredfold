@@ -10,6 +10,8 @@ import { getWorkItemSprint, holdSprintInTxn } from './sprint-membership.js';
 import type { SprintRef } from './sprint-model.js';
 import { ReparentSessionDetachedError, TODO_ANCESTRY_CTE_SQL } from './todo-detachments-schema.js';
 import { appendWorkItemEvent, getWorkItem, MAX_SUBTASK_DEPTH, type WorkItem } from './store.js';
+import { keepProjectMarks } from './project-marks.js';
+import { projectIdOfTodo, settleProject } from './project-membership.js';
 
 /**
  * Changing a Todo's parent after creation, in either direction: set it to
@@ -310,6 +312,11 @@ function writeOwnSprint(db: ReturnType<typeof initDb>, id: string, plan: Plan): 
   if (plan.dropOwnSprint) db.prepare('DELETE FROM work_item_sprints WHERE work_item_id = ?').run(id);
 }
 
+/** The Todo's project once it has moved: its new root's, or as a root the one it was following, if it may keep it. */
+function settleMovedProject(db: ReturnType<typeof initDb>, id: string, before: string | null, { actor, origin }: ReparentOptions): void {
+  settleProject(db, { id, before, actor: actor ?? null, origin, reason: 'reparented', versionEffect: 'companion' });
+}
+
 /**
  * Set `workItemId`'s parent to `parentId`, or clear it with null. A call that
  * changes nothing writes nothing.
@@ -326,12 +333,15 @@ export function reparentWorkItem(workItemId: string, parentId: string | null, op
     if (newParentId !== null && !parent) throw new ReparentError(`parent Todo ${newParentId} not found`, 'not_found');
 
     const plan = planReparent(db, item, parent);
+    const projectBefore = projectIdOfTodo(db, id);
+    keepProjectMarks(db, id);
     const now = new Date().toISOString();
     const update = db.prepare('UPDATE work_items SET parent_id = ?, root_id = ?, depth = ?, updated_at = ?, version = version + 1 WHERE id = ?');
     for (const row of plan.subtree) {
       update.run(row.id === id ? newParentId : row.parent_id, plan.newRootId, row.depth + plan.shift, now, row.id);
     }
     writeOwnSprint(db, id, plan);
+    settleMovedProject(db, id, projectBefore, options);
     // A subtree that lands on a personal board takes the owner as its person; one that leaves keeps what it had.
     fillBoardPerson(db, plan.subtree.map((row) => row.id), { setBy: options.actor ?? 'operator', skipClosed: true });
     const parents = recordReparent(item, plan, options);

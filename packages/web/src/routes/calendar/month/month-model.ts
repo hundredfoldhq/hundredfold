@@ -57,10 +57,10 @@ export function everyDay(series: readonly SeriesWire[]): { seriesIds: ReadonlySe
 const deadlineLines = (day: DayModel, data: CalendarWire): MonthLine[] =>
   dueOrder(day.deadlines).map((deadline) => {
     const late = isLate(deadline)
-    const board = boardLook(data, deadline.board)
+    const board = boardLook(data, deadline.board, deadline.project)
     return {
       key: `deadline-${deadline.todoId}`, kind: "deadline", title: deadline.title, tone: late ? "late" : "due", board,
-      label: [`Deadline: ${deadline.title}`, board.name, late && "will be missed"].filter(Boolean).join(", "),
+      label: [`Deadline: ${deadline.title}`, board.said, late && "will be missed"].filter(Boolean).join(", "),
     }
   })
 
@@ -71,7 +71,7 @@ type EveryDay = ReturnType<typeof everyDay>
 
 const lineOf = (item: CalendarItem, data: CalendarWire, kind: MonthLineKind, time?: string): Ordered => {
   const { title, tone, board } = cardText(item, data)
-  return { key: item.key, kind, title, tone, board, ...(time ? { time } : {}), label: [title, board.name, time].filter(Boolean).join(", "), at: item.start }
+  return { key: item.key, kind, title, tone, board, ...(time ? { time } : {}), label: [title, board.said, time].filter(Boolean).join(", "), at: item.start }
 }
 
 /** A Todo in several blocks is one line a day, and what happens every day is left out. */
@@ -129,14 +129,14 @@ function untimedItems(day: DayModel, data: CalendarWire, left: EveryDay, nameOf:
   const repeats = day.anyTime.filter((preview) => !left.seriesIds.has(preview.seriesId)).map((preview): Ordered => {
     const title = preview.title || "Repeating Todo"
     const when = preview.startsAt === undefined ? "any time" : `starts ${startWhen(preview.startsAt, day.zone)}`
-    return { key: `any-${preview.seriesId}-${preview.date}`, kind: "work", title, tone: "preview", board: boardLook(data, preview.board), label: `${title}, repeating, ${when}`, at: -1 }
+    return { key: `any-${preview.seriesId}-${preview.date}`, kind: "work", title, tone: "preview", board: boardLook(data, preview.board, preview.project), label: `${title}, repeating, ${when}`, at: -1 }
   })
   // The Todos a repeat starts its employee on: a line, with no hour of the person's, and the time it starts said by its name.
   const starts = day.starts.filter((start) => !left.todoIds.has(start.todoId)).map((start): Ordered => {
     const title = start.title || "Repeating Todo"
-    const board = boardLook(data, start.board)
+    const board = boardLook(data, start.board, start.project)
     const said = `starts ${start.employee ? nameOf(start.employee) : "its agent"} ${startWhen(start.dateOnly ? null : start.at, day.zone)}`
-    return { key: `start-${start.todoId}`, kind: "work", title, tone: "work", board, label: [title, board.name, "repeating", said].filter(Boolean).join(", "), at: -1 }
+    return { key: `start-${start.todoId}`, kind: "work", title, tone: "work", board, label: [title, board.said, "repeating", said].filter(Boolean).join(", "), at: -1 }
   })
   const events = day.allDay.map((event): Ordered => {
     const title = event.title ?? "Busy"

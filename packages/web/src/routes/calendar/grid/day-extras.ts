@@ -36,7 +36,7 @@ function todosOn(day: string, data: CalendarWire, series: readonly SeriesWire[])
   const placed = new Set([...data.blocks.map((block) => block.todoId), ...(data.starts ?? []).map((start) => start.todoId)])
   return series.filter((one) => one.fixedTime === null && !one.private).flatMap((one) => one.occurrences
     .filter((occurrence) => occurrence.periodStart === day && occurrence.closedAt === null && !placed.has(occurrence.todoId))
-    .map(({ todoId }): AnyTimeEntry => ({ kind: "todo", key: todoId, title: seriesTitle(one), board: boardLook(data, one.board), words: [todoId, "repeating", "any time"].join(", "), todoId })))
+    .map(({ todoId }): AnyTimeEntry => ({ kind: "todo", key: todoId, title: seriesTitle(one), board: boardLook(data, one.board, one.project), words: [todoId, "repeating", "any time"].join(", "), todoId })))
 }
 
 /** When a start happens, as a person says it: its hour, or that it comes as its day begins. */
@@ -51,7 +51,7 @@ const capital = (text: string): string => text.charAt(0).toUpperCase() + text.sl
 function startEntry(start: StartWire, day: DayModel, data: CalendarWire, nameOf: (employee: string) => string): AnyTimeEntry {
   const starts = `starts ${startsWho(start.employee, nameOf)} ${startWhen(start.dateOnly ? null : start.at, day.zone)}`
   return {
-    kind: "start", key: `start-${start.todoId}`, title: start.title || "Repeating Todo", board: boardLook(data, start.board), todoId: start.todoId,
+    kind: "start", key: `start-${start.todoId}`, title: start.title || "Repeating Todo", board: boardLook(data, start.board, start.project), todoId: start.todoId,
     words: [start.todoId, "repeating", starts].join(", "), said: capital(starts),
   }
 }
@@ -60,7 +60,7 @@ function previewEntry(preview: PreviewWire, data: CalendarWire, zone: string): A
   const starts = preview.startsAt !== undefined
   const said = starts ? `starts ${startWhen(preview.startsAt, zone)}` : undefined
   return {
-    kind: "preview", key: `${preview.seriesId}-${preview.date}`, title: previewTitle(preview), board: boardLook(data, preview.board), preview,
+    kind: "preview", key: `${preview.seriesId}-${preview.date}`, title: previewTitle(preview), board: boardLook(data, preview.board, preview.project), preview,
     words: starts ? `${PREVIEW_SUB}, ${said}` : `${PREVIEW_SUB}, any time`, ...(said ? { said: capital(said) } : {}),
   }
 }

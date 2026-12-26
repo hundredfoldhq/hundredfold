@@ -4,7 +4,6 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient, keepPreviousDa
 import {
   api,
   ApiError,
-  type DepartmentSummaryWire,
   type ListFieldMatch,
   type WorkItemCompactWire,
   type WorkItemStatusWire,
@@ -17,21 +16,22 @@ import { TODO_QUERY_FRESHNESS, TODO_WRITE_KEY } from "@/lib/query-keys"
 import { todoStatusMutationOptions } from "../todo-status-mutation"
 import type { BoardId } from "./board-route"
 import { boardKey } from "./board-route"
+import { appliedFilter } from "./board-scope"
 import { focusCardSoon } from "./card-menu"
 import { useViewer } from "../attribution"
 import { useTimeZone } from "@/hooks/use-time-zone"
 import { formatWhen } from "@/lib/schedule-time"
 import { invalidateTodoCaches } from "../todo-edit-request"
-import { BOARD_STATUS_ORDER, CLOSED_STATUSES, EXCEPTION_STATUSES, isClosedStatus, isColumnInStatusFilter, PIPELINE_STATUSES } from "./status-scope"
+import { BOARD_STATUS_ORDER, CLOSED_STATUSES, isClosedStatus, isColumnInStatusFilter, PIPELINE_STATUSES } from "./status-scope"
 
 /* Todos v2 slice 6 — the board data layer (design-doc §11 queries).
  * One infinite query per status column, scoped per board:
- *   department    → department=<slug> + rootsOnly
+ *   project       → department=<department>:<project> + rootsOnly
+ *   department    → rootDepartment=<slug> + rootsOnly
  *   Everything    → rootsOnly (no board-scope filter)
+ * Every board goes by the root: a sub-Todo is on the board of its root's department and project.
  * True per-column counts come from each query's `total` (the gateway counts the
  * whole filtered set before LIMIT/OFFSET — never a capped page length). */
-
-const OPEN_STATUSES: readonly WorkItemStatusWire[] = [...PIPELINE_STATUSES, ...EXCEPTION_STATUSES]
 
 export const BOARD_PAGE_SIZE = 20
 
@@ -40,12 +40,13 @@ export const BOARD_PAGE_SIZE = 20
  *  is told to show sub-Todos. A sub-board
  *  is the one exception: it IS one Todo's children (or every level below it), so
  *  it names no department and is not limited to roots. */
-export function boardScopeParams(board: BoardId, withSubTodos = false): { department?: string; rootsOnly?: true; parent?: string; descendantOf?: string } {
+export function boardScopeParams(board: BoardId, withSubTodos = false): { department?: string; rootDepartment?: string; rootsOnly?: true; parent?: string; descendantOf?: string } {
   if (board.kind === "subtree") return board.depth === "all" ? { descendantOf: board.rootId } : { parent: board.rootId }
   // "Show sub-Todos" is the same query without the roots-only limit: the sub-Todos at every depth come back in the
   // column their status names, counted in its total, alongside the roots.
   const roots = withSubTodos ? {} : { rootsOnly: true as const }
-  return board.kind === "department" ? { department: board.slug, ...roots } : roots
+  if (board.kind === "project") return { department: board.ref, ...roots }
+  return board.kind === "department" ? { rootDepartment: board.slug, ...roots } : roots
 }
 
 export interface BoardColumnData {
@@ -62,6 +63,7 @@ interface BoardPage {
   workItems: WorkItemCompactWire[]
   total: number
   nextOffset: number | null
+  unavailable?: number
 }
 
 /** What a board's queries read besides the filters themselves: the Person filter as the list matches it, and the zone
@@ -77,13 +79,14 @@ export function useBoardQueryInputs(filters: TodoFilters): BoardQueryInputs {
   return { personValues: usePersonValues(fieldOf(filters, "person")?.values), zone: useTimeZone() }
 }
 
-/** The field filters a board's query sends. A department board IS its department, so it sends no department filter,
- *  even when one is held from the Everything board: narrowed to another department it could only be empty. */
+/** The field filters a board's query sends: what it applies of the ones held (board-scope.ts). A department board IS
+ *  its department, so it sends no department filter, even when one is held from the Everything board: narrowed to
+ *  another department it could only be empty. */
 export function boardMatch(board: BoardId, filters: TodoFilters, personValues: readonly string[] | undefined): ListFieldMatch[] {
   const match: ListFieldMatch[] = []
   for (const field of FILTER_FIELDS) {
-    const entry = fieldOf(filters, field)
-    if (!entry || (field === "department" && board.kind === "department")) continue
+    const entry = appliedFilter(board, filters, field)
+    if (!entry) continue
     // "Me" with one owner account is both of the operator's identities, for "is" and "is not" alike.
     const values = field === "person" ? personValues ?? entry.values : entry.values
     match.push({ field: WIRE_FIELD[field], values, ...(entry.not ? { not: true } : {}) })
@@ -132,7 +135,7 @@ async function fetchBoardPage(
     offset,
     limit: BOARD_PAGE_SIZE,
   })
-  return { workItems: r.workItems, total: r.total ?? r.workItems.length, nextOffset: r.nextOffset ?? null }
+  return { workItems: r.workItems, total: r.total ?? r.workItems.length, nextOffset: r.nextOffset ?? null, unavailable: r.unavailable }
 }
 
 /** What the board holds against what its chips leave showing, over every status (the gateway counts the whole
@@ -252,6 +255,8 @@ export interface BoardData {
    *  reads out separately (the mock's "11 open · 1 blocked"). */
   openTotal: number
   closedTotal: number
+  /** How many refs of the Project filter name nothing the reader may read. */
+  unavailable: number
 }
 
 export function useBoardData(board: BoardId, filters: TodoFilters, now: number, enabled = true, withSubTodos = false): BoardData {
@@ -283,6 +288,7 @@ export function useBoardData(board: BoardId, filters: TodoFilters, now: number, 
       error: firstError?.error ?? null,
       openTotal,
       closedTotal,
+      unavailable: Math.max(0, ...scoped.map((q) => q.data?.pages[0]?.unavailable ?? 0)),
     }
     // the 6 query results are the dependencies
   }, [filters.status,
@@ -295,32 +301,6 @@ export function useBoardData(board: BoardId, filters: TodoFilters, now: number, 
       blocked.isError, done.isError, cancelled.isError,
       backlog.isPending, executing.isPending, inReview.isPending,
       blocked.isPending, done.isPending, cancelled.isPending])
-}
-
-// ── Switcher data ───────────────────────────────────────────────────────────
-
-/** Open counts for the switcher menu rows, fetched lazily when the menu opens
- *  (one limit-1 query per scope; `totals` carries the truth). */
-export function useBoardMenuCounts(departments: DepartmentSummaryWire[] | undefined, enabled: boolean) {
-  const slugs = (departments ?? []).map((d) => d.slug)
-  return useQuery({
-    queryKey: ["work-items", "board-menu-counts", slugs.join(",")],
-    enabled: enabled && departments !== undefined,
-    ...TODO_QUERY_FRESHNESS,
-    queryFn: async (): Promise<{ everything: number; byDepartment: Record<string, number> }> => {
-      const openOf = (totals: Partial<Record<WorkItemStatusWire, number>> | undefined): number =>
-        OPEN_STATUSES.reduce((sum, s) => sum + (totals?.[s] ?? 0), 0)
-      const [everything, ...perDept] = await Promise.all([
-        api.listWorkItems({ rootsOnly: true, limit: 1 }),
-        ...slugs.map((slug) => api.listWorkItems({ department: slug, rootsOnly: true, limit: 1 })),
-      ])
-      const byDepartment: Record<string, number> = {}
-      slugs.forEach((slug, i) => {
-        byDepartment[slug] = openOf(perDept[i].totals)
-      })
-      return { everything: openOf(everything.totals), byDepartment }
-    },
-  })
 }
 
 // ── Tree enrichment ─────────────────────────────────────────────────────────

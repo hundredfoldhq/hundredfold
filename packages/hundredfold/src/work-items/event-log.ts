@@ -28,6 +28,8 @@ export type WorkItemEventKind =
   | 'relation_removed'
   | 'label_changed'
   | 'sprint_changed'
+  // Detail `{ project, from, reason?, origin? }`: project ids only, never names (project-membership.ts).
+  | 'project_changed'
   | 'attachment_added'
   | 'attachment_removed'
   | 'metadata_edited'

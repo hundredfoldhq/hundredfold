@@ -104,6 +104,9 @@ account hands their private boards, but not their personal board, to the operato
 - **An agent with a shell.** It can read files on the machine, other chats' records included, whatever board they came from.
 - **An agent repeating what it read.** It is asked not to, and nothing checks.
 - **The log, custom apps and the terminal.** These are not sorted by board, and instance owners can open them.
+- **What a chat was told while the board was open.** Making a board private closes the chats of its Todos. A chat whose Todo had
+  already moved to another board stays open, with whatever it was told. A chat that was closed opens again if its Todo later moves
+  to an open board, unless the private board has [projects](projects.md), archived ones included: then it stays closed.
 - **Anything already copied out**, such as a calendar entry synced to Google.
 
 If you need somebody not to be able to read something, don't make them an instance owner, and don't rely on a private board against

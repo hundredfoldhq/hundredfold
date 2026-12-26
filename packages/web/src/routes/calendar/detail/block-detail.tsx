@@ -26,11 +26,11 @@ export interface BlockDetailProps {
 
 /** Whose it is, first of all: its board in its colour, and the Todo's number. */
 function Whose({ block, data }: Pick<BlockDetailProps, "block" | "data">) {
-  const board = boardLook(data, block.board)
+  const board = boardLook(data, block.board, block.project)
   return (
     <p className="cal-whose">
       <b className="cal-sw" {...boardProps(board)} aria-hidden />
-      {board.name && <b>{board.name}</b>}
+      {board.said && <b>{board.said}</b>}
       <span>{[block.todoId, block.private && "Private board"].filter(Boolean).join(" · ")}</span>
     </p>
   )

@@ -8,7 +8,7 @@ For work that belongs to the company, such as a morning digest posted to Slack, 
 ## Make one
 
 1. In the calendar, press **Add**, then **Repeating Todo**.
-2. Give it a title, a description if it needs one, and a board under **Details**.
+2. Give it a title, a description if it needs one, and a board and, if the board has projects, a project under **Details**.
 3. Under **Repeat**, set how often it **Repeats**, when it **Starts**, and when it **Ends** if it should.
 4. Choose what happens [if one is missed](#when-you-miss-one): **Must-do** or **Skippable**.
 5. Set an **Estimate**. If it has to happen at a set time, choose a **Fixed time**. If it only needs to be near one, choose a
@@ -19,7 +19,8 @@ A repeat has one time of day. For something you do three times a day, make three
 copy.
 
 To put each Todo under a larger one, such as "Weekly report" under "Quarterly reporting", choose that Todo in the last row of
-**Details**. If you close the larger Todo, the repeat pauses.
+**Details**. If you close the larger Todo, the repeat pauses. Its Todos are then in the larger Todo's project, so the repeat has
+none of its own.
 
 ## When each Todo appears
 
@@ -77,6 +78,7 @@ Each start is an ordinary agent turn and uses your AI account.
 
 - Changing one Todo does not change the repeat, and the other way round.
 - A repeat makes nothing while its board is archived, or while you may not add Todos to that board. The list says so.
+- If its project is archived, a repeat goes on making Todos, in no project, and says so.
 
 ## Related
 

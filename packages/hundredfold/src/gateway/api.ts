@@ -175,7 +175,7 @@ import { claimedDeliveryInto, deliveryIdOf, deliveryRefusal, stopRefusedHeartbea
 import { closedToItsSender, hidePrivateSession, mayDeleteInBulk, mayMessageSession, mayNameSession, messageClosedToSender } from "./private-session-gate.js";
 import { filterPrivateReplies } from "./private-read-filter.js";
 import { recordReceived } from "./private-mark-recorder.js";
-import { copyMarks } from "../calendar/privacy/marks.js";
+import { copyMarks, recordMarks } from "../calendar/privacy/marks.js";
 import { sessionReader } from "../calendar/privacy/session-access.js";
 import { endMemberChatsOf } from "./member-chat-ends.js";
 import { memberChats, noteOwnerStopOfChat } from "./member-chats.js";
@@ -281,10 +281,11 @@ import { isToolCallMarker, readHookSessionId, wireHeader } from "../shared/wire-
 import { readWriteOrigin, writeDetail, WRITE_ORIGIN_HEADER, type WriteOrigin } from "../work-items/origin.js";
 import { workItemActor, workItemActorEmployee, type WorkItemCaller } from "./work-item-arming.js";
 import { DISPATCH_PRESSED_BY_META_KEY, authorizeAssignOverSubTasks, authorizeWorkItemDelegation, authorizeWorkItemOwnerManagerOrRoot, isSpentDispatcher, SPENT_DISPATCHER_MESSAGE_REFUSAL } from "./work-item-authority.js";
-import { fullWorkItemPayload, openWorkItemPayloads, outwardCommentPage, workItemTreePayload, workItemTreesPayload } from "./work-item-payload.js";
+import { writtenWorkItem, replayedWorkItem, fullWorkItemPayload, openWorkItemPayloads, outwardCommentPage, workItemTreePayload, workItemTreesPayload } from "./work-item-payload.js";
 import { memberIdentity, outwardComment } from "../work-items/member-identity.js";
 import { departmentBefore } from "../work-items/board-of.js";
 import { TodoDepartmentNotAllowedError } from "../shared/todo-departments-config.js";
+import { canBeDepartment } from "../work-items/departments.js";
 import { DepartmentArchivedError, isDepartmentArchived } from "../work-items/department-archive.js";
 import { DepartmentBoundaryError, scopedDepartmentOf } from "../work-items/department-scope.js";
 import { parseStatusUpdateFields } from "./work-item-status-fields.js";
@@ -432,6 +433,10 @@ import { resolveScopedCaller } from "./department-scope/caller.js";
 import { choosesAccount, namesClaudeProfile, namesOwnLogin, resolvePrimaryEngine } from "../sessions/primary-profile.js";
 import { handleDepartmentsApi } from "./departments-api.js";
 import { handlePrivateBoardsApi } from "./private-boards-api.js";
+import { handleProjectsApi } from "./projects-api.js";
+import { projectBrief } from "./project-brief.js";
+import { mayTellAs, projectName } from "./project-events.js";
+import { applyRefToEdit, mayReadAs, PROJECT_CHANGE_REFUSAL, projectErrorAnswer, splitProjectRefs, writeProjectOf } from "./project-ref-request.js";
 import { ownerPersonalBoard } from "./private-boards.js";
 import { getWorkItemSprint } from "../work-items/sprints.js";
 import { decisionReaderOfHeaders, workItemPageFor } from "./work-item-sprint-scope.js";
@@ -1093,6 +1098,8 @@ function commitTodoMetadataPatch(
     if (err instanceof TodoDateOrderError) return { ok: false, status: 400, body: { error: err.message, code: "todo_invalid_patch" } };
     if (err instanceof DepartmentArchivedError) return { ok: false, status: 409, body: { error: err.message, code: "todo_department_archived", department: err.department } };
     if (err instanceof DepartmentBoundaryError) return { ok: false, status: 409, body: { error: err.message, code: err.code, holders: err.holders } };
+    const refusedProject = projectErrorAnswer(err);
+    if (refusedProject) return { ok: false, ...refusedProject };
     throw err;
   }
 }
@@ -1103,9 +1110,9 @@ function departmentArchivedRefusal(res: ServerResponse, err: DepartmentArchivedE
   json(res, { error: err.message, code: "todo_department_archived", department: err.department }, 409);
 }
 
-/** A delegate's department, or none once it is archived. */
+/** A delegate's department, or none once it is archived, or when its name is one no new department may have. */
 function unarchivedDepartment(department: string | null | undefined): string | null {
-  return department && !isDepartmentArchived(initDb(), department) ? department : null;
+  return department && !isDepartmentArchived(initDb(), department) && canBeDepartment(initDb(), department) ? department : null;
 }
 
 /** Projection lanes (comments, attachments, relations, labels) don't
@@ -1658,6 +1665,8 @@ export async function handleApiRequest(
     if (identifiedCaller && refuseRemoteMcpRoute(res, method, pathname, resolveScopedWriteCallerIdentity(req, context))) return;
     // FR-077: what a tool is answered with says so when it carries private-board content (private-notice.ts).
     if (identifiedCaller) armPrivateNotice(res, { method, pathname, url }, headerString(req.headers[CALLER_SESSION_HEADER]));
+    // A ref (`<department>:<project>`) is split here, ahead of every gate, so each of them compares plain departments.
+    if (await splitProjectRefs(req, res, { method, pathname, url }, () => mayReadAs(requestVisibility(req, context), resolveScopedWriteCallerIdentity(req, context)))) return;
     // FR-073: a Todo on a private board answers "not found" to anyone who is not on the board (private-todo-gate.ts).
     if (await handlePrivateTodos(req, res, { method, pathname, url }, () => requestVisibility(req, context))) return;
     const closedToSender = messageClosedToSender({ method, pathname: url.pathname, url }, () => requestVisibility(req, context));
@@ -2761,7 +2770,7 @@ export async function handleApiRequest(
         const workItems = getWorkItems(ids).filter((item) => visibility.canReadTodo(item.id));
         const eventsById = listWorkItemEventsForItems(workItems.map((item) => item.id));
         return json(res, {
-          workItems: openWorkItemPayloads(workItems, eventsById, decisionReaderOfHeaders(req.headers), visibility.canSee),
+          workItems: openWorkItemPayloads(workItems, eventsById, decisionReaderOfHeaders(req.headers), visibility.canSee, mayTellAs(visibility)),
         });
       }
       const parsedQuery = readWorkItemQueryParams(url);
@@ -2854,7 +2863,9 @@ export async function handleApiRequest(
         if (/[\x00-\x1f\x7f]/.test(idempotencyKey)) return badRequest(res, "idempotencyKey contains invalid characters");
       }
       const source: WorkItemSource = caller.kind === "session" ? "session" : "human";
+      const filed = writeProjectOf(req);
       const input: CreateWorkItemInput = {
+        ...(filed ? { projectId: filed.projectId } : {}),
         title: title.slice(0, 200),
         body: typeof body.body === "string" ? body.body : null,
         // The department key is included only when the request carries one, so a
@@ -2909,7 +2920,7 @@ export async function handleApiRequest(
             if (!result.replayed && autoStartOptOut) writeAutoStartRow(initDb(), result.item.id, false, result.item.createdAt);
             return result;
           })();
-        if (created.replayed) return json(res, { workItem: withDateOnly(initDb(), created.item), replayed: true }, 200);
+        if (created.replayed) return json(res, { workItem: replayedWorkItem(created.item, mayTellAs(requestVisibility(req, context))), replayed: true }, 200);
         if (parentId && caller.kind === "session") armChildWatch(caller.callerId);
         const activityReceiptId = persistTodoMutationActivity(req, context, created.item, "created");
         // Placed inside the create transaction (named, or the default), so a sprint that cannot take the
@@ -2919,12 +2930,14 @@ export async function handleApiRequest(
           emitTodoProjectionEvent(context, created.item.id, "sprint-updated");
           context.emit("company:changed", { entity: "sprint", action: "moved", id: created.item.id });
         }
-        return json(res, withActivityReceipt({ workItem: withDateOnly(initDb(), created.item), ...(labels ? { labels } : {}), ...(sprint ? { sprint } : {}) }, activityReceiptId), 201);
+        return json(res, withActivityReceipt({ workItem: writtenWorkItem(created.item), ...(labels ? { labels } : {}), ...(sprint ? { sprint } : {}) }, activityReceiptId), 201);
       } catch (err) {
         if (err instanceof WorkItemCreateIdempotencyConflictError) {
           return json(res, { error: err.message, code: "todo_create_idempotency_conflict", workItemId: err.workItemId }, 409);
         }
         if (err instanceof DepartmentArchivedError) return departmentArchivedRefusal(res, err);
+        const refusedProject = projectErrorAnswer(err);
+        if (refusedProject) return json(res, refusedProject.body, refusedProject.status);
         return badRequest(res, err instanceof Error ? err.message : String(err));
       }
     }
@@ -2953,7 +2966,8 @@ export async function handleApiRequest(
       // Additive: the Dispatch verdict the rail renders, carried here so the controls draw with the Todo rather than after the
       // session tree, whose whole-table read is the slow part of the page. A verdict that cannot be read leaves the field out
       // (the page falls back to the tree) rather than failing the Todo.
-      return json(res, { ...fullWorkItemPayload(item, decisionReaderOfHeaders(req.headers), requestVisibility(req, context).canSee), ...dispatchVerdictField(item) });
+      const seen = requestVisibility(req, context);
+      return json(res, { ...fullWorkItemPayload(item, decisionReaderOfHeaders(req.headers), seen.canSee, mayTellAs(seen)), ...dispatchVerdictField(item) });
     }
 
     // PATCH /api/work-items/:id — the metadata pen. Authority is per-field and
@@ -3102,8 +3116,11 @@ export async function handleApiRequest(
 
       const item = getWorkItem(params.id);
       if (!item) return notFound(res);
+      const retag = applyRefToEdit(writeProjectOf(req), item, patch);
+      if (retag && !mayRetagTodo(caller, item)) return json(res, { error: PROJECT_CHANGE_REFUSAL }, 403);
       const authority = resolveTodoEditAuthority(caller);
-      const patchedFields = (Object.keys(patch) as Array<keyof UpdateWorkItemInput>);
+      // The project is judged above; with a ref into the Todo's own department, `department` moves nothing.
+      const patchedFields = (Object.keys(patch) as Array<keyof UpdateWorkItemInput>).filter((field) => field !== "projectId" && !(retag && field === "department"));
       for (const field of patchedFields) {
         if (!authority.fields.has(field)) {
           return json(res, { error: todoEditRefusal(field, authority.who) }, 403);
@@ -3121,7 +3138,7 @@ export async function handleApiRequest(
       if (!committed.ok) return json(res, committed.body, committed.status);
       // The armed dispatch as the edit left it (a changed start date moves or disarms it), so the answer carries what a read would.
       const armed = scheduledDispatchOf(initDb(), committed.item.id);
-      return json(res, withActivityReceipt({ workItem: withDateOnly(initDb(), committed.item), replayed: committed.replayed, ...(armed ? { scheduledDispatch: armed } : {}) }, committed.activityReceiptId));
+      return json(res, withActivityReceipt({ workItem: writtenWorkItem(committed.item), replayed: committed.replayed, ...(armed ? { scheduledDispatch: armed } : {}) }, committed.activityReceiptId));
     }
 
     // POST|PUT /api/work-items/:id/status — GRS-021c guarded status update.
@@ -3247,7 +3264,7 @@ export async function handleApiRequest(
           result.item.version !== item.version,
           item.status,
         );
-        return json(res, withActivityReceipt({ workItem: withDateOnly(initDb(), result.item), escalated: result.escalated }, activityReceiptId));
+        return json(res, withActivityReceipt({ workItem: writtenWorkItem(result.item), escalated: result.escalated }, activityReceiptId));
       } catch (err) {
         if (err instanceof TransitionError) {
           if (err.code === "not-found") return notFound(res);
@@ -3327,7 +3344,7 @@ export async function handleApiRequest(
         if (!assigned) return notFound(res);
         const item = assigned.assignee !== current.assignee ? linkSelfStartedTodo(caller, assigned, workItemActor(caller)) : assigned;
         const activityReceiptId = persistTodoMutationActivity(req, context, item, "assigned", item.version !== current.version, undefined, departmentBefore(current));
-        return json(res, withActivityReceipt({ workItem: withDateOnly(initDb(), item) }, activityReceiptId));
+        return json(res, withActivityReceipt({ workItem: writtenWorkItem(item) }, activityReceiptId));
       } catch (err) {
         if (err instanceof TransitionError) {
           const statusCode = err.code === "conflict" ? 409 : 400;
@@ -3371,7 +3388,7 @@ export async function handleApiRequest(
           ...(note ? { note } : {}),
         });
         const activityReceiptId = persistTodoMutationActivity(req, context, archived, "archived", true, item.status);
-        return json(res, withActivityReceipt({ workItem: withDateOnly(initDb(), archived), archived: true }, activityReceiptId));
+        return json(res, withActivityReceipt({ workItem: writtenWorkItem(archived), archived: true }, activityReceiptId));
       } catch (err) {
         if (err instanceof TransitionError) {
           if (err.code === "not-found") return notFound(res);
@@ -3928,6 +3945,8 @@ export async function handleApiRequest(
     if (await handleDepartmentMoveApi(req, res, { method, pathname, url }, {
       resolveCaller: () => resolveWorkItemCaller(req, res, context),
       commit: (item, patch, opts) => commitTodoMetadataPatch(req, context, item, patch, opts),
+      refuseDetached: (caller, id) => refuseDetachedCaller(res, caller, id),
+      named: (projectId, todoId) => projectName(projectId, todoId, mayTellAs(requestVisibility(req, context))),
     })) return;
 
     // PUT /api/work-items/:id/parent — make a Todo a sub-task of another, or detach it to a root.
@@ -3974,6 +3993,7 @@ export async function handleApiRequest(
     // GET /api/departments, GET and PATCH /api/departments/:slug, POST .../archive and .../unarchive.
     if (await handleDepartmentsApi(req, res, { method, pathname, url }, context, () => requestReader(req, context))) return;
     if (await handlePrivateBoardsApi(req, res, { method, pathname, url }, context)) return;
+    if (await handleProjectsApi(req, res, { method, pathname, url }, { context, visibility: () => requestVisibility(req, context) })) return;
 
     // POST /api/labels — create a label (operator or a manager: an employee
     // with direct reports in the org hierarchy).
@@ -4204,8 +4224,6 @@ export async function handleApiRequest(
         effortLevel: body.effortLevel,
       }, { ...(todoOverride.engine ? { employee: employeeName } : employeeDefaults), ...(fallbackMode ? { fallbackMode } : {}), ...(choosesAccount(primary) ? { namedProfile: true } : {}) });
       if (!selection.ok) return badRequest(res, selection.error || "invalid engine/model/effort");
-      // The Todo's skills are preloaded by prefixing the brief the delegate reads.
-      const brief = todoOverride.prefix + task;
       const engineName = selection.engine || config.engines.default;
 
       const title = (
@@ -4366,6 +4384,9 @@ export async function handleApiRequest(
           return json(res, { error: assignmentErr instanceof Error ? assignmentErr.message : String(assignmentErr) }, 409);
         }
       }
+      // The Todo's skills are preloaded by prefixing the brief the delegate reads; its project, when it has one, follows the task.
+      const project = projectBrief(workItem.id);
+      const brief = [todoOverride.prefix + task, ...project.paragraphs].join("\n\n");
       const announcement = { context, activity: chatActivityContext(context), parentSessionId, delegatorSession, workItem, employeeName, engineName, delegateEmployee, roster, title };
       if (reused && employeeName) {
         try {
@@ -4373,6 +4394,7 @@ export async function handleApiRequest(
           const landingClaim = claim;
           initDb().transaction(() => {
             if (asksToDetach) detachSession(parentSessionId!, reused.id, "creation");
+            recordMarks(initDb(), reused.id, project.boards);
             landInLiveSession({
               workItem, session: reused, employeeName, delegateEmployee, claim: landingClaim, actor: delegationActor, attachments,
               role: resolveDelegationLinkRole(intent, workItem.status), parentSessionId, brief, title, idempotencyDigest,
@@ -4439,6 +4461,7 @@ export async function handleApiRequest(
             return created;
           })()
           : createDelegate();
+        recordMarks(initDb(), session.id, project.boards);
         recordRequester(initDb(), session.id, requesterFromCaller(initDb(), delegationCaller, () => requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken), employeeName ?? null));
         chargeAccountStart(selection);
       } catch (spawnErr) {

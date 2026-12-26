@@ -149,7 +149,7 @@ describe("the Todos tab's board location", () => {
 
     await screen.findByTestId("board-card-TSK-1")
     expect(screen.getByTestId("board-switcher").textContent).toContain("Platform")
-    expect(lastParams()).toMatchObject({ department: "platform", match: [{ field: "assignee", values: ["builder"] }] })
+    expect(lastParams()).toMatchObject({ rootDepartment: "platform", match: [{ field: "assignee", values: ["builder"] }] })
   })
 
   it("falls back to the default for a record it cannot read", async () => {

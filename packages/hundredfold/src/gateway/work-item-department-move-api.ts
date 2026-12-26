@@ -9,6 +9,10 @@ import { isTodoId } from "../work-items/id.js";
 import { writeDetail } from "../work-items/origin.js";
 import { appendWorkItemEvent, getWorkItem, type UpdateWorkItemInput, type WorkItem } from "../work-items/store.js";
 import type { WriteOrigin } from "../work-items/origin.js";
+import { projectIdOfTodo } from "../work-items/project-membership.js";
+import type { ProjectName } from "./project-events.js";
+import { PROJECT_CHANGE_REFUSAL, writeProjectOf, type WriteProject } from "./project-ref-request.js";
+import { mayRetagTodo } from "./work-item-standing.js";
 
 /**
  * POST /api/work-items/:id/department  { department: <slug>, includeSubtasks?: boolean, confirm?: boolean }
@@ -18,6 +22,9 @@ import type { WriteOrigin } from "../work-items/origin.js";
  * /api/work-items/:id`) with the same writer behind it — the closed-set policy,
  * archived departments, scope and dedicated boundaries, stranded holders — so
  * every refusal is the pen's own. What is added is who may ask and what is told back.
+ *
+ * `department` also takes a ref (project-ref-request.ts, which splits it before this runs). One into the Todo's own
+ * department changes only its project and is open to whoever may change its labels. The answer says `project: {from, to}`.
  *
  * Authority is the operator's alone, as the pen has it: the operator's own
  * surface and remote connector, or a session the operator is talking through
@@ -52,6 +59,10 @@ export interface DepartmentMoveOptions {
     patch: UpdateWorkItemInput,
     opts: { expectedVersion: number; actor: string; origin?: WriteOrigin; caller: WorkItemCaller; confirmed: boolean },
   ) => { ok: true } | { ok: false; status: number; body: Record<string, unknown> };
+  /** api.ts's refusal of a session detached from the Todo; true once answered. */
+  refuseDetached: (caller: WorkItemCaller, id: string) => boolean;
+  /** A project's id as the answer may name it to this caller (project-events.ts). */
+  named: (projectId: string | null, todoId: string) => ProjectName | null;
 }
 
 /** Whether the operator is the one asking: their own surface, or a chat turn their message started
@@ -110,7 +121,7 @@ async function readRequest(req: HttpRequest, res: ServerResponse): Promise<MoveR
   return { department, includeSubtasks: body.includeSubtasks === true, confirmed: body.confirm === true };
 }
 
-interface MoveRequest { department: string; includeSubtasks: boolean; confirmed: boolean }
+interface MoveRequest { department: string; includeSubtasks: boolean; confirmed: boolean; projectId?: string | null }
 interface MoveRefusal { id: string; title: string; error: unknown; code?: unknown; holders?: unknown }
 
 /** What each Todo of the tree came to, after the moves: the report the caller is answered with. */
@@ -156,6 +167,22 @@ function recordMove(caller: WorkItemCaller, requestedId: string, item: WorkItem,
   });
 }
 
+/**
+ * What a move writes to one Todo of the tree, or undefined for nothing. The project a ref named is the requested Todo's
+ * alone; a sub-task an earlier move took along (a scoped boundary) is already there.
+ */
+function movePatch(item: WorkItem, isRequested: boolean, { department, projectId }: MoveRequest): UpdateWorkItemInput | undefined {
+  const project = isRequested && projectId !== undefined ? { projectId } : {};
+  if (item.department !== department) return { department, ...project };
+  return "projectId" in project ? project : undefined;
+}
+
+function moveStep(id: string, requestedId: string, request: MoveRequest): { item: WorkItem; patch: UpdateWorkItemInput } | undefined {
+  const item = getWorkItem(id);
+  const patch = item && movePatch(item, id === requestedId, request);
+  return item && patch ? { item, patch } : undefined;
+}
+
 /** Move the Todo asked for and, when asked, each sub-task, parents first. A refusal of the Todo asked for is returned as the answer. */
 function moveTree(
   options: DepartmentMoveOptions,
@@ -167,19 +194,41 @@ function moveTree(
   const actor = workItemActor(caller);
   const refused: MoveRefusal[] = [];
   for (const id of request.includeSubtasks ? tree : [tree[0]]) {
-    const item = getWorkItem(id);
-    // A sub-task an earlier move took along (a scoped boundary) is already there.
-    if (!item || item.department === request.department) continue;
-    const written = options.commit(item, { department: request.department }, { expectedVersion: item.version, actor, caller, confirmed: request.confirmed, ...(caller.origin ? { origin: caller.origin } : {}) });
+    const step = moveStep(id, requested.id, request);
+    if (!step) continue;
+    const { item, patch } = step;
+    const written = options.commit(item, patch, { expectedVersion: item.version, actor, caller, confirmed: request.confirmed, ...(caller.origin ? { origin: caller.origin } : {}) });
     if (!written.ok) {
       // The Todo asked for is the point of the call: its refusal is the answer, as the pen would give it.
       if (id === requested.id) return { answer: { status: written.status, body: written.body } };
       refused.push({ id, title: item.title, error: written.body.error, code: written.body.code, ...(written.body.holders ? { holders: written.body.holders } : {}) });
       continue;
     }
-    recordMove(caller, requested.id, item, request.department);
+    if (patch.department !== undefined) recordMove(caller, requested.id, item, request.department);
   }
   return { refused };
+}
+
+/**
+ * Who may ask. A ref into the Todo's own department changes only its project, which is open to whoever may change its
+ * labels; every other move is the operator's. True once refused.
+ */
+function refusedMover(res: ServerResponse, caller: WorkItemCaller, requested: WorkItem, filed: WriteProject | undefined, options: DepartmentMoveOptions): boolean {
+  if (operatorIsAsking(caller)) return false;
+  if (!filed || filed.department !== requested.department) return json(res, { error: refusalFor(caller, requested.id) }, 403), true;
+  if (!mayRetagTodo(caller, requested)) return json(res, { error: PROJECT_CHANGE_REFUSAL }, 403), true;
+  return options.refuseDetached(caller, requested.id);
+}
+
+/** The move asked for, once the caller may make it; undefined once it has been refused. */
+async function allowedRequest(req: HttpRequest, res: ServerResponse, caller: WorkItemCaller, requested: WorkItem, options: DepartmentMoveOptions): Promise<MoveRequest | undefined> {
+  const filed = writeProjectOf(req);
+  if (refusedMover(res, caller, requested, filed, options)) return undefined;
+  const read = await readRequest(req, res);
+  if (!read) return undefined;
+  // Taking sub-tasks along moves their own departments, which is the operator's whatever the ref.
+  if (read.includeSubtasks && !operatorIsAsking(caller)) return void json(res, { error: refusalFor(caller, requested.id) }, 403);
+  return { ...read, ...(filed ? { projectId: filed.projectId } : {}) };
 }
 
 export async function handleDepartmentMoveApi(
@@ -196,14 +245,18 @@ export async function handleDepartmentMoveApi(
   // An unknown Todo answers 404 to everyone, ahead of the refusal, so the 403 never tells a Todo that exists from one that does not.
   const requested = getWorkItem(params.id);
   if (!requested) return notFound(res), true;
-  if (!operatorIsAsking(caller)) return json(res, { error: refusalFor(caller, params.id) }, 403), true;
-  const request = await readRequest(req, res);
+  const request = await allowedRequest(req, res, caller, requested, options);
   if (!request) return true;
 
   const tree = treeOf(requested);
   const before = new Map(tree.map((id) => [id, getWorkItem(id)?.department ?? null]));
+  const projectBefore = projectIdOfTodo(initDb(), requested.id);
   const outcome = moveTree(options, caller, requested, tree, request);
   if ("answer" in outcome) return json(res, outcome.answer.body, outcome.answer.status), true;
-  json(res, moveReport(requested, tree, before, request, outcome.refused));
+  const project = {
+    from: options.named(projectBefore, requested.id),
+    to: options.named(projectIdOfTodo(initDb(), requested.id), requested.id),
+  };
+  json(res, { ...moveReport(requested, tree, before, request, outcome.refused), project });
   return true;
 }

@@ -1,5 +1,5 @@
 import type { Database as DatabaseType } from "better-sqlite3";
-import { resolveDepartmentPrefix } from "./departments.js";
+import { canBeDepartment, resolveDepartmentPrefix } from "./departments.js";
 
 /**
  * Archived departments. An archived department takes no new Todos — not created in it,
@@ -21,12 +21,13 @@ export function isDepartmentArchived(db: DatabaseType, department: string | null
   return !!db.prepare("SELECT 1 FROM department_archives WHERE slug = ?").get(department);
 }
 
-/** The configured default department, unless it has been archived since. An archived
- *  default is no default: a create or an assignment that would have filled it leaves the
+/** The configured default department, unless it has been archived since, or names a new
+ *  department with a colon. Either is no default: a create or an assignment that would have filled it leaves the
  *  Todo unclassified instead, so config set after an archive cannot make every
  *  department-less create fail. */
 export function usableDefaultDepartment(db: DatabaseType, defaultDepartment: string | null | undefined): string | null {
-  return defaultDepartment && !isDepartmentArchived(db, defaultDepartment) ? defaultDepartment : null;
+  const usable = defaultDepartment && !isDepartmentArchived(db, defaultDepartment) && canBeDepartment(db, defaultDepartment);
+  return usable ? defaultDepartment : null;
 }
 
 /** Refuse a write that would put a Todo into an archived department. */

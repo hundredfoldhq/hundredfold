@@ -5,6 +5,7 @@ import { stripControlChars } from "../shared/sanitize.js";
 import type { SearchWorkItemsFilter, WorkItemSource, WorkItemStatus } from "../work-items/store.js";
 import { addDays, canonicalTimeZone, hostTimeZone, isDate, isLocalDateTime, ISO_DATE_OR_INSTANT, localDate, readDateInput, startOfDay } from "../calendar/time.js";
 import { MATCH_FIELDS, type DateFilter, type DateWindow, type MatchField, type MatchFilter } from "../work-items/list-match-filters.js";
+import { listProjectsOf } from "./project-ref-request.js";
 
 /**
  * Reading the Todo list/search surface off a URL: every query parameter the
@@ -296,6 +297,12 @@ const readMatchFilters: FilterReader = (url, filter) => {
     const values = readMatchValues(url, name, field as MatchField);
     if (typeof values === 'string') return values;
     match.push({ field: field as MatchField, values, not });
+  }
+  // The refs of `department`, `is.project` and `not.project`, split before this ran (project-ref-request.ts).
+  const projects = listProjectsOf(url);
+  if (projects) {
+    match.push(...projects.match);
+    filter.projectBoards = projects.boards;
   }
   if (match.length > 0) filter.match = match;
   return undefined;

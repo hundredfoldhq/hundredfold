@@ -32,7 +32,7 @@ import { matchRoute } from "../route-helpers.js";
  *   own-scheduled-message
  *                   a scheduled message the caller itself scheduled; anyone else's reads as unknown
  *   org, org-employee, departments
- *                   only D's members, and only D
+ *                   only D's members, and only D (its projects too)
  *   knowledge       Notes and knowledge, rooted at D's folder (FR-028)
  *   pass            unchanged (the handler already confines the caller to itself, or the
  *                   route reveals nothing outside D)
@@ -98,7 +98,7 @@ export const SCOPED_ROUTES: readonly ScopedRoute[] = [
   ...rows("own-session", ["POST"], "/api/sessions/:id/attachments"),
   ...rows("org", ["GET"], "/api/org"),
   ...rows("org-employee", ["GET"], "/api/org/employees/:name"),
-  ...rows("departments", ["GET"], "/api/departments"),
+  ...rows("departments", ["GET"], "/api/departments", "/api/projects"),
   ...rows("knowledge", ["GET"], "/api/knowledge/search", "/api/knowledge/read", "/api/notes", "/api/notes/read"),
   ...rows("knowledge", ["POST", "PUT"], "/api/notes"),
   // Existing labels can be applied; administration is refused (FR-014).
@@ -148,6 +148,10 @@ export const REFUSED_ROUTES: Readonly<Record<string, string>> = {
   "/api/departments/:slug": "department administration",
   "/api/departments/:slug/archive": "department administration",
   "/api/departments/:slug/unarchive": "department administration",
+  "/api/departments/:slug/projects": "project administration",
+  "/api/projects/:id": "project administration",
+  "/api/projects/:id/archive": "project administration",
+  "/api/projects/:id/unarchive": "project administration",
   "/api/org*": "org administration",
   "/api/apps*": "apps",
   "/api/notices*": "the operator's notices",

@@ -2,6 +2,7 @@ import type { initDb } from '../shared/db.js';
 import { DepartmentBoundaryError, employeeDepartment, holdRefusal, isNonOpenDepartment, LIVE_HOLD_LOOKUPS, scopeDepartmentOfItem } from './department-scope.js';
 import { getWorkItem, type AppendWorkItemEventInput, type UpdateWorkItemInput, type WorkItem } from './store.js';
 import { notifyTodoChanged } from './live-events.js';
+import { keepProjectMarks } from './project-marks.js';
 import { SessionDetachedFromTodoError, TODO_ANCESTRY_CTE_SQL } from './todo-detachments-schema.js';
 
 /**
@@ -132,10 +133,12 @@ export function guardWorkItemUpdate(db: Db, current: WorkItem, input: UpdateWork
     if (current.rootId !== current.id) {
       const refusal = subtaskMoveRefusal(current, scopeDepartment, next);
       if (refusal) throw refusal;
-    } else if (isNonOpenDepartment(current.department) || isNonOpenDepartment(next)) {
-      applyRootMove(db, planRootMove(db, current, next, input.assignee), current.id, actor, append);
-      scopeDepartment = next;
     } else {
+      // The move is refused or written whole: these marks are rolled back with it.
+      keepProjectMarks(db, current.id);
+      if (isNonOpenDepartment(current.department) || isNonOpenDepartment(next)) {
+        applyRootMove(db, planRootMove(db, current, next, input.assignee), current.id, actor, append);
+      }
       scopeDepartment = next;
     }
   }

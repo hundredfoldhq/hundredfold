@@ -4,7 +4,7 @@ import { parseViewTabId, type ViewTabRef } from './view-tab'
 import { tabKindOf, type TabKindName } from '@/components/shell/tabs/registry'
 import { parseAppTabId, type AppTabRef } from '@/components/shell/tabs/app-tabs'
 import { parseCustomAppDragId, parseCustomAppTabId, type CustomAppTabRef } from '@/apps/app-tabs'
-import { NEW_CHAT_DRAG_TAB_ID, isCalendarTabId, isTodosTabId, parseTodoBoardTabId, parseTodoTabId } from './core-tab-ids'
+import { NEW_CHAT_DRAG_TAB_ID, isCalendarTabId, isTodosTabId, parseBoardTabId, parseTodoBoardTabId, parseTodoTabId } from './core-tab-ids'
 
 export * from './core-tab-ids'
 
@@ -25,21 +25,23 @@ export * from './core-tab-ids'
  * - the calendar (`calendar:`): one tab at most, drawn and opened as the Todos board's is;
  * - a Todo's sub-board (`todo-board:`): one Todo's sub-Todos as a board, pinned beside the chat. One tab per
  *   Todo; it keeps its own depth and filters (routes/todos/board/sub-board-tab-state.ts);
+ * - a board of its own (`board:`): any board in a tab, one per board, departments and projects. It keeps the rest of
+ *   its filters (routes/todos/board/board-tab-state.ts);
  * - a custom app's full view (`apps:<id>`): drawn as an app page is, in the same first place in its group;
  * - an app page (`app:`): a rail destination such as Settings or Cron (components/shell/tabs/app-tabs.ts), one
  *   tab per page, drawn as a document is and first in its group;
  * - unknown: an id whose prefix no kind owns, or that its owner cannot read. Nothing draws it, and a
  *   restored layout drops it rather than open it as a chat.
  */
-export type PaneTabKind = 'chat' | 'new-chat' | 'file' | 'todo' | 'subagent' | 'view' | 'todos' | 'calendar' | 'todo-board' | 'app' | 'unknown'
+export type PaneTabKind = 'chat' | 'new-chat' | 'file' | 'todo' | 'subagent' | 'view' | 'todos' | 'calendar' | 'todo-board' | 'board' | 'app' | 'unknown'
 
 const PANE_KIND: Record<TabKindName, PaneTabKind> = {
-  session: 'chat', 'new-chat': 'new-chat', file: 'file', todo: 'todo', subagent: 'subagent', view: 'view', todos: 'todos', calendar: 'calendar', 'todo-board': 'todo-board', app: 'app', apps: 'app',
+  session: 'chat', 'new-chat': 'new-chat', file: 'file', todo: 'todo', subagent: 'subagent', view: 'view', todos: 'todos', calendar: 'calendar', 'todo-board': 'todo-board', board: 'board', app: 'app', apps: 'app',
 }
 
-const DOC_KINDS: ReadonlySet<PaneTabKind> = new Set(['file', 'todo', 'subagent', 'view', 'todos', 'calendar', 'todo-board', 'app'])
+const DOC_KINDS: ReadonlySet<PaneTabKind> = new Set(['file', 'todo', 'subagent', 'view', 'todos', 'calendar', 'todo-board', 'board', 'app'])
 
-/** A file, a Todo, a sub-agent, a gateway file, the Todos board, the calendar, a Todo's sub-board or an app page: a tab shown over its group's chat rather than a pane of its own. */
+/** A file, a Todo, a sub-agent, a gateway file, the Todos board, the calendar, a Todo's sub-board, a board of its own or an app page: a tab shown over its group's chat rather than a pane of its own. */
 export function isDocTabId(tabId: string): boolean {
   return DOC_KINDS.has(paneTabKind(tabId))
 }
@@ -66,11 +68,18 @@ export function paneTabKind(tabId: string): PaneTabKind {
 }
 
 /** What a document tab shows. */
-export type DocTabRef = { kind: 'file'; file: FileTabRef } | { kind: 'todo'; todoId: string } | { kind: 'subagent'; subagent: SubagentTabRef } | { kind: 'view'; view: ViewTabRef } | { kind: 'todos' } | { kind: 'calendar' } | { kind: 'todo-board'; todoId: string } | { kind: 'app'; tabId: string; app: AppTabRef | { page: 'custom'; custom: CustomAppTabRef } }
+export type DocTabRef = { kind: 'file'; file: FileTabRef } | { kind: 'todo'; todoId: string } | { kind: 'subagent'; subagent: SubagentTabRef } | { kind: 'view'; view: ViewTabRef } | { kind: 'todos' } | { kind: 'calendar' } | { kind: 'todo-board'; todoId: string } | { kind: 'board'; tabId: string } | { kind: 'app'; tabId: string; app: AppTabRef | { page: 'custom'; custom: CustomAppTabRef } }
 
-export function parseDocTabId(tabId: string): DocTabRef | null {
+/** The tabs of the boards and the calendar, whose ids name no file, Todo or session. */
+function parseScreenTabId(tabId: string): DocTabRef | null {
   if (isTodosTabId(tabId)) return { kind: 'todos' }
   if (isCalendarTabId(tabId)) return { kind: 'calendar' }
+  return parseBoardTabId(tabId) ? { kind: 'board', tabId } : null
+}
+
+export function parseDocTabId(tabId: string): DocTabRef | null {
+  const screen = parseScreenTabId(tabId)
+  if (screen) return screen
   const file = parseFileTabId(tabId)
   if (file) return { kind: 'file', file }
   const todoId = parseTodoTabId(tabId)

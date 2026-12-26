@@ -1,4 +1,4 @@
-import { ChevronRight, CornerDownRight, Flag, Link2, Paperclip, Pencil, Plus, RotateCw, Tags, UserRound } from "@/components/ui/icon"
+import { ChevronRight, CornerDownRight, Flag, Folder, Link2, Paperclip, Pencil, Plus, RotateCw, Tags, UserRound } from "@/components/ui/icon"
 import type { Employee, WorkItemEventWire } from "@/lib/api"
 import { STATUS_LABEL } from "@/lib/todos"
 import { displayNameOf, OPERATOR_ASSIGNEE, type Viewer } from "../util"
@@ -99,6 +99,7 @@ const WHISPERS: Record<string, WhisperRule> = {
   attachment_removed: { Icon: Paperclip, text: "removed an attachment" },
   label_changed: { Icon: Tags, text: "changed the labels" },
   sprint_changed: (detail) => ({ Icon: Flag, text: sprintText(detail) }),
+  project_changed: (detail) => ({ Icon: Folder, text: projectText(detail) }),
   relation_added: { Icon: Link2, text: "linked a related Todo" },
   relation_removed: { Icon: Link2, text: "removed a relation" },
   session_linked: { Icon: Link2, text: "linked a session" },
@@ -118,6 +119,23 @@ function sprintText(detail: Record<string, unknown>): string {
   if (detail.reason === "carried") return `carried it over to ${to}`
   if (detail.reason === "default") return `added it to the active sprint, ${to}`
   return from ? `changed sprint ${from} → ${to}` : `moved it to ${to}`
+}
+
+/** Why a project changed when nobody set it. */
+const PROJECT_REASON: Record<string, string> = {
+  department_moved: " when it moved department",
+  reparented: " when it moved under another Todo",
+  series_project_unavailable: " because the repeating Todo's project was not available",
+}
+
+/** A change of project. Either side is null for no project, and also for one the reader may not be told. */
+function projectText(detail: Record<string, unknown>): string {
+  const nameOf = (side: unknown): string | null => (side as { name?: string } | null | undefined)?.name ?? null
+  const to = nameOf(detail.project)
+  const from = nameOf(detail.from)
+  const why = PROJECT_REASON[String(detail.reason)] ?? ""
+  if (to) return `${from ? `moved it from ${from} to` : "put it in"} ${to}${why}`
+  return from ? `took it out of ${from}${why}` : `changed its project${why}`
 }
 
 /** The words for the fields a `metadata_edited` event names; a field with none is left to "the details". */
@@ -141,6 +159,7 @@ const KIND_WORD: Record<string, string> = {
   attachment_removed: "attachment",
   label_changed: "labels",
   sprint_changed: "sprint",
+  project_changed: "project",
   relation_added: "relation",
   relation_removed: "relation",
 }

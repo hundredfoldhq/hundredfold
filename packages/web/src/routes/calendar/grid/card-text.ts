@@ -140,9 +140,9 @@ export const conflictsIn = (data: Pick<CalendarWire, "atRisk">): ReadonlySet<str
   new Set(data.atRisk.flatMap((item) => (item.kind === "conflict" && item.blockId ? [item.blockId] : [])))
 
 export function cardText(item: CalendarItem, data: Pick<CalendarWire, "blocks" | "boards">, context: Omit<BlockContext, "blocks"> = {}): CardText {
-  if (item.kind === "block") return blockText(item.block, boardLook(data, item.block.board), { ...context, blocks: data.blocks })
+  if (item.kind === "block") return blockText(item.block, boardLook(data, item.block.board, item.block.project), { ...context, blocks: data.blocks })
   if (item.kind === "busy") return busyText(item.busy)
   if (item.kind === "external") return externalText(item.external)
   const { preview } = item
-  return { title: previewTitle(preview), sub: PREVIEW_SUB, detail: preview.planned ? PLANNED_DETAIL : "", tone: "preview", mark: Repeat, board: boardLook(data, preview.board) }
+  return { title: previewTitle(preview), sub: PREVIEW_SUB, detail: preview.planned ? PLANNED_DETAIL : "", tone: "preview", mark: Repeat, board: boardLook(data, preview.board, preview.project) }
 }

@@ -105,8 +105,8 @@ describe("useBoardScopeCount", () => {
     const calls = listWorkItems.mock.calls.map(([params]) => params)
     const shown = calls.find((params) => sprintsOf(params))
     const total = calls.find((params) => !sprintsOf(params))
-    expect(shown).toMatchObject({ department: "platform", rootsOnly: true, match: [{ field: "assignee", values: ["scout"] }, { field: "sprint", values: ["active"] }] })
-    expect(total).toMatchObject({ department: "platform", rootsOnly: true })
+    expect(shown).toMatchObject({ rootDepartment: "platform", rootsOnly: true, match: [{ field: "assignee", values: ["scout"] }, { field: "sprint", values: ["active"] }] })
+    expect(total).toMatchObject({ rootDepartment: "platform", rootsOnly: true })
     expect(total.match).toBeUndefined()
   })
 })
@@ -123,6 +123,8 @@ describe("the board header's count", () => {
         attentionCount={0}
         openCount={4}
         blockedTotal={1}
+        filters={{ status: "open" }}
+        announce={() => {}}
         scopeCount={scopeCount}
       />,
       { wrapper },

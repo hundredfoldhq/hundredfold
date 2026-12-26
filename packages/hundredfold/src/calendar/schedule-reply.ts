@@ -5,6 +5,7 @@ import { boardOfTodo } from "./board-hues.js";
 import type { CalendarCaller } from "./caller.js";
 import { mayReadCalendar, plannedOf } from "./planned.js";
 import type { Visibility } from "./privacy/readable.js";
+import { projectsNamed } from "./project-names.js";
 import { repeatOf } from "./repeat-line.js";
 import { scheduleView } from "./todo-schedule.js";
 
@@ -16,13 +17,16 @@ import { scheduleView } from "./todo-schedule.js";
 export function scheduleBody(db: DatabaseType, config: HundredfoldConfig, caller: CalendarCaller, visibility: Visibility, item: WorkItem) {
   const view = scheduleView(db, item);
   const repeat = repeatOf(db, caller, visibility, view.seriesId);
+  const board = boardOfTodo(db, item.id);
+  const project = board ? projectsNamed(visibility, [item.id]).get(item.id) : undefined;
   return {
     ...view,
     seriesId: repeat ? view.seriesId : null,
     planned: plannedOf({ db, config, now: Date.now(), readsCalendar: mayReadCalendar(db, caller, view.owner) }, item),
     repeat,
     // Its colour on the Planned line, for whoever may read the Todo, and so knows its board.
-    board: boardOfTodo(db, item.id),
+    board,
+    ...(project ? { project } : {}),
   };
 }
 

@@ -6,6 +6,7 @@
 // therefore only ever name routes the gateway allowlists, and the components stay the operator's own.
 
 import { gatewayTransport } from "./gateway-transport"
+import { isProjectRef, refDepartment } from "./project-ref"
 export const MEMBER_REFUSAL = "Not available to board members"
 
 function json(body: unknown, status = 200): Response {
@@ -230,9 +231,18 @@ function subBoardAnchor(params: URLSearchParams): string | null {
   return params.get("descendantOf") ?? params.get("parent")
 }
 
+/** The board a list names: a department's (`rootDepartment`, or `department`), or a project's (`department` holding a
+ *  `<department>:<project>` ref), whose Todos are the department's board narrowed to that project. */
+function namedBoard(params: URLSearchParams): string | null {
+  const named = params.get("rootDepartment") ?? params.get("department")
+  if (!named || !isProjectRef(named)) return named
+  params.append("is.project", named)
+  return refDepartment(named)
+}
+
 function readBoard(path: string, init: RequestInit): Promise<Response> | Response {
   const params = query(path)
-  const department = params.get("department")
+  const department = namedBoard(params)
   const anchor = subBoardAnchor(params)
   if (!department && anchor) return readSubBoard(params, anchor, init)
   // A list that names ids, or no board, has nothing to read from: members read a board at a time.
@@ -240,6 +250,7 @@ function readBoard(path: string, init: RequestInit): Promise<Response> | Respons
   if (params.has("movedOff")) return department ? forward(`/api/member/boards/${enc(department)}/moved`, init) : json(EMPTY_LIST)
   if (!department || params.has("ids") || params.has("needsAttentionFor")) return json(EMPTY_LIST)
   params.delete("department")
+  params.delete("rootDepartment")
   const rest = params.toString()
   return forward(`/api/member/boards/${enc(department)}/todos${rest ? `?${rest}` : ""}`, init)
 }
@@ -256,6 +267,8 @@ async function createTodo(init: RequestInit): Promise<Response> {
   const body = readBody(init)
   const department = await boardOf(body)
   if (!department) return json({ error: "A board is needed to create a Todo" }, 400)
+  // A ref keeps its place in the body, which is how a new Todo says its project.
+  if (isProjectRef(department)) return forward(`/api/member/boards/${enc(refDepartment(department))}/todos`, init, { body })
   const { department: _department, ...rest } = body
   return forward(`/api/member/boards/${enc(department)}/todos`, init, { body: rest })
 }
@@ -263,12 +276,22 @@ async function createTodo(init: RequestInit): Promise<Response> {
 // A member's own boards: their personal board, a new one, and the private setting on one they own.
 const PERSONAL_BOARD = /^\/api\/boards\/personal$/
 const NEW_BOARD = /^\/api\/boards$/
+// The projects of the boards they hold.
+const PROJECTS = /^\/api\/projects(?:\?.*)?$/
+// Making and managing them, which the gateway answers a board's owner alone.
+const NEW_PROJECT = new RegExp(`^/api/departments/${ID}/projects$`)
+const PROJECT = new RegExp(`^/api/projects/${ID}$`)
+const PROJECT_ARCHIVE = new RegExp(`^/api/projects/${ID}/(archive|unarchive)$`)
 const BOARD_SETTING = new RegExp(`^/api/departments/${ID}$`)
 
 const RULES: Rule[] = [
   { pattern: PERSONAL_BOARD, verbs: ["GET"], handle: (_m, _p, init) => forward("/api/member/boards/personal", init) },
   { pattern: NEW_BOARD, verbs: ["POST"], handle: (_m, _p, init) => forward("/api/member/boards", init) },
   { pattern: BOARD_SETTING, verbs: ["PATCH"], handle: (m, _p, init) => forward(`/api/member/boards/${m[1]}/privacy`, init) },
+  { pattern: PROJECTS, verbs: ["GET"], handle: (_m, path, init) => forward(`/api/member/projects${withQuery(path)}`, init) },
+  { pattern: NEW_PROJECT, verbs: ["POST"], handle: (m, _p, init) => forward(`/api/member/boards/${m[1]}/projects`, init) },
+  { pattern: PROJECT, verbs: ["PATCH"], handle: (m, _p, init) => forward(`/api/member/projects/${m[1]}`, init) },
+  { pattern: PROJECT_ARCHIVE, verbs: ["POST"], handle: (m, _p, init) => forward(`/api/member/projects/${m[1]}/${m[2]}`, init) },
   { pattern: TIME_ZONE, verbs: ["GET"], handle: (_m, _p, init) => forward("/api/member/time-zone", init) },
   { pattern: TREES, verbs: ["GET"], handle: (_m, path) => readTrees(path) },
   { pattern: TREE, verbs: ["GET"], handle: (m, path, init) => forward(mine(m[1], `/tree${withQuery(path)}`), init) },
@@ -298,7 +321,7 @@ const RULES: Rule[] = [
   { pattern: CALENDAR_GOOGLE, verbs: ["GET", "POST", "PATCH"], handle: (_m, path, init) => forward(path, init) },
   // The Todo page asks for the session list, and for the session tree with `?tree=1`: a member has no sessions in either.
   { pattern: SESSIONS, verbs: ["GET"], handle: (_m, path) => json(query(path).has("tree") ? EMPTY_SESSION_TREE : []) },
-  { pattern: ONE, verbs: ["GET", "PATCH"], handle: (m, path, init) => (method(init) === "PATCH" && takesOffEmployee(init) ? (onlyTakesOff(init) ? takeOff(m[1], init) : json({ error: "Take the agent off on its own, apart from other changes" }, 400)) : forward(mine(m[1], method(init) === "GET" ? detailQuery(path) : ""), init)) },
+  { pattern: ONE, verbs: ["GET", "PATCH"], handle: (m, path, init) => (method(init) === "PATCH" ? editTodo(m[1], init) : forward(mine(m[1], detailQuery(path)), init)) },
 ]
 
 /** Taking the employee off, answered as an edit is (the edit lane reads a `replayed` flag the assign route has no use for). */
@@ -306,6 +329,27 @@ async function takeOff(id: string, init: RequestInit): Promise<Response> {
   const res = await forward(mine(id, "/assign"), init, { method: "POST", body: { assignee: null } })
   if (!res.ok) return res
   return json({ ...((await res.json()) as object), replayed: false })
+}
+
+/** An edit that names a ref and nothing else, beside its own fence: filing the Todo in a project, or in none. A plain
+ *  department is a move, which is not a member's, and the gateway is left to say so. */
+function filedRef(init: RequestInit): string | null {
+  const { department, expectedVersion: _version, idempotencyKey: _key, ...others } = readBody(init)
+  return typeof department === "string" && isProjectRef(department) && Object.keys(others).length === 0 ? department : null
+}
+
+/** The member's route for a project, answered as an edit is. */
+async function fileTodo(id: string, ref: string, init: RequestInit): Promise<Response> {
+  const res = await forward(mine(id, "/project"), init, { method: "PUT", body: { project: ref } })
+  if (!res.ok) return res
+  return json({ ...((await res.json()) as object), replayed: false })
+}
+
+/** A write to one Todo: taking the employee off and filing it have routes of their own. */
+function editTodo(id: string, init: RequestInit): Promise<Response> | Response {
+  if (takesOffEmployee(init)) return onlyTakesOff(init) ? takeOff(id, init) : json({ error: "Take the agent off on its own, apart from other changes" }, 400)
+  const ref = filedRef(init)
+  return ref ? fileTodo(id, ref, init) : forward(mine(id), init)
 }
 
 /** The edit lane's way of taking the employee off a Todo (`assignee: null`, next to its version fence): the member's route for it is the assign one. */

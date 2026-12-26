@@ -257,6 +257,11 @@ handed on, and nothing else:
 - a person who is not on the board cannot message it, and it cannot message a session of a board it is not on,
   except the session it reports to and its own children.
 
+A chat only linked to a private Todo has no mark, and follows the Todo to its next board. The exception is a board that has projects,
+archived ones included: the chats of a Todo that leaves it, and those of its sub-Todos, are marked as it goes
+(`work-items/project-marks.ts`), because their briefs may have given a project's name and description. It does not matter whether
+the Todo was in one, since its history does not name every project it was read in.
+
 **The gateway holds back none of its writes.** Until December 2026 it refused a marked session shared notes, a Todo's
 title, notes, person or priority, comments and new Todos on boards others read, messages to people off the board, reasons on
 a calendar, free text in a calendar's settings, and everything else not listed as allowed, and kept its calendar titles,

@@ -14,6 +14,7 @@ import {
 } from "@/lib/api"
 import { TODO_WRITE_KEY } from "@/lib/query-keys"
 import { operatorSafeTodoError } from "@/lib/todos"
+import { departmentNameIn } from "@/lib/department-name"
 import { deadlineLimit, shownDate, wireDate, type DatedTodo, type TodoDateField, type TodoDateValue } from "@/lib/todo-dates"
 import { useTimeZone } from "@/hooks/use-time-zone"
 import type { CloseGateCounts } from "@/lib/legal-targets"
@@ -26,7 +27,6 @@ import { PickerPopover, PickerSheet } from "../pickers/picker-shell"
 import { requestComposerFocus } from "./composer-focus"
 import {
   AssigneePickerContent,
-  DepartmentPickerContent,
   PriorityPickerContent,
 } from "../pickers/picker-contents"
 import { LabelsPickerContent, type CommitLabel } from "../pickers/labels-picker-content"
@@ -35,6 +35,12 @@ import { StatusPickerContent } from "../pickers/status-picker-content"
 import { DateTimePicker } from "../pickers/date-time-picker"
 import { atIn, formatWhen } from "@/lib/schedule-time"
 import { PersonPickerContent } from "../pickers/person-picker-content"
+import { DepartmentMovePicker } from "../pickers/department-move"
+import { ProjectPickerContent } from "../pickers/project-picker-content"
+import { useProjectList } from "@/hooks/use-projects"
+import type { ProjectWire } from "@/lib/project-api"
+import { noProjectRef } from "@/lib/project-ref"
+import { offeredProjects, useManageableDepartments } from "../projects/project-access"
 import { offeredDepartments } from "../pickers/department-filters"
 import { agentOf } from "../assignee-circles"
 import { personLane } from "./person-route"
@@ -46,7 +52,7 @@ import { OPERATOR_ASSIGNEE } from "../util"
  * chips, law 4). Commits are optimistic; a server refusal snaps the value back
  * (cache invalidation) and surfaces the gateway's words via `announce`. */
 
-export type PickerKey = "status" | "priority" | "assignee" | "person" | "labels" | "start" | "due" | "department" | "dispatchLater"
+export type PickerKey = "status" | "priority" | "assignee" | "person" | "labels" | "start" | "due" | "department" | "project" | "dispatchLater"
 
 const PICKER_TITLE: Record<PickerKey, string> = {
   status: "Status",
@@ -57,6 +63,7 @@ const PICKER_TITLE: Record<PickerKey, string> = {
   start: "Start date",
   due: "Due date",
   department: "Department",
+  project: "Project",
   dispatchLater: "Dispatch later",
 }
 
@@ -78,6 +85,11 @@ function dispatchPickerValue({ scheduledDispatch, workItem }: WorkItemDetailWire
 /** The picker's name: an armed Todo's Start date row is its dispatch time. */
 const pickerTitle = (key: PickerKey, detail: WorkItemDetailWire | undefined): string =>
   key === "start" && detail && armedAt(detail) ? PICKER_TITLE.dispatchLater : PICKER_TITLE[key]
+
+/** What the page draws of a write before the gateway has answered it. */
+type ShownEdit = DatedTodo & Partial<Pick<WorkItemDetailWire["workItem"], "department" | "project">>
+
+const projectOfRow = ({ id, ref, name, archived }: ProjectWire) => ({ id, ref, name, archived })
 
 interface LabelChange {
   todoId: string
@@ -103,6 +115,8 @@ export function useTaskPickers({
   mobile,
   announce,
   root,
+  subTodos = 0,
+  onNewProject,
 }: {
   detail: WorkItemDetailWire | undefined
   employees: Employee[]
@@ -117,6 +131,10 @@ export function useTaskPickers({
   announce: (message: string) => void
   /** This view's own subtree: two Todos can be open side by side, each with its own rail. */
   root: RefObject<HTMLElement | null>
+  /** Sub-Todos at any level, which the Project picker says go with this Todo. */
+  subTodos?: number
+  /** Opens the New project form for a department; the Todo is filed in what it makes. */
+  onNewProject?: (department: string) => void
 } & CloseGateCounts) {
   const qc = useQueryClient()
   const [openPicker, setOpenPicker] = useState<PickerKey | null>(null)
@@ -177,7 +195,7 @@ export function useTaskPickers({
 
   /** `shown` is what the page draws until the gateway answers, where that differs from what it is sent. */
   const patchField = useCallback(
-    (patch: WorkItemEditPatch, shown?: DatedTodo): Promise<boolean> => {
+    (patch: WorkItemEditPatch, shown?: ShownEdit): Promise<boolean> => {
       if (!id || !detail) return Promise.resolve(false)
       const version = detail.workItem.version
       if (!isPositiveTodoVersion(version)) {
@@ -191,6 +209,24 @@ export function useTaskPickers({
     },
     [id, detail, qc, announce, sendEdit],
   )
+
+  const projects = useProjectList()
+  const manageable = useManageableDepartments()
+
+  /** A project is said as a ref in `department` (`<department>:-` takes the Todo out of its project). The page shows
+   *  the department and the project apart while the write is on its way. */
+  const commitProject = useCallback((department: string, project: ProjectWire | null) => {
+    void patchField({ department: project?.ref ?? noProjectRef(department) }, { department, project: project && projectOfRow(project) })
+  }, [patchField])
+
+  /** A move leaves the Todo's project, and may name one of the destination's in the same request. A sub-Todo keeps its root's. */
+  const commitDepartment = useCallback((department: string | null, project: ProjectWire | null) => {
+    const followsRoot = !!detail?.workItem.parentId
+    void patchField(
+      { department: project?.ref ?? department },
+      { department, ...(followsRoot ? {} : { project: project && projectOfRow(project) }) },
+    )
+  }, [patchField, detail])
 
   const zone = useTimeZone()
   const commitDate = useCallback((field: TodoDateField, value: TodoDateValue | null) => {
@@ -295,11 +331,28 @@ export function useTaskPickers({
         start: () => armedAt(detail) ? dispatchPicker(true) : <DatePickerContent {...shared} field="startAt" commit={(value) => commitDate("startAt", value)} />,
         due: () => <DatePickerContent {...shared} commit={(value) => commitDate("dueAt", value)} />,
         dispatchLater: () => dispatchPicker(),
-        department: () => <DepartmentPickerContent {...shared} departments={offeredDepartments(departments, detail.workItem.department)} commit={(department) => patchField({ department })} />,
+        department: () => <DepartmentMovePicker {...shared} departments={offeredDepartments(departments, detail.workItem.department)} projects={projects} commit={commitDepartment} />,
+        project: () => {
+          const { department, project } = detail.workItem
+          if (!department) return null
+          const mayMake = onNewProject && manageable.some((row) => row.slug === department)
+          return (
+            <ProjectPickerContent
+              projects={offeredProjects(projects, department)}
+              current={project ?? null}
+              onPick={(next) => commitProject(department, next)}
+              onDone={close}
+              sheet={sheet}
+              subTodos={subTodos}
+              departmentName={departmentNameIn(departments, department)}
+              {...(mayMake ? { onNewProject: () => onNewProject(department) } : {})}
+            />
+          )
+        },
       }
       return renderers[key]()
     },
-    [detail, close, memberCreator, openChildren, openDescendants, transitionTo, patchField, commitDate, commitAssignee, commitPerson, employees, departments, commitLabel, commitDispatchLater, board, announce, zone],
+    [detail, close, memberCreator, openChildren, openDescendants, transitionTo, patchField, commitDate, commitAssignee, commitPerson, employees, departments, commitLabel, commitDispatchLater, board, announce, zone, projects, manageable, commitProject, commitDepartment, subTodos, onNewProject],
   )
 
   /** The superimposed row index (law 1): the current value's option row sits
@@ -309,6 +362,11 @@ export function useTaskPickers({
       if (!detail) return 0
       const item = detail.workItem
       if (key === "priority") return Math.max(0, PRIORITY_ORDER.indexOf(item.priority))
+      if (key === "project") {
+        // "No project" is the first row.
+        const index = offeredProjects(projects, item.department).findIndex((row) => row.ref === item.project?.ref)
+        return index + 1
+      }
       if (key === "department") {
         const offered = offeredDepartments(departments, item.department)
         const index = offered.findIndex((d) => d.slug === item.department)
@@ -316,7 +374,7 @@ export function useTaskPickers({
       }
       return 0
     },
-    [detail, departments],
+    [detail, departments, projects],
   )
 
   /** The one-tap clear for the agent and person rows; the other rows have none. `@operator` is not an agent, so the agent
@@ -365,5 +423,5 @@ export function useTaskPickers({
       </PickerSheet>
     ) : null
 
-  return { rowFor, mobileSheet, openPicker, setOpenPicker, transitionTo, patchField }
+  return { rowFor, mobileSheet, openPicker, setOpenPicker, transitionTo, patchField, commitProject }
 }

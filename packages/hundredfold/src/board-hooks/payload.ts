@@ -3,6 +3,7 @@ import type { BoardHookEvent } from "../shared/board-hooks-config.js";
 import { toldMoveText } from "../work-items/block-reason.js";
 import { commentsTail, getComment, type WorkItemComment } from "../work-items/comments.js";
 import { getWorkItemLabels } from "../work-items/labels.js";
+import { projectRefOfTodo } from "../work-items/project-membership.js";
 import { reviewAddressee } from "../work-items/review-addressee.js";
 import { getWorkItem, listWorkItems, type WorkItem, type WorkItemEvent } from "../work-items/store.js";
 import { actorOf, creatorOf } from "./actor.js";
@@ -56,6 +57,7 @@ function todoOf(item: WorkItem, place: TodoPlace): BasePayload["todo"] {
     title: item.title,
     status: item.status,
     department: item.department,
+    project: projectRefOfTodo(item.id),
     labels: getWorkItemLabels(item.id).map((label) => label.name),
     assignee: item.assignee,
     parentId: place.parentId,
