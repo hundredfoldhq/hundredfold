@@ -495,6 +495,47 @@ describe("what it may do, row by row", () => {
 });
 
 describe("its calendar", () => {
+  it("tells it of the repeat behind a Todo only while its person holds the board the repeat is on", async () => {
+    const { upsertGrant, removeGrant } = await import("../board-members.js");
+    const id = heldSession(cleo, PLANNER);
+    const grant = (department: string) => upsertGrant(h.db, { userId: cleo.userId, department, role: "collaborator", grantedBy: s.op.slot });
+    const told = (body: { seriesId: unknown; repeat: unknown }) => ({ seriesId: body.seriesId, repeat: body.repeat });
+    grant("design");
+    grant("ops");
+    const made = await member(cleo, "POST", "/api/calendar/series", {
+      board: "design", template: { title: "Weekly-review" }, rule: { freq: "daily", interval: 1 }, kind: "skippable", leadMin: 0,
+    });
+    expect(made.status, made.text).toBe(201);
+    const series = made.body.series.id as string;
+    const todo = h.db.prepare("SELECT todo_id FROM calendar_occurrences WHERE series_id = ?").pluck().get(series) as string;
+    // The one Todo goes to a board its person keeps: it stays theirs to read, whatever becomes of the repeat's board.
+    const moved = await world.asOwner(h, s.op, "PATCH", `/api/work-items/${todo}`, { department: "ops", expectedVersion: store.getWorkItem(todo)!.version });
+    expect(moved.status, moved.text).toBe(200);
+
+    /** What the assistant and its person are each told, on a read and on a write. */
+    const both = async (estimateMin: number) => {
+      const read = await as(id, "GET", `/api/work-items/${todo}/schedule`);
+      const own = await member(cleo, "GET", `/api/member/todos/${todo}/schedule`);
+      const set = await as(id, "PATCH", `/api/work-items/${todo}/schedule`, { expectedVersion: read.body.version, estimateMin });
+      const ownSet = await member(cleo, "PATCH", `/api/member/todos/${todo}/schedule`, { expectedVersion: set.body.version, estimateMin });
+      for (const reply of [read, own, set, ownSet]) expect(reply.status, reply.text).toBe(200);
+      return { assistant: [told(read.body), told(set.body)], person: [told(own.body), told(ownSet.body)] };
+    };
+
+    const held = await both(30);
+    expect(held.assistant).toEqual(held.person);
+    expect(held.person[0]).toMatchObject({ seriesId: series, repeat: { title: "Weekly-review" } });
+
+    removeGrant(h.db, cleo.userId, "design");
+    try {
+      const lost = await both(45);
+      expect(lost.assistant).toEqual(lost.person);
+      expect(lost.person).toEqual([{ seriesId: null, repeat: null }, { seriesId: null, repeat: null }]);
+    } finally {
+      removeGrant(h.db, cleo.userId, "ops");
+    }
+  });
+
   it("is its person's only: it reads and places work there, and the operator's and another member's do not exist for it", async () => {
     const id = heldSession(cleo, PLANNER);
     const read = await as(id, "GET", "/api/calendar?from=2031-03-03&to=2031-03-10");
