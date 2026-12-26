@@ -553,3 +553,102 @@ describe("its calendar", () => {
     expect(store.getWorkItem(todo)!.department).toBe(cleoBoard);
   });
 });
+
+describe("its calendar, asked by a Todo's id", () => {
+  type Reply = Awaited<ReturnType<typeof as>>;
+  const answer = (reply: Reply) => [reply.status, reply.text];
+
+  /** A Todo of an owner's, with scheduling fields there to be given away. */
+  async function estimated(who: typeof s.op, todo: string): Promise<string> {
+    const version = (await world.asOwner(h, who, "GET", `/api/work-items/${todo}/schedule`)).body.version as number;
+    const set = await world.asOwner(h, who, "PATCH", `/api/work-items/${todo}/schedule`, { expectedVersion: version, estimateMin: 90 });
+    expect(set.status, set.text).toBe(200);
+    return todo;
+  }
+  const unknownLike = (todo: string): string => `${todo.slice(0, todo.lastIndexOf("-"))}-999999`;
+
+  /** Every way a held session names a Todo on its calendar, each with what that Todo is asked. */
+  const asked = (id: string, todo: string) => [
+    as(id, "GET", `/api/work-items/${todo}/schedule`),
+    as(id, "PATCH", `/api/work-items/${todo}/schedule`, { expectedVersion: 1, estimateMin: 30 }),
+    as(id, "PATCH", `/api/work-items/${todo}/schedule`, { expectedVersion: 999, estimateMin: 30 }),
+    as(id, "PATCH", `/api/work-items/${todo}/schedule`, {}),
+    as(id, "POST", "/api/calendar/blocks", { todoId: todo, start: "2031-04-01T09:00:00.000Z", end: "2031-04-01T10:00:00.000Z" }),
+    as(id, "POST", `/api/calendar/occurrences/${todo}/skip`, {}),
+  ];
+
+  it("judges a Todo by its person's access, on reads and writes alike", async () => {
+    const id = heldSession(cleo, PLANNER);
+    const elsewhere = (await world.asOwner(h, s.op, "POST", "/api/work-items", { title: "Elsewhere-secret", department: "design" })).body.workItem.id as string;
+    for (const [who, todo] of [[s.op, s.opTodo], [s.other, s.hiringTodo], [s.op, elsewhere]] as const) {
+      await estimated(who, todo);
+      const before = store.getWorkItem(todo)!.version;
+      const theirs = await Promise.all(asked(id, todo));
+      const nothing = await Promise.all(asked(id, unknownLike(todo)));
+      expect(theirs.map(answer), todo).toEqual(nothing.map(answer));
+      expect(theirs.map((reply) => reply.status), todo).toEqual(theirs.map(() => 404));
+      expect(store.getWorkItem(todo)!.version, todo).toBe(before);
+    }
+  });
+
+  it("answers for its person's own Todos as before", async () => {
+    const id = heldSession(cleo, PLANNER);
+    const mine = (await member(cleo, "POST", `/api/member/boards/${cleoBoard}/todos`, { title: "Still mine" })).body.workItem.id as string;
+    for (const todo of [mine, s.sharedTodo]) {
+      const read = await as(id, "GET", `/api/work-items/${todo}/schedule`);
+      expect(read.status, read.text).toBe(200);
+    }
+    const version = (await as(id, "GET", `/api/work-items/${mine}/schedule`)).body.version as number;
+    const set = await as(id, "PATCH", `/api/work-items/${mine}/schedule`, { expectedVersion: version, estimateMin: 45 });
+    expect(set.status, set.text).toBe(200);
+    const placed = await as(id, "POST", "/api/calendar/blocks", { todoId: mine, start: "2031-04-02T09:00:00.000Z", end: "2031-04-02T10:00:00.000Z" });
+    expect(placed.status, placed.text).toBe(201);
+    expect((await as(id, "GET", "/api/calendar?from=2031-04-01&to=2031-04-08")).text).toContain("Still mine");
+  });
+
+  it("follows a board grant that has since been taken back", async () => {
+    const { upsertGrant, removeGrant } = await import("../board-members.js");
+    const id = heldSession(cleo, PLANNER);
+    upsertGrant(h.db, { userId: cleo.userId, department: "design", role: "collaborator", grantedBy: s.op.slot });
+    let lost: string; let block: string; let occurrence: string;
+    try {
+      lost = (await member(cleo, "POST", "/api/member/boards/design/todos", { title: "Lost-board-work" })).body.workItem.id as string;
+      const version = (await member(cleo, "GET", `/api/member/todos/${lost}/schedule`)).body.version as number;
+      expect((await member(cleo, "PATCH", `/api/member/todos/${lost}/schedule`, { expectedVersion: version, estimateMin: 60 })).status).toBe(200);
+      // Filed by another, so that nothing but the board grant opens it: a creator keeps the roots they filed.
+      h.db.prepare("UPDATE work_items SET created_by = ? WHERE id = ?").run(s.op.slot, lost);
+      const placed = await member(cleo, "POST", "/api/calendar/blocks", { todoId: lost, start: "2031-05-05T09:00:00.000Z", end: "2031-05-05T10:00:00.000Z" });
+      expect(placed.status, placed.text).toBe(201);
+      block = placed.body.block.id as string;
+      const made = await member(cleo, "POST", "/api/calendar/series", {
+        board: "design", template: { title: "Lost-board-repeat" }, rule: { freq: "daily", interval: 1 }, kind: "skippable", leadMin: 0,
+      });
+      expect(made.status, made.text).toBe(201);
+      occurrence = h.db.prepare("SELECT id FROM work_items WHERE title = 'Lost-board-repeat'").pluck().get() as string;
+      h.db.prepare("UPDATE work_items SET created_by = ? WHERE id = ?").run(s.op.slot, occurrence);
+      expect((await as(id, "GET", `/api/work-items/${lost}/schedule`)).status).toBe(200);
+    } finally {
+      removeGrant(h.db, cleo.userId, "design");
+    }
+
+    const calendar = await as(id, "GET", "/api/calendar?from=2031-05-01&to=2031-05-10");
+    expect(calendar.status).toBe(200);
+    expect(calendar.text).not.toContain("Lost-board-work");
+    expect(calendar.text).not.toContain(lost);
+    expect((calendar.body.blocks as Array<{ id: string }>).map((one) => one.id)).toContain(block);
+    // Block for block and warning for warning what its person's own calendar shows them.
+    const own = await member(cleo, "GET", "/api/calendar?from=2031-05-01&to=2031-05-10");
+    for (const part of ["blocks", "atRisk", "unscheduled", "deadlines", "overdue"]) expect(calendar.body[part], part).toEqual(own.body[part]);
+    for (const todo of [lost, occurrence]) {
+      const theirs = await Promise.all(asked(id, todo));
+      const nothing = await Promise.all(asked(id, unknownLike(todo)));
+      expect(theirs.map(answer), todo).toEqual(nothing.map(answer));
+    }
+    for (const [method, body] of [["PATCH", { doneMin: 30 }], ["PATCH", { pinned: false }], ["DELETE", undefined]] as const) {
+      const theirs = await as(id, method, `/api/calendar/blocks/${block}`, body);
+      const nothing = await as(id, method, "/api/calendar/blocks/no-such-block", body);
+      expect(answer(theirs), method).toEqual(answer(nothing));
+      expect(theirs.status, method).toBe(404);
+    }
+  });
+});
