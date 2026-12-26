@@ -1580,6 +1580,26 @@ describe("a secret behind an escaped, spliced or glued quote", () => {
   });
 
   it.each([
+    ["a closing bracket in a quoted value", String.raw`{'out': 'run(\'{a: \"x)\", b: \'y!\', password:\n\'$zz1; ls'}`],
+    ["a stray closing bracket", String.raw`{'out': 'run(\'{a: 1) , b: \'y!\', password:\n\'$zz1; ls'}`],
+    ["a splice after a quoted header", String.raw`curl -H 'x-api-key: ab zz1'\'' u`],
+    ["a header inside an Authorization header", String.raw`curl -H "Authorization: Bearer $(get -H 'x-api-key: two zz1')" u`],
+    ["a glued -u on a continued line", "curl -s https://a.test \\\n  -ubob:' zz1' u"],
+    ["a glued -u with an escaped quote", String.raw`{"cmd":"curl -u\"bob:zz1\" u"}`],
+    ["a glued -u on a line continued inside double quotes", "bash -c \"curl -s x \\\\\n  -ubob:' zz1'\""],
+    ["a glued -u with an escaped quote", String.raw`{"cmd":"curl -u\"bob:zz1\" u"}`],
+    ["a -u with its value on a continued line and no curl before it", "x -u\\\nbob:=zz1"],
+    ["a glued -u on a line continued inside double quotes", `bash -c "curl -s x ${"\\".repeat(2)}\n  -ubob:' zz1'"`],
+    ["a glued -u after a long quoted argument", `curl -H "Authorization: Bearer ${"a".repeat(300)}" -ubob:' zz1' u`],
+  ])("still hides %s", (_name, input) => {
+    expect(redactText(input)).not.toContain("zz1");
+  });
+
+  it.each([
+    ["glued headers in one word", `curl ${String.raw`\ -H'x-api-key:a'$`.repeat(5_000)}`],
+    ["quoted -u values that are never closed", "curl -u'a:x ".repeat(8_000)],
+    ["escaped apostrophes after a splice", `sh -c 'curl -u bob:${String.raw`'\''x\'\''`.repeat(10_000)}`],
+    ["written continuations before glued -u values", `curl -H "x-api-key: a${String.raw`"x-api-key: \\\n -u`.repeat(2_000)}`],
     ["glued -u values", `curl ${"-ua:".repeat(20_000)}`],
     ["one long word after curl", `curl ${"a".repeat(200_000)} -ubob:x`],
     ["written tabs after -u", `curl -u ${String.raw`\t`.repeat(20_000)}x`],
