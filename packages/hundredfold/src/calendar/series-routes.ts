@@ -296,7 +296,7 @@ function applyBody(write: Write, series: Series, now: number, base?: SeriesTempl
   }
   if (next.endsOn !== null && next.endsOn < next.startsOn) throw invalid("endsOn must not be before startsOn");
   next = oneTimeOf(write.body, next);
-  next = onParentBoard(write, next);
+  next = onParentBoard(write, series, next);
   if (changesFit(series, next)) checkFixedTimeFits(next);
   checkTemplate(write, series, next, context.operator);
   return next;
@@ -320,12 +320,13 @@ function oneTimeOf(body: Body, series: Series): Series {
 
 /**
  * A repeat under a Todo is on that Todo's board, which is not for the body to say otherwise: a board it names must be that one. A
- * repeat that was under one and is given none stays where it is. One whose owner can no longer read its Todo is given a board of
- * its own by naming one: that is taking it off the Todo, which a caller who cannot see the Todo has no other way to say.
+ * repeat that was under one and is given none stays where it is. One whose owner can no longer read its Todo, or whose caller was
+ * answered it withheld and so told of no Todo (`withheldSeries`), is given a board of its own by naming one: that is taking it off
+ * the Todo, which neither has another way to say.
  */
-function onParentBoard(write: Write, series: Series): Series {
+function onParentBoard(write: Write, was: Series, series: Series): Series {
   if (series.parentId === null) return series;
-  if (write.body.board !== undefined && write.body.parentId === undefined && !ownerReadsTodo(write.db, series.owner, series.parentId)) {
+  if (write.body.board !== undefined && write.body.parentId === undefined && parentUnseen(write, was, series.parentId)) {
     return { ...series, parentId: null };
   }
   const board = boardOfParent(series.parentId);
@@ -334,6 +335,11 @@ function onParentBoard(write: Write, series: Series): Series {
     throw invalid(`A repeating Todo under ${series.parentId} is on its board "${board}": leave board out, or give parentId null to put it on another`);
   }
   return series.board === board ? series : { ...series, board };
+}
+
+/** Whether a repeat's parent is out of sight: its owner cannot read the Todo, or this caller is not told the repeat has one. */
+function parentUnseen(write: Write, was: Series, parentId: string): boolean {
+  return !ownerReadsTodo(write.db, was.owner, parentId) || !readsBoardOf(write.r, write.db, write.caller, was);
 }
 
 /** Only a change to what the fit rests on is refused for it, whatever else the body repeats: a pause or a new title is
