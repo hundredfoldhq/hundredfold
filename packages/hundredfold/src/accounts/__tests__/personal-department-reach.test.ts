@@ -186,6 +186,7 @@ describe("every place that makes a delivery", () => {
     "gateway/todo-employee-session.ts": { claims: 2, note: "a mention, tag, reply or wake: deliveryRefused and wakeRefusal before the claim (a tag by the comment's recorded author, readerOfComment); the same two again live" },
     "gateway/self-compaction-api.ts": { claims: 2, note: "a session's own handoff into itself; judged live by the chat's standing" },
     "gateway/lateral-send-watch.ts": { claims: 1, note: "the gateway's notice to the sender of a send mayMessageSession let through, into the sender's own chat; judged live by the chat's standing" },
+    "gateway/stopped-sends.ts": { claims: 1, note: "the gateway's notice to the sender of a message a stop dropped, one mayMessageSession let through, into the sender's own chat; judged live by the chat's standing" },
     "sessions/callbacks.ts": { claims: 4, note: "a child's reply or state to the parent named where the child was made (mayNameSession with reach, the caller of a delegation), a nudge to the child itself, and a manager's skip-level notice; judged live by the standing and, for the notice, the Todo it names" },
     "sessions/restart-resume.ts": { claims: 2, note: "the gateway's own nudge into the session it interrupted; judged live by the chat's standing" },
     "sessions/lost-background-tasks.ts": { claims: 1, note: "the gateway's own nudge into the session that lost them; judged live by the chat's standing" },
@@ -231,6 +232,7 @@ describe("every place that makes a delivery", () => {
     "gateway/delegation-handoff.ts": "the delegator", "gateway/todo-employee-session.ts": "the comment, the press or the answer",
     "decisions/service.ts": "whoever answered", "apps/app-message.ts": "unknown: an app is nobody the gateway can name",
     "gateway/self-compaction-api.ts": "a session's own, as its source", "gateway/lateral-send-watch.ts": "a session's own, as its source",
+    "gateway/stopped-sends.ts": "a session's own, as its source",
     "sessions/callbacks.ts": "a session's own, as its source", "sessions/restart-resume.ts": "a session's own, as its source",
     "sessions/lost-background-tasks.ts": "a session's own, as its source",
   };

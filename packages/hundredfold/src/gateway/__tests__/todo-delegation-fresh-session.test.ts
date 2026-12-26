@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
+import type { Session } from "../../shared/types.js";
 import { loadMentionHarness, mentionTestHome, sessionHeaders } from "./todo-mentions-harness.js";
 
 // `freshSession` on a delegation: the employee's live session on the Todo is
@@ -11,11 +12,13 @@ vi.mock("../../sessions/callbacks.js", async (importOriginal) => {
   return { ...actual, deliverClaimedSessionDelivery: async () => "accepted" as const };
 });
 
+let db: typeof import("../../shared/db.js");
 let h: Awaited<ReturnType<typeof loadMentionHarness>>;
 let reconcile: typeof import("../../work-items/reconcile.js");
 let stopped: typeof import("../../sessions/stopped-marker.js");
 beforeAll(async () => {
   h = await loadMentionHarness();
+  db = await import("../../shared/db.js");
   reconcile = await import("../../work-items/reconcile.js");
   stopped = await import("../../sessions/stopped-marker.js");
 });
@@ -112,6 +115,78 @@ describe("a fresh-session delegation onto a Todo the agent already has a session
 
     expect(res).toMatchObject({ status: 200, body: { sessionId: old.id, reused: true } });
     expect(stopped.isStoppedByUser(old)).toBe(false);
+  });
+});
+
+describe("messages still waiting for the session a fresh delegation replaces", () => {
+  /** A message `from` sent to `to`, waiting for its turn to end: the row a send leaves. */
+  function waiting(from: string, to: Session, message: string): string {
+    const id = h.registry.enqueueQueueItem(to.id, to.sessionKey, message, { internal: true });
+    db.initDb().prepare("UPDATE queue_items SET dedupe_key = ? WHERE id = ?").run(`lateral:${from}:${to.id}:${id}`, id);
+    return id;
+  }
+  const noticesTo = (sessionId: string) => (db.initDb()
+    .prepare("SELECT payload FROM callback_deliveries WHERE target_session_id = ? AND delivery_kind = 'lateral-send-stalled'")
+    .pluck().all(sessionId) as string[]).map((payload) => (JSON.parse(payload) as { message: string }).message);
+
+  it("go back to the delegator in its answer, and to every other sender in a notice naming the new session", async () => {
+    const item = h.store.createWorkItem({ title: "replaced with messages waiting" });
+    const orchestrator = h.employeeSession("org-root");
+    const first = await h.delegate(item.id, "worker", sessionHeaders(orchestrator.id));
+    const old = h.registry.getSession(first.body.sessionId)!;
+    const other = h.employeeSession("alpha");
+    const mine = waiting(orchestrator.id, old, "use the new schema");
+    const theirs = waiting(other.id, old, "your review is back");
+
+    const res = await delegateFresh(item.id, { headers: sessionHeaders(orchestrator.id) });
+
+    expect(res).toMatchObject({ status: 201, body: { replacedSessionId: old.id, droppedSends: [{ id: mine, message: "use the new schema" }] } });
+    expect(noticesTo(orchestrator.id)).toEqual([]);
+    const [notice, ...more] = noticesTo(other.id);
+    expect(more).toEqual([]);
+    expect(notice).toContain(`- ${theirs}: your review is back`);
+    expect(notice).toContain(`send to session ${res.body.sessionId}. Do not send to ${old.id} again`);
+    expect(notice).not.toContain("once the session has been started again");
+  });
+
+  it.each([
+    ["its brief cannot be stored", "BEFORE INSERT ON messages WHEN NEW.role = 'user'"],
+    ["it cannot be linked to the Todo", "BEFORE UPDATE OF work_item_id ON sessions WHEN NEW.work_item_id IS NOT NULL"],
+  ])("are told to every sender, the delegator included, naming no successor, when the new session is made but %s", async (_why, when) => {
+    const item = h.store.createWorkItem({ title: "replacement fails" });
+    const orchestrator = h.employeeSession("org-root");
+    const first = await h.delegate(item.id, "worker", sessionHeaders(orchestrator.id));
+    const old = h.registry.getSession(first.body.sessionId)!;
+    const other = h.employeeSession("alpha");
+    waiting(orchestrator.id, old, "use the new schema");
+    waiting(other.id, old, "your review is back");
+    db.initDb().exec(`CREATE TEMP TRIGGER replacement_fails ${when} BEGIN SELECT RAISE(ABORT, 'no'); END`);
+    let res: Awaited<ReturnType<typeof delegateFresh>>;
+    try {
+      res = await delegateFresh(item.id, { headers: sessionHeaders(orchestrator.id), idempotencyKey: `${item.id}-fails` });
+    } finally {
+      db.initDb().exec("DROP TRIGGER replacement_fails");
+    }
+
+    expect(res.status).toBe(500);
+    for (const id of [orchestrator.id, other.id]) {
+      const [notice, ...more] = noticesTo(id);
+      expect(more).toEqual([]);
+      expect(notice).toContain("once the session has been started again");
+      expect(notice).not.toContain("took its place");
+    }
+  });
+
+  it("are all told by notice when the operator delegates", async () => {
+    const item = h.store.createWorkItem({ title: "replaced by the operator", assignee: "worker", status: "executing" });
+    const old = h.registry.getSession(h.executing(item.id).id)!;
+    const sender = h.employeeSession("org-root");
+    waiting(sender.id, old, "one more thing");
+
+    const res = await delegateFresh(item.id);
+
+    expect(res.body).not.toHaveProperty("droppedSends");
+    expect(noticesTo(sender.id)).toEqual([expect.stringContaining(`send to session ${res.body.sessionId}`)]);
   });
 });
 

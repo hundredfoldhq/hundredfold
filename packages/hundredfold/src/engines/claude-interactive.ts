@@ -572,10 +572,15 @@ export function describeInteractiveArgument(args: readonly string[], index: numb
  * The hook that ends a tool call. A call that succeeds fires PostToolUse; one that fails (a Bash that
  * exits non-zero, a Read of a missing file) fires PostToolUseFailure and no PostToolUse (verified on
  * Claude Code 2.1.330). The failure hook is registered only for a build that knows the event (see
- * claude-tool-failure-hook.ts), so on an older one only PostToolUse ever arrives.
+ * claude-hook-support.ts), so on an older one only PostToolUse ever arrives.
  */
 export function endsToolCall(event: unknown): boolean {
   return event === "PostToolUse" || event === "PostToolUseFailure";
+}
+
+/** Where a turn stands between two calls: one call ended, or every call of the model's message did (PostToolBatch). */
+function atCallBoundary(event: unknown): boolean {
+  return endsToolCall(event) || event === "PostToolBatch";
 }
 
 /**
@@ -1001,14 +1006,14 @@ export class TurnResolver {
         if (event === "Stop") this.opts.onForeignStop?.(h);
         return "foreign";
       }
-      if (endsToolCall(event) && this.ownPromptAt !== undefined && !subagentHook) {
+      if (atCallBoundary(event) && this.ownPromptAt !== undefined && !subagentHook) {
         // The re-run reached a tool boundary with our prompt queued: Claude
         // Code folds it into the re-run, whose Stop is now the only one we get.
         this.rerunAhead = false;
         this.ownTurnRunning = true;
       }
-      if (event === "PreToolUse" || endsToolCall(event)) return "foreign";
-    } else if (this.ownPromptAt !== undefined && !subagentHook && (event === "PreToolUse" || endsToolCall(event))) {
+      if (event === "PreToolUse" || atCallBoundary(event)) return "foreign";
+    } else if (this.ownPromptAt !== undefined && !subagentHook && (event === "PreToolUse" || atCallBoundary(event))) {
       // Our queued prompt is the one running now.
       this.ownTurnRunning = true;
     }
@@ -3010,6 +3015,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
         }
         // The turn's own tool calls only: a replayed hook predates it, a foreign or held one is another turn's.
         if (!replaying && !foreign && !held) {
+          if (h.hook_event_name === "PostToolBatch" && typeof h.agent_id !== "string") this.endUnreportedCalls(entry);
           entry.foreground.onHook(h);
           entry.callsInMessage.onHook(h);
           // A call of the turn's own (a sub-agent's hooks carry an agent_id) means the model has written something.
@@ -3047,7 +3053,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
         }
         this.notifyBoundaryWatchers(entry);
         // The relay waits for the gateway's answer, and Claude Code for the relay: until this settles the turn stays between the two calls.
-        if (!replaying && !foreign && !held && endsToolCall(h.hook_event_name) && typeof h.agent_id !== "string") return this.handWaitingInputsOver(hundredfoldSessionId, entry);
+        if (!replaying && !foreign && !held && atCallBoundary(h.hook_event_name) && typeof h.agent_id !== "string") return this.handWaitingInputsOver(hundredfoldSessionId, entry);
       };
       const registerTurnHooks = () => {
         replaying = true;
@@ -4264,6 +4270,16 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
     return await new Promise<SteerOutcome>((resolve) => {
       (entry.waitingInputs ??= []).push({ prompt, stillWanted: opts.stillWanted ?? (() => true), finish: resolve });
     });
+  }
+
+  /**
+   * Every call of the model's message has been resolved, so one still tracked as running fired no end hook of its own: a
+   * hook or a permission rule refused it, or the hook was lost on its way. Left tracked, it would keep every input
+   * waiting and every cut unarmed for the rest of the turn.
+   */
+  private endUnreportedCalls(entry: ActiveTurn): void {
+    entry.activeTools = Math.max(0, entry.activeTools - entry.foreground.size);
+    entry.blockedOnPermissionAt = undefined;
   }
 
   /**

@@ -1,6 +1,7 @@
 import { getQueueItem, getSession } from "../sessions/registry.js";
 import { foldParkedLateralSends, rowReadWith } from "../sessions/queued-send-supersede.js";
 import { registerSteeredDelivery, steerInFlight } from "../sessions/steered-deliveries.js";
+import { setMidTurnSend } from "../sessions/mid-turn-sends.js";
 import { USER_MESSAGE_INTERRUPTION_REASON } from "../sessions/interruption-reasons.js";
 import { supersedeRunningTurn } from "../sessions/turn/superseded.js";
 import { noticeTargetSessionId } from "../sessions/turn-requester.js";
@@ -69,6 +70,15 @@ interface LateralInterrupt {
 export async function interruptForLateralSend(request: LateralInterrupt): Promise<LateralInterruptOutcome> {
   // A duplicate of a send that was folded into a later one fares as that one does.
   const o = { ...request, queueItemId: rowReadWith(request.queueItemId) };
+  // Marked before the hand-over, so a crash during it loses nothing: the watch tells the sender if the row stays unread.
+  setMidTurnSend(o.queueItemId, true);
+  const outcome = await deliverMidTurn(o);
+  // Told in this answer that it waits for the turn to end: nothing more is promised.
+  if (outcome === "refused" || outcome === "unsupported") setMidTurnSend(o.queueItemId, false);
+  return outcome;
+}
+
+async function deliverMidTurn(o: LateralInterrupt): Promise<LateralInterruptOutcome> {
   const { session, queueItemId, callerSessionId } = o;
   const waitMs = o.waitMs ?? LATERAL_INTERRUPT_WAIT_MS;
   // A duplicate of a message already on its way into the turn: handing it over again would have it read twice.

@@ -21,6 +21,10 @@ import {
   ensureSessionCapability,
 } from "../../mcp/identity.js";
 import { USER_MESSAGE_INTERRUPTION_REASON } from "../../sessions/interruption-reasons.js";
+import { LATERAL_SILENT_AFTER_MS, LATERAL_STALL_AFTER_MS, sweepLateralSends } from "../lateral-send-watch.js";
+import { stopSession } from "../session-stop.js";
+import { foldParkedLateralSends } from "../../sessions/queued-send-supersede.js";
+import { recoverStaleQueueItems } from "../../sessions/queue-item-registry.js";
 import * as completion from "../../sessions/turn/completion.js";
 import { noticeTargetSessionId } from "../../sessions/turn-requester.js";
 import type { BoundaryInterruptibleEngine, EngineRunOpts, InterruptibleEngine, SteerableEngine, SteerOutcome, ToolBoundaryOutcome } from "../../shared/types.js";
@@ -678,5 +682,212 @@ describe("a send from the session the turn reports to", () => {
     t.finish();
     await t.idle();
     expect(t.notices).toEqual([{ outcome: "succeeded", notifies: true, noticeTo: t.waiter.id }]);
+  });
+});
+
+/** The notices a session was sent about its own messages, as their text. */
+function noticesTo(sessionId: string): string[] {
+  return (dbModule.initDb()
+    .prepare("SELECT payload FROM callback_deliveries WHERE target_session_id = ? AND delivery_kind = 'lateral-send-stalled' ORDER BY rowid")
+    .pluck().all(sessionId) as string[]).map((payload) => (JSON.parse(payload) as { message: string }).message);
+}
+
+describe("a send that asked to interrupt and is still unread", () => {
+  const later = () => ({ now: Date.now() + LATERAL_STALL_AFTER_MS + 60_000 });
+
+  it("is reported to its sender although the target's turn looks busy, once", async () => {
+    const { context, target, caller, finish } = await busyTarget("unread", "waiting");
+    const sent = await post(context, target.id, { message: "stop, do X instead", interrupt: true }, toolHeaders(caller.id));
+    expect(sent.body).toMatchObject({ interrupt: "waiting" });
+
+    expect(sweepLateralSends(context, later()).reported).toContain(sent.body.queueItemId);
+    expect(sweepLateralSends(context, later()).reported).toEqual([]);
+
+    expect(noticesTo(caller.id)).toHaveLength(1);
+    expect(noticesTo(caller.id)[0]).toContain(`${sent.body.queueItemId} asked to interrupt and has not been read.`);
+    finish();
+  });
+
+  it("is reported again for a later send in the same turn, which was promised the same", async () => {
+    const { context, target, caller, finish } = await busyTarget("unread-twice", "waiting");
+    const first = await post(context, target.id, { message: "stop, do X instead", interrupt: true }, toolHeaders(caller.id));
+    expect(sweepLateralSends(context, later()).reported).toContain(first.body.queueItemId);
+    const second = await post(context, target.id, { message: "and Y after it", interrupt: true }, toolHeaders(caller.id));
+
+    expect(sweepLateralSends(context, later()).reported).toContain(second.body.queueItemId);
+    expect(sweepLateralSends(context, later()).reported).toEqual([]);
+    expect(noticesTo(caller.id)).toHaveLength(2);
+    finish();
+  });
+
+  it("is reported once however many turns the target works through, and a withdrawn later one does not raise it again", async () => {
+    const { context, target, caller, finish } = await busyTarget("unread-turns", "waiting");
+    const first = await post(context, target.id, { message: "stop, do X instead", interrupt: true }, toolHeaders(caller.id));
+    const second = await post(context, target.id, { message: "and Y after it", interrupt: true }, toolHeaders(caller.id));
+    expect(sweepLateralSends(context, later()).reported).toEqual([first.body.queueItemId, second.body.queueItemId]);
+
+    // Another turn started ahead of them, as when the lane has older work.
+    const nextTurn = (token: string) => dbModule.initDb().prepare("UPDATE sessions SET attempt_token = ? WHERE id = ?").run(token, target.id);
+    for (const token of ["turn-2", "turn-3"]) {
+      nextTurn(token);
+      expect(registry.getSession(target.id)!.attemptToken).toBe(token);
+      expect(sweepLateralSends(context, later()).reported).toEqual([]);
+    }
+    dbModule.initDb().prepare("UPDATE queue_items SET status = 'cancelled' WHERE id = ?").run(second.body.queueItemId);
+    expect(sweepLateralSends(context, later()).reported).toEqual([]);
+    expect(noticesTo(caller.id)).toHaveLength(1);
+    finish();
+  });
+
+  it("is reported when an earlier notice named it as merely waiting, before it was sent again asking to interrupt", async () => {
+    const { context, target, caller, finish } = await busyTarget("unread-resent", "waiting");
+    const plain = await post(context, target.id, { message: "please do X" }, toolHeaders(caller.id));
+    const silent = { now: Date.now() + LATERAL_SILENT_AFTER_MS + 60_000 };
+    expect(sweepLateralSends(context, silent).reported).toEqual([plain.body.queueItemId]);
+
+    const again = await post(context, target.id, { message: "please do X", interrupt: true }, toolHeaders(caller.id));
+    expect(again.body).toMatchObject({ status: "duplicate", interrupt: "waiting", queueItemId: plain.body.queueItemId });
+
+    expect(sweepLateralSends(context, later()).reported).toEqual([plain.body.queueItemId]);
+    expect(noticesTo(caller.id)[1]).toContain(`${plain.body.queueItemId} asked to interrupt and has not been read.`);
+    expect(sweepLateralSends(context, later()).reported).toEqual([]);
+    expect(noticesTo(caller.id)).toHaveLength(2);
+    finish();
+  });
+
+  it("is reported when it is an older message sent again as an interrupt, behind a newer one already reported", async () => {
+    const { context, target, caller, finish } = await busyTarget("unread-older", "waiting");
+    const older = await post(context, target.id, { message: "please do X" }, toolHeaders(caller.id));
+    const newer = await post(context, target.id, { message: "and Y", interrupt: true }, toolHeaders(caller.id));
+    expect(sweepLateralSends(context, later()).reported).toContain(newer.body.queueItemId);
+
+    await post(context, target.id, { message: "please do X", interrupt: true }, toolHeaders(caller.id));
+
+    expect(sweepLateralSends(context, later()).reported).toContain(older.body.queueItemId);
+    expect(sweepLateralSends(context, later()).reported).toEqual([]);
+    expect(noticesTo(caller.id)).toHaveLength(2);
+    finish();
+  });
+
+  it("is still reported after a crash, when the cut-off turn is replayed ahead of it", async () => {
+    const { context, target, caller, finish } = await busyTarget("unread-crash", "waiting");
+    const sent = await post(context, target.id, { message: "stop, do X instead", interrupt: true }, toolHeaders(caller.id));
+
+    // On the row, not in memory: this process survives what the gateway would not.
+    expect(dbModule.initDb().prepare("SELECT mid_turn FROM queue_items WHERE id = ?").pluck().get(sent.body.queueItemId)).toBe(1);
+    // What a boot after a crash does: the row left running goes back to the head of the lane, and is run again.
+    recoverStaleQueueItems();
+    const restarted = boundaryEngine("waiting");
+    const after = makeContext(restarted.engine, new queueModule.SessionQueue(), []);
+    api.resumePendingWebQueueItems(after);
+    await eventually(() => expect(restarted.prompts).toHaveLength(1));
+
+    expect(sweepLateralSends(after, later()).reported).toContain(sent.body.queueItemId);
+    expect(noticesTo(caller.id)).toHaveLength(1);
+    restarted.finish();
+    finish();
+  });
+
+  it("is not told to replace a message already being handed to the running turn", { timeout: 15_000 }, async () => {
+    const { context, target, stranger, settles, finish } = await joinableTarget("unread-handed");
+    const sent = await post(context, target.id, { message: "one more thing", interrupt: true }, toolHeaders(stranger.id));
+    expect(sent.body).toMatchObject({ interrupt: "joining" });
+
+    expect(sweepLateralSends(context, later()).reported).toContain(sent.body.queueItemId);
+    const notice = noticesTo(stranger.id)[0]!;
+    expect(notice).toContain("can no longer be replaced");
+    expect(notice).not.toContain("supersedes");
+    settles[0]!("steered");
+    finish();
+  });
+
+  it("says nothing of a busy target for a send that did not ask", async () => {
+    const { context, target, caller, finish } = await busyTarget("not-asked", "waiting");
+    await post(context, target.id, { message: "when you are done" }, toolHeaders(caller.id));
+
+    expect(sweepLateralSends(context, later()).reported).toEqual([]);
+    expect(noticesTo(caller.id)).toEqual([]);
+    finish();
+  });
+});
+
+describe("stopping a session with agents' messages waiting", () => {
+  it("gives the caller its own words back, and tells every other sender theirs were dropped", async () => {
+    const { context, target, caller, finish } = await busyTarget("stopped", "waiting");
+    const other = createParent("interrupt-stopped-other");
+    const mine = await post(context, target.id, { message: "the plan changed: use the new schema" }, toolHeaders(caller.id));
+    const theirs = await post(context, target.id, { message: "your review is back" }, toolHeaders(other.id));
+
+    const stop = makeResponse();
+    const req = Object.assign(Readable.from([Buffer.from("{}")]), {
+      method: "POST", url: `/api/sessions/${target.id}/stop`,
+      headers: { host: "gateway.test", authorization: "Bearer test-token", "content-type": "application/json", ...toolHeaders(caller.id) },
+    });
+    await api.handleApiRequest(req as never, stop.res, context);
+
+    expect(stop.body).toMatchObject({ status: "stopped", droppedSends: [{ id: mine.body.queueItemId, message: "the plan changed: use the new schema" }] });
+    expect(stop.body.droppedSends).toHaveLength(1);
+    expect(noticesTo(caller.id)).toEqual([]);
+    expect(noticesTo(other.id)).toHaveLength(1);
+    expect(noticesTo(other.id)[0]).toContain(`- ${theirs.body.queueItemId}: your review is back`);
+    expect(noticesTo(other.id)[0]).toContain("Send again if still needed, once the session has been started again.");
+    finish();
+  });
+
+  it("leaves the telling to a caller that is replacing the session, who can tell its own sender too when no answer will", async () => {
+    const { context, target, caller, finish } = await busyTarget("stop-replacing", "waiting");
+    const other = createParent("interrupt-stop-replacing-other");
+    await post(context, target.id, { message: "mine" }, toolHeaders(caller.id));
+    await post(context, target.id, { message: "theirs" }, toolHeaders(other.id));
+
+    const { dropped } = stopSession(context, registry.getSession(target.id)!, "running", { stoppedBy: caller.id, replacing: true });
+    expect([...noticesTo(caller.id), ...noticesTo(other.id)]).toEqual([]);
+
+    // The replacement could not be made: there is no successor to name.
+    dropped.tell({ ownToo: true });
+    for (const id of [caller.id, other.id]) expect(noticesTo(id)).toEqual([expect.stringContaining("once the session has been started again")]);
+    finish();
+  });
+
+  /** One sender's sends folded twice: the first two into the third, then all of those into the fourth, with a fifth sent after it. */
+  async function foldedSends(suffix: string) {
+    const { context, target, caller, finish } = await busyTarget(suffix, "waiting");
+    const sender = createParent(`interrupt-${suffix}-sender`);
+    const words = [`plan one ${"x".repeat(300)}`, "plan one again", "correction: plan two", "plan two", "and plan three"];
+    const ids: string[] = [];
+    const say = async (message: string) => { ids.push((await post(context, target.id, { message }, toolHeaders(sender.id))).body.queueItemId as string); };
+    for (const message of words.slice(0, 3)) await say(message);
+    expect(foldParkedLateralSends(target.sessionKey, ids[2])).toHaveLength(2);
+    await say(words[3]);
+    await say(words[4]);
+    expect(foldParkedLateralSends(target.sessionKey, ids[3])).toEqual([ids[2], ids[4]]);
+    return { context, target, caller, sender, finish, words, ids };
+  }
+
+  it("counts and shows each message folded into another under its own id, a correction included", async () => {
+    const t = await foldedSends("stop-folded");
+
+    const stopped = stopSession(t.context, registry.getSession(t.target.id)!, "running", { stoppedBy: t.caller.id });
+
+    expect(stopped.cancelled).toBe(5);
+    const [notice] = noticesTo(t.sender.id);
+    expect(notice).toContain("5 messages you sent");
+    for (const [i, id] of t.ids.entries()) {
+      const shown = t.words[i].length > 200 ? `${t.words[i].slice(0, 200)}…` : t.words[i];
+      expect(notice).toContain(`\n- ${id}: ${shown}\n`);
+    }
+    t.finish();
+  });
+
+  it("gives them back one by one, whole, when their sender asked for the stop", async () => {
+    const t = await foldedSends("stop-folded-own");
+
+    const { own } = stopSession(t.context, registry.getSession(t.target.id)!, "running", { stoppedBy: t.sender.id }).dropped;
+
+    const byId = new Map(own.map((send) => [send.id, send.message]));
+    expect(own).toHaveLength(5);
+    expect(t.ids.map((id) => byId.get(id))).toEqual(t.words);
+    expect(noticesTo(t.sender.id)).toEqual([]);
+    t.finish();
   });
 });
