@@ -230,9 +230,9 @@ export async function restoreSnapshot(given: RestoreOptions): Promise<RestoreRes
   const changes = new Changes(home, work);
   const { signal, done } = untilInterrupted();
   try {
-    const linked = linkedEntries(home);
     const unpacked = await unpack(options, manifest, work, signal);
     signal.throwIfAborted();
+    const linked = linkedEntries(home);
     moveIn(changes, options, manifest, unpacked, linked);
     const leftBehind = [...earlier, ...dispose(changes.works)];
     return { home: given.home, manifest, restoredRegistry: unpacked.registry !== undefined, leftBehind, oldLinks: oldLinks(linked, home) };

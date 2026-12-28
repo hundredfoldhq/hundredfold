@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { holdsAHome, markCredentialDir } from "../shared/credential-dir.js";
+import { CREDENTIAL_DIR_MARKER, holdsAHome, markCredentialDir } from "../shared/credential-dir.js";
 import { assessFileRead } from "../shared/file-read-policy.js";
 import { isInsidePath, linkedHomeEntries, realpathOrResolved } from "../shared/protected-home-entries.js";
 
@@ -8,18 +8,23 @@ import { isInsidePath, linkedHomeEntries, realpathOrResolved } from "../shared/p
  * A credential entry of a home can be a link to somewhere else, and file reads refuse what it points at only for as
  * long as the link is there. A restore that replaces the link leaves the old files where they were.
  */
-export interface LinkedEntry {
+interface Named {
   /** Below the home, with `/`. */
   entry: string;
   /** Where it pointed, with links followed as far as they go. */
   target: string;
-  /** Nothing could be reached there: a volume that is not mounted, say. */
-  missing: boolean;
+  /** `away`: nothing could be reached there. `empty`: a folder with nothing in it, as an unmounted volume leaves behind. */
+  state: "there" | "empty" | "away";
+}
+
+export interface LinkedEntry extends Named {
+  /** Which file or folder it was, to tell it from one the restore put in its place. */
+  id?: string;
 }
 
 /** What a restore no longer links to. */
-export interface OldLink extends LinkedEntry {
-  /** File reads now give out what is there, or will once it is back. */
+export interface OldLink extends Named {
+  /** File reads now give out what is there, or will once it is back or mounted. */
   readable: boolean;
   /** It holds the user's home or this instance, so it is not a folder to delete. */
   holdsHome: boolean;
@@ -66,11 +71,27 @@ function followed(entry: string): string {
   return at;
 }
 
+/** What is at `target`. A folder that can't be listed counts as holding something. */
+function look(target: string): Pick<LinkedEntry, "state" | "id"> {
+  let id: string;
+  try {
+    const { dev, ino } = fs.statSync(target, { bigint: true });
+    id = `${dev}:${ino}`;
+  } catch {
+    return { state: "away" };
+  }
+  try {
+    return { state: fs.readdirSync(target).every((name) => name === CREDENTIAL_DIR_MARKER) ? "empty" : "there", id };
+  } catch {
+    return { state: "there", id };
+  }
+}
+
 /** The entries the file-read policy refuses that are themselves links elsewhere. Looked up before anything moves. */
 export function linkedEntries(home: string): LinkedEntry[] {
   return linkedHomeEntries(home).map((named) => {
     const target = followed(named);
-    return { entry: path.relative(home, named).split(path.sep).join("/"), target, missing: !fs.existsSync(target) };
+    return { entry: path.relative(home, named).split(path.sep).join("/"), target, ...look(target) };
   });
 }
 
@@ -86,10 +107,11 @@ function isFile(target: string): boolean {
 
 /**
  * Marks the folder a link points at, so that it stays refused without the link. Not one that holds a home, which would
- * refuse every read below it, and not a single file, which has nowhere to carry a mark. Returns whether this added one.
+ * refuse every read below it, not a single file, which has nowhere to carry a mark, and not an empty folder: a volume
+ * mounted there would hide the mark. Returns whether this added one.
  */
-export function markLinkedFolder({ target, missing }: LinkedEntry, home: string): boolean {
-  if (missing || isFile(target) || holdsHome(target, home)) return false;
+export function markLinkedFolder({ target, state }: LinkedEntry, home: string): boolean {
+  if (state !== "there" || isFile(target) || holdsHome(target, home)) return false;
   try {
     return markCredentialDir(target);
   } catch {
@@ -102,9 +124,21 @@ function isReadable(target: string, home: string): boolean {
   return assessFileRead(isFile(target) ? target : path.join(target, "file"), { hundredfoldHome: home }).allowed;
 }
 
-/** Of the entries that were links, those that no longer lead to what they did, unless the restore deleted that. */
+/** Whether the entry is, or is again, a link to what it was one to. */
+export const leadsThere = ({ entry, target }: LinkedEntry, home: string): boolean => followed(path.join(home, entry)) === target;
+
+/** Not when the restore deleted it. Only inside the home can it also have put something else there. */
+function isLeft({ target, state, id }: LinkedEntry, home: string): boolean {
+  if (state === "away") return true;
+  const now = look(target);
+  return isInsidePath(target, realpathOrResolved(home)) ? now.id === id : now.state !== "away";
+}
+
+/** Of the entries that were links, those that no longer lead to what they did, where that is still there. */
 export function oldLinks(before: readonly LinkedEntry[], home: string): OldLink[] {
   return before
-    .filter(({ entry, target, missing }) => followed(path.join(home, entry)) !== target && (missing || fs.existsSync(target)))
-    .map((link) => ({ ...link, readable: isReadable(link.target, home), holdsHome: holdsHome(link.target, home) }));
+    .filter((link) => !leadsThere(link, home) && isLeft(link, home))
+    .map(({ entry, target, state }) => ({
+      entry, target, state, readable: state === "empty" || isReadable(target, home), holdsHome: holdsHome(target, home),
+    }));
 }

@@ -152,15 +152,20 @@ function warnOfGaps(manifest: RestoreResult["manifest"]): void {
 
 function oldLinkAdvice({ readable, holdsHome }: RestoreResult["oldLinks"][number]): string {
   if (holdsHome) return `It holds your home or the instance folder, so do not delete it${readable ? ": move the old key files out" : ""}.`;
-  return readable ? "Delete it, or move it somewhere safe." : "Delete it once you do not need it.";
+  return readable ? "Delete it if nothing else uses it, or move it somewhere safe." : "Delete it once nothing else uses it.";
 }
 
 function oldLinkLine(link: RestoreResult["oldLinks"][number]): string {
-  const { entry, target, readable, missing } = link;
-  const where = missing ? "cannot be reached now" : "is still there";
+  const { entry, target, readable, state } = link;
+  const replaced = `${entry} was a link, which the restore replaced. ${target}`;
+  if (state === "empty") {
+    return `${replaced} is empty now. If a disk belongs there, file reads will not refuse what is on it once it is mounted. Delete the old keys then, or move them somewhere safe.`;
+  }
+  const away = state === "away";
+  const where = away ? "cannot be reached now" : "is still there";
   let reads = "File reads still refuse it.";
-  if (readable) reads = missing ? "Once it is back, file reads will not refuse it." : "It may hold keys, and file reads no longer refuse it.";
-  return `${entry} was a link, which the restore replaced. ${target} ${where}. ${reads} ${oldLinkAdvice(link)}`;
+  if (readable) reads = away ? "Once it is back, file reads will not refuse it." : "It may hold keys, and file reads no longer refuse it.";
+  return `${replaced} ${where}. ${reads} ${oldLinkAdvice(link)}`;
 }
 
 function reportRestore({ home, manifest, leftBehind, oldLinks }: RestoreResult): void {
