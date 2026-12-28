@@ -273,13 +273,13 @@ beforeEach(() => {
   getOrg.mockResolvedValue({ departments: ["platform"], employees: [{ name: "scout", displayName: "Scout", department: "platform", rank: "senior" }] })
 })
 
-type ListCall = { status?: WorkItemStatusWire; match?: { field: string; values: string[]; not?: boolean }[]; start?: string; due?: string; zone?: string; limit?: number; department?: string; rootsOnly?: boolean }
+type ListCall = { status?: WorkItemStatusWire; match?: { field: string; values: string[]; not?: boolean }[]; start?: string; due?: string; zone?: string; limit?: number; department?: string; rootDepartment?: string; rootsOnly?: boolean }
 /** One field's filter as a request carries it. */
 const matchOf = (params: ListCall | undefined, field: string) => params?.match?.find((entry) => entry.field === field)
 
 describe("boardScopeParams — the board data wiring", () => {
   it("a department board = department scope + roots only", () => {
-    expect(boardScopeParams({ kind: "department", slug: "platform" })).toEqual({ department: "platform", rootsOnly: true })
+    expect(boardScopeParams({ kind: "department", slug: "platform" })).toEqual({ rootDepartment: "platform", rootsOnly: true })
   })
   it("Everything = roots only, no board-scope filter", () => {
     expect(boardScopeParams({ kind: "everything" })).toEqual({ rootsOnly: true })
@@ -426,7 +426,7 @@ describe("the board surface", () => {
     const statusCalls = listWorkItems.mock.calls.map(([params]) => params).filter((p) => p?.status)
     expect(statusCalls.length).toBeGreaterThan(0)
     for (const params of statusCalls) {
-      expect(params.department).toBe("platform")
+      expect(params.rootDepartment).toBe("platform")
       expect(params.rootsOnly).toBe(true)
     }
   })
@@ -519,7 +519,7 @@ describe("the board surface", () => {
     await waitFor(() => expect(listWorkItems.mock.calls.some(([params]) => matchOf(params, "label"))).toBe(true))
     for (const [params] of listWorkItems.mock.calls.filter(([call]) => call?.status && call?.limit !== undefined)) {
       expect(matchOf(params, "department")).toBeUndefined()
-      expect((params as ListCall).department).toBe("platform")
+      expect((params as ListCall).rootDepartment).toBe("platform")
     }
     // The held department filter is not an active filter on this board: the chip reads the board's own department.
     expect(screen.getByTestId("filter-chip-department").textContent).toBe("Department: Platform")
@@ -1163,7 +1163,7 @@ describe("board filter persistence (survives a return, a board switch and a new 
     // initial request.
     await waitFor(() =>
       expect(
-        listWorkItems.mock.calls.some(([params]) => params?.department === "platform" && matchOf(params, "sprint")?.values[0] === "active"),
+        listWorkItems.mock.calls.some(([params]) => params?.rootDepartment === "platform" && matchOf(params, "sprint")?.values[0] === "active"),
       ).toBe(true),
     )
 

@@ -20,6 +20,7 @@ import type {
 } from "../../shared/types.js";
 import { logger } from "../../shared/logger.js";
 import { HUNDREDFOLD_HOME } from "../../shared/paths.js";
+import { holdsAHome, markCredentialDir } from "../../shared/credential-dir.js";
 import { formatResponse } from "./format.js";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
@@ -98,16 +99,21 @@ const DOCUMENT_EXTENSIONS = new Map([
   ["video/quicktime", "mov"],
 ]);
 
+/** A media type as the tables above spell it: the sender's may be in any case, and carry parameters. */
+function mediaType(mimetype: string | null | undefined): string {
+  return mimetype?.split(";")[0]!.trim().toLowerCase() ?? "";
+}
+
 /** How the file a message carries is saved and, should it not arrive, named; null when it carries none. */
 function mediaOf(content: MessageContent): { ext: string; mimeType: string; name: string } | null {
   if (content?.imageMessage) return { ext: "jpg", mimeType: "image/jpeg", name: "unnamed image" };
   if (content?.videoMessage) return { ext: "mp4", mimeType: "video/mp4", name: "unnamed video" };
   if (content?.audioMessage) {
-    const mimeType = content.audioMessage.mimetype?.split(";")[0] || "audio/ogg";
+    const mimeType = mediaType(content.audioMessage.mimetype) || "audio/ogg";
     return { ext: AUDIO_EXTENSIONS.get(mimeType) ?? "bin", mimeType, name: "unnamed audio" };
   }
   if (content?.documentMessage) {
-    const mimeType = content.documentMessage.mimetype?.split(";")[0] || "application/octet-stream";
+    const mimeType = mediaType(content.documentMessage.mimetype) || "application/octet-stream";
     return { ext: DOCUMENT_EXTENSIONS.get(mimeType) ?? "bin", mimeType, name: content.documentMessage.fileName || "unnamed document" };
   }
   return null;
@@ -142,7 +148,11 @@ export class WhatsAppConnector implements Connector {
     const defaultAuthDir = path.join(HUNDREDFOLD_HOME, ".whatsapp-auth");
     this.authDir = config.authDir ?? (this.id === "whatsapp" ? defaultAuthDir : path.join(defaultAuthDir, this.id));
     this.allowedJids = new Set(config.allowFrom ?? []);
+    if (holdsAHome(this.authDir)) {
+      throw new Error(`WhatsApp authDir "${this.authDir}" holds your home or the instance folder: give it a folder of its own`);
+    }
     fs.mkdirSync(this.authDir, { recursive: true });
+    markCredentialDir(this.authDir);
   }
 
   onMessage(handler: (msg: IncomingMessage) => void): void {

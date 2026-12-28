@@ -2,13 +2,14 @@ import type { Database as DatabaseType } from "better-sqlite3";
 import { personSlots, Visibility, type Reader } from "../calendar/privacy/readable.js";
 import { memberIdOf } from "../work-items/member-identity.js";
 import { getWorkItem } from "../work-items/store.js";
+import { getGrant } from "./board-members.js";
 import { todoAccess } from "./member-access.js";
 import { getUserById } from "./users.js";
 
 /** What the member may read is what their boards and their own roots give them; everything else is busy time. */
 class MemberVisibility extends Visibility {
   constructor(private readonly registry: DatabaseType, private readonly userId: string) {
-    super(registry, () => ({ kind: "person", slots: personSlots(registry, userId) }));
+    super(registry, () => ({ kind: "person", slots: personSlots(registry, userId) }), (department) => !!getGrant(registry, userId, department));
   }
 
   /** Always narrowing: a member never reads every Todo, private boards or none. */
@@ -41,8 +42,8 @@ export function ownerVisibility(db: DatabaseType, owner: string): Visibility {
 class HeldVisibility extends Visibility {
   private readonly person: MemberVisibility;
 
-  constructor(db: DatabaseType, session: Reader, userId: string) {
-    super(db, () => session);
+  constructor(db: DatabaseType, session: Reader, userId: string, holds: (department: string) => boolean) {
+    super(db, () => session, holds);
     this.person = new MemberVisibility(db, userId);
   }
 
@@ -55,5 +56,5 @@ class HeldVisibility extends Visibility {
   }
 }
 
-export const heldVisibility = (db: DatabaseType, session: Reader, userId: string): Visibility =>
-  new HeldVisibility(db, session, userId);
+export const heldVisibility = (db: DatabaseType, session: Reader, userId: string, holds: (department: string) => boolean): Visibility =>
+  new HeldVisibility(db, session, userId, holds);

@@ -64,6 +64,8 @@ export function SettingsFrame({ section, hidden, status, notice, children }: {
             <ChevronLeft size={16} aria-hidden />
             Settings
           </Link>
+          {/* Narrower than 640px the list, and its heading with it, is not shown beside a section. */}
+          {section && shown !== "apps" && <h1 className="sr-only @min-[640px]/settings:hidden">{SETTINGS_SECTION_TITLES[shown]}</h1>}
           {shown === "apps" ? children : (
             // Forms read best narrow, so the column is 640px.
             <PageScaffold contentWidth="640px" scrollLabel={SETTINGS_SECTION_TITLES[shown]}>
@@ -81,6 +83,8 @@ export function SettingsFrame({ section, hidden, status, notice, children }: {
 
 /** The section list: beside the section with room for both, a screen of its own without. */
 function SectionList({ section, shown, hidden = [] }: { section: SettingsSectionId | null; shown: SettingsSectionId; hidden?: readonly SettingsSectionId[] }) {
+  // The Apps section is a page with a title of its own, so beside it this only names the list.
+  const Title = shown === "apps" ? "h2" : "h1"
   return (
     <nav
       aria-label="Settings sections"
@@ -89,7 +93,7 @@ function SectionList({ section, shown, hidden = [] }: { section: SettingsSection
         section ? "hidden" : "block w-full",
       )}
     >
-      <h1 className="mb-[var(--space-3)] px-[var(--space-2)] text-[length:var(--text-title2)] font-[var(--weight-bold)] text-[var(--text-primary)]">Settings</h1>
+      <Title className="mb-[var(--space-3)] px-[var(--space-2)] text-[length:var(--text-title2)] font-[var(--weight-bold)] text-[var(--text-primary)]">Settings</Title>
       <ul className="flex flex-col gap-px">
         {SETTINGS_SECTIONS.filter((id) => !hidden.includes(id)).map((id) => (
           <li key={id}>

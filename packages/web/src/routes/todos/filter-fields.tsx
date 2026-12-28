@@ -6,13 +6,15 @@ import type { Employee, WorkItemLabelWire } from "@/lib/api"
 import type { SprintWire } from "@/lib/sprint-api"
 import type { DepartmentRowWire } from "@/lib/department-api"
 import { departmentNameIn } from "@/lib/department-name"
-import type { DateName } from "@/lib/todo-filters"
+import { fieldOf, type DateName, type TodoFilters } from "@/lib/todo-filters"
 import { parseDateRange, type FieldFilter, type FilterField } from "@/lib/todo-filter-params"
 import { DUE_CHOICES, PRIORITY_OPTIONS, SOURCE_OPTIONS, START_CHOICES, UPDATED_CHOICES } from "./filter-options"
 import { agentFilterLabel, OPERATOR_ASSIGNEE, UNASSIGNED_FILTER } from "./util"
 import { personFilterLabel, usePersonFilterChoices, type PersonFilterChoices } from "./person-filter"
 import { sprintEntryLabel, sprintSelected, splitSprintChoices, toggleSprintFilter, useSprints } from "./sprints/use-sprints"
 import { useLabelRegistry } from "./use-todos"
+import { useProjects } from "@/hooks/use-projects"
+import { projectSpec } from "./projects/project-field"
 
 /* What each filter field offers and how it reads, shared by the desktop chips and the phone sheet: one list of choices per
  * field, one way to tick a value, one wording for what is set. The panels that draw them are in filter-panels.tsx. */
@@ -27,6 +29,10 @@ export interface FieldChoice {
   hint?: string
   /** A heading the choice sits under, where the list has more than one run. */
   group?: string
+  /** How many open Todos it holds, where the list is counted. */
+  count?: number
+  /** The absence of a value ("No project"), set apart from the values themselves. */
+  quiet?: boolean
 }
 
 export interface FieldSpec {
@@ -129,6 +135,27 @@ export interface BoardDepartment {
   onPick: (next: FieldFilter | undefined) => void
 }
 
+/** A board's own Project field: what it reads there, and what a choice does. */
+export interface BoardProject {
+  /** True where the value is the board itself and not a filter held, so it is not counted or cleared as one. */
+  own?: boolean
+  value: FieldFilter | undefined
+  onPick: (next: FieldFilter | undefined) => void
+}
+
+/** Which held filters a board's chips do not apply, so they are not counted. */
+export const hiddenFields = (boardDepartment: BoardDepartment | undefined, boardProject: BoardProject | null | undefined) => ({
+  hideDepartment: !!boardDepartment,
+  hideProject: boardProject === null || (boardProject !== undefined && (boardProject.own === true || !boardProject.value)),
+})
+
+/** What the Department chip reads: the board's own department, or the filter held. */
+export function useDepartmentValue(filters: TodoFilters, boardDepartment: BoardDepartment | undefined): FieldFilter | undefined {
+  const own = boardDepartment?.slug
+  const held = fieldOf(filters, "department")
+  return useMemo(() => (own === undefined ? held : { values: [own] }), [own, held])
+}
+
 /** The departments to choose from: the org's, then any a board exists for without one. */
 function departmentSpec(departments: string[], rows: DepartmentRowWire[] | undefined): FieldSpec {
   const slugs = [...new Set([...departments, ...(rows ?? []).map((row) => row.slug)])]
@@ -140,18 +167,21 @@ function departmentSpec(departments: string[], rows: DepartmentRowWire[] | undef
   }
 }
 
-export function useFilterFields({ employees, byName, departments, departmentRows, personBoard }: {
+export function useFilterFields({ employees, byName, departments, departmentRows, personBoard, projectDepartments }: {
   employees: Employee[]
   byName: Map<string, Employee>
   departments: string[]
   departmentRows?: DepartmentRowWire[]
   personBoard?: string | null
-}): { specs: FilterFieldSpecs; sprints: ReturnType<typeof useSprints> } {
+  /** The Department choice in force, which the Project filter offers within. */
+  projectDepartments?: FieldFilter
+}): { specs: FilterFieldSpecs; sprints: ReturnType<typeof useSprints>; hasProjects: boolean } {
   const personChoices = usePersonFilterChoices(personBoard)
   const labels = useLabelRegistry(true)
   const sprints = useSprints(true)
   const labelData = labels.data
   const sprintData = sprints.data
+  const projects = useProjects().data
   const specs = useMemo((): FilterFieldSpecs => ({
     person: personSpec(personChoices),
     agent: agentSpec(employees, byName),
@@ -160,8 +190,9 @@ export function useFilterFields({ employees, byName, departments, departmentRows
     priority: optionSpec("priority", "Priority", "priorities", PRIORITY_OPTIONS),
     source: optionSpec("source", "Source", "sources", SOURCE_OPTIONS),
     department: departmentSpec(departments, departmentRows),
-  }), [personChoices, employees, byName, labelData, sprintData, departments, departmentRows])
-  return { specs, sprints }
+    project: projectSpec(projects, departmentRows, projectDepartments),
+  }), [personChoices, employees, byName, labelData, sprintData, departments, departmentRows, projects, projectDepartments])
+  return { specs, sprints, hasProjects: (projects?.length ?? 0) > 0 }
 }
 
 /** The chosen values the field has no row for, so each can still be unticked. */

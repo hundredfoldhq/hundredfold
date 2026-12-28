@@ -35,7 +35,7 @@ vi.mock("../sse-pty-proxy.js", () => ({
 import { InteractiveClaudeEngine } from "../claude-interactive.js";
 import { PtyLifecycleManager } from "../pty-lifecycle.js";
 import { HookRegistry } from "../../gateway/hook-registry.js";
-import { clearToolFailureHookCacheForTests } from "../../shared/claude-tool-failure-hook.js";
+import { clearClaudeHookSupportCacheForTests } from "../../shared/claude-hook-support.js";
 
 describe("InteractiveClaudeEngine — which sessions register PostToolUseFailure", () => {
   let dir: string;
@@ -44,7 +44,7 @@ describe("InteractiveClaudeEngine — which sessions register PostToolUseFailure
 
   beforeEach(() => {
     settingsAsked.length = 0;
-    clearToolFailureHookCacheForTests();
+    clearClaudeHookSupportCacheForTests();
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "claude-failure-gate-"));
     registry = new HookRegistry();
     engine = new InteractiveClaudeEngine(new PtyLifecycleManager({ maxLivePtys: 4 }), registry);
@@ -97,7 +97,7 @@ describe("InteractiveClaudeEngine — the settings a respawned session writes", 
   beforeEach(() => {
     vi.useFakeTimers();
     settingsAsked.length = 0;
-    clearToolFailureHookCacheForTests();
+    clearClaudeHookSupportCacheForTests();
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "claude-failure-respawn-"));
     registry = new HookRegistry();
     engine = new InteractiveClaudeEngine(new PtyLifecycleManager({ maxLivePtys: 4 }), registry);

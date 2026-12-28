@@ -448,11 +448,7 @@ export function prepareLateralSend(opts: {
   // operator watching a chain sees how deep it runs; first-hop banners stay clean.
   const hopCap = budget === "pair" ? guards.pairMaxMessages() : guards.maxHops();
   const hopTag = ` [hop ${hops}/${hopCap}]`;
-  const prompt =
-    `📨 Message from session ${caller.id} (${senderLabel})${hopTag}:\n\n` +
-    `${message}\n\n` +
-    `To reply: send_to_session { sessionId: "${caller.id}" }. ` +
-    `If this exchange is going in circles, stop and report to your parent session or the operator instead of forwarding.`;
+  const prompt = relayPrompt(caller.id, `(${senderLabel})${hopTag}`, message);
   const displayMessage = `📨 From ${senderLabel}${hops > 1 ? hopTag : ""}: ${clipSessionMessage(message)}`;
   const meta: AgentRelayMeta = {
     kind: "agent-relay",
@@ -464,6 +460,21 @@ export function prepareLateralSend(opts: {
     ...fullMessageMeta(message),
   };
   return { ok: true, prompt, displayMessage, hops, budget, meta, parentLink: opts.parentLink === true };
+}
+
+/** A relayed message as its target reads it: who it is from, the words, and how to answer. */
+function relayPrompt(callerId: string, sender: string, message: string): string {
+  return `📨 Message from session ${callerId} ${sender}:\n\n${message}\n\n`
+    + `To reply: send_to_session { sessionId: "${callerId}" }. ${RELAY_PROMPT_END}`;
+}
+
+const RELAY_PROMPT_END = "If this exchange is going in circles, stop and report to your parent session or the operator instead of forwarding.";
+
+/** The sender's own words in a queued relay, or in several folded into one row. Anything else is returned as it is. */
+export function relayedWords(prompt: string): string {
+  return prompt
+    .replace(/📨 Message from session [^\n]*:\n\n/g, "")
+    .replace(/\n\nTo reply: send_to_session \{[^\n]*/g, (line) => (line.endsWith(RELAY_PROMPT_END) ? "" : line));
 }
 
 /**

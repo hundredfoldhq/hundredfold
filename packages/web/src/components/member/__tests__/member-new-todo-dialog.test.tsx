@@ -31,4 +31,15 @@ describe("a board member's new Todo", () => {
     expect(onTodoMade).toHaveBeenCalledWith("OPS-3")
     expect(onTodoMade.mock.invocationCallOrder[0]).toBeLessThan(onCreated.mock.invocationCallOrder[0]!)
   })
+
+  // jsdom lays nothing out, so this pins the rule that does: without it an 80-character project name in the Project
+  // field widens the form past a phone's screen and takes Cancel and Create with it.
+  it("may be narrower than the longest thing in it", () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemberNewTodoDialog department="ops" onClose={vi.fn()} onCreated={vi.fn()} />
+      </QueryClientProvider>,
+    )
+    expect(screen.getByTestId("member-new-todo").classList).toContain("min-w-0")
+  })
 })

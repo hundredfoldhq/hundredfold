@@ -13,7 +13,8 @@ const concepts = ids.map(id => ({ ...JSON.parse(fs.readFileSync(path.join(site, 
 fs.writeFileSync(path.join(site, "concepts.json"), JSON.stringify(concepts, null, 2));
 
 const SCREEN_LABELS = { chat: "Chat (split)", "chat-solo": "Chat (single)", viewer: "Attachment tab", console: "Consoles", board: "Board", todo: "Todo detail", calendar: "Calendar", palette: "⌘K", org: "Org", utility: "Cron", limits: "Limits", settings: "Settings", "m-chat": "Phone chat", "m-board": "Phone board", "m-todo": "Phone Todo", "m-calendar": "Phone calendar", "m-viewer": "Phone attachment", "m-console": "Phone console",
-  "cal-risk": "Calendar: deadline warning", "cal-moved": "Calendar: scheduler moved", "cal-google": "Calendar: Google sync", "cal-series": "Calendar: repeating series", "cal-dayoff": "Calendar: day off and busy", "board-private": "Private board", "cal-side": "Calendar: sidebar", "m-cal-home": "Phone: calendar lists", "m-cal-sheet": "Phone: block actions", "m-cal-risk": "Phone: deadline warning" };
+  "cal-risk": "Calendar: deadline warning", "cal-moved": "Calendar: scheduler moved", "cal-google": "Calendar: Google sync", "cal-series": "Calendar: repeating series", "cal-dayoff": "Calendar: day off and busy", "board-private": "Private board", "cal-side": "Calendar: sidebar", "m-cal-home": "Phone: calendar lists", "m-cal-sheet": "Phone: block actions", "m-cal-risk": "Phone: deadline warning",
+  "proj-picker": "Projects: switcher", "proj-filter": "Projects: Project filter", "proj-board": "Projects: one project", "proj-board-several": "Projects: several projects", "proj-new": "Projects: New project", "proj-todo": "Projects: Todo page", "m-proj-picker": "Phone projects: switcher", "m-proj-board": "Phone projects: board" };
 
 const html = `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">

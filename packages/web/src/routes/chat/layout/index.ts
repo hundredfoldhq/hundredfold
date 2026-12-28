@@ -9,7 +9,7 @@ export { closeSession, focusedGroup, focusedGroupTabs, groupOfSession, groupsOf,
 export { canCloseTab, closeAllUnpinned, closeOtherUnpinned, hasOtherUnpinnedTabs, hasUnpinnedTabs, holdsAfterClose, isPinned, pinnedChats, tabBesidePinned } from './pinned-tabs'
 export { isChatTabId, isNewChatTabId, parseNewChatTabId } from './tab-kind'
 export { selectTab } from './pane-tab-ops'
-export { isChatlessLayout, loadsChatless, routeChatForTodoBoardOpen, routeChatForTodosOpen, todosTabFocused, todosTabOpen } from './todos-tab'
+export { isChatlessLayout, loadsChatless, routeChatForDocOpen, routeChatForTodoBoardOpen, routeChatForTodosOpen, todosTabFocused, todosTabOpen } from './todos-tab'
 export { TODOS_TAB_ID } from './tab-kind'
 export { closedTabs } from './closed-tabs'
 export { isEmptyLayout, loadsEmptyWorkspace } from './empty-workspace'

@@ -77,11 +77,12 @@ function usePresence(set: (present: boolean) => void) {
   }, [set])
 }
 
-function DialogTitle({ className, id, ...props }: React.ComponentProps<"h2">) {
+/** `as="h1"` is for a dialog that is a page of its own, with the page behind it out of reach. */
+function DialogTitle({ className, id, as: Heading = "h2", ...props }: React.ComponentProps<"h2"> & { as?: "h1" | "h2" }) {
   const root = useDialogRoot()
   usePresence(root.setHasTitle)
   return (
-    <h2
+    <Heading
       data-slot="dialog-title"
       id={id ?? root.titleId}
       className={cn("text-lg leading-none font-semibold", className)}

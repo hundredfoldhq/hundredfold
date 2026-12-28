@@ -126,6 +126,7 @@ In `prompt` and `text`, `{{…}}` is replaced by a value:
 | Write | You get |
 |---|---|
 | `{{todo.id}}`, `{{todo.title}}`, `{{todo.status}}`, `{{todo.department}}`, `{{todo.assignee}}` | The Todo |
+| `{{todo.project.name}}`, `{{todo.project.ref}}` | The Todo's project, such as `Website` and `platform:website` |
 | `{{from}}`, `{{to}}` | The old and new status |
 | `{{text}}` | The comment, or the note with the change |
 | `{{actor.employee}}` | The agent that made the change |

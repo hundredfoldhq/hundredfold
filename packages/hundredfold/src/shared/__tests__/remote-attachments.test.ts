@@ -50,11 +50,19 @@ describe("mapAttachmentsForRemote", () => {
   it("names a linked entry of sessions/ by its path, but copies a database file the farm leaves out", () => {
     const record = write(home, "sessions/restart-interrupted.jsonl", "{}");
     expect(mapAttachmentsForRemote([record], opts())).toEqual([`${SESSION_HOME}/sessions/restart-interrupted.jsonl`]);
-    for (const rel of ["sessions/registry.db", "sessions/backups/registry.db.pre-x", "workflows/workflows.db-wal"]) {
-      const file = write(home, rel, `bytes of ${rel}`);
-      const [mapped] = mapAttachmentsForRemote([file], opts());
-      expect(mapped.startsWith(`${SESSION_HOME}/${remoteAttachmentsDir("sess-1")}/`)).toBe(true);
+    const file = write(home, "workflows/workflows.db-wal");
+    const [mapped] = mapAttachmentsForRemote([file], opts());
+    expect(mapped.startsWith(`${SESSION_HOME}/${remoteAttachmentsDir("sess-1")}/`)).toBe(true);
+  });
+
+  it("never copies the session database or a snapshot of it", () => {
+    write(home, "config.yaml", "{}");
+    fs.mkdirSync(path.join(home, "secrets"));
+    for (const rel of ["sessions/registry.db", "sessions/registry.db.pre-todos-v2", "sessions/backups/registry.db.pre-x"]) {
+      const file = write(home, rel);
+      expect(() => mapAttachmentsForRemote([file], opts()), rel).toThrow("Refusing to read the Hundredfold session database");
     }
+    expect(fs.existsSync(path.join(home, "uploads"))).toBe(false);
   });
 
   it("copies a file outside the gateway home, and does so once for identical bytes", () => {

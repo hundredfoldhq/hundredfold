@@ -91,7 +91,7 @@ beforeAll(async () => {
   seed("knowledge/pricing-strategy.md", "# Pricing strategy\n\nThe axolotl tier was approved at 19 euro.\n");
   seed("docs/architecture.md", "# Architecture\n\nEngines are spawned by the gateway; axolotl billing lives here.\n");
   seed("secrets/api-keys.json", JSON.stringify({ secret: "TOPSECRET-route" }));
-  seed("config.yaml", "gateway:\n  port: 7777\n");
+  seed("org/ops/writer.yaml", "name: writer\n");
   seed("knowledge/nested/playbook.md", "# Nested\n\nA nested playbook.\n");
   const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-knowledge-route-outside-"));
   const outsideFile = path.join(outsideDir, "outside.md");
@@ -152,9 +152,9 @@ describe("GET /api/knowledge/read", () => {
     expect(nested.status).toBe(200);
     expect(nested.body.content).toContain("nested playbook");
 
-    const config = await get("/api/knowledge/read?path=config.yaml");
-    expect(config.status).toBe(200);
-    expect(config.body.content).toContain("port: 7777");
+    const state = await get("/api/knowledge/read?path=org%2Fops%2Fwriter.yaml");
+    expect(state.status).toBe(200);
+    expect(state.body.content).toContain("name: writer");
   });
 
   it("400s malformed paths (traversal, absolute, NUL)", async () => {

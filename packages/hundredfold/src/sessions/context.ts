@@ -727,7 +727,7 @@ let knowledgeCache: { builtAt: number; value: string | null } | null = null;
  */
 const KNOWLEDGE_MCP_MANIFEST = [
   "## Knowledge base",
-  "Search company knowledge in `knowledge/` + `docs/` with `search_knowledge`; `read_knowledge { path }` can read any relative file inside the Hundredfold instance.",
+  "Search company knowledge in `knowledge/` + `docs/` with `search_knowledge`; `read_knowledge { path }` reads a file inside the Hundredfold instance by relative path; credential files and binary files such as databases are refused.",
 ].join("\n");
 
 function buildKnowledgeContext(hundredfoldMcpAttached?: boolean, guidance?: string): string | null {

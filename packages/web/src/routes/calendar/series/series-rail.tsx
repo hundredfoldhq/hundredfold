@@ -10,6 +10,8 @@ import { DEFAULT_FLEX, preferredValue } from "@/lib/preferred-time"
 import type { SchedulePatchWire } from "@/lib/todo-schedule-api"
 import { formatTodoDate } from "@/lib/todo-dates"
 import { priorityLabel } from "@/lib/todos"
+import { useProjectList } from "@/hooks/use-projects"
+import type { ProjectWire } from "@/lib/project-api"
 import { ToggleSwitch } from "@/routes/settings/shared"
 import { AssigneePickerContent, PriorityPickerContent } from "@/routes/todos/pickers/picker-contents"
 import { RemoveButton } from "@/routes/todos/task-page/label-chip"
@@ -22,7 +24,7 @@ import { useCalendarSchedules } from "@/routes/todos/task-page/schedule/use-todo
 import { useTodoById } from "@/routes/todos/use-todos"
 import { useToday } from "../use-calendar"
 import { DayEditor, FixedTimeOfDay, RuleEditor } from "./rule-editor"
-import { laterTime, ruleOf, takeTyped, typedIn, type SeriesForm } from "./series-form"
+import { laterTime, onBoard, ruleOf, takeTyped, typedIn, type SeriesForm } from "./series-form"
 import { NumberRow, RowNote, ToggleRow, ValueRow, type RowState } from "./series-rows"
 import { kindHint, KIND_LABEL, ruleText } from "./series-text"
 import type { BoardOption } from "./use-series-boards"
@@ -301,6 +303,23 @@ function ParentRow({ form, own, parentTitle, row, pick }: GroupProps) {
   )
 }
 
+/** "Project", beside Board: the board's open projects, and the one the repeat has, archived or not. None for a board with none. */
+function ProjectRow({ form, board, sheet, row, pick }: GroupProps) {
+  const projects = useProjectList()
+  const offered = projects.filter((project) => project.department === board && (!project.archived || project.ref === form.projectWas))
+  if (offered.length === 0) return null
+  const chosen = onBoard({ board }, form.project)
+  const nameOf = (project: ProjectWire) => (project.archived ? `${project.name} (archived)` : project.name)
+  const found = offered.find((project) => project.ref === chosen)
+  const field: ScheduleField<Partial<SeriesForm>> = {
+    key: "project",
+    label: "Project",
+    value: found ? nameOf(found) : "No project",
+    choices: [{ key: "none", label: "No project", checked: !found, patch: { project: "" } }, ...offered.map((project) => ({ key: project.ref, label: nameOf(project), checked: project.ref === chosen, patch: { project: project.ref } }))],
+  }
+  return <FieldRow {...row(field.key)} label={field.label} value={field.value}><ChoiceEditor field={field} sheet={sheet} onPick={pick} /></FieldRow>
+}
+
 function DetailsGroup(props: GroupProps) {
   const { form, board, boards, sheet, row, pick } = props
   const field: ScheduleField<Partial<SeriesForm>> = {
@@ -313,6 +332,7 @@ function DetailsGroup(props: GroupProps) {
     <>
       <RailKicker later>Details</RailKicker>
       <FieldRow {...row(field.key)} label={field.label} value={field.value} readOnly={form.parentId !== ""}><ChoiceEditor field={field} sheet={sheet} onPick={pick} /></FieldRow>
+      {!form.parentId && <ProjectRow {...props} />}
       <ParentRow {...props} />
     </>
   )

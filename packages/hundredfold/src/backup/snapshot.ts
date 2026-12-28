@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { markCredentialDir } from "../shared/credential-dir.js";
 import { writeArchive } from "./archive.js";
 import { resolveArchiveCodec, type ArchiveCodec } from "./codec.js";
 import { copyDatabases } from "./databases.js";
@@ -172,6 +173,8 @@ export async function createSnapshot(
     // has to become this target's failed report, not a throw that abandons
     // every target queued behind it.
     fs.mkdirSync(instanceRoot, { recursive: true, mode: 0o700 });
+    // A snapshot holds the home's database and credentials, under whatever root it was asked for.
+    markCredentialDir(instanceRoot);
     fs.mkdirSync(temporary, { mode: 0o700 });
     const { bytes, report } = await writeSnapshotInto(temporary, target, createdAt, codec, options);
     const status = report.couldNotSave || report.maybeDamaged ? "incomplete" : "ok";

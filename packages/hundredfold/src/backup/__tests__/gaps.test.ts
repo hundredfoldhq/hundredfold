@@ -15,6 +15,7 @@ import { surveyHome } from "../survey.js";
 import { archiveEntries, type Outcome } from "../entries.js";
 import { makeHome } from "./fixture.js";
 import { inventory, writeFiles } from "./home-fixture.js";
+import { CREDENTIAL_DIR_MARKER } from "../../shared/credential-dir.js";
 
 let root: string;
 let writer: ChildProcess | undefined;
@@ -84,12 +85,12 @@ describe.skipIf(!modesBind)("what cannot be read", () => {
     expect(report.status).toBe("failed");
     expect(report.error).toContain(name);
     expect(report.error).toContain("permission denied");
-    expect(fs.readdirSync(path.join(root, "backups", "alpha"))).toEqual([]);
+    expect(datedIn(path.join(root, "backups", "alpha"))).toEqual([]);
   });
 
   it("never takes the place of the day's complete snapshot, which takes its place", async () => {
     const home = makeHome(root, "alpha");
-    const days = () => fs.readdirSync(path.join(root, "backups", "alpha")).sort();
+    const days = () => datedIn(path.join(root, "backups", "alpha")).sort();
     const file = path.join(home, "knowledge", "notes.md");
     const complete = await snapshot(home);
     fs.chmodSync(file, 0o000);
@@ -159,6 +160,9 @@ it("saves the rest of a folder when an entry is removed as it is listed", async 
   expect(report.status).toBe("ok");
   expect(fs.readFileSync(path.join(await restoredFrom(report.path), "knowledge", "notes.md"), "utf8")).toBe("a durable note\n");
 });
+
+/** What a run leaves in an instance's folder, apart from the mark that keeps it out of file reads. */
+const datedIn = (folder: string): string[] => fs.readdirSync(folder).filter((name) => name !== CREDENTIAL_DIR_MARKER);
 
 describe("a database SQLite will not copy", () => {
   const makeDatabase = (file: string): Database.Database => {
@@ -300,7 +304,7 @@ describe("files that are written to while they are saved", () => {
     const report = await snapshot(home);
 
     expect(report).toMatchObject({ status: "failed", error: `could not save ${name} (it kept changing)` });
-    expect(fs.readdirSync(path.join(root, "backups", "alpha"))).toEqual([]);
+    expect(datedIn(path.join(root, "backups", "alpha"))).toEqual([]);
   });
 
   it("saves whole versions of a file that is replaced by renaming, and passes over what is gone", async () => {

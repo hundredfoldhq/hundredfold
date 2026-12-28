@@ -75,12 +75,14 @@ describe("GET /api/work-items — trees, batch reads, and filters", () => {
         {
           workItem: firstRes.body.workItem,
           events: firstRes.body.events,
+          project: firstRes.body.project,
           reviewAddressee: firstRes.body.reviewAddressee,
           blockReason: firstRes.body.blockReason,
         },
         {
           workItem: secondRes.body.workItem,
           events: secondRes.body.events,
+          project: secondRes.body.project,
           reviewAddressee: secondRes.body.reviewAddressee,
           blockReason: secondRes.body.blockReason,
         },

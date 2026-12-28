@@ -114,8 +114,19 @@ describe("delegate_task — unit (stub gateway)", () => {
     const out = (await delegateTool().handler({ task: "phase 2", employee: "qa-emp", workItemId: "wi_abc", freshSession: true }, ctx)) as Record<string, unknown>;
     expect(calls[0]!.body).toMatchObject({ workItemId: "wi_abc", freshSession: true });
     expect(out).toMatchObject({ sessionId: "sess-2", replacedSessionId: "sess-1" });
+    expect(out).not.toHaveProperty("yourDroppedMessages");
     await expect(delegateTool().handler({ task: "t", employee: "qa-emp", freshSession: "yes" }, ctx)).rejects.toThrow(/freshSession must be a boolean/);
     expect(calls).toHaveLength(1);
+  });
+
+  it("gives back the caller's messages the replaced session never read, and says where to send them", async () => {
+    const droppedSends = [{ id: "q-1", message: "use the new schema" }];
+    const { ctx } = stub(() => ({
+      status: 201, body: { workItemId: "wi_abc", sessionId: "sess-2", replacedSessionId: "sess-1", droppedSends, engine: "codex", status: "running" },
+    }), "caller-1");
+    const out = (await delegateTool().handler({ task: "phase 2", employee: "qa-emp", workItemId: "wi_abc", freshSession: true }, ctx)) as Record<string, unknown>;
+    expect(out.yourDroppedMessages).toEqual(droppedSends);
+    expect(out.hint).toContain("send what still matters to sess-2, not to the replaced session");
   });
 
   it("FAILS CLOSED with no caller identity: refuses locally, zero round trips", async () => {

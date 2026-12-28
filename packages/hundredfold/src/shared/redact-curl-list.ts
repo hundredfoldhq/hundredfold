@@ -1,0 +1,92 @@
+/**
+ * Curl's `-u` where the command is a list of arguments, as `["curl", "-u", "name:password"]` or
+ * `spawn("curl", ["-u", "name:password"])`. The option is found by itself, with the item after it, and is curl's
+ * where a `curl` item stands before it: what is between may be any code, so it is not read.
+ */
+import { FLAGS_BEFORE_USER } from "./redact-curl-words.js";
+
+/** An item that is `curl`, or a path to it. */
+const CURL_ITEM = /(?<!\\)(\\*)(["'])(?:[^"'\n]{0,256}[/\\])?curl(?:\.exe)?\1\2/i;
+/** `-u`, also behind other flags, or `--user`. */
+const USER_NAME = String.raw`(?:-${FLAGS_BEFORE_USER}{0,24}u|--user)`;
+/** What stands between two items, also with the line breaks that a string writes. */
+const BETWEEN_ITEMS = String.raw`(?:\s|\\+[nrt]){0,64},(?:\s|\\+[nrt]){0,64}`;
+/** Such an option as an item, up to the text of the item after it, whose quote and its backslashes are captured. */
+const USER_ITEM = new RegExp(String.raw`(?<!\\)(\\*)(["'\x60])${USER_NAME}\1\2${BETWEEN_ITEMS}[bBrRuUfF]{0,2}(\\*)(["'\x60])`, "g");
+/** The same with the value in the item itself, up to that value. */
+const GLUED_ITEM = new RegExp(String.raw`(?<!\\)(\\*)(["'\x60])(?:-${FLAGS_BEFORE_USER}{0,24}u|--user=)`, "g");
+/** What can follow an item's closing quote. */
+const AFTER_AN_ITEM = /(?:\s|\\+[nrt]){0,64}(?:$|[,\])}+%.;|:]|\\*["'\x60])/y;
+/** What follows an item that is the key of an object's next pair, no value. */
+const AFTER_KEY = /\s{0,8}:/y;
+/** What stands between an item and the next string, also where the list ends. */
+const ONLY_SEPARATORS = /^(?:[\s,;[\](){}]|\\+[nrt])*$/;
+const ITEM_REACH = 8192;
+
+function standsAt(pattern: RegExp, text: string, at: number): boolean {
+  pattern.lastIndex = at;
+  return pattern.test(text);
+}
+
+function slashesBefore(text: string, at: number): number {
+  let start = at;
+  while (text[start - 1] === "\\") start -= 1;
+  return at - start;
+}
+
+/**
+ * Where the text of a string from `from` ends, one whose quotes have `slashes` backslashes before them. A quote with
+ * more is in the text, and one with fewer ends a string around this one. None where it does not end on its line.
+ *
+ * `pa\\'` is either all of an item that ends in a backslash, or `pa\'` as a string around the list writes it, with the
+ * rest of the item to come. So such a quote is the end only where no certain one follows, or where that one opens the
+ * next item.
+ */
+function textEnd(text: string, from: number, quote: string, slashes: number): number | undefined {
+  const reach = Math.min(text.length, from + ITEM_REACH);
+  let likely: number | undefined;
+  for (let i = from; i < reach && text[i] !== "\n"; i += 1) {
+    if (text[i] !== quote) continue;
+    const extra = slashesBefore(text, i) - slashes;
+    if (extra < 0) break;
+    if (extra === 0) return likely !== undefined && opensNextItem(text, likely + slashes + 1, i, slashes) ? likely : i - slashes;
+    // The string's own backslashes come in pairs, at each level that it is escaped.
+    if (extra % (2 * (slashes + 1)) === 0 && standsAt(AFTER_AN_ITEM, text, i + 1)) likely = i - slashes;
+  }
+  return likely;
+}
+
+/** Whether the quote at `at` opens an item after one that ended before `from`: only separators are between. */
+function opensNextItem(text: string, from: number, at: number, slashes: number): boolean {
+  return ONLY_SEPARATORS.test(text.slice(from, at - slashes)) && !standsAt(AFTER_AN_ITEM, text, at + 1);
+}
+
+/** Whether a value holds a password: something after its colon. */
+function holdsPassword(value: string): boolean {
+  const colon = value.indexOf(":");
+  return colon >= 0 && colon < value.length - 1;
+}
+
+/** The value from `from` as a range to hide, where it ends and holds a password. */
+function valueSpan(text: string, from: number, quote: string, slashes: number): [number, number] | undefined {
+  const to = textEnd(text, from, quote, slashes);
+  if (to === undefined || !holdsPassword(text.slice(from, to))) return undefined;
+  return standsAt(AFTER_KEY, text, to + slashes + 1) ? undefined : [from, to];
+}
+
+/** The passwords of curl's `-u` in the lists of arguments of `text`, as ranges to hide, in order. */
+export function curlListSpans(text: string): [number, number][] {
+  const curl = CURL_ITEM.exec(text)?.index;
+  if (curl === undefined) return [];
+  const spans: [number, number][] = [];
+  const add = (pattern: RegExp, slashes: number, quote: number): void => {
+    for (const m of text.matchAll(pattern)) {
+      if (m.index < curl) continue;
+      const span = valueSpan(text, m.index + m[0].length, m[quote], m[slashes].length);
+      if (span) spans.push(span);
+    }
+  };
+  add(USER_ITEM, 3, 4);
+  add(GLUED_ITEM, 1, 2);
+  return spans.sort((a, b) => a[0] - b[0]);
+}

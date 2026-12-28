@@ -8,10 +8,13 @@ import {
   TODOS_TAB_TITLE,
   newChatTabId,
   parseNewChatTabId,
+  boardTabIdOf,
+  parseBoardTabId,
   parseTodoBoardTabId,
   parseTodoTabId,
   todoBoardTabId,
   todoTabId,
+  type BoardTabRef,
   type NewChatTabRef,
 } from '@/routes/chat/layout/core-tab-ids'
 import { fileTabId, fileTabTitle, parseFileTabId, type FileTabRef } from '@/routes/chat/layout/file-tab'
@@ -49,7 +52,7 @@ export const NO_TAB_CONTEXT: TabContext = { session: () => undefined }
 
 /** The glyph a tab is drawn with; the shell maps each name to an icon. */
 export type TabIconName =
-  | 'chat' | 'console' | 'new-chat' | 'file' | 'view' | 'todo' | 'todo-board' | 'todos' | 'calendar' | 'subagent'
+  | 'chat' | 'console' | 'new-chat' | 'file' | 'view' | 'todo' | 'todo-board' | 'board' | 'todos' | 'calendar' | 'subagent'
   | 'settings' | 'org' | 'cron' | 'limits' | 'statistics' | 'notes' | 'auto-dispatch' | 'hooks' | 'logs' | 'skills' | 'custom-app'
 
 export interface TabLocation {
@@ -74,7 +77,7 @@ export interface TabKindDef<Ref, State = unknown> {
   minWidth?: number
 }
 
-export type TabKindName = 'session' | 'new-chat' | 'file' | 'view' | 'todo' | 'todo-board' | 'todos' | 'calendar' | 'subagent' | 'app' | 'apps'
+export type TabKindName = 'session' | 'new-chat' | 'file' | 'view' | 'todo' | 'todo-board' | 'board' | 'todos' | 'calendar' | 'subagent' | 'app' | 'apps'
 
 export const DEFAULT_TAB_MIN_WIDTH = 360
 
@@ -186,6 +189,20 @@ const todoBoardKind: TabKindDef<{ todoId: string }> = {
   icon: () => 'todo-board',
 }
 
+/** A board of its own. What it is called comes from the departments and projects (routes/todos/board/board-tab-name.ts),
+ *  which the strips read; here it is just a board. */
+const boardKind: TabKindDef<BoardTabRef> = {
+  kind: 'board',
+  prefixes: ['board:'],
+  parse: parseBoardTabId,
+  idOf: boardTabIdOf,
+  singleton: true,
+  matchPath: NOTHING,
+  toPath: NOTHING,
+  title: () => 'Board',
+  icon: () => 'board',
+}
+
 const todosKind: TabKindDef<Record<string, never>, TodosTabState> = {
   kind: 'todos',
   prefixes: ['todos:'],
@@ -270,7 +287,7 @@ const appsKind: TabKindDef<CustomAppTabRef, CustomAppTabState> = {
 /** Every kind, the session kind last: it owns every id the others do not. */
 // The defs differ in Ref and State; the registry's callers go through the helpers below, which keep a
 // kind's ref with its own def, so the list is typed loosely.
-export const TAB_KINDS: readonly TabKindDef<any, any>[] = [newChatKind, fileKind, viewKind, todoBoardKind, todoKind, todosKind, calendarKind, subagentKind, appKind, appsKind, sessionKind]
+export const TAB_KINDS: readonly TabKindDef<any, any>[] = [newChatKind, fileKind, viewKind, todoBoardKind, boardKind, todoKind, todosKind, calendarKind, subagentKind, appKind, appsKind, sessionKind]
 
 function ownerOf(tabId: string): TabKindDef<any, any> | null {
   const prefix = PREFIX_PATTERN.exec(tabId)?.[0]

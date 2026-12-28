@@ -99,7 +99,7 @@ export type ActivityRow =
  *  dispatch, a recovery) keeps its own line, where its words can be read. */
 const FIELD_CHANGE_KINDS = new Set([
   "created", "child_created", "status_change", "metadata_edited", "note", "person_changed", "label_changed",
-  "sprint_changed", "attachment_added", "attachment_removed", "relation_added", "relation_removed",
+  "sprint_changed", "project_changed", "attachment_added", "attachment_removed", "relation_added", "relation_removed",
 ])
 
 function groupKindOf(item: ActivityItem): GroupKind | null {

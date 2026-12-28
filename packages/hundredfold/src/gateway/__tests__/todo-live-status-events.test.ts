@@ -128,7 +128,7 @@ describe("the operator surface still emits once, not twice", () => {
 
     const written = store.getWorkItem(item.id)!;
     expect(cap.status).toBe(200);
-    expect(cap.body).toEqual({ workItem: { ...written, dueDateOnly: false, startDateOnly: false }, escalated: false });
+    expect(cap.body).toEqual({ workItem: { ...written, dueDateOnly: false, startDateOnly: false, project: null }, escalated: false });
     expect(cap.body).not.toHaveProperty("activityReceiptId");
     const events = todoEvents();
     expect(events).toHaveLength(1);

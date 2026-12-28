@@ -3,6 +3,7 @@ import { departmentPathError } from "../shared/department-file-roots.js";
 import path from "node:path";
 import { assertBoundCaller, gatewayGet, gatewayRequest, HundredfoldMcpToolError, type HundredfoldMcpContext, type HundredfoldMcpTool } from "./toolkit.js";
 import { resolveHundredfoldHome } from "../shared/home.js";
+import { readLocalFileForIngestion } from "../shared/file-read-policy.js";
 
 const LIST_LIMIT_DEFAULT = 20;
 const LIST_LIMIT_MAX = 50;
@@ -195,7 +196,10 @@ export function buildFileTools(): HundredfoldMcpTool[] {
       assertBoundCaller(ctx);
       const localPath = attachmentPath(args.path);
       const filename = path.basename(localPath);
-      const content = fs.readFileSync(localPath).toString("base64");
+      // The bytes are read here, so the gateway never sees the path: the file-read policy has to be applied here.
+      const read = readLocalFileForIngestion(localPath, ATTACHMENT_MAX_BYTES);
+      if (!read.ok) throw new HundredfoldMcpToolError(`publishing attachment "${filename}" refused (${read.status}): ${read.error}`);
+      const content = read.buffer.toString("base64");
       const { status, body } = await gatewayRequest(
         ctx,
         "POST",
