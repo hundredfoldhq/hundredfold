@@ -22,8 +22,9 @@ export const NOTE_PREVIEW_CHAR_CAP = 180;
 const PUBLIC_PATH_MAX_CHARS = 1_024;
 const TITLE_MAX_CHARS = 240;
 const CONTROL_BYTES = /[\x00-\x1f\x7f]/;
-/** A database, its journals and its copies: not text to page through, and the gateway's own holds secrets. */
-const DATABASE_FILE = /\.(?:db|sqlite3?)(?:$|[-.])/i;
+/** A database, its journals and its backup copies: none is text to page through. Anchored at the end,
+ *  so a document with a database's name in its own (`registry.db.md`) still reads. */
+const DATABASE_FILE = /\.(?:db|sqlite3?)(?:\.pre-.+Z|\.bak)?(?:-wal|-shm|-journal)?$/i;
 
 type StoreFailure = Extract<NoteStoreResult<never>, { ok: false }>;
 

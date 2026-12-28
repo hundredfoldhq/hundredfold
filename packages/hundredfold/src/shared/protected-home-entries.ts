@@ -44,8 +44,8 @@ const CONFIG_YAML = /^config\.yaml(?:\..+)?$/;
 const PROTECTED_HOME_ENTRIES: ReadonlyArray<ReadonlyArray<string | RegExp>> = [
   ["secrets"],
   [/^gateway\.json(\..+)?$/],
-  ["auth-devices.json"],
-  ["pairing-codes.json"],
+  [/^auth-devices\.json(\..+)?$/],
+  [/^pairing-codes\.json(\..+)?$/],
   [/^pair-challenge-/],
   [CONFIG_YAML],
   [".migration-backups"],
