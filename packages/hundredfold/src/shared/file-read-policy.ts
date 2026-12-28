@@ -5,6 +5,7 @@ import { resolveHundredfoldHome } from "./home.js";
 import { protectedClaudeConfigDirs } from "./claude-profile.js";
 import { CREDENTIAL_DIR_MARKER, isInCredentialDir } from "./credential-dir.js";
 import { backupRootFor, legacyBackupRootFor } from "../instances/backup-rename.js";
+import { isWorkName } from "../backup/work-folders.js";
 import { homeGuard, isInsidePath, protectedHomeEntry, realpathOrResolved, type HomeGuard } from "./protected-home-entries.js";
 
 /**
@@ -59,10 +60,13 @@ function protectedEntryReason(entry: string): string {
   return "Refusing to read Hundredfold credential or session-config files";
 }
 
-/** Snapshots hold the session database and the home's credentials, and a marked folder holds those or sign-in keys. */
+/** Snapshots and a restore's work folders hold the session database and the home's credentials, and a marked folder
+ *  holds those or sign-in keys. */
 function assessPrivateFolders(resolved: string, userHome: string): FileReadAssessment | null {
   const roots = [backupRootFor(userHome), legacyBackupRootFor(userHome)].map(realpathOrResolved);
   if (roots.some((root) => isInsidePath(resolved, root))) return { allowed: false, reason: "Refusing to read Hundredfold backups" };
+  // By name, wherever it is: a restore also works in folders on other disks, and one that is killed leaves them.
+  if (pathSegments(resolved).some(isWorkName)) return { allowed: false, reason: "Refusing to read a backup restore's working files" };
   if (!isInCredentialDir(resolved)) return null;
   return { allowed: false, reason: `Refusing to read files in a folder marked ${CREDENTIAL_DIR_MARKER}, or below it: it holds sign-in keys or backups` };
 }
