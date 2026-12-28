@@ -228,9 +228,9 @@ export async function restoreSnapshot(given: RestoreOptions): Promise<RestoreRes
   }
   active.add(work);
   const changes = new Changes(home, work);
-  const linked = linkedEntries(home);
   const { signal, done } = untilInterrupted();
   try {
+    const linked = linkedEntries(home);
     const unpacked = await unpack(options, manifest, work, signal);
     signal.throwIfAborted();
     moveIn(changes, options, manifest, unpacked, linked);

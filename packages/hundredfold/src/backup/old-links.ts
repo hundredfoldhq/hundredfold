@@ -28,17 +28,42 @@ export interface OldLink extends LinkedEntry {
 /** More than any system follows, so a loop ends. */
 const MAX_LINKS = 40;
 
-const isLink = (file: string): boolean => fs.lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink() === true;
+const SEPARATOR = path.sep === "\\" ? /[\\/]/ : path.sep;
 
-/** A target that is away still has a path: what there is of it is resolved, and the rest is kept as written. */
-function followed(entry: string): string {
-  let at = entry;
-  for (let links = 0; links < MAX_LINKS && fs.existsSync(path.dirname(at)) && isLink(at); links += 1) {
-    at = path.resolve(path.dirname(at), fs.readlinkSync(at));
+/** What `file` says it links to. A file that is not a link has none, and neither has one that can't be looked at. */
+function linkText(file: string): string | undefined {
+  try {
+    return fs.readlinkSync(file);
+  } catch {
+    return undefined;
   }
-  const rest: string[] = [];
-  for (; !fs.existsSync(at) && path.dirname(at) !== at; at = path.dirname(at)) rest.unshift(path.basename(at));
-  return path.join(realpathOrResolved(at), ...rest);
+}
+
+/**
+ * Where `entry` leads. The system's own answer, when there is one. A target that is away or out of reach still has a path:
+ * the same walk by hand, one name at a time because a `..` is taken from where a link led, not from where it was, and with
+ * what can't be looked at kept as written. Never throws: a restore must not fail over what an old link points at.
+ */
+function followed(entry: string): string {
+  try {
+    return fs.realpathSync.native(entry);
+  } catch { /* walked below */ }
+  let at = path.parse(entry).root;
+  let links = 0;
+  const names = entry.slice(at.length).split(SEPARATOR);
+  for (let name = names.shift(); name !== undefined; name = names.shift()) {
+    const next = path.join(at, name); // `at` is free of links, so `..` and `.` are safe to join.
+    const to = links === MAX_LINKS ? undefined : linkText(next);
+    if (to === undefined) {
+      at = next;
+      continue;
+    }
+    links += 1;
+    const { root } = path.parse(to);
+    if (root) at = path.resolve(at, root);
+    names.unshift(...to.slice(root.length).split(SEPARATOR));
+  }
+  return at;
 }
 
 /** The entries the file-read policy refuses that are themselves links elsewhere. Looked up before anything moves. */
@@ -51,7 +76,13 @@ export function linkedEntries(home: string): LinkedEntry[] {
 
 const holdsHome = (target: string, home: string): boolean => holdsAHome(target) || isInsidePath(realpathOrResolved(home), target);
 
-const isFile = (target: string): boolean => fs.existsSync(target) && fs.statSync(target).isFile();
+function isFile(target: string): boolean {
+  try {
+    return fs.statSync(target).isFile();
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Marks the folder a link points at, so that it stays refused without the link. Not one that holds a home, which would

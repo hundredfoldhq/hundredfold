@@ -187,6 +187,95 @@ describe("a credential entry that was a link, after a restore", () => {
     );
   });
 
+  /** Points `secrets` at `to`, as it is written. */
+  function relink(target: string, to: string): void {
+    fs.rmSync(path.join(target, "secrets"), { recursive: true });
+    fs.symlinkSync(to, path.join(target, "secrets"));
+  }
+
+  /** A home on another disk, reached through a link, whose `secrets` says `../vault`: the vault beside the real home. */
+  function linkFromLinkedHome(): { target: string; vault: string; decoy: string } {
+    const disk = path.join(fs.realpathSync(root), "disk");
+    const target = path.join(root, "target");
+    relink(makeHome(disk, "target"), "../vault");
+    fs.symlinkSync(path.join(disk, "target"), target);
+    const decoy = path.join(root, "vault"); // Where the link would lead if the home were not one itself.
+    fs.mkdirSync(decoy);
+    return { target, vault: path.join(disk, "vault"), decoy };
+  }
+
+  it.skipIf(!POSIX_MODES_SUPPORTED)("follows a relative link from where the home really is", async () => {
+    const { target, vault, decoy } = linkFromLinkedHome();
+    const key = path.join(vault, "old-key.txt");
+    fs.mkdirSync(vault);
+    fs.writeFileSync(key, "not-a-real-key");
+    expect(allowed(key, target)).toBe(false);
+
+    const result = await restoreSnapshot({ snapshot: await snapshot(), home: target, force: true });
+
+    expect(allowed(key, target)).toBe(false);
+    expect(fs.readdirSync(decoy)).toEqual([]);
+    expect(result.oldLinks).toEqual([{ entry: "secrets", target: vault, readable: false, missing: false, holdsHome: false }]);
+  });
+
+  it.skipIf(!POSIX_MODES_SUPPORTED)("names where a relative link leads from the real home when that is away", async () => {
+    const { target, vault, decoy } = linkFromLinkedHome();
+
+    const result = await restoreSnapshot({ snapshot: await snapshot(), home: target, force: true });
+
+    expect(fs.readdirSync(decoy)).toEqual([]);
+    expect(result.oldLinks).toEqual([{ entry: "secrets", target: vault, readable: true, missing: true, holdsHome: false }]);
+  });
+
+  it.skipIf(!POSIX_MODES_SUPPORTED)("takes a `..` in a link that is away from where the link before it led", async () => {
+    const target = makeHome(root, "target");
+    const real = fs.realpathSync(root);
+    fs.mkdirSync(path.join(real, "disk", "deep"), { recursive: true });
+    fs.symlinkSync(path.join(real, "disk", "deep"), path.join(root, "short"));
+    relink(target, "../short/../vault");
+
+    const result = await restoreSnapshot({ snapshot: await snapshot(), home: target, force: true });
+
+    expect(result.oldLinks).toMatchObject([{ target: path.join(real, "disk", "vault"), missing: true }]);
+  });
+
+  it.skipIf(!POSIX_MODES_SUPPORTED)("restores over a link that leads back to itself", async () => {
+    const target = makeHome(root, "target");
+    relink(target, "secrets");
+
+    const result = await restoreSnapshot({ snapshot: await snapshot(), home: target, force: true });
+
+    expect(fs.lstatSync(path.join(target, "secrets")).isDirectory()).toBe(true);
+    expect(result.oldLinks).toEqual([]);
+  });
+
+  it.skipIf(!POSIX_MODES_SUPPORTED)("restores over a link that leads below a file", async () => {
+    const target = makeHome(root, "target");
+    const file = path.join(fs.realpathSync(root), "plain");
+    fs.writeFileSync(file, "");
+    relink(target, path.join(file, "vault"));
+
+    const result = await restoreSnapshot({ snapshot: await snapshot(), home: target, force: true });
+
+    expect(result.oldLinks).toEqual([{ entry: "secrets", target: path.join(file, "vault"), readable: true, missing: true, holdsHome: false }]);
+    expect(fs.readdirSync(target).filter((name) => name.startsWith(".restore-"))).toEqual([]);
+  });
+
+  it.skipIf(!modesBind)("restores over a link into a folder it may not look in, and says it can't be reached", async () => {
+    const closed = path.join(root, "closed");
+    const { target, vault } = linkSecrets(path.join(closed, "vault"));
+    const taken = await snapshot();
+    fs.chmodSync(closed, 0o000);
+    try {
+      const result = await restoreSnapshot({ snapshot: taken, home: target, force: true });
+
+      expect(result.oldLinks).toEqual([{ entry: "secrets", target: vault, readable: true, missing: true, holdsHome: false }]);
+      expect(fs.readdirSync(target).filter((name) => name.startsWith(".restore-"))).toEqual([]);
+    } finally {
+      fs.chmodSync(closed, 0o700);
+    }
+  });
+
   it("says that a linked file it replaced can be read", async () => {
     const target = makeHome(root, "target");
     const old = path.join(root, "settings.yaml");
