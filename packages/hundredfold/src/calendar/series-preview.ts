@@ -120,13 +120,13 @@ function previewOf(series: Series, date: string, reading: Reading): SeriesPrevie
 
 /**
  * Whether a series makes Todos at all now: the sweep's own tests, so a preview is never shown for what it would not make.
- * What decides it is the owner, the board and whom the Todos go to, so repeats alike in those are asked once.
+ * What decides it is the owner, the board, the parent Todo and whom the Todos go to, so repeats alike in those are asked once.
  */
 function makesOf(db: DatabaseType): (series: Series) => boolean {
   const asked = new Map<string, boolean>();
   return (series) => {
     if (series.paused || series.endedAt !== null) return false;
-    const key = `${series.board}\n${series.template.assignee ?? ""}`;
+    const key = `${series.board}\n${series.parentId ?? ""}\n${series.template.assignee ?? ""}`;
     let makes = asked.get(key);
     if (makes === undefined) asked.set(key, makes = seriesProblem(db, series) === undefined);
     return makes;
