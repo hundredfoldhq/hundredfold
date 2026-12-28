@@ -269,6 +269,26 @@ describe("curl's -u in a list of arguments", () => {
     for (const input of ["['curl','-u','bob:pa\\'zz1']", '["curl","-u","bob:pa\\"zz1"]']) expect(redactText(json(json(input)))).not.toContain("zz1");
   });
 
+  it.each(["zz1", ".zz1", ",zz1", ";zz1", "|zz1", "+zz1", "%zz1", "}zz1", ")zz1", "]zz1", ":zz1", '"zz1', "`zz1", " .zz1", " , zz1", ", \\'zz1", "\\'.zz1", ".a\\',zz1"])(
+    "hides all of a password with %j after its escaped quote",
+    (rest) => {
+      const list = `['curl','-u','bob:pa\\'${rest}','https://a.test']`;
+      const glued = `['curl','-ubob:pa\\'${rest}']`;
+      for (const input of [list, glued]) {
+        for (const text of [input, json(input), json(json(input))]) expect(redactText(text)).not.toContain("zz1");
+      }
+      expect(redactText(json(list))).toContain("https://a.test");
+    },
+  );
+
+  it.each([
+    ["['curl','-u','bob:zz1\\\\','https://a.test']", "['curl','-u','[REDACTED]','https://a.test']"],
+    ["['curl','-u','bob:zz1\\\\'] it", "['curl','-u','[REDACTED]'] it"],
+    ['{"args":["curl","-u","bob:zz1\\\\"],"cwd":"/x"}', '{"args":["curl","-u","[REDACTED]"],"cwd":"/x"}'],
+  ])("ends a password that ends in a backslash where its item does: %s", (input, hidden) => {
+    expect(redactText(input)).toBe(hidden);
+  });
+
   it("hides it wherever a long text is cut inside a long list", () => {
     const list = `["curl",\n${'  "-H",\n  "Accept: text",\n'.repeat(120)}  "-u",\n  "bob:zz1"]\n`;
     for (let lines = 1_150; lines < 2_100; lines += 3) {
@@ -354,6 +374,8 @@ describe("how long these readings take", () => {
     ["curl items with values", "[", '"curl","-u",'],
     ["a list of user options", '["curl",', '"-u","a:b",'],
     ["values that never close", '["curl",', "\"-u\",'\\\\'z"],
+    ["quotes that may each be the end", "['curl','-u','a:b", "\\\\',"],
+    ["options with quotes that may each be the end", "['curl',", "'-u','a:\\\\',\\\\'"],
     ["glued options that never close", '["curl",', "'-u\\\\"],
     ["escaped quotes after an item", '["curl","', '\\"'],
     ["backslashes in a list", '["curl",', "\\"],

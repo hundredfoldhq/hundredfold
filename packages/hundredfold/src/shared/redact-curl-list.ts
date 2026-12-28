@@ -19,6 +19,8 @@ const GLUED_ITEM = new RegExp(String.raw`(?<!\\)(\\*)(["'\x60])(?:-${FLAGS_BEFOR
 const AFTER_AN_ITEM = /(?:\s|\\+[nrt]){0,64}(?:$|[,\])}+%.;|:]|\\*["'\x60])/y;
 /** What follows an item that is the key of an object's next pair, no value. */
 const AFTER_KEY = /\s{0,8}:/y;
+/** What stands between an item and the next string, also where the list ends. */
+const ONLY_SEPARATORS = /^(?:[\s,;[\](){}]|\\+[nrt])*$/;
 const ITEM_REACH = 8192;
 
 function standsAt(pattern: RegExp, text: string, at: number): boolean {
@@ -26,23 +28,37 @@ function standsAt(pattern: RegExp, text: string, at: number): boolean {
   return pattern.test(text);
 }
 
+function slashesBefore(text: string, at: number): number {
+  let start = at;
+  while (text[start - 1] === "\\") start -= 1;
+  return at - start;
+}
+
 /**
  * Where the text of a string from `from` ends, one whose quotes have `slashes` backslashes before them. A quote with
  * more is in the text, and one with fewer ends a string around this one. None where it does not end on its line.
+ *
+ * `pa\\'` is either all of an item that ends in a backslash, or `pa\'` as a string around the list writes it, with the
+ * rest of the item to come. So such a quote is the end only where no certain one follows, or where that one opens the
+ * next item.
  */
 function textEnd(text: string, from: number, quote: string, slashes: number): number | undefined {
   const reach = Math.min(text.length, from + ITEM_REACH);
+  let likely: number | undefined;
   for (let i = from; i < reach && text[i] !== "\n"; i += 1) {
     if (text[i] !== quote) continue;
-    let start = i;
-    while (text[start - 1] === "\\") start -= 1;
-    const extra = i - start - slashes;
-    if (extra < 0) return undefined;
-    // The string's own backslashes come in pairs, at each level that it is escaped. A string around it doubles the
-    // one that escapes a quote too, so with more than its own the quote also has to end as an item does.
-    if (extra === 0 || (extra % (2 * (slashes + 1)) === 0 && standsAt(AFTER_AN_ITEM, text, i + 1))) return i - slashes;
+    const extra = slashesBefore(text, i) - slashes;
+    if (extra < 0) break;
+    if (extra === 0) return likely !== undefined && opensNextItem(text, likely + slashes + 1, i, slashes) ? likely : i - slashes;
+    // The string's own backslashes come in pairs, at each level that it is escaped.
+    if (extra % (2 * (slashes + 1)) === 0 && standsAt(AFTER_AN_ITEM, text, i + 1)) likely = i - slashes;
   }
-  return undefined;
+  return likely;
+}
+
+/** Whether the quote at `at` opens an item after one that ended before `from`: only separators are between. */
+function opensNextItem(text: string, from: number, at: number, slashes: number): boolean {
+  return ONLY_SEPARATORS.test(text.slice(from, at - slashes)) && !standsAt(AFTER_AN_ITEM, text, at + 1);
 }
 
 /** Whether a value holds a password: something after its colon. */

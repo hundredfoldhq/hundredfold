@@ -2268,9 +2268,18 @@ function redactPart(text: string, outer: readonly string[], lenientOuter: readon
   return s;
 }
 
-/** The parts of `spans`, sorted by where they start, that are in `[from, to)`, as places in that part. */
-function spansWithin(spans: readonly Span[], from: number, to: number): Span[] {
-  return spans.filter(([a, b]) => a < to && b > from).map(([a, b]): Span => [Math.max(a, from) - from, Math.min(b, to) - from]);
+/** Tells the parts of `spans`, sorted by where they start, that are in `[from, to)`, as places in that part. Asked in order of `from`. */
+function spansInOrder(spans: readonly Span[]): (from: number, to: number) => Span[] {
+  let next = 0;
+  return (from, to) => {
+    const found: Span[] = [];
+    while (next < spans.length && spans[next][1] <= from) next += 1;
+    for (let i = next; i < spans.length && spans[i][0] < to; i += 1) {
+      const [a, b] = spans[i];
+      if (b > from) found.push([Math.max(a, from) - from, Math.min(b, to) - from]);
+    }
+    return found;
+  };
 }
 
 /** Text longer than this is redacted a chunk at a time (see `redactLargeText`). */
@@ -2814,7 +2823,7 @@ export function redactLargeText(input: string): string {
   const lenientAt = differs ? openStrings(withoutKeys, [], endsWord) : openAt;
   const openForCutAt = differs ? openStrings(withoutKeys, [], isApostrophe) : openAt;
   const isCurls = curlCommands(withoutKeys);
-  const listSpans = curlListSpans(withoutKeys);
+  const listSpansIn = spansInOrder(curlListSpans(withoutKeys));
   const twoCutReadings = MORE_THAN_CONTRACTIONS.test(withoutKeys);
   let carry = "";
   for (let from = 0; from < withoutKeys.length;) {
@@ -2823,7 +2832,7 @@ export function redactLargeText(input: string): string {
     const lenientAroundSeam = [...lenientAt(seam)];
     const to = cutAt(cuttable, from, openAt(from), twoCutReadings ? openForCutAt(from) : undefined);
     const start = from;
-    const whole: Whole = { isCurls: (at) => isCurls(start + at), listSpans: spansWithin(listSpans, from, to) };
+    const whole: Whole = { isCurls: (at) => isCurls(start + at), listSpans: listSpansIn(from, to) };
     const chunk = redactPart(withoutKeys.slice(from, to), openAt(from), lenientAt(from), whole);
     const current = redactPart(carry + chunk.slice(0, REDACT_SEAM), aroundSeam, lenientAroundSeam) + chunk.slice(REDACT_SEAM);
     from = to;
