@@ -48,6 +48,19 @@ describe("curl's -u in the shapes the first rules passed over", () => {
     ["after an apostrophe in prose", "I ran curl (it's fine) -su bob:zz1 u"],
     ["glued, after a redirect", "curl -s 2>&1 -ubob:zz1 u"],
     ["glued, after a quoted separator", "curl -d 'a;b' -ubob:zz1 u"],
+    ["in a long quoted password", `curl -su 'bob:${"a".repeat(1100)}zz1' u`],
+    ["in a substitution of a curl by its path", "curl -s $(/usr/bin/curl -su bob:zz1 a)"],
+    ["after a Windows path", String.raw`curl.exe -o C:\new\out.txt -su bob:zz1 u`],
+    ["on a line that PowerShell continues", "curl.exe -s `\n  -su bob:zz1 u"],
+    ["on a line that cmd continues", "curl -s ^\r\n  -su bob:zz1 u"],
+    ["glued, far from its curl", `curl -d '${"x ".repeat(1500)}' -ubob:zz1 u`],
+    ["behind flags, far from its curl", `curl -d '${"x ".repeat(1500)}' -su bob:zz1 u`],
+    ["after a JSON body with operators", `curl -d '{"a":"b;c","d":"e | f"}' -H 'A: b' -su bob:zz1 u`],
+    ["after an escaped JSON body with operators", String.raw`curl -d "{\"q\":\"a;b\"}" -su bob:zz1 u`],
+    ["after several quoted separators", `curl -d "a;b" -d 'c;d' "http://x/?a=1&b=2" -su bob:zz1`],
+    ["after a bare URL with a query", "curl http://x/?a=1&b=2 -su bob:zz1"],
+    ["after a substitution in backticks", "curl -d `cat f; id` -su bob:zz1 u"],
+    ["in a comment", "curl -s x # -su bob:zz1"],
   ])("hides it %s", (_name, input) => {
     expect(redactText(input)).not.toContain("zz1");
     expect(redactText(json(input))).not.toContain("zz1");
@@ -59,6 +72,12 @@ describe("curl's -u in the shapes the first rules passed over", () => {
 
   it("leaves no half of a mark where the text was redacted before", () => {
     for (const input of ["curl.exe -ubob:[REDACTED] u", "curl -subob:[REDACTED] u"]) expect(redactText(input)).toBe(input);
+  });
+
+  it("reads the flags as a plain -u", () => {
+    for (const value of ["bob:pw u", "'bob:p w' u", '"bob:p w"', "bob:'p w'x u", "bob u", '"$USER":pw', "bob:a\\\nb u"]) {
+      for (const input of [`curl -u ${value}`, json(`curl -u ${value}`)]) expect(redactText(input.replace("-u", "-sSu"))).toBe(redactText(input).replace("-u", "-sSu"));
+    }
   });
 
   it("hides it in a long text", () => {
@@ -78,6 +97,15 @@ describe("a command held by a string", () => {
   ])("takes nothing from what follows the string: %s", (input) => {
     expect(redactText(input)).toBe(input);
     expect(redactText(json(input))).toBe(json(input));
+  });
+
+  it.each([redactText, redactLargeText])("keeps the fields after a string longer than one chunk", (redact) => {
+    for (const command of ["; curl -su bob", "; curl -su bob u", "; curl.exe -s -d 'a b' -su bob"]) {
+      const input = JSON.stringify({ log: "x ".repeat(20_000) + command, time: "10:11:12", url: "http://a.test:80/x" });
+      expect(redact(input)).toBe(input);
+    }
+    const secret = JSON.stringify({ log: `${"x ".repeat(20_000)}; curl -su 'bob:zz1'`, time: "10:11:12" });
+    expect(redact(secret)).toBe(secret.replace("'bob:zz1'", "[REDACTED]"));
   });
 
   it("hides its password and keeps the fields after it", () => {
@@ -100,6 +128,10 @@ describe("a spliced value of a pair whose key is escaped", () => {
     expect(redactText(json(quoted))).not.toMatch(/ab|zz1/);
   });
 
+  it("is hidden where it starts with a dot", () => {
+    expect(redactText(input.replace("zz1", ".zz1"))).not.toContain("zz1");
+  });
+
   it("is left under a key that names no secret", () => {
     const other = input.replace("password", "username");
     expect(redactText(other)).toBe(other);
@@ -114,7 +146,6 @@ describe("what only looks like curl's -u", () => {
     "curl x\nsu -su bob:kept",
     "curl -s x\n$ rm -su a:kept",
     "tool -su bob:kept",
-    "curl -s x # -su bob:kept",
     "curl -o su -x bob:kept u",
     "curl -Xu a:kept",
     "curl --url http://a.test/kept:kept",
@@ -122,6 +153,8 @@ describe("what only looks like curl's -u", () => {
     'curl -H "$(docker run -iu 1:kept i)" u',
     "curl x `tool -su a:kept`",
     '{"cmd":"curl -s x","note":"tool -su a:kept"}',
+    "['curl -s x', 'tool -su a:kept']",
+    "curl -s 'a;b'; tool -d 'c;d' -su a:kept",
     "echo '{\ncurl -u bob:' ; rm 'kept'",
     String.raw`sh -c 'curl -u bob:'\''; echo '\''kept'\'''`,
     String.raw`sh -c 'curl -u bob:'\''x; echo '\''kept'\'''`,

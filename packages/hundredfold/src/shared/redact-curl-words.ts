@@ -1,268 +1,146 @@
 /**
- * Finds `-u` and `--user` among curl's own arguments, also bundled behind other short flags (`-sSu`). The command
- * is read as a shell reads it, so that a quoted argument over several lines does not end it, while an operator
- * or a line break outside quotes does.
+ * Tells whether a flag is `curl`'s, by what stands between it and the `curl` before it. An operator there starts
+ * another command only if the quotes and brackets from it to the flag pair up: one with an unpaired quote after it
+ * stands inside a quoted argument. Where the two cannot be told apart, the flag is taken as curl's, so that its
+ * password is hidden.
  */
 
-/** A `-u` or `--user` word of a curl command: where its `-` stands and how long the flag is. */
-export interface CurlUserOption {
-  at: number;
-  length: number;
-  /** The command is `curl.exe`, or holds an operator or a line break before this flag that does not end it. */
-  offLine: boolean;
-  /** The strings that hold the command: how many backslashes its own `"` has, and whether a `'` one does. */
-  level: number;
-  inSingle: boolean;
+/** Curl's short flags that take no value, before a `u`: what follows is still `-u`'s. */
+const BUNDLED_USER = /(?<=\s|\\t)-[#0-46:aBfgGiIjJklLMnNOpqRsSvVZ]{1,24}u/g;
+
+/** What is read between a `curl` and a flag. A redirect's `&` and a line continuation, also PowerShell's and cmd's, are no operator. */
+const TOKEN = new RegExp(
+  [
+    String.raw`(?<curl>(?<=^|[^\w.-]|\\[nrt])curl(?:\.exe)?(?![\w.-]))`,
+    String.raw`(?<skip>(?<!\\)(?:\\\\)*\\\r?\n|(?<=\s)[\x60^](?:\r?\n|\\{1,2}(?:r\\{1,2})?n)|(?<!\\)\\{3,}(?:r\\+)?n)`,
+    // Between two strings of a list or an object: the command's own string has ended.
+    String.raw`(?<field>(?<!\\)\\*["']\s{0,8}[,:]\s{0,8}\\*["'])`,
+    String.raw`(?<!\\)(?<quote>\\*["']|\x60)`,
+    String.raw`(?<written>(?<!\\)\\{1,2}(?:r\\{1,2})?n)`,
+    String.raw`(?<operator>[\n;|]|&&|(?<=\s)&(?!>)|(?<!>)&(?=\s))`,
+    String.raw`(?<bracket>[()])`,
+  ].join("|"),
+  "gi",
+);
+
+/** A Windows path up to one of its backslashes: `C:\new` holds no line break. */
+const IN_WINDOWS_PATH = /(?:^|[^A-Za-z]|\\[nrt])[A-Za-z]:(?:\\+[^\s\\"']+)*$/;
+const PATH_REACH = 256;
+
+/** What a command starts with: no option. */
+const AT_COMMAND_NAME = /\s*[^\s-]/y;
+
+/** How many tokens before a flag are read. */
+const TOKEN_REACH = 1024;
+
+type Kind = "curl" | "quote" | "operator" | "(" | ")";
+
+interface Token {
+  kind: Kind;
+  end: number;
+  /** For a quote, which of its kind: by its character and the backslashes before it. A backtick is one too. */
+  key: string;
 }
 
-/** The strings open around a place, outermost first, by their quotes' keys (`0'`, `0"`, `1"`). */
-export type OuterStrings = (at: number) => readonly string[];
-
-/** `curl` as a word of its own, also after a line break as a string writes it. */
-const CURL_WORD = /(?<=^|[^\w.-]|\\[nrt])curl(?:\.exe)?(?![\w.-])/gi;
-const AT_CURL = new RegExp(CURL_WORD.source, "iy");
-/** `u` with the short flags of curl that take no value before it, so that what follows is still `-u`'s. */
-const AT_USER_FLAG = /-[#0-46:aBfgGiIjJklLMnNOpqRsSvVZ]{0,24}u|--user(?![\w-])/y;
-/** A quote of a command that a single-quoted string holds: the string is closed, a quote added and it is opened again. */
-const AT_SPLICE = /'\\+''|'\\*"'\\*"'/y;
-const AT_WRITTEN_BREAK = /(?:r\\+)?n/y;
-/** The apostrophe of a contraction, as prose has. */
-const AT_CONTRACTION = /(?<=[a-z])'(?=(?:s|t|d|m|re|ve|ll)(?!\w))/iy;
-/** A `'` quote of bash's `$'...'`, in which a backslash escapes. */
-const ANSI = "$'";
-
-/** The command, or a substitution or group open in it. */
-interface Frame {
-  curl: boolean;
-  /** The quote that it stands in, which is open again once it closes. */
-  resume: string;
-  close: ")" | "`" | "";
+function tokenKind(text: string, m: RegExpExecArray): Kind | undefined {
+  const { curl, quote, field, written, operator, bracket } = m.groups ?? {};
+  if (curl) return "curl";
+  if (quote) return "quote";
+  if (field || operator) return "operator";
+  if (written) return IN_WINDOWS_PATH.test(text.slice(Math.max(0, m.index - PATH_REACH), m.index)) ? undefined : "operator";
+  return bracket as Kind | undefined;
 }
 
-interface Walk {
-  text: string;
-  i: number;
-  /** The quote that the command has open. */
-  quote: string;
-  /** How many backslashes the command's own `"` has: more where the command stands in a JSON string. */
-  level: number;
-  /** The command stands in a `'` string. */
-  inSingle: boolean;
-  /** Also a quoted line break ends the command. */
-  byLine: boolean;
-  wordStart: boolean;
-  /** The command and each substitution or group open in it, outermost first. */
-  frames: Frame[];
-  found: CurlUserOption[];
-  offLine: boolean;
-  ended: boolean;
-}
-
-function sticky(pattern: RegExp, text: string, at: number): string | undefined {
-  pattern.lastIndex = at;
-  return pattern.exec(text)?.[0];
-}
-
-/** Steps over `length` characters that are part of a word. */
-function pass(walk: Walk, length: number, wordStart = false): void {
-  walk.i += length;
-  walk.wordStart = wordStart;
-}
-
-function stepSplice(walk: Walk): boolean {
-  if (!walk.inSingle) return false;
-  const splice = sticky(AT_SPLICE, walk.text, walk.i);
-  if (!splice) return false;
-  if (!walk.quote) walk.quote = "'";
-  else if (walk.quote === "'") walk.quote = "";
-  pass(walk, splice.length);
-  return true;
-}
-
-/** Whether a quote after `backslashes` of them closes a string that the command stands in. */
-function endsOuter(walk: Walk, quote: string, backslashes: number): boolean {
-  if (quote === "'") return walk.inSingle && backslashes === 0;
-  return walk.level === 1 ? backslashes % 2 === 0 : backslashes < walk.level;
-}
-
-/** Whether such a quote is one of the command's own, and not a character: the backslashes before it may pair up. */
-function isOwn(walk: Walk, quote: string, backslashes: number): boolean {
-  // In `$'...'` a backslash escapes, which a JSON string writes as two.
-  if (quote === "'") return walk.quote === ANSI ? Math.floor(backslashes / (walk.level + 1)) % 2 === 0 : backslashes === 0 || walk.quote === "'";
-  return backslashes >= walk.level && (backslashes - walk.level) % (2 * walk.level + 2) === 0;
-}
-
-/** A quote with the backslashes before it: it opens or closes a string of the command, ends the command, or is a character. */
-function stepQuote(walk: Walk, quote: string, backslashes: number): void {
-  if (endsOuter(walk, quote, backslashes)) {
-    walk.ended = true;
-    return;
+function tokensOf(text: string): Token[] {
+  const tokens: Token[] = [];
+  for (const m of text.matchAll(TOKEN)) {
+    const kind = tokenKind(text, m);
+    if (kind) tokens.push({ kind, end: m.index + m[0].length, key: kind === "quote" ? m[0] : "" });
   }
-  const own = isOwn(walk, quote, backslashes);
-  if (own && !walk.quote) walk.quote = quote === "'" && walk.text[walk.i - 1] === "$" ? ANSI : quote;
-  else if (own && (walk.quote === quote || (walk.quote === ANSI && quote === "'"))) walk.quote = "";
-  pass(walk, backslashes + 1);
+  return tokens;
 }
 
-/** A line break, real or written, after the backslashes that start at the walk's place. */
-function stepBrokenLine(walk: Walk, backslashes: number): boolean {
-  const end = walk.i + backslashes;
-  if (walk.text[end] === "\n" || walk.text.startsWith("\r\n", end)) {
-    if (backslashes % 2 === 0) pass(walk, backslashes);
-    else pass(walk, backslashes + (walk.text[end] === "\r" ? 2 : 1), true);
-    return true;
+/** Whether the command that starts at `from` has a name before the flag at `at`. */
+function hasName(text: string, from: number, at: number): boolean {
+  AT_COMMAND_NAME.lastIndex = from;
+  return AT_COMMAND_NAME.test(text) && AT_COMMAND_NAME.lastIndex <= at;
+}
+
+/** What stands unpaired between a place and the flag after it. */
+interface Unpaired {
+  quotes: Set<string>;
+  closing: number;
+}
+
+/** Counts a quote or a bracket. Says whether it is a `(` that nothing closes, which starts a command as an operator does. */
+function pairUp(unpaired: Unpaired, { kind, key }: Token): boolean {
+  if (kind === "quote" && !unpaired.quotes.delete(key)) unpaired.quotes.add(key);
+  if (kind === ")") unpaired.closing += 1;
+  if (kind !== "(") return false;
+  if (unpaired.closing === 0) return true;
+  unpaired.closing -= 1;
+  return false;
+}
+
+/** Whether the flag at `at`, with `count` of the `tokens` before it, is a curl's. */
+function followsCurl(text: string, tokens: readonly Token[], count: number, at: number): boolean {
+  const unpaired: Unpaired = { quotes: new Set(), closing: 0 };
+  for (let i = count - 1; i >= Math.max(0, count - TOKEN_REACH); i -= 1) {
+    const token = tokens[i];
+    // An unpaired backtick opens a command of its own after this curl.
+    if (token.kind === "curl") return !unpaired.quotes.has("`");
+    const startsCommand = pairUp(unpaired, token) || token.kind === "operator";
+    if (startsCommand && unpaired.closing === 0 && unpaired.quotes.size === 0 && hasName(text, token.end, at)) return false;
   }
-  const written = sticky(AT_WRITTEN_BREAK, walk.text, end);
-  if (written) stepWrittenBreak(walk, backslashes, written.length);
-  return written !== undefined;
+  return false;
 }
 
-/** Three backslashes or more are a continuation as a string writes it. One is the string's own line break. */
-function stepWrittenBreak(walk: Walk, backslashes: number, length: number): void {
-  if (backslashes >= 3) pass(walk, backslashes + length, true);
-  else if ((!walk.quote || walk.byLine) && (walk.level > 0 || walk.inSingle)) walk.ended = true;
-  else pass(walk, backslashes + length);
-}
-
-function stepBackslashes(walk: Walk): void {
-  let end = walk.i;
-  while (walk.text[end] === "\\") end += 1;
-  const count = end - walk.i;
-  const next = walk.text.charAt(end);
-  if (next === '"' || next === "'") stepQuote(walk, next, count);
-  else if (stepBrokenLine(walk, count)) return;
-  else if (next === "t" && walk.level > 0) pass(walk, count + 1, true);
-  // An odd number escapes what follows, which is then part of the word.
-  else pass(walk, count + (count % 2 === 1 && next ? 1 : 0));
-}
-
-function open(walk: Walk, close: ")" | "`", length: number): void {
-  walk.frames.push({ curl: false, resume: walk.quote, close });
-  walk.quote = "";
-  pass(walk, length, true);
-}
-
-/** Closes the innermost substitution or group, when `c` is what closes it. */
-function close(walk: Walk, c: string): boolean {
-  const top = walk.frames[walk.frames.length - 1];
-  if (walk.quote || top.close !== c) return false;
-  walk.frames.pop();
-  walk.quote = top.resume;
-  pass(walk, 1);
-  return true;
-}
-
-/**
- * `$(` and a backtick open a command of their own, also inside `"..."`, and `(` a group. What closes it brings
- * back the command around it.
- */
-function stepSubstitution(walk: Walk): boolean {
-  if (walk.quote && walk.quote !== '"') return false;
-  const c = walk.text[walk.i];
-  if (c === ")") return close(walk, c);
-  if (c === "`") {
-    if (!close(walk, c)) open(walk, "`", 1);
-  } else if (c === "$" && walk.text[walk.i + 1] === "(") open(walk, ")", 2);
-  else if (c === "(" && !walk.quote) open(walk, ")", 1);
-  else return false;
-  return true;
-}
-
-/** An operator, a line break or a comment ends the command: `&` of a redirect (`2>&1`) does not. */
-function endsCommand(walk: Walk): boolean {
-  const { text, i } = walk;
-  const c = text[i];
-  if (c === "&") return text[i - 1] !== ">" && text[i + 1] !== ">";
-  return c === "\n" || c === ";" || c === "|" || c === ")" || (c === "#" && walk.wordStart);
-}
-
-/** At the start of a word of the command: whether it is `curl`, or curl's `-u`. */
-function readWordStart(walk: Walk): void {
-  const top = walk.frames[walk.frames.length - 1];
-  const name = sticky(AT_CURL, walk.text, walk.i);
-  if (name) top.curl = true;
-  walk.offLine ||= name?.toLowerCase() === "curl.exe";
-  if (!top.curl) return;
-  const flag = sticky(AT_USER_FLAG, walk.text, walk.i);
-  if (flag) walk.found.push({ at: walk.i, length: flag.length, offLine: walk.offLine, level: walk.level, inSingle: walk.inSingle });
-}
-
-/** What an operator or a line break does: it ends the command, or only the one in a substitution. */
-function stepOperator(walk: Walk): void {
-  const c = walk.text[walk.i];
-  if (walk.frames.length === 1 || (c === "\n" && walk.byLine)) {
-    walk.ended = true;
-    return;
-  }
-  if (c !== "#") walk.frames[walk.frames.length - 1].curl = false;
-  walk.offLine = true;
-  pass(walk, 1, true);
-}
-
-function stepUnquoted(walk: Walk): void {
-  if (stepSubstitution(walk)) return;
-  if (endsCommand(walk)) {
-    stepOperator(walk);
-    return;
-  }
-  const c = walk.text[walk.i];
-  // What is left here is a redirect's `&`.
-  walk.offLine ||= c === "&";
-  const space = /\s/.test(c);
-  if (!space && walk.wordStart) readWordStart(walk);
-  pass(walk, 1, space);
-}
-
-/** In prose on a line of its own, `it's` opens no string. */
-function isProse(walk: Walk): boolean {
-  return walk.byLine && !walk.quote && sticky(AT_CONTRACTION, walk.text, walk.i) !== undefined;
-}
-
-function stepInQuotes(walk: Walk): void {
-  const c = walk.text[walk.i];
-  if (stepSubstitution(walk)) return;
-  if (c === "\n" && walk.byLine) walk.ended = true;
-  else {
-    walk.offLine ||= /[\n;|&]/.test(c);
-    pass(walk, 1);
-  }
-}
-
-function step(walk: Walk): void {
-  if (stepSplice(walk)) return;
-  const c = walk.text[walk.i];
-  if (c === "\\") stepBackslashes(walk);
-  else if (isProse(walk)) pass(walk, 1);
-  else if (c === '"' || c === "'") stepQuote(walk, c, 0);
-  else if (walk.quote) stepInQuotes(walk);
-  else stepUnquoted(walk);
-}
-
-/** How many backslashes the command's own `"` has, inside the strings `outer`. */
-function commandLevel(outer: readonly string[]): number {
-  const string = outer.filter((key) => key.endsWith('"')).at(-1);
-  return string === undefined ? 0 : 2 * Number.parseInt(string, 10) + 1;
-}
-
-/** Reads the command that the `curl` at `from` starts, and returns where it ends. */
-function walkCommand(text: string, from: number, outer: readonly string[], byLine: boolean, found: CurlUserOption[]): number {
-  const walk: Walk = {
-    text, i: from, quote: "", level: commandLevel(outer), inSingle: outer.includes("0'"),
-    byLine, wordStart: true, frames: [{ curl: false, resume: "", close: "" }], found, offLine: false, ended: false,
+/** Tells for any place in `text` whether it is in a curl's command. */
+export function curlCommands(text: string): (at: number) => boolean {
+  let tokens: Token[] | undefined;
+  let known: { count: number; isCurls: boolean } | undefined;
+  return (at) => {
+    tokens ??= tokensOf(text);
+    let low = 0;
+    let high = tokens.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (tokens[middle].end <= at) low = middle + 1;
+      else high = middle;
+    }
+    // Flags with nothing between them are one command's.
+    if (known?.count !== low) known = { count: low, isCurls: followsCurl(text, tokens, low, at) };
+    return known.isCurls;
   };
-  while (walk.i < text.length && !walk.ended) step(walk);
-  return walk.i;
 }
 
-/**
- * Every `-u` and `--user` among curl's arguments in `text`, each character read once. With `byLine` each line is
- * read by itself, so that a stray quote on one cannot hide the command on the next.
- */
-export function curlUserOptions(text: string, outerAt: OuterStrings, byLine: boolean): CurlUserOption[] {
-  const found: CurlUserOption[] = [];
-  let read = 0;
-  for (const curl of text.matchAll(CURL_WORD)) {
-    if (curl.index >= read) read = walkCommand(text, curl.index, outerAt(curl.index), byLine, found);
-  }
-  return found;
+/** After a flag: a word that the string around it ends in, as in `"curl -su admin","time":"10:11"`. No password follows. */
+const AT_ENDED_WORD = /\s{0,8}(?:(\\*["'])[^\s"':\\]{0,128}\1)?[^\s"':\\]{0,128}\\*["'](?=[\s,})\]]|$|:\\*["'])/y;
+
+/** `text` with the flags that curl has bundled before a `u` blanked, so that `-sSu` reads as `-u`, and where each is. */
+export function unbundled(text: string): { view: string; options: number[] } {
+  const isCurls = curlCommands(text);
+  const options: number[] = [];
+  const view = text.replace(BUNDLED_USER, (flags, at: number) => {
+    AT_ENDED_WORD.lastIndex = at + flags.length;
+    if (!isCurls(at) || AT_ENDED_WORD.test(text)) return flags;
+    options.push(at);
+    return `${" ".repeat(flags.length - 2)}-u`;
+  });
+  return { view, options };
+}
+
+/** The end of a string and the next key of its object: `","time":`. */
+const NEXT_KEY = /["']\s{0,8},\s{0,8}\\*["'][\w.-]{1,64}\\*["']\s{0,8}:/g;
+
+/** Tells, asked in order, whether a place is past the string that holds the option before it, in a later field. */
+export function pastNextKey(text: string, options: readonly number[]): (at: number) => boolean {
+  const keys = [...text.matchAll(NEXT_KEY)].map((m) => m.index);
+  let option = 0;
+  let key = 0;
+  return (at) => {
+    while (option + 1 < options.length && options[option + 1] < at) option += 1;
+    while (key < keys.length && keys[key] < options[option]) key += 1;
+    return key < keys.length && keys[key] < at;
+  };
 }
