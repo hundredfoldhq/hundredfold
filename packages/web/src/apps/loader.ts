@@ -15,111 +15,8 @@
  * `build` changes.
  */
 import { authFetch } from '@/lib/auth'
-import { sharedImportMap, shimSource } from '@/apps/sdk/runtime'
+import { appImportMap, evaluate, type AppModule } from './rewrite'
 import { isAppId } from './types'
-
-/**
- * Matches the specifier of a static `from '…'`, a side-effect `import '…'`, or
- * a dynamic `import('…')`. Byte-identical to hermes
- * `apps/desktop/src/contrib/runtime-loader.ts:51`, and exported so a test can
- * pin it there: the anchor is the whole safety property, and widening it is how
- * a rewrite starts reaching text that is not an import.
- *
- * What the anchor buys, stated exactly: no string literal is touched, because a
- * literal is only ever rewritten when `import` or `from` immediately precedes
- * it — `notify('react')` and `const label = 'react'` both come through
- * unchanged. What the anchor cannot tell apart is code from a comment quoting
- * the same syntax, so every scan below runs over `codeOnly()` rather than over
- * the raw source.
- */
-export const importSpecifierRe = () => /(from\s*|import\s*\(\s*|import\s+)(['"])([^'"]+)\2/g
-
-const QUOTES = new Set(['"', "'", '`'])
-
-/** Index just past the literal opening at `start`. */
-function literalEnd(source: string, start: number): number {
-  const quote = source[start]
-  let cursor = start + 1
-
-  while (cursor < source.length && source[cursor] !== quote) {
-    cursor += source[cursor] === '\\' ? 2 : 1
-  }
-
-  return cursor + 1
-}
-
-/** Index just past the comment opening at `start`, or -1 if none opens there. */
-function commentEnd(source: string, start: number): number {
-  if (source[start] !== '/') return -1
-
-  if (source[start + 1] === '/') {
-    const newline = source.indexOf('\n', start + 2)
-    return newline === -1 ? source.length : newline
-  }
-
-  if (source[start + 1] === '*') {
-    const close = source.indexOf('*/', start + 2)
-    return close === -1 ? source.length : close + 2
-  }
-
-  return -1
-}
-
-/**
- * The source with comment bodies blanked to spaces. Offsets are preserved, so a
- * match found here indexes straight back into the original — which is what lets
- * a scan skip comments while the rewrite still edits the real text. String and
- * template state is tracked only so that a `//` inside a literal (a URL, most
- * often) is not read as the start of a comment.
- */
-export function codeOnly(source: string): string {
-  const masked = source.split('')
-  let cursor = 0
-
-  while (cursor < source.length) {
-    const comment = commentEnd(source, cursor)
-
-    if (comment !== -1) {
-      while (cursor < comment) masked[cursor++] = ' '
-    } else if (QUOTES.has(source[cursor])) {
-      cursor = literalEnd(source, cursor)
-    } else {
-      cursor += 1
-    }
-  }
-
-  return masked.join('')
-}
-
-/** The shim URL for a specifier, or undefined. `Object.hasOwn` rather than
- *  truthiness: the map is an ordinary object, so `map['constructor']` answers
- *  with a function off the prototype and would let `import 'constructor'`
- *  through the allowlist. */
-function shimUrl(map: Record<string, string>, specifier: string): string | undefined {
-  return Object.hasOwn(map, specifier) ? map[specifier] : undefined
-}
-
-/** Rewrite ONLY mapped import specifiers to their live shim blob URLs. */
-export function rewriteSpecifiers(source: string, map: Record<string, string>): string {
-  let rewritten = ''
-  let cursor = 0
-
-  for (const match of codeOnly(source).matchAll(importSpecifierRe())) {
-    const [whole, pre, quote, specifier] = match
-    const url = shimUrl(map, specifier)
-    if (url === undefined) continue
-
-    rewritten += source.slice(cursor, match.index) + `${pre}${quote}${url}${quote}`
-    cursor = match.index + whole.length
-  }
-
-  return rewritten + source.slice(cursor)
-}
-
-/** The specifier an app's page imports the SDK by. */
-export const APP_SDK_SPECIFIER = '@hundredfold/app'
-
-const APP_SDKS_GLOBAL = '__HUNDREDFOLD_APP_SDKS__'
 
 export class AppLoadError extends Error {
   constructor(message: string, readonly kind: 'fetch' | 'import' | 'refused' = 'import') {
@@ -128,8 +25,8 @@ export class AppLoadError extends Error {
   }
 }
 
-/** What an app's browser half exports: `default`, `Panel`, `meta`, `commands`, the shared handles, the server stubs. */
-export type AppModule = Record<string, unknown>
+export type { AppModule }
+export { APP_SDK_SPECIFIER, codeOnly, importSpecifierRe, rewriteSpecifiers } from './rewrite'
 
 /** App id to the specifier map its source is rewritten with. Built once per app and tab, and never revoked: every build
  *  of the app, and the data it made, points at these URLs for as long as the tab lives. */
@@ -143,25 +40,9 @@ async function importMapFor(appId: string): Promise<Record<string, string>> {
   // Dynamic: the barrel re-exports every UI primitive, the whole floating layer with them, and stays off first paint.
   const sdk = await import('@hundredfold/app')
   appNamespace ??= { ...(sdk as Record<string, unknown>) }
-  const registry = ((globalThis as Record<string, unknown>)[APP_SDKS_GLOBAL] ??= {}) as Record<string, object>
-  registry[appId] = sdk.appSdkFor(appId, appNamespace)
-
-  const url = URL.createObjectURL(
-    new Blob([shimSource(`${APP_SDKS_GLOBAL}[${JSON.stringify(appId)}]`, registry[appId]!)], { type: 'text/javascript' }),
-  )
-  const map = { [APP_SDK_SPECIFIER]: url, ...sharedImportMap() }
+  const map = appImportMap(appId, sdk.appSdkFor(appId, appNamespace))
   maps.set(appId, map)
   return map
-}
-
-/** Evaluate rewritten source as a module. The URL is revoked either way: an import that threw has consumed it. */
-async function evaluate(source: string, map: Record<string, string>): Promise<AppModule> {
-  const url = URL.createObjectURL(new Blob([rewriteSpecifiers(source, map)], { type: 'text/javascript' }))
-  try {
-    return (await import(/* @vite-ignore */ url)) as AppModule
-  } finally {
-    URL.revokeObjectURL(url)
-  }
 }
 
 /** The address the browser half is fetched from. The `build` makes it cacheable and a new build a new address. */
@@ -169,13 +50,17 @@ export function clientUrl(appId: string, build: string | undefined): string {
   return `/api/apps/${encodeURIComponent(appId)}/client.js${build ? `?build=${encodeURIComponent(build)}` : ''}`
 }
 
-/** Fetches and evaluates one build of an app's browser half. Prefer `loadAppModule`, which keeps the result. */
-export async function importAppModule(appId: string, build: string | undefined): Promise<AppModule> {
+/** The text of one build of an app's browser half. */
+export async function fetchAppSource(appId: string, build: string | undefined): Promise<string> {
   if (!isAppId(appId)) throw new AppLoadError(`"${appId}" is not an app id`, 'refused')
   const response = await authFetch(clientUrl(appId, build))
   if (!response.ok) throw new AppLoadError(`the gateway answered ${response.status} for the page of ${appId}`, 'fetch')
-  const source = await response.text()
+  return response.text()
+}
 
+/** Fetches and evaluates one build of an app's browser half. Prefer `loadAppModule`, which keeps the result. */
+export async function importAppModule(appId: string, build: string | undefined): Promise<AppModule> {
+  const source = await fetchAppSource(appId, build)
   const map = await importMapFor(appId)
   try {
     return await evaluate(source, map)

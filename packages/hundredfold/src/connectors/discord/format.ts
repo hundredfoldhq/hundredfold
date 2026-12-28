@@ -25,7 +25,7 @@ function nameTail(filename: string): string {
 
 /**
  * Download a Discord attachment to a path of its own: names repeat (every pasted screenshot is `image.png`),
- * and a turn removes its downloads when it ends. An engine is shown only the path, so the path keeps the name.
+ * and a turn removes its downloads when it ends. The path ends in the name, so it can be read off the path.
  */
 export async function downloadAttachment(
   url: string,

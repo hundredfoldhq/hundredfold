@@ -189,7 +189,7 @@ function TextBody({ file, text, markdown }: { file: GatewayFileRef; text: string
       {!small ? (
         <PlainText text={text} />
       ) : markdown ? (
-        <MarkdownView content={text} isDark={isDark} />
+        <MarkdownView content={text} isDark={isDark} underPageTitle />
       ) : (
         <SyntaxHighlighter
           language={gatewayFileLanguage(file.name)}

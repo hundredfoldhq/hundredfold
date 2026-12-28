@@ -8,7 +8,8 @@ const mocks = vi.hoisted(() => {
   return { eventOn, download: vi.fn() };
 });
 
-vi.mock("@whiskeysockets/baileys", () => ({
+vi.mock("@whiskeysockets/baileys", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   default: vi.fn(() => ({ ev: { on: mocks.eventOn }, updateMediaMessage: vi.fn() })),
   Browsers: { macOS: () => ["macOS", "Chrome", "test"] },
   DisconnectReason: { loggedOut: 401 },

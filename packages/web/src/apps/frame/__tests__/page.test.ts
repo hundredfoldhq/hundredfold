@@ -1,0 +1,61 @@
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { showAssets } from '../runtime/assets'
+import type { FrameLink } from '../runtime/link'
+import { joinDashboard } from '../runtime/page'
+import type { FromFrame } from '../protocol'
+
+const sent: FromFrame[] = []
+const link = { send: (message: FromFrame) => void sent.push(message) } as unknown as FrameLink
+const click = HTMLAnchorElement.prototype.click
+joinDashboard(link, () => '/apps/meal-prep/recipes')
+
+function clicked(attributes: Record<string, string>, inThePage = true): FromFrame[] {
+  const anchor = document.createElement('a')
+  for (const [name, value] of Object.entries(attributes)) anchor.setAttribute(name, value)
+  if (inThePage) document.body.appendChild(anchor)
+  sent.length = 0
+  anchor.click()
+  return sent.filter((message) => message.type !== 'pointer')
+}
+
+beforeEach(() => document.body.replaceChildren())
+afterAll(() => {
+  HTMLAnchorElement.prototype.click = click
+})
+afterEach(() => vi.restoreAllMocks())
+
+describe('a link in a frame', () => {
+  it('asks the dashboard to move or to open, reading a relative one as a browser would', () => {
+    expect(clicked({ href: '/todos' })).toEqual([{ type: 'navigate', path: '/todos' }])
+    expect(clicked({ href: 'settings?tab=2#x' })).toEqual([{ type: 'navigate', path: '/apps/meal-prep/settings?tab=2#x' }])
+    expect(clicked({ href: 'https://example.com/' })).toEqual([{ type: 'open', url: 'https://example.com/' }])
+    expect(clicked({ href: '//example.com/' })).toEqual([{ type: 'open', url: 'https://example.com/' }])
+  })
+
+  it.each<Record<string, string>>([{ href: 'blob:x', download: 'a.csv' }, { href: 'data:text/csv,a' }, { href: 'mailto:a@example.com' }, { href: 'tel:100' }])('says so for %j, which the desktop app can’t do', (attributes) => {
+    expect(clicked(attributes)).toEqual([expect.objectContaining({ type: 'notify' })])
+  })
+
+  it('says so for a file saved by clicking a link that is in no page', () => {
+    expect(clicked({ href: 'blob:x', download: 'a.csv' }, false)).toEqual([expect.objectContaining({ type: 'notify' })])
+  })
+
+  it('does nothing for a script link', () => {
+    expect(clicked({ href: 'javascript:void(0)' })).toEqual([])
+  })
+
+})
+
+describe('an app’s asset in a frame', () => {
+  it('is read by the dashboard and shown from a copy, once for each file', async () => {
+    URL.createObjectURL = vi.fn(() => 'blob:copy')
+    const request = vi.fn(async () => new Blob(['x']))
+    const stop = showAssets({ request }, 'meal-prep')
+    for (const src of ['/api/apps/meal-prep/assets/a.png', '/api/apps/meal-prep/assets/a.png', '/api/apps/other/assets/a.png']) {
+      document.body.appendChild(document.createElement('img')).setAttribute('src', src)
+    }
+    await vi.waitFor(() => expect([...document.images].map((image) => image.getAttribute('src'))).toEqual(['blob:copy', 'blob:copy', '/api/apps/other/assets/a.png']))
+    expect(request.mock.calls).toEqual([[{ type: 'asset', path: 'a.png' }]])
+    stop()
+  })
+})

@@ -216,6 +216,7 @@ The page has its own `host`, imported from `@hundredfold/app`: the same verbs, p
 Every enabled app with a full view or a panel gets a sidebar item on the desktop and an entry on the phone.
 
 - Pressing the sidebar item opens the panel, or folds it if it is open. Without a `Panel`, it opens the full view as a tab. Dragging the item into the tab area opens the full view.
+- An app can have several tabs open: drag its sidebar item into the tab area again, or pick **Duplicate tab** from a tab's menu. Each keeps its own path. Links and `openTab` move the app's tab in front, else the one already at that path, else the one you used last.
 - On the phone there is no sidebar: the entry opens the full view, or the panel full screen when there is no full view.
 - The panel and the full view are drawn inside padding, so an app needs none of its own at the edge.
 - `<AppLink to="/">` is a link to the full view; a path below it works too. `openTab(path?)` does the same from code, and `useAppPath()` gives the full view the path below `/apps/<id>`. It looks like a link unless you give it a look of your own: `<Button asChild><AppLink to="/">Open full view</AppLink></Button>` draws it as a button.
@@ -232,7 +233,7 @@ export const commands = [{ id: 'start-next', title: 'Start next step', run: () =
 
 `search` runs in the gateway, in the dashboard's global search, and reads your shared data; its `ctx` has only the `signal`. Every app is asked at once, and an answer after 300 ms is dropped for that query: the signal aborts, and your worker carries on. A search still running after 30 s is like any call past its deadline: the worker is ended, and it counts towards unstable. An app that is off, failing or unstable is not asked. At most 10 results are shown; titles are cut at 200 characters and subtitles at 300. `path` is below `/apps/<id>`, and picking the result opens your full view there; a path that leaves the app is ignored.
 
-Commands run in the page; the palette shows them as "Meal prep: Start next step". Listing them loads nothing: your code is fetched when one is run, and an error in `run` is shown as a notice naming the app. In the installed app, where app code cannot run yet, a command opens the app's "Open in the browser" message instead.
+Commands run in the page; the palette shows them as "Meal prep: Start next step". Listing them loads nothing: your code is fetched when one is run, and an error in `run` is shown as a notice naming the app. In the Linux desktop app a command runs in a hidden frame of its own ([In the desktop app](apps.md#in-the-desktop-app)). In an installed app that cannot run app code yet (Mac, Windows, phones), a command opens the app's "Open in the browser" message instead.
 
 ### Icon and placement
 

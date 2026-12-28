@@ -60,6 +60,17 @@ describe("Telegram attachment that fails to download", () => {
     expect(run.attachments).toHaveLength(1);
   }, 60_000);
 
+  it("leaves the turn told the name of a file that did arrive, and none for one sent without", async () => {
+    const msg = await receive(4, {
+      document: { file_id: "kept-doc", file_name: "report.csv", mime_type: "text/csv" },
+      photo: [{ file_id: "kept-picture" }],
+    });
+
+    const run = await engineRunFor(msg);
+    const saved = path.basename(msg.attachments[0]!.localPath!);
+    expect(run.prompt).toContain(`[Names the sender gave the attached files: "report.csv" (path ends in "${saved}")]`);
+  }, 60_000);
+
   it("is described when Telegram gives it no name", async () => {
     const msg = await receive(2, { photo: [{ file_id: "gone-photo" }] });
 

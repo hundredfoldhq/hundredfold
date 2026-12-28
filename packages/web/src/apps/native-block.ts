@@ -1,11 +1,15 @@
-import { isNativeShell } from '@/lib/app-shell'
+import { isDesktopShell, isNativeShell } from '@/lib/app-shell'
+import { nativeBridge } from '@/platform/native-bridge'
 
 /**
- * The installed app's content policy refuses the `blob:` modules an app's page is loaded from, so app code cannot run
- * there. This is the one place that knows it: remove it, and `NATIVE_SHELL_BLOCKS_APPS`, when the shell allows app code.
+ * Where an app's page runs. The installed app's content policy refuses the `blob:` modules a page is loaded from, and
+ * the dashboard there holds the shell's private bridge, so app code never runs in the dashboard itself. A desktop shell
+ * that serves the sandboxed frame (`appFrames`) runs it in that; a phone shell, or an older desktop one, cannot.
  */
-const NATIVE_SHELL_BLOCKS_APPS = true
+export function appsRunInFrame(): boolean {
+  return isDesktopShell() && nativeBridge()?.appFrames === true
+}
 
 export function appsBlockedHere(): boolean {
-  return NATIVE_SHELL_BLOCKS_APPS && isNativeShell()
+  return isNativeShell() && !appsRunInFrame()
 }

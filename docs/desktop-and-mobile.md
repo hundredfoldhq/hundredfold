@@ -10,7 +10,7 @@ that, use the browser: everything except the extras below works there, on a phon
 
 | App | Extras |
 |---|---|
-| Desktop | Its own window, [starting the gateway](#let-the-desktop-app-start-the-gateway) on the same computer, [more keyboard shortcuts](keyboard-shortcuts.md), and files saved straight to your Downloads folder |
+| Desktop | Its own window, [custom apps](apps.md) on Linux, [starting the gateway](#let-the-desktop-app-start-the-gateway) on the same computer, [more keyboard shortcuts](keyboard-shortcuts.md), and files saved straight to your Downloads folder |
 | Android | [Voice mode](voice.md) that carries on with the screen locked, and [calendar notifications](calendar-notifications.md) |
 | iPhone and iPad | [Calendar notifications](calendar-notifications.md) |
 
@@ -109,7 +109,8 @@ password store.
 
 ## Limits
 
-- [Custom apps](apps.md) don't run inside the installed app. **Open in the browser** takes you to them.
+- [Custom apps](apps.md) run inside the Linux app, [with a few differences](apps.md#in-the-desktop-app). The Mac, Windows and phone
+  apps don't run them yet: **Open in the browser** takes you to them.
 - Attachments are limited to 8 MB each. In a browser the limit is 50 MB.
 - The app doesn't update itself. Build it again after you upgrade the gateway.
 - There is no App Store or Google Play version.

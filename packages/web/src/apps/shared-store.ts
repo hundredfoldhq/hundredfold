@@ -56,7 +56,16 @@ const WRITE_SYNC_MS = 5_000
 
 export const SHARED_KEY = /^[A-Za-z0-9_-]{1,64}$/
 
+let installedDeps: SharedStoreDeps | null = null
+
+/** Points every store made from here on at another way to the gateway: the desktop app's frame reaches it only through
+ *  the dashboard (apps/frame/). */
+export function installSharedStoreDeps(deps: SharedStoreDeps | null): void {
+  installedDeps = deps
+}
+
 function defaultDeps(): SharedStoreDeps {
+  if (installedDeps) return installedDeps
   return {
     openSocket: (path) => gatewayTransport().openSocket(path),
     post: (path, body) => authFetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
@@ -315,6 +324,22 @@ export function sharedStoreFor(appId: string): SharedStore {
     stores.set(appId, store)
   }
   return store
+}
+
+/** How long a command waits for the app's shared data, as it is now, before running with what there is. */
+const DATA_WAIT_MS = 5_000
+
+export function whenCurrent(store: SharedStore, ms = DATA_WAIT_MS): Promise<void> {
+  if (store.current()) return Promise.resolve()
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer)
+      unsubscribe()
+      resolve()
+    }
+    const unsubscribe = store.subscribe(() => store.current() && done())
+    const timer = setTimeout(done, ms)
+  })
 }
 
 /** Test-only. */

@@ -79,6 +79,8 @@ interface DelegationResponse {
   notifyParent?: boolean;
   /** The delegate's session a `freshSession` delegation ended to start this one. */
   replacedSessionId?: string;
+  /** The caller's own messages that were waiting for that session, and were dropped with it. */
+  droppedSends?: Array<{ id: string; message: string }>;
   error?: string;
 }
 
@@ -181,8 +183,10 @@ export function buildDelegationTools(): HundredfoldMcpTool[] {
         replayed: d.replayed === true,
         ...(notListening ? { notifyParent: false } : {}),
         ...(d.replacedSessionId ? { replacedSessionId: d.replacedSessionId } : {}),
+        ...(d.droppedSends?.length ? { yourDroppedMessages: d.droppedSends } : {}),
         hint:
           `Work item ${String(d.workItemId ?? "?")} tracks this; session ${String(d.sessionId ?? "?")} is executing. ` +
+          (d.droppedSends?.length ? `yourDroppedMessages were waiting for ${String(d.replacedSessionId)} and were never read: send what still matters to ${String(d.sessionId ?? "?")}, not to the replaced session. ` : "") +
           (notListening
             ? `You are not listening to it: nothing it does wakes you; read_session or ${String(d.workItemId ?? "its Todo")} when you want the result. `
               + `stop_session { sessionId: "${String(d.sessionId ?? "?")}", detach: false } re-attaches. END YOUR TURN; never poll.`

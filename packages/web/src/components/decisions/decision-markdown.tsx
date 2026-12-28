@@ -46,7 +46,7 @@ const NOT_IN_DETAIL = [
 export function ContextMarkdown({ text }: { text: string }) {
   const isDark = useIsDark()
   // As a Todo comment reads: `sessionTags` also keeps "~5 min or ~10" from striking through.
-  return <MarkdownView content={text} isDark={isDark} density="compact" mentions sessionTags fileLinks extraRemarkPlugins={[[remarkWithout, NOT_IN_CONTEXT], remarkLinkImages]} />
+  return <MarkdownView content={text} isDark={isDark} density="compact" mentions sessionTags fileLinks extraRemarkPlugins={[[remarkWithout, NOT_IN_CONTEXT], remarkLinkImages]} underPageTitle />
 }
 
 const INLINE: Options["components"] = {

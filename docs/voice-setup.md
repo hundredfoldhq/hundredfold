@@ -103,6 +103,9 @@ noise.
   on.
 - **Sound cues** and **Cue volume:** the soft notes while the agent works.
 
+When a tool call has a short description, such as a shell command's, voice mode also reads it out, so you can tell what the
+agent is doing. Claude and opencode give these descriptions; with other engines you hear the sound only.
+
 To change the voice, set `voice.tts.voice`. The local voices start with `af_` or `am_` for an American woman or man, and `bf_` or
 `bm_` for a British one. Try `af_heart` (the default), `af_bella`, `am_michael` or `bf_emma`.
 

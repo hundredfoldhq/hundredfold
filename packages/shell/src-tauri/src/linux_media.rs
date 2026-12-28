@@ -4,9 +4,11 @@
 //! is not told to answer them: the page asked for the microphone and always got `NotAllowedError`, which
 //! voice mode reported as a denied microphone however the system was set up. The web view also ships with
 //! media capture switched off in some builds, so the page may not see `navigator.mediaDevices` at all.
-//! This turns capture on and answers an audio-only request from the bundled page with a yes. The window
-//! only ever shows the bundled page (`navigation::decide` sends every other address out to the browser),
-//! so the page asking is always the app itself. Camera and screen requests stay refused.
+//! This turns capture on and answers an audio-only request with a yes. The window only ever shows the
+//! bundled pages (`navigation::decide` sends every other address out to the browser). The request does
+//! not say which frame asks, and a custom app's frame holds code that is not the desktop app's: what
+//! stops it asking is the `microphone 'none'` of that `<iframe>`'s `allow` (web: apps/frame/create-frame.ts).
+//! Camera and screen requests stay refused.
 
 use tauri::{Runtime, WebviewWindow};
 use webkit2gtk::{

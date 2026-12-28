@@ -1,11 +1,13 @@
 import { useCallback, useMemo, useState } from 'react'
 import type { Location } from 'react-router-dom'
+import { parseCustomAppTabId } from '@/apps/app-tabs'
 import { appIdOfNavId } from '@/apps/nav-items'
 import { useApps } from '@/apps/use-apps'
 import { CALENDAR_SECTION, CHATS_SECTION, CONSOLES_SECTION, isAppSection, rememberSidebarSection, sectionAsked, sectionForPath, type ShellSection } from '@/components/shell/shell-section'
 import { tabPath } from '@/components/shell/tabs/registry'
 import { useFeatures } from '@/hooks/use-features'
 import { routeTabFor } from '@/components/shell/tabs/route-location'
+import { appTabFor } from './layout/app-tab-instances'
 import { groupOfSession, type SplitLayout } from './layout/split-layout'
 
 /**
@@ -43,8 +45,11 @@ export function useWorkspaceSection(location: Location, layout: SplitLayout, sho
   }, [showChats])
   const addressOf = useCallback((href: string) => {
     const tab = routeTabFor({ pathname: href, search: '' })
-    if (!tab || !groupOfSession(layout, tab.tabId)) return href
-    return tabPath(tab.tabId, layout.tabState[tab.tabId]) ?? href
+    if (!tab) return href
+    const app = parseCustomAppTabId(tab.tabId)
+    const tabId = app ? appTabFor(layout, app.appId) : tab.tabId
+    if (!tabId || !groupOfSession(layout, tabId)) return href
+    return tabPath(tabId, layout.tabState[tabId]) ?? href
   }, [layout])
   const appPanelOpen = !closedPanels.includes(section)
   const setAppPanelOpen = useCallback((open: boolean) => {

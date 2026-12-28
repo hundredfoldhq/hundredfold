@@ -203,12 +203,13 @@ export class SlackConnector implements Connector {
     }
 
     const stripped = mention ? stripMentions(rawText, me) : rawText;
-    // A bare mention in a thread asks about the thread; on its own in a channel it asks nothing.
-    if (mention && !stripped && !isReply) {
+    // A bare mention in a thread asks about the thread; on its own in a channel it only hands over its files, if any.
+    const bareChannelMention = mention && !stripped && !isReply;
+    if (bareChannelMention && !event.files?.length) {
       logger.debug(`[slack] Empty mention text after stripping @, ignoring`);
       return;
     }
-    const typedText = stripped || rawText;
+    const typedText = bareChannelMention ? "" : stripped || rawText;
     if (!this.claim(event.channel, event.ts)) return;
 
     // A command is matched on the whole text, so nothing is quoted ahead of one.

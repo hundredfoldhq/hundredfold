@@ -21,16 +21,18 @@ const mocks = vi.hoisted(() => {
     eventOn,
     useMultiFileAuthState,
     makeWASocket: vi.fn(() => socket),
+    downloadMediaMessage: vi.fn(),
   };
 });
 
-vi.mock("@whiskeysockets/baileys", () => ({
+vi.mock("@whiskeysockets/baileys", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   default: mocks.makeWASocket,
   Browsers: { macOS: vi.fn(() => ["macOS", "Chrome", "test"]) },
   DisconnectReason: { loggedOut: 401 },
   fetchLatestWaWebVersion: vi.fn().mockResolvedValue({ version: undefined }),
   useMultiFileAuthState: mocks.useMultiFileAuthState,
-  downloadMediaMessage: vi.fn(),
+  downloadMediaMessage: mocks.downloadMediaMessage,
 }));
 
 vi.mock("../../../shared/logger.js", () => ({
@@ -91,6 +93,78 @@ describe("WhatsAppConnector messages", () => {
     await vi.waitFor(() => expect(handler).toHaveBeenCalledOnce());
     expect(handler.mock.calls[0]![0]).toMatchObject({ text: "Hello" });
     expect(handler.mock.calls[0]![0].typedText).toBe(typedText);
+  });
+
+  it("saves an attachment in the tmp directory under a generated name", async () => {
+    mocks.eventOn.mockClear();
+    mocks.downloadMediaMessage.mockResolvedValueOnce(Buffer.from("picture"));
+    const jid = "15550100@s.whatsapp.net";
+    const connector = new WhatsAppConnector({ allowFrom: [jid], ignoreOldMessagesOnBoot: false });
+    const handler = vi.fn();
+    connector.onMessage(handler);
+    await connector.start();
+    const upsert = mocks.eventOn.mock.calls.find(([event]) => event === "messages.upsert")![1] as (batch: unknown) => unknown;
+
+    const key = { remoteJid: jid, fromMe: false, id: "a/../../m1" };
+    await upsert({ type: "notify", messages: [{ key, message: { imageMessage: { caption: "Hello" } } }] });
+
+    await vi.waitFor(() => expect(handler).toHaveBeenCalledOnce());
+    const [attachment] = handler.mock.calls[0]![0].attachments;
+    expect(path.dirname(attachment.localPath)).toBe(path.join(testHome, "tmp"));
+    expect(path.basename(attachment.localPath)).toMatch(/^wa-attachment-[0-9a-f-]{36}\.jpg$/);
+    expect(attachment.name).toBe(path.basename(attachment.localPath));
+    expect(fs.readFileSync(attachment.localPath, "utf-8")).toBe("picture");
+  });
+});
+
+describe("WhatsAppConnector documents", () => {
+  async function receive(documentMessage: Record<string, unknown>) {
+    mocks.eventOn.mockClear();
+    mocks.downloadMediaMessage.mockResolvedValueOnce(Buffer.from("contents"));
+    const jid = "15550100@s.whatsapp.net";
+    const connector = new WhatsAppConnector({ allowFrom: [jid], ignoreOldMessagesOnBoot: false });
+    const handler = vi.fn();
+    connector.onMessage(handler);
+    await connector.start();
+    const upsert = mocks.eventOn.mock.calls.find(([event]) => event === "messages.upsert")![1] as (batch: unknown) => unknown;
+
+    await upsert({ type: "notify", messages: [{ key: { remoteJid: jid, fromMe: false, id: "d1" }, message: { documentMessage } }] });
+
+    await vi.waitFor(() => expect(handler).toHaveBeenCalledOnce());
+    const [attachment] = handler.mock.calls[0]![0].attachments;
+    expect(path.dirname(attachment.localPath)).toBe(path.join(testHome, "tmp"));
+    expect(fs.readFileSync(attachment.localPath, "utf-8")).toBe("contents");
+    return attachment;
+  }
+
+  it.each([
+    ["a PDF", "report.pdf", "application/pdf", "application/pdf", "pdf"],
+    ["a Word file", "notes.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "docx"],
+    ["a type with parameters", "notes.txt", "text/plain; charset=utf-8", "text/plain", "txt"],
+    ["an unlisted type", "tool.xyz", "application/x-example", "application/x-example", "bin"],
+  ])("keeps the name and type of %s, and saves it with a matching extension", async (_kind, fileName, mimetype, mimeType, extension) => {
+    const attachment = await receive({ fileName, mimetype });
+
+    expect(attachment).toMatchObject({ name: fileName, mimeType });
+    expect(path.basename(attachment.localPath)).toMatch(new RegExp(`^wa-attachment-[0-9a-f-]{36}\\.${extension}$`));
+  });
+
+  it.each([
+    ["a file name that climbs out", { fileName: "../../evil.pdf", mimetype: "application/pdf" }, "pdf"],
+    ["a type that climbs out", { fileName: "a.pdf", mimetype: "application/../../evil" }, "bin"],
+    ["a type named like an object member", { fileName: "a", mimetype: "constructor" }, "bin"],
+  ])("takes nothing for the path from %s", async (_kind, documentMessage, extension) => {
+    const attachment = await receive(documentMessage);
+
+    expect(path.basename(attachment.localPath)).toMatch(new RegExp(`^wa-attachment-[0-9a-f-]{36}\\.${extension}$`));
+  });
+
+  it("names a document WhatsApp gives no name or type after the saved file", async () => {
+    const attachment = await receive({});
+
+    expect(attachment).toMatchObject({ name: path.basename(attachment.localPath), mimeType: "application/octet-stream" });
+    expect(attachment.localPath.endsWith(".bin")).toBe(true);
   });
 });
 

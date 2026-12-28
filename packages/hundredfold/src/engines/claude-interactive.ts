@@ -572,10 +572,15 @@ export function describeInteractiveArgument(args: readonly string[], index: numb
  * The hook that ends a tool call. A call that succeeds fires PostToolUse; one that fails (a Bash that
  * exits non-zero, a Read of a missing file) fires PostToolUseFailure and no PostToolUse (verified on
  * Claude Code 2.1.330). The failure hook is registered only for a build that knows the event (see
- * claude-tool-failure-hook.ts), so on an older one only PostToolUse ever arrives.
+ * claude-hook-support.ts), so on an older one only PostToolUse ever arrives.
  */
 export function endsToolCall(event: unknown): boolean {
   return event === "PostToolUse" || event === "PostToolUseFailure";
+}
+
+/** Where a turn stands between two calls: one call ended, or every call of the model's message did (PostToolBatch). */
+function atCallBoundary(event: unknown): boolean {
+  return endsToolCall(event) || event === "PostToolBatch";
 }
 
 /**
@@ -1001,14 +1006,14 @@ export class TurnResolver {
         if (event === "Stop") this.opts.onForeignStop?.(h);
         return "foreign";
       }
-      if (endsToolCall(event) && this.ownPromptAt !== undefined && !subagentHook) {
+      if (atCallBoundary(event) && this.ownPromptAt !== undefined && !subagentHook) {
         // The re-run reached a tool boundary with our prompt queued: Claude
         // Code folds it into the re-run, whose Stop is now the only one we get.
         this.rerunAhead = false;
         this.ownTurnRunning = true;
       }
-      if (event === "PreToolUse" || endsToolCall(event)) return "foreign";
-    } else if (this.ownPromptAt !== undefined && !subagentHook && (event === "PreToolUse" || endsToolCall(event))) {
+      if (event === "PreToolUse" || atCallBoundary(event)) return "foreign";
+    } else if (this.ownPromptAt !== undefined && !subagentHook && (event === "PreToolUse" || atCallBoundary(event))) {
       // Our queued prompt is the one running now.
       this.ownTurnRunning = true;
     }
@@ -1220,18 +1225,24 @@ const NATIVE_COMMAND_MAX_MS = 90_000;
  *  session outlasts NATIVE_COMMAND_MAX_MS. It settles on PostCompact instead
  *  (see nativeCommandSettles); this is only the bound if that hook is lost. */
 const COMPACT_COMMAND_MAX_MS = 15 * 60_000;
+/** How long a `/compact` turn's terminal must be silent, with nothing in flight,
+ *  to be taken as over without PostCompact. Far longer than other commands': a
+ *  cold process still loading its conversation is just as silent. */
+const COMPACT_COMMAND_QUIET_MS = 30_000;
 
 /**
  * Whether a native command's turn is over, by the quiet-window rule every
  * native command uses: a short minimum, then PTY output quiet for a beat.
  *
- * `/compact` adds two things. It is over at once when Claude Code reports
+ * `/compact` adds three things. It is over at once when Claude Code reports
  * PostCompact (verified on 2.1.283: `/compact <instructions>` fires PreCompact,
  * SessionStart{source:"compact"}, PostCompact{trigger:"manual"}, and no Stop) —
- * handled by the hook listener, not here. And a quiet PTY is not enough while
- * the summarizing request is still in flight through the proxy: a turn settled
- * then would let the next queued prompt (a self-compaction's resume) be pasted
- * into a TUI that is still compacting.
+ * handled by the hook listener, not here. A quiet PTY is not enough while the
+ * summarizing request is still in flight through the proxy: a turn settled then
+ * would let the next queued prompt (a self-compaction's resume) be pasted into a
+ * TUI that is still compacting. Nor is it enough before that request is sent,
+ * where only time tells a slow start from a command that did nothing ("No
+ * messages to compact" fires no hook), so the silence asked for is much longer.
  */
 export function nativeCommandSettles(o: {
   compact: boolean;
@@ -1240,7 +1251,8 @@ export function nativeCommandSettles(o: {
   upstreamActive: boolean;
 }): boolean {
   if (o.elapsedMs >= (o.compact ? COMPACT_COMMAND_MAX_MS : NATIVE_COMMAND_MAX_MS)) return true;
-  if (o.elapsedMs < NATIVE_COMMAND_MIN_MS || o.quietForMs < NATIVE_COMMAND_QUIET_MS) return false;
+  const quietMs = o.compact ? COMPACT_COMMAND_QUIET_MS : NATIVE_COMMAND_QUIET_MS;
+  if (o.elapsedMs < NATIVE_COMMAND_MIN_MS || o.quietForMs < quietMs) return false;
   return !(o.compact && o.upstreamActive);
 }
 const LOST_STOP_RECOVERY_QUIET_MS = 60_000;
@@ -3003,6 +3015,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
         }
         // The turn's own tool calls only: a replayed hook predates it, a foreign or held one is another turn's.
         if (!replaying && !foreign && !held) {
+          if (h.hook_event_name === "PostToolBatch" && typeof h.agent_id !== "string") this.endUnreportedCalls(entry);
           entry.foreground.onHook(h);
           entry.callsInMessage.onHook(h);
           // A call of the turn's own (a sub-agent's hooks carry an agent_id) means the model has written something.
@@ -3040,7 +3053,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
         }
         this.notifyBoundaryWatchers(entry);
         // The relay waits for the gateway's answer, and Claude Code for the relay: until this settles the turn stays between the two calls.
-        if (!replaying && !foreign && !held && endsToolCall(h.hook_event_name) && typeof h.agent_id !== "string") return this.handWaitingInputsOver(hundredfoldSessionId, entry);
+        if (!replaying && !foreign && !held && atCallBoundary(h.hook_event_name) && typeof h.agent_id !== "string") return this.handWaitingInputsOver(hundredfoldSessionId, entry);
       };
       const registerTurnHooks = () => {
         replaying = true;
@@ -3216,7 +3229,8 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
           if (checkingScreen || !nativeCommandSettles({
             compact: compactCommand,
             elapsedMs: now - startedAt,
-            quietForMs: now - (this.lastOutputAt.get(hundredfoldSessionId) ?? startedAt),
+            // From the turn's start at the earliest: a cold session's last output is its previous process's.
+            quietForMs: now - Math.max(startedAt, this.lastOutputAt.get(hundredfoldSessionId) ?? 0),
             upstreamActive: this.hasActiveUpstream(hundredfoldSessionId),
           })) return;
           // Quiet is also what a process stuck on the account dialog looks like:
@@ -4256,6 +4270,16 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
     return await new Promise<SteerOutcome>((resolve) => {
       (entry.waitingInputs ??= []).push({ prompt, stillWanted: opts.stillWanted ?? (() => true), finish: resolve });
     });
+  }
+
+  /**
+   * Every call of the model's message has been resolved, so one still tracked as running fired no end hook of its own: a
+   * hook or a permission rule refused it, or the hook was lost on its way. Left tracked, it would keep every input
+   * waiting and every cut unarmed for the rest of the turn.
+   */
+  private endUnreportedCalls(entry: ActiveTurn): void {
+    entry.activeTools = Math.max(0, entry.activeTools - entry.foreground.size);
+    entry.blockedOnPermissionAt = undefined;
   }
 
   /**

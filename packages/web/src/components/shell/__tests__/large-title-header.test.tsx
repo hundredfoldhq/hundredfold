@@ -121,7 +121,7 @@ describe("LargeTitleHeader", () => {
       )
       const title = document.querySelector(".hundredfold-large-title")
       const spacer = document.querySelector("[data-slot='large-title-gap']")
-      // The title is display:none under reduced motion, which would take its margin with it.
+      // The title is out of flow under reduced motion, so its margin would space nothing.
       expect(spacer).toBeTruthy()
       expect(title?.contains(spacer)).toBe(false)
       expect(gapOf(title)).toBeFalsy()

@@ -1,4 +1,5 @@
 import type { ChatWorkingSet } from '../working-set'
+import { customAppTabId, parseCustomAppDragId, parseCustomAppTabId } from '@/apps/app-tabs'
 import { NEW_CHAT_DRAG_TAB_ID, isBoardTabId, isCalendarTabId, isChatTabId, isDocTabId, isTodoBoardTabId, isTodosTabId, newChatTabId, parseNewChatTabId } from './tab-kind'
 import { evictionVictim, isStandaloneTab, normalizeGroup, pinnedAfterReplace, pinnedFirst } from './pinned-order'
 import { isAppTabId } from '@/components/shell/tabs/registry'
@@ -476,13 +477,35 @@ export function openNewChatTab(layout: SplitLayout, employee: string | null = nu
 /**
  * The tab a drag stands for, with the layout it is to be dropped into: a drag of a new chat (NEW_CHAT_DRAG_TAB_ID) is
  * the blank chat the layout already holds, which moves, else a tab minted here, which is where the layout hands out
- * its serials. Any other id is itself. Pure: the same layout resolves the same way for the preview and the drop.
+ * its serials; a drag of an app's rail item is a new tab of the app. Any other id is itself. Pure: the same layout resolves the same way for the preview and the drop.
  */
 export function resolveDragTab(layout: SplitLayout, tabId: string): { layout: SplitLayout; tabId: string } {
+  const appId = parseCustomAppDragId(tabId)
+  if (appId) return newAppTab(layout, appId)
   if (tabId !== NEW_CHAT_DRAG_TAB_ID) return { layout, tabId }
   const existing = newChatTabFor(layout, null)
   if (existing) return { layout, tabId: existing }
   return { layout: { ...layout, nextId: layout.nextId + 1 }, tabId: newChatTabId({ serial: layout.nextId, employee: null }) }
+}
+
+/** The id a new tab of `appId` takes: the app's own while no tab has it, else a further one, with the layout that
+ *  has handed its serial out. */
+export function newAppTab(layout: SplitLayout, appId: string): { layout: SplitLayout; tabId: string } {
+  const first = customAppTabId(appId)
+  if (!groupOfSession(layout, first)) return { layout, tabId: first }
+  return { layout: { ...layout, nextId: layout.nextId + 1 }, tabId: customAppTabId(appId, layout.nextId) }
+}
+
+/** Another tab of the app a tab shows, just after it in its group, at the same path, and shown. Any other tab
+ *  leaves the layout as it was. */
+export function duplicateAppTab(layout: SplitLayout, tabId: string): SplitLayout {
+  const app = parseCustomAppTabId(tabId)
+  const owner = groupOfSession(layout, tabId)
+  if (!app || !owner) return layout
+  const added = newAppTab(layout, app.appId)
+  const placed = placeTab(added.layout, owner.id, added.tabId, owner.tabs.indexOf(tabId) + 1)
+  const state = layout.tabState[tabId]
+  return state === undefined ? placed : { ...placed, tabState: { ...placed.tabState, [added.tabId]: state } }
 }
 
 /** Whether the layout has a pane to open a new chat's tab in (else the shell's own composer is the new chat). */

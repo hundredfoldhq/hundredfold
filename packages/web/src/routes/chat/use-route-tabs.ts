@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
 import type { Location, NavigateFunction } from 'react-router-dom'
+import { parseCustomAppTabId } from '@/apps/app-tabs'
 import { parseSelectedSession, sessionPath } from '@/components/chat/chat-route-helpers'
 import { tabKindOf, tabPath } from '@/components/shell/tabs/registry'
 import { isChatPath, routeTabFor, type RouteTabMatch } from '@/components/shell/tabs/route-location'
+import { routeAppTab } from './layout/app-tab-instances'
 import { groupOfSession, type SplitLayout } from './layout/split-layout'
 import { focusedTab, openRouteTab, routeChatForTab, sameRouteTab, type RouteTab } from './layout/route-tab'
 import type { useSplitWorkingSet } from './layout/use-split-working-set'
@@ -91,13 +93,17 @@ function useAddressToTab({ location, navigate, workingSet, keptChat, setKeptChat
   // tab: the effect also runs when the page's handlers change, and the address the window still shows while a
   // close's own move is in flight must not re-open the tab that was just closed.
   const handled = useRef<string | null>(null)
+  // The app tab each history entry opened, so Back returns to that one of an app's tabs.
+  const appTabs = useRef(new Map<string, string>())
   useEffect(() => {
-    const { routeTab: tab, layout, keptChat: kept, location: at } = latest.current
+    const { routeTab: named, layout, keptChat: kept, location: at } = latest.current
     if (!ready) return
     const entry = `${routeKey}\n${entryKey}`
     if (handled.current === entry) return
     handled.current = entry
-    if (!tab) return
+    if (!named) return
+    const tab = routeAppTab(layout, named, appTabs.current.get(entryKey))
+    if (parseCustomAppTabId(tab.tabId)) appTabs.current.set(entryKey, tab.tabId)
     openRoute(tab)
     const chat = routeChatForTab(openRouteTab(layout, tab), tab.tabId, kept)
     if (chat !== kept) {

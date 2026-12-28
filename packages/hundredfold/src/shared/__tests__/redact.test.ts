@@ -1434,3 +1434,181 @@ describe("a secret in a rare quote shape", () => {
     expect(redactText("send x-api-key: abc's old value, see 'docs'")).toBe("send x-api-key: [REDACTED]'s old value, see 'docs'");
   });
 });
+
+describe("a header or -u value read as the shell reads a word", () => {
+  it.each([
+    ["a quoted header value", String.raw`curl -H x-api-key:'zz1' u`],
+    ["a quoted part with a leading space", String.raw`curl -H x-api-key:abc' zz1' u`],
+    ["an apostrophe and a separator in a quoted header", String.raw`curl -H "x-api-key: ab'cd;zz1" u`],
+    ["a quoted part after a stray quote earlier on the line", String.raw`size (5") curl -H x-api-key:abc"zz1" u`],
+    ["a second header after prose's apostrophe", String.raw`use x-api-key: abc's value, or x-api-key: def"zz1 q" and 'docs'`],
+    ["a quoted user name and password", String.raw`curl -u "$USER":"zz1 x" u`],
+    ["--user with =", "curl --user=bob:zz1 u"],
+    ["an escaped quote in a password", String.raw`curl -u bob:pa\'zz1 u`],
+    ["a quoted part that reads as a contraction", "curl -u bob:pw'd'zz1 u"],
+    ["a password that starts quoted with a space", "curl -u bob:' zz1' u"],
+    ["escaped quotes in a printed command", String.raw`{'cmd': 'curl -u bob:\'aa zz1\' u'}`],
+    ["a quoted password that starts with punctuation and holds ;", `curl -u "$USER":'!p;zz1' u`],
+    ["a quoted password that starts with punctuation and holds &", "curl --user=bob:'@ab&zz1' u"],
+    ["a quoted header value that starts with punctuation and holds |", "curl -H x-api-key:'+ab|zz1' u"],
+    ["a user name on a continued line", 'curl -u \\\n  "$USER":"zz1" u'],
+    ["a quoted header on a continued line", `curl -H \\\n  "x-api-key: ab'cd;zz1" u`],
+  ])("hides %s", (_name, input) => {
+    expect(redactText(input)).not.toMatch(/zz1|aa/);
+  });
+
+  it.each([
+    ['curl -u bob:" && echo "kept"'],
+    ["curl -u bob:' && echo 'kept'"],
+    ['curl -u bob:", "next": "kept"'],
+    ["curl -u bob:' then 'kept'"],
+    ['echo "curl -u bob:" && echo "kept"'],
+    ['echo "set -H x-api-key:" && echo "kept"'],
+    ['run("curl -u bob:" + name)'],
+  ])("leaves the text after a quote that opens no value: %s", (input) => {
+    expect(redactText(input)).toContain(input.slice(input.indexOf(":") + 1).replace(/^["']/, ""));
+  });
+
+  it("reads one long word after -u in linear time", () => {
+    const input = ` -u ${"aa,bb,".repeat(5_000)}`;
+    const started = Date.now();
+    expect(redactText(input)).toBe(input);
+    expect(Date.now() - started).toBeLessThan(3_000);
+  });
+});
+
+describe("a value in splices, or in a dict after a stray quote", () => {
+  it.each([
+    ["a double-quoted key with a spliced value", String.raw`sh -c '{"password": '\''aa zz1'\''}'`],
+    ["a dict after a quote left open by an earlier command", String.raw`tr -d '\'' x; {'password':\n '$zz1 aa'}`],
+    ["a cut-off value after one that ends in punctuation", String.raw`{'out': 'run(\'{user: \'b!\', password:\n\'$zz1; ls'}`],
+  ])("hides %s", (_name, input) => {
+    expect(redactText(input)).not.toMatch(/zz1|aa/);
+  });
+
+  it.each([
+    [String.raw`{'cmd': 'echo \'Name (full)\'; echo \'Enter user, password:\\n\'$NEXT; echo kept', 'out': 'kept2'}`],
+    [String.raw`{'cmd': 'read -p \'[y/n] \' a; echo \'Enter user, password:\\n\'$NEXT; echo kept', 'out': 'kept2'}`],
+    [String.raw`{'cmd': 'echo \'{\'; echo \'Enter user, password:\\n\'$NEXT; echo kept', 'out': 'kept2'}`],
+    [String.raw`{'cmd': 'echo \'{a: 1}\'; echo \'Enter user, password:\\n\'$NEXT; echo kept', 'out': 'kept2'}`],
+  ])("leaves a prompt's command after brackets in an earlier string: %s", (input) => {
+    expect(redactText(input)).toBe(input);
+  });
+
+  it("leaves what follows a splice that is not closed", () => {
+    const input = String.raw`sh -c '{"password": '\'' kept`;
+    expect(redactText(input)).toContain("kept");
+  });
+});
+
+describe("a long text cut between a key and its value", () => {
+  const value = "zz1 ".repeat(750).trim();
+  const filler = " and more".repeat(460);
+  const leakingOffsets = (input: string, last: number): number[] => {
+    const leaking: number[] = [];
+    for (let offset = -8; offset <= last; offset += 1) {
+      const out = redactLargeText(`${"w".repeat(32_761 - offset)} then ${input}${filler}`);
+      if (out.includes("zz1")) leaking.push(offset);
+    }
+    return leaking;
+  };
+
+  it.each([
+    ["a bare key after a comma", `{ user: 'x', password:\n  '${value}' }`, 57],
+    ["an assignment with spaces around =", `DB_PASSWORD = "${value}"`, 40],
+    ["an assignment in a spliced command", `sh -c 'DB_PASSWORD='\\''${value}'\\'' run'`, 40],
+  ])("hides %s at every offset", (_name, input, last) => {
+    expect(leakingOffsets(input, last)).toEqual([]);
+  }, 120_000);
+
+  const spaces = " ".repeat(40_000);
+  it.each([
+    ["a quoted key, after its colon", `"password":${spaces}"${value}"`],
+    ["a quoted key, before its colon", `"password"${spaces}:"${value}"`],
+    ["a bare key", `{ password:${"\n".repeat(40_000)}'${value}' }`],
+    ["an assignment", `API_TOKEN${spaces}= "${value}"`],
+  ])("hides a value more than a chunk away from %s", (_name, input) => {
+    expect(redactLargeText(`${"w ".repeat(100)}${input}${filler}`).includes("zz1")).toBe(false);
+  }, 60_000);
+});
+
+describe("a secret behind an escaped, spliced or glued quote", () => {
+  it.each([
+    ["a quoted name with a backslash", String.raw`curl --ntlm -u "CORP\bob":'zz1' u`],
+    ["the same in a JSON string", String.raw`{"cmd":"curl -u \"CORP\\bob\":'zz1' u"}`],
+    ["-u in a JSON string", String.raw`{"cmd":"curl -u \"bob:zz1\" u"}`],
+    ["-u in a JSON string after a written tab", String.raw`{"cmd":"curl -u \t\"$USER\":\"zz1\" u"}`],
+    ["-u in a printed string", String.raw`{"cmd":"curl -u \'bob:zz1\' u"}`],
+    ["a password in splices", String.raw`sh -c 'curl -u bob:'\''zz1'\'' u'`],
+    ["a name and password in splices", String.raw`sh -c 'curl -u '\''bob:a;zz1'\'' u'`],
+    ["a header value in splices", String.raw`sh -c 'curl -H x-api-key:'\''zz1'\'' u'`],
+    ["what is glued to a quoted header", String.raw`curl -H "x-api-key: ab"zz1 u`],
+    ["the same in a JSON string", String.raw`{"cmd":"curl -H \"x-api-key: ab\"zz1 u"}`],
+    ["an apostrophe spliced into a quoted header", String.raw`curl -H 'x-api-key: ab'\''cd;zz1' u`],
+    ["a quoted Authorization header with a quote and a semicolon", String.raw`curl -H "Authorization: Bearer ab'cd;zz1" u`],
+    ["a pair after a spliced value that ran into it", String.raw`{"token": '\'' x, "password": '\''zz1'\''}`],
+    ["a continuation after --user=", "curl --user=\\\nbob:zz1 u"],
+    ["a quoted --user= value", String.raw`curl --user='bob:zz1' u`],
+    ["a password that starts with a space and holds a semicolon", String.raw`curl -u bob:' a;zz1' u`],
+    ["a value glued to curl's -u", String.raw`curl -ubob:zz1 u`],
+    ["a quoted password glued to curl's -u", String.raw`curl -ubob:' zz1' u`],
+    ["a cut-off value after a dict with a brace in a value", String.raw`{'out': 'run(\'{user: \'b}\', password:\n\'$zz1; ls'}`],
+    ["a cut-off value in a dict with breaks after its brace", String.raw`{'out': 'run(\'{\n\'user\': \'b!\', password:\n\'$zz1; ls'}`],
+    ["a cut-off value in a list", String.raw`{'out': 'run(\'[\'b!\', password:\n\'$zz1; ls'}`],
+  ])("hides %s", (_name, input) => {
+    expect(redactText(input)).not.toContain("zz1");
+  });
+
+  it.each([
+    String.raw`sh -c 'echo '\''usage: -u user:'\'' ; ls '\''kept'\'''`,
+    String.raw`sh -c 'echo '\''set -H "x-api-key: "'\'' kept '\''kept2'\'''`,
+    String.raw`curl -s x; tool -unified:kept`,
+    String.raw`tool -url:http://kept.test`,
+    String.raw`{"cmd":"date -u \"+%H:%M\""}`,
+    String.raw`echo 'curl -u bob:' ; rm 'kept'`,
+  ])("leaves %s", (input) => {
+    expect(redactText(input)).toBe(input);
+  });
+
+  it("leaves what follows a header whose quote was never closed", () => {
+    expect(redactText(String.raw`curl -H "x-api-key: ab -H "Accept: kept"`)).toContain(`-H "Accept: kept"`);
+  });
+
+  it("leaves the command after an Authorization header whose quote was never closed", () => {
+    const input = String.raw`tr -d '\'' x; sh -c 'curl -H "Authorization: Bearer zz1 u; echo '"'"'kept'"'"''`;
+    expect(redactText(input)).toContain("u; echo");
+  });
+
+  it.each([
+    ["a closing bracket in a quoted value", String.raw`{'out': 'run(\'{a: \"x)\", b: \'y!\', password:\n\'$zz1; ls'}`],
+    ["a stray closing bracket", String.raw`{'out': 'run(\'{a: 1) , b: \'y!\', password:\n\'$zz1; ls'}`],
+    ["a splice after a quoted header", String.raw`curl -H 'x-api-key: ab zz1'\'' u`],
+    ["a header inside an Authorization header", String.raw`curl -H "Authorization: Bearer $(get -H 'x-api-key: two zz1')" u`],
+    ["a glued -u on a continued line", "curl -s https://a.test \\\n  -ubob:' zz1' u"],
+    ["a glued -u with an escaped quote", String.raw`{"cmd":"curl -u\"bob:zz1\" u"}`],
+    ["a glued -u on a line continued inside double quotes", "bash -c \"curl -s x \\\\\n  -ubob:' zz1'\""],
+    ["a -u with its value on a continued line and no curl before it", "x -u\\\nbob:=zz1"],
+    ["a glued -u after a long quoted argument", `curl -H "Authorization: Bearer ${"a".repeat(300)}" -ubob:' zz1' u`],
+  ])("still hides %s", (_name, input) => {
+    expect(redactText(input)).not.toContain("zz1");
+  });
+
+  it.each([
+    ["glued headers in one word", `curl ${String.raw`\ -H'x-api-key:a'$`.repeat(5_000)}`],
+    ["quoted -u values that are never closed", "curl -u'a:x ".repeat(8_000)],
+    ["escaped apostrophes after a splice", `sh -c 'curl -u bob:${String.raw`'\''x\'\''`.repeat(10_000)}`],
+    ["written continuations before glued -u values", `curl -H "x-api-key: a${String.raw`"x-api-key: \\\n -u`.repeat(2_000)}`],
+    ["glued -u values", `curl ${"-ua:".repeat(20_000)}`],
+    ["one long word after curl", `curl ${"a".repeat(200_000)} -ubob:x`],
+    ["written tabs after -u", `curl -u ${String.raw`\t`.repeat(20_000)}x`],
+    ["a long quoted name", `curl -u "${"\\a".repeat(50_000)}":x`],
+    ["splices after -u", `sh -c 'curl -u bob:${String.raw`'\''a`.repeat(20_000)}`],
+    ["wrapped names with no end", String.raw`curl -u \"a:b `.repeat(5_000)],
+    ["quoted headers", String.raw`curl -H 'x-api-key: a'\''b `.repeat(5_000)],
+    ["lists that stay open", `'${String.raw`[\'a\', `.repeat(20_000)}password:\\n\\'$x; ls`],
+  ])("takes linear time over %s", (_name, input) => {
+    const started = Date.now();
+    redactText(input);
+    expect(Date.now() - started).toBeLessThan(3_000);
+  });
+});
