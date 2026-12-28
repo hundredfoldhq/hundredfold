@@ -171,6 +171,13 @@ describe("a repeat under a Todo that moved to a board its member does not hold",
     expect([right.status, right.body]).toEqual([wrong.status, wrong.body]);
   });
 
+  it("is not told the board by a save that keeps it under the Todo", async () => {
+    const parentId = (await import("../../calendar/series.js")).readSeries(h.db, repeat)!.parentId;
+    const refused = await h.as(mia, "PATCH", `/api/calendar/series/${repeat}`, { board: "ops", parentId, template: { title: "Weekly again" } });
+    expect(refused.status, refused.text).toBe(400);
+    expect(refused.text).not.toMatch(ELSEWHERE);
+  });
+
   // Last: it takes the repeat off the Todo, which the cases above need it under.
   it("is not told the board by a save that takes it off the Todo", async () => {
     const saved = await save("ops");
