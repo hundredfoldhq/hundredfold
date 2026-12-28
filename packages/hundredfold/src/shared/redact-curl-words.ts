@@ -8,8 +8,11 @@
 export interface CurlUserOption {
   at: number;
   length: number;
-  /** The command is `curl.exe`, or a quoted line break stands in it before this flag. */
+  /** The command is `curl.exe`, or holds an operator or a line break before this flag that does not end it. */
   offLine: boolean;
+  /** The strings that hold the command: how many backslashes its own `"` has, and whether a `'` one does. */
+  level: number;
+  inSingle: boolean;
 }
 
 /** The strings open around a place, outermost first, by their quotes' keys (`0'`, `0"`, `1"`). */
@@ -23,6 +26,18 @@ const AT_USER_FLAG = /-[#0-46:aBfgGiIjJklLMnNOpqRsSvVZ]{0,24}u|--user(?![\w-])/y
 /** A quote of a command that a single-quoted string holds: the string is closed, a quote added and it is opened again. */
 const AT_SPLICE = /'\\+''|'\\*"'\\*"'/y;
 const AT_WRITTEN_BREAK = /(?:r\\+)?n/y;
+/** The apostrophe of a contraction, as prose has. */
+const AT_CONTRACTION = /(?<=[a-z])'(?=(?:s|t|d|m|re|ve|ll)(?!\w))/iy;
+/** A `'` quote of bash's `$'...'`, in which a backslash escapes. */
+const ANSI = "$'";
+
+/** The command, or a substitution or group open in it. */
+interface Frame {
+  curl: boolean;
+  /** The quote that it stands in, which is open again once it closes. */
+  resume: string;
+  close: ")" | "`" | "";
+}
 
 interface Walk {
   text: string;
@@ -36,8 +51,8 @@ interface Walk {
   /** Also a quoted line break ends the command. */
   byLine: boolean;
   wordStart: boolean;
-  /** For the command and each substitution open in it, whether it is curl's. */
-  curls: boolean[];
+  /** The command and each substitution or group open in it, outermost first. */
+  frames: Frame[];
   found: CurlUserOption[];
   offLine: boolean;
   ended: boolean;
@@ -64,9 +79,17 @@ function stepSplice(walk: Walk): boolean {
   return true;
 }
 
-/** Whether the quote at `at`, after `backslashes` of them, closes a string that the command stands in. */
+/** Whether a quote after `backslashes` of them closes a string that the command stands in. */
 function endsOuter(walk: Walk, quote: string, backslashes: number): boolean {
-  return quote === "'" ? walk.inSingle && backslashes === 0 : backslashes < walk.level;
+  if (quote === "'") return walk.inSingle && backslashes === 0;
+  return walk.level === 1 ? backslashes % 2 === 0 : backslashes < walk.level;
+}
+
+/** Whether such a quote is one of the command's own, and not a character: the backslashes before it may pair up. */
+function isOwn(walk: Walk, quote: string, backslashes: number): boolean {
+  // In `$'...'` a backslash escapes, which a JSON string writes as two.
+  if (quote === "'") return walk.quote === ANSI ? Math.floor(backslashes / (walk.level + 1)) % 2 === 0 : backslashes === 0 || walk.quote === "'";
+  return backslashes >= walk.level && (backslashes - walk.level) % (2 * walk.level + 2) === 0;
 }
 
 /** A quote with the backslashes before it: it opens or closes a string of the command, ends the command, or is a character. */
@@ -75,9 +98,9 @@ function stepQuote(walk: Walk, quote: string, backslashes: number): void {
     walk.ended = true;
     return;
   }
-  const own = quote === "'" ? backslashes === 0 || walk.quote === "'" : backslashes === walk.level;
-  if (own && !walk.quote) walk.quote = quote;
-  else if (own && walk.quote === quote) walk.quote = "";
+  const own = isOwn(walk, quote, backslashes);
+  if (own && !walk.quote) walk.quote = quote === "'" && walk.text[walk.i - 1] === "$" ? ANSI : quote;
+  else if (own && (walk.quote === quote || (walk.quote === ANSI && quote === "'"))) walk.quote = "";
   pass(walk, backslashes + 1);
 }
 
@@ -113,14 +136,35 @@ function stepBackslashes(walk: Walk): void {
   else pass(walk, count + (count % 2 === 1 && next ? 1 : 0));
 }
 
-/** `$(` and a backtick open a command of their own, and `)` or a second backtick closes it. */
+function open(walk: Walk, close: ")" | "`", length: number): void {
+  walk.frames.push({ curl: false, resume: walk.quote, close });
+  walk.quote = "";
+  pass(walk, length, true);
+}
+
+/** Closes the innermost substitution or group, when `c` is what closes it. */
+function close(walk: Walk, c: string): boolean {
+  const top = walk.frames[walk.frames.length - 1];
+  if (walk.quote || top.close !== c) return false;
+  walk.frames.pop();
+  walk.quote = top.resume;
+  pass(walk, 1);
+  return true;
+}
+
+/**
+ * `$(` and a backtick open a command of their own, also inside `"..."`, and `(` a group. What closes it brings
+ * back the command around it.
+ */
 function stepSubstitution(walk: Walk): boolean {
+  if (walk.quote && walk.quote !== '"') return false;
   const c = walk.text[walk.i];
-  if (c === "`" && walk.curls.length > 1) walk.curls.pop();
-  else if (c === "`" || (c === "$" && walk.text[walk.i + 1] === "(")) walk.curls.push(false);
-  else if (c === ")" && walk.curls.length > 1) walk.curls.pop();
+  if (c === ")") return close(walk, c);
+  if (c === "`") {
+    if (!close(walk, c)) open(walk, "`", 1);
+  } else if (c === "$" && walk.text[walk.i + 1] === "(") open(walk, ")", 2);
+  else if (c === "(" && !walk.quote) open(walk, ")", 1);
   else return false;
-  pass(walk, c === "$" ? 2 : 1, true);
   return true;
 }
 
@@ -134,37 +178,64 @@ function endsCommand(walk: Walk): boolean {
 
 /** At the start of a word of the command: whether it is `curl`, or curl's `-u`. */
 function readWordStart(walk: Walk): void {
-  const curls = walk.curls;
+  const top = walk.frames[walk.frames.length - 1];
   const name = sticky(AT_CURL, walk.text, walk.i);
-  if (name) curls[curls.length - 1] = true;
+  if (name) top.curl = true;
   walk.offLine ||= name?.toLowerCase() === "curl.exe";
-  if (!curls[curls.length - 1]) return;
+  if (!top.curl) return;
   const flag = sticky(AT_USER_FLAG, walk.text, walk.i);
-  if (flag) walk.found.push({ at: walk.i, length: flag.length, offLine: walk.offLine });
+  if (flag) walk.found.push({ at: walk.i, length: flag.length, offLine: walk.offLine, level: walk.level, inSingle: walk.inSingle });
+}
+
+/** What an operator or a line break does: it ends the command, or only the one in a substitution. */
+function stepOperator(walk: Walk): void {
+  const c = walk.text[walk.i];
+  if (walk.frames.length === 1 || (c === "\n" && walk.byLine)) {
+    walk.ended = true;
+    return;
+  }
+  if (c !== "#") walk.frames[walk.frames.length - 1].curl = false;
+  walk.offLine = true;
+  pass(walk, 1, true);
 }
 
 function stepUnquoted(walk: Walk): void {
   if (stepSubstitution(walk)) return;
   if (endsCommand(walk)) {
-    walk.ended = true;
+    stepOperator(walk);
     return;
   }
-  const space = /\s/.test(walk.text[walk.i]);
+  const c = walk.text[walk.i];
+  // What is left here is a redirect's `&`.
+  walk.offLine ||= c === "&";
+  const space = /\s/.test(c);
   if (!space && walk.wordStart) readWordStart(walk);
   pass(walk, 1, space);
+}
+
+/** In prose on a line of its own, `it's` opens no string. */
+function isProse(walk: Walk): boolean {
+  return walk.byLine && !walk.quote && sticky(AT_CONTRACTION, walk.text, walk.i) !== undefined;
+}
+
+function stepInQuotes(walk: Walk): void {
+  const c = walk.text[walk.i];
+  if (stepSubstitution(walk)) return;
+  if (c === "\n" && walk.byLine) walk.ended = true;
+  else {
+    walk.offLine ||= /[\n;|&]/.test(c);
+    pass(walk, 1);
+  }
 }
 
 function step(walk: Walk): void {
   if (stepSplice(walk)) return;
   const c = walk.text[walk.i];
   if (c === "\\") stepBackslashes(walk);
+  else if (isProse(walk)) pass(walk, 1);
   else if (c === '"' || c === "'") stepQuote(walk, c, 0);
-  else if (!walk.quote) stepUnquoted(walk);
-  else if (c === "\n" && walk.byLine) walk.ended = true;
-  else {
-    walk.offLine ||= c === "\n";
-    pass(walk, 1);
-  }
+  else if (walk.quote) stepInQuotes(walk);
+  else stepUnquoted(walk);
 }
 
 /** How many backslashes the command's own `"` has, inside the strings `outer`. */
@@ -177,7 +248,7 @@ function commandLevel(outer: readonly string[]): number {
 function walkCommand(text: string, from: number, outer: readonly string[], byLine: boolean, found: CurlUserOption[]): number {
   const walk: Walk = {
     text, i: from, quote: "", level: commandLevel(outer), inSingle: outer.includes("0'"),
-    byLine, wordStart: true, curls: [false], found, offLine: false, ended: false,
+    byLine, wordStart: true, frames: [{ curl: false, resume: "", close: "" }], found, offLine: false, ended: false,
   };
   while (walk.i < text.length && !walk.ended) step(walk);
   return walk.i;

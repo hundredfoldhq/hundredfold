@@ -1976,27 +1976,9 @@ function replaceMoving(text: string, pattern: RegExp, standIn: (match: string, n
 /*
  * What the rules above leave: curl's `-u` behind other short flags, after `curl.exe` or a quoted argument over
  * several lines, or after a quote left open on an earlier line, a password in splices that holds an operator, and a
- * spliced value of a pair whose key is escaped. These read what the rules above wrote, so they can only hide more
- * of it.
+ * spliced value of a pair whose key is escaped. These read the text before any rule has replaced a part of it, and
+ * only add to what is hidden.
  */
-
-const REDACTED_MARK = "[REDACTED]";
-
-/** Where the `[REDACTED]` that covers `at` starts, if one does. */
-function markAt(text: string, at: number): number | undefined {
-  const first = Math.max(0, at - REDACTED_MARK.length + 1);
-  const found = text.slice(first, at + REDACTED_MARK.length).indexOf(REDACTED_MARK);
-  return found >= 0 && first + found <= at ? first + found : undefined;
-}
-
-/** The span widened over each `[REDACTED]` it cuts into or follows, or none where it holds nothing else. */
-function overMarks(text: string, [from, to]: Span): Span | undefined {
-  const last = markAt(text, to - 1);
-  const end = last === undefined ? to : last + REDACTED_MARK.length;
-  const start = markAt(text, from) ?? from;
-  if (!text.slice(start, end).replaceAll(REDACTED_MARK, "")) return undefined;
-  return [markAt(text, start - 1) ?? start, end];
-}
 
 /** `text` with the flags bundled before each `u` blanked, so that the `-u` rules read it. Its length stays. */
 function unbundled(text: string, options: readonly CurlUserOption[]): string {
@@ -2101,10 +2083,58 @@ function append(spans: Span[], more: readonly Span[]): void {
   for (const span of more) spans.push(span);
 }
 
-/** What `pattern`, one of the rules above, finds of the `-u name:` value from `at`. */
-function userValueSpans(text: string, at: number, pattern: RegExp, readers: UserReaders): Span[] {
+/** An option's place: the space before its `-u`, and where the string that holds its command ends. */
+interface Place {
+  at: number;
+  limit: number;
+}
+
+/** A quote with the backslashes before it, or a splice. From the first backslash, or a long run would be read again from each. */
+const HOLDER_QUOTE = new RegExp(String.raw`(${SPLICE.source})|(?<!\\)(\\*)(["'])`, "g");
+
+/** Whether such a match closes a string that holds `option`'s command. */
+function closesHolder(text: string, m: RegExpExecArray, { level, inSingle }: CurlUserOption): boolean {
+  if (m[1] || !closesBefore(text, m.index + m[0].length)) return false;
+  if (m[3] === "'") return inSingle && !m[2];
+  return level === 1 ? m[2].length % 2 === 0 : m[2].length < level;
+}
+
+/**
+ * Where the string that holds an option's command ends: nothing past it is that command's, so a name or a value
+ * read here does not run on into what follows, as a later field of a JSON line. Asked in order.
+ */
+function holderEnds(text: string): (option: CurlUserOption) => number {
+  const known = new Map<string, number>();
+  return (option) => {
+    if (option.level === 0 && !option.inSingle) return text.length;
+    const kind = `${option.level}${option.inSingle}`;
+    let end = known.get(kind) ?? -1;
+    if (option.at < end) return end;
+    HOLDER_QUOTE.lastIndex = option.at;
+    let m = HOLDER_QUOTE.exec(text);
+    while (m && !closesHolder(text, m, option)) m = HOLDER_QUOTE.exec(text);
+    end = m?.index ?? text.length;
+    known.set(kind, end);
+    return end;
+  };
+}
+
+/** `spans` up to `limit`. */
+function clip(spans: readonly Span[], limit: number): Span[] {
+  return spans.filter(([from]) => from < limit).map(([from, to]) => [from, Math.min(to, limit)]);
+}
+
+/** The match of a `-u name:` rule at the place, unless its name runs out of the command's string. */
+function userMatch(pattern: RegExp, text: string, { at, limit }: Place): RegExpExecArray | undefined {
   const m = matchAt(pattern, text, at);
+  return m && at + m[0].indexOf(":") < limit ? m : undefined;
+}
+
+/** What `pattern`, one of the rules above, finds of the `-u name:` value at `place`. */
+function userValueSpans(text: string, place: Place, pattern: RegExp, readers: UserReaders): Span[] {
+  const m = userMatch(pattern, text, place);
   if (!m) return [];
+  const { at } = place;
   const end = at + m[0].length;
   const wider = AT_USER_WORDS.indexOf(pattern);
   if (wider >= 0) return shellWordSpans(text, end, { ...userTail(end, readers), closeOf: readers.wordCloseOf, wider: wider > 0 }).spans;
@@ -2115,8 +2145,8 @@ function userValueSpans(text: string, at: number, pattern: RegExp, readers: User
   return spans;
 }
 
-function quotedUserSpans(text: string, at: number, openAt: OpenStrings): Span[] {
-  const wrapped = matchAt(AT_WRAPPED_USER, text, at);
+function quotedUserSpans(text: string, place: Place, openAt: OpenStrings): Span[] {
+  const wrapped = userMatch(AT_WRAPPED_USER, text, place);
   const span = wrapped ? wrappedSpan(text, wrapped, openAt) : undefined;
   return span ? [span] : [];
 }
@@ -2132,6 +2162,15 @@ function isUnread(text: string, option: CurlUserOption, { line, overLines }: Aro
   return overLines(at).join() !== line(at).join();
 }
 
+const REDACTED_MARK = "[REDACTED]";
+
+/** A span that ends inside a `[REDACTED]` of the text, as one that drops a trailing `]`, taken to its end. */
+function overMark(text: string, [from, to]: Span): Span {
+  const first = Math.max(0, to - REDACTED_MARK.length + 1);
+  const found = text.slice(first, to + REDACTED_MARK.length - 1).indexOf(REDACTED_MARK);
+  return [from, found < 0 ? to : Math.max(to, first + found + REDACTED_MARK.length)];
+}
+
 /** The values of curl's own `-u` and `--user`, with each command read over its quoted lines and line by line. */
 function curlUserSpans(text: string): Span[] {
   if (!/curl/i.test(text)) return [];
@@ -2144,23 +2183,28 @@ function curlUserSpans(text: string): Span[] {
   const rules = AT_USER_VALUES.map((pattern) => [pattern, userReaders(view)] as const);
   const openAt = openStrings(view, [], opensNoString);
   const asWritten = readAround(text, []);
+  const endOf = holderEnds(view);
   const spans: Span[] = [];
   let last = -1;
   for (const option of options) {
-    const at = spaceBefore(text, option);
-    if (at <= last) continue;
-    last = at;
-    const spliced = splicedPasswordSpan(view, at);
-    if (spliced) spans.push(spliced);
+    const place = { at: spaceBefore(text, option), limit: 0 };
+    if (place.at <= last) continue;
+    last = place.at;
+    place.limit = endOf(option);
+    const spliced = splicedPasswordSpan(view, place.at);
+    if (spliced) append(spans, clip([spliced], place.limit));
     if (!isUnread(text, option, asWritten)) continue;
-    for (const [pattern, readers] of rules) append(spans, userValueSpans(view, at, pattern, readers));
-    append(spans, quotedUserSpans(view, at, openAt));
+    for (const [pattern, readers] of rules) append(spans, clip(userValueSpans(view, place, pattern, readers), place.limit));
+    append(spans, clip(quotedUserSpans(view, place, openAt), place.limit));
   }
-  return spans;
+  return spans.map((span) => overMark(text, span));
 }
 
-/** A dict's pair inside a JSON string, its value in splices: `'{\\"password\\": '\\''...'\\''}'`. The rules above may have taken the splice's backslashes. */
-const ESCAPED_KEY_SPLICE = new RegExp(String.raw`\\{1,8}"([A-Za-z0-9_.-]{1,64})\\{1,8}"\s{0,8}:\s{0,8}(?:${SPLICE.source}|'\[REDACTED\]'{1,2})`, "g");
+/** A dict's pair inside a JSON string, its value in splices: `'{\\"password\\": '\\''...'\\''}'`. */
+const ESCAPED_KEY_SPLICE = new RegExp(String.raw`\\{1,8}"([A-Za-z0-9_.-]{1,64})\\{1,8}"\s{0,8}:\s{0,8}(?:${SPLICE.source})`, "g");
+
+/** The splice that closes a dict's value: not the one that writes an apostrophe of the value, which the dict escapes. */
+const CLOSING_SPLICE = new RegExp(String.raw`(?<!\\)(?:${SPLICE.source})`);
 
 function escapedKeySpliceSpans(text: string): Span[] {
   const spans: Span[] = [];
@@ -2168,20 +2212,15 @@ function escapedKeySpliceSpans(text: string): Span[] {
     if (!isSecretJsonKey(m[1])) continue;
     const from = m.index + m[0].length;
     const rest = text.slice(from, from + VALUE_REACH);
-    const to = rest.search(SPLICE);
+    const to = rest.search(CLOSING_SPLICE);
     const value = rest.slice(0, Math.max(0, to));
     if (value && !AFTER_A_STRING.test(value[0]) && !value.includes("\n") && !NEXT_COMMAND.test(value)) spans.push([from, from + to]);
   }
   return spans;
 }
 
-function hideLeftovers(text: string): string {
-  const spans = [...curlUserSpans(text), ...escapedKeySpliceSpans(text)].map((span) => overMarks(text, span));
-  return redactSpans(text, spans.filter((span): span is Span => span !== undefined));
-}
-
 export function redactText(input: string): string {
-  return hideLeftovers(redactPart(String(input ?? ""), [], []));
+  return redactPart(String(input ?? ""), [], []);
 }
 
 /**
@@ -2223,6 +2262,8 @@ function redactPart(text: string, outer: readonly string[], lenientOuter: readon
   s = s.replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*$/, "[REDACTED PRIVATE KEY]");
   // Read before the header rules take the backslashes it goes by, and hidden with the rest, so that no rule reads less.
   const tails = [...valueTailSpans(s, outer), ...commandWordSpans(s, outer), ...quotedHeaderSpans(s, outer), ...quotedCredentialSpans(s, outer), ...wrappedUserSpans(s, outer)];
+  append(tails, curlUserSpans(s));
+  append(tails, escapedKeySpliceSpans(s));
   s = hideHeaderValue(s, API_KEY_HEADER, tails);
   // A value is taken up to its first backslash: `optionSpans` reads what that escapes.
   s = replaceMoving(s, PLAIN_OPTION_VALUE, (_match, name) => `${name}[REDACTED]`, tails);
@@ -2807,5 +2848,5 @@ export function redactLargeText(input: string): string {
     pieces.push(current.slice(0, keep));
     carry = current.slice(keep);
   }
-  return hideLeftovers(pieces.join(""));
+  return pieces.join("");
 }
