@@ -164,15 +164,18 @@ describe("a repeat under a Todo that moved to a board its member does not hold",
     expect((await h.as(mia, "GET", "/api/calendar/series?board=design")).body.series).toEqual([]);
   });
 
-  it("is not told the board by a refused save", async () => {
-    const refused = await h.as(mia, "PATCH", `/api/calendar/series/${repeat}`, { board: "ops", template: { title: "Weekly again" } });
-    expect(refused.status, refused.text).toBe(400);
-    expect(refused.text).not.toMatch(ELSEWHERE);
-  });
+  const save = (board: string) => h.as(mia, "PATCH", `/api/calendar/series/${repeat}`, { board, template: { title: "Weekly again" } });
 
   it("is not told whether a board it guesses is the one", async () => {
-    const save = (board: string) => h.as(mia, "PATCH", `/api/calendar/series/${repeat}`, { board, template: { title: "Weekly again" } });
     const [right, wrong] = [await save("design"), await save("nowhere")];
     expect([right.status, right.body]).toEqual([wrong.status, wrong.body]);
+  });
+
+  // Last: it takes the repeat off the Todo, which the cases above need it under.
+  it("is not told the board by a save that takes it off the Todo", async () => {
+    const saved = await save("ops");
+    expect(saved.status, saved.text).toBe(200);
+    expect(saved.body.series).toMatchObject({ board: "ops", parentId: null, private: false });
+    expect(saved.text).not.toMatch(ELSEWHERE);
   });
 });
