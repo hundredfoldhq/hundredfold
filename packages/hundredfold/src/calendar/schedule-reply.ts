@@ -17,14 +17,14 @@ import { scheduleView } from "./todo-schedule.js";
 export function scheduleBody(db: DatabaseType, config: HundredfoldConfig, caller: CalendarCaller, visibility: Visibility, item: WorkItem) {
   const view = scheduleView(db, item);
   const repeat = repeatOf(db, caller, visibility, view.seriesId);
-  const board = boardOfTodo(db, item.id);
+  const board = boardOfTodo(db, visibility, item.id);
   const project = board ? projectsNamed(visibility, [item.id]).get(item.id) : undefined;
   return {
     ...view,
     seriesId: repeat ? view.seriesId : null,
     planned: plannedOf({ db, config, now: Date.now(), readsCalendar: mayReadCalendar(db, caller, view.owner) }, item),
     repeat,
-    // Its colour on the Planned line, for whoever may read the Todo, and so knows its board.
+    // Its colour on the Planned line, for whoever may be told its board.
     board,
     ...(project ? { project } : {}),
   };

@@ -94,6 +94,22 @@ describe("a member's repeating Todos", () => {
     expect(reply.text).not.toContain("design");
   });
 
+  it("moves such a repeat into the project it is saved with", async () => {
+    const { createProject } = await import("../../work-items/projects.js");
+    createProject({ department: "ops", name: "Allotment", createdBy: "@operator" });
+    const ari = await h.join("ari@example.test", "collaborator", "ops", "Ari");
+    await h.as(ari, "PATCH", "/api/calendar/settings", { enabled: true });
+    const parent = (await h.as(ari, "POST", "/api/member/boards/ops/todos", { title: "Shed" })).body.workItem.id as string;
+    const made = (await h.as(ari, "POST", "/api/calendar/series", { ...series("ops"), board: undefined, parentId: parent })).body.series;
+    const expectedVersion = store.getWorkItem(parent)!.version;
+    expect((await h.operator("PATCH", `/api/work-items/${parent}`, { department: "design", expectedVersion })).status).toBe(200);
+
+    const reply = await h.as(ari, "PATCH", `/api/calendar/series/${made.id}`, { board: "ops:allotment", template: { title: "Oil the tools" } });
+
+    expect(reply.status, reply.text).toBe(200);
+    expect(reply.body.series).toMatchObject({ board: "ops", parentId: null, project: { ref: "ops:allotment" } });
+  });
+
   it("lets a member take off their series an assignee an agent of theirs put on it, and put none on", async () => {
     const made = (await h.as(mia, "POST", "/api/calendar/series", series("ops"))).body.series;
     h.db.prepare("UPDATE calendar_series SET template = json_set(template, '$.assignee', 'route-worker') WHERE id = ?").run(made.id);
