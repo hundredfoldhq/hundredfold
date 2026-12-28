@@ -217,3 +217,193 @@ describe("how long the added reading takes", () => {
     expect(Date.now() - started).toBeLessThan(3_000);
   });
 });
+
+describe("curl's -u with no name before the password", () => {
+  it.each([
+    ["after a space", "curl -u :zz1 https://a.test"],
+    ["glued", "curl -u:zz1 https://a.test"],
+    ["behind flags", "curl -su :zz1 u"],
+    ["after --user", "curl --user :zz1 u"],
+    ["after --user=", "curl --user=:zz1 u"],
+    ["before a quoted password", "curl -u :'aa zz1' u"],
+    ["before an escaped space", "curl -u :aa\\ zz1 u"],
+    ["over a continued line", "curl -u :aa\\\nzz1 u"],
+    ["in a shell's command string", "sh -c 'curl -u :zz1'"],
+  ])("hides it %s", (_name, input) => {
+    expect(redactText(input)).not.toContain("zz1");
+    expect(redactText(json(input))).not.toContain("zz1");
+  });
+});
+
+describe("curl's -u in a list of arguments", () => {
+  it.each([
+    ["of one command", '["curl","-u","bob:zz1"]'],
+    ["with spaces", '["curl", "-s", "-u", "bob:zz1", "u"]'],
+    ["of single-quoted items", "['curl', '-u', 'bob:zz1']"],
+    ["over lines", '[\n  "curl",\n  "-u",\n  "bob:zz1"\n]'],
+    ["behind flags", '["curl","-su","bob:zz1"]'],
+    ["glued", '["curl","-ubob:zz1"]'],
+    ["after --user", '["curl","--user","bob:zz1"]'],
+    ["after --user=", '["curl","--user=bob:zz1"]'],
+    ["with no name", '["curl","-u",":zz1"]'],
+    ["after a variable and a JSON body", 'run(["curl", url, "-d", "{\\"a\\":1}", "-u", "bob:zz1"])'],
+    ["with a quote in the password", '["curl","-u","bob:a\\"zz1"]'],
+    ["of a curl by its path", '["/usr/bin/curl","-u","bob:zz1"]'],
+    ["handed to a call", 'execFile("curl", ["-u", "bob:zz1"])'],
+    ["under args", '{"command":"curl","args":["-u","bob:zz1"]}'],
+    ["under an unquoted args", "{command: 'curl', args: ['-u', 'bob:zz1']}"],
+    ["under arguments", '{"command":"curl","arguments":["-u","bob:zz1"]}'],
+    ["after a joined argument", 'subprocess.run(["curl", base + "/v1", "-u", "bob:zz1"])'],
+    ["after a call", 'subprocess.run(["curl", str(url), "-u", "bob:zz1"])'],
+    ["after an index", 'spawn("curl", [urls[0], "-u", "bob:zz1"])'],
+    ["after a very long argument", `["curl","-d","${"x".repeat(9_000)}","-u","bob:zz1"]`],
+    ["after an argument over two lines", 'spawn("curl", ["-d", `a\nb`, "-u", "bob:zz1"])'],
+    ["after a comment", '["curl", // who\n "-u", "bob:zz1"]'],
+    ["with an escaped quote in the password", "['curl','-u','bob:pa\\'zz1']"],
+  ])("hides it %s", (_name, input) => {
+    expect(redactText(input)).not.toContain("zz1");
+    expect(redactText(json(input))).not.toContain("zz1");
+  });
+
+  it("hides it where it is escaped twice", () => {
+    for (const input of ["['curl','-u','bob:pa\\'zz1']", '["curl","-u","bob:pa\\"zz1"]']) expect(redactText(json(json(input)))).not.toContain("zz1");
+  });
+
+  it.each(["zz1", ".zz1", ",zz1", ";zz1", "|zz1", "+zz1", "%zz1", "}zz1", ")zz1", "]zz1", ":zz1", '"zz1', "`zz1", " .zz1", " , zz1", ", \\'zz1", "\\'.zz1", ".a\\',zz1"])(
+    "hides all of a password with %j after its escaped quote",
+    (rest) => {
+      const list = `['curl','-u','bob:pa\\'${rest}','https://a.test']`;
+      const glued = `['curl','-ubob:pa\\'${rest}']`;
+      for (const input of [list, glued]) {
+        for (const text of [input, json(input), json(json(input))]) expect(redactText(text)).not.toContain("zz1");
+      }
+      expect(redactText(json(list))).toContain("https://a.test");
+    },
+  );
+
+  it.each([
+    ["['curl','-u','bob:zz1\\\\','https://a.test']", "['curl','-u','[REDACTED]','https://a.test']"],
+    ["['curl','-u','bob:zz1\\\\'] it", "['curl','-u','[REDACTED]'] it"],
+    ['{"args":["curl","-u","bob:zz1\\\\"],"cwd":"/x"}', '{"args":["curl","-u","[REDACTED]"],"cwd":"/x"}'],
+  ])("ends a password that ends in a backslash where its item does: %s", (input, hidden) => {
+    expect(redactText(input)).toBe(hidden);
+  });
+
+  it("hides it wherever a long text is cut inside a long list", () => {
+    const list = `["curl",\n${'  "-H",\n  "Accept: text",\n'.repeat(120)}  "-u",\n  "bob:zz1"]\n`;
+    for (let lines = 1_150; lines < 2_100; lines += 3) {
+      expect(redactLargeText(`${"a line of output\n".repeat(lines)}${list}${"tail\n".repeat(3_000)}`)).not.toContain("zz1");
+    }
+  });
+
+  it("hides only the value", () => {
+    expect(redactText('["curl","-u","bob:zz1","https://a.test:80"]')).toBe('["curl","-u","[REDACTED]","https://a.test:80"]');
+  });
+
+  it("hides it in a long text", () => {
+    const filler = "a line of ordinary output\n".repeat(3_000);
+    expect(redactLargeText(`${filler}["curl","-u","bob:zz1"]\n${filler}`)).not.toContain("zz1");
+  });
+});
+
+describe("curl's -u with the name and password quoted apart", () => {
+  it.each([
+    ["the colon on its own", `curl -u "bob"':'"zz1" u`],
+    ["behind flags", `curl -su "bob"':'"zz1" u`],
+    ["a bare name", "curl -u bob':'zz1 u"],
+    ["the colon in the other quotes", `curl -u 'bob'":"'zz1' u`],
+    ["the colon before the password's quotes", `curl -u bob":""zz1" u`],
+    ["the colon in the password's quotes", `curl -u "bob"':zz1' u`],
+    ["the colon in the name's quotes", `curl -u "bob:"'zz1' u`],
+    ["with variables", `curl -u "$USER"':'"$PASS zz1" u`],
+    ["glued to the option", `curl -u"bob"':'zz1 u`],
+    ["after --user=", `curl --user="bob"':'zz1 u`],
+    ["with a separator in the password", `curl -u "bob"':'"a; zz1" u`],
+    ["on a continued line", `curl -s \\\n  -u "bob"':'"zz1" u`],
+    ["over a continued line", `curl -u "bob"':'aa\\\nzz1 u`],
+  ])("hides it: %s", (_name, input) => {
+    expect(redactText(input)).not.toContain("zz1");
+    expect(redactText(json(input))).not.toContain("zz1");
+  });
+});
+
+describe("curl's -u on a line with no indent, as a string writes it", () => {
+  it.each([
+    ["after a line break", "curl https://a.test\n-u bob:zz1"],
+    ["after a continuation", "curl https://a.test \\\n-u bob:zz1"],
+    ["after a return", "curl a \\\r\n-u bob:zz1"],
+    ["after a tab", "curl a \\\n\t-u bob:zz1"],
+    ["behind flags", "curl a\n-su bob:zz1"],
+    ["glued", "curl a\n-ubob:zz1"],
+    ["as --user", "curl a\n--user bob:zz1"],
+    ["as --user=", "curl a\n--user=bob:zz1"],
+  ])("hides it %s", (_name, input) => {
+    expect(redactText(input)).not.toContain("zz1");
+    expect(redactText(json(input))).not.toContain("zz1");
+    expect(redactText(json(json(input)))).not.toContain("zz1");
+  });
+});
+
+describe("a URL's password with a quote in it, after curl's -u", () => {
+  it.each([
+    ["on the next line", "curl a\n-u bob:one\nhttp://u:two\\'zz1@h.test"],
+    ["after an escaped quote in the first password", `curl a \\\n-u "bob:o\\"ne" "https://u:two'zz1@h.test"`],
+    ["after a spliced quote in the first password", `curl a \\\n-u 'bob:o'\\''ne' 'https://u:two"zz1@h.test'`],
+  ])("hides all of it %s", (_name, input) => {
+    for (const text of [input, json(input), json(json(input))]) expect(redactText(text)).not.toContain("zz1");
+  });
+});
+
+describe("what only looks like one of these", () => {
+  it.each([
+    "docker run -u :1000 img",
+    "curl x; docker run -u :1000 img",
+    "curl --negotiate -u : https://a.test",
+    "curl -u: https://a.test",
+    '["docker","run","-u","1000:1000"]',
+    '["-u","bob:kept"]',
+    '["curl","-u","bob"]',
+    '["curl","-u","bob:"]',
+    '["curl","-H","a:kept"]',
+    "['curl -s x', '-u', 'a:kept']",
+    '["-u","bob:kept"] then ["curl"]',
+    '["curl","-u","http://kept":1]',
+    '{"tool":"curl","flags":"-u"}',
+    "curl -s x | tool -u \"bob\"':kept'",
+    'echo "use curl"\ntool -su "a"\':kept\'',
+  ])("leaves %j", (input) => {
+    expect(redactText(input)).toBe(input);
+    expect(redactText(json(input))).toBe(json(input));
+  });
+});
+
+describe("how long these readings take", () => {
+  const units: readonly [string, string, string][] = [
+    ["list items", '["curl",', '"a",'],
+    ["curl items", "[", '"curl",'],
+    ["curl items with values", "[", '"curl","-u",'],
+    ["a list of user options", '["curl",', '"-u","a:b",'],
+    ["values that never close", '["curl",', "\"-u\",'\\\\'z"],
+    ["quotes that may each be the end", "['curl','-u','a:b", "\\\\',"],
+    ["options with quotes that may each be the end", "['curl',", "'-u','a:\\\\',\\\\'"],
+    ["glued options that never close", '["curl",', "'-u\\\\"],
+    ["escaped quotes after an item", '["curl","', '\\"'],
+    ["backslashes in a list", '["curl",', "\\"],
+    ["written breaks between items", '["curl",', "\\n"],
+    ["written breaks before options", "curl ", "\\n-u "],
+    ["written breaks", "curl ", "\\n"],
+    ["nameless options", "curl", " -u :a"],
+    ["a nameless value continued", "curl -u :", "a\\\n"],
+    ["quoted colons", "curl -u ", "a':'"],
+    ["split options", "curl", " -u a':'b"],
+    ["split options that never close", "curl", " -u a':"],
+    ["quoted name parts", "curl -u ", '"a"'],
+    ["URLs with a password", "curl -u a:b ", "http://a:b'c@d "],
+    ["a URL whose password never ends", "curl -u a:b ", "http://a:b'"],
+  ];
+  it.each(units.flatMap(([name, prefix, unit]) => [[name, prefix, unit], [`${name}, after a line break`, `\n${prefix}`, unit], [`${name}, quoted`, `echo '${prefix}`, unit]]))("is linear over %s", (_name, prefix, unit) => {
+    const started = Date.now();
+    redactText(prefix + unit.repeat(Math.ceil(100_000 / unit.length)));
+    expect(Date.now() - started).toBeLessThan(3_000);
+  });
+});
