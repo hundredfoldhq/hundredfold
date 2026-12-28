@@ -453,9 +453,11 @@ export class VoiceAttachment {
       case "text": return this.voice.onText(content, false);
       case "text_snapshot": return this.voice.onText(content, true);
       case "tool_use": return this.onToolUse(payload);
-      case "tool_update": return this.voice.onToolInput(stringOf(payload.toolId), toolSummary(payload.toolName, payload.toolDetail));
+      case "tool_update": return this.voice.onToolInput(stringOf(payload.toolId), stringOf(payload.toolName), toolSummary(payload.toolName, payload.toolDetail));
       case "tool_result": return this.voice.onToolResult(stringOf(payload.toolId));
       case "block": return this.onBlock(payload.block);
+      // The context reading that opens each of the model's messages.
+      case "context": return this.voice.onModelMessage();
       default:
     }
   }

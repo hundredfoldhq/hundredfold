@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { renderHook, waitFor } from "@testing-library/react"
 import { BLOB_CACHE_MAX_BYTES, BLOB_CACHE_MAX_ENTRY_BYTES, newTabHref, useGatewayMediaSrc } from "../use-gateway-media-src"
 import { installGatewayTransport, type GatewayTransport } from "../gateway-transport"
+import { mediaResponse } from "@/test/media-response"
 
 function nativeTransport(request: GatewayTransport["request"], profileId = "native:https://gw.example"): GatewayTransport {
   return {
@@ -14,7 +15,7 @@ function nativeTransport(request: GatewayTransport["request"], profileId = "nati
   }
 }
 
-const png = () => new Response(new Blob(["png"], { type: "image/png" }), { status: 200 })
+const png = () => mediaResponse("image/png", "png")
 const setNative = () => { (window as { __HUNDREDFOLD_NATIVE__?: unknown }).__HUNDREDFOLD_NATIVE__ = {} }
 
 describe("useGatewayMediaSrc", () => {
@@ -66,6 +67,8 @@ describe("useGatewayMediaSrc", () => {
     expect(result.current.src).toBeUndefined()
     await waitFor(() => expect(result.current.src).toBe("blob:test/0"))
     expect(request).toHaveBeenCalledWith("/api/files/native-a", {})
+    const [[blob]] = vi.mocked(URL.createObjectURL).mock.calls as [[Blob]]
+    expect([blob.size, blob.type]).toEqual([3, "image/png"])
     unmount()
     expect(revoked).toContain("blob:test/0")
   })

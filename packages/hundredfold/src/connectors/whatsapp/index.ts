@@ -98,16 +98,21 @@ const DOCUMENT_EXTENSIONS = new Map([
   ["video/quicktime", "mov"],
 ]);
 
+/** A media type as the tables above spell it: the sender's may be in any case, and carry parameters. */
+function mediaType(mimetype: string | null | undefined): string {
+  return mimetype?.split(";")[0]!.trim().toLowerCase() ?? "";
+}
+
 /** How the file a message carries is saved and, should it not arrive, named; null when it carries none. */
 function mediaOf(content: MessageContent): { ext: string; mimeType: string; name: string } | null {
   if (content?.imageMessage) return { ext: "jpg", mimeType: "image/jpeg", name: "unnamed image" };
   if (content?.videoMessage) return { ext: "mp4", mimeType: "video/mp4", name: "unnamed video" };
   if (content?.audioMessage) {
-    const mimeType = content.audioMessage.mimetype?.split(";")[0] || "audio/ogg";
+    const mimeType = mediaType(content.audioMessage.mimetype) || "audio/ogg";
     return { ext: AUDIO_EXTENSIONS.get(mimeType) ?? "bin", mimeType, name: "unnamed audio" };
   }
   if (content?.documentMessage) {
-    const mimeType = content.documentMessage.mimetype?.split(";")[0] || "application/octet-stream";
+    const mimeType = mediaType(content.documentMessage.mimetype) || "application/octet-stream";
     return { ext: DOCUMENT_EXTENSIONS.get(mimeType) ?? "bin", mimeType, name: content.documentMessage.fileName || "unnamed document" };
   }
   return null;

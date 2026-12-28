@@ -8,7 +8,7 @@ import { logger } from "../shared/logger.js";
 import { FARM_FILTERED_DIRS, REMOTE_STAGE_MARKER } from "../shared/remote-farm.js";
 import { runLocalWakeCommand, sendWakeOnLan } from "./remote-wake.js";
 import { ancestorMemoryExcludes } from "../shared/remote-department.js";
-import { assertRemoteClaudeSkipsAncestors, clearRemoteClaudeCheckCache } from "./remote-claude-check.js";
+import { assertRemoteClaudeSkipsAncestors, clearRemoteClaudeCheckCache, remoteClaudeHookSupport } from "./remote-claude-check.js";
 import { clearRemoteMountQueue, DEFAULT_MOUNT_WAIT_MS, verifyMount, type MountWait } from "./remote-mount.js";
 import { buildScopedOpencodeDirsOnHost, rebuildScopedHome, remoteDepartmentEnv, remoteDepartmentFileRoots, scopedRemoteDepartment, scopedRemoteOpencodeConfig, syncRemoteDepartmentStage, type RemoteScopedOpencodeDirs } from "./remote-department-stage.js";
 import { scopedOpencodeVersionProblem, type ScopedOpencodeConfig, type ScopedOpencodeDirs } from "./opencode-scoped.js";
@@ -1621,7 +1621,8 @@ export function buildExportsFile(values: Readonly<Record<string, string>>): stri
 
 /** Reuse the real settings builder rather than reimplementing the hook set — it
  *  is the single source of truth for WHICH hooks a session registers, and a
- *  remote session must register exactly the same seven. */
+ *  remote session must register the same ones, the later events judged by the
+ *  host's own Claude Code. */
 async function stageSettings(
   destination: string,
   facts: RemoteFacts,
@@ -1637,6 +1638,7 @@ async function stageSettings(
     ...keys,
     sessionId: hundredfoldSessionId,
     relayScript: remoteRelayScript(facts),
+    ...await remoteClaudeHookSupport(destination, facts),
     // No statusLineDir: the recorder would write engine-limit JSON the gateway
     // cannot read from here. `claudeResetsAtSeconds()` simply returns undefined,
     // which the retry path already handles.

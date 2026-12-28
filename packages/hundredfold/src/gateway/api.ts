@@ -306,6 +306,7 @@ import { orgRegistry } from "./org-registry.js";
 import { isRemoteTarget, sshDestination } from "../shared/remote-target.js";
 import { cachedRemoteFacts } from "../engines/remote-stage.js";
 import { claimTodoForDelegation, TODO_ALREADY_EXECUTING } from "./todo-claim.js";
+import type { DroppedSends } from "./stopped-sends.js";
 import { claimBeforeReplacing, freshSessionRefusal, parseFreshSession, REPLACED_SESSION_META_KEY, replaceLiveSession } from "./delegation-fresh-session.js";
 import { recordCopy, recordWriters } from "../calendar/privacy/people-writes.js";
 import { behindSession, behindStart, UNKNOWN_BEHIND, type Behind } from "../calendar/privacy/session-people.js";
@@ -2578,7 +2579,8 @@ export async function handleApiRequest(
         verb: "stop",
         instead: "Ask the operator or the session's parent instead.",
       })) return;
-      const stopped = stopSession(context, session, effectiveSessionStatus(session, currentRuntimeActivity(session, context)));
+      const stopped = stopSession(context, session, effectiveSessionStatus(session, currentRuntimeActivity(session, context)),
+        { stoppedBy: stopCaller.kind === "session" ? stopCaller.callerId : undefined });
       noteOwnerStopOfChat(session.id, stopped);
       // A stop on an idle session changes no status, so nothing else tells open pages (the Todo rail reads the stop mark).
       if (stopped.changed) context.emit("session:updated", { sessionId: params.id });
@@ -4419,9 +4421,12 @@ export async function handleApiRequest(
       // turn until the reconciler reported it interrupted.
       const sessionKey = idempotencySessionKey ?? `delegation:${workItem.id}:${crypto.randomUUID()}`;
       // Every refusal has been answered; from here to the link nothing awaits, so no reconcile sees the gap.
+      // Whoever had a message waiting for the replaced session is told once its successor can be named.
+      let dropped: DroppedSends | undefined;
       if (replaced) {
         const effectiveStatus = effectiveSessionStatus(replaced, currentRuntimeActivity(replaced, context));
-        claim = replaceLiveSession(context, { workItemId: workItem.id, live: replaced, effectiveStatus, claim });
+        ({ claim, dropped } = replaceLiveSession(context, { workItemId: workItem.id, live: replaced, effectiveStatus, claim,
+          stoppedBy: delegationCaller.kind === "session" ? delegationCaller.callerId : undefined }));
       }
       // The delegate is told its delegator is not listening, and the row and the detachment land in one transaction.
       const spawnBrief = withNotListeningNotice(brief, DELEGATOR_NOT_LISTENING_NOTICE, detachedFromDelegator);
@@ -4464,9 +4469,15 @@ export async function handleApiRequest(
         recordMarks(initDb(), session.id, project.boards);
         recordRequester(initDb(), session.id, requesterFromCaller(initDb(), delegationCaller, () => requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken), employeeName ?? null));
         chargeAccountStart(selection);
+        rehomeAttachmentsToSession(attachments, session.id);
+        const delegationMedia = fileIdsToMedia(attachments);
+        insertMessage(session.id, "user", spawnBrief, delegationMedia.length > 0 ? delegationMedia : undefined);
+        recordMessageEvent(session.id, incomingKindOf("user", undefined, delegationCaller.kind === "session" ? "agent" : "operator"));
       } catch (spawnErr) {
         claim.release();
         const replay = idempotencySessionKey ? getSessionBySessionKey(idempotencySessionKey) : undefined;
+        // A session made and not linked is no successor: a message would start it as a turn no Todo tracks.
+        dropped?.tell({ successorId: replay?.workItemId ? replay.id : undefined, ownToo: true });
         if (replay?.workItemId) {
           return json(res, {
             workItemId: replay.workItemId,
@@ -4484,10 +4495,6 @@ export async function handleApiRequest(
         }
         throw spawnErr;
       }
-      rehomeAttachmentsToSession(attachments, session.id);
-      const delegationMedia = fileIdsToMedia(attachments);
-      insertMessage(session.id, "user", spawnBrief, delegationMedia.length > 0 ? delegationMedia : undefined);
-      recordMessageEvent(session.id, incomingKindOf("user", undefined, delegationCaller.kind === "session" ? "agent" : "operator"));
 
       // 3. LINK — BEFORE any dispatch step (017d codex review finding 1). The
       //    whole point of the in-process transaction is that the work item ↔
@@ -4505,6 +4512,7 @@ export async function handleApiRequest(
         if (employeeName) recordNewDelegateSession(workItem.id, employeeName, session.id, parentSessionId);
       } catch (linkErr) {
         claim.release();
+        dropped?.tell({ ownToo: true });
         logger.warn(`Delegation ${workItem.id} link failed before dispatch: ${linkErr instanceof Error ? linkErr.message : linkErr}`);
         return json(res, {
           error: "delegation halted before dispatch — linking the work item to the spawned session failed",
@@ -4513,6 +4521,7 @@ export async function handleApiRequest(
           hint: "nothing was dispatched: the backlog work item and the idle session row are both preserved and re-linkable",
         }, 500);
       }
+      dropped?.tell({ successorId: session.id });
       // The ledger row for this attempt. Best-effort for the same
       // reason the derive below is: a run-ledger hiccup is a reporting gap, and
       // undoing a correctly linked delegation over one would be a worse trade.
@@ -4556,6 +4565,7 @@ export async function handleApiRequest(
         status: session.status,
         title,
         ...(replaced ? { replacedSessionId: replaced.id } : {}),
+        ...(dropped?.own.length ? { droppedSends: dropped.own } : {}),
         ...(detachedFromDelegator ? { notifyParent: false } : {}),
       }, 201);
     }

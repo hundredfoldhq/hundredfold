@@ -256,6 +256,93 @@ describe("InteractiveClaudeEngine — steering a running turn", () => {
     });
   });
 
+  /**
+   * Verified on claude 2.1.358: a call a hook or a permission rule refuses fires PreToolUse and no end hook, a failed
+   * one only PostToolUseFailure (which a host's older build, or a lost POST, may never send), and PostToolBatch fires
+   * after each of them.
+   */
+  describe("a call whose end is never reported", () => {
+    const QUEUED = `❯ ${STEER}\r\n  ⎿  Queued · ctrl+x ctrl+s to send now\r\n`;
+    const call = (id: string, event: string, toolUseId: string) => deliver(id, { hook_event_name: event, tool_name: "Bash", tool_use_id: toolUseId });
+    const batch = (id: string) => deliver(id, { hook_event_name: "PostToolBatch" });
+
+    /** A message handed over at `boundary`: typed in while that hook is held, and read once Claude Code shows it queued. */
+    async function handedOverAt(id: string, outcome: Promise<unknown>, boundary: () => unknown): Promise<unknown> {
+      const hook = Promise.resolve(boundary());
+      await vi.advanceTimersByTimeAsync(400);
+      expect(pasted("STEER-MSG")).toBe(true);
+      deliver(id, { hook_event_name: "UserPromptSubmit", prompt: ` ${STEER}` });
+      ptys[0]!.emit(QUEUED);
+      await vi.advanceTimersByTimeAsync(400);
+      await hook;
+      return outcome;
+    }
+
+    async function ownTurn(id: string) {
+      await warmUp(id);
+      const turn = engine.run({ sessionId: id, prompt: "second", cwd: "/tmp", resumeSessionId: "c1" } as any);
+      await vi.advanceTimersByTimeAsync(200);
+      deliver(id, { hook_event_name: "UserPromptSubmit", prompt: "second" });
+      return { turn };
+    }
+
+    it("is over once its batch is: a message still joins the turn", async () => {
+      const { turn } = await ownTurn("refused-call");
+      call("refused-call", "PreToolUse", "blocked");
+      batch("refused-call");
+      expect(engine.foregroundWork("refused-call")).toBeNull();
+
+      call("refused-call", "PreToolUse", "t2");
+      const outcome = engine.steer("refused-call", STEER, { betweenCalls: true });
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(pasted("STEER-MSG")).toBe(false);
+      expect(await handedOverAt("refused-call", outcome, () => call("refused-call", "PostToolUse", "t2"))).toBe("steered");
+      deliver("refused-call", { hook_event_name: "Stop", last_assistant_message: "done" });
+      await turn;
+    });
+
+    it("hands a waiting message over at the batch's end, when that is the only boundary left", async () => {
+      const { turn } = await ownTurn("only-batch");
+      call("only-batch", "PreToolUse", "blocked");
+      const outcome = engine.steer("only-batch", STEER, { betweenCalls: true });
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(await handedOverAt("only-batch", outcome, () => batch("only-batch"))).toBe("steered");
+      deliver("only-batch", { hook_event_name: "Stop", last_assistant_message: "done" });
+      await turn;
+    });
+
+    it("does not count a sub-agent's batch as the turn's", async () => {
+      const { turn } = await ownTurn("sub-batch");
+      call("sub-batch", "PreToolUse", "t1");
+      deliver("sub-batch", { hook_event_name: "PostToolBatch", agent_id: "a1" });
+      expect(engine.foregroundWork("sub-batch")).not.toBeNull();
+      deliver("sub-batch", { hook_event_name: "Stop", last_assistant_message: "done" });
+      await turn;
+    });
+
+    it("reads a message in a turn more than an hour long, after hooks were lost while the gateway was out of reach", async () => {
+      const id = "long-turn";
+      const { turn } = await ownTurn(id);
+      // 70 minutes of calls; the connection drops for some of them and their end hooks are lost.
+      for (let i = 0; i < 70; i++) {
+        call(id, "PreToolUse", `c${i}`);
+        await vi.advanceTimersByTimeAsync(60_000);
+        const lost = i >= 30 && i < 33;
+        if (!lost) {
+          call(id, i % 7 === 0 ? "PostToolUseFailure" : "PostToolUse", `c${i}`);
+          batch(id);
+        }
+      }
+      call(id, "PreToolUse", "last");
+      const outcome = engine.steer(id, STEER, { betweenCalls: true });
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(pasted("STEER-MSG")).toBe(false);
+      expect(await handedOverAt(id, outcome, () => call(id, "PostToolUse", "last"))).toBe("steered");
+      deliver(id, { hook_event_name: "Stop", last_assistant_message: "done" });
+      await turn;
+    });
+  });
+
   describe("canSteer", () => {
     it("is false with no turn running, and for a session the engine does not know", async () => {
       expect(engine.canSteer("s-none")).toBe(false);

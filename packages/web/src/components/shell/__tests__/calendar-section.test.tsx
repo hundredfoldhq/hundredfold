@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -28,6 +28,7 @@ vi.mock('@/lib/route-prefetch', () => ({ prefetchRoute: vi.fn() }))
 import { NavRibbon } from '@/components/pill-nav'
 import { MobileTabBar } from '@/components/chat/mobile-tab-bar'
 import { CalendarSidebar } from '@/routes/calendar/calendar-sidebar'
+import { SidebarDay } from '@/routes/calendar/chunks'
 import { CALENDAR_SECTION, CHATS_SECTION, ShellSectionProvider, rememberSidebarSection } from '@/components/shell/shell-section'
 import { SidebarColumn } from '@/routes/chat/sidebar-column'
 import { toggleWorkspaceSidebar, useWorkspaceSection } from '@/routes/chat/use-workspace-section'
@@ -82,6 +83,9 @@ const sidebar = () => screen.queryByRole('complementary', { name: 'Calendar' })
 const columnOpen = () => document.querySelector('[data-chat-list-column]')?.getAttribute('data-chat-list-column')
 const chatsShown = () => columnOpen() === 'open' && screen.getByTestId('chat-list').closest('[hidden]') === null
 const settled = () => new Promise((resolve) => setTimeout(resolve, 20))
+
+// The sidebar's day is a chunk of its own. Fetched by the first test that opens it, its transform on a loaded host can outlast that test's wait.
+beforeAll(() => SidebarDay.preload(), 60_000)
 
 beforeEach(() => {
   localStorage.clear()

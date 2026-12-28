@@ -20,7 +20,7 @@ describe("the Todo body editor lazy boundary", () => {
     )
 
     const readView = screen.getByTestId("task-body-read")
-    expect(readView.querySelector("h2")?.textContent).toBe("Scope")
+    expect(readView.querySelector("h3")?.textContent).toBe("Scope")
     expect(document.querySelector("[contenteditable=true]")).toBeNull()
 
     fireEvent.click(readView)
