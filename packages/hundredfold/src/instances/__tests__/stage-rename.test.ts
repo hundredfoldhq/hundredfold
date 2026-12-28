@@ -10,6 +10,7 @@ import { claudeProjectSlug } from "../../shared/claude-project-slug.js";
 import { moveTranscripts } from "../../shared/claude-transcript-move.js";
 import { renameStageRoot, stageRootFor } from "../stage-rename.js";
 import { backupRootFor, legacyBackupRootFor, renameBackupDirs } from "../backup-rename.js";
+import { CREDENTIAL_DIR_MARKER, markCredentialDir } from "../../shared/credential-dir.js";
 import { doctorFindings } from "../../cli/doctor.js";
 import { tryAcquireHomeLock } from "../home-lock.js";
 import { writePendingMove } from "../home-pending.js";
@@ -84,9 +85,12 @@ describe("snapshots", () => {
     touch(path.join(backupRootFor(root), `${OLD.codename}-john`, "2026-10-02", "m"));
     touch(path.join(backupRootFor(root), "acme-john", "2026-10-02", "kept"));
     touch(path.join(legacyBackupRootFor(root), `${OLD.codename}-other`, "2026-09-01", "m"));
+    // The mark a snapshot run leaves does not keep an emptied directory behind.
+    for (const dir of [path.join(legacyBackupRootFor(root), `${OLD.codename}-john`), path.join(backupRootFor(root), "acme-john")]) markCredentialDir(dir);
     expect(renameBackupDirs({ homeDir: root, legacyName: `${OLD.codename}-john`, currentName: "acme-john" })).toBe(2);
     const target = path.join(backupRootFor(root), "acme-john");
-    expect(fs.readdirSync(target).sort()).toEqual(["2026-10-01", "2026-10-02"]);
+    expect(fs.readdirSync(target).filter((name) => name !== CREDENTIAL_DIR_MARKER).sort()).toEqual(["2026-10-01", "2026-10-02"]);
+    expect(fs.existsSync(path.join(legacyBackupRootFor(root), `${OLD.codename}-john`))).toBe(false);
     expect(fs.readFileSync(path.join(target, "2026-10-02", "kept"), "utf-8")).toBe("x");
     expect(fs.existsSync(path.join(legacyBackupRootFor(root), `${OLD.codename}-other`, "2026-09-01"))).toBe(true);
   });

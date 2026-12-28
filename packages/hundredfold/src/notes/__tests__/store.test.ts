@@ -1,4 +1,4 @@
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -529,5 +529,44 @@ describe("readKnowledgeFile — the containment battery (every escape rejected)"
   it("404s a directory masquerading as a file", () => {
     fs.mkdirSync(path.join(instanceHome, "knowledge", "dir.md"), { recursive: true });
     rejected("knowledge/dir.md", "not-found");
+  });
+});
+
+describe("readKnowledgeFile — a file swapped after it was checked", () => {
+  /** Runs `swap` once, as soon as the first descriptor on the file has been closed: after the checks, before the read. */
+  function readWithSwap(swap: () => void) {
+    const close = fs.closeSync;
+    const spy = vi.spyOn(fs, "closeSync").mockImplementationOnce((fd) => {
+      close(fd);
+      swap();
+    });
+    try {
+      return readKnowledgeFile("knowledge/note.md", home);
+    } finally {
+      spy.mockRestore();
+    }
+  }
+
+  function replaceWithLink(target: string): void {
+    const note = path.join(home, "knowledge", "note.md");
+    fs.rmSync(note);
+    fs.symlinkSync(target, note);
+  }
+
+  it("refuses a credential file, a file outside the instance and binary content", () => {
+    const outside = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-notes-outside-")), "plain.md");
+    fs.writeFileSync(outside, "outside the instance");
+    seed("secrets/key.md", "a secret");
+    const swaps: Array<() => void> = [
+      () => replaceWithLink(path.join(home, "secrets", "key.md")),
+      () => replaceWithLink(outside),
+      () => fs.writeFileSync(path.join(home, "knowledge", "note.md"), Buffer.from([83, 0, 1])),
+    ];
+    seed("config.yaml", "{}");
+    for (const swap of swaps) {
+      fs.rmSync(path.join(home, "knowledge", "note.md"), { force: true });
+      seed("knowledge/note.md", "harmless");
+      expect(readWithSwap(swap)).toMatchObject({ ok: false, reason: "forbidden" });
+    }
   });
 });

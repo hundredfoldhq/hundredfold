@@ -3,6 +3,8 @@ import os from "node:os";
 import path from "node:path";
 import { resolveHundredfoldHome } from "./home.js";
 import { protectedClaudeConfigDirs } from "./claude-profile.js";
+import { CREDENTIAL_DIR_MARKER, isInCredentialDir } from "./credential-dir.js";
+import { backupRootFor, legacyBackupRootFor } from "../instances/backup-rename.js";
 import { homeGuard, isInsidePath, protectedHomeEntry, realpathOrResolved, type HomeGuard } from "./protected-home-entries.js";
 
 /**
@@ -51,13 +53,28 @@ function assessBasename(base: string): FileReadAssessment | null {
   return null;
 }
 
+function protectedEntryReason(entry: string): string {
+  if (entry === "secrets") return "Refusing to read Hundredfold secrets";
+  if (/^sessions\//i.test(entry)) return "Refusing to read the Hundredfold session database";
+  return "Refusing to read Hundredfold credential or session-config files";
+}
+
+/** Snapshots hold the session database and the home's credentials, and a marked folder holds those or sign-in keys. */
+function assessPrivateFolders(resolved: string, userHome: string): FileReadAssessment | null {
+  const roots = [backupRootFor(userHome), legacyBackupRootFor(userHome)].map(realpathOrResolved);
+  if (roots.some((root) => isInsidePath(resolved, root))) return { allowed: false, reason: "Refusing to read Hundredfold backups" };
+  if (!isInCredentialDir(resolved)) return null;
+  return { allowed: false, reason: `Refusing to read files in a folder marked ${CREDENTIAL_DIR_MARKER}, or below it: it holds sign-in keys or backups` };
+}
+
 /** Refusals decided by the directory the file sits in. */
 function assessLocation(resolved: string, base: string, guard: HomeGuard): FileReadAssessment | null {
   const home = realpathOrResolved(os.homedir());
   if (isInsidePath(resolved, path.join(home, ".ssh"))) return { allowed: false, reason: "Refusing to read SSH secrets" };
+  const inPrivateFolder = assessPrivateFolders(resolved, home);
+  if (inPrivateFolder) return inPrivateFolder;
   const protectedEntry = protectedHomeEntry(resolved, guard);
-  if (protectedEntry === "secrets") return { allowed: false, reason: "Refusing to read Hundredfold secrets" };
-  if (protectedEntry) return { allowed: false, reason: "Refusing to read Hundredfold credential or session-config files" };
+  if (protectedEntry) return { allowed: false, reason: protectedEntryReason(protectedEntry) };
   // A literal ".claude" segment covers project-local dirs; the resolved config dir
   // covers the real one, which CLAUDE_CONFIG_DIR can move anywhere (the container
   // does exactly that).

@@ -44,15 +44,17 @@ const sha256 = (text: string): string => crypto.createHash("sha256").update(text
  *  support), to look for an opencode internal fallback (a read-only probe) and to
  *  look for Muse Code's `muse` (Muse runs remotely too), deliberate changes for
  *  every session, scoped or not. `prepareCommands` was
- *  re-pinned when staging learned to ask `claude --version`, for the hooks the host's build knows. */
+ *  re-pinned when staging learned to ask `claude --version`, for the hooks the host's build knows. `farmScript` was
+ *  re-pinned when the farm stopped linking copies of the session database. `prepareCommands` is taken with the folder of
+ *  the node binary replaced, so it is the same wherever node is installed. */
 const MAIN = {
-  farmScript: "2e9a6a0d1df5b1a10a0de28c7e3ea5ebd02c90973736bf11b2383e53ab073f8e",
+  farmScript: "7c69b88a64efc3cacef282ed0ecebfa4d51ed8f31e16bc5ee385b18dac7ceb22",
   factsScript: "1307ac278103761afd19bc01c428cb02ef5c97a26b55540bc300286dcd25aa1e",
   killScript: "d400383f3c8c055691322b6513249351035165e2aae839d87bb95c250e89eaf6",
   trustSeedCommand: "c84fddf24e3f5e6c2859e545b41984701928cf80567bdd7b78b7da7a0dc90f48",
   sessionEnvFile: "d866e3facb784d5441be3395dc892ca6874089d870f8659da7ec5932aa47eb92",
   sshSpawnArgv: "4e3b7485da1d3eb17de4a70e1cd974346fe7a0c2dd3fe70e4be31cf7d8cdb707",
-  prepareCommands: "bc88d0aff7d3bb9ca817342a0bfd7dff1e80d6a42b66ff545aacb6baa90fe349",
+  prepareCommands: "86ff1862fe50baca4c98afe50b43c796fa4534b29fd633f803198d1daa704ad5",
 };
 
 const FIXED_FACTS = {
@@ -89,7 +91,8 @@ async function prepareCommands(): Promise<string> {
     await prepareRemoteSession({
       target: { remoteHost: "box", remoteCwd: path.join(tmp, "root", "work") }, remote, facts, engine: "claude", hundredfoldSessionId: "s1", gatewayPort: 40123,
     });
-    return hoisted.ssh.map((command) => command.split(tmp).join("<TMP>").split(process.execPath).join("<NODE>")).join("\n--\n");
+    const nodePath = `PATH='${path.dirname(process.execPath)}'`;
+    return hoisted.ssh.map((command) => command.split(tmp).join("<TMP>").split(process.execPath).join("<NODE>").split(nodePath).join("PATH='<NODE_DIR>'")).join("\n--\n");
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

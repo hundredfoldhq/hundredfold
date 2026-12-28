@@ -4,7 +4,9 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync, spawn } from "node:child_process";
 import { assessFileRead, readLocalFileForIngestion, vetLocalFileForIngestion } from "../file-read-policy.js";
+import { CREDENTIAL_DIR_MARKER, holdsAHome, markCredentialDir } from "../credential-dir.js";
 import { protectedEntryCandidates } from "../protected-home-entries.js";
+import { backupRootFor, legacyBackupRootFor } from "../../instances/backup-rename.js";
 
 /**
  * the file-read policy, lifted out of the gateway so the MCP server
@@ -66,6 +68,90 @@ describe("shared file-read policy", () => {
     };
     for (const rel of ["1.0.0-a/config.yaml", "rename-b/config.yaml", "rename-b/gateway.json~", "rename-b/profiles/_settings.json"]) expect(judge(rel), rel).toBe(false);
     for (const rel of ["1.0.0-a/skills/notes/SKILL.md", "rename-b/org/writer.yaml", "rename-b/files.json"]) expect(judge(rel), rel).toBe(true);
+  });
+
+  it("refuses the session database, the files SQLite keeps beside it and every snapshot of it", () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-session-db-"));
+    const judge = (rel: string) => {
+      const file = path.join(home, rel);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, "x");
+      return assessFileRead(file, { hundredfoldHome: home });
+    };
+    fs.mkdirSync(path.join(home, "secrets"));
+    fs.writeFileSync(path.join(home, "config.yaml"), "{}");
+    for (const rel of [
+      "sessions/registry.db", "sessions/registry.db-wal", "sessions/registry.db-shm", "sessions/registry.db-journal",
+      "sessions/registry.db.pre-todos-v2", "sessions/backups/registry.db.pre-1.0.0-from-0.9.0", "sessions/backups/copy.bin",
+    ]) expect(judge(rel), rel).toEqual({ allowed: false, reason: "Refusing to read the Hundredfold session database" });
+    // Another database, and the other files a session keeps there, stay readable.
+    for (const rel of ["sessions/pi-session/turns.jsonl", "sessions/registry.dbx", "workflows/workflows.db", "files/registry.db"]) {
+      expect(judge(rel), rel).toEqual({ allowed: true });
+    }
+    const link = path.join(home, "files", "innocent.txt");
+    fs.symlinkSync(path.join(home, "sessions", "registry.db"), link);
+    expect(readLocalFileForIngestion(link, 1024, { hundredfoldHome: home })).toMatchObject({ ok: false, status: 403 });
+  });
+
+  it("refuses everything in a marked credential directory, inside the home or outside it", () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-credential-dir-"));
+    const home = path.join(root, "home");
+    fs.mkdirSync(home);
+    for (const dir of [path.join(home, "linked-account"), path.join(root, "elsewhere", "linked-account")]) {
+      fs.mkdirSync(path.join(dir, "nested"), { recursive: true });
+      markCredentialDir(dir);
+      for (const rel of ["creds.json", "nested/session-1.json"]) {
+        const file = path.join(dir, rel);
+        fs.writeFileSync(file, "{}");
+        expect(assessFileRead(file, { hundredfoldHome: home }), file).toEqual({
+          allowed: false,
+          reason: `Refusing to read files in a folder marked ${CREDENTIAL_DIR_MARKER}, or below it: it holds sign-in keys or backups`,
+        });
+      }
+      const link = path.join(home, `${path.basename(path.dirname(dir))}.txt`);
+      fs.symlinkSync(path.join(dir, "creds.json"), link);
+      expect(readLocalFileForIngestion(link, 1024, { hundredfoldHome: home })).toMatchObject({ ok: false, status: 403 });
+    }
+    // Marking again is harmless, and a neighbouring directory is unaffected.
+    markCredentialDir(path.join(home, "linked-account"));
+    const beside = path.join(home, "creds.json");
+    fs.writeFileSync(beside, "{}");
+    expect(assessFileRead(beside, { hundredfoldHome: home })).toEqual({ allowed: true });
+  });
+
+  it("refuses everything under the default backup roots, by either name and through a link", () => {
+    const userHome = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-backup-roots-")));
+    const spy = vi.spyOn(os, "homedir").mockReturnValue(userHome);
+    try {
+      const home = path.join(userHome, ".hundredfold");
+      for (const root of [backupRootFor(userHome), legacyBackupRootFor(userHome)]) {
+        for (const name of ["registry.db", "home.tar.zst", "manifest.json"]) {
+          const file = path.join(root, "alpha", "2026-08-20", name);
+          fs.mkdirSync(path.dirname(file), { recursive: true });
+          fs.writeFileSync(file, "x");
+          expect(assessFileRead(file, { hundredfoldHome: home }), file).toEqual({ allowed: false, reason: "Refusing to read Hundredfold backups" });
+        }
+      }
+      const beside = path.join(userHome, "Backups", "photos.zip");
+      fs.writeFileSync(beside, "x");
+      expect(assessFileRead(beside, { hundredfoldHome: home })).toEqual({ allowed: true });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("knows which folders would take a whole home with them if marked", () => {
+    const userHome = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-broad-dir-")));
+    const spy = vi.spyOn(os, "homedir").mockReturnValue(path.join(userHome, "me"));
+    try {
+      fs.mkdirSync(path.join(userHome, "me"));
+      const link = path.join(userHome, "link");
+      fs.symlinkSync(path.join(userHome, "me"), link);
+      for (const dir of [path.join(userHome, "me"), userHome, path.parse(userHome).root, link]) expect(holdsAHome(dir), dir).toBe(true);
+      for (const dir of [path.join(userHome, "me", "keys"), path.join(userHome, "other")]) expect(holdsAHome(dir), dir).toBe(false);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("protects every Hundredfold home a remote host can reach: its own stage, the gateway mount, sibling stages (review R1, R2)", () => {

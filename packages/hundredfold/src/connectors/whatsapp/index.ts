@@ -20,6 +20,7 @@ import type {
 } from "../../shared/types.js";
 import { logger } from "../../shared/logger.js";
 import { HUNDREDFOLD_HOME } from "../../shared/paths.js";
+import { holdsAHome, markCredentialDir } from "../../shared/credential-dir.js";
 import { formatResponse } from "./format.js";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
@@ -147,7 +148,11 @@ export class WhatsAppConnector implements Connector {
     const defaultAuthDir = path.join(HUNDREDFOLD_HOME, ".whatsapp-auth");
     this.authDir = config.authDir ?? (this.id === "whatsapp" ? defaultAuthDir : path.join(defaultAuthDir, this.id));
     this.allowedJids = new Set(config.allowFrom ?? []);
+    if (holdsAHome(this.authDir)) {
+      throw new Error(`WhatsApp authDir "${this.authDir}" holds your home or the instance folder: give it a folder of its own`);
+    }
     fs.mkdirSync(this.authDir, { recursive: true });
+    markCredentialDir(this.authDir);
   }
 
   onMessage(handler: (msg: IncomingMessage) => void): void {
