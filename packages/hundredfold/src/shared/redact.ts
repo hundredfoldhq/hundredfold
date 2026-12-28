@@ -1,3 +1,5 @@
+import { curlUserOptions, type CurlUserOption } from "./redact-curl-words.js";
+
 const SECRET_KEY_RE = /(token|secret|password|passwd|pwd|api[_-]?key|private[_-]?key|client[_-]?secret|signing[_-]?secret|access[_-]?key(?![_-]?id)|passphrase|auth)/i;
 
 const ENV_SECRET_NAME = /TOKEN|SECRET|PASSWORD|API_KEY|PRIVATE_KEY|ACCESS_KEY|PASSPHRASE|_KEY/i;
@@ -1743,10 +1745,14 @@ function fromCurl(text: string, at: number, reach: number): string | undefined {
  * so, like `-url:`.
  */
 function isOthersOption(text: string, m: RegExpExecArray): boolean {
-  if (!GLUED_USER.test(m[0])) return false;
+  return GLUED_USER.test(m[0]) && !followsCurl(text, m.index);
+}
+
+/** Whether what stands at `at` is in the command of a `curl` on its line. */
+function followsCurl(text: string, at: number): boolean {
   // Most are a few words on, and each would else have all of the longer reach read for it.
-  const command = fromCurl(text, m.index, NEAR_REACH) ?? fromCurl(text, m.index, COMMAND_REACH);
-  return command === undefined || /[;|&]/.test(command.replace(QUOTED_WORD, ""));
+  const command = fromCurl(text, at, NEAR_REACH) ?? fromCurl(text, at, COMMAND_REACH);
+  return command !== undefined && !/[;|&]/.test(command.replace(QUOTED_WORD, ""));
 }
 
 /** The values of `-u name:` and of an unquoted `-H x-api-key:`, read as the shell reads a word. */
@@ -1877,19 +1883,24 @@ function wrappedUserSpans(text: string, outer: readonly string[]): Span[] {
     const from = m.index + m[0].length;
     // Read again for each inside the password before, a long run of them would take quadratic time.
     if (from < read || isOthersOption(text, m)) continue;
-    const quote = m[1];
-    let to: number | undefined;
-    if (SPLICE.test(quote)) {
-      // What the splice opens starts with the name, which stays.
-      const run = splicedRun(text, m.index + m[0].indexOf(quote));
-      to = run?.to;
-    } else to = wrappedEnd(text, from, quote, () => openAt(m.index));
-    // Only a value that is closed: without its second quote, what follows may be anything.
-    if (to === undefined || to <= from) continue;
-    read = to;
-    spans.push([from, to]);
+    const span = wrappedSpan(text, m, openAt);
+    if (!span) continue;
+    read = span[1];
+    spans.push(span);
   }
   return spans;
+}
+
+/** The password that the `WRAPPED_USER` match `m` heads. */
+function wrappedSpan(text: string, m: RegExpExecArray, openAt: OpenStrings): Span | undefined {
+  const from = m.index + m[0].length;
+  const quote = m[1];
+  // What a splice opens starts with the name, which stays.
+  const to = SPLICE.test(quote)
+    ? splicedRun(text, m.index + m[0].indexOf(quote))?.to
+    : wrappedEnd(text, from, quote, () => openAt(m.index));
+  // Only a value that is closed: without its second quote, what follows may be anything.
+  return to === undefined || to <= from ? undefined : [from, to];
 }
 
 /** What every header and -u value goes on with: its quoted parts, and what a continuation or an escaped space adds. */
@@ -1962,8 +1973,215 @@ function replaceMoving(text: string, pattern: RegExp, standIn: (match: string, n
   return out;
 }
 
+/*
+ * What the rules above leave: curl's `-u` behind other short flags, after `curl.exe` or a quoted argument over
+ * several lines, or after a quote left open on an earlier line, a password in splices that holds an operator, and a
+ * spliced value of a pair whose key is escaped. These read what the rules above wrote, so they can only hide more
+ * of it.
+ */
+
+const REDACTED_MARK = "[REDACTED]";
+
+/** Where the `[REDACTED]` that covers `at` starts, if one does. */
+function markAt(text: string, at: number): number | undefined {
+  const first = Math.max(0, at - REDACTED_MARK.length + 1);
+  const found = text.slice(first, at + REDACTED_MARK.length).indexOf(REDACTED_MARK);
+  return found >= 0 && first + found <= at ? first + found : undefined;
+}
+
+/** The span widened over each `[REDACTED]` it cuts into or follows, or none where it holds nothing else. */
+function overMarks(text: string, [from, to]: Span): Span | undefined {
+  const last = markAt(text, to - 1);
+  const end = last === undefined ? to : last + REDACTED_MARK.length;
+  const start = markAt(text, from) ?? from;
+  if (!text.slice(start, end).replaceAll(REDACTED_MARK, "")) return undefined;
+  return [markAt(text, start - 1) ?? start, end];
+}
+
+/** `text` with the flags bundled before each `u` blanked, so that the `-u` rules read it. Its length stays. */
+function unbundled(text: string, options: readonly CurlUserOption[]): string {
+  let out = "";
+  let last = 0;
+  for (const { at, length } of options) {
+    if (length <= 2 || text[at + 1] === "-" || at < last) continue;
+    out += `${text.slice(last, at)}${" ".repeat(length - 2)}-u`;
+    last = at + length;
+  }
+  return out + text.slice(last);
+}
+
+/** Where the space before the `-u` of `option` stands in the unbundled text, or before its `--user`. */
+function spaceBefore(text: string, { at, length }: CurlUserOption): number {
+  return length <= 2 || text[at + 1] === "-" ? at - 1 : at + length - 3;
+}
+
+const stickyCopy = (pattern: RegExp): RegExp => new RegExp(pattern.source, "y");
+
+function matchAt(pattern: RegExp, text: string, at: number): RegExpExecArray | null {
+  pattern.lastIndex = at;
+  return pattern.exec(text);
+}
+
+const AT_USER_WORDS: readonly RegExp[] = [stickyCopy(USER_WORD), stickyCopy(WIDE_USER_WORD)];
+/** `USER_PASSWORD` with its quoted forms bounded: it is tried at each option here, and one may never be closed. */
+const AT_USER_PASSWORD = new RegExp(String.raw`(\s(?:-u|--user)${SPACE})(?:"[^":\n]{0,256}:[^"\n]{0,1024}"|'[^':\n]{0,256}:[^'\n]{0,1024}'|[^\s"':]+:[^\s"']+)`, "y");
+const AT_QUOTED_PASSWORD_USER = stickyCopy(QUOTED_PASSWORD_USER);
+const AT_USER_VALUES: readonly RegExp[] = [...AT_USER_WORDS, AT_USER_PASSWORD, stickyCopy(CONTINUED_USER), AT_QUOTED_PASSWORD_USER];
+const AT_WRAPPED_USER = stickyCopy(WRAPPED_USER);
+/** A `-u name:` with its name or password in splices. */
+const AT_SPLICED_USER = new RegExp(String.raw`\s(?:-u\s{0,8}|--user(?:=|\s{1,8}))(${SPLICE.source})?[^\s"':\\]{1,128}:(${SPLICE.source})?`, "y");
+/** What ends a shell word, or the string that the command stands in. */
+const AT_WORD_CLOSE = /$|[\s;|&)"]|'(?![\\"'])/y;
+
+/**
+ * A password in splices that holds an operator, as `bob:'\''a; b'\''`: `splicedRun` leaves it, since a splice may
+ * open a later string. Here the word has to end at the closing one, and the password not to start as such a string.
+ */
+function splicedPasswordSpan(text: string, at: number): Span | undefined {
+  const m = matchAt(AT_SPLICED_USER, text, at);
+  const splice = m?.[2] ?? m?.[1];
+  if (!m || !splice) return undefined;
+  const from = at + m[0].length;
+  if (AFTER_A_STRING.test(text.charAt(from))) return undefined;
+  const to = splicedValueEnd(text.slice(0, from + VALUE_REACH), from, splice);
+  // Without an operator it is one that the rules above read.
+  if (!text.startsWith(splice, to) || !NEXT_COMMAND.test(text.slice(from, to))) return undefined;
+  return standsFrom(AT_WORD_CLOSE, text, to + splice.length) ? [from, to] : undefined;
+}
+
+/** A line break, real or as a string writes it. */
+const ANY_BREAK = /\n|(?<!\\)\\+[nr]/g;
+
+/**
+ * Whether the quotes of the line that holds `at` pair up, so that it can be read by itself. Asked in order. In a
+ * JSON string a `"` is that string's, so only the `'`s count there.
+ */
+function pairedLines(text: string, line: OpenStrings): (at: number) => boolean {
+  let start = 0;
+  let end = -1;
+  let paired = false;
+  let next = 0;
+  return (at) => {
+    if (at <= end) return paired;
+    for (ANY_BREAK.lastIndex = next; ; next = ANY_BREAK.lastIndex) {
+      const found = ANY_BREAK.exec(text);
+      end = found?.index ?? text.length;
+      if (end >= at) break;
+      start = ANY_BREAK.lastIndex;
+    }
+    const words = text.slice(start, end).replace(/\\./g, "");
+    const quotes = line(at).some((key) => key.endsWith('"')) ? [/'/g] : [/'/g, /"/g];
+    paired = quotes.every((quote) => (words.match(quote)?.length ?? 0) % 2 === 0);
+    return paired;
+  };
+}
+
+/** What the `-u` rules read one text with. */
+interface UserReaders {
+  line: OpenStrings;
+  overLines: OpenStrings;
+  isPaired: (at: number) => boolean;
+  closeOf: CloseFinder;
+  wordCloseOf: CloseFinder;
+}
+
+/** The strings open where a value starts. A line whose quotes pair up is read by itself. */
+function userTail(from: number, { line, overLines, isPaired }: UserReaders): { around: readonly string[]; overLines: readonly string[] } {
+  const around = line(from);
+  return { around, overLines: isPaired(from) ? around : overLines(from) };
+}
+
+function userReaders(text: string): UserReaders {
+  const isPaired = pairedLines(text, openStrings(text, [], opensNoString));
+  return { ...readAround(text, []), isPaired, closeOf: closeFinder(text), wordCloseOf: closeFinder(text) };
+}
+
+/** Adds one by one: a long value has more parts than one call takes arguments. */
+function append(spans: Span[], more: readonly Span[]): void {
+  for (const span of more) spans.push(span);
+}
+
+/** What `pattern`, one of the rules above, finds of the `-u name:` value from `at`. */
+function userValueSpans(text: string, at: number, pattern: RegExp, readers: UserReaders): Span[] {
+  const m = matchAt(pattern, text, at);
+  if (!m) return [];
+  const end = at + m[0].length;
+  const wider = AT_USER_WORDS.indexOf(pattern);
+  if (wider >= 0) return shellWordSpans(text, end, { ...userTail(end, readers), closeOf: readers.wordCloseOf, wider: wider > 0 }).spans;
+  const from = at + m[1].length;
+  const { spans } = valueTail(text, from, end, { ...userTail(from, readers), closeOf: readers.closeOf });
+  // The head of a quoted password is its name only.
+  if (pattern !== AT_QUOTED_PASSWORD_USER) spans.push([from, end]);
+  return spans;
+}
+
+function quotedUserSpans(text: string, at: number, openAt: OpenStrings): Span[] {
+  const wrapped = matchAt(AT_WRAPPED_USER, text, at);
+  const span = wrapped ? wrappedSpan(text, wrapped, openAt) : undefined;
+  return span ? [span] : [];
+}
+
+/**
+ * Whether the rules above pass over `option`: behind other flags, glued to its value where its line shows no `curl`
+ * though it is in one's command, or on a line that starts inside a string, as they see it.
+ */
+function isUnread(text: string, option: CurlUserOption, { line, overLines }: Around): boolean {
+  const { at, length, offLine } = option;
+  if (length > 2 && text[at + 1] !== "-") return true;
+  if (offLine && GLUED_USER.test(text.slice(at - 1, at + 4)) && !followsCurl(text, at - 1)) return true;
+  return overLines(at).join() !== line(at).join();
+}
+
+/** The values of curl's own `-u` and `--user`, with each command read over its quoted lines and line by line. */
+function curlUserSpans(text: string): Span[] {
+  if (!/curl/i.test(text)) return [];
+  const outer = openStrings(text, [], opensNoString);
+  const outerByLine = openStrings(text, [], opensNoString);
+  const options = [...curlUserOptions(text, outer, false), ...curlUserOptions(text, outerByLine, true)].sort((a, b) => a.at - b.at);
+  if (options.length === 0) return [];
+  const view = unbundled(text, options);
+  // Readers of its own for each rule: each reads the text forwards, and the rules start at places of their own.
+  const rules = AT_USER_VALUES.map((pattern) => [pattern, userReaders(view)] as const);
+  const openAt = openStrings(view, [], opensNoString);
+  const asWritten = readAround(text, []);
+  const spans: Span[] = [];
+  let last = -1;
+  for (const option of options) {
+    const at = spaceBefore(text, option);
+    if (at <= last) continue;
+    last = at;
+    const spliced = splicedPasswordSpan(view, at);
+    if (spliced) spans.push(spliced);
+    if (!isUnread(text, option, asWritten)) continue;
+    for (const [pattern, readers] of rules) append(spans, userValueSpans(view, at, pattern, readers));
+    append(spans, quotedUserSpans(view, at, openAt));
+  }
+  return spans;
+}
+
+/** A dict's pair inside a JSON string, its value in splices: `'{\\"password\\": '\\''...'\\''}'`. The rules above may have taken the splice's backslashes. */
+const ESCAPED_KEY_SPLICE = new RegExp(String.raw`\\{1,8}"([A-Za-z0-9_.-]{1,64})\\{1,8}"\s{0,8}:\s{0,8}(?:${SPLICE.source}|'\[REDACTED\]'{1,2})`, "g");
+
+function escapedKeySpliceSpans(text: string): Span[] {
+  const spans: Span[] = [];
+  for (const m of text.matchAll(ESCAPED_KEY_SPLICE)) {
+    if (!isSecretJsonKey(m[1])) continue;
+    const from = m.index + m[0].length;
+    const rest = text.slice(from, from + VALUE_REACH);
+    const to = rest.search(SPLICE);
+    const value = rest.slice(0, Math.max(0, to));
+    if (value && !AFTER_A_STRING.test(value[0]) && !value.includes("\n") && !NEXT_COMMAND.test(value)) spans.push([from, from + to]);
+  }
+  return spans;
+}
+
+function hideLeftovers(text: string): string {
+  const spans = [...curlUserSpans(text), ...escapedKeySpliceSpans(text)].map((span) => overMarks(text, span));
+  return redactSpans(text, spans.filter((span): span is Span => span !== undefined));
+}
+
 export function redactText(input: string): string {
-  return redactPart(String(input ?? ""), [], []);
+  return hideLeftovers(redactPart(String(input ?? ""), [], []));
 }
 
 /**
@@ -2589,5 +2807,5 @@ export function redactLargeText(input: string): string {
     pieces.push(current.slice(0, keep));
     carry = current.slice(keep);
   }
-  return pieces.join("");
+  return hideLeftovers(pieces.join(""));
 }
