@@ -1,7 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { below, errorCode, listFolder, onDisk, shown, type HeldPath } from "./names.js";
+import { leadsThere, markLinkedFolder, type LinkedEntry } from "./old-links.js";
 import { RECORDS, recordOther, REPLACED_FOLDER, workName } from "./work-folders.js";
+import { CREDENTIAL_DIR_MARKER } from "../shared/credential-dir.js";
 
 const lstat = (target: Buffer): fs.Stats | undefined => fs.lstatSync(target, { throwIfNoEntry: false });
 const isOtherDisk = (error: unknown): boolean => errorCode(error) === "EXDEV";
@@ -114,6 +116,13 @@ export class Changes {
       copyTree(source, copy);
       this.#move(copy, target, relative);
     }
+  }
+
+  /** Keeps the folder a link points at out of file reads, before the link is moved away. If the link can't be put back, the mark stays. */
+  keepRefused(link: LinkedEntry): void {
+    if (!markLinkedFolder(link, this.#home)) return;
+    const marker = path.join(link.target, CREDENTIAL_DIR_MARKER);
+    this.#undo.push({ what: link.entry, run: () => { if (leadsThere(link, this.#home)) fs.rmSync(marker, { force: true }); } });
   }
 
   makeFolder(relative: HeldPath, mode: number): void {

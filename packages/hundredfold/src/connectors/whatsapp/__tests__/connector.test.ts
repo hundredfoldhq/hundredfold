@@ -1,9 +1,11 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
-const testHome = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-whatsapp-identity-"));
+// One level down, so that the folder holding the instance home is the test's own: without the guard it gets marked.
+const testHome = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-whatsapp-identity-")), "instance");
+fs.mkdirSync(testHome);
 process.env.HUNDREDFOLD_HOME = testHome;
 
 const mocks = vi.hoisted(() => {
@@ -79,6 +81,10 @@ describe("WhatsAppConnector identity", () => {
     ["holds the instance home", () => path.dirname(testHome)],
     ["is the user's home", () => os.homedir()],
   ])("refuses an authDir that %s, and marks nothing", (_what, authDirAt) => {
+    // Never the real one: a missing guard would mark it, and everything under it would stop being readable.
+    const userHome = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-whatsapp-user-"));
+    const homedir = vi.spyOn(os, "homedir").mockReturnValue(userHome);
+    onTestFinished(() => homedir.mockRestore());
     const authDir = authDirAt();
     expect(() => new WhatsAppConnector({ authDir })).toThrow("a folder of its own");
     expect(fs.existsSync(path.join(authDir, CREDENTIAL_DIR_MARKER))).toBe(false);
