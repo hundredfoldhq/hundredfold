@@ -22,9 +22,10 @@ export const NOTE_PREVIEW_CHAR_CAP = 180;
 const PUBLIC_PATH_MAX_CHARS = 1_024;
 const TITLE_MAX_CHARS = 240;
 const CONTROL_BYTES = /[\x00-\x1f\x7f]/;
-/** A database, its journals and its backup copies: none is text to page through. Anchored at the end,
- *  so a document with a database's name in its own (`registry.db.md`) still reads. */
-const DATABASE_FILE = /\.(?:db|sqlite3?)(?:\.pre-.+Z|\.bak)?(?:-wal|-shm|-journal)?$/i;
+/** A database, its journals and any copy of one, whatever the copy's suffix: none is text to page through. */
+const DATABASE_FILE = /\.(?:db|sqlite3?)(?![a-z0-9])/i;
+/** A document may carry a database's name in its own (`registry.db.md`) and still read. */
+const DOCUMENT_FILE = /\.(?:md|txt)$/i;
 
 type StoreFailure = Extract<NoteStoreResult<never>, { ok: false }>;
 
@@ -801,7 +802,8 @@ function knowledgeReadRefusal(candidates: readonly string[], home: string): stri
   for (const candidate of candidates) {
     const assessment = assessFileRead(candidate, { hundredfoldHome: home });
     if (!assessment.allowed) return assessment.reason ?? "File read blocked by security policy";
-    if (DATABASE_FILE.test(path.basename(candidate))) return "Refusing to read database files";
+    const name = path.basename(candidate);
+    if (DATABASE_FILE.test(name) && !DOCUMENT_FILE.test(name)) return "Refusing to read database files";
   }
   return null;
 }

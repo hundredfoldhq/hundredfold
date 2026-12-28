@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
 import type { ServerResponse } from "node:http";
+import { WORK_ITEMS_BACKUP_SUFFIX } from "../../work-items/migrate.js";
 
 /**
  * GET /api/knowledge/read never serves a credential file: it holds to the same
@@ -41,6 +42,12 @@ const CREDENTIAL_FILES = [
   "sessions/registry.db-shm",
   "sessions/registry.db-journal",
   "sessions/registry.db.bak",
+  "sessions/registry.db.bak-2026-01-01",
+  "sessions/registry.db.old",
+  "sessions/registry.db.1",
+  "sessions/registry.db~",
+  "sessions/registry.db_copy",
+  ...["", "-wal", "-shm"].map((sidecar) => `sessions/registry.db${WORK_ITEMS_BACKUP_SUFFIX}${sidecar}`),
   "sessions/backups/registry.db.pre-0.35.0-from-0.34.2-2026-01-02T03-04-05-678Z",
   "sessions/backups/registry.db.pre-0.35.0-from-preversioned-2026-01-02T03-04-05-678Z-wal",
   "workflows/workflows.db",
@@ -57,6 +64,7 @@ const ORDINARY_FILES = [
   "knowledge/users.db.backup-plan.md",
   "docs/sqlite.db-migrations.md",
   "docs/app.sqlite-notes.md",
+  "docs/registry.db-restore.txt",
   "docs/architecture.md",
   "skills/notes/SKILL.md",
   "org/ops/writer.yaml",
@@ -114,6 +122,7 @@ beforeAll(async () => {
   fs.symlinkSync(path.join(home, "secrets", "api-keys.json"), path.join(home, "knowledge", "linked.md"));
   fs.symlinkSync(path.join(home, "secrets"), path.join(home, "docs", "vault"));
   fs.symlinkSync(path.join(home, "gateway.json"), path.join(home, "skills", "linked.md"));
+  fs.symlinkSync(path.join(home, "sessions", `registry.db${WORK_ITEMS_BACKUP_SUFFIX}`), path.join(home, "docs", "database.md"));
   api = await import("../api.js");
 }, 60_000);
 
@@ -132,6 +141,7 @@ describe("GET /api/knowledge/read refuses credential files", () => {
     await expectRefused(at("knowledge/linked.md"));
     await expectRefused(at("docs/vault/api-keys.json"));
     await expectRefused(at("skills/linked.md"));
+    await expectRefused(at("docs/database.md"));
   });
 
   it("by a percent-encoded path", async () => {
