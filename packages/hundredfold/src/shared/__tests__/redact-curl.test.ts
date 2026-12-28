@@ -252,9 +252,28 @@ describe("curl's -u in a list of arguments", () => {
     ["handed to a call", 'execFile("curl", ["-u", "bob:zz1"])'],
     ["under args", '{"command":"curl","args":["-u","bob:zz1"]}'],
     ["under an unquoted args", "{command: 'curl', args: ['-u', 'bob:zz1']}"],
+    ["under arguments", '{"command":"curl","arguments":["-u","bob:zz1"]}'],
+    ["after a joined argument", 'subprocess.run(["curl", base + "/v1", "-u", "bob:zz1"])'],
+    ["after a call", 'subprocess.run(["curl", str(url), "-u", "bob:zz1"])'],
+    ["after an index", 'spawn("curl", [urls[0], "-u", "bob:zz1"])'],
+    ["after a very long argument", `["curl","-d","${"x".repeat(9_000)}","-u","bob:zz1"]`],
+    ["after an argument over two lines", 'spawn("curl", ["-d", `a\nb`, "-u", "bob:zz1"])'],
+    ["after a comment", '["curl", // who\n "-u", "bob:zz1"]'],
+    ["with an escaped quote in the password", "['curl','-u','bob:pa\\'zz1']"],
   ])("hides it %s", (_name, input) => {
     expect(redactText(input)).not.toContain("zz1");
     expect(redactText(json(input))).not.toContain("zz1");
+  });
+
+  it("hides it where it is escaped twice", () => {
+    for (const input of ["['curl','-u','bob:pa\\'zz1']", '["curl","-u","bob:pa\\"zz1"]']) expect(redactText(json(json(input)))).not.toContain("zz1");
+  });
+
+  it("hides it wherever a long text is cut inside a long list", () => {
+    const list = `["curl",\n${'  "-H",\n  "Accept: text",\n'.repeat(120)}  "-u",\n  "bob:zz1"]\n`;
+    for (let lines = 1_150; lines < 2_100; lines += 3) {
+      expect(redactLargeText(`${"a line of output\n".repeat(lines)}${list}${"tail\n".repeat(3_000)}`)).not.toContain("zz1");
+    }
   });
 
   it("hides only the value", () => {
@@ -317,6 +336,8 @@ describe("what only looks like one of these", () => {
     '["curl","-u","bob:"]',
     '["curl","-H","a:kept"]',
     "['curl -s x', '-u', 'a:kept']",
+    '["-u","bob:kept"] then ["curl"]',
+    '["curl","-u","http://kept":1]',
     '{"tool":"curl","flags":"-u"}',
     "curl -s x | tool -u \"bob\"':kept'",
     'echo "use curl"\ntool -su "a"\':kept\'',
@@ -332,6 +353,8 @@ describe("how long these readings take", () => {
     ["curl items", "[", '"curl",'],
     ["curl items with values", "[", '"curl","-u",'],
     ["a list of user options", '["curl",', '"-u","a:b",'],
+    ["values that never close", '["curl",', "\"-u\",'\\\\'z"],
+    ["glued options that never close", '["curl",', "'-u\\\\"],
     ["escaped quotes after an item", '["curl","', '\\"'],
     ["backslashes in a list", '["curl",', "\\"],
     ["written breaks between items", '["curl",', "\\n"],

@@ -2218,21 +2218,29 @@ function everySplicedSpan(text: string, outer: readonly string[]): Span[] {
   ];
 }
 
+/** What the whole of a longer text tells of a part of it: what is a curl's, and what to hide in its lists of arguments. */
+interface Whole {
+  isCurls: CurlCommands;
+  listSpans: readonly Span[];
+}
+
 /**
  * `redactText` over a text, or a part of a longer one that starts inside the strings `outer`, which the lenient
- * reading of them makes `lenientOuter`. `inCurl` tells what is a curl's, where that may stand before the part.
+ * reading of them makes `lenientOuter`. `whole` is what is told of it from before the part.
  */
-function redactPart(text: string, outer: readonly string[], lenientOuter: readonly string[], inCurl?: CurlCommands): string {
+function redactPart(text: string, outer: readonly string[], lenientOuter: readonly string[], whole?: Whole): string {
   let s = text;
   s = s.replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g, "[REDACTED PRIVATE KEY]");
   // A body cut before its END line (a long file read) is still a key.
   s = s.replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*$/, "[REDACTED PRIVATE KEY]");
   // Read before the header rules take the backslashes it goes by, and hidden with the rest, so that no rule reads less.
   const own = curlCommands(s);
-  const isCurls: CurlCommands = inCurl && s === text ? (at) => own(at) || inCurl(at) : own;
+  const fromWhole = s === text ? whole : undefined;
+  const isCurls: CurlCommands = fromWhole ? (at) => own(at) || fromWhole.isCurls(at) : own;
   const tails = tailSpans(s, outer, isCurls);
   append(tails, curlUserSpans(s, outer, isCurls));
   append(tails, curlListSpans(s));
+  append(tails, fromWhole?.listSpans ?? []);
   append(tails, escapedKeySpliceSpans(s));
   s = hideHeaderValue(s, API_KEY_HEADER, tails);
   // A value is taken up to its first backslash: `optionSpans` reads what that escapes.
@@ -2258,6 +2266,11 @@ function redactPart(text: string, outer: readonly string[], lenientOuter: readon
   // The scheme is bounded: unbounded, a long run like `a.a.a.…` is rescanned from every `\b` in it.
   s = s.replace(/\b([a-z][a-z0-9+.-]{0,31}:\/\/)([^\s/@:]+):([^\s/@]+)@/gi, "$1$2:[REDACTED]@");
   return s;
+}
+
+/** The parts of `spans`, sorted by where they start, that are in `[from, to)`, as places in that part. */
+function spansWithin(spans: readonly Span[], from: number, to: number): Span[] {
+  return spans.filter(([a, b]) => a < to && b > from).map(([a, b]): Span => [Math.max(a, from) - from, Math.min(b, to) - from]);
 }
 
 /** Text longer than this is redacted a chunk at a time (see `redactLargeText`). */
@@ -2801,6 +2814,7 @@ export function redactLargeText(input: string): string {
   const lenientAt = differs ? openStrings(withoutKeys, [], endsWord) : openAt;
   const openForCutAt = differs ? openStrings(withoutKeys, [], isApostrophe) : openAt;
   const isCurls = curlCommands(withoutKeys);
+  const listSpans = curlListSpans(withoutKeys);
   const twoCutReadings = MORE_THAN_CONTRACTIONS.test(withoutKeys);
   let carry = "";
   for (let from = 0; from < withoutKeys.length;) {
@@ -2809,7 +2823,8 @@ export function redactLargeText(input: string): string {
     const lenientAroundSeam = [...lenientAt(seam)];
     const to = cutAt(cuttable, from, openAt(from), twoCutReadings ? openForCutAt(from) : undefined);
     const start = from;
-    const chunk = redactPart(withoutKeys.slice(from, to), openAt(from), lenientAt(from), (at) => isCurls(start + at));
+    const whole: Whole = { isCurls: (at) => isCurls(start + at), listSpans: spansWithin(listSpans, from, to) };
+    const chunk = redactPart(withoutKeys.slice(from, to), openAt(from), lenientAt(from), whole);
     const current = redactPart(carry + chunk.slice(0, REDACT_SEAM), aroundSeam, lenientAroundSeam) + chunk.slice(REDACT_SEAM);
     from = to;
     if (from >= withoutKeys.length) {

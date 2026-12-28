@@ -1,30 +1,29 @@
 /**
- * Curl's `-u` where the command is a list of arguments, as `["curl", "-u", "name:password"]`, or a `curl` with a list
- * of its own, as `spawn("curl", ["-u", "name:password"])`. The items are read one after another from the `curl`.
+ * Curl's `-u` where the command is a list of arguments, as `["curl", "-u", "name:password"]` or
+ * `spawn("curl", ["-u", "name:password"])`. The option is found by itself, with the item after it, and is curl's
+ * where a `curl` item stands before it: what is between may be any code, so it is not read.
  */
 import { FLAGS_BEFORE_USER } from "./redact-curl-words.js";
 
 /** An item that is `curl`, or a path to it. */
-const CURL_ITEM = /(?<!\\)(\\*)(["'])(?:[^"'\n]{0,256}[/\\])?curl(?:\.exe)?\1\2/gi;
+const CURL_ITEM = /(?<!\\)(\\*)(["'])(?:[^"'\n]{0,256}[/\\])?curl(?:\.exe)?\1\2/i;
+/** `-u`, also behind other flags, or `--user`. */
+const USER_NAME = String.raw`(?:-${FLAGS_BEFORE_USER}{0,24}u|--user)`;
 /** What stands between two items, also with the line breaks that a string writes. */
-const NEXT_ITEM = /(?:\s|\\+[nrt]){0,64},(?:\s|\\+[nrt]){0,64}/y;
-/** The list of a `curl`'s arguments, where they are not in the list that names it. */
-const ARGUMENT_LIST = /(?:(?:\\*["'])?args(?:\\*["'])?\s{0,8}[:=]\s{0,8})?\[(?:\s|\\+[nrt]){0,64}/y;
-const QUOTED_ITEM = /[bBrRuUfF]{0,2}(\\*)(["'`])/y;
-/** An item that is no string, as a variable or a number. */
-const BARE_ITEM = /[^\s,"'`()[\]{}\\]{1,128}/y;
+const BETWEEN_ITEMS = String.raw`(?:\s|\\+[nrt]){0,64},(?:\s|\\+[nrt]){0,64}`;
+/** Such an option as an item, up to the text of the item after it, whose quote and its backslashes are captured. */
+const USER_ITEM = new RegExp(String.raw`(?<!\\)(\\*)(["'\x60])${USER_NAME}\1\2${BETWEEN_ITEMS}[bBrRuUfF]{0,2}(\\*)(["'\x60])`, "g");
+/** The same with the value in the item itself, up to that value. */
+const GLUED_ITEM = new RegExp(String.raw`(?<!\\)(\\*)(["'\x60])(?:-${FLAGS_BEFORE_USER}{0,24}u|--user=)`, "g");
+/** What can follow an item's closing quote. */
+const AFTER_AN_ITEM = /(?:\s|\\+[nrt]){0,64}(?:$|[,\])}+%.;|:]|\\*["'\x60])/y;
+/** What follows an item that is the key of an object's next pair, no value. */
+const AFTER_KEY = /\s{0,8}:/y;
 const ITEM_REACH = 8192;
 
-/** `-u`, `--user`, or `-u` behind other flags: the next item is its value. */
-const USER_ITEM = new RegExp(String.raw`^(?:-${FLAGS_BEFORE_USER}{0,24}u|--user)$`);
-/** The same with the value in the item itself. */
-const GLUED_ITEM = new RegExp(String.raw`^(?:-${FLAGS_BEFORE_USER}{0,24}u|--user=)`);
-
-/** An item's text, as `[from, to)`, and where the item ends. A bare item has no text. */
-interface Item {
-  from: number;
-  to: number;
-  end: number;
+function standsAt(pattern: RegExp, text: string, at: number): boolean {
+  pattern.lastIndex = at;
+  return pattern.test(text);
 }
 
 /**
@@ -37,24 +36,13 @@ function textEnd(text: string, from: number, quote: string, slashes: number): nu
     if (text[i] !== quote) continue;
     let start = i;
     while (text[start - 1] === "\\") start -= 1;
-    if (i - start < slashes) return undefined;
-    // The string's own backslashes come in pairs, at each level that it is escaped.
-    if ((i - start - slashes) % (2 * (slashes + 1)) === 0) return i - slashes;
+    const extra = i - start - slashes;
+    if (extra < 0) return undefined;
+    // The string's own backslashes come in pairs, at each level that it is escaped. A string around it doubles the
+    // one that escapes a quote too, so with more than its own the quote also has to end as an item does.
+    if (extra === 0 || (extra % (2 * (slashes + 1)) === 0 && standsAt(AFTER_AN_ITEM, text, i + 1))) return i - slashes;
   }
   return undefined;
-}
-
-function readItem(text: string, at: number): Item | undefined {
-  QUOTED_ITEM.lastIndex = at;
-  const opening = QUOTED_ITEM.exec(text);
-  if (opening) {
-    const [all, slashes, quote] = opening;
-    const from = at + all.length;
-    const to = textEnd(text, from, quote, slashes.length);
-    return to === undefined ? undefined : { from, to, end: to + slashes.length + 1 };
-  }
-  BARE_ITEM.lastIndex = at;
-  return BARE_ITEM.test(text) ? { from: at, to: at, end: BARE_ITEM.lastIndex } : undefined;
 }
 
 /** Whether a value holds a password: something after its colon. */
@@ -63,49 +51,26 @@ function holdsPassword(value: string): boolean {
   return colon >= 0 && colon < value.length - 1;
 }
 
-/** Adds what to hide of one argument, and tells whether the next one is a `-u` value. */
-function readArgument(text: string, { from, to }: Item, isValue: boolean, spans: [number, number][]): boolean {
-  const argument = text.slice(from, to);
-  if (isValue) {
-    if (holdsPassword(argument)) spans.push([from, to]);
-    return false;
-  }
-  if (USER_ITEM.test(argument)) return true;
-  const option = GLUED_ITEM.exec(argument)?.[0];
-  if (option && holdsPassword(argument.slice(option.length))) spans.push([from + option.length, to]);
-  return false;
+/** The value from `from` as a range to hide, where it ends and holds a password. */
+function valueSpan(text: string, from: number, quote: string, slashes: number): [number, number] | undefined {
+  const to = textEnd(text, from, quote, slashes);
+  if (to === undefined || !holdsPassword(text.slice(from, to))) return undefined;
+  return standsAt(AFTER_KEY, text, to + slashes + 1) ? undefined : [from, to];
 }
 
-/** Where the item after the one that ends at `at` starts. */
-function nextItemStart(text: string, at: number, isFirst: boolean): number | undefined {
-  NEXT_ITEM.lastIndex = at;
-  if (!NEXT_ITEM.test(text)) return undefined;
-  const start = NEXT_ITEM.lastIndex;
-  if (!isFirst) return start;
-  ARGUMENT_LIST.lastIndex = start;
-  return ARGUMENT_LIST.test(text) ? ARGUMENT_LIST.lastIndex : start;
-}
-
-/** Reads the items that follow a `curl`, which ends at `from`, and returns where they end. */
-function readArguments(text: string, from: number, spans: [number, number][]): number {
-  let end = from;
-  let isValue = false;
-  for (let start = nextItemStart(text, end, true); start !== undefined; start = nextItemStart(text, end, false)) {
-    const item = readItem(text, start);
-    if (!item) break;
-    isValue = readArgument(text, item, isValue, spans);
-    end = item.end;
-  }
-  return end;
-}
-
-/** The passwords of curl's `-u` in every list of arguments in `text`, as ranges to hide. */
+/** The passwords of curl's `-u` in the lists of arguments of `text`, as ranges to hide, in order. */
 export function curlListSpans(text: string): [number, number][] {
+  const curl = CURL_ITEM.exec(text)?.index;
+  if (curl === undefined) return [];
   const spans: [number, number][] = [];
-  let read = 0;
-  for (const m of text.matchAll(CURL_ITEM)) {
-    // One that was read as an argument of the `curl` before it.
-    if (m.index >= read) read = readArguments(text, m.index + m[0].length, spans);
-  }
-  return spans;
+  const add = (pattern: RegExp, slashes: number, quote: number): void => {
+    for (const m of text.matchAll(pattern)) {
+      if (m.index < curl) continue;
+      const span = valueSpan(text, m.index + m[0].length, m[quote], m[slashes].length);
+      if (span) spans.push(span);
+    }
+  };
+  add(USER_ITEM, 3, 4);
+  add(GLUED_ITEM, 1, 2);
+  return spans.sort((a, b) => a[0] - b[0]);
 }
