@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { HUNDREDFOLD_HOME } from "../shared/paths.js";
 import { hasControlBytes, stripControlChars } from "../shared/sanitize.js";
+import { assessFileRead } from "../shared/file-read-policy.js";
 import { KNOWLEDGE_FILE_CHAR_CAP, type KnowledgeReadResult } from "../shared/knowledge-read.js";
 import { realSearchRoot } from "./search-roots.js";
 import type {
@@ -21,6 +22,8 @@ export const NOTE_PREVIEW_CHAR_CAP = 180;
 const PUBLIC_PATH_MAX_CHARS = 1_024;
 const TITLE_MAX_CHARS = 240;
 const CONTROL_BYTES = /[\x00-\x1f\x7f]/;
+/** A database, its journals and its copies: not text to page through, and the gateway's own holds secrets. */
+const DATABASE_FILE = /\.(?:db|sqlite3?)(?:$|[-.])/i;
 
 type StoreFailure = Extract<NoteStoreResult<never>, { ok: false }>;
 
@@ -722,8 +725,9 @@ export function searchKnowledge(query: string, home: string = HUNDREDFOLD_HOME, 
  *  `offset` chars in and returning at most {@link KNOWLEDGE_FILE_CHAR_CAP} of them.
  *  SECURITY-CRITICAL: the path must be normalized and its realpath must resolve
  *  inside the realpath of the instance root. Traversal, absolute paths, control
- *  bytes, and symlink escapes are refused. `offset` is applied only after
- *  containment, so it can never influence which file is resolved. */
+ *  bytes, symlink escapes, databases, and whatever the standing file-read policy
+ *  withholds (credential files) are refused. `offset` is applied only after those checks,
+ *  so it can never influence which file is resolved. */
 export function readKnowledgeFile(relPath: string, home: string = HUNDREDFOLD_HOME, offset = 0): KnowledgeReadResult {
   const resolved = resolveKnowledgeFile(relPath, home);
   if (!resolved.ok) return resolved;
@@ -785,5 +789,18 @@ export function resolveKnowledgeFile(relPath: string, home: string = HUNDREDFOLD
     return { ok: false, reason: "not-found", detail: `no such instance file: ${relPath}` };
   }
   if (!stat.isFile()) return { ok: false, reason: "not-found", detail: `${relPath} is not a regular file` };
+  const refusal = knowledgeReadRefusal([path.join(home, ...segments), realFile], home);
+  if (refusal) return { ok: false, reason: "forbidden", detail: refusal };
   return { ok: true, realFile };
+}
+
+/** Why the instance file is withheld, judged by the name it was asked for and by the file
+ *  that would be read: the standing file-read policy, and no databases. */
+function knowledgeReadRefusal(candidates: readonly string[], home: string): string | null {
+  for (const candidate of candidates) {
+    const assessment = assessFileRead(candidate, { hundredfoldHome: home });
+    if (!assessment.allowed) return assessment.reason ?? "File read blocked by security policy";
+    if (DATABASE_FILE.test(path.basename(candidate))) return "Refusing to read database files";
+  }
+  return null;
 }

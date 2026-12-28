@@ -338,6 +338,7 @@ function seedInstance(rel: string, content: string): string {
 
 beforeAll(() => {
   instanceHome = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-knowledge-store-"));
+  seedInstance("skills/notes/SKILL.md", "# Notes\n\nkeep notes short\n");
   seedInstance(
     "knowledge/pricing-strategy.md",
     "# Pricing strategy 2026\n\nThe axolotl tier was approved at 19 euro after the June review.\nRepeat: axolotl axolotl.\n",
@@ -458,15 +459,15 @@ describe("readKnowledgeFile — happy path", () => {
     expect(nested.ok).toBe(true);
     if (nested.ok) expect(nested.content).toContain("useful newt pattern");
 
-    const config = readKnowledgeFile("config.yaml", instanceHome);
-    expect(config.ok).toBe(true);
-    if (config.ok) expect(config.content).toContain("port: 7777");
+    const skill = readKnowledgeFile("skills/notes/SKILL.md", instanceHome);
+    expect(skill.ok).toBe(true);
+    if (skill.ok) expect(skill.content).toContain("keep notes short");
   });
 
-  it("reads files in other instance directories", () => {
-    const r = readKnowledgeFile("secrets/api-keys.json", instanceHome);
-    expect(r.ok).toBe(true);
-    if (r.ok) expect(r.content).toContain("TOPSECRET-zq9");
+  it("refuses credential files in other instance directories", () => {
+    for (const rel of ["secrets/api-keys.json", "config.yaml"]) {
+      expect(readKnowledgeFile(rel, instanceHome), rel).toMatchObject({ ok: false, reason: "forbidden" });
+    }
   });
 
   it("follows a symlink that resolves INSIDE the root", () => {

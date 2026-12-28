@@ -31,7 +31,10 @@ const CONFIG_YAML = /^config\.yaml(?:\..+)?$/;
  * Instance-home entries that hold credentials or a session's engine config —
  * never attachable. `secrets/` is the store itself; `gateway.json` carries the
  * gateway token; the device/pairing files are auth state; `config.yaml` (and
- * its `.pre-*` / `.bak-*` copies) can carry literal connector and MCP keys; the
+ * its `.pre-*` / `.bak-*` copies) can carry literal connector and MCP keys, as
+ * can the copies kept under `.migration-backups/`; a pairing challenge is the
+ * proof that mints a pairing code; `.whatsapp-auth/` holds a linked account's
+ * keys; the
  * `tmp/` entries are what the gateway and the remote stage write per session
  * (MCP configs carrying the session capability, `session-env.sh` exporting the
  * gateway token, engine settings, codex homes with their auth). The rest of
@@ -40,10 +43,13 @@ const CONFIG_YAML = /^config\.yaml(?:\..+)?$/;
  */
 const PROTECTED_HOME_ENTRIES: ReadonlyArray<ReadonlyArray<string | RegExp>> = [
   ["secrets"],
-  ["gateway.json"],
+  [/^gateway\.json(\..+)?$/],
   ["auth-devices.json"],
   ["pairing-codes.json"],
+  [/^pair-challenge-/],
   [CONFIG_YAML],
+  [".migration-backups"],
+  [".whatsapp-auth"],
   ["tmp", "mcp"],
   ["tmp", "mcp.json"],
   ["tmp", "session-env.sh"],
