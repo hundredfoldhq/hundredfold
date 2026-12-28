@@ -25,35 +25,54 @@ export function isInsidePath(child: string, parent: string): boolean {
   return c === p || c.startsWith(p + path.sep);
 }
 
-const CONFIG_YAML = /^config\.yaml(?:\..+)?$/;
+/** A credential file under its own name or as a copy beside it: any suffix (`.tmp-1`, `~`, `-old`)
+ *  and an editor's leading `.` or `#`. */
+function fileAndCopies(name: string): RegExp {
+  return new RegExp(`^[.#]?${name.replaceAll(".", "\\.")}(?![a-z0-9])`);
+}
+
+const CONFIG_YAML = fileAndCopies("config.yaml");
+
+/** The home's own credential files: `gateway.json` carries the gateway token, the device and
+ *  pairing files are auth state, and `config.yaml` can carry literal connector and MCP keys. */
+const CREDENTIAL_FILES: readonly RegExp[] = [
+  fileAndCopies("gateway.json"),
+  fileAndCopies("auth-devices.json"),
+  fileAndCopies("pairing-codes.json"),
+  CONFIG_YAML,
+];
 
 /**
  * Instance-home entries that hold credentials or a session's engine config —
- * never attachable. `secrets/` is the store itself; `gateway.json` carries the
- * gateway token; the device/pairing files are auth state; `config.yaml` (and
- * its `.pre-*` / `.bak-*` copies) can carry literal connector and MCP keys; the
+ * never attachable. `secrets/` is the store itself; a pairing challenge is the
+ * proof that mints a pairing code; `.whatsapp-auth/` holds a linked account's
+ * keys. Each folder under `.migration-backups/` mirrors the home, so the same
+ * credential files are refused there, and `profiles`, which holds settings from
+ * outside it; the skills kept beside them are the user's to read. The
  * `tmp/` entries are what the gateway and the remote stage write per session
  * (MCP configs carrying the session capability, `session-env.sh` exporting the
- * gateway token, engine settings, codex homes with their auth). The rest of
+ * gateway token, `account-keys.sh` exporting account keys, engine settings,
+ * codex homes with their auth). The rest of
  * `tmp/` stays readable: it is also where agents park ordinary scratch output.
  * Each entry is its path segments below a home; a RegExp segment is a pattern.
  */
 const PROTECTED_HOME_ENTRIES: ReadonlyArray<ReadonlyArray<string | RegExp>> = [
   ["secrets"],
-  ["gateway.json"],
-  ["auth-devices.json"],
-  ["pairing-codes.json"],
-  [CONFIG_YAML],
+  ...CREDENTIAL_FILES.map((file) => [file]),
+  [/^pair-challenge-/],
+  [".whatsapp-auth"],
+  ...[...CREDENTIAL_FILES, "profiles"].map((entry) => [".migration-backups", /./, entry]),
   ["tmp", "mcp"],
-  ["tmp", "mcp.json"],
-  ["tmp", "session-env.sh"],
+  ["tmp", fileAndCopies("mcp.json")],
+  ["tmp", fileAndCopies("session-env.sh")],
+  ["tmp", fileAndCopies("account-keys.sh")],
   ["tmp", "settings"],
-  ["tmp", "settings.json"],
+  ["tmp", fileAndCopies("settings.json")],
   ["tmp", "codex-homes"],
   ["tmp", "opencode"],
-  ["tmp", "opencode.json"],
+  ["tmp", fileAndCopies("opencode.json")],
   ["tmp", "pi-mcp"],
-  ["tmp", /^musecode-usage\.json(\..+)?$/],
+  ["tmp", fileAndCopies("musecode-usage.json")],
   ["tmp", CONFIG_YAML],
 ];
 

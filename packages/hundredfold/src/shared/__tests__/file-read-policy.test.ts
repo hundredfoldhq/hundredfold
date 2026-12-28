@@ -56,6 +56,18 @@ describe("shared file-read policy", () => {
     }
   });
 
+  it("refuses the credential copies kept in a migration backup, and leaves the kept skills readable", () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-migration-backups-"));
+    const judge = (rel: string) => {
+      const file = path.join(home, ".migration-backups", rel);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, "x");
+      return assessFileRead(file, { hundredfoldHome: home }).allowed;
+    };
+    for (const rel of ["1.0.0-a/config.yaml", "rename-b/config.yaml", "rename-b/gateway.json~", "rename-b/profiles/_settings.json"]) expect(judge(rel), rel).toBe(false);
+    for (const rel of ["1.0.0-a/skills/notes/SKILL.md", "rename-b/org/writer.yaml", "rename-b/files.json"]) expect(judge(rel), rel).toBe(true);
+  });
+
   it("protects every Hundredfold home a remote host can reach: its own stage, the gateway mount, sibling stages (review R1, R2)", () => {
     // The real layout: a mount, and a stage root whose session homes link most
     // entries into the mount but keep gateway.json and tmp/ as real files.

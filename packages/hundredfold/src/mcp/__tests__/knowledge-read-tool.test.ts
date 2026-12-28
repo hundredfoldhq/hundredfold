@@ -207,4 +207,12 @@ describe("read_knowledge — integration against the real route/store", () => {
       expect(await res.text()).toMatch(/offset must be a non-negative integer/);
     }
   });
+
+  it("never returns a credential file, at any offset", async () => {
+    fs.mkdirSync(path.join(home, "secrets"), { recursive: true });
+    fs.writeFileSync(path.join(home, "secrets", "api-keys.json"), '{"key":"DUMMY-CREDENTIAL-zq9"}');
+    for (const offset of [0, 5]) {
+      await expect(tool("read_knowledge").handler({ path: "secrets/api-keys.json", offset }, ctx())).rejects.toThrow(/Refusing to read Hundredfold secrets/);
+    }
+  });
 });
