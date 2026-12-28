@@ -34,6 +34,17 @@ describe("member request source", () => {
     expect((await source("/api/account/time-zone", { method: "PATCH", body: "{}" })).status).toBe(403)
   })
 
+  it("reads projects on the member's route, and a project's or a department's list on that department's board", async () => {
+    await source("/api/projects?includeArchived=true", { method: "GET" })
+    await source("/api/work-items?status=backlog&rootDepartment=platform&rootsOnly=true", { method: "GET" })
+    await source("/api/work-items?status=backlog&department=platform%3Awebsite&rootsOnly=true", { method: "GET" })
+    expect(calls().map((call) => call.path)).toEqual([
+      "/api/member/projects?includeArchived=true",
+      "/api/member/boards/platform/todos?status=backlog&rootsOnly=true",
+      "/api/member/boards/platform/todos?status=backlog&rootsOnly=true&is.project=platform%3Awebsite",
+    ])
+  })
+
   it("asks for a board of the member's own, and its private setting, on the member's routes", async () => {
     await source("/api/boards/personal", { method: "GET" })
     await source("/api/boards", { method: "POST", ...json, body: JSON.stringify({ name: "Side" }) })

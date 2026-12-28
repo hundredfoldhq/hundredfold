@@ -188,3 +188,24 @@ describe("an account deleted while its calendar write is still arriving", () => 
     expect(h.db.prepare("SELECT enabled FROM calendar_owners WHERE owner = ?").pluck().get(owner) ?? 0).toBe(0);
   });
 });
+
+describe("an owner whose role is lowered while the body arrives", () => {
+  it("makes and changes no project", async () => {
+    const { upsertGrant } = await import("../board-members.js");
+    const website = (await h.operator("POST", "/api/departments/ops/projects", { name: "Website" })).body;
+    const boss = await h.join("boss@example.test", "owner");
+    const grant = (role: "owner" | "collaborator") => upsertGrant(h.db, { userId: boss.userId, department: "ops", role, grantedBy: "@operator" });
+    const writes = [
+      ["POST", "/api/member/boards/ops/projects", '{"name":', '"Late"}'],
+      ["PATCH", `/api/member/projects/${website.id}`, '{"name":', '"Late"}'],
+      ["POST", `/api/member/projects/${website.id}/archive`, '{"confirm":', "true}"],
+    ];
+    for (const [method, url, first, second] of writes) {
+      grant("owner");
+      const reply = await slowRequest(boss, method!, url!, { first: first!, second: second! }, async () => { grant("collaborator"); });
+      expect(reply.status, url).toBe(403);
+    }
+    expect(h.db.prepare("SELECT name, archived_at AS archivedAt FROM projects WHERE department = 'ops'").all())
+      .toEqual([{ name: "Website", archivedAt: null }]);
+  });
+});

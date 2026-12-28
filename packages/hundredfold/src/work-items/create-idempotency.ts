@@ -57,6 +57,16 @@ export interface CreateWorkItemExtras {
   autoStart?: boolean;
 }
 
+/**
+ * Where the Todo is filed, appended last and only when said, so receipts minted before sprints or projects existed
+ * hash the same. The sprint is the caller's words, never the one the default resolved to: a replay keeps the first
+ * call's placement, and a retry that names a different one reads as a conflict. `none` and null are one request.
+ */
+function appendPlacement(payload: Record<string, unknown>, { sprint, projectId }: CreateWorkItemInput): void {
+  if (sprint !== undefined) payload.sprint = isNoSprint(sprint) ? null : sprint;
+  if (projectId !== undefined) payload.project = projectId;
+}
+
 function canonicalCreateFingerprint(
   input: CreateWorkItemInput,
   { labels, autoStart }: CreateWorkItemExtras,
@@ -77,12 +87,7 @@ function canonicalCreateFingerprint(
   // same names is the same request and must not read as a conflict.
   if (labels !== undefined) payload.labels = [...labels].sort();
   if (autoStart === false) payload.autoStart = false;
-  // Appended last and only when said, so receipts minted before sprints existed hash the same. The
-  // sprint is the caller's words, never the one the default resolved to: a replay keeps the first
-  // call's placement, and a retry that names a different one reads as a conflict. `none` and null
-  // are one request.
-  const { sprint } = input;
-  if (sprint !== undefined) payload.sprint = isNoSprint(sprint) ? null : sprint;
+  appendPlacement(payload, input);
   return createHash('sha256').update(JSON.stringify(payload)).digest('hex');
 }
 

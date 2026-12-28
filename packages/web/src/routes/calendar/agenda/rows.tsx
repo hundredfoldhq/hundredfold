@@ -71,7 +71,7 @@ interface TodoRowProps { deadline: DeadlineWire; context: AgendaContext; overdue
 
 /** What a deadline's row says under its title: the board, and when it is planned or who has it, or that it has no time. */
 function todoSaid(deadline: DeadlineWire, context: AgendaContext, overdue: boolean): { said: string; place: boolean } {
-  const board = boardLook(context.data, deadline.board).name
+  const board = boardLook(context.data, deadline.board, deadline.project).said
   const late = !overdue && isLate(deadline) ? DEADLINE_STATE[deadline.state!] : undefined
   if (deadline.nextBlock && overdue) return { said: [board, plannedText(deadline.nextBlock, context.zone, context.today)].filter(Boolean).join(" · "), place: false }
   if (deadline.nextBlock) return { said: [board, late].filter(Boolean).join(" · "), place: false }
@@ -126,7 +126,7 @@ function RepeatRow({ row, context }: { row: Extract<OverdueRow, { kind: "repeat"
   const next = data.blocks.filter((block) => block.todoId === row.head.todoId && Date.parse(block.end) > now && !isDone(block)).map((block) => block.start).sort()[0]
   const holder = row.series.template.assignee
   const place = next === undefined && !holder && data.unscheduled.some((one) => one.todoId === row.head.todoId)
-  const board = boardLook(data, row.series.board).name
+  const board = boardLook(data, row.series.board, row.series.project).said
   const kind = [board, "Repeating"].filter(Boolean).join(" · ")
   const later = next ? plannedText(next, zone, today) : holder ? `With ${context.nameOf(holder)}` : ""
   const said = [[kind, stackText(row.count)].filter(Boolean).join(", "), later].filter(Boolean).join(" · ")

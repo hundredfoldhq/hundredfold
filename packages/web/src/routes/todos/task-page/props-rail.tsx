@@ -19,6 +19,7 @@ import { useTimeZone } from "@/hooks/use-time-zone"
 import { formatTodoDate, isOverdue } from "@/lib/todo-dates"
 import { SprintRailRow } from "../sprints/sprint-rail-row"
 import { ParentRailRow } from "./parent-rail-row"
+import { ProjectRailRow } from "./project-rail-row"
 import { displayNameOf } from "../util"
 import { useViewer } from "../attribution"
 import { dispatchLabel, dispatchOffer } from "./dispatch-offer"
@@ -44,7 +45,7 @@ import { formatDispatch } from "@/lib/schedule-time"
 export interface RailPickers {
   /** Task 6 mounts the picker surfaces here, keyed by row. Absent = read row. */
   status?: React.ReactNode
-  rowFor?: (row: "status" | "priority" | "assignee" | "person" | "labels" | "department" | "start" | "due" | "dispatchLater") => {
+  rowFor?: (row: "status" | "priority" | "assignee" | "person" | "labels" | "department" | "project" | "start" | "due" | "dispatchLater") => {
     onOpen: () => void
     open: boolean
     picker: React.ReactNode
@@ -72,6 +73,7 @@ export function PropsRail({
   sessionTree,
   working,
   waiting,
+  onOpenTodo,
 }: {
   detail: WorkItemDetailWire
   byName: Map<string, Employee>
@@ -93,6 +95,8 @@ export function PropsRail({
   working?: string | null
   /** Every live worker is paused: that time is spent waiting, not working. */
   waiting?: boolean
+  /** Opens another Todo in this page's place: a sub-Todo's Project row leads to its root. */
+  onOpenTodo?: (id: string) => void
 }) {
   const openSession = useOpenSession()
   const { operatorControls } = useTodoCapabilities()
@@ -325,6 +329,7 @@ export function PropsRail({
         </RailRow>
         {deptPick?.picker}
       </div>
+      <ProjectRailRow detail={detail} pick={pick("project")} onOpenTodo={onOpenTodo} />
       {operatorControls && <ParentRailRow key={`parent-${item.id}`} detail={detail} />}
       {operatorControls && <SprintRailRow detail={detail} editable={!!rowFor} />}
       <CreatedByRow detail={detail} byName={byName} />

@@ -384,9 +384,11 @@ const ATTESTED = {
   // exactly Pi's 83 and Pi sits ON it again. The tool count is 54. Nothing on this surface is dead prose to buy it back with.
   // Reattested for "sub-task" reading "sub-Todo" in the tools' descriptions, which costs 2 more on each wrapper. Bought back by
   // cutting "sub-task " from get_work_item_tree's ("a Todo's tree"), which saves 3, so every total is 1 lower and Pi sits 1 under.
-  rpc: { tokens: 4548, sha256: "3bc11ad32393347be4f69bc818de9c4c907193008592e2220400d0b62fdc29a8" },
-  pi: { tokens: 4959, sha256: "278a8217bd136691af40f1f3cd42b9bd754858e5c593bcef7f3db0a4d4cad823" },
-  openai: { tokens: 4696, sha256: "e075df24334aa21f9eb4a5cd303f991e5835d9f9398a8729601e5f89d8b60012" },
+  // Re-pinned for projects (specs/018-todo-projects): move_work_item_department says it takes department:project, and
+  // drops the clause the `includeSubtasks` name already says. No count moves, only the hashes.
+  rpc: { tokens: 4548, sha256: "453366386022af0a26e7f39ca179826bd6153413bb0bdf073325790474176b91" },
+  pi: { tokens: 4959, sha256: "b7c8d93497f7d2a00c8f7bda1ae34f88fd721dfdc7007ee274d1a2f45c5aa596" },
+  openai: { tokens: 4696, sha256: "9ebbd3345096fd5a23769f96d99f94ebf5fc742b43426bb382c58bd4bd652a2a" },
 } as const;
 
 // The belt an instance serves unless `calendar.enabled` is false: one tool more (specs/013-todo-calendar, research R4). Its ceiling is the

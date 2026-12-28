@@ -1,6 +1,6 @@
 import type { ServerResponse } from "node:http";
 import { PRIVATE_NOTICE_HEADER, PRIVATE_NOTICE_KEY, privateNotice } from "../calendar/privacy/notice.js";
-import { calendarsNamedIn, seriesBoardsIn } from "../calendar/privacy/detect.js";
+import { calendarsNamedIn, projectBoardsIn, seriesBoardsIn } from "../calendar/privacy/detect.js";
 import { initDb } from "../shared/db.js";
 import { isTodoId } from "../work-items/id.js";
 import { matchRoute, type ParsedRoute, type ResWithEncoding } from "./route-helpers.js";
@@ -12,7 +12,7 @@ import { matchRoute, type ParsedRoute, type ResWithEncoding } from "./route-help
  * answer opens with the notice; a list answer cannot, so it carries the notice in a header.
  */
 
-const TODO_ROUTES = ["/api/work-items", "/api/delegations", "/api/calendar"];
+const TODO_ROUTES = ["/api/work-items", "/api/delegations", "/api/calendar", "/api/projects", "/api/departments"];
 /** Answers that carry what sessions hold: their transcripts, titles and excerpts. */
 const SESSION_ROUTES = ["/api/sessions", "/api/search/"];
 
@@ -44,7 +44,7 @@ function noticeFor(data: unknown, pathIds: PathIds, withSessions: boolean, viewe
   const carried: Carried = { todos: new Set(pathIds.todo ? [pathIds.todo] : []), sessions: new Set(pathIds.session ? [pathIds.session] : []) };
   collect(data, carried, "");
   return privateNotice(initDb(), {
-    todos: carried.todos, eventsOf: calendarsNamedIn(initDb(), data), boards: seriesBoardsIn(data), sessions: withSessions ? sessionsNamed(carried.sessions) : [],
+    todos: carried.todos, eventsOf: calendarsNamedIn(initDb(), data), boards: [...seriesBoardsIn(data), ...projectBoardsIn(initDb(), data)], sessions: withSessions ? sessionsNamed(carried.sessions) : [],
   }, viewer);
 }
 

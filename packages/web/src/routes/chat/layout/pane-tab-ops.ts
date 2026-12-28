@@ -3,7 +3,7 @@ import { findGroup, paneSessionForTab, placeTab, resolveDragTab, type LayoutGrou
 import { fileTabTitle, parseFileTabId } from './file-tab'
 import { parseSubagentTabId, subagentTabTitle } from './subagent-tab'
 import { parseViewTabId, viewTabTitle } from './view-tab'
-import { CALENDAR_TAB_TITLE, isCalendarTabId, isNewChatTabId, isTodosTabId, parseTodoBoardTabId, parseTodoTabId, TODOS_TAB_TITLE } from './tab-kind'
+import { CALENDAR_TAB_TITLE, isBoardTabId, isCalendarTabId, isNewChatTabId, isTodosTabId, parseTodoBoardTabId, parseTodoTabId, TODOS_TAB_TITLE } from './tab-kind'
 import { isAppTabId, tabTitle } from '@/components/shell/tabs/registry'
 import { displayOrder, groupStripTabs, runsOf, storedSlot, todoOfTab, type StripEntry } from './tab-groups'
 import type { TabStatus } from './tab-status'
@@ -57,6 +57,14 @@ export function paneTabItems(group: LayoutGroup, lookup: PaneTabSessionLookup, p
   })
 }
 
+/** The boards' and the calendar's tabs. A board of its own is named by the strips, from the departments and projects
+ *  (routes/todos/board/board-tab-name.ts). */
+function screenTabItem(id: string): PaneTabItem | null {
+  if (isTodosTabId(id)) return { id, kind: 'todos', title: TODOS_TAB_TITLE }
+  if (isCalendarTabId(id)) return { id, kind: 'calendar', title: CALENDAR_TAB_TITLE }
+  return isBoardTabId(id) ? { id, kind: 'board', title: 'Board' } : null
+}
+
 function paneTabItemsOf(group: LayoutGroup, lookup: PaneTabSessionLookup): PaneTabItem[] {
   return group.tabs.map((sessionId) => {
     const file = parseFileTabId(sessionId)
@@ -71,8 +79,8 @@ function paneTabItemsOf(group: LayoutGroup, lookup: PaneTabSessionLookup): PaneT
     if (subagent) return { id: sessionId, kind: 'subagent', title: subagentTabTitle(subagent) }
     const view = parseViewTabId(sessionId)
     if (view) return { id: sessionId, kind: 'view', title: viewTabTitle(view) }
-    if (isTodosTabId(sessionId)) return { id: sessionId, kind: 'todos', title: TODOS_TAB_TITLE }
-    if (isCalendarTabId(sessionId)) return { id: sessionId, kind: 'calendar', title: CALENDAR_TAB_TITLE }
+    const screen = screenTabItem(sessionId)
+    if (screen) return screen
     if (isNewChatTabId(sessionId)) return { id: sessionId, kind: 'new-chat', title: 'New chat' }
     if (isAppTabId(sessionId)) return { id: sessionId, kind: 'app', title: tabTitle(sessionId, undefined) }
     return chatTabItem(sessionId, lookup(sessionId), group.previewTab === sessionId)

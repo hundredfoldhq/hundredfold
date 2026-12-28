@@ -9,6 +9,7 @@ import { commentsTail } from "../work-items/comments.js";
 import { isMemberIdentity, memberDisplayName } from "../work-items/member-identity.js";
 import { listRelations } from "../work-items/relations.js";
 import { getWorkItemLabels } from "../work-items/labels.js";
+import { projectRefOfTodo } from "../work-items/project-membership.js";
 import { getTodoDispatchConfig } from "../work-items/dispatch-config.js";
 import { readStopCause } from "../work-items/stop-cause.js";
 import { readBlockRecord } from "../work-items/blocks.js";
@@ -49,6 +50,8 @@ export interface BoardTodo {
   assignee: string | null;
   priority: number;
   department: string | null;
+  /** Its root's project (specs/018-todo-projects, FR-013): no rule of the walk's own uses it, the operator's may. */
+  project: { ref: string; name: string } | null;
   labels: string[];
   parentId: string | null;
   createdAt: string;
@@ -157,6 +160,7 @@ export async function digestTodo(item: WorkItem, opts: DigestOptions): Promise<B
     assignee: item.assignee,
     priority: item.priority,
     department: item.department,
+    project: projectRefOfTodo(item.id),
     labels,
     parentId: item.parentId,
     createdAt: item.createdAt,

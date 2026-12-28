@@ -291,11 +291,12 @@ describe("Todos made from a member's events", () => {
     const rule = (board: string | null) => h.as(mia, "PATCH", "/api/calendar/google", { todoRules: { board } });
     expect((await rule("ops")).status).toBe(200);
     expect((await rule(null)).status).toBe(200);
-    for (const board of ["design", "sales", "no-such-board"]) {
+    // A project ref is no board here: these routes take none in this version (specs/018-todo-projects).
+    for (const board of ["design", "sales", "no-such-board", "ops:website"]) {
       const reply = await rule(board);
       expect([board, reply.status, reply.body.error]).toEqual([board, 400, "todoRules.board is not a board you can use"]);
     }
-    for (const board of ["design", "sales", "no-such-board"]) {
+    for (const board of ["design", "sales", "no-such-board", "ops:website"]) {
       expect((await h.as(mia, "POST", `/api/calendar/events/${WORK}/a/todo`, { board })).status, board).toBe(400);
     }
     const onOps = await h.as(mia, "POST", `/api/calendar/events/${WORK}/a/todo`, { board: "ops" });

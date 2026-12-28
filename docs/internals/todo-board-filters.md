@@ -28,6 +28,21 @@ On a department board the chip reads that board's department, already ticked. A 
 
 A sub-board filters its sub-Todos by department like any other field. Board members have no filter bar, and the gateway ignores a department filter from them (see [Board members](../design/board-members.md)).
 
+## Projects
+
+**Project** (`project`, `not.project`) takes refs: `<department>:<project>`, or `<department>:-` for a department's Todos in no project. Its chip and sheet row appear once the instance has a project, or when a link already carries the filter. Values are dropped on read only when they cannot be a ref; a well-formed ref that names nothing is kept, shown as **Not available**, and counted by the gateway in the list's `unavailable`.
+
+| Board | Department filter | Project filter |
+|---|---|---|
+| Everything | sent | sent |
+| A department | not sent | only the refs in that department; with none of them, not sent |
+| A project (`/todos/b/<department>:<project>`) | not sent | not sent |
+| Attention, a sub-board | as above for Everything | not sent |
+
+A department's board asks by the root's department (`rootDepartment`), and a project's board by its ref (`department=<ref>`), so a sub-Todo is on the same boards as its root.
+
+A choice in a chip that the board cannot show opens the board that can (`routes/todos/board/board-scope.ts`), and never carries over a project filter the board was not applying.
+
 ## Date fields
 
 **Start** and **Due** each take one choice, or a custom **From** and **To** day (either end may be left open):
@@ -41,7 +56,7 @@ Every filter is in the board URL and in the browser (`hundredfold-board-filters`
 
 | Param | Meaning |
 |---|---|
-| `person`, `agent`, `label`, `sprint`, `priority`, `source`, `department` | is any of; repeat the param for several values |
+| `person`, `agent`, `label`, `sprint`, `priority`, `source`, `department`, `project` | is any of; repeat the param for several values |
 | `not.<name>` | is none of; a field is one or the other |
 | `start`, `due` | `today`, `week`, `month`, `none`, `<from>..<to>`; `start` also `ready`, `later`; `due` also `overdue` |
 | `date` | Updated: `today`, `week`, `month` |

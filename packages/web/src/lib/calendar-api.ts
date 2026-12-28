@@ -1,3 +1,4 @@
+import type { WorkItemProjectWire } from "./api"
 import { ApiError, del, get, patch, post, put } from "./api"
 import { authFetch } from "./auth"
 
@@ -88,8 +89,12 @@ export interface BoardHueWire {
   personal?: true
 }
 
+/** The project a thing is in, named beside its board for a reader who may be told it. Absent from a gateway from before projects. */
+export interface CalendarProjectWire { ref: string; name: string }
+
 export interface BlockWire {
   id: string
+  project?: CalendarProjectWire
   /** Its Todo's board, by slug; absent where the Todo is not told, or is on none. */
   board?: string
   /** Absent for a viewer who may not read the Todo: the block then reads as busy time. */
@@ -113,6 +118,7 @@ export interface BlockWire {
 
 export interface DeadlineWire {
   board?: string
+  project?: CalendarProjectWire
   todoId: string
   title: string
   dueAt: string
@@ -132,6 +138,7 @@ export interface DeadlineWire {
  */
 export interface PreviewWire {
   board?: string
+  project?: CalendarProjectWire
   seriesId: string
   date: string
   start: string | null
@@ -151,6 +158,7 @@ export interface PreviewWire {
 /** A repeat's Todo that starts its employee at `at`, or as its day begins (`dateOnly`): a line on its day, never a block (call C89). */
 export interface StartWire {
   board?: string
+  project?: CalendarProjectWire
   todoId: string
   title: string
   /** Whom it starts, a name. */
@@ -163,6 +171,7 @@ export type UnplacedWhy = "no_free_time" | "beyond_horizon" | "no_schedule" | "n
 
 export interface UnscheduledWire {
   board?: string
+  project?: CalendarProjectWire
   todoId: string
   title: string
   dueAt: string | null
@@ -171,7 +180,7 @@ export interface UnscheduledWire {
   reason: UnplacedWhy | null
 }
 
-export type AtRiskWire = { board?: string } & AtRiskKind
+export type AtRiskWire = { board?: string; project?: CalendarProjectWire } & AtRiskKind
 
 type AtRiskKind =
   | { kind: "deadline"; todoId: string; title: string | null; state: Exclude<DeadlineStateWire, "on_track">; shortfallMin: number; dueAt?: string; reason?: string | null }
@@ -248,6 +257,7 @@ export interface SyncWire {
 export interface BlockChangeWire {
   kind: "added" | "moved" | "removed"
   board?: string
+  project?: CalendarProjectWire
   blockId: string
   todoId: string
   title: string | null
@@ -439,6 +449,8 @@ export interface SeriesWire {
   id: string
   owner: string
   board: string
+  /** The project its Todos are filed in, its parent Todo's where it has one; null for none. */
+  project?: WorkItemProjectWire | null
   /** The Todo each occurrence is made under, on its board; null for one whose Todos are made on the board itself. */
   parentId: string | null
   template: SeriesTemplateWire
@@ -456,7 +468,7 @@ export interface SeriesWire {
   overdueCount: number
   /** A must-do series with periods owed and no room for them (FR-044). */
   atRisk: { kind: "stack_full"; open: number; limit: number; waiting: number } | null
-  problem: { code: "parent_closed" | "parent_unreadable" | "parent_too_deep" | "board_unreadable" | "board_read_only" | "board_archived" | "assignee_refused"; message: string } | null
+  problem: { code: "parent_closed" | "parent_unreadable" | "parent_too_deep" | "board_unreadable" | "board_read_only" | "board_archived" | "assignee_refused" | "project_archived" | "project_unavailable"; message: string } | null
   /** Its owner lost its board: the title is empty and no occurrence is named. */
   private: boolean
   nextPeriod: string | null

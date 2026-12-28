@@ -10,6 +10,7 @@ import { isTerminalSession } from '@/lib/terminal-session'
 import { groupsOf, type SplitLayout } from './layout/split-layout'
 import { isChatTabId } from './layout/tab-kind'
 import { paneTabItems } from './layout/pane-tab-ops'
+import { useBoardTabNames } from '@/routes/todos/board/board-tab-name'
 import { tabStatusOf } from './layout/tab-status'
 import { useTabUnreadCounts, useTrackTabUnread, type UnreadCounts } from './layout/tab-unread'
 import type { Session } from '@/components/chat/session-signals'
@@ -109,6 +110,7 @@ export function usePhoneStrip(args: PhoneStripArgs): ReactNode | undefined {
   const unread = useTabUnreadCounts()
   // An app's tab is named from its row, which arrives after the layout is restored.
   useAppDirectory()
+  const named = useBoardTabNames(ids)
   // Pressing a tab moves between tabs already open: it does not replay an open's entrance. Nor does closing the
   // tab in front, which brings the one beside it forward.
   const select = useTabSwitchSelect(frontId, onSelect)
@@ -121,7 +123,7 @@ export function usePhoneStrip(args: PhoneStripArgs): ReactNode | undefined {
 
   // Titles come from the session list, so until it arrives every chat would read "Chat".
   if (!enabled || !sessions || ids.length < 2) return undefined
-  const tabs = stripItems(layout, ids, lookup, unread)
+  const tabs = stripItems(layout, ids, lookup, unread).map(named)
   return (
     <MobileSessionTabs
       tabs={tabs}
