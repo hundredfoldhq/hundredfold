@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { HUNDREDFOLD_HOME } from "../shared/paths.js";
+import { isBinaryFile } from "../shared/binary-content.js";
 import { hasControlBytes, stripControlChars } from "../shared/sanitize.js";
 import { assessFileRead } from "../shared/file-read-policy.js";
 import { KNOWLEDGE_FILE_CHAR_CAP, type KnowledgeReadResult } from "../shared/knowledge-read.js";
@@ -22,10 +23,6 @@ export const NOTE_PREVIEW_CHAR_CAP = 180;
 const PUBLIC_PATH_MAX_CHARS = 1_024;
 const TITLE_MAX_CHARS = 240;
 const CONTROL_BYTES = /[\x00-\x1f\x7f]/;
-/** A database, its journals and any copy of one, whatever the copy's suffix: none is text to page through. */
-const DATABASE_FILE = /\.(?:db|sqlite3?)(?![a-z0-9])/i;
-/** A document may carry a database's name in its own (`registry.db.md`) and still read. */
-const DOCUMENT_FILE = /\.(?:md|txt)$/i;
 
 type StoreFailure = Extract<NoteStoreResult<never>, { ok: false }>;
 
@@ -750,7 +747,7 @@ export function readKnowledgeFile(relPath: string, home: string = HUNDREDFOLD_HO
   return { ok: true, path: relPath, title, content, truncated: offset + content.length < whole.length, totalChars: whole.length, returnedChars: content.length, offset };
 }
 
-/** The regular file inside the instance that `relPath` names, found without reading it, or why
+/** The regular file inside the instance that `relPath` names, found by reading no more than its start, or why
  *  {@link readKnowledgeFile} would refuse it. */
 export function resolveKnowledgeFile(relPath: string, home: string = HUNDREDFOLD_HOME): { ok: true; realFile: string } | Extract<KnowledgeReadResult, { ok: false }> {
   if (typeof relPath !== "string" || relPath.length === 0 || relPath.length > 300) {
@@ -791,19 +788,19 @@ export function resolveKnowledgeFile(relPath: string, home: string = HUNDREDFOLD
     return { ok: false, reason: "not-found", detail: `no such instance file: ${relPath}` };
   }
   if (!stat.isFile()) return { ok: false, reason: "not-found", detail: `${relPath} is not a regular file` };
-  const refusal = knowledgeReadRefusal([path.join(home, ...segments), realFile], home);
-  if (refusal) return { ok: false, reason: "forbidden", detail: refusal };
-  return { ok: true, realFile };
+  return withheldFile(relPath, path.join(home, ...segments), realFile, home) ?? { ok: true, realFile };
 }
 
-/** Why the instance file is withheld, judged by the name it was asked for and by the file
- *  that would be read: the standing file-read policy, and no databases. */
-function knowledgeReadRefusal(candidates: readonly string[], home: string): string | null {
-  for (const candidate of candidates) {
+/** Why an instance file is withheld, if it is: the standing file-read policy, judged by the name it
+ *  was asked for and by the file that would be read, and content that is not text. */
+function withheldFile(relPath: string, named: string, realFile: string, home: string): Extract<KnowledgeReadResult, { ok: false }> | null {
+  for (const candidate of [named, realFile]) {
     const assessment = assessFileRead(candidate, { hundredfoldHome: home });
-    if (!assessment.allowed) return assessment.reason ?? "File read blocked by security policy";
-    const name = path.basename(candidate);
-    if (DATABASE_FILE.test(name) && !DOCUMENT_FILE.test(name)) return "Refusing to read database files";
+    if (!assessment.allowed) return { ok: false, reason: "forbidden", detail: assessment.reason ?? "File read blocked by security policy" };
   }
-  return null;
+  try {
+    return isBinaryFile(realFile) ? { ok: false, reason: "forbidden", detail: "Refusing to read a binary file, such as a database: this read returns text" } : null;
+  } catch {
+    return { ok: false, reason: "not-found", detail: `could not read ${relPath}` };
+  }
 }

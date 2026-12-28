@@ -1,9 +1,10 @@
-import { describe, it, expect, beforeAll, vi } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
 import type { ServerResponse } from "node:http";
+import Database from "better-sqlite3";
 import { WORK_ITEMS_BACKUP_SUFFIX } from "../../work-items/migrate.js";
 
 /**
@@ -20,6 +21,7 @@ let api: Api;
 
 const home = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-knowledge-creds-data-"));
 const MARKER = "DUMMY-CREDENTIAL-zq9";
+let database: Database.Database;
 
 const CREDENTIAL_FILES = [
   "secrets/api-keys.json",
@@ -37,24 +39,28 @@ const CREDENTIAL_FILES = [
   ".migration-backups/rename-1/config.yaml",
   ".whatsapp-auth/creds.json",
   ".whatsapp-auth/second/pre-key-1.json",
-  "sessions/registry.db",
-  "sessions/registry.db-wal",
-  "sessions/registry.db-shm",
-  "sessions/registry.db-journal",
-  "sessions/registry.db.bak",
-  "sessions/registry.db.bak-2026-01-01",
-  "sessions/registry.db.old",
-  "sessions/registry.db.1",
-  "sessions/registry.db~",
-  "sessions/registry.db_copy",
-  ...["", "-wal", "-shm"].map((sidecar) => `sessions/registry.db${WORK_ITEMS_BACKUP_SUFFIX}${sidecar}`),
-  "sessions/backups/registry.db.pre-0.35.0-from-0.34.2-2026-01-02T03-04-05-678Z",
-  "sessions/backups/registry.db.pre-0.35.0-from-preversioned-2026-01-02T03-04-05-678Z-wal",
-  "workflows/workflows.db",
+  ...["config.yaml", "gateway.json", "auth-devices.json", "pairing-codes.json"].flatMap((name) => [
+    `${name}~`, `${name}-old`, `${name}_bak`, `#${name}#`, `.${name}.swp`,
+  ]),
+  ".migration-backups/rename-1/gateway.json~",
+  ".migration-backups/rename-1/profiles/_home_someone_settings.json",
   "tmp/session-env.sh",
+  "tmp/session-env.sh.tmp",
+  "tmp/account-keys.sh",
+  "tmp/account-keys.sh.tmp",
   "tmp/mcp/sess/config.json",
   "tmp/codex-homes/sess/config.toml",
   "knowledge/credentials.json",
+];
+
+/** Copies of a live database and its journals, whatever they are called. */
+const DATABASE_COPIES = [
+  `sessions/registry.db${WORK_ITEMS_BACKUP_SUFFIX}`,
+  "sessions/backups/registry.db.pre-0.35.0-from-0.34.2-2026-01-02T03-04-05-678Z",
+  "sessions/registry.db.old",
+  "sessions/registry.db2",
+  "docs/registry.db.txt",
+  "knowledge/plain-name.md",
 ];
 
 const ORDINARY_FILES = [
@@ -64,7 +70,10 @@ const ORDINARY_FILES = [
   "knowledge/users.db.backup-plan.md",
   "docs/sqlite.db-migrations.md",
   "docs/app.sqlite-notes.md",
-  "docs/registry.db-restore.txt",
+  "docs/app.db.schema.sql",
+  "knowledge/users.db.csv",
+  "skills/notes/scripts/store.db.py",
+  ".migration-backups/0.34.2-x/skills/notes/SKILL.md",
   "docs/architecture.md",
   "skills/notes/SKILL.md",
   "org/ops/writer.yaml",
@@ -75,6 +84,24 @@ function seed(rel: string, content: string): void {
   const abs = path.join(home, rel);
   fs.mkdirSync(path.dirname(abs), { recursive: true });
   fs.writeFileSync(abs, content);
+}
+
+/** A real write-ahead database with its -wal and -shm, a rollback journal, and copies of each kind. */
+function seedDatabases(): void {
+  const live = path.join(home, "sessions", "registry.db");
+  fs.mkdirSync(path.join(home, "sessions", "backups"), { recursive: true });
+  database = new Database(live);
+  database.pragma("journal_mode = WAL");
+  database.exec(`CREATE TABLE t (v TEXT); INSERT INTO t VALUES ('${MARKER}')`);
+  for (const sidecar of ["-wal", "-shm"]) fs.copyFileSync(live + sidecar, `${live}${WORK_ITEMS_BACKUP_SUFFIX}${sidecar}`);
+  for (const rel of DATABASE_COPIES) fs.copyFileSync(live, path.join(home, rel));
+
+  const other = path.join(home, "sessions", "other.db");
+  const rollback = new Database(other);
+  rollback.pragma("journal_mode = PERSIST");
+  rollback.exec(`CREATE TABLE t (v TEXT); INSERT INTO t VALUES ('${MARKER}')`);
+  rollback.close();
+  fs.symlinkSync(live, path.join(home, "docs", "database.md"));
 }
 
 const apiCtx = {
@@ -122,9 +149,11 @@ beforeAll(async () => {
   fs.symlinkSync(path.join(home, "secrets", "api-keys.json"), path.join(home, "knowledge", "linked.md"));
   fs.symlinkSync(path.join(home, "secrets"), path.join(home, "docs", "vault"));
   fs.symlinkSync(path.join(home, "gateway.json"), path.join(home, "skills", "linked.md"));
-  fs.symlinkSync(path.join(home, "sessions", `registry.db${WORK_ITEMS_BACKUP_SUFFIX}`), path.join(home, "docs", "database.md"));
+  seedDatabases();
   api = await import("../api.js");
 }, 60_000);
+
+afterAll(() => database?.close());
 
 describe("GET /api/knowledge/read refuses credential files", () => {
   it.each(CREDENTIAL_FILES)("%s", async (rel) => {
@@ -170,6 +199,21 @@ describe("GET /api/knowledge/read refuses credential files", () => {
     } finally {
       platform.mockRestore();
     }
+  });
+});
+
+describe("GET /api/knowledge/read refuses binary files, judged by content", () => {
+  it.each([
+    "sessions/registry.db",
+    "sessions/registry.db-wal",
+    "sessions/registry.db-shm",
+    "sessions/other.db-journal",
+    `sessions/registry.db${WORK_ITEMS_BACKUP_SUFFIX}-wal`,
+    `sessions/registry.db${WORK_ITEMS_BACKUP_SUFFIX}-shm`,
+    ...DATABASE_COPIES,
+  ])("%s", async (rel) => {
+    await expectRefused(at(rel));
+    await expectRefused(`${at(rel)}&offset=9000`);
   });
 });
 
