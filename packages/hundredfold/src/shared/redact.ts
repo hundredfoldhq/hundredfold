@@ -1,4 +1,5 @@
-import { curlCommands, FLAGS_BEFORE_USER, pastNextKey, unbundled, type CurlCommands } from "./redact-curl-words.js";
+import { curlListSpans } from "./redact-curl-list.js";
+import { curlCommands, FLAGS_BEFORE_USER, pastNextKey, unbundled, unindented, type CurlCommands } from "./redact-curl-words.js";
 
 const SECRET_KEY_RE = /(token|secret|password|passwd|pwd|api[_-]?key|private[_-]?key|client[_-]?secret|signing[_-]?secret|access[_-]?key(?![_-]?id)|passphrase|auth)/i;
 
@@ -1621,7 +1622,8 @@ const WIDE_NAME_PART = String.raw`\\{0,7}"${nameText('"')}\\{0,7}"|\\{0,7}'${nam
 /** The space after `-u`, also with the tabs that a string writes. */
 const USER_GAP = String.raw`(?:${COMMAND_GAP}|(?=\\{1,7}t))(?:\\{1,7}t\s{0,8}){0,4}`;
 /** `-u` or `--user`, up to what it takes. A `-u` with its value glued to it is told by `isOthersOption`. */
-const USER_OPTION = String.raw`\s(?:-u(?:${USER_GAP}|(?=[^\s:=\\]|\\{1,7}["']))|--user(?:${USER_GAP}|=(?:${CONTINUATION}\s*){0,4}))`;
+const userOption = (short: string): string => String.raw`\s(?:${short}(?:${USER_GAP}|(?=[^\s:=\\]|\\{1,7}["']))|--user(?:${USER_GAP}|=(?:${CONTINUATION}\s*){0,4}))`;
+const USER_OPTION = userOption("-u");
 /** `USER_WORD` with any such option, read as well as it: its matches could else take that one's. */
 const WIDE_USER_WORD = new RegExp(String.raw`${USER_OPTION}(?=[^\s:=])${PLAIN_NAME_PART}(?:(?:${WIDE_NAME_PART})${PLAIN_NAME_PART}){0,4}:`, "g");
 /**
@@ -1630,6 +1632,16 @@ const WIDE_USER_WORD = new RegExp(String.raw`${USER_OPTION}(?=[^\s:=])${PLAIN_NA
  */
 const WRAPPED_USER = new RegExp(
   String.raw`${USER_OPTION}(\\{1,7}["']|${SPLICE.source}|(?<=--user=|\s-u)["'])(?!\+)(?:[^\s"':\\]|\\{1,7}(?=[^\s"'\\])){0,128}:`,
+  "g",
+);
+/** `-u :password`, with no name before it. */
+const NAMELESS_USER = new RegExp(String.raw`\s(?:-u(?:${USER_GAP})?|--user(?:${USER_GAP}|=(?:${CONTINUATION}\s*){0,4})):(?=\S)`, "g");
+/**
+ * `-u "name"':'"password"`: the colon stands in a quoted part of the word, whose quote is captured. Also behind other
+ * flags: `':'` reads as a key of an object, so `unbundled` leaves those.
+ */
+const SPLIT_USER = new RegExp(
+  String.raw`${userOption(`-${FLAGS_BEFORE_USER}{0,24}u`)}(?=[^\s:=])${PLAIN_NAME_PART}(?:(?:${WIDE_NAME_PART})${PLAIN_NAME_PART}){0,4}?(\\{0,7}["'])[^\s"':\\;|&]{0,128}:`,
   "g",
 );
 /** A header given to curl as an unquoted word, up to its value: `-H x-api-key:`. */
@@ -1766,6 +1778,83 @@ function commandWordSpans(text: string, outer: readonly string[], isCurls: CurlC
       read = found.end;
       spans.push(...found.spans);
     }
+  }
+  return spans;
+}
+
+/** What a value goes on with on the lines that its command is continued on. */
+const CONTINUED_REST = new RegExp(String.raw`(?:${CONTINUATION}[^\s"'\\;|&<>()\x60]+)+`, "y");
+
+/** The shell word from `from`, also over the lines that it is continued on. */
+function continuedWordSpans(text: string, from: number, readers: TailReaders): { spans: Span[]; end: number } {
+  const { spans, end } = shellWordSpans(text, from, readers);
+  CONTINUED_REST.lastIndex = end;
+  if (!CONTINUED_REST.test(text)) return { spans, end };
+  return { spans: [...spans, [end, CONTINUED_REST.lastIndex]], end: CONTINUED_REST.lastIndex };
+}
+
+/** The values of curl's `-u :password`. Only curl's: `docker run -u :1000` names a group. */
+function namelessUserSpans(text: string, outer: readonly string[], isCurls: CurlCommands): Span[] {
+  const spans: Span[] = [];
+  const closeOf = closeFinder(text);
+  const { line, overLines } = readAround(text, outer);
+  let read = 0;
+  for (const m of text.matchAll(NAMELESS_USER)) {
+    const from = m.index + m[0].length;
+    if (from < read || !isCurls(m.index)) continue;
+    const found = continuedWordSpans(text, from, { around: line(from), overLines: overLines(from), closeOf, wider: true });
+    read = found.end;
+    spans.push(...found.spans);
+  }
+  return spans;
+}
+
+/** An option and the space after it, with nothing of the value yet. */
+const ONLY_OPTION = /^\s(?:-[^\s"'\\]{0,24}?u|--user=?)(?:\s|\\+t|\\+\r?\n)*$/;
+/** A splice that ends here: its last quote opens no part of a word. */
+const ENDS_IN_SPLICE = new RegExp(`(?:${SPLICE.source})$`);
+
+/**
+ * Whether a quoted run from `from` is no part of the word: it has a space and a letter follows, as between two quotes
+ * left open, or it has an operator and does not end as a word does, so it may open a later command's string.
+ */
+function isStrayRun(text: string, from: number, close: RunClose): boolean {
+  const run = text.slice(from, close.start);
+  return !mayFollowString(text, close.end) && (/\s/.test(run) || NEXT_COMMAND.test(run));
+}
+
+/**
+ * What to hide after the colon that `m` ends in: the rest of its quoted part, and what is glued to that. None where the
+ * quote ends the string that the command is in or is a splice's, or where the part holds the name and the whole
+ * password, which the other rules read.
+ */
+function splitValueSpans(text: string, m: RegExpExecArray, readers: CredentialReaders): { spans: Span[]; end: number } | undefined {
+  const from = m.index + m[0].length;
+  const quoteAt = m.index + m[0].lastIndexOf(m[1]);
+  const opening = readQuote(text, quoteAt);
+  const around = readers.line(quoteAt);
+  if (closesOneOf(text, opening, around) || ENDS_IN_SPLICE.test(text.slice(Math.max(m.index, quoteAt - 16), opening.end))) return undefined;
+  const close = readers.closeOf(from, opening, around);
+  if (!close || isStrayRun(text, from, close)) return undefined;
+  const glued = continuedWordSpans(text, close.end, { around, overLines: readers.overLines(quoteAt), closeOf: readers.wordCloseOf, wider: true });
+  const isWholeValue = ONLY_OPTION.test(text.slice(m.index, quoteAt));
+  if (isWholeValue && glued.spans.length === 0) return undefined;
+  // The plain rules hide a whole value in quotes as written: hidden here too, it and what is glued to it would be one.
+  const own: Span[] = close.start > from && !(isWholeValue && opening.backslashes === 0) ? [[from, close.start]] : [];
+  return { spans: [...own, ...glued.spans], end: glued.end };
+}
+
+/** The passwords of curl's `-u` whose colon is in quotes that the name is not all in. */
+function splitUserSpans(text: string, outer: readonly string[], isCurls: CurlCommands): Span[] {
+  const spans: Span[] = [];
+  const readers = { ...readAround(text, outer), closeOf: closeFinder(text), spliceCloseOf: closeFinder(text), wordCloseOf: closeFinder(text) };
+  let read = 0;
+  for (const m of text.matchAll(SPLIT_USER)) {
+    if (m.index + m[0].length < read || !isCurls(m.index)) continue;
+    const found = splitValueSpans(text, m, readers);
+    if (!found) continue;
+    spans.push(...found.spans);
+    read = found.end;
   }
   return spans;
 }
@@ -1975,7 +2064,7 @@ function overMark(text: string, [from, to]: Span): Span {
 
 /** What the header and `-u` rules find in `text`, before one of them replaces a part that another goes by. */
 function tailSpans(text: string, outer: readonly string[], isCurls: CurlCommands): Span[] {
-  const spans = [...valueTailSpans(text, outer), ...commandWordSpans(text, outer, isCurls), ...quotedHeaderSpans(text, outer), ...quotedCredentialSpans(text, outer), ...wrappedUserSpans(text, outer, isCurls)];
+  const spans = [...valueTailSpans(text, outer), ...commandWordSpans(text, outer, isCurls), ...quotedHeaderSpans(text, outer), ...quotedCredentialSpans(text, outer), ...wrappedUserSpans(text, outer, isCurls), ...namelessUserSpans(text, outer, isCurls), ...splitUserSpans(text, outer, isCurls)];
   return spans.map((span) => overMark(text, span));
 }
 
@@ -2056,11 +2145,20 @@ function bundledUserSpans(view: string, options: readonly number[], outer: reado
   return spans.sort((a, b) => a[0] - b[0]).filter(([from]) => !isPastString(from));
 }
 
+/** What the `-u` rules find where the option starts a line that a string writes, with no indent: `\n-u name:pw`. */
+function unindentedUserSpans(text: string, outer: readonly string[], isCurls: CurlCommands): Span[] {
+  const lines = unindented(text);
+  if (lines.options.length === 0) return [];
+  const { view, options } = unbundled(lines.view, isCurls);
+  return bundledUserSpans(view, [...lines.options, ...options].sort((a, b) => a - b), outer, isCurls);
+}
+
 /** What the `-u` rules leave of curl's passwords. */
 function curlUserSpans(text: string, outer: readonly string[], isCurls: CurlCommands): Span[] {
   const { view, options } = unbundled(text, isCurls);
   const spans = [...splicedPasswordSpans(view, isCurls), ...ownLineSpans(view, outer, isCurls)];
   if (options.length > 0) append(spans, bundledUserSpans(view, options, outer, isCurls));
+  append(spans, unindentedUserSpans(text, outer, isCurls));
   return spans;
 }
 
@@ -2134,6 +2232,7 @@ function redactPart(text: string, outer: readonly string[], lenientOuter: readon
   const isCurls: CurlCommands = inCurl && s === text ? (at) => own(at) || inCurl(at) : own;
   const tails = tailSpans(s, outer, isCurls);
   append(tails, curlUserSpans(s, outer, isCurls));
+  append(tails, curlListSpans(s));
   append(tails, escapedKeySpliceSpans(s));
   s = hideHeaderValue(s, API_KEY_HEADER, tails);
   // A value is taken up to its first backslash: `optionSpans` reads what that escapes.

@@ -7,6 +7,8 @@
 /** Curl's short flags that take no value, before a `u`: what follows is still `-u`'s. */
 export const FLAGS_BEFORE_USER = "[#0-46:aBfgGiIjJklLMnNOpqRsSvVZ]";
 const BUNDLED_USER = new RegExp(String.raw`(?<=\s|\\t)-${FLAGS_BEFORE_USER}{1,24}u`, "g");
+/** A line break or tab as a string writes it, right before `-u` or `--user`: the option starts its line with no indent. */
+const WRITTEN_BEFORE_USER = new RegExp(String.raw`(?<!\\)\\+[nrt](?=-(?:${FLAGS_BEFORE_USER}{0,24}u|-user(?![\w-])))`, "g");
 
 /** What is read between a `curl` and a flag. */
 const TOKEN = new RegExp(
@@ -184,6 +186,19 @@ export function unbundled(text: string, isCurls: CurlCommands): { view: string; 
     if (!isCurls(at) || AT_ENDED_WORD.test(text)) return flags;
     options.push(at);
     return `${" ".repeat(flags.length - 2)}-u`;
+  });
+  return { view, options };
+}
+
+/**
+ * `text` with each written line break or tab right before a `-u` blanked, so that the rules for a `-u` after a space
+ * read it, and where each such option is. Read besides the text as it is, which other rules go by the breaks of.
+ */
+export function unindented(text: string): { view: string; options: number[] } {
+  const options: number[] = [];
+  const view = text.replace(WRITTEN_BEFORE_USER, (written, at: number) => {
+    options.push(at + written.length);
+    return " ".repeat(written.length);
   });
   return { view, options };
 }
