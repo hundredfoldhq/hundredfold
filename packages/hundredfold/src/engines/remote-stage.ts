@@ -1149,7 +1149,8 @@ for dir in ${FARM_FILTERED_DIRS.join(" ")}; do
     [ -e "$entry" ] || [ -L "$entry" ] || continue
     name=$(basename "$entry")
     case "$name" in
-      backups|*.db|*.db-wal|*.db-shm|*.db-journal) continue ;;
+      registry.db.version) ;;
+      backups|*.db|*.db-wal|*.db-shm|*.db-journal|registry.db[!a-z0-9]*|.registry.db*|"#registry.db"*) continue ;;
     esac
     ln -sfn "$entry" "$home/$dir/$name"
   done

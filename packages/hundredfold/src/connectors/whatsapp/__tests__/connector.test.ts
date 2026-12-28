@@ -46,6 +46,7 @@ vi.mock("../../../shared/logger.js", () => ({
 
 const { WhatsAppConnector } = await import("../index.js");
 const { assessFileRead } = await import("../../../shared/file-read-policy.js");
+const { CREDENTIAL_DIR_MARKER } = await import("../../../shared/credential-dir.js");
 const { logger } = await import("../../../shared/logger.js");
 
 describe("WhatsAppConnector identity", () => {
@@ -71,6 +72,16 @@ describe("WhatsAppConnector identity", () => {
     expect(fs.existsSync(authRoot)).toBe(true);
     expect(fs.existsSync(path.join(authRoot, "whatsapp-support"))).toBe(true);
     expect(fs.existsSync(path.join(authRoot, "whatsapp-operations"))).toBe(true);
+  });
+
+  it.each([
+    ["is the instance home", () => testHome],
+    ["holds the instance home", () => path.dirname(testHome)],
+    ["is the user's home", () => os.homedir()],
+  ])("refuses an authDir that %s, and marks nothing", (_what, authDirAt) => {
+    const authDir = authDirAt();
+    expect(() => new WhatsAppConnector({ authDir })).toThrow("a folder of its own");
+    expect(fs.existsSync(path.join(authDir, CREDENTIAL_DIR_MARKER))).toBe(false);
   });
 
   it.each([

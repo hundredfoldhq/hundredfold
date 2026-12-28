@@ -4,8 +4,9 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync, spawn } from "node:child_process";
 import { assessFileRead, readLocalFileForIngestion, vetLocalFileForIngestion } from "../file-read-policy.js";
-import { markCredentialDir } from "../credential-dir.js";
+import { CREDENTIAL_DIR_MARKER, holdsAHome, markCredentialDir } from "../credential-dir.js";
 import { protectedEntryCandidates } from "../protected-home-entries.js";
+import { backupRootFor, legacyBackupRootFor } from "../../instances/backup-rename.js";
 
 /**
  * the file-read policy, lifted out of the gateway so the MCP server
@@ -104,7 +105,7 @@ describe("shared file-read policy", () => {
         fs.writeFileSync(file, "{}");
         expect(assessFileRead(file, { hundredfoldHome: home }), file).toEqual({
           allowed: false,
-          reason: "Refusing to read files in a connector credential directory",
+          reason: `Refusing to read files in a folder marked ${CREDENTIAL_DIR_MARKER}, or below it: it holds sign-in keys or backups`,
         });
       }
       const link = path.join(home, `${path.basename(path.dirname(dir))}.txt`);
@@ -116,6 +117,41 @@ describe("shared file-read policy", () => {
     const beside = path.join(home, "creds.json");
     fs.writeFileSync(beside, "{}");
     expect(assessFileRead(beside, { hundredfoldHome: home })).toEqual({ allowed: true });
+  });
+
+  it("refuses everything under the default backup roots, by either name and through a link", () => {
+    const userHome = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-backup-roots-")));
+    const spy = vi.spyOn(os, "homedir").mockReturnValue(userHome);
+    try {
+      const home = path.join(userHome, ".hundredfold");
+      for (const root of [backupRootFor(userHome), legacyBackupRootFor(userHome)]) {
+        for (const name of ["registry.db", "home.tar.zst", "manifest.json"]) {
+          const file = path.join(root, "alpha", "2026-08-20", name);
+          fs.mkdirSync(path.dirname(file), { recursive: true });
+          fs.writeFileSync(file, "x");
+          expect(assessFileRead(file, { hundredfoldHome: home }), file).toEqual({ allowed: false, reason: "Refusing to read Hundredfold backups" });
+        }
+      }
+      const beside = path.join(userHome, "Backups", "photos.zip");
+      fs.writeFileSync(beside, "x");
+      expect(assessFileRead(beside, { hundredfoldHome: home })).toEqual({ allowed: true });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("knows which folders would take a whole home with them if marked", () => {
+    const userHome = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-broad-dir-")));
+    const spy = vi.spyOn(os, "homedir").mockReturnValue(path.join(userHome, "me"));
+    try {
+      fs.mkdirSync(path.join(userHome, "me"));
+      const link = path.join(userHome, "link");
+      fs.symlinkSync(path.join(userHome, "me"), link);
+      for (const dir of [path.join(userHome, "me"), userHome, path.parse(userHome).root, link]) expect(holdsAHome(dir), dir).toBe(true);
+      for (const dir of [path.join(userHome, "me", "keys"), path.join(userHome, "other")]) expect(holdsAHome(dir), dir).toBe(false);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("protects every Hundredfold home a remote host can reach: its own stage, the gateway mount, sibling stages (review R1, R2)", () => {

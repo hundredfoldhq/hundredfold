@@ -58,7 +58,7 @@ describe("mapAttachmentsForRemote", () => {
   it("never copies the session database or a snapshot of it", () => {
     write(home, "config.yaml", "{}");
     fs.mkdirSync(path.join(home, "secrets"));
-    for (const rel of ["sessions/registry.db", "sessions/backups/registry.db.pre-x"]) {
+    for (const rel of ["sessions/registry.db", "sessions/registry.db.pre-todos-v2", "sessions/backups/registry.db.pre-x"]) {
       const file = write(home, rel);
       expect(() => mapAttachmentsForRemote([file], opts()), rel).toThrow("Refusing to read the Hundredfold session database");
     }
