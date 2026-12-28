@@ -130,6 +130,17 @@ function exists(p: string): boolean {
   }
 }
 
+/** The protected entries of `home` that are links themselves, whether or not what they point at is there. */
+export function linkedHomeEntries(home: string): string[] {
+  return concreteEntries(path.resolve(home)).filter((entry) => {
+    try {
+      return fs.lstatSync(entry).isSymbolicLink();
+    } catch {
+      return false;
+    }
+  });
+}
+
 /**
  * Whether `dir` is a Hundredfold instance home. A host can reach several besides the
  * session's own: on a remote build host, the gateway's home through the mount,

@@ -6,11 +6,13 @@ import { runBackupRestore } from "../../cli/backup.js";
 import { CREDENTIAL_DIR_MARKER } from "../../shared/credential-dir.js";
 import { readKnowledgeFile } from "../../notes/store.js";
 import { assessFileRead, readLocalFileForIngestion } from "../../shared/file-read-policy.js";
+import { POSIX_MODES_SUPPORTED } from "../../shared/test-support/posix-mode.js";
 import { restoreSnapshot } from "../restore.js";
 import { createSnapshot } from "../snapshot.js";
 import { makeHome } from "./fixture.js";
 
 const AT = new Date("2026-09-01T03:00:00.000Z");
+const modesBind = POSIX_MODES_SUPPORTED && process.getuid?.() !== 0;
 
 let root: string;
 beforeEach(() => { root = fs.mkdtempSync(path.join(os.tmpdir(), "restore-reads-")); });
@@ -93,7 +95,7 @@ describe("a credential entry that was a link, after a restore", () => {
 
     expect(fs.lstatSync(path.join(target, "secrets")).isSymbolicLink()).toBe(false);
     expect(allowed(key, target)).toBe(false);
-    expect(result.oldLinks).toEqual([{ entry: "secrets", target: vault, readable: false }]);
+    expect(result.oldLinks).toEqual([{ entry: "secrets", target: vault, readable: false, missing: false, holdsHome: false }]);
   });
 
   it("names the old folder when restoring from the command line", async () => {
@@ -103,7 +105,7 @@ describe("a credential entry that was a link, after a restore", () => {
 
     await runBackupRestore(taken, { home: target, force: true });
 
-    expect(lines.mock.calls.flat()).toContainEqual(expect.stringContaining(`${vault} is still there, holds the old files`));
+    expect(lines.mock.calls.flat()).toContainEqual(expect.stringContaining(`${vault} is still there. File reads still refuse it.`));
   });
 
   it("leaves no mark when the restore fails", async () => {
@@ -141,14 +143,48 @@ describe("a credential entry that was a link, after a restore", () => {
   });
 
   // A mark there would refuse every read below it.
-  it("does not mark a folder that holds the home, and says it can be read", async () => {
+  it("does not mark a folder that holds the home, and does not say to delete it", async () => {
     const { target, vault, key } = linkSecrets(root);
+    const taken = await snapshot();
+    const lines = vi.spyOn(console, "log").mockImplementation(() => undefined);
 
-    const result = await restoreSnapshot({ snapshot: await snapshot(), home: target, force: true });
+    await runBackupRestore(taken, { home: target, force: true });
 
     expect(fs.existsSync(path.join(vault, CREDENTIAL_DIR_MARKER))).toBe(false);
     expect(allowed(key, target)).toBe(true);
-    expect(result.oldLinks).toEqual([{ entry: "secrets", target: vault, readable: true }]);
+    const line = lines.mock.calls.flat().find((text) => String(text).startsWith("secrets was a link"));
+    expect(line).toContain("file reads no longer refuse it. It holds your home or the instance folder, so do not delete it");
+    expect(line).not.toMatch(/Delete it/);
+  });
+
+  // Its own name is refused, which says nothing of the files in it.
+  it.skipIf(!modesBind)("says a folder it could not mark can be read, whatever the folder is called", async () => {
+    const { target, vault, key } = linkSecrets(path.join(root, "credentials"));
+    const taken = await snapshot();
+    fs.chmodSync(vault, 0o500);
+    try {
+      const result = await restoreSnapshot({ snapshot: taken, home: target, force: true });
+
+      expect(allowed(key, target)).toBe(true);
+      expect(result.oldLinks).toEqual([{ entry: "secrets", target: vault, readable: true, missing: false, holdsHome: false }]);
+    } finally {
+      fs.chmodSync(vault, 0o700); // Or the clean-up cannot empty it.
+    }
+  });
+
+  it("names a folder that is away, and says it will be readable when it is back", async () => {
+    const { target, vault, key } = linkSecrets();
+    const taken = await snapshot();
+    fs.renameSync(vault, `${vault}-away`);
+    const lines = vi.spyOn(console, "log").mockImplementation(() => undefined);
+
+    await runBackupRestore(taken, { home: target, force: true });
+    fs.renameSync(`${vault}-away`, vault);
+
+    expect(allowed(key, target)).toBe(true);
+    expect(lines.mock.calls.flat()).toContainEqual(
+      expect.stringContaining(`${vault} cannot be reached now. Once it is back, file reads will not refuse it.`),
+    );
   });
 
   it("says that a linked file it replaced can be read", async () => {
@@ -160,18 +196,21 @@ describe("a credential entry that was a link, after a restore", () => {
 
     const result = await restoreSnapshot({ snapshot: await snapshot(), home: target, force: true });
 
-    expect(result.oldLinks).toEqual([{ entry: "config.yaml", target: fs.realpathSync(old), readable: true }]);
+    expect(result.oldLinks).toEqual([
+      { entry: "config.yaml", target: fs.realpathSync(old), readable: true, missing: false, holdsHome: false },
+    ]);
   });
 
-  it("says nothing about a link the restore keeps", async () => {
+  it.each(["there", "away"])("says nothing about a link the restore keeps, with its folder %s", async (folder) => {
     const target = makeHome(root, "target");
     const link = path.join(root, "whatsapp");
     fs.mkdirSync(link);
     fs.symlinkSync(link, path.join(target, ".whatsapp-auth"), dirLink);
+    if (folder === "away") fs.rmdirSync(link);
 
     const result = await restoreSnapshot({ snapshot: await snapshot(), home: target, force: true });
 
     expect(result.oldLinks).toEqual([]);
-    expect(fs.readdirSync(link)).toEqual([]);
+    if (folder === "there") expect(fs.readdirSync(link)).toEqual([]);
   });
 });

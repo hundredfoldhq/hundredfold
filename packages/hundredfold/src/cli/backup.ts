@@ -150,11 +150,17 @@ function warnOfGaps(manifest: RestoreResult["manifest"]): void {
   if (lines.length > 0) console.error(`This snapshot is incomplete:\n${lines.map((line) => `    ${line}`).join("\n")}`);
 }
 
-function oldLinkLine({ entry, target, readable }: RestoreResult["oldLinks"][number]): string {
-  const state = readable
-    ? "may hold keys, and file reads no longer refuse it. Delete it or move it somewhere safe."
-    : "holds the old files. File reads still refuse it. Delete it once you do not need it.";
-  return `${entry} was a link, which the restore replaced. ${target} is still there, ${state}`;
+function oldLinkAdvice({ readable, holdsHome }: RestoreResult["oldLinks"][number]): string {
+  if (holdsHome) return `It holds your home or the instance folder, so do not delete it${readable ? ": move the old key files out" : ""}.`;
+  return readable ? "Delete it, or move it somewhere safe." : "Delete it once you do not need it.";
+}
+
+function oldLinkLine(link: RestoreResult["oldLinks"][number]): string {
+  const { entry, target, readable, missing } = link;
+  const where = missing ? "cannot be reached now" : "is still there";
+  let reads = "File reads still refuse it.";
+  if (readable) reads = missing ? "Once it is back, file reads will not refuse it." : "It may hold keys, and file reads no longer refuse it.";
+  return `${entry} was a link, which the restore replaced. ${target} ${where}. ${reads} ${oldLinkAdvice(link)}`;
 }
 
 function reportRestore({ home, manifest, leftBehind, oldLinks }: RestoreResult): void {
