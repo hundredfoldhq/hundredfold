@@ -112,8 +112,8 @@ Everything is in the instance's folder, `~/.hundredfold`. Setup makes it readabl
 | `secrets/` | Keys Hundredfold stores for you, such as Google Calendar's |
 | `sessions/` | Every chat, including anything secret that was said in one |
 
-Hundredfold won't attach or serve the credential files above, the session database, its copies or your [backups](backups.md). That covers its own file
-reads and attachments, not what an agent can open itself.
+Hundredfold won't attach or serve the credential files above, the session database, its copies, your [backups](backups.md) or the working
+files of a restore. That covers its own file reads and attachments, not what an agent can open itself.
 
 Your engines keep their sign-ins in their own folders, such as `~/.claude`.
 

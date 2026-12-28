@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync, spawn } from "node:child_process";
 import { assessFileRead, readLocalFileForIngestion, vetLocalFileForIngestion } from "../file-read-policy.js";
+import { workName } from "../../backup/work-folders.js";
 import { CREDENTIAL_DIR_MARKER, holdsAHome, markCredentialDir } from "../credential-dir.js";
 import { protectedEntryCandidates } from "../protected-home-entries.js";
 import { backupRootFor, legacyBackupRootFor } from "../../instances/backup-rename.js";
@@ -270,6 +271,36 @@ describe("shared file-read policy", () => {
     ]);
     expect(protectedEntryCandidates("/home/h/.hundredfold/gateway.json", path.posix)).toEqual([{ home: "/home/h/.hundredfold", entry: "gateway.json" }]);
     expect(protectedEntryCandidates("/home/h/project/notes.md", path.posix)).toEqual([]);
+  });
+
+  it("refuses whatever is in a restore's work folder, wherever the folder is, and leaves look-alikes readable", () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "restore-work-"));
+    const home = path.join(root, "home");
+    const write = (file: string): string => {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, "dummy");
+      return file;
+    };
+    const work = workName();
+    const held = [
+      // The home's own, one deeper in it, and one on another disk, which is outside the home.
+      ...["registry.db", "incoming-3", "replaced/config.yaml", "replaced/secrets/api-keys.json"].map((file) => path.join(home, work, file)),
+      path.join(home, "attachments", workName(), "replaced", "attachments", "a.txt"),
+      path.join(root, "disk", workName(), "replaced", "sessions", "registry.db"),
+      path.join(root, "upper", work.toUpperCase(), "registry.db"),
+    ].map(write);
+    const link = path.join(root, "innocent.txt");
+    fs.symlinkSync(held[0]!, link);
+
+    for (const file of [...held, link]) {
+      expect(assessFileRead(file, { hundredfoldHome: home }), file).toEqual({
+        allowed: false,
+        reason: "Refusing to read a backup restore's working files",
+      });
+    }
+    for (const file of [".restore-notes.md", ".restore-scripts/x.sh", `restore-${work.slice(9)}/a.txt`, `${work}.md`]) {
+      expect(assessFileRead(write(path.join(home, file)), { hundredfoldHome: home }), file).toEqual({ allowed: true });
+    }
   });
 
   it("judges the file it OPENED: a link swapped to a benign target after the open is still refused (review F1 race)", () => {

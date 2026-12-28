@@ -19,6 +19,7 @@ const OTHERS_FILE = "other-folders";
 export const RECORDS: ReadonlySet<string> = new Set([MARKER_FILE, OTHERS_FILE]);
 
 export const workName = (): string => `.restore-${crypto.randomUUID()}`;
+export const isWorkName = (name: string): boolean => WORK_NAME.test(name);
 
 /** The home's own. */
 export function makeWork(home: string): string {
