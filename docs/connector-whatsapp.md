@@ -22,6 +22,9 @@ Connect your own WhatsApp account and talk to an agent in your "Message yourself
 You only scan once. The link is kept in `~/.hundredfold/.whatsapp-auth`. Anyone who copies that folder can use your WhatsApp
 account, so treat it like a password.
 
+If you keep the link somewhere else with `authDir`, give it a folder of its own. Hundredfold marks that folder and won't attach
+or serve anything in it. The mark stays if you change `authDir` again, so the old keys stay covered.
+
 WhatsApp unlinks its devices if you don't use the phone for about two weeks.
 
 ## Let other people write to it

@@ -20,6 +20,7 @@ import type {
 } from "../../shared/types.js";
 import { logger } from "../../shared/logger.js";
 import { HUNDREDFOLD_HOME } from "../../shared/paths.js";
+import { markCredentialDir } from "../../shared/credential-dir.js";
 import { formatResponse } from "./format.js";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
@@ -148,6 +149,7 @@ export class WhatsAppConnector implements Connector {
     this.authDir = config.authDir ?? (this.id === "whatsapp" ? defaultAuthDir : path.join(defaultAuthDir, this.id));
     this.allowedJids = new Set(config.allowFrom ?? []);
     fs.mkdirSync(this.authDir, { recursive: true });
+    markCredentialDir(this.authDir);
   }
 
   onMessage(handler: (msg: IncomingMessage) => void): void {

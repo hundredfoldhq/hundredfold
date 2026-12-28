@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { resolveHundredfoldHome } from "./home.js";
 import { protectedClaudeConfigDirs } from "./claude-profile.js";
+import { isInCredentialDir } from "./credential-dir.js";
 import { homeGuard, isInsidePath, protectedHomeEntry, realpathOrResolved, type HomeGuard } from "./protected-home-entries.js";
 
 /**
@@ -51,13 +52,19 @@ function assessBasename(base: string): FileReadAssessment | null {
   return null;
 }
 
+function protectedEntryReason(entry: string): string {
+  if (entry === "secrets") return "Refusing to read Hundredfold secrets";
+  if (/^sessions\//i.test(entry)) return "Refusing to read the Hundredfold session database";
+  return "Refusing to read Hundredfold credential or session-config files";
+}
+
 /** Refusals decided by the directory the file sits in. */
 function assessLocation(resolved: string, base: string, guard: HomeGuard): FileReadAssessment | null {
   const home = realpathOrResolved(os.homedir());
   if (isInsidePath(resolved, path.join(home, ".ssh"))) return { allowed: false, reason: "Refusing to read SSH secrets" };
   const protectedEntry = protectedHomeEntry(resolved, guard);
-  if (protectedEntry === "secrets") return { allowed: false, reason: "Refusing to read Hundredfold secrets" };
-  if (protectedEntry) return { allowed: false, reason: "Refusing to read Hundredfold credential or session-config files" };
+  if (protectedEntry) return { allowed: false, reason: protectedEntryReason(protectedEntry) };
+  if (isInCredentialDir(resolved)) return { allowed: false, reason: "Refusing to read files in a connector credential directory" };
   // A literal ".claude" segment covers project-local dirs; the resolved config dir
   // covers the real one, which CLAUDE_CONFIG_DIR can move anywhere (the container
   // does exactly that).

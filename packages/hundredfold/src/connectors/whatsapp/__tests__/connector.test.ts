@@ -45,6 +45,7 @@ vi.mock("../../../shared/logger.js", () => ({
 }));
 
 const { WhatsAppConnector } = await import("../index.js");
+const { assessFileRead } = await import("../../../shared/file-read-policy.js");
 const { logger } = await import("../../../shared/logger.js");
 
 describe("WhatsAppConnector identity", () => {
@@ -70,6 +71,17 @@ describe("WhatsAppConnector identity", () => {
     expect(fs.existsSync(authRoot)).toBe(true);
     expect(fs.existsSync(path.join(authRoot, "whatsapp-support"))).toBe(true);
     expect(fs.existsSync(path.join(authRoot, "whatsapp-operations"))).toBe(true);
+  });
+
+  it.each([
+    ["inside the instance home", () => path.join(testHome, "my-whatsapp-link")],
+    ["outside it", () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-whatsapp-auth-")), "link")],
+  ])("keeps a configured authDir %s out of file reads", (_where, authDirAt) => {
+    const authDir = authDirAt();
+    new WhatsAppConnector({ authDir });
+    const creds = path.join(authDir, "creds.json");
+    fs.writeFileSync(creds, "{}");
+    expect(assessFileRead(creds, { hundredfoldHome: testHome }).allowed).toBe(false);
   });
 });
 
