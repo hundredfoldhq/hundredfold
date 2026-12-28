@@ -13,9 +13,13 @@ import { realpathOrResolved } from "./protected-home-entries.js";
 
 export const CREDENTIAL_DIR_MARKER = `.${NAMES.codename}-credential-dir`;
 
-/** Keep everything in `dir` out of file reads. Appending nothing creates the mark and leaves one already there. */
-export function markCredentialDir(dir: string): void {
-  fs.writeFileSync(path.join(dir, CREDENTIAL_DIR_MARKER), "", { flag: "a" });
+/** Keep everything in `dir` out of file reads. Appending nothing creates the mark and leaves one already there.
+ *  Returns whether there was none before. */
+export function markCredentialDir(dir: string): boolean {
+  const marker = path.join(dir, CREDENTIAL_DIR_MARKER);
+  const added = !fs.existsSync(marker);
+  fs.writeFileSync(marker, "", { flag: "a" });
+  return added;
 }
 
 export function isInCredentialDir(resolved: string): boolean {

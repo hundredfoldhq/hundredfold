@@ -138,9 +138,10 @@ export function runBackupVerify(snapshot: string, options: JsonOptions = {}): vo
   }
 }
 
-function restoreSummary({ home, manifest, restoredRegistry, leftBehind }: RestoreResult): Record<string, unknown> {
+function restoreSummary({ home, manifest, restoredRegistry, leftBehind, oldLinks }: RestoreResult): Record<string, unknown> {
   const { instance, couldNotSave, maybeDamaged } = manifest;
-  return { home, instance, restoredRegistry, couldNotSave, maybeDamaged, ...(leftBehind.length > 0 ? { leftBehind } : {}) };
+  const extra = { ...(leftBehind.length > 0 ? { leftBehind } : {}), ...(oldLinks.length > 0 ? { oldLinks } : {}) };
+  return { home, instance, restoredRegistry, couldNotSave, maybeDamaged, ...extra };
 }
 
 /** Before anything is unpacked, and on stderr so that `--json` stays one document. */
@@ -149,8 +150,16 @@ function warnOfGaps(manifest: RestoreResult["manifest"]): void {
   if (lines.length > 0) console.error(`This snapshot is incomplete:\n${lines.map((line) => `    ${line}`).join("\n")}`);
 }
 
-function reportRestore({ home, manifest, leftBehind }: RestoreResult): void {
+function oldLinkLine({ entry, target, readable }: RestoreResult["oldLinks"][number]): string {
+  const state = readable
+    ? "may hold keys, and file reads no longer refuse it. Delete it or move it somewhere safe."
+    : "holds the old files. File reads still refuse it. Delete it once you do not need it.";
+  return `${entry} was a link, which the restore replaced. ${target} is still there, ${state}`;
+}
+
+function reportRestore({ home, manifest, leftBehind, oldLinks }: RestoreResult): void {
   console.log(`Restored ${manifest.instance} (${manifest.createdAt}) into ${home}`);
+  for (const link of oldLinks) console.log(oldLinkLine(link));
   if (leftBehind.length > 0) console.log(`Still there, and may hold files that were replaced: ${leftBehind.join(", ")}. Delete once you do not need them.`);
 }
 

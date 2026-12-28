@@ -2,6 +2,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { runBackupRestore } from "../../cli/backup.js";
+import { CREDENTIAL_DIR_MARKER } from "../../shared/credential-dir.js";
 import { readKnowledgeFile } from "../../notes/store.js";
 import { assessFileRead, readLocalFileForIngestion } from "../../shared/file-read-policy.js";
 import { restoreSnapshot } from "../restore.js";
@@ -60,5 +62,116 @@ describe("the work folders of a restore", () => {
       "replaced/config.yaml", "replaced/secrets/api-keys.json", "replaced/sessions/registry.db",
     ]));
     expect([...readable]).toEqual([]);
+  });
+});
+
+describe("a credential entry that was a link, after a restore", () => {
+  const dirLink = process.platform === "win32" ? "junction" : "dir";
+
+  async function snapshot(): Promise<string> {
+    return (await createSnapshot({ name: "alpha", home: makeHome(root, "alpha") }, path.join(root, "backups"), AT)).path;
+  }
+
+  /** A home whose `secrets` is a link to `vault`, which holds a key. */
+  function linkSecrets(vault = path.join(root, "vault")): { target: string; vault: string; key: string } {
+    const target = makeHome(root, "target");
+    const key = path.join(vault, "old-key.txt");
+    fs.mkdirSync(vault, { recursive: true });
+    fs.writeFileSync(key, "not-a-real-key");
+    fs.rmSync(path.join(target, "secrets"), { recursive: true });
+    fs.symlinkSync(vault, path.join(target, "secrets"), dirLink);
+    return { target, vault: fs.realpathSync(vault), key };
+  }
+
+  const allowed = (file: string, home: string) => assessFileRead(file, { hundredfoldHome: home }).allowed;
+
+  it("keeps the folder it pointed at out of file reads, and says it is still there", async () => {
+    const { target, vault, key } = linkSecrets();
+    expect(allowed(key, target)).toBe(false);
+
+    const result = await restoreSnapshot({ snapshot: await snapshot(), home: target, force: true });
+
+    expect(fs.lstatSync(path.join(target, "secrets")).isSymbolicLink()).toBe(false);
+    expect(allowed(key, target)).toBe(false);
+    expect(result.oldLinks).toEqual([{ entry: "secrets", target: vault, readable: false }]);
+  });
+
+  it("names the old folder when restoring from the command line", async () => {
+    const { target, vault } = linkSecrets();
+    const taken = await snapshot();
+    const lines = vi.spyOn(console, "log").mockImplementation(() => undefined);
+
+    await runBackupRestore(taken, { home: target, force: true });
+
+    expect(lines.mock.calls.flat()).toContainEqual(expect.stringContaining(`${vault} is still there, holds the old files`));
+  });
+
+  it("leaves no mark when the restore fails", async () => {
+    const { target, vault } = linkSecrets();
+    const taken = await snapshot();
+    const rename = fs.renameSync.bind(fs);
+    let marked = false;
+    vi.spyOn(fs, "renameSync").mockImplementation((from, to) => {
+      if (from.toString() === path.join(target, "secrets")) {
+        marked = fs.existsSync(path.join(vault, CREDENTIAL_DIR_MARKER));
+        throw new Error("no space");
+      }
+      rename(from, to);
+    });
+
+    await expect(restoreSnapshot({ snapshot: taken, home: target, force: true })).rejects.toThrow("no space");
+
+    expect(marked).toBe(true);
+    expect(fs.existsSync(path.join(vault, CREDENTIAL_DIR_MARKER))).toBe(false);
+  });
+
+  it("leaves a mark that was already there when the restore fails", async () => {
+    const { target, vault } = linkSecrets();
+    fs.writeFileSync(path.join(vault, CREDENTIAL_DIR_MARKER), "");
+    const taken = await snapshot();
+    const rename = fs.renameSync.bind(fs);
+    vi.spyOn(fs, "renameSync").mockImplementation((from, to) => {
+      if (from.toString() === path.join(target, "secrets")) throw new Error("no space");
+      rename(from, to);
+    });
+
+    await expect(restoreSnapshot({ snapshot: taken, home: target, force: true })).rejects.toThrow("no space");
+
+    expect(fs.existsSync(path.join(vault, CREDENTIAL_DIR_MARKER))).toBe(true);
+  });
+
+  // A mark there would refuse every read below it.
+  it("does not mark a folder that holds the home, and says it can be read", async () => {
+    const { target, vault, key } = linkSecrets(root);
+
+    const result = await restoreSnapshot({ snapshot: await snapshot(), home: target, force: true });
+
+    expect(fs.existsSync(path.join(vault, CREDENTIAL_DIR_MARKER))).toBe(false);
+    expect(allowed(key, target)).toBe(true);
+    expect(result.oldLinks).toEqual([{ entry: "secrets", target: vault, readable: true }]);
+  });
+
+  it("says that a linked file it replaced can be read", async () => {
+    const target = makeHome(root, "target");
+    const old = path.join(root, "settings.yaml");
+    fs.renameSync(path.join(target, "config.yaml"), old);
+    fs.symlinkSync(old, path.join(target, "config.yaml"), "file");
+    expect(allowed(old, target)).toBe(false);
+
+    const result = await restoreSnapshot({ snapshot: await snapshot(), home: target, force: true });
+
+    expect(result.oldLinks).toEqual([{ entry: "config.yaml", target: fs.realpathSync(old), readable: true }]);
+  });
+
+  it("says nothing about a link the restore keeps", async () => {
+    const target = makeHome(root, "target");
+    const link = path.join(root, "whatsapp");
+    fs.mkdirSync(link);
+    fs.symlinkSync(link, path.join(target, ".whatsapp-auth"), dirLink);
+
+    const result = await restoreSnapshot({ snapshot: await snapshot(), home: target, force: true });
+
+    expect(result.oldLinks).toEqual([]);
+    expect(fs.readdirSync(link)).toEqual([]);
   });
 });

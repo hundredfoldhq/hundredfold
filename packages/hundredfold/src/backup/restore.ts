@@ -6,6 +6,7 @@ import { codecForId } from "./codec.js";
 import { SAVED } from "./coverage.js";
 import { Changes, dispose } from "./changes.js";
 import { held } from "./names.js";
+import { linkedEntries, oldLinks, type LinkedEntry, type OldLink } from "./old-links.js";
 import { findConflicts, findUnsaved, place } from "./place.js";
 import { readManifest, verifyManifest, type BackupManifest } from "./manifest.js";
 import { REGISTRY_DB_FILE } from "./snapshot.js";
@@ -38,6 +39,8 @@ export interface RestoreResult {
   restoredRegistry: boolean;
   /** Folders a restore worked in that are still there: this one's could not be deleted, or an earlier one was cut off. They may hold what it replaced. */
   leftBehind: string[];
+  /** Credential entries that were links: what they pointed at is still where it was. */
+  oldLinks: OldLink[];
 }
 
 /** Work folders of the restores this process is running. Another process is known by the number in its work folder. */
@@ -146,8 +149,12 @@ function assertNothingInTheWay(home: string, manifest: BackupManifest, tree: str
   }
 }
 
-function moveIn(changes: Changes, { home }: RestoreOptions, manifest: BackupManifest, { tree, registry }: Unpacked): void {
+function moveIn(
+  changes: Changes, { home }: RestoreOptions, manifest: BackupManifest, { tree, registry }: Unpacked, linked: readonly LinkedEntry[],
+): void {
   assertNothingInTheWay(home, manifest, tree);
+  // Before the move, so that a restore killed partway has not left the old folder readable.
+  for (const link of linked) if (REPLACED.has(link.entry.toLowerCase())) changes.keepRefused(link);
   setAsideForRestore(changes, manifest.databases ?? []);
   changes.makeFolder("sessions", 0o700);
   place(changes, tree, home);
@@ -221,13 +228,14 @@ export async function restoreSnapshot(given: RestoreOptions): Promise<RestoreRes
   }
   active.add(work);
   const changes = new Changes(home, work);
+  const linked = linkedEntries(home);
   const { signal, done } = untilInterrupted();
   try {
     const unpacked = await unpack(options, manifest, work, signal);
     signal.throwIfAborted();
-    moveIn(changes, options, manifest, unpacked);
+    moveIn(changes, options, manifest, unpacked, linked);
     const leftBehind = [...earlier, ...dispose(changes.works)];
-    return { home: given.home, manifest, restoredRegistry: unpacked.registry !== undefined, leftBehind };
+    return { home: given.home, manifest, restoredRegistry: unpacked.registry !== undefined, leftBehind, oldLinks: oldLinks(linked, home) };
   } catch (error) {
     throw takenBack(changes, home, made, error);
   } finally {
