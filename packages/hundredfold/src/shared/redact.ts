@@ -2218,6 +2218,20 @@ function everySplicedSpan(text: string, outer: readonly string[]): Span[] {
   ];
 }
 
+/**
+ * A URL's `scheme://name:password@`. The scheme is bounded: unbounded, a long run like `a.a.a.…` is rescanned from
+ * every `\b` in it.
+ */
+const URL_PASSWORD = /\b([a-z][a-z0-9+.-]{0,31}:\/\/)([^\s/@:]+):([^\s/@]+)@/gi;
+
+/** The passwords in URLs, read with the first rules: what one of those hides can run into a URL, up to a quote in its password. */
+function urlPasswordSpans(text: string): Span[] {
+  return [...text.matchAll(URL_PASSWORD)].map((m): Span => {
+    const end = m.index + m[0].length - 1;
+    return [end - m[3].length, end];
+  });
+}
+
 /** What the whole of a longer text tells of a part of it: what is a curl's, and what to hide in its lists of arguments. */
 interface Whole {
   isCurls: CurlCommands;
@@ -2242,6 +2256,7 @@ function redactPart(text: string, outer: readonly string[], lenientOuter: readon
   append(tails, curlListSpans(s));
   append(tails, fromWhole?.listSpans ?? []);
   append(tails, escapedKeySpliceSpans(s));
+  append(tails, urlPasswordSpans(s));
   s = hideHeaderValue(s, API_KEY_HEADER, tails);
   // A value is taken up to its first backslash: `optionSpans` reads what that escapes.
   s = replaceMoving(s, PLAIN_OPTION_VALUE, (_match, name) => `${name}[REDACTED]`, tails);
@@ -2263,8 +2278,7 @@ function redactPart(text: string, outer: readonly string[], lenientOuter: readon
   const others = [...readingSpans(s, strict), ...lenientSpans, ...broken, ...everySplicedSpan(s, outer), ...continuedSpans(s), ...tails];
   s = redactSpans(s, [...others, ...pairs, ...outsidePairs(s, lines, pairs)]);
   s = s.replace(/\b((?:sk|pk|rk|xox[baprs]|gh[pousr]|glpat|hf|api)[-_][A-Za-z0-9._-]{8,})\b/g, "[REDACTED]");
-  // The scheme is bounded: unbounded, a long run like `a.a.a.…` is rescanned from every `\b` in it.
-  s = s.replace(/\b([a-z][a-z0-9+.-]{0,31}:\/\/)([^\s/@:]+):([^\s/@]+)@/gi, "$1$2:[REDACTED]@");
+  s = s.replace(URL_PASSWORD, "$1$2:[REDACTED]@");
   return s;
 }
 

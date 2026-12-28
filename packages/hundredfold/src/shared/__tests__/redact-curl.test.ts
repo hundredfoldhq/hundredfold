@@ -344,6 +344,16 @@ describe("curl's -u on a line with no indent, as a string writes it", () => {
   });
 });
 
+describe("a URL's password with a quote in it, after curl's -u", () => {
+  it.each([
+    ["on the next line", "curl a\n-u bob:one\nhttp://u:two\\'zz1@h.test"],
+    ["after an escaped quote in the first password", `curl a \\\n-u "bob:o\\"ne" "https://u:two'zz1@h.test"`],
+    ["after a spliced quote in the first password", `curl a \\\n-u 'bob:o'\\''ne' 'https://u:two"zz1@h.test'`],
+  ])("hides all of it %s", (_name, input) => {
+    for (const text of [input, json(input), json(json(input))]) expect(redactText(text)).not.toContain("zz1");
+  });
+});
+
 describe("what only looks like one of these", () => {
   it.each([
     "docker run -u :1000 img",
@@ -388,6 +398,8 @@ describe("how long these readings take", () => {
     ["split options", "curl", " -u a':'b"],
     ["split options that never close", "curl", " -u a':"],
     ["quoted name parts", "curl -u ", '"a"'],
+    ["URLs with a password", "curl -u a:b ", "http://a:b'c@d "],
+    ["a URL whose password never ends", "curl -u a:b ", "http://a:b'"],
   ];
   it.each(units.flatMap(([name, prefix, unit]) => [[name, prefix, unit], [`${name}, after a line break`, `\n${prefix}`, unit], [`${name}, quoted`, `echo '${prefix}`, unit]]))("is linear over %s", (_name, prefix, unit) => {
     const started = Date.now();
