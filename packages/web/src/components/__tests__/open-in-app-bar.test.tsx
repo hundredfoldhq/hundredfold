@@ -1,3 +1,4 @@
+// @vitest-environment-options {"url": "https://gateway.example.com/"}
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { createMemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -37,6 +38,12 @@ describe("the Open in app bar", () => {
     render(<OpenInAppBar router={routerAt("/todos/abc-1")} />)
     expect(offer()!.getAttribute("href")!.startsWith("hundredfold://open?url=")).toBe(true)
     expect(linked()).toBe(`${window.location.origin}/todos/abc-1`)
+  })
+
+  it("offers nothing on a plain http gateway, whose links the app refuses", () => {
+    vi.stubGlobal("location", new URL("http://192.168.1.10:7777/todos/abc-1"))
+    render(<OpenInAppBar router={routerAt("/todos/abc-1")} />)
+    expect(offer()).toBeNull()
   })
 
   it("never shows on a computer, a Mac without touch included", () => {

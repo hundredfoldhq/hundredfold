@@ -1,9 +1,9 @@
 import { execFileSync } from "node:child_process"
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
-import { ANDROID_CONFIG, ENTITLEMENTS, IOS_CONFIG, NO_ENTITLEMENTS, readHost, setLinks } from "./scripts/app-links.mjs"
+import { ANDROID_CONFIG, ENTITLEMENTS, IOS_CONFIG, MANIFEST, NO_ENTITLEMENTS, readHost, setLinks } from "./scripts/app-links.mjs"
 
 const here = import.meta.dirname
 const read = (root: string, name: string) => readFileSync(join(root, name), "utf8")
@@ -22,7 +22,8 @@ let root: string
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "app-links-"))
   mkdirSync(join(root, dirname(ENTITLEMENTS)), { recursive: true })
-  cpSync(resolve(here, ENTITLEMENTS), join(root, ENTITLEMENTS))
+  // Not the checkout's own, which holds a local host after `links:set`.
+  writeFileSync(join(root, ENTITLEMENTS), NO_ENTITLEMENTS)
 })
 afterEach(() => rmSync(root, { recursive: true, force: true }))
 
@@ -64,6 +65,21 @@ describe("links:set", () => {
     expect(existsSync(join(root, IOS_CONFIG))).toBe(false)
     expect(existsSync(join(root, ANDROID_CONFIG))).toBe(false)
     expect(read(root, ENTITLEMENTS)).toBe(NO_ENTITLEMENTS)
+  })
+
+  it("takes the hosts a build left in the Android manifest back out when run with no host", async () => {
+    const committed = "<manifest>\n    <application>\n        <activity>\n        </activity>\n    </application>\n</manifest>\n"
+    const marker = "            <!-- DEEP LINK PLUGIN. AUTO-GENERATED. DO NOT REMOVE. -->\n"
+    const built = committed.replace("        </activity>", `${marker}            <data android:host="gateway.example.com" />\n${marker}        </activity>`)
+    mkdirSync(join(root, dirname(MANIFEST)), { recursive: true })
+    writeFileSync(join(root, MANIFEST), built)
+    await setLinks(root, ["gateway.example.com"])
+    expect(read(root, MANIFEST)).toBe(built)
+    await setLinks(root, [])
+    expect(read(root, MANIFEST)).toBe(committed)
+    writeFileSync(join(root, MANIFEST), `${committed}${marker}`)
+    await setLinks(root, [])
+    expect(read(root, MANIFEST)).toBe(`${committed}${marker}`)
   })
 
   it("restores to the committed entitlements, which also keeps a local host from being committed", () => {

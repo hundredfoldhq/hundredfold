@@ -10,7 +10,7 @@ export interface AppLinksConfig {
   ios?: string[];
   android?: Array<{
     package: string;
-    /** SHA-256 fingerprints of the signing certificate, as `keytool` and `apksigner` print them. */
+    /** SHA-256 fingerprints of the signing certificate, colon-separated, as `keytool` prints them. */
     sha256: string[];
   }>;
 }

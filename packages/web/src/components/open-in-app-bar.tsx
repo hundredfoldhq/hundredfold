@@ -47,7 +47,8 @@ export function OpenInAppBar({ router }: { router: AddressSource }) {
   if (!offered || closed) return null
 
   const page = linkablePage(new URL(`${location.pathname}${location.search}${location.hash}`, window.location.href).href)
-  if (!page) return null
+  // The app refuses any other scheme, so a gateway reached over plain http has nothing to offer.
+  if (!page?.startsWith("https:")) return null
 
   const dismiss = () => {
     setClosed(true)

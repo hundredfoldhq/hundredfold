@@ -1,18 +1,23 @@
 /**
  * `links:set <host>...`: makes the next iPhone or Android build take that gateway's `https` links
- * (specs/023-app-links/design.md). With no host it puts the tree back.
+ * (specs/023-app-links/design.md). With no host it puts the tree back, the block a build left in the
+ * Android manifest included.
  *
  * It writes the two git-ignored platform configs the Tauri CLI merges by itself, and the iPhone entitlement. The
  * deep-link plugin rewrites that entitlement while it builds, and Xcode fails a build whose entitlements change
  * under it, so the file is written here, beforehand, byte for byte as the plugin would.
  */
-import { rm, writeFile } from "node:fs/promises"
+import { readFile, rm, writeFile } from "node:fs/promises"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 
 export const IOS_CONFIG = "src-tauri/tauri.ios.conf.json"
 export const ANDROID_CONFIG = "src-tauri/tauri.android.conf.json"
 export const ENTITLEMENTS = "src-tauri/gen/apple/hundredfold-shell_iOS/hundredfold-shell_iOS.entitlements"
+
+export const MANIFEST = "src-tauri/gen/android/app/src/main/AndroidManifest.xml"
+/** The line `tauri-utils` puts before and after what the plugin writes into the Android manifest. */
+const PLUGIN_BLOCK = "<!-- DEEP LINK PLUGIN. AUTO-GENERATED. DO NOT REMOVE. -->"
 
 /** The pages Android hands over; iPhone takes its list from the gateway. */
 const PATH_PREFIXES = ["/chat/", "/apps/", "/todos/"]
@@ -60,6 +65,26 @@ ${strings}\t</array>
 }
 
 /**
+ * Takes the plugin's block out of the tracked manifest, where a build left the hosts it was given. The next build
+ * writes it again.
+ */
+async function cleanManifest(/** @type {string} */ path) {
+  const manifest = await readFile(path, "utf8").catch((/** @type {NodeJS.ErrnoException} */ error) => {
+    if (error.code === "ENOENT") return undefined
+    throw error
+  })
+  if (manifest === undefined) return
+  let inside = false
+  const kept = manifest.split("\n").filter((line) => {
+    if (!line.includes(PLUGIN_BLOCK)) return !inside
+    inside = !inside
+    return false
+  })
+  // An unpaired marker would take the rest of the file with it: leave such a file as it is.
+  if (!inside) await writeFile(path, kept.join("\n"))
+}
+
+/**
  * Writes the files for `hosts` under the shell package at `root`, or takes them away when there are none.
  * Every host is checked before anything is written.
  * @param {string} root
@@ -71,6 +96,7 @@ export async function setLinks(root, given) {
   if (hosts.length === 0) {
     await Promise.all([rm(file(IOS_CONFIG), { force: true }), rm(file(ANDROID_CONFIG), { force: true })])
     await writeFile(file(ENTITLEMENTS), NO_ENTITLEMENTS)
+    await cleanManifest(file(MANIFEST))
     return hosts
   }
   // A development-signed app fetches the association file itself, which is the only way to a private host.
@@ -87,7 +113,7 @@ async function main() {
   const hosts = await setLinks(root, process.argv.slice(2).filter((argument) => argument !== "--"))
   console.log(hosts.length === 0
     ? "App links removed: the next build opens no https links."
-    : `The next iPhone or Android build opens links for ${hosts.join(", ")}.\nThe change to ${ENTITLEMENTS} is for this computer: do not commit it.`)
+    : `The next iPhone or Android build opens links for ${hosts.join(", ")}.\nDo not commit ${ENTITLEMENTS}, nor ${MANIFEST} after an Android build: they name these hosts.\nRun links:set with no host to put them back.`)
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

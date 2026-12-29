@@ -93,7 +93,8 @@ To add another gateway later, use **Add gateway** in the gateway switcher.
 
 A link to a chat, a Todo or an [app page](apps.md) is an ordinary `https` address on your gateway. On a phone or tablet the page
 it opens has a bar with **Open**, which takes you to the same page in the app. That needs no setup. The bar never opens the app
-by itself, and it goes away for good on that browser if you dismiss it.
+by itself, and it goes away for good on that browser if you dismiss it. It shows only on an `https` address: the app opens no
+others.
 
 To have the phone open such a link in the app straight away, build the app for your gateway:
 
@@ -102,14 +103,16 @@ pnpm --filter @hundredfold/shell links:set gateway.example.com
 ```
 
 Give host names alone, one or more, without `https://` or a port. Then build the app as above. Run it again after `ios:init` or
-`android:init`, and with no host to take it away. Don't add `--config src-tauri/tauri.conf.json` to the build command: it
+`android:init`, and with no host to take it away. An Android build writes your hosts into
+`src-tauri/gen/android/app/src/main/AndroidManifest.xml`: don't commit that either. Don't add `--config src-tauri/tauri.conf.json` to the build command: it
 drops the hosts.
 
 ### On iPhone and iPad
 
 This has not been tested on a device yet.
 
-1. You need a paid Apple developer team. A free one can't sign an app that does this.
+1. You need a paid Apple developer team. A free one can't sign an app that does this. It works in an app you run from Xcode
+   for development, not in a TestFlight or App Store build.
 2. Run `links:set`, then build the app in Xcode. It also changes `hundredfold-shell_iOS.entitlements`: that edit is for your
    computer, so don't commit it.
 3. Add the app to the gateway's `config.yaml`. The team id is the ten characters under **Membership details** in your
