@@ -60,6 +60,8 @@ export interface DatedAccount {
   checkedAt?: string;
   /** ISO. When a terminal was last opened for this account, whatever came of it. */
   ranAt?: string;
+  /** ISO. When Claude Code last printed something where a reset was due, instead of asking. */
+  refusedAt?: string;
 }
 
 export interface DatedResetRecord {
@@ -100,7 +102,7 @@ function isAccount(value: unknown): value is DatedAccount {
   if (!isRecord(value)) return false;
   return [
     optional(value.autoUse, isBoolean), optional(value.offered, (given) => oneOf(["yes", "no"], given)),
-    optional(value.checkedAt, isIso), optional(value.ranAt, isIso),
+    optional(value.checkedAt, isIso), optional(value.ranAt, isIso), optional(value.refusedAt, isIso),
   ].every(Boolean);
 }
 

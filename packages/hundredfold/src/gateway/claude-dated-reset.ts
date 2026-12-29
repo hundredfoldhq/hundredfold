@@ -2,7 +2,7 @@ import { pressDatedReset, type DatedPressInput, type DatedPressResult } from "..
 import { savedForALimitDay, type ResetOffer } from "../engines/claude-limit-reset-screen.js";
 import { notifyOperatorChannel } from "../sessions/operator-notification.js";
 import {
-  attemptedBefore, datedUsage, dueUse, expireResets, fiveHourOpen, KIND_LABELS, mergeFound, provesUse, sameDay, sameReset, useByText,
+  attemptedBefore, datedUsage, dueUse, expireResets, fiveHourOpen, KIND_LABELS, LAST_STRETCH_MS, mergeFound, provesUse, sameDay, sameReset, useByText,
   type Baseline, type DatedUsage,
 } from "../shared/claude-dated-reset-rules.js";
 import {
@@ -54,6 +54,8 @@ const DEFAULT_DEPS: DatedResetDeps = {
 /** The command is opened to look for resets at most this often, and for one that is due no more often than the second. */
 const FIND_EVERY_MS = 24 * 60 * 60_000;
 const BETWEEN_RUNS_MS = 10 * 60_000;
+/** After an answer that was not a question, and with no use-by date close, it is left this long. */
+const AFTER_REFUSAL_MS = 60 * 60_000;
 const NEVER = "1970-01-01T00:00:00.000Z";
 /** A reading older than this no longer says the 5-hour window is open. */
 const READING_GOOD_FOR_MS = 2 * 60_000;
@@ -89,6 +91,16 @@ const described = (reset: DatedReset): string => `${KIND_LABELS[reset.kind]} lim
 
 const heldOn = (record: DatedResetRecord, account: string): DatedReset[] =>
   record.resets.filter((reset) => reset.account === account && reset.state === "held");
+
+/** Whether it is worth opening the command for a held reset, `sinceRun` after it was last opened. */
+function mayTryUse(record: DatedResetRecord, account: string, now: number, sinceRun: number): boolean {
+  const held = heldOn(record, account);
+  const settings = record.accounts[account]!;
+  // A login that does not offer them is looked at again by the daily look alone.
+  if (held.length === 0 || sinceRun < BETWEEN_RUNS_MS || settings.offered === "no") return false;
+  const close = held.some((reset) => Date.parse(reset.useBy) - now < LAST_STRETCH_MS);
+  return close || now - Date.parse(settings.refusedAt ?? NEVER) >= AFTER_REFUSAL_MS;
+}
 
 export class ClaudeDatedResets {
   private readonly deps: DatedResetDeps;
@@ -182,7 +194,7 @@ export class ClaudeDatedResets {
     if (!record || !settings?.autoUse) return undefined;
     const sinceRun = now - Date.parse(settings.ranAt ?? NEVER);
     const find = sinceRun >= FIND_EVERY_MS;
-    const use = sinceRun >= BETWEEN_RUNS_MS && heldOn(record, account.key).length > 0;
+    const use = mayTryUse(record, account.key, now, sinceRun);
     return find || use ? { find, use } : undefined;
   }
 
@@ -309,6 +321,7 @@ export class ClaudeDatedResets {
         return this.prove(run);
       case "answered":
         this.sawOffered(run);
+        if (run.due.length > 0) this.note(run.account.key, { refusedAt: new Date(this.deps.now()).toISOString() });
         return this.noteNeedsLimit(run, result.answer);
       case "needs-person":
         logger.warn(`Claude one-off reset on ${run.account.label}: stopped at a screen that was not recognised`);

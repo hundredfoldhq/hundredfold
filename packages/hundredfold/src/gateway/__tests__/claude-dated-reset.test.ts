@@ -33,7 +33,7 @@ const reading = ({ five = 40, week = 40, fable = 40 }: Levels = {}) => ({
   limits: [{ kind: "weekly_scoped", percent: fable, resets_at: iso(soon(70)), scope: { model: { display_name: "Fable" } } }],
 });
 
-type Screens = Parameters<typeof fakeCli>[0];
+type Screens = NonNullable<Parameters<typeof fakeCli>[0]>;
 
 /** A login whose command asks about a Fable reset, and takes it on Yes. */
 const offering = (useBy: number, over: Screens = {}): Screens =>
@@ -251,6 +251,37 @@ describe("looking for resets", () => {
     await service.evaluate(config);
     // Only the daily look: nothing is due.
     expect(vi.mocked(deps.press).mock.calls[1][2].confirm).toBeUndefined();
+  });
+});
+
+describe("a due reset Claude Code will not take", () => {
+  /** Lets the next look come after the short wait between runs, but within the hour. */
+  const minutesOn = () => changeDatedResets((record) => {
+    for (const account of Object.values(record.accounts)) account.ranAt = iso(Date.now() - 20 * 60_000);
+  });
+  const nothing: Screens = { typed: () => ONE_OFF_MENU, entered: answeredWith("No reset to use · you're not at a usage limit right now") };
+
+  it.each<[string, number, number]>([["days from its use-by date", 100, 1], ["in its last stretch", 1, 2]])(
+    "is tried again %s only as often as that allows", async (_name, hours, opened) => {
+      autoUse();
+      hold("weekly", soon(hours));
+      const { service, deps } = world({ screens: nothing, before: { week: 100 } });
+      // The first look also records that the command is offered.
+      await service.evaluate(config);
+      minutesOn();
+      await service.evaluate(config);
+      expect(vi.mocked(deps.press).mock.calls.length).toBe(opened);
+    });
+
+  it("is left to the daily look where the login does not offer one-off resets", async () => {
+    autoUse();
+    hold("fable", soon(1));
+    const { service, deps, notices } = world({ screens: { typed: () => MENU } });
+    await service.evaluate(config);
+    minutesOn();
+    await service.evaluate(config);
+    expect([vi.mocked(deps.press).mock.calls.length, stored().accounts.claude.offered, states()]).toEqual([1, "no", ["held"]]);
+    expect(told(notices, "must be used by")).toBe(1);
   });
 });
 

@@ -327,6 +327,10 @@ async function open(run: Run, mayOpen: () => boolean): Promise<Stopped | undefin
     clear(run);
     return DECLINED;
   }
+  // `mayOpen` reads from disk without yielding, so the screen is read once more, caught up, right before the key.
+  await catchUp(run);
+  const after = await stillOffered(run, ONE_OFF_ROWS);
+  if (after) return after;
   run.terminal.write("\r");
   return undefined;
 }
@@ -339,10 +343,9 @@ async function unchanged(run: Run, offer: ResetOffer): Promise<boolean> {
 
 /** Answers Yes, once, after the attempt is on record and the screen has been read again. */
 async function sayYes(run: Run, input: DatedPressInput, offer: ResetOffer): Promise<DatedPressResult> {
-  if (!input.confirm!.commit(offer)) return keep(run, DECLINED);
+  if (!input.confirm!.commit(offer) || !input.mayOpen()) return keep(run, DECLINED);
   await catchUp(run);
   if (!await unchanged(run, offer)) return leaveDialog(run, false);
-  if (!input.mayOpen()) return keep(run, DECLINED);
   run.terminal.write("\r");
   // The confirmation stands until the CLI has taken the key; nothing is sent while it does.
   await watch(run, run.times.answerMs, (screen) => (resetConfirmation(screen, Date.now()) ? undefined : true));
