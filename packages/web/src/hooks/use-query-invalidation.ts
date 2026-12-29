@@ -48,6 +48,9 @@ function handleCompanyChanged(
   // A calendar's own writes: its reads for that owner, and for whoever asked for their own.
   if (entity === 'calendar' && p.kind === 'notice') presentNotice(p.notice)
   else if (entity === 'calendar') pending.add(`calendar:${typeof p.owner === 'string' ? p.owner : ''}`)
+  // An entry written, changed or gone, by an agent or by anyone: the page reads what it shows again. A frame names no
+  // text, and one with no id stands for many entries, so nothing is patched from it.
+  if (entity === 'memory') pending.add('memory')
   // A project made, renamed or archived: the switcher and the filter read the list, and every Todo row names its project.
   if (entity === 'project') {
     pending.add('projects')
@@ -59,6 +62,8 @@ function handleCompanyChanged(
   if (entity === 'department') {
     pending.add('projects')
     pending.add('departments')
+    // Each department is a memory store, and who may read it follows its setting.
+    pending.add('memory')
     pending.add('todos')
     pending.add('todo-details')
   }
@@ -182,6 +187,9 @@ export function useQueryInvalidation() {
             break
           case 'departments':
             qc.invalidateQueries({ queryKey: ['departments'] })
+            break
+          case 'memory':
+            qc.invalidateQueries({ queryKey: ['memory'] })
             break
           case 'engines':
             qc.invalidateQueries({ queryKey: queryKeys.engines.all })
@@ -366,6 +374,7 @@ export function useQueryInvalidation() {
     pendingRef.current.add('todos')
     // A project made, renamed or archived while the socket was down sent no event this tab heard.
     pendingRef.current.add('projects')
+    pendingRef.current.add('memory')
     qc.invalidateQueries({ queryKey: queryKeys.sessions.all })
     scheduleFlushRef.current()
   }, [connectionSeq, qc])

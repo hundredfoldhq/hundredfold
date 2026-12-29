@@ -4,6 +4,7 @@ import { api } from "@/lib/api"
 export interface Features {
   notesEnabled: boolean
   calendarEnabled: boolean
+  memoryEnabled: boolean
 }
 
 export function useFeatures() {
@@ -20,7 +21,7 @@ export function useFeatures() {
       .catch(() => {
         if (cancelled) return
         setFailed(true)
-        setFeatures({ notesEnabled: false, calendarEnabled: false })
+        setFeatures({ notesEnabled: false, calendarEnabled: false, memoryEnabled: false })
       })
       .finally(() => { if (!cancelled) setIsPending(false) })
     return () => { cancelled = true }

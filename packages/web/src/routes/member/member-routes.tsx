@@ -12,6 +12,7 @@ import { BoardNotShared } from "./board-not-shared"
 const BoardPage = lazyRoute(() => import("@/routes/todos/board/board-page"), "member-board")
 const SubBoardPage = lazyRoute(() => import("./member-sub-board"), "member-sub-board")
 const TaskPage = lazyRoute(() => import("@/routes/todos/task-page/task-page"), "member-todo")
+const MemoryPage = lazyRoute(() => import("@/routes/memory/page"), "member-memory")
 const CalendarPage = lazyRoute(() => import("@/routes/calendar/calendar-page"), "member-calendar")
 const CalendarSettingsPage = lazyRoute(() => import("@/routes/calendar/member-calendar-settings"), "member-calendar-settings")
 const EmployeesPage = lazyRoute(() => import("./employees/member-employees"), "member-employees")
@@ -39,7 +40,15 @@ function MemberCalendarRoute({ settings = false }: { settings?: boolean }) {
   return settings ? <CalendarSettingsPage /> : <CalendarPage />
 }
 
-/** A member has eight places: their boards, a board, a Todo, a Todo's sub-board, the calendar and its settings, their employees and a chat of
+/** Memory, only where it is on, as the calendar is. */
+function MemberMemoryRoute() {
+  const { data: features, isPending } = useFeatures()
+  if (isPending) return <RouteLoading />
+  if (features?.memoryEnabled !== true) return <Navigate to="/" replace />
+  return <MemoryPage />
+}
+
+/** A member has nine places: their boards, a board, a Todo, a Todo's sub-board, memory, the calendar and its settings, their employees and a chat of
  *  one. The last two are open to everyone and have nothing to show until an owner allows employees. Everything else,
  *  the operator's routes included, sends them back to their boards. */
 export function MemberRoutes() {
@@ -49,6 +58,7 @@ export function MemberRoutes() {
       <Route path="/todos/b/:board" element={<MemberBoardRoute />} />
       <Route path="/todos/:todoId/board" element={<SubBoardPage />} />
       <Route path="/todos/:todoId" element={<TaskPage />} />
+      <Route path="/memory" element={<MemberMemoryRoute />} />
       <Route path="/calendar" element={<MemberCalendarRoute />} />
       <Route path="/calendar/settings" element={<MemberCalendarRoute settings />} />
       <Route path="/employees" element={<EmployeesPage />} />

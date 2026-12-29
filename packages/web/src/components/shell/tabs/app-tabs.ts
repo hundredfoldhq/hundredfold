@@ -6,7 +6,7 @@ import type { TabIconName } from './registry'
  * state, so the tab stays one while its URL still deep-links.
  */
 
-export type AppPageId = 'settings' | 'org' | 'cron' | 'limits' | 'statistics' | 'notes' | 'auto-dispatch' | 'hooks' | 'logs' | 'skills'
+export type AppPageId = 'settings' | 'org' | 'cron' | 'limits' | 'memory' | 'statistics' | 'notes' | 'auto-dispatch' | 'hooks' | 'logs' | 'skills'
 
 export type AppTabRef = { page: AppPageId }
 
@@ -80,6 +80,7 @@ export const APP_PAGES: readonly AppPage[] = [
   plainPage('org', 'Org', 'org', '/org'),
   pageWithChild({ id: 'cron', title: 'Cron', icon: 'cron', base: '/cron', key: 'jobId' }),
   plainPage('limits', 'Engines', 'limits', '/limits'),
+  plainPage('memory', 'Memory', 'memory', '/memory'),
   plainPage('statistics', 'Statistics', 'statistics', '/statistics'),
   notesPage,
   plainPage('auto-dispatch', 'Auto-Dispatch', 'auto-dispatch', '/auto-dispatch'),

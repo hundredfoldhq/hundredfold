@@ -1,6 +1,6 @@
 import {
   MessageSquare, Users, ListChecks, Clock,
-  Activity, ChartBar, Zap, Settings, Gauge, NotebookPen, Rocket, Workflow, Calendar,
+  Activity, ChartBar, Zap, Settings, Gauge, NotebookPen, Rocket, Workflow, Calendar, Brain,
 } from "@/components/ui/icon"
 import { TODOS_TAB_HREF } from "@/lib/todos-tab-entry"
 
@@ -22,12 +22,15 @@ const BASE_STATIC_PAGES = [
   { id: "page-settings", label: "Settings", icon: Settings, href: "/settings" },
 ]
 
-export function staticPagesFor(notesEnabled: boolean, calendarEnabled = false) {
+export function staticPagesFor(notesEnabled: boolean, calendarEnabled = false, memoryEnabled = false) {
   const optional = [
     ...(calendarEnabled ? [{ id: "page-calendar", label: "Calendar", icon: Calendar, href: "/calendar" }] : []),
     ...(notesEnabled ? [{ id: "page-notes", label: "Notes", icon: NotebookPen, href: "/notes" }] : []),
   ]
-  return [...BASE_STATIC_PAGES.slice(0, 2), ...optional, ...BASE_STATIC_PAGES.slice(2)]
+  const pages = [...BASE_STATIC_PAGES.slice(0, 2), ...optional, ...BASE_STATIC_PAGES.slice(2)]
+  if (!memoryEnabled) return pages
+  const afterEngines = pages.findIndex((page) => page.id === "page-limits") + 1
+  return [...pages.slice(0, afterEngines), { id: "page-memory", label: "Memory", icon: Brain, href: "/memory" }, ...pages.slice(afterEngines)]
 }
 
 export const STATIC_PAGES = staticPagesFor(false)

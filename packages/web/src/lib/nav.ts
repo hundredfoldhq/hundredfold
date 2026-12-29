@@ -13,6 +13,7 @@ import {
   MoreHorizontal,
   NotebookPen,
   Calendar,
+  Brain,
   SquareTerminal,
   type IconComponent,
 } from "@/components/ui/icon"
@@ -47,6 +48,9 @@ const BASE_NAV_ITEMS: NavItem[] = [
   { id: "skills", href: "/skills", label: "Skills", icon: Zap },
   { id: "settings", href: "/settings", label: "Settings", icon: Settings },
 ]
+
+/** After Engines, where memory is on. */
+const MEMORY_NAV_ITEM: NavItem = { id: "memory", href: "/memory", label: "Memory", icon: Brain }
 
 const NOTES_NAV_ITEM: NavItem = { id: "notes", href: "/notes", label: "Notes", icon: NotebookPen }
 
@@ -106,12 +110,14 @@ function defaultMore(items: NavItem[]): NavItem[] {
   return [CONSOLES_NAV_ITEM, ...items.filter((item) => !settings.includes(item)), ...settings]
 }
 
-export function navigationFor(notesEnabled: boolean, calendarEnabled = false, order: NavigationOrder = {}, apps: readonly NavItem[] = []): Navigation {
+export function navigationFor(notesEnabled: boolean, calendarEnabled = false, order: NavigationOrder = {}, apps: readonly NavItem[] = [], memoryEnabled = false): Navigation {
   const optional = [
     ...(calendarEnabled ? [CALENDAR_NAV_ITEM] : []),
     ...(notesEnabled ? [NOTES_NAV_ITEM] : []),
   ]
-  const base = [...BASE_NAV_ITEMS.slice(0, 2), ...optional, ...BASE_NAV_ITEMS.slice(2)]
+  const pages = [...BASE_NAV_ITEMS.slice(0, 2), ...optional, ...BASE_NAV_ITEMS.slice(2)]
+  const afterEngines = pages.findIndex((item) => item.id === "limits") + 1
+  const base = memoryEnabled ? [...pages.slice(0, afterEngines), MEMORY_NAV_ITEM, ...pages.slice(afterEngines)] : pages
   // Apps follow the built-in destinations in their default order: the operator's lists place them, never the app.
   const items = [...base, ...apps]
   const pinnedItems = listedItems([...items, CONSOLES_NAV_ITEM], order.bottomBar ?? defaultBottomBar(notesEnabled, calendarEnabled))

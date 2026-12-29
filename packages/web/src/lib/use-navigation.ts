@@ -28,7 +28,7 @@ function useNavigationOrder(): NavigationOrder | undefined {
 }
 
 /** `navigationFor`, in the operator's order, with the apps the gateway lists. */
-export function useNavigation(notesEnabled: boolean, calendarEnabled = false): Navigation {
+export function useNavigation(notesEnabled: boolean, calendarEnabled = false, memoryEnabled = false): Navigation {
   const { apps } = useApps()
-  return navigationFor(notesEnabled, calendarEnabled, useNavigationOrder(), appNavItems(apps))
+  return navigationFor(notesEnabled, calendarEnabled, useNavigationOrder(), appNavItems(apps), memoryEnabled)
 }
