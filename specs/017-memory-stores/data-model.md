@@ -117,7 +117,7 @@ Append-only. It is the Activity tab and each entry's history.
 | `entry_id` | TEXT | |
 | `store` | TEXT | the entry's store, or for a refusal the store under "Refusals" below |
 | `target` | TEXT | a move's other store; the store a refused request named |
-| `actor_kind`, `actor`, `session_id`, `todo_id` | TEXT | |
+| `actor_kind`, `actor`, `session_id`, `todo_id` | TEXT | `actor_kind` is a writer kind, or `gateway` for what the sweep archives |
 | `rule` | TEXT | for a refusal, its code; for a write, the rule that chose the store |
 | `detail` | TEXT (JSON) | `before` and `after` text for an edit; the request kind and route for a refusal. **Never refused text** |
 

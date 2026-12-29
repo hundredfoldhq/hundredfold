@@ -117,8 +117,8 @@ phase 1 to reach `main`, so that phase's PR does not carry it.
 - [ ] T021 [I] `GET /entries`, `/stores`, `/activity`, `PUT pin`, `POST move`, the project filter; live updates to readers only. No private board's store is listed or counted for anyone until K1, nor reached by move, pin or `/activity` (plan M14). Tests: the `project`, `todo` and `session` filters and `total` match nothing the viewer would see as null
 - [ ] T022 [I] Board members: their routes in `G/accounts/member-routes.ts`, by role (FR-040, FR-041). Tests per role, and that an unreadable store is never named or counted, `movedFrom`, `project` and `target` included. Ask `MemberVisibility` (`G/accounts/member-visibility.ts`), not plain `Visibility`, which lets a member read any open board's Todo; test an entry whose Todo moved to an open board the member is not on, filters and `total` included
 - [ ] T022a [I] `DELETE /entries/:id` (FR-047, plan M19). Tests: live and pinned entries refused; no memory table holds the text after, the full-text index included (SC-010, the `_data` blocks read directly); a `put` or `delete` in flight; a private board's store closed (plan M14); the Activity line stays; a session refused
-- [ ] T023 [J] Page shell: route, nav item, app page, command, feature flag; store switcher and URL state
-- [ ] T024 [J] List, search and filters, paging
+- [ ] T023 [J] Page shell: route, nav item, the board member's link, app page, command, feature flag; store switcher and URL state
+- [ ] T024 [J] List, search and filters, paging, adding an entry
 - [ ] T025 [J] Details: text, history, provenance, edit with conflict, archive, restore, pin, move, delete for good
 - [ ] T026 [J] Pinned, Archive and Activity tabs
 - [ ] T027 [J] Phone layouts and the Hero conformance pass

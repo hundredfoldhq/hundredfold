@@ -242,7 +242,7 @@ longest case.
 ## 7. Web
 
 An app page `memory` at `/memory`, beside Cron and Limits, listed when `memoryEnabled`; on the
-phone it is under More. The store switcher and filters sit in the page, not in a section
+phone it is under More. A board member reaches it from a link beside their Calendar. The store switcher and filters sit in the page, not in a section
 sidebar (Hero contract v4.1: only Chats and Consoles have one; the calendar was a later decision).
 Entry details open in a side panel inside the tab at desktop width and as a pushed view with a
 back control on the phone, using the Todo detail's pattern rather than a new overlay primitive.

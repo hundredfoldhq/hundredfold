@@ -418,10 +418,12 @@ default, replacing state files read by hand.
 - **FR-037**: The page MUST have a store switcher, search over every store the viewer may read,
   and filters for kind, writer, date, strength, project, and source Todo or session.
 - **FR-038**: An entry MUST open in a drawer with its text, history and provenance, and the
-  actions edit, move, archive, restore and pin, as the viewer's role allows. Moving an entry
+  actions edit, move, archive, restore and pin, as the viewer's role allows. Strength is shown in words
+  (Strong, Fading, Nearly archived), never as a number. People MAY add an entry to a store they may write to. Moving an entry
   out of a private store MUST ask for confirmation that names who will be able to read it.
 - **FR-039**: The page MUST have the tabs Pinned, Review, Archive and Activity beside the entry
-  list. Review MUST support bulk accept, change and reject.
+  list. Review MUST support bulk accept, change and reject. A suggestion with no target cannot be accepted:
+  a store is chosen for it, or it is kept where it is, and a bulk accept skips it and says so.
 - **FR-040**: The operator MUST see every store but other users' private ones. A personal store
   MUST be visible only to its owner. Other users MUST see the stores of the boards they belong
   to and not the company store.

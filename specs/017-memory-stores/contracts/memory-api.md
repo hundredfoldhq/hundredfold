@@ -53,7 +53,7 @@ content of more than one board, so it has nowhere to write."
 { "id": "mem_1a2b3c4d5e6f", "store": "board:support", "storeName": "Support", "private": false,
   "text": "…", "kind": "fact",
   "writer": { "kind": "employee", "id": "support-agent", "name": "Support Agent" },
-  "sessionId": "…", "todoId": "SUP-12", "project": { "ref": "support:website", "name": "Website" },
+  "sessionId": "…", "sessionTitle": "…", "todoId": "SUP-12", "project": { "ref": "support:website", "name": "Website" },
   "deposited": false,
   "createdAt": "…", "updatedAt": "…", "version": 1,
   "strength": 0.82, "recallCount": 3, "lastUsedAt": "…",
@@ -62,7 +62,7 @@ content of more than one board, so it has nowhere to write."
 ```
 
 **One rule for every answer**, recall, history, activity, suggestions and live updates included: `sessionId`,
-`todoId`, `project` and `movedFrom` are null when the viewer may not read what they name
+`sessionTitle`, `todoId`, `project` and `movedFrom` are null when the viewer may not read what they name
 (`Visibility.canReadTodo`, and `mayNameBoard` for a project). A filter by one of them never matches an entry
 on which the viewer would see null, and `total` does not count it.
 
