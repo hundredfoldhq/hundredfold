@@ -135,8 +135,13 @@ About the Todo rule:
 - The board is read as it is now. If that Todo moves to another department, the chat's store moves with it. If it is deleted, the
   next rule applies.
 
-Each chat is told its store, and why, in its instructions. When that changes, the next message it gets says so. A Claude Code
-chat whose process is still running keeps the instructions it started with, so that one line is all it is told.
+Each chat's instructions have a **Memory** section: the store it writes to and why, and what it recalls. When the stores change,
+the next message to the chat carries one line, starting `[Memory changed]`, that says what applies now.
+
+Some chats keep the instructions they started with, so that line is all they are told: a Claude Code chat while its process is
+running, and chats on opencode and other engines that read instructions only when a conversation starts. If such a Claude Code
+chat is then cleared with `/clear`, the line goes too, and its instructions may still name the old store. What it writes still
+goes to the right store, and the answer names it.
 
 A department's projects share its store. Recall prefers entries from the chat's own project.
 
@@ -151,7 +156,8 @@ Board members' own agents and calendar planning runs have no memory either, and 
 
 ## What agents can do
 
-Agents with Hundredfold's [tools](mcp.md) get one called `memory`:
+Agents with Hundredfold's [tools](mcp.md) get one called `memory`. An agent without them is told how to use the
+[API](#from-a-script) instead.
 
 | Operation | What it does |
 |---|---|
