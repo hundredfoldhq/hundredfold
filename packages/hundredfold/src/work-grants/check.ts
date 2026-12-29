@@ -118,7 +118,12 @@ function containersFix(ceiling: ContainerCeiling | null, containerCpus: number |
     const first = ceiling.cpus === null ? "give that slice a CPU ceiling and " : "";
     return { admin: true, commands: [], note: `Docker already puts its containers in ${ceiling.slice}. Its administrator has to ${first}move docker.service into it.` };
   }
-  return containerCpus ? dockerFix(containerCpus) : dockerFix(defaultContainerCpus(hostCpus), true);
+  const given = containerCpus || defaultContainerCpus(hostCpus);
+  // The step refuses a ceiling that is not below the machine's CPUs.
+  if (given >= hostCpus) {
+    return { admin: true, commands: [], note: `A ceiling for containers has to be below the ${hostCpus} CPUs of this machine, and they are given ${given}. Set containerCpus lower, then check again.` };
+  }
+  return dockerFix(given, !containerCpus);
 }
 
 /** `containerCpus` is the limit in force on containers; none means the step offers their default share. */

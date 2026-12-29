@@ -15,6 +15,10 @@ dropin=/etc/systemd/system/docker.service.d/hundredfold-ceiling.conf
 
 # Stop unless this is the kind of install that was tested.
 case $CEILING_CPUS in ''|0*|*[!0-9]*) echo "CEILING_CPUS must be a whole number of CPUs"; exit 1;; esac
+[ "$CEILING_CPUS" -lt "$(nproc --all)" ] ||
+  { echo "CEILING_CPUS must be below the $(nproc --all) CPUs of this machine; nothing was changed"; exit 1; }
+docker version >/dev/null 2>&1 ||
+  { echo "Docker is not answering; nothing was changed. After a failed run, use the undo commands first."; exit 1; }
 [ "$(docker info --format '{{.CgroupDriver}} {{.CgroupVersion}}')" = "systemd 2" ] ||
   { echo "Docker does not use the systemd cgroup driver on cgroup v2; nothing was changed"; exit 1; }
 cg=$(systemctl show docker.service -p ControlGroup --value)
@@ -74,7 +78,9 @@ UNIT
 systemctl daemon-reload
 systemctl enable --now $slice
 mv "$json.new" "$json"
-systemctl restart docker
+# Docker refuses a fourth start within a minute unless its count is cleared.
+systemctl reset-failed docker.service docker.socket 2>/dev/null || true
+systemctl restart docker || { echo "Docker did not restart. Run the undo commands."; exit 1; }
 
 # Say "done" only once it has been read back: the limit, where dockerd runs, and where a new container lands.
 max=$(cat /sys/fs/cgroup/$slice/cpu.max 2>/dev/null || true)
@@ -134,7 +140,10 @@ systemctl disable $slice 2>/dev/null || true
 rm -f /etc/systemd/system/slices.target.wants/$slice /etc/systemd/system/$slice
 systemctl daemon-reload
 if [ -e $owed ]; then
-  systemctl restart docker
+  # Docker refuses a fourth start within a minute unless its count is cleared.
+  systemctl reset-failed docker.service docker.socket 2>/dev/null || true
+  systemctl restart docker ||
+    { echo "Docker did not restart (see journalctl -u docker). Fix that, then run the undo commands again."; exit 1; }
   rm $owed
 fi
 

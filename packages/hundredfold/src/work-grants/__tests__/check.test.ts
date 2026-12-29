@@ -80,7 +80,10 @@ describe.skipIf(process.platform !== "linux")("grant check of a host's container
     expect(containersItem(4, 32, paths)).toMatchObject({ ok: false, detail: "containers are not limited", fix: { admin: true } });
     expect(offered(10)).toMatch(/^sudo CEILING_CPUS=10 /);
     expect(offered(null)).toMatch(/^sudo CEILING_CPUS=6 /);
-    expect(offered(null, 1)).toMatch(/^sudo CEILING_CPUS=1 /);
+    expect(offered(null, 2)).toMatch(/^sudo CEILING_CPUS=1 /);
+    for (const [given, hostCpus] of [[32, 32], [40, 32], [null, 1]] as const) {
+      expect(containersItem(given, hostCpus, paths).fix).toMatchObject({ commands: [], note: expect.stringContaining(`below the ${hostCpus} CPUs`) });
+    }
     expect(containersItem(null, 32, paths).fix?.note).toContain("6 is the default share");
     expect(containersItem(10, 32, paths).fix?.note).not.toContain("default share");
   });
