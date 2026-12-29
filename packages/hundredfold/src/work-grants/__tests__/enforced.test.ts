@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { openGrantsDb, readHostHealth } from "../host-state.js";
 import { insertGrant } from "../store.js";
 import type { GrantRow } from "../types.js";
-import { commandPolicy, mark, marks, policy, TestHost, until } from "./grant-helpers.js";
+import { commandPolicy, earlyInterrupt, mark, marks, policy, TestHost, until } from "./grant-helpers.js";
 import { commandLine, engine, inSession, pidsIn, removeUnits, scopeDir, sliceDir, stopNamed, whyNoSystemd } from "./systemd-helpers.js";
 
 const skipped = whyNoSystemd();
@@ -331,6 +331,22 @@ describe.skipIf(skipped !== null)("grant run with the enforced backend", { timeo
     expect(marks(file)).toBe(0);
     for (const row of await host.rows()) expect(row, JSON.stringify(row)).toMatchObject({ state: "cancelled", endedAt: expect.any(Number) });
     expect(readHostHealth(host.stateDir)).toBeNull();
+  });
+
+  it.each([
+    ["the work, in the supervisor", "bash", 300],
+    ["the supervisor, in its caller", "systemd-run", 2_000],
+  ])("ends at a Ctrl-C from just before the start of %s, however late it is handled", async (_what, command, busyMs) => {
+    const file = path.join(host.root, "marks");
+    const line = JSON.stringify({ shell: `echo began; sleep 4; ${mark(file)}` });
+    const caller = await host.terminal(["run", line], earlyInterrupt(command, busyMs));
+    expect(await caller.done, caller.output()).toBe(130);
+    // Otherwise the signal came before the work, which is another case.
+    expect(caller.output()).toContain("began");
+    expect(marks(file)).toBe(0);
+    const [row] = await host.rows();
+    expect(row).toMatchObject({ state: "cancelled", exitCode: 130 });
+    await cleared(row, []);
   });
 
   it("runs a shell line too long for one argument of a second command", async () => {

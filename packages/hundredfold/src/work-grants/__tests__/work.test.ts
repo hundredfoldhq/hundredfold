@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isRunnable, runDirect, sessionShell, workWords } from "../work.js";
-import { commandPolicy, TestHost, until } from "./grant-helpers.js";
+import { commandPolicy, earlyInterrupt, mark, marks, TestHost, until } from "./grant-helpers.js";
 
 const posix = process.platform !== "win32";
 
@@ -92,6 +92,22 @@ describe.skipIf(!posix)("the work", () => {
       kill.mockRestore();
     }
   });
+
+  it("ends at a Ctrl-C from just before its start, however late that is handled", async () => {
+    const host = new TestHost();
+    try {
+      const file = path.join(host.root, "marks");
+      for (const shell of [`echo began; sleep 4; ${mark(file)}`, `echo began; sh -c "sleep 4; ${mark(file)}"; ${mark(file)}`]) {
+        const caller = await host.terminal(["run", JSON.stringify({ shell })], earlyInterrupt("bash", 300));
+        expect(await caller.done, caller.output()).toBe(130);
+        expect(caller.output()).toContain("began");
+      }
+      await new Promise((resolve) => setTimeout(resolve, 4_500));
+      expect(marks(file)).toBe(0);
+    } finally {
+      host.dispose();
+    }
+  }, 30_000);
 
   it("gets one Ctrl-C once, also when standard input is not the terminal", async () => {
     const { spawn } = await import("node-pty");

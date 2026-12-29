@@ -89,8 +89,10 @@ export function runInScope(host: GrantHost, spec: SuperviseSpec): Promise<ScopeR
     // It ended before it read what to do: its status says so.
     pipe.on("error", () => {});
     pipe.end(JSON.stringify(spec));
-    const release = onEndSignals((signal, childHasIt) => {
-      if (!childHasIt) child.kill(signal);
+    const release = onEndSignals((signal, childHasIt, early) => {
+      if (childHasIt) return;
+      // The supervisor would take a late `INT` for a Ctrl-C that its work got too; `TERM` ends the grant at any time.
+      child.kill(early ? "SIGTERM" : signal);
     });
     child.on("error", (error) => {
       if (!neverStarted(child)) return;
