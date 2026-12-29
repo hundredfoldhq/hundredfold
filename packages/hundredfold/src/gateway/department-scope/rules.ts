@@ -157,6 +157,7 @@ export const REFUSED_ROUTES: Readonly<Record<string, string>> = {
   "/api/notices*": "the operator's notices",
   "/api/tts": "read-aloud speech",
   "/api/voice*": "voice control",
+  "/api/work-grants*": "work grants",
   "/api/terminals*": "terminals",
   "/api/pins*": "the operator's pins",
   "/api/auth*": "authentication",

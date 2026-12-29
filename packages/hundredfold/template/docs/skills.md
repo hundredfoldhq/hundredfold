@@ -23,6 +23,7 @@ The gateway replaces these at every start, so do not edit them: a change is lost
 - **status**: Report current session and system status.
 - **sync**: Catch up on an agent conversation.
 - **todo-handling**: Create, assign, update, review, and archive Todos.
+- **work-grants**: Run heavy work through `hundredfold grant`. Present only while work grants are on.
 
 ## Creating or installing
 
