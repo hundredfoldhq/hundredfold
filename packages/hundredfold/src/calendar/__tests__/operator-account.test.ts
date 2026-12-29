@@ -559,6 +559,14 @@ describe("folding the own-name calendar in", () => {
     expect(heldOf(todo).filter((block) => block.owner === slot(ana))).toEqual([]);
   });
 
+  it("keeps what a person placed there for a Todo done since", async () => {
+    const todo = await withBlockPlacedByHand();
+    h.db.prepare("UPDATE work_items SET status = 'done' WHERE id = ?").run(todo);
+    account.setOperatorAccount(h.db, ana, "@operator");
+    reconcile();
+    expect(heldOf(todo)).toContainEqual({ owner: slot(ana), start: at(MONDAY, "15:00"), end: at(MONDAY, "16:00") });
+  });
+
   it("does nothing to another owner account's calendar", async () => {
     turnOnOwn(ana);
     turnOnOwn(ben);

@@ -102,12 +102,16 @@ describe("a block marked done before its end", () => {
 
   it("before it has begun, goes with its progress kept, and comes back with an undo", async () => {
     const { ids, second } = await morning();
+    // More of it is left to do, so the mark does not finish the Todo, whose time would then stay.
+    h.db.prepare("UPDATE todo_schedule SET estimate_min = 120 WHERE todo_id = ?").run(ids[1]);
+    await expectStatus(call("POST", "/api/calendar/blocks", { todoId: ids[1], start: at("2027-01-06", "15:00"), end: at("2027-01-06", "16:00") }, sized), 201);
+    expect(await plan(ids[1])).toEqual([["04 10:00-11:00", "06 15:00-16:00"]]);
     const reply = await mark(second, 60);
     expect(reply).toMatchObject({ removed: true });
-    expect(await plan(...ids)).toEqual([["04 09:00-10:00"], [], ["04 10:00-11:00"]]);
+    expect(await plan(...ids)).toEqual([["04 09:00-10:00"], ["06 15:00-16:00"], ["04 10:00-11:00"]]);
     expect(await progress(ids[1])).toBe(60);
     await undo(reply.changeId);
-    expect(await plan(...ids)).toEqual(AS_IT_WAS);
+    expect(await plan(...ids)).toEqual([AS_IT_WAS[0], [...AS_IT_WAS[1]!, "06 15:00-16:00"], AS_IT_WAS[2]]);
     expect(await progress(ids[1])).toBe(0);
   });
 
