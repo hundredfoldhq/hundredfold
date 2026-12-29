@@ -77,6 +77,20 @@ A grant on the wire: `{ id, host, mine, command, cwd, session, sessionTitle, emp
 endedAt, exitCode, cpuMs, reason, place }`. `mine` is false for another gateway's, and `session` is null for
 a person's. A change is pushed on the existing event stream as `work-grants:changed` with the host.
 
+Shapes used above:
+
+- Every time is epoch milliseconds.
+- `hosts` lists `local`, every host agents run on and every host in the settings, also while the feature is off, so Settings can show them.
+  Hosts are not added by hand: they come from where agents run.
+- `configured` and `effective`: the policy fields `backend, grantCpus, grantSize, sessionCpus, sessionsCpus, containerCpus, atOnce,
+  waitMinutes, runMinutes, command`. `effective` is null before the first `sync`.
+- `now`: the latest sample, `{ at, grants, sessions, containers, other, waiting }`, in CPUs. `containers` is null where it cannot be told, `waiting`
+  is the percentage below or null. `now` is null for a host never sampled and for a command host.
+- Host `state`: `off | ready | not-working | unreachable | unchecked`. Grant `state`: as in the host contract.
+- `place`: from 1, in the order the host would start them; null unless queued.
+- History `grants`: every grant that overlaps the range, running and waiting ones included.
+- Settings are saved through the existing config route under `workGrants`. A null number means unset, and is not written to the file.
+
 `/api/features` gains `workGrantsEnabled`.
 
 ## Prompt line and skill

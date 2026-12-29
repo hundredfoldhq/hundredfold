@@ -167,7 +167,8 @@ Out: `{ version, state, reason, cpus, effective, gateways, containersLimited, cl
   the database (it was made again) returns every row.
 - `containersLimited`: true, false, or null where it cannot be told.
 
-`load` = `{ at, cpus, usedMs: { grants, sessions, containers, other }, intervalMs, waiting }`. Used times are differences since the
+`load` = `{ at, cpus, usedMs: { grants, sessions, containers, other }, intervalMs, waiting }`. `waiting` is the percentage of the interval in which some work on the
+host was held up for want of a CPU (the `some` total of `/proc/pressure/cpu`), null where the host does not report it. Used times are differences since the
 previous sample, which the host keeps, so one call never sleeps. `containers` is null where the host cannot tell. `uncovered` is the
 number of `live` sessions with no scope. A call also marks lost grants, and stops a grant
 scope whose row has ended or whose caller and supervisor are both dead. It never stops a session scope.
