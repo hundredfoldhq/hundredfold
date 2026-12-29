@@ -204,6 +204,7 @@ export default defineConfig({
           { text: 'Departments', link: '/departments' },
           { text: 'Skills', link: '/skills' },
           { text: 'Notes', link: '/notes' },
+          { text: 'Memory', link: '/memory' },
           { text: 'Detach a chat', link: '/session-detach' },
         ],
       },

@@ -69,7 +69,7 @@ carry over into apps, and the rest is removed with it. The last column says whic
 | `packages/hundredfold/src/plugins/backend.ts:148` | A plugin's `server.js` is imported into the gateway as written, with no compile step | The server half of an app needs compiling for the gateway (Decision 7) |
 | `packages/hundredfold/src/heartbeats/store.ts:117` | `armHeartbeat`: durable timers owned by a session, at least 60 seconds apart, at most 5 per session, swept every 15 seconds (`packages/hundredfold/src/heartbeats/scheduler.ts:9`) | Rejected as the app timer: wrong owner, and a 15 second sweep cannot fire within 1 second. Its delivery outbox, which keys each tick so a retry is not doubled (`packages/hundredfold/src/heartbeats/delivery.ts:33`), is the model for timer fire ids (FR-018) |
 | `packages/hundredfold/src/cron/scheduler.ts:40` | `startScheduler`: operator-defined cron jobs that start agent prompts on a wall-clock schedule | Rejected as the app timer: jobs are config, not app state, and fire prompts rather than functions |
-| `packages/hundredfold/src/sessions/context.ts:929` | Sessions' shells already have `HUNDREDFOLD_SESSION_ID` and the gateway token, and send `X-Hundredfold-Session-Id` on their calls. The session capability is given only to the built-in MCP server, not to the shell | The command line names its session this way (Decision 9) |
+| `packages/hundredfold/src/sessions/context.ts:929` | Sessions' shells already have `HUNDREDFOLD_SESSION_ID` and the gateway token, and send `X-Hundredfold-Session-Id` on their calls. A shell now holds the session capability too (spec 017, for memory), but the command line does not send it | The command line names its session this way (Decision 9) |
 | `packages/hundredfold/bin/hundredfold.ts:241` | The `hundredfold` command line already has subcommands (`skills`, `backup`, ...) | The app command line is one more subcommand |
 
 The plugin docs state the trust posture this feature keeps: a plugin runs with the app's full authority, and the boundaries
@@ -110,10 +110,10 @@ These are the hard calls, made here so the plan does not reopen them. Each can b
    still owns all of them. Reloading an app replaces its worker, which also frees the old code that plugin reloads leak
    today (`docs/plugins.md:346`). Permissions wait until Hundredfold is shared.
 9. **Who called is a hint, not a credential.** The session a command-line call names, and the caller kind (page, command
-   line, HTTP) a request declares, are taken at the caller's word: shells hold the session id but not the capability that
-   would prove it. Apps use them to route replies ("tell the session that started this timer"), never to decide what a caller
-   may do. That is acceptable under Decision 8; proving the session would mean giving every shell the capability, which is a
-   security change for its own spec.
+   line, HTTP) a request declares, are taken at the caller's word: the command line sends the session id without the
+   capability that would prove it. Apps use them to route replies ("tell the session that started this timer"), never to
+   decide what a caller may do. That is acceptable under Decision 8. A shell now holds the capability too (spec 017, for
+   memory), so proving the session to an app is possible, and would be a security change for its own spec.
 10. **One `hundredfold app` command, not a command line in each app's folder.** The operator's notes put a small command
     line in each app's folder. One subcommand of the `hundredfold` command already on every session's path does the same job
     for every app, and writing files into the watched apps folder would reload the app (`docs/plugins.md:340`).

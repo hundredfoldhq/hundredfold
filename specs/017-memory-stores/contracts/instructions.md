@@ -55,10 +55,11 @@ within 6,000 characters, then "N more pinned entries were left out; recall them.
 ## The change notice
 
 Added to the turn's message by `promptForEngine`, after the sender's text, when the session's scope
-differs from what it was last told (`session_memory_scope.told`): its board turning private or open
-again, memory off and on again, or its employee changing department. A Todo that moves changes
-nothing. One paragraph, one line, starting with a fixed label so a transcript sync removes it (as
-`withoutPauseNotice` does):
+differs from what it was last told (`session_memory_scope.told`): for example, a board it depends on
+turning private or open again, its Todo moving onto or off a private board, the session being marked,
+memory off and on again, its employee changing department, or a department being made dedicated. A
+Todo that moves between boards that are not private never changes the store. One paragraph, one line,
+starting with a fixed label so a transcript sync removes it (as `withoutPauseNotice` does):
 
 ```text
 [Memory changed] You now write to Support, because that is your department. You recall from Support and Company.

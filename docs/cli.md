@@ -141,6 +141,15 @@ accounts. It changes nothing. It does not check that Hundredfold or your engines
 | `--rename` | List what finishing the move from the old name would change |
 | `--rename --apply` | Make those changes, after a snapshot. See [Upgrade](upgrading.md) |
 
+### `hundredfold memory`
+
+See [Memory](memory.md). Run these on the gateway's machine, from your own terminal and not from inside a chat. Memory must be on.
+
+| Command | What it does |
+|---|---|
+| `memory adopt <file.jsonl> --namespace <key>` | Bring an existing mem0 bank into a store. `--store <store>` chooses it (`company` by default), `--dry-run` changes nothing |
+| `memory reindex` | Send entries to the mem0 server again after it lost its data. `--store <store>` does one store |
+
 ## Engines and hosts
 
 ### `hundredfold limits`
