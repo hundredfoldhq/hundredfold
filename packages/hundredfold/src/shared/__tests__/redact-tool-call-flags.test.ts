@@ -92,6 +92,22 @@ describe("curl's -U, --proxy-user and --oauth2-bearer", () => {
     "curl --oauth2-bearer 12\\|zz1abcdef",
     'curl --oauth2-bearer "Bearer zz1abcdef" https://example.test',
     'curl --oauth2-bearer "12|zz1abcdef',
+    "curl --oauth2-bearer -Abzz1",
+    'curl --oauth2-bearer "-Abzz1" -s',
+    "curl --oauth2-bearer=-Abzz1",
+    'curl --oauth2-bearer "(zz1" -s',
+    'curl --oauth2-bearer "{zz1}" -s',
+    'curl --oauth2-bearer "|zz1" -s',
+    'curl --oauth2-bearer " zz1" -s',
+    'curl --oauth2-bearer abc"zz1" -s',
+    `curl --oauth2-bearer 'abc'"zz1" -s`,
+    'curl --oauth2-bearer "abc\\"zz1" -s',
+    `curl --oauth2-bearer "abc'zz1" -s`,
+    "curl --oauth2-bearer a\\ zz1 -s",
+    "curl --oauth2-bearer abc\\\nzz1 -s",
+    'curl "--oauth2-bearer=a zz1" -s',
+    'curl "--oauth2-bearer=a"zz1 -s',
+    `bash -c "curl --oauth2-bearer "-zz1" -s"`,
     `bash -c 'curl --oauth2-bearer '\\''12|zz1abcdef'\\'' -s'`,
   ])("are hidden in %s", (command) => {
     expectHidden(redactText(command));
@@ -104,6 +120,31 @@ describe("curl's -U, --proxy-user and --oauth2-bearer", () => {
     expect(redactText("curl --oauth2-bearer zz1|jq .")).toBe("curl --oauth2-bearer [REDACTED]|jq .");
     expect(redactText("curl '--oauth2-bearer' zz1 -s")).toBe("curl '--oauth2-bearer' [REDACTED] -s");
     expect(redactText("curl --oauth2-bearer $'12|zz1' -s")).toBe("curl --oauth2-bearer $'[REDACTED]' -s");
+  });
+
+  it("hide a bearer token that starts with a dash in a list that is read as text", () => {
+    expectHidden(redactText(JSON.stringify(["curl", "--oauth2-bearer", "-zz1"])));
+  });
+
+  it.each([
+    ["a number", { log: "uses --oauth2-bearer", id: 1 }],
+    ["a string", { log: "uses --oauth2-bearer", id: "x" }],
+    ["the option alone", { log: "--oauth2-bearer", id: "x" }],
+    ["an end that the list has", { a: ["--oauth2-bearer"], b: 1 }],
+    ["another item", ["uses --oauth2-bearer", "kept"]],
+  ])("leave the key or item after a string that ends in the bearer option: %s", (_name, value) => {
+    for (const text of [JSON.stringify(value), JSON.stringify(value, null, 2), JSON.stringify(value, null, 1).replace(/\n\s*/g, " ")]) {
+      expect(redactText(text)).toBe(text);
+    }
+  });
+
+  it("keep the JSON whole where a string starts with the bearer option", () => {
+    expect(redactText(JSON.stringify(['--oauth2-bearer "zz1"', "kept"]))).toBe(JSON.stringify(['--oauth2-bearer "[REDACTED]"', "kept"]));
+    expect(redactText(JSON.stringify({ args: "--oauth2-bearer=12|zz1 -s" }))).toBe(JSON.stringify({ args: "--oauth2-bearer=[REDACTED] -s" }));
+  });
+
+  it("hide the token of an option that starts in another's value", () => {
+    expect(redactText(`--oauth2-bearer "a --oauth2-bearer "12|zz1" u`)).not.toContain("zz1");
   });
 
   it("leave the words after a string that ends in the bearer option", () => {
@@ -204,6 +245,12 @@ describe("arguments beside a command line that runs curl", () => {
   ])("are hidden %s", (_name, input) => {
     expectHidden(everywhere(input));
     expectHidden(redactText(JSON.stringify(input)));
+  });
+
+  it("hide all of an arguments string that is hidden without the command", () => {
+    const args = "api-yAuthori:zz1tr6q";
+    expectHidden(JSON.stringify(toolStartParts({ args })));
+    expectHidden(JSON.stringify(toolStartParts({ command: "curl -s", args })));
   });
 
   it.each(["man curl", "curl -s | xargs docker run", "curl -s\necho done", "sudo apt-get install -y curl", "echo 'curl' ", "docker run curlimages/curl -V"])("are not curl's after %s", (command) => {
