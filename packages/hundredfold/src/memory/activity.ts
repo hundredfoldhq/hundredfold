@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import type { Database } from "better-sqlite3";
 import type { StoreId } from "./types.js";
 
@@ -21,9 +22,11 @@ export interface ActivityRecord {
 /** Append one line of Activity. It is append-only, and each entry's history. */
 export function recordActivity(db: Database, record: ActivityRecord, now: Date): void {
   db.prepare(
-    `INSERT INTO memory_activity (at, action, entry_id, store, target, actor_kind, actor, session_id, todo_id, rule, detail)
-     VALUES (@at, @action, @entryId, @store, @target, @actorKind, @actor, @sessionId, @todoId, @rule, @detail)`,
+    `INSERT INTO memory_activity (ref, at, action, entry_id, store, target, actor_kind, actor, session_id, todo_id, rule, detail)
+     VALUES (@ref, @at, @action, @entryId, @store, @target, @actorKind, @actor, @sessionId, @todoId, @rule, @detail)`,
   ).run({
+    // The id a reader is given. The row number would tell them how much goes on in stores they may not read.
+    ref: `mac_${crypto.randomBytes(6).toString("hex")}`,
     at: now.toISOString(),
     action: record.action,
     entryId: record.entryId ?? null,
@@ -65,7 +68,9 @@ export function recordRefusal(db: Database, refusal: Refusal, now: Date): void {
 }
 
 export interface ActivityRow {
+  /** The order of the lines. It never leaves the gateway. */
   id: number;
+  ref: string;
   at: string;
   action: ActivityAction;
   entry_id: string | null;
