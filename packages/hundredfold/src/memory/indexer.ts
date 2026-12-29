@@ -10,6 +10,7 @@ import { logger } from "../shared/logger.js";
 import { MemoryBackendError, type MemoryBackend } from "./backend/types.js";
 import { findEntry, type EntryRow } from "./entries.js";
 import { insertPut, queueDelete } from "./outbox.js";
+import { followServer, indexedOn } from "./reindex.js";
 import { ensureStore, namespaceOf } from "./stores.js";
 
 const CONCURRENCY = 4;
@@ -31,6 +32,8 @@ interface Taken {
   store: string;
   namespace: string;
   ref: string | null;
+  /** The server it is sent to. */
+  server: string;
 }
 
 /**
@@ -59,12 +62,17 @@ function ensurePut(db: Database, entryId: string, now: Date): void {
   if (!db.prepare("SELECT 1 FROM memory_index_jobs WHERE entry_id = ? AND op = 'put'").get(entryId)) insertPut(db, entryId, now);
 }
 
-/** Null when there is nothing to index: the row is gone, or archived and so to have no copy. */
-function take(db: Database, entryId: string, now: Date): Taken | null {
+/**
+ * Null when there is nothing to index: the row is gone, or archived and so to have no copy. The store is noted as
+ * indexed on the server before anything is sent there.
+ */
+function take(db: Database, entryId: string, server: string, now: Date): Taken | null {
   const row = findEntry(db, entryId);
   if (!row || row.archived_at !== null) return null;
   ensureStore(db, row.store, now);
-  return { text: row.text, version: row.version, store: row.store, namespace: namespaceOf(db, row.store)!, ref: row.index_ref };
+  followServer(db, row.store, server, now);
+  const namespace = namespaceOf(db, row.store)!;
+  return { text: row.text, version: row.version, store: row.store, namespace, ref: row.index_ref, server };
 }
 
 /** Replace the text under the row's ref, or add it where there is none to replace. */
@@ -93,14 +101,21 @@ function record(db: Database, entryId: string, sent: { taken: Taken; ref: string
   }
   // A ref already queued for removal, as after an archive and a restore, is never the row's again.
   if (db.prepare("SELECT 1 FROM memory_index_jobs WHERE ref = ? AND op = 'delete'").get(ref)) return ensurePut(db, entryId, now);
-  const current = row.version === taken.version;
+  // Neither a later change of the row nor a change of server since it was sent leaves it indexed.
+  const current = row.version === taken.version && indexedOn(db, row.store) === taken.server;
   db.prepare("UPDATE memory_entries SET index_ref = ?, index_state = ? WHERE id = ?").run(ref, current ? "indexed" : "pending", entryId);
   if (!current) ensurePut(db, entryId, now);
 }
 
+/** A backend and the key of the server it speaks to (`serverKey`). */
+export interface ServedBackend {
+  backend: MemoryBackend;
+  server: string;
+}
+
 export interface IndexerDeps {
   /** The backend while its last check was `ok`, else null: no job is started then. */
-  backend: () => MemoryBackend | null;
+  backend: () => ServedBackend | null;
   now: () => Date;
 }
 
@@ -113,10 +128,10 @@ export class Indexer {
   /** Start every job that may start now. Each one that ends looks for the next. */
   pump(): void {
     while (!this.stopped && this.busy.size < CONCURRENCY) {
-      const backend = this.deps.backend();
-      const job = backend && this.next();
-      if (!backend || !job) return;
-      this.start(job, backend);
+      const served = this.deps.backend();
+      const job = served && this.next();
+      if (!served || !job) return;
+      this.start(job, served);
     }
   }
 
@@ -145,9 +160,9 @@ export class Indexer {
     }) as Job | undefined;
   }
 
-  private start(job: Job, backend: MemoryBackend): void {
+  private start(job: Job, served: ServedBackend): void {
     const key = keyOf(job);
-    const running = this.run(job, backend)
+    const running = this.run(job, served)
       .catch((error: unknown) => this.backOff(job, error))
       .then(() => {
         this.busy.delete(key);
@@ -161,14 +176,15 @@ export class Indexer {
     this.busy.set(key, running);
   }
 
-  private async run(job: Job, backend: MemoryBackend): Promise<void> {
+  /** Nothing is awaited before the row is taken, so what it notes of the server is what `backend` speaks to. */
+  private async run(job: Job, { backend, server }: ServedBackend): Promise<void> {
     const db = initDb();
     if (job.op === "delete") {
       await backend.remove(job.ref!);
       return finish(db, job);
     }
     const entryId = job.entry_id!;
-    const taken = db.transaction(() => take(db, entryId, this.deps.now())).immediate();
+    const taken = db.transaction(() => take(db, entryId, server, this.deps.now())).immediate();
     if (!taken) return finish(db, job);
     const ref = await send(backend, entryId, taken);
     db.transaction(() => {

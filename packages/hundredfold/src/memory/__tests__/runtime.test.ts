@@ -277,15 +277,114 @@ describe("the config, followed without a restart", () => {
   });
 });
 
+describe("a changed server", () => {
+  let next: Mem0Double | null = null;
+  let ids: string[];
+
+  const rows = () => h.db.prepare("SELECT id, index_ref, index_state FROM memory_entries ORDER BY id").all() as
+    Array<{ id: string; index_ref: string | null; index_state: string }>;
+  const texts = (of: Mem0Double) => [...of.copies.values()].map((copy) => copy.text).sort();
+  const adds = (of: Mem0Double) => of.sent().filter((request) => request.method === "POST" && request.path === "/memories");
+
+  beforeEach(async () => {
+    await start();
+    ids = [write("the blue door"), write("the red door"), memoryService().write({ stores, store: "company", text: "the old door", by: agent }).id];
+    await tick();
+    const gone = write("the archived door");
+    await tick();
+    memoryService().archive({ stores, id: gone, version: 1, by: agent });
+    await tick();
+    expect(double.copies.size).toBe(3);
+    double.requests.length = 0;
+  });
+
+  afterEach(async () => {
+    await next?.stop();
+    next = null;
+  });
+
+  async function moveTo(to: Mem0Double): Promise<void> {
+    config = configured(to.url);
+    await pass(3);
+  }
+
+  it("is given every live entry again, and each is found by meaning", async () => {
+    next = await startMem0Double();
+    await moveTo(next);
+    expect(texts(next)).toEqual(["the blue door", "the old door", "the red door"]);
+    const found = await recall("door");
+    expect(found.degraded).toBe(false);
+    expect(found.entries.map((entry) => entry.id).sort()).toEqual([...ids].sort());
+    expect(found.entries.every((entry) => entry.indexed)).toBe(true);
+    expect(rows().filter((row) => row.index_ref !== null).every((row) => next!.copies.has(row.index_ref!))).toBe(true);
+    expect(memoryStatus().pendingJobs).toBe(0);
+  });
+
+  it("at a new address has its texts replaced, and no second copy", async () => {
+    next = await startMem0Double(double.copies);
+    const before = rows();
+    await moveTo(next);
+    expect(next.sent().map((request) => request.method)).toEqual(["PUT", "PUT", "PUT"]);
+    expect(double.copies.size).toBe(3);
+    expect(rows()).toEqual(before);
+  });
+
+  it("is not what a new key, a trailing slash, a restart or a switch off and on makes", async () => {
+    double.key = "another-key-9876543210fedcba";
+    config = configured(double.url, double.key);
+    await pass(2);
+    config = configured(`${double.url}/`, double.key);
+    await pass(2);
+    await runtime!.stop();
+    await start();
+    config = off();
+    await pass(2);
+    config = configured(double.url, double.key);
+    await pass(2);
+    expect(memoryStatus()).toMatchObject({ state: "ok", pendingJobs: 0 });
+    expect(double.sent()).toEqual([]);
+  });
+
+  it("has the reindex finished after a stop halfway through it, and nothing put twice", async () => {
+    next = await startMem0Double();
+    h.db.exec(`CREATE TEMP TRIGGER memory_test_halfway BEFORE UPDATE OF indexed_on ON memory_stores WHEN new.id = 'company'
+      BEGIN SELECT RAISE(ABORT, 'stopped'); END`);
+    try {
+      config = configured(next.url);
+      await tick();
+      expect(texts(next)).toEqual([]);
+      await runtime!.stop();
+    } finally {
+      h.db.exec("DROP TRIGGER memory_test_halfway");
+    }
+    await start();
+    await pass(2);
+    expect(texts(next)).toEqual(["the blue door", "the old door", "the red door"]);
+    expect(adds(next)).toHaveLength(3);
+    expect(memoryStatus().pendingJobs).toBe(0);
+  });
+
+  it("is sent the removals queued for the old one, which count as done", async () => {
+    next = await startMem0Double();
+    memoryService().archive({ stores, id: ids[0]!, version: 1, by: agent });
+    await moveTo(next);
+    expect(next.sent().filter((request) => request.method === "DELETE")).toHaveLength(1);
+    expect(memoryStatus().pendingJobs).toBe(0);
+    expect(double.copies.size).toBe(3);
+  });
+});
+
 describe("status", () => {
   it("counts the jobs waiting and says since when the oldest has", async () => {
     expect(memoryStatus()).toMatchObject({ pendingJobs: 0, oldestPendingAt: null });
     double.open = true;
     await start();
-    write("the blue door");
-    const first = h.db.prepare("SELECT updated_at FROM memory_entries").pluck().get();
+    const id = write("the blue door");
+    const first = h.db.prepare("SELECT created_at FROM memory_index_jobs").pluck().get();
     ahead += 10 * SECOND;
     write("the red door");
+    // A later edit collapses into the waiting put, which has been waiting since it was queued.
+    memoryService().edit({ stores, id, version: 1, by: agent, text: "the green door" });
     expect(memoryStatus()).toMatchObject({ pendingJobs: 2, oldestPendingAt: first });
   });
 });

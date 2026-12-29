@@ -4,15 +4,17 @@ import { logger } from "../../shared/logger.js";
 import { findEntry } from "../entries.js";
 import { Indexer } from "../indexer.js";
 import { queueDelete, queuePut } from "../outbox.js";
+import { followServerInAll, reindexStore } from "../reindex.js";
 import { agent, platform, setup, stores, support, type Harness } from "./harness.js";
 import { SteppedBackend } from "./stepped-backend.js";
 
 let h: Harness;
 let backend: SteppedBackend;
 let indexer: Indexer;
+let server: string;
 
 const newIndexer = (): Indexer =>
-  new Indexer({ backend: () => (backend.state === "ok" ? backend : null), now: h.clock.now });
+  new Indexer({ backend: () => (backend.state === "ok" ? { backend, server } : null), now: h.clock.now });
 
 /** Let everything that can happen without being released happen. */
 const flush = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
@@ -22,7 +24,7 @@ async function run(): Promise<void> {
   await indexer.settle();
 }
 
-const write = (text: string, store = support) => h.service.write({ stores, store, text, by: agent }).id;
+const write = (text: string, store = support) => h.service.write({ stores: [...stores, platform], store, text, by: agent }).id;
 const row = (id: string) => findEntry(h.db, id)!;
 const change = (id: string) => ({ stores: [...stores, platform], id, version: row(id).version, by: agent });
 const edit = (id: string, text: string) => h.service.edit({ ...change(id), text });
@@ -51,6 +53,7 @@ beforeEach(async () => {
   backend = new SteppedBackend();
   h = await setup(backend);
   h.db.exec("DELETE FROM memory_activity");
+  server = "server-a";
   indexer = newIndexer();
   vi.restoreAllMocks();
 });
@@ -133,6 +136,10 @@ describe("order", () => {
       h.clock.advance(1);
     }
     expect(waits).toEqual([2, 4, 8, 16, 32, 64, 128, 256, 300, 300, 300]);
+    const queuedAt = () => h.db.prepare("SELECT created_at FROM memory_index_jobs").pluck().get();
+    const first = queuedAt();
+    indexer.release();
+    expect([first, queuedAt()]).toEqual([row(id).created_at, first]);
     expect(JSON.stringify(warn.mock.calls)).not.toContain("secret");
     backend.failing.clear();
     await run();
@@ -288,6 +295,65 @@ describe("a change while a put is in flight", () => {
       restore(id);
     });
     expectSettled(id);
+  });
+});
+
+describe("a change of server while a put is in flight", () => {
+  const moved = (): void => {
+    server = "server-b";
+    followServerInAll(h.db, server, h.clock.now());
+  };
+
+  /** A put held after the old server has acted, so that its record comes after the change. */
+  async function inFlight(): Promise<{ id: string; release: () => void }> {
+    const id = write("blue door");
+    const held = backend.hold("put", "after");
+    indexer.pump();
+    await flush();
+    return { id, release: held.release };
+  }
+
+  it("is not recorded as indexed on the new one, and is put again", async () => {
+    const { id, release } = await inFlight();
+    moved();
+    const again = backend.hold("replace");
+    release();
+    await flush();
+    expect(row(id).index_state).toBe("pending");
+    expect(h.jobs()).toMatchObject([{ entry_id: id, op: "put" }]);
+    again.release();
+    await indexer.settle();
+    expectSettled(id);
+  });
+
+  it("is given a new copy by a new server that has none", async () => {
+    const { id, release } = await inFlight();
+    backend.copies.clear();
+    moved();
+    release();
+    await indexer.settle();
+    expectSettled(id);
+  });
+
+  it("is caught by the reindex when it was recorded before the change", async () => {
+    const id = await indexed("blue door");
+    moved();
+    expect(row(id).index_state).toBe("pending");
+    backend.copies.clear();
+    await run();
+    expectSettled(id);
+  });
+});
+
+describe("a reindex asked for", () => {
+  it("puts a store's entries again, on a server that lost them", async () => {
+    const id = await indexed("blue door");
+    const other = await indexed("red door", platform);
+    backend.copies.clear();
+    reindexStore(h.db, support, h.clock.now());
+    await run();
+    expect(copies()).toEqual([copyOf(id)]);
+    expect(row(other).index_state).toBe("indexed");
   });
 });
 

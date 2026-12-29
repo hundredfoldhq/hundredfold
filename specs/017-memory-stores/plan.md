@@ -217,7 +217,7 @@ longest case.
 | A refusal, count or timing reveals a private store | one refusal text (M9); deposits take one path with no lookup; scope and section list only readable stores |
 | Refused text leaks through Activity | never recorded; the target store's name is shown only to its readers |
 | An unmarked session gets private content by reply | the mark travels (spec 013), except a person's own agent's own board |
-| The backend is open to the network | refused at start and on every reconnect (FR-018) |
+| The backend is open to the network | refused at start, on every reconnect and by a check every 60 s (FR-018). A server reopened without auth between two calls can be sent entry text and the key for up to 60 s |
 | Prompt injection through stored text | recall returns entries as quoted data with their writer; only people pin (M12) |
 
 **What this cannot enforce**, and the docs say so plainly:

@@ -2,6 +2,7 @@
  * A local HTTP double of the mem0 REST server, as far as the adapter uses it. It keeps every request as it arrived, so a
  * test can say exactly what was sent, and can be told to be open, to refuse the key, to fail or to say nothing.
  */
+import { randomUUID } from "node:crypto";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 
@@ -42,7 +43,7 @@ interface Reply {
 const missing: Reply = { status: 404, body: { detail: "Memory with id not found" } };
 
 function add(double: Mem0Double, body: { messages: Array<{ content: string }>; user_id: string; metadata?: { hf_id?: string } }): Reply {
-  const id = `00000000-0000-4000-8000-${String(double.requests.length).padStart(12, "0")}`;
+  const id = randomUUID();
   const text = body.messages[0]!.content;
   double.copies.set(id, { user: body.user_id, text, hfId: body.metadata?.hf_id });
   return { status: 200, body: { results: [{ id, memory: text, event: "ADD", role: "user" }] } };
@@ -84,7 +85,8 @@ function answer(double: Mem0Double, request: Request): Reply {
   return missing;
 }
 
-export async function startMem0Double(): Promise<Mem0Double> {
+/** `copies` is what the server holds: a double given another's is the same server at a new address. */
+export async function startMem0Double(copies: Mem0Double["copies"] = new Map()): Promise<Mem0Double> {
   let server: http.Server;
   let port = 0;
   const listen = async (): Promise<void> => {
@@ -113,7 +115,7 @@ export async function startMem0Double(): Promise<Mem0Double> {
   const double: Mem0Double = {
     url: "",
     requests: [],
-    copies: new Map(),
+    copies,
     open: false,
     key: KEY,
     status: null,

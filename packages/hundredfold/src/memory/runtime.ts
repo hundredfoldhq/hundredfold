@@ -10,7 +10,8 @@ import type { HundredfoldConfig } from "../shared/config-types.js";
 import { BackendLink } from "./backend/link.js";
 import { Mem0Backend } from "./backend/mem0.js";
 import type { MemoryBackend, MemoryBackendState } from "./backend/types.js";
-import { Indexer } from "./indexer.js";
+import { Indexer, type ServedBackend } from "./indexer.js";
+import { followServerInAll, serverKey } from "./reindex.js";
 import { createMemoryService, type MemoryService } from "./service.js";
 
 /** How often the config is read again and due checks and jobs are started. */
@@ -49,27 +50,27 @@ const sameTarget = (a: Target | null, b: Target | null): boolean => a?.url === b
 
 class Runtime {
   readonly indexer: Indexer;
-  private link: { to: BackendLink; target: Target } | null = null;
+  private link: { to: BackendLink; target: Target; server: string } | null = null;
   private stopped = false;
   readonly now: () => Date;
 
   constructor(private readonly deps: MemoryRuntimeDeps) {
     this.now = deps.now ?? (() => new Date());
-    this.indexer = new Indexer({ backend: () => this.backend(), now: this.now });
+    this.indexer = new Indexer({ backend: () => this.served(), now: this.now });
   }
 
   /** The link to the backend the config names now. */
   follow(): BackendLink | null {
     const target = this.stopped ? null : targetOf(this.deps.getConfig());
     if (!sameTarget(target, this.link?.target ?? null)) {
-      this.link = target ? { to: this.connect(target), target } : null;
+      this.link = target ? { to: this.connect(target), target, server: serverKey(target.url) } : null;
     }
     return this.link?.to ?? null;
   }
 
-  backend(): MemoryBackend | null {
+  served(): ServedBackend | null {
     const link = this.follow();
-    return link?.open ? link.gated : null;
+    return link?.open ? { backend: link.gated, server: this.link!.server } : null;
   }
 
   tick(): void {
@@ -101,6 +102,7 @@ class Runtime {
       now: this.now,
       current: (link) => this.follow() === link,
       ready: () => {
+        followServerInAll(initDb(), serverKey(target.url), this.now());
         this.indexer.release();
         this.indexer.pump();
       },
@@ -112,25 +114,23 @@ let running: Runtime | null = null;
 
 const clock = (): Date => running?.now() ?? new Date();
 
-const service = createMemoryService({ backend: () => running?.backend() ?? null, now: clock });
+const service = createMemoryService({ backend: () => running?.served()?.backend ?? null, now: clock });
 
 /** The one service the gateway uses. Without a running backend its recall searches words and its writes wait. */
 export function memoryService(): MemoryService {
   return service;
 }
 
-/** Jobs waiting, and since when the oldest has: the last change of its entry, or its next try where it has none. */
-function pending(now: Date): { pendingJobs: number; oldestPendingAt: string | null } {
-  return initDb().prepare(
-    `SELECT count(*) AS pendingJobs, min(min(coalesce(entry.updated_at, job.next_at), ?)) AS oldestPendingAt
-       FROM memory_index_jobs AS job LEFT JOIN memory_entries AS entry ON entry.id = job.entry_id`,
-  ).get(now.toISOString()) as { pendingJobs: number; oldestPendingAt: string | null };
+/** Jobs waiting, and when the longest-waiting one was queued. */
+function pending(): { pendingJobs: number; oldestPendingAt: string | null } {
+  return initDb().prepare("SELECT count(*) AS pendingJobs, min(created_at) AS oldestPendingAt FROM memory_index_jobs").get() as
+    { pendingJobs: number; oldestPendingAt: string | null };
 }
 
 export function memoryStatus(): { state: MemoryBackendState; error: string | null; pendingJobs: number; oldestPendingAt: string | null } {
   const link = running?.follow();
   const off = { state: "down" as const, error: running ? "memory is off" : "memory is not running" };
-  return { ...(link ? { state: link.state, error: link.error } : off), ...pending(clock()) };
+  return { ...(link ? { state: link.state, error: link.error } : off), ...pending() };
 }
 
 /** Start the backend and the indexer for the gateway. A second start stops the first. */

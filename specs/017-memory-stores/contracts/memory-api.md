@@ -159,8 +159,7 @@ with the visibility rules of data-model.md.
 
 `{ enabled, backend: { type, state: "ok"|"down"|"open"|"unauthorised", error }, pendingJobs, oldestPendingAt }`
 
-`oldestPendingAt` is when the entry of the longest-waiting job was last changed, or, for a job with no
-entry row, its next try, never later than now.
+`oldestPendingAt` is when the longest-waiting job was queued.
 
 ### `POST /adopt` (O, phase 1)
 

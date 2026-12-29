@@ -20,6 +20,7 @@ A store's privacy is never stored here: it is the board's, read from spec 013's 
 | `id` | TEXT PK | store id |
 | `namespace` | TEXT UNIQUE NOT NULL | the backend's separation key. Default `hundredfold:<8 random hex>:<id>`, made with the row, so two instances on one server never share one; an adopted bank's own for the store it was adopted into |
 | `created_at` | TEXT NOT NULL | |
+| `indexed_on` | TEXT | a hash of the url of the server the store's entries are put on, never the url; null before the first put (contracts/backend.md, "A changed server") |
 
 Written on first use. No row means never used. Adopting a bank into a store that is already in use
 changes its `namespace` to the bank's and, in the same transaction, treats every entry the store has
@@ -85,6 +86,7 @@ The outbox between the record and the backend.
 | `attempts` | INTEGER NOT NULL | |
 | `next_at` | TEXT NOT NULL | backoff 2 s doubling to 5 min |
 | `last_error` | TEXT | no entry text |
+| `created_at` | TEXT NOT NULL | when the job was queued, never changed |
 
 A job is written in the same transaction as the row it follows. A `put` reads the row when it
 runs, so several edits collapse into one. A move is a `put` in the new namespace, then a `delete`
@@ -99,6 +101,9 @@ back the later ones of the same entry, and only those. Four entries may be in pr
   transaction that records the result. If they differ, the new ref is queued for `delete` when the
   entry is archived or moved or its namespace changed, and otherwise recorded with `index_state` left `pending` and another
   `put` queued.
+- A `put` also notes the server it is sent to, and the store's `indexed_on` is set to it before the call.
+  If `indexed_on` is another by the time the result is recorded, the row is left `pending` and another
+  `put` queued: what the old server was given is not indexed on the new one.
 - Deleting for good queues nothing: archiving already queued the `delete`, which carries its own ref and runs
   without the row. A `put` job that finds no row does nothing, and one in flight when its row went queues
   its new ref for `delete`.

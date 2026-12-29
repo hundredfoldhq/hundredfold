@@ -5,8 +5,9 @@ import type { Database } from "better-sqlite3";
  * transaction as the row it follows; the indexer runs an entry's jobs oldest first, one at a time.
  */
 function insertJob(db: Database, job: { entryId: string | null; op: "put" | "delete"; ref: string | null; namespace: string | null }, now: Date): void {
-  db.prepare("INSERT INTO memory_index_jobs (entry_id, op, ref, namespace, attempts, next_at) VALUES (?, ?, ?, ?, 0, ?)")
-    .run(job.entryId, job.op, job.ref, job.namespace, now.toISOString());
+  const at = now.toISOString();
+  db.prepare("INSERT INTO memory_index_jobs (entry_id, op, ref, namespace, attempts, next_at, created_at) VALUES (?, ?, ?, ?, 0, ?, ?)")
+    .run(job.entryId, job.op, job.ref, job.namespace, at, at);
 }
 
 /**
