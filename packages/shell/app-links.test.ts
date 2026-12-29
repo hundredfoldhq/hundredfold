@@ -80,6 +80,14 @@ describe("links:set", () => {
     )
   })
 
+  it("has no phone command that names the base config, which would drop the hosts again", () => {
+    const { scripts } = JSON.parse(read(here, "package.json")) as { scripts: Record<string, string> }
+    for (const name of ["ios:init", "android:init"]) expect(scripts[name]).not.toContain("--config")
+    for (const doc of ["README.md", "../../docs/desktop-and-mobile.md"]) {
+      expect(read(here, doc)).not.toMatch(/cargo tauri (ios|android) .*--config/)
+    }
+  })
+
   it.each([
     ["https://gateway.example.com", "scheme"],
     ["gateway.example.com:8443", "port"],
