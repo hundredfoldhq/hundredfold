@@ -93,11 +93,14 @@ Linux and Android. The model rests on the frame not having the bridge or the IPC
 - On **Android** the web view class that wry generates does not. It adds every script with a rule for any origin, whatever
   Tauri asked, and it adds the IPC as a JavaScript interface, which Android puts in every frame. A frame with nothing but
   the sandbox had the whole bridge, and could send the gateway requests with the paired credential. So
-  `src-tauri/.cargo/config.toml` adds two members to that class, through the hook wry has for it, and both call
+  `src-tauri/.cargo/config.toml` adds members to that class, through the hook wry has for it, and they call
   `OwnPage.kt`: the scripts are added for the shell's own origin (`http://tauri.localhost`), and the IPC is a message
   listener for that origin which also ignores anything but the top frame. A sandboxed frame's origin is opaque and matches
   neither rule, nor does any frame it makes. So an Android frame has no IPC object to post to at all.
   Where the web view is too old for either, the bridge says `appFrames: false`.
+  Later versions of wry (0.58 for one) add the IPC from their `Ipc` class, as a message listener for every origin and frame,
+  so that class has a member of the same kind. If an update moves it again, the frame finds the IPC in its window and no app
+  runs: safe, but broken, and the check below is what tells you.
   `packages/shell/emulator/run-app-frame-test.sh` checks this on an emulator: run it after any update of tauri, wry or
   androidx.webkit.
 - On **Windows**, WebView2 runs initialization scripts in every frame whatever is asked (wry documents it), and Tauri adds no

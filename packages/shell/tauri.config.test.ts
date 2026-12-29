@@ -291,6 +291,9 @@ describe("bundled Tauri shell", () => {
     expect(added).toContain("WRY_RUSTWEBVIEW_CLASS_EXTENSION")
     expect(added).toContain("OwnPage.addScript(view, script)")
     expect(added).toContain("OwnPage.bindIpc(this, name, target)")
+    // Where later versions of wry add the IPC instead.
+    expect(added).toContain("WRY_IPC_CLASS_EXTENSION")
+    expect(added).toContain("OwnPage.listen(view, name, listener)")
   })
 
   it("contains no generated remote-window configuration path", () => {

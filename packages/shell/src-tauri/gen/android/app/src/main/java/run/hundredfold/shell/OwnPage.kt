@@ -25,6 +25,12 @@ object OwnPage {
 
   fun addScript(view: WebView, script: String) = WebViewCompat.addDocumentStartJavaScript(view, script, origins)
 
+  /** Adds `window.<name>` to the shell's own page, and hears it from the top frame alone. */
+  fun listen(view: WebView, name: String, listener: WebViewCompat.WebMessageListener) =
+    WebViewCompat.addWebMessageListener(view, name, origins) { source, message, origin, isMainFrame, reply ->
+      if (isMainFrame) listener.onPostMessage(source, message, origin, isMainFrame, reply)
+    }
+
   /**
    * Gives the page `window.ipc` as a message listener. A web view too old for one has the JavaScript interface as
    * before, and there the bridge offers no app frames (`APP_FRAME_ENTRY` in lib.rs), so there is no frame to reach it.
@@ -34,8 +40,8 @@ object OwnPage {
       WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT) &&
         WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
     if (!scoped) return false
-    WebViewCompat.addWebMessageListener(view, name, origins) { _, message, _, isMainFrame, _ ->
-      if (!isMainFrame || message.type != WebMessageCompat.TYPE_STRING) return@addWebMessageListener
+    listen(view, name) { _, message, _, _, _ ->
+      if (message.type != WebMessageCompat.TYPE_STRING) return@listen
       val call = message.data
       calls.execute { ipc.postMessage(call) }
     }

@@ -1,6 +1,7 @@
-# Added to the web view class wry generates for the Android app (its build script reads this). In the class body, the
-# nested object stands in front of androidx's own of that name, which the class would call with a rule for any origin.
-# OwnPage.kt says why.
+# Added to the classes wry generates for the Android app (its build script reads these). In a class body, the nested
+# object stands in front of androidx's own of that name, which the class would call with a rule for any origin.
+# OwnPage.kt says why. The IPC is a JavaScript interface of the web view up to wry 0.55, and a message listener that `Ipc`
+# adds for itself in later ones: each is covered, and the other's cover is then unused.
 [env]
 WRY_RUSTWEBVIEW_CLASS_EXTENSION = """
 private object WebViewCompat {
@@ -10,5 +11,15 @@ private object WebViewCompat {
 
     override fun addJavascriptInterface(target: Any, name: String) {
         if (target !is Ipc || !run.hundredfold.shell.OwnPage.bindIpc(this, name, target)) super.addJavascriptInterface(target, name)
+    }
+"""
+WRY_IPC_CLASS_EXTENSION = """
+private object WebViewCompat {
+        fun addWebMessageListener(
+            view: WebView,
+            name: String,
+            @Suppress("UNUSED_PARAMETER") origins: Set<String>,
+            listener: androidx.webkit.WebViewCompat.WebMessageListener,
+        ) = run.hundredfold.shell.OwnPage.listen(view, name, listener)
     }
 """
