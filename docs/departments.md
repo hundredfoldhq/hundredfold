@@ -48,7 +48,8 @@ Through Hundredfold's tools, its agents:
 - see only their department's Todos, colleagues and chats. Anything else looks as if it doesn't exist;
 - can hand work only to each other, though they can always answer a chat that asked them for something;
 - read and write only the department's own [notes](notes.md);
-- have a [memory](memory.md) store of their own, but **also recall the company's and can write to it**;
+- have a [memory](memory.md) store of their own, but **also recall the company's and can write to it**. Only a dedicated
+  department's store is [closed to other departments' agents](memory.md#what-it-does-not-stop);
 - get none of your [skills](skills.md) or [tool servers](mcp-servers.md) except those you list;
 - don't get your company instructions, your configuration or the gateway's API keys.
 

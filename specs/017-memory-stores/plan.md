@@ -240,7 +240,9 @@ longest case.
 **What this cannot enforce**, and the docs say so plainly:
 
 - *Asking another department.* An agent can still ask another department's agent, by a Todo or a
-  message, and is told whatever that agent chooses to answer.
+  message, and is told whatever that agent chooses to answer. An open department's agent need not ask:
+  it can read the chats of another department's agent, a dedicated department's included, with what
+  they recalled in them. Chats on a private board stay closed to it.
 - *Working in another open department.* Rule 3 lets an agent work in the store of the open board it is
   given work on, and an agent can give itself such work: one that can make and delegate Todos can start a
   session of its own on another open department's Todo, and that session reads and writes that department's
