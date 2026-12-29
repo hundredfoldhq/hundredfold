@@ -5,7 +5,7 @@
 | Command | Does |
 |---|---|
 | `hundredfold grant run [--cpus N] [--time 90m] [--wait 25m] -- <cmd> [args]` | waits, runs, returns the command's exit code |
-| `hundredfold grant run … --shell '<line>'` | the same, for one shell line, run by `bash -c` where the host has bash, otherwise `sh -c` |
+| `hundredfold grant run … --shell '<line>'` | the same, for one shell line, run by the session's own shell where `SHELL` is bash or zsh and can be run, else bash, else `sh`, with `-c` |
 | `hundredfold grant run --auto …` | what automatic wrapping uses: as above, but falls back to running the work as typed when this host cannot run grants (rule below) |
 | `hundredfold grant list [--json]` | running and waiting on this host |
 | `hundredfold grant cancel <id>` | ends a waiting or running grant, recorded as cancelled by the operator |
