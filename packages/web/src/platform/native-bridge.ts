@@ -199,8 +199,23 @@ export interface HundredfoldNativeBridge {
   voiceStatus?(): Promise<{ running: boolean; state: string }>
   /** Calendar notices the phone shows by itself (mobile only; absent on a shell that predates them, which shows them on the page while it is open). */
   readonly phoneNotices?: NativePhoneNotices
+  /** Links the app is opened with (absent on a shell that predates them, which followed its own scheme's links itself). */
+  readonly links?: NativeLinks
   /** The desktop shell's window controls (absent on mobile, and on a shell that predates them, which keeps the OS title bar). */
   readonly windowControls?: NativeWindowControls
+}
+
+/**
+ * The links the app is opened with (specs/023-app-links/design.md). The shell keeps the newest one until the page takes
+ * it; lib/native-app-links.ts decides what it does.
+ */
+export interface NativeLinks {
+  /** The newest link not yet taken, and forgets it. */
+  take(): Promise<string | null>
+  /** Calls back when a link is waiting; resolves to the function that stops listening. */
+  onWaiting(callback: () => void): Promise<() => void>
+  /** Opens an https address in the browser, never in this app. Rejects anything that is not https. */
+  openInBrowser(input: { url: string }): Promise<void>
 }
 
 declare global {
