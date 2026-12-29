@@ -1,3 +1,5 @@
+import { findNotice } from "@/test/notices"
+import { Notices } from "@/components/ui/notices"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
@@ -121,7 +123,7 @@ describe("who answered", () => {
 })
 
 describe("Todo comment thread", () => {
-  function thread(wire: ReturnType<typeof decision> | null, announce: (message: string) => void = vi.fn()) {
+  function thread(wire: ReturnType<typeof decision> | null) {
     const item = {
       id: "TSK-12", version: 1, title: "Item", body: null, status: "blocked", department: null,
       assignee: null, priority: 2, rank: null, source: "human", sourceRef: null, rounds: 0, budgetUsd: null,
@@ -139,7 +141,8 @@ describe("Todo comment thread", () => {
     } as unknown as WorkItemDetailWire
     render(
       <QueryClientProvider client={client()}>
-        <MemoryRouter><CommentsSection detail={detail} byName={new Map()} mobile={false} announce={announce} /></MemoryRouter>
+        <Notices />
+        <MemoryRouter><CommentsSection detail={detail} byName={new Map()} mobile={false} /></MemoryRouter>
       </QueryClientProvider>,
     )
   }
@@ -184,12 +187,11 @@ describe("Todo comment thread", () => {
   })
 
   it("says why in words when a stale page's Delete is refused because the decision is still open", async () => {
-    const announce = vi.fn()
     authFetch.mockImplementation(async () => jsonResponse({ error: "Withdraw or answer the decision first", code: "decision_open" }, 409))
-    thread(answered({ target: todoTarget }), announce)
+    thread(answered({ target: todoTarget }))
     fireEvent.click(screen.getByTestId("activity-delete-wic_000000000001"))
     fireEvent.click(screen.getByTestId("activity-delete-yes-wic_000000000001"))
-    await waitFor(() => expect(announce).toHaveBeenCalledWith("This comment holds an open decision. Answer or withdraw the decision first."))
+    expect(await findNotice()).toBe("This comment holds an open decision. Answer or withdraw the decision first.")
   })
 
   it("keeps the comment's text when the card cannot read the decision", () => {
@@ -253,6 +255,7 @@ describe("Todo page status", () => {
     const detail = { workItem, spendUsd: 0, events: [], ...over } as unknown as WorkItemDetailWire
     render(
       <QueryClientProvider client={client()}>
+        <Notices />
         <MemoryRouter><PropsRail detail={detail} byName={new Map()} departments={[]} /></MemoryRouter>
       </QueryClientProvider>,
     )
@@ -288,6 +291,7 @@ describe("Needs-you", () => {
   function entry(wire: DecisionWire) {
     return render(
       <QueryClientProvider client={client()}>
+        <Notices />
         <NeedsYouDecisionEntry item={{ ...item, openDecision: wire }} idLine="TSK-9 · blocked 1h" onOpen={vi.fn()} />
       </QueryClientProvider>,
     )

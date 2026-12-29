@@ -35,7 +35,7 @@ import { TODOS_TAB_TITLE, parseNewChatTabId } from './layout/tab-kind'
 import { PhoneTabView, usePhoneWorkspace } from './phone-workspace'
 import { adjacentSessionId } from './session-navigation'
 import { usePaneSessionActions } from './use-pane-session-actions'
-import { useCopyFeedback } from './use-copy-feedback'
+import { useCopyFeedback, type CopyTarget } from './use-copy-feedback'
 import { useSessionLifecycleActions } from './use-session-lifecycle-actions'
 import { useChatTabSync } from './use-chat-tab-sync'
 import { useRouteSelection, useRouteTabs } from './use-route-tabs'
@@ -81,6 +81,7 @@ import { hasCalendarOpenIntent, hasTodosOpenIntent, todoBoardOpenIntent } from '
 import { setTodosTabFocused } from '@/lib/todos-tab-focus'
 import { NavSurfaceProvider } from '@/components/nav-surface'
 import { keyboardOnTabStrip } from '@/components/chat/strip-keyboard-focus'
+import { raiseNotice } from '@/lib/notices'
 
 /** An attribute value safe inside a `[name="…"]` selector. */
 function escapeAttributeValue(value: string): string {
@@ -200,9 +201,9 @@ function ChatPage() {
 
   const viewMode = paneState.viewMode
   const [showMoreMenu, setShowMoreMenu] = useState(false)
-  const { copiedField, copiedPaneId, copyToClipboard, copyChat } = useCopyFeedback()
-  const copyFromHeader = useCallback((text: string, field: string) => {
-    copyToClipboard(text, field); setShowMoreMenu(false)
+  const { copyToClipboard, copyChat } = useCopyFeedback()
+  const copyFromHeader = useCallback((text: string, target: CopyTarget) => {
+    copyToClipboard(text, target); setShowMoreMenu(false)
   }, [copyToClipboard])
   const { connectionSeq, skillsVersion, subscribe } = useGateway()
   const { data: engineRegistry } = useModelRegistry() // PTY capability per engine — drives the CLI view toggle
@@ -655,7 +656,7 @@ function ChatPage() {
         qc.invalidateQueries({ queryKey: queryKeys.sessions.all })
       }
     } catch (err: any) {
-      window.alert(`Duplicate failed: ${err.message || 'Unknown error'}`)
+      raiseNotice({ level: 'error', title: 'Duplicate failed', description: err.message || 'Unknown error' })
     }
   }, [chatTabs, duplicateSessionMutation, qc, navigate])
 
@@ -663,7 +664,7 @@ function ChatPage() {
     chatTabs.openTab({ sessionId: newSessionId, label: 'Duplicated Chat', status: 'idle', unread: false, pinned: true })
     qc.invalidateQueries({ queryKey: queryKeys.sessions.all })
   }, [chatTabs, qc])
-  const paneSessionActions = usePaneSessionActions({ archive: handleArchiveSession, unarchive: handleUnarchiveSession, delete: handleDeleteSession, copyId: (sessionId) => copyToClipboard(sessionId, 'id', sessionId), duplicate: handleDuplicate, openBeside: gridPicker.open, setViewMode: paneState.setViewModeFor, copyCliResume: (sessionId, command) => copyToClipboard(command, 'cli', sessionId), shareDebugLog, clearDebugLog })
+  const paneSessionActions = usePaneSessionActions({ archive: handleArchiveSession, unarchive: handleUnarchiveSession, delete: handleDeleteSession, copyId: (sessionId) => copyToClipboard(sessionId, 'id'), duplicate: handleDuplicate, openBeside: gridPicker.open, setViewMode: paneState.setViewModeFor, copyCliResume: (_sessionId, command) => copyToClipboard(command, 'cli'), shareDebugLog, clearDebugLog })
 
   // ChatPane callbacks
   const handleSessionCreated = useCallback((newId: string, pending?: Message, history: 'replace' | 'push' = 'replace') => {
@@ -1170,7 +1171,6 @@ function ChatPage() {
             onNew={handleNewChat}
             moreMenu={moreMenu}
             mobileWorkingSet={phone.strip}
-            copiedField={desktopMultiPane ? null : copiedField}
             hideDesktop={hidesPageHeader}
           />
 
@@ -1240,7 +1240,6 @@ function ChatPage() {
                 runtime={{ portalName, subscribe, engineRegistry, connectionSeq, skillsVersion }}
                 sessionActions={paneSessionActions}
                 backToFor={backToFor}
-                copiedSessionId={desktopMultiPane ? copiedPaneId : null}
                 scrollTopFor={(sessionId) => sessionScrollRef.current.get(sessionId)}
                 anchorFor={(sessionId) => sessionAnchorRef.current.get(sessionId)}
                 viewModeFor={paneState.viewModeFor}

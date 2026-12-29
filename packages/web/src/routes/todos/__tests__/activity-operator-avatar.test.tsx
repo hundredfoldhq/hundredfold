@@ -58,7 +58,7 @@ function renderOperatorComment(operatorEmoji: string | null) {
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <CommentsSection detail={detail} byName={new Map()} mobile={false} announce={vi.fn()} />
+        <CommentsSection detail={detail} byName={new Map()} mobile={false} />
       </MemoryRouter>
     </QueryClientProvider>,
   )

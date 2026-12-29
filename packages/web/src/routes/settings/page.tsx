@@ -64,6 +64,8 @@ import {
 } from "./shared"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { raiseNotice } from "@/lib/notices"
+import { announceReload } from "./reload-notice"
 
 // ---------------------------------------------------------------------------
 // Main settings page
@@ -777,16 +779,11 @@ export default function SettingsPage() {
                       onClick={async () => {
                         // The gateway reloads from config.yaml, so the field being typed in and any waiting write go first.
                         ;(document.activeElement as HTMLElement | null)?.blur()
-                        if (!(await settle())) return alert("Not reloaded: the last change was not saved")
+                        if (!(await settle())) return raiseNotice({ level: "error", title: "Not reloaded: the last change was not saved" })
                         try {
-                          const result = await api.reloadConnectors()
-                          const parts: string[] = []
-                          if (result.stopped.length) parts.push(`Stopped: ${result.stopped.join(", ")}`)
-                          if (result.started.length) parts.push(`Started: ${result.started.join(", ")}`)
-                          if (result.errors.length) parts.push(`Errors: ${result.errors.join(", ")}`)
-                          alert(parts.length ? parts.join("\n") : "No connector instances to reload")
+                          announceReload(await api.reloadConnectors())
                         } catch {
-                          alert("Failed to reload connectors")
+                          raiseNotice({ level: "error", title: "Failed to reload connectors" })
                         }
                       }}
                     >

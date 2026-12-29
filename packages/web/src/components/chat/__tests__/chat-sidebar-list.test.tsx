@@ -1,3 +1,5 @@
+import { findNotice, noticeTitles } from "@/test/notices"
+import { Notices } from "@/components/ui/notices"
 import "@/test/preload-dialogs"
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
@@ -494,7 +496,7 @@ describe('multi-select', () => {
       if (id === 'sel-a') throw new Error('Cannot archive a chat while it is running or waiting')
       return {}
     })
-    const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {})
+    render(<Notices />)
     renderSidebar()
     enterSelection()
     fireEvent.click(checkbox('Alpha chat'))
@@ -508,15 +510,14 @@ describe('multi-select', () => {
     // Only the sessions that actually left are handed to the page.
     expect(sidebarData.removedSpy).toHaveBeenCalledWith(['sel-b', 'sel-c'])
     // A partial batch is surfaced, not silently indistinguishable from a full one.
-    await vi.waitFor(() => expect(alertSpy).toHaveBeenCalledTimes(1))
-    expect(alertSpy.mock.calls[0]![0]).toContain('1 of 3')
-    alertSpy.mockRestore()
+    expect(await findNotice()).toContain('1 of 3')
+    expect(noticeTitles()).toHaveLength(1)
   })
 
   it('does not report removed ids when every archive is refused', async () => {
     sidebarData.sessions = [A, B]
     sidebarData.archiveSpy.mockImplementation(async () => { throw new Error('refused') })
-    const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {})
+    render(<Notices />)
     renderSidebar()
     enterSelection()
     fireEvent.click(checkbox('Alpha chat'))
@@ -524,9 +525,9 @@ describe('multi-select', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Archive selected chats' }))
 
-    await vi.waitFor(() => expect(alertSpy).toHaveBeenCalledTimes(1))
+    await findNotice()
+    expect(noticeTitles()).toHaveLength(1)
     expect(sidebarData.removedSpy).not.toHaveBeenCalled()
-    alertSpy.mockRestore()
   })
 
   it('hands the deleted ids to the page so stale working-set panes are dropped', async () => {
