@@ -238,6 +238,7 @@ See the [apps reference](apps-reference.md).
 ## Related
 
 - [Configuration](configuration.md)
+- [Work grants](work-grants.md)
 - [Logs and troubleshooting](logs.md)
 - [Several instances](instances.md)
 - [Backups](backups.md)
