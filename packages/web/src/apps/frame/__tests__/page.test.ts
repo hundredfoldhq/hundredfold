@@ -59,6 +59,21 @@ describe('a press in a frame', () => {
     // A scroll, and then a click no touch made.
     expect([press('pointerdown', 'touch'), press('pointercancel', 'touch'), press('pointerdown', 'mouse'), press('click', 'mouse')]).toEqual([0, 0, 1, 0])
   })
+
+  it('has no mouse events when its pointerdown was prevented, as in a browser', () => {
+    const button = document.body.appendChild(document.createElement('button'))
+    const heard = vi.fn()
+    for (const type of ['mousedown', 'mouseup']) button.addEventListener(type, heard)
+    const press = () => {
+      button.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerType: 'touch' }))
+      return ['mousedown', 'mouseup'].map((type) => button.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true })))
+    }
+    expect(press()).toEqual([true, true])
+    expect(heard).toHaveBeenCalledTimes(2)
+    button.addEventListener('pointerdown', (event) => event.preventDefault())
+    expect(press()).toEqual([false, false])
+    expect(heard).toHaveBeenCalledTimes(2)
+  })
 })
 
 describe('the focus the dashboard gives back', () => {

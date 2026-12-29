@@ -73,7 +73,8 @@ The dashboard also loads the app's source, its icon and its row, as it does in t
 inside a frame, and WebKit lets a frame that has been used focus itself again, so focus that arrives with no pointer over
 the frame and no Tab is handed back to where it was, unless the dashboard gave it (a closing palette does). A frame that
 takes it a third time in ten seconds while something is being typed in the dashboard is taken down, with a notice naming
-the app.
+the app. With nothing being typed that is the twenty-first time: a drag may move the focus a few times and be harmless, but
+an app taking it in a tight loop would freeze the window and keep the first key from ever arriving.
 
 A finger is not over the frame as it lands: Android says so once the touch is a click, or after it has been held for a fifth
 of a second, and never for a drag or a scroll. So a focus an app moves as it is touched is handed back like any other, and
@@ -114,7 +115,7 @@ A shell offers frames with `appFrames` on its bridge; without it the dashboard s
 - A policy is not a network sandbox against every browser feature. It stops requests, sockets and remote images. On Android
   a page can still open a WebRTC connection, which speaks to other WebRTC peers and STUN or TURN servers, not to a gateway.
 - `alert`, `confirm` and `prompt` are the platform's dialogs, over the whole window. Android's say nothing of who asks, so the
-  frame's script has them name the app before any app code runs (`runtime/dialogs.ts`), and the script runs only in a frame
+  frame's script has them name the app before any app code runs (`runtime/dialogs.ts`), and keeps the plain ones where that code cannot get at them, and the script runs only in a frame
   the dashboard made. The app still writes the rest, and chooses its name.
 - An app that sends its own frame to another address is refused, and on Android is left showing the web view's error page.
 - After a click in an app, that app chooses which `http(s)` address opens in the browser, and which of the listed shortcuts
@@ -123,5 +124,5 @@ A shell offers frames with `appFrames` on its bridge; without it the dashboard s
   another name the gateway answers to, or by an address of the app's own that redirects there, and a signed-in browser then
   runs the app's page with full authority.
 - The focus check reads the pointer. On a phone that is where the last tap or held press was. An app under a resting pointer can take the keyboard, and any other can hold it for the
-  moment before it is handed back, twice before it is taken down. Moving between two app frames tells the dashboard nothing, so one app can take the
+  moment before it is handed back, twice while something is being typed, before it is taken down. Moving between two app frames tells the dashboard nothing, so one app can take the
   keyboard from another's frame.

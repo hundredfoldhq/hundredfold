@@ -120,6 +120,32 @@ describe('an app’s frame', () => {
     }).toThrow(TypeError)
   })
 
+  it('hands the app no plain dialog as one is raised, whatever it has replaced', () => {
+    // Not a mock, which uses what is replaced below.
+    let asked = ''
+    const plain = (message: string, value: string) => {
+      asked = `${message} [${value}]`
+    }
+    const target = { prompt: plain } as unknown as Window
+    nameDialogs(target, 'Meal prep')
+    const { call, apply, bind } = Function.prototype
+    const iterator = Array.prototype[Symbol.iterator]
+    const handed: unknown[] = []
+    const taking = function (this: unknown) {
+      handed.push(this)
+    }
+    try {
+      Object.assign(Function.prototype, { call: taking, apply: taking, bind: taking })
+      Array.prototype[Symbol.iterator] = taking as never
+      target.prompt('Your code?', 'a')
+    } finally {
+      Object.assign(Function.prototype, { call, apply, bind })
+      Array.prototype[Symbol.iterator] = iterator
+    }
+    expect(handed).not.toContain(plain)
+    expect(asked).toBe('The custom app \u201cMeal prep\u201d says:\n\nYour code? [a]')
+  })
+
   it('takes the look of the dashboard but not the state of its window', () => {
     document.documentElement.setAttribute('data-theme', 'light')
     document.documentElement.setAttribute('data-pointer-held', '')

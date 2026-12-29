@@ -7,7 +7,7 @@
 
 /** Tab moves the focus as it is pressed, so only one arriving at once is Tab's. */
 const TAB_MS = 100
-/** Taking the focus is only worth stopping an app for while there is typing it could catch. */
+/** While something is being typed out here, a taken focus could catch some of it. */
 const TYPING_MS = 5000
 /** How long before a press is reported the focus it moved may have come: a finger held down, short of a long press. */
 const PRESS_MS = 1000
@@ -98,16 +98,34 @@ function watchTyping() {
   }
 }
 
+/** How often a frame may take the focus before its app is stopped: hardly at all while something is being typed out here. */
+function grabLimit() {
+  const spare = allowance(2, 10_000)
+  const spareIdle = allowance(20, 10_000)
+  return {
+    /** Counts one more, toward both: one just before the typing starts is not forgotten. */
+    reached(typing: boolean): boolean {
+      const [few, some] = [spare(), spareIdle()]
+      return typing ? !few : !some
+    },
+    reset(): void {
+      spare.reset()
+      spareIdle.reset()
+    },
+  }
+}
+
 /**
  * Hands the focus back to the dashboard when the frame takes it: unless the pointer is over the frame as it arrives, or
- * Tab has just been pressed out here. An app that goes on taking it while something is being typed out here is reported to
- * `grabbing`: each time it has it for a moment, and it would catch much of what is typed.
+ * Tab has just been pressed out here. An app that goes on taking it is reported to `grabbing`: soon while something is being
+ * typed out here, as each time it has it for a moment and would catch much of that, and later otherwise. It cannot be let
+ * off altogether: in a tight loop no key would ever arrive out here to say that something is being typed.
  *
  * A finger is over nothing until its touch has become a click, and one that drags never is. So a focus the app moves as
  * the finger lands is handed back too, and given again by `pressed` when the press turns out to be the person's.
  */
 function handBackTakenFocus(frame: HTMLIFrameElement, grabbing: () => void) {
-  const spare = allowance(2, 10_000)
+  const limit = grabLimit()
   let tabbedAt = -Infinity
   const typing = watchTyping()
   let refusedAt = -Infinity
@@ -122,7 +140,7 @@ function handBackTakenFocus(frame: HTMLIFrameElement, grabbing: () => void) {
     }
     handBack(frame, left)
     refusedAt = performance.now()
-    if (typing.lately() && !spare()) grabbing()
+    if (limit.reached(typing.lately())) grabbing()
   }
   // The focus is read a task later: as it leaves, the document does not yet say where it went.
   const leaving = (event: Event) => {
@@ -139,7 +157,7 @@ function handBackTakenFocus(frame: HTMLIFrameElement, grabbing: () => void) {
   window.addEventListener('blur', leaving)
   window.addEventListener('keydown', tab, true)
   const pressed = (): boolean => {
-    spare.reset()
+    limit.reset()
     const theirs = performance.now() - refusedAt < PRESS_MS && document.activeElement !== frame
     refusedAt = -Infinity
     if (theirs) frame.focus()
