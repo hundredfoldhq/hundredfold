@@ -529,6 +529,11 @@ export function resolveTodoDepartments(): TodoDepartmentPolicy | null {
   return fs.existsSync(CONFIG_PATH) ? resolveTodoDepartmentPolicy(loadConfig().gateway?.todoDepartments) : null;
 }
 
+/** The department a root Todo that names none is filed in. */
+export function defaultTodoDepartment(): string | null {
+  return usableDefaultDepartment(initDb(), resolveTodoDepartments()?.defaultDepartment);
+}
+
 /** Register a department in the registry if it is not there yet (review F2):
  *  EVERY write that lands a non-null department calls this inside its own
  *  transaction, so /api/departments can never omit a department that holds

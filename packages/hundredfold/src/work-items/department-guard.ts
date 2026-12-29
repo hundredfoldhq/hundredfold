@@ -1,5 +1,5 @@
 import type { initDb } from '../shared/db.js';
-import { DepartmentBoundaryError, employeeDepartment, holdRefusal, isNonOpenDepartment, LIVE_HOLD_LOOKUPS, scopeDepartmentOfItem } from './department-scope.js';
+import { DepartmentBoundaryError, employeeDepartment, holdRefusal, isNonOpenDepartment, LIVE_HOLD_LOOKUPS, mayAgentlessTakeOn, scopeDepartmentOfItem } from './department-scope.js';
 import { getWorkItem, type AppendWorkItemEventInput, type UpdateWorkItemInput, type WorkItem } from './store.js';
 import { notifyTodoChanged } from './live-events.js';
 import { keepProjectMarks } from './project-marks.js';
@@ -44,6 +44,12 @@ function rootDepartment(db: Db, item: Pick<WorkItem, 'id' | 'rootId' | 'departme
 export function assertMayHold(assignee: string | null | undefined, todoId: string, rootDept: string | null | undefined): void {
   const why = holdRefusal(assignee, todoId, rootDept);
   if (why) throw new DepartmentBoundaryError(why, [{ todo: todoId, assignee: assignee! }]);
+}
+
+/** Refuses a session with no agent a Todo of a dedicated department, whoever starts it, the operator included. */
+export function assertAgentlessMayTakeOn(todo: string, rootDept: string | null | undefined): void {
+  if (mayAgentlessTakeOn(rootDept)) return;
+  throw new DepartmentBoundaryError(`${todo} is in dedicated department "${rootDept}", which only its own members can work on; a session with no agent is not one. Delegate to a member of the department`);
 }
 
 /** The create-time hold check: the new Todo's root is its parent's root, or itself. */
@@ -152,8 +158,9 @@ function holdsWhenExecuting(employee: string | null): employee is string {
 
 /**
  * FR-008 and FR-015 at the link, the backstop for every path that starts work on a
- * Todo: a session bound to a department links only to Todos in it, and a session
- * linked to execute a Todo must belong to an employee who may hold it.
+ * Todo: a session bound to a department links only to Todos in it, a session
+ * linked to execute a Todo must belong to an employee who may hold it, and one with
+ * no agent and no binding only consults on a dedicated department's Todo.
  */
 export function assertSessionMayLink(db: Db, sessionId: string, todoId: string, role: string, opts: { exceptDetachmentId?: string } = {}): void {
   assertNotDetachedFromTree(db, sessionId, todoId, opts.exceptDetachmentId);
@@ -166,6 +173,13 @@ export function assertSessionMayLink(db: Db, sessionId: string, todoId: string, 
   if (session.scope_department !== null && session.scope_department !== rootDept) {
     throw new DepartmentBoundaryError(`session ${sessionId} is bound to department "${session.scope_department}" and cannot be linked to ${todoId}, which is in ${where(rootDept)}`);
   }
+  assertMayWork(session, todoId, rootDept, role);
+}
+
+/** Who may be linked to do more than consult: an employee who may hold the Todo, or a session with no agent outside a dedicated department. */
+function assertMayWork(session: { employee: string | null; scope_department: string | null }, todoId: string, rootDept: string | null, role: string): void {
+  if (role === 'consult') return;
+  if (!session.employee && session.scope_department === null) assertAgentlessMayTakeOn(todoId, rootDept);
   if (role === 'execute' && holdsWhenExecuting(session.employee)) assertMayHold(session.employee, todoId, rootDept);
 }
 
