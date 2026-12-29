@@ -57,12 +57,16 @@ const TOOL_FULL_DEPTH_MAX = 12;
 const STRING_LIMITS = [TOOL_INPUT_STRING_MAX, 600, 300, 120];
 const ARRAY_LIMITS = [20, 8, 4, 3, 2, 1];
 
-/** How far past a cut the redactor reads, so that what the cut goes through is still seen whole. */
+/** How near the end of a part read nothing is kept: a secret there may have lost what names it, which came after. */
 const CUT_CONTEXT = 8_192;
 
 /** The first `max` characters of `text`, redacted. Redaction comes first: a cut can part a secret from what names it. */
 export function redactedStart(text: string, max: number): string {
-  return redactLargeText(text.slice(0, max + CUT_CONTEXT)).slice(0, max);
+  const read = max + 2 * CUT_CONTEXT;
+  if (text.length <= read) return redactLargeText(text).slice(0, max);
+  // Redaction shortens what it reads, which can bring the end of the part read in among the first `max` characters.
+  const safe = redactLargeText(text.slice(0, read));
+  return safe.slice(0, Math.max(0, Math.min(max, safe.length - CUT_CONTEXT)));
 }
 
 /** `redactedStart` of a call's input, serialised, for the short `input` a delta carries. */

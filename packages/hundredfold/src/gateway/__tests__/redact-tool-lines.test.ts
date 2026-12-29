@@ -20,6 +20,10 @@ const { toolUseDelta, toolResultDelta } = await import("../../engines/musecode-t
 const { parseGrokJsonLine } = await import("../../engines/grok.js");
 const { launchedBackgroundTask } = await import("../../engines/background-tasks.js");
 const { monitorEventNotices } = await import("../../engines/task-notifications.js");
+const { backgroundedByPostToolUse } = await import("../../engines/claude-soft-interrupt.js");
+const { V2ForegroundTools } = await import("../../engines/opencode-v2-events.js");
+const { CodexEngine } = await import("../../engines/codex.js");
+const { redactedStart } = await import("../../shared/tool-detail.js");
 
 const COMMAND = "mysql --password zz1secret";
 
@@ -94,7 +98,46 @@ describe("a tool delta that reaches the live view without the store, as on a ret
   });
 });
 
+describe("redacting the start of a long text", () => {
+  // A long secret redacts to a few characters, which draws what follows towards the start.
+  it("keeps nothing parted from what names it, however much the redaction before it shortens the text", () => {
+    // Longer than the step, so whatever length is read, one of these has its end inside this password.
+    const url = `postgres://admin:${"zz1secret".repeat(60)}`;
+    for (let edge = 8_300; edge <= 17_800; edge += 500) {
+      const head = `tool --password ${"q".repeat(edge - 800)} `;
+      const text = `${head}${"x".repeat(edge - head.length - url.length - 1)} ${url}@db.invalid/app`;
+      expect(redactedStart(text, 500), `@ at ${edge}`).not.toContain("zz1secret");
+    }
+  });
+
+  it("still gives the whole length where little is hidden", () => {
+    expect(redactedStart(`tool --password zz1secret ${"word ".repeat(10_000)}`, 500)).toHaveLength(500);
+  });
+});
+
+describe("the description of work a voice call names", () => {
+  it("is redacted for a command Claude Code moved to the background", () => {
+    const moved = backgroundedByPostToolUse({
+      hook_event_name: "PostToolUse", tool_input: { command: COMMAND }, tool_response: { backgroundTaskId: "b1" },
+    });
+    expect(moved?.description).toBe("mysql --password [REDACTED]");
+  });
+
+  it("is redacted for a tool OpenCode 2 is running", () => {
+    const tools = new V2ForegroundTools();
+    tools.onEvent({ type: "session.tool.called", created: 0, data: { sessionID: "ses_1", id: "c1", input: { command: cutBeforeAt(200) } } }, 1);
+    expect(tools.oldest()?.description).not.toContain("zz1secret");
+  });
+});
+
 describe("what an engine cuts short", () => {
+  it("is redacted first for a Codex command's output", () => {
+    const engine = new CodexEngine() as unknown as { processJsonlLine: (line: string) => { delta: StreamDelta } };
+    const item = { type: "command_execution", command: "true", exit_code: 0, aggregated_output: cutBeforeAt(500) };
+    const { delta } = engine.processJsonlLine(JSON.stringify({ type: "item.completed", item }));
+    expect(delta.content).not.toContain("zz1secret");
+  });
+
   it("is redacted first for a Hermes call's input, and its title is redacted too", () => {
     const { deltas } = mapSessionUpdate({
       sessionUpdate: "tool_call", toolCallId: "t1", title: `terminal: ${COMMAND}`, rawInput: { command: cutBeforeAt(188) },

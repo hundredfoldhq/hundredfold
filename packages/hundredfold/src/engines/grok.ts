@@ -181,8 +181,8 @@ function textFromUnknown(value: unknown): string {
   return direct ? stripReasoningMarkup(direct) : textFromContent(obj.content);
 }
 
-/** More text than `compactText` keeps, since it folds whitespace. */
-const REDACT_BEFORE_COMPACT = 4_000;
+/** Far more than `compactText` keeps: it folds whitespace after, and marks what it cuts. */
+const REDACT_BEFORE_COMPACT = 200_000;
 
 function toolResultTextFromGrokUpdate(update: Record<string, unknown>): string {
   const contentText = textFromUnknown(update.content);
