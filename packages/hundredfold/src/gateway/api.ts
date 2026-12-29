@@ -1749,6 +1749,7 @@ export async function handleApiRequest(
 
     if (pathname.startsWith("/api/work-grants") && await handleWorkGrantsApi(req, res, { method, pathname, url }, {
       config: context.getConfig, employees: () => orgRegistry(context.getConfig()).values(), source: context.workGrants ?? NO_HOSTS,
+      claude: context.interactiveClaudeEngine,
     })) return;
 
     if (await handleTodoDoneArchiveApi(req, res, { method, pathname }, () => todoArchiveEnv(context.emit, context.sessionManager.getQueue()))) return;
@@ -5733,7 +5734,7 @@ export async function handleApiRequest(
       // Claude Code runs this hook after it compacts the conversation; what the relay prints from
       // the reply goes back into the conversation (sessions/turn/compaction-reminder.ts).
       // A tool call the policy let through is rewritten to run through a grant where the host wraps heavy commands.
-      const hookOutput = compactionHookOutput(hundredfoldSessionId, hook) ?? sessionHookOutput(hook, hookEmployee, isHeldSession(hundredfoldSessionId));
+      const hookOutput = compactionHookOutput(hundredfoldSessionId, hook) ?? sessionHookOutput(hook, hookEmployee, { id: hundredfoldSessionId, held: isHeldSession(hundredfoldSessionId), engine: context.interactiveClaudeEngine });
       return json(res, hookOutput ? { message: "ok", hookOutput } : { message: "ok" });
     }
 

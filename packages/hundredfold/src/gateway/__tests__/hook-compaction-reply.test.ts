@@ -8,7 +8,8 @@ import { BOARD_REMINDER_LABEL } from "../../sessions/turn/board-reminder.js";
 import { rememberCompactionReminder, resetCompactionRemindersForTests } from "../../sessions/turn/compaction-reminder.js";
 import type { HostWrapping } from "../../work-grants/claude-hook.js";
 import { DEFAULT_HEAVY_RULES } from "../../work-grants/heavy-defaults.js";
-import { setSessionGrantsReader } from "../../work-grants/session-launch.js";
+import { sessionGrants, setSessionGrantsReader } from "../../work-grants/session-launch.js";
+import { InteractiveClaudeEngine } from "../../engines/claude-interactive.js";
 
 vi.mock("../../shared/logger.js", () => ({ logger: { warn: vi.fn(), debug: vi.fn(), info: vi.fn(), error: vi.fn() } }));
 
@@ -24,7 +25,14 @@ function post(hook: Record<string, unknown>): IncomingMessage {
   return req;
 }
 
-async function relay(hook: Record<string, unknown>): Promise<{ status: number; body: any }> {
+/** A running Claude engine that hears the hooks, and what the config file says of its safety prompts by now. */
+function claude(autoApproveSafetyPrompts: boolean, file?: boolean) {
+  const registry = new HookRegistry();
+  const lifecycle = { onRelease: () => {}, getWarm: () => ({}) } as never;
+  return { registry, file, engine: new InteractiveClaudeEngine(lifecycle, registry, { autoApproveSafetyPrompts }) };
+}
+
+async function relay(hook: Record<string, unknown>, running?: ReturnType<typeof claude>): Promise<{ status: number; body: any }> {
   let status = 200;
   const chunks: Buffer[] = [];
   const res = {
@@ -32,13 +40,15 @@ async function relay(hook: Record<string, unknown>): Promise<{ status: number; b
     writeHead(s: number) { status = s; return this; },
     end(buf?: Buffer | string) { if (buf) chunks.push(Buffer.from(buf)); return this; },
   } as unknown as ServerResponse;
-  const registry = new HookRegistry();
+  const registry = running?.registry ?? new HookRegistry();
   const context = {
-    hookRegistry: registry, hookSecret: SECRET, getConfig: () => ({ gateway: { host: "127.0.0.1" }, engines: { default: "claude" } }),
+    hookRegistry: registry, hookSecret: SECRET,
+    getConfig: () => ({ gateway: { host: "127.0.0.1" }, engines: { default: "claude", claude: { autoApproveSafetyPrompts: running?.file } } }),
+    interactiveClaudeEngine: running?.engine,
     connectors: new Map(), startTime: Date.now(),
   } as unknown as ApiContext;
   await handleApiRequest(post(hook), res, context);
-  registry.dispose();
+  if (!running) registry.dispose();
   return { status, body: JSON.parse(Buffer.concat(chunks).toString("utf-8")) };
 }
 
@@ -90,6 +100,34 @@ describe("POST /api/internal/hook before a shell command, with work grants", () 
       permissionDecision: "allow",
       updatedInput: { command: "/usr/bin/node /opt/app/bin/hundredfold.js grant run --auto --shell 'pnpm test'", description: "tests" },
     });
+  });
+
+  it("rewrites nothing while the running engine leaves safety prompts to a person, whatever the file says by now", async () => {
+    wraps({ rules: DEFAULT_HEAVY_RULES, cli: ["hundredfold"] });
+    expect((await relay(call, claude(false, true))).body).toEqual({ message: "ok" });
+    expect((await relay(call, claude(true, false))).body.hookOutput).toBeDefined();
+    // Only Claude is left alone: what the host's other engines are told keeps its rules.
+    expect(sessionGrants()?.wrap).not.toBeNull();
+  });
+
+  it("leaves a turn typed into the terminal alone, and wraps again once it has ended", async () => {
+    wraps({ rules: DEFAULT_HEAVY_RULES, cli: ["hundredfold"] });
+    const running = claude(true);
+    expect((await relay(call, running)).body.hookOutput).toBeDefined();
+    // A prompt no gateway turn owns was typed by a person, who answers what Claude asks in it.
+    await relay({ hook_event_name: "UserPromptSubmit", prompt: "typed" }, running);
+    expect((await relay(call, running)).body).toEqual({ message: "ok" });
+    await relay({ hook_event_name: "Stop" }, running);
+    expect((await relay(call, running)).body.hookOutput).toBeDefined();
+    running.registry.dispose();
+  });
+
+  it("wraps in a turn Claude starts by itself when background work ends", async () => {
+    wraps({ rules: DEFAULT_HEAVY_RULES, cli: ["hundredfold"] });
+    const running = claude(true);
+    await relay({ hook_event_name: "UserPromptSubmit", prompt: "<task-notification>\n<status>completed</status>\n</task-notification>" }, running);
+    expect((await relay(call, running)).body.hookOutput).toBeDefined();
+    running.registry.dispose();
   });
 
   it("still refuses what the policy refuses, and rewrites nothing where the host does not wrap", async () => {

@@ -22,30 +22,66 @@ export function hasDocker(paths: DockerPaths = DOCKER_PATHS): boolean {
   return fs.existsSync(paths.socket) || fs.existsSync(paths.daemonConfig);
 }
 
-/** The folder of the slice Docker puts containers in by default, when its configuration names one. */
-function parentSlice(paths: DockerPaths): string | null {
+/**
+ * The folder of the slice Docker puts containers in by default; null where its configuration names none, and
+ * undefined where there is a configuration that cannot be read.
+ */
+function parentSlice(paths: DockerPaths): string | null | undefined {
   try {
-    const parent = (JSON.parse(fs.readFileSync(paths.daemonConfig, "utf-8")) as Record<string, unknown>)["cgroup-parent"];
+    const text = fs.readFileSync(paths.daemonConfig, "utf-8");
+    const parent = text.trim() ? (JSON.parse(text) as Record<string, unknown>)["cgroup-parent"] : undefined;
     return typeof parent === "string" && /^[\w.-]+\.slice$/.test(parent) ? slicePath(paths.cgroupRoot, parent) : null;
-  } catch {
-    return null;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT" ? null : undefined;
   }
 }
 
-/** True or false for a host with Docker; null where it cannot be told. */
-export function containersLimited(paths: DockerPaths = DOCKER_PATHS): boolean | null {
-  if (process.platform !== "linux" || !hasDocker(paths)) return null;
-  const slice = parentSlice(paths);
-  return slice !== null && cpuLimit(slice) !== null;
+export interface ContainerCeiling {
+  /** The slice Docker's configuration puts containers in; null where it names none. */
+  slice: string | null;
+  /** The CPUs all containers share; null where they have no ceiling. */
+  cpus: number | null;
+  /** Whether Docker's own service, which does the work of an image build, is under the ceiling too. */
+  builds: boolean;
+  /** Whether a container runs outside that slice: one kept up over a restart, or one that names its own parent. */
+  outside: boolean;
 }
 
-function containerScopes(systemSlice: string): string[] {
+/** What a host with Docker has; null where it cannot be told. */
+export function containerCeiling(paths: DockerPaths = DOCKER_PATHS): ContainerCeiling | null {
+  if (process.platform !== "linux" || !hasDocker(paths)) return null;
+  const folder = parentSlice(paths);
+  if (folder === undefined) return null;
+  const cpus = folder === null ? null : cpuLimit(folder);
+  return {
+    slice: folder === null ? null : path.basename(folder),
+    cpus,
+    builds: folder !== null && cpus !== null && fs.existsSync(path.join(folder, "docker.service")),
+    outside: folder !== null && runsOutside(paths.cgroupRoot, folder),
+  };
+}
+
+/** Whether any container's scope is under `dir` but not under `ceiling`, wherever it was put. */
+function runsOutside(dir: string, ceiling: string): boolean {
+  if (dir === ceiling) return false;
+  return containerScopes(dir).length > 0 || folders(dir).some((name) => runsOutside(path.join(dir, name), ceiling));
+}
+
+/** True only when the ceiling holds image builds and no container is left outside it; null where it cannot be told. */
+export function containersLimited(paths: DockerPaths = DOCKER_PATHS): boolean | null {
+  const ceiling = containerCeiling(paths);
+  return ceiling ? ceiling.builds && !ceiling.outside : null;
+}
+
+function folders(dir: string): string[] {
   try {
-    return fs.readdirSync(systemSlice).filter((name) => name.startsWith("docker-") && name.endsWith(".scope"));
+    return fs.readdirSync(dir, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name);
   } catch {
     return [];
   }
 }
+
+const containerScopes = (slice: string): string[] => folders(slice).filter((name) => name.startsWith("docker-") && name.endsWith(".scope"));
 
 /**
  * CPU milliseconds used so far by containers, by the group they are counted in: the parent slice where

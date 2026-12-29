@@ -34,12 +34,33 @@ export function grantHookOutput(hook: ClaudeToolHook, wrapping: HostWrapping | n
   return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", updatedInput: { ...input, command: wrapped.line } } };
 }
 
+/** What the running Claude engine knows of who answers a session's safety prompts. */
+export interface PromptAnswering {
+  readonly autoApproveSafetyPrompts: boolean;
+  hasOpenTypedTurn(sessionId: string): boolean;
+}
+
+/** The session a hook came from. */
+export interface HookSession {
+  id: string;
+  /** Confined to what it was given. */
+  held: boolean;
+  engine: PromptAnswering | undefined;
+}
+
+/**
+ * Claude asks about some removals even in bypass mode, and would not see one inside a wrapped line. A person answers
+ * where the setting leaves it to them, and in a turn they typed into the terminal.
+ */
+const personAnswers = ({ id, engine }: HookSession): boolean =>
+  engine !== undefined && (!engine.autoApproveSafetyPrompts || engine.hasOpenTypedTurn(id));
+
 /**
  * {@link grantHookOutput} with what the gateway says of the host the session's employee runs on. A held session is
- * confined to what it was given, and is not wrapped.
+ * not wrapped, nor is one whose safety prompts a person answers.
  */
-export function sessionHookOutput(hook: ClaudeToolHook, employee: RemoteTarget | undefined, held: boolean): Record<string, unknown> | undefined {
-  if (held || hook.hook_event_name !== "PreToolUse") return undefined;
+export function sessionHookOutput(hook: ClaudeToolHook, employee: RemoteTarget | undefined, session: HookSession): Record<string, unknown> | undefined {
+  if (session.held || hook.hook_event_name !== "PreToolUse" || personAnswers(session)) return undefined;
   const host = isRemoteTarget(employee) ? sshDestination(employee) : undefined;
   return grantHookOutput(hook, sessionGrants(host)?.wrap ?? null);
 }

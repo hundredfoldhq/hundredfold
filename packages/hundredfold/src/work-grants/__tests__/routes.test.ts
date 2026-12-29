@@ -33,7 +33,9 @@ const source: WorkGrantsSource = {
 
 const remote = { name: "far", remoteHost: "box", remoteUser: "agent" } as Employee;
 
-async function api(method: string, path: string, workGrants?: HundredfoldConfig["workGrants"]): Promise<{ status: number; body: any }> {
+async function api(
+  method: string, path: string, workGrants?: HundredfoldConfig["workGrants"], claude?: { autoApproveSafetyPrompts: boolean },
+): Promise<{ status: number; body: any }> {
   let status = 200;
   let body = "";
   const res = {
@@ -43,7 +45,7 @@ async function api(method: string, path: string, workGrants?: HundredfoldConfig[
   } as unknown as ServerResponse;
   const url = new URL(path, "http://gateway.test");
   const handled = await handle({} as never, res, { method, pathname: url.pathname, url }, {
-    config: () => ({ ...config(), workGrants }), employees: () => [remote, { name: "near" } as Employee], source, now: () => 3_600_000,
+    config: () => ({ ...config(), workGrants }), employees: () => [remote, { name: "near" } as Employee], source, now: () => 3_600_000, claude,
   });
   return handled ? { status, body: JSON.parse(body) } : { status: 0, body: undefined };
 }
@@ -62,6 +64,16 @@ describe("GET /api/work-grants", () => {
     expect(body).toMatchObject({ enabled: false, wrap: true });
     expect(body.hosts.map((host: any) => [host.host, host.state, host.backend])).toEqual([["local", "off", "off"], ["agent@box", "off", "off"]]);
     for (const host of body.hosts) expect(Object.keys(host).sort()).toEqual(hostWireKeys);
+  });
+
+  it("names the engines that are wrapped with the settings as they are", async () => {
+    const wraps = async (workGrants: HundredfoldConfig["workGrants"], autoApproveSafetyPrompts?: boolean) =>
+      (await api("GET", "/api/work-grants", workGrants, autoApproveSafetyPrompts === undefined ? undefined : { autoApproveSafetyPrompts })).body.wrapsOn;
+    expect(await wraps({ enabled: true })).toEqual(["claude", "opencode"]);
+    expect(await wraps({ enabled: true }, true)).toEqual(["claude", "opencode"]);
+    expect(await wraps({ enabled: true }, false)).toEqual(["opencode"]);
+    expect(await wraps({ enabled: true, wrap: false })).toEqual([]);
+    expect(await wraps({ enabled: false })).toEqual([]);
   });
 
   it("reports what the config says of each host, unset as null, and hosts only the config names", async () => {

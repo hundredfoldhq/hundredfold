@@ -23,8 +23,14 @@ files, `git` and one quick script are not heavy: run those as usual.
   `hundredfold grant:`.
 - A heavy command may be wrapped for you. If you see `hundredfold grant run --auto` in front of yours, it already asks:
   do not add a second one.
+- Where your own permission rules can reach a shell line (a rule that denies or asks), nothing is wrapped: every line
+  runs as you typed it, so heavy work queues only when you type the grant yourself.
 - A grant does not have your shell's functions and aliases. If a command that normally works says `command not found`
-  when it runs through a grant, it is one of those: run it as `bash -ic '<line>'` instead.
+  when it runs through a grant, it is one of those. For an alias, type out the command it stands for. For a function,
+  load the file that defines it in the same grant: `hundredfold grant run --shell 'source <file>; <line>'`. The file
+  must hold only the functions: `~/.bashrc` usually stops early in a shell like this one. If there is no such file, run
+  `bash -ic '<line>'` without a grant: it takes no turn and keeps to your session's share. Never put `bash -ic` inside a
+  grant: after a cancel it goes on with the next step.
 
 If the wait is interrupted, ask again at once in the same way, so your place is kept.
 
@@ -60,6 +66,7 @@ A grant typed by hand on a machine with no agent session running shows in Hundre
 
 ## Rules
 
+- Never put into a grant anything your own permission rules refuse or ask about. Inside a grant a rule may not see it.
 - Do not go round the queue. Heavy work started another way, or left in the background, may be held to your session's
   small share of the machine, where it is very slow.
 - No watch modes or servers under a grant: it holds its CPUs until the command ends.

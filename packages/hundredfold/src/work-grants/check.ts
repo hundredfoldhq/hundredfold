@@ -5,10 +5,11 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { containersLimited, hasDocker } from "./containers.js";
+import { containerCeiling, DOCKER_PATHS, hasDocker, type ContainerCeiling, type DockerPaths } from "./containers.js";
+import { DOCKER_SLICE, dockerFix } from "./docker-step.js";
 import { readPolicies, writeHostHealth } from "./host-state.js";
 import { bootId, type GrantHost } from "./host.js";
-import { effectivePolicy } from "./policy.js";
+import { defaultContainerCpus, effectivePolicy } from "./policy.js";
 import { holdSessionsLimit } from "./sessions-limit.js";
 import { systemdEnv, userCgroupRoot } from "./systemd.js";
 import { grantUnitNames, type CheckItem, type CheckReport, type EffectivePolicy, type HostHealth } from "./types.js";
@@ -90,14 +91,51 @@ function lingeringItem(host: GrantHost): CheckItem {
   });
 }
 
-function containersItem(): CheckItem {
-  if (!hasDocker()) return item("containers-limited", true, "no Docker on this host");
-  const ok = containersLimited() === true;
-  return item("containers-limited", ok, ok ? "containers share one CPU ceiling" : "containers are not limited", {
-    admin: true,
-    commands: [],
-    note: "An administrator has to put Docker's containers in a slice with a CPU ceiling; see the work grants documentation.",
-  });
+function ceilingFound(ceiling: ContainerCeiling & { cpus: number }): string {
+  if (!ceiling.builds) return "containers share a CPU ceiling, but image builds are not limited";
+  if (ceiling.outside) return "containers share a CPU ceiling, but some running containers are outside it";
+  return "containers share one CPU ceiling";
+}
+
+/** What was found, naming both numbers where the ceiling is not the one in force. */
+function containersDetail(ceiling: ContainerCeiling | null, containerCpus: number | null): string {
+  if (!ceiling) return "whether containers are limited cannot be told";
+  if (ceiling.cpus === null) return "containers are not limited";
+  const found = ceilingFound({ ...ceiling, cpus: ceiling.cpus });
+  if (containerCpus === null || ceiling.cpus === containerCpus) return found;
+  return `${found} (the ceiling is ${ceiling.cpus} CPUs, containerCpus in force is ${containerCpus})`;
+}
+
+/** The administrator's step where it can work, else what a person has to do. */
+function containersFix(ceiling: ContainerCeiling | null, containerCpus: number | null, hostCpus: number): NonNullable<CheckItem["fix"]> {
+  if (!ceiling) {
+    return { admin: true, commands: [], note: "Docker's settings file is there but cannot be read, or is not JSON. Once it can be, check again." };
+  }
+  if (ceiling.builds && ceiling.outside) {
+    return { admin: false, commands: [], note: "Restart each container that is outside the ceiling. One that names its own parent stays outside." };
+  }
+  if (ceiling.slice && ceiling.slice !== DOCKER_SLICE) {
+    const first = ceiling.cpus === null ? "give that slice a CPU ceiling and " : "";
+    return { admin: true, commands: [], note: `Docker already puts its containers in ${ceiling.slice}. Its administrator has to ${first}move docker.service into it.` };
+  }
+  const given = containerCpus || defaultContainerCpus(hostCpus);
+  // The step refuses a ceiling that is not below the machine's CPUs.
+  if (hostCpus < 2) {
+    return { admin: true, commands: [], note: "A ceiling for containers has to be below the machine's CPUs, so a machine with one CPU cannot use this step." };
+  }
+  if (given >= hostCpus) {
+    return { admin: true, commands: [], note: `A ceiling for containers has to be below the ${hostCpus} CPUs of this machine, and they are given ${given}. Set containerCpus lower, then check again.` };
+  }
+  return dockerFix(given, !containerCpus);
+}
+
+/** `containerCpus` is the limit in force on containers; none means the step offers their default share. */
+export function containersItem(containerCpus: number | null, hostCpus: number, paths: DockerPaths = DOCKER_PATHS): CheckItem {
+  if (!hasDocker(paths)) return item("containers-limited", true, "no Docker on this host");
+  const ceiling = containerCeiling(paths);
+  const ok = ceiling !== null && ceiling.builds && !ceiling.outside;
+  return item("containers-limited", ok, containersDetail(ceiling, containerCpus),
+    containersFix(ceiling, containerCpus, hostCpus));
 }
 
 function commandItems(host: GrantHost, command: string[] | null): CheckItem[] {
@@ -118,20 +156,20 @@ function limitsAndCeiling(host: GrantHost, sessionsCpus: number | null): CheckIt
   }
 }
 
-function enforcedItems(host: GrantHost, sessionsCpus: number | null): CheckItem[] {
+function enforcedItems(host: GrantHost, sessionsCpus: number | null, containerCpus: number | null): CheckItem[] {
   const systemd = systemdItem(host);
   if (!systemd.root) return [systemd.item];
   const limits = limitsAndCeiling(host, sessionsCpus);
-  return [systemd.item, cgroupItem(), delegationItem(systemd.root), limits, lingeringItem(host), containersItem()];
+  return [systemd.item, cgroupItem(), delegationItem(systemd.root), limits, lingeringItem(host), containersItem(containerCpus, host.cpus)];
 }
 
 /** A host with no policy is checked for what it could enforce. */
 export function checkHost(
   host: GrantHost,
-  policy: (Pick<EffectivePolicy, "backend" | "command"> & { sessionsCpus?: number | null }) | null,
+  policy: (Pick<EffectivePolicy, "backend" | "command"> & { sessionsCpus?: number | null; containerCpus?: number | null }) | null,
 ): CheckReport {
   const backend = policy?.backend ?? "enforced";
-  const items = backend === "command" ? commandItems(host, policy?.command ?? null) : enforcedItems(host, policy?.sessionsCpus ?? null);
+  const items = backend === "command" ? commandItems(host, policy?.command ?? null) : enforcedItems(host, policy?.sessionsCpus ?? null, policy?.containerCpus ?? null);
   return { ok: items.every((found) => found.ok || found.id === "containers-limited"), backend, cpus: host.cpus, items };
 }
 

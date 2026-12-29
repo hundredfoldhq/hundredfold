@@ -35,6 +35,8 @@ export interface WorkGrantsApiDeps {
   config: () => HundredfoldConfig;
   employees: () => Iterable<Employee>;
   source: WorkGrantsSource;
+  /** The running Claude engine, which read its settings when it started. */
+  claude?: { readonly autoApproveSafetyPrompts: boolean };
   now?: () => number;
 }
 
@@ -44,7 +46,14 @@ interface Route {
   url: URL;
 }
 
-const WRAPS_ON = ["claude", "opencode"];
+/**
+ * The engines whose heavy commands are wrapped with the settings as they are. Claude's are not while its safety prompts
+ * are left to a person (claude-hook.ts).
+ */
+function wrapsOn(config: HundredfoldConfig, claude: WorkGrantsApiDeps["claude"]): string[] {
+  if (!workGrantsOn(config) || !workGrantsWrapOn(config)) return [];
+  return claude?.autoApproveSafetyPrompts === false ? ["opencode"] : ["claude", "opencode"];
+}
 
 /** A step holds two samples at least, so one that is a moment late leaves no step empty, which would be drawn as a gap. */
 export const HISTORY_RANGES: Record<WorkGrantsRange, { spanMs: number; stepMs: number }> = {
@@ -74,14 +83,14 @@ function hostWire(config: HundredfoldConfig, { host, label }: WorkGrantsHost, so
 }
 
 /** What `GET /api/work-grants` answers, and what the board walk is drawn from. */
-export function overview(deps: Pick<WorkGrantsApiDeps, "config" | "employees" | "source">): WorkGrantsOverview {
+export function overview(deps: Pick<WorkGrantsApiDeps, "config" | "employees" | "source" | "claude">): WorkGrantsOverview {
   const config = deps.config();
   const heavy = config.workGrants?.heavy;
   return {
     enabled: workGrantsOn(config),
     wrap: workGrantsWrapOn(config),
     heavy: { defaults: [...DEFAULT_HEAVY_RULES], add: (heavy?.add ?? []).map(heavyRule), remove: heavy?.remove ?? [] },
-    wrapsOn: WRAPS_ON,
+    wrapsOn: wrapsOn(config, deps.claude),
     hosts: workGrantsHosts(config, deps.employees()).map((host) => hostWire(config, host, deps.source)),
   };
 }
