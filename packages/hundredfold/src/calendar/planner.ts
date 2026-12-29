@@ -113,6 +113,15 @@ export function plannerState(db: DatabaseType, owner: string, config?: Hundredfo
   return { employee, unavailable, offer: readCalendarOwner(db, owner)?.enabled === true && employee === null && unavailable === null, ...member };
 }
 
+/**
+ * Whether the calendar names no agent although its person still has their planner: that was chosen, and turning the calendar off and
+ * on again keeps it, with no second planner made and named.
+ */
+export function plannerSetAside(db: DatabaseType, owner: string): boolean {
+  return ownerSettings(owner).employee === null
+    && personalEmployeesOf(db, calendarPersonOf(db, owner)).some((name) => /^planner(-\d+)?$/.test(name));
+}
+
 /** What making a planner did, as the settings reply says it: made, or why not. */
 export type PlannerOutcome =
   | { made: true; employee: string }

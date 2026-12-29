@@ -122,6 +122,16 @@ describe("recent_success", () => {
     expect(guards.checkRespawnGuard(id, NOW)).toEqual({ state: "allowed" });
   });
 
+  it("does not count a close the operator undid as a human having looked, and does count one that stands", () => {
+    const id = todoWithSettledRun("closed by mistake", { outcome: "completed", endedAt: minutesBefore(20) });
+    transitions.transition(id, "done", "operator", { human: true, manual: true });
+    transitions.transition(id, "backlog", "operator", { human: true, manual: true, undoClose: true });
+    expect(guards.checkRespawnGuard(id, NOW)).toMatchObject({ state: "held", guard: "recent_success" });
+    transitions.transition(id, "done", "operator", { human: true, manual: true });
+    transitions.transition(id, "backlog", "operator", { human: true, manual: true });
+    expect(guards.checkRespawnGuard(id, NOW)).toEqual({ state: "allowed" });
+  });
+
   it("does not count an agent comment as a human having looked", () => {
     const id = todoWithSettledRun("self reported", { outcome: "completed", endedAt: minutesBefore(20) });
     comment(id, "built it", minutesBefore(10));

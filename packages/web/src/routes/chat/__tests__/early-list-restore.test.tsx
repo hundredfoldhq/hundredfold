@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
 import { RouterProvider, createMemoryRouter, useLocation } from 'react-router-dom'
 import { queryKeys } from '@/lib/query-keys'
-import { seedLayout, setViewport, settled, storedGroups } from './todos-tab-page-support'
+import { chatPanes, composerPanes, seedLayout, setViewport, settled, storedGroups } from './todos-tab-page-support'
 
 // The sessions list is asked for before the workspace's code has come (client-providers.tsx), so a page can open with the
 // list already read. The chat list here is the real one: when it mounts, and so when it reports what it holds, is what
@@ -74,6 +74,34 @@ describe('the chat page opened with the sessions list already read', () => {
       await waitFor(() => expect(routeLocation()).toMatch(/session=/))
       await settled()
       expect(routeLocation()).toBe('/?session=newest')
+    })
+
+    // An app's sessions are listed, but it is the app that starts them: the page does not open one unasked.
+    describe('beside sessions an app started', () => {
+      const startedByAnApp = (...ids: string[]) => {
+        for (const session of apiMocks.sessions) session.source = ids.includes(session.id) ? 'app' : 'web'
+      }
+      afterEach(() => startedByAnApp())
+
+      it('passes over a newer one', async () => {
+        startedByAnApp('newest')
+        openWithTheListRead()
+
+        await waitFor(() => expect(routeLocation()).toMatch(/session=/))
+        await settled()
+        expect(routeLocation()).toBe('/?session=saved')
+      })
+
+      it('opens the composer, not a blank pane, when there is nothing else', async () => {
+        startedByAnApp('newest', 'saved', 'other')
+        openWithTheListRead()
+
+        // The phone stays on its list, with the composer mounted behind it.
+        await waitFor(() => expect(composerPanes()).toHaveLength(1))
+        await settled()
+        expect(routeLocation()).toBe('/')
+        expect(chatPanes()).toEqual([])
+      })
     })
   })
 })

@@ -191,7 +191,7 @@ function classifyLeftover(input: RecoveryIncidentInput, now: number): RecoveryCl
 
 export function classifyRecovery(input: RecoveryIncidentInput): RecoveryClassification {
   if (input.todo.status === "backlog") {
-    return { class: "operator", lane: "operator", reason: "ordinary backlog work is never auto-started" };
+    return { class: "operator", lane: "operator", reason: "ordinary backlog work is never auto-dispatched" };
   }
   // A child in review waits on the employee that owns its parent, not on the operator's desk.
   if (input.todo.status === "in_review" && input.reviewAddressee) {

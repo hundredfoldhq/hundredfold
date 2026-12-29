@@ -62,6 +62,7 @@ function harness(start: SplitLayout) {
     keep: (id) => { if (keepTab(layout, id) !== layout) set(keepTab(layout, id)) },
     pin: (id) => set(pinTab(layout, id)),
     unpin: (id) => set(unpinTab(layout, id)),
+    duplicate: vi.fn(),
     show: (id) => { if (showTab(layout, id) !== layout) set(showTab(layout, id)) },
     focusPane: vi.fn(),
     snap: vi.fn(),

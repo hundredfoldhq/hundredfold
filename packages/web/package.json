@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "vite build && vite build -c vite.app-frame.config.ts",
     "icons": "node scripts/generate-icons.mjs",
     "icons:brand": "node scripts/brand-icons.mjs",
     "perf:budget": "node scripts/perf-budget.mjs",
@@ -12,7 +12,7 @@
     "typecheck": "tsc --noEmit",
     "test": "node ../../scripts/vitest-flaky-retry.mjs",
     "test:watch": "vitest",
-    "clean": "rm -rf out dist"
+    "clean": "rm -rf out out-app-frame dist"
   },
   "dependencies": {
     "@dagrejs/dagre": "^2.0.4",

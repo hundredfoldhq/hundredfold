@@ -29,7 +29,7 @@ function linkEvent(event: WorkItemEvent): TodoHookEvent | null {
 
 /**
  * The board events an audit row stands for: none for most rows, and for an edit that both assigns and reschedules a
- * Todo, both. This is the Events table in docs/board-hooks.md: `session_linked` rows without a `via` (older rows,
+ * Todo, both. This is the Events table in docs/internals/board-hooks.md: `session_linked` rows without a `via` (older rows,
  * other link paths) fire nothing.
  */
 export function boardEventNames(event: WorkItemEvent): TodoHookEvent[] {

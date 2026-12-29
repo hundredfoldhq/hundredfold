@@ -30,7 +30,7 @@ export class DictationError extends Error {}
 /** Why dictation cannot run now, or null when it can. It runs on voice mode's speech-to-text provider, so voice must be set up. */
 export function dictationUnavailableReason(config: { voice?: unknown }, deps: ProviderDeps = {}): string | null {
   const resolved = resolveVoiceConfig(config);
-  if (!resolved) return "Dictation uses voice mode's speech engine; turn voice mode on in Settings first";
+  if (!resolved) return "Dictation uses voice mode's speech engine, which is off. Set voice.enabled: true in config.yaml and restart the gateway";
   const status = createSttProvider(resolved, deps).status();
   return status.available ? null : `Dictation uses voice mode's speech engine, which is not ready: ${status.reason ?? "unavailable"}`;
 }

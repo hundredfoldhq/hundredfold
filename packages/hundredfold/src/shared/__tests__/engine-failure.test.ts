@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { classifyEngineFailureText, type EngineFailureClass } from "../engine-failure.js";
+import { ClaudeSignedOutError } from "../login-refusal.js";
 
 /**
  * The goldens the three former regex sets were pinned to. Every string here is
@@ -44,6 +45,7 @@ const GOLDENS: readonly [string, EngineFailureClass[]][] = [
     ["rate-limit", "quota", "auth-terminal"],
   ],
   ["401 Unauthorized: the API key is invalid", ["auth-terminal"]],
+  [new ClaudeSignedOutError().message, ["auth-terminal"]],
 
   // shared/__tests__/rateLimit.test.ts
   ["Claude usage limit reached", ["quota"]],

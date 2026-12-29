@@ -47,8 +47,6 @@ import {
   saveTreeCollapsed,
 } from "@/components/chat/chat-sidebar-prefs"
 import { buildSessionForest, flattenSessionForest, subtreeSessions, type SessionTreeNode, type SessionTreeRow } from "@/components/chat/session-tree"
-import { Slot } from "@/contrib/slot"
-import { AREAS } from "@/contrib/types"
 import { mergeSidebarEmployees, bucketByDay, isFocusedSession } from "@/components/chat/chat-route-helpers"
 import { isTerminalSession } from "@/lib/terminal-session"
 import { compareByRecency, isVisibleSource } from "@/components/chat/session-sources"
@@ -1743,15 +1741,6 @@ export function ChatSidebar({
           </div>
         </div>
       </div>
-
-      {/* Home widgets — the app's home surface is this rail, on both the desktop
-          list and the phone's home screen. Below the control band and above the
-          chats, so a widget never pushes the search affordance off the top. */}
-      <Slot
-        area={AREAS.homeWidgets}
-        variant="pane"
-        className="shrink-0 flex flex-col gap-2 px-3 pb-2"
-      />
 
       <div className="relative min-h-0 flex-1">
         {/* C10: short top scrim so rows dissolve under the header instead of

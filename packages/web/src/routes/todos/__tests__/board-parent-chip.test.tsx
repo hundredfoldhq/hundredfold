@@ -150,7 +150,7 @@ describe("a board card's parent chip", () => {
     const original = Element.prototype.scrollIntoView
     onTestFinished(() => { Element.prototype.scrollIntoView = original })
     Element.prototype.scrollIntoView = function scrollIntoView() { scrolled.push(this) }
-    reparentWorkItem.mockRejectedValue(new ApiError(400, "TSK-2 cannot become a sub-task of TSK-3"))
+    reparentWorkItem.mockRejectedValue(new ApiError(400, "TSK-2 cannot become a sub-Todo of TSK-3"))
     fireEvent.click(await chip())
 
     fireEvent.click(await screen.findByTestId("parent-result-TSK-3"))

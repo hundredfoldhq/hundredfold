@@ -7,7 +7,6 @@ import type { PersonalWorld } from "./personal-world.js";
 
 process.env.HUNDREDFOLD_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-personal-department-dispatcher-"));
 
-vi.mock("../../plugins/host/permissions.js", () => ({ assertVerbAllowed: () => undefined }));
 // The engine run is the one thing left out: the Dispatcher's session is made, linked and recorded as it is, and nothing is spawned.
 vi.mock("../../gateway/web-session-dispatch.js", () => ({ dispatchWebSessionRun: vi.fn() }));
 

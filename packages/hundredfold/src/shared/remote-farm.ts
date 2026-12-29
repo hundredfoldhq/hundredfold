@@ -36,10 +36,13 @@ export const LEGACY_REMOTE_STAGE_MARKER = `.${LEGACY_CODENAME}-remote-stage`;
  *  patterns in FARM_SCRIPT. */
 const DATABASE_FILE = /\.db(?:-wal|-shm|-journal)?$/;
 
+/** A copy of the session database under another ending, or an editor's. Its `.version` note is not one. */
+const DATABASE_COPY = /^(?!registry\.db\.version$)[.#]?registry\.db(?![a-z0-9])/;
+
 /** A child of a {@link FARM_FILTERED_DIRS} directory that the farm does not
- *  link: a database file or sidecar, or `backups/` (database snapshots). */
+ *  link: a database file, sidecar or copy of the session database, or `backups/` (database snapshots). */
 export function isFarmExcludedChild(name: string): boolean {
-  return name === "backups" || DATABASE_FILE.test(name);
+  return name === "backups" || DATABASE_FILE.test(name) || DATABASE_COPY.test(name);
 }
 
 /** Whether `relSegments` (a path relative to the gateway home, split into

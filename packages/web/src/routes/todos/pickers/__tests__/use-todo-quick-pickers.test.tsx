@@ -124,7 +124,7 @@ describe("quick status picker", () => {
 
     const done = screen.getByTestId("status-option-done")
     expect(done.getAttribute("aria-disabled")).toBeNull()
-    expect(done.textContent).toContain("also closes 2 open sub-tasks")
+    expect(done.textContent).toContain("also closes 2 open sub-Todos")
 
     fireEvent.click(done)
     await answerCascadeClose("confirm")
@@ -160,7 +160,7 @@ describe("quick status picker", () => {
     renderSurface()
     fireEvent.click(await screen.findByTestId("quick-row-status"))
 
-    expect(await screen.findByText(/sub-tasks could not be read/)).toBeTruthy()
+    expect(await screen.findByText(/sub-Todos could not be read/)).toBeTruthy()
     // Not even the ungated moves: a close the gateway would refuse must not be
     // offered as though the check had come back clean.
     expect(screen.queryByTestId("status-option-done")).toBeNull()

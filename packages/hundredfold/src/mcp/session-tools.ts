@@ -210,6 +210,9 @@ interface SendReceipt {
   interrupt?: string;
 }
 
+/** The watch's promise for a message that asked to interrupt (gateway/lateral-send-watch.ts). */
+const TOLD_IF_UNREAD = "If it is still unread after 5 minutes, you are told.";
+
 /** A message that joins a turn has none of its own whose end would be reported. */
 const NO_NOTICE = "Nothing comes back to you by itself when that turn ends, unless you asked for it: ask for a reply if you need one.";
 
@@ -217,9 +220,9 @@ const NO_NOTICE = "Nothing comes back to you by itself when that turn ends, unle
 function interruptRefusal(interrupt: string | undefined): string | undefined {
   switch (interrupt) {
     case "waiting":
-      return "Queued: a tool call is still running, so the interrupt waits for it to end and then cuts the turn (a call is never cut mid-way).";
+      return "Queued: a tool call is still running, so the interrupt waits for it to end and then cuts the turn (a call is never cut mid-way). " + TOLD_IF_UNREAD;
     case "joining":
-      return `Queued for the target's running turn: it reads this as soon as the tool call it is on ends, and then carries on. It can no longer be replaced. ${NO_NOTICE}`;
+      return `Queued for the target's running turn: it reads this as soon as the tool call it is on ends, and then carries on. It can no longer be replaced. ${TOLD_IF_UNREAD} ${NO_NOTICE}`;
     case "next-turn":
       return `Queued: the target's turn ended before this reached it; it reads this next. ${NO_NOTICE}`;
     case "unsupported":
@@ -542,7 +545,7 @@ export function buildSessionTools(): HundredfoldMcpTool[] {
       // correctly shows `idle`. A `status: "stopped"` return masqueraded
       // as that state field and contradicted read; `action: "stopped"` reads as
       // "the stop succeeded" without inventing a fake persistent 'stopped' state.
-      const stopped = body as Record<"cancelledMessages" | "noop" | "wasRunning" | "endingBackgroundTasks" | "runningBackgroundTasks" | "processLeftRunning", unknown>;
+      const stopped = body as Record<"cancelledMessages" | "droppedSends" | "noop" | "wasRunning" | "endingBackgroundTasks" | "runningBackgroundTasks" | "processLeftRunning", unknown>;
       const ending = stoppedTasks(stopped.endingBackgroundTasks);
       const running = stoppedTasks(stopped.runningBackgroundTasks);
       const left = stopped.processLeftRunning === true;
@@ -556,12 +559,14 @@ export function buildSessionTools(): HundredfoldMcpTool[] {
       }
       const turn = stopped.wasRunning === false ? "It was not running; it is now held stopped" : "Its turn was cut short";
       const outcome = left ? `. ${STOP_LEFT_PROCESS}` : `${STOP_HOLDS}${ending.length > 0 ? STOP_ENDING_TASKS : ""}`;
+      const yours = Array.isArray(stopped.droppedSends) && stopped.droppedSends.length > 0 ? stopped.droppedSends : undefined;
       return {
         action: "stopped",
         sessionId,
         ...(typeof dropped === "number" && dropped > 0 ? { droppedMessages: dropped } : {}),
+        ...(yours ? { yourDroppedMessages: yours } : {}),
         ...tasks,
-        hint: `${turn}. Queued messages were dropped${outcome} Recoverable: its owner or the operator starts it by messaging it. Next: read_session.`,
+        hint: `${turn}. Queued messages were dropped${yours ? " (yours are in yourDroppedMessages: they were never read)" : ""}${outcome} Recoverable: its owner or the operator starts it by messaging it. Next: read_session.`,
       };
     },
   };

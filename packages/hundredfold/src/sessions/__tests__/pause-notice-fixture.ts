@@ -43,6 +43,11 @@ export function move(todoId: string, to: Parameters<typeof transition>[1], actor
   transition(todoId, to, actor, { ...(detail ? { detail } : {}), ...(actor === "operator" ? { human: true } : {}) });
 }
 
+/** The operator's Undo of the close `todoId` stands on. */
+export function undoClose(todoId: string, to: Parameters<typeof transition>[1]): void {
+  transition(todoId, to, "operator", { human: true, manual: true, undoClose: true });
+}
+
 /** Record the newest status event on a Todo as an escalation, the way a block loop's stop is written. */
 export function markLastStatusEventEscalated(todoId: string): void {
   initDb().prepare(

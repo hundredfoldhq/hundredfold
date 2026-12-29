@@ -190,6 +190,15 @@ describe("Todo live reconciliation", () => {
     expect(calledWithKey(invalidate, ["work-items"])).toBe(true)
   })
 
+  it("reads the projects again after reconnect", async () => {
+    const { invalidate, rerender } = setup()
+
+    connectionSeq = 2
+    rerender()
+    await act(async () => vi.advanceTimersByTimeAsync(1_000))
+    expect(calledWithKey(invalidate, ["projects"])).toBe(true)
+  })
+
   it("invalidates session list and detail caches after reconnect", async () => {
     const { client, rerender } = setup()
     const sessionId = "session-7"

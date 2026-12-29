@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach, beforeEach } from "vitest";
 import {
-  resolveMcpServers,
+  browserOffNotice, resolveMcpServers,
   isMcpCapableEngine,
   MCP_CAPABLE_ENGINES,
 } from "../resolver.js";
@@ -47,12 +47,29 @@ describe("resolveMcpServers — `mcp:`-absent default (GRS-012b-0)", () => {
     expect(resolveMcpServers(undefined, { name: "x" } as Employee)).toEqual({ mcpServers: {} });
   });
 
-  it("present-but-empty mcp config → browser default is on (only fully-absent config yields empty)", () => {
-    // The `mcp:`-absent guard is specifically `!globalMcp` (undefined). A present
-    // `{}` still runs buildAvailableServers, where browser is on unless explicitly
-    // disabled — so it resolves to the default browser server, NOT an empty set.
-    const resolved = resolveMcpServers({} as McpGlobalConfig);
-    expect(resolved.mcpServers).toHaveProperty("browser");
+  it("an `mcp:` section written for something else does not start the browser server", () => {
+    expect(resolveMcpServers({} as McpGlobalConfig).mcpServers).not.toHaveProperty("browser");
+    const custom = { custom: { notes: { command: "notes" } } } as McpGlobalConfig;
+    expect(Object.keys(resolveMcpServers(custom, { name: "x", mcp: ["browser", "notes"] } as Employee).mcpServers)).toEqual(["notes"]);
+  });
+
+  it("starts the browser server once `mcp.browser` is written, unless it says enabled: false", () => {
+    for (const browser of [{ enabled: true }, {}, { provider: "puppeteer" }, null]) {
+      expect(resolveMcpServers({ browser } as McpGlobalConfig).mcpServers).toHaveProperty("browser");
+    }
+    for (const browser of [{ enabled: false }, false]) {
+      expect(resolveMcpServers({ browser } as unknown as McpGlobalConfig).mcpServers).not.toHaveProperty("browser");
+    }
+  });
+
+  it("says once which agents ask for a browser server nobody turned on", () => {
+    const agents = [{ name: "vox", mcp: ["browser"] }, { name: "ada", mcp: ["browser", "fetch"] }, { name: "all", mcp: true }] as Employee[];
+    expect(browserOffNotice({ fetch: { enabled: true } } as McpGlobalConfig, agents))
+      .toBe('The browser MCP server is off: the mcp: section of config.yaml has no mcp.browser. To turn it on, add "browser: { enabled: true }" under mcp:. Agents that list "browser": ada, vox.');
+    expect(browserOffNotice({} as McpGlobalConfig, [])).toMatch(/under mcp:\.$/);
+    expect(browserOffNotice(undefined, agents)).toBeNull();
+    expect(browserOffNotice({ browser: { enabled: false } } as McpGlobalConfig, agents)).toBeNull();
+    expect(browserOffNotice({ custom: { browser: { command: "mine" } } } as McpGlobalConfig, agents)).toBeNull();
   });
 });
 

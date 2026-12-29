@@ -26,12 +26,24 @@ function liveHandler(id: CommandId): CommandHandler | undefined {
   return undefined
 }
 
+/** The commands registered with their own `meta`, in the order they were mounted. */
+function ownCommands(): CommandMeta[] {
+  const found = new Map<CommandId, CommandMeta>()
+  for (const { handlers } of registrations) {
+    for (const [id, handler] of Object.entries(handlers) as [CommandId, CommandHandler][]) {
+      if (handler?.meta) found.set(id, handler.meta)
+    }
+  }
+  return [...found.values()]
+}
+
 function shapeOfRegistry(): string {
   let out = ''
   for (const meta of COMMAND_CATALOG) {
     const handler = liveHandler(meta.id)
     if (handler) out += `${meta.id}:${handler.enabled === false ? 0 : 1};`
   }
+  for (const meta of ownCommands()) out += `${JSON.stringify(meta)}:${liveHandler(meta.id)?.enabled === false ? 0 : 1};`
   return out
 }
 
@@ -86,7 +98,7 @@ function availableFor(meta: CommandMeta, host: ReturnType<typeof currentHost>): 
 export function listAvailableCommands(): AvailableCommand[] {
   const host = currentHost()
   const out: AvailableCommand[] = []
-  for (const meta of COMMAND_CATALOG) {
+  for (const meta of [...COMMAND_CATALOG, ...ownCommands()]) {
     if (!onHost(meta.host, host)) continue
     const handler = liveHandler(meta.id)
     if (handler && handler.enabled !== false) out.push(availableFor(meta, host))
@@ -104,7 +116,7 @@ export function useAvailableCommands(): AvailableCommand[] {
 
 /** Runs a command's live handler. False when the command has none, is disabled, or does not exist on this host. */
 export function runCommand(id: CommandId): boolean {
-  const meta = COMMAND_CATALOG.find(candidate => candidate.id === id)
+  const meta = COMMAND_CATALOG.find(candidate => candidate.id === id) ?? liveHandler(id)?.meta
   if (!meta) return false
   if (!onHost(meta.host)) return false
   const handler = liveHandler(id)

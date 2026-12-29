@@ -175,7 +175,7 @@ describe("Todo detail: one tab row", () => {
     const lists = screen.getAllByRole("tablist")
     expect(lists).toHaveLength(1)
     const names = within(lists[0]).getAllByRole("tab").map((tab) => tab.querySelector("[data-tab-label]")?.textContent)
-    expect(names).toEqual(["Comments", "Activity", "Sub-tasks", "Sessions", "Files"])
+    expect(names).toEqual(["Comments", "Activity", "Sub-Todos", "Sessions", "Files"])
     expect(within(lists[0]).getByRole("tab", { name: /^Comments/ }).getAttribute("aria-selected")).toBe("true")
     expect(await screen.findByText("A comment body")).toBeTruthy()
   })
@@ -188,7 +188,7 @@ describe("Todo detail: one tab row", () => {
     expect(body.textContent).toContain("The description")
     expect(screen.queryByTestId("task-chip-cluster")).toBeNull()
     expect(body.compareDocumentPosition(tabs) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    for (const name of [/^Activity/, /^Sub-tasks/, /^Sessions/, /^Files/, /^Comments/]) {
+    for (const name of [/^Activity/, /^Sub-Todos/, /^Sessions/, /^Files/, /^Comments/]) {
       await openTab(name)
       expect(screen.getByTestId("task-body")).toBe(body)
       expect(body.textContent).toContain("The description")
@@ -230,7 +230,7 @@ describe("Todo detail: one tab row", () => {
   it("puts sub-tasks, sessions and files on their own tabs", async () => {
     renderTask()
     await screen.findByTestId("task-props-rail")
-    await openTab(/^Sub-tasks/)
+    await openTab(/^Sub-Todos/)
     expect(await screen.findByText("A sub-task")).toBeTruthy()
     await openTab(/^Sessions/)
     expect(await screen.findByTestId("session-tree")).toBeTruthy()

@@ -1,0 +1,99 @@
+# Cron jobs
+
+A cron job sends a prompt to an agent on a schedule: a digest every morning, a dependency check every Monday. Each run is an
+ordinary chat you can open and read afterwards.
+
+Use a cron job for work that belongs to the company and repeats. For work that belongs in your own week, such as a report
+you write on Fridays, use a [repeating Todo](calendar-repeating.md) instead. If an agent needs to check on something it is
+already working on, it can set itself a [heartbeat](heartbeats.md).
+
+## Create a job
+
+Ask an agent in a chat. Say what to do, when, and who should do it:
+
+> Every weekday at 9, have the research lead summarise yesterday's Todos in five lines and post it to #updates in Slack.
+
+The agent writes the job, and it appears on the **Cron** page straight away. There is no form for making one.
+
+You can also write it yourself in `~/.hundredfold/cron/jobs.json`, which holds a list of jobs. The gateway picks up the change
+when you save the file.
+
+```json
+[
+  {
+    "id": "morning-digest",
+    "name": "Morning digest",
+    "enabled": true,
+    "schedule": "0 9 * * 1-5",
+    "timezone": "Europe/London",
+    "employee": "research-lead",
+    "prompt": "Summarise yesterday's Todos in five lines.",
+    "delivery": { "connector": "slack", "channel": "#updates" }
+  }
+]
+```
+
+| Field | What it does |
+|---|---|
+| `id` | A short name for the file and for commands. Each job needs its own |
+| `name` | The name shown on the Cron page |
+| `enabled` | `false` pauses the job and keeps it |
+| `schedule` | Five-field cron syntax: minute, hour, day of month, month, day of week |
+| `timezone` | A zone name such as `Europe/London`. Without one, the host's time zone applies |
+| `employee` | The agent that does the work. Without one, it goes to your main assistant |
+| `engine`, `model`, `effortLevel` | Override the agent's own settings for this job |
+| `prompt` | What to send |
+| `delivery` | Where to post the reply: the name of a [connector](connectors.md) and a channel. Without it, the reply stays in the run's chat |
+| `todo` | `false` stops the job making a Todo for each run |
+
+If you leave out `delivery`, the job uses `cron.defaultDelivery` from `config.yaml` when that is set.
+
+## Manage your jobs
+
+Open **Cron**. The **Jobs** tab lists every job by agent, with its next run. The **Week** tab lays the runs out over the week.
+
+- Use the switch beside a job to pause it or turn it back on.
+- Open a job to see its schedule, its next run and its run history. Select a run to open its chat.
+- Press **Run now** to run it immediately. The schedule does not change.
+- To change the prompt or the schedule, ask an agent or edit the file.
+
+From a connected chat app, `/cron list`, `/cron run <name>`, `/cron enable <name>` and `/cron disable <name>` do the same.
+
+## Todos for each run
+
+A job makes a [Todo](todos.md) each time it runs, and the Todo closes itself when the run succeeds. For a chore nobody needs to
+track, open the job and turn off **Keep a Todo for each run**. The run history and the chats stay.
+
+## Hear about failures
+
+Name a connector and a channel in `config.yaml`, and the gateway posts there when a run fails:
+
+```yaml
+cron:
+  alertConnector: slack
+  alertChannel: "#alerts"
+  alertThresholdMs: 300000   # also warn when a run takes longer than 5 minutes
+```
+
+The warning about slow runs is sent only when `alertThresholdMs` is set.
+
+## The jobs that come with Hundredfold
+
+**Board walk** runs every hour and starts work that is ready. See [Auto-Dispatch](auto-dispatch.md). To stop it, turn the job off.
+If you delete it, it does not come back.
+
+**Calendar scheduler** is listed from the start, switched off. It switches on the first time somebody turns on their calendar. See
+[The scheduler](calendar-scheduler.md).
+
+## Limits
+
+- A run that was due while the gateway was stopped is not made up later.
+- A cron job cannot use an agent that belongs to a [personal board](private-boards.md). Use a repeating Todo on that board.
+- It also cannot use an agent in a [scoped department](departments.md).
+
+## Related
+
+- [Repeating Todos](calendar-repeating.md)
+- [Heartbeats](heartbeats.md)
+- [Connectors](connectors.md)
+- [Alerts](alerts.md)

@@ -244,9 +244,9 @@ describe("a sub-task's department (FR-004)", () => {
     expect(createWorkItem({ title: "child", parentId: root.id }).department).toBe("platform");
   });
 
-  it("is enforced in the store, for a plugin (source connector) or cron create that passes a draft straight through", () => {
+  it("is enforced in the store, for an app (source connector) or cron create that passes a draft straight through", () => {
     const root = todoIn("side-project");
-    expect(() => createWorkItem({ title: "plugin child", parentId: root.id, department: "engineering", source: "connector", sourceRef: "plugin:x:1" })).toThrow(DepartmentBoundaryError);
+    expect(() => createWorkItem({ title: "app child", parentId: root.id, department: "engineering", source: "connector", sourceRef: "app:x:1" })).toThrow(DepartmentBoundaryError);
     expect(() => createWorkItem({ title: "cron child", parentId: root.id, department: "engineering", source: "cron", sourceRef: "cron:x:1" })).toThrow(DepartmentBoundaryError);
   });
 });

@@ -10,7 +10,6 @@ const handlers = vi.hoisted(() => ({
 }));
 vi.mock("../../shared/runtime-guard.js", () => ({
   assertNativeRuntime: vi.fn(),
-  repairNodePtySpawnHelper: vi.fn(),
 }));
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-setup-port-"));

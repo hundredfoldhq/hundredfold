@@ -82,7 +82,7 @@ describe("SlackConnector: which words the sender wrote", () => {
     };
     const { App } = await import("@slack/bolt");
     vi.mocked(App).mockImplementationOnce(function () { return app as never; } as never);
-    const connector = new SlackConnector({ appToken: "xapp-test", botToken: "xoxb-test", ignoreOldMessagesOnBoot: false });
+    const connector = new SlackConnector({ appToken: "xapp-test", botToken: "xoxb-test", ignoreOldMessagesOnBoot: false }, { hasSession: () => true });
     const seen: IncomingMessage[] = [];
     connector.onMessage((msg) => { seen.push(msg); });
     await connector.start();

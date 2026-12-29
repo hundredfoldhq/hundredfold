@@ -1,5 +1,5 @@
 /**
- * Whether a person's own employee's persona is kept from a reader that is no person: a session's prompt, a plugin. Installed
+ * Whether a person's own employee's persona is kept from a reader that is no person: a session's prompt, a custom app. Installed
  * at boot by the organisation's personal-employee module, so code that must not load the database can still ask. Until
  * installed (a test, a command-line run) nothing is hidden.
  */

@@ -94,6 +94,28 @@ describe.each(['dropdown', 'context'] as const)('SessionRowMenu %s variant', (va
     expect(writeText).toHaveBeenCalledWith('session-42')
   })
 
+  it('offers the stop action on a session waiting to retry', () => {
+    render(
+      <MemoryRouter>
+        <SessionRowMenu
+          variant={variant}
+          session={{ id: 'web-session', status: 'waiting' }}
+          isPinned={false}
+          isArchived={false}
+          onRename={onRename}
+          onTogglePin={onTogglePin}
+          onDuplicate={onDuplicate}
+          onArchive={onArchive}
+          onStop={onStop}
+          onDelete={onDelete}
+        />
+      </MemoryRouter>,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Stop session' }))
+    expect(onStop).toHaveBeenCalledTimes(1)
+  })
+
   it('withholds the stop action from an idle session', () => {
     render(
       <MemoryRouter>

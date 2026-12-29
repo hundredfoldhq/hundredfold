@@ -15,7 +15,7 @@ import type { Align, OverlayDomProps, Side } from "./overlay-placement"
  * open state, the native trigger and thin parts that hand over to the loaded
  * ones.
  *
- * Differences from the Radix menu (none reaches the plugin SDK's types):
+ * Differences from the Radix menu (none reaches the app SDK's types):
  *   - A press outside closes the menu and goes on to what it landed on (the
  *     Radix one was modal and swallowed it), as the popovers do.
  *   - `modal` is accepted and ignored; `DropdownMenuPortal` passes through.

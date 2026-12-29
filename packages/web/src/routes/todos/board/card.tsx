@@ -16,6 +16,7 @@ import { KeepToggle } from "./keep-control"
 import { MoveToMenu } from "./move-menu"
 import { closeGateCounts } from "@/lib/legal-targets"
 import { useMember } from "@/hooks/use-principal"
+import { ProjectLine } from "../projects/project-line"
 import { DecisionStatusRow } from "@/components/decisions/decision-status"
 import { MovedLabel } from "../moved-label"
 
@@ -75,9 +76,9 @@ export function reasonOf(item: WorkItemCompactWire, detail: WorkItemOpenDetailWi
 /** Vertical anatomy used by the column FLIP dependency. Variant A's four rows
  *  all render unconditionally, so nothing enrichment brings — a cost, a set of
  *  bars, a roll-up chip — can change a card's height any more. What is left is
- *  the stop lead, and that arrives on the compact wire with the first paint. */
+ *  the stop lead and the project line, and both arrive on the compact wire. */
 export function cardLayoutKey(item: WorkItemCompactWire, _enrichment: CardEnrichment | undefined): string {
-  return `${stopLeadKey(item)}${Number(!!item.openDecision)}`
+  return `${stopLeadKey(item)}${Number(!!item.openDecision)}${item.project?.ref ?? ""}`
 }
 
 /** Priority bars (polish law 14: bars ride 0.5px high). 3=High strong bars,
@@ -113,7 +114,7 @@ const PARENT_CHIP = "flex h-5 min-w-0 items-center gap-1.5 rounded-[10px] bg-[va
 /** Which Todo a sub-Todo's card hangs from. Where it `opens`, a press is its own (it neither lifts the card nor opens the Todo) and
  *  the board's click handler opens the parent picker, found by `data-parent-trigger` (card-menu.tsx). */
 function ParentChip({ itemId, parentId, title, opens }: { itemId: string; parentId: string; title: string | undefined; opens: boolean }) {
-  const words = title ? `Sub-task of ${parentId} ${title}` : `Sub-task of ${parentId}`
+  const words = title ? `Sub-Todo of ${parentId} ${title}` : `Sub-Todo of ${parentId}`
   const face = (
     <>
       <CornerDownRight size={11} aria-hidden className="flex-none text-[var(--text-quaternary)]" />
@@ -229,6 +230,8 @@ export const BoardCard = memo(function BoardCard({
       {/* The gateway files the question as the Todo's unblock hint, so the stop lead would say it a second time above the decision row. */}
       {hasStopLead(item) && !item.openDecision && <StopCauseLead item={item} />}
 
+      <ProjectLine item={item} />
+
       {/* Row 1 — which Todo, and whose (the person's circle, then the agent's). The row is as tall as the ID's own line
        *  rather than as tall as the avatar: centring 11px text inside a 20px
        *  disc pushes it 6px below the inset the left edge sets, which is the
@@ -310,7 +313,7 @@ export const BoardCard = memo(function BoardCard({
         {rollup && flat && (
           <span
             data-testid={`board-rollup-${item.id}`}
-            aria-label={`${rollup.closed} of ${rollup.total} sub-tasks done`}
+            aria-label={`${rollup.closed} of ${rollup.total} sub-Todos done`}
             className="flex h-5 flex-none items-center rounded-[10px] bg-[var(--fill-tertiary)] px-2 text-[calc(11px*var(--text-scale))] font-medium tabular-nums text-[var(--text-secondary)]"
           >
             {rollup.closed}/{rollup.total}
@@ -321,7 +324,7 @@ export const BoardCard = memo(function BoardCard({
             type="button"
             data-testid={`board-rollup-${item.id}`}
             aria-expanded={expanded}
-            aria-label={`${rollup.closed} of ${rollup.total} sub-tasks done — ${expanded ? "collapse" : "expand"}`}
+            aria-label={`${rollup.closed} of ${rollup.total} sub-Todos done — ${expanded ? "collapse" : "expand"}`}
             onClick={(e) => {
               e.stopPropagation()
               onToggleTree(item.id)

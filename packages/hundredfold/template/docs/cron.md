@@ -18,7 +18,7 @@ interface CronJob {
   todo?: boolean;
   prompt: string;
   delivery?: { connector: string; channel: string };
-  action?: "board-walk";
+  action?: "board-walk" | "calendar";
 }
 ```
 
@@ -30,9 +30,9 @@ A cron job cannot run as a person's own agent (one in a personal department): it
 
 The Cron list also shows the repeating Todos that start an agent (`GET /api/cron/series`, and in the result of `list_cron_jobs`), each with its next time. They are the calendar's, not jobs, and are not changed here: each opens its own editor. A reader is listed only the ones it may read, so a person's own repeating Todos are theirs alone, and one in a private department is listed to that department's members.
 
-`action` makes the job run a built-in gateway action instead of a prompt. The shipped `board-walk` job (`"action": "board-walk"`) is when the board walk runs: run it now, reschedule it or disable it like any job; its rules stay in `board-walk.md`. An action job has an empty `prompt`, mints no Todo per fire, and records each fire in its run history; only one job may carry an action. Deleting the `board-walk` job is permanent (it is not re-created), so disable it to stop the walk.
+`action` makes the job run a built-in gateway action instead of a prompt. The shipped `board-walk` job (`"action": "board-walk"`) is when the board walk runs: run it now, reschedule it or disable it like any job; its rules stay in `board-walk.md`. An action job has an empty `prompt`, mints no Todo per fire, and records each fire in its run history. Each action runs from one job only. The other built-in job, `calendar` (`"action": "calendar"`), is the calendar's hourly scheduler. Deleting the `board-walk` job is permanent (it is not re-created), so disable it to stop the walk.
 
-The board walk is the one action that reads its runner fields. Its job's `employee`, `engine`, `model` and `effortLevel`, where set, override the same keys in `board-walk.md` (which supplies them otherwise); unset on both, the defaults are `employee: assistant`, `engine: claude`, `model: sonnet`. The walk's turn can only run on an engine whose tools the gateway can clamp to the walk's own (`claude` or `opencode`), so its `engine`/`model` are validated on save like a session's pair. `delivery` is not used by an action job.
+Both actions read their job's runner fields. The board walk's `employee`, `engine`, `model` and `effortLevel`, where set, override the same keys in `board-walk.md` (which supplies them otherwise); unset on both, the defaults are `employee: assistant`, `engine: claude`, `model: sonnet`. The walk's turn can only run on an engine whose tools the gateway can clamp to the walk's own (`claude` or `opencode`), so its `engine`/`model` are validated on save like a session's pair. The calendar job's `engine`, `model` and `effortLevel`, where set, override everybody's own scheduler settings; its `employee` is not read. `delivery` is not used by an action job.
 
 `schedule` uses standard five-field cron syntax. `timezone` is an IANA timezone; when omitted, the system timezone applies. Engine values are claude, codex, antigravity, grok, pi, hermes, opencode, musecode. A model override must be supported by its engine.
 

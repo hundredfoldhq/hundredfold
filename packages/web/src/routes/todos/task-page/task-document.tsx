@@ -1,12 +1,9 @@
 import { useEffect, useId, useState, type ReactNode } from "react"
 import { ChevronRight } from "@/components/ui/icon"
-import { Slot } from "@/contrib/slot"
-import { AREAS } from "@/contrib/types"
 import { BodyEditor } from "./body-editor"
 
 /* What sits between a Todo's chips and its tab row (spec 014 FR-040, D11): the folded properties on
- * a narrow pane or phone, the description in full, then any contributed sections. It stays put
- * whichever tab is selected. */
+ * a narrow pane or phone, then the description in full. It stays put whichever tab is selected. */
 
 /** Whether the folded properties are open, per Todo. A chip that opens a picker opens them, since
  *  that picker is drawn on its row in the rail, and collapsing them closes it: left open with no row
@@ -50,7 +47,7 @@ export function FoldedProperties({ open, onToggle, mobile, children }: {
   )
 }
 
-export function TaskDescription({ todoId, body, editable, isDark, onCommit, onDraft, onEditingChange, contributed }: {
+export function TaskDescription({ todoId, body, editable, isDark, onCommit, onDraft, onEditingChange }: {
   todoId: string
   body: string | null
   editable: boolean
@@ -60,20 +57,14 @@ export function TaskDescription({ todoId, body, editable, isDark, onCommit, onDr
   onDraft?: (markdown: string) => void
   /** Told while the description's editor is open, so nothing is left covering what is typed. */
   onEditingChange?: (editing: boolean) => void
-  /** Whether contributed sections follow the description (the route's page, not a Todo tab). */
-  contributed: boolean
 }) {
   return (
-    <>
-      <div
-        className="-mx-2 mt-4 rounded-[10px] px-2 py-1.5 transition-colors hover:bg-[var(--fill-quaternary)] focus-within:bg-[var(--fill-quaternary)]"
-        data-testid="task-body"
-      >
-        {/* Keyed by Todo: an editor left open must never carry one Todo's text onto the next. */}
-        <BodyEditor key={todoId} body={body} editable={editable} isDark={isDark} onCommit={onCommit} onDraft={onDraft} onEditingChange={onEditingChange} />
-      </div>
-      {/* Contributed sections close the document, after the app's own. */}
-      {contributed && <Slot area={AREAS.todoDetailSections} variant="pane" className="mt-8 flex flex-col gap-4" />}
-    </>
+    <div
+      className="-mx-2 mt-4 rounded-[10px] px-2 py-1.5 transition-colors hover:bg-[var(--fill-quaternary)] focus-within:bg-[var(--fill-quaternary)]"
+      data-testid="task-body"
+    >
+      {/* Keyed by Todo: an editor left open must never carry one Todo's text onto the next. */}
+      <BodyEditor key={todoId} body={body} editable={editable} isDark={isDark} onCommit={onCommit} onDraft={onDraft} onEditingChange={onEditingChange} />
+    </div>
   )
 }

@@ -9,6 +9,8 @@ import { queryWorkItems, type SearchWorkItemsFilter } from "../work-items/store.
 import { resolveCallerIdentity } from "./session-comm-guards.js";
 import { sprintEntries } from "./work-item-query.js";
 import { workItemPagePayload } from "./work-item-payload.js";
+import { listProjectsOf } from "./project-ref-request.js";
+import { departmentProjects } from "./project-wire.js";
 
 /**
  * The sprint scope an agent's Todo list or search gets when it names none: the
@@ -102,6 +104,19 @@ export function applyAgentSprintScope(headers: IncomingHttpHeaders, url: URL, fi
   return requestedScope(url, filter) ?? defaultScope(filter);
 }
 
+/**
+ * What a list says of projects beside its page: how many of the refs it was asked for are not available, and, when it
+ * names exactly one department, that department's projects. Naming it is how a session reads a private board's.
+ */
+function projectPageFields(url: URL, filter: SearchWorkItemsFilter, visibility: Visibility): Record<string, unknown> {
+  const unavailable = listProjectsOf(url)?.unavailable ?? 0;
+  const named = [...new Set([filter.department, filter.rootDepartment, ...(filter.projectBoards ?? [])].filter((name): name is string => !!name))];
+  const [department] = named;
+  const listed = named.length === 1 && department !== undefined && visibility.canReadBoard(department)
+    && initDb().prepare("SELECT 1 FROM departments WHERE slug = ?").get(department) !== undefined;
+  return { ...(unavailable > 0 ? { unavailable } : {}), ...(listed ? { projects: departmentProjects(department) } : {}) };
+}
+
 /** One page of Todos for the list and search routes, scoped for an agent caller and carrying its `sprintScope`. */
 export function workItemPageFor(
   headers: IncomingHttpHeaders,
@@ -114,5 +129,5 @@ export function workItemPageFor(
   const payload = workItemPagePayload(
     queryWorkItems(visibleFilter(visibility, { ...filter, ...page })), decisionReaderOfHeaders(headers), visibility.canSee,
   );
-  return sprintScope ? { ...payload, sprintScope } : payload;
+  return { ...payload, ...projectPageFields(url, filter, visibility), ...(sprintScope ? { sprintScope } : {}) };
 }

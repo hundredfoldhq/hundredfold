@@ -20,6 +20,8 @@ import { readStopCause } from "../work-items/stop-cause.js";
 import { initDb } from "../shared/db.js";
 import { readDateOnlyOf, withDateOnly } from "../calendar/precision.js";
 import { onPersonalBoards } from "../calendar/privacy/todo-boards.js";
+import { toldEvents, type MayTell } from "../gateway/project-events.js";
+import { projectOfTodo, projectsOfTodos, type TodoProject } from "../work-items/project-membership.js";
 import { TODO_ID_PATTERN } from "../work-items/id.js";
 import { MEMBER_NAME_PREFIX } from "../gateway/own-employee-words.js";
 import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
@@ -194,7 +196,7 @@ function sessionEmployee(identity: string): string | undefined {
  * The ONE place the actors a member may see are decided, for REST reads and live frames alike. An actor
  * (creator, author, uploader, event actor) is built from an allowed set and nothing else: an employee on the roster,
  * `operator`, a `user:<id>` on the reader's boards (or the reader), or a generic `agent` / `system` / `member`. Any other
- * person reads as "member". A session reads as its employee when it has one, else "agent". Anything else (a plugin, a
+ * person reads as "member". A session reads as its employee when it has one, else "agent". Anything else (an app, a
  * cron job, a workflow, the gateway's own machinery, a name no longer on the roster) becomes "system" or "agent", with
  * no identifier. Known-bad values are not filtered: only what is allowed passes.
  */
@@ -240,9 +242,15 @@ export function memberWorkItem<T extends WorkItem>(item: T, viewer: Viewer): T {
     ...item, sourceRef: null, budgetUsd: null, createdBy: memberWho(item.createdBy, viewer), department: memberDepartment(item.department, viewer),
     assignee: memberAgent(item.assignee),
     humanAssignee: memberHuman(item.humanAssignee, viewer),
+    project: memberProject(item, "project" in item ? item.project as TodoProject | null : projectOfTodo(item.id), viewer),
     ...creatorLabelOf(item),
     ...movedMarker(item, viewer),
   };
+}
+
+/** A Todo's project is its board's: one that has left the reader's boards names none. */
+function memberProject(item: Pick<WorkItem, "id" | "rootId" | "department">, project: TodoProject | null, viewer: Viewer): TodoProject | null {
+  return viewer.movedOff(item) ? null : project;
 }
 
 /** A Todo a board member's employee made: what it is shown as made by, beside the member it is the Todo of. */
@@ -285,6 +293,7 @@ function memberCompact(item: WorkItem, extras: CompactExtras, viewer: Viewer): R
     assignee: memberAgent(item.assignee),
     humanAssignee: memberHuman(item.humanAssignee, viewer),
     department: memberDepartment(item.department, viewer),
+    project: memberProject(item, row.project as TodoProject | null, viewer),
     sourceRef: null,
     kept: false,
     attentionLane: null,
@@ -308,6 +317,7 @@ export function memberPagePayload(page: ReturnType<typeof queryWorkItems>, viewe
     waitingOn: dependencyWaitsFor(page.workItems.filter((item) => item.status === "blocked").map((item) => item.id)),
     dateOnly: readDateOnlyOf(initDb(), ids),
     personal: onPersonalBoards(initDb(), ids),
+    projects: projectsOfTodos(ids),
   };
   const workItems = page.workItems.map((item) => memberCompact(item, extras, viewer));
   // As the operator's list does: the names of the people the rows name, so a reader can say who they are.
@@ -369,9 +379,13 @@ function isSessionKey(key: string): boolean {
   return SESSION_DETAIL_KEYS.has(key) || SESSION_KEY.test(key);
 }
 
-/** A bare session id, or an internal identity a member never reads (a session, plugin, cron job or workflow). */
+/** A bare session id, or an internal identity a member never reads (a session, cron job or workflow, and a plugin in what
+ *  was stored while plugins ran). */
 const SESSION_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const INTERNAL_IDENTITY = /^(session|plugin|cron|workflow):/;
+/** An app's whole identity, `app:<id>`, or `app:<id>:<tail>` as a row records what made it. Only the whole value: a note
+ *  may well open "app:login crashes". */
+const APP_IDENTITY = /^app:[a-z0-9][a-z0-9-]{1,38}(:[0-9a-f]{12})?$/;
 
 function memberEventActor(event: WorkItemEvent, createdBy: string, viewer: Viewer): string | null {
   // A created event records the write's source (connector, human, cron...) as its actor: the creator is the Todo's `created_by`.
@@ -384,10 +398,17 @@ function memberEventActor(event: WorkItemEvent, createdBy: string, viewer: Viewe
 
 const DROPPED = Symbol("dropped");
 
+/** Whether a string in an event detail is one of those identities. */
+function namesMachinery(value: string, key: string | undefined): boolean {
+  if (SESSION_UUID.test(value) || INTERNAL_IDENTITY.test(value)) return true;
+  // A label's name is typed by a person, and "app:billing" has the shape of an app's id.
+  return key !== "labels" && APP_IDENTITY.test(value);
+}
+
 /** One string in an event detail: a department under a department key, or a Todo id anywhere, the reader may not be told of is dropped. */
 function memberDetailString(value: string, viewer: Viewer, key: string | undefined): string | typeof DROPPED {
   if (key !== undefined && DEPARTMENT_KEY.test(key)) return viewer.holdsBoard(value) ? value : DROPPED;
-  if (SESSION_UUID.test(value) || INTERNAL_IDENTITY.test(value)) return DROPPED;
+  if (namesMachinery(value, key)) return DROPPED;
   if (isMemberIdentity(value)) return memberWho(value, viewer);
   return TODO_ID_PATTERN.test(value) && !viewer.holdsTodo(value) ? DROPPED : value;
 }
@@ -397,8 +418,8 @@ const DEPARTMENT_KEY = /^(department|movedTo)$|Department$/;
 
 /**
  * An event detail value with everything the reader may not be told taken out, at any depth, judged by value as well as
- * by key: a session key goes wherever it sits; a bare session id, or a session, plugin, cron or workflow identity, goes
- * whatever key carries it; a person reads as the actor rule says; a Todo id is kept only when that Todo is on a board the
+ * by key: a session key goes wherever it sits; a bare session id, or an internal identity (above), goes whatever key
+ * carries it; a person reads as the actor rule says; a Todo id is kept only when that Todo is on a board the
  * reader holds (the rule relations follow); a department under a department key only when it is one of the reader's
  * boards. An array loses such entries and an object such keys.
  */
@@ -429,11 +450,12 @@ const MEMBER_DETAIL_KEYS: Readonly<Record<string, readonly string[]>> = {
   relation_added: ["srcId", "dstId", "kind"],
   relation_removed: ["srcId", "dstId", "kind"],
   label_changed: ["labels"],
+  project_changed: ["project", "from", "reason"],
   sprint_changed: ["sprint", "from", "reason"],
   attachment_added: ["attachmentId", "filename", "commentId", "supersedes"],
   attachment_removed: ["attachmentId", "filename"],
   metadata_edited: ["updatedFields"],
-  status_change: ["bounce", "rounds", "note", "reason"],
+  status_change: ["bounce", "rounds", "note", "reason", "undoneClose"],
   escalated: ["reason", "note"],
   note: ["assignee", "note", "updatedFields", "department"],
   person_changed: ["from", "to", "assigneeCleared", "reason", "withAgent"],
@@ -501,10 +523,11 @@ function memberBlockReason(item: WorkItem, viewer: Viewer): TodoBlockReason | nu
 }
 
 /** `GET /api/member/todos/:id`: the operator's detail shape (comments and events included) minus the session fields. */
-export function memberDetailPayload(viewer: Viewer, item: WorkItem): Record<string, unknown> {
-  const events = visibleEvents(memberEvents(listWorkItemEvents(item.id), item.createdBy, viewer, heldCreatorLabel(initDb(), item)), viewer.canSeePrivate);
+export function memberDetailPayload(viewer: Viewer, item: WorkItem, tell: MayTell = (department) => viewer.holdsBoard(department)): Record<string, unknown> {
+  const told = toldEvents(memberEvents(listWorkItemEvents(item.id), item.createdBy, viewer, heldCreatorLabel(initDb(), item)), tell);
+  const events = visibleEvents(told, viewer.canSeePrivate);
   const comments = memberCommentPage(commentsTail(item.id), viewer, item);
-  const workItem = { ...memberWorkItem(withDateOnly(initDb(), item), viewer), ...personalBoardOf(item) };
+  const workItem: WorkItem & { project?: TodoProject | null } = { ...memberWorkItem(withDateOnly(initDb(), item), viewer), ...personalBoardOf(item) };
   const members = membersNamed([workItem.createdBy, workItem.humanAssignee, ...events.map((event) => event.actor), ...comments.comments.map((comment) => comment.author)]);
   const stop = item.status === "blocked" ? readStopCause(initDb(), item.id) ?? {} : {};
   return {
@@ -516,6 +539,7 @@ export function memberDetailPayload(viewer: Viewer, item: WorkItem): Record<stri
     relations: memberRelations(viewer, item),
     labels: memberLabels(getWorkItemLabels(item.id), viewer),
     sprint: getWorkItemSprint(item.id),
+    project: workItem.project,
     kept: false,
     attentionLane: null,
     reviewAddressee: reviewAddressee(item),

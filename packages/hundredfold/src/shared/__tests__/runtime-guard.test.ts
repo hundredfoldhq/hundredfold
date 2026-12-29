@@ -1,104 +1,51 @@
-import { afterEach, describe, expect, it } from "vitest";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import {
-  classifyNativeDbFailure,
-  nativeDbFailureReport,
-  repairNodePtySpawnHelper,
-} from "../runtime-guard.js";
+import { describe, expect, it } from "vitest";
+import { readdirSync, statSync } from "node:fs";
+import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
+import { addonFailureReport, isAddonLoadFailure } from "../runtime-guard.js";
 
-const created: string[] = [];
+const require = createRequire(import.meta.url);
+const prebuilds = (name: string) => join(dirname(require.resolve(`${name}/package.json`)), "prebuilds");
 
-function fakeNodePty(layout: string, mode: number): { root: string; helper: string } {
-  const root = mkdtempSync(join(tmpdir(), "hundredfold-node-pty-"));
-  created.push(root);
-  const dir = join(root, layout);
-  mkdirSync(dir, { recursive: true });
-  const helper = join(dir, "spawn-helper");
-  writeFileSync(helper, "#!/bin/sh\nexit 0\n");
-  chmodSync(helper, mode);
-  return { root, helper };
-}
-
-const modeOf = (path: string) => statSync(path).mode & 0o777;
-
-afterEach(() => {
-  while (created.length) rmSync(created.pop()!, { recursive: true, force: true });
-});
-
-// The exact message a Homebrew install produces (issue #108). node-pty and
-// better-sqlite3 both fail *after* a successful require, which is why a
-// require-only guard let this reach users.
-const BINDINGS_MISSING =
-  "Could not locate the bindings file. Tried:\n → .../better-sqlite3/build/better_sqlite3.node";
-
-const ABI_MISMATCH =
-  "The module was compiled against a different Node.js version using NODE_MODULE_VERSION 127.";
-
-describe("classifyNativeDbFailure", () => {
-  it("recognises a binding that was never built", () => {
-    expect(classifyNativeDbFailure(BINDINGS_MISSING)).toBe("binding-missing");
-    expect(classifyNativeDbFailure("Cannot find module './build/Release/better_sqlite3.node'")).toBe(
-      "binding-missing",
-    );
+describe("isAddonLoadFailure", () => {
+  it("recognises a shipped binary the system's libc cannot load", () => {
+    const err = Object.assign(new Error("/lib/libm.so.6: version `GLIBC_2.34' not found"), { code: "ERR_DLOPEN_FAILED" });
+    expect(isAddonLoadFailure(err)).toBe(true);
   });
 
-  it("still recognises an ABI mismatch", () => {
-    expect(classifyNativeDbFailure(ABI_MISMATCH)).toBe("abi-mismatch");
-    expect(classifyNativeDbFailure("ERR_DLOPEN_FAILED")).toBe("abi-mismatch");
+  it("recognises a platform with no shipped binary", () => {
+    expect(isAddonLoadFailure(new Error("Cannot find module '/x/build/Release/better_sqlite3.node'"))).toBe(true);
+    expect(isAddonLoadFailure(new Error("Failed to load native module: pty.node, checked: build/Release"))).toBe(true);
   });
 
-  it("does not claim unrelated failures", () => {
-    expect(classifyNativeDbFailure("SQLITE_CANTOPEN: unable to open database file")).toBe("unknown");
+  it("leaves every other error alone", () => {
+    expect(isAddonLoadFailure(new Error("disk I/O error"))).toBe(false);
+    expect(isAddonLoadFailure(new Error("Cannot find module 'left-pad'"))).toBe(false);
   });
 });
 
-describe("nativeDbFailureReport", () => {
-  it("tells a binding-less install to reinstall rather than to switch Node", () => {
-    const report = nativeDbFailureReport("binding-missing", BINDINGS_MISSING);
-    expect(report).toContain("never built");
-    expect(report).toContain("brew reinstall hundredfold");
-    expect(report).toContain("npm rebuild better-sqlite3");
-    // The old message blamed the Node version, which is wrong here and sent
-    // users to `nvm use` for a problem no Node switch can fix.
-    expect(report).not.toContain("nvm use");
-  });
-
-  it("keeps the Node-version instruction for a real ABI mismatch", () => {
-    const report = nativeDbFailureReport("abi-mismatch", ABI_MISMATCH);
-    expect(report).toContain("different Node.js version");
-    expect(report).toContain("nvm use");
+describe("addonFailureReport", () => {
+  it("gives the command that compiles the module, where it is installed", () => {
+    expect(addonFailureReport("better-sqlite3", "boom", "/opt/bs3")).toContain('cd "/opt/bs3" && npm run build-release');
+    expect(addonFailureReport("node-pty", "boom", "/opt/pty"))
+      .toContain('cd "/opt/pty" && npx --yes node-gyp rebuild');
   });
 });
 
-describe.skipIf(process.platform === "win32")("repairNodePtySpawnHelper", () => {
-  it("restores the exec bit on a prebuilt spawn-helper left at 0644", () => {
-    const { root, helper } = fakeNodePty(`prebuilds/${process.platform}-${process.arch}`, 0o644);
-    expect(modeOf(helper)).toBe(0o644);
+// An install runs neither module's scripts, so the packages themselves have to carry everything.
+describe("the installed native modules", () => {
+  it.each(["linux-x64", "linux-arm64", "darwin-x64", "darwin-arm64", "win32-x64", "win32-arm64"])(
+    "ship binaries for %s",
+    (target) => {
+      expect(readdirSync(prebuilds("better-sqlite3"))).toContain(`${target}.node`);
+      expect(readdirSync(join(prebuilds("node-pty"), target))).toContain(target.startsWith("win32") ? "conpty.node" : "pty.node");
+    },
+  );
 
-    expect(repairNodePtySpawnHelper(root)).toEqual([helper]);
-    expect(modeOf(helper)).toBe(0o755);
-  });
-
-  it("also repairs a source-built build/Release layout", () => {
-    const { root, helper } = fakeNodePty("build/Release", 0o644);
-
-    expect(repairNodePtySpawnHelper(root)).toEqual([helper]);
-    expect(modeOf(helper)).toBe(0o755);
-  });
-
-  it("is a no-op on a healthy install", () => {
-    const { root, helper } = fakeNodePty(`prebuilds/${process.platform}-${process.arch}`, 0o755);
-
-    expect(repairNodePtySpawnHelper(root)).toEqual([]);
-    expect(modeOf(helper)).toBe(0o755);
-  });
-
-  it("never throws when there is no spawn-helper to repair", () => {
-    const root = mkdtempSync(join(tmpdir(), "hundredfold-node-pty-empty-"));
-    created.push(root);
-
-    expect(repairNodePtySpawnHelper(root)).toEqual([]);
+  // node-pty 1.1.0 shipped it at 0644, and every macOS session died with "posix_spawnp failed.".
+  it.skipIf(process.platform === "win32")("ship an executable macOS spawn-helper", () => {
+    for (const target of ["darwin-x64", "darwin-arm64"]) {
+      expect(statSync(join(prebuilds("node-pty"), target, "spawn-helper")).mode & 0o111).toBe(0o111);
+    }
   });
 });

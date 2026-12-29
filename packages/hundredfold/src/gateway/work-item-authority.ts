@@ -98,8 +98,8 @@ export function authorizeAssignOverSubTasks(
     return {
       ok: false,
       status: 403,
-      error: `cannot ${action} Todo ${item.id}: its owner takes standing over the open sub-tasks below it, `
-        + `and this caller has no standing over sub-task ${sub.id}, so the Todo's owner, their manager or the operator has to ${action} it`,
+      error: `cannot ${action} Todo ${item.id}: its owner takes standing over the open sub-Todos below it, `
+        + `and this caller has no standing over sub-Todo ${sub.id}, so the Todo's owner, their manager or the operator has to ${action} it`,
     };
   }
   return { ok: true };

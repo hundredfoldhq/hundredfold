@@ -8,8 +8,9 @@ import { api } from '@/lib/api'
  * consume this single react-query key, so a clean load fires exactly one
  * `/api/onboarding` request instead of two.
  *
- * Status is effectively immutable within a session, so it never goes stale and
- * is not retried — a failed fetch is treated as "best-effort" by callers.
+ * Status changes only when setup is saved, so it never goes stale by itself (running
+ * the wizard again from Settings refetches and invalidates it) and it is not
+ * retried — a failed fetch is treated as "best-effort" by callers.
  */
 export function useOnboarding(options?: { enabled?: boolean }) {
   return useQuery({

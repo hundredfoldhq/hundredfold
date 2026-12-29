@@ -99,6 +99,16 @@ describe("createConnector", () => {
     expect([discord.id, discord.name]).toEqual(["discord-1", "discord"]);
   });
 
+  it("runs two Telegram instances side by side, each under its own id", () => {
+    const [first, second] = connectorInstancesFromConfig(configWith({
+      telegram: { botToken: "tg-one" },
+      instances: [{ id: "telegram-second", type: "telegram", botToken: "tg-two" }],
+    })).map(createConnector);
+    expect([first!.id, second!.id]).toEqual(["telegram", "telegram-second"]);
+    expect(second).toBeInstanceOf(TelegramConnector);
+    expect((second as any).bot).not.toBe((first as any).bot);
+  });
+
   it("rejects an unknown type", () => {
     expect(() => build("carrier-pigeon")).toThrow(/Unknown connector type "carrier-pigeon"/);
   });

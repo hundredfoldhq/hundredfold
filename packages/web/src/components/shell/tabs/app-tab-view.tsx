@@ -10,12 +10,9 @@ import {
   useNavigationType,
   type Location,
 } from 'react-router-dom'
-import { AREAS } from '@/contrib/types'
-import { useContributions } from '@/contrib/use-contributions'
-import { ContributedRoute } from '@/routes/contributed-route'
 import { APP_ROUTES, type AppRouteId } from '@/lib/app-routes'
 import { InTab } from '../in-tab'
-import { PAGE_ROUTE_ELEMENTS, RESERVED_SEGMENTS } from '../page-routes'
+import { PAGE_ROUTE_ELEMENTS } from '../page-routes'
 import { tabPath } from './registry'
 import { routeTabFor } from './route-location'
 import { TabHostContext, useTabState, type TabHost } from './tab-state'
@@ -23,7 +20,7 @@ import { TabHostContext, useTabState, type TabHost } from './tab-state'
 /** The page routes a page tab can show: every app page (app-tabs.ts), at the addresses the router serves it. */
 const TAB_ROUTE_IDS: readonly AppRouteId[] = [
   'cron-list', 'cron-detail', 'notes-list', 'notes', 'logs', 'limits', 'statistics', 'auto-dispatch', 'hooks', 'org',
-  'settings-plugins', 'settings-section', 'settings', 'skills-list', 'skill-detail',
+  'settings-section', 'settings', 'skills-list', 'skill-detail',
 ]
 
 const TAB_ROUTES = APP_ROUTES.filter((route) => TAB_ROUTE_IDS.includes(route.id))
@@ -54,18 +51,17 @@ type Navigator = NavigationContextValue['navigator']
  */
 function useTabNavigation(tabId: string, focused: boolean, host: TabHost | null): NavigationContextValue {
   const navigation = useContext(UNSAFE_NavigationContext)
-  const contributed = useContributions(AREAS.routes)
-  const latest = useRef({ focused, host, contributed })
-  latest.current = { focused, host, contributed }
+  const latest = useRef({ focused, host })
+  latest.current = { focused, host }
   return useMemo(() => {
     const windowNavigator = navigation.navigator
     /** The state the address gives this tab, when it is an address of this tab and the tab sits behind. */
     const ownStateBehind = (to: Parameters<Navigator['push']>[0]) => {
-      const { focused: inFront, host: workspace, contributed: pages } = latest.current
+      const { focused: inFront, host: workspace } = latest.current
       const path = typeof to === 'string' ? to : createPath(to)
       if (inFront || !workspace || !path.startsWith('/')) return null
       const url = new URL(path, 'http://tab.invalid')
-      const match = routeTabFor({ pathname: url.pathname, search: url.search }, pages)
+      const match = routeTabFor({ pathname: url.pathname, search: url.search })
       return match?.tabId === tabId ? { workspace, state: match.state } : null
     }
     const replace: Navigator['replace'] = (to, state, options) => {
@@ -117,7 +113,6 @@ export default function AppTabView({ tabId }: { tabId: string }) {
           <UNSAFE_RouteContext.Provider value={TOP_ROUTE_CONTEXT}>
             <Routes>
               {TAB_ROUTES.map((route) => <Route key={route.id} path={route.path} element={PAGE_ROUTE_ELEMENTS[route.id]} />)}
-              <Route path="*" element={<ContributedRoute reserved={RESERVED_SEGMENTS} />} />
             </Routes>
           </UNSAFE_RouteContext.Provider>
         </UNSAFE_LocationContext.Provider>

@@ -25,7 +25,7 @@ export interface CommandMode {
 /** The candidate, if it is the kind the verb takes. Anything else is no object
  *  at all, which is what the pane prompts about. */
 function objectOf(row: SearchRow | undefined, kind: "todo" | "cron"): CommandObject | undefined {
-  return row && row.kind !== "recent" && row.kind === kind ? row : undefined
+  return row && row.kind !== "recent" && row.kind !== "app" && row.kind === kind ? row : undefined
 }
 
 export function useCommandMode(
@@ -46,7 +46,7 @@ export function useCommandMode(
   // because the search behind it has stood down and has no selection to offer.
   // A recent is a place the operator went, not a row a verb can write to.
   useEffect(() => {
-    if (!commands && selectedRow && selectedRow.kind !== "recent") setPinned(selectedRow)
+    if (!commands && selectedRow && selectedRow.kind !== "recent" && selectedRow.kind !== "app") setPinned(selectedRow)
   }, [commands, selectedRow])
 
   // A fresh form asks its own question: an object picked for one verb is not

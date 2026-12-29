@@ -238,7 +238,7 @@ describe("right-clicking a card on the board", () => {
 
     await waitFor(() => expect(setWorkItemStatus).toHaveBeenCalledWith("TSK-3", "done"))
     await waitFor(() => expect(screen.queryByTestId("board-card-menu")).toBeNull())
-    await waitFor(() => expect(screen.getByTestId("board-callout").textContent).toBe("TSK-3 moved to Done"))
+    expect(await screen.findByText("TSK-3 moved to Done")).toBeTruthy()
     expect(screen.queryByTestId("task-probe")).toBeNull()
   })
 
@@ -279,7 +279,7 @@ describe("right-clicking a card on the board", () => {
 
     const done = screen.getByRole("menuitem", { name: /Move to Done/ })
     expect(done.getAttribute("aria-disabled")).toBeNull()
-    expect(done.textContent).toContain("also closes 1 open sub-task")
+    expect(done.textContent).toContain("also closes 1 open sub-Todo")
     fireEvent.click(done)
     // Nothing moves until the dialog is answered.
     await screen.findByTestId("cascade-close-dialog")
@@ -287,13 +287,13 @@ describe("right-clicking a card on the board", () => {
     await answerCascadeClose("confirm")
 
     await waitFor(() => expect(setWorkItemStatus).toHaveBeenCalledWith("TSK-3", "done", undefined, { cascade: true }))
-    await waitFor(() => expect(screen.getByTestId("board-callout").textContent).toBe("TSK-3 moved to Done"))
+    expect(await screen.findByText("TSK-3 moved to Done")).toBeTruthy()
   })
 
   it("changes nothing when the menu is dismissed instead of choosing the close", async () => {
     withOpenSubTask()
     await openMenuOnTreeCard()
-    expect(screen.getByRole("menuitem", { name: /Move to Done/ }).textContent).toContain("also closes 1 open sub-task")
+    expect(screen.getByRole("menuitem", { name: /Move to Done/ }).textContent).toContain("also closes 1 open sub-Todo")
 
     fireEvent.keyDown(screen.getByTestId("board-card-menu"), { key: "Escape" })
 
@@ -331,7 +331,7 @@ describe("right-clicking a card on the board", () => {
     await openMenuOnTreeCard()
     const cancelled = screen.getByRole("menuitem", { name: /Move to Cancelled/ })
     expect(cancelled.getAttribute("aria-disabled")).toBe("true")
-    expect(cancelled.textContent).toContain("1 sub-task still open")
+    expect(cancelled.textContent).toContain("1 sub-Todo still open")
     fireEvent.click(cancelled)
     expect(setWorkItemStatus).not.toHaveBeenCalled()
   })

@@ -8,7 +8,6 @@ import type { Owner, Seeded } from "./operator-world.js";
 
 process.env.HUNDREDFOLD_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-personal-department-planner-"));
 
-vi.mock("../../plugins/host/permissions.js", () => ({ assertVerbAllowed: () => undefined }));
 // From source the template is not where `TEMPLATE_DIR` looks for it, which is for the built tree.
 vi.mock("../../shared/paths.js", async (original) => ({
   ...(await original<typeof import("../../shared/paths.js")>()),
@@ -80,6 +79,18 @@ describe("turning a calendar on", () => {
     // Turning on a calendar that is on already makes none either.
     expect((await op("PATCH", SETTINGS, { enabled: true })).body.plannerMade).toBeUndefined();
     expect(rows()).toBe(1);
+  });
+});
+
+describe("turning a calendar on again", () => {
+  it("keeps the choice of no agent, and makes none", async () => {
+    const file = fs.readFileSync(calendarFile("@operator"), "utf-8");
+    fs.writeFileSync(calendarFile("@operator"), file.replace("employee: planner", "employee: null"));
+    expect((await op("PATCH", SETTINGS, { enabled: false })).status).toBe(200);
+    const again = await op("PATCH", SETTINGS, { enabled: true });
+    expect([again.status, again.body.plannerMade, again.body.planner.employee]).toEqual([200, undefined, null]);
+    expect(rows()).toBe(1);
+    fs.writeFileSync(calendarFile("@operator"), file);
   });
 });
 

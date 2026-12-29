@@ -11,6 +11,7 @@ export const HOME_CONTENT: Record<string, string> = {
   "org/a-lead.yaml": "name: a-lead\n",
   "secrets/api-keys.json": '{"placeholder":"not-a-real-key"}\n',
   "skills/demo/SKILL.md": "---\nname: demo\n---\n",
+  "uploads/photo.bin": "binary\n",
 };
 
 /** Reproducible bulk the archive must leave behind. */
@@ -21,7 +22,6 @@ const HOME_JUNK: Record<string, string> = {
   "skills/demo/.venv/pyvenv.cfg": "home = /usr\n",
   "skills/demo/__pycache__/mod.pyc": "bytecode\n",
   "tmp/scratch.txt": "scratch\n",
-  "uploads/photo.bin": "binary\n",
 };
 
 function writeAll(home: string, entries: Record<string, string>): void {

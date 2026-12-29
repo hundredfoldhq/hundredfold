@@ -18,8 +18,8 @@ function stamp(ageDays: number): string {
 }
 
 /** A snapshot directory of a known size, so the total-size cap is testable. */
-function seedSnapshot(root: string, instance: string, ageDays: number, bytes = 64): string {
-  const dir = path.join(root, instance, stamp(ageDays));
+function seedSnapshot(root: string, instance: string, ageDays: number, bytes = 64, suffix = ""): string {
+  const dir = path.join(root, instance, stamp(ageDays) + suffix);
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, "home.tar.gz"), "x".repeat(bytes));
   return dir;
@@ -97,6 +97,23 @@ describe("pruneSnapshots", () => {
     expect(remaining(root, "alpha")).toEqual([stamp(0), stamp(1)].sort());
     expect(remaining(root, "beta")).toEqual([stamp(2)]);
     expect(result.removed).toEqual([path.join(root, "beta", stamp(3))]);
+  });
+
+  it("never drops the last complete snapshot in favour of incomplete ones, by age or by size", () => {
+    const root = tempDir();
+    seedSnapshot(root, "alpha", 40, 100);
+    const lastComplete = seedSnapshot(root, "alpha", 30, 100);
+    const old = seedSnapshot(root, "alpha", 20, 100, "-incomplete");
+    seedSnapshot(root, "alpha", 1, 100, "-incomplete");
+    const newest = seedSnapshot(root, "alpha", 0, 100, "-incomplete");
+
+    pruneSnapshots({ root, now: NOW, retentionDays: 14 });
+    expect(remaining(root, "alpha")).toEqual([lastComplete, `${stamp(1)}-incomplete`, newest].map((dir) => path.basename(dir)).sort());
+    expect(fs.existsSync(old)).toBe(false);
+
+    const { overCap } = pruneSnapshots({ root, now: NOW, retentionDays: 14, maxTotalBytes: 100 });
+    expect(remaining(root, "alpha")).toEqual([lastComplete, newest].map((dir) => path.basename(dir)).sort());
+    expect(overCap).toBe(true);
   });
 
   it("reports what it could not fit rather than failing when the cap cannot be met", () => {

@@ -59,6 +59,7 @@ describe('model config helpers', () => {
     expect(restored.models?.claude?.hidden).toEqual([])
 
     const reset = resetEngineModelOverrides(addModelOverride(hidden, 'claude', { id: 'custom' }), 'claude')
-    expect(reset.models?.claude).toBeUndefined()
+    // Null, so that the save that carries it removes the block from config.yaml.
+    expect(reset.models?.claude).toBeNull()
   })
 })

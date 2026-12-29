@@ -8,6 +8,7 @@ import { ViewTabOpenContext, type OpenViewTab } from '../file-open-context'
 import { FALLBACK_RATIO } from '../media-dimensions'
 import { stripAttachedFilesBlock } from '@/lib/conversations'
 import type { MediaAttachment } from '@/lib/conversations'
+import { mediaResponse } from '@/test/media-response'
 
 // VoiceMessage pulls in audio APIs jsdom lacks; we only test image/file rendering here.
 vi.mock('../voice-message', () => ({ VoiceMessage: () => null }))
@@ -345,7 +346,7 @@ describe('MessageMedia (native shell)', () => {
     vi.spyOn(URL, 'createObjectURL').mockImplementation(() => 'blob:shell/image-a')
     vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
     ;(window as { __HUNDREDFOLD_NATIVE__?: unknown }).__HUNDREDFOLD_NATIVE__ = {}
-    const request = vi.fn(async () => new Response(new Blob(['png'], { type: 'image/png' }), { status: 200 }))
+    const request = vi.fn(async () => mediaResponse('image/png'))
     const restore = installGatewayTransport({
       profile: { id: 'native:https://gw.example', origin: 'https://gw.example' },
       httpUrl: (path: string) => `https://gw.example${path}`,

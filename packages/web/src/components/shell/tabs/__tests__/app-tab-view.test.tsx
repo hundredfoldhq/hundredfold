@@ -19,7 +19,6 @@ function CronProbe() {
 }
 vi.mock('@/routes/cron/page', () => ({ default: CronProbe }))
 vi.mock('@/routes/cron/detail', () => ({ default: CronProbe }))
-vi.mock('@/contrib/use-contributions', () => ({ useContributions: () => [] }))
 
 const { default: AppTabView } = await import('../app-tab-view')
 await import('@/routes/cron/page')

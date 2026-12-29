@@ -399,6 +399,8 @@ export class OpencodeV2ServerTurn {
 
   /** The hold refused this turn: see sessions/held/failure.ts. */
   private heldViolation?: Pick<HeldViolation, "kind" | "reason">;
+  /** The hold found something on the server that must not be kept: the engine stops it once the turn has let go. */
+  serverRefused = false;
 
   /** What the turn came to, or what the hold made of it when it refused the turn. */
   private withHeldViolation(result: EngineResult): EngineResult {
@@ -474,7 +476,9 @@ export class OpencodeV2ServerTurn {
     if (this.opts.held) {
       const fault = await checkHeldOpencodeSession(this.server, this.opts.held, this.sessionId, agentFromCliFlags(this.opts.cliFlags));
       if (fault) {
-        this.heldViolation = fault;
+        const { retireServer, ...violation } = fault;
+        this.serverRefused = retireServer ?? false;
+        this.heldViolation = violation;
         this.finish();
         return;
       }

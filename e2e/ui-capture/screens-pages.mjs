@@ -1,4 +1,4 @@
-// The settings-family routes: settings (top and a lower section), plugins, skills, cron, logs, limits,
+// The settings-family routes: settings (top and a lower section), apps, skills, cron, logs, limits,
 // auto-dispatch, notes and more. They sit in their own file so screens.mjs stays small;
 // it spreads them into SCREENS. Skills, cron and notes read the fixtures in seed-pages.mjs.
 
@@ -24,10 +24,10 @@ export const PAGE_SCREENS = [
     prepare: scrollTo('Connectors'),
   },
   {
-    name: 'settings-plugins',
-    title: 'Plugin settings',
-    url: () => '/settings/plugins',
-    ready: 'Plugins',
+    name: 'settings-apps',
+    title: 'App settings',
+    url: () => '/settings/apps',
+    ready: 'Apps',
   },
   {
     name: 'skills',

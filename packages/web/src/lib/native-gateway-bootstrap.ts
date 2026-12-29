@@ -30,7 +30,7 @@ function createManager(): NativeGatewayProfiles | undefined {
     },
     forgetProfile: (id) => forgetProfileBoundStorage(localStorage, id),
     // A switch starts the page again, at its root, on the gateway now active: nothing the old one left in
-    // memory (a plugin's code, a cached transcript, a socket) can run or show under the new one. The live
+    // memory (an app's code, a cached transcript, a socket) can run or show under the new one. The live
     // layout keys stay the old gateway's until then, so whatever the page writes on its way out is filed
     // under the right gateway, and startup hands them over (restoreNativeGatewayState).
     afterSwitch: restartPage,

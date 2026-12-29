@@ -18,7 +18,7 @@ import { migrateBoardHooksSchema } from '../board-hooks/migrate.js';
 import { LOGIN_STOPS_DDL } from '../sessions/login-stops-schema.js';
 import { HELD_SESSIONS_DDL } from '../sessions/held/schema.js';
 import { MEMBER_ALLOWANCE_DDL } from '../sessions/held/allowance-schema.js';
-import { migratePluginsSchema } from '../plugins/migrate.js';
+import { migrateAppsSchema } from '../apps/migrate.js';
 import { migrateFilesSchema } from '../sessions/migrate-files.js';
 import { CREATE_ENGINE_SPEND_TABLE } from '../sessions/engine-spend.js';
 import { CREATE_SESSION_COST_MARKS_TABLE } from '../sessions/cost-marks.js';
@@ -276,7 +276,8 @@ export function initDb(): Database.Database {
     migrateWorkItemSearchIndex(database);
     migrateHeartbeatsSchema(database);
     migrateBoardHooksSchema(database);
-    migratePluginsSchema(database);
+    database.exec('DROP TABLE IF EXISTS plugin_kv'); // the key/value store of plugins, which no longer load
+    migrateAppsSchema(database);
     // The retired Talk assistant's `talk_*` tables are neither created nor dropped: a database that has
     // them keeps them untouched, and a new database never gets them.
     database.exec(CREATE_WORK_ITEM_SESSION_INDEX);

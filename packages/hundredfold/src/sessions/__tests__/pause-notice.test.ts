@@ -57,6 +57,18 @@ describe("takePauseNotice", () => {
     expect(notice.takePauseNotice(session)).toBeUndefined();
   });
 
+  it("says nothing when the session made the last move that stands, and the operator closed the Todo and undid that", async () => {
+    const session = fx.newSession();
+    const todo = await fx.workedTodo(session);
+    notice.stampSessionPause(session, "restart");
+    await fx.tick();
+    fx.move(todo, "in_review", "reconciler");
+    fx.move(todo, "blocked", `session:${session}`);
+    fx.move(todo, "done", "operator");
+    fx.undoClose(todo, "blocked");
+    expect(notice.takePauseNotice(session)).toBeUndefined();
+  });
+
   it("names the operator when the operator moved it", async () => {
     const session = fx.newSession();
     const todo = await fx.workedTodo(session);

@@ -1,4 +1,6 @@
 import { parseDocument, Scalar, YAMLMap, isScalar } from "yaml"
+import { rewriteConfigText } from "../shared/config-splice.js"
+import { parseConfigYaml } from "../shared/config-yaml.js"
 import { NAMES, nameAliases, type Names } from "../shared/codename.js"
 
 /** The `config.yaml` key the version marker lives under: the codename, in whichever spelling the file already uses. */
@@ -38,11 +40,36 @@ function versionNode(previous: unknown, version: string): Scalar {
   return node
 }
 
+/**
+ * The stamp with nothing else in the file moved. Serialising the whole document re-spaces what the
+ * operator lined up by hand, so that is kept only for a file the splice cannot edit.
+ */
+function keepingShape(raw: string, key: string, version: string, serialised: string): string {
+  try {
+    const wanted = (parseConfigYaml(raw) ?? {}) as Record<string, Record<string, unknown> | null>
+    wanted[key] = { ...wanted[key], version }
+    return rewriteConfigText(raw, wanted, "config.yaml", { forceQuotes: true, quotingType: '"' })
+  } catch {
+    return serialised
+  }
+}
+
+/** The text with only the old marker's characters replaced, or null when that does not read back as intended. */
+function splicedVersion(raw: string, previous: unknown, key: string, version: string): string | null {
+  if (!isScalar(previous) || previous.value == null || previous.anchor || !previous.range) return null
+  const text = raw.slice(0, previous.range[0]) + JSON.stringify(version) + raw.slice(previous.range[1])
+  const check = parseDocument(text)
+  return !check.errors.length && check.getIn([key, "version"]) === version ? text : null
+}
+
 export function stampVersionInYaml(raw: string, version: string): StampResult {
   const doc = parseDocument(raw)
   if (doc.errors.length) return { ok: false, reason: `config.yaml isn't valid YAML (${firstLine(doc.errors[0].message)})` }
   const key = versionMarkerKey(doc)
   const previous = doc.getIn([key, "version"], true)
+  // Upgrading rewrites the operator's file, so where there is a marker to replace, nothing else in it moves.
+  const spliced = splicedVersion(raw, previous, key, version)
+  if (spliced !== null) return { ok: true, text: spliced }
   ensureHundredfoldMapping(doc, key)
   try { doc.setIn([key, "version"], versionNode(previous, version)) } catch (error) {
     return { ok: false, reason: `config.yaml's "${key}" isn't a mapping (${firstLine((error as Error).message)})` }
@@ -53,5 +80,5 @@ export function stampVersionInYaml(raw: string, version: string): StampResult {
   }
   const check = parseDocument(text)
   if (check.errors.length || check.getIn([key, "version"]) !== version) return { ok: false, reason: "version marker didn't round-trip" }
-  return { ok: true, text }
+  return { ok: true, text: keepingShape(raw, key, version, text) }
 }

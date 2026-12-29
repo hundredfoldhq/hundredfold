@@ -178,12 +178,14 @@ export function CommentsSection({
     setReplyTo((current) => current ?? answered)
   }
   // A move into Blocked asks for the composer, whether this thread mounts after the ask or was
-  // already on screen; the textarea is absent for a reader who cannot comment, so the ask waits.
+  // already on screen; the textarea is absent for a reader who cannot comment, and hidden while the phone's
+  // bar stands aside, so the ask waits.
+  const composerHidden = mobile && barHidden
   useEffect(() => {
-    const take = () => { if (composerRef.current && takeComposerFocus(id)) composerRef.current.focus() }
+    const take = () => { if (!composerHidden && composerRef.current && takeComposerFocus(id)) composerRef.current.focus() }
     take()
     return onComposerFocusRequest((requested) => { if (requested === id) take() })
-  }, [id, caps.comment])
+  }, [id, caps.comment, composerHidden])
 
   // The fixed bar's height (a longer draft, a reply row or staged files grow it): the thread keeps
   // that much room below its last row so the row can scroll clear. Zero while the bar is hidden.

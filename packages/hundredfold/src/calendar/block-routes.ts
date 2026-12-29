@@ -4,7 +4,8 @@ import { initDb } from "../shared/db.js";
 import { isTodoId } from "../work-items/id.js";
 import { getWorkItem, type WorkItem } from "../work-items/store.js";
 import type { CalendarCaller } from "./caller.js";
-import { commitChangeSet } from "./changes.js";
+import { lastChangeOf } from "./change-log.js";
+import { commitChangeSet, type ChangeSet } from "./changes.js";
 import { onlyFields, readInteger, readReason, readText, readTime, type Body } from "./input.js";
 import { deleteBlock, insertBlock, readBlock, updateBlock, type WorkBlock } from "./placement-store.js";
 import { blockReason, isPrivateTodo, runNotice } from "./privacy/calendar-replies.js";
@@ -13,12 +14,13 @@ import {
   authorOf, CalendarError, invalid, missing, ownerFor, readCalendarBody, readOptionalBody, requireTodoWrite, type CalendarRequest, type CalendarRoute,
 } from "./request.js";
 import { ownerTimeZone } from "./store.js";
-import { isOnGrid, MINUTE_MS } from "./time.js";
+import { GRID_MIN, isOnGrid, MINUTE_MS } from "./time.js";
 import { readScheduleFields, scheduleOwnerOf } from "./todo-schedule.js";
 
 /** Work blocks a person places, moves, marks done and deletes, and marking "what moved" as seen. */
 
 const MAX_BLOCK_MIN = 24 * 60;
+const GRID_MS = GRID_MIN * MINUTE_MS;
 
 const minutesBetween = (start: string, end: string): number => (Date.parse(end) - Date.parse(start)) / MINUTE_MS;
 
@@ -137,17 +139,49 @@ function newSpan(write: Write, block: WorkBlock): { start: string; end: string; 
   return { start, end, moved: true };
 }
 
+/** The minutes done the block will hold. One cut short when it was marked done holds more than its length, and keeps them. */
+function doneAfter(write: Write, block: WorkBlock, length: number): number {
+  const { doneMin } = write.body;
+  const done = doneMin === undefined ? block.doneMin : readInteger(doneMin, "doneMin", 0, Math.max(length, block.doneMin));
+  if (done > length && length < minutesBetween(block.start, block.end)) throw invalid("the block would be shorter than what is marked done on it");
+  return done;
+}
+
 function patchedBlock(write: Write, block: WorkBlock): WorkBlock {
   onlyFields(write.body, ["start", "end", "pinned", "doneMin", "reason"]);
-  const { pinned, doneMin } = write.body;
+  const { pinned } = write.body;
   if (pinned !== undefined && typeof pinned !== "boolean") throw invalid("pinned must be a boolean");
   const { start, end, moved } = newSpan(write, block);
   if (moved || pinned === false) refuseFixedMove(block);
-  const length = minutesBetween(start, end);
-  const done = doneMin === undefined ? block.doneMin : readInteger(doneMin, "doneMin", 0, length);
-  if (done > length) throw invalid("the block would be shorter than what is marked done on it");
+  const done = doneAfter(write, block, minutesBetween(start, end));
   // Moving a block pins it, unless the same request says otherwise.
   return { ...block, start, end, doneMin: done, pinned: pinned ?? (moved || block.pinned), reason: moved ? "Moved by hand" : block.reason };
+}
+
+/** What marking all of a block done does to it while its end is still ahead. */
+type DoneEarly = { cut: WorkBlock } | "gone" | undefined;
+
+/**
+ * A block marked done before its end gives up the time it has left, for the work after it. One under way ends now, with all of its
+ * length counted: what stays is when it was worked on. One that has not begun was worked on at no time the calendar knows of, so it
+ * goes, and its progress stays on the Todo. A fixed time still ahead stays where it is: that is the Todo's to change.
+ */
+function doneEarly(before: WorkBlock, next: WorkBlock, now: number): DoneEarly {
+  const length = minutesBetween(next.start, next.end);
+  const moved = before.start !== next.start || before.end !== next.end;
+  if (moved || next.doneMin <= before.doneMin || next.doneMin < length) return undefined;
+  const end = Math.ceil(now / GRID_MS) * GRID_MS;
+  if (Date.parse(next.end) <= end) return undefined;
+  if (Date.parse(next.start) < end) return { cut: { ...next, end: new Date(end).toISOString() } };
+  return next.source === "fixed" ? undefined : "gone";
+}
+
+const DONE_AHEAD = "Done before it began";
+
+function storePatched(db: DatabaseType, set: ChangeSet, block: WorkBlock, next: WorkBlock, early: DoneEarly): WorkBlock {
+  if (early !== "gone") return updateBlock(db, set, block, early?.cut ?? next);
+  deleteBlock(db, set, block, DONE_AHEAD);
+  return next;
 }
 
 async function patchBlock(r: CalendarRequest): Promise<void> {
@@ -159,14 +193,17 @@ async function patchBlock(r: CalendarRequest): Promise<void> {
   if (write.body.doneMin !== undefined) requireTodoWrite(r, { id: block.todoId }, "fields");
   const author = authorOf(write.caller, block.owner, readReason(write.body.reason));
   const delta = next.doneMin - block.doneMin;
-  const stored = commitChangeSet(write.db, block.owner, author, (set) => {
-    const row = updateBlock(write.db, set, block, next);
+  const early = doneEarly(block, next, Date.now());
+  const { stored, changeId } = commitChangeSet(write.db, block.owner, author, (set) => {
+    const row = storePatched(write.db, set, block, next, early);
     addProgress(write.db, set, block.todoId, delta, write.caller.actor);
-    return row;
+    return { stored: row, changeId: lastChangeOf(write.db, block.id) };
   });
+  // Moved and not pinned: its new time was chosen, and the time it left is not for it to slide back into.
+  if (stored.start !== block.start && !stored.pinned) r.deps.repair().settle(block.owner);
   const item = delta === 0 ? undefined : getWorkItem(block.todoId);
   if (item) r.deps.announce(item);
-  json(r.res, written(write, stored));
+  json(r.res, { ...written(write, stored), changeId, ...(early === "gone" ? { removed: true } : {}) });
 }
 
 async function removeBlock(r: CalendarRequest): Promise<void> {

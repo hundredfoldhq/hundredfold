@@ -1,7 +1,7 @@
 import { initDb } from '../shared/db.js';
 import { classifyEngineFailureText } from '../shared/engine-failure.js';
 import { isRateLimitMessage } from '../shared/rateLimit.js';
-import { HUMAN_ACTOR, listWorkItemEvents } from './event-log.js';
+import { HUMAN_ACTOR, listWorkItemEvents, standingEvents } from './event-log.js';
 import { parseTodoId } from './id.js';
 import { listWorkItemAttemptRuns, type TodoRun } from './runs.js';
 import { appendWorkItemEvent } from './store.js';
@@ -189,8 +189,9 @@ function humanLookedAfter(workItemId: string, anchor: string): boolean {
   // Any event that MOVED the status counts, not only the `status_change` kind:
   // an operator move that trips the block-loop breaker is recorded as an
   // `escalated` event, and that is still a look. Reading `toStatus` rather than listing
-  // kinds keeps the next status-bearing kind from silently dropping out again.
-  return listWorkItemEvents(workItemId).some(
+  // kinds keeps the next status-bearing kind from silently dropping out again. A
+  // close taken back seconds later is a slip, not a look.
+  return standingEvents(listWorkItemEvents(workItemId)).some(
     (event) => event.toStatus !== null && event.actor === HUMAN_ACTOR && event.createdAt > anchor,
   );
 }

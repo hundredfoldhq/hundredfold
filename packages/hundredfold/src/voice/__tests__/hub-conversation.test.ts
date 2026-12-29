@@ -113,6 +113,46 @@ describe("a spoken round trip (US1)", () => {
     ]);
   });
 
+  it("calls announced together and run in turn keep the turn working until the last has returned", () => {
+    const h = createHarness();
+    const { socket } = h.connect();
+    h.event("session:started");
+    h.delta("tool_use", "", { toolName: "Bash", toolId: "t1" });
+    h.delta("tool_use", "", { toolName: "Read", toolId: "t2" });
+    h.delta("tool_update", "", { toolName: "Bash", toolId: "t1" });
+    expect(socket.ofType("turn").at(-1)).toEqual({ type: "turn", state: "working", tool: "Bash" });
+    h.delta("tool_result", "ok", { toolId: "t1" });
+    h.delta("tool_update", "", { toolName: "Read", toolId: "t2" });
+    expect(socket.ofType("turn").at(-1)).toEqual({ type: "turn", state: "working", tool: "Read" });
+    h.delta("tool_result", "ok", { toolId: "t2" });
+    expect(socket.ofType("turn").at(-1)).toEqual({ type: "turn", state: "thinking" });
+  });
+
+  it("calls running side by side keep the turn working whichever returns first, and a sub-agent's result ends none", () => {
+    const h = createHarness();
+    const { socket } = h.connect();
+    h.event("session:started");
+    h.delta("tool_use", "", { toolName: "Agent", toolId: "t1" });
+    h.delta("tool_use", "", { toolName: "Bash", toolId: "t2" });
+    h.delta("tool_result", "ok", { toolId: "t2" });
+    expect(socket.ofType("turn").at(-1)).toEqual({ type: "turn", state: "working", tool: "Agent" });
+    h.delta("tool_result", "ok", { toolId: "inside-the-agent" });
+    expect(socket.ofType("turn").at(-1)).toEqual({ type: "turn", state: "working", tool: "Agent" });
+    h.delta("tool_result", "ok", { toolId: "t1" });
+    expect(socket.ofType("turn").at(-1)).toEqual({ type: "turn", state: "thinking" });
+  });
+
+  it("a call that never reports a result is not still running once the model has written its next message", () => {
+    const h = createHarness();
+    const { socket } = h.connect();
+    h.event("session:started");
+    h.delta("tool_use", "", { toolName: "Edit", toolId: "refused" });
+    h.delta("context", "1200");
+    h.delta("tool_use", "", { toolName: "Read", toolId: "t2" });
+    h.delta("tool_result", "ok", { toolId: "t2" });
+    expect(socket.ofType("turn").at(-1)).toEqual({ type: "turn", state: "thinking" });
+  });
+
   it("text written before a tool call is spoken before the tool finishes, and the text after it is a sentence of its own", async () => {
     const h = createHarness();
     const { socket } = h.connect();

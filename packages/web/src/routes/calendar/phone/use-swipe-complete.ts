@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { EDGE_GUTTER_PX } from "@/components/edge-back/use-edge-back-gesture"
 import { isSwipe, ownTouch } from "./use-swipe"
 
-/* A card swiped sideways, either way, and let go far enough is marked done. It takes more of a swipe than stepping a day does:
+/* A list row swiped sideways, either way, and let go far enough is marked done. It takes more of a swipe than stepping a day does:
  * a day stepped by mistake is stepped back, and this writes. A scroll is left alone, and a drag taken back marks nothing. */
 
 /** How far a finger travels before it is a sideways drag or a scroll. Until then the card does not move. */
@@ -22,9 +22,6 @@ export const marksDone = (dx: number, dy: number, width: number): boolean => isS
 
 /** A card takes one finger, and not one in the screen's edge, which is the back gesture's. */
 const takes = (event: React.TouchEvent): boolean => event.touches.length === 1 && event.touches[0]!.clientX > EDGE_GUTTER_PX
-
-/** Whether this touch is a card's to swipe, so that what lies under it (the phone's day) leaves it alone. */
-export const onSwipeItem = (event: React.TouchEvent): boolean => takes(event) && (event.target as Element).closest(`[${MARK}]`) !== null
 
 export interface SwipeDrag {
   /** The way the finger went from where it went down. */

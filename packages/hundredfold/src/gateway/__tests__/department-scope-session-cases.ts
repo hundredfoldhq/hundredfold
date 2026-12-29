@@ -145,6 +145,12 @@ export const SESSION_CASES: Record<string, CaseBuilder> = {
     allowStatus: 200,
     refuse: { kind: "narrowed", req: ["GET", "/api/departments"], check: (body) => expect(body.departments.map((d: { slug: string }) => d.slug)).toEqual(["side-project"]) },
   }),
+  "GET /api/projects": () => ({
+    allow: ["GET", "/api/projects"],
+    allowStatus: 200,
+    // Another department's projects are listed as an unknown department's are: not at all.
+    refuse: { kind: "narrowed", req: ["GET", "/api/projects?department=engineering"], check: (body) => expect(body).toEqual({ projects: [] }) },
+  }),
   "GET /api/labels": () => ({ allow: ["GET", "/api/labels"], allowStatus: 200, refuse: refusedSibling("/api/labels", /label administration is outside department "side-project"/, "POST") }),
   "POST /api/compactions": (fx) => ({ allow: ["POST", "/api/compactions", {}], allowStatus: 400, refuse: refusedSibling(`/api/sessions/${fx.self.id}/reset`, /session administration is outside/, "POST") }),
   "* /api/heartbeats": heartbeatList,

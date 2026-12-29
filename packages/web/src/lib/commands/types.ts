@@ -66,6 +66,8 @@ export type CommandId =
   | 'todo-new'
   | 'todo-archive-done'
   | 'cron-run'
+  /** An app's own command, `app:<app>:<command>`: not in the catalogue, so its handler carries its `meta`. */
+  | `app:${string}`
 
 export interface CommandMeta {
   id: CommandId
@@ -85,6 +87,8 @@ export interface CommandHandler {
   run: () => void
   /** False leaves the command out of the palette and makes its key do nothing. */
   enabled?: boolean
+  /** What the palette shows, for a command the catalogue does not list. It has no keys. */
+  meta?: CommandMeta
 }
 
 export interface AvailableCommand {

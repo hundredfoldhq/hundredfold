@@ -12,6 +12,7 @@ import { rerouteAtCreation } from "../fallback-reroute.js";
 import { reroutedSessionMeta } from "../engine-override-window.js";
 import { availabilityRegistry } from "../availability-registry.js";
 import { claudeProfileFromDir } from "../../shared/claude-profile.js";
+import { logger } from "../../shared/logger.js";
 import type { Employee, HundredfoldConfig } from "../../shared/types.js";
 
 const NOW = new Date("2026-10-19T10:00:00.000Z");
@@ -67,6 +68,37 @@ describe("rerouteAtCreation", () => {
 
   it("does not carry the target's model to another engine, and reads the model a link inherits as none", () => {
     expect(rerouteAtCreation(args({ health: { claude: spent() } }))!.model).toBeUndefined();
+  });
+
+  it("starts on another engine with the model the chat's own engine's map gives, when that engine lists it", () => {
+    const listed = (...ids: string[]) => ({ available: true, models: ids.map((id) => ({ id })) });
+    const registry = { claude: listed("opus"), codex: listed("gpt", "gpt-mapped") };
+    const start = (to: string, model: string | null = "opus") => rerouteAtCreation(args({
+      config: config({ fallback: ["codex"], fallbackModelMap: { opus: to } }), model, health: { claude: spent() }, registry,
+    }))!;
+
+    expect(start("gpt-mapped")).toMatchObject({ engine: "codex", model: "gpt-mapped", reroute: { model: "opus", target: { engine: "codex", model: "gpt-mapped" } } });
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+    expect(start("not-served").model).toBeUndefined();
+    warn.mockRestore();
+    expect(start("gpt-mapped", null).model).toBeUndefined();
+  });
+
+  it("keeps the agent's model on a link on the same engine that names none, through the limited account's map", () => {
+    const onWork = (claude: Record<string, unknown>) => rerouteAtCreation(args({
+      config: config({ fallback: ["claude:work"], ...claude }), model: "fable", health: { claude: spent() },
+    }));
+
+    expect(onWork({})).toMatchObject({ engine: "claude", model: "fable", reroute: { model: "fable" } });
+    expect(onWork({ fallbackModelMap: { fable: "sonnet" } })).toMatchObject({ engine: "claude", model: "sonnet", reroute: { model: "fable" } });
+    // A mapped model the engine does not list would refuse the session, so the agent's own is kept, and the log says so.
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+    const registry = { claude: { available: true, models: [{ id: "fable" }, { id: "sonnet" }] } };
+    expect(rerouteAtCreation(args({
+      config: config({ fallback: ["claude:work"], fallbackModelMap: { fable: "no-such-model" } }), model: "fable", health: { claude: spent() }, registry,
+    }))).toMatchObject({ model: "fable" });
+    expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("no-such-model"));
+    warn.mockRestore();
   });
 
   it("starts a new session past a spent subscription provider", () => {

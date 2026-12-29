@@ -14,7 +14,7 @@ import { useModelRegistry } from '@/hooks/use-model-registry'
 import { useOrg } from '@/hooks/use-employees'
 import { PageLayout } from '@/components/page-layout'
 import { ChatSidebar, type SidebarOrder } from '@/components/chat/chat-sidebar'
-import { newestVisibleSessionId } from '@/components/chat/session-sources'
+import { newestVisibleSessionId, opensByItself } from '@/components/chat/session-sources'
 import { NavRibbon } from '@/components/pill-nav'
 import { MobileTabBar } from '@/components/chat/mobile-tab-bar'
 import { readAnchorFromDom, type ReadAnchor } from '@/components/chat/transcript-virtualizer'
@@ -26,7 +26,7 @@ import { MultiChatGrid } from './multi-chat-grid'
 import { deriveChatGridIds } from './grid-placement'
 import { usePaneIdentity } from './pane-identity'
 import { useChatPaneState } from './use-chat-pane-state'
-import { SplitChatGrid, SplitDropOverlay, SplitGridContext, TODOS_TAB_ID, canCloseTab, closeAllUnpinned, closeSession, groupOfSession, keepsChatlessPane, closeOtherUnpinned, closedTabs, loadsEmptyWorkspace, focusedGroupTabs, hasPaneGroup, hasOtherUnpinnedTabs, hasUnpinnedTabs, holdsAfterClose, isChatTabId, isChatlessLayout, isPinned, loadsChatless, pinnedChats, routeChatForTodoBoardOpen, selectTab, tabBesidePinned, todosTabFocused, workingSetFromLayout, useSplitGridAdd, useSplitGridWorkspace } from './layout'
+import { SplitChatGrid, SplitDropOverlay, SplitGridContext, TODOS_TAB_ID, canCloseTab, closeAllUnpinned, closeSession, groupOfSession, keepsChatlessPane, closeOtherUnpinned, closedTabs, loadsEmptyWorkspace, focusedGroupTabs, hasPaneGroup, hasOtherUnpinnedTabs, hasUnpinnedTabs, holdsAfterClose, isChatTabId, isChatlessLayout, isPinned, loadsChatless, pinnedChats, routeChatForDocOpen, routeChatForTodoBoardOpen, selectTab, tabBesidePinned, todosTabFocused, workingSetFromLayout, useSplitGridAdd, useSplitGridWorkspace } from './layout'
 import { ChatPageHeader } from './chat-page-header'
 import { currentWindowChromeKind } from '@/components/shell/window-chrome/window-chrome'
 import { SidebarColumn } from './sidebar-column'
@@ -44,19 +44,18 @@ import { EmptyWorkspace } from '@/components/chat/empty-workspace'
 import { toggleWorkspaceSidebar, useWorkspaceSection } from './use-workspace-section'
 import { consoleParentChat } from './console-parent-chat'
 import { ConsolesSidebar } from '@/components/consoles/consoles-sidebar'
-import { consolesAsked, useDeleteFromPhoneConsoles, usePhoneConsoles } from '@/components/consoles/use-phone-consoles'
+import { listAsked, useDeleteFromPhoneConsoles, usePhoneConsoles } from '@/components/consoles/use-phone-consoles'
 import { useIsConsole } from '@/components/consoles/use-is-console'
 import { focusedTab } from './layout/route-tab'
 import type { SplitLayout } from './layout/split-layout'
 import { tabPath } from '@/components/shell/tabs/registry'
-import { useDropGonePluginTabs } from './use-gone-plugin-tabs'
 import { CHATS_SECTION, ShellSectionProvider } from '@/components/shell/shell-section'
 import { TabHostContext, TabStateContext } from '@/components/shell/tabs/tab-state'
 import { LayoutTabActionsContext } from '@/components/chat/pane-tabs-context'
 import { routeAfterClose, useLayoutTabActionsOf } from './layout/pane-tabs-provider'
 import { LayoutOpenProviders, type OpenFile } from '@/components/chat/file-open-context'
 import { desktopTabCommands } from './desktop-tab-shortcuts'
-import { useEmployeeDeepLink, useNewChatTabHandlers, useNewChatTabOpener, sessionListFailed, useViewOpenIntent, useViewTabOpener, useSubagentTabOpener, usePageTodoBoardTabOpener, useTodoTabOpener } from './use-layout-tab-openers'
+import { useEmployeeDeepLink, useNewChatTabHandlers, useNewChatTabOpener, sessionListFailed, useViewOpenIntent, useViewTabOpener, useSubagentTabOpener, usePageTodoBoardTabOpener, useTodoTabOpener, useBoardTabs } from './use-layout-tab-openers'
 import { useTodosTabPage } from './use-todos-tab-page'
 import { useChatTabs, type ChatTab } from '@/hooks/use-chat-tabs'
 import { invalidateLiveSessionSnapshot } from '@/hooks/use-live-session'
@@ -154,14 +153,14 @@ function ChatPage() {
   const [pendingEmployee, setPendingEmployee] = useState<string | null>(null)
   const sessionsQuery = useSessions()
   // Which pane the route shows, when it may show it, and the optimistic bubble handed to the session the pane creates.
-  const { paneKey, committedId, awaitingOpen, heldId, pendingMessage, paneSlotRef, revealSelection, adoptSession, startComposer } = usePaneIdentity(selectedId, pendingEmployee, { newChatIntent: newChatIntentRef.current, sessionsPending: sessionsQuery.isPending, sessionCount: sessionsQuery.data?.length ?? 0 })
+  const { paneKey, committedId, awaitingOpen, heldId, pendingMessage, paneSlotRef, revealSelection, adoptSession, startComposer } = usePaneIdentity(selectedId, pendingEmployee, { newChatIntent: newChatIntentRef.current, sessionsPending: sessionsQuery.isPending, sessionCount: sessionsQuery.data?.filter(opensByItself).length ?? 0 })
   const { workingSet, gridPicker, gridState, releaseMobilePicker } = useSplitGridWorkspace(committedId, sessionsQuery.data, heldId)
   const { viewport, focusedSessionId, gridPaneKeys } = gridState
   // The window the last tab was closed in: no pane, no composer, a screen to start from (use-empty-workspace.ts).
   const emptyWorkspace = useEmptyWorkspace({ layoutEmpty: workingSet.split.layout.root === null, hydrated: workingSet.hydrated, selectedId, committedId, wide: !viewport.mobile })
-  // The list is in front from the commit that lands on an address asking for the consoles list (More's Consoles): the
+  // The list is in front from the commit that lands on an address asking for it (More's Consoles or Chat): the
   // request's own effect puts it there a commit later, and the bare address must not be moved to the page behind it meanwhile.
-  const { routeTab } = useRouteTabs({ location, navigate, workingSet, listShown: viewport.mobile && (mobileView === 'sidebar' || consolesAsked(location.state)), pendingNavRef, keptChat, setKeptChat })
+  const { routeTab } = useRouteTabs({ location, navigate, workingSet, listShown: viewport.mobile && (mobileView === 'sidebar' || listAsked(location.state)), pendingNavRef, keptChat, setKeptChat })
   const { adoptRouteChat } = workingSet
   const paneState = useChatPaneState(committedId, focusedSessionId)
   const sessionMeta = paneState.meta
@@ -184,9 +183,8 @@ function ChatPage() {
   // The rail's section (plan D10): the chat list shows for Chats, the consoles list for Consoles; a page is no section.
   const showChatList = useCallback(() => setListOpenFromDrag(true), [setListOpenFromDrag])
   const shellSection = useWorkspaceSection(location, workingSet.split.layout, showChatList)
-  useDropGonePluginTabs(workingSet.split.layout, workingSet.split.close)
   const focusedTabId = focusedTab(workingSet.split.layout)?.tabId ?? null
-  const tabHost = useMemo(() => ({ focusedTabId, setTabState: workingSet.setTabState }), [focusedTabId, workingSet.setTabState])
+  const tabHost = useMemo(() => ({ focusedTabId, setTabState: workingSet.setTabState, show: workingSet.split.show }), [focusedTabId, workingSet.setTabState, workingSet.split.show])
   const chatsSection = shellSection.section === CHATS_SECTION
   // The ribbon's toggle folds the sidebar the section shows.
   const toggleSidebar = useCallback(() => toggleWorkspaceSidebar(shellSection, toggleList), [shellSection, toggleList])
@@ -548,6 +546,12 @@ function ChatPage() {
     return moved
   }, [handleSelect, workingSet])
   const openTodoBoard = usePageTodoBoardTabOpener(openTodoBoardTab, { hydrated: workingSet.hydrated, failed: sessionListFailed(sessionsQuery) })
+  // A board in a tab of its own: the route follows as it does for a sub-board's.
+  const followBoardTab = useCallback((tabId: string) => {
+    const chat = routeChatForDocOpen(workingSet.split.layout, tabId)
+    if (chat !== null && chat !== selectedIdRef.current) handleSelect(chat, { replace: true, navigateMobile: false })
+  }, [handleSelect, workingSet])
+  const boardTabs = useBoardTabs(workingSet, followBoardTab)
   // The Todos tab: opened or shown, and the way back to a chat from it (on a phone, the chat list).
   const newestChatId = useCallback(() => newestVisibleSessionId(sessionsQuery.data), [sessionsQuery.data])
   // Mobile: pop from the pane back to the chat list (the tab bar's Chat screen), the header's back and the bar's Chat alike.
@@ -574,9 +578,9 @@ function ChatPage() {
   }, [handleSelect, workingSet.split])
 
   // The list can be read before the page mounts, and then reports in the same flush as the tabs are restored, or before.
-  const earlyListRef = useRef<{ id: string }[] | null>(null)
+  const earlyListRef = useRef<{ id: string; source?: string }[] | null>(null)
   const handleSessionsLoaded = useCallback(
-    (sessions: { id: string }[]) => {
+    (sessions: { id: string; source?: string }[]) => {
       if (!chatTabs.hydrated) { earlyListRef.current = sessions; return }
       // The list reports its first load from a transition, so a reader can tap a row before this runs:
       // that navigation is in flight and `selectedId` is still the stale null, but the pick is theirs and
@@ -589,7 +593,8 @@ function ChatPage() {
         // (navigateMobile: false), so tapping the Chat tab opens the list to pick/start a chat. REPLACE — a system
         // pick must not create a history entry.
         const open = chatTabs.activeTab
-        handleSelect(open?.kind === 'session' ? open.sessionId : sessions[0].id, { navigateMobile: false, replace: true })
+        const chat = open?.kind === 'session' ? open.sessionId : sessions.find(opensByItself)?.id
+        if (chat) handleSelect(chat, { navigateMobile: false, replace: true })
       }
     },
     [chatTabs.activeTab, chatTabs.hydrated, selectedId, handleSelect]
@@ -1104,7 +1109,7 @@ function ChatPage() {
   // A wide window waiting to open its newest chat draws no header either: that chat's pane brings its own bar.
   const hidesPageHeader = desktopMultiPane || emptyWorkspace.active || (awaitingOpen && !viewport.mobile)
   return (
-    <LayoutOpenProviders file={openFile} view={openView} todo={openTodo} subagent={openSubagent} session={handleOpenChat} todos={openTodosTab} todoBoard={openTodoBoard}>
+    <LayoutOpenProviders file={openFile} view={openView} todo={openTodo} subagent={openSubagent} session={handleOpenChat} todos={openTodosTab} todoBoard={openTodoBoard} boards={boardTabs}>
     <ShellSectionProvider value={shellSection}>
     <TabStateContext.Provider value={workingSet.split.layout.tabState}>
     <TabHostContext.Provider value={tabHost}>

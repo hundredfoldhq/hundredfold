@@ -189,7 +189,11 @@ export function parseScopedOpencodeDirs(stdout: string): RemoteScopedOpencodeDir
 
 /** The staged config's additions for a scoped opencode session on a host: the host's own stage directory's `CLAUDE.md` and skills, by absolute path. */
 export function scopedRemoteOpencodeConfig(department: string, realStageDir: string): ScopedOpencodeConfig {
-  return scopedOpencodeConfig(realStageDir, departmentRecord(department).definition?.skills ?? []);
+  const { definition } = departmentRecord(department);
+  // From the file set the host's copy was synced from: a remote turn prepares no stage directory here to read them in.
+  const { files } = generateStageFileSet({ home: resolveHundredfoldHome(), slug: department, definition });
+  const stagedSkills = [...files.keys()].filter((file) => path.posix.basename(file) === "SKILL.md").map((file) => path.posix.basename(path.posix.dirname(file)));
+  return scopedOpencodeConfig(realStageDir, definition?.skills ?? [], stagedSkills);
 }
 
 /**

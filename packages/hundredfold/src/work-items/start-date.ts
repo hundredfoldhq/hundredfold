@@ -69,7 +69,7 @@ export class TodoDateOrderError extends Error {
 }
 
 /** A start date as the store keeps it: an ISO instant, or none. Every writer
- *  comes through here, plugins included, so a value that does not parse is
+ *  comes through here, apps included, so a value that does not parse is
  *  refused at the write rather than stored for the boot verifier to refuse. */
 export function startAtInstant<T extends string | null | undefined>(value: T): T | string {
   if (typeof value !== "string") return value;

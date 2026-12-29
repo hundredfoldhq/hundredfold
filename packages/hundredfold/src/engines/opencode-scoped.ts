@@ -11,25 +11,25 @@ import { scopedOpencodePlatformProblem } from "../shared/scoped-engines.js";
  *
  * opencode loads configuration and instructions from more places than Hundredfold owns: the system
  * directory, the config home, the home directory's `.claude` and `.agents`, and every ancestor of its
- * working directory (verified against OpenCode 2.0.32's own loader). A department's stage directory sits
+ * working directory (verified against the loader of OpenCode 2.0.32 and of 2.6.6). A department's stage directory sits
  * beside the company's files, so none of that may be discovered. A scoped server therefore
  *
  *  - is given the stage directory's `CLAUDE.md` and skills by absolute path, through its staged config,
  *    never by discovery (`scopedOpencodeConfig`);
  *  - starts with discovery switched off, a config home that holds nothing of the operator's opencode
  *    configuration, and an empty opencode home (`scopedOpencodeEnv`, `ensureScopedOpencodeDirs`);
- *  - is read back before its first prompt, and refused if it loaded anything outside the department's
- *    set (opencode-scoped-readback.ts).
+ *  - is read back before each message it is sent, and refused if it loaded anything outside the
+ *    department's set (opencode-scoped-readback.ts).
  *
  * The switches are an environment of the loader's own, not a boundary Hundredfold owns, which is why the
  * read-back exists; what it cannot read rests on the version floor below.
  */
 
-/** The OpenCode 2 release the confinement was verified on: its loader's discovery rules and switches. */
+/** The oldest OpenCode 2 release the confinement was verified on: its loader's discovery rules and switches. Also checked on 2.6.6. */
 export const SCOPED_OPENCODE_MIN_VERSION = "2.0.32";
 
-/** The skills OpenCode 2.0.32 ships inside itself (their path starts with `/builtin/`). They are not the company's. */
-export const SCOPED_OPENCODE_BUILTIN_SKILLS: readonly string[] = ["opencode", "report"];
+/** The skills OpenCode ships inside itself: two on 2.0.32, and `browser` as well on 2.6.6. They are not the company's. */
+export const SCOPED_OPENCODE_BUILTIN_SKILLS: readonly string[] = ["opencode", "report", "browser"];
 
 /** Why a binary of this version may not serve a department-scoped session, or undefined when it may. */
 export function scopedOpencodeVersionProblem(version: string | undefined): string | undefined {
@@ -58,18 +58,51 @@ export interface OpencodeScopedSpec {
   skills: string[];
 }
 
-/** What the staged server config adds for a scoped session: the stage directory's own files, by absolute path. */
+/** What the staged server config adds for a scoped session: the stage directory's own files, by absolute path, and which skills the model may have. */
 export interface ScopedOpencodeConfig {
   instructions: string[];
   /** Absent when the department lists no skill. */
   skills?: string[];
+  /** Every skill denied, then the department's and opencode's own allowed: the last rule that matches wins. */
+  permissions: Array<{ action: "skill"; resource: string; effect: "deny" | "allow" }>;
 }
 
-/** The stage directory's `CLAUDE.md` and skills folder, named for `instructions` and `skills` in the staged config. */
-export function scopedOpencodeConfig(realStageDir: string, allowedSkills: readonly string[]): ScopedOpencodeConfig {
+/**
+ * The names opencode knows the skills under `dir` by: that of each folder holding a `SKILL.md`, `dir` included. A
+ * skill nested inside a listed one has a name of its own.
+ */
+function skillNamesUnder(dir: string, depth = 4): string[] {
+  let entries: fs.Dirent[];
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  return entries.flatMap((entry) => {
+    if (entry.name === "SKILL.md") return [path.basename(dir)];
+    return entry.isDirectory() && depth > 0 ? skillNamesUnder(path.join(dir, entry.name), depth - 1) : [];
+  });
+}
+
+/**
+ * The stage directory's `CLAUDE.md` and skills folder, named for `instructions` and `skills` in the staged config, and
+ * the rules that keep every other skill from the model. The read-back runs between messages, and 2.6 takes skills whenever
+ * they arrive (from an MCP server, or the signed-in organisation); a rule holds in the middle of a turn too.
+ * `stagedSkills` is every skill name the stage holds, for a stage on another host; one here is read.
+ */
+export function scopedOpencodeConfig(
+  realStageDir: string,
+  allowedSkills: readonly string[],
+  stagedSkills: readonly string[] = allowedSkills.flatMap((name) => skillNamesUnder(path.join(realStageDir, ".claude", "skills", name))),
+): ScopedOpencodeConfig {
+  const names = new Set([...SCOPED_OPENCODE_BUILTIN_SKILLS, ...allowedSkills, ...stagedSkills]);
   return {
     instructions: [path.join(realStageDir, "CLAUDE.md")],
     ...(allowedSkills.length > 0 ? { skills: [path.join(realStageDir, ".claude", "skills")] } : {}),
+    permissions: [
+      { action: "skill", resource: "*", effect: "deny" },
+      ...[...names].map((resource) => ({ action: "skill" as const, resource, effect: "allow" as const })),
+    ],
   };
 }
 

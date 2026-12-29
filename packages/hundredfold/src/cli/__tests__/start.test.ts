@@ -17,7 +17,8 @@ const lifecycle = vi.hoisted(() => ({
   getStatus: vi.fn(() => ({ running: true, pid: 123 })),
   restartDetached: vi.fn(),
   startForeground: vi.fn(),
-  startDaemon: vi.fn(),
+  startDaemon: vi.fn((): { exitCode: number | null; signalCode: null } => ({ exitCode: null, signalCode: null })),
+  waitForDashboardReady: vi.fn(async (_port: number, _host: string, _timeoutMs: number, gaveUp: () => boolean) => !gaveUp()),
   waitForPortListening: vi.fn(async () => false),
 }));
 const launch = vi.hoisted(() => ({ launchUnderway: vi.fn(() => false) }));
@@ -131,5 +132,66 @@ describe("runStart", () => {
       if (originalTty) Object.defineProperty(process.stdout, "isTTY", originalTty);
       else Reflect.deleteProperty(process.stdout, "isTTY");
     }
+  });
+
+  describe("in the background", () => {
+    const printed = (spy: { mock: { calls: unknown[][] } }) => spy.mock.calls.map((call) => String(call[0])).join("\n");
+
+    it("returns once the dashboard answers, and says where it is and how a browser gets in", async () => {
+      lifecycle.getStatus.mockReturnValueOnce({ running: false, pid: 0 });
+      const log = vi.spyOn(console, "log").mockImplementation(() => {});
+      try {
+        await runStart({ daemon: true, port: 21902 });
+        expect(lifecycle.startDaemon).toHaveBeenCalledTimes(1);
+        expect(lifecycle.waitForDashboardReady).toHaveBeenCalledWith(21902, "127.0.0.1", expect.any(Number), expect.any(Function));
+        expect(printed(log)).toContain("http://127.0.0.1:21902");
+        expect(printed(log)).toContain("pair");
+      } finally {
+        log.mockRestore();
+      }
+    });
+
+    it("returns at once for a caller that waits itself", async () => {
+      lifecycle.getStatus.mockReturnValueOnce({ running: false, pid: 0 });
+      lifecycle.waitForDashboardReady.mockClear();
+      const log = vi.spyOn(console, "log").mockImplementation(() => {});
+      try {
+        await runStart({ daemon: true, wait: false });
+        expect(lifecycle.startDaemon).toHaveBeenCalled();
+        expect(lifecycle.waitForDashboardReady).not.toHaveBeenCalled();
+      } finally {
+        log.mockRestore();
+      }
+    });
+
+    it("says the gateway stopped when it dies instead of starting", async () => {
+      lifecycle.getStatus.mockReturnValueOnce({ running: false, pid: 0 });
+      lifecycle.startDaemon.mockReturnValueOnce({ exitCode: 1, signalCode: null });
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      const exitCode = process.exitCode;
+      try {
+        await runStart({ daemon: true });
+        expect(process.exitCode).toBe(1);
+        expect(printed(error)).toContain("stopped right after it started");
+      } finally {
+        process.exitCode = exitCode;
+        error.mockRestore();
+      }
+    });
+
+    it("fails, and points at the log, when the dashboard never answers", async () => {
+      lifecycle.getStatus.mockReturnValueOnce({ running: false, pid: 0 });
+      lifecycle.waitForDashboardReady.mockResolvedValueOnce(false);
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      const exitCode = process.exitCode;
+      try {
+        await runStart({ daemon: true });
+        expect(process.exitCode).toBe(1);
+        expect(printed(error)).toContain(path.join(tmpHome, "logs"));
+      } finally {
+        process.exitCode = exitCode;
+        error.mockRestore();
+      }
+    });
   });
 });

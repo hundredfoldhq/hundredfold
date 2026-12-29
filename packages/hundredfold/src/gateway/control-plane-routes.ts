@@ -1,4 +1,4 @@
-import { pluginAdminAction } from "./plugins-admin-api.js";
+import { appAdminAction } from "./apps-api.js";
 import { matchRoute } from "./route-helpers.js";
 
 /**
@@ -54,6 +54,10 @@ export const OPERATOR_ONLY_ROUTES: ReadonlyArray<readonly [method: string, route
   ["PATCH", "/api/departments/:slug", "department update"],
   ["POST", "/api/departments/:slug/archive", "department archive"],
   ["POST", "/api/departments/:slug/unarchive", "department unarchive"],
+  ["POST", "/api/departments/:slug/projects", "project creation"],
+  ["PATCH", "/api/projects/:id", "project update"],
+  ["POST", "/api/projects/:id/archive", "project archive"],
+  ["POST", "/api/projects/:id/unarchive", "project unarchive"],
   ["GET", "/api/boards/personal", "personal board"],
   ["POST", "/api/boards", "board creation"],
   ["GET", "/api/personal-employees", "personal agents"],
@@ -65,6 +69,8 @@ export const OPERATOR_ONLY_ROUTES: ReadonlyArray<readonly [method: string, route
   ["DELETE", "/api/boards/:department/employees/:employee", "board agent grants"],
   ["DELETE", "/api/skills/:name", "skill removal"],
   ["PUT", "/api/skills/:name", "skill update"],
+  ["DELETE", "/api/notices/plugins-removed", "notice dismissal"],
+  ["POST", "/api/skills/:name/copy", "skill copy"],
 ];
 
 function routeMatches(route: string, pathname: string): boolean {
@@ -74,5 +80,5 @@ function routeMatches(route: string, pathname: string): boolean {
 
 export function operatorOnlyControlPlaneRoute(method: string, pathname: string): string | null {
   const hit = OPERATOR_ONLY_ROUTES.find(([routeMethod, route]) => routeMethod === method && routeMatches(route, pathname));
-  return hit ? hit[2] : pluginAdminAction(method, pathname);
+  return hit ? hit[2] : appAdminAction(method, pathname);
 }

@@ -484,6 +484,17 @@ describe("what holds one", () => {
 });
 
 describe("what closes one", () => {
+  it("changes nothing once its calendar has been turned off", async () => {
+    const todo = await placedTodo("x");
+    const [block] = await blocksOf(todo);
+    const run = await fireRun(h);
+    await expectStatus(call("PATCH", "/api/calendar/settings", { enabled: false }), 200);
+    const refused = await submitAs(run.sessionId, report([move(todo, block!.id, "14:00", "15:00")]), 409);
+    expect(refused.code).toBe("calendar_not_enabled");
+    await expectStatus(call("PATCH", "/api/calendar/settings", { enabled: true }), 200);
+    expect(spans(await blocksOf(todo))).toEqual(spans([block!]));
+  });
+
   it("is its deadline, which stops the session and takes nothing more", async () => {
     settings.calendar.runs = { deadlineMin: 0.002 };
     await placedTodo("x");
@@ -708,6 +719,8 @@ describe("private boards (FR-073)", () => {
     h.db.prepare("DELETE FROM calendar_work_blocks WHERE todo_id = ?").run(secret);
     h.db.prepare("DELETE FROM calendar_changes WHERE entity_id <> ?").run(a!.id);
     h.db.prepare("UPDATE work_items SET status = 'cancelled' WHERE id = ?").run(secret);
+    // Its time was never open as far as these tests go: the run's block stays where the run put it.
+    h.repair.settle("@operator");
     expect(JSON.stringify(await readCalendar(MONDAY, "2027-01-17"))).not.toContain(secret);
     return { open, blockId: a!.id as string, runId: run.runId as string, words };
   }

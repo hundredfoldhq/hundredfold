@@ -24,6 +24,7 @@ import { StatusPopover } from "./status-popover"
 import type { AssignSlot } from "../assignee-circles"
 import { canAssignFromBoard } from "./assign-triggers"
 import { heldByNoCompanyEmployee, mayGive } from "../own-employees"
+import { ProjectMenuItems, ProjectSheet, type CardProjects } from "./project-menu"
 import { useCardCloseGate } from "../pickers/close-gate"
 import type { CloseGateCounts } from "@/lib/legal-targets"
 import { useViewer } from "../attribution"
@@ -67,8 +68,8 @@ interface MenuTarget {
    *  point, rather than reusing the one still anchored where the last one was. */
   seq: number
   /** The whole card menu, one slot's picker (from a circle), the parent picker (from the parent chip), the status picker (from the
-   *  status circle), or the phone's assign sheet (from the card menu's "Assign to…"). */
-  view: "card" | "slot" | "parent" | "status" | "sheet"
+   *  status circle), or the phone's assign or project sheet (from the card menu's "Assign to…" and "Move to project…"). */
+  view: "card" | "slot" | "parent" | "status" | "sheet" | "projects"
   /** The circle's slot, for the slot view. */
   slot?: AssignSlot
   /** The circle or chip that opened a picker, which takes the focus back when the picker closes. */
@@ -105,6 +106,8 @@ export interface BoardCardMenuOptions {
   sprints?: CardSprints
   /** Assign the Todo to an employee or a person. Absent = no Assign to rows and no menu from the assignee circle. */
   assign?: CardAssign
+  /** Put the Todo in one of its department's projects, or in none. Absent = no row. */
+  projects?: CardProjects
 }
 
 /** The data attribute on each assignee circle that opens its picker; its value is the slot (assignee-circles.tsx). */
@@ -263,10 +266,11 @@ export function useBoardCardMenu(options: BoardCardMenuOptions) {
 
   const { close, moved } = useCloseMenu(target, setTarget, latest, lastClosed)
   const onSheet = () => setTarget((last) => last && { ...last, view: "sheet" })
+  const onProjectSheet = () => setTarget((last) => last && { ...last, view: "projects" })
   const pick = useDispatchLaterDialog(options)
   const menu = (
     <>
-      {target && live ? <CardMenuHost key={target.seq} target={{ ...target, item: live }} options={options} onClose={close} onMoved={moved} onSheet={onSheet} onPickTime={pick.open} /> : null}
+      {target && live ? <CardMenuHost key={target.seq} target={{ ...target, item: live }} options={options} onClose={close} onMoved={moved} onSheet={onSheet} onProjectSheet={onProjectSheet} onPickTime={pick.open} /> : null}
       {pick.dialog}
     </>
   )
@@ -283,15 +287,16 @@ function useDispatchLaterDialog({ itemsByStatus, dispatchLater }: BoardCardMenuO
 }
 
 /** What the target's view shows: the card's menu, the picker of a circle's slot, or the phone's assign sheet. */
-function CardMenuHost({ target, options, onClose, onMoved, onSheet, onPickTime }: { target: MenuTarget; options: BoardCardMenuOptions; onClose: () => void; onMoved: () => void; onSheet: () => void; onPickTime: (id: string) => void }) {
+function CardMenuHost({ target, options, onClose, onMoved, onSheet, onProjectSheet, onPickTime }: { target: MenuTarget; options: BoardCardMenuOptions; onClose: () => void; onMoved: () => void; onSheet: () => void; onProjectSheet: () => void; onPickTime: (id: string) => void }) {
   const { item } = target
   const { assign } = options
   if (target.view === "sheet" && assign) return options.ownOnly ? <OwnAssignSheet item={item} assign={assign} onClose={onClose} /> : <AssignSheet item={item} assign={assign} onClose={onClose} />
+  if (target.view === "projects") return <ProjectSheet item={item} projects={options.projects} onClose={onClose} />
   const picker = controlPicker({ target, options, onClose, onMoved })
   if (picker) return picker
   if (target.view === "slot" && assign && target.slot) return <AssignPopover item={item} slot={target.slot} assign={assign} point={target.point} onClose={onClose} />
-  if (options.ownOnly) return <OwnMenu target={target} options={options} onClose={onClose} onSheet={onSheet} />
-  return <BoardCardMenu target={target} options={options} onClose={onClose} onSheet={onSheet} onPickTime={onPickTime} />
+  if (options.ownOnly) return <OwnMenu target={target} options={options} onClose={onClose} onSheet={onSheet} onProjectSheet={onProjectSheet} />
+  return <BoardCardMenu target={target} options={options} onClose={onClose} onSheet={onSheet} onProjectSheet={onProjectSheet} onPickTime={onPickTime} />
 }
 
 /** The parent picker (from a card's parent chip) or the status picker (from its status circle); null for the other views. */
@@ -335,7 +340,7 @@ function ViewAsBoardRow({ onSelect }: { onSelect: () => void }) {
   )
 }
 
-function BoardCardMenu({ target, options, onClose, onSheet, onPickTime }: { target: MenuTarget; options: BoardCardMenuOptions; onClose: () => void; onSheet: () => void; onPickTime: (id: string) => void }) {
+function BoardCardMenu({ target, options, onClose, onSheet, onProjectSheet, onPickTime }: { target: MenuTarget; options: BoardCardMenuOptions; onClose: () => void; onSheet: () => void; onProjectSheet: () => void; onPickTime: (id: string) => void }) {
   const { item } = target
   const { sprints, onKeep, onOpen, onMove, onViewAsBoard, dispatch, assign } = options
   // The current column is where the card already is: only the others are moves.
@@ -359,6 +364,7 @@ function BoardCardMenu({ target, options, onClose, onSheet, onPickTime }: { targ
             <AssignMenuItems item={item} assign={assign} onSheet={onSheet} />
           </>
         )}
+        <ProjectMenuItems item={item} projects={options.projects} onSheet={onProjectSheet} />
         <MoveItems item={item} moves={moves} onMove={onMove} />
         {sprints && (
           <>
@@ -398,8 +404,14 @@ function FinishItems({ item, onMove }: { item: WorkItemCompactWire; onMove: Boar
   )
 }
 
+/** Theirs to file while no company employee holds it, as the gateway's rule for editing it has it. */
+function OwnProjectItems({ item, options, onSheet }: { item: WorkItemCompactWire; options: BoardCardMenuOptions; onSheet: () => void }) {
+  if (!heldByNoCompanyEmployee(options.assign?.employees ?? [], item)) return null
+  return <ProjectMenuItems item={item} projects={options.projects} onSheet={onSheet} />
+}
+
 /** A member's menu on their own personal board: Open, Start, Mark done, Back to To do, and the Employee choice, and only while the Todo is no company employee's. */
-function OwnMenu({ target, options, onClose, onSheet }: { target: MenuTarget; options: BoardCardMenuOptions; onClose: () => void; onSheet: () => void }) {
+function OwnMenu({ target, options, onClose, onSheet, onProjectSheet }: { target: MenuTarget; options: BoardCardMenuOptions; onClose: () => void; onSheet: () => void; onProjectSheet: () => void }) {
   const { item } = target
   const { dispatch, assign } = options
   const give = !!assign && canAssignFromBoard(item) && mayGive(assign.employees, item, "member")
@@ -412,6 +424,7 @@ function OwnMenu({ target, options, onClose, onSheet }: { target: MenuTarget; op
         </ContextMenuItem>
         {give && dispatch && <DispatchItem item={item} dispatch={dispatch} keyboard={target.point.keyboard === true} scope={options.scope} />}
         {canFinish(item, assign) && <FinishItems item={item} onMove={options.onMove} />}
+        <OwnProjectItems item={item} options={options} onSheet={onProjectSheet} />
         {give && assign && (
           <>
             <ContextMenuSeparator />

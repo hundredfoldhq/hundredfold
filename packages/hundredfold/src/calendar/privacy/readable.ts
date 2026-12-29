@@ -31,7 +31,7 @@ export type Reader =
   | { kind: "person"; slots: readonly string[]; owner?: boolean }
   /** An identified session: it reads through its employee and through the person it acts for. */
   | { kind: "session"; sessionId: string; employee: string | null }
-  /** A caller that could not be identified, or a reader with no membership of its own (a plugin). */
+  /** A caller that could not be identified, or a reader with no membership of its own (a custom app). */
   | { kind: "nobody" };
 
 /** A reader as who is behind a start, for a person's own employee (call C83): a person under their slots, a session by its employee. */
@@ -208,8 +208,11 @@ export class Visibility {
 
   private resolved: Reader | undefined;
 
-  /** `who` is asked only when a board is private, so identifying the caller costs nothing while none is. */
-  constructor(private readonly db: DatabaseType, private readonly who: Reader | (() => Reader)) {
+  /**
+   * `who` is asked only when a board is private, so identifying the caller costs nothing while none is. `holds` is given
+   * for a board member, who reads more than the boards they hold.
+   */
+  constructor(private readonly db: DatabaseType, private readonly who: Reader | (() => Reader), private readonly holds?: (department: string) => boolean) {
     this.boards = privateBoards(db);
   }
 
@@ -231,6 +234,14 @@ export class Visibility {
       this.answers.set(board.department, answer);
     }
     return answer;
+  }
+
+  /**
+   * Whether the reader may be told a board's things by name, its projects among them (specs/018-todo-projects): a board
+   * they read, and for a board member one they hold.
+   */
+  mayNameBoard(department: string): boolean {
+    return this.canReadBoard(department) && (this.holds?.(department) ?? true);
   }
 
   /** Whether everything private that this content carries is the reader's. */
@@ -289,7 +300,7 @@ export class Visibility {
 /** The boards a list or search names: a board filter, or the board of a Todo it asks about. */
 export function namedBoards(filter: ListWorkItemsFilter): Set<string> {
   const named = new Set<string>();
-  for (const department of [filter.department, filter.rootDepartment]) if (department) named.add(department);
+  for (const department of [filter.department, filter.rootDepartment, ...(filter.projectBoards ?? [])]) if (department) named.add(department);
   const text = filter.text?.trim().toUpperCase();
   for (const id of [filter.parentId, filter.rootId, filter.descendantOf, text]) {
     const item = id && isTodoId(id) ? getWorkItem(id) : undefined;

@@ -219,6 +219,21 @@ describe("a member's calendar", () => {
     }
   });
 
+  it("takes it too for a block that went when it was marked done before it began", async () => {
+    const { deleteBlock, readBlock } = await import("../../calendar/placement-store.js");
+    const { addProgress } = await import("../../calendar/progress.js");
+    const { todoId, blockId } = await placed(vic, "ahead");
+    calendar.commitChangeSet(h.db, `user:${vic.userId}`, { actor: "employee:helper", source: "tool" }, (set) => {
+      deleteBlock(h.db, set, readBlock(h.db, blockId)!, "Done before it began");
+      addProgress(h.db, set, todoId, 60, "employee:helper");
+    });
+    const gone = ((await h.as(vic, "GET", "/api/calendar/changes?source=tool")).body.changes as Array<{ id: string; todoId: string; entity: string }>)
+      .filter((change) => change.todoId === todoId);
+    expect(gone).toHaveLength(2);
+    for (const { id } of gone) expect((await h.as(vic, "POST", `/api/calendar/changes/${id}/undo`, {})).status).toBe(403);
+    expect(h.db.prepare("SELECT progress_min FROM todo_schedule WHERE todo_id = ?").pluck().get(todoId)).toBe(60);
+  });
+
   it("does not name to a member whose calendar a Todo came from, unless they know them", async () => {
     const otto = await h.join("otto@example.test", "collaborator", "design", "Otto");
     const { todoId } = await placed(mia, "handed over");
@@ -271,6 +286,36 @@ describe("a member's calendar", () => {
     ] as const) {
       expect((await h.as(mia, method, url, { owner: "@operator" })).status, `${method} ${url}`).toBe(403);
     }
+  });
+});
+
+describe("a member's repeating Todo and its project (specs/018-todo-projects)", () => {
+  const repeat = (board: string) =>
+    ({ board, template: { title: "Sweep the yard" }, rule: { freq: "weekly", interval: 1, days: ["fri"] }, kind: "must_do", startsOn: "2027-01-04" });
+
+  it("takes a ref on a board they hold, asking their role of that board, and tells no other board's projects apart", async () => {
+    const { createProject } = await import("../../work-items/projects.js");
+    createProject({ department: "ops", name: "Yard", createdBy: "@operator" });
+    createProject({ department: "design", name: "Rebrand", createdBy: "@operator" });
+    expect((await h.as(mia, "PATCH", "/api/calendar/settings", { enabled: true })).status).toBe(200);
+    const made = await h.as(mia, "POST", "/api/calendar/series", repeat("ops:yard"));
+    expect(made.status, made.text).toBe(201);
+    expect(made.body.series).toMatchObject({ board: "ops", project: { ref: "ops:yard", name: "Yard" } });
+    const listed = await h.as(mia, "GET", "/api/calendar/series?board=ops%3Ayard");
+    expect(listed.body.series.map((row: { id: string }) => row.id)).toEqual([made.body.series.id]);
+    for (const [method, url, body] of [
+      ["POST", "/api/calendar/series", repeat("design:rebrand")],
+      ["POST", "/api/calendar/series", repeat("design:nothing")],
+      ["PATCH", `/api/calendar/series/${made.body.series.id}`, { board: "design:rebrand" }],
+      ["GET", "/api/calendar/series?board=design%3Arebrand", undefined],
+    ] as const) {
+      const refused = await h.as(mia, method, url, body);
+      expect([url, refused.status, refused.body.code]).toEqual([url, 400, "project_unknown"]);
+      expect(refused.text).not.toContain("Rebrand");
+    }
+    // A viewer of the board reads its projects and may not make Todos there, ref or not.
+    expect((await h.as(vic, "PATCH", "/api/calendar/settings", { enabled: true })).status).toBe(200);
+    expect((await h.as(vic, "POST", "/api/calendar/series", repeat("ops:yard"))).status).toBe(403);
   });
 });
 

@@ -49,13 +49,16 @@ describe("naming a chat from its first message", () => {
     expect(startTitleGeneration).toHaveBeenCalledWith(expect.objectContaining({ firstMessage: "a long rambling first message" }));
   });
 
-  it("does not start for a spawn by an agent, a child, a titled chat or a plugin", async () => {
+  it("does not start for a spawn by an agent, a child, a titled chat or an app", async () => {
     const parent = createSession({ engine: "claude", source: "web", sourceRef: `web:${Math.random()}`, prompt: "p" });
     made.push(parent.id);
     await spawn({ operatorCaller: false });
     await spawn({ operatorCaller: true, parentSessionId: parent.id });
     await spawn({ operatorCaller: true, title: "Chosen" });
-    await spawn({ operatorCaller: true, provenance: { source: "plugin", sourceRef: "plugin:x" } });
+    const provenance = { source: "app", sourceRef: "pot", sessionKey: "app:pot" };
+    await spawn({ provenance });
+    await spawn({ quick: true, provenance });
+    await spawn({ operatorCaller: true, provenance });
     expect(startTitleGeneration).not.toHaveBeenCalled();
   });
 

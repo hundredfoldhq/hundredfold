@@ -54,8 +54,8 @@ their agents cannot see or change the plan.
   own (Q6). Where this spec says "the operator" about a calendar, read "the user who owns
   it": the operator is the first such user. Instance-wide settings (the Google OAuth client,
   limits on runs) are the operator's alone.
-- **Board**: the existing grouping of Todos. A board is also what other products call a
-  project; there is no project layer inside boards (Q7).
+- **Board**: the existing grouping of Todos. In this spec a board is a department. Projects group
+  Todos inside one (spec 018). They carry no roles and no privacy of their own.
 - **Private board**: a board whose Todos, comments, attachments and linked sessions are
   readable only by its members. Any board can be marked private.
 - **Personal board**: a private board that belongs to one user. Every user has one, shown
@@ -417,8 +417,8 @@ data.
 
 ### User Story 11 - Private boards (Priority: P1)
 
-Each user has a personal board, and any board can be marked private. A board is the project:
-the operator keeps "House move" as a private board of its own. Members of a private board,
+Each user has a personal board, and any board can be marked private. The operator keeps "House
+move" as a project on their personal board, or as a private board of its own when others share it. Members of a private board,
 and the agents on it, see its Todos; nobody else does, and their calendars show only
 busy time. An agent working on a private Todo is told the board is private and is
 stopped by the gateway from copying it anywhere shared.
@@ -662,7 +662,10 @@ personal-department.md, sections 1 and 3, through the API and the tools.
   tools.
 - **FR-033**: When a Todo enters at risk or will miss, its owner MUST be told once per change
   of state: in the app, and for the operator also through the operator's connector (other
-  users' connectors are a later change; plan call C12). The warning
+  users' connectors are a later change; plan call C12). A skippable occurrence of a repeating Todo
+  is not sent to the connector: it shows in the app only, being skipped when its successor is due
+  (FR-045). That holds while the repeat is paused; one left open after the repeat is deleted is sent,
+  since nothing skips it. The warning
   names the Todo, the deadline, the shortfall in minutes, and the quickest fixes the placer can
   check: move the deadline, raise the priority, allow work outside the schedule (make the
   deadline hard), shorten the estimate, or free a named block. Choosing a fix applies it and
@@ -773,7 +776,7 @@ personal-department.md, sections 1 and 3, through the API and the tools.
   which case events read "Busy (Hundredfold)".
 - **FR-063**: The user MUST choose which of their calendars are read. Their events (title,
   time, free or busy, whether the user may edit it) are read incrementally at least before
-  every placement that a sync could affect and at the sync interval (default 15 minutes).
+  every placement that a sync could affect and at the sync interval (default 2 minutes).
   Descriptions and attendee lists are read only when an event is turned into a Todo.
 - **FR-064**: Sync MUST be two-way (Q5, option C):
   - **Hundredfold's own events.** A work block moved in Google is pinned at its new time; one
@@ -829,10 +832,10 @@ personal-department.md, sections 1 and 3, through the API and the tools.
 - **FR-073**: A Todo on a private board MUST be readable only by the board's members: users
   with a role on it, agents that belong to or are granted on it, and the scheduler acting
   for a member, and sessions acting for a member (a session's requester is a member). Everyone
-  else sees its calendar time as busy, with no title, and finds nothing of it in lists,
-  search, trees, feeds, notifications, session lists and transcripts, hook payloads and logs,
-  or the details of relations to Todos on other boards; every route about one Todo answers
-  "not found". For agent sessions, default lists and searches leave private boards out
+  else sees its calendar time as busy, with no title, and finds nothing of it, or of its board's
+  projects (their names, descriptions and existence), in lists, search, trees, feeds, notifications,
+  session lists and transcripts, hook payloads and logs, or the details of relations to Todos on
+  other boards; every route about one Todo answers "not found". For agent sessions, default lists and searches leave private boards out
   unless the request names the board or one of its Todos; people in the app see the private
   boards they can read as usual. A session dispatched on a Todo acts for its human assignee
   on that Todo's board only. Moving a Todo off a private board to one
@@ -851,7 +854,7 @@ personal-department.md, sections 1 and 3, through the API and the tools.
   C81: it may have agents of its own. Agents of other departments are no longer added to it.)*
 - **FR-076**: A board's owner MUST be able to mark it private or not. Marking a board not
   private MUST ask for confirmation, because it shows its Todos to everyone who can read
-  boards. Users MUST be able to create boards of their own for their projects; a board a user
+  boards. Users MUST be able to create boards of their own for work they share with chosen people; a board a user
   creates is private by default, with the user as its owner.
 - **FR-077**: Every session the gateway gives private-board content (dispatched or delegated
   to it, started by a hook, or read through a tool) MUST be told so in its instructions: the
@@ -1006,7 +1009,7 @@ personal-department.md, sections 1 and 3, through the API and the tools.
 - **SC-002**: A day marked as time off is clear of movable work blocks within 1 minute, and
   re-planned by the next run within 10 minutes when a run is not already in progress.
 - **SC-003**: A change made in Hundredfold appears in Google within one sync interval
-  (default 15 minutes). A meeting added in Google is avoided after the next sync and run.
+  (default 2 minutes). A meeting added in Google is avoided after the next sync and run.
 - **SC-004**: An hour with no relevant change starts no session, so a quiet day costs no
   model usage for the hourly trigger.
 - **SC-005**: Every block the scheduler placed or moved can be traced to the run that did it
@@ -1066,7 +1069,9 @@ recorded as `- Q: … → A: …` and applied to the sections they change.
   projects in the Q2 answer. Any board can be marked private. Agents working with a private
   board are told so in their instructions and, above all, must not write its content to
   shared memory; the gateway enforces what it can beyond that (FR-073, FR-075 to FR-079).
-  Splitting memory into separate stores is tracked separately.
+  Splitting memory into separate stores is tracked separately. *(Superseded on 2026-12-14: the operator
+  asked for projects inside departments (spec 018). Any board can still be private; a project cannot be,
+  on its own.)*
 
 ### Operator requests 2026-12-13
 

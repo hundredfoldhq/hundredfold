@@ -12,12 +12,18 @@ import { privateBoardOfTodo } from "../calendar/privacy/readable.js";
 import { stopHookCommands } from "./command-action.js";
 import { boardEventNames } from "./events.js";
 import { fireHook, recordFailure } from "./fire.js";
-import { buildBasePayload } from "./payload.js";
+import { buildBasePayload, type TodoPlace } from "./payload.js";
 import { interruptLeftoverRuns } from "./run-store.js";
 import type { BasePayload } from "./types.js";
 
 let installed: ApiContext | null = null;
-const queue: WorkItemEvent[] = [];
+/** An event waiting its turn, with the Todo's place in its tree as it was written: a move right after must not change what `level` sees. */
+interface Queued {
+  event: WorkItemEvent;
+  place: TodoPlace | undefined;
+}
+
+const queue: Queued[] = [];
 let drainScheduled = false;
 
 /** The enabled, runnable hooks that subscribe to `name`, read from the live config. */
@@ -58,8 +64,8 @@ interface Evaluated {
 }
 
 /** The shared payload and loop-guard chain for an event, or null when its Todo is gone or a board member made the write. */
-function evaluate(event: WorkItemEvent, name: BoardHookEvent): Evaluated | null {
-  const base = buildBasePayload(event, name);
+function evaluate({ event, place }: Queued, name: BoardHookEvent): Evaluated | null {
+  const base = buildBasePayload(event, name, place);
   // Members start, wake and steer no agent: nothing a member does fires a hook. Keyed on the resolved
   // actor, never on the raw event actor (the created event records the source there, not the user).
   // What a calendar run writes is judged by whoever the run was for, and what time does to a repeating Todo's by
@@ -68,18 +74,20 @@ function evaluate(event: WorkItemEvent, name: BoardHookEvent): Evaluated | null 
   return base && !memberOnly ? { base, chain } : null;
 }
 
-function processEvent(context: ApiContext, event: WorkItemEvent): void {
+function processEvent(context: ApiContext, queued: Queued): void {
+  const { event } = queued;
   const names = boardEventNames(event);
   if (names.length === 0 || !rowExists(event.id)) return;
-  for (const name of names) processNamed(context, event, name);
+  for (const name of names) processNamed(context, queued, name);
 }
 
-function processNamed(context: ApiContext, event: WorkItemEvent, name: TodoHookEvent): void {
+function processNamed(context: ApiContext, queued: Queued, name: TodoHookEvent): void {
+  const { event } = queued;
   const hooks = allowedFor(event.workItemId, hooksFor(context, name));
   if (hooks.length === 0) return;
   let evaluated: Evaluated | null;
   try {
-    evaluated = evaluate(event, name);
+    evaluated = evaluate(queued, name);
   } catch (error) {
     for (const hook of hooks) recordFailure(context, { hook: hook.name, event: name, eventId: event.id, todoId: event.workItemId }, error);
     return;
@@ -99,11 +107,11 @@ function drain(): void {
   const context = installed;
   const batch = queue.splice(0);
   if (!context) return;
-  for (const event of batch) {
+  for (const queued of batch) {
     try {
-      processEvent(context, event);
+      processEvent(context, queued);
     } catch (error) {
-      logger.warn(`board hooks could not process ${event.id}: ${error instanceof Error ? error.message : String(error)}`);
+      logger.warn(`board hooks could not process ${queued.event.id}: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
 }
@@ -111,7 +119,7 @@ function drain(): void {
 /** The tap's listener: take the event off the write path and handle it on the next turn of the loop. */
 function enqueue(event: WorkItemEvent): void {
   if (!installed || boardEventNames(event).length === 0) return;
-  queue.push(event);
+  queue.push({ event, place: getWorkItem(event.workItemId) });
   if (drainScheduled) return;
   drainScheduled = true;
   setImmediate(drain);

@@ -1,6 +1,10 @@
+import fs from "node:fs";
+import path from "node:path";
 import { buildPlatformContextRefresh, fingerprintPlatformContext } from "../../engines/platform-context.js";
+import { expandPath } from "../../shared/file-read-policy.js";
 import { isBudgetExhausted } from "../../gateway/budgets.js";
 import { refuseScopedTurn } from "./scoped-turn.js";
+import { attachmentDisplayName } from "../../shared/remote-attachments.js";
 import { isRemoteTarget, sshDestination } from "../../shared/remote-target.js";
 import { refuseClaudeLogin } from "./claude-login-refusal.js";
 import { resolveEffort } from "../../shared/effort.js";
@@ -11,6 +15,7 @@ import { isCalendarRunSession } from "../../calendar/runs/confine.js";
 import { heldTurnGate } from "../held/turn-gate.js";
 import { heldMessage } from "../held/line.js";
 import { heldPlan } from "../held/plan.js";
+import { quickPlan } from "../quick-preset.js";
 import { personalEmployeeBrief } from "../../calendar/privacy/notice.js";
 import { initDb } from "../../shared/db.js";
 import { isWalkEngine } from "../../board-walk/settings.js";
@@ -25,7 +30,7 @@ import { claudeThreadOnAnotherAccount, getEngineSessionRef, getMessages } from "
 import { openTurnMessages } from "../queue-item-registry.js";
 import { isRemoteMcpSession } from "../remote-mcp-session.js";
 import { isTerminalSession, TERMINAL_REFUSES_MESSAGES } from "../../terminals/session.js";
-import { readUnseenInterruptedPrompts } from "./superseded.js";
+import { readUnseenInterrupted, unseenInterruptedAttachments, unseenInterruptedTexts } from "./superseded.js";
 import { withLeftBackgroundNote } from "../left-background-tasks.js";
 import { withInterruptedPrompts } from "../../shared/interrupted-prompts.js";
 import { resolveBoardReminder } from "./board-reminder.js";
@@ -34,7 +39,7 @@ import { findBuiltinMcp } from "../../mcp/builtin-name.js";
 import type { TurnAbort, TurnHierarchy, TurnInput, TurnPlan, TurnPreflight } from "./types.js";
 export { warnIfNearUsageLimit } from "./usage-warning.js";
 
-import { FROM_ANOTHER_SESSION, SYNC_TRANSCRIPT_MESSAGES, TRANSCRIPT_MAX_BYTES, TRANSCRIPT_MESSAGE_MAX_BYTES, engineText, syncTranscriptPrompt } from "./sync-transcript.js";
+import { SYNC_TRANSCRIPT_MESSAGES, TRANSCRIPT_MAX_BYTES, TRANSCRIPT_MESSAGE_MAX_BYTES, engineText, syncTranscriptPrompt, isRelayedMessage, relayLabel } from "./sync-transcript.js";
 import { clipToBytes } from "./clip-to-bytes.js";
 import { LOST_CONVERSATION_META_KEY, LOST_CONVERSATION_NOTICE_KIND, SYNC_MODE_META_KEY, withoutCatchUpMarkers } from "../sync-markers.js";
 import { historyPointerPrompt } from "./history-pointer.js";
@@ -181,9 +186,14 @@ export function preflightTurn(input: TurnInput): TurnPreflight {
   const refusal = refuseTurn(input);
   if (refusal) return { ok: false, ...refusal };
   const held = heldTurnGate(input.session, input.employee, input.config);
-  if (!held.held || !held.ok) return preflightPlan(input);
+  if (!held.held || !held.ok) return quickPreflight(input);
   const plan = preflightPlan({ ...input, prompt: heldMessage(input.prompt) });
   return plan.ok ? heldPlan(plan, input.employee, held.turn.tools, input.employee ? personalEmployeeBrief(initDb(), input.employee.name) : undefined) : plan;
+}
+
+function quickPreflight(input: TurnInput): TurnPreflight {
+  const plan = preflightPlan(input);
+  return plan.ok ? quickPlan(input.session, plan.engine, plan) : plan;
 }
 
 function preflightPlan(input: TurnInput): TurnPreflight {
@@ -208,7 +218,9 @@ function preflightPlan(input: TurnInput): TurnPreflight {
 
   const baseContextOptions = contextOptionsFor(input, effortLevel, resolvedMcp, runtimeSource);
   const rawCommand = isRawEngineCommand(engineName, input.prompt);
-  const turnPrompt = rawCommand ? verbatimTurnPrompt(input.prompt) : withLeftBackgroundNote(session, resolveTurnPrompt(session, engineName, input.prompt, Boolean(resumeRef.id)));
+  const turnPrompt = rawCommand
+    ? verbatimTurnPrompt(input.prompt)
+    : withHeldFiles(session, input.attachments, withLeftBackgroundNote(session, resolveTurnPrompt(session, engineName, input.prompt, Boolean(resumeRef.id))));
 
   return {
     ok: true,
@@ -227,6 +239,34 @@ function preflightPlan(input: TurnInput): TurnPreflight {
     compaction,
     prepareContext: contextPreparer(baseContextOptions, resumeRef, rawCommand),
   };
+}
+
+/**
+ * The resolved turn with the files of any message an interrupt kept from the engine, less its own: the engine
+ * has not read those either. One that is gone is left out and the agent told, since sending it could fail the turn,
+ * and every turn after it. Settle clears the held ones with their text, once a turn has put them in front of the engine.
+ */
+export function withHeldFiles<T extends Pick<TurnPlan, "promptToRun">>(session: Session, attachments: string[], resolved: T): T & Pick<TurnPlan, "heldAttachments" | "heldFilesNotices"> {
+  const held = unseenInterruptedAttachments(readUnseenInterrupted(session));
+  if (held.length === 0) return resolved;
+  const present = held.filter(isReadableFile);
+  const gone = held.filter((file) => !present.includes(file)).map(attachmentDisplayName);
+  const carried = { ...resolved, heldAttachments: present.filter((file) => !attachments.includes(file)) };
+  if (gone.length === 0) return carried;
+  const what = `attached to an earlier message and no longer available: ${gone.join(", ")}.`;
+  return {
+    ...carried,
+    promptToRun: [resolved.promptToRun, `[Hundredfold: ${what} Tell the user if you need it.]`].filter(Boolean).join("\n\n"),
+    heldFilesNotices: [`Not sent to the agent: ${what} The agent was told.`],
+  };
+}
+
+function isReadableFile(file: string): boolean {
+  try {
+    return fs.statSync(path.resolve(expandPath(file))).isFile();
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -318,11 +358,11 @@ export function resolveTurnPrompt(
     return { ...resolveLostConversationPrompt(session, prompt), syncRequested: true };
   }
   const { promptToRun, syncRequested } = resolveSyncPrompt(session, engineName, prompt);
-  const unseen = readUnseenInterruptedPrompts(session);
+  const held = readUnseenInterrupted(session);
   return {
-    promptToRun: syncRequested ? promptToRun : withInterruptedPrompts(promptToRun, unseen),
+    promptToRun: syncRequested ? promptToRun : withInterruptedPrompts(promptToRun, unseenInterruptedTexts(held)),
     syncRequested,
-    carriedInterruptedPrompts: unseen.length > 0,
+    carriedInterruptedPrompts: held.length > 0,
   };
 }
 
@@ -388,14 +428,15 @@ export function resolveLostConversationPrompt(
   session: Session,
   prompt: string,
 ): Pick<TurnPlan, "promptToRun" | "carriedInterruptedPrompts"> {
-  const unseen = readUnseenInterruptedPrompts(session);
+  const held = readUnseenInterrupted(session);
+  const unseen = unseenInterruptedTexts(held);
   const open = openTurnMessages(session.id);
   const pending = { messageIds: open.messageIds, prompts: [prompt, ...open.prompts] };
   const lines = transcriptLines(getMessages(session.id).filter((message) => !isOpenTurnMessage(message, pending)), unseen);
-  const carriedInterruptedPrompts = unseen.length > 0;
+  const carriedInterruptedPrompts = held.length > 0;
   if (lines.length === 0) return { promptToRun: withInterruptedPrompts(prompt, unseen), carriedInterruptedPrompts };
   const intro = LOST_CONVERSATION_INTRO;
-  const current = carriedInterruptedPrompts ? withInterruptedPrompts(prompt, unseen) : prompt.trim() ? `CURRENT MESSAGE:\n${prompt}` : "";
+  const current = unseen.length > 0 ? withInterruptedPrompts(prompt, unseen) : prompt.trim() ? `CURRENT MESSAGE:\n${prompt}` : "";
   return { promptToRun: [intro, lines.join("\n\n"), current].filter(Boolean).join("\n\n"), carriedInterruptedPrompts };
 }
 
@@ -442,8 +483,7 @@ const TRANSCRIPT_LABELS = new Map([
 ]);
 
 function notificationLabel(message: LoggedMessage): string {
-  const kind = message.meta?.["kind"];
-  return typeof kind === "string" && FROM_ANOTHER_SESSION.has(kind) ? "MESSAGE FROM ANOTHER SESSION" : "NOTICE";
+  return isRelayedMessage(message) ? relayLabel(message) : "NOTICE";
 }
 
 /** Strip the sync markers a settled synced turn consumed; `keepLostConversation` leaves a lost conversation's owed. */

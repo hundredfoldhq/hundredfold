@@ -183,7 +183,7 @@ export function ParentPicker({ itemId, parentId, below, pending, error, sheet, o
         />
       ))}
       {failed && <PickerNote>Couldn't search Todos. Try again.</PickerNote>}
-      {itemId !== "" && below.size > 0 && <PickerNote>Its sub-tasks move with it.</PickerNote>}
+      {itemId !== "" && below.size > 0 && <PickerNote>Its sub-Todos move with it.</PickerNote>}
       {error && (
         <div ref={bringIntoView} role="alert" data-testid="rail-parent-error" className="px-2.5 pb-1 pt-1 text-[length:var(--text-caption1)] text-[var(--system-red)]">
           {error}
@@ -214,7 +214,7 @@ function CandidateRow({ candidate, sheet, current, disabled, tooDeep, underItem,
       onSelect={onPick}
       glyph={<StatusCircle status={candidate.status} size={16} />}
       label={<><span className="mr-1.5 whitespace-nowrap text-[11px] text-[var(--text-tertiary)]" style={MONO}>{candidate.id}</span>{candidate.title}</>}
-      trailing={underItem ? <span className="text-[11px] text-[var(--text-quaternary)]">sub-task</span> : undefined}
+      trailing={underItem ? <span className="text-[11px] text-[var(--text-quaternary)]">sub-Todo</span> : undefined}
     />
   )
 }

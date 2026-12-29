@@ -4,9 +4,10 @@ import { priceFor } from "../../shared/model-pricing.js";
 import { opencodeModelCost } from "../../shared/opencode-catalogue.js";
 import type { EngineResult, EngineRunOpts, HundredfoldConfig, Session } from "../../shared/types.js";
 import { stopCountOf } from "../stopped-marker.js";
-import { checkMemberTurn, recordUnknownTurn, tellOwnersOnce, type TurnRefusal } from "./allowance-check.js";
+import { checkMemberTurn, judgedByTicks, recordUnknownTurn, tellOwnersOnce, type TurnRefusal } from "./allowance-check.js";
 import { monthOfPerson } from "./allowance-month.js";
 import { getHold, HOLD_CHECK_PERSON } from "./held-sessions.js";
+import { grantedModel, readAllowance } from "./member-allowance.js";
 import { takeTurnSlot } from "./turn-slots.js";
 
 /**
@@ -39,6 +40,20 @@ function refusal(person: string, why: TurnRefusal): EngineResult {
 export function modelOfTurn(config: HundredfoldConfig, session: Pick<AllowedTurn["session"], "engine" | "model">, opts: AllowedTurn["opts"]): string | undefined {
   const configured = (config.engines as unknown as Record<string, { model?: string } | undefined>)[session.engine]?.model;
   return opts.model ?? session.model ?? configured ?? undefined;
+}
+
+/**
+ * The model to hand the engine in place of the one the turn would run, when the owners' grant pins it (`grantedModel`): a
+ * Claude alias becomes the ticked model it stands for. Only where the ticks judge the turn (`judgedByTicks`): a scheduler run
+ * with no agent runs on what the operator set. Judged by the same allowance read as the check that follows.
+ */
+export function pinnedModel(config: HundredfoldConfig, session: AllowedTurn["session"], opts: AllowedTurn["opts"]): { model?: string } {
+  const hold = getHold(session.id);
+  const model = modelOfTurn(config, session, opts);
+  if (session.engine !== "claude" || !hold || model === undefined || !judgedByTicks(hold.toolset, session.employee != null)) return {};
+  const ticked = readAllowance(initDb(), hold.person)?.models;
+  const granted = ticked && grantedModel(ticked, model);
+  return granted && granted !== model ? { model: granted } : {};
 }
 
 /**

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   at, blocksOf, calendar, call, emptyCalendar, expectStatus, MONDAY, planned, readCalendar, sent, setDelivered, settle,
   spans, startCalendar, stopCalendar,
@@ -123,6 +123,83 @@ describe("warnings", () => {
   });
 });
 
+describe("a skippable repeating Todo", () => {
+  // Thursday, so that 17h of Work hours are left before the week's occurrence is due.
+  beforeEach(() => {
+    vi.setSystemTime(new Date(at("2027-01-07", "08:00")));
+  });
+  afterEach(() => {
+    for (const table of ["calendar_series", "calendar_occurrences"]) db.prepare(`DELETE FROM ${table}`).run();
+  });
+
+  /** The week's occurrence of a repeating Todo, due as the next Monday begins. */
+  const repeating = async (kind: "must_do" | "skippable", title: string, estimateMin: number): Promise<string> => {
+    const { series } = await expectStatus(call("POST", "/api/calendar/series", {
+      board: "platform", template: { title, estimateMin }, rule: { freq: "weekly", interval: 1 }, kind, startsOn: MONDAY,
+    }), 201);
+    return series.occurrences[0].todoId as string;
+  };
+  const ordinary = (title: string, estimateMin: number) => planned(title, { estimateMin }, { dueAt: at("2027-01-11", "00:00") });
+
+  /** 15h ends inside the warning margin before the deadline; 20h cannot fit at all. */
+  const sizes = [["at_risk", 15 * 60], ["will_miss", 20 * 60]] as const;
+
+  it.each(sizes)("shows %s on the calendar and sends the operator nothing", async (expected, estimateMin) => {
+    const id = await repeating("skippable", "habit", estimateMin);
+    await settle();
+    repair.sweep();
+    await settle();
+    expect(state(id)).toMatchObject({ state: expected, toldState: null });
+    expect(sent).toEqual([]);
+    const view = await readCalendar();
+    expect(view.blocks).toContainEqual(expect.objectContaining({ todoId: id, deadlineState: expected }));
+    expect(view.atRisk).toContainEqual(expect.objectContaining({ kind: "deadline", todoId: id, state: expected }));
+    expect(await expectStatus(call("GET", `/api/work-items/${id}/schedule`), 200)).toMatchObject({ deadlineState: expected });
+  });
+
+  it.each(sizes)("still warns of a must-do occurrence and of a Todo that does not repeat when %s", async (expected, estimateMin) => {
+    for (const make of [() => repeating("must_do", "review", estimateMin), () => ordinary("report", estimateMin)]) {
+      emptyCalendar(db);
+      sent.length = 0;
+      const id = await make();
+      await settle();
+      expect(state(id)).toMatchObject({ state: expected, toldState: expected });
+      expect(sent).toHaveLength(1);
+      expect(sent[0]).toContain(id);
+    }
+  });
+
+  it("warns of one left open after its repeat is deleted, as nothing will skip it", async () => {
+    const id = await repeating("skippable", "habit", 20 * 60);
+    await settle();
+    expect(sent).toEqual([]);
+    const series = db.prepare("SELECT series_id FROM calendar_occurrences WHERE todo_id = ?").pluck().get(id);
+    await expectStatus(call("DELETE", `/api/calendar/series/${series}`), 200);
+    repair.sweep();
+    await settle();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toContain(`${id} habit`);
+    expect(state(id)).toMatchObject({ state: "will_miss", toldState: "will_miss" });
+  });
+
+  it("is left out of a message that names the others", async () => {
+    // Nothing gets through at first, so both deadlines wait for the same message.
+    setDelivered(false);
+    const skipped = await repeating("skippable", "habit", 20 * 60);
+    const told = await ordinary("report", 20 * 60);
+    await settle();
+    setDelivered(true);
+    sent.length = 0;
+    vi.setSystemTime(new Date(at("2027-01-07", "08:06")));
+    repair.sweep();
+    await settle();
+    expect(state(skipped)).toMatchObject({ state: "will_miss", toldState: null });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toContain(`${told} report`);
+    expect(sent[0]).not.toContain(`${skipped} habit`);
+  });
+});
+
 describe("the instance switch", () => {
   it("shows no deadline in the attention queue while the calendar is off, keeping the stored state", async () => {
     const id = await tooMuch();
@@ -180,6 +257,22 @@ describe("quick fixes", () => {
     await apply(id, { kind: "free_block", busyId: lunch.busy.id });
     expect((await readCalendar()).busy).toEqual([]);
     expect(spans(await blocksOf(id))).toEqual(["04 11:00-17:00"]);
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ["repeats", { repeat: { freq: "weekly" } }],
+    ["lasts whole days", { allDay: true, start: MONDAY, end: MONDAY }],
+  ])("leaves alone a block that %s by the time its fix is applied", async (_change, patch) => {
+    const { busy } = await expectStatus(call("POST", "/api/calendar/busy", { title: "Lunch", start: at(MONDAY, "12:00"), end: at(MONDAY, "14:00") }), 201);
+    const id = await planned("squeezed", { estimateMin: 480 }, { dueAt: at(MONDAY, "17:30") });
+    const offered = (await fixesOf(id)).fixes.find((fix: { busyId?: string }) => fix.busyId === busy.id);
+    expect(offered).toMatchObject({ kind: "free_block" });
+    await expectStatus(call("PATCH", `/api/calendar/busy/${busy.id}`, patch), 200);
+    const before = db.prepare("SELECT * FROM calendar_busy_blocks WHERE id = ?").get(busy.id);
+
+    const refused = await call("POST", `/api/work-items/${id}/deadline-fixes`, { kind: "free_block", busyId: busy.id });
+    expect(refused).toMatchObject({ status: 409, body: { code: "calendar_fix_not_offered", error: expect.stringContaining("left alone") } });
+    expect(db.prepare("SELECT * FROM calendar_busy_blocks WHERE id = ?").get(busy.id)).toEqual(before);
   });
 
   it("moves a deadline to a whole day the start time falls on, and not to one before it", async () => {

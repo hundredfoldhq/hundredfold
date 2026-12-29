@@ -77,14 +77,13 @@ export interface HundredfoldConfig {
   gateway: {
     port: number;
     host: string;
-    streaming?: boolean;
     /** Expose the editable Notes feature. Defaults to false while the implementation stays dormant. */
     notesEnabled?: boolean;
     /** Opt-in unsafe local convenience: allow POST /api/files to write a custom managed path. Default false. */
     allowFileCustomPaths?: boolean;
     /** Opt-in unsafe local convenience: allow POST /api/files {open:true} to open uploaded files. Default false. */
     allowFileOpen?: boolean;
-    /** Require token/cookie auth even on loopback. Network binds require auth by default. */
+    /** Require token/cookie sign-in. On by default on every host; only an explicit `false` on a loopback host turns it off. */
     authRequired?: boolean;
     /**
      * IP addresses or CIDR ranges (IPv4 and IPv6) of the reverse proxies and tunnels in front of the gateway.
@@ -97,7 +96,7 @@ export interface HundredfoldConfig {
      * real client address. When set it is used instead of `X-Forwarded-For`. Ignored for an untrusted peer.
      */
     clientIpHeader?: string;
-    /** Disable gateway auth. Refused on network binds unless insecureAllowUnauthenticatedNetwork is true. */
+    /** Turn sign-in off. Refused on network binds unless insecureAllowUnauthenticatedNetwork is true. */
     authDisabled?: boolean;
     /** Explicit escape hatch for unauthenticated 0.0.0.0/LAN/Tailscale binds. */
     insecureAllowUnauthenticatedNetwork?: boolean;
@@ -274,10 +273,19 @@ export interface HundredfoldConfig {
   };
   logging: { file: boolean; stdout: boolean; level: string };
   mcp?: McpGlobalConfig;
-  /** Installed plugins the operator has explicitly decided on. Absence is not
-   *  enabled and `disabled` wins over `enabled` (src/plugins/enablement.ts);
-   *  `settings[<id>]` reaches that plugin as `ctx.settings` (plugins/backend.ts). */
-  plugins?: { enabled?: string[]; disabled?: string[]; settings?: Record<string, Record<string, unknown>> };
+  /** Custom apps the operator has decided on, read fail-closed: absence is off and `disabled` wins over `enabled`
+   *  (src/apps/config.ts). `settings[<id>]` reaches that app as `ctx.settings`; `sessions.quickModel` is the model of
+   *  the quick side-session preset. */
+  apps?: {
+    enabled?: string[];
+    disabled?: string[];
+    settings?: Record<string, Record<string, unknown>>;
+    sessions?: { quickModel?: string };
+  };
+  /** The operator's order for the dashboard's navigation, as lists of item ids (`chat`, `todos`, ..., `app:<id>`):
+   *  the desktop rail, the phone's bottom bar and its More screen. Listed items come first and an id nothing has is
+   *  skipped; with no list, the order is the default. Read by the dashboard only. */
+  navigation?: { sidebar?: string[]; bottomBar?: string[]; more?: string[] };
   /** Spend caps keyed by employee name: a USD cap on that employee's total spend across the
    *  current calendar month — NOT a per-session cap. At or above it, their turns are blocked. */
   budgets?: { employees?: Record<string, number> };

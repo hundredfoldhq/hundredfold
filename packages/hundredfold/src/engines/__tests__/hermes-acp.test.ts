@@ -262,6 +262,19 @@ describe("HermesAcpEngine.run", () => {
     expect(capturedPromptText).toContain("user question");
   });
 
+  it("names attached files in the prompt", async () => {
+    let capturedPromptText = "";
+    const eng = engineWith(fakeServer((msg) => {
+      if (msg.method !== "session/prompt") return;
+      const params = msg.params as { prompt?: Array<{ text: string }> };
+      capturedPromptText = params.prompt?.[0]?.text ?? "";
+    }));
+
+    await eng.run({ prompt: "read it", cwd: "/tmp", sessionId: "hundredfold-files", attachments: ["/srv/files/figures.csv"] });
+
+    expect(capturedPromptText).toBe("read it\n\nAttached files:\n- /srv/files/figures.csv");
+  });
+
   it("does not refresh platform session context on a plain resume", async () => {
     let capturedPromptText = "";
 

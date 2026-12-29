@@ -39,7 +39,7 @@ import { recordAccountPriors } from "./snapshot-accounts.js";
  * as it comes (apply.ts); then log the tick, every decision in it, and the
  * reason when there was nothing to do.
  *
- * Why a model turn and not code, when docs/idle-capacity.md once argued the
+ * Why a model turn and not code, when docs/internals/auto-dispatch.md once argued the
  * opposite: the decision is no longer a handful of numeric comparisons. Gates
  * are prose ("after the 10th", "once #18 merges"), and the operator wants to say
  * what they like dispatched and when, in words. One Sonnet turn an hour does

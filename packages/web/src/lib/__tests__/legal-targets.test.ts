@@ -77,14 +77,14 @@ describe("legalTargets — the roll-up close gate", () => {
   it("gates cancelled with the open-children reason", () => {
     const targets = legalTargets("executing", { openChildren: 3 })
     const cancelled = targets.find((t) => t.status === "cancelled")
-    expect(cancelled).toEqual({ status: "cancelled", gated: true, reason: "3 sub-tasks still open" })
+    expect(cancelled).toEqual({ status: "cancelled", gated: true, reason: "3 sub-Todos still open" })
     // Gated ≠ illegal: the row is PRESENT (pickers render it disabled).
     expect(statuses(targets)).toContain("cancelled")
   })
 
   it("singular reason for one open child", () => {
     const cancelled = legalTargets("in_review", { openChildren: 1 }).find((t) => t.status === "cancelled")
-    expect(cancelled?.reason).toBe("1 sub-task still open")
+    expect(cancelled?.reason).toBe("1 sub-Todo still open")
   })
 
   it("does not gate non-close targets", () => {
@@ -97,22 +97,22 @@ describe("legalTargets — the roll-up close gate", () => {
 describe("legalTargets — the cascade close", () => {
   it("offers done live, saying what the one close takes with it", () => {
     const done = legalTargets("in_review", { openChildren: 3 }).find((t) => t.status === "done")
-    expect(done).toEqual({ status: "done", gated: false, cascade: true, reason: "also closes 3 open sub-tasks" })
+    expect(done).toEqual({ status: "done", gated: false, cascade: true, reason: "also closes 3 open sub-Todos" })
   })
 
   it("counts every open descendant, not only the direct children", () => {
     const done = legalTargets("in_review", { openChildren: 3, openDescendants: 7 }).find((t) => t.status === "done")
-    expect(done).toEqual({ status: "done", gated: false, cascade: true, reason: "also closes 7 open sub-tasks" })
+    expect(done).toEqual({ status: "done", gated: false, cascade: true, reason: "also closes 7 open sub-Todos" })
   })
 
   it("singular when the cascade closes one", () => {
     const done = legalTargets("in_review", { openChildren: 1 }).find((t) => t.status === "done")
-    expect(done?.reason).toBe("also closes 1 open sub-task")
+    expect(done?.reason).toBe("also closes 1 open sub-Todo")
   })
 
   it("never cascades cancelled", () => {
     const cancelled = legalTargets("in_review", { openChildren: 3, openDescendants: 7 }).find((t) => t.status === "cancelled")
-    expect(cancelled).toEqual({ status: "cancelled", gated: true, reason: "3 sub-tasks still open" })
+    expect(cancelled).toEqual({ status: "cancelled", gated: true, reason: "3 sub-Todos still open" })
   })
 })
 

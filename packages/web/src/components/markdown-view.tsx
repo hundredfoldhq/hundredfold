@@ -1,4 +1,4 @@
-import ReactMarkdown from "react-markdown";
+import ReactMarkdown, { type Options } from "react-markdown";
 import remarkGfm from "remark-gfm";
 // PrismAsyncLight ships NO grammars by default (the full `Prism` build bundles
 // ~200, ~250KB gzip). We register only the languages the app's file/markdown
@@ -40,6 +40,7 @@ import docker from "react-syntax-highlighter/dist/esm/languages/prism/docker";
 import markdown from "react-syntax-highlighter/dist/esm/languages/prism/markdown";
 import { CodeBlockChrome } from "./code-block-chrome";
 import { InAppLink } from "./in-app-link";
+import { renderFileTargetLink } from "./chat/message-file-link";
 import { useMarkdownMentions, type HumanMentions } from "./markdown-mentions";
 import type { Employee } from "@/lib/api";
 
@@ -55,6 +56,11 @@ for (const [name, grammar] of Object.entries(PRISM_LANGUAGES)) {
 
 export { SyntaxHighlighter, oneDark, oneLight };
 
+/** The elements a document's `#` to `#####` headings are drawn as. */
+function headingTags(underPageTitle: boolean | undefined) {
+  return underPageTitle ? (["h2", "h3", "h4", "h5", "h6"] as const) : (["h1", "h2", "h3", "h4", "h5"] as const);
+}
+
 /** GitHub-flavored markdown rendering with highlighted fenced code blocks.
  *  Shared by the file viewer and the skills pages so documents read the same
  *  everywhere. */
@@ -66,6 +72,9 @@ export function MarkdownView({
   employees,
   humans,
   sessionTags,
+  fileLinks = false,
+  extraRemarkPlugins,
+  underPageTitle,
 }: {
   content: string;
   isDark: boolean;
@@ -80,25 +89,35 @@ export function MarkdownView({
   humans?: HumanMentions;
   /** Render a `~1f6a1e8b` session tag as a chip, where the gateway would deliver it. A single `~x~` is then not strikethrough (`~~x~~` still is), so tags on one line never strike out the words between them. */
   sessionTags?: boolean;
+  /** Treat a `[text](path/to/file.md)` target as a file link, checked before it is linked. Off, it is an
+   *  address relative to the page, as a document's own links are. */
+  fileLinks?: boolean;
+  /** Run after GFM, for a surface that reads less of the syntax. */
+  extraRemarkPlugins?: NonNullable<Options["remarkPlugins"]>;
+  /** For a document on a page that has its own level-1 heading: each of the document's headings is announced one level down and looks the same. */
+  underPageTitle?: boolean;
 }) {
+  const [H1, H2, H3, H4, H5] = headingTags(underPageTitle);
   const { rehypePlugins, components: mentionComponents } = useMarkdownMentions(mentions, employees, humans, sessionTags ? content : undefined);
   const codeTheme = isDark ? oneDark : oneLight;
   const compact = density === "compact";
   return (
+    // `relative` holds the screen-reader-only footnotes label, which is positioned absolutely, inside the document:
+    // going to it then scrolls whatever scrolls the document, not a clipping frame further out.
     <div
       className={
         compact
-          ? "hundredfold-markdown min-w-0 max-w-full break-words [overflow-wrap:anywhere] text-subheadline leading-[1.55] text-[var(--text-secondary)]"
-          : "hundredfold-markdown min-w-0 max-w-full break-words [overflow-wrap:anywhere] text-body leading-[1.7] text-[var(--text-secondary)]"
+          ? "hundredfold-markdown relative min-w-0 max-w-full break-words [overflow-wrap:anywhere] text-subheadline leading-[1.55] text-[var(--text-secondary)]"
+          : "hundredfold-markdown relative min-w-0 max-w-full break-words [overflow-wrap:anywhere] text-body leading-[1.7] text-[var(--text-secondary)]"
       }
     >
       <ReactMarkdown
-        remarkPlugins={sessionTags ? [[remarkGfm, { singleTilde: false }]] : [remarkGfm]}
+        remarkPlugins={[sessionTags ? [remarkGfm, { singleTilde: false }] : remarkGfm, ...(extraRemarkPlugins ?? [])]}
         rehypePlugins={rehypePlugins}
         components={{
           ...mentionComponents,
           h1: ({ children }) => (
-            <h1
+            <H1
               className={
                 compact
                   ? "mb-[var(--space-2)] mt-[var(--space-3)] text-title3 font-[var(--weight-bold)]"
@@ -107,10 +126,13 @@ export function MarkdownView({
               style={{ color: "var(--text-primary)" }}
             >
               {children}
-            </h1>
+            </H1>
           ),
-          h2: ({ children }) => (
-            <h2
+          h2: ({ children, id, className }) => className === "sr-only" ? (
+            // GFM's own "Footnotes" label: announced, never drawn.
+            <H2 id={id} className="sr-only">{children}</H2>
+          ) : (
+            <H2
               className={
                 compact
                   ? "mb-[var(--space-2)] mt-[var(--space-3)] text-headline font-[var(--weight-semibold)]"
@@ -126,10 +148,10 @@ export function MarkdownView({
               }
             >
               {children}
-            </h2>
+            </H2>
           ),
           h3: ({ children }) => (
-            <h3
+            <H3
               className={
                 compact
                   ? "mb-[var(--space-1)] mt-[var(--space-3)] text-subheadline font-[var(--weight-semibold)]"
@@ -138,10 +160,10 @@ export function MarkdownView({
               style={{ color: "var(--text-primary)" }}
             >
               {children}
-            </h3>
+            </H3>
           ),
           h4: ({ children }) => (
-            <h4
+            <H4
               className={
                 compact
                   ? "mb-[var(--space-1)] mt-[var(--space-2)] text-footnote font-[var(--weight-semibold)]"
@@ -150,18 +172,19 @@ export function MarkdownView({
               style={{ color: "var(--text-primary)" }}
             >
               {children}
-            </h4>
+            </H4>
           ),
+          h5: ({ children }) => <H5>{children}</H5>,
           p: ({ children }) => (
             <p className={compact ? "mb-[var(--space-2)] last:mb-0" : "mb-[var(--space-4)]"}>{children}</p>
           ),
-          a: ({ children, href }) => href ? (
+          a: ({ children, href }) => (fileLinks && href ? renderFileTargetLink(href, children) : null) ?? (href ? (
             <InAppLink href={href} rel="noreferrer" style={{ color: "var(--accent)" }} className="underline">
               {children}
             </InAppLink>
           ) : (
             <a style={{ color: "var(--accent)" }} className="underline">{children}</a>
-          ),
+          )),
           ul: ({ children }) => (
             <ul
               className={
@@ -173,8 +196,9 @@ export function MarkdownView({
               {children}
             </ul>
           ),
-          ol: ({ children }) => (
+          ol: ({ children, start }) => (
             <ol
+              start={start}
               className={
                 compact
                   ? "mb-[var(--space-2)] ml-[var(--space-5)] list-decimal space-y-[var(--space-1)] last:mb-0"

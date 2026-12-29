@@ -1,3 +1,4 @@
+import { APP_MESSAGE_KIND } from "../../shared/full-message.js";
 import type { SessionMessage } from "../message-row.js";
 import { clipToBytes } from "./clip-to-bytes.js";
 import { isSubAgentCall, isToolCallRow, toolTranscriptLine } from "./tool-transcript-line.js";
@@ -31,8 +32,8 @@ export const TRANSCRIPT_MESSAGE_MAX_BYTES = 4_000;
 const TRANSCRIPT_TOOL_CALLS = 20;
 const TOOL_CALLS_RESERVED_BYTES = 4_000;
 
-/** Notification kinds that are a message from another session; any other is the gateway's own notice. */
-export const FROM_ANOTHER_SESSION = new Set(["agent-relay", "child-reply", "child-error"]);
+/** Notification kinds that are a message to answer, from another session or an app; any other is the gateway's own notice. */
+const RELAYED_KINDS = new Set(["agent-relay", "child-reply", "child-error", APP_MESSAGE_KIND]);
 
 /** A logged message as the engine would have read it: a notification's full text, not its banner. */
 export function engineText(message: Pick<SessionMessage, "content" | "meta">): string {
@@ -40,14 +41,20 @@ export function engineText(message: Pick<SessionMessage, "content" | "meta">): s
   return typeof full === "string" && full.trim() ? full : message.content;
 }
 
-function isFromAnotherSession(message: Pick<SessionMessage, "role" | "meta">): boolean {
+export function isRelayedMessage(message: Pick<SessionMessage, "role" | "meta">): boolean {
   const kind = message.meta?.["kind"];
-  return message.role === "notification" && typeof kind === "string" && FROM_ANOTHER_SESSION.has(kind);
+  return message.role === "notification" && typeof kind === "string" && RELAYED_KINDS.has(kind);
+}
+
+/** Who a relayed message is from, as a transcript line opens: an app's words are never another session's. */
+export function relayLabel(message: Pick<SessionMessage, "meta">): string {
+  if (message.meta?.["kind"] !== APP_MESSAGE_KIND) return "MESSAGE FROM ANOTHER SESSION";
+  return `MESSAGE FROM THE APP ${JSON.stringify(message.meta["fromLabel"] ?? "")}`;
 }
 
 /** Whether the transcript keeps a row. */
 export function isTranscriptRow(message: SessionMessage): boolean {
-  return message.role === "user" || message.role === "assistant" || isFromAnotherSession(message);
+  return message.role === "user" || message.role === "assistant" || isRelayedMessage(message);
 }
 
 /**
@@ -61,7 +68,7 @@ export function isTranscriptRow(message: SessionMessage): boolean {
 function syncTranscriptLine(message: SessionMessage, sessionId: string): string | undefined {
   if (!isTranscriptRow(message)) return undefined;
   if (isToolCallRow(message)) return toolTranscriptLine(message, sessionId);
-  if (isFromAnotherSession(message)) return `MESSAGE FROM ANOTHER SESSION: ${clipToBytes(engineText(message), TRANSCRIPT_MESSAGE_MAX_BYTES)}`;
+  if (isRelayedMessage(message)) return `${relayLabel(message)}: ${clipToBytes(engineText(message), TRANSCRIPT_MESSAGE_MAX_BYTES)}`;
   return `${message.role.toUpperCase()}: ${clipToBytes(message.content, TRANSCRIPT_MESSAGE_MAX_BYTES)}`;
 }
 
@@ -74,14 +81,19 @@ const CLIPPED_MATCH_CHARS = 200;
  * message from another session (its banner and reply hint). A notification is
  * matched as whole lines, so a short earlier message ("ok") is not mistaken for
  * a prompt that merely contains it. A long one the prompt clipped is matched by
- * its opening lines and the session it came from.
+ * its opening lines and the session or app it came from.
  */
 export function isCurrentMessage(message: SessionMessage, prompt: string): boolean {
   if (message.role === "user") {
     const content = message.content.trim();
     return content !== "" && prompt.trimStart().startsWith(content);
   }
-  return isFromAnotherSession(message) && isCurrentRelay(message, prompt);
+  return isRelayedMessage(message) && isCurrentRelay(message, prompt);
+}
+
+/** What a prompt names the sender of a relayed message by: its session, or an app's name. */
+function originOf(meta: NonNullable<SessionMessage["meta"]>): unknown {
+  return meta["kind"] === APP_MESSAGE_KIND ? meta["fromLabel"] : (meta["childSessionId"] ?? meta["fromSessionId"]);
 }
 
 /** Whether `prompt` carries the message from another session `message`, whole or clipped. */
@@ -91,7 +103,7 @@ function isCurrentRelay(message: SessionMessage, prompt: string): boolean {
   const lines = `\n${prompt}\n`;
   if (lines.includes(`\n${text}\n`)) return true;
   if (text.length <= CLIPPED_MATCH_CHARS) return false;
-  const origin = message.meta?.["childSessionId"] ?? message.meta?.["fromSessionId"];
+  const origin = originOf(message.meta ?? {});
   return typeof origin === "string" && origin !== "" && prompt.includes(origin) && lines.includes(`\n${text.slice(0, CLIPPED_MATCH_CHARS)}`);
 }
 

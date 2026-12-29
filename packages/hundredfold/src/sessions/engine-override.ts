@@ -11,15 +11,14 @@
  */
 
 import { resolveEffort } from "../shared/effort.js";
-import { resolveSubstituteModel } from "../shared/engine-fallback.js";
-import { isSpellableModelId } from "../shared/model-id.js";
 import { standingOverride } from "./engine-override-revert.js";
-import { effortLevelsForModel, getModelRegistry } from "../shared/models.js";
+import { effortLevelsForModel } from "../shared/models.js";
 import type { Employee, HundredfoldConfig, Session } from "../shared/types.js";
 import { getEngineSessionRef, getSession, nextEngineSessionFields, updateSessionForAttempt, withoutEngineThread } from "./registry.js";
 import { threadSlot } from "./session-account.js";
 import type { FallbackHop } from "../shared/fallback-chain-wire.js";
 import { withHop, withRun, type FallbackRunState } from "./fallback-run.js";
+import { derivedSubstituteModel } from "./substitute-model.js";
 
 export { maybeRevertEngineOverride, onEngineTargetMoved, ownTargetCleared, standingOverrideUntil } from "./engine-override-revert.js";
 
@@ -71,23 +70,7 @@ function overrideRecord(
   };
 }
 
-/** A model id belongs to one provider, and an account swap stays on it: the pin
- *  survives, through the original account's `fallbackModelMap` when it maps it. */
-function accountSwapModel(accounts: AccountSwap, model: string | null | undefined): string | undefined {
-  if (!model) return undefined;
-  const mapped = accounts.fallbackModelMap?.[model];
-  return typeof mapped === "string" && isSpellableModelId(mapped) ? mapped : model;
-}
-
-
 type EngineConfig = { bin?: string; model?: string; effortLevel?: string; childEffortOverride?: string };
-
-/** The model a stand-in nobody chose a model for runs: through the account's map for an account swap, else the engine's. */
-function derivedSubstituteModel(config: HundredfoldConfig, session: Session, substitute: string, accounts: AccountSwap | undefined): string | undefined {
-  return accounts
-    ? accountSwapModel(accounts, session.model)
-    : resolveSubstituteModel(config, getModelRegistry(config), { from: session.engine, to: substitute, model: session.model });
-}
 
 /** What the stand-in runs as, once the session row has been flipped onto it. */
 export interface EngineSubstitution {

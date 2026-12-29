@@ -234,6 +234,8 @@ export function NotePage() {
       <div ref={box} data-notes-box="" className="h-full min-w-0">
         {mobile ? (
           <div className="h-full overflow-hidden bg-[var(--bg)]">
+            {/* An open note's title is a field, so here, with no list beside it, the page is named out of sight. */}
+            {selectedPath && <h1 className="sr-only">{documentQuery.data?.note.title || "Note"}</h1>}
             {!listOpen ? sidebar : selectedPath ? editor : list}
           </div>
         ) : (

@@ -2,6 +2,8 @@ import { describe, it, expect, afterEach } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import { HUNDREDFOLD_HOME } from "../../shared/paths.js";
+import { stageMcpEnvFiles } from "../env-file.js";
+import type { McpServerStdioConfig } from "../../shared/types.js";
 import { writeMcpConfigFile, cleanupMcpConfigFile, sweepOrphanMcpConfigFiles } from "../resolver.js";
 
 /**
@@ -25,6 +27,18 @@ describe("sweepOrphanMcpConfigFiles", () => {
     expect(removed).toBeGreaterThanOrEqual(1);
     expect(fs.existsSync(live)).toBe(true);
     expect(fs.existsSync(orphan)).toBe(false);
+  });
+
+  it("removes the env files a killed turn left in a live session, and keeps its config", () => {
+    const live = writeMcpConfigFile({ mcpServers: {} }, "sweep-live");
+    const { resolvedMcp } = stageMcpEnvFiles({ mcpServers: { search: { command: "npx", args: [], env: { ACME_KEY: "sk-left" } } } }, "sweep-live", new Set());
+    const left = (resolvedMcp!.mcpServers.search as McpServerStdioConfig).args![2]!;
+    expect(fs.existsSync(left)).toBe(true);
+
+    expect(sweepOrphanMcpConfigFiles(["sweep-live"])).toBeGreaterThanOrEqual(1);
+
+    expect(fs.existsSync(path.dirname(left))).toBe(false);
+    expect(fs.existsSync(live)).toBe(true);
   });
 
   it("is a no-op when the temp root does not exist", () => {

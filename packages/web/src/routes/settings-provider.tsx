@@ -22,7 +22,6 @@ interface SettingsContextValue {
   setAccentColor: (color: string | null) => void
   setCompanyName: (name: string | null) => void
   setPortalName: (name: string | null) => void
-  setPortalSubtitle: (subtitle: string | null) => void
   setPortalEmoji: (emoji: string | null) => void
   setIconBgHidden: (hidden: boolean) => void
   setEmojiOnly: (emojiOnly: boolean) => void
@@ -41,7 +40,6 @@ const SettingsContext = createContext<SettingsContextValue>({
   setAccentColor: () => {},
   setCompanyName: () => {},
   setPortalName: () => {},
-  setPortalSubtitle: () => {},
   setPortalEmoji: () => {},
   setIconBgHidden: () => {},
   setEmojiOnly: () => {},
@@ -132,12 +130,6 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
   const setCompanyName = useCallback(
     (name: string | null) => {
       update((prev) => ({ ...prev, companyName: name || null }))
-    },
-    [update],
-  )
-  const setPortalSubtitle = useCallback(
-    (subtitle: string | null) => {
-      update((prev) => ({ ...prev, portalSubtitle: subtitle || null }))
     },
     [update],
   )
@@ -233,7 +225,6 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
         setAccentColor,
         setCompanyName,
         setPortalName,
-        setPortalSubtitle,
         setPortalEmoji,
         setIconBgHidden,
         setEmojiOnly,

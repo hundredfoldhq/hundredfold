@@ -71,7 +71,7 @@ interface NativeGatewayProfilesOptions {
   /**
    * Runs once the app has moved off the gateway the page was opened for and everything the person asked
    * for has finished (a removal included: its credential is gone by then). The page starts again on the
-   * new gateway, so nothing the old one left in memory (a plugin's code, a cached transcript, a socket)
+   * new gateway, so nothing the old one left in memory (an app's code, a cached transcript, a socket)
    * outlives the switch. Not run for the first gateway paired, which has nothing to leave behind.
    */
   afterSwitch?: () => void

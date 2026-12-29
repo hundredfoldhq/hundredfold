@@ -1,4 +1,4 @@
-import { withRemoteAttachments } from "../shared/remote-attachments.js";
+import { nameRemoteAttachments } from "../shared/remote-attachments.js";
 import type { EngineRunOpts } from "../shared/types.js";
 import { logger } from "../shared/logger.js";
 import { resolveBin } from "../shared/resolve-bin.js";
@@ -58,6 +58,8 @@ export interface OpencodeLaunchPlan {
   env: Record<string, string>;
   cwd: string;
   prompt: string;
+  /** What the turn's result tells the operator: held attachments the host was not given. */
+  notices?: string[];
   /** The session to resume, until opencode's own stream names one. */
   sessionIdOut: string;
   /** The staged MCP config to delete when the turn settles, when there is one. */
@@ -373,6 +375,8 @@ export async function remoteOpencodeLaunch(
   await reapStaleRemoteEngine(remote, "opencode");
   const args = opencodeSshArgs(opts, trackingId, ctx.gatewayPort, { ...ctx, facts, staging, remote, run: runFlagsFor(opencodeApiOf(facts.opencodeVersion)) });
 
+  // Attachments named as the remote session's staged home sees them.
+  const turn = nameRemoteAttachments(opts, staging.sessionHome, trackingId);
   logger.info(
     `opencode engine starting REMOTE on ${staging.destination}:${opts.remoteCwd} — ${describeOpencodeLaunch(opts)} `
     + `(resume: ${opts.resumeSessionId || "none"}, tunnel: ${staging.tunnelPort}→${ctx.gatewayPort}, `
@@ -386,8 +390,8 @@ export async function remoteOpencodeLaunch(
     // The ssh client's own cwd, irrelevant to the session: the remote command
     // opens with a `cd` into remoteCwd.
     cwd: HUNDREDFOLD_HOME,
-    // Attachments named as the remote session's staged home sees them.
-    prompt: buildOpencodePrompt(withRemoteAttachments(opts, staging.sessionHome, trackingId)),
+    prompt: buildOpencodePrompt(turn.opts),
+    notices: turn.notices,
     sessionIdOut: opts.resumeSessionId || "",
     remote,
     ...apiPlan(opencodeApiOf(facts.opencodeVersion), (args) => runRemoteCostRead(staging.destination, remote.bin, args)),

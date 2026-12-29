@@ -3,8 +3,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { expandPath, readLocalFileForIngestion } from "./file-read-policy.js";
 import { resolveHundredfoldHome } from "./home.js";
+import { logger } from "./logger.js";
 import { withoutControls } from "./plain-prompt.js";
 import { isLinkedInFarm } from "./remote-farm.js";
+import type { EngineResult } from "./types.js";
 
 /**
  * Chat attachments for a session that runs on another host.
@@ -74,6 +76,14 @@ function toSessionHome(sessionHome: string, rel: string): string {
  *  gateway process, so this bounds the work; a linked file is never read here. */
 export const REMOTE_COPY_MAX_BYTES = 25 * 1024 * 1024;
 
+/** A file that is not to be copied. `shown` is the reason as it may be quoted off this machine; any other error can
+ *  quote a path on the gateway. */
+class CopyRefused extends Error {
+  constructor(reason: string, readonly shown = reason) {
+    super(reason);
+  }
+}
+
 /** Create `uploads/<date>/<session>` under `home` one segment at a time and
  *  return it. `uploads/` and everything under it are writable by every remote
  *  session (the farm links it over a read-write mount), so the date and session
@@ -104,7 +114,7 @@ function assertCopyDirectory(dir: string, expected: string): void {
 
 /** Copy `requested` under the gateway home's linked `uploads/` and return its
  *  path relative to the home. Content-addressed, so a repeat rewrites the same
- *  bytes under the same name, never a clash. Throws, naming the file, if the
+ *  bytes under the same name, never a clash. Throws the reason if the
  *  ingestion reader refuses it or the destination has been tampered with.
  *
  *  Every input to the destination name is predictable, so a remote session can
@@ -114,16 +124,11 @@ function assertCopyDirectory(dir: string, expected: string): void {
  *  writing through it. */
 function copyIntoUploads(requested: string, home: string, sessionId: string): string {
   const read = readLocalFileForIngestion(requested, REMOTE_COPY_MAX_BYTES, { hundredfoldHome: home });
-  if (!read.ok) throw new Error(`cannot give "${path.basename(requested)}" to the remote session: ${read.error}`);
+  if (!read.ok) throw new CopyRefused(read.error, shownRefusal(read.status, read.error));
   const digest = crypto.createHash("sha256").update(read.buffer).digest("hex").slice(0, 16);
   const relDir = remoteAttachmentsDir(sessionId);
   const name = `${digest}-${segmentSafe(path.basename(read.realPath))}`;
-  let dir: string;
-  try {
-    dir = copyDirectory(home, relDir);
-  } catch (err) {
-    throw new Error(`cannot give "${path.basename(requested)}" to the remote session: ${(err as Error).message}`);
-  }
+  const dir = copyDirectory(home, relDir);
   const expected = fs.realpathSync.native(dir);
   const dest = path.join(dir, name);
   const part = `${dest}.${crypto.randomBytes(8).toString("hex")}.part`;
@@ -140,8 +145,6 @@ function copyIntoUploads(requested: string, home: string, sessionId: string): st
     assertCopyDirectory(dir, expected);
     fs.renameSync(part, dest);
     created = false;
-  } catch (err) {
-    throw new Error(`cannot give "${path.basename(requested)}" to the remote session: ${(err as Error).message}`);
   } finally {
     if (created) fs.rmSync(part, { force: true });
   }
@@ -149,17 +152,28 @@ function copyIntoUploads(requested: string, home: string, sessionId: string): st
 }
 
 /** The gateway-side file `requested` names, canonicalised: it must exist and be
- *  a regular file. Throws naming the file otherwise. */
+ *  a regular file. Throws the reason otherwise. */
 function existingRegularFile(requested: string): string {
-  const name = path.basename(requested);
   let real: string;
   try {
     real = fs.realpathSync.native(path.resolve(expandPath(requested)));
   } catch {
-    throw new Error(`cannot give "${name}" to the remote session: it does not exist on the gateway`);
+    throw new CopyRefused("it does not exist on the gateway");
   }
-  if (!fs.statSync(real).isFile()) throw new Error(`cannot give "${name}" to the remote session: it is not a regular file`);
+  if (!fs.statSync(real).isFile()) throw new CopyRefused("it is not a regular file");
   return real;
+}
+
+/** One file of {@link mapAttachmentsForRemote}. Throws the reason alone; the caller names the file. */
+function mapForRemote(requested: string, home: string, opts: RemoteAttachmentOpts): string {
+  const real = existingRegularFile(requested);
+  const rel = inside(real, home);
+  const linked = rel !== undefined && isLinkedInFarm(rel.split(path.sep));
+  return toSessionHome(opts.sessionHome, linked ? rel : copyIntoUploads(requested, home, opts.sessionId));
+}
+
+function reasonOf(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
 }
 
 /**
@@ -170,24 +184,68 @@ function existingRegularFile(requested: string): string {
  * model cannot open is worse than one that fails.
  */
 export function mapAttachmentsForRemote(attachments: readonly string[], opts: RemoteAttachmentOpts): string[] {
-  const home = fs.realpathSync.native(opts.gatewayHome ?? resolveHundredfoldHome());
-  return attachments.map((requested) => {
-    const real = existingRegularFile(requested);
-    const rel = inside(real, home);
-    const linked = rel !== undefined && isLinkedInFarm(rel.split(path.sep));
-    return toSessionHome(opts.sessionHome, linked ? rel : copyIntoUploads(requested, home, opts.sessionId));
-  });
+  return mapEach(attachments, new Set(), opts).delivered;
 }
 
-/** `opts` with its attachments renamed for the remote session (a copy; `opts` is
- *  untouched). The turn's prompt is built from the result. */
-export function withRemoteAttachments<T extends { attachments?: string[] }>(
-  opts: T,
-  sessionHome: string,
-  sessionId: string,
-): T {
-  if (!opts.attachments?.length) return opts;
-  return { ...opts, attachments: mapAttachmentsForRemote(opts.attachments, { sessionHome, sessionId }) };
+/** {@link mapAttachmentsForRemote}, except that a file in `held` that would throw is logged and put in `failed`, with the reason. */
+function mapEach(attachments: readonly string[], held: ReadonlySet<string>, opts: RemoteAttachmentOpts): { delivered: string[]; failed: string[] } {
+  const home = fs.realpathSync.native(opts.gatewayHome ?? resolveHundredfoldHome());
+  const delivered: string[] = [];
+  const failed: string[] = [];
+  for (const requested of attachments) {
+    try {
+      delivered.push(mapForRemote(requested, home, opts));
+    } catch (err) {
+      const name = attachmentDisplayName(requested);
+      if (!held.has(requested)) throw new Error(`cannot give "${name}" to the remote session: ${reasonOf(err)}`);
+      logger.warn(`Session ${opts.sessionId}: left out "${name}", held from an interrupted message: ${reasonOf(err)}`);
+      failed.push(`"${name}" (${err instanceof CopyRefused ? err.shown : "the gateway could not copy it"})`);
+    }
+  }
+  return { delivered, failed };
+}
+
+/** What of a turn its attachments touch. `heldAttachments` is as in `EngineRunOpts`. */
+export interface AttachmentTurn {
+  prompt: string;
+  attachments?: string[];
+  heldAttachments?: string[];
+}
+
+/** The turn as the remote session can run it, and what to tell the operator. */
+export interface DeliveredAttachments<T> {
+  opts: T;
+  notices: string[];
+}
+
+/** The turn without the files in `failed`, telling both the agent and the operator which they are. */
+export function reportUndelivered<T extends AttachmentTurn>(opts: T, delivered: string[], failed: string[]): DeliveredAttachments<T> {
+  const list = failed.join("; ");
+  return {
+    opts: {
+      ...opts,
+      attachments: delivered,
+      prompt: `${opts.prompt}\n\n[Hundredfold: not every attached file could be delivered to this host. Not readable here: ${list}. Tell the user if you need it.]`,
+    },
+    notices: [`Could not deliver to the remote host: ${list}. The agent was told it cannot read what is missing.`],
+  };
+}
+
+/**
+ * `opts` with its attachments renamed for the remote session (a copy; `opts` is untouched). The turn's prompt is
+ * built from the result. One of the message's own that cannot be given fails the turn, which tells its sender. One
+ * held from an earlier message does not: it stays held through a failed turn, so it would fail every later one too.
+ */
+export function nameRemoteAttachments<T extends AttachmentTurn>(opts: T, sessionHome: string, sessionId: string): DeliveredAttachments<T> {
+  if (!opts.attachments?.length) return { opts, notices: [] };
+  const { delivered, failed } = mapEach(opts.attachments, new Set(opts.heldAttachments), { sessionHome, sessionId });
+  if (failed.length === 0) return { opts: { ...opts, attachments: delivered }, notices: [] };
+  return reportUndelivered(opts, delivered, failed);
+}
+
+/** `result` with what the turn has to tell the operator added. */
+export function withNotices(result: EngineResult, notices: string[]): EngineResult {
+  return notices.length ? { ...result, notices: [...(result.notices ?? []), ...notices] } : result;
 }
 
 /** The folder of a scoped session's home that holds what was attached to it. Not a
@@ -205,9 +263,9 @@ export function attachmentDisplayName(requested: string): string {
   return withoutControls(path.basename(requested)).replace(/[\t\r\n]+/g, " ");
 }
 
-/** Why a scoped session is not given a file. A policy refusal and the size cap are fixed sentences; any other
+/** Why a remote session is not given a file, as it may be told. A policy refusal and the size cap are fixed sentences; any other
  *  error can quote a path on the gateway, so it is not passed on. */
-function scopedRefusal(status: number, error: string): string {
+function shownRefusal(status: number, error: string): string {
   if (status === 404) return "it does not exist on the gateway";
   if (status === 413 || (status === 403 && error.startsWith("Refusing "))) return error;
   return "the gateway could not read it";
@@ -221,7 +279,7 @@ function scopedRefusal(status: number, error: string): string {
  */
 export function readScopedAttachment(requested: string, gatewayHome: string = resolveHundredfoldHome()): { name: string; content: Buffer } {
   const read = readLocalFileForIngestion(requested, SCOPED_ATTACHMENT_MAX_BYTES, { hundredfoldHome: gatewayHome });
-  if (!read.ok) throw new Error(scopedRefusal(read.status, read.error));
+  if (!read.ok) throw new Error(shownRefusal(read.status, read.error));
   const digest = crypto.createHash("sha256").update(read.buffer).digest("hex").slice(0, 16);
   // The end of a long name is kept: it is where the extension is.
   return { name: `${digest}-${segmentSafe(path.basename(read.realPath)).slice(-SCOPED_NAME_MAX)}`, content: read.buffer };

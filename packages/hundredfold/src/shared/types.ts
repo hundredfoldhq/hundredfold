@@ -7,6 +7,7 @@ export type { NoteDocument, NoteFolder, NoteStoreResult, NoteSummary } from "./n
 import type { SessionFallbackMode, StoredFallbackTarget } from "./session-fallback-config.js";
 import type { ToolDetail, ToolFull } from "./tool-detail.js";
 import type { ToolImage } from "./tool-images.js";
+import type { MessageMedia } from "../sessions/message-row.js";
 
 /** Generous but bounded body size for durable communication-card metadata. */
 export const STRUCTURED_MESSAGE_BODY_MAX_CHARS = 16_000;
@@ -138,6 +139,8 @@ export interface LiveStreamBlock {
 
 export interface Engine {
   name: string;
+  /** Can run a turn with no tools and a replaced system prompt (`EngineRunOpts.quick`). */
+  supportsQuick?: boolean;
   run(opts: EngineRunOpts): Promise<EngineResult>;
 }
 
@@ -372,6 +375,9 @@ export interface EngineRunOpts extends SessionRemoteTarget {
   model?: string;
   effortLevel?: string;
   attachments?: string[];
+  /** Those of `attachments` that came with an earlier message, one an interrupt kept from the engine. A remote host
+   *  that cannot be given one runs the turn without it, and the agent is told; any other it cannot be given fails the turn. */
+  heldAttachments?: string[];
   /** Extra CLI flags to pass to the engine binary (e.g. ["--chrome"]) */
   cliFlags?: string[];
   /** Path to the MCP config JSON file passed as `--mcp-config` to Claude Code. The Claude engine sets it from
@@ -399,6 +405,9 @@ export interface EngineRunOpts extends SessionRemoteTarget {
   onLateRecovery?: (info: { result: string; sessionId: string }) => void;
   /** A held session's turn (sessions/held): the engine holds it to the gateway's own tools, on every turn. */
   held?: import("../sessions/held/turn.js").HeldTurn;
+  /** The quick preset (sessions/quick-preset.ts): no tools, and `systemPrompt` replaces the engine's own. Set only for
+   *  an engine that says `supportsQuick`. */
+  quick?: boolean;
 }
 
 /**
@@ -534,6 +543,8 @@ export interface IncomingMessage {
   /** The part of `text` its sender wrote. What the connector quotes or describes is left out, and the engine reads it as plain text. */
   typedText?: string;
   attachments: Attachment[];
+  /** Names of files the sender attached that could not be downloaded, so the turn is told they are missing. */
+  failedAttachments?: string[];
   raw: unknown;
   transportMeta?: JsonObject;
 }
@@ -705,6 +716,11 @@ export interface SessionDeliveryPayload {
   displayMessage: string;
   meta?: JsonObject;
   block?: ChatBlockEnvelope;
+  /** Gateway paths the turn runs on, as a message's attachments do, so that an engine
+   *  on another host is given them there. Set only by the gateway's own writers. */
+  attachments?: string[];
+  /** The same files as the chat row shows them. Set by the writer of `attachments`. */
+  media?: MessageMedia[];
   /** The operator asked for this one (their `@employee` on a Todo): a turn
    *  running when it arrives takes it at its next step when its engine can, and
    *  otherwise it runs next, ahead of anything queued earlier, without cutting
@@ -972,7 +988,7 @@ export interface WhatsAppConnectorConfig {
   employee?: string;
   /** Where to store session credentials (default: HUNDREDFOLD_HOME/.whatsapp-auth) */
   authDir?: string;
-  /** Allowed phone numbers in JID format (e.g. "447700900000@s.whatsapp.net") — empty = allow all */
+  /** Who besides your own note-to-self chat may message, as JIDs (e.g. "447700900000@s.whatsapp.net") — empty = nobody else */
   allowFrom?: string[];
   ignoreOldMessagesOnBoot?: boolean;
 }

@@ -28,6 +28,7 @@ const config = {
   hundredfold: { mcpServerName: "hundredfold" }, // a new instance records the built-in server's name
   engines: { default: "opencode", claude: { bin: "claude", model: "sonnet" }, opencode: { bin: "opencode" } },
   mcp: {
+    browser: { enabled: true },
     custom: {
       crm: { command: "crm-mcp" },
       tickets: { url: "https://tickets.example.test/mcp" },

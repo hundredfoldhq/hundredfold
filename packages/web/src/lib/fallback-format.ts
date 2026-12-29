@@ -1,4 +1,5 @@
 import type { FallbackLinkHealth, FallbackSkipReason } from "@hundredfold/fallback-chain-wire"
+import { localDay, localTime } from "@/lib/local-time"
 
 /* How a chain's facts read, in one place so the diagram, the hop card and the
  * editor say the same thing. */
@@ -33,14 +34,14 @@ export function healthText(health: FallbackLinkHealth | undefined): string | nul
 
 /** A reset as a time of day when it is today, else with its date. Null when the
  *  value is absent or not a date: a misparsed record reads as "no time", never as
- *  "Invalid Date". */
-export function formatReset(until: string | undefined, now: number = Date.now()): string | null {
+ *  "Invalid Date". `locale` is for tests, as in local-time. */
+export function formatReset(until: string | undefined, now: number = Date.now(), locale?: string): string | null {
   if (!until) return null
   const at = new Date(until)
   if (Number.isNaN(at.getTime())) return null
-  const time = at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false })
+  const time = localTime(at, locale)
   const sameDay = new Date(now).toDateString() === at.toDateString()
-  return sameDay ? time : `${at.toLocaleDateString([], { month: "short", day: "numeric" })} ${time}`
+  return sameDay ? time : `${localDay(at, locale)} ${time}`
 }
 
 /** "62% used" for a reading with one, else null. */

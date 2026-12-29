@@ -1,13 +1,12 @@
 import "@/test/preload-dialogs"
 import { act, fireEvent, render, screen } from "@testing-library/react"
-import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const stt = vi.hoisted(() => ({
   state: "idle",
   analyser: null,
   error: null as string | null,
-  unavailableReason: null as string | null,
+  unavailable: null as { reason: string; fix: "voiceOff" | "install" | "retry" | null } | null,
   handleMicClick: vi.fn(),
   startRecording: vi.fn(),
   stopRecording: vi.fn<() => Promise<string | null>>(),
@@ -27,7 +26,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   stt.state = "idle"
   stt.error = null
-  stt.unavailableReason = null
+  stt.unavailable = null
   stt.stopRecording.mockResolvedValue("dictated words")
 })
 
@@ -59,14 +58,13 @@ describe("NoteMic", () => {
     expect(screen.queryByRole("button", { name: /transcription language/i })).toBeNull()
   })
 
-  it("explains that dictation needs voice mode, and how to get there, when its speech engine is not ready", () => {
+  it("explains that dictation needs voice mode, and how to turn it on, when it is off", () => {
     stt.state = "unavailable"
-    stt.unavailableReason = "Dictation uses voice mode's speech engine. Turn voice mode on in Settings to use it."
-    render(<MemoryRouter><NoteMic onTranscript={vi.fn()} /></MemoryRouter>)
+    stt.unavailable = { reason: "Dictation uses voice mode's speech engine, which is off.", fix: "voiceOff" }
+    render(<NoteMic onTranscript={vi.fn()} />)
 
     expect(screen.getByRole("dialog", { name: "Dictation needs voice mode" })).toBeTruthy()
-    expect(screen.getByText(/Turn voice mode on in Settings/)).toBeTruthy()
-    expect(screen.getByRole("link", { name: "Open settings" }).getAttribute("href")).toBe("/settings")
+    expect(screen.getByText(/which is off/)).toBeTruthy()
     fireEvent.click(screen.getByRole("button", { name: "Close" }))
     expect(stt.dismissUnavailable).toHaveBeenCalledTimes(1)
   })

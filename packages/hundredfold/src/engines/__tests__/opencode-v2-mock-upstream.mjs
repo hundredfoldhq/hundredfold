@@ -11,6 +11,8 @@
  *             The model answers each step 300 ms late, as a real one takes at least that to start streaming:
  *             that gap, between a call ending and the next one starting, is where an abort at a boundary lands.
  *   SLOW      streams forty words, 250 ms apart (time to stop the turn)
+ *   <background-result  in the newest user message (opencode 2.6 reporting a command it moved to the
+ *             background, here one Hundredfold stopped at its timeout): answers "tool done"
  *   STEERED_MARKER  in the newest user message (an input steered into a running turn):
  *             answers "heard the steer", whatever else the turn was doing
  *   BIGCONTEXT  the first answer reports a prompt of 95000 tokens, past the 92000 an
@@ -104,7 +106,7 @@ function answer(req, res, body) {
   const named = /CALLTOOL=([A-Za-z0-9_-]+)/.exec(lastUser)?.[1];
   const args64 = /ARGS64=([A-Za-z0-9+/=]+)/.exec(lastUser)?.[1];
   if (named && last?.role !== "tool") return toolCall(res, named, args64 ? JSON.parse(Buffer.from(args64, "base64").toString()) : {});
-  if (last?.role === "tool") return text(res, ["tool done"], 0);
+  if (last?.role === "tool" || lastUser.includes("<background-result")) return text(res, ["tool done"], 0);
   if (lastUser.includes("BIGCONTEXT") && !bigContextUsed) {
     bigContextUsed = true;
     return text(res, ["hello from mock"], 0, 95000);

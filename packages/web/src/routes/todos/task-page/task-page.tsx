@@ -10,6 +10,7 @@ import { runConfirmingCascade } from "@/lib/cascade-close-confirm"
 import { withMentionRootByName } from "@/lib/mentions"
 import { copyText } from "@/platform"
 import { useDepartments } from "@/hooks/use-departments"
+import { useKnownBoards } from "@/hooks/use-projects"
 import { restrictRows, TodoCapabilitiesProvider, useTodoCapabilitiesFor } from "@/hooks/use-todo-capabilities"
 import { useMember, useMemberGrants } from "@/hooks/use-principal"
 import { NOT_SHARED } from "@/routes/member/board-not-shared"
@@ -17,9 +18,10 @@ import { useIsDark } from "@/hooks/use-is-dark"
 import { useEmployeesByName, useOrg, useTodoById } from "../use-todos"
 import { useDispatchWorkItem, useKeepWorkItem, useScheduleDispatchWorkItem } from "../board/use-board"
 import { parseBoardParam, boardPath, boardKey, subBoardRootOf } from "../board/board-route"
+import { useProjectBoard } from "../board/use-project-board"
 import { departmentNameIn } from "@/lib/department-name"
 import { CrumbBar } from "./crumb-bar"
-import { ancestorsOf, nodeOf, workingElapsed } from "./task-tree"
+import { ancestorsOf, countSubTodos, nodeOf, workingElapsed } from "./task-tree"
 import { useIsTaskMobile } from "./use-task-mobile"
 import { TaskTitle } from "./task-title"
 import { TaskFrame, useOpenTodoInPlace } from "./task-frame"
@@ -40,6 +42,7 @@ import { isMemberIdentity } from "../attribution"
 import { useVisibleToMembers } from "@/hooks/use-visible-to-members"
 import { useMemberCreator } from "@/hooks/use-member-creator-keeps"
 import { useTaskPickers } from "./use-task-pickers"
+import { LazyNewProjectDialog } from "../projects/project-dialog-lazy"
 import { FoldedProperties, TaskDescription, useFoldedProperties } from "./task-document"
 import { SubTasksSection } from "./subtasks"
 import { useRepeatingSubTodos } from "./repeating-subtodos"
@@ -48,6 +51,7 @@ import { useOpenRepeat } from "./schedule/repeat-line"
 import { useSubBoardView } from "./use-sub-board-view"
 import { LazySubBoardDialog } from "../board/sub-board-dialog-lazy"
 import { useSubTaskMutations } from "./use-subtask-mutations"
+import { useTaskRelations } from "./use-task-relations"
 import { AttachmentDropSurface, AttachmentsSection, currentFileCount } from "./attachments"
 import { useTaskAttachments } from "./use-task-attachments"
 import { CommentsSection } from "./activity"
@@ -183,6 +187,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
   // Both halves of the close gate: the server weighs this item's DIRECT open
   // children, while a cascade Done closes every open descendant under them.
   const closeGate = useMemo(() => closeGateCounts(itemNode), [itemNode])
+  const [newProjectIn, setNewProjectIn] = useState<string | null>(null)
   const pickers = useTaskPickers({
     detail,
     employees: org.data?.employees ?? [],
@@ -194,11 +199,14 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
     mobile,
     announce,
     root: scrollRef,
+    subTodos: countSubTodos(itemNode),
+    onNewProject: setNewProjectIn,
   })
 
   const rowFor = useMemo(() => restrictRows(pickers.rowFor, caps), [pickers.rowFor, caps])
   const properties = useFoldedProperties(id, narrow && !mobile && pickers.openPicker !== null, () => pickers.setOpenPicker(null))
-  // A phone's comment bar is fixed over the page's bottom edge: it stands aside while the description is typed in.
+  // A phone's comment bar is fixed over the page's bottom edge: it stands aside while the description is typed in,
+  // and while a relation is being searched for.
   const [describing, setDescribing] = useState(false)
 
   // ── Section mutations (sub-tasks; attachments have their own hook) ──
@@ -230,6 +238,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
     void pickers.patchField({ startAt: null }).then((saved) => { if (saved) announce("Start date cleared") })
   }, [pickers, announce])
   const { childStatus, childAssign, addSubTask } = useSubTaskMutations({ id, rootId, item, failWith })
+  const relations = useTaskRelations({ detail, editable: caps.operatorControls, failWith })
   const attachments = useTaskAttachments({ id, enabled: !!item, onError: failWith, onUploadFailures: (filenames) => announce(`Couldn't attach ${filenames.join(", ")}`), onRefused: announce })
 
   // ── Board context (the crumb's back affordance) ───────────────────────────
@@ -239,10 +248,13 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
   // A member's Todo that left their boards has no board of theirs to name: its crumb leads back to one they hold, not to "Everything".
   const memberBoard = member ? memberGrants?.[0]?.department : undefined
   const boardKeyRaw = routeState.fromBoard ?? item?.department ?? memberBoard ?? "everything"
-  const board = parseBoardParam(boardKeyRaw)
+  const { known: knownBoards } = useKnownBoards(boardKeyRaw)
+  const board = parseBoardParam(boardKeyRaw, knownBoards)
   // Reached from a sub-board's card: the crumb names the Todo whose board it was, and back is the history entry the pop-up was opened from.
   const subBoardRoot = subBoardRootOf(routeState.fromBoard)
+  const boardProject = useProjectBoard(board).project
   const boardLabel = subBoardRoot ?? (board.kind === "department" ? departmentNameIn(departments.data, board.slug)
+    : board.kind === "project" ? boardProject?.name ?? "Project"
     : board.kind === "attention" ? "Attention"
     : "Everything")
   const goBack = useCallback(() => {
@@ -283,6 +295,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
       onClearStartDate={caps.memberMode && item?.personalBoard && item.status === "backlog" ? clearStartDate : undefined}
       working={hasLiveSession ? working : null}
       waiting={onlyWaiting}
+      onOpenTodo={openTodo}
     />
   )
   const subTasks = itemNode?.children ?? []
@@ -315,9 +328,9 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
     return (
       <TaskFrame embedded={embedded}>
         <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center" data-testid="task-load-error">
-          <div className="text-[20px] font-bold tracking-[-0.41px] text-[var(--text-primary)]">
+          <h1 className="text-[20px] font-bold tracking-[-0.41px] text-[var(--text-primary)]">
             Couldn&rsquo;t load {id}.
-          </div>
+          </h1>
           <p className="max-w-[340px] text-[14px] leading-[1.5] text-[var(--text-tertiary)]">
             {operatorSafeTodoError(detailQuery.error, "The gateway didn't answer. It may be restarting.")}
           </p>
@@ -343,7 +356,6 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
               onCopyId={copyId}
               mobile={mobile}
               mobileBackLabel={routeState.returnBack ? "Back" : "Todos"}
-              pageSlots={!embedded}
             />
             <div
               data-testid="task-page-grid"
@@ -385,9 +397,9 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
             title={item?.title ?? ""}
             onOpenAncestor={openTodo}
             onCopyId={copyId}
+            onAddRelation={relations.startAdding}
             mobile={mobile}
             mobileBackLabel={routeState.returnBack ? "Back" : "Todos"}
-            pageSlots={!embedded}
           />
 
           <div
@@ -452,9 +464,10 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
                   isDark={isDark}
                   onCommit={(markdown) => pickers.patchField({ body: markdown })}
                   onEditingChange={setDescribing}
-                  contributed={!embedded}
                 />
               )}
+
+              {relations.section}
 
               {detail && item && (
                 <TaskTabs
@@ -468,7 +481,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
                         detail={detail}
                         byName={withMentionRootByName(byName, org.data?.virtualRoot)}
                         mobile={mobile}
-                        barHidden={describing}
+                        barHidden={describing || relations.adding}
                         isDark={isDark}
                         announce={announce}
                         visibleToMembers={visibleToMembers}
@@ -524,6 +537,9 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
       </AttachmentDropSurface>
 
       {pickers.mobileSheet}
+      {newProjectIn !== null && (
+        <LazyNewProjectDialog department={newProjectIn} locked onClose={() => setNewProjectIn(null)} onMade={(made) => pickers.commitProject(made.department, made)} />
+      )}
 
       {callout && (
         <div

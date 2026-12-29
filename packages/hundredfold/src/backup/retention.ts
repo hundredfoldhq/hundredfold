@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { SNAPSHOT_DIR_PATTERN } from "./snapshot.js";
+import { parseSnapshotDir } from "./snapshot.js";
 
 export interface PruneOptions {
   root: string;
@@ -22,6 +22,7 @@ export interface PruneResult {
 interface Snapshot {
   instance: string;
   date: string;
+  status: "ok" | "incomplete";
   directory: string;
   bytes: number;
 }
@@ -54,20 +55,28 @@ function collect(root: string, skipped: string[]): Snapshot[] {
   for (const instance of listInstanceDirectories(root)) {
     const instanceRoot = path.join(root, instance);
     for (const entry of fs.readdirSync(instanceRoot, { withFileTypes: true })) {
-      if (!SNAPSHOT_DIR_PATTERN.test(entry.name)) continue;
+      const parsed = parseSnapshotDir(entry.name);
+      if (!parsed) continue;
       const directory = path.join(instanceRoot, entry.name);
       if (!entry.isDirectory() || entry.isSymbolicLink()) {
         skipped.push(directory);
         continue;
       }
-      if (Number.isNaN(Date.parse(`${entry.name}T00:00:00.000Z`))) continue;
-      snapshots.push({ instance, date: entry.name, directory, bytes: directorySize(directory) });
+      if (Number.isNaN(Date.parse(`${parsed.date}T00:00:00.000Z`))) continue;
+      snapshots.push({ instance, ...parsed, directory, bytes: directorySize(directory) });
     }
   }
   return snapshots;
 }
 
-/** The newest snapshot per instance is the one that makes the backup a backup. */
+/**
+ * The newest snapshot per instance is the one that makes the backup a backup. When
+ * that one is incomplete, so is the newest complete one, however old it gets.
+ */
+function protectedDirectories(snapshots: Snapshot[]): Set<string> {
+  return new Set([...newestPerInstance(snapshots), ...newestPerInstance(snapshots.filter(({ status }) => status === "ok"))]);
+}
+
 function newestPerInstance(snapshots: Snapshot[]): Set<string> {
   const newest = new Map<string, Snapshot>();
   for (const snapshot of snapshots) {
@@ -90,7 +99,7 @@ export function pruneSnapshots(options: PruneOptions): PruneResult {
   if (!fs.existsSync(options.root)) return result;
 
   const snapshots = collect(options.root, result.skipped);
-  const protectedDirs = newestPerInstance(snapshots);
+  const protectedDirs = protectedDirectories(snapshots);
   // Compared as calendar dates, not instants: a snapshot name carries no time,
   // so an instant cutoff would make "14 days" mean 14 days plus whatever hour
   // the job happens to run at, and quietly drop the oldest day in the window.

@@ -12,6 +12,7 @@ import { doctorFindings } from "../../cli/doctor.js";
 import { SWITCHOVER_RECEIPT, planSwitchover, readSwitchoverReceipt, switchOver, type SwitchoverOptions } from "../switchover.js";
 import { stampVersionInYaml } from "../../migrations/version-marker.js";
 import { OLD } from "../../shared/legacy/names.js";
+import { expectPosixMode } from "../../shared/test-support/posix-mode.js";
 
 let root: string;
 let home: string;
@@ -96,6 +97,7 @@ describe("reporting a switch-over", () => {
 
 describe("switching an instance over", () => {
   it("rewrites every file, flips the registered name last, and keeps the originals", async () => {
+    fs.chmodSync(path.join(home, "config.yaml"), 0o644);
     const report = await switchOver({ ...options, apply: true });
     expect(report.blockers).toEqual([]);
     expect(snapshots).toEqual([home]);
@@ -122,6 +124,7 @@ describe("switching an instance over", () => {
     const receipt = readSwitchoverReceipt(home)!;
     expect(receipt.snapshot).toBe(path.join(root, "snapshot"));
     expect(fs.readFileSync(path.join(receipt.copies, "skills", "triage", "SKILL.md"), "utf-8")).toContain(`mcp__${OLD.codename}__list_employees`);
+    expectPosixMode(path.join(receipt.copies, "config.yaml"), 0o600);
     expect(fs.existsSync(path.join(home, SWITCHOVER_RECEIPT))).toBe(true);
   });
 

@@ -76,7 +76,7 @@ function prefixHint(preview: string | null, { frozen, name, override }: { frozen
   }
   return frozen
     ? `Todo IDs use ${preview}-1, ${preview}-2, ... This prefix was frozen by the first Todo and cannot be changed.`
-    : `"${name}" produces ${preview}-1, ${preview}-2, ... It cannot be changed after the first Todo.`
+    : `"${name}" produces ${preview}-1, ${preview}-2, ... Todos you already have keep their IDs.`
 }
 
 /** The company name and the Todo prefix, which are valid only together: either blur saves whichever of them changed. */
@@ -117,7 +117,7 @@ function CompanyFields(props: StoredFieldProps) {
         type="text"
         maxLength={3}
         className={cn(FIELD_CLASS, "uppercase")}
-        placeholder="Optional, e.g. MRD"
+        placeholder="Optional, e.g. ACM"
         value={prefixShown}
         disabled={frozen}
         onChange={(e) => prefix.set(e.target.value.toUpperCase())}
@@ -147,25 +147,6 @@ function NameField({ label, placeholder, field, portal, saving, save }: StoredFi
         value={draft.value}
         onChange={(e) => draft.set(e.target.value)}
         onBlur={() => { if (draft.changed) saveDrafts(save, { [field]: draft.value }, [draft]) }}
-      />
-    </FieldBlock>
-  )
-}
-
-/** Kept by this browser, not by config.yaml. */
-function SubtitleField() {
-  const { settings, setPortalSubtitle } = useSettings()
-  const draft = useDraft(settings.portalSubtitle ?? "")
-  return (
-    <FieldBlock>
-      <label className={LABEL_CLASS}>Portal Subtitle</label>
-      <Input
-        type="text"
-        className={FIELD_CLASS}
-        placeholder="Command Centre"
-        value={draft.value}
-        onChange={(e) => draft.set(e.target.value)}
-        onBlur={() => setPortalSubtitle(draft.value || null)}
       />
     </FieldBlock>
   )
@@ -210,7 +191,6 @@ export function BrandingSection({ portal, saving, save }: {
       <div>
         <CompanyFields {...stored} />
         <NameField label="Portal Name" placeholder={PRODUCT_NAME} field="portalName" {...stored} />
-        <SubtitleField />
         <NameField label="Operator Name" placeholder="Your Name" field="operatorName" {...stored} />
         <OperatorEmojiRow stored={portal.operatorEmoji} save={saveAndAdopt} />
         <PortalEmojiRow />

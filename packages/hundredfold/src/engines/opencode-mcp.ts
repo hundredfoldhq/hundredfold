@@ -228,6 +228,7 @@ export interface OpencodeV2SessionConfig {
   /** A department-scoped session only: the stage directory's `CLAUDE.md` and skills folder, by absolute path (opencode-scoped.ts). */
   instructions?: string[];
   skills?: string[];
+  permissions?: ScopedOpencodeConfig["permissions"];
 }
 
 /** The 1.x config, as OpenCode 2 takes it: each server kept a tool server
@@ -278,9 +279,9 @@ export function buildOpencodeSessionConfigFor(
 }
 
 /** A scoped session's additions as the staged config's own keys: nothing for any other session, and no `skills` for a department that lists none. */
-function scopedConfigKeys(scoped: ScopedOpencodeConfig | undefined): Pick<OpencodeV2SessionConfig, "instructions" | "skills"> {
+function scopedConfigKeys(scoped: ScopedOpencodeConfig | undefined): Pick<OpencodeV2SessionConfig, "instructions" | "skills" | "permissions"> {
   if (!scoped) return {};
-  return { instructions: scoped.instructions, ...(scoped.skills ? { skills: scoped.skills } : {}) };
+  return { instructions: scoped.instructions, ...(scoped.skills ? { skills: scoped.skills } : {}), permissions: scoped.permissions };
 }
 
 /** Serialize the staged config exactly as both transports write it. */

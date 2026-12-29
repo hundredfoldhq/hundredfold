@@ -46,6 +46,29 @@ function EmptyCard(
   )
 }
 
+/** A Project filter none of whose refs name a project the reader may read: the board is empty, never everything. */
+export function UnavailableProjectsCard({ onClear, belowFilterBar = false }: { onClear: () => void; belowFilterBar?: boolean }) {
+  return (
+    <EmptyCard
+      icon={<Search size={24} />}
+      title="Nothing to show."
+      caption="None of the projects in this filter are available."
+      action={{ label: "Clear filters", onClick: onClear, testId: "board-clear-filters" }}
+      testId="board-projects-unavailable"
+      belowFilterBar={belowFilterBar}
+    />
+  )
+}
+
+/** Some of the Project filter's refs name nothing the reader may read: the rest shows, and this says so. */
+export function PartUnavailableNote() {
+  return (
+    <p role="status" data-testid="board-part-unavailable" className="flex-none px-[var(--space-3)] pb-1 pt-2 text-[length:var(--text-footnote)] text-[var(--text-secondary)] md:px-[var(--space-10)]">
+      Part of this board is not available.
+    </p>
+  )
+}
+
 /** Filtered-empty always offers the way back (states mock §6). */
 export function FilteredEmptyCard({
   count,

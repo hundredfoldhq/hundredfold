@@ -664,6 +664,9 @@ export class CalendarRuns {
     const run = this.openRun(sessionId);
     const db = initDb();
     const config = this.options.config();
+    // Turned off while the run was going: nothing on it is planned or moved. One whose plan was brought over to another calendar is
+    // off too, and there each change is answered for itself below.
+    if (!isPlaced(db, run.owner, config) && !movedAwaySince(db, run.owner, run.startedAt)) throw new CalendarError(409, "calendar_not_enabled", "The calendar has been turned off, so nothing was changed");
     const repair = this.options.repair();
     repair.flush(run.owner);
     const before = fingerprintOf(db, run.owner, config).fingerprint;
@@ -677,7 +680,7 @@ export class CalendarRuns {
       readable: (todoId) => reader.canReadTodo(todoId),
     });
     const changes = applyRunChanges(db, run.owner, run.id, checked.accepted);
-    const atRisk = repair.run(run.owner)?.result.atRisk ?? [];
+    const atRisk = repair.settle(run.owner)?.result.atRisk ?? [];
     // Only when nothing else moved during the run is its own result what the next hour is compared with.
     const unchanged = before === run.fingerprint;
     this.close(run.id, {
@@ -720,7 +723,7 @@ export class CalendarRuns {
     this.refuseUndo(run);
     const db = initDb();
     const done = undoRun(db, run, author, this.placing());
-    this.options.repair().run(run.owner);
+    this.options.repair().settle(run.owner);
     // What was taken back is not a change to plan again for.
     updateRun(db, run.id, { status: "undone", fingerprint: fingerprintOf(db, run.owner, this.options.config()).fingerprint });
     for (const change of done.restored) if (change.op === "estimate") this.options.announce(change.todoId);

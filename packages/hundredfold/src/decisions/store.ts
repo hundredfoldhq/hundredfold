@@ -204,6 +204,19 @@ export function markWithdrawn(db: DatabaseType, id: string, reason: DecisionWith
     .run(reason, at, id).changes === 1;
 }
 
+/** `withdrawn → open`, for a decision a Todo's close withdrew. Undefined when it is not one, or its Todo has another decision open. */
+export function markReopened(db: DatabaseType, id: string): DecisionRow | undefined {
+  ensureDecisionsTable(db);
+  const changed = db
+    .prepare(
+      `UPDATE decisions SET state = 'open', withdrawn_reason = NULL, withdrawn_at = NULL, version = version + 1
+        WHERE id = ? AND state = 'withdrawn' AND withdrawn_reason = 'todo-closed'
+          AND NOT EXISTS (SELECT 1 FROM decisions other WHERE other.target_key = decisions.target_key AND other.state = 'open')`,
+    )
+    .run(id).changes;
+  return changed === 1 ? getDecision(db, id) : undefined;
+}
+
 /** Record which session an answer went to, once a wake that could not be claimed in the answer's own transaction has found one. */
 export function setDeliveredTo(db: DatabaseType, id: string, sessionId: string): void {
   ensureDecisionsTable(db);

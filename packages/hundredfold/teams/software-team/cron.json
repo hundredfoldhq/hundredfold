@@ -1,0 +1,10 @@
+[
+  {
+    "id": "software-team-monday-round-up",
+    "name": "Software team: Monday round-up",
+    "enabled": false,
+    "schedule": "0 9 * * 1",
+    "employee": "principal-developer",
+    "prompt": "Write the operator a round-up of the software team's Todos, in ten lines at most: what was finished last week, what is waiting for the operator, what is stuck and why, and what you suggest doing first this week. Change nothing."
+  }
+]

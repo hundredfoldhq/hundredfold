@@ -103,7 +103,7 @@ describe("work-item tools — registry + schemas", () => {
     const properties = tool("list_work_items").inputSchema.properties;
     expect(properties.parentId).toMatchObject({ pattern: "^[A-Z]{3}-[1-9][0-9]*$" });
     expect(properties.rootId).toMatchObject({ pattern: "^[A-Z]{3}-[1-9][0-9]*$" });
-    expect(tool("list_work_items").description).toMatch(/roots and sub-tasks/i);
+    expect(tool("list_work_items").description).toMatch(/roots and sub-Todos/i);
   });
 
   it("update schema allows manual start but leaves cancelling to archive", () => {

@@ -1,6 +1,7 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react"
+import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type ReactNode } from "react"
 import { ListFilter, Plus } from "@/components/ui/icon"
 import { Button } from "@/components/ui/button"
+import { LoadBoundary } from "@/components/ui/lazy-overlay"
 import { PageLayout } from "@/components/page-layout"
 import { PageScaffold } from "@/components/shell/page-scaffold"
 import { PrimaryAction } from "@/components/shell/primary-action"
@@ -16,12 +17,13 @@ import {
 } from "../use-todos"
 import { FilterBar } from "../filter-bar"
 import { LazyTodoFilterSheet } from "../todo-filter-sheet-lazy"
-import { NeedsYouView } from "../needs-you-view"
+import { preloadable } from "@/lib/preloadable"
+import type { NeedsYouView as NeedsYouViewComponent } from "../needs-you-view"
 import { LazyNewTodoDialog, NEW_TODO_PRELOAD, usePreloadNewTodoDialog } from "../new-todo-dialog-lazy"
 import { BoardHeader } from "./board-header"
 import { TodoList } from "../list/todo-list"
 import { BoardCard, cardLayoutKey, rollupOf, type CardEnrichment } from "./card"
-import { FilteredEmptyCard } from "./board-empty"
+import { FilteredEmptyCard, PartUnavailableNote, UnavailableProjectsCard } from "./board-empty"
 import { BoardColumn, DragSlot } from "./column"
 import { ClosedColumnHeader, ClosedColumnList, ClosedRail, mergeClosedItems } from "./closed-rail"
 import { ArchiveDoneCommand, type ArchiveDoneScope } from "../archive-done/archive-done-command"
@@ -37,6 +39,10 @@ import {
 import { useBoardDrag } from "./use-board-drag"
 import { boardKey } from "./board-route"
 import { useSubBoardRoot } from "./sub-board-root"
+import { useProjectBoard } from "./use-project-board"
+import { ExactBoard } from "./exact-board"
+import { boardDepartmentOf, shownFilters } from "./board-scope"
+import { ProjectLineContext, useProjectLineOf } from "../projects/project-line"
 import { SubBoardHeader } from "./sub-board-header"
 import { RouteBoardLocationProvider, useBoardLocation } from "./board-location"
 import { NextBlocksProvider, useNextBlocks } from "./card-planned"
@@ -45,19 +51,21 @@ import { useBoardScroll } from "./use-board-scroll"
 import { BoardViewSwitch, ColumnDots } from "./board-view-switch"
 import { loadBoardView, PHONE_CARD_MOVE, saveBoardView, useColumnPosition, useIsBoardMobile, type BoardView } from "./phone-board"
 import { useBoardFilters } from "./use-board-filters"
-import { useBoardDepartment } from "./use-board-department"
+import { useBoardChips } from "./use-board-department"
 import { ShowSubTodosToggle, useShowSubTodos } from "./show-sub-todos"
 import { useBoardMemberView } from "./use-board-member-view"
 import { MovedOffBoard } from "./moved-off-board"
 import { useBoardSprints } from "../sprints/use-board-sprints"
 import { LIST_ROW_ANCHORS, useBoardCardMenu } from "./card-menu"
 import { useAssignWorkItem } from "./use-assign-todo"
+import { useMoveToProject } from "./use-move-to-project"
 import type { CardAssign } from "./assign-menu"
 import { AssignTriggersContext } from "./assign-triggers"
 import type { MoveOptions } from "./move-menu"
 import { useCardSubBoard } from "./use-card-sub-board"
 import { GroupSkeleton } from "./group-skeleton"
 import { requestComposerFocus } from "../task-page/composer-focus"
+import { BoardCallout, canUndoDone, useBoardCallout } from "./board-callout"
 
 /* Todos v2 slice 6 — the board surface (design contract:
  * docs/superpowers/design/todos-v2-board — board.html is the visual truth).
@@ -66,7 +74,17 @@ import { requestComposerFocus } from "../task-page/composer-focus"
  * drag (rank within a column, legal status moves across), board-scoped data.
  * The task-page takeover is stage B; mobile polish + cutover are stage C. */
 
+const BoardUnavailable = lazy(() => import("./board-unavailable").then((module) => ({ default: module.BoardUnavailable })))
+// The Attention board's list is its own chunk: no other board draws it.
+const NeedsYouView = preloadable<ComponentProps<typeof NeedsYouViewComponent>>(() => import("../needs-you-view").then((module) => ({ default: module.NeedsYouView })))
+
 const NOOP = () => {}
+
+interface CommitOptions {
+  announceMove?: boolean
+  cascade?: boolean
+  undoOn?: string
+}
 
 /** What the board sits in: the app shell at its route, or nothing but the tab's own column. */
 const ROUTE_FRAME: ComponentType<{ children: ReactNode }> = PageLayout
@@ -104,8 +122,14 @@ export default function TodoBoardPage() {
 
 /** The board over whatever location it is given (board-location.tsx). `embedded` is the chat layout
  *  tab: its pane supplies the chrome, so the route's shell is left out. */
-export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?: boolean; /** A sub-board drawn as a page of its own: its Todo's title is the page's h1. */ pageHeading?: boolean }) {
-  const { board, setBoard, searchParams, setSearchParams, navigationType, openTodo } = useBoardLocation()
+export function TodoBoard(props: TodoBoardProps) {
+  return <ExactBoard embedded={props.embedded}><Board {...props} /></ExactBoard>
+}
+
+interface TodoBoardProps { embedded?: boolean; /** A sub-board drawn as a page of its own: its Todo's title is the page's h1. */ pageHeading?: boolean }
+
+function Board({ embedded = false, pageHeading = false }: TodoBoardProps) {
+  const { board, setBoard, searchParams, setSearchParams, navigationType, openTodo, ownFilters, scrollKey } = useBoardLocation()
   const key = boardKey(board)
   const Frame = embedded ? TAB_FRAME : ROUTE_FRAME
   const isAttention = board.kind === "attention"
@@ -114,18 +138,21 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
   const [showSubTodosChoice, chooseShowSubTodos] = useShowSubTodos()
   const subRoot = useSubBoardRoot(board)
   const gate = useBoardMemberView(board)
-  // The "Archive Done Sessions…" command is the operator's, over a board's top-level Todos: a member is refused it, and a sub-board holds none.
-  const archiveDone: ArchiveDoneScope | undefined = gate.member || subtree || isAttention
+  const projectBoard = useProjectBoard(board)
+  // The "Archive Done Sessions…" command is the operator's, over a board's top-level Todos: a member is refused it, a sub-board holds none,
+  // and it covers a whole department, so on a project's board it would reach too far.
+  const archiveDone: ArchiveDoneScope | undefined = gate.member || subtree || isAttention || board.kind === "project"
     ? undefined
     : { department: board.kind === "department" ? board.slug : undefined }
   // Columns are the status dimension, so `status` narrows WHICH columns exist
   // rather than filtering within one (useBoardData gates the queries).
   // The filter set rides the URL, but is reconciled with localStorage so a
   // board switch or a new tab restores it instead of resetting (see the hook).
-  // Attention has no filters of its own, so it neither reads nor writes them. A sub-board's location owns its filters, so it
-  // never touches the ones the main board remembers.
-  const { filters, setFilters } = useBoardFilters(searchParams, setSearchParams, !isAttention, !subtree)
-  const { boardDepartment, leavingByDepartment } = useBoardDepartment(filters)
+  // Attention has no filters of its own, so it neither reads nor writes them. A sub-board's location owns its filters, and so
+  // does a board in a tab of its own, so neither touches the ones the other boards remember. A member has no filter row
+  // to take a remembered filter off with, so theirs are the link's alone.
+  const { filters, setFilters } = useBoardFilters(searchParams, setSearchParams, !isAttention, !subtree && !ownFilters && !gate.member, board)
+  const { boardDepartment, boardProject, leavingByChip } = useBoardChips(filters, setFilters)
   const now = useMemo(() => Date.now(), [filters.date])
 
   // The desktop shows the columns. A phone shows them too, swiped one at a time,
@@ -142,8 +169,8 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
   // Sub-Todos beside their roots, like a sub-board's "All levels", mix parents in a column: the card has no tray (its
   // sub-Todos are cards of their own) and no position in the column is a sibling rank.
   const flat = subtree?.depth === "all" || showSubTodos
-  const data = useBoardData(board, filters, now, !isAttention, showSubTodos)
-  const scopeCount = useBoardScopeCount(board, filters, now, !isAttention && !subtree, showSubTodos)
+  const data = useBoardData(board, filters, now, !isAttention && projectBoard.ready, showSubTodos)
+  const scopeCount = useBoardScopeCount(board, filters, now, !isAttention && !subtree && projectBoard.ready, showSubTodos)
   const departments = useDepartments()
   const org = useOrg()
   const byName = useEmployeesByName(org.data?.employees)
@@ -154,16 +181,7 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
    *  the board that made it is the only one that may draw it. */
   const [moves, setMoves] = useState<Map<string, { status: WorkItemStatusWire; index: number; item: WorkItemCompactWire; board: string }>>(new Map())
   const [rankOverrides, setRankOverrides] = useState<Map<string, number>>(new Map())
-  const [callout, setCallout] = useState<string | null>(null)
-  const calloutTimer = useRef<number | null>(null)
-  const announce = useCallback((message: string) => {
-    setCallout(message)
-    if (calloutTimer.current !== null) window.clearTimeout(calloutTimer.current)
-    calloutTimer.current = window.setTimeout(() => setCallout(null), 6000)
-  }, [])
-  useEffect(() => () => {
-    if (calloutTimer.current !== null) window.clearTimeout(calloutTimer.current)
-  }, [])
+  const { callout, announce, retractUndo } = useBoardCallout()
 
   /** Effective per-status card lists: server data + optimistic moves/ranks. */
   const { itemsByStatus, countByStatus } = useMemo(() => {
@@ -289,28 +307,33 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
     (parentId: string, title: string) => {
       createSubTaskMutate(
         { parentId, title },
-        { onError: (error) => announce(operatorSafeTodoError(error, "Failed to add the sub-task")) },
+        { onError: (error) => announce(operatorSafeTodoError(error, "Failed to add the sub-Todo")) },
       )
     },
     [createSubTaskMutate, announce],
   )
 
+  /** `undoOn` marks a move that takes a close back, and names the board it was made on: the card returns to its own place there
+   *  (closing left its rank alone), so no rank is written. */
   const commitTransition = useCallback(
-    (item: WorkItemCompactWire, to: WorkItemStatusWire, dropIndex: number, { announceMove = false, cascade = false } = {}) => {
+    (item: WorkItemCompactWire, to: WorkItemStatusWire, dropIndex: number, { announceMove = false, cascade = false, undoOn }: CommitOptions = {}) => {
+      retractUndo(item.id)
       // A card entering Done or Cancelled is the newest closed: it lands on top and takes no manual rank.
       const closing = isClosedStatus(to)
       // A pinned card stays among the pinned ones of its new column, an unpinned one after them.
       const kept = item.kept === true
       const columnSiblings = (itemsByStatus[to] ?? []).filter((it) => it.id !== item.id)
-      const index = closing ? 0 : clampDropIndex(columnSiblings, kept, dropIndex)
+      const index = closing ? 0
+        : undoOn ? columnSiblings.filter((it) => compareBoardOrder(it, item) < 0).length
+        : clampDropIndex(columnSiblings, kept, dropIndex)
       // The drop position is a promise: once the status PUT lands, write the
       // rank at the landing slot too (Stage-A review F3) so the next refetch
       // never reorders a drop the gateway accepted. A flat sub-board is the
       // exception — its columns mix sibling groups, so no slot there names a
       // sibling rank (see commitRank).
-      const neighbours = closing || flat ? null : dropRankNeighbours(columnSiblings, kept, index)
+      const neighbours = closing || flat || undoOn ? null : dropRankNeighbours(columnSiblings, kept, index)
       const rank = neighbours === null ? null : rankBetween(neighbours.before, neighbours.after)
-      setMoves((prev) => new Map(prev).set(item.id, { status: to, index, item, board: key }))
+      setMoves((prev) => new Map(prev).set(item.id, { status: to, index, item, board: undoOn ?? key }))
       if (rank !== null) setRankOverrides((prev) => new Map(prev).set(item.id, rank))
       const clearRankOverride = () =>
         setRankOverrides((prev) => {
@@ -319,14 +342,18 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
           return next
         })
       transition.mutate(
-        { id: item.id, status: to, ...(cascade ? { cascade } : {}) },
+        { id: item.id, status: to, ...(cascade ? { cascade } : {}), ...(undoOn && !gate.member ? { undoClose: true } : {}) },
         {
           onSuccess: (result) => {
             // A tick later: setting the callout inside this callback took the card off the board for a frame.
-            if (announceMove) window.setTimeout(() => announce(`${item.id} moved to ${STATUS_LABEL[to]}`), 0)
+            const undo = to === "done" && canUndoDone(item.status, { member: gate.member })
+              ? { todoId: item.id, run: () => commitTransitionRef.current(item, item.status, 0, { announceMove: true, undoOn: key }) }
+              : undefined
+            if (announceMove) window.setTimeout(() => announce(`${item.id} moved to ${STATUS_LABEL[to]}`, undo), 0)
             // A drop into Blocked commits immediately, with no reason: the blocker is a
-            // comment, so the Todo opens with its composer focused for it.
-            if (to === "blocked") {
+            // comment, so the Todo opens with its composer focused for it. An undone
+            // close goes back to a stop that already has one.
+            if (to === "blocked" && !undoOn) {
               requestComposerFocus(item.id)
               openTodo(item.id, { fromBoard: key })
             }
@@ -357,8 +384,10 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
         },
       )
     },
-    [transition, rankEdit, announce, itemsByStatus, openTodo, key, flat],
+    [transition, rankEdit, announce, retractUndo, itemsByStatus, openTodo, key, flat, gate.member],
   )
+  const commitTransitionRef = useRef(commitTransition)
+  commitTransitionRef.current = commitTransition
 
   const commitRank = useCallback(
     (item: WorkItemCompactWire, beforeRank: number | null, afterRank: number | null) => {
@@ -415,8 +444,6 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
   // A phone moves a card from its "Move to…" menu (the card lands at the top of the
   // column), and does not lift it: the strip would have to scroll itself under a held card.
   const phoneMoves = mobile && PHONE_CARD_MOVE === "menu"
-  const commitTransitionRef = useRef(commitTransition)
-  commitTransitionRef.current = commitTransition
   const moveCard = useCallback(
     (item: WorkItemCompactWire, to: WorkItemStatusWire, options?: MoveOptions) => {
       // Said once the gateway has agreed: a refused move says only why.
@@ -450,10 +477,10 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
   )
   // ── Scroll position (per board on POP, anchored across every reflow) ────────
   const { boardScrollRef, listScrollRef, onBoardScroll, onListScroll } =
-    useBoardScroll(key, navigationType, { dragging: drag !== null, attention: isAttention })
+    useBoardScroll(scrollKey ?? key, navigationType, { dragging: drag !== null, attention: isAttention })
 
   // ── Page chrome state ───────────────────────────────────────────────────────
-  const [creating, setCreating] = useState<null | { department?: string; parentId?: string }>(null)
+  const [creating, setCreating] = useState<null | { department?: string; project?: string; parentId?: string }>(null)
   usePreloadNewTodoDialog()
   // A URL naming a closed status asked for closed work — never one tap short.
   const closedFilter = isClosedStatus(filters.status)
@@ -461,16 +488,17 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false)
   useEffect(() => {
     setClosedOpen(closedFilter)
-    // Picking a second department changes the board from inside the sheet, which stays for the next pick.
-    if (!leavingByDepartment.current) setMobileFilterOpen(false)
-    leavingByDepartment.current = false
-  }, [key, closedFilter, leavingByDepartment])
+    // Picking a second department or project changes the board from inside the sheet, which stays for the next pick.
+    if (!leavingByChip.current) setMobileFilterOpen(false)
+    leavingByChip.current = false
+  }, [key, closedFilter, leavingByChip])
 
   // New work on a sub-board is a direct sub-Todo of its root, born in the backlog like any new Todo.
   const startCreate = useCallback(
     () => setCreating(subtree
       ? { parentId: subtree.rootId, department: subRoot.department ?? undefined }
-      : { department: board.kind === "department" ? board.slug : undefined }),
+      // A project's board starts the Todo in that project.
+      : { department: boardDepartmentOf(board) ?? undefined, project: board.kind === "project" ? board.ref : undefined }),
     [subtree, subRoot.department, board],
   )
 
@@ -483,10 +511,11 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
   )
 
   // ── Derived chrome ──────────────────────────────────────────────────────────
-  // Whose people the Person filter offers: a department board's, and a sub-board's is the board its root Todo is on.
-  const personBoard = board.kind === "department" ? board.slug : subtree ? subRoot.department : null
+  // Whose people the Person filter offers: a department's or project's board's, and a sub-board's is the board its root Todo is on.
+  const personBoard = subtree ? subRoot.department : boardDepartmentOf(board)
   const deptSummary = board.kind === "department" ? departments.data?.find((d) => d.slug === board.slug) : undefined
   const title = board.kind === "department" ? departmentNameIn(departments.data, board.slug)
+    : board.kind === "project" ? projectBoard.project?.name ?? "Project"
     : board.kind === "attention" ? "Attention"
     : board.kind === "subtree" ? board.rootId
     : "Everything"
@@ -513,9 +542,17 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
   // Filtered-empty (states mock §6): zero visible items with filters/search
   // set always offers the way back. An unfiltered empty board celebrates
   // quietly — the columns and their quick-adds ARE the empty state.
-  const filterCount = activeFilterCount(filters, { hideDepartment: !!boardDepartment }) + (filters.q ? 1 : 0)
+  const applied = shownFilters(board, filters)
+  const filterCount = activeFilterCount(applied) + (filters.q ? 1 : 0)
   const boardEmpty = !data.isLoading && visibleItemCount(filters.status, itemsByStatus) === 0
   const filteredEmpty = boardEmpty && filterCount > 0
+  const projects = applied.fields?.project
+  // Every ref asked for names nothing: the board says so rather than show an empty match.
+  const noProjects = boardEmpty && !!projects && !projects.not && data.unavailable >= projects.values.length
+  const emptyCard = (props: { testId?: string; clearTestId?: string; belowFilterBar?: boolean }) => noProjects
+    ? <UnavailableProjectsCard onClear={clearAllFilters} belowFilterBar={props.belowFilterBar} />
+    : <FilteredEmptyCard count={filterCount} onClear={clearAllFilters} {...props} />
+  const projectLineOf = useProjectLineOf(board.kind, departments.data)
   const showStrip = mobile && mobileView === "board" && !data.isError && !data.isLoading && !filteredEmpty
   const position = useColumnPosition(boardScrollRef, showStrip, `${visibleStatuses.join()}|${closedOpen}`)
   const listStatusInScope = useCallback((s: WorkItemStatusWire) => isColumnInStatusFilter(filters.status, s), [filters.status])
@@ -554,6 +591,7 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
   const viewAsBoard = gate.member ? undefined : openCardSubBoard
   const autoDispatch = useAutoDispatchWorkItem(announce)
   const assignTodo = useAssignWorkItem(announce)
+  const cardProjects = useMoveToProject(announce, mobile)
   const scopeOfBoard = useCallback(() => boardScrollRef.current, [boardScrollRef])
   const scopeOfList = useCallback(() => listScrollRef.current, [listScrollRef])
   // Right-click (or Shift+F10 / the Menu key on a focused card) opens the card's actions. A member's board has none of the operator's controls, so none of these.
@@ -579,6 +617,7 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
     autoDispatch: gate.member ? undefined : autoDispatch.mutate,
     sprints: gate.member ? undefined : sprintTools.cardSprints,
     assign: assignOptions,
+    projects: cardProjects,
   }
   // The same menu for the board's cards and the phone list's rows: each surface names its own anchors and gives focus back inside itself.
   const cardMenu = useBoardCardMenu({ ...cardMenuOptions, scope: scopeOfBoard })
@@ -658,7 +697,13 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
   // padding gives that gap back so the resting layout is unchanged.
   const showFilterBar = !isAttention && !mobile && !gate.member
 
+  // Said only after every hook has run: a link to a project there is not shows its own page, never another board.
+  if (projectBoard.missing) {
+    return <Frame><Suspense fallback={null}><BoardUnavailable member={gate.member} onEverything={ownFilters ? () => setBoard({ kind: "everything" }) : undefined} /></Suspense></Frame>
+  }
+
   return (
+    <ProjectLineContext.Provider value={projectLineOf}>
     <AssignTriggersContext.Provider value={cardMenuEnabled}>
     <NextBlocksProvider value={nextBlocks}>
     <Frame>
@@ -680,6 +725,7 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
           <BoardHeader
             board={board}
             title={title}
+            project={projectBoard.project}
             departments={departments.data}
             attentionCount={needsYou.length}
             deptPrefix={deptSummary?.prefix}
@@ -687,6 +733,9 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
             openCount={data.openTotal}
             blockedTotal={blockedTotal}
             scopeCount={scopeCount.data}
+            filters={filters}
+            announce={announce}
+            onClearFilters={gate.member && filterCount > 0 ? clearAllFilters : undefined}
           />
         )}
         primaryAction={gate.canCreate && !subtree &&
@@ -715,6 +764,7 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
               departmentRows={departments.data}
               byName={byName}
               boardDepartment={boardDepartment}
+              boardProject={boardProject}
               personBoard={personBoard}
               onManageSprints={sprintTools.openPlanner}
               showSubTodos={subtree ? undefined : showSubTodos}
@@ -753,6 +803,8 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
           </div>
         )}
 
+        {!isAttention && data.unavailable > 0 && !noProjects && <PartUnavailableNote />}
+
         {isAttention ? (
           <div
             ref={boardScrollRef}
@@ -769,11 +821,11 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
                   {operatorSafeTodoError(needs.error, "Failed to load your inbox")}
                 </div>
               ) : (
-                <NeedsYouView
-                  items={needsYou}
-                  byName={byName}
-                  onOpen={onOpen}
-                />
+                <LoadBoundary what="The Attention list" onFailed={NOOP}>
+                  <Suspense fallback={<GroupSkeleton />}>
+                    <NeedsYouView items={needsYou} byName={byName} onOpen={onOpen} />
+                  </Suspense>
+                </LoadBoundary>
               )}
             </div>
           </div>
@@ -798,12 +850,7 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
             ) : data.isLoading ? (
               <div className="px-3 pt-5 md:px-10"><GroupSkeleton /></div>
             ) : filteredEmpty ? (
-              <FilteredEmptyCard
-                count={filterCount}
-                onClear={clearAllFilters}
-                testId="todo-list-filtered-empty"
-                clearTestId="todo-list-clear-filters"
-              />
+              emptyCard({ testId: "todo-list-filtered-empty", clearTestId: "todo-list-clear-filters" })
             ) : (
               <TodoList
                 columns={listColumns}
@@ -837,7 +884,7 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
             ) : data.isLoading ? (
               <BoardSkeleton embedded={embedded} belowFilterBar={showFilterBar} />
             ) : filteredEmpty ? (
-              <FilteredEmptyCard count={filterCount} onClear={clearAllFilters} belowFilterBar={showFilterBar} />
+              emptyCard({ belowFilterBar: showFilterBar })
             ) : (
             <div className={`flex min-h-full items-stretch gap-3 px-10 pb-8 ${showFilterBar ? "pt-2" : "pt-5"} max-[700px]:w-max max-[700px]:items-start max-[700px]:px-4 max-[700px]:pt-3 ${embedded ? TAB_COLUMNS : ""}`}>
               {visibleStatuses.map((status) => columnFor(status))}
@@ -896,16 +943,8 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
         </div>
       )}
 
-      {/* Transient refusal callout — the gateway's words. */}
-      {callout && (
-        <div
-          role="status"
-          data-testid="board-callout"
-          className={`${embedded ? "absolute" : "fixed"} bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-[var(--radius-lg)] bg-overlay px-4 py-2.5 shadow-overlay text-[length:var(--text-footnote)] text-[var(--text-primary)]`}
-        >
-          {callout}
-        </div>
-      )}
+      {/* What a move did, or the gateway's words when it refused one. */}
+      <BoardCallout callout={callout} embedded={embedded} />
       <span ref={liveRef} aria-live="polite" className="sr-only" />
 
       {creating && (
@@ -915,6 +954,7 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
           onFailed={() => setCreating(null)}
           defaults={{
             department: creating.department,
+            project: creating.project,
             parentId: creating.parentId,
             employees: org.data?.employees ?? [],
             departments: departments.data ?? [],
@@ -934,6 +974,7 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
           byName={byName}
           onClose={() => setMobileFilterOpen(false)}
           boardDepartment={boardDepartment}
+          boardProject={boardProject}
           personBoard={personBoard}
           onManageSprints={sprintTools.openPlanner}
         />
@@ -944,5 +985,6 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
     </Frame>
     </NextBlocksProvider>
     </AssignTriggersContext.Provider>
+    </ProjectLineContext.Provider>
   )
 }

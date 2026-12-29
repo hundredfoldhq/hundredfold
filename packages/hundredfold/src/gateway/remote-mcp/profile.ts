@@ -50,8 +50,8 @@ const PROFILE = new Set<string>([
  * runs a turn, so on this door they say where the answer will be read instead.
  */
 const REMOTE_MCP_DESCRIPTIONS: Record<string, string> = {
-  update_work_item: "Move a Todo to any status, as the operator: close, cancel, reopen. cascade with done closes open sub-tasks, and is refused (nothing changes) until repeated with acceptOverride: true.",
-  archive_work_item: "Archive a Todo, as the operator; its audit is kept. cascade also cancels open sub-tasks, and is refused (nothing changes) until repeated with acceptOverride: true.",
+  update_work_item: "Move a Todo to any status, as the operator: close, cancel, reopen. cascade with done closes open sub-Todos, and is refused (nothing changes) until repeated with acceptOverride: true.",
+  archive_work_item: "Archive a Todo, as the operator; its audit is kept. cascade also cancels open sub-Todos, and is refused (nothing changes) until repeated with acceptOverride: true.",
   delegate_task:
     "Hand a named agent TRACKED work: a new Todo, or an existing one by workItemId. Starts their session; " +
     "read progress with read_session or get_work_item. Use idempotencyKey for retries. Choose agent by role/persona fit.",

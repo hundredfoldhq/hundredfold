@@ -4,6 +4,7 @@ import { classifyEngineHealth, type EngineHealthTone, type RemoteAccount } from 
 import { engineDisplayName } from "@/lib/engine-names"
 import { ModelMapEditor } from "./model-map-editor"
 import type { ModelMapPair, ServedModels } from "./model-map-model"
+import type { MapReach } from "./model-map-reach"
 import { OpencodeFallbackNotice } from "./opencode-fallback-notice"
 import { AccountBoostControl } from "@/components/account-boost"
 
@@ -18,8 +19,8 @@ const CARD = "scroll-mt-[var(--space-4)] outline-none"
 
 /** What the map editor needs of the chain it translates for. */
 export interface ModelMapProps {
-  /** Engines of the links the map applies to, in order; empty when none does. */
-  substitutes: string[]
+  /** Who reads the map, if anyone. */
+  reach: MapReach
   /** Every link names a model, so the map has nothing to translate. */
   everyLinkNamesModel: boolean
   /** `[from, to]` model translations for turns that fall through this chain. */
@@ -70,7 +71,7 @@ export function EngineCard({ entry, body, map }: {
       {showsModelMap(map) && (
         <ModelMapEditor
           engine={entry.name}
-          chain={map.substitutes}
+          reach={map.reach}
           pairs={map.pairs}
           served={map.served}
           defaultModels={map.defaultModels}

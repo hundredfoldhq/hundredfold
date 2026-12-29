@@ -46,7 +46,7 @@ import {
   type OwnerSettingsPatch,
 } from "./store.js";
 import { canonicalTimeZone } from "./time.js";
-import { plannerState, type PlannerOutcome } from "./planner.js";
+import { plannerSetAside, plannerState, type PlannerOutcome } from "./planner.js";
 import { turnOnCalendar } from "./turn-on.js";
 import { scheduleView } from "./todo-schedule.js";
 import { nextBlocksOf } from "./planned.js";
@@ -133,7 +133,8 @@ function readCalendar(r: CalendarRequest): void {
   const range = readRange(query.get("from"), query.get("to"), ownerTimeZone(db, owner, config));
   if (!range.ok) return badRequest(r.res, range.error);
   r.deps.repair().flush(owner);
-  const reply = withBoards(db, calendarReply(db, r.deps.visibility(), calendarView(db, owner, range.range, config)));
+  const visibility = r.deps.visibility();
+  const reply = withBoards(db, visibility, calendarReply(db, visibility, calendarView(db, owner, range.range, config)));
   json(r.res, { ...reply, enabled: readCalendarOwner(db, owner)?.enabled === true, nextRunAt: r.deps.runs().nextRunAt(owner) });
 }
 
@@ -225,15 +226,16 @@ function changeSettings(r: CalendarRequest, owner: string, patch: OwnerSettingsP
     if (err instanceof UnknownScheduleError) return { refused: err.message };
     throw err;
   }
-  return patch.enabled === true ? { planner: turnOnCalendar(r, owner, { planner: !wasOn }) } : {};
+  return patch.enabled === true ? { planner: turnOnCalendar(r, owner, { planner: !wasOn && !plannerSetAside(initDb(), owner) }) } : {};
 }
 
-/** The Todo a schedule route names, else undefined once the 404 is written. */
+/** The Todo a schedule route names; one the caller may not read is answered as one that does not exist (FR-073). */
 function namedTodo(r: CalendarRequest): WorkItem | undefined {
   const id = r.params.id;
   const item = isTodoId(id) ? getWorkItem(id) : undefined;
-  if (!item) notFound(r.res);
-  return item;
+  if (item && r.deps.visibility().canReadTodo(item.id)) return item;
+  notFound(r.res);
+  return undefined;
 }
 
 /** The most Todos one read of the next blocks answers for: what a board shows at once. */

@@ -143,9 +143,9 @@ describe.each(Object.entries(ROWS))("the %s on a card the board holds no tree fo
 
   it("offers Done as the close that takes its open sub-Todos, and asks first", async () => {
     await open()
-    await waitFor(() => expect(menu.row("done").textContent).toContain("also closes 1 open sub-task"))
+    await waitFor(() => expect(menu.row("done").textContent).toContain("also closes 1 open sub-Todo"))
     expect(getWorkItemTree).toHaveBeenCalledWith("TSK-3")
-    expect(menu.row("cancelled").textContent).toContain("1 sub-task still open")
+    expect(menu.row("cancelled").textContent).toContain("1 sub-Todo still open")
 
     fireEvent.click(menu.row("done"))
     await screen.findByTestId("cascade-close-dialog")
@@ -161,7 +161,7 @@ describe.each(Object.entries(ROWS))("the %s on a card the board holds no tree fo
 
     expect(disabled("done")).not.toBeNull()
     expect(disabled("cancelled")).not.toBeNull()
-    expect(menu.row("done").textContent).toContain("Checking sub-tasks…")
+    expect(menu.row("done").textContent).toContain("Checking sub-Todos…")
     expect(disabled("in_review")).toBeNull()
 
     await answer(treeWith())
@@ -173,7 +173,7 @@ describe.each(Object.entries(ROWS))("the %s on a card the board holds no tree fo
     getWorkItemTree.mockRejectedValue(new Error("offline"))
     await open()
 
-    await waitFor(() => expect(menu.row("done").textContent).toContain("Sub-tasks could not be read"))
+    await waitFor(() => expect(menu.row("done").textContent).toContain("Sub-Todos could not be read"))
     expect(disabled("done")).not.toBeNull()
   })
 

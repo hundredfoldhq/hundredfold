@@ -46,5 +46,8 @@ export type CompanyChangedEvent =
    *  loaded, changed or refused. A listener refetches the department list. `id` is
    *  the department's slug. */
   | { entity: "department"; action: string; id: string }
+  /** A department's project was created, renamed, archived or brought back. A listener refetches projects and Todo
+   *  lists, which name them. It carries the project's id and department and never its name. */
+  | { entity: "project"; action: string; id: string; department: string }
   /** One committed calendar change set: whose calendar, and what kind of thing changed. It names nothing on it. */
   | { entity: "calendar"; owner: string; kind: string; notice?: CalendarNotice }

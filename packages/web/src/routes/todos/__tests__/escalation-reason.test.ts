@@ -32,6 +32,17 @@ describe("the escalation why-line", () => {
     expect(reasonOf(item, { events: [escalation(reason)] } as WorkItemOpenDetailWire)).toBe(expected)
   })
 
+  it("is the same after the Todo was closed and that was undone", () => {
+    const events = [
+      escalation("block_loop_detected"),
+      event("e2", "status_change", "2026-08-13T09:00:00.000Z", { fromStatus: "blocked", toStatus: "done", detail: { note: "closed" } }),
+      event("e3", "status_change", "2026-08-13T09:00:05.000Z", { fromStatus: "done", toStatus: "blocked", detail: { undoneClose: "e2" } }),
+    ]
+    const item = { id: "TSK-12", status: "blocked" } as WorkItemCompactWire
+    expect(reasonOf(item, { events, blockReason: null } as WorkItemOpenDetailWire)).toBe("Blocked again for the same reason")
+    expect(stopReasonOf(events, "blocked").event?.id).toBe("e1")
+  })
+
   it("still prefers the blocker's own note when there is one", () => {
     const withNote: WorkItemDetailWire = {
       ...detail("block_loop_detected"),

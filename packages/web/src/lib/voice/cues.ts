@@ -30,7 +30,7 @@ import type { PlayerAudioContext, PlayerBuffer, PlayerSource } from "./player"
  * detector (which only listens while speech is playing); it is silenced the
  * moment speech is audible or the user is heard; and it is quiet and made of
  * short soft notes with long gaps, nothing that holds a level for `minSpeechMs`
- * or that a voice-activity detector takes for speech. docs/voice.md says more.
+ * or that a voice-activity detector takes for speech. docs/internals/voice.md says more.
  */
 export type VoiceCue = "thinking" | "tool"
 

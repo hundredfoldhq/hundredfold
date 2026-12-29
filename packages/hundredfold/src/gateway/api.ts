@@ -14,7 +14,7 @@ import { calendarOn } from "../shared/calendar-config.js";
 import type { GatewayEmit } from "../shared/gateway-events.js";
 import type { ChatBlockEnvelope, DelegatedActivity, Employee, Engine, HundredfoldConfig, JsonObject, Session } from "../shared/types.js";
 import { isBoundaryInterruptibleEngine, isInterruptibleEngine, isSteerableEngine, reportsTurnProgress } from "../shared/types.js";
-import { fullMessageMeta, readFullMessageMeta } from "../shared/full-message.js";
+import { APP_MESSAGE_KIND, fullMessageMeta, readFullMessageMeta } from "../shared/full-message.js";
 export { compactEmployeeRole } from "../shared/employee-role.js";
 import {
   getModelRegistry,
@@ -119,7 +119,7 @@ import { claudeProfileForSession, findTranscriptOfSession } from "./session-clau
 import { parseProfileField, patchSessionTarget } from "./session-target-patch.js";
 import { cleanUpDeletedSession } from "./session-cleanup.js";
 import { ptySnapshotStore } from "../engines/pty-snapshot.js";
-import { configDocumentForApi, deepMerge } from "./config-payload.js";
+import { ConfigRefusal, configDocumentForApi, mergeConfigUpdate } from "./config-payload.js";
 export { isSensitiveConfigKey, sanitizeConfigForApi } from "./config-payload.js";
 import {
   CONFIG_UNLOADABLE_BODY,
@@ -133,11 +133,11 @@ import {
 import {
   CONFIG_PATH,
   ORG_DIR,
-  LOGS_DIR,
   FILES_DIR,
   resolveHomeIdentity,
 } from "../shared/paths.js";
 import { CONFIG_TOP_LEVEL_KEYS, saveConfigAtomic, gatewayEnvOverrides, validateConfigShape } from "../shared/config.js";
+import { parseConfigYaml } from "../shared/config-yaml.js";
 import { messageBodyError } from "../shared/message-body.js";
 import { logger } from "../shared/logger.js";
 import { registryStatus, reportRegistryFault } from "../shared/registry-fault.js";
@@ -162,6 +162,7 @@ import { handleFallbackChainsApi } from "./fallback-chains-api.js";
 import { handleUsageAnalyticsApi } from "./usage-analytics-api.js";
 import { unchangedDuplicates } from "../shared/fallback-chain-load.js";
 import { handleSkillsApi } from "./skills-api.js";
+import { handleLogsApi } from "./logs-api.js";
 import { handleSearchApi, type NeedsAttentionTarget } from "./search-api.js";
 import { operatorOnlyControlPlaneRoute } from "./control-plane-routes.js";
 import { handleTodoDoneArchiveApi } from "./todo-done-archive-api.js";
@@ -174,11 +175,12 @@ import { claimedDeliveryInto, deliveryIdOf, deliveryRefusal, stopRefusedHeartbea
 import { closedToItsSender, hidePrivateSession, mayDeleteInBulk, mayMessageSession, mayNameSession, messageClosedToSender } from "./private-session-gate.js";
 import { filterPrivateReplies } from "./private-read-filter.js";
 import { recordReceived } from "./private-mark-recorder.js";
-import { copyMarks } from "../calendar/privacy/marks.js";
+import { copyMarks, recordMarks } from "../calendar/privacy/marks.js";
 import { sessionReader } from "../calendar/privacy/session-access.js";
 import { endMemberChatsOf } from "./member-chat-ends.js";
 import { memberChats, noteOwnerStopOfChat } from "./member-chats.js";
-import { handlePluginsApi } from "./plugins-api.js";
+import { handleNoticesApi } from "./notices-api.js";
+import { handleAppsApi } from "./apps-api.js";
 import QRCode from "qrcode";
 import { WhatsAppConnector } from "../connectors/whatsapp/index.js";
 import { handleFilesRequest, fileIdsToMedia, rehomeAttachmentsToSession, mimeFromFilename, MultipartUploadError, readLocalFileForIngestion, readMultipartFile, sanitizeUploadFilename } from "./files.js";
@@ -279,10 +281,11 @@ import { isToolCallMarker, readHookSessionId, wireHeader } from "../shared/wire-
 import { readWriteOrigin, writeDetail, WRITE_ORIGIN_HEADER, type WriteOrigin } from "../work-items/origin.js";
 import { workItemActor, workItemActorEmployee, type WorkItemCaller } from "./work-item-arming.js";
 import { DISPATCH_PRESSED_BY_META_KEY, authorizeAssignOverSubTasks, authorizeWorkItemDelegation, authorizeWorkItemOwnerManagerOrRoot, isSpentDispatcher, SPENT_DISPATCHER_MESSAGE_REFUSAL } from "./work-item-authority.js";
-import { fullWorkItemPayload, openWorkItemPayloads, outwardCommentPage, workItemTreePayload, workItemTreesPayload } from "./work-item-payload.js";
+import { writtenWorkItem, replayedWorkItem, fullWorkItemPayload, openWorkItemPayloads, outwardCommentPage, workItemTreePayload, workItemTreesPayload } from "./work-item-payload.js";
 import { memberIdentity, outwardComment } from "../work-items/member-identity.js";
 import { departmentBefore } from "../work-items/board-of.js";
 import { TodoDepartmentNotAllowedError } from "../shared/todo-departments-config.js";
+import { canBeDepartment } from "../work-items/departments.js";
 import { DepartmentArchivedError, isDepartmentArchived } from "../work-items/department-archive.js";
 import { DepartmentBoundaryError, scopedDepartmentOf } from "../work-items/department-scope.js";
 import { parseStatusUpdateFields } from "./work-item-status-fields.js";
@@ -303,6 +306,7 @@ import { orgRegistry } from "./org-registry.js";
 import { isRemoteTarget, sshDestination } from "../shared/remote-target.js";
 import { cachedRemoteFacts } from "../engines/remote-stage.js";
 import { claimTodoForDelegation, TODO_ALREADY_EXECUTING } from "./todo-claim.js";
+import type { DroppedSends } from "./stopped-sends.js";
 import { claimBeforeReplacing, freshSessionRefusal, parseFreshSession, REPLACED_SESSION_META_KEY, replaceLiveSession } from "./delegation-fresh-session.js";
 import { recordCopy, recordWriters } from "../calendar/privacy/people-writes.js";
 import { behindSession, behindStart, UNKNOWN_BEHIND, type Behind } from "../calendar/privacy/session-people.js";
@@ -379,7 +383,8 @@ import { claudeAccountKey } from "../shared/engine-account.js";
 import { handleTtsApi } from "./tts-api.js";
 import { handleVoiceApi } from "./voice-api.js";
 import { retiredSpeakingChoice } from "../shared/voice-config.js";
-import { onboardingNeeded, applyEngineChoice, personalizeOperatingManual } from "./onboarding-policy.js";
+import { onboardingNeeded, addChosenTeam, applyEngineChoice, personalizeOperatingManual, starterTeamHome } from "./onboarding-policy.js";
+import { starterTeamsIn } from "../teams/starter-teams.js";
 import {
   CONTAINER_RESTART_UNSUPPORTED_MESSAGE,
   restartDetached,
@@ -408,6 +413,7 @@ import { interruptsAtToolBoundary, messageDeliveryError, resolveMessageDelivery,
 import { interruptForLateralSend, type LateralInterruptOutcome } from "./lateral-interrupt.js";
 import { registerSteeredDelivery } from "../sessions/steered-deliveries.js";
 import { mergePendingQueueItems } from "../sessions/queue-merge.js";
+import { firstTurnDispatch } from "../sessions/queue-dispatch.js";
 import { compactionInFlight } from "../sessions/compaction-in-flight.js";
 import { isCompactCommand, isRawEngineCommand } from "../shared/skill-commands.js";
 import { handleTerminalApi, type TerminalApiOptions } from "./terminal-api.js";
@@ -428,6 +434,10 @@ import { resolveScopedCaller } from "./department-scope/caller.js";
 import { choosesAccount, namesClaudeProfile, namesOwnLogin, resolvePrimaryEngine } from "../sessions/primary-profile.js";
 import { handleDepartmentsApi } from "./departments-api.js";
 import { handlePrivateBoardsApi } from "./private-boards-api.js";
+import { handleProjectsApi } from "./projects-api.js";
+import { projectBrief } from "./project-brief.js";
+import { mayTellAs, projectName } from "./project-events.js";
+import { applyRefToEdit, mayReadAs, PROJECT_CHANGE_REFUSAL, projectErrorAnswer, splitProjectRefs, writeProjectOf } from "./project-ref-request.js";
 import { ownerPersonalBoard } from "./private-boards.js";
 import { getWorkItemSprint } from "../work-items/sprints.js";
 import { decisionReaderOfHeaders, workItemPageFor } from "./work-item-sprint-scope.js";
@@ -1089,6 +1099,8 @@ function commitTodoMetadataPatch(
     if (err instanceof TodoDateOrderError) return { ok: false, status: 400, body: { error: err.message, code: "todo_invalid_patch" } };
     if (err instanceof DepartmentArchivedError) return { ok: false, status: 409, body: { error: err.message, code: "todo_department_archived", department: err.department } };
     if (err instanceof DepartmentBoundaryError) return { ok: false, status: 409, body: { error: err.message, code: err.code, holders: err.holders } };
+    const refusedProject = projectErrorAnswer(err);
+    if (refusedProject) return { ok: false, ...refusedProject };
     throw err;
   }
 }
@@ -1099,9 +1111,9 @@ function departmentArchivedRefusal(res: ServerResponse, err: DepartmentArchivedE
   json(res, { error: err.message, code: "todo_department_archived", department: err.department }, 409);
 }
 
-/** A delegate's department, or none once it is archived. */
+/** A delegate's department, or none once it is archived, or when its name is one no new department may have. */
 function unarchivedDepartment(department: string | null | undefined): string | null {
-  return department && !isDepartmentArchived(initDb(), department) ? department : null;
+  return department && !isDepartmentArchived(initDb(), department) && canBeDepartment(initDb(), department) ? department : null;
 }
 
 /** Projection lanes (comments, attachments, relations, labels) don't
@@ -1133,8 +1145,8 @@ const FORWARDED_REQUEST_HEADERS = new Set([
 
 export const PROXIED_OPERATOR_AUTH_ERROR =
   "operator authentication failed: this request reached the gateway through a proxy " +
-  "(forwarded headers present) but the gateway has no auth configured, so it cannot be trusted as the operator. " +
-  "Enable gateway auth (gateway.authRequired: true) and pair your device; same-origin operator trust does not apply to proxied requests.";
+  "(forwarded headers present) but sign-in is turned off, so it cannot be trusted as the operator. " +
+  "Turn sign-in on (remove gateway.authDisabled or gateway.authRequired: false) and pair your device; same-origin operator trust does not apply to proxied requests.";
 
 function isLoopbackAuthorityHost(hostname: string): boolean {
   return isLoopback(hostname)
@@ -1654,6 +1666,8 @@ export async function handleApiRequest(
     if (identifiedCaller && refuseRemoteMcpRoute(res, method, pathname, resolveScopedWriteCallerIdentity(req, context))) return;
     // FR-077: what a tool is answered with says so when it carries private-board content (private-notice.ts).
     if (identifiedCaller) armPrivateNotice(res, { method, pathname, url }, headerString(req.headers[CALLER_SESSION_HEADER]));
+    // A ref (`<department>:<project>`) is split here, ahead of every gate, so each of them compares plain departments.
+    if (await splitProjectRefs(req, res, { method, pathname, url }, () => mayReadAs(requestVisibility(req, context), resolveScopedWriteCallerIdentity(req, context)))) return;
     // FR-073: a Todo on a private board answers "not found" to anyone who is not on the board (private-todo-gate.ts).
     if (await handlePrivateTodos(req, res, { method, pathname, url }, () => requestVisibility(req, context))) return;
     const closedToSender = messageClosedToSender({ method, pathname: url.pathname, url }, () => requestVisibility(req, context));
@@ -2565,7 +2579,8 @@ export async function handleApiRequest(
         verb: "stop",
         instead: "Ask the operator or the session's parent instead.",
       })) return;
-      const stopped = stopSession(context, session, effectiveSessionStatus(session, currentRuntimeActivity(session, context)));
+      const stopped = stopSession(context, session, effectiveSessionStatus(session, currentRuntimeActivity(session, context)),
+        { stoppedBy: stopCaller.kind === "session" ? stopCaller.callerId : undefined });
       noteOwnerStopOfChat(session.id, stopped);
       // A stop on an idle session changes no status, so nothing else tells open pages (the Todo rail reads the stop mark).
       if (stopped.changed) context.emit("session:updated", { sessionId: params.id });
@@ -2580,7 +2595,8 @@ export async function handleApiRequest(
       if (isTerminalSession(session)) return json(res, { error: TERMINAL_HAS_NO_TURN }, 409);
       killSessionEngines(context, session, SESSION_RESET_INTERRUPTION_REASON);
       context.sessionManager.getQueue().clearQueue(session.sessionKey || session.sourceRef || session.id);
-      const meta = { ...(session.transportMeta || {}) } as Record<string, unknown>;
+      // Read after the kill, which may have marked the row (an app's side session is settled by it).
+      const meta = { ...(getSession(params.id)?.transportMeta || {}) } as Record<string, unknown>;
       delete meta["engineOverride"];
       delete meta["fallbackRun"]; // off a stand-in, so no run; the hops stay
       delete meta[LOST_CONVERSATION_META_KEY]; // a clean start is owed nothing of what was said before
@@ -2756,7 +2772,7 @@ export async function handleApiRequest(
         const workItems = getWorkItems(ids).filter((item) => visibility.canReadTodo(item.id));
         const eventsById = listWorkItemEventsForItems(workItems.map((item) => item.id));
         return json(res, {
-          workItems: openWorkItemPayloads(workItems, eventsById, decisionReaderOfHeaders(req.headers), visibility.canSee),
+          workItems: openWorkItemPayloads(workItems, eventsById, decisionReaderOfHeaders(req.headers), visibility.canSee, mayTellAs(visibility)),
         });
       }
       const parsedQuery = readWorkItemQueryParams(url);
@@ -2849,7 +2865,9 @@ export async function handleApiRequest(
         if (/[\x00-\x1f\x7f]/.test(idempotencyKey)) return badRequest(res, "idempotencyKey contains invalid characters");
       }
       const source: WorkItemSource = caller.kind === "session" ? "session" : "human";
+      const filed = writeProjectOf(req);
       const input: CreateWorkItemInput = {
+        ...(filed ? { projectId: filed.projectId } : {}),
         title: title.slice(0, 200),
         body: typeof body.body === "string" ? body.body : null,
         // The department key is included only when the request carries one, so a
@@ -2904,7 +2922,7 @@ export async function handleApiRequest(
             if (!result.replayed && autoStartOptOut) writeAutoStartRow(initDb(), result.item.id, false, result.item.createdAt);
             return result;
           })();
-        if (created.replayed) return json(res, { workItem: withDateOnly(initDb(), created.item), replayed: true }, 200);
+        if (created.replayed) return json(res, { workItem: replayedWorkItem(created.item, mayTellAs(requestVisibility(req, context))), replayed: true }, 200);
         if (parentId && caller.kind === "session") armChildWatch(caller.callerId);
         const activityReceiptId = persistTodoMutationActivity(req, context, created.item, "created");
         // Placed inside the create transaction (named, or the default), so a sprint that cannot take the
@@ -2914,12 +2932,14 @@ export async function handleApiRequest(
           emitTodoProjectionEvent(context, created.item.id, "sprint-updated");
           context.emit("company:changed", { entity: "sprint", action: "moved", id: created.item.id });
         }
-        return json(res, withActivityReceipt({ workItem: withDateOnly(initDb(), created.item), ...(labels ? { labels } : {}), ...(sprint ? { sprint } : {}) }, activityReceiptId), 201);
+        return json(res, withActivityReceipt({ workItem: writtenWorkItem(created.item), ...(labels ? { labels } : {}), ...(sprint ? { sprint } : {}) }, activityReceiptId), 201);
       } catch (err) {
         if (err instanceof WorkItemCreateIdempotencyConflictError) {
           return json(res, { error: err.message, code: "todo_create_idempotency_conflict", workItemId: err.workItemId }, 409);
         }
         if (err instanceof DepartmentArchivedError) return departmentArchivedRefusal(res, err);
+        const refusedProject = projectErrorAnswer(err);
+        if (refusedProject) return json(res, refusedProject.body, refusedProject.status);
         return badRequest(res, err instanceof Error ? err.message : String(err));
       }
     }
@@ -2948,7 +2968,8 @@ export async function handleApiRequest(
       // Additive: the Dispatch verdict the rail renders, carried here so the controls draw with the Todo rather than after the
       // session tree, whose whole-table read is the slow part of the page. A verdict that cannot be read leaves the field out
       // (the page falls back to the tree) rather than failing the Todo.
-      return json(res, { ...fullWorkItemPayload(item, decisionReaderOfHeaders(req.headers), requestVisibility(req, context).canSee), ...dispatchVerdictField(item) });
+      const seen = requestVisibility(req, context);
+      return json(res, { ...fullWorkItemPayload(item, decisionReaderOfHeaders(req.headers), seen.canSee, mayTellAs(seen)), ...dispatchVerdictField(item) });
     }
 
     // PATCH /api/work-items/:id — the metadata pen. Authority is per-field and
@@ -3097,8 +3118,11 @@ export async function handleApiRequest(
 
       const item = getWorkItem(params.id);
       if (!item) return notFound(res);
+      const retag = applyRefToEdit(writeProjectOf(req), item, patch);
+      if (retag && !mayRetagTodo(caller, item)) return json(res, { error: PROJECT_CHANGE_REFUSAL }, 403);
       const authority = resolveTodoEditAuthority(caller);
-      const patchedFields = (Object.keys(patch) as Array<keyof UpdateWorkItemInput>);
+      // The project is judged above; with a ref into the Todo's own department, `department` moves nothing.
+      const patchedFields = (Object.keys(patch) as Array<keyof UpdateWorkItemInput>).filter((field) => field !== "projectId" && !(retag && field === "department"));
       for (const field of patchedFields) {
         if (!authority.fields.has(field)) {
           return json(res, { error: todoEditRefusal(field, authority.who) }, 403);
@@ -3116,7 +3140,7 @@ export async function handleApiRequest(
       if (!committed.ok) return json(res, committed.body, committed.status);
       // The armed dispatch as the edit left it (a changed start date moves or disarms it), so the answer carries what a read would.
       const armed = scheduledDispatchOf(initDb(), committed.item.id);
-      return json(res, withActivityReceipt({ workItem: withDateOnly(initDb(), committed.item), replayed: committed.replayed, ...(armed ? { scheduledDispatch: armed } : {}) }, committed.activityReceiptId));
+      return json(res, withActivityReceipt({ workItem: writtenWorkItem(committed.item), replayed: committed.replayed, ...(armed ? { scheduledDispatch: armed } : {}) }, committed.activityReceiptId));
     }
 
     // POST|PUT /api/work-items/:id/status — GRS-021c guarded status update.
@@ -3150,7 +3174,7 @@ export async function handleApiRequest(
       const operatorLane = hasOperatorLane(caller);
       const fields = parseStatusUpdateFields(body, target, operatorLane);
       if (!fields.ok) return json(res, { error: fields.error }, fields.status);
-      const { note, blockKind, cascade, stopCause } = fields;
+      const { note, blockKind, cascade, stopCause, undoClose } = fields;
       const resolved = resolveStatusLane(caller, item, target as WorkItemStatus, fields);
       if (!resolved.ok) return json(res, { error: resolved.error }, resolved.status);
       const lane = resolved.lane;
@@ -3182,8 +3206,9 @@ export async function handleApiRequest(
       // The operator's own surface blocks first and then opens the comment box,
       // so its move also records `blockerFollows`: the first comment the
       // operator writes after it is read as the reason (block-reason.ts).
+      // An undone close goes back to a stop that already has its reason.
       let blockerDetail: { blockerCommentId?: string; blockerFollows?: true } = {};
-      if (target === "blocked" && item.status !== "blocked") {
+      if (target === "blocked" && item.status !== "blocked" && !undoClose) {
         const sessionId = caller.kind === "session" ? { sessionId: caller.callerId } : {};
         const blocker = blockerCommentFor(item.id, operatorLane
           ? { operator: true, ...sessionId }
@@ -3218,7 +3243,7 @@ export async function handleApiRequest(
               // The parent's owner sending a child back from review is the review bounce.
               ...parentOwnerMoveOptions(lane, target as WorkItemStatus),
               callerSessionId: caller.kind === "session" ? caller.callerId : undefined, ...(blockKind ? { blockKind } : {}),
-              ...(cascade ? { cascade: true } : {}), ...(stopCause ? { stopCause } : {}),
+              ...(cascade ? { cascade: true } : {}), ...(stopCause ? { stopCause } : {}), ...(undoClose ? { undoClose: true } : {}),
               detail: Object.keys(blockerDetail).length > 0 ? { ...detail, ...blockerDetail } : detail,
             });
         // The coordinator's reason is the record of why the operator's decision
@@ -3241,7 +3266,7 @@ export async function handleApiRequest(
           result.item.version !== item.version,
           item.status,
         );
-        return json(res, withActivityReceipt({ workItem: withDateOnly(initDb(), result.item), escalated: result.escalated }, activityReceiptId));
+        return json(res, withActivityReceipt({ workItem: writtenWorkItem(result.item), escalated: result.escalated }, activityReceiptId));
       } catch (err) {
         if (err instanceof TransitionError) {
           if (err.code === "not-found") return notFound(res);
@@ -3321,7 +3346,7 @@ export async function handleApiRequest(
         if (!assigned) return notFound(res);
         const item = assigned.assignee !== current.assignee ? linkSelfStartedTodo(caller, assigned, workItemActor(caller)) : assigned;
         const activityReceiptId = persistTodoMutationActivity(req, context, item, "assigned", item.version !== current.version, undefined, departmentBefore(current));
-        return json(res, withActivityReceipt({ workItem: withDateOnly(initDb(), item) }, activityReceiptId));
+        return json(res, withActivityReceipt({ workItem: writtenWorkItem(item) }, activityReceiptId));
       } catch (err) {
         if (err instanceof TransitionError) {
           const statusCode = err.code === "conflict" ? 409 : 400;
@@ -3365,7 +3390,7 @@ export async function handleApiRequest(
           ...(note ? { note } : {}),
         });
         const activityReceiptId = persistTodoMutationActivity(req, context, archived, "archived", true, item.status);
-        return json(res, withActivityReceipt({ workItem: withDateOnly(initDb(), archived), archived: true }, activityReceiptId));
+        return json(res, withActivityReceipt({ workItem: writtenWorkItem(archived), archived: true }, activityReceiptId));
       } catch (err) {
         if (err instanceof TransitionError) {
           if (err.code === "not-found") return notFound(res);
@@ -3922,6 +3947,8 @@ export async function handleApiRequest(
     if (await handleDepartmentMoveApi(req, res, { method, pathname, url }, {
       resolveCaller: () => resolveWorkItemCaller(req, res, context),
       commit: (item, patch, opts) => commitTodoMetadataPatch(req, context, item, patch, opts),
+      refuseDetached: (caller, id) => refuseDetachedCaller(res, caller, id),
+      named: (projectId, todoId) => projectName(projectId, todoId, mayTellAs(requestVisibility(req, context))),
     })) return;
 
     // PUT /api/work-items/:id/parent — make a Todo a sub-task of another, or detach it to a root.
@@ -3968,6 +3995,7 @@ export async function handleApiRequest(
     // GET /api/departments, GET and PATCH /api/departments/:slug, POST .../archive and .../unarchive.
     if (await handleDepartmentsApi(req, res, { method, pathname, url }, context, () => requestReader(req, context))) return;
     if (await handlePrivateBoardsApi(req, res, { method, pathname, url }, context)) return;
+    if (await handleProjectsApi(req, res, { method, pathname, url }, { context, visibility: () => requestVisibility(req, context) })) return;
 
     // POST /api/labels — create a label (operator or a manager: an employee
     // with direct reports in the org hierarchy).
@@ -4198,8 +4226,6 @@ export async function handleApiRequest(
         effortLevel: body.effortLevel,
       }, { ...(todoOverride.engine ? { employee: employeeName } : employeeDefaults), ...(fallbackMode ? { fallbackMode } : {}), ...(choosesAccount(primary) ? { namedProfile: true } : {}) });
       if (!selection.ok) return badRequest(res, selection.error || "invalid engine/model/effort");
-      // The Todo's skills are preloaded by prefixing the brief the delegate reads.
-      const brief = todoOverride.prefix + task;
       const engineName = selection.engine || config.engines.default;
 
       const title = (
@@ -4360,6 +4386,9 @@ export async function handleApiRequest(
           return json(res, { error: assignmentErr instanceof Error ? assignmentErr.message : String(assignmentErr) }, 409);
         }
       }
+      // The Todo's skills are preloaded by prefixing the brief the delegate reads; its project, when it has one, follows the task.
+      const project = projectBrief(workItem.id);
+      const brief = [todoOverride.prefix + task, ...project.paragraphs].join("\n\n");
       const announcement = { context, activity: chatActivityContext(context), parentSessionId, delegatorSession, workItem, employeeName, engineName, delegateEmployee, roster, title };
       if (reused && employeeName) {
         try {
@@ -4367,6 +4396,7 @@ export async function handleApiRequest(
           const landingClaim = claim;
           initDb().transaction(() => {
             if (asksToDetach) detachSession(parentSessionId!, reused.id, "creation");
+            recordMarks(initDb(), reused.id, project.boards);
             landInLiveSession({
               workItem, session: reused, employeeName, delegateEmployee, claim: landingClaim, actor: delegationActor, attachments,
               role: resolveDelegationLinkRole(intent, workItem.status), parentSessionId, brief, title, idempotencyDigest,
@@ -4391,9 +4421,12 @@ export async function handleApiRequest(
       // turn until the reconciler reported it interrupted.
       const sessionKey = idempotencySessionKey ?? `delegation:${workItem.id}:${crypto.randomUUID()}`;
       // Every refusal has been answered; from here to the link nothing awaits, so no reconcile sees the gap.
+      // Whoever had a message waiting for the replaced session is told once its successor can be named.
+      let dropped: DroppedSends | undefined;
       if (replaced) {
         const effectiveStatus = effectiveSessionStatus(replaced, currentRuntimeActivity(replaced, context));
-        claim = replaceLiveSession(context, { workItemId: workItem.id, live: replaced, effectiveStatus, claim });
+        ({ claim, dropped } = replaceLiveSession(context, { workItemId: workItem.id, live: replaced, effectiveStatus, claim,
+          stoppedBy: delegationCaller.kind === "session" ? delegationCaller.callerId : undefined }));
       }
       // The delegate is told its delegator is not listening, and the row and the detachment land in one transaction.
       const spawnBrief = withNotListeningNotice(brief, DELEGATOR_NOT_LISTENING_NOTICE, detachedFromDelegator);
@@ -4433,11 +4466,18 @@ export async function handleApiRequest(
             return created;
           })()
           : createDelegate();
+        recordMarks(initDb(), session.id, project.boards);
         recordRequester(initDb(), session.id, requesterFromCaller(initDb(), delegationCaller, () => requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken), employeeName ?? null));
         chargeAccountStart(selection);
+        rehomeAttachmentsToSession(attachments, session.id);
+        const delegationMedia = fileIdsToMedia(attachments);
+        insertMessage(session.id, "user", spawnBrief, delegationMedia.length > 0 ? delegationMedia : undefined);
+        recordMessageEvent(session.id, incomingKindOf("user", undefined, delegationCaller.kind === "session" ? "agent" : "operator"));
       } catch (spawnErr) {
         claim.release();
         const replay = idempotencySessionKey ? getSessionBySessionKey(idempotencySessionKey) : undefined;
+        // A session made and not linked is no successor: a message would start it as a turn no Todo tracks.
+        dropped?.tell({ successorId: replay?.workItemId ? replay.id : undefined, ownToo: true });
         if (replay?.workItemId) {
           return json(res, {
             workItemId: replay.workItemId,
@@ -4455,10 +4495,6 @@ export async function handleApiRequest(
         }
         throw spawnErr;
       }
-      rehomeAttachmentsToSession(attachments, session.id);
-      const delegationMedia = fileIdsToMedia(attachments);
-      insertMessage(session.id, "user", spawnBrief, delegationMedia.length > 0 ? delegationMedia : undefined);
-      recordMessageEvent(session.id, incomingKindOf("user", undefined, delegationCaller.kind === "session" ? "agent" : "operator"));
 
       // 3. LINK — BEFORE any dispatch step (017d codex review finding 1). The
       //    whole point of the in-process transaction is that the work item ↔
@@ -4476,6 +4512,7 @@ export async function handleApiRequest(
         if (employeeName) recordNewDelegateSession(workItem.id, employeeName, session.id, parentSessionId);
       } catch (linkErr) {
         claim.release();
+        dropped?.tell({ ownToo: true });
         logger.warn(`Delegation ${workItem.id} link failed before dispatch: ${linkErr instanceof Error ? linkErr.message : linkErr}`);
         return json(res, {
           error: "delegation halted before dispatch — linking the work item to the spawned session failed",
@@ -4484,6 +4521,7 @@ export async function handleApiRequest(
           hint: "nothing was dispatched: the backlog work item and the idle session row are both preserved and re-linkable",
         }, 500);
       }
+      dropped?.tell({ successorId: session.id });
       // The ledger row for this attempt. Best-effort for the same
       // reason the derive below is: a run-ledger hiccup is a reporting gap, and
       // undoing a correctly linked delegation over one would be a worse trade.
@@ -4506,9 +4544,9 @@ export async function handleApiRequest(
       }
       logger.info(`Delegation ${workItem.id}: session ${session.id} linked + dispatching for ${employeeName ?? engineName}`);
       const delegationQueueKey = session.sessionKey || session.sourceRef || session.id;
-      const delegationQueueItemId = enqueueQueueItem(session.id, delegationQueueKey, spawnBrief);
-      context.emit("queue:updated", { sessionId: session.id, sessionKey: delegationQueueKey });
       const attachmentPaths = resolveAttachmentPaths(attachments);
+      const delegationQueueItemId = enqueueQueueItem(session.id, delegationQueueKey, spawnBrief, { dispatch: firstTurnDispatch(attachmentPaths) });
+      context.emit("queue:updated", { sessionId: session.id, sessionKey: delegationQueueKey });
       dispatchWebSessionRun(session, spawnBrief, engine as Engine, context, {
         queueItemId: delegationQueueItemId,
         attachments: attachmentPaths.length > 0 ? attachmentPaths : undefined,
@@ -4527,6 +4565,7 @@ export async function handleApiRequest(
         status: session.status,
         title,
         ...(replaced ? { replacedSessionId: replaced.id } : {}),
+        ...(dropped?.own.length ? { droppedSends: dropped.own } : {}),
         ...(detachedFromDelegator ? { notifyParent: false } : {}),
       }, 201);
     }
@@ -4926,6 +4965,9 @@ export async function handleApiRequest(
             childSessionId,
             ...full,
           };
+        } else if (rawMeta.kind === APP_MESSAGE_KIND && fullMessage !== undefined) {
+          const fromLabel = typeof rawMeta.fromLabel === "string" ? stripControlChars(rawMeta.fromLabel).trim().slice(0, 160) : "";
+          if (fromLabel) notificationMeta = { kind: APP_MESSAGE_KIND, fromLabel, ...full };
         } else if (rawMeta.kind === "manager-visibility" && employee && childSessionId) {
           const manager = typeof rawMeta.manager === "string" ? stripControlChars(rawMeta.manager).trim().slice(0, 160) : "";
           const delegator = typeof rawMeta.delegator === "string" ? stripControlChars(rawMeta.delegator).trim().slice(0, 160) : "";
@@ -5134,6 +5176,7 @@ export async function handleApiRequest(
           message: displayMessage,
           messageId: incomingMessageId,
           ...(notificationMeta ? { meta: notificationMeta } : {}),
+          ...(callbackDelivery?.payload.media?.length ? { media: callbackDelivery.payload.media } : {}),
         });
       }
       // Note: notification-role messages (e.g. child session callbacks) fall
@@ -5250,7 +5293,8 @@ export async function handleApiRequest(
     if (await handleOrgApi(req, res, { method, pathname, url }, context, () => starterOfReader(requestReader(req, context)))) return;
     if (await handleFallbackChainsApi(res, { method, pathname, url }, context)) return;
     if (await handleSkillsApi(req, res, { method, pathname, url }, context)) return;
-    if (await handlePluginsApi(req, res, { method, pathname, url }, context)) return;
+    if (handleNoticesApi(req, res, pathname)) return;
+    if (await handleAppsApi(req, res, { method, pathname, url }, { context, resolveCaller: () => resolveScopedWriteCallerIdentity(req, context) })) return;
 
     // GET /api/engines — resolved model + capability registry (single source of truth
     // for the UI model/effort selectors). Synthesized from engines.<name>.model
@@ -5322,6 +5366,9 @@ export async function handleApiRequest(
       if (!body || typeof body !== "object" || Array.isArray(body)) {
         return badRequest(res, "Config must be a JSON object");
       }
+      // A Settings page open since before plugins were removed saves back the whole document it was served: dropped, not
+      // refused, so it goes on to hear that config.yaml changed under it.
+      delete body.plugins;
       // On the body, before the merge: a key we would not save back is the caller's mistake to hear about.
       const unknownKeys = Object.keys(body).filter((k) => !CONFIG_TOP_LEVEL_KEYS.includes(k));
       if (unknownKeys.length > 0) {
@@ -5354,14 +5401,20 @@ export async function handleApiRequest(
       const unreadable = `${CONFIG_PATH} could not be read as a config object; refusing to rewrite it`;
       let existing: Record<string, unknown> = {};
       try {
-        const loaded = yaml.load(fs.readFileSync(CONFIG_PATH, "utf-8")) ?? {};
+        const loaded = parseConfigYaml(fs.readFileSync(CONFIG_PATH, "utf-8")) ?? {};
         if (typeof loaded !== "object" || Array.isArray(loaded)) return serverError(res, unreadable);
         existing = loaded as Record<string, unknown>;
       } catch (err) {
         // ENOENT is the one honest "start fresh": any other failure means rewriting a file we could not read.
         if ((err as NodeJS.ErrnoException).code !== "ENOENT") return serverError(res, unreadable);
       }
-      const merged = deepMerge(existing, body);
+      let merged: Record<string, unknown>;
+      try {
+        merged = mergeConfigUpdate(existing, body);
+      } catch (err) {
+        if (!(err instanceof ConfigRefusal)) throw err;
+        return json(res, { error: err.message, code: err.code, instanceId: err.instanceId }, 400);
+      }
       // A value the shape validator would reject must not reach the file: loadConfig() then throws and the gateway cannot restart.
       const problems = validateConfigShape(merged, { tolerateDuplicates: unchangedDuplicates(existing) });
       if (problems.length > 0) return badRequest(res, `Invalid config: ${problems.join("; ")}`);
@@ -5376,23 +5429,7 @@ export async function handleApiRequest(
       return json(res, { status: "ok" });
     }
 
-    // GET /api/logs
-    if (method === "GET" && pathname === "/api/logs") {
-      const logFile = path.join(LOGS_DIR, "gateway.log");
-      if (!fs.existsSync(logFile)) return json(res, { lines: [] });
-      const n = parseInt(url.searchParams.get("n") || "100", 10);
-      // Read only the last 64KB to avoid loading the entire file into memory
-      const MAX_BYTES = 64 * 1024;
-      const stat = fs.statSync(logFile);
-      const readSize = Math.min(stat.size, MAX_BYTES);
-      const fd = fs.openSync(logFile, "r");
-      const buf = Buffer.alloc(readSize);
-      fs.readSync(fd, buf, 0, readSize, stat.size - readSize);
-      fs.closeSync(fd);
-      const allLines = redactText(buf.toString("utf-8")).split("\n").filter(Boolean);
-      const lines = allLines.slice(-n);
-      return json(res, { lines });
-    }
+    if (await handleLogsApi(req, res, { method, pathname, url })) return;
 
     // POST /api/connectors/reload — stop all instance connectors and restart from config
     if (method === "POST" && pathname === "/api/connectors/reload") {
@@ -5485,6 +5522,8 @@ export async function handleApiRequest(
         portalName: config.portal?.portalName ?? null,
         operatorName: config.portal?.operatorName ?? null,
         operatorEmoji: config.portal?.operatorEmoji ?? null,
+        language: config.portal?.language ?? null,
+        starterTeams: starterTeamsIn(starterTeamHome(HUNDREDFOLD_HOME, config)),
       });
     }
 
@@ -5493,7 +5532,7 @@ export async function handleApiRequest(
       const _parsed = await readJsonBody(req, res);
       if (!_parsed.ok) return;
       const body = _parsed.body as any;
-      const { companyName, companyPrefix, portalName, operatorName, operatorEmoji, language, engine, model, effortLevel } = body;
+      const { companyName, companyPrefix, portalName, operatorName, operatorEmoji, language, engine, model, effortLevel, team } = body;
       // The whole document is written back, so it starts from the file: the in-memory one can be behind a hand edit.
       const { config, revision: current, loads } = readConfigSnapshot(context.getConfig);
       if (!loads) return json(res, CONFIG_UNLOADABLE_BODY, 409);
@@ -5535,11 +5574,15 @@ export async function handleApiRequest(
         },
       };
 
+      const withTeam = addChosenTeam(team, HUNDREDFOLD_HOME, updated);
+      if ("failure" in withTeam) return json(res, withTeam.failure.body, withTeam.failure.status);
+
       // Write updated config, then refresh the in-memory copy synchronously so
       // GET /api/onboarding reflects onboarded:true immediately (not after the
       // debounced file-watcher fires ~1s later).
-      const revision = configRevisionOf(saveConfigAtomic(updated, { lineWidth: -1 }));
+      const revision = configRevisionOf(saveConfigAtomic(withTeam.config));
       context.reloadConfig?.();
+      if (team) context.reloadOrg?.();
       logger.info(`Onboarding: company configured=${companyName !== undefined}, portal name="${portalName}", operator="${operatorName}", language="${language}"`);
 
       // Partial posts (e.g. just an operator emoji) must not rewrite the manual:

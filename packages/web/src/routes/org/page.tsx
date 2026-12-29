@@ -10,31 +10,21 @@ import { Button } from "@/components/ui/button";
 import { X } from "@/components/ui/icon";
 import { PageLayout } from "@/components/page-layout";
 import { useSettings } from "@/routes/settings-provider";
-import { PRODUCT_NAME, LEGACY_PORTAL_NAME } from "@/lib/brand"
 import { useEscapeToClose } from "./use-escape-to-close";
+import { useCooNode } from "./coo-node";
 
 const OrgMap = lazy(() =>
   import("@/components/org/org-map").then((m) => ({ default: m.OrgMap })),
 );
+
+/** The map draws no title of its own, so the page's name is for assistive technology alone. */
+const PageName = <h1 className="sr-only">Organization</h1>;
 
 const OrgMapFallback = (
   <div className="flex flex-col items-center justify-center h-full gap-[var(--space-3)] text-[var(--text-tertiary)] text-[length:var(--text-subheadline)]">
     Loading map...
   </div>
 );
-
-/** The map's top node: the gateway itself, which no employee file describes. */
-function cooNode(portalName: string | null | undefined): Employee {
-  return {
-    name: (portalName ?? LEGACY_PORTAL_NAME).toLowerCase(), // internal COO slug, not a display string
-    displayName: portalName ?? PRODUCT_NAME,
-    department: "",
-    rank: "executive",
-    engine: "claude",
-    model: "opus",
-    persona: "COO and AI gateway daemon",
-  };
-}
 
 export default function OrgPage() {
   const [written, setWritten] = useState<Employee[]>([]);
@@ -49,7 +39,8 @@ export default function OrgPage() {
   // A department's panel is linkable the same way, and the two never show together.
   const selectedDepartment = params.get("department");
   const { settings } = useSettings();
-  const coo = useMemo(() => cooNode(settings.portalName), [settings.portalName]);
+  // The top node runs on the home's default engine, so the map waits for the registry that names it too.
+  const { coo, mapLoading } = useCooNode(settings.portalName, loading);
   const employees = useMemo(() => [coo, ...written], [coo, written]);
   // An employee of the COO node's name is the one with a file behind it.
   const selected = useMemo(
@@ -145,6 +136,7 @@ export default function OrgPage() {
     return (
       <PageLayout>
         <div className="flex flex-col items-center justify-center h-full gap-[var(--space-4)] text-[var(--text-tertiary)]">
+          {PageName}
           <div className="rounded-[var(--radius-md)] bg-danger-soft px-[var(--space-4)] py-[var(--space-3)] text-[length:var(--text-body)] text-danger-soft-foreground">
             Failed to load organization: {error}
           </div>
@@ -157,9 +149,10 @@ export default function OrgPage() {
   return (
     <PageLayout>
       <div className="flex h-full min-h-0 relative bg-surface">
+        {PageName}
         {/* Map (the only view) */}
         <div className="flex-1 h-full relative">
-          {loading ? (
+          {mapLoading ? (
             <div className="flex items-center justify-center h-full text-[var(--text-tertiary)] text-[length:var(--text-subheadline)]">
               Loading...
             </div>

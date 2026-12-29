@@ -10,7 +10,7 @@
   <img src="https://raw.githubusercontent.com/hundredfoldhq/hundredfold/main/assets/chat.png" alt="Hundredfold web dashboard" width="800" />
 </p>
 
-Hundredfold turns installed agent CLIs into a persistent AI company: named agents, a Todo ledger, reusable Workflows, and one chat and dashboard. It delegates to the official CLIs instead of replacing them.
+Hundredfold turns installed agent CLIs into a persistent AI company: named agents, a Todo ledger, and one chat and dashboard. It delegates to the official CLIs instead of replacing them.
 
 ## Engines
 
@@ -27,7 +27,15 @@ Mix the eight shipped engines. Hundredfold hides unavailable binaries and lets e
 
 ## Quickstart
 
-> **Prerequisites:** Node.js **22 or newer** (the repository pins **24.13.0** in `.nvmrc`), and at least one agent CLI installed **and signed in**.
+Paste this into the agent you already use:
+
+```text
+Install Hundredfold on this computer and get it set up for me. Follow https://raw.githubusercontent.com/hundredfoldhq/hundredfold/main/INSTALL.md
+```
+
+Or do it yourself:
+
+> **Prerequisites:** Node.js **22.14 or newer** (24 is best), and at least one agent CLI installed **and signed in**.
 
 ```bash
 # 1. Install Hundredfold
@@ -35,7 +43,7 @@ npm install -g hundredfold
 
 # 2. Install + sign in to at least one engine (example: Claude Code)
 npm install -g @anthropic-ai/claude-code
-claude            # run once, use /login, then quit
+claude auth login
 
 # 3. Set up ~/.hundredfold (probes your engines, writes config, seeds your company)
 hundredfold setup
@@ -44,23 +52,14 @@ hundredfold setup
 hundredfold start
 ```
 
-Or install via Homebrew:
-
-```bash
-brew tap hundredfoldhq/hundredfold https://github.com/hundredfoldhq/hundredfold
-brew install hundredfold
-hundredfold setup && hundredfold start
-```
-
 Then open [http://localhost:7777](http://localhost:7777).
 
 ## Company building blocks
 
 - **Agents** are YAML roles with personas, departments, ranks, reporting lines, and engine defaults.
-- **Todos** preserve assignment, priority, status, sub-tasks, labels, comments, links, attachments, approvals, and reviewer-owned completion across sessions.
-- **Workflows** combine sequential, conditional, parallel, and switch paths, per-node engines and models, native approvals, schema-validated completion, evidence, and durable run history.
-- **Hundredfold MCP** gives capable engines typed tools for org, sessions, delegation, Todos, Workflows, Triggers, approvals, Notes, cron, connectors, attachments, and managed files.
-- **Chat** keeps the receipts. Delegations, callbacks, Todo changes, and Workflow operations render as structured activity beside the conversation.
+- **Todos** preserve assignment, priority, status, sub-tasks, labels, comments, links, attachments, and reviewer-owned completion across sessions.
+- **Hundredfold MCP** gives capable engines typed tools for org, sessions, delegation, Todos, Notes, cron, connectors, attachments, and managed files.
+- **Chat** keeps the receipts. Delegations, callbacks, and Todo changes render as structured activity beside the conversation.
 - **Skills, Notes, Cron, and connectors** provide reusable playbooks, durable knowledge, scheduled work, and external communication.
 
 ## How it runs

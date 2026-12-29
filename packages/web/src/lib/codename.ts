@@ -45,13 +45,3 @@ export function hashKeyNames(suffix: string, codename: string = CODENAME): strin
   const legacy = `${LEGACY_CODENAME}-${suffix}`
   return current === legacy ? [current] : [current, legacy]
 }
-
-/** The npm scope the public plugin SDK is published under. It is the organisation's, not the codename's. */
-export const PLUGIN_SDK_SCOPE = "hundredfold"
-
-/** The specifiers a plugin may import the SDK by: the current package name and the legacy one third parties wrote. */
-export function pluginSdkSpecifiers(scope: string = PLUGIN_SDK_SCOPE): string[] {
-  const current = `@${scope}/plugin-sdk`
-  const legacy = `@${LEGACY_CODENAME}/plugin-sdk`
-  return current === legacy ? [current] : [current, legacy]
-}

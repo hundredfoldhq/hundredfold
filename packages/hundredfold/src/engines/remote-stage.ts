@@ -8,12 +8,12 @@ import { logger } from "../shared/logger.js";
 import { FARM_FILTERED_DIRS, REMOTE_STAGE_MARKER } from "../shared/remote-farm.js";
 import { runLocalWakeCommand, sendWakeOnLan } from "./remote-wake.js";
 import { ancestorMemoryExcludes } from "../shared/remote-department.js";
-import { assertRemoteClaudeSkipsAncestors, clearRemoteClaudeCheckCache } from "./remote-claude-check.js";
+import { assertRemoteClaudeSkipsAncestors, clearRemoteClaudeCheckCache, remoteClaudeHookSupport } from "./remote-claude-check.js";
 import { clearRemoteMountQueue, DEFAULT_MOUNT_WAIT_MS, verifyMount, type MountWait } from "./remote-mount.js";
 import { buildScopedOpencodeDirsOnHost, rebuildScopedHome, remoteDepartmentEnv, remoteDepartmentFileRoots, scopedRemoteDepartment, scopedRemoteOpencodeConfig, syncRemoteDepartmentStage, type RemoteScopedOpencodeDirs } from "./remote-department-stage.js";
 import { scopedOpencodeVersionProblem, type ScopedOpencodeConfig, type ScopedOpencodeDirs } from "./opencode-scoped.js";
 import { parseVersionOutput } from "../shared/brand.js";
-import { getPackageVersion } from "../shared/version.js";
+import { getPackageRoot, getPackageVersion } from "../shared/version.js";
 import { remoteOperatorSettingsCarry } from "../shared/claude-profile-settings.js";
 import { buildSessionSettings, type SessionSettingsOpts } from "../shared/claude-settings.js";
 import { readGatewayInfo } from "../gateway/gateway-info.js";
@@ -438,6 +438,17 @@ export function remoteEngineMissingMessage(destination: string, engine: RemoteEn
     + `or symlink it onto the default PATH if it is already installed`;
 }
 
+/**
+ * How to put this gateway's build on a host. It packs the installed package rather than naming a version to fetch: a
+ * gateway built from source runs a version no registry holds. The install is typed on the host, logged in: a command
+ * sent over ssh reads no rc file, so it finds no `npm` that nvm or Homebrew put on the PATH.
+ */
+export function remoteInstallSteps(destination: string, version: string, packageRoot: string = getPackageRoot()): string {
+  const tarball = `hundredfold-${version}.tgz`;
+  return `running \`npm pack ${shq(packageRoot)} && scp ${tarball} ${shq(`${destination}:`)}\` on the gateway's machine, `
+    + `then logging in to ${destination} and running \`npm install -g ./${tarball}\``;
+}
+
 /** Check the first line of the remote's `hundredfold --version` against the gateway's
  *  version. Returns the remote's bare version; throws with the fixing command
  *  when it differs or is not a version at all. */
@@ -446,7 +457,7 @@ export function assertRemoteVersion(destination: string, versionLine: string, lo
   if (remote !== local) {
     throw new Error(
       `${destination} runs hundredfold ${remote ?? `(unrecognised \`hundredfold --version\` output: ${JSON.stringify(versionLine)})`} but this gateway is ${local} — `
-      + `run \`npm install -g hundredfold@${local}\` there`,
+      + `install this gateway's build there by ${remoteInstallSteps(destination, local)}`,
     );
   }
   return remote;
@@ -477,7 +488,8 @@ export async function gatherFacts(destination: string, timeoutMs?: number): Prom
   recordRemoteInternalFallback(destination, remoteFallbackSources(kv));
   if (!kv.hundredfoldversion) {
     throw new Error(
-      `${destination} has no \`hundredfold\` on PATH — run \`npm install -g hundredfold@${getPackageVersion()}\` there `
+      `${destination} has no \`hundredfold\` on PATH — install this gateway's build there by `
+      + `${remoteInstallSteps(destination, getPackageVersion())} `
       + `(the remote install supplies the MCP server entrypoints; the daemon is never started)`,
     );
   }
@@ -1137,7 +1149,8 @@ for dir in ${FARM_FILTERED_DIRS.join(" ")}; do
     [ -e "$entry" ] || [ -L "$entry" ] || continue
     name=$(basename "$entry")
     case "$name" in
-      backups|*.db|*.db-wal|*.db-shm|*.db-journal) continue ;;
+      registry.db.version) ;;
+      backups|*.db|*.db-wal|*.db-shm|*.db-journal|registry.db[!a-z0-9]*|.registry.db*|"#registry.db"*) continue ;;
     esac
     ln -sfn "$entry" "$home/$dir/$name"
   done
@@ -1609,7 +1622,8 @@ export function buildExportsFile(values: Readonly<Record<string, string>>): stri
 
 /** Reuse the real settings builder rather than reimplementing the hook set — it
  *  is the single source of truth for WHICH hooks a session registers, and a
- *  remote session must register exactly the same seven. */
+ *  remote session must register the same ones, the later events judged by the
+ *  host's own Claude Code. */
 async function stageSettings(
   destination: string,
   facts: RemoteFacts,
@@ -1625,6 +1639,7 @@ async function stageSettings(
     ...keys,
     sessionId: hundredfoldSessionId,
     relayScript: remoteRelayScript(facts),
+    ...await remoteClaudeHookSupport(destination, facts),
     // No statusLineDir: the recorder would write engine-limit JSON the gateway
     // cannot read from here. `claudeResetsAtSeconds()` simply returns undefined,
     // which the retry path already handles.

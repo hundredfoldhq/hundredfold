@@ -75,6 +75,6 @@ function MainButton({ closing, review, disabled, onSet }: { closing: boolean; re
 
 const OpenChildren = ({ count }: { count: number }) => (
   <span className="text-[length:var(--text-footnote)] text-[var(--text-tertiary)]">
-    {count} sub-task{count === 1 ? "" : "s"} still open
+    {count} sub-Todo{count === 1 ? "" : "s"} still open
   </span>
 )

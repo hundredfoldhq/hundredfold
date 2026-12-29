@@ -651,7 +651,7 @@ const MessageRow = React.memo(function MessageRow({ msg, index: i, showTimestamp
       {/* Notification message — centered system-style banner */}
       {hop && <FallbackHopCard hop={hop} />}
       {isNotification && !hop && (
-        <div className="flex justify-center px-[var(--space-4)] mb-[var(--space-1)]">
+        <div className="flex flex-col items-center px-[var(--space-4)] mb-[var(--space-1)]">
           <div className="notification-msg-bubble flex items-start gap-[var(--space-2)] py-[var(--space-3)] px-[var(--space-4)] rounded-[var(--radius-md)] bg-[var(--fill-secondary)] text-[var(--text-secondary)] text-[length:var(--text-caption1)] leading-[var(--leading-relaxed)] max-w-[85%]">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 mt-0.5 opacity-60">
               <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
@@ -659,6 +659,8 @@ const MessageRow = React.memo(function MessageRow({ msg, index: i, showTimestamp
             </svg>
             <span>{formattedContent}</span>
           </div>
+          {/* Files that arrived with it. Only recorded ones: a banner's text is never read for media. */}
+          {msg.media?.length ? <MessageMedia media={msg.media} isUser={false} /> : null}
         </div>
       )}
 

@@ -246,7 +246,8 @@ export async function createInstance(
   saveInstances([...instances, instance], dependencies);
 
   try {
-    await execFile(process.execPath, [cliEntry, "start", "--daemon"], { env: childEnv, timeout: 30_000 });
+    // Not waiting here matters: a failure removes the new home, and a slow start is not a failure.
+    await execFile(process.execPath, [cliEntry, "start", "--daemon", "--no-wait"], { env: childEnv, timeout: 30_000 });
   } catch (error) {
     saveInstances(instances, dependencies);
     fs.rmSync(home, { recursive: true, force: true });

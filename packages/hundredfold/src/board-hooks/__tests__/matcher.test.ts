@@ -44,6 +44,14 @@ describe("matchesHook", () => {
     expect(fits({ label: "a" }, basePayload({ todo: { ...payload.todo, labels: [] } }))).toBe(false);
   });
 
+  it("matches a Todo of its own and a sub-task by level", () => {
+    const top = basePayload({ todo: { ...payload.todo, parentId: null } });
+    const sub = basePayload({ todo: { ...payload.todo, parentId: "ENG-1" } });
+    expect([fits({ level: "top" }, top), fits({ level: "sub" }, top)]).toEqual([true, false]);
+    expect([fits({ level: "top" }, sub), fits({ level: "sub" }, sub)]).toEqual([false, true]);
+    expect(fits({ level: ["top", "sub"] }, sub)).toBe(true);
+  });
+
   it("matches the actor by kind or by agent slug", () => {
     const employee = basePayload({ actor: { raw: "session:s1", kind: "employee", employee: "merger", sessionId: "s1" } });
     expect(fits({ actor: "employee" }, employee)).toBe(true);

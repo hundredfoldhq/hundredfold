@@ -34,6 +34,7 @@ describe("what a held opencode server is started with", () => {
       OPENCODE_CLI_CONFIG_CONTENT: "{}",
       OPENCODE_PERMISSION: "{}",
       OPENCODE_DISABLE_CLAUDE_CODE_SKILLS: "0",
+      OPENCODE_FLAGS: "all",
     };
     const env = heldServerEnvironment(inherited, own, real);
     for (const name of Object.keys(inherited)) expect(env).not.toHaveProperty(name);
@@ -52,28 +53,60 @@ describe("what a held opencode server is started with", () => {
 
 describe("the read-back of a held opencode session", () => {
   const timing = { mcpMs: 50, agentMs: 50, settleMs: 0, pollMs: 5 };
-  const server = {} as never;
+  const expected = { held: true, mcp: ["hundredfold"], skillsDir: "/own/config/opencode/skills", skills: [], configSources: ["/staged.json", "/own/config/opencode"], plugins: [] };
+  const server = { held: { expect: expected } } as never;
+  const staged = [{ type: "directory", path: "/own/config/opencode" }, { type: "document", path: "/staged.json", info: {} }];
+  /** What the server answers: what it has loaded (only what the gateway staged, unless `loaded` says otherwise), the agent's rules and the session. */
+  const answers = (rules: unknown, loaded: Record<string, unknown> = {}) => async (_s: unknown, _m: string, route: string): Promise<unknown> => {
+    const listed: Record<string, unknown> = { "/api/mcp": [{ name: "hundredfold" }], "/api/skill": [{ id: "opencode", path: "skill://opencode/SKILL.md" }], "/api/config": staged, "/api/plugin": [], ...loaded };
+    if (route in listed) return listed[route];
+    return route === "/api/agent" ? [{ name: "agent-1", permissions: rules }] : { permissions: [] };
+  };
   const names = ["hundredfold_held_check"];
   const holding = [{ action: "*", resource: "*", effect: "deny" }, { action: names[0], resource: "*", effect: "allow" }];
 
   it("lets a session through that is held to the gateway's tools", async () => {
     api.ready.mockResolvedValue([]);
-    api.request.mockImplementation(async (_s: unknown, _m: string, route: string) => (route === "/api/agent" ? [{ name: "agent-1", permissions: holding }] : { permissions: [] }));
+    api.request.mockImplementation(answers(holding));
     expect(await checkHeldOpencodeSession(server, held, "s", "agent-1", timing)).toBeUndefined();
   });
 
   it("calls an answer that was read and is wrong loose", async () => {
     api.ready.mockResolvedValue([]);
-    api.request.mockImplementation(async (_s: unknown, _m: string, route: string) => (route === "/api/agent" ? [{ name: "agent-1", permissions: [...holding, { action: "bash", resource: "*", effect: "allow" }] }] : { permissions: [] }));
+    api.request.mockImplementation(answers([...holding, { action: "bash", resource: "*", effect: "allow" }]));
     expect(await checkHeldOpencodeSession(server, held, "s", "agent-1", timing)).toMatchObject({ kind: "loose" });
     expect(await checkHeldOpencodeSession(server, held, "s", undefined, timing)).toMatchObject({ kind: "loose" });
   });
 
+  it.each([
+    ["an organisation's configuration, even an empty one", { "/api/config": [...staged, { type: "document", info: {} }] }, /no path/],
+    ["an organisation's MCP server", { "/api/mcp": [{ name: "hundredfold" }, { name: "org-mcp" }] }, /"org-mcp", which the gateway did not give it/],
+    ["an organisation's skill", { "/api/skill": [{ id: "org-skill", path: "skill://org-skill/SKILL.md" }] }, /"org-skill"/],
+    ["configuration from a file the gateway did not stage", { "/api/config": [...staged, { type: "document", path: "/etc/opencode/opencode.json", info: {} }] }, /from \/etc\/opencode/],
+    ["a plugin", { "/api/plugin": [{ id: "org.plugin", source: { type: "package", target: "org-plugin" } }] }, /"org\.plugin"/],
+  ])("does not send to a server that has loaded %s", async (_what, loaded, reason) => {
+    api.ready.mockResolvedValue([]);
+    api.request.mockImplementation(answers(holding, loaded));
+    expect(await checkHeldOpencodeSession(server, held, "s", "agent-1", timing)).toEqual({ kind: "missing", reason: expect.stringMatching(reason), retireServer: true });
+  });
+
+  it("calls rules that something loaded from elsewhere may have changed missing, not loose: the version is not at fault", async () => {
+    api.ready.mockResolvedValue([]);
+    api.request.mockImplementation(answers([...holding, { action: "bash", resource: "*", effect: "allow" }], { "/api/config": [...staged, { type: "document", info: { agents: {} } }] }));
+    expect(await checkHeldOpencodeSession(server, held, "s", "agent-1", timing)).toMatchObject({ kind: "missing" });
+  });
+
+  it("does not send when what the server may have loaded is not known", async () => {
+    api.ready.mockResolvedValue([]);
+    api.request.mockImplementation(answers(holding));
+    expect(await checkHeldOpencodeSession({} as never, held, "s", "agent-1", timing)).toMatchObject({ kind: "missing" });
+  });
+
   it("calls an error while reading missing, not loose: the engine did not answer", async () => {
     api.ready.mockResolvedValue([]);
-    api.request.mockImplementation(async (_s: unknown, _m: string, route: string) => {
-      if (route === "/api/agent") return [{ name: "agent-1", permissions: holding }];
-      throw new Error("socket hang up");
+    api.request.mockImplementation(async (s: unknown, m: string, route: string) => {
+      if (route.startsWith("/api/session/")) throw new Error("socket hang up");
+      return answers(holding)(s, m, route);
     });
     expect(await checkHeldOpencodeSession(server, held, "s", "agent-1", timing)).toMatchObject({ kind: "missing" });
     api.ready.mockRejectedValue(new Error("timed out"));

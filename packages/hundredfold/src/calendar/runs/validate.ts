@@ -181,7 +181,7 @@ function stays(trial: Trial, block: PlanBlock): boolean {
 /** A no-chunks Todo has all that is left in one block, beside only those that stay (FR-023). */
 function wholeRefusal(trial: Trial, job: Job, block: PlanBlock, own: readonly PlanBlock[]): Refusal | null {
   const others = own.filter((other) => other !== block);
-  const left = ceilGrid(Math.max(0, job.need - others.reduce((sum, other) => sum + other.end - other.start - other.doneMin, 0)));
+  const left = ceilGrid(Math.max(0, job.need - others.reduce((sum, other) => sum + Math.max(0, other.end - other.start - other.doneMin), 0)));
   return others.every((other) => stays(trial, other)) && block.end - block.start >= left
     ? null : no("FR-023", "The Todo takes one block of all that is left");
 }

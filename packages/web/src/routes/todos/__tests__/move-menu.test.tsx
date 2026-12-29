@@ -79,7 +79,7 @@ describe("the card's Move to… menu", () => {
 
     const done = screen.getByRole("menuitemradio", { name: /Done/ })
     expect(done.getAttribute("aria-disabled")).toBeNull()
-    expect(done.textContent).toContain("also closes 2 open sub-tasks")
+    expect(done.textContent).toContain("also closes 2 open sub-Todos")
     tap(done)
     await waitFor(() => expect(onMove).toHaveBeenCalledWith(expect.objectContaining({ id: "TSK-7" }), "done", { cascade: true }))
     // Cancelled is gated outright over open sub-tasks: no cascade for it.

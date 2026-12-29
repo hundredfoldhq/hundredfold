@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react'
 import { ConsolesSidebar } from '@/components/consoles/consoles-sidebar'
-import { CALENDAR_SECTION, CONSOLES_SECTION, useShellSection } from '@/components/shell/shell-section'
+import { AppPanelSidebar } from '@/apps/app-panel-sidebar'
+import { appIdOfNavId } from '@/apps/nav-items'
+import { CALENDAR_SECTION, CONSOLES_SECTION, isAppSection, useShellSection } from '@/components/shell/shell-section'
 import { CalendarSidebar } from '@/routes/calendar/calendar-sidebar'
 import { cn } from '@/lib/utils'
 import { SidebarResizeHandle } from './sidebar-resize-handle'
@@ -24,12 +26,29 @@ function commitAction(width: number, dragging: boolean, collapsed: boolean, view
 function useSectionFold(chatsOpen: boolean, onChatsOpenChange: (open: boolean) => void) {
   const shell = useShellSection()
   if (shell?.section === CONSOLES_SECTION) {
-    return { consoles: true, calendar: false, open: shell.consolesOpen !== false, onOpenChange: (next: boolean) => shell.setConsolesOpen?.(next) }
+    return { consoles: true, calendar: false, appId: null, open: shell.consolesOpen !== false, onOpenChange: (next: boolean) => shell.setConsolesOpen?.(next) }
   }
   if (shell?.section === CALENDAR_SECTION) {
-    return { consoles: false, calendar: true, open: shell.calendarOpen !== false, onOpenChange: (next: boolean) => shell.setCalendarOpen?.(next) }
+    return { consoles: false, calendar: true, appId: null, open: shell.calendarOpen !== false, onOpenChange: (next: boolean) => shell.setCalendarOpen?.(next) }
   }
-  return { consoles: false, calendar: false, open: chatsOpen, onOpenChange: onChatsOpenChange }
+  if (shell && isAppSection(shell.section)) {
+    return { consoles: false, calendar: false, appId: appIdOfNavId(shell.section), open: shell.appPanelOpen !== false, onOpenChange: (next: boolean) => shell.setAppPanelOpen?.(next) }
+  }
+  return { consoles: false, calendar: false, appId: null, open: chatsOpen, onOpenChange: onChatsOpenChange }
+}
+
+/** The sidebar of the section the rail has picked, other than Chats, whose list the column's children are. */
+function SectionSidebar({ consoles, calendar, appId, onOpenBeside, onDeleteConsole, chatId }: {
+  consoles: boolean
+  calendar: boolean
+  appId: string | null
+  onOpenBeside?: (sessionId: string) => void
+  onDeleteConsole?: (sessionId: string, options: SessionDeleteOptions) => void
+  chatId?: string | null
+}) {
+  if (consoles) return <ConsolesSidebar onOpenBeside={onOpenBeside} onDelete={onDeleteConsole} chatId={chatId} />
+  if (calendar) return <CalendarSidebar />
+  return appId ? <AppPanelSidebar key={appId} appId={appId} /> : null
 }
 
 interface SidebarColumnProps {
@@ -52,12 +71,12 @@ interface SidebarColumnProps {
  * pointer while the handle drags, so it must not ease behind it. The handle stays mounted while
  * the list is folded, at the ribbon's edge, so dragging back out reopens it.
  *
- * In the Consoles and Calendar sections (plan D10) the column holds that section's sidebar instead, with its own
+ * In the Consoles, Calendar and app sections (plan D10) the column holds that section's sidebar instead, with its own
  * fold. The chat list stays mounted behind it, hidden: it reports the chat order the workspace's shortcuts walk.
  * `chatId` is the chat in front, which a console opened from that list is linked to.
  */
 export function SidebarColumn({ open: chatsOpen, viewport, onOpenChange: onChatsOpenChange, onOpenBeside, onDeleteConsole, chatId, children }: SidebarColumnProps) {
-  const { consoles, calendar, open, onOpenChange } = useSectionFold(chatsOpen, onChatsOpenChange)
+  const { consoles, calendar, appId, open, onOpenChange } = useSectionFold(chatsOpen, onChatsOpenChange)
   const sidebar = useSidebarWidth(viewport.width)
   // While dragging the pointer decides; otherwise the persisted state does. A previewed collapse
   // is not made permanent until release.
@@ -88,9 +107,8 @@ export function SidebarColumn({ open: chatsOpen, viewport, onOpenChange: onChats
           {/* The panel (globals.css, "Shell surfaces") belongs to the column, not to a list, so every
               section's list sits on it. */}
           <div data-shell="panel" className="relative z-10 h-full">
-            <div className="h-full" hidden={consoles || calendar}>{children}</div>
-            {consoles ? <ConsolesSidebar onOpenBeside={onOpenBeside} onDelete={onDeleteConsole} chatId={chatId} /> : null}
-            {calendar ? <CalendarSidebar /> : null}
+            <div className="h-full" hidden={consoles || calendar || appId !== null}>{children}</div>
+            <SectionSidebar consoles={consoles} calendar={calendar} appId={appId} onOpenBeside={onOpenBeside} onDeleteConsole={onDeleteConsole} chatId={chatId} />
           </div>
         </div>
       </div>

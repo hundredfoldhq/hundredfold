@@ -8,7 +8,7 @@ import { readJsonBody } from "./http-helpers.js";
 import { badRequest, json, type ParsedRoute } from "./route-helpers.js";
 
 /**
- * The temporary account boost (docs/fallback-chains.md, "Account boost"); the Engines page's control.
+ * The temporary account boost (docs/internals/fallback-chains.md, "Account boost"); the Engines page's control.
  *
  *   GET    /api/engine-limits/boost   the boost that is on, and each account that can be boosted with its headroom and reset time
  *   PUT    /api/engine-limits/boost   `{ account, endsAt? }`: boost that account until `endsAt` (ISO), by default the reset of its

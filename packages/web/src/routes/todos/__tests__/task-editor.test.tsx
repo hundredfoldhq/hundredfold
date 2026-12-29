@@ -100,7 +100,7 @@ describe("inline title + body editor on the page", () => {
 
     const body = await screen.findByTestId("task-body")
     await waitFor(() => {
-      expect(body.querySelector("h2")?.textContent).toBe("Scope")
+      expect(body.querySelector("h3")?.textContent).toBe("Scope")
       expect(body.querySelector("li")?.textContent).toContain("E-mail-only identity")
       expect(body.querySelector("code")?.textContent).toBe("TSK-22")
     })

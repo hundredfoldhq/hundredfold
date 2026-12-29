@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { watch, type FSWatcher } from "chokidar";
-import { CONFIG_PATH, CRON_JOBS, HUNDREDFOLD_HOME, ORG_DIR, PLUGINS_DIR, SKILLS_DIR, CLAUDE_SKILLS_DIR, AGENTS_SKILLS_DIR } from "../shared/paths.js";
+import { CONFIG_PATH, CRON_JOBS, HUNDREDFOLD_HOME, ORG_DIR, SKILLS_DIR, CLAUDE_SKILLS_DIR, AGENTS_SKILLS_DIR } from "../shared/paths.js";
 import { logger } from "../shared/logger.js";
 
 export interface WatcherCallbacks {
@@ -11,11 +11,9 @@ export interface WatcherCallbacks {
   onSkillsChange: () => void;
   /** A department's `INSTRUCTIONS.md` was added, edited or removed: its stage directory is regenerated from it. */
   onDepartmentInstructionsChange: () => void;
-  onPluginsChange: () => void;
 }
 
 let watchers: FSWatcher[] = [];
-let pluginsDebounce: Debounced | null = null;
 
 /** A debounced call whose pending timer can be cancelled from outside the closure. */
 export type Debounced = (() => void) & { cancel: () => void };
@@ -85,21 +83,6 @@ export function syncSkillSymlinks(): void {
       }
     }
   }
-}
-
-/** Directories a plugin carries but does not consist of: the dependencies it was
- *  installed with, and the checkout it came from. Both are large, both change
- *  without the plugin changing, and watching either only costs handles. */
-const UNWATCHED_PLUGIN_DIRS = new Set(["node_modules", ".git"]);
-
-/** Read relative to the plugins root, so a home that happens to sit under a path
- *  with one of those names is still watched. Exported for the test that holds the
- *  set to what it claims, rather than measuring it through the filesystem. */
-export function isUnwatchedPluginPath(target: string): boolean {
-  return path
-    .relative(PLUGINS_DIR, target)
-    .split(path.sep)
-    .some((segment) => UNWATCHED_PLUGIN_DIRS.has(segment));
 }
 
 /** Whether `target` is `knowledge/departments` itself, something inside it, or a parent of it: the paths the instructions watcher has to walk through. */
@@ -190,32 +173,11 @@ export function startWatchers(callbacks: WatcherCallbacks): void {
 
   const instructionsWatcher = watchDepartmentInstructions(callbacks.onDepartmentInstructionsChange, DEBOUNCE_MS);
 
-  // Plugins arrive by having a directory dropped into the instance home, and
-  // their code lives inside it — server.js at the plugin root, or wherever its
-  // manifest points. So this one goes the whole way down, unlike skills/: an edit
-  // to a plugin's backend is a new incarnation, and nothing else would see it.
-  // Make the root so a new instance can discover its first plugin.
-  fs.mkdirSync(PLUGINS_DIR, { recursive: true });
-  const pluginsWatcher = watch(PLUGINS_DIR, {
-    ignoreInitial: true,
-    ignored: isUnwatchedPluginPath,
-  });
-  pluginsDebounce = debounce(() => {
-    logger.info("plugins/ directory changed, rescanning...");
-    callbacks.onPluginsChange();
-  }, DEBOUNCE_MS);
-  pluginsWatcher.on("all", pluginsDebounce);
-
-  watchers = [configWatcher, cronWatcher, orgWatcher, skillsWatcher, ...(instructionsWatcher ? [instructionsWatcher] : []), pluginsWatcher];
+  watchers = [configWatcher, cronWatcher, orgWatcher, skillsWatcher, ...(instructionsWatcher ? [instructionsWatcher] : [])];
   logger.info("File watchers started");
 }
 
 export async function stopWatchers(): Promise<void> {
-  // Closing a chokidar watcher does not disarm a debounce already counting down,
-  // so without this a change landing inside the window fires a rescan into a
-  // torn-down gateway and keeps the event loop alive.
-  pluginsDebounce?.cancel();
-  pluginsDebounce = null;
   await Promise.all(watchers.map((w) => w.close()));
   watchers = [];
   logger.info("File watchers stopped");

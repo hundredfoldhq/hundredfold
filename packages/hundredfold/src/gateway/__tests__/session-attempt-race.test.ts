@@ -136,7 +136,7 @@ describe("stop versus successful completion", () => {
     const queue = new (await import("../../sessions/queue.js")).SessionQueue();
     const context = {
       getConfig: () => ({
-        gateway: { host: "127.0.0.1" },
+        gateway: { host: "127.0.0.1", authDisabled: true },
         engines: { default: "codex", codex: { bin: "codex", model: "gpt-5.5" } },
         models: { codex: { default: "gpt-5.5", models: [{ id: "gpt-5.5", label: "GPT-5.5" }] } },
         sessions: {},

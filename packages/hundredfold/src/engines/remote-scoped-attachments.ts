@@ -1,7 +1,15 @@
 import path from "node:path";
 import { logger } from "../shared/logger.js";
-import { attachmentDisplayName, readScopedAttachment, SCOPED_ATTACHMENTS_DIR, withRemoteAttachments } from "../shared/remote-attachments.js";
-import { shq, sshRun } from "./remote-stage.js";
+import {
+  attachmentDisplayName,
+  type AttachmentTurn,
+  type DeliveredAttachments,
+  nameRemoteAttachments,
+  readScopedAttachment,
+  reportUndelivered,
+  SCOPED_ATTACHMENTS_DIR,
+} from "../shared/remote-attachments.js";
+import { shq, SSH_CONNECTION_FAILED, sshRun } from "./remote-stage.js";
 
 /**
  * A remote turn's attachments, put where the remote session can open them.
@@ -60,19 +68,14 @@ export interface AttachmentTarget {
   signal?: AbortSignal;
 }
 
-interface AttachmentTurn {
-  prompt: string;
-  attachments?: string[];
+interface RemoteTurn extends AttachmentTurn {
   remoteDepartment?: string;
 }
 
-/** The turn as the remote session can run it, and what to tell the operator. */
-export interface DeliveredAttachments<T> {
-  opts: T;
-  notices: string[];
-}
-
-/** The copy ended without an exit code: its budget ran out, or ssh died. The next file would likely wait as long. */
+/**
+ * The copy ended without an exit code (its budget ran out, or ssh was killed) or with ssh's own for a connection that
+ * failed. The next file would likely wait as long.
+ */
 class CopyUnfinished extends Error {}
 
 async function sendAttachment(requested: string, target: AttachmentTarget): Promise<string> {
@@ -81,18 +84,24 @@ async function sendAttachment(requested: string, target: AttachmentTarget): Prom
   const command = ["sh", "-c", shq(SCOPED_ATTACHMENT_SCRIPT), "sh", ...args.map(shq)].join(" ");
   const res = await sshRun(target.destination, [command], { stdin: content, timeoutMs: DELIVERY_TIMEOUT_MS, signal: target.signal });
   if (res.code === null) throw new CopyUnfinished(res.stderr.trim() || "the copy to the host timed out");
+  if (res.code === SSH_CONNECTION_FAILED) throw new CopyUnfinished(res.stderr.trim() || "the connection to the host failed");
   if (res.code !== 0) throw new Error(res.stderr.trim() || `the copy to the host failed (exit ${res.code})`);
   return path.posix.join(target.sessionHome, SCOPED_ATTACHMENTS_DIR, name);
 }
 
-/** Copy each file in turn, one held in memory at a time, until done, the turn is stopped, or a copy does not finish. */
-async function sendEach(attachments: readonly string[], target: AttachmentTarget): Promise<{ delivered: string[]; failed: string[] }> {
-  const delivered: string[] = [];
+/**
+ * Copy each file in turn, one held in memory at a time, until done, the turn is stopped, or a copy does not finish.
+ * Those in `held` go last, so that one of them not finishing never costs the message its own files; what was
+ * delivered is listed in the order of `attachments` all the same.
+ */
+async function sendEach(attachments: readonly string[], held: ReadonlySet<string>, target: AttachmentTarget): Promise<{ delivered: string[]; failed: string[] }> {
+  const sent = new Map<string, string>();
   const failed: string[] = [];
-  for (const [index, requested] of attachments.entries()) {
+  const order = [...attachments.filter((file) => !held.has(file)), ...attachments.filter((file) => held.has(file))];
+  for (const [index, requested] of order.entries()) {
     if (target.signal?.aborted) break;
     try {
-      delivered.push(await sendAttachment(requested, target));
+      sent.set(requested, await sendAttachment(requested, target));
     } catch (err) {
       // A copy the stop cut off did not fail.
       if (target.signal?.aborted) break;
@@ -100,39 +109,26 @@ async function sendEach(attachments: readonly string[], target: AttachmentTarget
       logger.warn(`Session ${target.sessionId}: could not deliver an attachment to ${target.destination}: ${failure}`);
       failed.push(failure);
       if (err instanceof CopyUnfinished) {
-        failed.push(...attachments.slice(index + 1).map((unsent) => `"${attachmentDisplayName(unsent)}" (not sent: the copy before it did not finish)`));
+        failed.push(...order.slice(index + 1).map((unsent) => `"${attachmentDisplayName(unsent)}" (not sent: the copy before it did not finish)`));
         break;
       }
     }
   }
-  return { delivered, failed };
-}
-
-/** The turn without the files in `failed`, telling both the agent and the operator which they are. */
-function reportFailed<T extends AttachmentTurn>(opts: T, delivered: string[], failed: string[]): DeliveredAttachments<T> {
-  const list = failed.join("; ");
-  return {
-    opts: {
-      ...opts,
-      attachments: delivered,
-      prompt: `${opts.prompt}\n\n[Hundredfold: not every attached file could be delivered to this host. Not readable here: ${list}. Tell the user if you need it.]`,
-    },
-    notices: [`Could not deliver to the remote host: ${list}. The agent was told it cannot read what is missing.`],
-  };
+  return { delivered: attachments.flatMap((file) => sent.get(file) ?? []), failed };
 }
 
 /**
  * `opts` with its attachments named as the remote session can open them (a copy;
  * `opts` is untouched), having copied them there for a department-scoped session.
- * An unscoped session's are renamed, and a refusal throws, as
- * {@link withRemoteAttachments} does.
+ * An unscoped session's are renamed, and a refusal handled, as
+ * {@link nameRemoteAttachments} does.
  */
-export async function deliverRemoteAttachments<T extends AttachmentTurn>(opts: T, target: AttachmentTarget): Promise<DeliveredAttachments<T>> {
+export async function deliverRemoteAttachments<T extends RemoteTurn>(opts: T, target: AttachmentTarget): Promise<DeliveredAttachments<T>> {
   if (!opts.attachments?.length) return { opts, notices: [] };
-  if (!opts.remoteDepartment) return { opts: withRemoteAttachments(opts, target.sessionHome, target.sessionId), notices: [] };
+  if (!opts.remoteDepartment) return nameRemoteAttachments(opts, target.sessionHome, target.sessionId);
 
-  const { delivered, failed } = await sendEach(opts.attachments, target);
+  const { delivered, failed } = await sendEach(opts.attachments, new Set(opts.heldAttachments), target);
   // A stopped turn is not sent, so there is nothing to report about it.
   if (failed.length === 0 || target.signal?.aborted) return { opts: { ...opts, attachments: delivered }, notices: [] };
-  return reportFailed(opts, delivered, failed);
+  return reportUndelivered(opts, delivered, failed);
 }

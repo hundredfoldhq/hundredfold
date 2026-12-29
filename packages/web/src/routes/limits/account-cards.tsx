@@ -91,6 +91,10 @@ export function cardsOf(data: EngineLimitsResponse | null): CardItem[] {
   })
 }
 
+/** As many columns as the pane has room for, not the window: the page may be a narrow pane beside a chat. A column is
+ *  never narrower than a card's controls need. */
+export const CARD_GRID = "grid auto-rows-fr items-stretch gap-4 grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))]"
+
 export function EngineCards({ data, now }: { data: EngineLimitsResponse | null; now: number }) {
   const cards = cardsOf(data)
 
@@ -103,7 +107,7 @@ export function EngineCards({ data, now }: { data: EngineLimitsResponse | null; 
   }
 
   return (
-    <div className="grid auto-rows-fr items-stretch gap-4 sm:grid-cols-2 xl:grid-cols-3" data-testid="limits-grid">
+    <div className={CARD_GRID} data-testid="limits-grid">
       {cards.map(({ key, engine, account, title }) => (
         <EngineCard key={key} engine={engine} now={now} account={account} title={title} />
       ))}

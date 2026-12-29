@@ -151,15 +151,22 @@ function unpinBlocks(search: Search): Fix[] {
 }
 
 /**
- * A repeating block is not offered, since removing it would remove every occurrence and not only the one in the way;
- * nor is time off, which its owner took on purpose, nor a Fixed event, which is somebody else's time and not the
- * owner's to give back (plan call C68). An Unavailable and a Block time may be.
+ * Why a quick fix does not free this busy block, or undefined where it may; what is offered and what is applied both ask
+ * here. A repeating block is kept, since removing it would remove every occurrence and not only the one in the way; so is
+ * time off, which its owner took on purpose, and a Fixed event, which is somebody else's time and not the owner's to give
+ * back (plan call C68). An Unavailable and a Block time may be freed.
  */
+export function keptBusy(block: { repeat: unknown; allDay: boolean }, kind: NamedBusy["kind"]): string | undefined {
+  if (kind === "event") return "A fixed event is not freed by a quick fix: delete it from the calendar if it is not wanted";
+  if (block.repeat) return "That busy time now repeats, so it was left alone: freeing it would remove every occurrence";
+  if (block.allDay) return "That busy time now lasts whole days, so it was left alone";
+  return undefined;
+}
+
 function freeBusy(search: Search): Fix[] {
   const { snapshot, busyTitles } = search;
-  const events = new Set(busyTitles.filter((named) => named.kind === "event").map((named) => named.id));
-  const inTheWay = snapshot.busy.filter((busy) =>
-    !busy.repeat && !busy.allDay && !events.has(busy.id) && beforeDue(search, busy.start, busy.end));
+  const kinds = new Map(busyTitles.map((named) => [named.id, named.kind]));
+  const inTheWay = snapshot.busy.filter((busy) => !keptBusy(busy, kinds.get(busy.id)) && beforeDue(search, busy.start, busy.end));
   return inTheWay.slice(0, MAX_BLOCKS_TRIED).map((busy) => {
     const title = busyTitles.find((named) => named.id === busy.id)?.title ?? undefined;
     const changed = { ...snapshot, busy: snapshot.busy.filter((other) => other.id !== busy.id) };

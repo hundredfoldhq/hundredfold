@@ -375,6 +375,19 @@ describe("opencode server mode on a remote host", () => {
     expect(pool.holdCount("sess-1", "turn")).toBe(0);
   });
 
+  it("runs without a refused file held from an interrupted message, and tells the agent and the chat", async () => {
+    const secret = path.join(HUNDREDFOLD_HOME, "tmp", "token.txt");
+    fs.mkdirSync(path.dirname(secret), { recursive: true });
+    fs.writeFileSync(secret, "0123456789");
+
+    const result = await setup().engine.run(runOpts({ attachments: [secret], heldAttachments: [secret] }));
+
+    expect(result.error).toBeUndefined();
+    expect(result.notices).toEqual([expect.stringContaining('Could not deliver to the remote host: "token.txt"')]);
+    const post = hoisted.fetches.find((f) => f.url.endsWith("/prompt_async"));
+    expect(JSON.stringify(post?.body)).toContain("Not readable here:");
+  });
+
   // A copy that only its abort signal ends.
   it("an interrupt during an attachment copy ends the turn with nothing posted", async () => {
     const file = path.join(HUNDREDFOLD_HOME, "uploads", "2026-10-02", "sess-1", "slow.png");

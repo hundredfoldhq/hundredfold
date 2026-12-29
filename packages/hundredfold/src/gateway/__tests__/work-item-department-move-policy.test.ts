@@ -74,7 +74,7 @@ describe("department move: a sub-task the writer refuses", () => {
       makeReq("POST", `/api/work-items/${root.id}/department`, { department: "hundredfold", includeSubtasks: true }, operatorHeaders),
       cap.res,
       { method: "POST", pathname: `/api/work-items/${root.id}/department`, url: new URL(`http://localhost/api/work-items/${root.id}/department`) },
-      { resolveCaller: () => ({ kind: "operator" }), commit: pen },
+      { resolveCaller: () => ({ kind: "operator" }), commit: pen, refuseDetached: () => false, named: () => null },
     );
     expect(handled).toBe(true);
     expect(cap.status).toBe(200);

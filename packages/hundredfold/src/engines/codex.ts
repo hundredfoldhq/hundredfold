@@ -12,6 +12,7 @@ import { buildEngineChildEnv } from "../shared/child-env.js";
 import { buildPromptWithPlatformContext } from "./platform-context.js";
 import { argumentLimitApplies, assertArgumentsFit, describeMessage } from "./argv-limit.js";
 import { CodexNativeAgents } from "./codex-native-agents.js";
+import { stageMcpEnvFiles } from "../mcp/env-file.js";
 import {
   CODEX_SESSIONS_DIR,
   codexRateLimitFor,
@@ -56,11 +57,9 @@ export function codexCliFlags(flags: string[] | undefined): string[] {
  *
  * SECURITY: `-c` values land in the process argv, which is world-readable (e.g.
  * `ps`). So this NEVER serializes an arbitrary `server.env` — only env keys on an
- * explicit non-secret allowlist are emitted. Any secret-bearing env (a
+ * explicit non-secret allowlist are emitted. A server with any other env (a
  * `${SECRET}`-expanded API key on the `search` server or a custom server) is
- * deliberately dropped from argv; such servers must receive their secrets via the
- * engine's inherited process env instead — wiring that up for non-`hundredfold` servers
- * is a later slice.
+ * launched with it read from a 0600 file instead (`stageMcpEnvFiles`, mcp/env-file.ts).
  *
  * GRS-018 unified builtin-env model: codex spawns MCP servers with a CLEAN env
  * (probe-verified, ~8 baseline keys — nothing inherits), so the BUILTIN `hundredfold`
@@ -72,10 +71,10 @@ export function codexCliFlags(flags: string[] | undefined): string[] {
  *     must never ride argv.
  *
  * GRS-021c hygiene: the per-session capability is not on that allowlist. When a
- * bound capability is present, CodexEngine writes the full builtin-hundredfold server
- * stanza to a 0600 Codex profile file and passes only `--profile <name>` on argv.
- * Third-party servers stay on the URL-only base list — identity, capability,
- * and the token path are builtin-hundredfold privileges, not a general grant.
+ * bound capability is present, the full builtin-hundredfold server stanza goes in the
+ * 0600 config.toml of a per-session CODEX_HOME (`prepareCodexSessionHome`), off argv.
+ * A third-party server's argv carries the URL only — identity, capability, and
+ * the token path are builtin-hundredfold privileges, not a general grant.
  */
 const CODEX_ARGV_SAFE_ENV_KEYS: ReadonlySet<string> = new Set(["HUNDREDFOLD_GATEWAY_URL"]);
 const CODEX_ARGV_HUNDREDFOLD_SAFE_ENV_KEYS: ReadonlySet<string> = new Set([
@@ -528,6 +527,16 @@ export class CodexEngine implements InterruptibleEngine {
   }
 
   async run(opts: EngineRunOpts): Promise<EngineResult> {
+    // The env of the operator's own MCP servers reaches them by file, for this turn only.
+    const staged = stageMcpEnvFiles(opts.resolvedMcp, opts.sessionId || "codex", CODEX_ARGV_SAFE_ENV_KEYS);
+    try {
+      return await this.runTurn({ ...opts, resolvedMcp: staged.resolvedMcp });
+    } finally {
+      staged.cleanup();
+    }
+  }
+
+  private async runTurn(opts: EngineRunOpts): Promise<EngineResult> {
     let prompt = buildPromptWithPlatformContext(opts, "\n\n---\n\n");
     if (opts.attachments?.length) {
       prompt += "\n\nAttached files:\n" + opts.attachments.map((a) => `- ${a}`).join("\n");
@@ -869,7 +878,8 @@ export class CodexEngine implements InterruptibleEngine {
           logger.warn(
             `Codex resume failed: no rollout found for thread ${missingThreadId}; starting a fresh thread for Hundredfold session ${sessionId}`,
           );
-          this.run({ ...opts, resumeSessionId: undefined }).then(resolve, reject);
+          // Not run(): this turn's MCP env files are staged already, and staging the servers again breaks their launch.
+          this.runTurn({ ...opts, resumeSessionId: undefined }).then(resolve, reject);
           return;
         }
         logger.error(errMsg);

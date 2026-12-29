@@ -15,6 +15,7 @@ import { isClaudeAccount } from "../shared/engine-account.js";
 import { metaWithRemoteAccountPin, type RemoteAccountPin } from "./remote-account-pin.js";
 import { legacyThreadRef, threadSlot, withLegacySlotMoved, withoutAccountOverride } from "./session-account.js";
 export { coalescePendingParentCompletionQueueItems } from "./completion-batching.js";
+import { filesDispatchPayload } from './queue-dispatch.js';
 export { shouldHoldParentCompletionQueueDispatch, listReleasableParentCompletionQueuesForSource } from "./completion-drain.js";
 import { randomUUID } from 'node:crypto';
 import Database from 'better-sqlite3';
@@ -37,6 +38,7 @@ import { storedFallbackMode, storedFallbackTarget, type SessionFallbackMode, typ
 import type { ChatBlock, ChatBlockEnvelope, EngineResult, EngineSessionRef, EngineSessionRefs, JsonObject, ReplyContext, Session, SessionAttemptOutcome, SessionDelivery, SessionDeliveryIdentity, SessionDeliveryPayload, SessionAttemptInterruptionCause } from '../shared/types.js';
 import { blockFallbackText, mergeBlock, validateBlockEnvelope } from '../shared/blocks.js';
 import { ptySnapshotStore } from '../engines/pty-snapshot.js';
+import { withoutSideSessionMeta } from '../apps/side-session-meta.js';
 import { isLegacyWorkflowPhaseRow, isLegacyWorkflowPhaseSession, LEGACY_WORKFLOW_PHASE_SQL } from './legacy-workflow-phase.js';
 import { clearSessionStopped, stoppedMarkerKey } from './stopped-marker.js';
 import { NOT_TERMINAL_SQL } from '../terminals/session.js';
@@ -2436,11 +2438,12 @@ export function getCostReport(filter: CostReportFilter = {}): CostReport {
 }
 
 /** A session's `transportMeta` as a copy of it starts: without the budget hold,
- *  which describes a compaction the copy never had. */
+ *  which describes a compaction the copy never had, and without the app waiting
+ *  on it, whose answer comes from the source alone. */
 function copiedTransportMeta(meta: JsonObject | null): string | null {
   if (!meta) return null;
   const { [AUTO_COMPACT_BUDGET_HOLD_KEY]: _hold, ...rest } = meta;
-  return JSON.stringify(rest);
+  return JSON.stringify(withoutSideSessionMeta(rest));
 }
 
 /**
@@ -3452,19 +3455,20 @@ export function acceptSessionDelivery(
       ).get(sessionKey) as { pos: number }).pos;
       database.prepare(`
         INSERT INTO queue_items (
-          id, session_id, session_key, prompt, status, internal, position, created_at
-        ) VALUES (?, ?, ?, ?, 'pending', 1, ?, ?)
-      `).run(queueItemId, targetSessionId, sessionKey, delivery.payload.message, position, now);
+          id, session_id, session_key, prompt, status, internal, position, created_at, dispatch_payload
+        ) VALUES (?, ?, ?, ?, 'pending', 1, ?, ?, ?)
+      `).run(queueItemId, targetSessionId, sessionKey, delivery.payload.message, position, now, filesDispatchPayload(delivery.payload.attachments));
     }
     database.prepare(`
-      INSERT INTO messages (id, session_id, role, content, timestamp, meta)
-      VALUES (?, ?, 'notification', ?, ?, ?)
+      INSERT INTO messages (id, session_id, role, content, timestamp, meta, media)
+      VALUES (?, ?, 'notification', ?, ?, ?, ?)
     `).run(
       messageId,
       targetSessionId,
       delivery.payload.displayMessage,
       Date.now(),
       delivery.payload.meta ? JSON.stringify(delivery.payload.meta) : null,
+      delivery.payload.media?.length ? JSON.stringify(delivery.payload.media) : null,
     );
     if (delivery.payload.block) applyBlockEnvelope(targetSessionId, delivery.payload.block);
     const updated = database.prepare(`

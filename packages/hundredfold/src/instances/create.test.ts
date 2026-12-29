@@ -116,7 +116,7 @@ describe("workspace creation", () => {
     expect(result.warning).toBeUndefined();
     expect(calls.map((call) => call.args)).toEqual([
       ["/package/dist/bin/hundredfold.js", "setup"],
-      ["/package/dist/bin/hundredfold.js", "start", "--daemon"],
+      ["/package/dist/bin/hundredfold.js", "start", "--daemon", "--no-wait"],
     ]);
     expect(calls[0].env).toMatchObject({
       HUNDREDFOLD_HOME: path.join(root, ".hundredfold-john"),

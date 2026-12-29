@@ -39,14 +39,14 @@ describe("the rail's first render, before the session tree has answered", () => 
     renderRail({ allowed: true }, false)
     expect(screen.getByTestId("rail-dispatch")).toBeTruthy()
     expect(screen.getByTestId("rail-auto-start").textContent).toContain("never starts")
-    expect((screen.getByRole("switch", { name: "Auto-start this Todo" }) as HTMLInputElement).checked).toBe(false)
+    expect((screen.getByRole("switch", { name: "Auto-dispatch this Todo" }) as HTMLInputElement).checked).toBe(false)
   })
 
   it("shows why Dispatch is refused instead of the button", () => {
     renderRail({ allowed: false, code: "TODO_NOT_DISPATCHABLE", reason: "ABC-1 is done and cannot be dispatched" }, true)
     expect(screen.getByTestId("rail-dispatch-held").textContent).toContain("is done")
     expect(screen.queryByTestId("rail-dispatch")).toBeNull()
-    expect((screen.getByRole("switch", { name: "Auto-start this Todo" }) as HTMLInputElement).checked).toBe(true)
+    expect((screen.getByRole("switch", { name: "Auto-dispatch this Todo" }) as HTMLInputElement).checked).toBe(true)
   })
 
   it("holds a place for the Dispatch group without a verdict, so the rail does not shift when it lands", () => {

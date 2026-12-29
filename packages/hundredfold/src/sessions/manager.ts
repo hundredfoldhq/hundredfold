@@ -3,7 +3,6 @@ import { recordWriters } from "../calendar/privacy/people-writes.js";
 import type { Behind } from "../calendar/privacy/session-people.js";
 import { SESSION_RESET_INTERRUPTION_REASON } from "./interruption-reasons.js";
 import { initDb } from "../shared/db.js";
-import fs from "node:fs";
 import { refusePersonalEmployeeSession, refuseScopedConnectorSession } from "./scoped-connector.js";
 import type {
   Connector,
@@ -29,6 +28,7 @@ import {
   beginSessionAttempt,
 } from "./registry.js";
 import { SessionQueue } from "./queue.js";
+import { enqueueRowlessTurn } from "./compaction-in-flight.js";
 import { logger } from "../shared/logger.js";
 import { AUTO_COMPACT_BUDGET_HOLD_KEY } from "../shared/auto-compact-config.js";
 import { loadJobs } from "../cron/jobs.js";
@@ -39,6 +39,8 @@ import { hasTodoDetachmentRow } from "../work-items/todo-detachments.js";
 import { maybeRevertEngineOverride } from "./engine-override.js";
 export { maybeRevertEngineOverride };
 import { runTurn } from "./turn/runner.js";
+import { removeSpentDownloads } from "./turn/superseded.js";
+import { noteAttachments } from "./attachment-notes.js";
 import { resolveTurnHierarchy } from "./turn/preflight.js";
 import { createConnectorTurnSurface } from "./turn/connector-surface.js";
 import type { GatewayEmit } from "../shared/gateway-events.js";
@@ -148,6 +150,9 @@ export class SessionManager {
 
   async route(msg: IncomingMessage, connector: Connector, opts: RouteOptions = {}): Promise<{ sessionId: string } | void> {
     if (await this.handleCommand(msg, connector)) return;
+    // After the commands, which match on exactly what the sender wrote.
+    const written = msg.text;
+    msg = noteAttachments(msg);
     if (refusePersonalEmployeeSession(msg, opts.employee?.name, connector)) return;
 
     let session = getSessionBySessionKey(msg.sessionKey);
@@ -166,7 +171,7 @@ export class SessionManager {
         employee: opts.employee?.name ?? undefined,
         ...(opts.behind ? { people: opts.behind } : {}),
         title: opts.title,
-        prompt: msg.text,
+        prompt: written, // what the sender wrote: the notes would make a poor title
         portalName: this.config.portal?.portalName,
       });
       chargeAccountStart({ accountPick });
@@ -225,8 +230,11 @@ export class SessionManager {
       }
     }
 
-    await this.queue.enqueue(msg.sessionKey, () =>
-      this.runSession(session!, msg, attachmentPaths, connector, target, opts.employee),
+    await enqueueRowlessTurn(
+      sessionId,
+      msg.text,
+      (slot) => this.queue.enqueue(msg.sessionKey, slot),
+      () => this.runSession(session!, msg, attachmentPaths, connector, target, opts.employee),
     );
 
     return { sessionId };
@@ -304,14 +312,8 @@ export class SessionManager {
         announceUsageWarnings: session.source !== "cron",
       }, surface);
     } finally {
-      // Clean up temp attachment files downloaded from the connector.
-      for (const filePath of attachments) {
-        try {
-          fs.rmSync(filePath, { force: true });
-        } catch {
-          // Ignore cleanup errors — best effort.
-        }
-      }
+      // Clean up temp attachment files downloaded from the connector, less any an interrupt still holds.
+      removeSpentDownloads(attachments);
 
       // NOTE: neither the interactive engine's per-session --settings file NOR its
       // --mcp-config file is cleaned up here. A warm PTY survives across turns and

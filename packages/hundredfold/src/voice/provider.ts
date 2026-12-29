@@ -9,6 +9,8 @@ export interface VoiceProviderStatus {
   available: boolean;
   /** Why it is not available (missing binary, missing key, unreachable endpoint). */
   reason?: string;
+  /** Something this machine lacks that the speech install cannot supply, so starting it would not help yet. */
+  needs?: "python";
 }
 
 export interface SttStreamOptions {

@@ -4,7 +4,7 @@ import { api } from "@/lib/api";
 import type { Employee } from "@/lib/api";
 import { EmployeeAvatar } from "@/components/ui/employee-avatar";
 import { useSettings } from "@/routes/settings-provider";
-import { emojiForName } from "@/lib/emoji-pool";
+import { useDefaultAgentEmoji } from "@/components/ui/agent-emoji";
 import { EmojiPicker } from "@/components/ui/emoji-picker";
 import { EmployeeEditor } from "@/components/org/employee-editor";
 import { ClaudeProfileRow } from "@/components/org/claude-profile";
@@ -70,6 +70,7 @@ export function EmployeeDetail({
   const [showAvatarPicker, setShowAvatarPicker] = useState(false);
   const [editing, setEditing] = useState<"all" | "fallback" | null>(null);
   const { settings, setEmployeeOverride } = useSettings();
+  const defaultEmoji = useDefaultAgentEmoji();
 
   useEffect(() => {
     setPersonaExpanded(false);
@@ -141,7 +142,8 @@ export function EmployeeDetail({
 
   const rank = employee.rank || "employee";
   const persona = employee.persona || "";
-  const currentEmoji = settings.employeeOverrides[employee.name]?.emoji || emojiForName(employee.name);
+  const pickedEmoji = settings.employeeOverrides[employee.name]?.emoji;
+  const currentEmoji = pickedEmoji || defaultEmoji(employee.name);
   const truncatedPersona =
     persona.length > 200 && !personaExpanded
       ? persona.slice(0, 200) + "..."
@@ -163,9 +165,13 @@ export function EmployeeDetail({
                 <EmojiPicker
                   current={currentEmoji}
                   onSelect={(emoji) => {
-                    setEmployeeOverride(employee.name, { emoji: emoji === emojiForName(employee.name) ? undefined : emoji });
+                    setEmployeeOverride(employee.name, { emoji: emoji === defaultEmoji(employee.name) ? undefined : emoji });
                     setShowAvatarPicker(false);
                   }}
+                  onClear={pickedEmoji ? () => {
+                    setEmployeeOverride(employee.name, { emoji: undefined });
+                    setShowAvatarPicker(false);
+                  } : undefined}
                   onClose={() => setShowAvatarPicker(false)}
                 />
               )}
@@ -204,7 +210,7 @@ export function EmployeeDetail({
               Engine
             </p>
             <p className="text-[length:var(--text-body)] font-[var(--weight-medium)] text-[var(--text-primary)] m-0">
-              {employee.engine || "claude"}{" "}
+              {employee.engine || "unknown"}{" "}
               <span className="text-[var(--text-tertiary)]">
                 / {employee.model || "default"}
               </span>

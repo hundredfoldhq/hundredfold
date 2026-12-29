@@ -40,7 +40,7 @@ describe("POST /api/voice/transcribe", () => {
   it("answers 409 with the reason while voice mode is off", async () => {
     const out = await post({}, Buffer.alloc(3200));
     expect(out.status).toBe(409);
-    expect(String(out.body.error)).toMatch(/turn voice mode on/);
+    expect(String(out.body.error)).toMatch(/Set voice\.enabled: true in config\.yaml/);
   });
 
   it("answers 409 when the speech provider is not ready", async () => {

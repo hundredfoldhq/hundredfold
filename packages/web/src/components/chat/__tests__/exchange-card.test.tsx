@@ -158,7 +158,7 @@ describe('the other chat', () => {
   it('keeps the time divider over a card whose first message moved down to its answer', () => {
     const before: Message = { id: 'before', role: 'user', content: 'Check the endpoint', timestamp: T0 - 30 * 3_600_000 }
     const { rerender } = render(<ChatMessages messages={[before, asked]} loading={false} />)
-    const dividers = () => screen.queryAllByText(/\d:\d\d [AP]M$/).filter((node) => !node.closest('[data-exchange]')).length
+    const dividers = () => screen.queryAllByText(/\d:\d\d(\s[AP]M)?$/).filter((node) => !node.closest('[data-exchange]')).length
     const waiting = dividers()
     rerender(<ChatMessages messages={[before, asked, answered]} loading={false} />)
     expect(dividers()).toBe(waiting)
@@ -175,7 +175,7 @@ describe('the other chat', () => {
     const { container } = render(<ChatMessages messages={messages} loading={false} />)
     // The card sits thirty hours after the row above it, so its own row opens with a date.
     const row = container.querySelector('[data-exchange]')!.closest('[data-message-id]')!
-    expect(row.firstElementChild!.textContent).toMatch(/\d:\d\d [AP]M$/)
+    expect(row.firstElementChild!.textContent).toMatch(/\d:\d\d(\s[AP]M)?$/)
   })
 
   it('draws no divider inside a run of calls that steps over a blank thought', () => {
@@ -188,7 +188,7 @@ describe('the other chat', () => {
     ]
     const { container } = render(<ChatMessages messages={messages} loading={false} />)
     // One over the first row of the transcript, and none above the answer two seconds after the last call.
-    expect(container.textContent!.match(/\d:\d\d [AP]M/g)).toHaveLength(1)
+    expect(container.textContent!.match(/\d:\d\d(\s[AP]M)?/g)).toHaveLength(1)
   })
 
   it('falls back to opening it directly where there are no tabs to sit beside', async () => {

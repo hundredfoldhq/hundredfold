@@ -175,10 +175,10 @@ describe("saveConfigAtomic", () => {
     const configPath = path.join(tmpHome, "config.yaml");
     const cfg = { gateway: { port: 7999 }, talk: { engine: "claude", note: "x".repeat(200) } };
 
-    saveConfigAtomic(cfg, { lineWidth: -1 });
+    saveConfigAtomic(cfg);
 
     expect(yaml.load(fs.readFileSync(configPath, "utf-8"))).toEqual(cfg);
-    // lineWidth: -1 → the long string must not be folded across lines
+    // the long string must not be folded across lines
     expect(fs.readFileSync(configPath, "utf-8")).toContain("x".repeat(200));
     expect(fs.readdirSync(tmpHome).filter((f) => f.includes(".tmp"))).toEqual([]);
   });
@@ -201,6 +201,10 @@ describe("saveConfigAtomic", () => {
     expectPosixMode(configPath, 0o600);
 
     fs.chmodSync(configPath, 0o600);
+    saveConfigAtomic({ fresh: 2 });
+    expectPosixMode(configPath, 0o600);
+
+    fs.chmodSync(configPath, 0o644);
     saveConfigAtomic({ fresh: 2 });
     expectPosixMode(configPath, 0o600);
   });

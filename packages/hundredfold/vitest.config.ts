@@ -40,7 +40,8 @@ export default defineConfig({
   test: {
     globals: true,
     environment: 'node',
-    include: ['src/**/*.test.ts'],
+    // `app-sdk/` sits beside `src/` because it is published as it is.
+    include: ['src/**/*.test.ts', 'app-sdk/**/*.test.ts'],
     globalSetup: './vitest.global-setup.ts',
     setupFiles: ['./vitest.setup.ts'],
     // Forks (the vitest v4 default) give each test file a clean process, which

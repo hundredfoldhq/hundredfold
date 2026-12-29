@@ -31,7 +31,9 @@ function todosNamed(event: string, payload: Record<string, unknown>): string[] {
 
 function carriedBy(event: string, payload: Record<string, unknown>): CarriedContent {
   const session = typeof payload.sessionId === "string" ? getSession(payload.sessionId) : undefined;
-  return { todos: todosNamed(event, payload), ...(session ? { sessions: [session] } : {}) };
+  // A project's frame names no Todo: its department decides who receives it.
+  const boards = event === "company:changed" && payload.entity === "project" ? named(payload.department) : [];
+  return { todos: todosNamed(event, payload), boards, ...(session ? { sessions: [session] } : {}) };
 }
 
 /** A Todo that has left the boards a socket reads is dropped from its view; the frame names only the id. */

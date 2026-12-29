@@ -11,7 +11,7 @@ import { evaluateCommandPolicy } from "../command-policy.js";
 import { CONFIG_TOP_LEVEL_KEYS } from "../config.js";
 import { buildEngineChildEnv, isScopedSessionEnvName } from "../child-env.js";
 import { buildSandboxChildEnv, dropForeignInstanceEnv, HUNDREDFOLD_INSTANCE_IDENTITY_ENV_KEYS, retargetInstanceEnv } from "../sandbox-env.js";
-import { validateManifest } from "../../plugins/manifest.js";
+import { validateAppId } from "../../apps/discovery.js";
 import { FACTS_SCRIPT } from "../../engines/remote-stage.js";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -119,9 +119,9 @@ describe("home and instance, from either prefix", () => {
     expect(pairCommandFor("acme-x")).toBe("acme -i acme-x pair");
   });
 
-  it("reserves both names as a plugin id", () => {
-    for (const id of ["acme", OLD.codename]) expect(validateManifest({ id }, `/plugins/${id}`)).toMatchObject({ ok: false, error: expect.stringContaining("reserved") });
-    expect(validateManifest({ id: "other" }, "/plugins/other")).toMatchObject({ ok: true });
+  it("reserves both names as an app id", () => {
+    for (const id of ["acme", OLD.codename]) expect(validateAppId(id)).toContain("reserved");
+    expect(validateAppId("other")).toBeNull();
   });
 });
 

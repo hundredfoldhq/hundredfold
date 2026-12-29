@@ -32,7 +32,7 @@ const Row = forwardRef<HTMLButtonElement, RowProps>(function Row({ item, calenda
   return (
     <button ref={ref} type="button" className="cal-li" title={item.todoId} {...props}>
       <b className="cal-dot" {...boardProps(board)} aria-hidden />
-      <span className="cal-li__t">{item.title}<span className="sr-only"> {item.todoId}</span><small>{[state, detail].filter(Boolean).join(". ")}</small></span>
+      <span className="cal-li__t">{item.title}<span className="sr-only"> {item.todoId}</span><small>{[board.project && board.said, state, detail].filter(Boolean).join(". ")}</small></span>
     </button>
   )
 })
@@ -91,7 +91,7 @@ export function AtRiskList({ data, series, owner, sheet }: ListProps) {
       {series.map((one) => <StackRow key={one.id} series={one} onOpen={() => open(one)} />)}
       {byTodo(data.atRisk).map((item) => (
         <li key={item.todoId}>
-          <Anchored sheet={sheet} label={`${item.title ?? item.todoId}: at risk`} trigger={<Row item={item} calendarZone={data.timeZone} board={boardLook(data, item.board)} />}>
+          <Anchored sheet={sheet} label={`${item.title ?? item.todoId}: at risk`} trigger={<Row item={item} calendarZone={data.timeZone} board={boardLook(data, item.board, item.project)} />}>
             {(close) => <RiskDetail item={item} calendarZone={data.timeZone} onClose={close} />}
           </Anchored>
         </li>

@@ -524,7 +524,7 @@ describe('ChatMessages tool groups', () => {
     expect(within(collection).getByText('Prepare release')).toBeTruthy()
     expect(within(collection).getByText('Build artifacts')).toBeTruthy()
     expect(within(collection).getByText('Verify artifacts')).toBeTruthy()
-    expect(within(collection).getByText('2 sub-tasks')).toBeTruthy()
+    expect(within(collection).getByText('2 sub-Todos')).toBeTruthy()
     expect(within(collection).getByText('Todo · JIN-1')).toBeTruthy()
     expect(screen.queryByText('Todo · JIN-2')).toBeNull()
     expect(screen.queryByText('Todo · JIN-3')).toBeNull()

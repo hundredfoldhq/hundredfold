@@ -837,6 +837,26 @@ describe("syncExternalTurn", () => {
   });
 });
 
+describe("an app's message in a transcript", () => {
+  it("is never read back as something the operator typed", async () => {
+    const { frameAppMessage } = await import("../../apps/app-message-frame.js");
+    const { message } = frameAppMessage({ id: "pot", name: 'Meal\n"prep"' }, "Timer finished");
+    expect(message.split("\n")[0]).toBe('📦 Message from the app "Meal prep" (pot) (sent by the app, not typed by the operator):');
+    expect(ext.transcriptEntryText({ type: "user", message: { role: "user", content: message } })).toBeNull();
+  });
+
+  it.each([
+    ["the platform context refresh", "## Hundredfold platform context refresh\nThe context below is current.\n\n## Current session\n- Session ID: s\n## Current configuration\n- Gateway: g\n\n"],
+    ["the left-background note", "[Gateway] A background task this session started is still running.\nCheck its outcome directly.\n\n"],
+  ])("is not read back from behind %s either", async (_label, wrapper) => {
+    const { frameAppMessage } = await import("../../apps/app-message-frame.js");
+    const sent = `${wrapper}${frameAppMessage({ id: "pot", name: "pot" }, "Timer finished").message}`;
+    expect(ext.transcriptEntryText({ type: "user", message: { role: "user", content: sent } })).toBeNull();
+    // The wrapper is one that is taken off: the operator's words behind it are read as theirs.
+    expect(ext.transcriptEntryText({ type: "user", message: { role: "user", content: `${wrapper}hello` } })).toEqual({ role: "user", content: "hello" });
+  });
+});
+
 describe("syncExternalTurn — waking the parent", () => {
   // The production shape: a delegated child whose gateway turn settled (settle
   // callback sent), whose PTY then kept producing Stops because Claude Code

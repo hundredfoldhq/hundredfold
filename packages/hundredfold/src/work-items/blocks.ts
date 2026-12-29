@@ -99,6 +99,23 @@ export function recordBlock(db: DatabaseType, workItemId: string, block: WorkIte
   ).run(workItemId, block.kind, block.recurrences, at, at);
 }
 
+/** The whole record, dates included: what a close keeps so that undoing it brings the block history back. */
+export interface StoredBlock extends WorkItemBlock {
+  firstBlockedAt: string;
+  lastBlockedAt: string;
+}
+
+export function readStoredBlock(db: DatabaseType, workItemId: string): StoredBlock | undefined {
+  return db
+    .prepare("SELECT kind, recurrences, first_blocked_at AS firstBlockedAt, last_blocked_at AS lastBlockedAt FROM work_item_blocks WHERE work_item_id = ?")
+    .get(workItemId) as StoredBlock | undefined;
+}
+
+export function restoreStoredBlock(db: DatabaseType, workItemId: string, block: StoredBlock): void {
+  db.prepare("INSERT OR REPLACE INTO work_item_blocks (work_item_id, kind, recurrences, first_blocked_at, last_blocked_at) VALUES (?, ?, ?, ?, ?)")
+    .run(workItemId, block.kind, block.recurrences, block.firstBlockedAt, block.lastBlockedAt);
+}
+
 /** Re-block of a Todo that is already blocked, naming a kind other than the one
  *  on record: the same stop, understood differently, so the record follows it
  *  and the count starts again (a different problem is a new problem). Writes the

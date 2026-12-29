@@ -75,6 +75,37 @@ describe("members read only an agent, operator, a user or a generic agent/system
   });
 });
 
+describe("an app's id is no more a member's to read than a plugin's", () => {
+  it("its Todo, comment and events name the app nowhere", async () => {
+    const comments = await import("../../work-items/comments.js");
+    const made = store.createWorkItem({ title: "From an app", department: "ops", source: "connector", sourceRef: "app:meal-prep:0123456789ab", createdBy: "app:meal-prep" });
+    comments.addComment({ workItemId: made.id, body: "prep is due", author: "app:meal-prep", authorKind: "system" });
+    store.appendWorkItemEvent({ workItemId: made.id, kind: "note", actor: "app:meal-prep", detail: { note: "app:meal-prep", assignee: "app:meal-prep" } });
+    const detail = (await h.as(viewer, "GET", `/api/member/todos/${made.id}`)).body;
+    const list = (await h.as(viewer, "GET", "/api/member/boards/ops/todos?limit=100")).body;
+    expect(JSON.stringify([detail, list])).not.toMatch(/app:|meal-prep/);
+    expect(detail.workItem.createdBy).toBe("system");
+    expect(detail.comments.comments.map((c: any) => c.author)).toEqual(["system"]);
+  });
+
+  it.each(["app: crashes on start", "app:login crashes on start, sending back", "app:meal-prep is broken"])(
+    "a note that only opens like one is still read: %s",
+    async (note) => {
+      const todo = store.createWorkItem({ title: "A note about the app", department: "ops" });
+      store.appendWorkItemEvent({ workItemId: todo.id, kind: "status_change", fromStatus: "in_review", toStatus: "executing", actor: "operator", detail: { note } });
+      const detail = (await h.as(viewer, "GET", `/api/member/todos/${todo.id}`)).body;
+      expect(detail.events.find((event: any) => event.kind === "status_change").detail).toEqual({ note });
+    },
+  );
+
+  it("a label a person named like one is still read", async () => {
+    const todo = store.createWorkItem({ title: "Labelled", department: "ops" });
+    store.appendWorkItemEvent({ workItemId: todo.id, kind: "label_changed", actor: "operator", detail: { labels: ["app:billing", "ui"] } });
+    const detail = (await h.as(viewer, "GET", `/api/member/todos/${todo.id}`)).body;
+    expect(detail.events.find((event: any) => event.kind === "label_changed").detail).toEqual({ labels: ["app:billing", "ui"] });
+  });
+});
+
 describe("one member serialiser: REST and a live-update frame say the same thing", () => {
   it("the Todo a frame carries is identical to the REST detail's, with the same actor values", async () => {
     const comments = await import("../../work-items/comments.js");

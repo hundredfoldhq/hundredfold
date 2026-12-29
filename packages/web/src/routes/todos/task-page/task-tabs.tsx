@@ -16,7 +16,7 @@ export type TaskTabId = "comments" | "activity" | "subtasks" | "sessions" | "fil
 export const TASK_TABS: ReadonlyArray<{ id: TaskTabId; label: string }> = [
   { id: "comments", label: "Comments" },
   { id: "activity", label: "Activity" },
-  { id: "subtasks", label: "Sub-tasks" },
+  { id: "subtasks", label: "Sub-Todos" },
   { id: "sessions", label: "Sessions" },
   { id: "files", label: "Files" },
 ]

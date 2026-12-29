@@ -1,3 +1,4 @@
+import { standsSql } from "../work-items/event-log.js";
 import { initDb } from "../shared/db.js";
 import { DETACHED_RUN_ERROR } from "../work-items/todo-detachments-schema.js";
 
@@ -163,7 +164,7 @@ function statusEventsSince(todoId: string, at: string): StatusEvent[] {
   const rows = initDb()
     .prepare(
       `SELECT from_status, actor, detail FROM work_item_events
-        WHERE work_item_id = ? AND kind IN ${STATUS_EVENT_KINDS} AND to_status IS NOT NULL AND created_at >= ?
+        WHERE work_item_id = ? AND kind IN ${STATUS_EVENT_KINDS} AND to_status IS NOT NULL AND created_at >= ? AND ${standsSql()}
         ORDER BY created_at, rowid`,
     )
     .all(todoId, at) as Array<{ from_status: string | null; actor: string | null; detail: string | null }>;
@@ -178,7 +179,7 @@ function currentStatus(todoId: string): string | undefined {
 /**
  * Who moved it, in words a session may read. An allow-list: the operator and the
  * reconciler by name, another session by its employee, a board member as such,
- * and anyone else (a cron, a plugin, a recovery sweep, a delegation) as the
+ * and anyone else (a cron, an app, a recovery sweep, a delegation) as the
  * gateway. A raw actor carries ids the session has no business with.
  */
 function actorLabel(event: StatusEvent): string {

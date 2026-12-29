@@ -63,7 +63,7 @@ export const REPARENT_SESSION_DETACHED = "REPARENT_SESSION_DETACHED";
 export class ReparentSessionDetachedError extends Error {
   readonly code = REPARENT_SESSION_DETACHED;
   constructor(readonly sessionId: string, readonly workItemId: string, movedTodo: string, newParent: string) {
-    super(`${movedTodo} cannot become a sub-task of ${newParent}: session ${sessionId}, which works it, is detached from ${workItemId}, at or above that parent; detach it from the Todo it works (${movedTodo} or below) first`);
+    super(`${movedTodo} cannot become a sub-Todo of ${newParent}: session ${sessionId}, which works it, is detached from ${workItemId}, at or above that parent; detach it from the Todo it works (${movedTodo} or below) first`);
     this.name = "ReparentSessionDetachedError";
   }
 }

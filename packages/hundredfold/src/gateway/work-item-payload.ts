@@ -22,6 +22,8 @@ import { initDb } from "../shared/db.js";
 import { deadlineLane, deadlineLanesOf } from "../calendar/attention.js";
 import { onPersonalBoards } from "../calendar/privacy/todo-boards.js";
 import { openDecisionOf, withComments } from "../decisions/readers.js";
+import { projectOfTodo, projectsOfTodos, type TodoProject } from "../work-items/project-membership.js";
+import { projectName, toldEvents, type MayTell } from "./project-events.js";
 import type { DecisionReader, DecisionWire } from "../decisions/types.js";
 
 /** The wire projections of a Todo the API routes return: one compact shape for
@@ -32,6 +34,9 @@ import type { DecisionReader, DecisionWire } from "../decisions/types.js";
  * Absent while no board is private, and the payload is then exactly as stored.
  */
 export type CanSee = (todoId: string) => boolean;
+
+/** A caller that passes no reader is told of no project in a history, so a route that forgets one hides and never leaks. */
+const TELL_NOTHING: MayTell = () => false;
 
 const hiddenId = (value: unknown, canSee: CanSee): boolean => typeof value === "string" && isTodoId(value) && !canSee(value);
 
@@ -65,6 +70,20 @@ function visibleWaits(ids: string[] | undefined, canSee: CanSee | undefined): st
   if (!ids || !canSee) return ids;
   const seen = ids.filter(canSee);
   return seen.length > 0 ? seen : undefined;
+}
+
+/** The row a write answers with: the Todo as stored, its date flags, and the project it now reads. */
+export function writtenWorkItem(item: WorkItem) {
+  return { ...withDateOnly(initDb(), item), project: projectOfTodo(item.id) };
+}
+
+/**
+ * What a create sent again answers with. No gate has looked at the Todo, which may since have gone where its sender may
+ * not read, so its project is named only to one who may read it now.
+ */
+export function replayedWorkItem(item: WorkItem, tell: MayTell) {
+  const written = writtenWorkItem(item);
+  return written.project && !projectName(written.project.id, item.id, tell) ? { ...written, project: null } : written;
 }
 
 /** Compact wire summary (Todos v2 slice 3 adds `labels` + `blocked` — the
@@ -166,6 +185,8 @@ interface PageExtras extends PageLanes {
   scheduled?: Map<string, ScheduledDispatchView>;
   /** The Todos on the page that are on a personal board (`onPersonalBoards`). */
   personal?: Set<string>;
+  /** Each Todo's project (`projectsOfTodos`), its root's. */
+  projects?: Map<string, TodoProject | null>;
 }
 
 const OPERATOR_READER: DecisionReader = { kind: "operator" };
@@ -223,6 +244,7 @@ export function compactWorkItem(
     assignee: item.assignee,
     humanAssignee: item.humanAssignee,
     department: item.department,
+    project: extras?.projects ? extras.projects.get(item.id) ?? null : projectOfTodo(item.id),
     ...personalBoardField(personal),
     createdBy: item.createdBy,
     ...heldCreatorField(item),
@@ -263,6 +285,7 @@ export function workItemPagePayload(
     deadlineLanes: deadlineLanesOf(ids),
     scheduled: scheduledDispatchesOf(initDb(), ids),
     personal: onPersonalBoards(initDb(), ids),
+    projects: projectsOfTodos(ids),
   };
   const members = membersNamed(page.workItems.map((item) => item.humanAssignee));
   return {
@@ -350,7 +373,7 @@ function labelledEvent(event: WorkItemEvent, creatorLabel: string | undefined): 
   return label ? { ...event, actorLabel: label } as WorkItemEvent : event;
 }
 
-export function fullWorkItemPayload(item: WorkItem, reader: DecisionReader = OPERATOR_READER, canSee?: CanSee): Record<string, unknown> {
+export function fullWorkItemPayload(item: WorkItem, reader: DecisionReader = OPERATOR_READER, canSee?: CanSee, tell: MayTell = TELL_NOTHING): Record<string, unknown> {
   const waitingOn = dependencyWaitOn(item.id);
   const personal = personalOf(item);
   const events = listWorkItemEvents(item.id);
@@ -359,12 +382,13 @@ export function fullWorkItemPayload(item: WorkItem, reader: DecisionReader = OPE
   return {
     workItem: { ...withDateOnly(initDb(), item), ...personalBoardField(personal), ...heldCreatorField(item) },
     spendUsd: getWorkItemSpend(item.id),
-    events: visibleEvents(events.map((event) => labelledEvent(event, heldCreatorLabel(initDb(), item))), canSee),
+    events: visibleEvents(toldEvents(events, tell).map((event) => labelledEvent(event, heldCreatorLabel(initDb(), item))), canSee),
     comments: outwardCommentPage(comments, reader),
     ...(Object.keys(members).length > 0 ? { members } : {}),
     relations: visibleRelations(item.id, canSee),
     labels: getWorkItemLabels(item.id),
     sprint: getWorkItemSprint(item.id),
+    project: projectOfTodo(item.id),
     // Additive: whether this Todo sits on the operator's Home board.
     kept: isWorkItemKept(initDb(), item.id),
     // Additive: the same stop cause and attention lane the compact row carries,
@@ -402,13 +426,16 @@ export function openWorkItemPayloads(
   eventsById: Map<string, ReturnType<typeof listWorkItemEvents>>,
   reader: DecisionReader = OPERATOR_READER,
   canSee?: CanSee,
+  tell: MayTell = TELL_NOTHING,
 ): Array<Record<string, unknown>> {
   const dateOnly = readDateOnlyOf(initDb(), items.map((item) => item.id));
+  const projects = projectsOfTodos(items.map((item) => item.id));
   return items.map((item) => {
     const events = eventsById.get(item.id) ?? [];
     return {
       workItem: { ...item, ...dateOnlyFields(item, dateOnly.get(item.id)) },
-      events: visibleEvents(events, canSee),
+      events: visibleEvents(toldEvents(events, tell), canSee),
+      project: projects.get(item.id) ?? null,
       reviewAddressee: reviewAddressee(item),
       blockReason: blockReasonOf(item, events),
       ...openDecisionField(item, reader),
@@ -418,16 +445,24 @@ export function openWorkItemPayloads(
 
 /** A tree node as the tree routes return it: the store row, its children and
  *  who its review is addressed to, read from the node's parent in the tree. */
-export type WorkItemTreeNodePayload = Omit<WorkItemTreeNode, "children"> & DateOnlyFields & { personalBoard?: true; reviewAddressee: ReviewAddressee; children: WorkItemTreeNodePayload[] };
+export type WorkItemTreeNodePayload = Omit<WorkItemTreeNode, "children"> & DateOnlyFields & { project: TodoProject | null; personalBoard?: true; reviewAddressee: ReviewAddressee; children: WorkItemTreeNodePayload[] };
 
-function treeNodePayload(node: WorkItemTreeNode, dateOnly: Map<string, DateOnlyFlags>, personal: boolean, parent?: WorkItemTreeNode): WorkItemTreeNodePayload {
+/** What a tree's payload reads once for all its nodes. */
+interface TreeExtras {
+  dateOnly: Map<string, DateOnlyFlags>;
+  projects: Map<string, TodoProject | null>;
+}
+
+function treeNodePayload(node: WorkItemTreeNode, extras: TreeExtras, personal: boolean, parent?: WorkItemTreeNode): WorkItemTreeNodePayload {
+  const { dateOnly, projects } = extras;
   return {
     ...node,
+    project: projects.get(node.id) ?? null,
     ...dateOnlyFields(node, dateOnly.get(node.id)),
     ...personalBoardField(personal),
     ...heldCreatorField(node),
     reviewAddressee: parent ? addresseeOfParent(parent) : reviewAddressee(node),
-    children: node.children.map((child) => treeNodePayload(child, dateOnly, personal, node)),
+    children: node.children.map((child) => treeNodePayload(child, extras, personal, node)),
   };
 }
 
@@ -445,9 +480,10 @@ function visibleTree(tree: WorkItemTree, canSee: CanSee | undefined): WorkItemTr
 /** Subtrees with `reviewAddressee`, the date flags and the personal board on every node, additive to the store shape. One query each for them all. */
 export function workItemTreesPayload(stored: Record<string, WorkItemTree>, canSee?: CanSee): Record<string, TreePayload> {
   const trees = Object.fromEntries(Object.entries(stored).map(([id, tree]) => [id, visibleTree(tree, canSee)]));
-  const dateOnly = readDateOnlyOf(initDb(), Object.values(trees).flatMap((tree) => nodeIds(tree.root)));
+  const ids = Object.values(trees).flatMap((tree) => nodeIds(tree.root));
+  const extras: TreeExtras = { dateOnly: readDateOnlyOf(initDb(), ids), projects: projectsOfTodos(ids) };
   const personal = onPersonalBoards(initDb(), Object.values(trees).map((tree) => tree.root.id));
-  return Object.fromEntries(Object.entries(trees).map(([id, tree]) => [id, { ...tree, root: treeNodePayload(tree.root, dateOnly, personal.has(tree.root.id)) }]));
+  return Object.fromEntries(Object.entries(trees).map(([id, tree]) => [id, { ...tree, root: treeNodePayload(tree.root, extras, personal.has(tree.root.id)) }]));
 }
 
 export function workItemTreePayload(tree: WorkItemTree, canSee?: CanSee): TreePayload {

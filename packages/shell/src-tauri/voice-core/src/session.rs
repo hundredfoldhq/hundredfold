@@ -27,7 +27,8 @@ use crate::{
 /// After an interruption, audio and segment announcements that were already in
 /// flight when it happened keep arriving for about one round trip. Anything
 /// newer than the interrupted reply that shows up inside this window is part of
-/// it and is dropped too.
+/// it and is dropped too. The gateway keeps a copy, `CLIENT_GUARD_MS` in
+/// `packages/hundredfold/src/voice/barge-in.ts`: change both together.
 pub const INTERRUPT_GUARD_MS: u64 = 400;
 
 /// How long the gateway has, after the socket opens, to answer `hello` with `ready`.

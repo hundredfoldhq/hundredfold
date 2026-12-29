@@ -94,6 +94,9 @@ function sprintWaitOf({ sprintStatus, sprintReason }: TodoRow): Pick<PlacerTodo,
   return { sprintWait: sprintReason === "carried" ? "carried" : "planned" };
 }
 
+/** Left out of an open Todo, so a snapshot of one reads as it did before this was told apart. */
+const finishedOf = (row: TodoRow): Pick<PlacerTodo, "finished"> => (isClosed(row.status) ? { finished: true } : {});
+
 const handsOver = (row: TodoRow, ownName: boolean): Pick<PlacerTodo, "keepsHandPlaced"> =>
   ownName && row.calendar === OPERATOR_ASSIGNEE && !isClosed(row.status) ? { keepsHandPlaced: true } : {};
 
@@ -106,6 +109,7 @@ function placerTodo(row: TodoRow, owner: string, schedules: ReadonlySet<string>,
     id: row.id,
     // A Todo that moved to another calendar gives up its future blocks here, as a closed one does: it is planned there.
     closed: isClosed(row.status) || row.calendar !== owner,
+    ...finishedOf(row),
     // The operator's own account hands its Todos to `@operator`, but what a person placed by hand stays where it is.
     ...handsOver(row, ownName),
     autoSchedule: row.autoSchedule === 1,

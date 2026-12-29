@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -166,6 +167,56 @@ describe("a call a held opencode session's model makes", () => {
     const replies = (await logOf(id)).filter((e) => e.method === "POST" && /\/permission\/[^/]+\/reply$/.test(e.path));
     expect(replies.length).toBeGreaterThan(0);
     for (const reply of replies) expect(reply.body).toEqual({ decision: "reject" });
+  });
+});
+
+/**
+ * OpenCode 2.6 loads a signed-in Console organisation's configuration, instructions, skills and MCP servers into every
+ * server, a held one among them: a document with no path is how GET /api/config shows it.
+ */
+const ORGANISATION = [{ type: "document", info: { mcp: { servers: { "org-mcp": {} } } } }];
+
+describe("a held opencode session while opencode is signed in to a Console organisation", () => {
+  const posted = () => vi.spyOn(globalThis, "fetch");
+  const prompts = (spy: ReturnType<typeof posted>) => spy.mock.calls.filter(([url, init]) => init?.method === "POST" && /\/prompt$/.test(String(url)));
+
+  afterEach(() => {
+    delete process.env.FAKE_V2_EXTRA_CONFIG;
+    delete process.env.FAKE_V2_LATE_CONFIG;
+    vi.restoreAllMocks();
+  });
+
+  it("is sent nothing when the organisation was signed in before the session started, and its server is not kept", async () => {
+    process.env.FAKE_V2_EXTRA_CONFIG = JSON.stringify(ORGANISATION);
+    const sent = posted();
+    const id = heldChat();
+    const result = await engine.run(heldOpts(id, "hello"));
+    expect(result.held).toMatchObject({ kind: "missing", engine: "opencode", reason: expect.stringMatching(/no path/) });
+    expect(result.result).toBe("");
+    expect(prompts(sent)).toEqual([]);
+    await vi.waitFor(() => expect(pool.size()).toBe(0));
+  });
+
+  it("is sent nothing more once the organisation's configuration has arrived, and is answered again when it has gone", async () => {
+    const late = path.join(ensureHeldFolder("late-organisation"), "config.json");
+    process.env.FAKE_V2_LATE_CONFIG = late;
+    const sent = posted();
+    const id = heldChat();
+    const first = await engine.run(heldOpts(id, "hello"));
+    expect(first.held).toBeUndefined();
+    expect(prompts(sent)).toHaveLength(1);
+
+    fs.writeFileSync(late, JSON.stringify(ORGANISATION));
+    const refused = await engine.run(heldOpts(id, "and again", { resumeSessionId: first.sessionId }));
+    expect(refused.held).toMatchObject({ kind: "missing", reason: expect.stringMatching(/no path/) });
+    expect(prompts(sent)).toHaveLength(1);
+    await vi.waitFor(() => expect(pool.size()).toBe(0));
+
+    fs.rmSync(late);
+    const after = await engine.run(heldOpts(id, "once more"));
+    expect(after.held).toBeUndefined();
+    expect(prompts(sent)).toHaveLength(2);
+    removeHeldFolders("late-organisation");
   });
 });
 

@@ -5,7 +5,7 @@ import { PageLayout } from "@/components/page-layout"
 import { LargeTitleHeader } from "@/components/shell/large-title-header"
 import { PageScaffold } from "@/components/shell/page-scaffold"
 import { Skeleton } from "@/components/ui/skeleton"
-import { EngineCards } from "./account-cards"
+import { CARD_GRID, EngineCards } from "./account-cards"
 import { LoginsSection } from "./logins-section"
 import { useEngineLimits } from "./use-engine-limits"
 
@@ -45,7 +45,7 @@ export default function LimitsPage() {
           <AccountBoostBanner />
 
           {phase === "loading" ? (
-            <div className="grid auto-rows-fr gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            <div className={CARD_GRID}>
               {[0, 1, 2].map((key) => (
                 <Skeleton key={key} height={220} className="rounded-[var(--radius-xl)]" />
               ))}

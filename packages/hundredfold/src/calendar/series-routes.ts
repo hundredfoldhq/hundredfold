@@ -1,5 +1,6 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { orgRegistry } from "../gateway/org-registry.js";
+import { seriesProjectAsked, writeProjectOf } from "../gateway/project-ref-request.js";
 import { json } from "../gateway/route-helpers.js";
 import { checkAssignee } from "../gateway/todo-assignee.js";
 import { initDb } from "../shared/db.js";
@@ -10,7 +11,7 @@ import { isTodoId } from "../work-items/id.js";
 import { getWorkItem, MAX_SUBTASK_DEPTH, type WorkItem } from "../work-items/store.js";
 import { resolveCalendarOwner, type CalendarCaller } from "./caller.js";
 import { PERSONAL_BOARD_CODE, reachRefusalFor } from "./privacy/dispatch-refusal.js";
-import { starterOfReader } from "./privacy/readable.js";
+import { starterOfReader, type Visibility } from "./privacy/readable.js";
 import { personalBoardFor } from "./privacy/boards.js";
 import { employeeStanding, isOwnEmployeeOf, isPersonalDepartment, personalEmployeePerson } from "./privacy/personal-employees.js";
 import { onlyFields, readDay, readInteger, readReason, readText, type Body } from "./input.js";
@@ -18,6 +19,7 @@ import { ownerSettings } from "./runs/config.js";
 import { LIVE_WORK_REFUSALS } from "./series-live-work.js";
 import { ownerReadsTodo, ownerStanding } from "./series-access.js";
 import { boardsFor, isBoard } from "./series-boards.js";
+import { toldSeriesProject, withSeriesProject } from "./series-project.js";
 import { hasOneDayPeriod, isSeriesRule, runningPeriodStart, samePeriods, type SeriesRule } from "./series-rule.js";
 import {
   DEFAULT_LEAD_MIN, endSeries, listSeries, MAX_LEAD_MIN, MAX_STACK_LIMIT, MAX_START_AGE_DAYS, newSeriesId, occurrenceOfTodo, owedFromAfter,
@@ -51,6 +53,9 @@ function readOptional<T>(value: unknown, read: (value: unknown) => T): T | null 
   return value === null ? null : read(value);
 }
 
+/** A board as a refusal quotes it: not at all to a caller who is not told it. */
+const quoted = (visibility: Visibility, board: string): string => (visibility.mayNameBoard(board) ? ` "${board}"` : "");
+
 /** The board a series makes Todos on: one that exists, that this caller may read, and that takes new Todos. */
 function readBoard(db: DatabaseType, r: CalendarRequest, value: unknown): string {
   const board = readText(value, "board", 64);
@@ -79,7 +84,7 @@ function isOwnTodo(db: DatabaseType, seriesId: string, todo: WorkItem): boolean 
  * it (sub-Todos nest at most `MAX_SUBTASK_DEPTH` levels), or on a board that takes no new Todos or its calendar's owner may not read
  * or add to, which is not for whoever saves it to decide.
  */
-function parentRefusal(db: DatabaseType, series: Series, parent: WorkItem, board: string): CalendarError | undefined {
+function parentRefusal({ db, r }: Write, series: Series, parent: WorkItem, board: string): CalendarError | undefined {
   const { owner } = series;
   if (isOwnTodo(db, series.id, parent)) {
     return new CalendarError(409, "calendar_parent_own_todo", `${parent.id} is, or is under, a Todo this repeating Todo made, and it cannot make its Todos under them`);
@@ -90,7 +95,9 @@ function parentRefusal(db: DatabaseType, series: Series, parent: WorkItem, board
   if (parent.depth >= MAX_SUBTASK_DEPTH) {
     return new CalendarError(409, "calendar_parent_too_deep", `${parent.id} is at depth ${parent.depth}, and sub-Todos nest at most ${MAX_SUBTASK_DEPTH} levels`);
   }
-  if (isDepartmentArchived(db, board)) return new CalendarError(409, "todo_department_archived", `The board "${board}" is archived and takes no new Todos`);
+  if (isDepartmentArchived(db, board)) {
+    return new CalendarError(409, "todo_department_archived", `The board${quoted(r.deps.visibility(), board)} is archived and takes no new Todos`);
+  }
   if (ownerStanding(db, owner, board) !== "write" || !ownerReadsTodo(db, owner, parent.id)) {
     return new CalendarError(403, "calendar_parent_unreadable", `The calendar's owner may not add Todos under ${parent.id}`);
   }
@@ -111,7 +118,7 @@ function readParent(write: Write, series: Series, value: unknown): Partial<Serie
   if (!parent || !write.r.deps.visibility().canReadTodo(parent.id)) throw missing("parent Todo");
   const board = boardOfTodo(parent);
   if (board === null) throw invalid("parentId must name a Todo on a board: a repeat makes its Todos on one");
-  const refused = parentRefusal(write.db, series, parent, board);
+  const refused = parentRefusal(write, series, parent, board);
   if (refused) throw refused;
   return { parentId: parent.id, board };
 }
@@ -248,7 +255,12 @@ function namedSeries(write: Write): Named | undefined {
 /** A series as this caller is answered it. */
 function viewFor(r: CalendarRequest, db: DatabaseType, caller: CalendarCaller, series: Series, now: number) {
   const view = seriesView(db, series, r.deps.getConfig(), now);
-  return readsBoardOf(r, db, caller, series) ? view : withheldSeries(view);
+  const visibility = r.deps.visibility();
+  if (!readsBoardOf(r, db, caller, series)) {
+    // A repeat under a Todo goes where that Todo goes, which can be a board this caller is not told of.
+    return { ...withheldSeries(view), board: visibility.mayNameBoard(series.board) ? series.board : "", project: null };
+  }
+  return { ...view, project: toldSeriesProject(db, series, visibility) };
 }
 
 interface FieldContext {
@@ -296,7 +308,8 @@ function applyBody(write: Write, series: Series, now: number, base?: SeriesTempl
   }
   if (next.endsOn !== null && next.endsOn < next.startsOn) throw invalid("endsOn must not be before startsOn");
   next = oneTimeOf(write.body, next);
-  next = onParentBoard(write, next);
+  next = onParentBoard(write, series, next);
+  next = withSeriesProject(write.db, { filed: writeProjectOf(write.r.req), before: series, next });
   if (changesFit(series, next)) checkFixedTimeFits(next);
   checkTemplate(write, series, next, context.operator);
   return next;
@@ -320,20 +333,27 @@ function oneTimeOf(body: Body, series: Series): Series {
 
 /**
  * A repeat under a Todo is on that Todo's board, which is not for the body to say otherwise: a board it names must be that one. A
- * repeat that was under one and is given none stays where it is. One whose owner can no longer read its Todo is given a board of
- * its own by naming one: that is taking it off the Todo, which a caller who cannot see the Todo has no other way to say.
+ * repeat that was under one and is given none stays where it is. One whose owner can no longer read its Todo, or whose caller was
+ * answered it withheld and so told of no Todo (`withheldSeries`), is given a board of its own by naming one: that is taking it off
+ * the Todo, which neither has another way to say.
  */
-function onParentBoard(write: Write, series: Series): Series {
+function onParentBoard(write: Write, was: Series, series: Series): Series {
   if (series.parentId === null) return series;
-  if (write.body.board !== undefined && write.body.parentId === undefined && !ownerReadsTodo(write.db, series.owner, series.parentId)) {
+  if (write.body.board !== undefined && write.body.parentId === undefined && parentUnseen(write, was, series.parentId)) {
     return { ...series, parentId: null };
   }
   const board = boardOfParent(series.parentId);
   if (board === null || board === undefined) return series;
   if (write.body.board !== undefined && write.body.board !== board) {
-    throw invalid(`A repeating Todo under ${series.parentId} is on its board "${board}": leave board out, or give parentId null to put it on another`);
+    const named = quoted(write.r.deps.visibility(), board);
+    throw invalid(`A repeating Todo under ${series.parentId} is on its board${named}: leave board out, or give parentId null to put it on another`);
   }
   return series.board === board ? series : { ...series, board };
+}
+
+/** Whether a repeat's parent is out of sight: its owner cannot read the Todo, or this caller is not told the repeat has one. */
+function parentUnseen(write: Write, was: Series, parentId: string): boolean {
+  return !ownerReadsTodo(write.db, was.owner, parentId) || !readsBoardOf(write.r, write.db, write.caller, was);
 }
 
 /** Only a change to what the fit rests on is refused for it, whatever else the body repeats: a pause or a new title is
@@ -517,9 +537,13 @@ function listOwnSeries(r: CalendarRequest): void {
   // sees that one on a board they lost is there, without its words, so they can move or delete it.
   const hidden = new Set(caller.kind === "session" ? visibility.hiddenBoards(board ? new Set([board]) : new Set()) : []);
   const now = Date.now();
+  const asked = seriesProjectAsked(r.route.url);
   const series = (parent === null ? listSeries(db, owner) : listSeriesUnder(db, owner, parent))
-    .filter((row) => !hidden.has(row.board) && (board === null || row.board === board))
-    .map((row) => viewFor(r, db, caller, row, now));
+    // Asking for a board that is not named to the caller would say which repeats are on it.
+    .filter((row) => !hidden.has(row.board) && (board === null || (row.board === board && visibility.mayNameBoard(board))))
+    .map((row) => viewFor(r, db, caller, row, now))
+    // A ref asks for one project's repeats, or with a dash for those in none; a withheld one says neither.
+    .filter((view) => !asked || (!view.private && (view.project?.id ?? null) === asked.projectId));
   // For a person's picker: a session names its board.
   const boards = caller.kind === "person" ? { boards: boardsFor(db, r.deps.getConfig(), owner, visibility) } : {};
   json(r.res, { owner, series, ...boards });

@@ -591,6 +591,42 @@ describe("a dispatch scheduled on an occurrence that is closed", () => {
   });
 });
 
+describe("an occurrence whose close was undone", () => {
+  const EVENING = at(MONDAY, "20:00");
+  const move = (id: string, body: Record<string, unknown>) => expectStatus(call("PUT", `/api/work-items/${id}/status`, body), 200);
+  const closeAndUndo = async (id: string) => {
+    await move(id, { status: "done" });
+    await settle();
+    expect(db.prepare("SELECT outcome FROM calendar_occurrences WHERE todo_id = ?").pluck().get(id)).toBe("done");
+    await move(id, { status: "backlog", undoClose: true });
+    await settle();
+  };
+
+  it("has the start that was scheduled on it again, as it was armed", async () => {
+    const { todoId } = rows((await make({ leadMin: 0 })).id)[0]!;
+    await expectStatus(call("POST", `/api/work-items/${todoId}/dispatch`, { at: EVENING }), 200);
+    const read = async () => [
+      (await expectStatus(call("GET", `/api/work-items/${todoId}`), 200)).scheduledDispatch,
+      db.prepare("SELECT * FROM work_item_dispatch_schedules WHERE work_item_id = ?").get(todoId),
+    ];
+    const before = await read();
+    expect(before[0]).toMatchObject({ at: EVENING });
+    await closeAndUndo(todoId);
+    expect(await read()).toEqual(before);
+  });
+
+  it("is open in its series as if it had never closed, so the calendar still skips a skippable one", async () => {
+    const created = await make({ kind: "skippable", leadMin: 0 });
+    const { todoId } = rows(created.id)[0]!;
+    const row = () => db.prepare("SELECT * FROM calendar_occurrences WHERE todo_id = ?").get(todoId);
+    const before = row();
+    await closeAndUndo(todoId);
+    expect(row()).toEqual(before);
+    sweep(at("2027-01-05", "09:00"));
+    expect(statusOf(todoId)).toBe("cancelled");
+  });
+});
+
 describe("the status follower", () => {
   it("makes room in a full stack as soon as an occurrence is closed, with no sweep", async () => {
     const created = await make({ leadMin: 0, stackLimit: 1 });

@@ -682,6 +682,17 @@ describe("changing the series", () => {
     expect(armOf(second)?.at).toBe(at("2027-01-05", "11:00"));
   });
 
+  it("still moves one that was closed and had its close undone: nobody cancelled its start", async () => {
+    const created = await make(op, { fixedTime: "09:30" });
+    const todo = todoOf(created.id, MONDAY);
+    expect((await op("PUT", `/api/work-items/${todo}/status`, { status: "done" })).status).toBe(200);
+    expect(armOf(todo)).toBeUndefined();
+    expect((await op("PUT", `/api/work-items/${todo}/status`, { status: "backlog", undoClose: true })).status).toBe(200);
+    expect(armOf(todo)).toMatchObject({ armedBy: `series:${created.id}`, at: at(MONDAY, "09:30") });
+    expect((await patch(created.id, { fixedTime: "11:00" })).status).toBe(200);
+    expect(armOf(todo)?.at).toBe(at(MONDAY, "11:00"));
+  });
+
   it("does not move a start date somebody changed, and keeps it armed for that date", async () => {
     const { created, third } = await threeOpen();
     const { writeWorkItemStartAt } = await import("../../work-items/start-date.js");

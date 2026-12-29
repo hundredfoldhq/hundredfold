@@ -94,8 +94,13 @@ function isTodoChange(value: WireRecord): boolean {
     && (value.fromDepartment === undefined || isNullableString(value.fromDepartment))
 }
 
+function isProjectChange(value: WireRecord): boolean {
+  return isString(value.action) && isString(value.id) && isString(value.department)
+}
+
 function isCompanyChangedEvent(value: unknown): value is CompanyChangedEvent {
   if (!isRecord(value)) return false
+  if (value.entity === "project") return isProjectChange(value)
   switch (value.entity) {
     case "todo":
       return isTodoChange(value)
@@ -256,10 +261,10 @@ export const payloadGuards: Record<GatewayEventName, PayloadGuard> = {
   "org:changed": isEmptyPayload,
   "config:reloaded": isEmptyPayload,
   "skills:changed": isEmptyPayload,
-  "plugins:changed": isEmptyPayload,
-  "plugin:notice": (value) =>
+  "apps:changed": (value) => isRecord(value) && isOptionalString(value.id),
+  "app:notice": (value) =>
     isRecord(value)
-      && isString(value.pluginId)
+      && isString(value.appId)
       && isString(value.message)
       && (value.level === "info" || value.level === "warning" || value.level === "error"),
   "cron:reloaded": isEmptyPayload,

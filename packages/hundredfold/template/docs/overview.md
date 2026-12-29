@@ -28,11 +28,15 @@ Traditional approaches build custom tool-calling loops, manage context windows, 
   config.yaml          # Gateway configuration
   sessions/
     registry.db        # SQLite session registry
+  CLAUDE.md            # Shared operating instructions; AGENTS.md is a link to it
+  board-walk.md        # Rules for the hourly board walk
   docs/                # These reference docs
+  knowledge/           # Notes and other files agents can search
   skills/              # Skill directories with SKILL.md files
   cron/
     jobs.json          # Cron job definitions
     runs/              # Run logs (JSONL)
+  apps/                # Custom apps, one folder each
   org/
     <department>/
       department.yaml  # Department config

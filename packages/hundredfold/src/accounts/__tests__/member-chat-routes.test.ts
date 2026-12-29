@@ -7,7 +7,6 @@ import type { PersonalWorld } from "./personal-world.js";
 
 process.env.HUNDREDFOLD_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-member-chat-routes-"));
 
-vi.mock("../../plugins/host/permissions.js", () => ({ assertVerbAllowed: () => undefined }));
 // This file is about chats: with the list of attempts unfinished a member cannot make an employee, and the list says so (the open state is in member-employees-make.test.ts).
 // A start also asks whether the employee's engine can run, so the tests that start a chat finish the list (the refusals are in member-chat-start-allowance.test.ts).
 const attempts = vi.hoisted(() => ({ complete: false }));
