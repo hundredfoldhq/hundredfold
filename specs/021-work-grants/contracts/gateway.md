@@ -97,8 +97,8 @@ for it. The first session on a new host therefore starts without an allowance, a
 | `POST /api/work-grants/hosts/:host/check` | the host's `grant check --json` as it is |
 
 A grant on the wire: `{ id, host, mine, command, cwd, session, sessionTitle, employee, todo, cpusAsked, cpus, backend, state, askedAt, startedAt,
-endedAt, exitCode, cpuMs, reason, place }`. `mine` is false for another gateway's, and `session` is null for
-a person's. A change is pushed on the existing event stream as `work-grants:changed` with the host.
+endedAt, exitCode, cpuMs, reason, place }`. `mine` is false for another gateway's and for a person's, and `session` is null
+for a person's. A change is pushed on the existing event stream as `work-grants:changed` with the host.
 
 Shapes used above:
 
