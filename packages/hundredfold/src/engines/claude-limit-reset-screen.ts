@@ -166,6 +166,26 @@ export function asksToUseAReset(viewport: readonly string[]): boolean {
   return viewport.some((row) => ANY_TITLE.test(row)) && viewport.some((row) => KEEP.test(row));
 }
 
+/**
+ * Claude Code's own wording (2.1.358) for answers that say no reset was used. An answer that says one may still be going
+ * through is not here, on purpose.
+ */
+const NOTHING_USED: readonly RegExp[] = [
+  /nothing (was used|changed)|this one wasn.t used/i,
+  /no reset to use|reset saved for when you reach a usage limit|may have lifted already|none of your resets refill/i,
+  /can.t be used (right now|for this limit)|reset isn.t available right now|couldn.t check for a reset|with this login/i,
+  /weekly reset used · available again/i,
+];
+
+/**
+ * What an answer printed where a question was expected says of the weekly reset, which the command can spend without
+ * asking: nothing (undefined), that it was used, or neither.
+ */
+export function weeklySpentBy(answer: string): "used" | "uncertain" | undefined {
+  if (/session limit reset/i.test(answer)) return "used";
+  return NOTHING_USED.some((pattern) => pattern.test(answer)) ? undefined : "uncertain";
+}
+
 const WORKING = /^\s*\S+\s+(Checking for a reset|Resetting your limits)…\s*$/;
 
 /** The command's own panel while it is busy. It carries `esc to cancel` but asks nothing. */

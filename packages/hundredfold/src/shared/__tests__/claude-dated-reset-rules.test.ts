@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  attemptedBefore, datedResetsView, datedUsage, dueUse, expireResets, fiveHourOpen, limitReminder, mergeFound, newReset, provesUse, timeReminder,
+  attemptedBefore, datedResetsView, datedUsage, dueUse, expireResets, fiveHourUnder, holdOn, limitReminder, mergeFound, newReset, provesUse, timeReminder,
   type Baseline,
 } from "../claude-dated-reset-rules.js";
 import type { DatedAttempt, DatedReset, DatedResetKind, DatedResetRecord } from "../claude-dated-reset-store.js";
@@ -80,6 +80,12 @@ describe("dueUse: a limit about to reopen by itself", () => {
     expect(due(reset("weekly", 1), { week: 80, weekResets: soon })).toEqual([]);
   });
 
+  it("does not block a use another limit it gives back justifies, which then proves it", () => {
+    const before = dueUse(reset("full", 20), usage({ five: 80, week: 100, fiveResets: soon }), NOW);
+    expect(before.map((baseline) => baseline.limit)).toEqual(["weekly"]);
+    expect(provesUse(usage({ five: 80, week: 0, fiveResets: soon }), before, NOW)).toBe(true);
+  });
+
   it("gains something by waiting even when it outlasts the use-by date", () => {
     expect(due(reset("weekly", 2 / 60), { week: 100, weekResets: soon })).toEqual([]);
   });
@@ -93,7 +99,9 @@ describe("dueUse: anything missing or unreadable", () => {
   const whole = reading({ week: 100 });
   it.each<[string, Record<string, unknown> | undefined]>([
     ["no reading", undefined],
-    ["no 5-hour window", { ...whole, five_hour: null }],
+    ["a 5-hour window that is missing", { ...whole, five_hour: undefined }],
+    ["a 5-hour window that is malformed", { ...whole, five_hour: { utilization: "0" } }],
+    ["a 5-hour window stated as null with no readable week", { five_hour: null, limits: [] }],
     ["no weekly window", { ...whole, seven_day: null }],
     ["a percentage that is text", { ...whole, seven_day: { utilization: "100", resets_at: iso(70) } }],
     ["a reset time that is not a date", { ...whole, seven_day: { utilization: 100, resets_at: "soon" } }],
@@ -106,11 +114,51 @@ describe("dueUse: anything missing or unreadable", () => {
   it("needs Fable's own window for a Fable reset", () => {
     const { limits: _fable, ...without } = reading({ five: 80 });
     expect(dueUse(reset("fable", 1), datedUsage(without), NOW)).toEqual([]);
-    expect(fiveHourOpen(datedUsage(without))).toBe(true);
+    expect(fiveHourUnder(datedUsage(without))).toBe(true);
   });
 
   it.each<[DatedReset["state"]]>([["used"], ["expired"], ["uncertain"], ["needs-person"]])("a %s reset is never due", (state) => {
     expect(due(reset("weekly", 20, { state }), { week: 100 })).toEqual([]);
+  });
+});
+
+describe("dueUse: a 5-hour window stated as null", () => {
+  const idle = datedUsage({ ...reading({ week: 100 }), five_hour: null })!;
+
+  it("is one that is open with nothing used", () => {
+    expect(dueUse(reset("weekly", 20), idle, NOW).map((baseline) => baseline.limit)).toEqual(["weekly"]);
+    expect(dueUse(reset("full", 1), idle, NOW).map((baseline) => baseline.limit)).toEqual(["weekly"]);
+    expect([fiveHourUnder(idle, 1), dueUse(reset("five_hour", 1), idle, NOW)]).toEqual([true, []]);
+  });
+
+  it("proves a weekly use by the week's reading", () => {
+    const before = dueUse(reset("weekly", 20), idle, NOW);
+    expect(provesUse(datedUsage({ ...reading({ week: 0 }), five_hour: null }), before, NOW)).toBe(true);
+    expect(provesUse(datedUsage({ ...reading({ week: 100 }), five_hour: null }), before, NOW)).toBe(false);
+  });
+});
+
+describe("holdOn: why a reset in its last stretch is not taken", () => {
+  const hold = (given: DatedReset, levels: Levels) => holdOn(given, usage(levels), NOW);
+
+  it("names a 5-hour window from 90%", () => {
+    expect(hold(reset("weekly", 1), { five: 89 })).toBeUndefined();
+    expect(hold(reset("weekly", 1), { five: 90 })).toBe("five-hour-full");
+    expect(hold(reset("five_hour", 1), { five: 100 })).toBe("five-hour-full");
+  });
+
+  it("names a reset that needs a limit first, until that limit is reached", () => {
+    expect(hold(reset("weekly", 1, { needsLimit: true }), {})).toBe("needs-limit");
+    expect(hold(reset("weekly", 1, { needsLimit: true }), { week: 100 })).toBeUndefined();
+  });
+
+  it("names usage it cannot read", () => {
+    expect(holdOn(reset("weekly", 1), datedUsage({ ...reading(), seven_day: null })!, NOW)).toBe("usage-unknown");
+  });
+
+  it("is nothing where there is nothing to give back", () => {
+    expect(hold(reset("weekly", 1), { week: 0, five: 95 })).toBeUndefined();
+    expect(hold(reset("five_hour", 1), { five: 100, fiveResets: 5 / 60 })).toBeUndefined();
   });
 });
 

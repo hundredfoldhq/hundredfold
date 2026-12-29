@@ -121,9 +121,11 @@ delivered.
 
 ### Automatic use
 
-**Off** until you switch on **Use one-off resets automatically** on the card. **A use cannot be undone.** It depends on
-Anthropic having switched one-off resets on for the account's `/limit-reset` command; the card says whether they are offered.
-Without that, you are only reminded.
+**Off** until you switch on **Use one-off resets automatically** on the card. **A use cannot be undone**, and, rarely,
+turning this on can use the weekly 5-hour reset instead: at the 5-hour limit Claude Code's command spends it without asking,
+and other work can fill the window while Claude Code is starting. If that happens, or may have, you are told and it is
+recorded with the weekly reset's attempts. It depends on Anthropic having switched one-off resets on for the account's
+`/limit-reset` command; the card says whether they are offered. Without that, you are only reminded.
 
 With it on, Hundredfold opens Claude Code at most once a day to read which reset it offers, and records it. Claude Code shows
 only one at a time. A held reset is used only when either of these is true on a newly taken reading:
@@ -133,8 +135,12 @@ only one at a time. A held reset is used only when either of these is true on a 
 
 A limit that reopens by itself within 10 minutes counts for neither: it is about to refill anyway.
 
-It is never used while the 5-hour limit is at 100%, because there Claude Code can spend the weekly reset without asking. So a
-reset of the 5-hour limit is only used automatically in its last 2 hours.
+Claude Code's command is opened only straight after a new reading with the 5-hour limit under 75% to look, or under 90% to
+use one. So a one-off reset of the 5-hour limit cannot be used automatically when that limit is full, which is when it is worth
+most: the reminder at the limit is what covers that. A 5-hour window that is not open counts as unused.
+
+With automatic use on, if a held reset is in its last 2 hours and is not being used (the 5-hour limit is too full, your usage
+cannot be read, Claude Code does not offer it, and so on), you are told once, while there is still time to use it yourself.
 
 To use one, Hundredfold types `/limit-reset`, and answers Claude Code's confirmation only if the kind and use-by date on screen
 are the ones due. It records the attempt first and answers once. A later usage reading is the proof: the limit has dropped, and

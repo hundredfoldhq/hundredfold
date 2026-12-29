@@ -33,6 +33,12 @@ export const LAST_STRETCH_MS = 2 * 60 * 60_000;
 export const TOO_LATE_MS = 10 * 60_000;
 const SPENT_PERCENT = 100;
 /**
+ * The command is opened only with the 5-hour window well under its limit: at the limit it spends the weekly reset
+ * without asking, and other work can fill the window while Claude Code starts. A look can wait a day.
+ */
+export const LOOK_UNDER_PERCENT = 75;
+export const USE_UNDER_PERCENT = 90;
+/**
  * A limit reopening by itself this soon is about to refill for free, and no reading taken after a use could tell the
  * two apart: it is left out of what a use is for. Longer than the last proving reading takes to be asked for.
  */
@@ -61,16 +67,20 @@ function fableReading(rateLimits: JsonRecord): WindowReading | undefined {
   return whole ? reading : undefined;
 }
 
+/** A 5-hour window the CLI states as null, beside a readable week, is one that is not open: nothing of it is used. */
 export function datedUsage(rateLimits: JsonRecord | undefined): DatedUsage | undefined {
   const base = usageForReset(rateLimits);
   const fable = rateLimits ? fableReading(rateLimits) : undefined;
-  return base && fable ? { five_hour: base.fiveHour, weekly: base.weekly, fable } : undefined;
+  if (!base || !fable) return undefined;
+  const { fiveHour, weekly } = base;
+  const unopened = fiveHour.statedNull && fiveHour.percents.length === 0 && weekly.percents.length > 0;
+  return { five_hour: unopened ? { ...fiveHour, percents: [0] } : fiveHour, weekly, fable };
 }
 
-/** Whether the 5-hour window is known and under its limit. Claude Code's command is opened only then. */
-export function fiveHourOpen(usage: DatedUsage | undefined): boolean {
+/** Whether the 5-hour window is known and under `limit` percent: under its own limit unless one is given. */
+export function fiveHourUnder(usage: DatedUsage | undefined, limit: number = SPENT_PERCENT): boolean {
   const percents = usage?.five_hour.percents ?? [];
-  return percents.length > 0 && percents.every((percent) => percent < SPENT_PERCENT);
+  return percents.length > 0 && percents.every((percent) => percent < limit);
 }
 
 /** One limit as it stood before a use, for a later reading to be held against. */
@@ -113,12 +123,27 @@ function lastStretch(limits: readonly LimitName[], usage: DatedUsage, useBy: num
  */
 export function dueUse(reset: DatedReset, usage: DatedUsage | undefined, now: number): Baseline[] {
   const useBy = Date.parse(reset.useBy);
-  if (reset.state !== "held" || useBy <= now || !usage || !fiveHourOpen(usage)) return [];
+  if (reset.state !== "held" || useBy <= now || !usage || !fiveHourUnder(usage)) return [];
   const limits = REFILLS[reset.kind];
   if (limits.some((limit) => usage[limit].percents.length === 0)) return [];
   const spent = limits.flatMap((limit) => spentToTheEnd(limit, usage, useBy, now));
   if (spent.length > 0) return spent;
   return reset.needsLimit ? [] : lastStretch(limits, usage, useBy, now);
+}
+
+/** What keeps automatic use from a reset in its last stretch, where there is something it would give back. */
+export type Hold = "usage-unknown" | "five-hour-full" | "needs-limit";
+
+export function holdOn(reset: DatedReset, usage: DatedUsage, now: number): Hold | undefined {
+  const limits = REFILLS[reset.kind];
+  const unreadable = (limit: LimitName): boolean =>
+    usage[limit].percents.length === 0 || (usage[limit].percents.some((percent) => percent >= WORTH_REFILLING_PERCENT) && statedReset(usage[limit]) === undefined);
+  if (usage.five_hour.percents.length === 0 || limits.some(unreadable)) return "usage-unknown";
+  const useBy = Date.parse(reset.useBy);
+  if (lastStretch(limits, usage, useBy, now).length === 0) return undefined;
+  if (!fiveHourUnder(usage, USE_UNDER_PERCENT)) return "five-hour-full";
+  const spent = limits.flatMap((limit) => spentToTheEnd(limit, usage, useBy, now));
+  return reset.needsLimit && spent.length === 0 ? "needs-limit" : undefined;
 }
 
 function refilled(usage: DatedUsage, before: Baseline, askedAt: number): boolean {

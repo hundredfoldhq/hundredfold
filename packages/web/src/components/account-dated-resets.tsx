@@ -115,7 +115,7 @@ function AutoUse({ account, label, view, busy, write }: { account: string; label
         <Switch checked={view.autoUse} disabled={busy} onCheckedChange={(enabled) => void write(setDatedResetAutoUse(account, enabled))} aria-label={`Use one-off resets automatically on ${label}`} />
       </div>
       <p className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
-        Uses a held reset only when waiting gains nothing, or in the last 2 hours before its use-by date. It cannot be undone.
+        Uses a held reset only when waiting gains nothing, or in the last 2 hours before its use-by date. It cannot be undone. Rarely, turning this on can use the weekly 5-hour reset instead.
       </p>
       <p data-dated-reset-offered={view.offered} className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">{OFFERED_LINES[view.offered]}</p>
     </div>

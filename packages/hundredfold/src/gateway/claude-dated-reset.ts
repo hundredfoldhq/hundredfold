@@ -2,8 +2,8 @@ import { pressDatedReset, type DatedPressInput, type DatedPressResult } from "..
 import { savedForALimitDay, type ResetOffer } from "../engines/claude-limit-reset-screen.js";
 import { notifyOperatorChannel } from "../sessions/operator-notification.js";
 import {
-  attemptedBefore, datedUsage, dueUse, expireResets, fiveHourOpen, KIND_LABELS, LAST_STRETCH_MS, mergeFound, provesUse, sameDay, sameReset, useByText,
-  type Baseline, type DatedUsage,
+  attemptedBefore, datedUsage, dueUse, expireResets, fiveHourUnder, holdOn, LAST_STRETCH_MS, LOOK_UNDER_PERCENT, mergeFound, provesUse, sameDay,
+  sameReset, TOO_LATE_MS, USE_UNDER_PERCENT, type Baseline, type DatedUsage,
 } from "../shared/claude-dated-reset-rules.js";
 import {
   changeDatedResets, readDatedResets, type DatedAccount, type DatedReset, type DatedResetRecord,
@@ -14,16 +14,21 @@ import type { JsonRecord } from "../shared/engine-limits-util.js";
 import { logger } from "../shared/logger.js";
 import type { HundredfoldConfig } from "../shared/types.js";
 import { readClaudeUsageState } from "../shared/usageAwareness.js";
-import { CLAUDE_USAGE_SETTINGS_URL, DatedResetReminders, latestSample, type ReminderDeps } from "./claude-dated-reset-reminders.js";
+import {
+  BLOCKED_KEY, described, HELD_BACK_KEY, heldBackNotice, HOLD_REASONS, NOTICES, RUN_REASONS, weeklySpentNotice, type Notice,
+} from "./claude-dated-reset-notices.js";
+import { DatedResetReminders, latestSample, type ReminderDeps } from "./claude-dated-reset-reminders.js";
 import { oneResetRun } from "./claude-limit-reset-lock.js";
-import { CLI_USAGE_COPY_MS, clearLimitRecords, PROOF_AFTER_MS, readUsageNow, resetTerminal, usageFetchedAt } from "./claude-weekly-reset.js";
+import {
+  CLI_USAGE_COPY_MS, clearLimitRecords, PROOF_AFTER_MS, readUsageNow, recordWeeklySpentElsewhere, resetTerminal, usageFetchedAt,
+} from "./claude-weekly-reset.js";
 
 /**
  * One-off limit resets with a use-by date (docs/usage-limits.md): reminding of the ones held, and, for accounts the
  * operator switched it on for, finding them in Claude Code and using them at the last minute.
  *
  * It runs after the limits refresh and when a turn finds an account at its limit; it has no timer of its own. The
- * command is opened only on a newly fetched reading with the 5-hour window under its limit.
+ * command is opened only straight after a newly fetched reading with the 5-hour window well under its limit.
  */
 
 export interface DatedResetDeps extends ReminderDeps {
@@ -57,8 +62,11 @@ const BETWEEN_RUNS_MS = 10 * 60_000;
 /** After a run that could not ask about a due reset, and with no use-by date close, it is left this long. */
 const AFTER_REFUSAL_MS = 60 * 60_000;
 const NEVER = "1970-01-01T00:00:00.000Z";
-/** A reading older than this no longer says the 5-hour window is open. */
-const READING_GOOD_FOR_MS = 2 * 60_000;
+/** A reading older than this is not opened on: other work can fill the 5-hour window in little time. */
+const OPEN_WITHIN_MS = 60_000;
+/** Nor is Yes said on one older than this. */
+const ANSWER_WITHIN_MS = 2 * 60_000;
+const FIVE_HOURS_MS = 5 * 60 * 60_000;
 
 interface Reading {
   usage: DatedUsage;
@@ -79,19 +87,8 @@ interface Run {
   attemptedAt?: string;
 }
 
-type Notice = "used" | "uncertain" | "needs-person" | "blocked";
-
-const notice: Record<Notice, (reset: string, account: string) => string> = {
-  used: (reset, account) => `Used the ${reset} on the Claude account "${account}".`,
-  uncertain: (reset, account) => `Tried to use the ${reset} on the Claude account "${account}" and could not confirm it. It may or may not have been used, and it will not be tried again. Check ${CLAUDE_USAGE_SETTINGS_URL}.`,
-  "needs-person": (reset, account) => `The ${reset} on the Claude account "${account}" is due, and Claude Code did not offer it as expected. Nothing was used. Use it at ${CLAUDE_USAGE_SETTINGS_URL}.`,
-  blocked: (reset, account) => `The ${reset} on the Claude account "${account}" is due, and it could not be used: /limit-reset did not come up as expected. Nothing was used. It will be tried again; you can also use it at ${CLAUDE_USAGE_SETTINGS_URL}.`,
-};
-
-/** Kept with a reset's delivered reminders, so that one that cannot be used is told of once. */
-const BLOCKED_KEY = "blocked";
-
-const described = (reset: DatedReset): string => `${KIND_LABELS[reset.kind]} limit reset (use by ${useByText(Date.parse(reset.useBy))})`;
+/** Why a held reset was not used on this look, or undefined when nothing stood in its way. */
+type Why = (reset: DatedReset) => string | undefined;
 
 const heldOn = (record: DatedResetRecord, account: string): DatedReset[] =>
   record.resets.filter((reset) => reset.account === account && reset.state === "held");
@@ -105,6 +102,12 @@ function mayTryUse(record: DatedResetRecord, account: string, now: number, since
   if (held.some((reset) => Date.parse(reset.useBy) - now < LAST_STRETCH_MS)) return true;
   // A login that does not offer them is otherwise looked at again by the daily look alone.
   return settings.offered !== "no" && now - Date.parse(settings.refusedAt ?? NEVER) >= AFTER_REFUSAL_MS;
+}
+
+/** A turn has found the account at its limit since the reading was asked for. */
+function limitedSince(account: string, askedAt: number): boolean {
+  const limitedAt = readClaudeUsageState(account).lastRateLimitAt;
+  return limitedAt !== undefined && Date.parse(limitedAt) >= askedAt;
 }
 
 export class ClaudeDatedResets {
@@ -211,60 +214,108 @@ export class ClaudeDatedResets {
   }
 
   private async consider(config: HundredfoldConfig, account: ResetAccount): Promise<void> {
-    // A named profile whose directory is gone is never created by looking at it.
-    if (account.profile && !claudeProfileDirExists(account.profile)) return;
     const wanted = this.wanted(account, this.deps.now());
-    const identity = wanted && this.deps.identity(account.profile);
-    if (!wanted || !identity) return;
-    const worthIt = (usage: DatedUsage): boolean => fiveHourOpen(usage) && (wanted.find || (wanted.use && this.dueNow(account, identity, usage).length > 0));
-    const reading = await this.fetchedReading(config, account, identity, worthIt);
-    if (!reading) return;
-    const due = wanted.use ? this.dueNow(account, identity, reading.usage) : [];
-    await this.run({ config, account, identity, reading, due });
+    if (wanted) this.tellHeldBack(account, await this.look(config, account, wanted));
+  }
+
+  /** Looks, and uses what is due; answers why anything still held was not used. */
+  private async look(config: HundredfoldConfig, account: ResetAccount, wanted: { find: boolean; use: boolean }): Promise<Why> {
+    // A named profile whose directory is gone is never created by looking at it.
+    const gone = account.profile && !claudeProfileDirExists(account.profile);
+    const identity = gone ? undefined : this.deps.identity(account.profile);
+    if (!identity) return () => "Claude Code's login for it could not be read";
+    const dueFor = (usage: DatedUsage): DatedReset[] => (wanted.use ? this.dueNow(account, identity, usage) : []);
+    const opensOn = (usage: DatedUsage): boolean =>
+      dueFor(usage).length > 0 ? fiveHourUnder(usage, USE_UNDER_PERCENT) : wanted.find && fiveHourUnder(usage, LOOK_UNDER_PERCENT);
+    const { usage, reading } = await this.fetchedReading(config, account, identity, opensOn);
+    if (!usage) return () => HOLD_REASONS["usage-unknown"];
+    const held: Why = (reset) => this.holdReason(identity, reset, usage);
+    const due = dueFor(usage);
+    const isDue = (reset: DatedReset): boolean => due.some((each) => each.id === reset.id);
+    if (!reading) return (reset) => held(reset) ?? (isDue(reset) ? "no newly taken usage reading could be had" : undefined);
+    const result = await this.run({ config, account, identity, reading, due });
+    return (reset) => (isDue(reset) ? result && RUN_REASONS[result] : held(reset));
+  }
+
+  private holdReason(identity: string, reset: DatedReset, usage: DatedUsage): string | undefined {
+    const record = readDatedResets();
+    if (record && attemptedBefore(record.attempts, identity, reset)) return "it was already tried once";
+    const hold = holdOn(reset, usage, this.deps.now());
+    return hold && HOLD_REASONS[hold];
+  }
+
+  /** Once per reset, in its last stretch: automatic use is not taking it, and why. */
+  private tellHeldBack(account: ResetAccount, why: Why): void {
+    const record = readDatedResets();
+    if (!record?.accounts[account.key]?.autoUse) return;
+    for (const reset of heldOn(record, account.key)) {
+      const remaining = Date.parse(reset.useBy) - this.deps.now();
+      if (remaining >= LAST_STRETCH_MS || remaining <= TOO_LATE_MS || reset.reminded.includes(HELD_BACK_KEY)) continue;
+      const reason = why(reset);
+      if (reason) this.tellOnce(reset, HELD_BACK_KEY, heldBackNotice(described(reset), account.label, reason));
+    }
   }
 
   private async newReading(config: HundredfoldConfig, account: ResetAccount, identity: string): Promise<{ reading?: Reading; fetched: boolean }> {
     const askedAt = this.deps.now();
-    const usage = datedUsage(await this.deps.readUsage(config, account.profile));
+    const usage = datedUsage(await this.deps.readUsage(config, account.profile).catch(() => undefined));
     const fetchedAt = this.deps.fetchedAt(account.profile, identity);
     return { ...(usage ? { reading: { usage, askedAt } } : {}), fetched: fetchedAt !== undefined && fetchedAt >= askedAt };
   }
 
-  /** A reading fetched for this very question, when the first one gives reason to wait for it. */
+  /**
+   * `usage`: the last one read. `reading`: set when the command may be opened on it, which takes one fetched for this
+   * very question; a copy the CLI answered from is waited out, when it gives reason to.
+   */
   private async fetchedReading(
-    config: HundredfoldConfig, account: ResetAccount, identity: string, worthIt: (usage: DatedUsage) => boolean,
-  ): Promise<Reading | undefined> {
+    config: HundredfoldConfig, account: ResetAccount, identity: string, opensOn: (usage: DatedUsage) => boolean,
+  ): Promise<{ usage?: DatedUsage; reading?: Reading }> {
     let answer = await this.newReading(config, account, identity);
-    if (!answer.reading || !worthIt(answer.reading.usage)) return undefined;
-    if (!answer.fetched) {
+    if (answer.reading && !answer.fetched && opensOn(answer.reading.usage)) {
       await new Promise((resolve) => setTimeout(resolve, this.deps.usageCopyMs));
       answer = await this.newReading(config, account, identity);
     }
-    return answer.fetched && answer.reading && worthIt(answer.reading.usage) ? answer.reading : undefined;
+    const { reading, fetched } = answer;
+    return { usage: reading?.usage, ...(reading && fetched && opensOn(reading.usage) ? { reading } : {}) };
   }
 
   private note(account: string, change: Partial<DatedAccount>): boolean {
     return changeDatedResets((record) => { record.accounts[account] = { ...record.accounts[account], ...change }; });
   }
 
-  private async run(run: Run): Promise<void> {
+  private async run(run: Run): Promise<DatedPressResult["kind"] | undefined> {
     // On record before the terminal opens, so that nothing that goes wrong opens one again at once.
-    if (this.stopped || !this.note(run.account.key, { ranAt: new Date(this.deps.now()).toISOString() })) return;
+    if (this.stopped || !this.note(run.account.key, { ranAt: new Date(this.deps.now()).toISOString() })) return undefined;
     const result = await this.deps.press(run.config, run.account.profile, {
-      mayOpen: () => this.mayOpen(run),
+      mayOpen: (answering) => this.mayOpen(run, answering),
       ...(run.due.length > 0 ? { confirm: { accepts: (offer) => this.accepts(run, offer), commit: (offer) => this.commit(run, offer) } } : {}),
     });
     logger.info(`Claude one-off reset on ${run.account.label}: ${result.kind}`);
     if (!result.entered && run.attemptedAt) this.withdraw(run);
+    if ("weekly" in result && result.weekly) this.weeklySpent(run, result.weekly, "answer" in result ? result.answer : undefined);
     await this.settle(run, result);
+    return result.kind;
   }
 
-  /** Whether the 5-hour window can still be taken to be open. */
-  private mayOpen({ account, identity, reading }: Run): boolean {
+  private weeklySpent(run: Run, outcome: "used" | "uncertain", answer: string | undefined): void {
+    const { account, identity, reading } = run;
+    const resets = reading.usage.five_hour.resets;
+    const windowResetsAt = resets.length > 0 ? Math.min(...resets) : this.deps.now() + FIVE_HOURS_MS;
+    const written = recordWeeklySpentElsewhere({ account: account.key, identity, windowResetsAt, outcome, answer });
+    if (!written) logger.warn(`Claude one-off reset on ${account.label}: the weekly reset's record could not be written`);
+    this.deps.notify(weeklySpentNotice[outcome](account.label), () => {});
+  }
+
+  private tooOld({ askedAt }: Reading, answering: boolean): boolean {
+    return this.deps.now() - askedAt > (answering ? ANSWER_WITHIN_MS : OPEN_WITHIN_MS);
+  }
+
+  /** Whether the 5-hour window can still be taken to be well under its limit; `answering` asks for the Yes. */
+  private mayOpen({ account, identity, reading, due }: Run, answering = false): boolean {
     if (this.stopped || !readDatedResets()?.accounts[account.key]?.autoUse) return false;
-    if (this.deps.identity(account.profile) !== identity || this.deps.now() - reading.askedAt > READING_GOOD_FOR_MS) return false;
-    const limitedAt = readClaudeUsageState(account.key).lastRateLimitAt;
-    return fiveHourOpen(reading.usage) && (limitedAt === undefined || Date.parse(limitedAt) < reading.askedAt);
+    if (this.deps.identity(account.profile) !== identity || this.tooOld(reading, answering)) return false;
+    const under = due.length > 0 ? USE_UNDER_PERCENT : LOOK_UNDER_PERCENT;
+    return fiveHourUnder(reading.usage, under) && !limitedSince(account.key, reading.askedAt);
   }
 
   /** The reset on screen is one that is due, and still is by the time Claude Code states for it. */
@@ -282,7 +333,7 @@ export class ClaudeDatedResets {
   /** Puts the attempt on disk. Anything that changed since the reading, or a write that fails, means no use. */
   private commit(run: Run, offer: ResetOffer): boolean {
     const picked = run.picked;
-    if (!picked || !this.mayOpen(run)) return false;
+    if (!picked || !this.mayOpen(run, true)) return false;
     const at = new Date(this.deps.now()).toISOString();
     const { account, identity } = run;
     const written = changeDatedResets((record) => {
@@ -347,18 +398,24 @@ export class ClaudeDatedResets {
     if (run.due.length > 0) this.note(run.account.key, { refusedAt: new Date(this.deps.now()).toISOString() });
   }
 
+  /** A due reset that could not be asked about. In its last stretch `tellHeldBack` says so instead. */
   private tellBlocked(run: Run): void {
     for (const due of run.due) {
-      if (due.reminded.includes(BLOCKED_KEY)) continue;
-      this.deps.notify(notice.blocked(described(due), run.account.label), (sent) => {
-        if (!sent) return;
-        changeDatedResets((record) => {
-          const reset = record.resets.find((each) => each.id === due.id);
-          if (!reset) return false;
-          reset.reminded = [...new Set([...reset.reminded, BLOCKED_KEY])];
-        });
-      });
+      if (due.reminded.includes(BLOCKED_KEY) || Date.parse(due.useBy) - this.deps.now() < LAST_STRETCH_MS) continue;
+      this.tellOnce(due, BLOCKED_KEY, NOTICES.blocked(described(due), run.account.label));
     }
+  }
+
+  /** Sends a notice about a reset and, once it is delivered, notes that it was. */
+  private tellOnce(about: DatedReset, key: string, message: string): void {
+    this.deps.notify(message, (sent) => {
+      if (!sent) return;
+      changeDatedResets((record) => {
+        const reset = record.resets.find((each) => each.id === about.id);
+        if (!reset) return false;
+        reset.reminded = [...new Set([...reset.reminded, key])];
+      });
+    });
   }
 
   private leaveToAPerson(run: Run): void {
@@ -428,7 +485,7 @@ export class ClaudeDatedResets {
   }
 
   private tell(kind: Notice, reset: DatedReset, label: string): void {
-    this.deps.notify(notice[kind](described(reset), label), () => {});
+    this.deps.notify(NOTICES[kind](described(reset), label), () => {});
   }
 }
 

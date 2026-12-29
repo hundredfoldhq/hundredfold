@@ -159,6 +159,7 @@ describe("a claim that starts late in the run", () => {
 });
 
 type Confirm = NonNullable<DatedPressInput["confirm"]>;
+type Screens = NonNullable<Parameters<typeof fakeCli>[0]>;
 
 function dated(cli: ReturnType<typeof fakeCli>, over: Partial<DatedPressInput> = {}) {
   return pressDatedReset({ bin: "claude", cwd: ".", env: {}, mayOpen: () => true, timings: TEST_TIMINGS, spawn: cli.spawn, ...over });
@@ -214,9 +215,11 @@ describe("pressDatedReset", () => {
     ["No highlighted", confirmation("Fable", USE_BY, "no")],
     ["a confirmation it cannot read", confirmation("monthly", USE_BY)],
     ["another question", DIALOG],
-  ])("answers %s with Esc and asks for a person", async (_name, screen) => {
+  ])("answers %s with Esc and asks for a person", async (name, screen) => {
     const cli = fakeCli({ typed: () => ONE_OFF_MENU, entered: screen });
-    await expect(dated(cli, { confirm: wanting(cli) })).resolves.toEqual({ kind: "needs-person", entered: false });
+    // Only a question about using a reset is known to have used nothing.
+    const weekly = name === "another question" ? { weekly: "uncertain" } : {};
+    await expect(dated(cli, { confirm: wanting(cli) })).resolves.toEqual({ kind: "needs-person", entered: false, ...weekly });
     expect([enters(cli.log), cli.log.includes("commit"), cli.log.includes("\x1b")]).toEqual([1, false, true]);
   });
 
@@ -238,6 +241,35 @@ describe("pressDatedReset", () => {
     const cli = fakeCli({ typed: () => MENU });
     await expect(dated(cli)).resolves.toEqual({ kind: "not-offered", entered: false });
     expect(enters(cli.log)).toBe(0);
+  });
+
+  it.each<[string, "used" | "uncertain" | undefined]>([
+    ["Session limit reset · next reset available Jan 5 · your weekly limit still applies", "used"],
+    ["Your earlier reset may still be going through · checking your limits now", "uncertain"],
+    ["This reset isn't available any more · your earlier try may have gone through · checking your limits now", "uncertain"],
+    ["All done, carry on", "uncertain"],
+    ["No reset to use", undefined],
+    ["You have a reset saved for when you reach a usage limit · run /limit-reset when you do", undefined],
+    ["This limit may have lifted already · checking your limits now · run /limit-reset again in a moment to use your reset anyway", undefined],
+    ["A different reset is on offer now · nothing was used · run /limit-reset again to use one", undefined],
+    ["Your reset only works at a usage limit, and you're not at one now · nothing was used", undefined],
+    ["Another reset was just started on your account · this one wasn't used · try again in a minute", undefined],
+    ["Your Fable reset can't be used right now", undefined],
+    ["Couldn't check for a reset right now · try again in a moment", undefined],
+    ["Weekly reset used · available again Jan 5", undefined],
+  ])("reads `%s` as the weekly reset %s", async (answer, weekly) => {
+    const cli = fakeCli({ typed: () => ONE_OFF_MENU, entered: answeredWith(answer) });
+    const result = await dated(cli, { confirm: wanting(cli) });
+    expect([result.kind, "weekly" in result ? result.weekly : undefined, enters(cli.log)]).toEqual(["answered", weekly, 1]);
+  });
+
+  it.each<[string, Screens]>([
+    ["the CLI goes on working", { entered: RESETTING }],
+    ["the terminal breaks", { onEnter: () => { throw new Error("broken pipe"); } }],
+  ])("cannot say nothing was used when %s after the command is entered", async (_name, screens) => {
+    const cli = fakeCli({ typed: () => ONE_OFF_MENU, ...screens });
+    await expect(dated(cli, { confirm: wanting(cli) })).resolves.toMatchObject({ entered: false, weekly: "uncertain" });
+    expect(cli.log.at(-1)).toBe("kill");
   });
 
   it("reports what the command printed instead of asking", async () => {

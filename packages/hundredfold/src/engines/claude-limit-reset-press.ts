@@ -1,7 +1,7 @@
 import * as pty from "node-pty";
 import { spawnableCommand } from "../shared/windows-spawn.js";
 import {
-  asksToUseAReset, composerOf, LIMIT_RESET_COMMAND, limitResetAnswer, menuRow, resetConfirmation, resetInProgress, showsDialog,
+  asksToUseAReset, composerOf, LIMIT_RESET_COMMAND, limitResetAnswer, menuRow, resetConfirmation, resetInProgress, showsDialog, weeklySpentBy,
   type MenuRowKind, type ResetConfirmation, type ResetOffer,
 } from "./claude-limit-reset-screen.js";
 import { PtySnapshot } from "./pty-snapshot.js";
@@ -13,8 +13,8 @@ import { PtySnapshot } from "./pty-snapshot.js";
  * `pressLimitReset` writes Enter at most once, only while the screen offers exactly that command, and only after
  * `commit` has put the attempt on record. A choice or confirmation is answered with Esc and nothing else.
  *
- * `pressDatedReset` uses a one-off reset, and is only for a 5-hour window under its limit, where opening the command
- * uses nothing. It answers the confirmation with a second Enter, once, only when the reset on screen is the one asked
+ * `pressDatedReset` uses a one-off reset, and is only for a 5-hour window well under its limit, where opening the
+ * command uses nothing. Should the window have filled meanwhile and the weekly reset have gone, it says so. It answers the confirmation with a second Enter, once, only when the reset on screen is the one asked
  * for and the attempt is on record. The process is always killed.
  */
 
@@ -86,17 +86,21 @@ export type PressResult =
  * For a one-off reset `entered` says whether the confirmation was answered Yes.
  * - `offered`: the confirmation was read and left with Esc, as asked. `mismatch`: left because it is not the reset wanted.
  * - `answered`: the command printed something instead of asking.
+ * - `weekly`: the command was entered and what followed was neither a question nor word that nothing was used, so the
+ *   weekly reset was, or may have been, spent.
  */
 export type DatedPressResult =
   | NotEntered
   | { kind: "offered" | "mismatch"; entered: false; offer: ResetOffer }
-  | { kind: "answered"; entered: false; answer: string }
-  | { kind: "needs-person"; entered: false }
+  | { kind: "answered"; entered: false; answer: string; weekly?: WeeklySpent }
+  | { kind: "needs-person" | "failed"; entered: false; weekly?: WeeklySpent }
   | { kind: "entered"; entered: true; offer: ResetOffer };
 
+export type WeeklySpent = "used" | "uncertain";
+
 export interface DatedPressInput extends Omit<PressInput, "commit"> {
-  /** Whether the command may still be opened: asked right before each Enter. */
-  mayOpen: () => boolean;
+  /** Whether the run may go on: asked right before each Enter, with `answering` set for the one that says Yes. */
+  mayOpen: (answering?: boolean) => boolean;
   /** Undefined: only read what is offered. */
   confirm?: {
     accepts: (offer: ResetOffer) => boolean;
@@ -328,7 +332,7 @@ function keep<T extends DatedPressResult>(run: Run, result: T): T {
 }
 
 /** The Enter that runs the command. It asks before using a one-off reset, and this is only done where it must. */
-async function open(run: Run, mayOpen: () => boolean): Promise<Stopped | undefined> {
+async function open(run: Run, mayOpen: DatedPressInput["mayOpen"], opened: () => void): Promise<Stopped | undefined> {
   const stopped = await stillOffered(run, ONE_OFF_ROWS);
   if (stopped) return stopped;
   if (!mayOpen()) {
@@ -339,7 +343,9 @@ async function open(run: Run, mayOpen: () => boolean): Promise<Stopped | undefin
   await catchUp(run);
   const after = await stillOffered(run, ONE_OFF_ROWS);
   if (after) return after;
+  opened();
   run.terminal.write("\r");
+  allowForClaim(run);
   return undefined;
 }
 
@@ -351,7 +357,7 @@ async function unchanged(run: Run, offer: ResetOffer): Promise<boolean> {
 
 /** Answers Yes, once, after the attempt is on record and the screen has been read again. */
 async function sayYes(run: Run, input: DatedPressInput, offer: ResetOffer): Promise<DatedPressResult> {
-  if (!input.confirm!.commit(offer) || !input.mayOpen()) return keep(run, DECLINED);
+  if (!input.confirm!.commit(offer) || !input.mayOpen(true)) return keep(run, DECLINED);
   await catchUp(run);
   if (!await unchanged(run, offer)) return leaveDialog(run, false);
   run.terminal.write("\r");
@@ -370,15 +376,28 @@ function answerConfirmation(run: Run, input: DatedPressInput, { offer, yes }: Re
   return sayYes(run, input, offer);
 }
 
+/** The command was entered and no confirmation came. Unless what did says so, it cannot be taken that nothing was used. */
+async function insteadOfAsking(run: Run, seen: Seen | undefined): Promise<DatedPressResult> {
+  if (seen?.what === "answer") {
+    const weekly = weeklySpentBy(seen.answer);
+    return { kind: "answered", entered: false, answer: seen.answer, ...(weekly ? { weekly } : {}) };
+  }
+  // A question about using a reset that cannot be read whole has used nothing either.
+  const asking = seen?.what === "dialog" && asksToUseAReset(seen.screen);
+  const stopped = seen || await lost(run) ? leaveDialog(run, false) : { kind: "failed" as const, entered: false as const };
+  return asking ? stopped : { ...stopped, weekly: "uncertain" };
+}
+
 async function readOffer(run: Run, input: DatedPressInput): Promise<DatedPressResult> {
   const seen = await afterEnter(run);
-  if (seen?.what === "confirmation") return answerConfirmation(run, input, seen.confirmation);
-  if (seen?.what === "answer") return { kind: "answered", entered: false, answer: seen.answer };
-  return seen || await lost(run) ? leaveDialog(run, false) : FAILED;
+  return seen?.what === "confirmation" ? answerConfirmation(run, input, seen.confirmation) : insteadOfAsking(run, seen);
 }
 
 export async function pressDatedReset(input: DatedPressInput): Promise<DatedPressResult> {
   let recorded: DatedPressResult | undefined;
+  let opened = false;
+  /** How a run that broke off is read: by what had gone in. */
+  const broken = (): DatedPressResult | undefined => recorded ?? (opened ? { kind: "failed", entered: false, weekly: "uncertain" } : undefined);
   const confirm = input.confirm && {
     accepts: input.confirm.accepts,
     commit: (offer: ResetOffer): boolean => {
@@ -387,8 +406,8 @@ export async function pressDatedReset(input: DatedPressInput): Promise<DatedPres
       return done;
     },
   };
-  return inTerminal<DatedPressResult>(input, () => recorded, async (run) => {
-    const stopped = (await waitForInputBox(run)) ?? (await typeCommand(run, ONE_OFF_ROWS)) ?? (await open(run, input.mayOpen));
+  return inTerminal<DatedPressResult>(input, broken, async (run) => {
+    const stopped = (await waitForInputBox(run)) ?? (await typeCommand(run, ONE_OFF_ROWS)) ?? (await open(run, input.mayOpen, () => { opened = true; }));
     return stopped ?? await readOffer(run, { ...input, confirm });
   });
 }

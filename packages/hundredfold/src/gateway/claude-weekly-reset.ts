@@ -175,6 +175,32 @@ function oneOffNotice(label: string, offer: ResetOffer | undefined): string {
   return `Claude Code offered a one-off reset${shown} on the Claude account "${label}" instead of the weekly 5-hour one. It was left unused, and the weekly reset was not used either. It will not be tried again in this 5-hour window.`;
 }
 
+/**
+ * Puts on the record a weekly reset that opening `/limit-reset` for a one-off one spent, or may have, so that it is not
+ * tried again and the card says so. Written whether or not the weekly reset is switched on.
+ */
+export function recordWeeklySpentElsewhere(entry: {
+  account: string; identity: string; windowResetsAt: number; outcome: "used" | "uncertain"; answer?: string;
+}): boolean {
+  const now = Date.now();
+  const ledger = readWeeklyResetLedger();
+  if (!ledger) return false;
+  const stated = entry.answer === undefined ? undefined : statedNextAvailable(entry.answer, now);
+  const next = stated ?? (entry.outcome === "used" ? now + NEXT_AVAILABLE_DEFAULT_MS : undefined);
+  ledger.attempts.push({
+    account: entry.account, identity: entry.identity, outcome: entry.outcome,
+    at: new Date(now).toISOString(), windowResetsAt: new Date(entry.windowResetsAt).toISOString(),
+    ...(next === undefined ? {} : { nextAvailableAt: new Date(next).toISOString() }),
+  });
+  try {
+    writeWeeklyResetLedger(ledger);
+    return true;
+  } catch (error) {
+    logger.warn(`Claude weekly reset: could not write its record: ${error instanceof Error ? error.message : String(error)}`);
+    return false;
+  }
+}
+
 export class ClaudeWeeklyReset {
   private readonly deps: WeeklyResetDeps;
   private running: Promise<void> | undefined;
