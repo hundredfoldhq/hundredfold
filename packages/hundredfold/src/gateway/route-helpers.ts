@@ -37,11 +37,13 @@ export interface ParsedRoute {
   url: URL;
 }
 
-/** Per-request Accept-Encoding, stashed by handleApiRequest so json() can compress. */
-export type ResWithEncoding = ServerResponse & { __acceptEncoding?: string };
+/** Per-request Accept-Encoding, stashed by handleApiRequest so json() can compress, and what a successful answer is
+ *  passed through first (private-notice.ts). */
+export type ResWithEncoding = ServerResponse & { __acceptEncoding?: string; __annotate?: (data: unknown) => unknown };
 
 export function json(res: ServerResponse, data: unknown, status = 200): void {
-  const body = Buffer.from(JSON.stringify(data));
+  const annotate = status < 300 ? (res as ResWithEncoding).__annotate : undefined;
+  const body = Buffer.from(JSON.stringify(annotate ? annotate(data) : data));
   const enc =
     body.length >= MIN_COMPRESS_BYTES
       ? pickEncoding((res as ResWithEncoding).__acceptEncoding)

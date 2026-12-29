@@ -50,7 +50,7 @@ function connect(path: string, cookie: string): Promise<{ ws: WebSocket } | { st
 }
 
 describe("a member's WebSocket upgrade", () => {
-  it.each(["/ws/pty/x", "/ws/pty/some-session", "/api/plugins/demo/events", "/api/plugins/demo/events?since=1", "/ws?x=1", "/ws/", "/anything"])(
+  it.each(["/ws/pty/x", "/ws/pty/some-session", "/api/apps/demo/shared", "/api/apps/demo/shared?since=1", "/ws?x=1", "/ws/", "/anything"])(
     "refuses %s with 403 before any other handler sees it", async (path) => {
       const result = await connect(path, pat.cookie);
       expect(result).toMatchObject({ status: 403 });

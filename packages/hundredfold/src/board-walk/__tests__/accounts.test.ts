@@ -106,7 +106,7 @@ describe("the Dispatcher's advice", () => {
   it("names the spent accounts", () => {
     expect(m.walk.dispatcherSuffix(decision, ["claude"])).toBe(
       "The board walk started this Todo. Its reason: the friend's window lapses in 30 minutes These Claude accounts are recorded at their limit: claude. "
-      + "Route the Todo to an employee on another account if one fits; on one of these it waits for that account's reset.",
+      + "Route the Todo to an agent on another account if one fits; on one of these it waits for that account's reset.",
     );
   });
 });

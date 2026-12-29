@@ -23,9 +23,20 @@ function NativeWorkspaceTitle() {
   return (
     <>
       <WorkspaceName name={name} />
-      {snapshot?.notice ? <Notice message={snapshot.notice} onDismiss={() => profiles?.dismissNotice()} /> : null}
+      <NativeWorkspaceNotice />
     </>
   )
+}
+
+/**
+ * What the app did to the selection that the person did not directly ask for (it moved them to
+ * another workspace because theirs was removed), said once, with a way to dismiss it. Shows nothing
+ * when there is nothing to say.
+ */
+export function NativeWorkspaceNotice() {
+  const profiles = nativeGatewayProfiles()
+  const snapshot = useSyncExternalStore(profiles?.subscribe ?? noSubscription, profiles?.snapshot ?? noSnapshot, noSnapshot)
+  return snapshot?.notice ? <Notice message={snapshot.notice} onDismiss={() => profiles?.dismissNotice()} /> : null
 }
 
 function BrowserWorkspaceTitle() {

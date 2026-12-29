@@ -288,3 +288,62 @@ describe("the whole of a call, kept when its card was cut", () => {
     expect(toolEndDetail({ output: "q".repeat(5_000) })).not.toHaveProperty("full");
   });
 });
+
+describe("secret shapes in a call's stored detail", () => {
+  const shapes = [
+    '{"access_token":"fixture-one"}',
+    '{"data":"{\\"token\\":\\"fixture-two\\"}"}',
+    'API_TOKEN="two words fixture-three"',
+    "file:3:password: fixture-four",
+  ];
+  const secrets = ["fixture-one", "fixture-two", "fixture-three", "fixture-four"];
+
+  it("redacts each shape in a call's input at its start and in its output at its end", () => {
+    for (const [i, shape] of shapes.entries()) {
+      const start = toolStartParts({ command: shape });
+      expect(JSON.stringify(start)).not.toContain(secrets[i]);
+      const end = toolEndParts({ input: { command: shape }, output: shape });
+      expect(JSON.stringify(end)).not.toContain(secrets[i]);
+      expect(JSON.stringify(end.toolDetail)).toContain("[REDACTED]");
+    }
+  });
+
+  it("redacts each shape in a whole call kept when its card was cut", () => {
+    for (const [i, shape] of shapes.entries()) {
+      const end = toolEndParts({ input: { command: shape }, output: `${"x".repeat(TOOL_OUTPUT_MAX + 10)}\n${shape}` });
+      expect(JSON.stringify(end.toolFull)).not.toContain(secrets[i]);
+    }
+  });
+});
+
+describe("a value word that runs past its quotes, in the stored detail", () => {
+  const leaks = ['API_TOKEN=""fixture-leak', 'API_KEY="""fixture-leak"""', 'API_TOKEN="abc"fixture-leak', "PASSWORD='abc'\\''fixture-leak'"];
+
+  it("keeps the leaked tail out of the start, end and whole copies", () => {
+    for (const leak of leaks) {
+      expect(JSON.stringify(toolStartParts({ command: leak }))).not.toContain("fixture-leak");
+      const end = toolEndParts({ input: { command: leak }, output: leak });
+      expect(JSON.stringify(end)).not.toContain("fixture-leak");
+      // A card that is cut keeps a whole copy: the long output makes one here.
+      const cut = toolEndParts({ input: { command: leak }, output: `${"z".repeat(TOOL_OUTPUT_MAX + 10)}\n${leak}` });
+      expect(cut.toolFull).toBeDefined();
+      expect(JSON.stringify(cut)).not.toContain("fixture-leak");
+    }
+  });
+});
+
+describe("a quoted word around an assignment, in the stored detail", () => {
+  it("redacts the value after a quote that closes an outer string", () => {
+    const leak = 'run-image -e "API_TOKEN="fixture-leak image';
+    expect(JSON.stringify(toolStartParts({ command: leak }))).not.toContain("fixture-leak");
+    const end = toolEndParts({ input: { command: leak }, output: leak });
+    expect(JSON.stringify(end)).not.toContain("fixture-leak");
+  });
+
+  it("keeps the command after the string that holds the value", () => {
+    const command = 'echo "API_TOKEN=abc123" >> settings.txt && remove-dir ./build';
+    const redacted = 'echo "API_TOKEN=[REDACTED]" >> settings.txt && remove-dir ./build';
+    expect(toolStartParts({ command })).toEqual({ toolDetail: { input: { command: redacted } } });
+    expect(toolEndParts({ input: { command }, output: command }).toolDetail?.output).toBe(redacted);
+  });
+});

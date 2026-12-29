@@ -92,6 +92,8 @@ export function vetCommentAttachments(ctx: HundredfoldMcpContext, paths: readonl
 export interface AttachmentUploadTarget {
   commentId?: string;
   filename?: string;
+  /** Attachment id this upload replaces; the gateway keeps that file's name unless `filename` is given. */
+  replaces?: string;
 }
 
 /** Transport codes from before any byte was sent (see gatewayRequest). */
@@ -104,6 +106,18 @@ function transportCause(message: string): string {
 }
 
 const NO_HOST_REFUSAL = "attachments cannot be uploaded over this connector: it has no host of its own to read files from";
+
+function uploadForm(target: AttachmentUploadTarget, filename: string, buffer: Uint8Array<ArrayBuffer>): FormData {
+  const form = new FormData();
+  if (target.commentId !== undefined) form.append("commentId", target.commentId);
+  if (target.replaces !== undefined) form.append("replaces", target.replaces);
+  // The filename also travels as a plain field: the part header's filename is
+  // percent-escaped by fetch for `"` and newlines, and busboy does not undo it.
+  // A replace without one sends none, so the gateway keeps the target's name.
+  if (target.filename !== undefined || target.replaces === undefined) form.append("filename", filename);
+  form.append("file", new Blob([buffer]), filename);
+  return form;
+}
 
 /** Upload one file from this session's host to a Todo (or one of its
  *  comments). Local refusals throw; the gateway's answer is returned raw so the
@@ -122,12 +136,7 @@ export async function uploadWorkItemAttachment(
   if (!read.ok) throw refusal(requestedPath, resolved, read.error, read.status);
   if (read.buffer.length === 0) throw refusal(requestedPath, resolved, "attachment must not be empty", 400);
   const filename = target.filename ?? path.basename(read.realPath);
-  const form = new FormData();
-  if (target.commentId !== undefined) form.append("commentId", target.commentId);
-  // The filename also travels as a plain field: the part header's filename is
-  // percent-escaped by fetch for `"` and newlines, and busboy does not undo it.
-  form.append("filename", filename);
-  form.append("file", new Blob([read.buffer]), filename);
+  const form = uploadForm(target, filename, read.buffer);
   const route = `/api/work-items/${encodeURIComponent(workItemId)}/attachments`;
   try {
     return await gatewayRequest({ ...ctx, timeoutMs: uploadTimeoutMs(ctx, read.buffer.length) }, "POST", route, form);

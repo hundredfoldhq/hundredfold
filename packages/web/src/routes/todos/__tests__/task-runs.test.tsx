@@ -7,8 +7,8 @@ import type { SessionDirectoryEntryWire } from "@/lib/session-tree-api"
 import { event, run } from "./fixtures/task-wire"
 
 /* The run ledger's read surface, inside Activity (the Todo's history): each
- * attempt is ONE plain line naming who worked on it and how it ended ("Mason
- * worked on this · Completed"), with the handoff a reviewer reads under it, and
+ * attempt is ONE card naming who worked on it and how it ended ("Mason
+ * worked on this", a Completed pill), with the handoff a reviewer reads under it, and
  * never a number ("Run 2"). An OPEN attempt reads as in flight instead of
  * borrowing an outcome it never reported, a Todo nobody has attempted shows no
  * run lines, and the lines sort oldest first among the field changes. */
@@ -19,7 +19,7 @@ vi.mock("@/routes/providers", () => ({ useTheme: () => ({ theme: "dark" }) }))
 import { HistorySection, useHistory } from "../task-page/history"
 import { SessionDirectoryProvider } from "../task-page/session-ref"
 
-const SETTLED_LABELS = ["Completed", "Blocked", "Crashed", "Timed out", "Abandoned", "Rate limited"]
+const SETTLED_LABELS = ["Completed", "Blocked", "Failed", "Timed out", "Abandoned", "Rate limited"]
 
 const item = { id: "TSK-12", createdAt: "2026-07-20T08:00:00.000Z", createdBy: "operator" } as WorkItemFullWire
 
@@ -39,12 +39,12 @@ function renderHistory(runs: WorkItemRunWire[], extra: Partial<WorkItemDetailWir
     </QueryClientProvider>
   )
   const { result } = renderHook(() => useHistory(detail), { wrapper })
-  render(<HistorySection entries={result.current} byName={new Map([["mason", mason]])} isDark />, { wrapper })
+  render(<HistorySection feed={result.current} byName={new Map([["mason", mason]])} isDark />, { wrapper })
   return screen.getByTestId("task-activity")
 }
 
 describe("run attempts in the history", () => {
-  it("reads each settled attempt as one line, who worked on it and the outcome, with its handoff", () => {
+  it("reads each settled attempt as one card, who worked on it and the outcome, with its handoff", () => {
     const activity = renderHistory([
       run("wir_000000000001", {
         outcome: "crashed",
@@ -66,13 +66,14 @@ describe("run attempts in the history", () => {
 
     // A session the directory does not name is "A session", never a raw id.
     const crashed = screen.getByTestId("run-wir_000000000001")
-    expect(crashed.textContent).toContain("A session worked on this · Crashed")
+    expect(crashed.textContent).toContain("A session worked on this")
+    expect(crashed.textContent).toContain("Failed")
     const crashedHandoff = screen.getByTestId("run-handoff-wir_000000000001")
     expect(crashedHandoff.textContent).toContain("Fell over installing the toolchain")
     expect(crashedHandoff.textContent).toContain("Pin the toolchain before installing.")
     expect(crashedHandoff.textContent).toContain("The session running this attempt is gone.")
 
-    expect(screen.getByTestId("run-wir_1").textContent).toContain("Mason worked on this · Completed")
+    expect(screen.getByTestId("run-wir_1").textContent).toMatch(/Mason worked on this.*Completed/)
     const handoff = screen.getByTestId("run-handoff-wir_1")
     expect(handoff.textContent).toContain("Guest checkout shipped")
     expect(handoff.textContent).toContain("src/checkout/session.ts")
@@ -98,25 +99,25 @@ describe("run attempts in the history", () => {
 
   it("keeps no heading of its own: the tab names it", () => {
     const activity = renderHistory([run("wir_1")])
-    expect(activity.textContent).not.toContain("Runs")
+    expect([...activity.querySelectorAll("h2,h3,h4")].map((node) => node.textContent)).not.toContain("Runs")
     expect([...activity.querySelectorAll("div")].some((node) => node.textContent === "Activity")).toBe(false)
   })
 
-  it("reads an open attempt as one in-flight line and never gives it a settled outcome", () => {
+  it("reads an open attempt as one in-flight card and never gives it a settled outcome", () => {
     renderHistory([run("wir_1", { endedAt: null, outcome: null })])
 
     const line = screen.getByTestId("run-wir_1")
-    expect(line.textContent).toContain("Mason is working on this · Running")
+    expect(line.textContent).toMatch(/Mason is working on this.*Running/)
     for (const label of SETTLED_LABELS) expect(line.textContent).not.toContain(label)
     // Nothing was handed off yet either: an open attempt has reported nothing.
     expect(screen.queryByTestId("run-handoff-wir_1")).toBeNull()
   })
 
   it("shows the history with no run lines when nothing has been attempted", () => {
-    const activity = renderHistory([], { events: [event("e1", "created", "2026-07-20T08:00:00.000Z")] })
+    const activity = renderHistory([], { events: [event("e1", "created", "2026-07-20T08:00:00.000Z", { actor: "human" })] })
 
     expect(activity.querySelectorAll('[data-testid^="run-"]').length).toBe(0)
-    expect(activity.textContent).toContain("created this todo")
+    expect(activity.textContent).toContain("You created this Todo")
     expect(activity.textContent).not.toContain("No runs")
   })
 

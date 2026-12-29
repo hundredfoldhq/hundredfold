@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { snapLayout, snapOptions, type SnapOption } from '../layout-snap'
+import { snapLayout, snapOptions, splitRightLayout, type SnapOption } from '../layout-snap'
+import { isNewChatTabId } from '../tab-kind'
 import { createSplitLayout, findGroup, groupOfSession, groupsOf, placeTab, type LayoutNode, type SplitLayout } from '../split-layout'
 import { MIN_PANE_HEIGHT, MIN_PANE_WIDTH } from '../split-geometry'
 
@@ -118,5 +119,41 @@ describe('snapOptions: each option says whether it fits the pane, and why not', 
     const { layout } = onePane(['a', 'b'])
     expect(snapOptions(layout, 'gone', wide, GAP).every((option) => option.disabled)).toBe(true)
     expect(findGroup(layout, 'gone')).toBeNull()
+  })
+})
+
+/** A pane with room for two across. */
+const room = { box: { width: 2000, height: 800 }, gap: GAP, cap: Infinity }
+
+describe('splitRightLayout: the Split right command', () => {
+  it('snaps a pane with several tabs as the layout menu does', () => {
+    const { layout, groupId } = onePane(['a', 'b', 'c'])
+    expect(shape(splitRightLayout(layout, groupId, 1, room).root)).toEqual({ row: [['b', 'c'], ['a']] })
+  })
+
+  it('splits a lone tab with a new chat in the new pane, which takes focus', () => {
+    const { layout, groupId } = onePane(['a'])
+    const next = splitRightLayout(layout, groupId, 1, room)
+    const [left, right] = groupsOf(next)
+    expect(left.tabs).toEqual(['a'])
+    expect(right.tabs).toHaveLength(1)
+    expect(isNewChatTabId(right.tabs[0])).toBe(true)
+    expect(next.focusedGroupId).toBe(right.id)
+  })
+
+  it('numbers each new composer apart, so a second split does not reuse the first', () => {
+    const { layout, groupId } = onePane(['a'])
+    const once = splitRightLayout(layout, groupId, 1, room)
+    const twice = splitRightLayout(once, groupsOf(once)[1].id, 1, room)
+    const tabs = groupsOf(twice).flatMap((group) => group.tabs)
+    expect(new Set(tabs).size).toBe(3)
+  })
+
+  it('leaves the layout alone with no such pane, no room for another pane, or too narrow a pane', () => {
+    const { layout, groupId } = onePane(['a'])
+    expect(splitRightLayout(layout, 'gone', 1, room)).toBe(layout)
+    expect(splitRightLayout(layout, groupId, 1, { ...room, cap: 1 })).toBe(layout)
+    expect(splitRightLayout(layout, groupId, 1, { box: { width: MIN_PANE_WIDTH * 2 - 1, height: 600 }, gap: 0, cap: Infinity })).toBe(layout)
+    expect(splitRightLayout(layout, groupId, 1, { box: { width: MIN_PANE_WIDTH * 2 + GAP, height: 600 }, gap: GAP, cap: Infinity })).not.toBe(layout)
   })
 })

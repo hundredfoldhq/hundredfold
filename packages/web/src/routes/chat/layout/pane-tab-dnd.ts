@@ -72,6 +72,24 @@ export function paneTabDragProps(payload: PaneTabDragPayload) {
   }
 }
 
+/**
+ * The drag half of a control that opens a tab where it is let go: a rail item, a sidebar's New chat button, the calendar's
+ * View all. It comes from no strip (the group it names is nobody's), so every strip takes it as a tab moved in, and
+ * the pane drop surface takes it by its id like any tab that is no chat. A plain click is untouched: a drag starts only
+ * once the pointer moves. `draggable` is for a button, which is no drag source of its own; a link is one already.
+ */
+export function openTabDragProps(tabId: string) {
+  return {
+    draggable: true as const,
+    onDragStart: (event: DragEvent) => {
+      // A link brings its own address as text: left on the drag it is typed into a composer the pointer lets go over.
+      event.dataTransfer.clearData?.()
+      writePaneTabDrag(event.dataTransfer, { groupId: '', tabId })
+    },
+    onDragEnd: clearPaneTabDrag,
+  }
+}
+
 /** True for a drag event that is over a tab strip, which handles its own drops. */
 export function isTabStripDropTarget(target: EventTarget | null): boolean {
   return target instanceof Element && target.closest('[data-pane-tab-group]') !== null

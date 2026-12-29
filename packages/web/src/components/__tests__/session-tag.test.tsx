@@ -69,7 +69,7 @@ describe("a ~ tag in a rendered comment", () => {
   const view = (content: string) =>
     render(wrap(<MarkdownView content={content} isDark={false} density="compact" mentions sessionTags />))
 
-  it("becomes a chip with the session's employee and status", async () => {
+  it("becomes a chip with the session's agent and status", async () => {
     view("ask ~1f6a1e8b about it")
     const chip = await screen.findByTestId("session-tag")
     expect(chip.getAttribute("data-session-id")).toBe(WORKER)
@@ -232,7 +232,7 @@ describe("the ~ picker", () => {
     expect(detached.textContent).toContain("Earlier attempt")
   })
 
-  it("filters by employee, title or id, and a chosen session writes its eight-character tag", async () => {
+  it("filters by agent, title or id, and a chosen session writes its eight-character tag", async () => {
     render(wrap(<Composer />))
     const box = screen.getByLabelText("comment") as HTMLTextAreaElement
     await userEvent.type(box, "ask ~earlier")
@@ -270,7 +270,7 @@ describe("the ~ picker", () => {
     expect(screen.queryByTestId("session-tag-picker")).toBeNull()
   })
 
-  it("leaves @ to the employee picker", async () => {
+  it("leaves @ to the agent picker", async () => {
     render(wrap(<Composer />))
     await userEvent.type(screen.getByLabelText("comment"), "@dev")
     expect(await screen.findByTestId("mention-picker")).toBeTruthy()

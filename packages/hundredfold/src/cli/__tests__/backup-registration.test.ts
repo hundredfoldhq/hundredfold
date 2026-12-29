@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { buildProgram } from "../../../bin/hundredfold.js";
 
 const EXPECTED: Record<string, (string | undefined)[]> = {
-  run: ["--root", "--retention-days", "--max-total-gb", "--json"],
+  run: ["--root", "--retention-days", "--max-total-gb", "--without-calendar-secrets", "--json"],
   list: ["--root", "--json"],
   verify: ["--json"],
   restore: ["--home", "--force", "--json"],

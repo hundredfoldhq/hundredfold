@@ -189,6 +189,19 @@ describe("opencode 2.x `run` turn cost", () => {
     expect(result.cost).toBeCloseTo(0.007, 10);
   });
 
+  it("reports the tokens opencode recorded with the cost, in place of the partial ones the stream carried", async () => {
+    hoisted.events = TOOL_TURN;
+    const tokens = (input: number, output: number) => ({ input, output, reasoning: 0, cache: { read: 7, write: 1 } });
+    hoisted.messages = listing(
+      { ...message("msg_0003", 0.003), tokens: tokens(200, 30) },
+      { ...message(FIRST, 0.004), tokens: tokens(1000, 20) },
+      { ...message("msg_0001", 0.5), tokens: tokens(9, 9) },
+    );
+    const result = await engine().run(opts());
+    expect(result.cost).toBeCloseTo(0.007, 10);
+    expect(result.usage).toEqual([{ inputTokens: 1200, outputTokens: 50, cacheReadTokens: 14, cacheWriteTokens: 2 }]);
+  });
+
   it("reads the cost from the session the turn ran in, which opencode named", async () => {
     const result = await engine().run(opts({ resumeSessionId: undefined }));
     expect(result.sessionId).toBe(SES);

@@ -275,15 +275,14 @@ describe("the fakes as processes", { timeout: 30_000 }, () => {
     ]);
   });
 
-  it("fires an auth failure for a signed-out outcome and exits at once for a profile with no login", () => {
+  it("fires an auth failure for a signed-out outcome, and for a profile with no login", () => {
     fs.writeFileSync(files().scenario, JSON.stringify({ claude: { "*": "signed-out" } }));
     runClaude(profile("profile-a"), ["--", "hi"]);
     expect(hookEvents().find((event) => event.hook_event_name === "StopFailure")).toMatchObject({ error: "authentication_failed" });
     const bare = path.join(dir, "profile-b");
     fs.mkdirSync(bare);
-    const result = runClaude(bare, ["--", "hi"]);
-    expect(result.status).toBe(1);
-    expect(result.stdout).toContain("Not logged in");
+    runClaude(bare, ["--", "hi"]);
+    expect(hookEvents().filter((event) => event.hook_event_name === "StopFailure").at(-1)).toMatchObject({ error: "authentication_failed", last_assistant_message: expect.stringContaining("Not logged in") });
   });
 
   it("runs an opencode turn by its -m model, writes the ledger and lists the scenario's models", () => {

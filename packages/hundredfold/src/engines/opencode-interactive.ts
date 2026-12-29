@@ -1,7 +1,8 @@
+import { isHeldSession } from "../sessions/held/held-sessions.js";
 import * as pty from "node-pty";
 import type { EngineResult, EngineRunOpts, InterruptibleEngine, ResolvedMcpConfig } from "../shared/types.js";
 import type { OpencodeMode } from "../shared/config-types.js";
-import type { OpencodeAccountsReader, OpencodeAccountStaging } from "./opencode-accounts.js";
+import type { OpencodeAccountsReader } from "./opencode-accounts.js";
 import { logger } from "../shared/logger.js";
 import { HUNDREDFOLD_HOME } from "../shared/paths.js";
 import { resolveBin } from "../shared/resolve-bin.js";
@@ -10,9 +11,11 @@ import { neutralizeForPaste } from "../shared/skill-commands.js";
 import { PtyStreamManager, setCapped } from "./pty-stream.js";
 import type { PtyControlEvent, PtyIdleSpawnOpts, PtySnapshotSubscription, PtyViewEngine } from "./pty-view-engine.js";
 import type { OpencodeEngine } from "./opencode.js";
-import type { OpencodeServer, OpencodeServerPool, OpencodeServerSpec } from "./opencode-server.js";
+import { remoteSpecFields, type OpencodeServer, type OpencodeServerPool, type OpencodeServerSpec } from "./opencode-server.js";
 import { buildOpencodeViewArgs } from "./opencode-protocol.js";
-import { cleanEnv, opencodeProcessEnv, REMOTE_ENV_DENY } from "./opencode-launch.js";
+import type { OpencodeProcessOptions } from "./opencode-launch.js";
+import { cleanEnv, remoteOpencodeProcessEnv, remoteScopedSshOptions } from "./opencode-launch.js";
+import { confinedScopedMcp, scopedOpencodeSpecFor } from "./opencode-scoped-session.js";
 import { buildSshSpawnArgs, remoteNodeDir, remoteSessionBinDir } from "./remote-stage.js";
 
 /** Why the view refuses in `run` mode. The dashboard hides the toggle then
@@ -84,6 +87,8 @@ export class OpencodeInteractiveEngine implements InterruptibleEngine, PtyViewEn
   private lastGeom = new Map<string, { cols: number; rows: number }>();
   /** Composer text waiting for a Hundredfold turn in the session to end. */
   private held = new Map<string, string[]>();
+  /** The last composer message on its way in each session: the next waits for it, so they arrive in the order they were typed. */
+  private sending = new Map<string, Promise<void>>();
   /** Views waiting for a running turn to name its opencode session. */
   private sessionWaiters = new Map<string, Array<() => void>>();
   private streams: PtyStreamManager;
@@ -149,6 +154,8 @@ export class OpencodeInteractiveEngine implements InterruptibleEngine, PtyViewEn
   }
 
   ensureIdleSpawn(sessionId: string, opts: PtyIdleSpawnOpts): void {
+    // The terminal view is closed for a held session: whoever types there is past the hold.
+    if (isHeldSession(sessionId)) return;
     if (opts.cols && opts.rows) setCapped(this.lastGeom, sessionId, { cols: opts.cols, rows: opts.rows });
     setCapped(this.lastOpts, sessionId, opts);
     this.startView(sessionId, opts, false);
@@ -221,14 +228,16 @@ export class OpencodeInteractiveEngine implements InterruptibleEngine, PtyViewEn
   writeStdin(sessionId: string, text: string): void {
     const view = this.views.get(sessionId);
     if (!view) return;
-    if (this.work.isAlive(sessionId)) {
-      const waiting = this.held.get(sessionId) ?? [];
-      waiting.push(text);
-      setCapped(this.held, sessionId, waiting);
-      this.streams.reportError(sessionId, HELD_FOR_TURN_NOTICE);
-      return;
-    }
-    this.send(sessionId, view, text);
+    // Behind the ones still on their way, which are held in their turn if one is running by then.
+    if (this.work.isAlive(sessionId) && !this.sending.has(sessionId)) this.holdForTurn(sessionId, text);
+    else this.send(sessionId, view, text);
+  }
+
+  private holdForTurn(sessionId: string, text: string): void {
+    const waiting = this.held.get(sessionId) ?? [];
+    waiting.push(text);
+    setCapped(this.held, sessionId, waiting);
+    this.streams.reportError(sessionId, HELD_FOR_TURN_NOTICE);
   }
 
   private releaseHeld(sessionId: string): void {
@@ -244,13 +253,27 @@ export class OpencodeInteractiveEngine implements InterruptibleEngine, PtyViewEn
   }
 
   private send(sessionId: string, view: View, text: string): void {
-    const engineSessionId = view.engineSessionId ?? view.server.engineSessionId;
-    if (engineSessionId) {
-      void this.pool.promptAsync(sessionId, engineSessionId, text).catch((err) => {
-        this.streams.reportError(sessionId, `could not send the prompt: ${err instanceof Error ? err.message : String(err)}`);
+    const sent = (this.sending.get(sessionId) ?? Promise.resolve())
+      .then(() => this.deliver(sessionId, view, text))
+      .catch((err) => this.streams.reportError(sessionId, `could not send the prompt: ${err instanceof Error ? err.message : String(err)}`))
+      .finally(() => {
+        if (this.sending.get(sessionId) === sent) this.sending.delete(sessionId);
       });
-      return;
-    }
+    this.sending.set(sessionId, sent);
+  }
+
+  /** `opened`: the view the message was typed in; a turn may have put another in its place since. */
+  private async deliver(sessionId: string, opened: View, text: string): Promise<void> {
+    // A turn may have begun while an earlier message was on its way, or begin while the server is asked. It is not asked
+    // during one: a refusal would stop the server under the turn.
+    if (this.work.isAlive(sessionId)) return this.holdForTurn(sessionId, text);
+    await this.pool.readBackBeforeMessage(sessionId, scopedOpencodeSpecFor(sessionId)?.skills);
+    if (this.work.isAlive(sessionId)) return this.holdForTurn(sessionId, text);
+    const view = this.views.get(sessionId);
+    const { engineSessionId, server } = view ?? opened;
+    const target = engineSessionId ?? server.engineSessionId;
+    if (target) return await this.pool.promptAsync(sessionId, target, text);
+    if (!view) throw new Error("the terminal was closed before it could be typed in");
     // No opencode session yet: type it into the TUI, which will create one.
     view.proc.write(`\x1b[200~${neutralizeForPaste(text)}\x1b[201~\r`);
   }
@@ -380,9 +403,10 @@ export class OpencodeInteractiveEngine implements InterruptibleEngine, PtyViewEn
   }
 
   /** What the terminal view's processes start with. The view only watches the server, so its environment holds no account's key. */
-  private viewProcessOptions(sessionId: string, disableFff: boolean): { disableFff: boolean; disableSubagents: boolean; accounts?: OpencodeAccountStaging } {
+  private viewProcessOptions(sessionId: string, disableFff: boolean, server?: OpencodeServer): OpencodeProcessOptions {
     const accounts = this.deps.accounts?.({ sessionId });
-    return { disableFff, disableSubagents: this.deps.disableSubagents?.() ?? true, ...(accounts ? { accounts } : {}) };
+    // A scoped session's view loads configuration like its server does: the same folders, with discovery off (opencode-scoped.ts).
+    return { disableFff, disableSubagents: this.deps.disableSubagents?.() ?? true, ...(accounts ? { accounts } : {}), ...(server?.scoped ? { scoped: server.scoped.dirs } : {}) };
   }
 
   private spawnView(sessionId: string, server: OpencodeServer, engineSessionId: string | undefined): pty.IPty {
@@ -394,7 +418,7 @@ export class OpencodeInteractiveEngine implements InterruptibleEngine, PtyViewEn
       + `(opencode session: ${engineSessionId ?? "none yet"})`,
     );
     const disableFff = this.deps.disableFff?.() ?? true;
-    const processOptions = this.viewProcessOptions(sessionId, disableFff);
+    const processOptions = this.viewProcessOptions(sessionId, disableFff, server);
     const where = server.remote;
     if (!where) {
       return pty.spawn(server.bin, args, {
@@ -404,43 +428,42 @@ export class OpencodeInteractiveEngine implements InterruptibleEngine, PtyViewEn
         env: { ...cleanEnv(sessionId, processOptions), TERM: "xterm-256color", OPENCODE_SERVER_PASSWORD: server.password },
       });
     }
+    // A scoped session's view starts from the same environment its server did, with its folders on the host.
+    const viewOptions: OpencodeProcessOptions = { disableFff, disableSubagents: processOptions.disableSubagents, ...(where.staging.scoped ? { scoped: where.staging.scoped.dirs } : {}) };
     const sshArgs = buildSshSpawnArgs({
       destination: where.destination,
       tunnelPort: where.staging.tunnelPort,
       gatewayPort: 0,
       reverseTunnel: false,
       remoteCwd: where.remoteCwd,
-      remoteEnv: { HUNDREDFOLD_HOME: where.staging.sessionHome, HUNDREDFOLD_SESSION_ID: sessionId, ...opencodeProcessEnv({ disableFff, disableSubagents: processOptions.disableSubagents }) },
+      remoteEnv: { HUNDREDFOLD_HOME: where.staging.sessionHome, HUNDREDFOLD_SESSION_ID: sessionId, ...remoteOpencodeProcessEnv(viewOptions) },
       // Carries OPENCODE_SERVER_PASSWORD, staged when the server started.
       envFile: where.staging.envFilePath,
-      unsetRemoteEnv: REMOTE_ENV_DENY,
+      ...remoteScopedSshOptions(viewOptions),
       pathPrepend: [remoteNodeDir(where.facts), remoteSessionBinDir(where.staging.sessionHome)],
       bin: server.bin,
       args,
       allocateTty: true,
     });
+    // The local ssh client holds none of the host's folders: those are for the process it starts over there.
     return pty.spawn(resolveBin("ssh"), sshArgs, {
       name: "xterm-256color",
       ...size,
       cwd: HUNDREDFOLD_HOME,
-      env: { ...cleanEnv(sessionId, processOptions), TERM: "xterm-256color" },
+      env: { ...cleanEnv(sessionId, this.viewProcessOptions(sessionId, disableFff)), TERM: "xterm-256color" },
     });
   }
 
   private specFor(sessionId: string, opts: PtyIdleSpawnOpts): OpencodeServerSpec {
-    const resolvedMcp = this.deps.resolveMcp?.(sessionId);
+    const scoped = scopedOpencodeSpecFor(sessionId);
+    const resolvedMcp = confinedScopedMcp(this.deps.resolveMcp?.(sessionId), scoped);
     const bin = opts.bin || this.deps.bin?.();
     return {
       cwd: opts.cwd || HUNDREDFOLD_HOME,
       ...(bin ? { bin } : {}),
       ...(resolvedMcp ? { resolvedMcp } : {}),
-      ...(isRemoteTarget(opts)
-        ? {
-          remoteHost: opts.remoteHost,
-          ...(opts.remoteUser ? { remoteUser: opts.remoteUser } : {}),
-          ...(opts.remoteCwd ? { remoteCwd: opts.remoteCwd } : {}),
-        }
-        : {}),
+      ...(scoped ? { scoped } : {}),
+      ...remoteSpecPart(opts),
     };
   }
 
@@ -469,4 +492,9 @@ export class OpencodeInteractiveEngine implements InterruptibleEngine, PtyViewEn
     if (timer) clearTimeout(timer);
     this.closeTimers.delete(sessionId);
   }
+}
+
+/** The remote target a view's server is started on, when the session has one. */
+function remoteSpecPart(opts: PtyIdleSpawnOpts): ReturnType<typeof remoteSpecFields> {
+  return isRemoteTarget(opts) ? remoteSpecFields(opts) : {};
 }

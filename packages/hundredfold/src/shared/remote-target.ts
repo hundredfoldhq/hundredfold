@@ -99,7 +99,7 @@ export function validateRemoteTarget(
     // otherwise silently run locally — the exact outcome this feature exists to
     // prevent. Name it rather than ignoring the orphaned fields.
     if (cwd || user) {
-      return { error: "remoteCwd/remoteUser are set but remoteHost is not — this employee would silently run on the gateway" };
+      return { error: "remoteCwd/remoteUser are set but remoteHost is not — this agent would silently run on the gateway" };
     }
     return undefined;
   }
@@ -118,7 +118,7 @@ function validateOutsideDepartments(cwd: string, department: string | undefined,
   const departments = remoteDepartmentsRoots(remote.root).find((root) => isUnderRoot(cwd, root));
   if (!departments) return undefined;
   if (department && path.posix.normalize(cwd).replace(/\/+$/, "") === remoteDepartmentStageDir(remote.root, department)) return undefined;
-  return { error: `remoteCwd "${cwd}" lies in "${departments}", where department-scoped employees' stage directories are synced` };
+  return { error: `remoteCwd "${cwd}" lies in "${departments}", where department-scoped agents' stage directories are synced` };
 }
 
 /**

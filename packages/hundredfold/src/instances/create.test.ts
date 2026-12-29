@@ -1,4 +1,6 @@
 import fs from "node:fs";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -9,6 +11,7 @@ import {
   createInstance,
   normalizeWorkspaceName,
   resolveInstanceHome,
+  waitForHealth,
 } from "./create.js";
 
 const scratch: string[] = [];
@@ -113,7 +116,7 @@ describe("workspace creation", () => {
     expect(result.warning).toBeUndefined();
     expect(calls.map((call) => call.args)).toEqual([
       ["/package/dist/bin/hundredfold.js", "setup"],
-      ["/package/dist/bin/hundredfold.js", "start", "--daemon"],
+      ["/package/dist/bin/hundredfold.js", "start", "--daemon", "--no-wait"],
     ]);
     expect(calls[0].env).toMatchObject({
       HUNDREDFOLD_HOME: path.join(root, ".hundredfold-john"),
@@ -200,5 +203,25 @@ describe("workspace creation", () => {
     expect(checked).toEqual([7778, 7779]);
     expect(fs.existsSync(path.join(root, ".hundredfold-john"))).toBe(false);
     expect(loadInstances({ registryPath, legacyRegistryPath })).toHaveLength(1);
+  });
+});
+
+describe("waitForHealth", () => {
+  it("probes a gateway that accepts and never answers one request at a time", async () => {
+    let open = 0;
+    let mostOpen = 0;
+    const server = http.createServer((request) => {
+      open += 1;
+      mostOpen = Math.max(mostOpen, open);
+      request.once("close", () => { open -= 1; });
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    try {
+      await expect(waitForHealth((server.address() as AddressInfo).port, "127.0.0.1", 1_500)).resolves.toBe(false);
+      expect(mostOpen).toBe(1);
+    } finally {
+      server.closeAllConnections();
+      await new Promise((resolve) => server.close(resolve));
+    }
   });
 });

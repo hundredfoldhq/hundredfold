@@ -70,12 +70,12 @@ beforeEach(() => {
 });
 
 describe("ensureRemoteHostReady", () => {
-  it("is a no-op for a local employee", async () => {
+  it("is a no-op for a local agent", async () => {
     expect(await ensureRemoteHostReady(input(undefined), "claude")).toEqual({ ok: true });
     expect(hoisted.updates).toHaveLength(0);
   });
 
-  it("refuses a remote employee on an engine that cannot go remote", async () => {
+  it("refuses a remote agent on an engine that cannot go remote", async () => {
     // codex/grok simply ignore `remoteHost`. Without this the turn runs on the
     // GATEWAY with --dangerously-skip-permissions, against a checkout that is
     // not there, while the UI shows a remote employee working normally.
@@ -99,7 +99,7 @@ describe("ensureRemoteHostReady", () => {
     );
   });
 
-  it("lets a remote employee on Muse Code through, and asks the host about Muse's own CLI", async () => {
+  it("lets a remote agent on Muse Code through, and asks the host about Muse's own CLI", async () => {
     // Muse Code runs on the host too, so a remote employee whose engine is
     // musecode (or that a fallback moved onto it) is not refused here.
     const { ensureRemoteReady } = await import("../../../engines/remote-stage.js");
@@ -231,7 +231,7 @@ describe("remote.notifyWake", () => {
 describe("awaitRemoteHostForRetry (the gate before a usage-limit retry)", () => {
   beforeEach(() => { hoisted.status = "waiting"; });
 
-  it("is a no-op for a local employee", async () => {
+  it("is a no-op for a local agent", async () => {
     expect(await awaitRemoteHostForRetry(input(undefined), "claude")).toEqual({ ok: true });
     expect(hoisted.updates).toHaveLength(0);
   });

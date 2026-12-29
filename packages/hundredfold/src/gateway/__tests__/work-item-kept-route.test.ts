@@ -140,7 +140,7 @@ describe("PUT /api/work-items/:id/kept", () => {
     expect(keptOf(item.id)).toBe(false);
   });
 
-  it("refuses an employee session even for a Todo it created itself", async () => {
+  it("refuses an agent session even for a Todo it created itself", async () => {
     const session = reg.createSession({ engine: "codex", source: "web", sourceRef: "kept-creator", employee: "platform-worker" });
     const item = store.createWorkItem({ title: "mine, but not my board", createdBy: `session:${session.id}` });
 

@@ -56,7 +56,7 @@ const used = (percent: number): UsageSample => ({
 
 const SCOPE = { scoped: false, remote: true, host: "me@build-host" };
 
-describe("a remote employee's start pick", () => {
+describe("a remote agent's start pick", () => {
   it.each([
     ["the spare login has more headroom", { [OWN]: used(80), [SPARE]: used(10) }, SPARE],
     ["its own login has more headroom", { [OWN]: used(5), [SPARE]: used(90) }, OWN],

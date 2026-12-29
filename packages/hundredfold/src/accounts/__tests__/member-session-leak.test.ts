@@ -20,7 +20,7 @@ beforeAll(async () => {
   viewer = await h.join("viewer@example.test", "viewer");
   employeeSession = createSession({ engine: "claude", source: "web", sourceRef: "t", employee: "alice" } as never).id;
   todoId = store.createWorkItem({
-    title: "Made by an employee-less session", department: "ops", source: "session", sourceRef: `session:${BARE}:x`, createdBy: `session:${BARE}`,
+    title: "Made by an agent-less session", department: "ops", source: "session", sourceRef: `session:${BARE}:x`, createdBy: `session:${BARE}`,
   }).id;
   childId = store.createWorkItem({ title: "Made by alice's session", parentId: todoId, source: "session", sourceRef: `session:${employeeSession}:y`, createdBy: `session:${employeeSession}` }).id;
   comments.addComment({ workItemId: todoId, body: "from the bare session", author: `session:${BARE}`, authorKind: "employee", sessionId: BARE } as never);
@@ -40,10 +40,10 @@ const noSessionIds = (value: unknown) => {
   expect(text).not.toMatch(/session:/);
 };
 
-describe("a roster employee shows by name; a name that is not on the roster is only ever 'agent'", () => {
+describe("a roster agent shows by name; a name that is not on the roster is only ever 'agent'", () => {
   it("an author or creator no longer on the roster reads as agent", async () => {
     const comments = await import("../../work-items/comments.js");
-    const gone = store.createWorkItem({ title: "By a departed employee", department: "ops", source: "delegation", createdBy: "departed-employee" });
+    const gone = store.createWorkItem({ title: "By a departed agent", department: "ops", source: "delegation", createdBy: "departed-employee" });
     comments.addComment({ workItemId: gone.id, body: "bye", author: "departed-employee", authorKind: "employee" });
     const detail = (await h.as(viewer, "GET", `/api/member/todos/${gone.id}`)).body;
     expect(detail.workItem.createdBy).toBe("agent");
@@ -52,7 +52,7 @@ describe("a roster employee shows by name; a name that is not on the roster is o
   });
 });
 
-describe("members read only an employee, operator, a user or a generic agent/system: never a plugin, cron or machinery id", () => {
+describe("members read only an agent, operator, a user or a generic agent/system: never a plugin, cron or machinery id", () => {
   it("a plugin's and a cron job's Todo and comments, and the gateway's own events", async () => {
     const comments = await import("../../work-items/comments.js");
     const plugin = store.createWorkItem({ title: "From a plugin", department: "ops", source: "connector", sourceRef: "plugin:calendar:1", createdBy: "plugin:calendar" });
@@ -72,6 +72,37 @@ describe("members read only an employee, operator, a user or a generic agent/sys
     expect(page.comments.map((c: any) => c.author).sort()).toEqual(["agent", "system"]);
     const list = (await h.as(viewer, "GET", "/api/member/boards/ops/todos?limit=100")).body;
     expect(JSON.stringify(list)).not.toMatch(/plugin:|cron:|nightly-sweep/);
+  });
+});
+
+describe("an app's id is no more a member's to read than a plugin's", () => {
+  it("its Todo, comment and events name the app nowhere", async () => {
+    const comments = await import("../../work-items/comments.js");
+    const made = store.createWorkItem({ title: "From an app", department: "ops", source: "connector", sourceRef: "app:meal-prep:0123456789ab", createdBy: "app:meal-prep" });
+    comments.addComment({ workItemId: made.id, body: "prep is due", author: "app:meal-prep", authorKind: "system" });
+    store.appendWorkItemEvent({ workItemId: made.id, kind: "note", actor: "app:meal-prep", detail: { note: "app:meal-prep", assignee: "app:meal-prep" } });
+    const detail = (await h.as(viewer, "GET", `/api/member/todos/${made.id}`)).body;
+    const list = (await h.as(viewer, "GET", "/api/member/boards/ops/todos?limit=100")).body;
+    expect(JSON.stringify([detail, list])).not.toMatch(/app:|meal-prep/);
+    expect(detail.workItem.createdBy).toBe("system");
+    expect(detail.comments.comments.map((c: any) => c.author)).toEqual(["system"]);
+  });
+
+  it.each(["app: crashes on start", "app:login crashes on start, sending back", "app:meal-prep is broken"])(
+    "a note that only opens like one is still read: %s",
+    async (note) => {
+      const todo = store.createWorkItem({ title: "A note about the app", department: "ops" });
+      store.appendWorkItemEvent({ workItemId: todo.id, kind: "status_change", fromStatus: "in_review", toStatus: "executing", actor: "operator", detail: { note } });
+      const detail = (await h.as(viewer, "GET", `/api/member/todos/${todo.id}`)).body;
+      expect(detail.events.find((event: any) => event.kind === "status_change").detail).toEqual({ note });
+    },
+  );
+
+  it("a label a person named like one is still read", async () => {
+    const todo = store.createWorkItem({ title: "Labelled", department: "ops" });
+    store.appendWorkItemEvent({ workItemId: todo.id, kind: "label_changed", actor: "operator", detail: { labels: ["app:billing", "ui"] } });
+    const detail = (await h.as(viewer, "GET", `/api/member/todos/${todo.id}`)).body;
+    expect(detail.events.find((event: any) => event.kind === "label_changed").detail).toEqual({ labels: ["app:billing", "ui"] });
   });
 });
 
@@ -101,7 +132,7 @@ describe("one member serialiser: REST and a live-update frame say the same thing
 });
 
 describe("members read an agent's work without its session id", () => {
-  it("the board list, detail and tree name the creator as the session's employee, or 'agent'", async () => {
+  it("the board list, detail and tree name the creator as the session's agent, or 'agent'", async () => {
     const list = (await h.as(viewer, "GET", "/api/member/boards/ops/todos?limit=100")).body;
     noSessionIds(list);
     expect(list.workItems.find((i: any) => i.id === todoId).createdBy).toBe("agent");

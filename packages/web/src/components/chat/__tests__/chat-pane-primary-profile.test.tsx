@@ -4,7 +4,9 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import type React from 'react'
 import type { EnginesResponse } from '@/lib/api'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MemoryRouter } from 'react-router-dom'
 import { ChatPane } from '../chat-pane'
+import { setInspectorOpen, resetInspectorStoreForTest } from '../inspector/inspector-store'
 
 /** The new-chat pane sends, and previews, only a Claude profile it has confirmed. */
 
@@ -21,7 +23,7 @@ const orgResult = vi.hoisted(() => ({
 }))
 vi.mock('@/hooks/use-employees', () => ({ useOrg: () => orgResult }))
 vi.mock('@/hooks/use-features', () => ({
-  useFeatures: () => ({ data: { notesEnabled: false, staleChat: { enabled: false, tokenThreshold: 1, staleAfterMinutes: 1 } }, isPending: false }),
+  useFeatures: () => ({ data: { notesEnabled: false }, isPending: false }),
 }))
 
 // `null` = the chains read has not loaded or failed (data undefined).
@@ -50,9 +52,11 @@ const REG: EnginesResponse = {
     },
   },
 }
+// `undefined` = the engines read has not answered yet.
+const registry: { current: EnginesResponse | undefined } = { current: REG }
 vi.mock('@/hooks/use-model-registry', async (importActual) => {
   const actual = await importActual<typeof import('@/hooks/use-model-registry')>()
-  return { ...actual, useModelRegistry: () => ({ data: REG, isLoading: false }) }
+  return { ...actual, useModelRegistry: () => ({ data: registry.current, isLoading: !registry.current }) }
 })
 vi.mock('@/components/chat/chat-input', () => ({
   ChatInput: ({ selectorSlot, onSend }: { selectorSlot?: React.ReactNode; onSend: (message: string) => Promise<boolean> }) => {
@@ -65,7 +69,7 @@ vi.mock('@/components/chat/chat-messages', () => ({
 }))
 vi.mock('@/components/chat/chat-employee-picker', () => ({
   ChatEmployeePicker: ({ onSelect }: { onSelect: (name: string | null) => void }) => (
-    <button type="button" onClick={() => onSelect('remote-lead')}>pick remote employee</button>
+    <button type="button" onClick={() => onSelect('remote-lead')}>pick remote agent</button>
   ),
 }))
 vi.mock('@/components/chat/background-activity-status', () => ({ BackgroundActivityStatus: () => null }))
@@ -90,7 +94,9 @@ const remembered = () => JSON.parse(localStorage.getItem(SELECTOR_KEY) ?? '{}') 
 
 beforeEach(() => {
   localStorage.clear()
+  resetInspectorStoreForTest()
   declared.current = ['work']
+  registry.current = REG
   composerOnSend = null
   Object.values(apiMocks).forEach((m) => m.mockReset())
   apiMocks.getFallbackPreview.mockResolvedValue({ fallback: null })
@@ -109,7 +115,7 @@ function renderExisting(session: Record<string, unknown>) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
-      <ChatPane sessionId="s1" isActive onFocus={() => {}} subscribe={() => () => {}} />
+      <MemoryRouter><ChatPane sessionId="s1" isActive onFocus={() => {}} subscribe={() => () => {}} /></MemoryRouter>
     </QueryClientProvider>,
   )
 }
@@ -120,14 +126,13 @@ async function pickRow(name: RegExp) {
   fireEvent.click(await engines().findByRole('button', { name }))
 }
 
-function renderPane() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(
-    <QueryClientProvider client={client}>
-      <ChatPane sessionId={null} isActive onFocus={() => {}} subscribe={() => () => {}} />
-    </QueryClientProvider>,
-  )
-}
+const paneClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+const paneElement = () => (
+  <QueryClientProvider client={paneClient}>
+    <ChatPane sessionId={null} isActive onFocus={() => {}} subscribe={() => () => {}} />
+  </QueryClientProvider>
+)
+const renderPane = () => render(paneElement())
 const send = () => act(async () => { await composerOnSend?.('hello') })
 const sentEngine = () => (apiMocks.createSession.mock.calls[0][0] as { engine?: string }).engine
 const previewedEngines = () => apiMocks.getFallbackPreview.mock.calls.map((c) => (c[0] as { engine?: string }).engine)
@@ -151,6 +156,16 @@ describe('the new-chat pane and the Claude profile', () => {
     expect(sentEngine()).toBe('claude')
   })
 
+  it('still creates the chat on the remembered profile when its inspector, which holds the model controls, is folded', async () => {
+    resetInspectorStoreForTest()
+    setInspectorOpen('new-chat', false)
+    remember('work')
+    renderPane()
+    await waitFor(() => expect(previewedEngines()).toContain('claude:work'))
+    await send()
+    expect(sentEngine()).toBe('claude:work')
+  })
+
   it('sends the bare engine for a profile that is no longer declared, without erasing the remembered choice', async () => {
     remember('gone')
     renderPane()
@@ -160,7 +175,7 @@ describe('the new-chat pane and the Claude profile', () => {
     expect(remembered().profile).toBe('gone')
   })
 
-  it('sends the bare engine once a remote employee is picked, and keeps the remembered profile for later', async () => {
+  it('sends the bare engine once a remote agent is picked, and keeps the remembered profile for later', async () => {
     renderPane()
     // A deliberate pick in the selector marks the composer as hand-edited, so the employee does not reset it.
     fireEvent.click(await screen.findByRole('button', { name: /model and effort/i }))
@@ -168,10 +183,31 @@ describe('the new-chat pane and the Claude profile', () => {
     fireEvent.click(await engines().findByRole('button', { name: /claude · work/i }))
     expect(remembered().profile).toBe('work')
 
-    fireEvent.click(screen.getByRole('button', { name: 'pick remote employee' }))
+    fireEvent.click(screen.getByRole('button', { name: 'pick remote agent' }))
     await send()
     expect(apiMocks.createSession.mock.calls[0][0]).toMatchObject({ employee: 'remote-lead', engine: 'claude' })
     expect(remembered().profile).toBe('work')
+  })
+
+  it('settles the profile the same with the Model section folded, which unmounts the chooser', async () => {
+    renderPane()
+    await pickRow(/claude · work/i)
+    fireEvent.click(screen.getByRole('button', { name: 'Model' }))
+    expect(screen.queryByRole('button', { name: /model and effort/i })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'pick remote agent' }))
+    await send()
+    expect(apiMocks.createSession.mock.calls[0][0]).toMatchObject({ employee: 'remote-lead', engine: 'claude' })
+  })
+
+  it('replaces a remembered engine that is not installed while the bar is hidden', async () => {
+    setInspectorOpen('new-chat', false)
+    localStorage.setItem(SELECTOR_KEY, JSON.stringify({ engine: 'gone-engine', model: 'm' }))
+    registry.current = undefined
+    const { rerender } = renderPane()
+    registry.current = REG
+    rerender(paneElement())
+    await send()
+    expect(apiMocks.createSession.mock.calls[0][0]).toMatchObject({ engine: 'claude', model: 'opus' })
   })
 })
 
@@ -226,7 +262,7 @@ describe('an existing chat and the Claude profile', () => {
     expect(await screen.findByText(/Cannot switch engine or profile while a turn is running/)).toBeTruthy()
   })
 
-  it('offers the rows from the session\'s own employee, whatever employee the new-chat picker holds', async () => {
+  it('offers the rows from the session\'s own agent, whatever agent the new-chat picker holds', async () => {
     // The pane's own session belongs to a remote employee: no rows, even though nothing is picked.
     const remote = renderExisting({ employee: 'remote-lead' })
     fireEvent.click(await screen.findByRole('button', { name: /model and effort/i }))
@@ -269,7 +305,7 @@ describe('an existing chat and the Claude profile', () => {
     liveSessionState = { ...liveSessionState, session: { ...(liveSessionState.session as object), lastContextTokens: 5 } }
     view.rerender(
       <QueryClientProvider client={new QueryClient()}>
-        <ChatPane sessionId="s1" isActive onFocus={() => {}} subscribe={() => () => {}} />
+        <MemoryRouter><ChatPane sessionId="s1" isActive onFocus={() => {}} subscribe={() => () => {}} /></MemoryRouter>
       </QueryClientProvider>,
     )
     expect(chipLabel()).toContain('Claude · work')
@@ -284,7 +320,7 @@ describe('an existing chat and the Claude profile', () => {
     expect(apiMocks.updateSession.mock.calls[0][1]).not.toHaveProperty('profile')
   })
 
-  it('shows no profile segment for a remote employee\'s chat', () => {
+  it('shows no profile segment for a remote agent\'s chat', () => {
     renderExisting({ employee: 'remote-lead' })
     expect(chipLabel()).toMatch(/^Model and effort: Claude · Opus/)
   })
@@ -296,7 +332,7 @@ describe('an existing chat and the Claude profile', () => {
     liveSessionState = { ...liveSessionState, session: { ...(liveSessionState.session as object), claudeProfile: { name: 'work', key: 'k' } } }
     view.rerender(
       <QueryClientProvider client={new QueryClient()}>
-        <ChatPane sessionId="s1" isActive onFocus={() => {}} subscribe={() => () => {}} />
+        <MemoryRouter><ChatPane sessionId="s1" isActive onFocus={() => {}} subscribe={() => () => {}} /></MemoryRouter>
       </QueryClientProvider>,
     )
     await waitFor(() => expect(chipLabel()).toContain('Claude · work'))

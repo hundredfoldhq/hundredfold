@@ -1,19 +1,35 @@
 import "@/test/preload-menus"
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { TURN_STALL_VISIBLE_MS } from '@/components/chat/session-signals'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { emojiForName } from '@/lib/emoji-pool'
 import type { Session } from '@/components/chat/session-signals'
 import { PaneTabsContext, type PaneTabsBinding } from '@/components/chat/pane-tabs-context'
 import { ChatPaneTitleBar, paneViewControls } from '../chat-pane-title-bar'
-import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MemoryRouter } from 'react-router-dom'
+import { inspectorQueryKey } from '@/components/chat/inspector/inspector-api'
 
 // The child list needs a query client and the gateway; these tests are about the menu around it.
-const childMenu = vi.hoisted(() => ({ item: null as unknown }))
-vi.mock('@/components/chat/child-sessions-menu', () => ({ useChildSessionsMenu: () => ({ item: childMenu.item, dialog: null }) }))
 
 describe('ChatPaneTitleBar', () => {
+  it('shows no Todo number for a session linked to a Todo; the inspector owns it', () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
+    client.setQueryData(inspectorQueryKey('a'), {
+      sessionId: 'a', todos: { main: { id: 'OPS-1', title: 'Linked', status: 'executing' }, others: [] },
+      engine: { engine: 'claude', model: null, effort: null, fallback: null, profile: null },
+      attachments: [], skills: [], mcpServers: [], spendUsd: null, scheduledSends: null,
+    })
+    const { container } = render(
+      <QueryClientProvider client={client}><MemoryRouter>
+        <ChatPaneTitleBar active title="Chat" employee="op" session={{ id: 'a', status: 'idle' }} onClose={vi.fn()} />
+      </MemoryRouter></QueryClientProvider>,
+    )
+    expect(screen.getByTestId('chat-pane-title-bar')).toBeTruthy()
+    expect(container.querySelector('[data-session-todo-links]')).toBeNull()
+    expect(screen.queryByText('OPS-1')).toBeNull()
+  })
+
   it('renders pane identity with a quiet id and a stable trailing cluster', () => {
     render(
       <ChatPaneTitleBar
@@ -31,20 +47,10 @@ describe('ChatPaneTitleBar', () => {
     expect(screen.getByText('#42').className).toContain('text-[var(--text-quaternary)]')
     expect(screen.getByText('Release planning').closest('[data-chat-pane-title]')?.className).toContain('text-[var(--text-tertiary)]')
     expect(screen.getByText('Release planning').closest('[title]')?.getAttribute('title')).toBe('#42 - Release planning')
-    expect(screen.getByTestId('chat-pane-title-actions').className).toContain('w-[52px]')
+    expect(screen.getByTestId('chat-pane-title-actions').className).not.toContain('w-[52px]')
   })
 
-  it('keeps the state dot on hover when there is no close button to give way to', () => {
-    const session = { id: 'a', status: 'running' }
-    const { rerender } = render(<ChatPaneTitleBar active title="Chat" employee="op" session={session} onClose={vi.fn()} />)
-    const slot = () => screen.getByTestId('chat-pane-status-dot').parentElement!.className
-    expect(slot()).toContain('group-hover/chat-pane:opacity-0')
-    rerender(<ChatPaneTitleBar active title="Chat" employee="op" session={session} />)
-    expect(screen.queryByRole('button', { name: 'Close Chat' })).toBeNull()
-    expect(slot()).not.toContain('opacity-0')
-  })
-
-  it('cross-fades only selection ink and keeps the state dot fully legible', () => {
+  it('cross-fades only selection ink', () => {
     const session = { id: 'a', status: 'running' }
     const { rerender } = render(
       <ChatPaneTitleBar active={false} title="Focus work" employee="operator" session={session} onClose={vi.fn()} />,
@@ -53,62 +59,64 @@ describe('ChatPaneTitleBar', () => {
     const bar = screen.getByTestId('chat-pane-title-bar')
     const emoji = screen.getByText(emojiForName('operator'))
     const title = document.querySelector<HTMLElement>('[data-chat-pane-title]')!
-    const dotClass = screen.getByTestId('chat-pane-status-dot').className
-    expect(bar.className).toContain('bg-transparent')
+    // The band comes from the shared pane-bar rule, focused or not: the bar never turns transparent.
+    expect(bar.hasAttribute('data-pane-bar')).toBe(true)
+    expect(bar.className).not.toContain('bg-transparent')
     expect(title.className).toContain('text-[var(--text-tertiary)]')
     expect(emoji.className).toContain('opacity-50')
     expect(bar.className).not.toContain('transform')
     expect([bar, emoji, title].map((node) => node.className).join(' ')).not.toMatch(/accent|border|ring|backdrop|blur|translate|scale|transform|veil|gutter/)
 
     rerender(<ChatPaneTitleBar active title="Focus work" employee="operator" session={session} onClose={vi.fn()} />)
-    expect(bar.className).toContain('bg-[var(--fill-secondary)]')
+    expect(bar.hasAttribute('data-pane-bar')).toBe(true)
+    expect(bar.className).not.toContain('bg-transparent')
     expect(title.className).toContain('text-[var(--text-primary)]')
     expect(title.className).toContain('font-[var(--weight-medium)]')
     expect(emoji.className).toContain('opacity-100')
-    expect(screen.getByTestId('chat-pane-status-dot').className).toBe(dotClass)
   })
 
   it.each([
-    ['running', { id: 'a', status: 'running' }, 'var(--system-blue)', true],
-    ['background', { id: 'b', status: 'idle', backgroundActivity: { activeStreams: 1, lastActivityAt: new Date().toISOString() } }, 'var(--system-orange)', true],
-  ] as const)('renders the %s state with the shared status dot', (_name, session, color, pulse) => {
-    render(<ChatPaneTitleBar active={false} title="Status pane" employee="operator" session={session} onClose={vi.fn()} />)
-
-    const dot = screen.getByTestId('chat-pane-status-dot')
-    expect(dot.getAttribute('style')).toContain(`background: ${color}`)
-    expect(dot.className.includes('animate-sidebar-pulse')).toBe(pulse)
-  })
-
-  it('turns a stalled pane amber without waiting for an unrelated render', () => {
-    vi.useFakeTimers()
-    try {
-      const now = Date.now()
-      render(
-        <ChatPaneTitleBar
-          active={false}
-          title="Stalling pane"
-          employee="operator"
-          session={{ id: 'a', status: 'running', turnProgress: { lastProgressAt: now, awaitingSubmit: false } }}
-          onClose={vi.fn()}
-        />,
-      )
-      expect(screen.getByTestId('chat-pane-status-dot').getAttribute('style')).toContain('var(--system-blue)')
-
-      act(() => { vi.advanceTimersByTime(TURN_STALL_VISIBLE_MS + 15_000) })
-
-      expect(screen.getByTestId('chat-pane-status-dot').getAttribute('style')).toContain('var(--system-orange)')
-    } finally {
-      vi.useRealTimers()
-    }
-  })
-
-  it('renders no dot for a resting read pane', () => {
-    render(<ChatPaneTitleBar active={false} title="Resting pane" employee="operator" session={{ id: 'a', status: 'idle' }} onClose={vi.fn()} />)
+    ['running', { id: 'a', status: 'running' }],
+    ['background', { id: 'b', status: 'idle', backgroundActivity: { activeStreams: 1, lastActivityAt: new Date().toISOString() } }],
+    ['stalled', { id: 'c', status: 'running', turnProgress: { lastProgressAt: Date.now() - 60_000, awaitingSubmit: false } }],
+  ] as const)('draws no status dot or pulse for a %s pane', (_name, session) => {
+    const { container } = render(<ChatPaneTitleBar active={false} title="Status pane" employee="operator" session={session} onClose={vi.fn()} />)
 
     expect(screen.queryByTestId('chat-pane-status-dot')).toBeNull()
+    expect(container.querySelector('.animate-sidebar-pulse')).toBeNull()
   })
 
-  it('reveals a pane-labelled close control without bubbling pane focus', () => {
+  it('draws no status dot and omits the actions cluster when there is no menu or close to show', () => {
+    render(<ChatPaneTitleBar active={false} title="New chat" employee="operator" session={{ id: 'new', status: 'running' }} />)
+
+    expect(screen.queryByTestId('chat-pane-status-dot')).toBeNull()
+    expect(screen.queryByTestId('chat-pane-title-actions')).toBeNull()
+  })
+
+  it('offers no header close button or status dot when the pane has a tab strip, and keeps the menu', () => {
+    const onClose = vi.fn()
+    const actions = { pinnedIds: new Set<string>(), rename: vi.fn(), togglePin: vi.fn(), duplicate: vi.fn(), archive: vi.fn(), stop: vi.fn(), copyId: vi.fn(), delete: vi.fn() }
+    const binding: PaneTabsBinding = {
+      renderStrip: () => <span data-testid="pane-tab-strip-stub" />,
+      hasStrips: true,
+      keep: () => {},
+      shownDoc: () => null,
+    }
+    render(
+      <PaneTabsContext.Provider value={binding}>
+        <ChatPaneTitleBar active title="Tabbed chat" employee="operator" session={{ id: 'a', status: 'running' }} sessionActions={actions} onClose={onClose} />
+      </PaneTabsContext.Provider>,
+    )
+
+    expect(screen.getByTestId('pane-tab-strip-stub')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Actions for Tabbed chat' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Close Tabbed chat' })).toBeNull()
+    expect(screen.queryByTestId('chat-pane-status-dot')).toBeNull()
+    expect(screen.getByTestId('chat-pane-title-actions').className).not.toContain('w-[52px]')
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('reveals a tabless pane\'s close control without bubbling pane focus', () => {
     const onClose = vi.fn()
     const onPaneClick = vi.fn()
     render(
@@ -124,7 +132,7 @@ describe('ChatPaneTitleBar', () => {
     )
 
     const close = screen.getByRole('button', { name: 'Close Release planning' })
-    expect(screen.getByTestId('chat-pane-title-actions').firstElementChild?.className).toContain('group-focus-within/title-actions:opacity-0')
+    expect(screen.getByTestId('chat-pane-title-actions').className).not.toContain('w-[52px]')
     expect(close.className).toContain('group-hover/chat-pane:opacity-100')
     expect(close.className).toContain('focus-visible:opacity-100')
     expect(close.className).toContain('group-focus-within/title-actions:opacity-100')
@@ -160,14 +168,12 @@ describe('ChatPaneTitleBar', () => {
     expect(onPaneClick).not.toHaveBeenCalled()
   })
 
-  it.each([[false], [true]])("lists the child-sessions entry in the pane menu only when it has children (%s)", async (hasChildren) => {
-    childMenu.item = hasChildren ? <DropdownMenuItem>Child sessions…</DropdownMenuItem> : null
+  it('has one way to the other sessions in the pane menu, the session tree', async () => {
     const actions = { pinnedIds: new Set<string>(), rename: vi.fn(), togglePin: vi.fn(), duplicate: vi.fn(), archive: vi.fn(), stop: vi.fn(), copyId: vi.fn(), delete: vi.fn() }
     render(<ChatPaneTitleBar active title="Parent" employee="platform-lead" session={{ id: 'pane-p', status: 'idle' }} sessionActions={actions} onClose={vi.fn()} />)
     fireEvent.pointerDown(screen.getByRole('button', { name: 'Actions for Parent' }), { button: 0, ctrlKey: false })
-    await screen.findByRole('menuitem', { name: 'Rename' })
-    expect(screen.queryByRole('menuitem', { name: 'Child sessions…' }) !== null).toBe(hasChildren)
-    childMenu.item = null
+    expect(await screen.findByRole('menuitem', { name: 'Sessions' })).toBeTruthy()
+    expect(screen.queryByRole('menuitem', { name: 'Teammates' })).toBeNull()
   })
 
   it.each([
@@ -273,51 +279,23 @@ describe('paneViewControls', () => {
   })
 })
 
-describe('the close-all a lone pane carries', () => {
+describe('the bar with and without a strip', () => {
   /** The binding the layout gives a pane's bar; `strip` draws a tab strip for the pane. */
-  function binding({ closeAll, strip = null }: { closeAll?: () => void; strip?: ReactNode | null }): PaneTabsBinding {
-    return { renderStrip: () => strip, hasStrips: strip !== null, keep: () => {}, shownDoc: () => null, closable: () => true, closeAll }
+  function binding(strip: ReactNode | null): PaneTabsBinding {
+    return { renderStrip: () => strip, hasStrips: strip !== null, keep: () => {}, shownDoc: () => null }
   }
-  const bar = (active: boolean) => (
-    <ChatPaneTitleBar active={active} title="Chat" employee="op" session={{ id: 'a', status: 'idle' }} onClose={vi.fn()} />
+  const bar = () => (
+    <ChatPaneTitleBar active title="Chat" employee="op" session={{ id: 'a', status: 'idle' }} onClose={vi.fn()} />
   )
-
-  it('sits in the focused bar when the pane shows no strip, and runs', () => {
-    const closeAll = vi.fn()
-    render(<PaneTabsContext.Provider value={binding({ closeAll })}>{bar(true)}</PaneTabsContext.Provider>)
-
-    fireEvent.click(screen.getByRole('button', { name: 'Close all tabs' }))
-    expect(closeAll).toHaveBeenCalledTimes(1)
-  })
-
-  it('is left to the strip when the pane has one, so one bar carries it', () => {
-    render(
-      <PaneTabsContext.Provider value={binding({ closeAll: vi.fn(), strip: <span data-testid="strip" /> })}>
-        {bar(true)}
-      </PaneTabsContext.Provider>,
-    )
-
-    expect(screen.getByTestId('strip')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Close all tabs' })).toBeNull()
-  })
 
   it('lets the strip run to the bar\'s left edge, where a lone tab keeps its inset', () => {
     const { unmount } = render(
-      <PaneTabsContext.Provider value={binding({ strip: <span data-testid="strip" /> })}>{bar(true)}</PaneTabsContext.Provider>,
+      <PaneTabsContext.Provider value={binding(<span data-testid="strip" />)}>{bar()}</PaneTabsContext.Provider>,
     )
+    expect(screen.getByTestId('strip')).toBeTruthy()
     expect(screen.getByTestId('chat-pane-title-bar').className).toContain('pl-0')
     unmount()
-    render(<PaneTabsContext.Provider value={binding({})}>{bar(true)}</PaneTabsContext.Provider>)
+    render(<PaneTabsContext.Provider value={binding(null)}>{bar()}</PaneTabsContext.Provider>)
     expect(screen.getByTestId('chat-pane-title-bar').className).toContain('pl-[12px]')
-  })
-
-  it('is offered by the focused pane only', () => {
-    render(<PaneTabsContext.Provider value={binding({ closeAll: vi.fn() })}>{bar(false)}</PaneTabsContext.Provider>)
-    expect(screen.queryByRole('button', { name: 'Close all tabs' })).toBeNull()
-  })
-
-  it('is absent when nothing is open to close', () => {
-    render(<PaneTabsContext.Provider value={binding({})}>{bar(true)}</PaneTabsContext.Provider>)
-    expect(screen.queryByRole('button', { name: 'Close all tabs' })).toBeNull()
   })
 })

@@ -63,11 +63,7 @@ function takeUnseen(messages: Message[], seen: Set<string>): [string, Message][]
 export function renderedMessageIds(items: MessageItem[]): Set<string> {
   const ids = new Set<string>()
   for (const item of items) {
-    const rows = item.kind === 'tool-group' || item.kind === 'todo-burst'
-      ? item.msgs
-      : item.kind === 'callback-burst'
-        ? item.entries.map((entry) => entry.msg)
-        : [item.msg]
+    const rows = item.kind === 'tool-group' || item.kind === 'todo-burst' ? item.msgs : [item.msg]
     for (const row of rows) if (row.id) ids.add(row.id)
   }
   return ids
@@ -75,7 +71,7 @@ export function renderedMessageIds(items: MessageItem[]): Set<string> {
 
 /**
  * A row whose entrance is already someone else's job. `use-live-session` mints
- * a `LiveBlockArrival` for exactly these two block types and `ChatBlockInline`
+ * a `LiveBlockArrival` for exactly these two block types and their exchange card
  * plays it, so a generic mark on top would animate the row twice.
  */
 function hasOwnBlockArrival(message: Message): boolean {
@@ -116,7 +112,7 @@ export interface MessageArrivals {
    *  no entrance. Named for the comms rows that first used it; tool calls
    *  stagger on the same rail — see `staggersOnArrival`. */
   commsArrival: (id: string | undefined) => number | null
-  /** The same indices as a map, for the burst rail's own per-entry lookup. */
+  /** The same indices as a map, for the tool group's own per-chip lookup. */
   commsArrivals: Map<string, number>
   /** True while a row that arrived live still owes its enter animation. */
   isEntering: (id: string | undefined) => boolean

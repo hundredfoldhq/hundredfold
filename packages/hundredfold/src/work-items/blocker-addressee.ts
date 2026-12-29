@@ -1,6 +1,7 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { personChoiceProblem } from "../accounts/todo-person.js";
 import { getUserById } from "../accounts/users.js";
+import { accountStandsForOperator } from "../calendar/operator-mode.js";
 import { OPERATOR_ASSIGNEE } from "./operator-assignee.js";
 import { isMemberIdentity, memberIdOf } from "./member-identity.js";
 import type { WorkItem } from "./store.js";
@@ -49,7 +50,8 @@ export function blockerAddressee(db: DatabaseType, item: Pick<WorkItem, "id" | "
   if (!isMemberIdentity(stored) || personChoiceProblem(db, item, stored) !== undefined) return OPERATOR;
   const id = memberIdOf(stored)!;
   const user = getUserById(db, id);
-  if (user?.instanceRole === "owner") return OPERATOR;
+  // The account that stands for the operator is the operator; another owner is a person, and is addressed as one.
+  if (user?.instanceRole === "owner" && accountStandsForOperator(db, id)) return OPERATOR;
   const name = user?.displayName;
   return { person: stored as `user:${string}`, tag: humanTagOf(stored), label: `${name ?? "a board member"}, the person responsible` };
 }

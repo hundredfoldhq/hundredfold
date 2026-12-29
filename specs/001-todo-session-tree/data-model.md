@@ -38,7 +38,7 @@ One session in its position beneath the Todo.
 | Field | Type | Notes |
 | --- | --- | --- |
 | `id` | string | Session id |
-| `employee` | string \| null | Recorded key; rendered even if the employee no longer exists in the org (Edge Cases) |
+| `employee` | string \| null | Recorded key; rendered even if the agent no longer exists in the org (Edge Cases) |
 | `status` | string | As serialized today |
 | `title` | string \| null | |
 | `role` | `"execute"` \| `"review"` | From `workItemRole`, defaulting to `execute` — the meaning a NULL column already carries (`link-role.ts:22`) |

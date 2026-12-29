@@ -108,7 +108,7 @@ test('View as board on a Todo page opens the sub-board as a tab', async ({ brows
   const card = page.locator('[data-board-card]', { hasText: 'Move board screens into tabs' }).first()
   const id = await card.getAttribute('data-board-card')
   await page.goto(`/todos/${id}`, { waitUntil: 'networkidle' })
-  await page.getByRole('tab', { name: /Sub-tasks/ }).click()
+  await page.getByRole('tab', { name: /Sub-Todos/ }).click()
   await page.getByTestId('subtasks-view-board').click()
   await expect(page.getByTestId('sub-board-tab-view')).toBeVisible()
   await expect(page.getByRole('dialog')).toHaveCount(0)
@@ -130,7 +130,7 @@ test('View as board on the phone (390x844) opens a todo-board tab, never a dialo
   for (const title of ['Phone child one', 'Phone child two']) await post(page, '/api/work-items', { title, parentId: id })
 
   await page.goto(`/todos/${id}`, { waitUntil: 'networkidle' })
-  await page.getByRole('tab', { name: /Sub-tasks/ }).click()
+  await page.getByRole('tab', { name: /Sub-Todos/ }).click()
   await page.getByTestId('subtasks-view-board').click()
 
   const view = page.getByTestId('sub-board-tab-view')

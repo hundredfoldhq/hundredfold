@@ -52,13 +52,13 @@ describe("applyGatewayEnvOverrides", () => {
   });
 
   it("preserves the rest of the gateway block", () => {
-    const config = configWith({ authRequired: true, streaming: true });
+    const config = configWith({ authRequired: true, notesEnabled: true });
     applyGatewayEnvOverrides(config, { HUNDREDFOLD_HOST: "0.0.0.0", HUNDREDFOLD_PORT: "9000" });
     expect(config.gateway).toMatchObject({
       host: "0.0.0.0",
       port: 9000,
       authRequired: true,
-      streaming: true,
+      notesEnabled: true,
     });
   });
 });

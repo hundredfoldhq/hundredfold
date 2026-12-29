@@ -39,11 +39,20 @@ export function escalationReasonLabel(reason: unknown): string | null {
   return typeof reason === "string" && reason ? reason : null
 }
 
+/** A Todo's events without the closes that were undone and their undoing, as the gateway reads them to say what state the
+ *  Todo is in and since when (`standingEvents` there). The activity feed shows both. */
+export function standingEvents(events: readonly WorkItemEventWire[]): WorkItemEventWire[] {
+  const undoneBy = (e: WorkItemEventWire) => (typeof e.detail?.undoneClose === "string" ? e.detail.undoneClose : undefined)
+  const undone = new Set(events.map(undoneBy))
+  return events.filter((e) => undoneBy(e) === undefined && !undone.has(e.id))
+}
+
 /** Why a Todo stopped in `status`: the note, or the escalation's reason, on
  *  the newest move into it, and that move. A boot migration out of a retired
  *  status (`escalated`) is read through to the move into that status, which is
  *  where the reason was given. */
-export function stopReasonOf(events: readonly WorkItemEventWire[], current: string): { note: string | null; event: WorkItemEventWire | null } {
+export function stopReasonOf(trail: readonly WorkItemEventWire[], current: string): { note: string | null; event: WorkItemEventWire | null } {
+  const events = standingEvents(trail)
   let status = current
   for (let i = events.length - 1; i >= 0; i--) {
     const e = events[i]
@@ -68,7 +77,8 @@ export function escalationStopLabel(events: readonly WorkItemEventWire[], curren
 /** The newest move into `current`, read through a boot migration out of a
  *  retired status: that move, and the status it really entered (`escalated`
  *  for a migrated escalation). */
-export function stopMoveOf(events: readonly WorkItemEventWire[], current: string): { event: WorkItemEventWire; entered: string } | null {
+export function stopMoveOf(trail: readonly WorkItemEventWire[], current: string): { event: WorkItemEventWire; entered: string } | null {
+  const events = standingEvents(trail)
   let status = current
   for (let i = events.length - 1; i >= 0; i--) {
     const e = events[i]

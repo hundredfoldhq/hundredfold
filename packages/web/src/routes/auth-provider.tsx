@@ -1,8 +1,8 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react"
+import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react"
 import { RouteFailure } from "@/components/route-failure"
-import { PairingScreen } from "@/components/auth/pairing-screen"
 import { accountsApi, type PrincipalWire } from "@/lib/accounts-api"
 import { queryClient } from "@/lib/query-client"
+import { cancelPhoneNotices, endPhoneNotices } from "@/platform/phone-notices"
 import { createMemberSource } from "@/lib/member-source"
 import {
   setRequestSource,
@@ -20,6 +20,10 @@ import {
   type PairingCode,
   unpairDevice as requestUnpairDevice,
 } from "@/lib/auth"
+
+// Only a browser that is not yet paired or signed in draws it, so it loads then, not with every first screen. If the
+// chunk cannot be fetched the page fails as it does when the gateway cannot be reached (`RouteFailure`: reload).
+const PairingScreen = lazy(() => import("@/components/auth/pairing-screen").then((m) => ({ default: m.PairingScreen })))
 
 type AuthStatus = "checking" | "paired" | "pairing-required" | "pairing" | "failed"
 type PairingMode = "code" | "token"
@@ -171,7 +175,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [refresh])
 
   const logout = useCallback(async () => {
+    // What the phone was set to show for this person goes with their session.
+    // Not waited on past a moment: a phone that does not answer must not keep the person signed in.
+    await endPhoneNotices()
     await logoutBrowser()
+    // Again once the session is gone: a read between the two could have set them anew.
+    void cancelPhoneNotices()
     setDevices([])
     await refresh({ bootstrapLocal: false })
   }, [refresh])
@@ -180,6 +189,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const wasCurrent = devices.some((device) => device.id === deviceId && device.current)
     await requestUnpairDevice(deviceId)
     if (wasCurrent) {
+      await endPhoneNotices()
       setDevices([])
       await refresh({ bootstrapLocal: false })
       return
@@ -205,20 +215,24 @@ export function AuthGate({ children }: { children: ReactNode }) {
   const { status, authState, error, pair, signIn } = useAuth()
   if (status === "paired") return <>{children}</>
   if (status === "failed") return <RouteFailure />
-  if (status === "checking") {
-    return (
-      <div className="min-h-dvh bg-[var(--bg)] text-[var(--text-tertiary)] flex items-center justify-center text-[length:var(--text-footnote)]">
-        Checking gateway access...
-      </div>
-    )
-  }
+  if (status === "checking") return <CheckingAccess />
   return (
-    <PairingScreen
-      authState={authState}
-      pairing={status === "pairing"}
-      error={error}
-      onPair={(secret, mode) => { void pair(secret, mode) }}
-      onSignIn={authState?.accountsEnabled === true && authState.hasAccounts === true ? signIn : undefined}
-    />
+    <Suspense fallback={<div className="min-h-dvh bg-[var(--bg)]" data-testid="pairing-loading" />}>
+      <PairingScreen
+        authState={authState}
+        pairing={status === "pairing"}
+        error={error}
+        onPair={(secret, mode) => { void pair(secret, mode) }}
+        onSignIn={authState?.accountsEnabled === true && authState.hasAccounts === true ? signIn : undefined}
+      />
+    </Suspense>
+  )
+}
+
+function CheckingAccess() {
+  return (
+    <div className="min-h-dvh bg-[var(--bg)] text-[var(--text-tertiary)] flex items-center justify-center text-[length:var(--text-footnote)]">
+      Checking gateway access...
+    </div>
   )
 }

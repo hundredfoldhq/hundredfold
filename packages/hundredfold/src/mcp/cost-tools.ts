@@ -76,7 +76,7 @@ export function buildCostTools(): HundredfoldMcpTool[] {
         if (status >= 400) throw gatewayFailure("reading cost report", status, body);
         return {
           ...(body as Record<string, unknown>),
-          hint: "Engine-reported costs; zero means none.",
+          hint: "Engine-reported costs. unpricedTurns: cost unknown, not in cost.",
         };
       },
     },

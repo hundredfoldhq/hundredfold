@@ -18,7 +18,7 @@ function stub(status: number, body: unknown) {
 
 describe("update_work_item and closing a Todo", () => {
   it("names who may close, and still offers done", () => {
-    expect(update.description).toMatch(/done: operator, closeTodos employee or ancestor owner/);
+    expect(update.description).toMatch(/done: operator, closeTodos agent or ancestor owner/);
     // The reason a close takes is the note's: its own description says so, since the tool's no longer repeats it.
     expect((update.inputSchema.properties as { note: { description: string } }).note.description).toMatch(/done\/send-back reason/);
     expect((update.inputSchema.properties as { status: { enum: string[] } }).status.enum).toContain("done");
@@ -30,7 +30,7 @@ describe("update_work_item and closing a Todo", () => {
     expect(bodies).toEqual([{ status: "done", note: "PR merged and deployed" }]);
   });
 
-  it("surfaces the gateway's refusal for an employee without the grant", async () => {
+  it("surfaces the gateway's refusal for an agent without the grant", async () => {
     const { ctx } = stub(403, { error: "closing Todo JIN-1 is the operator's decision" });
     await expect(update.handler({ id: "JIN-1", status: "done", note: "x" }, ctx)).rejects.toThrow(/operator's decision/);
   });

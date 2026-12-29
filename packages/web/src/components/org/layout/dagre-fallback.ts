@@ -1,7 +1,7 @@
 import dagre from "@dagrejs/dagre"
 import type { Node, Edge } from "@xyflow/react"
 import type { Employee, OrgHierarchy } from "@/lib/api"
-import { NODE_W, NODE_H } from "./constants"
+import { DEPARTMENT_Z, NODE_W, NODE_H } from "./constants"
 import type { LayoutResult } from "./d3-tree-layout"
 
 // Dagre layout — the fallback used only if d3-stratify rejects the employee set
@@ -153,6 +153,7 @@ export function buildHierarchyLayout(
         height: bounds.maxY - bounds.minY + GROUP_PAD_TOP + GROUP_PAD_BOTTOM,
         padding: 0,
       },
+      zIndex: DEPARTMENT_Z,
       selectable: false,
       draggable: false,
     })

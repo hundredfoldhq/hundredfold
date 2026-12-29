@@ -1,5 +1,7 @@
 import type { JsonObject } from "../shared/types.js";
 import type { WorkItem, WorkItemEvent, WorkItemStatus } from "./store.js";
+import { withDateOnly } from "../calendar/precision.js";
+import { initDb } from "../shared/db.js";
 
 /**
  * Live change signal for Todo writes that happen IN-PROCESS, outside
@@ -64,6 +66,11 @@ function releaseHeldSignals(committed: boolean): void {
   for (const signal of pending) signal();
 }
 
+/** Run `signal` once the enclosing transaction commits (at once when there is none); dropped on a rollback. */
+export function runAfterCommit(signal: () => void): void {
+  emitOrHold(signal);
+}
+
 function emitOrHold(signal: () => void): void {
   if (openTransactions === 0) signal();
   else heldSignals.push(signal);
@@ -93,7 +100,7 @@ export function notifyTodoChanged(
         action,
         id: item.id,
         version: item.version,
-        value: item as unknown as JsonObject,
+        value: withDateOnly(initDb(), item) as unknown as JsonObject,
         ...(sessionId ? { sessionId } : {}),
         ...(fromDepartment !== undefined ? { fromDepartment } : {}),
         ...(statusMove ? { fromStatus: statusMove.fromStatus, toStatus: statusMove.toStatus } : {}),

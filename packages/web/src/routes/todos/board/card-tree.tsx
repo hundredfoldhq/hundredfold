@@ -119,8 +119,8 @@ export const CardTree = memo(function CardTree({
                 }
               }}
               onBlur={submit}
-              placeholder="Sub-task title"
-              aria-label="New sub-task title"
+              placeholder="Sub-Todo title"
+              aria-label="New sub-Todo title"
               className="min-w-0 flex-1 bg-transparent text-[13px] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-quaternary)]"
             />
           </div>
@@ -132,7 +132,7 @@ export const CardTree = memo(function CardTree({
             className="focus-outline flex min-h-8 items-center gap-[7px] rounded-lg px-2 py-1 text-left text-[12px] font-medium text-[var(--text-quaternary)] transition-colors hover:bg-[var(--fill-tertiary)] hover:text-[var(--text-secondary)]"
           >
             <Plus size={12} aria-hidden />
-            Add sub-task
+            Add sub-Todo
           </button>
         )
       )}

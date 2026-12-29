@@ -22,10 +22,12 @@ export default defineConfig({
       '@': path.resolve(__dirname, 'src'),
       // Kept in step with vite.config.ts: a suite that resolved the SDK by a
       // different route would prove nothing about what the app ships.
-      '@hundredfold/plugin-sdk': path.resolve(__dirname, 'src/plugins/sdk/index.ts'),
+      '@hundredfold/app': path.resolve(__dirname, 'src/apps/sdk/app.ts'),
       '@hundredfold/fallback-map-wire': path.resolve(__dirname, '../hundredfold/src/shared/fallback-map-wire.ts'),
       '@hundredfold/fallback-chain-wire': path.resolve(__dirname, '../hundredfold/src/shared/fallback-chain-wire.ts'),
+      '@hundredfold/usage-analytics-wire': path.resolve(__dirname, '../hundredfold/src/shared/usage-analytics-wire.ts'),
       '@hundredfold/model-id': path.resolve(__dirname, '../hundredfold/src/shared/model-id.ts'),
+      '@hundredfold/calendar-settings': path.resolve(__dirname, '../hundredfold/src/shared/calendar-settings.ts'),
       '@hundredfold/codename': path.resolve(__dirname, '../hundredfold/src/shared/codename-constant.ts'),
       '@hundredfold/legacy-names': path.resolve(__dirname, '../hundredfold/src/shared/legacy/names.ts'),
     },

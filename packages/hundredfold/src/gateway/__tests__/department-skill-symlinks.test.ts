@@ -6,6 +6,9 @@ import { as, call, context, home, sessionOf, startScopedHarness } from "./depart
 import { generateStageFileSet } from "../department-stage/file-set.js";
 import { skillRefusal } from "../../shared/skill-inspection.js";
 
+/** The configuration the dispatch gates read: opencode in server mode, so a scoped opencode override is runnable. */
+const SERVER_MODE_CONFIG = { engines: { opencode: { mode: "server" } } };
+
 /**
  * FR-020a, FR-027: a skill that holds a symlink is refused when the stage directory is
  * generated, and so it is refused where the department is shown and where a Todo's skills
@@ -172,13 +175,13 @@ describe("a Todo's skills (dispatchConfig.skills)", () => {
     expect(set(todo.id, ["clean-skill"]).ok).toBe(true);
     fs.symlinkSync(path.join(outside, "secret.txt"), path.join(skills, "clean-skill", "added-later"));
     try {
-      const result = dispatch.resolveTodoDispatch(todo.id);
+      const result = dispatch.resolveTodoDispatch(todo.id, SERVER_MODE_CONFIG);
       expect(result).toMatchObject({ ok: false });
       expect((result as { error: string }).error).toContain("clean-skill: it contains a symlink (added-later)");
     } finally {
       fs.rmSync(path.join(skills, "clean-skill", "added-later"));
     }
-    expect(dispatch.resolveTodoDispatch(todo.id).ok).toBe(true);
+    expect(dispatch.resolveTodoDispatch(todo.id, SERVER_MODE_CONFIG).ok).toBe(true);
   });
 });
 

@@ -18,6 +18,7 @@ export const DEPARTMENT_REFUSED_TOOLS: ReadonlySet<string> = new Set([
   "read_file",
   "create_label",
   "archive_work_item",
+  "calendar",
 ]);
 
 /** The server's tool belt: `build` as configured, or the scoped profile when `HUNDREDFOLD_DEPARTMENT` is set. */

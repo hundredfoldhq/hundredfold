@@ -87,15 +87,15 @@ function resolveOne(config: ReturnType<typeof loadConfig>, name: string | undefi
 function reportNoTarget(config: ReturnType<typeof loadConfig>, name: string | undefined): void {
   const all = remoteEmployees(config);
   if (all.length === 0) {
-    console.log(`${YELLOW}No employees are configured for remote execution.${RESET}`);
-    console.log(`${DIM}Add remoteHost/remoteUser/remoteCwd to an employee YAML under the instance org/ directory,`);
+    console.log(`${YELLOW}No agents are configured for remote execution.${RESET}`);
+    console.log(`${DIM}Add remoteHost/remoteUser/remoteCwd to an agent YAML under the instance org/ directory,`);
     console.log(`and a top-level \`remote:\` block (root, mount) to config.yaml.${RESET}`);
     return;
   }
   if (!name) {
-    console.log(`${YELLOW}Several remote employees exist — name one:${RESET}`);
+    console.log(`${YELLOW}Several remote agents exist — name one:${RESET}`);
   } else {
-    console.log(`${RED}No remote employee named "${name}".${RESET} Known:`);
+    console.log(`${RED}No remote agent named "${name}".${RESET} Known:`);
   }
   for (const e of all) console.log(`  ${e.name} ${DIM}(${e.destination}:${e.remoteCwd})${RESET}`);
 }
@@ -122,7 +122,7 @@ async function printEmployeeStatus(
   if (!engineSupportsRemote(employee.engine)) {
     console.log(
       `${RED}✗ ${employee.name}${RESET} — engine "${employee.engine}" has no remote support `
-      + `(remote employees run on ${REMOTE_ENGINE_NAMES.join(" or ")})`,
+      + `(remote agents run on ${REMOTE_ENGINE_NAMES.join(" or ")})`,
     );
     return;
   }
@@ -153,7 +153,7 @@ export async function remoteStatus(name?: string): Promise<void> {
   if (!config) return;
   const remote = config.remote;
   if (!remote) {
-    console.log(`${RED}No \`remote\` block in config.yaml${RESET} — remote employees will refuse to load.`);
+    console.log(`${RED}No \`remote\` block in config.yaml${RESET} — remote agents will refuse to load.`);
     console.log(`${DIM}Needs at least: remote.root (the sandbox prefix every remoteCwd must sit under)`);
     console.log(`and remote.mount (where this instance's home is sshfs-mounted on the remote host).${RESET}`);
     return;

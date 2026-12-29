@@ -10,6 +10,7 @@ import {
   updateSession,
   type UpdateSessionFields,
 } from "../registry.js";
+import { accountingOf } from "./accounting.js";
 import { isRemoteMcpSession } from "../remote-mcp-session.js";
 import { settleTurn, type SettleTurnInput } from "./completion.js";
 import type { EngineAttempt } from "./engine-run.js";
@@ -25,10 +26,12 @@ import { rateLimitEngineLabel } from "../../shared/rateLimit.js";
 import { rateLimitAccount, recordAccountRateLimit } from "../rate-limit-account.js";
 import type { EngineResult } from "../../shared/types.js";
 import { recordRefusedBeforeEngine } from "../engine-reach.js";
+import { settleFirstTurn } from "./first-turn.js";
 import { servedFields } from "./served-fields.js";
 import { recordAnsweredCompaction, recordCompactionFailure } from "./compaction-outcome.js";
 import { withLeftBackgroundTasksCleared } from "../left-background-tasks.js";
 import type { TurnInput, TurnRun, TurnSurface } from "./types.js";
+import { recordReply } from "../message-events.js";
 
 /**
  * A turn on a remote MCP connector anchor, which preflight refuses (D3). The
@@ -65,6 +68,7 @@ export async function settleRefusedTurn(
   logger.error(`Session ${input.session.id} blocked: ${error}`);
   recordRefusedBeforeEngine(input.session.id); // before the settle, which re-reads the meta and wakes the parent
   insertMessage(input.session.id, "assistant", `⛔ ${error}`);
+  recordReply(input.session.id);
   await settleTurn({
     sessionId: input.session.id,
     attemptToken: input.attemptToken,
@@ -166,6 +170,7 @@ export async function settleAnsweredTurn(
   const displayText = quietPreempted ? "" : turnDisplayText(result.result, result.error);
   if (shouldPersistFinalAssistantMessage({ resultText: result.result, quietPreempted }) || displayText) {
     insertMessageAfter(sessionId, "assistant", displayText, verdict.streamedThrough, undefined, undefined, answeredMessageMeta(run, attempt));
+    recordReply(sessionId);
   }
   if (!quietPreempted) await announceCompaction(run, result);
 
@@ -175,6 +180,7 @@ export async function settleAnsweredTurn(
   });
 
   holdPromptTheEngineNeverRead(run, verdict);
+  settleFirstTurn(run, verdict, result);
   if (!quietPreempted && engineName === "claude") markTranscriptSyncedThrough(sessionId, result.sessionId);
   clearSupersededTurnMeta(sessionId);
   if (settled && displayText) await run.surface.reply(displayText);
@@ -218,11 +224,12 @@ function answeredMessageMeta(run: TurnRun, attempt: EngineAttempt) {
 /**
  * A newer message can cut a turn off before the engine reads its prompt, which
  * leaves the engine with no record of it at all. Hold it for the next turn to
- * carry, or it is lost from the conversation the engine sees.
+ * carry, or it is lost from the conversation the engine sees. Not a compaction:
+ * it is a command, which another message's prompt would carry as text to answer.
  */
 function holdPromptTheEngineNeverRead(run: TurnRun, verdict: TurnVerdict): void {
-  if (!verdict.superseded || verdict.enginePromptRead) return;
-  retainUnseenInterruptedPrompt(run.input.session.id, run.input.prompt);
+  if (run.plan.compaction || !verdict.superseded || verdict.enginePromptRead) return;
+  retainUnseenInterruptedPrompt(run.input.session.id, run.input.prompt, run.input.attachments);
 }
 
 /** The engine's own account of an interruption, for the session's last error.
@@ -253,7 +260,7 @@ function answeredReceipt(
     ...interruptionOf(result, quietPreempted),
     cost: result.cost,
     durationMs: result.durationMs,
-    accounting: { cost: result.cost, numTurns: result.numTurns, ...(model ? { model } : {}) },
+    accounting: accountingOf(result, model),
     ...filed,
     ...confirmedCompaction(run, result, quietPreempted),
     fields: servedFields(run.input, buildTerminalFields(run, meteredContextTokens(run, result), verdict, { stillLost: !resumesAfter(run, filed), result }), !result.error && !quietPreempted),
@@ -279,7 +286,7 @@ function confirmedCompaction(run: TurnRun, result: EngineResult, quietPreempted:
 /**
  * Whether the session will resume a conversation on this engine after this
  * turn: one the turn files, or one a hook filed while it ran (Claude Code's
- * SessionStart). Until it will, a lost conversation's transcript is still owed.
+ * UserPromptSubmit). Until it will, a lost conversation's transcript is still owed.
  */
 function resumesAfter(run: TurnRun, filed: Pick<SettleTurnInput, "engineSession">): boolean {
   if (filed.engineSession?.nativeId) return true;
@@ -413,8 +420,8 @@ export function markConversationOnAnotherAccount(sessionId: string, engineName: 
  * so the next attempt starts a fresh engine session instead of retrying a dead one,
  * and drop any rate-limit override that would otherwise restore the dead id.
  */
-export function clearDeadEngineSession(sessionId: string, engineName: string, opts: { lostConversation: boolean }): void {
-  logger.warn(`Dead session detected for ${sessionId} — clearing stale engine IDs`);
+export function clearDeadEngineSession(sessionId: string, engineName: string, opts: { lostConversation: boolean; cause?: string }): void {
+  logger.warn(`Dead session detected for ${sessionId} — clearing stale engine IDs${opts.cause ? ` (${opts.cause})` : ""}`);
   const meta = { ...(getSession(sessionId)?.transportMeta || {}) } as Record<string, unknown>;
   delete meta["engineOverride"];
   delete meta["fallbackRun"];

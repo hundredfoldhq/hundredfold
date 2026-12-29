@@ -65,7 +65,7 @@ describe("board-walk.md settings", () => {
     expect(missing.problems).toEqual(["board-walk.md does not exist"]);
   });
 
-  it("an empty model means the employee's own", () => {
+  it("an empty model means the agent's own", () => {
     expect(parseRules("---\nmodel: \"\"\n---\n").settings.model).toBeUndefined();
     expect(splitFrontmatter("no frontmatter here").frontmatter).toBeNull();
   });
@@ -162,7 +162,7 @@ describe("converting gateway.idleCapacity into prose", () => {
     expect(section).toContain("Only Todos labelled `auto-ok`.");
     // Every other section is the template's, untouched.
     expect(text.replace(section, "")).toBe(TEMPLATE.replace(dispatchSection(TEMPLATE), "").replace(/^(\s+dispatch:) true$/m, "$1 false"));
-    expect(notes).toEqual(expect.arrayContaining([expect.stringContaining("schedule left hourly (the old loop ticked every 15 min"), "dispatch off (the auto-start was not enabled)"]));
+    expect(notes).toEqual(expect.arrayContaining([expect.stringContaining("schedule left hourly (the old loop ticked every 15 min"), "dispatch off (auto-dispatch was not enabled)"]));
   });
 
   it("an enabled block keeps dispatch on, and an absent zone is the old default", () => {

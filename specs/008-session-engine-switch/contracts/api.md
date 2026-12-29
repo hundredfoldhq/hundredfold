@@ -23,7 +23,7 @@ and a notice. Same engine and profile: today's model/effort path.
 | applied | 200 | serialised session; `claudeProfile` reflects the new profile (`null` for own login) |
 | `profile` with a non-claude engine | 400 | `{error: "profile applies only to the claude engine"}` |
 | unknown profile | 400 | `{error: "unknown Claude profile \"x\" — declared profiles: a, b"}` |
-| remote employee's session | 400 | `{error: "…runs on a remote host and uses that host's Claude login…"}` |
+| remote agent's session | 400 | `{error: "…runs on a remote host and uses that host's Claude login…"}` |
 | turn running/waiting/queued | 400 | `{error: "Cannot switch engine or profile while a turn is running, waiting, or queued"}` |
 | scoped session, non-claude engine | 400 | existing `scopedSwitchRefusal` text |
 
@@ -88,9 +88,9 @@ The structured `targets` (for HTTP callers and tests):
 ```
 
 - `engines`: installed where the session runs; scoped session → `claude` only; remote
-  employee's session → engines its host runs.
+  agent's session → engines its host runs.
 - `profiles`: Claude only; own login first (`name: ""`); declared local accounts; omitted for a
-  remote employee's session.
+  remote agent's session.
 
 ## 3. MCP `compact_session`
 

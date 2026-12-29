@@ -40,6 +40,11 @@ export interface HeldReplyRelay {
 }
 let relay: HeldReplyRelay | undefined;
 
+/** Whether a session whose turn just ended is still waiting on work of its own that will wake it. */
+export function isSessionAwaitingOwnWork(sessionId: string): boolean {
+  return isAwaitingOwnWork(sessionId, runtimeActivity.get(sessionId));
+}
+
 /** callbacks.ts hands over its sender when it loads: it owns the outbox, and
  *  importing it from here would make a cycle. */
 export function setHeldReplyRelay(next: HeldReplyRelay): void {

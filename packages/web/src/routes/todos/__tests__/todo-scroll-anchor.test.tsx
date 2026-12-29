@@ -95,12 +95,24 @@ interface Layout {
   scrollTo: (top: number) => void
 }
 
-function installLayout(testId: string, rowAttribute = "data-anchor-id"): Layout {
+function installLayout(testId: string, rowAttribute = "data-anchor-id", perColumn = false): Layout {
   const scroller = screen.getByTestId(testId) as HTMLDivElement
   const rowIds = () =>
     Array.from(scroller.querySelectorAll<HTMLElement>(`[${rowAttribute}]`))
       .map((row) => row.getAttribute(rowAttribute) as string)
-  const scrollHeight = () => rowIds().length * ROW_H
+  // A board lays its cards out per column: a card's slot is its index in its own column, and the
+  // board is as tall as its tallest one.
+  const columnOf = (row: Element) => row.closest("[data-board-column]")
+  const slotOf = (id: string) => {
+    const row = scroller.querySelector<HTMLElement>(`[${rowAttribute}="${id}"]`)
+    if (!perColumn || !row) return rowIds().indexOf(id)
+    return Array.from(columnOf(row)!.querySelectorAll(`[${rowAttribute}]`)).indexOf(row)
+  }
+  const scrollHeight = () => {
+    if (!perColumn) return rowIds().length * ROW_H
+    const columns = Array.from(scroller.querySelectorAll("[data-board-column]"))
+    return Math.max(0, ...columns.map((col) => col.querySelectorAll(`[${rowAttribute}]`).length)) * ROW_H
+  }
   let scrollTop = 0
 
   Object.defineProperty(scroller, "clientHeight", { configurable: true, get: () => VIEWPORT_H })
@@ -112,7 +124,7 @@ function installLayout(testId: string, rowAttribute = "data-anchor-id"): Layout 
     set: (next: number) => { scrollTop = Math.max(0, Math.min(next, Math.max(0, scrollHeight() - VIEWPORT_H))) },
   })
 
-  const offsetOf = (id: string) => rowIds().indexOf(id) * ROW_H - scrollTop
+  const offsetOf = (id: string) => slotOf(id) * ROW_H - scrollTop
   const rect = (top: number, height: number) => ({
     top, bottom: top + height, height, left: 0, right: 390, width: 390, x: 0, y: top, toJSON: () => ({}),
   })
@@ -289,5 +301,23 @@ describe("Todos board scroll anchoring", () => {
     expect(layout.scroller.scrollTop).toBe(8.5 * ROW_H - ROW_H)
     expect(layout.scroller.scrollTop).toBeGreaterThan(0)
     expect(layout.scroller.scrollTop).toBeLessThan(layout.scroller.scrollHeight - VIEWPORT_H)
+  })
+
+  it("holds the read position when the anchored card is dispatched into another column", async () => {
+    rows.backlog = Array.from({ length: 40 }, (_, k) => compact(`TSK-${k + 1}`, "backlog", k))
+    const { client } = renderBoard()
+    await screen.findByTestId("board-card-TSK-1")
+
+    const layout = installLayout("todo-board-scroll", "data-board-card", true)
+    layout.scrollTo(8.5 * ROW_H)
+    const anchored = layout.rowIds()[8]
+
+    // The card the reader is looking at is picked up by an agent and moves to the top of another
+    // column. Followed there, the reader would be carried back to the top of the board.
+    rows.backlog = rows.backlog!.filter((item) => item.id !== anchored)
+    rows.executing = [compact(anchored, "executing", 0)]
+    await settleStatusChange(client)
+
+    expect(layout.scroller.scrollTop).toBe(8.5 * ROW_H - ROW_H)
   })
 })

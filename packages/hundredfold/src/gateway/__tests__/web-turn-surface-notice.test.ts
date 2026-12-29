@@ -61,4 +61,23 @@ describe("web turn surface notices", () => {
       { event: "session:compacted", payload: { sessionId: session.id, preTokens: 48_200 } },
     ]);
   });
+
+  it("says the session changed when it goes back to waiting or leaves it, so a screen that does not poll reads it again", async () => {
+    const session = reg.createSession({ engine: "claude", source: "web", sourceRef: "web:waiting" });
+    const emitted: Array<{ event: string; payload: unknown }> = [];
+    const surface = createWebTurnSurface({
+      sessionId: session.id,
+      emit: ((event: string, payload: unknown) => { emitted.push({ event, payload }); }) as never,
+      connectors: new Map(),
+      getConfig: () => ({}) as HundredfoldConfig,
+    });
+
+    await surface.waiting(true);
+    await surface.waiting(false);
+
+    expect(emitted).toEqual([
+      { event: "session:updated", payload: { sessionId: session.id } },
+      { event: "session:updated", payload: { sessionId: session.id } },
+    ]);
+  });
 });

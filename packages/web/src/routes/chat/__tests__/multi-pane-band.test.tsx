@@ -32,19 +32,25 @@ describe('the routed chat band', () => {
     pickerLayout = null
   })
 
-  it('keeps the single-pane band but removes every desktop resident at two panes', async () => {
+  it('draws every desktop pane the same, one or two, with no floating resident', async () => {
     renderRoute()
     await waitFor(() => expect(pane('a').textContent).toContain('transcript-a'))
     const thread = document.querySelector('.chat-pills-layout')!
     const mobileNav = thread.querySelector('[data-chat-mobile-header]')
-    expect(thread.querySelector('[data-chat-desktop-title]')).toBeTruthy()
-    expect(thread.querySelector('[data-chat-desktop-actions]')).toBeTruthy()
-    expect(thread.querySelector('[data-chat-top-scrim]')).toBeTruthy()
+    const bar = () => [...thread.querySelectorAll('[data-chat-pane-session] [data-testid="chat-pane-title-bar"]')].length
+    // A lone chat's pane carries its own strip and title bar, as it does beside another pane.
+    expect(thread.querySelectorAll('[data-testid="pane-tab-strip"]')).toHaveLength(1)
+    expect(bar()).toBe(1)
+    expect(thread.querySelector('[data-chat-desktop-title]')).toBeNull()
+    expect(thread.querySelector('[data-chat-desktop-actions]')).toBeNull()
+    expect(thread.querySelector('[data-chat-top-scrim]')).toBeNull()
     expect(mobileNav).toBeTruthy()
+    const lone = thread.querySelector('[data-testid="chat-pane-title-bar"]')!.className
 
     await openChatBeside()
 
     await waitFor(() => expect(document.querySelectorAll('[data-chat-grid-pane]')).toHaveLength(2))
+    expect(thread.querySelector('[data-testid="chat-pane-title-bar"]')!.className).toBe(lone)
     expect(thread.querySelector('[data-chat-desktop-title]')).toBeNull()
     expect(thread.querySelector('[data-chat-desktop-actions]')).toBeNull()
     expect(thread.querySelector('[data-chat-top-scrim]')).toBeNull()
@@ -55,18 +61,13 @@ describe('the routed chat band', () => {
     renderRoute()
     await waitFor(() => expect(pane('a').textContent).toContain('transcript-a'))
     const thread = document.querySelector<HTMLElement>('.chat-pills-layout')!
-    const rule = [...document.querySelectorAll('style')].map((el) => el.textContent ?? '').join('\n')
-    // The inset is built from the transcript's clearance + band and the scrim's
-    // own height — the tokens that draw them, not a second set of numbers.
-    expect(rule.replace(/\s+/g, ' ')).toContain(
-      '.chat-pills-layout[data-floating-header] { --cli-terminal-top-inset: max(calc(var(--chat-top-clearance) + var(--chat-header-band)), var(--chat-top-scrim)); }',
-    )
-    expect(thread.querySelector('[data-chat-top-scrim]')!.className).toContain('h-[var(--chat-top-scrim)]')
-    expect(thread.hasAttribute('data-floating-header')).toBe(true)
+    // A desktop pane's title bar is in flow from the first pane on: no pills, no scrim, so nothing to clear.
+    expect(thread.querySelector('[data-chat-top-scrim]')).toBeNull()
+    expect(thread.hasAttribute('data-floating-header')).toBe(false)
 
     await openChatBeside()
 
-    // Two panes: no pills, no scrim, and each pane's own title bar is in flow.
+    // Two panes: the same, each pane's own title bar is in flow.
     await waitFor(() => expect(document.querySelectorAll('[data-chat-grid-pane]')).toHaveLength(2))
     expect(thread.querySelector('[data-chat-top-scrim]')).toBeNull()
     expect(thread.hasAttribute('data-floating-header')).toBe(false)

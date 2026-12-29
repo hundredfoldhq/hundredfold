@@ -68,7 +68,7 @@ that ships.
 ## 2. The Footprint Ladder
 
 Every core MCP tool ships its name, description, and full input schema to the model on every
-single call, for every employee, forever. That is the cost this ladder exists to protect, and
+single call, for every agent, forever. That is the cost this ladder exists to protect, and
 it is enforced, not aspirational:
 
 - `packages/hundredfold/src/mcp/__tests__/tool-manifest-budget.test.ts:297` — `toHaveLength(69)`.
@@ -102,22 +102,21 @@ nothing.
   `packages/hundredfold/src/shared/types.ts:911`.
 
 **Rung 4 — a custom, out-of-process MCP server.** Declared under `mcp.custom` in the instance
-`config.yaml` and scoped per employee by the persona's `mcp` field
+`config.yaml` and scoped per agent by the persona's `mcp` field
 (`packages/hundredfold/src/shared/types.ts:565`), which `packages/hundredfold/src/mcp/resolver.ts:30`
 (`resolveMcpServers`) reads: `mcp: false` drops every server, an `mcp:` list keeps only the
-ids it names (`:58`). Know which way the default falls before you add one — an employee with
+ids it names (`:58`). Know which way the default falls before you add one — an agent with
 no `mcp` field gets every configured server (`:77`), so a new custom server reaches the whole
 company until personas scope it out. Documented in
-`packages/hundredfold/template/docs/mcp.md:27`. Either way it costs this repo nothing: the server
+`packages/hundredfold/template/docs/mcp.md:39`. Either way it costs this repo nothing: the server
 lives outside it entirely.
 
-*Plugins now exist, but this ladder has no rung for them.* An enabled directory under
-`~/.hundredfold/plugins/` adds dashboard pages, sidebar rows and status chips, and may mount gateway
-routes and a supervised background task (`packages/hundredfold/src/plugins/`,
-[`docs/plugins.md`](docs/plugins.md)); the design is `.plans/plugins.md`. Skills are still
-Markdown with no plugin API. Whether a plugin belongs on this ladder is rubric policy, not
-something to decide in a change: until it is written here, `mcp.custom` is the extension point
-the ladder names.
+*Custom apps exist, but this ladder has no rung for them.* An enabled folder under
+`~/.hundredfold/apps/` adds dashboard pages, server functions, shared data, timers, webhooks and a
+background task (`packages/hundredfold/src/apps/`, [`docs/apps.md`](docs/apps.md)), and no tool to
+any agent. Skills are still Markdown with no app API. Whether an app belongs on this ladder is
+rubric policy, not something to decide in a change: until it is written here, `mcp.custom` is the
+extension point the ladder names.
 
 **Rung 5 — a new core MCP tool.** The last resort, and the only rung that taxes every session
 in the company. To take it, show the token arithmetic against the budget above, and show why
@@ -285,21 +284,23 @@ Leaving it and reporting it ships a lie.
 
 ## 7. Web UI styling
 
-The web app is HeroUI components on a Tailwind compile, drawn in the Aero glass identity. A
-change to how it looks is faulted against these rules.
+The web app is HeroUI components on a Tailwind compile, in HeroUI's default theme with a few values nudged. It is flat:
+every surface is opaque, and nothing blurs. A change to how it looks is faulted against these rules.
 
 **One stylesheet root, one palette.**
 
-- `packages/web/src/routes/app.css` is the only stylesheet `main.tsx` loads before the identity,
-  so Tailwind compiles one tree and HeroUI's component CSS can `@apply` Hundredfold's theme.
-- The palette is written once per token in `routes/glass-identity.css`, as `light-dark(<light>,
-  <dark>)`; the root's `color-scheme` picks the side. Only what `light-dark()` cannot take
-  (shadows, gradients) keeps a block per theme. `globals.css` holds no colour.
+- `packages/web/src/routes/app.css` is the only stylesheet `main.tsx` loads, so Tailwind compiles one tree and HeroUI's
+  component CSS can `@apply` the theme. It imports `globals.css`, HeroUI's default theme, and one HeroUI stylesheet for
+  each component an adapter draws. A part of the app that is its own chunk may bring its own stylesheet with it
+  (`routes/calendar/calendar.css`), which names no colour of its own.
+- The palette is HeroUI's variables (`--background`, `--surface*`, `--overlay`, `--foreground`, `--muted`, `--default`,
+  `--accent`, `--success`, `--warning`, `--danger`, with their `-soft` and `-foreground` forms). `routes/globals.css` nudges
+  the few that sit under AA, adds the chart colours (`--viz-*`) and the calendar's board colours (`--board-*`), and gives
+  the product's own names (`--bg`, `--text-primary`, `--fill-*`, `--separator`) as aliases of them. A value that differs by
+  theme has a block for `[data-theme="light"]` and one for `[data-theme="dark"]`; `globals.css` holds no `light-dark()`
+  (`hero-theme.test.ts`).
 - A token that script reads back (`getComputedStyle`: the title bar's `--bg`) is
-  registered with `@property` in `globals.css`, or it reads back as the literal `light-dark(...)`.
-- HeroUI's own default theme and variants file are not imported. `routes/heroui-bridge.css` defines
-  every variable HeroUI components read from Hundredfold's tokens, so a theme or accent change moves a
-  HeroUI control and a legacy one together.
+  registered with `@property` in `globals.css`, or it reads back as the literal it was written as.
 
 **Adapters.**
 
@@ -312,26 +313,18 @@ change to how it looks is faulted against these rules.
   failed load through `lib/report-load-failure.ts`.
 - Radix, lucide and cmdk are banned (`removed-ui-library` in `scripts/check-footguns.mjs`). Icons
   come from `@/components/ui/icon`.
-- The app tells the person something no screen shows with `raiseNotice` (`lib/notices.ts`); a
-  plugin's `host.notify` lands on the same surface (`components/ui/notices.tsx`). The visible cap
-  is per source, so plugin notices can never push an app notice off the screen.
+- The dashboard tells the person something no screen shows with `raiseNotice` (`lib/notices.ts`); a
+  custom app's `host.notify` lands on the same surface (`components/ui/notices.tsx`). The visible
+  cap is per source, so apps' notices can never push one of the dashboard's off the screen.
 
-**Glass.**
+**Surfaces.**
 
-- A surface blurs only through `.glass-float`, `.glass-float-bar` or `.glass-overlay` in
-  `glass-identity.css`; `.glass-tint` or a `--glass-*` background is the same material without the
-  blur. The `raw-backdrop-blur` footgun rejects `backdrop-filter` and `backdrop-blur-*` anywhere
-  else, and `scripts/footguns/backdrop-blur-allowlist.mjs` is empty: keep it empty.
-- Budget: at most three blurred surfaces on screen, radius at most 32px, never on a row or a card
-  inside a scroller, and the blur radius is never animated (a surface may enter with opacity and
-  transform). Blur does not nest, so nothing inside an overlay asks for another; a full-screen sheet
-  is opaque; a terminal that repaints is never under a filter.
-- A surface that must not blur takes `--material-thick-opaque` (the opaque overlay material, and
-  the sheet's own colour inside the reading sheet), never a bare `--glass-overlay` or `--glass-float`
-  background: those stay translucent on a touch screen and inside the sheet, so text or video behind
-  them shows through. The notice stack is such a surface (up to six cards would spend the budget).
-- Text reads on the opaque sheet, not on blur. Coarse pointers get the opaque material, and
-  reduced transparency swaps every glass token for its opaque twin and drops the blur.
+- A panel is `--surface`, a well in it `--surface-secondary`, and what floats over the page `--overlay`, each with its own
+  shadow token. All are opaque. The `raw-backdrop-blur` footgun rejects `backdrop-filter` and `backdrop-blur-*` everywhere,
+  and `scripts/footguns/backdrop-blur-allowlist.mjs` is empty: keep it empty.
+- Text clears AA on every ground it can sit on (`hero-theme.test.ts`). A colour is never the only thing that says something.
+- The calendar has rules of its own, in `docs/design/hero-theme/CALENDAR-LOOK.md`. `look-rules.test.ts` holds its sources to
+  some of them, and `e2e/ui-capture/calendar-look/measure.mjs` the drawn page to the rest.
 
 **Evidence.** A change that alters how a screen looks attaches before and after sheets (light and
 dark, desktop and narrow) made with `scripts/capture-ui.sh` and `e2e/ui-capture/` (its README has

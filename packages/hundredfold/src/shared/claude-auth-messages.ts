@@ -50,7 +50,7 @@ function describeCredentialFailure(status: ClaudeCredentialStatus | undefined): 
 /** The line of the alert that says what to do. */
 function describeFix(scope: string, hostname: string, telegramLogin: boolean): string {
   if (namedProfileKey(scope)) {
-    return `Fix: on ${hostname}, run \`CLAUDE_CONFIG_DIR=<that employee's claudeConfigDir> claude\`, then \`/login\`. One message follows when it recovers.`;
+    return `Fix: on ${hostname}, run \`CLAUDE_CONFIG_DIR=<that agent's claudeConfigDir> claude\`, then \`/login\`. One message follows when it recovers.`;
   }
   if (scope !== LOCAL_CLAUDE_AUTH_SCOPE) {
     return `Fix: run \`claude auth login\` on ${scope} as the user the remote sessions run as. One message follows when it recovers.`;

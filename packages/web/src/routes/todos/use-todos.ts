@@ -39,8 +39,10 @@ export function useTodoById(todoId: string | null) {
     retry: false,
     queryFn: async ({ signal }): Promise<WorkItemDetailWire | null> => {
       if (!todoId) return null
+      // Dated at request start: the gateway answers in order, so a later start is a later reading of the Dispatch verdict.
+      const startedAt = Date.now()
       try {
-        return await api.getWorkItem(todoId, signal)
+        return { ...(await api.getWorkItem(todoId, signal)), dispatchAsOf: startedAt }
       } catch (error) {
         if (error && typeof error === "object" && "status" in error && error.status === 404) return null
         throw error

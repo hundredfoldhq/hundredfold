@@ -11,7 +11,7 @@ import type { Session } from "../shared/types.js";
 const SOURCES: readonly FallbackChainSource[] = ["session", "employee", "account", "engine", "none"];
 const STATES: readonly AccountHeadroom["state"][] = ["fresh", "stale", "unknown", "exhausted"];
 const TRIGGERS: readonly AccountPick["trigger"][] = ["start", "switch"];
-const REASONS: readonly AccountPick["reason"][] = ["weighted", "only-candidate", "no-readings", "all-exhausted"];
+const REASONS: readonly AccountPick["reason"][] = ["weighted", "only-candidate", "no-readings", "all-exhausted", "boost"];
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -59,7 +59,8 @@ export function readAccountPick(meta: Session["transportMeta"] | null | undefine
   if (!isRecord(raw) || !Array.isArray(raw.candidates)) return undefined;
   const header = headerOf(raw);
   const candidates = raw.candidates.flatMap((candidate) => candidateOf(candidate) ?? []);
-  return header && candidates.length === raw.candidates.length ? { ...header, candidates } : undefined;
+  const boostEndsAt = typeof raw.boostEndsAt === "string" ? raw.boostEndsAt : undefined;
+  return header && candidates.length === raw.candidates.length ? { ...header, candidates, ...(boostEndsAt ? { boostEndsAt } : {}) } : undefined;
 }
 
 /** The usage numbers of a ranking entry (headroom, the window behind it, the reading's time, and the weight and share that a fresh reading's headroom makes): what a department-scoped caller is not shown. */

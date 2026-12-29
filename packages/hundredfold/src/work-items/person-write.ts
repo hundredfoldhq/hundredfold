@@ -69,9 +69,41 @@ function movePerson(agent: string | null, person: string | null, next: string | 
   return { agent: agent === OPERATOR_ASSIGNEE ? null : agent, person: next };
 }
 
-/** Pure: where the two slots land for an edit of either. */
-export function planOwnership(current: Pick<WorkItem, "assignee">, storedPerson: string | null, input: OwnershipInput): OwnershipPlan {
+/**
+ * On a personal board the person is the board's owner whatever the agent slot does, so the agent slot is edited alone and
+ * the person is put back to the owner. Only clearing the agent differs from `moveAgent`: with the operator as the person
+ * it hands the Todo back to them (`assignee = '@operator'`), which here would put every Todo in their queue, so it leaves
+ * the agent empty and the owner as the person. Naming the owner as the person (an edit the caller has already checked is
+ * the owner or nothing) changes only the person's row; any other name never reaches here (`boardPersonRefusal`).
+ */
+function moveOnPersonalBoard(agent: string | null, person: string | null, input: OwnershipInput, owner: string): { agent: string | null; person: string | null } {
+  let pair = { agent, person };
+  if (input.assignee !== undefined && input.assignee !== agent) {
+    pair = input.assignee === null ? { agent: null, person } : moveAgent(agent, person, input.assignee);
+  }
+  // The owner as the person: the operator is the agent slot's `@operator` when that is what the Todo waits on, else a row.
+  if (owner === OPERATOR_ASSIGNEE) return { agent: pair.agent, person: pair.agent === OPERATOR_ASSIGNEE ? null : OPERATOR_ASSIGNEE };
+  return { agent: pair.agent, person: owner };
+}
+
+/**
+ * Pure: where the two slots land for an edit of either. `owner` is the owner of the personal board the Todo will be on
+ * (`board-person.ts`), when it is on one: the person then stays the owner whatever is edited.
+ */
+export function planOwnership(current: Pick<WorkItem, "assignee">, storedPerson: string | null, input: OwnershipInput, owner: string | null = null): OwnershipPlan {
   const from = effective(current.assignee, storedPerson);
+  if (owner !== null) {
+    const pair = moveOnPersonalBoard(current.assignee, storedPerson, input, owner);
+    return {
+      assignee: pair.agent,
+      person: pair.person,
+      from,
+      to: effective(pair.agent, pair.person),
+      assigneeMovedByPerson: false,
+      personMovedByAgent: false,
+      personMovedOnlyByAgent: false,
+    };
+  }
   let pair = { agent: current.assignee, person: storedPerson };
   if (input.assignee !== undefined && input.assignee !== current.assignee) pair = moveAgent(pair.agent, pair.person, input.assignee);
   const afterAgent = pair.agent;

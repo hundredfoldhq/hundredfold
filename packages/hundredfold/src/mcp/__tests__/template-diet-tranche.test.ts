@@ -45,7 +45,7 @@ describe("the GRS-017e template diet tranche (MCP-first realized)", () => {
       "POST /api/sessions",
       "GET /api/sessions/{id}",
       "POST /api/sessions/{id}/message",
-      "Employees are YAML persona files",
+      "Agents are YAML persona files",
       "You can edit any file in `~/.hundredfold/`",
     ];
     const remainingSideDoors = rawHttpStrings.filter((s) => template.includes(s));

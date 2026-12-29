@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { MemoryRouter, useLocation, useNavigate } from "react-router-dom"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import type { BoardRole } from "@/lib/accounts-api"
 
 type Principal = { kind: "member"; user: { id: string; email: string; displayName: string }; boards: { department: string; role: BoardRole }[] }
@@ -12,6 +12,9 @@ vi.mock("@/components/page-layout", () => ({ PageLayout: ({ children }: { childr
 const boardSlot = vi.hoisted(() => ({ content: null as null | (() => React.ReactNode) }))
 vi.mock("@/routes/todos/board/board-page", () => ({ default: () => <div data-testid="board-probe">{boardSlot.content?.()}</div> }))
 vi.mock("@/routes/todos/task-page/task-page", () => ({ default: () => <div data-testid="todo-probe" /> }))
+vi.mock("@/routes/calendar/member-calendar-settings", () => ({ default: () => <div data-testid="calendar-settings-probe" /> }))
+vi.mock("../employees/member-employees", () => ({ default: () => <div data-testid="employees-probe" /> }))
+vi.mock("../employees/member-chat-page", () => ({ default: () => <div data-testid="employee-chat-probe" /> }))
 
 const listMemberBoards = vi.fn()
 const getMemberBoardRoster = vi.fn()
@@ -28,6 +31,21 @@ vi.mock("@/lib/accounts-api", async (importOriginal) => {
     },
   }
 })
+
+// What the member's app is told about the instance. In production its own source answers this from a stub, with the
+// calendar off, so a member does not reach the calendar yet (tasks.md T040a): "on" here only holds the route ready.
+const calendarEnabled = vi.hoisted(() => ({ current: false }))
+vi.mock("@/hooks/use-features", () => ({
+  useFeatures: () => ({ data: { notesEnabled: false, calendarEnabled: calendarEnabled.current }, isPending: false }),
+}))
+
+const getDepartments = vi.fn()
+vi.mock("@/lib/api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/api")>()
+  return { ...actual, api: { ...actual.api, getDepartments: () => getDepartments(), listProjects: async () => ({ projects: [] }) } }
+})
+
+vi.mock("@/lib/calendar-api", async (importOriginal) => (await import("@/routes/calendar/__tests__/fixtures")).calendarApiStub(importOriginal))
 
 import "@/test/preload-dialogs"
 import { MemberRoutes } from "../member-routes"
@@ -48,12 +66,47 @@ function renderAt(path: string) {
 const grant = (department: string, role: BoardRole = "viewer") => ({ department, role })
 
 beforeEach(() => {
+  getDepartments.mockReset()
+  getDepartments.mockResolvedValue({ departments: [] })
   boardSlot.content = null
+  calendarEnabled.current = false
   principal = { kind: "member", user: { id: "me", email: "me@example.test", displayName: "Mia" }, boards: [grant("platform")] }
   listMemberBoards.mockResolvedValue([{ ...grant("platform"), prefix: "PLT" }, { ...grant("design"), prefix: "DES" }])
 })
 
 describe("the member app's routes", () => {
+  // The calendar page is a chunk of its own, and the one page here that is not a probe. Fetched by the test that opens it, its
+  // transform takes most of that test's wait on an idle host and all of it on a loaded one.
+  beforeAll(async () => { await import("@/routes/calendar/calendar-page") }, 60_000)
+
+  it("says nothing of a board with capitals until it knows how the board is spelled", async () => {
+    principal = { kind: "member", user: { id: "me", email: "me@example.test", displayName: "Mia" }, boards: [grant("Eng")] }
+    listMemberBoards.mockResolvedValue([grant("Eng")])
+    let answer = () => {}
+    getDepartments.mockReturnValue(new Promise((resolve) => { answer = () => resolve({ departments: [{ slug: "Eng" }] }) }))
+    renderAt("/todos/b/Eng")
+    expect(screen.queryByTestId("board-not-shared")).toBeNull()
+    expect(screen.queryByTestId("board-probe")).toBeNull()
+    await act(async () => answer())
+    expect(await screen.findByTestId("board-probe")).toBeTruthy()
+  })
+
+  it("opens a board with capitals as the link spells it when the departments cannot be read", async () => {
+    principal = { kind: "member", user: { id: "me", email: "me@example.test", displayName: "Mia" }, boards: [grant("Eng")] }
+    listMemberBoards.mockResolvedValue([grant("Eng")])
+    getDepartments.mockRejectedValue(new Error("unreachable"))
+    renderAt("/todos/b/Eng")
+    expect(await screen.findByTestId("board-probe")).toBeTruthy()
+  })
+
+  it("opens a project's board for a member who holds its department, and no other", async () => {
+    const first = renderAt("/todos/b/platform:website")
+    expect(await screen.findByTestId("board-probe")).toBeTruthy()
+    first.unmount()
+    renderAt("/todos/b/growth:launch")
+    expect(await screen.findByTestId("board-not-shared")).toBeTruthy()
+  })
+
   it("lands a member of one board straight on it", async () => {
     listMemberBoards.mockResolvedValue([{ ...grant("platform"), prefix: "PLT" }])
     renderAt("/")
@@ -71,6 +124,43 @@ describe("the member app's routes", () => {
     listMemberBoards.mockResolvedValue([])
     renderAt("/")
     expect(await screen.findByTestId("member-no-boards")).toBeTruthy()
+  })
+
+  it("has the calendar at /calendar where it is on", async () => {
+    calendarEnabled.current = true
+    renderAt("/calendar")
+    expect(await screen.findByTestId("time-grid")).toBeTruthy()
+    expect(screen.getByTestId("where").textContent).toBe("/calendar")
+  })
+
+  it("has their own Google connection at /calendar/settings where the calendar is on", async () => {
+    calendarEnabled.current = true
+    renderAt("/calendar/settings")
+    expect(await screen.findByTestId("calendar-settings-probe")).toBeTruthy()
+    expect(screen.getByTestId("where").textContent).toBe("/calendar/settings")
+  })
+
+  it("has their agents and a chat of one, with or without the calendar: nothing there is opened by a flag", async () => {
+    renderAt("/employees")
+    expect(await screen.findByTestId("employees-probe")).toBeTruthy()
+    expect(screen.getByTestId("where").textContent).toBe("/employees")
+    renderAt("/employees/some-chat")
+    expect(await screen.findByTestId("employee-chat-probe")).toBeTruthy()
+  })
+
+  it("sends /calendar/settings home where the calendar is off", async () => {
+    listMemberBoards.mockResolvedValue([{ ...grant("platform"), prefix: "PLT" }])
+    renderAt("/calendar/settings")
+    expect(await screen.findByTestId("board-probe")).toBeTruthy()
+    expect(screen.queryByTestId("calendar-settings-probe")).toBeNull()
+    expect(screen.getByTestId("where").textContent).toBe("/todos/b/platform")
+  })
+
+  it("sends /calendar home where the calendar is off, as an address they have no page at", async () => {
+    listMemberBoards.mockResolvedValue([{ ...grant("platform"), prefix: "PLT" }])
+    renderAt("/calendar")
+    expect(await screen.findByTestId("board-probe")).toBeTruthy()
+    expect(screen.getByTestId("where").textContent).toBe("/todos/b/platform")
   })
 
   it("shows a board they hold", async () => {

@@ -178,8 +178,8 @@ describe("member", () => {
     const operator = await h.operator("GET", `/api/work-items/${todoId}`);
     expect(member.status).toBe(200);
     // `members` is additive and only present when the Todo names a member, which this one does.
-    // Session and run fields are removed for members, and every cost figure is null.
-    expect(keys(member.body).filter((key) => key !== "members")).toEqual(keys(operator.body).filter((key) => !["members", "runs", "dispatchConfig"].includes(key)));
+    // Session and run fields are removed for members, with the Dispatch verdict (the Dispatcher is not theirs), and every cost figure is null.
+    expect(keys(member.body).filter((key) => !["members", "employeeWork"].includes(key))).toEqual(keys(operator.body).filter((key) => !["members", "runs", "dispatchConfig", "dispatch"].includes(key)));
     expect(member.body.spendUsd).toBeNull();
     expect((await h.as(collab, "GET", `/api/member/todos/${todoId}/tree`)).body.tree.spendUsd).toBeNull();
     expect(JSON.stringify(member.body)).not.toMatch(/sessionId|session:/);
@@ -190,8 +190,9 @@ describe("member", () => {
     const operator = await h.operator("GET", "/api/work-items?department=ops&limit=5&status=backlog");
     expect(keys(member.body)).toEqual(keys(operator.body));
     // A row's session reference is removed for members, not sent as null.
-    expect(keys(member.body.workItems[0])).toEqual(keys(operator.body.workItems[0]).filter((key) => key !== "sessionRef"));
+    expect(keys(member.body.workItems[0])).toEqual(keys(operator.body.workItems[0]).filter((key) => key !== "sessionRef" && key !== "autoStart"));
     expect(member.body.workItems[0]).not.toHaveProperty("sessionRef");
+    expect(member.body.workItems[0]).not.toHaveProperty("autoStart");
   });
 
   it("member reads keep the pinned wrappers, with every cost figure null and no session or run field", async () => {

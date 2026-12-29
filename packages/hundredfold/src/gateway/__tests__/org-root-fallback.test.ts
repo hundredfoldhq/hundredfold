@@ -118,7 +118,7 @@ beforeAll(async () => {
   (await import("../../shared/db.js")).initDb();
 }, 60_000);
 
-describe("org root resolution without an executive employee", () => {
+describe("org root resolution without an executive agent", () => {
   it("falls back to the configured portal as the COO/root", () => {
     expect(owner.resolveOrgRoot()).toEqual({ name: portalName, department: null, kind: "virtual" });
   });
@@ -132,7 +132,7 @@ describe("org root resolution without an executive employee", () => {
     expect(resp.body.workItems.map((item: { id: string }) => item.id)).toContain(held.id);
   });
 
-  it("keeps an executive employee as the root when one exists", async () => {
+  it("keeps an executive agent as the root when one exists", async () => {
     fs.writeFileSync(
       path.join(orgDir, "coo.yaml"),
       "name: coo\ndisplayName: COO\ndepartment: platform\nrank: executive\nengine: codex\nmodel: gpt-5.5\npersona: Runs the company.\n",

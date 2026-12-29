@@ -49,7 +49,7 @@ beforeEach(() => {
 })
 
 describe("EmployeeFallbackField", () => {
-  it("offers an engine only a remote host has to a remote employee, not to one on the gateway", () => {
+  it("offers an engine only a remote host has to a remote agent, not to one on the gateway", () => {
     registry.current = { default: "claude", engines: { claude: entry("claude"), codex: entry("codex"), pi: { ...entry("pi"), available: false, onRemoteHost: true } } }
     const offered = (employee: Employee) => {
       const view = render(<EmployeeFallbackField employee={employee} engine="claude" value={[{ engine: "codex" }]} onChange={() => {}} />)
@@ -73,7 +73,7 @@ describe("EmployeeFallbackField", () => {
     expect(document.querySelector("[data-chain-row]")).toBeNull()
   })
 
-  it("names the engine when the employee is on no declared account", () => {
+  it("names the engine when the agent is on no declared account", () => {
     render(<EmployeeFallbackField employee={{ ...EMP, claudeProfile: null }} engine="claude" value={null} onChange={() => {}} />)
 
     expect(screen.getByRole("option", { name: "Use the default (from Claude)" })).toBeTruthy()
@@ -111,7 +111,7 @@ describe("EmployeeFallbackField", () => {
     expect(onChange).toHaveBeenLastCalledWith([{ engine: "claude" }, { engine: "codex" }])
   })
 
-  it("refuses the employee own target, model included, in the loader sentence", () => {
+  it("refuses the agent own target, model included, in the loader sentence", () => {
     render(<EmployeeFallbackField employee={EMP} engine="claude" value={[{ engine: "claude", profile: "work", model: "sonnet" }]} onChange={() => {}} />)
 
     expect(document.querySelector("[data-chain-problem]")?.textContent).toBe(
@@ -137,7 +137,7 @@ describe("EmployeeFallbackField", () => {
     expect(document.querySelector("[data-chain-problem]")).toBeNull()
   })
 
-  it("refuses a bare link to the own engine of an employee on the default profile", () => {
+  it("refuses a bare link to the own engine of an agent on the default profile", () => {
     const onDefault = { ...EMP, engine: "codex", model: "m", claudeProfile: null }
     const onBlockedChange = vi.fn()
     render(<EmployeeFallbackField employee={onDefault} engine="codex" value={[{ engine: "codex" }]} onChange={() => {}} onBlockedChange={onBlockedChange} />)
@@ -148,7 +148,7 @@ describe("EmployeeFallbackField", () => {
     expect(onBlockedChange).toHaveBeenLastCalledWith(true)
   })
 
-  it("shows the gateway's problems with the stored employee chain", () => {
+  it("shows the gateway's problems with the stored agent chain", () => {
     chains.current = {
       profiles: [],
       subjects: [{ ...subject("employee", "writer", true, []), problems: ["fallback[0]: \"nope\" is not a known engine (claude, codex)"] }],
@@ -166,7 +166,7 @@ describe("EmployeeFallbackField", () => {
   })
 })
 
-describe("an employee chain written in engine names", () => {
+describe("an agent chain written in engine names", () => {
   // The gateway may hand an employee chain back as the names it was written in.
   const legacy = { ...EMP, fallback: ["codex"] } as unknown as Employee
   const effective = [resolved("codex"), resolved("opencode", { model: "x/y", origin: "legacy" })]
@@ -244,7 +244,7 @@ describe("sameChain", () => {
   })
 })
 
-describe("EmployeeFallbackRow for a system employee", () => {
+describe("EmployeeFallbackRow for a system agent", () => {
   it("still says why when the chain it follows is empty, and that there is no fallback", () => {
     chains.current = { profiles: [], subjects: [subject("employee", "writer", false, [])] }
     render(<EmployeeFallbackRow employee={EMP} engine="claude" value={null} onChange={() => {}} locked />)
@@ -260,7 +260,7 @@ describe("EmployeeFallbackRow for a system employee", () => {
     expect(document.querySelector("[data-employee-fallback-row=locked]")).toBeTruthy()
     // Not just a missing control: one line says why, ahead of the chain it follows.
     const note = document.querySelector("[data-employee-fallback-locked]")!
-    expect(note.textContent).toBe("Fallback for system employees is set by the gateway and can't be changed here.")
+    expect(note.textContent).toBe("Fallback for system agents is set by the gateway and can't be changed here.")
     expect(note.compareDocumentPosition(document.querySelector("[data-fallback-list]")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(document.querySelector("[data-fallback-list] li")?.textContent).toBe("1. Codex")
     expect(screen.queryByRole("combobox", { name: "Fallback chain" })).toBeNull()
@@ -277,7 +277,7 @@ describe("EmployeeFallbackSummary", () => {
     expect(screen.getByText(/the default/)).toBeTruthy()
   })
 
-  it("says custom when the employee writes its own", () => {
+  it("says custom when the agent writes its own", () => {
     chains.current = { profiles: [], subjects: [subject("employee", "writer", true, [resolved("codex")])] }
     render(<EmployeeFallbackSummary employee={EMP} />)
 
@@ -292,7 +292,7 @@ describe("EmployeeFallbackSummary", () => {
   })
 })
 
-describe("an opencode employee's custom chain", () => {
+describe("an opencode agent's custom chain", () => {
   const OC: Employee = { ...EMP, engine: "opencode", model: "opencode-go/glm-5", claudeProfile: null }
   const ACCOUNTS = [{ name: "go-a", label: "go-a", provider: "opencode-go" }, { name: "go-b", label: "go-b", provider: "opencode-go-b" }]
   const GROUP = { group: [{ engine: "opencode", profile: "go-a" }, { engine: "opencode", profile: "go-b" }] }
@@ -308,7 +308,7 @@ describe("an opencode employee's custom chain", () => {
     expect(onChange).toHaveBeenLastCalledWith([{ engine: "codex" }, GROUP])
   })
 
-  it("does not offer one to a Claude employee", () => {
+  it("does not offer one to a Claude agent", () => {
     render(<EmployeeFallbackField employee={EMP} engine="claude" value={[{ engine: "codex" }]} onChange={() => {}} />)
 
     expect(screen.queryByRole("button", { name: /balanced opencode group/ })).toBeNull()

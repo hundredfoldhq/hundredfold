@@ -1,5 +1,5 @@
 /**
- * Engine-limits collector guards (server side of the Limits-page freshness fix).
+ * Engine-limits collector guards (server side of the Engines-page freshness fix).
  *
  * The collector is stateless: it reads the freshest CLI-written snapshot off
  * disk on every call. These tests prove the properties the honest UI depends

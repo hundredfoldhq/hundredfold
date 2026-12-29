@@ -203,7 +203,7 @@ describe("moving Todos between sprints", () => {
 
     const childMove = await call("PUT", `/api/work-items/${child.id}/sprint`, { sprint: one.id }, operatorHeaders);
     expect(childMove.status).toBe(400);
-    expect(childMove.body.error).toMatch(/sub-task/);
+    expect(childMove.body.error).toMatch(/sub-Todo/);
     const unknown = await call("PUT", `/api/work-items/${todo.id}/sprint`, { sprint: "Nope" }, operatorHeaders);
     expect(unknown.status).toBe(404);
     const badBody = await call("PUT", `/api/work-items/${todo.id}/sprint`, { sprint: 7 }, operatorHeaders);

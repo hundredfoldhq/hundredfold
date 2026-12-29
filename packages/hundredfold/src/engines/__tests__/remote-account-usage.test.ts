@@ -1,96 +1,132 @@
-import { execFileSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { CLI_RATE_LIMITS, CLI_USAGE_TEXT } from "../../shared/__tests__/helpers/claude-cli-fixtures.js";
+import { installFakeClaude, removeFakeClaude } from "../../shared/__tests__/helpers/fake-claude-cli.js";
 
 /**
  * A remote Claude account's reading (FR-072). This instance has no remote
- * host, so the SSH side is a fake: the token script itself is run here, under
- * this machine's Node, against a temporary profile standing in for the host's.
+ * host, so the SSH side is a fake: it answers the Claude CLI commands the
+ * gateway sends, and one test runs the real command line through `sh` against a
+ * stand-in CLI. The gateway reads no token on the host and never has one.
  */
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-remote-account-"));
 process.env.HUNDREDFOLD_HOME = tmp;
-const { REMOTE_TOKEN_SCRIPT, accessTokenFromScriptOutput, readRemoteAccountUsage } = await import("../remote-account-usage.js");
+const { readRemoteAccountUsage } = await import("../remote-account-usage.js");
 const { clearAccountReadings, lastAccountReading } = await import("../../shared/account-readings.js");
 const { claudeResetsAtSeconds } = await import("../../shared/engine-reset-times.js");
 const { readEngineHealth, recordEngineUnavailable } = await import("../../shared/engine-health.js");
 
-const ACCESS = "sk-ant-oat01-REMOTE-ACCESS";
-const REFRESH = "sk-ant-ort01-REMOTE-REFRESH";
 const ACCOUNT = { key: "claude@ops@studio", label: "ops@studio", location: { kind: "remote" as const, host: "studio" }, profile: null, remote: { destination: "ops@studio", configDir: "/home/ops/.claude-work" }, employees: ["hound"] };
 const facts = { home: "/home/ops", stageDir: "/home/ops/.hundredfold-remote", nodeBin: "/usr/bin/node", claudeBin: "/usr/local/bin/claude", hundredfoldVersion: "0.34.0", entryDir: "/x" };
 
-function profileWith(expiresAt: number): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-remote-profile-"));
-  fs.writeFileSync(path.join(dir, ".credentials.json"), JSON.stringify({
-    claudeAiOauth: { accessToken: ACCESS, refreshToken: REFRESH, expiresAt, refreshTokenExpiresAt: Date.now() + 86_400_000, scopes: ["user:inference"] },
-  }));
-  return dir;
+const NOW = Date.parse("2026-12-21T15:57:00Z");
+
+type Ran = { destination: string; command: string; stdin?: string };
+
+/** The script inside a `sh -c '<script>'` command line, as the host's shell reads it. */
+function scriptOf(command: string): string {
+  const match = /^sh -c '(.*)'$/s.exec(command);
+  return match ? match[1]!.replaceAll("'\\''", "'") : command;
 }
 
-/** Run the script exactly as the host would: on stdin, profile path as argv. */
-function runScript(dir: string): string {
-  return execFileSync(process.execPath, ["-", dir], { input: REMOTE_TOKEN_SCRIPT, encoding: "utf8", env: { PATH: process.env.PATH ?? "", HOME: os.tmpdir() } });
+/** What a host's CLI does, as the gateway's SSH `run` sees it: stdout and an exit code for each command it is sent. */
+interface HostCli {
+  rateLimits?: unknown;
+  /** Answer get_usage as an older release does, and print `usageText` for /usage. */
+  unsupported?: boolean;
+  usageText?: string;
+  /** Exit non-zero from every command. */
+  fails?: boolean;
+  plan?: string;
 }
 
-beforeEach(() => clearAccountReadings());
+function controlLine(requestId: string, body: Record<string, unknown>): string {
+  return `${JSON.stringify({ type: "system" })}\n${JSON.stringify({ type: "control_response", response: { request_id: requestId, ...body } })}\n`;
+}
 
-describe("the token script, run on the host", () => {
-  it("prints only the access token and its expiry: the refresh token never leaves", { timeout: 30_000 }, () => {
-    const expiresAt = Date.now() + 3600_000;
-    const out = runScript(profileWith(expiresAt));
-    expect(JSON.parse(out)).toEqual({ accessToken: ACCESS, expiresAt });
-    expect(out).not.toContain(REFRESH);
-    expect(out).not.toContain("refresh");
+function host(cli: HostCli = {}) {
+  const ran: Ran[] = [];
+  const run = vi.fn(async (destination: string, args: string[], opts?: { stdin?: string }) => {
+    const command = scriptOf(args.join(" "));
+    ran.push({ destination, command, stdin: opts?.stdin });
+    if (cli.fails) return { code: 1, stdout: "", stderr: "" };
+    if (command.includes("auth status")) return { code: 0, stdout: JSON.stringify({ subscriptionType: cli.plan ?? "max" }), stderr: "" };
+    if (opts?.stdin) {
+      const request = JSON.parse(opts.stdin) as { request_id: string; request: { subtype: string } };
+      if (cli.unsupported) return { code: 0, stdout: controlLine(request.request_id, { subtype: "error", error: "unsupported", error_code: "unsupported_request" }), stderr: "" };
+      return { code: 0, stdout: controlLine(request.request_id, { subtype: "success", response: { rate_limits: cli.rateLimits ?? null } }), stderr: "" };
+    }
+    if (command.includes("/usage")) {
+      return { code: 0, stdout: JSON.stringify({ local_command: "usage", num_turns: 0, is_error: false, result: cli.usageText ?? "" }), stderr: "" };
+    }
+    return { code: 1, stdout: "", stderr: "" };
   });
+  return { run, ran };
+}
 
-  it("prints {} for a profile with no login", { timeout: 30_000 }, () => {
-    expect(runScript(fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-remote-empty-")))).toBe("{}");
-  });
-
-  // These spawn node, which a loaded full-suite run can slow well past the default timeout.
-  it("takes the profile path as an argument, so a hostile path is data, not script", { timeout: 30_000 }, () => {
-    const evil = path.join(os.tmpdir(), "x\"; require('fs').writeFileSync('/tmp/pwned-remote-account','1'); \"");
-    expect(runScript(evil)).toBe("{}");
-    expect(fs.existsSync("/tmp/pwned-remote-account")).toBe(false);
-  });
+beforeEach(() => {
+  clearAccountReadings();
+  delete process.env.HUNDREDFOLD_CLAUDE_USAGE_API;
 });
 
 describe("the gateway's side of the reading", () => {
   const usage = { limits: [{ kind: "session", percent: 64, resets_at: "2099-01-01T00:00:00Z" }] };
 
-  function deps(over: Partial<Parameters<typeof readRemoteAccountUsage>[1] & object> = {}) {
-    const run = vi.fn(async (_dest: string, args: string[], opts?: { stdin?: string }) => {
-      if (opts?.stdin) return { code: 0, stdout: JSON.stringify({ accessToken: ACCESS, expiresAt: Date.now() + 3600_000 }), stderr: "" };
-      return { code: 0, stdout: JSON.stringify({ subscriptionType: "max" }), stderr: args.join(" ") };
-    });
+  function deps(cli: HostCli = { rateLimits: usage }, over: Partial<Parameters<typeof readRemoteAccountUsage>[1] & object> = {}) {
+    const fake = host(cli);
     return {
       probe: vi.fn(async () => true),
       facts: vi.fn(async () => facts),
-      run,
-      fetchUsage: vi.fn(async () => usage),
+      run: fake.run,
+      ran: fake.ran,
       now: () => Date.now(),
       ...over,
     };
   }
 
-  it("reads a reachable host: plan under the account's CLAUDE_CONFIG_DIR, the token used once and kept nowhere", async () => {
+  it("reads a reachable host through its own Claude CLI under the account's CLAUDE_CONFIG_DIR, and no token is ever read", async () => {
     const d = deps();
     const { snapshot, reachable } = await readRemoteAccountUsage(ACCOUNT, d);
     expect(reachable).toBe(true);
-    expect(snapshot).toMatchObject({ status: "live", accountPlan: "max" });
+    expect(snapshot).toMatchObject({ status: "live", accountPlan: "max", source: "claude cli usage (over ssh)" });
     expect(snapshot.windows?.[0]?.usedPercent).toBe(64);
-    expect(d.fetchUsage).toHaveBeenCalledWith(ACCESS);
-    const commands = (d.run as ReturnType<typeof vi.fn>).mock.calls.map((call) => (call[1] as string[]).join(" "));
-    expect(commands).toContain(`CLAUDE_CONFIG_DIR='/home/ops/.claude-work' '/usr/local/bin/claude' auth status`);
-    expect(commands).toContain(`'/usr/bin/node' - '/home/ops/.claude-work'`);
-    expect(JSON.stringify(lastAccountReading(ACCOUNT.key))).not.toContain(ACCESS);
-    for (const file of fs.readdirSync(tmp, { recursive: true }) as string[]) {
-      const full = path.join(tmp, file);
-      if (fs.statSync(full).isFile()) expect(fs.readFileSync(full, "utf-8")).not.toContain(ACCESS);
+
+    const commands = d.ran.map((call) => call.command);
+    expect(commands).toContain(`env -u CLAUDE_CODE_OAUTH_TOKEN -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN -u ANTHROPIC_BASE_URL CLAUDE_CONFIG_DIR='/home/ops/.claude-work' '/usr/local/bin/claude' auth status`);
+    const usageCall = d.ran.find((call) => call.stdin)!;
+    expect(usageCall.destination).toBe("ops@studio");
+    expect(usageCall.command).toContain(`env -u CLAUDE_CODE_OAUTH_TOKEN -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN -u ANTHROPIC_BASE_URL CLAUDE_CONFIG_DIR='/home/ops/.claude-work' '/usr/local/bin/claude' '-p' '--input-format' 'stream-json' '--output-format' 'stream-json' '--verbose' '--no-session-persistence' '--strict-mcp-config' '--settings' '{"disableAllHooks":true}'`);
+    expect(usageCall.command).not.toContain("--bare");
+    expect(JSON.parse(usageCall.stdin!)).toMatchObject({ type: "control_request", request: { subtype: "get_usage" } });
+    // Nothing the gateway runs on the host reads, prints or handles a credential.
+    for (const command of commands) {
+      expect(command).not.toContain(facts.nodeBin);
+      expect(command).not.toContain(".credentials.json");
+      expect(command).not.toContain("find-generic-password");
     }
+    expect(d.ran.every((call) => !call.stdin || !/token|credential/i.test(call.stdin))).toBe(true);
+  });
+
+  it("runs the host's CLI in a scratch directory it removes, and ends it on the host after 25 seconds, whatever the ssh client does", async () => {
+    const d = deps();
+    await readRemoteAccountUsage(ACCOUNT, d);
+    const command = d.ran.find((call) => call.stdin)!.command;
+    const parts = command.split("; ");
+    expect(parts.slice(0, 3)).toEqual(['d=$(mktemp -d) || exit 1', 'cd "$d" || exit 1', 'exec 3<&0']);
+    // The request stays on fd 3 for the background CLI, which would otherwise read /dev/null.
+    expect(parts[3]).toMatch(/^env .* <&3 3<&- & p=\$!$/);
+    expect(parts.slice(4)).toEqual(['exec 3<&-', '(sleep 25', 'kill $p', 'sleep 1', 'kill -9 $p) >/dev/null 2>&1 & w=$!', 'wait $p', 'rc=$?', 'kill $w 2>/dev/null', 'cd /', 'rm -rf "$d"', 'exit $rc']);
+  });
+
+  it("starts the CLI as the host's default login with the host's own config dir unset when none is configured", async () => {
+    const d = deps();
+    await readRemoteAccountUsage({ ...ACCOUNT, remote: { destination: "ops@studio", configDir: undefined } } as never, d);
+    const command = d.ran.find((call) => call.stdin)!.command;
+    expect(command).toContain("env -u CLAUDE_CODE_OAUTH_TOKEN -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN -u ANTHROPIC_BASE_URL -u CLAUDE_CONFIG_DIR '/usr/local/bin/claude'");
   });
 
   it("clears the account's health record when the reading shows headroom, as the board-walk tick reads it", async () => {
@@ -105,14 +141,14 @@ describe("the gateway's side of the reading", () => {
     recordEngineUnavailable(ACCOUNT.key, "usage limit", Date.now() / 1000 + 4 * 24 * 3600, new Date(Date.now() - 5 * 60_000));
     const spent = { limits: [{ kind: "session", percent: 100, resets_at: "2099-01-01T00:00:00Z" }] };
 
-    await readRemoteAccountUsage(ACCOUNT, deps({ fetchUsage: vi.fn(async () => spent) }));
+    await readRemoteAccountUsage(ACCOUNT, deps({ rateLimits: spent }));
 
     expect(readEngineHealth()[ACCOUNT.key]?.state).toBe("exhausted");
   });
 
   it("never wakes a host: one probe, no facts, no commands, and the last reading with its age", async () => {
     await readRemoteAccountUsage(ACCOUNT, deps());
-    const asleep = deps({ probe: vi.fn(async () => false) });
+    const asleep = deps({ rateLimits: usage }, { probe: vi.fn(async () => false) });
     const { snapshot, reachable } = await readRemoteAccountUsage(ACCOUNT, asleep);
     expect(reachable).toBe(false);
     expect(asleep.probe).toHaveBeenCalledTimes(1);
@@ -123,27 +159,114 @@ describe("the gateway's side of the reading", () => {
   });
 
   it("a host never read and asleep shows no reading", async () => {
-    const { snapshot, reachable } = await readRemoteAccountUsage(ACCOUNT, deps({ probe: vi.fn(async () => false) }));
+    const { snapshot, reachable } = await readRemoteAccountUsage(ACCOUNT, deps({ rateLimits: usage }, { probe: vi.fn(async () => false) }));
     expect(reachable).toBe(false);
     expect(snapshot.windows ?? []).toEqual([]);
   });
 
-  it("an expired remote token is no reading, and is never refreshed", async () => {
-    const d = deps({
-      run: vi.fn(async (_d: string, _a: string[], opts?: { stdin?: string }) => opts?.stdin
-        ? { code: 0, stdout: JSON.stringify({ accessToken: ACCESS, expiresAt: Date.now() - 1000 }), stderr: "" }
-        : { code: 1, stdout: "", stderr: "" }),
+  describe("shows no reading, and never a made-up one, when the host's CLI cannot report", () => {
+    const unavailable = (snapshot: { status: string; windows?: unknown[]; unsupportedReason?: string }) => {
+      expect(snapshot.status).toBe("static");
+      expect(snapshot.windows ?? []).toEqual([]);
+      expect(snapshot.unsupportedReason).toContain("Claude CLI did not report usage");
+    };
+
+    it("when it is not signed in (no rate limits)", async () => {
+      unavailable((await readRemoteAccountUsage(ACCOUNT, deps({ rateLimits: null }))).snapshot);
     });
+
+    it("when its commands fail", async () => {
+      unavailable((await readRemoteAccountUsage(ACCOUNT, deps({ fails: true }))).snapshot);
+    });
+
+    it("when the host has no Claude CLI", async () => {
+      const d = deps({ rateLimits: usage }, { facts: vi.fn(async () => ({ ...facts, claudeBin: undefined })) });
+      unavailable((await readRemoteAccountUsage(ACCOUNT, d)).snapshot);
+      expect(d.run).not.toHaveBeenCalled();
+    });
+
+    it("when it prints a /usage screen in a format it does not know", async () => {
+      unavailable((await readRemoteAccountUsage(ACCOUNT, deps({ unsupported: true, usageText: "42 of 100 messages used" }))).snapshot);
+    });
+
+    it("when HUNDREDFOLD_CLAUDE_USAGE_API is off, without running the usage command", async () => {
+      process.env.HUNDREDFOLD_CLAUDE_USAGE_API = "off";
+      const d = deps();
+      unavailable((await readRemoteAccountUsage(ACCOUNT, d)).snapshot);
+      expect(d.ran.some((call) => call.stdin)).toBe(false);
+    });
+  });
+
+  it("reads the /usage text of a host whose CLI predates get_usage", async () => {
+    const d = deps({ unsupported: true, usageText: CLI_USAGE_TEXT }, { now: () => NOW });
     const { snapshot } = await readRemoteAccountUsage(ACCOUNT, d);
-    expect(d.fetchUsage).not.toHaveBeenCalled();
-    expect(snapshot.status).toBe("static");
-    expect(accessTokenFromScriptOutput(JSON.stringify({ accessToken: ACCESS, expiresAt: 1 }), Date.now())).toBeUndefined();
+    expect(snapshot.status).toBe("live");
+    expect(snapshot.windows?.map((window) => [window.name, window.usedPercent, window.resetsAtIso])).toEqual([
+      ["5h", 29, "2026-12-21T17:10:00.000Z"],
+      ["7d", 90, "2026-12-21T20:00:00.000Z"],
+      ["7d Fable", 2, "2026-12-21T20:00:00.000Z"],
+    ]);
+    const text = d.ran.find((call) => call.command.includes("/usage"))!;
+    expect(text.command).toContain(`env -u CLAUDE_CODE_OAUTH_TOKEN -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN -u ANTHROPIC_BASE_URL CLAUDE_CONFIG_DIR='/home/ops/.claude-work' '/usr/local/bin/claude' '-p' '/usage' '--output-format' 'json' '--no-session-persistence' '--strict-mcp-config' '--settings' '{"disableAllHooks":true}'`);
   });
 
   it("answers a remote account's backoff reset from its last reading", async () => {
     await readRemoteAccountUsage(ACCOUNT, deps());
     expect(await claudeResetsAtSeconds(Date.now(), { remoteAccount: ACCOUNT.key })).toBe(Date.parse("2099-01-01T00:00:00Z") / 1000);
     expect(await claudeResetsAtSeconds(Date.now(), { remoteAccount: "claude@nobody" })).toBeUndefined();
+  });
+
+  describe.skipIf(process.platform === "win32")("the real command line, run through sh against a stand-in CLI", () => {
+    /** The host's login shell exports another account's token, an API key and a config dir of its own. */
+    const hostEnv = { PATH: process.env.PATH, CLAUDE_CODE_OAUTH_TOKEN: "other-accounts-token", ANTHROPIC_API_KEY: "key", ANTHROPIC_BASE_URL: "http://elsewhere.test", CLAUDE_CONFIG_DIR: "/the/hosts/own/dir" };
+
+    function ssh(env: NodeJS.ProcessEnv) {
+      return (_destination: string, args: string[], opts?: { stdin?: string }) => new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve) => {
+        const child = spawn("sh", ["-c", args.join(" ")], { env, stdio: ["pipe", "pipe", "pipe"] });
+        let stdout = "";
+        child.stdout.on("data", (d) => { stdout += String(d); });
+        child.on("close", (code) => resolve({ code, stdout, stderr: "" }));
+        child.stdin.end(opts?.stdin ?? "");
+      });
+    }
+
+    async function readThroughSh(account: typeof ACCOUNT, fake: ReturnType<typeof installFakeClaude>) {
+      return readRemoteAccountUsage(account, { probe: async () => true, facts: async () => ({ ...facts, claudeBin: fake.bin }), run: ssh(hostEnv), now: () => Date.now() });
+    }
+
+    it("starts the CLI under the account's config dir, as no other login, in a scratch directory it removes", async () => {
+      const fake = installFakeClaude({ control: { get_usage: { rate_limits: CLI_RATE_LIMITS } }, authStatus: { subscriptionType: "max" } });
+      const configDir = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-remote-config-"));
+      try {
+        const { snapshot } = await readThroughSh({ ...ACCOUNT, remote: { destination: "ops@studio", configDir } }, fake);
+
+        expect(snapshot.windows?.map((window) => [window.name, window.usedPercent])).toEqual([["5h", 29], ["7d", 90], ["7d Fable", 2]]);
+        const launches = fake.launches();
+        const usageLaunch = launches.find((launch) => launch.request)!;
+        expect(usageLaunch.configDir).toBe(configDir);
+        expect(usageLaunch.oauthEnv).toBeNull();
+        expect(usageLaunch.anthropicEnv).toEqual([]);
+        // The plan is read as that login too.
+        expect(launches.filter((launch) => launch.argv[0] === "auth").every((launch) => launch.configDir === configDir && launch.oauthEnv === null)).toBe(true);
+        expect(usageLaunch.cwd).not.toBe(process.cwd());
+        expect(fs.existsSync(usageLaunch.cwd)).toBe(false);
+      } finally {
+        removeFakeClaude(fake);
+        fs.rmSync(configDir, { recursive: true, force: true });
+      }
+    });
+
+    it("reads the host's default login, not whichever config dir its shell exports, when none is configured", async () => {
+      const fake = installFakeClaude({ control: { get_usage: { rate_limits: CLI_RATE_LIMITS } }, authStatus: { subscriptionType: "max" } });
+      try {
+        await readThroughSh({ ...ACCOUNT, remote: { destination: "ops@studio", configDir: undefined } } as never, fake);
+        const usageLaunch = fake.launches().find((launch) => launch.request)!;
+        expect(usageLaunch.configDir).toBeNull();
+        expect(usageLaunch.oauthEnv).toBeNull();
+      } finally {
+        removeFakeClaude(fake);
+      }
+    });
   });
 
   describe("a plan with no five-hour limit", () => {
@@ -163,7 +286,7 @@ describe("the gateway's side of the reading", () => {
     };
 
     it("shows no 5h window, and gives the backoff no 5h reset", async () => {
-      const { snapshot } = await readRemoteAccountUsage(ACCOUNT, deps({ fetchUsage: vi.fn(async () => noFiveHourPayload) }));
+      const { snapshot } = await readRemoteAccountUsage(ACCOUNT, deps({ rateLimits: noFiveHourPayload }));
       expect(snapshot.windows?.map((window) => window.name)).toEqual(["7d", "7d Fable"]);
       expect(await claudeResetsAtSeconds(Date.now(), { remoteAccount: ACCOUNT.key })).toBeUndefined();
     });
@@ -177,7 +300,7 @@ describe("the gateway's side of the reading", () => {
           { kind: "weekly_all", group: "weekly", percent: 39, severity: "normal", resets_at: "2099-01-10T14:00:00Z", scope: null, is_active: true },
         ],
       };
-      const { snapshot } = await readRemoteAccountUsage(ACCOUNT, deps({ fetchUsage: vi.fn(async () => afterReset) }));
+      const { snapshot } = await readRemoteAccountUsage(ACCOUNT, deps({ rateLimits: afterReset }));
       expect(snapshot.windows?.map((window) => [window.name, window.usedPercent])).toEqual([["5h", 0], ["7d", 39]]);
       expect(await claudeResetsAtSeconds(Date.now(), { remoteAccount: ACCOUNT.key })).toBe(Date.parse("2099-01-01T05:00:00Z") / 1000);
     });
@@ -186,7 +309,7 @@ describe("the gateway's side of the reading", () => {
 
 const { cachedRemoteAccountReader, clearRemoteAccountReaderCache } = await import("../remote-account-usage.js");
 
-describe("the cached reader the Limits page uses", () => {
+describe("the cached reader the Engines page uses", () => {
   const live = { name: "claude", available: true, status: "live" as const, source: "t", refreshedAt: new Date().toISOString(), models: [] };
 
   it("never makes a request wait on a slow host beyond its budget, and serves the reading once it lands", async () => {

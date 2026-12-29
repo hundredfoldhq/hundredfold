@@ -36,13 +36,13 @@ describe("employeeLimitAccounts", () => {
   const host = { name: "r", remoteHost: "build-box", remoteUser: "ci", remoteCwd: "/work" };
   const remote = { ...host, engine: "opencode" } as never;
 
-  it("names the Claude login a Claude link runs as, beside the account the employee's own engine runs as", () => {
+  it("names the Claude login a Claude link runs as, beside the account the agent's own engine runs as", () => {
     expect(employeeLimitAccounts(remote, "opencode")).toEqual(["opencode", "claude@ci@build-box"]);
     expect(employeeLimitAccounts({ ...host, engine: "claude" } as never, "claude")).toEqual(["claude@ci@build-box"]);
     expect(employeeLimitAccounts(undefined, "opencode")).toEqual(["opencode", "claude"]);
   });
 
-  it("reads that login's cached sample for a chain of an employee off Claude", () => {
+  it("reads that login's cached sample for a chain of an agent off Claude", () => {
     fs.writeFileSync(usageHistoryPath("claude@ci@build-box"), JSON.stringify([sample(5, 71)]));
     const readings = latestLimitReadings(config, employeeLimitAccounts(remote, "opencode"));
     expect(readings["claude@ci@build-box"]).toEqual(sample(5, 71));

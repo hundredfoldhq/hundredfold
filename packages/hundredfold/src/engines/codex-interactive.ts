@@ -14,13 +14,14 @@ import { tailTranscriptLines, type TranscriptTailer } from "./transcript-tailer.
 import type { PtyControlEvent, PtyIdleSpawnOpts, PtySnapshotSubscription, PtyViewEngine } from "./pty-view-engine.js";
 import {
   codexCliFlags,
-  codexUsageDelta,
+  NO_CODEX_USAGE,
+  codexRolloutTotalUsage,
+  codexTurnSpend,
   extractCodexContextTokens,
   extractCodexTokenUsage,
   type CodexTokenUsage,
 } from "./codex.js";
 import { extractActivityReceiptId } from "../shared/activity-receipts.js";
-import { costOfUsage } from "../shared/model-pricing.js";
 import { processStartFailure } from "../shared/process-start.js";
 import { argumentLimitApplies, assertArgumentsFit, describeMessage } from "./argv-limit.js";
 import { employeeSessionEnv } from "../sessions/employee-env.js";
@@ -235,7 +236,6 @@ export function codexTranscriptLineToDeltas(line: string): {
 export class CodexInteractiveEngine implements InterruptibleEngine, PtyViewEngine {
   name = "codex" as const;
   private active = new Map<string, ActiveTurn>();
-  private totalUsage = new Map<string, CodexTokenUsage>();
   private streams: PtyStreamManager;
   private lastGeom = new Map<string, { cols: number; rows: number }>();
   private spawnParams = new Map<string, CodexSpawnParams>();
@@ -249,7 +249,6 @@ export class CodexInteractiveEngine implements InterruptibleEngine, PtyViewEngin
     // (kill, eviction, sweep reap, cold respawn) so the map doesn't grow forever.
     this.lifecycle.onRelease((id) => {
       this.spawnParams.delete(id);
-      this.totalUsage.delete(id);
     });
   }
 
@@ -283,8 +282,10 @@ export class CodexInteractiveEngine implements InterruptibleEngine, PtyViewEngin
     let lastContextTokens: number | undefined;
     let sawTaskStarted = false;
     let startedTurnId: string | undefined;
-    let usageAtTurnStart = this.totalUsage.get(hundredfoldSessionId);
-    let latestTotalUsage = usageAtTurnStart;
+    // The thread's counters before this turn, and as of its last token_count. Both come from the rollout, which the
+    // headless engine and an earlier gateway process write too, so no engine counts another's turns again.
+    let usageAtTurnStart: CodexTokenUsage | undefined;
+    let latestTotalUsage: CodexTokenUsage | undefined;
     let settled = false;
     let resolveFn!: (r: EngineResult) => void;
     const promise = new Promise<EngineResult>((res) => { resolveFn = res; });
@@ -304,12 +305,12 @@ export class CodexInteractiveEngine implements InterruptibleEngine, PtyViewEngin
       cleanup();
       resolveFn(r);
     };
-    const turnCost = (): number | undefined => {
-      if (!usageAtTurnStart || !latestTotalUsage) return undefined;
-      return costOfUsage(opts.model, codexUsageDelta(usageAtTurnStart, latestTotalUsage));
+    const turnSpend = (): Pick<EngineResult, "cost" | "usage"> => {
+      if (!usageAtTurnStart || !latestTotalUsage) return {};
+      return codexTurnSpend(opts.model, usageAtTurnStart, latestTotalUsage);
     };
     turn.interrupt = (reason: string) =>
-      finish({ sessionId: codexSessionId ?? opts.resumeSessionId ?? "", result: "", error: reason });
+      finish({ sessionId: codexSessionId ?? opts.resumeSessionId ?? "", result: "", error: reason, ...turnSpend() });
     // What this turn's process has put on disk, read when it dies: the discovery
     // and tail polls may not have seen it yet, and a process that wrote its
     // transcript did start.
@@ -352,14 +353,8 @@ export class CodexInteractiveEngine implements InterruptibleEngine, PtyViewEngin
       if (parsed.taskStarted) {
         sawTaskStarted = true;
         startedTurnId = parsed.taskStarted.turnId ?? startedTurnId;
-        usageAtTurnStart = this.totalUsage.get(hundredfoldSessionId);
-        latestTotalUsage = usageAtTurnStart;
       }
-      if (parsed.totalUsage) {
-        if (sawTaskStarted && !usageAtTurnStart) usageAtTurnStart = parsed.totalUsage;
-        latestTotalUsage = parsed.totalUsage;
-        this.totalUsage.set(hundredfoldSessionId, parsed.totalUsage);
-      }
+      if (parsed.totalUsage) latestTotalUsage = parsed.totalUsage;
       for (const d of parsed.deltas) {
         if (d.type === "tool_use" || d.type === "tool_result" || d.type === "status") {
           if (turn.doneTimer) {
@@ -385,17 +380,17 @@ export class CodexInteractiveEngine implements InterruptibleEngine, PtyViewEngin
             ? parsed.taskComplete.lastAgentMessage
             : latestAnswer;
           if (!text.trim()) logger.warn(`CodexInteractiveEngine: task_complete with no text for ${hundredfoldSessionId}`);
-          const cost = turnCost();
+          const spend = turnSpend();
           finish({
             sessionId: codexSessionId ?? "",
             result: text,
             numTurns: 1,
             contextTokens: lastContextTokens,
-            ...(cost === undefined ? {} : { cost }),
+            ...spend,
           });
           return;
         } else {
-          finish({ sessionId: codexSessionId ?? opts.resumeSessionId ?? "", result: latestAnswer, error: "Interrupted: codex turn aborted" });
+          finish({ sessionId: codexSessionId ?? opts.resumeSessionId ?? "", result: latestAnswer, error: "Interrupted: codex turn aborted", ...turnSpend() });
           return;
         }
       }
@@ -404,13 +399,13 @@ export class CodexInteractiveEngine implements InterruptibleEngine, PtyViewEngin
         if (turn.doneTimer) clearTimeout(turn.doneTimer);
         turn.doneTimer = setTimeout(
           () => {
-            const cost = turnCost();
+            const spend = turnSpend();
             finish({
               sessionId: codexSessionId ?? "",
               result: latestAnswer,
               numTurns: 1,
               contextTokens: lastContextTokens,
-              ...(cost === undefined ? {} : { cost }),
+              ...spend,
             });
           },
           DONE_DEBOUNCE_MS,
@@ -431,6 +426,11 @@ export class CodexInteractiveEngine implements InterruptibleEngine, PtyViewEngin
         try { offset = fs.statSync(filePath).size; } catch { /* not created yet */ }
       }
       tailed = { file: filePath, offset };
+      // A thread already in the rollout counts on from what the rollout holds before this turn's first line; a rollout
+      // read from its start is a new thread, which starts from zero. A past that cannot be read leaves the turn
+      // without tokens and cost, not with a guess.
+      usageAtTurnStart = fromBeginning ? NO_CODEX_USAGE : codexRolloutTotalUsage(filePath, offset);
+      latestTotalUsage = undefined;
       turn.tailer = tailTranscriptLines(
         filePath,
         offset,
@@ -446,6 +446,7 @@ export class CodexInteractiveEngine implements InterruptibleEngine, PtyViewEngin
         result: latestAnswer,
         error: "Codex interactive turn timed out",
         contextTokens: lastContextTokens,
+        ...turnSpend(),
       });
       this.lifecycle.releaseSession(hundredfoldSessionId);
     }, TURN_TIMEOUT_MS);

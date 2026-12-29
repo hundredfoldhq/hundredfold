@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { CALENDAR_TAB_ID } from '../core-tab-ids'
 import { fileTabId } from '../file-tab'
 import {
   appendTabPane,
@@ -93,6 +94,35 @@ describe('applySplitDrop with a file tab', () => {
     const layout = chatsWithReport()
     expect(appendTabPane(layout, 'a')).toBe(layout)
     expect(appendTabPane(layout, notes)).toBe(layout)
+  })
+})
+
+describe("the calendar's tab, dragged from its sidebar before it is open", () => {
+  const calendar = CALENDAR_TAB_ID
+
+  it('joins the pane under the pointer, splits it at an edge, and takes a pane of its own at the empty end', () => {
+    const layout = chatsWithReport()
+    const target = groupOfSession(layout, 'b')!
+    const joined = applySplitDrop(layout, calendar, { region: 'center', key: 'b', groupId: target.id }, context)
+    expect(groupOfSession(joined, calendar)!.tabs).toEqual(['b', calendar])
+    const split = applySplitDrop(layout, calendar, { region: 'right', key: 'b', groupId: target.id }, context)
+    expect(groupOfSession(split, calendar)!.tabs).toEqual([calendar])
+    expect(split.focusedGroupId).toBe(groupId(split, calendar))
+    const end = applySplitDrop(layout, calendar, { region: 'end', key: null, groupId: null }, context)
+    expect(groupOfSession(end, calendar)!.tabs).toEqual([calendar])
+  })
+
+  it('moves there when it is open already, and is never open twice', () => {
+    const layout = chatsWithReport()
+    const open = applySplitDrop(layout, calendar, { region: 'center', key: 'b', groupId: groupId(layout, 'b') }, context)
+    const moved = applySplitDrop(open, calendar, { region: 'center', key: 'a', groupId: groupId(open, 'a') }, context)
+    expect(tabsOf(moved).flat().filter((id) => id === calendar)).toHaveLength(1)
+    expect(groupOfSession(moved, calendar)!.id).toBe(groupId(moved, 'a'))
+  })
+
+  it('refuses a file tab that is not in the layout (only the tabs a drag opens, rail-drag.test.ts, need not be)', () => {
+    const layout = createSplitLayout(['b'], 'b')
+    expect(applySplitDrop(layout, report, { region: 'center', key: 'b', groupId: groupId(layout, 'b') }, context)).toBe(layout)
   })
 })
 

@@ -20,9 +20,11 @@ export function internalGatewayConnection(): { baseUrl: string; token?: string }
   };
 }
 
-export function internalGatewayHeaders(gateway: { token?: string }): Record<string, string> {
+/** `deliveryId` names the claimed delivery when the send is the gateway making it (see `gateway/own-delivery.ts`). */
+export function internalGatewayHeaders(gateway: { token?: string }, deliveryId?: string): Record<string, string> {
   return {
     "Content-Type": "application/json",
     ...(gateway.token ? { authorization: `Bearer ${gateway.token}` } : {}),
+    ...(deliveryId ? { "x-hundredfold-delivery": deliveryId } : {}),
   };
 }

@@ -51,7 +51,7 @@ const dbModule = await import("../../shared/db.js");
 fs.mkdirSync(path.join(tmpHome, "org"), { recursive: true });
 fs.writeFileSync(
   path.join(tmpHome, "org", "qa-emp.yaml"),
-  ["name: qa-emp", "displayName: QA Employee", "department: qa", "rank: employee", "reportsTo: qa-manager", "engine: codex", "model: gpt-5.5", "persona: QA employee for route tests", ""].join("\n"),
+  ["name: qa-emp", "displayName: QA Agent", "department: qa", "rank: employee", "reportsTo: qa-manager", "engine: codex", "model: gpt-5.5", "persona: QA agent for route tests", ""].join("\n"),
 );
 fs.writeFileSync(
   path.join(tmpHome, "org", "qa-manager.yaml"),
@@ -65,11 +65,11 @@ fs.writeFileSync(
 // (only gpt-5.5 is known for codex here) — the misconfig the clear error targets.
 fs.writeFileSync(
   path.join(tmpHome, "org", "stale-emp.yaml"),
-  ["name: stale-emp", "department: qa", "engine: codex", "model: legacy-sonnet", "persona: employee pinned to an unregistered model", ""].join("\n"),
+  ["name: stale-emp", "department: qa", "engine: codex", "model: legacy-sonnet", "persona: agent pinned to an unregistered model", ""].join("\n"),
 );
 fs.writeFileSync(
   path.join(tmpHome, "org", "codex-model-emp.yaml"),
-  ["name: codex-model-emp", "department: platform", "engine: codex", "model: gpt-5.6-sol", "persona: Employee pinned to a Codex-only model", ""].join("\n"),
+  ["name: codex-model-emp", "department: platform", "engine: codex", "model: gpt-5.6-sol", "persona: Agent pinned to a Codex-only model", ""].join("\n"),
 );
 
 type Api = typeof import("../api.js");
@@ -369,7 +369,7 @@ describe("POST /api/delegations — the transaction (happy paths)", () => {
     }
   });
 
-  it("one call mints + spawns + links: employee delegation, operator caller (parentless)", async () => {
+  it("one call mints + spawns + links: agent delegation, operator caller (parentless)", async () => {
     const resp = await call("POST", "/api/delegations", {
       employee: "qa-emp",
       task: "Audit the QA fixtures and report gaps.",
@@ -438,7 +438,7 @@ describe("POST /api/delegations — the transaction (happy paths)", () => {
       status: "running",
       payload: {
         employee: "qa-emp",
-        employeeDisplay: "QA Employee",
+        employeeDisplay: "QA Agent",
         title: "child chore",
         childSessionId: resp.body.sessionId,
         workItemId: resp.body.workItemId,
@@ -551,7 +551,7 @@ describe("POST /api/delegations — the transaction (happy paths)", () => {
       payload: {
         targetSessionId: delegated.body.sessionId,
         employee: "qa-emp",
-        employeeDisplay: "QA Employee",
+        employeeDisplay: "QA Agent",
         preview,
         message,
       },
@@ -657,7 +657,7 @@ describe("POST /api/delegations — the transaction (happy paths)", () => {
     const meta = {
       kind: "child-reply",
       employee: "qa-emp",
-      employeeDisplay: "QA Employee",
+      employeeDisplay: "QA Agent",
       childSessionId: delegated.body.sessionId,
       fullMessage: "Release is ready with durable details.",
     };
@@ -665,7 +665,7 @@ describe("POST /api/delegations — the transaction (happy paths)", () => {
     const callback = await call("POST", `/api/sessions/${parentId}/message`, {
       message: "engine-facing callback",
       role: "notification",
-      displayMessage: "📩 QA Employee replied\nRelease is ready.",
+      displayMessage: "📩 QA Agent replied\nRelease is ready.",
       meta,
       block,
     });
@@ -679,7 +679,7 @@ describe("POST /api/delegations — the transaction (happy paths)", () => {
     });
     expect(emittedEvents).toContainEqual(expect.objectContaining({
       event: "session:notification",
-      payload: expect.objectContaining({ message: "📩 QA Employee replied\nRelease is ready.", meta }),
+      payload: expect.objectContaining({ message: "📩 QA Agent replied\nRelease is ready.", meta }),
     }));
   });
 
@@ -707,7 +707,7 @@ describe("POST /api/delegations — the transaction (happy paths)", () => {
     expect(resp.body.error).toMatch(/caller identity unavailable/i);
   });
 
-  it("a bare-engine delegation works without an employee, and the title defaults from the task", async () => {
+  it("a bare-engine delegation works without an agent, and the title defaults from the task", async () => {
     const resp = await call("POST", "/api/delegations", { engine: "codex", task: "One specific chore\nwith detail lines" });
     expect(resp.status).toBe(201);
     const item = store.getWorkItem(resp.body.workItemId)!;
@@ -791,10 +791,10 @@ describe("POST /api/delegations — the transaction (happy paths)", () => {
     expect([reviewerClose.status, store.getWorkItem(item.id)?.status]).toEqual([403, "in_review"]);
   });
 
-  it("refuses to delegate to a system employee, which routes and shapes Todos but owns none", async () => {
+  it("refuses to delegate to a system agent, which routes and shapes Todos but owns none", async () => {
     const resp = await call("POST", "/api/delegations", { employee: "todo-dispatcher", task: "Take this one" });
     expect(resp.status).toBe(400);
-    expect(resp.body.error).toMatch(/system employee/i);
+    expect(resp.body.error).toMatch(/system agent/i);
   });
 
   it("takes an explicit review intent on a Todo that is not yet in review, and refuses an unknown one", async () => {
@@ -1044,7 +1044,7 @@ describe("POST /api/delegations — validation BEFORE mint (400s never litter th
   it.each([
     ["session spawn", "/api/sessions", { employee: "codex-model-emp", model: "gpt-5.6-sol", prompt: "run the platform check" }],
     ["delegation", "/api/delegations", { employee: "codex-model-emp", model: "gpt-5.6-sol", task: "run the platform check" }],
-  ])("resolves the employee engine before validating an explicit model for %s", async (_label, route, body) => {
+  ])("resolves the agent engine before validating an explicit model for %s", async (_label, route, body) => {
     const resp = await call("POST", route, body);
     expect(resp.status).toBe(201);
     expect(resp.body).toMatchObject({ employee: "codex-model-emp", engine: "codex", model: "gpt-5.6-sol" });
@@ -1053,21 +1053,21 @@ describe("POST /api/delegations — validation BEFORE mint (400s never litter th
   it.each([
     ["session spawn", "/api/sessions", { employee: "codex-model-emp", model: "not-a-codex-model", prompt: "run the platform check" }],
     ["delegation", "/api/delegations", { employee: "codex-model-emp", model: "not-a-codex-model", task: "run the platform check" }],
-  ])("names the resolved employee engine in model validation errors for %s", async (_label, route, body) => {
+  ])("names the resolved agent engine in model validation errors for %s", async (_label, route, body) => {
     const resp = await call("POST", route, body);
     expect(resp.status).toBe(400);
     expect(String(resp.body.error)).toMatch(/unknown model "not-a-codex-model" for engine "codex"/i);
     expect(String(resp.body.error)).not.toMatch(/engine "claude"/i);
   });
 
-  it("fails closed when a requested spawn employee cannot be resolved instead of validating against the gateway default", async () => {
+  it("fails closed when a requested spawn agent cannot be resolved instead of validating against the gateway default", async () => {
     const resp = await call("POST", "/api/sessions", {
       employee: "temporarily-missing",
       model: "opus",
       prompt: "do not silently become a Claude session",
     });
     expect(resp.status).toBe(400);
-    expect(String(resp.body.error)).toMatch(/unknown employee "temporarily-missing"/i);
+    expect(String(resp.body.error)).toMatch(/unknown agent "temporarily-missing"/i);
   });
 
   it("missing task mints nothing", async () => {
@@ -1078,7 +1078,7 @@ describe("POST /api/delegations — validation BEFORE mint (400s never litter th
     expect(workItemCount()).toBe(before);
   });
 
-  it("neither employee nor engine mints nothing", async () => {
+  it("neither agent nor engine mints nothing", async () => {
     const before = workItemCount();
     const resp = await call("POST", "/api/delegations", { task: "t" });
     expect(resp.status).toBe(400);
@@ -1086,11 +1086,11 @@ describe("POST /api/delegations — validation BEFORE mint (400s never litter th
     expect(workItemCount()).toBe(before);
   });
 
-  it("an unknown employee is a readable 400 naming the discovery surface, and mints nothing", async () => {
+  it("an unknown agent is a readable 400 naming the discovery surface, and mints nothing", async () => {
     const before = workItemCount();
     const resp = await call("POST", "/api/delegations", { employee: "nobody-here", task: "t" });
     expect(resp.status).toBe(400);
-    expect(String(resp.body.error)).toMatch(/unknown employee "nobody-here"/i);
+    expect(String(resp.body.error)).toMatch(/unknown agent "nobody-here"/i);
     expect(String(resp.body.error)).toMatch(/\/api\/org/);
     expect(workItemCount()).toBe(before);
   });
@@ -1103,7 +1103,7 @@ describe("POST /api/delegations — validation BEFORE mint (400s never litter th
     expect(workItemCount()).toBe(before);
   });
 
-  it("an employee whose CONFIGURED model isn't registered yields the clear employee-named error, and mints nothing (GRS-017f)", async () => {
+  it("an agent whose CONFIGURED model isn't registered yields the clear agent-named error, and mints nothing (GRS-017f)", async () => {
     const before = workItemCount();
     const resp = await call("POST", "/api/delegations", { employee: "stale-emp", task: "t" });
     expect(resp.status).toBe(400);
@@ -1117,7 +1117,7 @@ describe("POST /api/delegations — validation BEFORE mint (400s never litter th
     expect(workItemCount()).toBe(before);
   });
 
-  it("POST /api/sessions surfaces the SAME employee-named error for the same misconfigured employee — spawn/delegate consistency (GRS-017f)", async () => {
+  it("POST /api/sessions surfaces the SAME agent-named error for the same misconfigured agent — spawn/delegate consistency (GRS-017f)", async () => {
     const resp = await call("POST", "/api/sessions", { employee: "stale-emp", prompt: "hi" });
     expect(resp.status).toBe(400);
     const err = String(resp.body.error);
@@ -1146,7 +1146,7 @@ describe("POST /api/delegations — fail-closed tool identity (codex finding 2)"
  * root's operator-delegated authority in two hops. Both routes that mint a
  * session refuse it; the operator surface, which already holds that authority,
  * does not change. */
-describe("spawn/delegate as the employee-hierarchy root", () => {
+describe("spawn/delegate as the agent-hierarchy root", () => {
   const rootYaml = path.join(tmpHome, "org", "org-root.yaml");
 
   function sessionHeaders(sessionId: string): Record<string, string> {
@@ -1160,14 +1160,14 @@ describe("spawn/delegate as the employee-hierarchy root", () => {
   it.each([
     ["POST", "/api/sessions", { prompt: "arm it", employee: "org-root" }],
     ["POST", "/api/delegations", { employee: "org-root", task: "arm it", title: "arm it" }],
-  ] as const)("refuses an employee session %s %s and names what to do instead", async (method, route, body) => {
+  ] as const)("refuses an agent session %s %s and names what to do instead", async (method, route, body) => {
     const caller = createEmployeeSession("qa-emp", `as-root-${route.replace(/\W/g, "")}`);
     const before = workItemCount();
 
     const resp = await call(method, route, body, sessionHeaders(caller));
 
     expect(resp.status).toBe(403);
-    expect(String(resp.body.error)).toMatch(/cannot run work as "org-root", the employee-hierarchy root/);
+    expect(String(resp.body.error)).toMatch(/cannot run work as "org-root", the agent-hierarchy root/);
     expect(String(resp.body.error)).toMatch(/then move the Todo to blocked, instead of running as it/);
     expect(workItemCount()).toBe(before);
   });
@@ -1179,7 +1179,7 @@ describe("spawn/delegate as the employee-hierarchy root", () => {
     expect(reg.getSession(resp.body.id)).toMatchObject({ employee: "org-root" });
   });
 
-  it("leaves an employee session's spawn as any non-root employee alone", async () => {
+  it("leaves an agent session's spawn as any non-root agent alone", async () => {
     const caller = createEmployeeSession("qa-manager", "as-nonroot");
 
     const resp = await call("POST", "/api/sessions", { prompt: "ordinary", employee: "qa-emp" }, sessionHeaders(caller));
@@ -1190,7 +1190,7 @@ describe("spawn/delegate as the employee-hierarchy root", () => {
 
   // With no executive in the org the root resolves VIRTUAL — a name no employee
   // holds — so there is nothing to impersonate and the guard refuses nothing.
-  it("refuses nothing when the org has no employee at its top", async () => {
+  it("refuses nothing when the org has no agent at its top", async () => {
     const saved = fs.readFileSync(rootYaml, "utf-8");
     fs.rmSync(rootYaml);
     try {
@@ -1204,7 +1204,7 @@ describe("spawn/delegate as the employee-hierarchy root", () => {
       // which would otherwise turn every unknown name into an authority error.
       const portal = await call("POST", "/api/sessions", { prompt: "portal", employee: "Hundredfold" }, sessionHeaders(caller));
       expect(portal.status).toBe(400);
-      expect(String(portal.body.error)).toMatch(/unknown employee "Hundredfold"/);
+      expect(String(portal.body.error)).toMatch(/unknown agent "Hundredfold"/);
     } finally {
       fs.writeFileSync(rootYaml, saved);
     }

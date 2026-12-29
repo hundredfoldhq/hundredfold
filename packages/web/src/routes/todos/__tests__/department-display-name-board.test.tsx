@@ -65,11 +65,12 @@ describe("the archive dialog", () => {
         title={departmentNameIn([department], department.slug)}
         departments={[department]}
         deptPrefix={department.prefix}
-        onQuickCapture={() => {}}
         isAttention={false}
         attentionCount={0}
         openCount={0}
         blockedTotal={0}
+        filters={{ status: "open" }}
+        announce={() => {}}
       />,
     ))
   }

@@ -66,6 +66,26 @@ describe('gateway boot ordering', () => {
     expect(replay).toBeGreaterThan(arm);
   });
 
+  it('looks for abandoned side sessions once everything else that wakes a session has run, and before the resume marks are taken', () => {
+    const sweep = callIndex('  failAbandonedSideSessions();');
+    const arm = callIndex('await armHundredfoldAttachGate(currentConfig.mcp');
+
+    expect(sweep).toBeGreaterThan(callIndex('acknowledgeRestartRequesters(restartRecordGateway)'));
+    expect(sweep).toBeGreaterThan(serverSource.indexOf('resumePendingWebQueueItems(apiContext)', arm));
+    expect(sweep).toBeGreaterThan(callIndex('await recoverSessionDeliveryStateOnStartup()'));
+    expect(sweep).toBeLessThan(callIndex('  resumeRestartInterruptedSessions(restartRecordGateway);'));
+  });
+
+  it('tells the attach gate its boot arm is still to come before the Todo sweeps start the dispatch ticker', () => {
+    const hold = callIndex('holdForBootAttachArm();');
+    const todoSweeps = callIndex('startTodoSweeps(apiContext)');
+    const arm = callIndex('await armHundredfoldAttachGate(currentConfig.mcp');
+
+    expect(hold).toBeLessThan(todoSweeps);
+    expect(hold).toBeLessThan(arm);
+    expect(serverSource.indexOf('holdForBootAttachArm();', hold + 1)).toBe(-1);
+  });
+
   it('retries persisted pending callback queues after engines/configuration reload', () => {
     const reloadStart = callIndex('const reloadConfig = (): void =>');
     const reloadEnd = callIndex('apiContext.reloadConfig = reloadConfig');

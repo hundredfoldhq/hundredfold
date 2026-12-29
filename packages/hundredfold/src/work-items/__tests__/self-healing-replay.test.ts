@@ -120,7 +120,7 @@ describe("mayReplaceRecoveryLane", () => {
   });
 });
 
-describe("an employee-addressed review", () => {
+describe("an agent-addressed review", () => {
   it("is manager attention naming the addressee, and only while it is in review", () => {
     const todo = { id: "TSK-19", status: "in_review", assignee: "child-worker", source: "workflow" };
     const verdict = classifyRecovery({ todo, reviewAddressee: "parent-owner" });

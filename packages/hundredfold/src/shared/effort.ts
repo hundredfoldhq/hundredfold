@@ -76,7 +76,7 @@ export function resolveEffort(
     const empDefault = clean(employee?.effortLevel);
     if (empDefault) {
       if (isValid(empDefault)) return empDefault;
-      logger.warn(`Invalid effortLevel "${empDefault}" on employee (valid: ${validLevels.join(", ")}), skipping`);
+      logger.warn(`Invalid effortLevel "${empDefault}" on agent (valid: ${validLevels.join(", ")}), skipping`);
     }
   } else {
     const requested = clean(session.effortLevel);
@@ -88,7 +88,7 @@ export function resolveEffort(
     const empDefault = clean(employee?.effortLevel);
     if (empDefault) {
       if (isValid(empDefault)) return empDefault;
-      logger.warn(`Invalid effortLevel "${empDefault}" on employee (valid: ${validLevels.join(", ")}), skipping`);
+      logger.warn(`Invalid effortLevel "${empDefault}" on agent (valid: ${validLevels.join(", ")}), skipping`);
     }
   }
 

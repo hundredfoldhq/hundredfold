@@ -40,7 +40,7 @@ describe("museReasoningEffort", () => {
     expect(museReasoningEffort("turbo")).toBeUndefined();
   });
 
-  it("offers employees minimal through max, all of which Muse accepts", () => {
+  it("offers agents minimal through max, all of which Muse accepts", () => {
     expect([...MUSECODE_EFFORT_LEVELS]).toEqual(["minimal", "low", "medium", "high", "xhigh", "max"]);
     for (const level of MUSECODE_EFFORT_LEVELS) expect(museReasoningEffort(level)).toBe(level);
   });

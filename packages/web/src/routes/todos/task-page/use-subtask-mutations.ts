@@ -80,7 +80,7 @@ export function useSubTaskMutations({
 
   const childAssign = useMutation({
     mutationFn: ({ childId, assignee }: { childId: string; assignee: string }) => api.assignWorkItem(childId, assignee),
-    onError: failWith("Couldn't assign the sub-task"),
+    onError: failWith("Couldn't assign the sub-Todo"),
     onSettled: invalidateTree,
   })
 
@@ -135,7 +135,7 @@ function useAddSubTask({
           current ? { tree: { ...current.tree, root: withoutChild(current.tree.root, context.pendingId) } } : current,
         )
       }
-      failWith("Failed to add the sub-task")(error)
+      failWith("Failed to add the sub-Todo")(error)
     },
     onSettled: () => {
       // The refetch answers for every add at once, so only the last one still in

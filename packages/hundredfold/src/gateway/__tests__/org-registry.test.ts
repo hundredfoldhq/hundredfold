@@ -80,7 +80,7 @@ describe("readOrg — caching", () => {
     expect(scan).toHaveBeenCalledTimes(2);
   });
 
-  it("rescans when the config reference changes so system employees match it", () => {
+  it("rescans when the config reference changes so system agents match it", () => {
     const claude = configFor("claude", "opus");
     const codex = configFor("codex", "gpt-custom");
 
@@ -108,7 +108,7 @@ describe("readOrg — caching", () => {
   // without a config. A delegated reviewer running on another machine was
   // therefore told they were "not in the org roster" by `assign_work_item`,
   // while delegation (which passes the config) resolved them fine.
-  it("keeps remote employees on a config-less read", () => {
+  it("keeps remote agents on a config-less read", () => {
     const dir = path.join(tmpHome, "org", "platform");
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(
@@ -163,7 +163,7 @@ describe("readOrg — a failing scan", () => {
 });
 
 describe("readOrg — read after write", () => {
-  it("sees an employee written after the first read once the owner is refreshed", () => {
+  it("sees an agent written after the first read once the owner is refreshed", () => {
     writeEmployee("alpha");
     expect(readOrg().registry.has("beta")).toBe(false);
 

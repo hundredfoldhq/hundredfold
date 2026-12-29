@@ -143,7 +143,7 @@ describe("remote MCP session control", () => {
     expect(last?.role).toBe("notification");
   });
 
-  it("delegates new work to a named employee, tracked by a new Todo", async () => {
+  it("delegates new work to a named agent, tracked by a new Todo", async () => {
     const r = await call("POST", "/api/delegations", { task: "Check the build", employee: "qa-emp" });
     expect(r.status).toBe(201);
     const child = registry.getSession(r.body.sessionId)!;

@@ -26,7 +26,7 @@ const VIEWPORT = { width: 1440, height: 900 }
 const DWELL = Number(process.env.HUNDREDFOLD_VIDEO_DWELL_MS ?? 1300)
 /** The rail's destinations, as it labels them, and the tab each opens. */
 const RAIL = [
-  ['Todos', 'todos:'], ['Organization', 'app:org'], ['Cron', 'app:cron'], ['Limits', 'app:limits'],
+  ['Todos', 'todos:'], ['Organization', 'app:org'], ['Cron', 'app:cron'], ['Engines', 'app:limits'],
   ['Auto-Dispatch', 'app:auto-dispatch'], ['Hooks', 'app:hooks'], ['Activity', 'app:logs'], ['Skills', 'app:skills'],
   ['Notes', 'app:notes'], ['Settings', 'app:settings'],
 ]

@@ -49,7 +49,7 @@ function MentionList({
     <ul
       id={id}
       role="listbox"
-      aria-label="Mention an employee"
+      aria-label="Mention an agent"
       data-testid="mention-picker"
       className="absolute inset-x-0 bottom-full z-30 mb-1 max-h-[240px] overflow-y-auto rounded-[14px] bg-[var(--bg-secondary)] p-1 shadow-[var(--shadow-card)]"
     >

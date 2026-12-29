@@ -57,6 +57,24 @@ describe("Select", () => {
     expect(screen.getByRole("combobox", { name: "Fruit", hidden: true }).getAttribute("aria-expanded")).toBe("true")
   })
 
+  it("opens on the side it is given, and below by default", async () => {
+    const { unmount } = render(
+      <Select value="a">
+        <SelectTrigger aria-label="Fruit"><SelectValue /></SelectTrigger>
+        <SelectContent side="top" align="end"><SelectItem value="a">Apple</SelectItem></SelectContent>
+      </Select>,
+    )
+    await userEvent.click(trigger())
+    await screen.findByRole("listbox")
+    expect(document.querySelector("[data-slot=select-content]")!.getAttribute("data-placement")).toMatch(/^top/)
+    unmount()
+
+    render(<Example />)
+    await userEvent.click(trigger())
+    await screen.findByRole("listbox")
+    expect(document.querySelector("[data-slot=select-content]")!.getAttribute("data-placement")).toMatch(/^bottom/)
+  })
+
   it("shows the placeholder while nothing matches the value", () => {
     render(<Example initial="none" />)
     expect(trigger().textContent).toBe("Pick one")

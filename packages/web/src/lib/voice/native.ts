@@ -142,7 +142,13 @@ export class NativeVoiceSession implements VoiceController {
     private readonly now: () => number = Date.now,
   ) {
     this.session = typeof options.sessionId === "string" ? options.sessionId : null
+    // Only where the shell has the command: without it the panel shows the words to say, not buttons that do nothing.
+    const send = bridge.voiceDecisionReply?.bind(bridge)
+    if (send) this.decisionReply = (decisionId, reply) => { void send({ decisionId, reply }).catch(() => undefined) }
   }
+
+  /** A tap on the decision confirmation, as the native shell sends it. Absent when the shell cannot. */
+  readonly decisionReply?: VoiceController["decisionReply"]
 
   boundSessionId = (): string | null => this.session
 

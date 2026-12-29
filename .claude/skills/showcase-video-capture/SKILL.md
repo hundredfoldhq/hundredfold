@@ -259,7 +259,7 @@ Leave raw videos, alternate GIFs, and recorder scripts out of the commit unless 
 - **Selector clicks the wrong thing:** Text labels are duplicated across sidebar, chat, and org. Scope selectors to route-specific containers.
 - **No video found:** The Playwright context was not closed yet.
 - **GIF is too large:** Lower GIF width to 960, fps to 12, and palette colors to around 160.
-- **Org chart is too dense:** Reduce the employee count. For README scale, 11 specialists plus the executive is a practical ceiling.
+- **Org chart is too dense:** Reduce the agent count. For README scale, 11 specialists plus the executive is a practical ceiling.
 - **Org chart root missing:** Include the root/executive in `employees`, not only in hierarchy metadata.
 - **Live data leak risk:** Mock all sessions, org names, cron jobs, logs, connectors, and settings with generic names.
 - **Port conflict:** Check and free the sandbox port before recording; never reuse `7777` for capture sandboxes.

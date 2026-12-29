@@ -4,6 +4,8 @@ import type { RemoteExecutionConfig } from "../shared/config-types.js";
 import type { RemoteScope } from "../shared/remote-department.js";
 import { scopedDepartmentOf } from "../work-items/department-scope.js";
 import { sessionScopeDepartment, type SessionView } from "./session-scope.js";
+import { isHeldSession } from "./held/held-sessions.js";
+import { ensureHeldFolder, heldFolderPath } from "./held/folder.js";
 
 export { sessionScopeDepartment };
 
@@ -21,14 +23,17 @@ export { sessionScopeDepartment };
  * A session on a remote host runs in the host's copy, which the remote staging syncs:
  * the local directory is named, never prepared, so it cannot block that session.
  */
-export function spawnCwd(session: SessionView | undefined, remote = false): string {
+export function spawnCwd(session: (SessionView & { id?: string }) | undefined, remote = false): string {
+  // A held session runs in an empty folder of its own, never in the home or a stage directory.
+  if (session?.id && !remote && isHeldSession(session.id)) return ensureHeldFolder(session.id);
   const department = sessionScopeDepartment(session);
   if (!department) return HUNDREDFOLD_HOME;
   return remote ? resolvedStageDir(department) : prepareDepartmentStage(department);
 }
 
 /** Where a session's transcript lives, without touching the stage directory: the slug is derived from this. */
-export function transcriptCwd(session: SessionView | undefined): string {
+export function transcriptCwd(session: (SessionView & { id?: string }) | undefined): string {
+  if (session?.id && isHeldSession(session.id)) return heldFolderPath(session.id);
   const department = sessionScopeDepartment(session);
   return department ? resolvedStageDir(department) : HUNDREDFOLD_HOME;
 }

@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, useRef } from 'react'
 import { overflowForViewport } from './grid-layout'
 import { capWindowWidth, useSavedSidebarWidth } from './sidebar-width-store'
 import { useChatViewport } from './use-chat-viewport'
@@ -42,20 +42,39 @@ function useVisibleWorkingSet(
 }
 
 /**
- * A URL selection can commit one render before working-set reconciliation. Replace the primary
- * member synchronously so both identities never mount.
+ * The committed chat once it has been in the working set: when it is then in no group of the layout, the set did not
+ * lag the URL, the chat was closed ahead of the route leaving it. A tab switched away from is still in its group (the
+ * working set holds only each group's shown tab), and the pane holds it until the next chat paints, as before.
+ * Updated during render, so the same render that sees the close sees it, and it changes only with what it reads,
+ * so a repeated render reads it the same.
  */
-function useShownSessions(committedId: string | null, workingSet: ChatWorkingSet) {
+function useClosedAheadOfRoute(committedId: string | null, sessionIds: readonly string[], layout: SplitLayout | undefined): boolean {
+  const shown = useRef<string | null>(null)
+  if (committedId && sessionIds.includes(committedId)) shown.current = committedId
+  return Boolean(layout && committedId && shown.current === committedId && !sessionIds.includes(committedId) && !groupOfSession(layout, committedId))
+}
+
+/**
+ * A URL selection can commit one render before working-set reconciliation. Replace the primary
+ * member synchronously so both identities never mount. A chat closed out of the layout is the
+ * reverse case (the route still names it until the close's navigation commits): it is not put back, or its slot
+ * would remount the chat left in its place and play the open fade there (MAR-734).
+ */
+function useShownSessions(committedId: string | null, workingSet: ChatWorkingSet, layout: SplitLayout | undefined) {
+  const closedAhead = useClosedAheadOfRoute(committedId, workingSet.sessionIds, layout)
+  const shownId = closedAhead ? null : committedId
   const gridSessionIds = useMemo(() => {
-    if (!committedId || workingSet.sessionIds.includes(committedId)) return workingSet.sessionIds
+    if (!shownId || workingSet.sessionIds.includes(shownId)) return workingSet.sessionIds
     if (workingSet.focusedId && workingSet.sessionIds.includes(workingSet.focusedId)) {
-      return workingSet.sessionIds.map((id) => id === workingSet.focusedId ? committedId : id)
+      return workingSet.sessionIds.map((id) => id === workingSet.focusedId ? shownId : id)
     }
-    return [...workingSet.sessionIds, committedId]
-  }, [committedId, workingSet.focusedId, workingSet.sessionIds])
-  const focusedSessionId = committedId
-    ? (!workingSet.sessionIds.includes(committedId) ? committedId : workingSet.focusedId ?? committedId)
-    : null
+    return [...workingSet.sessionIds, shownId]
+  }, [shownId, workingSet.focusedId, workingSet.sessionIds])
+  const focusedSessionId = closedAhead
+    ? workingSet.focusedId ?? null
+    : committedId
+      ? (!workingSet.sessionIds.includes(committedId) ? committedId : workingSet.focusedId ?? committedId)
+      : null
   return { gridSessionIds, focusedSessionId }
 }
 
@@ -73,7 +92,7 @@ export function useChatGridState({
 }) {
   const viewport = useChatViewport()
   const sidebarWidth = useSavedSidebarWidth()
-  const { gridSessionIds, focusedSessionId } = useShownSessions(committedId, workingSet)
+  const { gridSessionIds, focusedSessionId } = useShownSessions(committedId, workingSet, layout)
   const reservedPaneSlots = !viewport.mobile
     ? Number(!committedId && workingSet.sessionIds.length > 0) + Number(pickerOpen)
     : 0

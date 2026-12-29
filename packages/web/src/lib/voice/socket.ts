@@ -40,7 +40,7 @@ export interface VoiceSocketOptions {
 /** The `type` of every frame the gateway may send; anything else is ignored rather than trusted. */
 const SERVER_FRAME_TYPES: ReadonlySet<string> = new Set([
   "ready", "vad", "transcript", "stop_playback", "turn", "segment_start", "segment_end",
-  "holding", "background", "missed", "metrics", "error", "detached", "keepalive", "pong",
+  "holding", "background", "missed", "metrics", "error", "detached", "keepalive", "pong", "decision",
 ])
 
 /** The connection is lost after this many keepalive intervals with no inbound message of any kind. */

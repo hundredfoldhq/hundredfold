@@ -1,4 +1,6 @@
 import type { ServerResponse } from "node:http";
+import type { Visibility } from "../calendar/privacy/readable.js";
+import { sessionReader } from "../calendar/privacy/session-access.js";
 import type { Engine, Session } from "../shared/types.js";
 import { listHeartbeatsForSession } from "../heartbeats/store.js";
 import { getSession, listChildSessions, listSessions } from "../sessions/registry.js";
@@ -18,6 +20,8 @@ export interface SessionWaitsDeps {
   employeeDisplayName(employee: string): string | null;
   /** The department a scoped caller is held to, or null for anyone unscoped. */
   callerDepartment(): string | null;
+  /** What the private boards let this request see. */
+  visibility(): Visibility;
 }
 
 /** What the session's engines report, merged: a task or re-run any of them holds is open. */
@@ -54,7 +58,10 @@ export function handleSessionWaitsApi(res: ServerResponse, route: ParsedRoute, d
   const params = route.method === "GET" ? matchRoute("/api/sessions/:id/waits", route.pathname) : null;
   if (!params) return false;
   const department = deps.callerDepartment();
-  const readable = (session: Session) => department === null || session.scopeDepartment === department;
+  const inDepartment = (session: Session) => department === null || session.scopeDepartment === department;
+  const privacy = deps.visibility();
+  const reads = sessionReader(privacy);
+  const readable = (session: Session) => inDepartment(session) && reads(session);
   const session = getSession(params.id);
   if (!session || !readable(session)) {
     notFound(res);
@@ -72,7 +79,7 @@ export function handleSessionWaitsApi(res: ServerResponse, route: ParsedRoute, d
     // The redactor withholds another department's Todo id but not free text, so its title is withheld here.
     todoTitle: (workItemId) => {
       const item = getWorkItem(workItemId);
-      return item && (department === null || item.department === department) ? item.title : null;
+      return item && privacy.canReadTodo(item.id) && (department === null || item.department === department) ? item.title : null;
     },
     openRunStartedAt: (child) => findOpenWorkItemRunBySession(child.id)?.startedAt ?? null,
     engine: engineReport(session, deps),

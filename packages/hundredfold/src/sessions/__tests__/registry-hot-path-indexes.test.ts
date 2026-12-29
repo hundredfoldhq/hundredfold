@@ -45,4 +45,16 @@ describe("hot-path indexes (perf: no full-table scans on boot/turn/tick)", () =>
     expect(plan).toContain("idx_sessions_status");
     expect(hasBareTableScan(plan)).toBe(false);
   });
+
+  it("the sessions not archived are read without walking the archived ones", () => {
+    // listSessions (which every session payload builds its delegated-activity index from) and the sidebar's counts.
+    for (const sql of [
+      "SELECT * FROM sessions WHERE archived_at IS NULL AND workflow_kind IS NULL ORDER BY last_activity DESC",
+      "SELECT employee, COUNT(*) FROM sessions WHERE archived_at IS NULL GROUP BY employee",
+    ]) expect(queryPlan(sql)).toContain("idx_sessions_live");
+  });
+
+  it("a status read of the sessions not archived still goes by the status index", () => {
+    expect(queryPlan("SELECT * FROM sessions WHERE archived_at IS NULL AND workflow_kind IS NULL AND status = 'running' ORDER BY last_activity DESC")).toContain("idx_sessions_status");
+  });
 });

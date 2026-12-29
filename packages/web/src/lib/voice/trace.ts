@@ -206,6 +206,7 @@ const DESCRIBERS: Describers = {
   detached: (f) => ({ reason: f.reason }),
   keepalive: () => ({}),
   pong: (f) => ({ id: f.id }),
+  decision: (f) => ({ decision: f.decisionId, phase: f.phase, resolved: f.resolved, choice_option: f.choice?.option ?? undefined }),
 }
 
 /** The loggable facts of a gateway frame: ids, counts and lengths, never the words. */

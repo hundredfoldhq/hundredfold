@@ -19,6 +19,8 @@ Sprints are new. The `todo-handling` skill gains one line on the `sprint` filter
 
 Todos can carry a start date. The `todo-handling` skill gains a paragraph on `startAt` on `create_work_item` and `edit_work_item`, the date before which nothing starts a Todo; like every shipped skill it is rewritten from the template, so that record is informational. Nothing in an instance's own files has to change: the gateway creates the `work_item_start_dates` table at boot, every existing Todo starts with no start date, and the Todo Dispatcher and the board walk hold a Todo to its start date in code. The walk's own prompt, which the gateway writes, tells the model to leave such a Todo as gated; never add a start-date rule to an instance's `board-walk.md` as part of this migration.
 
+A Todo's dispatch can be scheduled for a time. `dispatch_work_item` takes an optional `at`, and `POST /api/work-items/:id/dispatch` an optional `{ at }`, which write the Todo's start date and an arm instead of starting now; the Dispatcher starts when the time comes. Nothing in an instance's own files has to change: the gateway creates the `work_item_dispatch_schedules` table at boot, no Todo starts armed, and the Dispatch button and `dispatch_work_item` without `at` behave as before, apart from one case: pressing Dispatch on an armed Todo starts it now and clears its start date. No skill or doc in an instance has to be edited for this.
+
 Employees can run on their own Claude Code profile. `docs/org.md` gains a `claudeConfigDir` row in the employee fields table and a "Claude profiles" section: how to sign a profile in and set the field, the signed-in check, what goes to that profile's account, and how its limits are kept apart. Merge that into the instance's `docs/org.md`. Nothing else in an instance has to change. With no `claudeConfigDir` on any employee, every session runs on the gateway's own profile exactly as before, and the gateway keeps the default account's state files and keys as they are. To opt in, sign the profile in once on the gateway's machine (`CLAUDE_CONFIG_DIR=<dir> claude`, then `/login`) and set `claudeConfigDir: <dir>` on the employee's YAML, written exactly as signed in. Be clear about what that sends: an employee on a profile sends everything its sessions load, the company `CLAUDE.md`, skills and `knowledge/state.md` included, to that profile's account, because a profile is independent of department scope.
 
 Departments can carry a scope. `docs/org.md` documents the new `department.yaml` keys (`scope`, `workdirs`, `skills`, `sharedNotes`, `instructions`) and what a scope does in this release: assignment never moves a Todo into or out of a scoped or dedicated department, a sub-task shares its root's department across that boundary, an employee whose directory and `department` field disagree about a scoped department is refused at load, and a refused or deleted `department.yaml` keeps the department's last scope. `docs/org.md` is never rewritten automatically, so merge its Departments section by heading into the instance's own copy; the `management` skill gains a matching "Scope a department" section, which is informational because shipped skills are rewritten from the template. The gateway does the rest at boot: it creates the `department_scopes` table in the Todo database, and records a department's scope the first time its `department.yaml` loads. Earlier templates described a `department.yaml` that nothing read, so an instance may already hold one. Validate every `org/*/department.yaml` as YAML before restarting (a description with an unquoted colon does not parse, and a `name` must be the directory's); a file the parser refuses leaves its department open, with the refusal in the log and on the department panel, unless its own text has a `scope:` key with a value other than `open` (a typo included) or the file cannot be read at all, in which case the department is held dedicated until the file loads. An instance with no `department.yaml` that sets a scope needs nothing else, because every department stays `open` and nothing about assignment, sub-tasks or employee loading changes. To opt in, write `scope: scoped` or `scope: dedicated` in `org/<department>/department.yaml` and keep that department's employees in `org/<department>/` with a matching `department:` field. The department panel and `PATCH /api/departments/:slug` can set a scope too (next paragraph).
@@ -48,6 +50,12 @@ An agent's Todo list and search now read the running sprint by default: `list_wo
 
 Agents are pointed at Hundredfold delegation, not at the engines' native sub-agents, which are now off by default. `CLAUDE.md`'s "Company contracts" bullet on delegation says so (`engines.claude.disableSubagents`, `engines.opencode.disableSubagents`): delegate with `delegate_task` or `spawn_session`, never with Claude Code's Agent and Task tools, OpenCode's task tool or Explore, and still do so if one of them is available or a skill says to fan out with it; merge that one bullet into the instance's copy. The `delegation` skill's opening paragraph and a new "Instead of a native sub-agent" table say the same; the skill record is informational because shipped skills are rewritten from the template on every gateway start.
 
+
+The calendar's scheduler adds a shipped skill, `skills/calendar-scheduler` (listed in `CLAUDE.md` and `docs/skills.md`), which only the gateway's scheduler runs use. `calendar.md` is the template a user's own `calendar/<owner>.md` is seeded from when they turn their calendar on: its record is informational, so never create it in the instance or merge it into a user's file.
+
+The calendar is new and on by default: it shows in the app after the upgrade, and nothing is placed or planned until somebody turns on their own. Each person who does, a board member included, gets hourly AI runs on this instance's account, up to 30 a day each (`calendar.maxRunsPerUserPerDay`), and with no limit on what they cost in a month unless the operator sets one (`calendar.runs.monthlyUsdPerUser`; an instance that set none had a limit of 10 US dollars before this version). `calendar.enabled: false` in `config.yaml` takes it away for everyone. Employees can read and change calendars. Unless it is off, the tools gain `calendar`, and its shipped skill, `skills/calendar`, says what each op takes; `CLAUDE.md` and `docs/skills.md` list the skill, so merge that one line into each of the instance's copies. The skill record is informational because shipped skills are rewritten from the template. With the calendar off the tools are unchanged.
+
+A cron job may say `"todo": false` to keep no Todo for its runs, and a repeating Todo on a calendar may start its employee on each Todo it makes. `docs/cron.md` (the `todo` field, why a person's own employee cannot be named on a job, and the repeating Todos the Cron list now shows), `skills/cron-manager` and `skills/calendar` say so: merge the `docs/cron.md` text by heading into the instance's copy. The `skills/calendar` text also now says that a change to a repeat that starts its employee moves its time, employee and switch onto the Todos already made that have not been started, and starts nobody at that moment: merge it into the instance's copy by heading. Nothing in an instance's own files has to change: no existing cron job gains the field and keeps its Todo, a repeating Todo made before this starts nobody, and the gateway adds no table for it. A job in `cron/jobs.json` whose `todo` is neither `true` nor `false` is skipped, with the reason in the log, and the other jobs run.
 <!-- END RELEASE RATIONALE -->
 
 This file is generated. The manifest is authoritative; each record below appears exactly once.
@@ -69,6 +77,13 @@ Merge Markdown by heading. When the target adds a section whose heading the inst
 - Base payload: none (file did not exist)
 - Target payload: `files/target/board-walk.md`
 - Merge instruction: materialize the base and target payloads named above with this instance's values, then three-way merge them against the current instance path `board-walk.md` (a missing base means the file is new, a missing target means it is removed from stock); preserve customized content, record unresolved placeholders as conflicts, and verify the result before completion.
+
+## `calendar.md`
+
+- Operation: `add`
+- Base payload: none (file did not exist)
+- Target payload: `files/target/calendar.md`
+- Merge instruction: materialize the base and target payloads named above with this instance's values, then three-way merge them against the current instance path `calendar.md` (a missing base means the file is new, a missing target means it is removed from stock); preserve customized content, record unresolved placeholders as conflicts, and verify the result before completion.
 
 ## `docs/architecture.md`
 
@@ -139,6 +154,20 @@ Merge Markdown by heading. When the target adds a section whose heading the inst
 - Base payload: `files/base/scripts/workflow-triggers/README.md`
 - Target payload: none (file is removed from stock)
 - Merge instruction: materialize the base and target payloads named above with this instance's values, then three-way merge them against the current instance path `scripts/workflow-triggers/README.md` (a missing base means the file is new, a missing target means it is removed from stock); preserve customized content, record unresolved placeholders as conflicts, and verify the result before completion.
+
+## `skills/calendar-scheduler/SKILL.md`
+
+- Operation: `add`
+- Base payload: none (file did not exist)
+- Target payload: `files/target/skills/calendar-scheduler/SKILL.md`
+- Merge instruction: materialize the base and target payloads named above with this instance's values, then three-way merge them against the current instance path `skills/calendar-scheduler/SKILL.md` (a missing base means the file is new, a missing target means it is removed from stock); preserve customized content, record unresolved placeholders as conflicts, and verify the result before completion.
+
+## `skills/calendar/SKILL.md`
+
+- Operation: `add`
+- Base payload: none (file did not exist)
+- Target payload: `files/target/skills/calendar/SKILL.md`
+- Merge instruction: materialize the base and target payloads named above with this instance's values, then three-way merge them against the current instance path `skills/calendar/SKILL.md` (a missing base means the file is new, a missing target means it is removed from stock); preserve customized content, record unresolved placeholders as conflicts, and verify the result before completion.
 
 ## `skills/cron-manager/SKILL.md`
 

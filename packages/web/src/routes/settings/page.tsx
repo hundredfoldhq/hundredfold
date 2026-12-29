@@ -1,5 +1,5 @@
 
-import { useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { RotateCcw, Trash2, Check, Loader2, Plus, EyeOff } from "@/components/ui/icon"
 import { useLocation } from "react-router-dom"
 import { PageLayout } from "@/components/page-layout"
@@ -7,13 +7,12 @@ import { InTab } from "@/components/shell/in-tab"
 import type { SettingsSectionId } from "@/components/shell/tabs/app-tabs"
 import { useSettings } from "@/routes/settings-provider"
 import { api } from "@/lib/api"
+import type { PortalConfig, PortalPatch } from "@/lib/api-config"
 import { engineDisplayName } from "@/lib/engine-names"
-import { authFetch } from "@/lib/auth"
 import { useModelRegistry } from "@/hooks/use-model-registry"
+import { useFeatures } from "@/hooks/use-features"
 import { engineChoices } from "@/lib/engine-registry"
-import { useOnboarding } from "@/hooks/use-onboarding"
 import { cn } from "@/lib/utils"
-import { resolveTodoIdPrefix } from "@/lib/todo-id"
 import { hexToContrastText } from "@/lib/settings"
 import {
   addModelOverride,
@@ -23,15 +22,18 @@ import {
   showModelOverride,
 } from "@/lib/model-config"
 import { ACCENT_PRESETS, ThemePicker, TextSizePicker } from "./appearance-pickers"
-import { OperatorEmojiRow, PortalEmojiRow } from "./emoji-rows"
+import { BrandingSection } from "./branding-section"
 import { ConfigConflictNotice } from "./config-conflict-notice"
 import { ConfigSaveStatus } from "./config-save-status"
-import PluginsSettingsPage from "./plugins/page"
+import { AppsWriteProvider } from "./apps/config-write"
+import AppsSettingsPage from "./apps/page"
 import { DEFAULT_SETTINGS_SECTION, SettingsFrame, settingsSectionOf } from "./settings-frame"
+import { PluginsRemovedNotice } from "./plugins-removed-notice"
 import { EnginesSection } from "./engines/entry"
-import type { Config } from "./config-shape"
+import type { Config, ConnectorInstance } from "./config-shape"
 import { configSaveBlocker } from "./engines/model-map-model"
 import { refreshFallbackChains } from "@/hooks/use-fallback-chains"
+import { NavigationSection } from "./navigation-section"
 import { VoiceSection } from "./voice-section"
 import { VoiceModeSection } from "./voice-mode-section"
 import { VoiceStyleSection } from "./voice-style-section"
@@ -39,10 +41,19 @@ import { PairingSection } from "./pairing-section"
 import { PeopleEntry } from "./people/entry"
 import { ShortcutsSection } from "./shortcuts-section"
 import { ResetSection } from "./reset-section"
+import { CalendarSettingsSection } from "./calendar/calendar-section"
+import { instanceLimits } from "./calendar/plan/instance-limits"
+import { PlanSettings } from "./calendar/plan/plan-settings"
 import { useConfigCommit } from "./use-config-commit"
+import { useWhatsAppStates, WhatsAppStatus } from "./whatsapp-state"
+import { DraftInput, EMPTY_ALLOW_LIST, ListInput } from "./draft-input"
+import { SecretInput } from "./secret-input"
+import { useInstanceIdentity } from "./use-instance-identity"
+import { TelegramUserIdsInput } from "./telegram-user-ids-input"
 import {
   FIELD_CLASS,
   FieldBlock,
+  FieldRefusal,
   FieldRow,
   Section,
   SettingsInput,
@@ -51,51 +62,24 @@ import {
   WellHint,
   WellSubheading,
 } from "./shared"
-import { PRODUCT_NAME } from "@/lib/brand"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-
-const LANGUAGES = [
-  "English", "Spanish", "French", "German", "Portuguese", "Italian", "Dutch",
-  "Russian", "Chinese", "Japanese", "Korean", "Arabic", "Hindi", "Bulgarian",
-]
-
 
 // ---------------------------------------------------------------------------
 // Main settings page
 // ---------------------------------------------------------------------------
 
 /** The sections drawn from the gateway's config, which wait for it to load. */
-const CONFIG_SECTIONS: readonly SettingsSectionId[] = ["gateway", "engines", "sessions", "connectors", "cron", "logging", "voice"]
+const CONFIG_SECTIONS: readonly SettingsSectionId[] = ["branding", "navigation", "calendar", "gateway", "engines", "sessions", "connectors", "cron", "logging", "voice"]
 
 export default function SettingsPage() {
   // The section is the address's (and so the tab's): /settings/<section>.
   const section = settingsSectionOf(useLocation().pathname)
   const showing = section ?? DEFAULT_SETTINGS_SECTION
   const shown = (id: SettingsSectionId) => showing === id
-  const {
-    settings,
-    setAccentColor,
-    setCompanyName,
-    setPortalName,
-    setPortalSubtitle,
-    setOperatorName,
-    setLanguage,
-    resetAll,
-  } = useSettings()
+  const { settings, setAccentColor, resetAll } = useSettings()
 
-  // Local branding inputs
-  const [companyNameValue, setCompanyNameValue] = useState(settings.companyName ?? "")
-  const [companyPrefixValue, setCompanyPrefixValue] = useState("")
-  const { data: onboarding } = useOnboarding()
-  const companyPrefixFrozen = onboarding?.todoPrefixFrozen === true
-  const companyPrefixPreview = companyPrefixFrozen
-    ? onboarding?.todoPrefix ?? null
-    : resolveTodoIdPrefix(companyNameValue, companyPrefixValue || undefined)
-  const [nameValue, setNameValue] = useState(settings.portalName ?? "")
-  const [subtitleValue, setSubtitleValue] = useState(settings.portalSubtitle ?? "")
-  const [operatorNameValue, setOperatorNameValue] = useState(settings.operatorName ?? "")
-  const [languageValue, setLanguageValue] = useState(settings.language ?? "English")
+  const { data: features } = useFeatures()
   const [customHex, setCustomHex] = useState(settings.accentColor ?? "")
   const [claudeModelId, setClaudeModelId] = useState("")
   const [claudeModelLabel, setClaudeModelLabel] = useState("")
@@ -118,19 +102,38 @@ export default function SettingsPage() {
   /** The document the next write is built from. Held beside the state because two
    *  edits in one tick both have to reach the writer, not just the last render. */
   const configRef = useRef<Config>({})
+  /** config.yaml's portal block, held apart from `config`: Branding writes it by a route of its own, and a
+   *  whole-document save that carried the copy read at load would put the old names back. */
+  const [portal, setPortal] = useState<PortalConfig>({})
+  /** Branding saves not settled yet. Counted here because the section can be left and reopened meanwhile. */
+  const [brandingSaves, setBrandingSaves] = useState(0)
   const loadedEnginesRef = useRef<Config["engines"]>(undefined)
   const [configLoading, setConfigLoading] = useState(true)
   const [configError, setConfigError] = useState<string | null>(null)
   const [conflict, setConflict] = useState<{ message: string; remedy?: string } | null>(null)
-  const { saveState, commit, adoptRevision } = useConfigCommit({
+  const identity = useInstanceIdentity()
+  const { saveState, commit, savePortal, adoptRevision, settle, aroundWrite } = useConfigCommit({
+    outgoing: identity.outgoing,
     blocker: (next) => configSaveBlocker(next.engines, modelRegistry?.engines, loadedEnginesRef.current),
     onSaved: () => { refreshFallbackChains() },
     onConflict: setConflict,
+    onSectionWritten: (merge) => {
+      configRef.current = merge(configRef.current)
+      setConfig(configRef.current)
+    },
   })
+  const aroundAppsWrite = useCallback(<T,>(write: () => Promise<T>) => aroundWrite("apps", write), [aroundWrite])
 
-  // WhatsApp QR code state
-  const [waQr, setWaQr] = useState<string | null>(null)
-  const [waStatus, setWaStatus] = useState<string>("unknown")
+  async function saveBranding(patch: PortalPatch): Promise<PortalConfig> {
+    setBrandingSaves((count) => count + 1)
+    try {
+      const saved = await savePortal(patch)
+      setPortal(saved)
+      return saved
+    } finally {
+      setBrandingSaves((count) => count - 1)
+    }
+  }
 
   // Employees list for instance binding
   const [employees, setEmployees] = useState<Array<{name: string, displayName: string}>>([])
@@ -143,22 +146,10 @@ export default function SettingsPage() {
     }).catch(() => {})
   }, [])
 
-  // Sync local values when settings change externally (e.g., reset)
+  // Sync the local value when the setting changes externally (e.g., reset)
   useEffect(() => {
-    setCompanyNameValue(settings.companyName ?? "")
-    setNameValue(settings.portalName ?? "")
-    setSubtitleValue(settings.portalSubtitle ?? "")
-    setOperatorNameValue(settings.operatorName ?? "")
-    setLanguageValue(settings.language ?? "English")
     setCustomHex(settings.accentColor ?? "")
-  }, [
-    settings.companyName,
-    settings.portalName,
-    settings.portalSubtitle,
-    settings.operatorName,
-    settings.language,
-    settings.accentColor,
-  ])
+  }, [settings.accentColor])
 
   // Load gateway config
   function loadConfig() {
@@ -166,13 +157,14 @@ export default function SettingsPage() {
     api
       .getConfig()
       .then(({ config: loaded, revision }) => {
-        configRef.current = loaded as Config
-        loadedEnginesRef.current = (loaded as Config).engines
-        setConfig(loaded as Config)
+        const { portal: loadedPortal, ...document } = loaded as Config
+        configRef.current = identity.adopt(document)
+        loadedEnginesRef.current = document.engines
+        setConfig(configRef.current)
+        setPortal(loadedPortal ?? {})
         adoptRevision(revision)
         // Reloading is the way out of a conflict, so it is also what clears it.
         setConflict(null)
-        setCompanyPrefixValue((loaded as Config).portal?.companyPrefix ?? "")
         setConfigError(null)
       })
       .catch((err) => setConfigError(err.message))
@@ -183,37 +175,10 @@ export default function SettingsPage() {
     loadConfig()
   }, [])
 
-  // Poll for WhatsApp QR code when WhatsApp connector is configured
-  useEffect(() => {
-    if (!config.connectors?.whatsapp) return
-    let cancelled = false
-
-    async function checkQr() {
-      try {
-        const statusRes = await authFetch("/api/status")
-        const status = await statusRes.json()
-        const connStatus = status?.connectors?.whatsapp?.status
-        if (!cancelled) setWaStatus(connStatus ?? "unknown")
-
-        if (connStatus === "qr_pending") {
-          const qrRes = await authFetch("/api/connectors/whatsapp/qr")
-          const data = await qrRes.json()
-          if (!cancelled) setWaQr(data.qr)
-        } else {
-          if (!cancelled) setWaQr(null)
-        }
-      } catch {
-        // non-fatal
-      }
-    }
-
-    void checkQr()
-    const interval = setInterval(() => { void checkQr() }, 10000)
-    return () => {
-      cancelled = true
-      clearInterval(interval)
-    }
-  }, [config.connectors?.whatsapp])
+  const whatsAppStates = useWhatsAppStates([
+    ...(config.connectors?.whatsapp ? ["whatsapp"] : []),
+    ...(config.connectors?.instances ?? []).filter((instance) => instance.type === "whatsapp" && instance.id).map((instance) => instance.id),
+  ])
 
   /** Editing and saving are one action now that there is no Save button. */
   function applyModelConfig(updater: (cfg: Config) => Config) {
@@ -238,6 +203,16 @@ export default function SettingsPage() {
     })
   }
 
+  /** A change from a field that may be handed over late: it finds its instance by key. */
+  function patchInstance(pageKey: number, patch: Partial<Pick<ConnectorInstance, "id" | "allowFrom" | "botToken" | "appToken">>) {
+    const instances = [...(configRef.current.connectors?.instances ?? [])]
+    const at = instances.findIndex((instance) => instance.pageKey === pageKey)
+    // Removed while the field was still being typed in.
+    if (at < 0) return
+    instances[at] = { ...instances[at]!, ...patch }
+    updateConfig(["connectors", "instances"], instances)
+  }
+
   const claudeRegistryModels = modelRegistry?.engines?.claude?.models ?? []
   const hiddenClaudeIds = config.models?.claude?.hidden ?? []
   const registryClaudeIds = new Set(claudeRegistryModels.map((m) => m.id))
@@ -245,7 +220,6 @@ export default function SettingsPage() {
   const claudeEffortDefaults = Array.from(new Set(claudeRegistryModels.flatMap((m) => m.effortLevels)))
   const visibleClaudeModels = claudeRegistryModels.filter((m) => !hiddenClaudeIds.includes(m.id))
   const hiddenClaudeModels = hiddenClaudeIds.map((id) => claudeRegistryModels.find((m) => m.id === id) ?? { id, label: id })
-  const staleChatEnabled = config.sessions?.staleChat?.enabled ?? true
 
   function addClaudeModel() {
     if (!claudeModelId.trim()) return
@@ -262,6 +236,8 @@ export default function SettingsPage() {
     <PageLayout>
       <SettingsFrame
         section={section}
+        hidden={features?.calendarEnabled ? [] : ["calendar"]}
+        notice={<PluginsRemovedNotice />}
         status={
           <>
             {conflict && (
@@ -356,138 +332,6 @@ export default function SettingsPage() {
             </FieldBlock>
           </Section>}
 
-          {/* -- Section 2: Branding -- */}
-          {shown("branding") && <Section title="Branding">
-            <div>
-              <FieldBlock>
-                <label
-                  className="block text-[length:var(--text-subheadline)] font-[var(--weight-medium)] text-[var(--text-primary)]"
-                >
-                  Company Name
-                </label>
-                <Input
-                  type="text"
-                  className={FIELD_CLASS}
-                  placeholder="Acme Labs"
-                  value={companyNameValue}
-                  onChange={(e) => setCompanyNameValue(e.target.value)}
-                  onBlur={() => {
-                    if (!companyPrefixPreview) return
-                    setCompanyName(companyNameValue)
-                    api.completeOnboarding({
-                      companyName: companyNameValue,
-                      ...(!companyPrefixFrozen && { companyPrefix: companyPrefixValue || null }),
-                    }).catch(() => {})
-                  }}
-                />
-                <label className="mt-[var(--space-2)] block text-[length:var(--text-subheadline)] font-[var(--weight-medium)] text-[var(--text-primary)]">
-                  Todo Prefix Override
-                </label>
-                <Input
-                  type="text"
-                  maxLength={3}
-                  className={cn(FIELD_CLASS, "uppercase")}
-                  placeholder="Optional, e.g. MRD"
-                  value={companyPrefixFrozen ? onboarding?.todoPrefix ?? "" : companyPrefixValue}
-                  disabled={companyPrefixFrozen}
-                  onChange={(e) => setCompanyPrefixValue(e.target.value.toUpperCase())}
-                  onBlur={() => {
-                    if (!companyPrefixPreview || companyPrefixFrozen) return
-                    api.completeOnboarding({
-                      companyName: companyNameValue,
-                      companyPrefix: companyPrefixValue || null,
-                    }).catch(() => {})
-                  }}
-                />
-                <p className={`text-[length:var(--text-caption1)] ${companyPrefixPreview ? "text-[var(--text-tertiary)]" : "text-[var(--danger-soft-foreground)]"}`}>
-                  {companyPrefixPreview
-                    ? companyPrefixFrozen
-                      ? `Todo IDs use ${companyPrefixPreview}-1, ${companyPrefixPreview}-2, ... This prefix was frozen by the first Todo and cannot be changed.`
-                      : `"${companyNameValue}" produces ${companyPrefixPreview}-1, ${companyPrefixPreview}-2, ... It cannot be changed after the first Todo.`
-                    : companyPrefixValue
-                      ? "The override must be exactly three uppercase Latin letters."
-                      : "Enter a company name with at least three Latin letters."}
-                </p>
-              </FieldBlock>
-
-              <FieldBlock>
-                <label
-                  className="block text-[length:var(--text-subheadline)] font-[var(--weight-medium)] text-[var(--text-primary)]"
-                >
-                  Portal Name
-                </label>
-                <Input
-                  type="text"
-                  className={FIELD_CLASS}
-                  placeholder={PRODUCT_NAME}
-                  value={nameValue}
-                  onChange={(e) => setNameValue(e.target.value)}
-                  onBlur={() => {
-                    setPortalName(nameValue || null)
-                    api.completeOnboarding({ portalName: nameValue || undefined }).catch(() => {})
-                  }}
-                />
-              </FieldBlock>
-
-              <FieldBlock>
-                <label
-                  className="block text-[length:var(--text-subheadline)] font-[var(--weight-medium)] text-[var(--text-primary)]"
-                >
-                  Portal Subtitle
-                </label>
-                <Input
-                  type="text"
-                  className={FIELD_CLASS}
-                  placeholder="Command Centre"
-                  value={subtitleValue}
-                  onChange={(e) => setSubtitleValue(e.target.value)}
-                  onBlur={() => setPortalSubtitle(subtitleValue || null)}
-                />
-              </FieldBlock>
-
-              <FieldBlock>
-                <label
-                  className="block text-[length:var(--text-subheadline)] font-[var(--weight-medium)] text-[var(--text-primary)]"
-                >
-                  Operator Name
-                </label>
-                <Input
-                  type="text"
-                  className={FIELD_CLASS}
-                  placeholder="Your Name"
-                  value={operatorNameValue}
-                  onChange={(e) => setOperatorNameValue(e.target.value)}
-                  onBlur={() => {
-                    setOperatorName(operatorNameValue || null)
-                    api.completeOnboarding({ operatorName: operatorNameValue || undefined }).catch(() => {})
-                  }}
-                />
-              </FieldBlock>
-
-              <OperatorEmojiRow />
-
-              <PortalEmojiRow />
-
-              <FieldBlock>
-                <label
-                  className="block text-[length:var(--text-subheadline)] font-[var(--weight-medium)] text-[var(--text-primary)]"
-                >
-                  Language
-                </label>
-                <SettingsSelect
-                  ariaLabel="Language"
-                  value={languageValue}
-                  onChange={setLanguageValue}
-                  onBlur={() => {
-                    setLanguage(languageValue || "English")
-                    api.completeOnboarding({ language: languageValue || undefined }).catch(() => {})
-                  }}
-                  options={LANGUAGES.map((name) => ({ value: name, label: name }))}
-                />
-              </FieldBlock>
-            </div>
-          </Section>}
-
           {shown("pairing") && <PairingSection />}
 
           {shown("people") && <PeopleEntry />}
@@ -512,6 +356,25 @@ export default function SettingsPage() {
             </div>
           ) : (
             <>
+              {shown("branding") && <BrandingSection portal={portal} saving={brandingSaves > 0} save={saveBranding} />}
+
+              {shown("calendar") && features && (features.calendarEnabled ? (
+                <CalendarSettingsSection
+                  client={config.calendar?.google ?? {}}
+                  onSaveClient={(google) => updateConfig(["calendar", "google"], { ...config.calendar?.google, ...google })}
+                  savedKey={saveState.phase === "saved"}
+                >
+                  <PlanSettings refreshKey={saveState.phase === "saved"} limits={instanceLimits(config, updateConfig)} />
+                </CalendarSettingsSection>
+              ) : (
+                <p className="text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
+                  The calendar is switched off on this gateway.
+                </p>
+              ))}
+
+              {/* -- Navigation: the order of the rail, the phone's bar and More -- */}
+              {shown("navigation") && <NavigationSection navigation={config.navigation} onChange={updateConfig} />}
+
               {/* -- Section 3: Gateway Configuration -- */}
               {shown("gateway") && <Section title="Gateway Configuration">
                 <FieldRow label="Port">
@@ -746,43 +609,6 @@ export default function SettingsPage() {
 
               {/* -- Section 5: Sessions -- */}
               {shown("sessions") && <Section title="Sessions">
-                <FieldRow label="Suggest Fresh Chats">
-                  <ToggleSwitch
-                    checked={staleChatEnabled}
-                    ariaLabel="Suggest fresh chats"
-                    onChange={(v) =>
-                      updateConfig(["sessions", "staleChat", "enabled"], v)
-                    }
-                  />
-                </FieldRow>
-                <FieldRow label="Context Token Threshold">
-                  <SettingsInput
-                    type="number"
-                    min={1000}
-                    ariaLabel="Context token threshold"
-                    disabled={!staleChatEnabled}
-                    value={String(config.sessions?.staleChat?.tokenThreshold ?? 300_000)}
-                    onChange={(v) =>
-                      updateConfig(["sessions", "staleChat", "tokenThreshold"], Number(v))
-                    }
-                  />
-                </FieldRow>
-                <FieldRow label="Idle Minutes">
-                  <SettingsInput
-                    type="number"
-                    min={1}
-                    ariaLabel="Idle minutes"
-                    disabled={!staleChatEnabled}
-                    value={String(config.sessions?.staleChat?.staleAfterMinutes ?? 60)}
-                    onChange={(v) =>
-                      updateConfig(["sessions", "staleChat", "staleAfterMinutes"], Number(v))
-                    }
-                  />
-                </FieldRow>
-                <WellHint>
-                  Suggest a clean continuation when a chat is both over the context threshold and idle past the selected window.
-                </WellHint>
-
                 <FieldRow label="Interrupt on New Message">
                   <ToggleSwitch
                     checked={config.sessions?.interruptOnNewMessage ?? true}
@@ -799,52 +625,49 @@ export default function SettingsPage() {
                   Queue / Send now choice (remembered per browser) overrides this.
                 </WellHint>
 
+                <FieldRow label="Archive Sessions When Done">
+                  <ToggleSwitch
+                    checked={config.sessions?.archiveOnDone ?? true}
+                    ariaLabel="Archive sessions when a Todo is done"
+                    onChange={(v) =>
+                      updateConfig(["sessions", "archiveOnDone"], v)
+                    }
+                  />
+                </FieldRow>
+                <WellHint>
+                  When a Todo is moved to Done, archive the sessions that worked on it (they stay
+                  searchable and can be unarchived). Sessions still running are archived once their
+                  turn ends. When disabled, nothing is archived automatically; the
+                  "Archive Done Sessions" command (Todo category, command palette) still archives them on demand.
+                </WellHint>
+
               </Section>}
 
               {/* -- Section 6: Connectors -- */}
               {shown("connectors") && <Section title="Connectors">
                 <WellSubheading>Slack</WellSubheading>
                 <FieldRow label="App Token">
-                  <SettingsInput
-                    type="password"
-                    value={config.connectors?.slack?.appToken ?? ""}
-                    onChange={(v) =>
-                      updateConfig(["connectors", "slack", "appToken"], v)
-                    }
+                  <SecretInput
+                    label="Slack app token"
+                    value={config.connectors?.slack?.appToken}
+                    onChange={(v) => updateConfig(["connectors", "slack", "appToken"], v)}
                     placeholder="xapp-..."
                   />
                 </FieldRow>
                 <FieldRow label="Bot Token">
-                  <SettingsInput
-                    type="password"
-                    value={config.connectors?.slack?.botToken ?? ""}
-                    onChange={(v) =>
-                      updateConfig(["connectors", "slack", "botToken"], v)
-                    }
+                  <SecretInput
+                    label="Slack bot token"
+                    value={config.connectors?.slack?.botToken}
+                    onChange={(v) => updateConfig(["connectors", "slack", "botToken"], v)}
                     placeholder="xoxb-..."
                   />
                 </FieldRow>
-                <FieldRow label="Share Session in Channel">
-                  <ToggleSwitch
-                    checked={config.connectors?.slack?.shareSessionInChannel ?? false}
-                    ariaLabel="Share Slack session in channel"
-                    onChange={(v) =>
-                      updateConfig(["connectors", "slack", "shareSessionInChannel"], v)
-                    }
-                  />
-                </FieldRow>
                 <FieldRow label="Allowed Users">
-                  <SettingsInput
-                    value={Array.isArray(config.connectors?.slack?.allowFrom)
-                      ? config.connectors?.slack?.allowFrom?.join(", ")
-                      : config.connectors?.slack?.allowFrom ?? ""}
-                    onChange={(v) =>
-                      updateConfig(
-                        ["connectors", "slack", "allowFrom"],
-                        v.trim() ? v.split(",").map((entry) => entry.trim()).filter(Boolean) : undefined,
-                      )
-                    }
+                  <ListInput
+                    value={config.connectors?.slack?.allowFrom}
+                    onCommit={(v) => updateConfig(["connectors", "slack", "allowFrom"], v)}
                     placeholder="U123, U456"
+                    emptyNote={EMPTY_ALLOW_LIST.anyone}
                   />
                 </FieldRow>
                 <FieldRow label="Ignore Old Messages on Boot">
@@ -859,34 +682,26 @@ export default function SettingsPage() {
 
                 <WellSubheading>Discord</WellSubheading>
                 <FieldRow label="Bot Token">
-                  <SettingsInput
-                    type="password"
-                    value={config.connectors?.discord?.botToken ?? ""}
-                    onChange={(v) =>
-                      updateConfig(["connectors", "discord", "botToken"], v)
-                    }
+                  <SecretInput
+                    label="Discord bot token"
+                    value={config.connectors?.discord?.botToken}
+                    onChange={(v) => updateConfig(["connectors", "discord", "botToken"], v)}
                     placeholder="Bot token..."
                   />
                 </FieldRow>
                 <FieldRow label="Allow From">
-                  <SettingsInput
-                    value={Array.isArray(config.connectors?.discord?.allowFrom)
-                      ? config.connectors?.discord?.allowFrom?.join(", ")
-                      : config.connectors?.discord?.allowFrom ?? ""}
-                    onChange={(v) =>
-                      updateConfig(
-                        ["connectors", "discord", "allowFrom"],
-                        v.trim() ? v.split(",").map((entry) => entry.trim()).filter(Boolean) : undefined,
-                      )
-                    }
+                  <ListInput
+                    value={config.connectors?.discord?.allowFrom}
+                    onCommit={(v) => updateConfig(["connectors", "discord", "allowFrom"], v)}
                     placeholder="User IDs, comma-separated (optional)"
+                    emptyNote={EMPTY_ALLOW_LIST.discord}
                   />
                 </FieldRow>
                 <FieldRow label="Guild ID">
                   <SettingsInput
                     value={config.connectors?.discord?.guildId ?? ""}
                     onChange={(v) =>
-                      updateConfig(["connectors", "discord", "guildId"], v.trim() || undefined)
+                      updateConfig(["connectors", "discord", "guildId"], v.trim() || null)
                     }
                     placeholder="Server/Guild ID (optional)"
                   />
@@ -895,7 +710,7 @@ export default function SettingsPage() {
                   <SettingsInput
                     value={config.connectors?.discord?.channelId ?? ""}
                     onChange={(v) =>
-                      updateConfig(["connectors", "discord", "channelId"], v.trim() || undefined)
+                      updateConfig(["connectors", "discord", "channelId"], v.trim() || null)
                     }
                     placeholder="Restrict to this channel (right-click → Copy Channel ID)"
                   />
@@ -904,27 +719,17 @@ export default function SettingsPage() {
                 {/* Telegram */}
                 <WellSubheading>Telegram</WellSubheading>
                 <FieldRow label="Bot Token">
-                  <SettingsInput
-                    type="password"
-                    value={config.connectors?.telegram?.botToken ?? ""}
-                    onChange={(v) =>
-                      updateConfig(["connectors", "telegram", "botToken"], v)
-                    }
+                  <SecretInput
+                    label="Telegram bot token"
+                    value={config.connectors?.telegram?.botToken}
+                    onChange={(v) => updateConfig(["connectors", "telegram", "botToken"], v)}
                     placeholder="123456:ABC-DEF..."
                   />
                 </FieldRow>
                 <FieldRow label="Allow From (User IDs)">
-                  <SettingsInput
-                    value={Array.isArray(config.connectors?.telegram?.allowFrom)
-                      ? config.connectors?.telegram?.allowFrom?.join(", ")
-                      : ""}
-                    onChange={(v) =>
-                      updateConfig(
-                        ["connectors", "telegram", "allowFrom"],
-                        v.trim() ? v.split(",").map((entry) => Number(entry.trim())).filter((n) => !isNaN(n)) : undefined,
-                      )
-                    }
-                    placeholder="Telegram user IDs, comma-separated (optional)"
+                  <TelegramUserIdsInput
+                    value={config.connectors?.telegram?.allowFrom}
+                    onCommit={(ids) => updateConfig(["connectors", "telegram", "allowFrom"], ids)}
                   />
                 </FieldRow>
                 <FieldRow label="Ignore Old Messages on Boot">
@@ -946,57 +751,21 @@ export default function SettingsPage() {
                   <SettingsInput
                     value={config.connectors?.whatsapp?.authDir ?? ""}
                     onChange={(v) =>
-                      updateConfig(["connectors", "whatsapp", "authDir"], v.trim() || undefined)
+                      updateConfig(["connectors", "whatsapp", "authDir"], v.trim() || null)
                     }
                     placeholder="Default: ~/.hundredfold/.whatsapp-auth"
                   />
                 </FieldRow>
                 <FieldRow label="Allow From">
-                  <SettingsInput
-                    value={Array.isArray(config.connectors?.whatsapp?.allowFrom)
-                      ? config.connectors?.whatsapp?.allowFrom?.join(", ")
-                      : ""}
-                    onChange={(v) =>
-                      updateConfig(
-                        ["connectors", "whatsapp", "allowFrom"],
-                        v.trim() ? v.split(",").map((entry) => entry.trim()).filter(Boolean) : undefined,
-                      )
-                    }
+                  <ListInput
+                    value={config.connectors?.whatsapp?.allowFrom}
+                    onCommit={(v) => updateConfig(["connectors", "whatsapp", "allowFrom"], v)}
                     placeholder="447700900000@s.whatsapp.net, ... (optional)"
+                    emptyNote={EMPTY_ALLOW_LIST.selfOnly}
                   />
                 </FieldRow>
 
-                {waQr && (
-                  <div
-                    className="flex flex-col items-center gap-[var(--space-2)] border-t border-[var(--separator)] py-[var(--space-4)]"
-                  >
-                    <div
-                      className="text-[length:var(--text-caption1)] font-semibold text-[var(--text-secondary)]"
-                    >
-                      Scan with WhatsApp to connect
-                    </div>
-                    <img
-                      src={waQr}
-                      alt="WhatsApp QR Code"
-                      // A QR code scans dark on light, so its plate is the light theme's surface in either theme.
-                      data-theme="light"
-                      className="h-[200px] w-[200px] rounded-[var(--radius-md)] bg-surface p-[var(--space-2)] shadow-surface"
-                    />
-                    <div
-                      className="text-[length:var(--text-caption2)] text-[var(--text-tertiary)]"
-                    >
-                      Open WhatsApp → Linked Devices → Link a Device
-                    </div>
-                  </div>
-                )}
-                {config.connectors?.whatsapp && waStatus === "ok" && (
-                  <div
-                    className="flex items-center gap-[var(--space-1)] pb-[var(--space-3)] text-[length:var(--text-caption1)] font-semibold text-[var(--success-soft-foreground)]"
-                  >
-                    <Check size={14} aria-hidden />
-                    Connected
-                  </div>
-                )}
+                {config.connectors?.whatsapp && <WhatsAppStatus id="whatsapp" state={whatsAppStates.whatsapp} />}
 
                 {/* Connector Instances */}
                 <WellSubheading
@@ -1006,6 +775,9 @@ export default function SettingsPage() {
                       variant="ghost"
                       size="xs"
                       onClick={async () => {
+                        // The gateway reloads from config.yaml, so the field being typed in and any waiting write go first.
+                        ;(document.activeElement as HTMLElement | null)?.blur()
+                        if (!(await settle())) return alert("Not reloaded: the last change was not saved")
                         try {
                           const result = await api.reloadConnectors()
                           const parts: string[] = []
@@ -1026,8 +798,9 @@ export default function SettingsPage() {
                       size="xs"
                       onClick={() => {
                         const instances = [...(config.connectors?.instances || [])]
-                        const id = `discord-${instances.length + 1}`
-                        instances.push({ id, type: "discord" })
+                        let number = instances.length + 1
+                        while (instances.some((instance) => instance.id === `discord-${number}`)) number++
+                        instances.push({ id: `discord-${number}`, type: "discord", pageKey: identity.newKey() })
                         updateConfig(["connectors", "instances"], instances)
                       }}
                     >
@@ -1040,11 +813,13 @@ export default function SettingsPage() {
                   Connector Instances
                 </WellSubheading>
                 <WellHint>
-                  Add multiple connector instances of the same type, each bound to a specific employee.
+                  Add multiple connector instances of the same type, each bound to a specific agent.
                 </WellHint>
-                {(config.connectors?.instances || []).map((instance: any, idx: number) => (
+                {(config.connectors?.instances || []).map((instance: any, idx: number) => {
+                  const instanceKey = instance.pageKey as number
+                  return (
                   <div
-                    key={instance.id || idx}
+                    key={instanceKey}
                     className="border-t border-[var(--separator)]"
                   >
                     <div className="flex min-h-[44px] items-center justify-between pt-[var(--space-2)]">
@@ -1057,48 +832,49 @@ export default function SettingsPage() {
                         aria-label={`Remove ${instance.id || `instance ${idx + 1}`}`}
                         className="text-[var(--danger-soft-foreground)]"
                         onClick={() => {
-                          const instances = [...(config.connectors?.instances || [])]
+                          const instances = [...(configRef.current.connectors?.instances || [])]
                           instances.splice(idx, 1)
-                          updateConfig(["connectors", "instances"], instances.length > 0 ? instances : undefined)
+                          // An empty list, not no key: a key left out keeps the stored list.
+                          updateConfig(["connectors", "instances"], instances)
                         }}
                       >
                         <Trash2 size={14} />
                       </Button>
                     </div>
                     <FieldRow label="Instance ID">
-                      <SettingsInput
+                      <DraftInput
                         value={instance.id ?? ""}
-                        onChange={(v) => {
-                          const instances = [...(config.connectors?.instances || [])]
-                          instances[idx] = { ...instances[idx], id: v }
-                          updateConfig(["connectors", "instances"], instances)
-                        }}
+                        onCommit={(v) => patchInstance(instanceKey, { id: v })}
                         placeholder="e.g. discord-vox"
                       />
                     </FieldRow>
+                    {saveState.phase === "failed" && saveState.instanceId !== undefined && saveState.instanceId === instance.id && (
+                      <FieldRefusal>{saveState.message}</FieldRefusal>
+                    )}
                     <FieldRow label="Type">
                       <SettingsSelect
                         ariaLabel={`${instance.id || `Instance ${idx + 1}`} type`}
                         value={instance.type ?? "discord"}
                         onChange={(v) => {
                           const instances = [...(config.connectors?.instances || [])]
-                          instances[idx] = { ...instances[idx], type: v as "discord" | "slack" | "whatsapp" }
+                          instances[idx] = { ...instances[idx], type: v as "discord" | "slack" | "telegram" | "whatsapp" }
                           updateConfig(["connectors", "instances"], instances)
                         }}
                         options={[
                           { value: "discord", label: "Discord" },
                           { value: "slack", label: "Slack" },
+                          { value: "telegram", label: "Telegram" },
                           { value: "whatsapp", label: "WhatsApp" },
                         ]}
                       />
                     </FieldRow>
-                    <FieldRow label="Employee">
+                    <FieldRow label="Agent">
                       <SettingsSelect
-                        ariaLabel={`${instance.id || `Instance ${idx + 1}`} employee`}
+                        ariaLabel={`${instance.id || `Instance ${idx + 1}`} agent`}
                         value={instance.employee ?? ""}
                         onChange={(v) => {
                           const instances = [...(config.connectors?.instances || [])]
-                          instances[idx] = { ...instances[idx], employee: v || undefined }
+                          instances[idx] = { ...instances[idx], employee: v || null }
                           updateConfig(["connectors", "instances"], instances)
                         }}
                         options={[
@@ -1111,14 +887,10 @@ export default function SettingsPage() {
                     {(instance.type === "discord" || !instance.type) && (
                       <>
                         <FieldRow label="Bot Token">
-                          <SettingsInput
-                            type="password"
-                            value={instance.botToken ?? ""}
-                            onChange={(v) => {
-                              const instances = [...(config.connectors?.instances || [])]
-                              instances[idx] = { ...instances[idx], botToken: v }
-                              updateConfig(["connectors", "instances"], instances)
-                            }}
+                          <SecretInput
+                            label={`${instance.id || `instance ${idx + 1}`} bot token`}
+                            value={instance.botToken}
+                            onChange={(v) => patchInstance(instanceKey, { botToken: v })}
                             placeholder="Bot token..."
                           />
                         </FieldRow>
@@ -1127,7 +899,7 @@ export default function SettingsPage() {
                             value={instance.guildId ?? ""}
                             onChange={(v) => {
                               const instances = [...(config.connectors?.instances || [])]
-                              instances[idx] = { ...instances[idx], guildId: v.trim() || undefined }
+                              instances[idx] = { ...instances[idx], guildId: v.trim() || null }
                               updateConfig(["connectors", "instances"], instances)
                             }}
                             placeholder="Server/Guild ID"
@@ -1138,21 +910,18 @@ export default function SettingsPage() {
                             value={instance.channelId ?? ""}
                             onChange={(v) => {
                               const instances = [...(config.connectors?.instances || [])]
-                              instances[idx] = { ...instances[idx], channelId: v.trim() || undefined }
+                              instances[idx] = { ...instances[idx], channelId: v.trim() || null }
                               updateConfig(["connectors", "instances"], instances)
                             }}
                             placeholder="Restrict to channel (optional)"
                           />
                         </FieldRow>
                         <FieldRow label="Allow From">
-                          <SettingsInput
-                            value={Array.isArray(instance.allowFrom) ? instance.allowFrom.join(", ") : instance.allowFrom ?? ""}
-                            onChange={(v) => {
-                              const instances = [...(config.connectors?.instances || [])]
-                              instances[idx] = { ...instances[idx], allowFrom: v.trim() ? v.split(",").map((s: string) => s.trim()).filter(Boolean) : undefined }
-                              updateConfig(["connectors", "instances"], instances)
-                            }}
+                          <ListInput
+                            value={instance.allowFrom}
+                            onCommit={(v) => patchInstance(instanceKey, { allowFrom: v })}
                             placeholder="User IDs, comma-separated (optional)"
+                            emptyNote={EMPTY_ALLOW_LIST.discord}
                           />
                         </FieldRow>
                       </>
@@ -1160,27 +929,45 @@ export default function SettingsPage() {
                     {instance.type === "slack" && (
                       <>
                         <FieldRow label="App Token">
-                          <SettingsInput
-                            type="password"
-                            value={instance.appToken ?? ""}
-                            onChange={(v) => {
-                              const instances = [...(config.connectors?.instances || [])]
-                              instances[idx] = { ...instances[idx], appToken: v }
-                              updateConfig(["connectors", "instances"], instances)
-                            }}
+                          <SecretInput
+                            label={`${instance.id || `instance ${idx + 1}`} app token`}
+                            value={instance.appToken}
+                            onChange={(v) => patchInstance(instanceKey, { appToken: v })}
                             placeholder="xapp-..."
                           />
                         </FieldRow>
                         <FieldRow label="Bot Token">
-                          <SettingsInput
-                            type="password"
-                            value={instance.botToken ?? ""}
-                            onChange={(v) => {
-                              const instances = [...(config.connectors?.instances || [])]
-                              instances[idx] = { ...instances[idx], botToken: v }
-                              updateConfig(["connectors", "instances"], instances)
-                            }}
+                          <SecretInput
+                            label={`${instance.id || `instance ${idx + 1}`} bot token`}
+                            value={instance.botToken}
+                            onChange={(v) => patchInstance(instanceKey, { botToken: v })}
                             placeholder="xoxb-..."
+                          />
+                        </FieldRow>
+                        <FieldRow label="Allowed Users">
+                          <ListInput
+                            value={instance.allowFrom}
+                            onCommit={(v) => patchInstance(instanceKey, { allowFrom: v })}
+                            placeholder="U123, U456"
+                            emptyNote={EMPTY_ALLOW_LIST.anyone}
+                          />
+                        </FieldRow>
+                      </>
+                    )}
+                    {instance.type === "telegram" && (
+                      <>
+                        <FieldRow label="Bot Token">
+                          <SecretInput
+                            label={`${instance.id || `instance ${idx + 1}`} bot token`}
+                            value={instance.botToken}
+                            onChange={(v) => patchInstance(instanceKey, { botToken: v })}
+                            placeholder="123456:ABC-DEF..."
+                          />
+                        </FieldRow>
+                        <FieldRow label="Allow From (User IDs)">
+                          <TelegramUserIdsInput
+                            value={instance.allowFrom as number[] | undefined}
+                            onCommit={(ids) => patchInstance(instanceKey, { allowFrom: ids })}
                           />
                         </FieldRow>
                       </>
@@ -1192,27 +979,26 @@ export default function SettingsPage() {
                             value={instance.authDir ?? ""}
                             onChange={(v) => {
                               const instances = [...(config.connectors?.instances || [])]
-                              instances[idx] = { ...instances[idx], authDir: v.trim() || undefined }
+                              instances[idx] = { ...instances[idx], authDir: v.trim() || null }
                               updateConfig(["connectors", "instances"], instances)
                             }}
                             placeholder="Default: ~/.hundredfold/.whatsapp-auth"
                           />
                         </FieldRow>
                         <FieldRow label="Allow From">
-                          <SettingsInput
-                            value={Array.isArray(instance.allowFrom) ? instance.allowFrom.join(", ") : ""}
-                            onChange={(v) => {
-                              const instances = [...(config.connectors?.instances || [])]
-                              instances[idx] = { ...instances[idx], allowFrom: v.trim() ? v.split(",").map((s: string) => s.trim()).filter(Boolean) : undefined }
-                              updateConfig(["connectors", "instances"], instances)
-                            }}
+                          <ListInput
+                            value={instance.allowFrom}
+                            onCommit={(v) => patchInstance(instanceKey, { allowFrom: v })}
                             placeholder="Phone JIDs, comma-separated"
+                            emptyNote={EMPTY_ALLOW_LIST.selfOnly}
                           />
                         </FieldRow>
+                        {instance.id && <WhatsAppStatus id={instance.id} state={whatsAppStates[instance.id]} />}
                       </>
                     )}
                   </div>
-                ))}
+                  )
+                })}
 
                 <WellSubheading>Web UI</WellSubheading>
                 <WellHint>
@@ -1230,8 +1016,9 @@ export default function SettingsPage() {
                   <SettingsSelect
                     ariaLabel="Cron delivery connector"
                     value={config.cron?.defaultDelivery?.connector ?? ""}
+                    // A null removes it; a key left out of the save would be kept. A channel is no use without a connector.
                     onChange={(v) =>
-                      updateConfig(["cron", "defaultDelivery", "connector"], v || undefined)
+                      v ? updateConfig(["cron", "defaultDelivery", "connector"], v) : updateConfig(["cron", "defaultDelivery"], null)
                     }
                     options={[
                       { value: "", label: "None (fire & forget)" },
@@ -1310,8 +1097,8 @@ export default function SettingsPage() {
             </>
           ))}
 
-          {/* The plugins list is a page of its own, framed here as the section. */}
-          {shown("plugins") && <InTab><PluginsSettingsPage /></InTab>}
+          {/* The apps list is a page of its own, framed here as the section. */}
+          {shown("apps") && <AppsWriteProvider value={aroundAppsWrite}><InTab><AppsSettingsPage /></InTab></AppsWriteProvider>}
           {shown("reset") && <ResetSection resetAll={resetAll} />}
       </SettingsFrame>
     </PageLayout>

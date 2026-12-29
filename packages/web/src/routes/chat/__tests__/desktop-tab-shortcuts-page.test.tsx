@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, waitFor } from '@testing-library/react'
 import { SPLIT_LAYOUT_STORAGE_KEY } from '../layout/split-layout-storage'
 import { closedTabs } from '../layout/closed-tabs'
-import { resetShortcutPressMemory } from '@/hooks/use-keyboard-shortcuts'
+import { resetCommandPressMemory } from '@/lib/commands/dispatcher'
 import type { HundredfoldNativeBridge } from '@/platform/native-bridge'
 import { apiMocks, chatTabsMock, gateway, renderRoute, seededChatTabs, sessionIds } from './multi-pane-page-harness'
 
@@ -35,7 +35,7 @@ describe('browser-style tab shortcuts in the desktop app', () => {
   beforeEach(() => {
     vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('Linux x86_64')
     asDesktopApp('linux')
-    resetShortcutPressMemory()
+    resetCommandPressMemory()
     closedTabs.clear()
     sessionIds.splice(0, sessionIds.length, 'a', 'b', 'c', 'd')
     localStorage.clear()
@@ -50,15 +50,27 @@ describe('browser-style tab shortcuts in the desktop app', () => {
     vi.restoreAllMocks()
   })
 
-  it('Ctrl+T opens a new chat in a new tab', async () => {
+  it('Ctrl+N opens a new chat in a new tab', async () => {
+    seed(['a', 'b'], 'a')
+    renderRoute('/?session=a')
+    await waitFor(() => expect(tabIds()).toEqual(['a', 'b']))
+
+    press('n', { ctrlKey: true })
+
+    await waitFor(() => expect(tabIds()).toHaveLength(3))
+    expect(tabIds().filter((id) => id?.startsWith('new:'))).toHaveLength(1)
+  })
+
+  it('Ctrl+T no longer opens a tab', async () => {
     seed(['a', 'b'], 'a')
     renderRoute('/?session=a')
     await waitFor(() => expect(tabIds()).toEqual(['a', 'b']))
 
     press('t', { ctrlKey: true })
+    await settled()
 
-    await waitFor(() => expect(tabIds()).toHaveLength(3))
-    expect(tabIds().filter((id) => id?.startsWith('new:'))).toHaveLength(1)
+    expect(tabIds()).toEqual(['a', 'b'])
+    expect(route()).toBe('/?session=a')
   })
 
   it('Ctrl+W closes the current tab and keeps the others, and Ctrl+Shift+T brings it back', async () => {
@@ -142,7 +154,7 @@ describe('browser-style tab shortcuts in the desktop app', () => {
     await waitFor(() => expect(route()).toBe('/?session=b'))
     press('9', { ctrlKey: true }, field)
     await waitFor(() => expect(route()).toBe('/?session=c'))
-    press('t', { ctrlKey: true }, field)
+    press('n', { ctrlKey: true }, field)
     await waitFor(() => expect(tabIds().some((id) => id?.startsWith('new:'))).toBe(true))
     press('w', { ctrlKey: true }, field)
     await waitFor(() => expect(tabIds().some((id) => id?.startsWith('new:'))).toBe(false))
@@ -158,10 +170,10 @@ describe('browser-style tab shortcuts in the desktop app', () => {
     renderRoute('/?session=a')
     await waitFor(() => expect(tabIds()).toEqual(['a', 'b']))
 
-    press('t', { ctrlKey: true })
+    press('n', { ctrlKey: true })
     await settled()
     expect(tabIds()).toEqual(['a', 'b'])
-    press('t', { metaKey: true })
+    press('n', { metaKey: true })
     await waitFor(() => expect(tabIds()).toHaveLength(3))
     // Ctrl+Tab is Control on a Mac too.
     press('Tab', { ctrlKey: true })
@@ -174,7 +186,7 @@ describe('browser-style tab shortcuts in the desktop app', () => {
     seed(['a', 'b'], 'a')
     renderRoute('/?session=a')
     await waitFor(() => expect(tabIds()).toEqual(['a', 'b']))
-    press('t', { ctrlKey: true })
+    press('n', { ctrlKey: true })
     await waitFor(() => expect(tabIds()).toHaveLength(3))
   })
 })
@@ -183,7 +195,7 @@ describe('an ordinary web browser keeps its own tab keys', () => {
   beforeEach(() => {
     vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('Linux x86_64')
     delete window.__HUNDREDFOLD_NATIVE__
-    resetShortcutPressMemory()
+    resetCommandPressMemory()
     closedTabs.clear()
     sessionIds.splice(0, sessionIds.length, 'a', 'b', 'c', 'd')
     localStorage.clear()
@@ -194,11 +206,12 @@ describe('an ordinary web browser keeps its own tab keys', () => {
   })
   afterEach(() => vi.restoreAllMocks())
 
-  it('binds none of the browser-reserved combinations (Ctrl+T, Ctrl+Shift+T, Ctrl+Tab, Ctrl+1..9)', async () => {
+  it('binds none of the browser-reserved combinations (Ctrl+N, Ctrl+T, Ctrl+Shift+T, Ctrl+Tab, Ctrl+1..9)', async () => {
     seed(['a', 'b', 'c'], 'a')
     renderRoute('/?session=a')
     await waitFor(() => expect(tabIds()).toEqual(['a', 'b', 'c']))
 
+    press('n', { ctrlKey: true })
     press('t', { ctrlKey: true })
     press('T', { ctrlKey: true, shiftKey: true })
     press('Tab', { ctrlKey: true })

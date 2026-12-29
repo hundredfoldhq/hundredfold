@@ -37,6 +37,13 @@ describe("renderSpawnPrompt", () => {
     expect(prompt.endsWith("\n```")).toBe(true);
   });
 
+  it("keeps a Todo's title words, wherever the template puts it", () => {
+    const payload = hookPayload();
+    payload.todo.title = "/clear";
+    expect(renderSpawnPrompt("{{todo.title}} moved", payload).startsWith("\\/clear moved\n")).toBe(true);
+    expect(renderSpawnPrompt("/review {{todo.title}}", payload).startsWith("/review /clear\n")).toBe(true);
+  });
+
   it("uses a default that names the hook and the event when there is no prompt", () => {
     const prompt = renderSpawnPrompt(undefined, hookPayload());
     expect(prompt).toContain('Board hook "review-merge" fired on todo.status_changed for TSK-12: Ship it.');

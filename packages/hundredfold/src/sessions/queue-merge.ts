@@ -23,7 +23,8 @@ interface MergeRow {
 export const MERGED_MESSAGE_SEPARATOR = "\n\n";
 
 const PARKED_MESSAGES =
-  "FROM queue_items WHERE session_key = ? AND status = 'pending' AND internal = 0 AND dispatch_payload IS NOT NULL";
+  "FROM queue_items WHERE session_key = ? AND status = 'pending' AND internal = 0 AND dispatch_payload IS NOT NULL"
+  + " AND json_extract(dispatch_payload, '$.ownTurn') IS NULL";
 
 /** The first spoken row's voice instructions, which stay with the merged text. */
 function firstVoiceEnvelope(dispatches: readonly QueueDispatch[]): { voiceEnvelope?: string } {
@@ -50,7 +51,9 @@ function firstVoiceEnvelope(dispatches: readonly QueueDispatch[]): { voiceEnvelo
  * Neither is a parked `/compact`: text joined onto it would become the
  * compaction's instructions, and the message would never be read as one.
  * Nor is a row that recorded no dispatch payload: its files still live on its
- * dispatch closure, which folding would drop. `intoId` must have one itself.
+ * dispatch closure, which folding would drop. Nor is a session's first message
+ * (`ownTurn`), which is a brief to run, not a message waiting beside the others.
+ * `intoId` must be one that folds.
  *
  * Returns the ids of the rows folded in, empty when there was nothing to fold.
  */
@@ -68,14 +71,17 @@ export function mergePendingQueueItems(sessionKey: string, intoId: string): stri
     const dispatch: QueueDispatch = {
       attachments: [...new Set(dispatches.flatMap((parsed) => parsed.attachments))],
       speechDerived: dispatches.every((parsed) => parsed.speechDerived),
+      typed: dispatches.every((parsed) => parsed.typed === true),
       // The first spoken row's instructions stay with the merged text, so a send-now never drops them.
       ...firstVoiceEnvelope(dispatches),
       foldedMessageIds: folded.flatMap((row) => (row.message_id ? [row.message_id] : [])),
     };
     db.prepare("UPDATE queue_items SET prompt = ?, dispatch_payload = ?, position = ?, internal = 1 WHERE id = ? AND status = 'pending'")
       .run(rows.map((row) => row.prompt).join(MERGED_MESSAGE_SEPARATOR), serializeDispatchPayload(dispatch), rows[0].position, intoId);
-    const cancel = db.prepare("UPDATE queue_items SET status = 'cancelled' WHERE id = ? AND status = 'pending'");
-    for (const row of folded) cancel.run(row.id);
+    // Folded, not lost: the merged row's turn answers them, so they are stamped as handed over and never counted as not delivered.
+    const cancel = db.prepare("UPDATE queue_items SET status = 'cancelled', completed_at = ? WHERE id = ? AND status = 'pending'");
+    const handedOver = new Date().toISOString();
+    for (const row of folded) cancel.run(handedOver, row.id);
     return folded.map((row) => row.id);
   }).immediate();
 }

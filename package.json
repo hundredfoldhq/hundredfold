@@ -6,7 +6,6 @@
     "node": ">=24 <25"
   },
   "scripts": {
-    "postinstall": "node scripts/fix-prebuild-permissions.mjs",
     "build": "turbo build && node scripts/sync-web-dist.mjs",
     "dev": "turbo dev",
     "site:dev": "pnpm --filter @hundredfold/site site:dev",
@@ -36,8 +35,10 @@
   "pnpm": {
     "onlyBuiltDependencies": [
       "@swc/core",
+      "classic-level"
+    ],
+    "ignoredBuiltDependencies": [
       "better-sqlite3",
-      "classic-level",
       "node-pty"
     ],
     "patchedDependencies": {

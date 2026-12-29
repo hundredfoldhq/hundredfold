@@ -1,7 +1,13 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "The bundled dashboard may use only the core IPC required by the four application transport commands. Gateway credentials and networking stay in Rust.",
+  "description": "The bundled dashboard may use only the core IPC required by the four application transport commands, plus the window controls its own title bar draws (drag, minimise, maximise, close; the maximised and fullscreen reads and the resize event are in core:default). Gateway credentials and networking stay in Rust.",
   "windows": ["main"],
-  "permissions": ["core:default"]
+  "permissions": [
+    "core:default",
+    "core:window:allow-start-dragging",
+    "core:window:allow-minimize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-close"
+  ]
 }

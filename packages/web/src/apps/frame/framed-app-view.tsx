@@ -1,0 +1,71 @@
+import { useEffect, useRef, useState } from 'react'
+import { fetchAppSource } from '../loader'
+import { Notice, type AppPart } from '../view-parts'
+import { createAppFrame } from './create-frame'
+import './frame.css'
+import { shieldFramesWhilePressed } from './shield'
+
+/** An app's page or panel in the installed desktop app: the same browser half as the web UI, run in a sandboxed frame. */
+interface Source {
+  appId: string
+  build: string | undefined
+  text?: string
+  error?: string
+}
+
+/** The source for `build`. The one before stays up until the new one is in, as the web view does. */
+function useAppSource(appId: string, build: string | undefined): Source | null {
+  const [source, setSource] = useState<Source | null>(null)
+  useEffect(() => {
+    let current = true
+    fetchAppSource(appId, build).then(
+      (text) => current && setSource({ appId, build, text }),
+      (error: unknown) => current && setSource({ appId, build, error: error instanceof Error ? error.message : String(error) }),
+    )
+    return () => {
+      current = false
+    }
+  }, [appId, build])
+  return source?.appId === appId ? source : null
+}
+
+function Frame({ appId, part, path, name, source }: { appId: string; part: AppPart; path: string; name: string; source: string }) {
+  const container = useRef<HTMLDivElement>(null)
+  const mounted = useRef<ReturnType<typeof createAppFrame> | null>(null)
+  const latestPath = useRef(path)
+  latestPath.current = path
+  const [stopped, setStopped] = useState(false)
+
+  useEffect(() => {
+    if (!container.current) return
+    shieldFramesWhilePressed()
+    const frame = createAppFrame(container.current, { appId, name, source, task: { kind: 'view', part, path: latestPath.current }, onStopped: () => setStopped(true) }, name)
+    mounted.current = frame
+    return () => {
+      mounted.current = null
+      frame.dispose()
+    }
+    // A new source, part or app is a new frame. The path is sent to the one there is.
+  }, [appId, part, name, source])
+
+  useEffect(() => mounted.current?.setPath(path), [path])
+
+  return (
+    <>
+      {stopped && (
+        <Notice testId="app-stopped" tone="error" title={`${name} was stopped`}>
+          It kept taking the keyboard. Open it again to restart it.
+        </Notice>
+      )}
+      <div ref={container} className="flex min-h-0 w-full flex-1 flex-col" data-testid="app-frame" hidden={stopped} />
+    </>
+  )
+}
+
+export function FramedAppView({ appId, part, path, build, name }: { appId: string; part: AppPart; path: string; build: string | undefined; name: string }) {
+  const source = useAppSource(appId, build)
+  if (!source) return <Notice testId="app-loading" title="Loading…" />
+  if (source.text === undefined) return <Notice testId="app-error" tone="error" title={`${name} could not load`}>{source.error}</Notice>
+  // Keyed, so that no frame made for one app or build is ever handed another's.
+  return <Frame key={`${source.appId}@${source.build ?? ''}`} appId={source.appId} part={part} path={path} name={name} source={source.text} />
+}

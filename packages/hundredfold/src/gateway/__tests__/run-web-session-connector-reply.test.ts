@@ -58,6 +58,14 @@ describe("deliverConnectorReply", () => {
     expect(slack.replyMessage).not.toHaveBeenCalled();
   });
 
+  it("is silent for an app's side session, which carries the web connector name", async () => {
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+    await deliverConnectorReply(makeSession({ source: "app", connector: "web" }), "hi", map);
+    expect(warn).not.toHaveBeenCalled();
+    expect(slack.replyMessage).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
   it("delivers to a named connector instance keyed by instance id", async () => {
     const support = makeConnector("slack");
     const named = new Map<string, Connector>([["slack-support", support.connector]]);

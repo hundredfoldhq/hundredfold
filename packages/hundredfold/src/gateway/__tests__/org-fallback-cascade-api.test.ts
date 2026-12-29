@@ -144,7 +144,7 @@ afterAll(async () => {
 const chain = [{ engine: "claude", model: "opus" }];
 
 describe("PATCH /api/org/employees/:name with applyToReports", () => {
-  it("lists who the cascade would reach on the employee read: direct reports, and deeper ones in the same department", async () => {
+  it("lists who the cascade would reach on the agent read: direct reports, and deeper ones in the same department", async () => {
     const lead = await call("GET", "/api/org/employees/lead");
     expect(lead.status).toBe(200);
     // ops-deep is deeper and in another department; deep-platform sits under it and is not reached through it.
@@ -169,7 +169,7 @@ describe("PATCH /api/org/employees/:name with applyToReports", () => {
     expect((await call("GET", "/api/org/employees/worker-a")).body.fallback).toEqual(chain);
   });
 
-  it("an employee with no reports saves as a single update and reports nothing changed below it", async () => {
+  it("an agent with no reports saves as a single update and reports nothing changed below it", async () => {
     const res = await call("PATCH", "/api/org/employees/loner", { fallback: chain, applyToReports: true });
     expect(res.status).toBe(200);
     expect(res.body.cascade).toEqual({ changed: [], failed: [] });
@@ -196,7 +196,7 @@ describe("PATCH /api/org/employees/:name with applyToReports", () => {
     expect(readYaml("platform", "claude-report").fallback).toBeUndefined();
   });
 
-  it("without the flag only the one employee changes, as before", async () => {
+  it("without the flag only the one agent changes, as before", async () => {
     const res = await call("PATCH", "/api/org/employees/lead", { fallback: chain });
     expect(res.status).toBe(200);
     expect(res.body.cascade).toBeUndefined();

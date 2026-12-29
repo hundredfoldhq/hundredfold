@@ -26,6 +26,7 @@ import { streamFile } from "./byte-range.js";
 import { ensureLowVariant, ensurePoster } from "./video-variants.js";
 import { readImageDimensions } from "./image-dimensions.js";
 import { buildMessageMedia } from "./message-media.js";
+import { recordReply } from "../sessions/message-events.js";
 import { TOOL_IMAGE_MIMES } from "../shared/tool-images.js";
 
 export { expandPath, type FileReadAssessment, type LocalFileIngestion };
@@ -513,6 +514,12 @@ function classifyOpenedFile(fd: number, filename: string, stat = fs.fstatSync(fd
   return { mime, size, tooLarge: false, binary: false, content: redactText(buffer.toString("utf-8")) };
 }
 
+/** Whether {@link readManagedFile} would serve this path, every refusal applied and no byte read. */
+export function isManagedFileReadable(requestedPath: string): boolean {
+  const opened = readManagedFile(requestedPath, (_fd, filename, stat) => ({ mime: mimeFromFilename(filename), size: stat?.size ?? 0, tooLarge: true, binary: false }));
+  return !("error" in opened);
+}
+
 /**
  * Open, authorize, and read a managed path through ONE file descriptor.
  *
@@ -522,7 +529,7 @@ function classifyOpenedFile(fd: number, filename: string, stat = fs.fstatSync(fd
  * path-stability check refuses a swap that happened during the read. The route
  * never re-opens the authorized path string for content.
  */
-export function readManagedFile(requestedPath: string): ManagedFileRead | ManagedFileReadError {
+export function readManagedFile(requestedPath: string, classify = classifyOpenedFile): ManagedFileRead | ManagedFileReadError {
   const shapeError = rawManagedPathError(String(requestedPath ?? ""));
   if (shapeError) return shapeError;
   const label = String(requestedPath).split("/")[0] as FileReadRootLabel;
@@ -531,7 +538,9 @@ export function readManagedFile(requestedPath: string): ManagedFileRead | Manage
   const candidate = path.resolve(HUNDREDFOLD_HOME, requestedPath);
   let fd: number | null = null;
   try {
-    fd = fs.openSync(candidate, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+    // O_NONBLOCK: opening a FIFO with no writer would otherwise hang the gateway before the
+    // regular-file check below could refuse it.
+    fd = fs.openSync(candidate, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
     const openedStat = fs.fstatSync(fd);
     if (!openedStat.isFile()) return { status: 400, error: "Not a file" };
     const openedRealPath = fs.realpathSync.native(candidate);
@@ -546,7 +555,7 @@ export function readManagedFile(requestedPath: string): ManagedFileRead | Manage
     if (!assessment.allowed) {
       return { status: 403, error: assessment.reason || "File read blocked by security policy" };
     }
-    const classification = classifyOpenedFile(fd, requestedPath, openedStat);
+    const classification = classify(fd, requestedPath, openedStat);
     try {
       const finalRealPath = fs.realpathSync.native(candidate);
       const finalStat = fs.statSync(finalRealPath);
@@ -1013,6 +1022,7 @@ async function finalizeAttachment(
   // canonical message id so the web client can append optimistically AND dedupe/merge
   // it against the next history fetch (no disappear, no double-render).
   const messageId = insertMessage(sessionId, "assistant", caption, [media]);
+  recordReply(sessionId);
   const timestamp = Date.now();
   context.emit("session:attachment", { sessionId, id: messageId, content: caption, media: [media], timestamp });
   logger.info(`Attachment pushed to session ${sessionId}: ${meta.filename} (${meta.id})`);

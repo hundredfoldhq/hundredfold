@@ -496,7 +496,7 @@ describe("GrokEngine run", () => {
     const deltas: StreamDelta[] = [];
     const engine = new GrokEngine();
     const promise = engine.run({
-      prompt: "hatch an employee",
+      prompt: "hatch an agent",
       cwd: "/tmp",
       sessionId: "hundredfold-session-hang",
       model: "grok-build",

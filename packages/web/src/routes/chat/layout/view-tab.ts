@@ -29,7 +29,7 @@ export function parseViewTabId(tabId: string): ViewTabRef | null {
   const params = new URLSearchParams(tabId.slice(legacy ? LEGACY_IMAGE_TAB_PREFIX.length : VIEW_TAB_PREFIX.length))
   const url = params.get('url')
   if (!url) return null
-  return gatewayFileRef(url, params.get('name') || (legacy ? 'Image' : undefined))
+  return gatewayFileRef(url, params.get('name') || (legacy ? 'Image' : undefined), legacy ? 'image/*' : undefined)
 }
 
 /** A `view:` or `image:` id that names no file the viewer accepts: nothing a stored layout should keep. */

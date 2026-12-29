@@ -1,4 +1,4 @@
-import { findGroup, groupOfSession, groupsOf, materializeLayout, showTab, splitGroup, type LayoutGroup, type SplitLayout, type SplitSide } from './split-layout'
+import { findGroup, groupOfSession, groupsOf, materializeLayout, showTab, splitGroup, splitWithNewChat, type LayoutGroup, type SplitLayout, type SplitSide } from './split-layout'
 import { MIN_PANE_HEIGHT, MIN_PANE_WIDTH, paneMinWidth } from './split-geometry'
 
 /**
@@ -117,4 +117,28 @@ export function snapOptions(layout: SplitLayout, groupId: string, box: { width: 
     const reason = !group ? 'No pane is focused' : group.tabs.length < tabs ? `Needs ${tabs} tabs in this pane` : panes + adds > cap ? noRoom : misfit(id, order, box, gap)
     return reason ? { id, label, disabled: true, reason } : { id, label, disabled: false }
   })
+}
+
+/** What a split has to fit: the pane as drawn, the gap between panes, and how many panes the window shows at most. */
+export interface SplitRoom {
+  box: { width: number; height: number }
+  gap: number
+  cap: number
+}
+
+/**
+ * The layout with the pane `groupId` split right, as the Split right command does it: a pane with two tabs or more
+ * snaps as the layout menu does (the shown tab moves to the new pane); a pane with one has none to move, so the new
+ * pane gets a new chat's composer. The layout itself when the pane cannot be split here (no such pane, no room for
+ * another pane, or it would be under the minimum width).
+ */
+export function splitRightLayout(layout: SplitLayout, groupId: string, columns: number, { box, gap, cap }: SplitRoom): SplitLayout {
+  const group = findGroup(layout, groupId)
+  if (!group) return layout
+  if (group.tabs.length >= 2) {
+    const option = snapOptions(layout, groupId, box, gap, cap).find((candidate) => candidate.id === 'split-right')
+    return option && !option.disabled ? snapLayout(layout, groupId, 'split-right', columns) : layout
+  }
+  if (groupsOf(layout).length + 1 > cap || !fitsAcross(box.width, [group.tabs, []], gap)) return layout
+  return splitWithNewChat(materializeLayout(layout, columns), groupId, 'right')
 }

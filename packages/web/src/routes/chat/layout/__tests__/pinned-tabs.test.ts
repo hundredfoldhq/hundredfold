@@ -23,7 +23,7 @@ import {
   workingSetFromLayout,
   type SplitLayout,
 } from '../split-layout'
-import { canCloseTab, closeAllUnpinned, closeUserTab, isPinned, pinTab, pinnedChats, unpinTab } from '../pinned-tabs'
+import { canCloseTab, closeAllUnpinned, closeOtherUnpinned, closeUserTab, hasOtherUnpinnedTabs, isPinned, pinTab, pinnedChats, tabBesidePinned, unpinTab } from '../pinned-tabs'
 
 const docA = todoTabId('T-1')
 const docB = todoTabId('T-2')
@@ -156,11 +156,11 @@ describe('standalone tabs and the chat invariant', () => {
     expect(groupsOf(normalizeLayout(pinnedOnly)).map((g) => g.tabs)).toEqual([[docA]])
   })
 
-  it('does not take the Todos tab or a pinned document along when its chat closes', () => {
+  it('closes only its chat, leaving the Todos tab, a pinned document and a plain one', () => {
     let layout = openDocTab(openDocTab(openDocTab(createSplitLayout(['a'], 'a'), 'a', TODOS_TAB_ID), 'a', docA), 'a', docB)
     layout = pinTab(layout, docB)
     layout = closeSession(layout, 'a')
-    expect(groupsOf(layout).map((g) => g.tabs)).toEqual([[docB, TODOS_TAB_ID]])
+    expect(groupsOf(layout).map((g) => g.tabs)).toEqual([[docB, docA, TODOS_TAB_ID]])
     expect(layout.pinned).toEqual([docB])
   })
 
@@ -178,14 +178,14 @@ describe('standalone tabs and the chat invariant', () => {
     expect(canCloseTab(withTodos, 'a')).toBe(true)
     const withPinned = pinTab(openDocTab(createSplitLayout(['a'], 'a'), 'a', docA), docA)
     expect(canCloseTab(openDocTab(withPinned, 'a', docB), 'a')).toBe(true)
-    expect(groupsOf(closeSession(openDocTab(withPinned, 'a', docB), 'a')).map((g) => g.tabs)).toEqual([[docA]])
+    expect(groupsOf(closeSession(openDocTab(withPinned, 'a', docB), 'a')).map((g) => g.tabs)).toEqual([[docA, docB]])
   })
 
-  it('closes a pinned chat along with the documents it owns, but not its standalone ones', () => {
+  it('closes a pinned chat alone, leaving its documents and its standalone ones', () => {
     let layout = openDocTab(openDocTab(createSplitLayout(['a'], 'a'), 'a', docA), 'a', TODOS_TAB_ID)
     layout = pinTab(layout, 'a')
     layout = closeSession(layout, 'a')
-    expect(groupsOf(layout).map((g) => g.tabs)).toEqual([[TODOS_TAB_ID]])
+    expect(groupsOf(layout).map((g) => g.tabs)).toEqual([[TODOS_TAB_ID, docA]])
     expect(layout.pinned).toEqual([])
   })
 })
@@ -197,7 +197,7 @@ describe('closing', () => {
     expect(canCloseTab(layout, docA)).toBe(false)
     expect(canCloseTab(layout, docB)).toBe(true)
     expect(groupOfSession(closeUserTab(layout, docB), docB)).toBeNull()
-    // The only chat beside plain documents closes too: they go with it, the layout's other panes stay.
+    // The only chat beside plain documents closes too: they stay, as does every other pane.
     expect(canCloseTab(layout, 'a')).toBe(true)
   })
 
@@ -289,5 +289,53 @@ describe('eviction', () => {
   it('keeps the only chat group when nothing else holds the layout open', () => {
     const layout = showTab(appendSession(createSplitLayout(['a'], 'a'), 'b'), 'b')
     expect(findGroup(evictToCap(layout, 1), groupOfSession(layout, 'b')!.id)).not.toBeNull()
+  })
+})
+
+describe('closeOtherUnpinned: close others', () => {
+  /** Two panes: `a b c` (b shown, focused) beside `d e`. */
+  function twoPanes(): SplitLayout {
+    let layout = createSplitLayout(['a'], 'a')
+    layout = placeTab(layout, groupsOf(layout)[0].id, 'b')
+    layout = placeTab(layout, groupsOf(layout)[0].id, 'c')
+    layout = splitGroup(layout, groupsOf(layout)[0].id, 'right', 'd')
+    layout = placeTab(layout, groupOfSession(layout, 'd')!.id, 'e')
+    return showTab(layout, 'b')
+  }
+
+  it('closes every unpinned tab but the one in front, in every pane, and closes a pane left with none', () => {
+    const next = closeOtherUnpinned(twoPanes())
+    expect(groupsOf(next).map((group) => group.tabs)).toEqual([['b']])
+    expect(next.focusedGroupId).toBe(groupOfSession(next, 'b')?.id)
+  })
+
+  it('keeps pinned tabs wherever they are, and a pinned tab in front keeps only itself and the other pinned ones', () => {
+    const layout = pinTab(twoPanes(), 'e')
+    expect(groupsOf(closeOtherUnpinned(layout)).map((group) => group.tabs)).toEqual([['b'], ['e']])
+    const pinnedFront = pinTab(showTab(layout, 'b'), 'b')
+    expect(groupsOf(closeOtherUnpinned(pinnedFront)).flatMap((group) => group.tabs).sort()).toEqual(['b', 'e'])
+  })
+
+  it('is the layout itself when nothing else is open, or nothing is pinned apart from the tab in front', () => {
+    const lone = createSplitLayout(['a'], 'a')
+    expect(closeOtherUnpinned(lone)).toBe(lone)
+    expect(closeOtherUnpinned(emptySplitLayout())).toEqual(emptySplitLayout())
+  })
+
+  it('knows when there is something to close', () => {
+    expect(hasOtherUnpinnedTabs(twoPanes())).toBe(true)
+    expect(hasOtherUnpinnedTabs(createSplitLayout(['a'], 'a'))).toBe(false)
+    const pinnedRest = pinTab(pinTab(createSplitLayout(['a', 'b'], 'a'), 'b'), 'a')
+    expect(hasOtherUnpinnedTabs(pinnedRest)).toBe(false)
+  })
+})
+
+describe('tabBesidePinned', () => {
+  it('is the tab after the pinned one, the one before when it is last, and none when it is alone', () => {
+    expect(tabBesidePinned(['p', 'x', 'y'], 'p')).toBe('x')
+    expect(tabBesidePinned(['p', 'q', 'x'], 'p')).toBe('q')
+    expect(tabBesidePinned(['p', 'q'], 'q')).toBe('p')
+    expect(tabBesidePinned(['p'], 'p')).toBeNull()
+    expect(tabBesidePinned(['x'], 'p')).toBeNull()
   })
 })

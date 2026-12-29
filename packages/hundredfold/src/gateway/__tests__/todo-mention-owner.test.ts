@@ -48,7 +48,7 @@ async function delegatedToWorker(title: string) {
 const linkedSessionIds = (todoId: string) =>
   listWorkItemEvents(todoId).filter((event) => event.kind === "session_linked").map((event) => event.detail?.sessionId);
 
-describe("a mention of the employee who owns the Todo from outside it", () => {
+describe("a mention of the agent who owns the Todo from outside it", () => {
   it("is delivered into the delegating session, every time, with no consult session linked", async () => {
     const { owner, child, worker } = await delegatedToWorker("delegated design");
     const linkedBefore = linkedSessionIds(child.id);
@@ -100,7 +100,7 @@ describe("a mention of the employee who owns the Todo from outside it", () => {
     expect(h.deliveriesTo(owner.id, "todo-mention")).toHaveLength(1);
   });
 
-  it("prefers the delegating session to a consultation the employee already has on the Todo", async () => {
+  it("prefers the delegating session to a consultation the agent already has on the Todo", async () => {
     const { owner, child, worker } = await delegatedToWorker("consulted before the fix");
     const consult = h.employeeSession("alpha", "consult");
     h.store.linkSession(child.id, consult.id, "test", "consult");
@@ -111,7 +111,7 @@ describe("a mention of the employee who owns the Todo from outside it", () => {
     expect(h.deliveriesTo(consult.id)).toEqual([]);
   });
 
-  it("leaves it to the employee's own session working the Todo, over the session that created it", async () => {
+  it("leaves it to the agent's own session working the Todo, over the session that created it", async () => {
     const { owner, child } = ownerWithChild("created, then taken on by its author");
     const working = h.executing(child.id, "alpha");
 
@@ -122,8 +122,8 @@ describe("a mention of the employee who owns the Todo from outside it", () => {
     expect(h.sessionsOf(child.id, "alpha").map((session) => session.id)).toEqual([working.id]);
   });
 
-  it("leaves it to the employee's own session working the Todo, over the session that delegated it", async () => {
-    const { owner, child, worker } = await delegatedToWorker("handed back to its delegator's employee");
+  it("leaves it to the agent's own session working the Todo, over the session that delegated it", async () => {
+    const { owner, child, worker } = await delegatedToWorker("handed back to its delegator's agent");
     const working = h.executing(child.id, "alpha");
 
     await h.comment(child.id, "@alpha over to you?", { as: worker.id });
@@ -143,7 +143,7 @@ describe("a mention of the employee who owns the Todo from outside it", () => {
     expect(h.deliveriesTo(owner.id)).toEqual([]);
   });
 
-  it("leaves another employee's mention to that employee's own sessions", async () => {
+  it("leaves another agent's mention to that agent's own sessions", async () => {
     const { owner, child, worker } = await delegatedToWorker("someone else asked");
 
     await h.comment(child.id, "@bravo a second opinion?", { as: worker.id });
@@ -154,7 +154,7 @@ describe("a mention of the employee who owns the Todo from outside it", () => {
   });
 });
 
-describe("a mention of an employee with no session on the Todo", () => {
+describe("a mention of an agent with no session on the Todo", () => {
   it("still starts one linked consultation", async () => {
     const item = h.store.createWorkItem({ title: "nobody owns it", assignee: "worker", status: "executing" });
     const holder = h.executing(item.id);

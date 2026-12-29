@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { WorkItemCommentPageWire, WorkItemCommentWire } from "@/lib/api"
-import { commentHeadRequest, mergeCommentPages } from "../task-page/comment-window"
+import { commentHeadRequest, isWholeThread, mergeCommentPages } from "../task-page/comment-window"
 
 /* The detail payload already carries the last 10 comments, so the
  * page asks only for the head the tail is missing and unions the two. */
@@ -60,5 +60,25 @@ describe("merging the head window with the embedded tail", () => {
   it("reads as the tail alone while the head is still in flight", () => {
     const tail = page(thread(13).slice(3), 13)
     expect(mergeCommentPages(undefined, tail)).toEqual(tail.comments)
+  })
+
+  it("knows when a new comment has moved the tail on, and fills the hole from the last complete list", () => {
+    const all = thread(14)
+    const head = page(all.slice(0, 3), 13)
+    const moved = page(all.slice(4), 14)
+    const torn = mergeCommentPages(head, moved)
+    expect(torn.map((c) => c.id)).not.toContain("c04")
+    expect(isWholeThread(torn, moved)).toBe(false)
+
+    const filled = mergeCommentPages(head, moved, all.slice(0, 13))
+    expect(filled.map((c) => c.id)).toEqual(all.map((c) => c.id))
+    expect(isWholeThread(filled, moved)).toBe(true)
+  })
+
+  it("reads a comment from its window, not from the last complete list", () => {
+    const all = thread(14)
+    const edited = { ...all[6], body: "edited" }
+    const tail = page([...all.slice(4, 6), edited, ...all.slice(7)], 14)
+    expect(mergeCommentPages(undefined, tail, all.slice(0, 13)).find((c) => c.id === "c07")?.body).toBe("edited")
   })
 })

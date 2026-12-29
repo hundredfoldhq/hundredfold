@@ -19,7 +19,7 @@ describe('completed answers with a callback queued during work', () => {
 
   it.each([0, 3, 5])('keeps both final answers outside collapsed work after history page offset %s', (offset) => {
     const history = messages.slice(offset)
-    const groups = partitionForFold(groupMessages(history), history, new Set(), null, new Set())
+    const groups = partitionForFold(groupMessages(history), history, new Set(), null)
     const visible = groups.flatMap((group) => group.kind === 'plain' && group.item.kind === 'message' ? [group.item.msg.id] : [])
     expect(visible).toContain('answer')
     expect(visible).toContain('ack')

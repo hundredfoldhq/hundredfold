@@ -33,6 +33,9 @@ import { claudeProfileFromDir } from "../../shared/claude-profile.js";
 import { makeSession } from "./helpers/session-fixture.js";
 import type { Employee, HundredfoldConfig } from "../../shared/types.js";
 
+// The scoped opencode platform gate reads this: pinned, so these hold on a Windows runner too.
+vi.mock("../../shared/gateway-platform.js", () => ({ gatewayPlatform: () => "linux" }));
+
 const FRIEND = path.join(os.tmpdir(), "claude-chain-friend");
 const friend = claudeProfileFromDir(FRIEND);
 const FRIEND_ACCOUNT = `claude:${friend.key}`;
@@ -44,7 +47,7 @@ function configWith(claude: Record<string, unknown> = {}, other: Record<string, 
     engines: {
       default: "claude",
       claude: { bin: "claude", model: "opus", accounts: { friend: { configDir: FRIEND } }, ...claude },
-      codex: { bin: "codex", model: "gpt" }, pi: { bin: "pi", model: "m" }, opencode: { bin: "opencode" }, ...other,
+      codex: { bin: "codex", model: "gpt" }, pi: { bin: "pi", model: "m" }, opencode: { bin: "opencode", mode: "server" }, ...other,
     },
   } as unknown as HundredfoldConfig;
 }
@@ -151,13 +154,19 @@ describe("remote sessions keep the remote rule", () => {
 });
 
 describe("a department-scoped session", () => {
-  it("takes a Claude account and skips every other engine, with the reason", () => {
+  it("takes a Claude account and skips every engine it may not use, with the reason", () => {
     const scoped = makeSession({ engine: "claude", scopeDepartment: "side-project" });
-    const config = configWith({ fallback: [{ engine: "opencode", model: "x/m" }, { engine: "claude", profile: "friend" }] });
+    const config = configWith({ fallback: [{ engine: "codex" }, { engine: "claude", profile: "friend" }] });
     const { choice, next } = decide(config, { session: scoped });
     expect(choice?.accounts?.substitute).toBe(FRIEND_ACCOUNT);
-    expect(next?.skipped).toEqual([{ key: "opencode||x/m", reason: "scoped" }]);
-    expect(decide(configWith({ fallback: [{ engine: "opencode", model: "x/m" }] }), { session: scoped }).choice).toBeUndefined();
+    expect(next?.skipped).toEqual([{ key: "codex||", reason: "scoped" }]);
+    expect(decide(configWith({ fallback: [{ engine: "codex" }, { engine: "pi" }] }), { session: scoped }).choice).toBeUndefined();
+  });
+
+  it("takes an opencode link too, in the order it is written (opencode is an engine a scoped session may use)", () => {
+    const scoped = makeSession({ engine: "claude", scopeDepartment: "side-project" });
+    const config = configWith({ fallback: [{ engine: "opencode", model: "x/m" }, { engine: "claude", profile: "friend" }] });
+    expect(decide(config, { session: scoped }).choice).toEqual({ engine: "opencode", model: "x/m", claudeProfile: null });
   });
 });
 
@@ -229,8 +238,8 @@ describe("turns that never move", () => {
   });
 });
 
-describe("an unprofiled Claude link reached from another engine runs as the employee's own account", () => {
-  it("on the employee's profile, judged on the employee's account", () => {
+describe("an unprofiled Claude link reached from another engine runs as the agent's own account", () => {
+  it("on the agent's profile, judged on the agent's account", () => {
     const WORK = path.join(os.tmpdir(), "claude-chain-work");
     const config = configWith({}, { pi: { bin: "pi", model: "m", fallback: ["claude", "codex"] } });
     const onPi = { engine: "pi" } as const;

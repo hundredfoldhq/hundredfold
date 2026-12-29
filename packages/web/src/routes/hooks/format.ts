@@ -5,7 +5,11 @@ import { isForbidden } from "@/lib/api-hooks"
  *  and how a run's outcome reads in the log. Pure, so the page's tests can
  *  reach them without a render. */
 
-const MATCH_FIELDS: readonly (keyof HookMatch)[] = ["from", "to", "department", "label", "assignee", "actor"]
+/** Every field a hook can match on, with the words the page uses for it. */
+const MATCH_FIELDS: readonly [keyof HookMatch, string][] = [
+  ["from", "from"], ["to", "to"], ["department", "department"], ["label", "label"], ["assignee", "assignee"], ["actor", "actor"],
+  ["reviewAddressee", "review for"], ["level", "level"],
+]
 
 function valueLabel(value: string | string[]): string {
   return Array.isArray(value) ? value.join(" or ") : value
@@ -14,10 +18,10 @@ function valueLabel(value: string | string[]): string {
 /** The matcher in one line — `to in_review, label auto-merge` — or `any` when
  *  it is empty and the hook reacts to every event of its configured types. */
 export function matchSummary(match: HookMatch): string {
-  const parts = MATCH_FIELDS.flatMap((field) => {
+  const parts = MATCH_FIELDS.flatMap(([field, name]) => {
     const value = match[field]
     if (value === undefined || (Array.isArray(value) && value.length === 0)) return []
-    return [`${field} ${valueLabel(value)}`]
+    return [`${name} ${valueLabel(value)}`]
   })
   return parts.length > 0 ? parts.join(", ") : "any"
 }

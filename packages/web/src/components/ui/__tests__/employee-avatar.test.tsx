@@ -30,7 +30,7 @@ describe("EmployeeAvatar", () => {
     expect(screen.getByText(emojiForName("operator"))).toBeTruthy()
   })
 
-  it("leaves an employee avatar alone when the operator has chosen an emoji", () => {
+  it("leaves an agent avatar alone when the operator has chosen an emoji", () => {
     renderWith({ operatorEmoji: "🦊" }, "hundredfold-dev")
 
     expect(screen.getByText(emojiForName("hundredfold-dev"))).toBeTruthy()

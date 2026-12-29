@@ -1,8 +1,9 @@
+import { decisionOfComment, decisionsTableExists } from '../decisions/store.js';
 import { initDb } from '../shared/db.js';
 import { listCommentAttachments, type WorkItemAttachmentHandle } from './comment-attachments.js';
 import { parseTodoId } from './id.js';
 import type { WriteOrigin } from './origin.js';
-import { withCommentMeta } from './comment-meta.js';
+import { recordCommentEditor, withCommentMeta } from './comment-meta.js';
 import { appendWorkItemEvent } from './store.js';
 
 /**
@@ -37,6 +38,8 @@ export interface WorkItemComment {
   sessionId?: string;
   /** The comment it replied to before flattening, when it was a reply. */
   repliedToId?: string;
+  /** Who edited it, when that was not the hand that wrote it (`comment-meta.ts`): the identity as stored, `operator` or `user:<id>`. */
+  editedBy?: string;
 }
 
 export interface AddCommentInput {
@@ -52,6 +55,8 @@ export interface AddCommentInput {
   userId?: string;
   /** The surface the write was issued from, when the request declared one. */
   origin?: WriteOrigin;
+  /** Whose doing it tells of, when a service writes it: the person whose Google account a change came from. */
+  onBehalfOf?: string;
   /** Stable machine-operation identity. When present, an exact retry returns
    *  the first committed comment and changed input fails closed. */
   idempotencyKey?: string;
@@ -66,6 +71,19 @@ export interface CommentEditor {
   author: string;
   authorKind: WorkItemComment['authorKind'];
   operator: boolean;
+  /** The editing session, when a session makes the edit: a session editing what it wrote is not "edited by" anybody else. */
+  sessionId?: string;
+}
+
+/**
+ * Who an edit is recorded against: the editor, when a hand (no session) edits what a session wrote, or the operator edits what
+ * somebody else wrote. A comment edited by the one who wrote it carries none, and an edit by its writing side clears an older one.
+ */
+function editorRecordedFor(comment: WorkItemComment, editor: CommentEditor): string | null {
+  if (editor.sessionId) return null;
+  const operatorOverOther = editor.operator && !(comment.author === 'operator' && comment.authorKind === 'operator');
+  if (!operatorOverOther && !comment.sessionId) return null;
+  return editor.operator ? 'operator' : editor.author;
 }
 
 export type TodoCommentListener = (comment: WorkItemComment) => void | Promise<void>;
@@ -89,7 +107,7 @@ export function notifyTodoComment(comment: WorkItemComment): void {
   }
 }
 
-export type WorkItemCommentErrorCode = 'comment-not-found' | 'comment-forbidden' | 'comment-deleted';
+export type WorkItemCommentErrorCode = 'comment-not-found' | 'comment-forbidden' | 'comment-deleted' | 'decision-open' | 'decision-comment';
 
 export class WorkItemCommentError extends Error {
   readonly code: WorkItemCommentErrorCode;
@@ -171,6 +189,19 @@ export function firstOperatorCommentAfter(
     attachments: listCommentAttachments(id) };
 }
 
+/**
+ * A decision comment is the Todo's blocker while its decision is open, and its body is generated from the decision.
+ * So it cannot be edited at any state, and cannot be deleted until the decision is answered or withdrawn: deleting it
+ * would leave the Todo blocked on a blocker nobody can see and the decision without a card.
+ */
+function assertNotHeldByDecision(db: ReturnType<typeof initDb>, id: string, action: 'edit' | 'delete'): void {
+  if (!decisionsTableExists(db)) return;
+  const decision = decisionOfComment(db, id);
+  if (!decision) return;
+  if (action === 'edit') throw new WorkItemCommentError('decision-comment', 'This comment is generated from a decision and cannot be edited');
+  if (decision.state === 'open') throw new WorkItemCommentError('decision-open', 'Withdraw or answer the decision first');
+}
+
 function requireEditable(db: ReturnType<typeof initDb>, id: string, editor: CommentEditor, action: string): WorkItemComment {
   const comment = getCommentRow(db, id);
   if (!comment) throw new WorkItemCommentError('comment-not-found', `comment ${id} not found`);
@@ -192,8 +223,11 @@ export function editComment(id: string, body: string, editor: CommentEditor): Wo
     if (comment.deletedAt) {
       throw new WorkItemCommentError('comment-deleted', `comment ${id} was deleted and cannot be edited`);
     }
+    assertNotHeldByDecision(db, id, 'edit');
     const now = new Date().toISOString();
     db.prepare('UPDATE work_item_comments SET body = ?, edited_at = ? WHERE id = ?').run(body, now, id);
+    const editedBy = editorRecordedFor(comment, editor);
+    recordCommentEditor(db, id, editedBy);
     appendWorkItemEvent({
       workItemId: comment.workItemId,
       kind: 'comment_edited',
@@ -201,7 +235,8 @@ export function editComment(id: string, body: string, editor: CommentEditor): Wo
       detail: { commentId: id },
       versionEffect: 'audit', // wordsmithing never churns the Todo version
     });
-    return { ...comment, body, editedAt: now };
+    const { editedBy: _earlier, ...rest } = comment;
+    return { ...rest, body, editedAt: now, ...(editedBy ? { editedBy } : {}) };
   });
   return txn();
 }
@@ -217,6 +252,7 @@ export function tombstoneComment(id: string, editor: CommentEditor, origin?: Wri
   const txn = db.transaction((): WorkItemComment => {
     const comment = requireEditable(db, id, editor, 'delete');
     if (comment.deletedAt) return comment;
+    assertNotHeldByDecision(db, id, 'delete');
     const now = new Date().toISOString();
     db.prepare("UPDATE work_item_comments SET body = '', deleted_at = ? WHERE id = ?").run(now, id);
     appendWorkItemEvent({

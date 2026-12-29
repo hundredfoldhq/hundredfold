@@ -7,6 +7,8 @@
  * no caller had to move with it.
  */
 
+import type { DecisionWire } from "./decision-wire"
+
 /** `member` is a board member (author `user:<id>`); older gateways wrote them as `system`. */
 export type WorkItemCommentAuthorKindWire = "operator" | "employee" | "system" | "member"
 
@@ -24,9 +26,15 @@ export interface WorkItemCommentWire {
   deletedAt: string | null
   /** The session that wrote the comment; absent when the gateway has none. */
   sessionId?: string
+  /** Set when a board member's employee wrote it, whose `author` is its member: the words that say so, such as "Pat (for Mia, a board member)". Never sent for the member's own comment. */
+  authorLabel?: string
+  /** Who edited it, when that was not the one who wrote it: `operator`, or a member's `user:<id>` (a reader who does not know the member reads `member`). */
+  editedBy?: string
   /** The comment a reply actually answered, before the thread was flattened to
    *  its root; absent when unknown. */
   repliedToId?: string
+  /** On a decision comment only: the decision as this reader may read it (answerable or not). The thread draws the card from it. */
+  decision?: DecisionWire
 }
 
 /** A chronological comment page; `total` is the exact per-item count. */

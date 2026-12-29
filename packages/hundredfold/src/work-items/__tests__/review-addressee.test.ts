@@ -78,7 +78,7 @@ describe("reviewAddressee", () => {
     expect(Object.keys(workItems.getWorkItem(child.id)!)).not.toContain("reviewAddressee");
   });
 
-  it("reads the live org: a removed employee stops being an addressee", async () => {
+  it("reads the live org: a removed agent stops being an addressee", async () => {
     const { child } = treeInReview(workItems, "Org change");
     expect(reviewAddressee(child)).toEqual(employee("owner-dev"));
     const fs = await import("node:fs");

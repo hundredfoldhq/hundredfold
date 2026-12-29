@@ -7,6 +7,7 @@ import { useState } from 'react'
 import { usageFixture } from '@/components/chat/session-status/__tests__/fixtures'
 import type { ContextUsageWire } from '@/lib/api-context-usage'
 import { PhoneInspector } from '../inspector-sheet'
+import type { PaneSessionActions } from '@/components/chat/pane-session-actions'
 import type { SessionInspectorWire } from '../inspector-api'
 import { resetInspectorStoreForTest } from '../inspector-store'
 
@@ -38,7 +39,7 @@ beforeEach(() => {
   })
 })
 
-function Phone() {
+function Phone({ tabs = false }: { tabs?: boolean }) {
   const [open, setOpen] = useState(false)
   return (
     <PhoneInspector
@@ -51,13 +52,14 @@ function Phone() {
       liveContextTokens={null}
       modelControl={<button type="button">Opus · High</button>}
       fallbackControl={<button type="button">Fallback</button>}
+      sessionActions={tabs ? ({ pinnedIds: new Set<string>() } as unknown as PaneSessionActions) : undefined}
     />
   )
 }
 
-function renderPhone() {
+function renderPhone(tabs = false) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(<QueryClientProvider client={client}><MemoryRouter><Phone /></MemoryRouter></QueryClientProvider>)
+  return render(<QueryClientProvider client={client}><MemoryRouter><Phone tabs={tabs} /></MemoryRouter></QueryClientProvider>)
 }
 
 describe('the phone context line and sheet', () => {
@@ -77,11 +79,21 @@ describe('the phone context line and sheet', () => {
     expect(sheet.className).toContain('overflow-hidden')
     const aside = within(sheet).getByRole('complementary', { name: 'Context inspector' })
     expect(aside.getAttribute('data-chat-inspector')).toBe('sheet')
-    // The sheet has its own close; the column's hide button is not drawn in it.
-    expect(within(sheet).queryByRole('button', { name: 'Hide the context inspector' })).toBeNull()
+    // The sheet has its own close; no hide button is drawn in its header.
+    expect(within(sheet).queryByRole('button', { name: 'Hide Context' })).toBeNull()
     expect(await within(sheet).findByRole('region', { name: 'Model' })).toBeTruthy()
     expect(within(sheet).getByRole('button', { name: 'Opus · High' })).toBeTruthy()
     fireEvent.click(within(sheet).getByRole('button', { name: 'Close' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Context' })).toBeNull())
+  })
+
+  it('names the view by its tabs where the chat has them, keeping the sheet title for a screen reader, and closes on the tab already shown', async () => {
+    renderPhone(true)
+    fireEvent.click(await screen.findByRole('button', { name: /Open the context sheet/ }))
+    const sheet = await screen.findByRole('dialog', { name: 'Context' })
+    expect(within(sheet).getByRole('tab', { name: 'Context' }).getAttribute('aria-selected')).toBe('true')
+    expect(within(sheet).getByRole('heading', { name: 'Context' }).className).toContain('sr-only')
+    fireEvent.click(within(sheet).getByRole('tab', { name: 'Context' }))
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Context' })).toBeNull())
   })
 

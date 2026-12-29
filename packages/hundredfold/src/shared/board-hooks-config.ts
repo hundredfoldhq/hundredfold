@@ -5,7 +5,8 @@
  */
 import { logger } from "./logger.js";
 
-export const BOARD_HOOK_EVENTS = [
+/** Events about a Todo: they carry the Todo, and are logged in `board_hook_runs`. */
+export const TODO_HOOK_EVENTS = [
   "todo.created",
   "todo.status_changed",
   "todo.assigned",
@@ -14,15 +15,33 @@ export const BOARD_HOOK_EVENTS = [
   "todo.commented",
   "todo.session_detached",
   "todo.session_reattached",
+  "todo.scheduling_changed",
 ] as const;
+
+/** Events about a calendar: they carry the calendar's owner, and are logged in `calendar_hook_runs` (no Todo to name). */
+export const CALENDAR_HOOK_EVENTS = [
+  "calendar.time_off_changed",
+  "calendar.busy_changed",
+  "calendar.block_changed",
+  "calendar.synced",
+  "calendar.at_risk_changed",
+] as const;
+
+export const BOARD_HOOK_EVENTS = [...TODO_HOOK_EVENTS, ...CALENDAR_HOOK_EVENTS] as const;
 export type BoardHookEvent = (typeof BOARD_HOOK_EVENTS)[number];
+export type TodoHookEvent = (typeof TODO_HOOK_EVENTS)[number];
+export type CalendarHookEvent = (typeof CALENDAR_HOOK_EVENTS)[number];
+
+export const isCalendarHookEvent = (name: string): name is CalendarHookEvent => (CALENDAR_HOOK_EVENTS as readonly string[]).includes(name);
 
 /** A Todo status, as `match.from` / `match.to` name it. */
 const HOOK_STATUSES: ReadonlySet<string> = new Set(["backlog", "executing", "in_review", "blocked", "done", "cancelled"]);
 const HOOK_NAME = /^[a-z0-9-]{1,64}$/;
-const MATCH_FIELDS = ["from", "to", "department", "label", "assignee", "actor", "reviewAddressee"] as const;
+const MATCH_FIELDS = ["from", "to", "department", "label", "assignee", "actor", "reviewAddressee", "level"] as const;
 /** Who a Todo's review is addressed to, as `match.reviewAddressee` names it. */
 const REVIEW_ADDRESSEES: ReadonlySet<string> = new Set(["operator", "employee"]);
+/** Whether a Todo stands on its own or is a sub-task, as `match.level` names it. */
+const LEVELS: ReadonlySet<string> = new Set(["top", "sub"]);
 const ACTION_KINDS = ["spawn", "command", "notify"] as const;
 
 export interface BoardHookMatch {
@@ -33,6 +52,7 @@ export interface BoardHookMatch {
   assignee?: string | string[];
   actor?: string | string[];
   reviewAddressee?: string | string[];
+  level?: string | string[];
 }
 
 export interface BoardHookSpawn {
@@ -90,6 +110,14 @@ function eventProblems(event: unknown): string[] {
   return unknown.length === 0 ? [] : [`unknown event ${unknown.map((name) => JSON.stringify(name)).join(", ")} (known: ${BOARD_HOOK_EVENTS.join(", ")})`];
 }
 
+/** A calendar event has no Todo, so of the match fields only `actor` can fit it. */
+function calendarMatchProblems(match: Mapping, event: unknown): string[] {
+  if (!isStringOrList(event) || !asList(event).every((name) => isCalendarHookEvent(name as string))) return [];
+  return Object.keys(match)
+    .filter((key) => (MATCH_FIELDS as readonly string[]).includes(key) && key !== "actor")
+    .map((key) => `match.${key} describes a Todo, and a calendar event has none (only match.actor applies)`);
+}
+
 function matchProblems(match: unknown): string[] {
   if (match === undefined || match === null) return [];
   if (!isMapping(match)) return ["match must be a mapping"];
@@ -103,13 +131,19 @@ function matchProblems(match: unknown): string[] {
     const bad = asList(match[key]).filter((status) => !HOOK_STATUSES.has(status as string));
     if (bad.length > 0) problems.push(`match.${key} names an unknown status ${bad.map((status) => JSON.stringify(status)).join(", ")}`);
   }
-  return [...problems, ...reviewAddresseeProblems(match.reviewAddressee)];
+  return [...problems, ...reviewAddresseeProblems(match.reviewAddressee), ...levelProblems(match.level)];
 }
 
 function reviewAddresseeProblems(value: unknown): string[] {
   if (!isStringOrList(value)) return [];
   const bad = asList(value).filter((kind) => !REVIEW_ADDRESSEES.has(kind as string));
   return bad.length === 0 ? [] : [`match.reviewAddressee names an unknown addressee ${bad.map((kind) => JSON.stringify(kind)).join(", ")} (operator, employee)`];
+}
+
+function levelProblems(value: unknown): string[] {
+  if (!isStringOrList(value)) return [];
+  const bad = asList(value).filter((level) => !LEVELS.has(level as string));
+  return bad.length === 0 ? [] : [`match.level names an unknown level ${bad.map((level) => JSON.stringify(level)).join(", ")} (top, sub)`];
 }
 
 function requireStrings(owner: string, block: Mapping, keys: readonly string[]): string[] {
@@ -165,6 +199,7 @@ function nameProblems(name: unknown): string[] {
 export function hookProblems(hook: unknown): string[] {
   if (!isMapping(hook)) return ["must be a mapping"];
   const problems = [...nameProblems(hook.name), ...eventProblems(hook.event), ...matchProblems(hook.match), ...actionProblems(hook.action)];
+  if (isMapping(hook.match)) problems.push(...calendarMatchProblems(hook.match, hook.event));
   for (const key of ["enabled", "allowReentry"]) {
     if (hook[key] !== undefined && typeof hook[key] !== "boolean") problems.push(`${key} must be true or false`);
   }

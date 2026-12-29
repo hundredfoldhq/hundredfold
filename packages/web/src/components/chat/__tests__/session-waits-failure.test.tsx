@@ -13,7 +13,7 @@ describe('the waiting-on popup when its code cannot load', () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
     mount()
     const user = userEvent.setup()
-    const trigger = screen.getByRole('button', { name: /working|employees/i })
+    const trigger = screen.getByRole('button', { name: /working|agents/i })
 
     await user.click(trigger)
 

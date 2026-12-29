@@ -1,5 +1,7 @@
 import type { ChatBlock, JsonObject } from '../shared/types.js';
 import { validateBlockEnvelope } from '../shared/blocks.js';
+import { withoutPlatformContextRefresh } from '../shared/platform-context-refresh.js';
+import { withoutInterruptedPrompts } from '../shared/interrupted-prompts.js';
 
 /** Attachment descriptor stored alongside a message and rendered by the web UI. */
 export interface MessageMedia {
@@ -98,7 +100,9 @@ export function parseMetaColumn(value: unknown): JsonObject | undefined {
 }
 
 export function rowToMessage(r: MessageRow): SessionMessage {
-  const msg: SessionMessage = { id: r.id, role: r.role, content: r.content, timestamp: r.timestamp };
+  // A user message stored before transcript sync dropped the platform context refresh still carries it, with the interrupted-message wrapper that went with it; readers get what was typed.
+  const content = r.role === 'user' ? withoutInterruptedPrompts(withoutPlatformContextRefresh(r.content)) : r.content;
+  const msg: SessionMessage = { id: r.id, role: r.role, content, timestamp: r.timestamp };
   const media = parseMediaColumn(r.media);
   const blocks = parseBlocksColumn(r.blocks);
   const meta = parseMetaColumn(r.meta);

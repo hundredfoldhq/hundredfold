@@ -213,6 +213,30 @@ describe("TelegramConnector", () => {
       expect(handler).not.toHaveBeenCalled();
     });
 
+    it.each([
+      ["written in the chat", {}, "Hello"],
+      ["forwarded", { forward_origin: { type: "user", date: 1 } }, undefined],
+      ["forwarded, from an older Bot API", { forward_date: 1 }, undefined],
+    ])("says which words the sender typed in a message %s", async (_kind, extra, typedText) => {
+      const handler = vi.fn();
+      connector.onMessage(handler);
+      await connector.start();
+      const messageCallback = mockOn.mock.calls.find((call) => call[0] === "message")?.[1];
+
+      await messageCallback({
+        message_id: 1,
+        chat: { id: 12345, type: "private" as const },
+        from: { id: 67890, username: "someone", first_name: "Someone", is_bot: false },
+        date: Math.floor(Date.now() / 1000) + 10,
+        text: "Hello",
+        ...extra,
+      });
+
+      expect(handler).toHaveBeenCalledOnce();
+      expect(handler.mock.calls[0]![0]).toMatchObject({ text: "Hello" });
+      expect(handler.mock.calls[0]![0].typedText).toBe(typedText);
+    });
+
     it("rejects messages with from: undefined when allowFrom is set", async () => {
       const restricted = new TelegramConnector({
         botToken: "123456:ABC-DEF",

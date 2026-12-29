@@ -22,17 +22,25 @@ export function commentHeadRequest(
 
 /** Head window then embedded tail as one chronological list, each comment once.
  *  The windows overlap when a comment lands between the two requests — rows
- *  shift, ids do not — so the first sighting of an id keeps its place. */
+ *  shift, ids do not — so the first sighting of an id keeps its place.
+ *  `known` is the last complete list: it fills the hole between two windows that
+ *  do not meet, and a comment either window carries is read from the window. */
 export function mergeCommentPages(
   head: WorkItemCommentPageWire | undefined,
   tail: WorkItemCommentPageWire | undefined,
+  known: WorkItemCommentWire[] = [],
 ): WorkItemCommentWire[] {
-  const comments: WorkItemCommentWire[] = []
-  const seen = new Set<string>()
-  for (const comment of [...(head?.comments ?? []), ...(tail?.comments ?? [])]) {
-    if (seen.has(comment.id)) continue
-    seen.add(comment.id)
-    comments.push(comment)
-  }
-  return comments
+  const headRows = head?.comments ?? []
+  const tailRows = tail?.comments ?? []
+  const comments = new Map<string, WorkItemCommentWire>()
+  for (const comment of [...headRows, ...known, ...tailRows]) comments.set(comment.id, comment)
+  for (const comment of headRows) comments.set(comment.id, comment)
+  return [...comments.values()]
+}
+
+/** Whether a merged list is the whole thread. It is not while the head is in
+ *  flight, nor when a new comment has moved the tail on since the head was read:
+ *  the comment that left the tail is then in neither window. */
+export function isWholeThread(merged: WorkItemCommentWire[], tail: WorkItemCommentPageWire | undefined): boolean {
+  return merged.length >= (tail?.total ?? 0)
 }

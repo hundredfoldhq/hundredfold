@@ -1,12 +1,12 @@
 /**
- * Claude limits precedence: which source wins when the OAuth usage API and the
- * CLI's own statusline snapshot disagree.
+ * Claude limits precedence: which source wins when the CLI's usage reading and
+ * its own statusline snapshot disagree.
  *
- * The usage API can answer 200 with a well-formed but entirely zeroed payload
+ * The usage reading can come back well-formed but entirely zeroed
  * for an account it holds no reading for. That is indistinguishable from a
  * genuinely idle account on its own — but not when the CLI, which reads its
  * percentages off the rate-limit headers of real requests, says otherwise.
- * These tests pin that tie-break so the Limits page never renders 0% over a
+ * These tests pin that tie-break so the Engines page never renders 0% over a
  * live session that is really at 12%.
  */
 import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from "vitest";
@@ -15,15 +15,19 @@ import os from "node:os";
 import path from "node:path";
 import type { HundredfoldConfig, EngineLimitsResponse } from "../types.js";
 
-vi.mock("../claude-models.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../claude-models.js")>()),
-  readClaudeOAuthToken: async () => "test-oauth-token",
+/** The CLI exchange is the one seam: it runs against a stand-in binary in claude-cli-usage.test.ts. */
+const controlRequest = vi.fn<(options: unknown) => Promise<ClaudeControlResult>>();
+vi.mock("../claude-cli-control.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../claude-cli-control.js")>()),
+  claudeControlRequest: (options: unknown) => controlRequest(options),
 }));
+import type { ClaudeControlResult } from "../claude-cli-control.js";
 
 let TEST_ROOT: string;
 let CLAUDE_DIR: string;
 let collectEngineLimits: (c: HundredfoldConfig, o?: { engine?: string }) => Promise<EngineLimitsResponse>;
 let invalidateModelRegistry: () => void;
+let clearClaudeCliUsageCache: () => void;
 
 const NODE = process.execPath;
 
@@ -38,7 +42,7 @@ function cfg(): HundredfoldConfig {
   } as unknown as HundredfoldConfig;
 }
 
-/** A usage-API payload whose every bucket reads zero, as seen in the wild. */
+/** A usage-reading payload whose every bucket reads zero, as seen in the wild. */
 function zeroedUsagePayload(): Record<string, unknown> {
   return {
     five_hour: { utilization: 0, resets_at: "2026-09-04T12:20:00Z" },
@@ -51,7 +55,7 @@ function zeroedUsagePayload(): Record<string, unknown> {
 }
 
 function stubUsageApi(payload: Record<string, unknown>): void {
-  vi.stubGlobal("fetch", async () => ({ ok: true, json: async () => payload }) as unknown as Response);
+  controlRequest.mockResolvedValue({ ok: true, response: { rate_limits: payload } });
 }
 
 function writeStatusline(fiveHour: number, sevenDay: number): void {
@@ -84,7 +88,7 @@ function writeWeeklyOnlyStatusline(sevenDay: number, fiveHour?: unknown, ageMs =
   fs.utimesSync(file, at, at);
 }
 
-/** The usage API's view of the same account: a session bucket at zero beside a real weekly one. */
+/** The usage reading's view of the same account: a session bucket at zero beside a real weekly one. */
 function sessionAtUsagePayload(sessionPercent: number, sessionResetsAt: string | null = "2026-11-06T16:59:59Z"): Record<string, unknown> {
   return {
     limits: [
@@ -107,21 +111,24 @@ beforeAll(async () => {
   delete process.env.HUNDREDFOLD_CLAUDE_USAGE_API;
   ({ collectEngineLimits } = await import("../engine-limits.js"));
   ({ invalidateModelRegistry } = await import("../models.js"));
+  ({ clearClaudeCliUsageCache } = await import("../claude-cli-usage.js"));
 });
 
 afterAll(() => {
   delete process.env.HUNDREDFOLD_HOME;
-  vi.unstubAllGlobals();
   fs.rmSync(TEST_ROOT, { recursive: true, force: true });
 });
 
 beforeEach(() => {
   for (const f of fs.readdirSync(CLAUDE_DIR)) fs.rmSync(path.join(CLAUDE_DIR, f));
   invalidateModelRegistry();
+  controlRequest.mockReset();
+  controlRequest.mockResolvedValue({ ok: false, reason: "unavailable" });
+  clearClaudeCliUsageCache();
 });
 
-describe("collectEngineLimits — claude usage-API vs statusline precedence", () => {
-  it("keeps the statusline percentages when the usage API reports all zeros", async () => {
+describe("collectEngineLimits — claude CLI usage vs statusline precedence", () => {
+  it("keeps the statusline percentages when the usage reading reports all zeros", async () => {
     stubUsageApi(zeroedUsagePayload());
     writeStatusline(12, 3);
 
@@ -131,7 +138,7 @@ describe("collectEngineLimits — claude usage-API vs statusline precedence", ()
     expect(claude.windows?.map((w) => w.usedPercent)).toEqual([12, 3]);
   });
 
-  it("still prefers the usage API when it reports real usage", async () => {
+  it("still prefers the usage reading when it reports real usage", async () => {
     stubUsageApi({
       limits: [
         { kind: "session", percent: 41, resets_at: "2026-09-04T12:20:00Z" },
@@ -141,43 +148,43 @@ describe("collectEngineLimits — claude usage-API vs statusline precedence", ()
     writeStatusline(12, 3);
 
     const claude = await claudeSnapshot();
-    expect(claude.source).toBe("claude oauth usage api");
+    expect(claude.source).toBe("claude cli usage");
     expect(claude.status).toBe("live");
     expect(claude.windows?.map((w) => w.name)).toEqual(["5h", "7d Fable"]);
-    // Context and cost have no usage-API equivalent — they still come off disk.
+    // Context and cost have no usage-reading equivalent — they still come off disk.
     expect(claude.context?.usedPercent).toBe(9);
     expect(claude.costUsd).toBe(2.44);
   });
 
-  it("lets a zeroed usage API stand when the statusline agrees the account is idle", async () => {
+  it("lets a zeroed usage reading stand when the statusline agrees the account is idle", async () => {
     stubUsageApi(zeroedUsagePayload());
     writeStatusline(0, 0);
 
     const claude = await claudeSnapshot();
-    expect(claude.source).toBe("claude oauth usage api");
+    expect(claude.source).toBe("claude cli usage");
     expect(claude.status).toBe("live");
   });
 
-  it("lets a zeroed usage API stand when there is no snapshot to contradict it", async () => {
+  it("lets a zeroed usage reading stand when there is no snapshot to contradict it", async () => {
     stubUsageApi(zeroedUsagePayload());
 
     const claude = await claudeSnapshot();
-    expect(claude.source).toBe("claude oauth usage api");
+    expect(claude.source).toBe("claude cli usage");
     expect(claude.status).toBe("live");
   });
 });
 
 describe("collectEngineLimits — claude five-hour window the plan does not have", () => {
-  it("drops the usage API's zero five-hour bucket when the CLI only ever sees a weekly limit", async () => {
+  it("drops the usage reading's zero five-hour bucket when the CLI only ever sees a weekly limit", async () => {
     stubUsageApi(sessionAtUsagePayload(0));
     writeWeeklyOnlyStatusline(37);
 
     const claude = await claudeSnapshot();
-    expect(claude.source).toBe("claude oauth usage api");
+    expect(claude.source).toBe("claude cli usage");
     expect(claude.windows?.map((w) => w.name)).toEqual(["7d"]);
   });
 
-  it("keeps a five-hour bucket the usage API reads above zero", async () => {
+  it("keeps a five-hour bucket the usage reading reads above zero", async () => {
     stubUsageApi(sessionAtUsagePayload(100));
     writeWeeklyOnlyStatusline(37);
 
@@ -190,7 +197,7 @@ describe("collectEngineLimits — claude five-hour window the plan does not have
     writeStatusline(0, 37);
 
     const claude = await claudeSnapshot();
-    expect(claude.source).toBe("claude oauth usage api");
+    expect(claude.source).toBe("claude cli usage");
     expect(claude.windows?.map((w) => [w.name, w.usedPercent])).toEqual([["5h", 0], ["7d", 37]]);
   });
 
@@ -201,7 +208,7 @@ describe("collectEngineLimits — claude five-hour window the plan does not have
 
     writeWeeklyOnlyStatusline(37, undefined, 30 * 24 * 60 * 60_000);
     const claude = await claudeSnapshot();
-    expect(claude.source).toBe("claude oauth usage api");
+    expect(claude.source).toBe("claude cli usage");
     expect(claude.windows?.map((w) => w.name)).toEqual(["7d"]);
   });
 
@@ -214,12 +221,12 @@ describe("collectEngineLimits — claude five-hour window the plan does not have
     expect((await claudeSnapshot()).windows?.map((w) => [w.name, w.usedPercent])).toEqual([["5h", 0], ["7d", 37]]);
   });
 
-  it("keeps the usage API's 0% when the snapshot's five_hour entry is empty, null or has null fields", async () => {
+  it("keeps the usage reading's 0% when the snapshot's five_hour entry is empty, null or has null fields", async () => {
     stubUsageApi(sessionAtUsagePayload(0));
     for (const fiveHour of [{}, null, { used_percentage: null, resets_at: null }]) {
       writeWeeklyOnlyStatusline(37, fiveHour);
       const claude = await claudeSnapshot();
-      expect(claude.source).toBe("claude oauth usage api");
+      expect(claude.source).toBe("claude cli usage");
       expect(claude.windows?.map((w) => [w.name, w.usedPercent])).toEqual([["5h", 0], ["7d", 37]]);
     }
   });
@@ -233,7 +240,7 @@ describe("collectEngineLimits — claude five-hour window the plan does not have
   });
 
   it("shows no five-hour window from a statusline snapshot without one", async () => {
-    vi.stubGlobal("fetch", async () => ({ ok: false }) as unknown as Response);
+    controlRequest.mockResolvedValue({ ok: false, reason: "error" });
     writeWeeklyOnlyStatusline(37);
     expect((await claudeSnapshot()).windows?.map((w) => w.name)).toEqual(["7d"]);
 

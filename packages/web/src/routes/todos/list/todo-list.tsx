@@ -5,7 +5,6 @@ import { groupTodoListItems } from "./group-items"
 import { TodoListGroup } from "./list-group"
 import { flattenTodoListSections, VIRTUALIZE_THRESHOLD, type TodoListSection } from "./list-virtualizer"
 import { WindowedTodoList, type TodoListRowHandlers } from "./list-window"
-import type { ArchiveDoneScope } from "../archive-done/archive-done-button"
 
 /** A group's paging state, gathered from the columns it spans. */
 function paging(statuses: readonly WorkItemStatusWire[], columns: Record<WorkItemStatusWire, BoardColumnData>) {
@@ -32,8 +31,6 @@ export interface TodoListProps {
   onOpen: (id: string, item: WorkItemCompactWire) => void
   onQuickAdd?: () => void
   onKeep?: (vars: { id: string; kept: boolean }) => void
-  /** Where "Archive all" on the Closed group archives; absent where the person may not use it. */
-  archiveDone?: ArchiveDoneScope
   /** The scrollport this list lives in — a long list windows against it. */
   scrollRef: React.RefObject<HTMLDivElement | null>
   /** Which statuses this view was asked for — see `groupTodoListItems`. */
@@ -52,7 +49,6 @@ export function TodoList({
   onOpen,
   onQuickAdd,
   onKeep,
-  archiveDone,
   scrollRef,
   statusInScope,
   closedInitiallyOpen = false,
@@ -76,7 +72,7 @@ export function TodoList({
   // mounting it whole is the cheaper of the two.
   const todoCount = rows.reduce((count, row) => count + (row.kind === "item" ? 1 : 0), 0)
 
-  const handlers: TodoListRowHandlers = { byName, trees, now, onOpen, onQuickAdd, onKeep, archiveDone, onToggleClosed: toggleClosed }
+  const handlers: TodoListRowHandlers = { byName, trees, now, onOpen, onQuickAdd, onKeep, onToggleClosed: toggleClosed }
   return todoCount >= VIRTUALIZE_THRESHOLD
     ? <WindowedTodoList rows={rows} scrollRef={scrollRef} className={PADDING} handlers={handlers} />
     : <PlainTodoList sections={sections} handlers={handlers} />
@@ -96,7 +92,6 @@ function PlainTodoList({ sections, handlers }: { sections: TodoListSection[]; ha
           open={section.open}
           onToggle={section.group.key === "closed" ? handlers.onToggleClosed : undefined}
           onQuickAdd={handlers.onQuickAdd}
-          archiveDone={handlers.archiveDone}
           onOpen={handlers.onOpen}
           onKeep={handlers.onKeep}
           hasMore={section.hasMore}

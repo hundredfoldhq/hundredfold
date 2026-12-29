@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
 import type { Location, NavigateFunction } from 'react-router-dom'
+import { parseCustomAppTabId } from '@/apps/app-tabs'
 import { parseSelectedSession, sessionPath } from '@/components/chat/chat-route-helpers'
-import { AREAS } from '@/contrib/types'
-import { useContributions } from '@/contrib/use-contributions'
 import { tabKindOf, tabPath } from '@/components/shell/tabs/registry'
 import { isChatPath, routeTabFor, type RouteTabMatch } from '@/components/shell/tabs/route-location'
+import { routeAppTab } from './layout/app-tab-instances'
 import { groupOfSession, type SplitLayout } from './layout/split-layout'
 import { focusedTab, openRouteTab, routeChatForTab, sameRouteTab, type RouteTab } from './layout/route-tab'
 import type { useSplitWorkingSet } from './layout/use-split-working-set'
@@ -30,7 +30,7 @@ export function useRouteSelection(location: Location) {
  *   they were while a page is in front: `selectedId` is that chat.
  * - **Address to tab** (the route-to-intent step): an address a tab owns opens or focuses that tab, in the focused
  *   pane, with the state the address carries, and nothing else in the layout moves. Every way of reaching an
- *   address goes through it: the rail, a link anywhere (router links, React Aria links, a plugin's navigate), the
+ *   address goes through it: the rail, a link anywhere (router links, React Aria links, an app's navigate), the
  *   palette, a deep link, Back and Forward (which re-open a tab closed since).
  * - **Tab to address:** when focus moves to another tab, the address follows it: its own path, or for a tab with
  *   none (a new chat, a file, a sub-agent, a sub-board) the chat route on the page's chat. An operator's move
@@ -68,10 +68,9 @@ function tabKey(tab: RouteTab | null): string | null {
 
 export function useRouteTabs(args: RouteTabsArgs) {
   const { location, workingSet, listShown } = args
-  const contributed = useContributions(AREAS.routes)
   const routeTab = useMemo(
-    () => routeTabFor({ pathname: location.pathname, search: location.search }, contributed),
-    [contributed, location.pathname, location.search],
+    () => routeTabFor({ pathname: location.pathname, search: location.search }),
+    [location.pathname, location.search],
   )
   const ready = workingSet.hydrated
   useAddressToTab(args, routeTab, ready)
@@ -94,13 +93,17 @@ function useAddressToTab({ location, navigate, workingSet, keptChat, setKeptChat
   // tab: the effect also runs when the page's handlers change, and the address the window still shows while a
   // close's own move is in flight must not re-open the tab that was just closed.
   const handled = useRef<string | null>(null)
+  // The app tab each history entry opened, so Back returns to that one of an app's tabs.
+  const appTabs = useRef(new Map<string, string>())
   useEffect(() => {
-    const { routeTab: tab, layout, keptChat: kept, location: at } = latest.current
+    const { routeTab: named, layout, keptChat: kept, location: at } = latest.current
     if (!ready) return
     const entry = `${routeKey}\n${entryKey}`
     if (handled.current === entry) return
     handled.current = entry
-    if (!tab) return
+    if (!named) return
+    const tab = routeAppTab(layout, named, appTabs.current.get(entryKey))
+    if (parseCustomAppTabId(tab.tabId)) appTabs.current.set(entryKey, tab.tabId)
     openRoute(tab)
     const chat = routeChatForTab(openRouteTab(layout, tab), tab.tabId, kept)
     if (chat !== kept) {
@@ -115,14 +118,17 @@ function useAddressToTab({ location, navigate, workingSet, keptChat, setKeptChat
 
 /** The chat route, arrived at while a tab with an address of its own is in front (Back to a chat, a link to one):
  *  the address names the chat, so the chat comes in front. A tab with no address (a file over its chat) stays, as
- *  the chat's address is its address too. */
-function useChatAddressInFront({ location, workingSet }: RouteTabsArgs, ready: boolean) {
+ *  the chat's address is its address too. Not while the phone's list is in front of the pane: the page there
+ *  settles on a chat by itself (the newest, once the list loads) and names it in the address, and that is no
+ *  request to move the pane behind the list; the reader's own way to a chat shows it (and takes the list away). */
+function useChatAddressInFront({ location, workingSet, listShown }: RouteTabsArgs, ready: boolean) {
   const { show } = workingSet.split
-  const latest = useLatest(workingSet.split.layout)
+  const latest = useLatest({ layout: workingSet.split.layout, listShown })
   const addressChat = isChatPath(location.pathname) ? parseSelectedSession(location.search) : null
   useEffect(() => {
     if (!ready || !addressChat) return
-    const layout = latest.current
+    const { layout, listShown: listInFront } = latest.current
+    if (listInFront) return
     const front = focusedTab(layout)
     if (!front || front.tabId === addressChat || tabKindOf(front.tabId) === 'session' || !tabPath(front.tabId, front.state)) return
     if (groupOfSession(layout, addressChat)) show(addressChat)

@@ -18,6 +18,9 @@ import { USER_MESSAGE_INTERRUPTION_REASON } from "../sessions/interruption-reaso
 import { enqueueQueueItem } from "../sessions/queue-item-registry.js";
 import { mergePendingQueueItems } from "../sessions/queue-merge.js";
 import { getSession, updateSession } from "../sessions/registry.js";
+import { recordWriters } from "../calendar/privacy/people-writes.js";
+import { initDb } from "../shared/db.js";
+import { chatStandingRefusal } from "../gateway/own-delivery.js";
 import { registerSteeredDelivery } from "../sessions/steered-deliveries.js";
 import { supersedeRunningTurn } from "../sessions/turn/superseded.js";
 import { isCompactCommand } from "../shared/skill-commands.js";
@@ -26,6 +29,7 @@ import { isTerminalSession, TERMINAL_REFUSES_MESSAGES } from "../terminals/sessi
 import { foregroundWorkOf } from "./barge-in-policy.js";
 import { withVoiceEnvelope } from "./envelope.js";
 import type { VoiceDelivery, VoiceDeliveryMode, VoiceDeliveryResult, VoiceHubDeps } from "./hub-types.js";
+import { incomingKindOf, recordMessageEvent } from "../sessions/message-events.js";
 
 /** Whether a turn is running in the session now, as the message route reads it. */
 export function turnRunningFor(session: Pick<Session, "status">, engine: Engine, sessionId: string): boolean {
@@ -89,10 +93,11 @@ function acceptMessage(session: Session, delivery: VoiceDelivery, mode: VoiceDel
     content: delivery.text, meta: delivery.meta,
   });
   if (!claim.messageId) throw new Error("the message could not be recorded");
+  if (!claim.deduplicated) recordMessageEvent(session.id, incomingKindOf("user", undefined, "operator"));
   endStopOnDeliberateSend(session);
   const queueItemId = enqueueQueueItem(session.id, sessionKey, delivery.text, {
     messageId: claim.messageId,
-    dispatch: { attachments: [], speechDerived: false, ...(delivery.envelope ? { voiceEnvelope: delivery.envelope } : {}) },
+    dispatch: { attachments: [], speechDerived: false, typed: delivery.operator, ...(delivery.envelope ? { voiceEnvelope: delivery.envelope } : {}) },
   });
   if (mode === "interrupt") mergePendingQueueItems(sessionKey, queueItemId);
   return { messageId: claim.messageId, queueItemId };
@@ -100,6 +105,11 @@ function acceptMessage(session: Session, delivery: VoiceDelivery, mode: VoiceDel
 
 export async function deliverVoiceMessage(context: ApiContext, delivery: VoiceDelivery): Promise<VoiceDeliveryResult> {
   const { session: found, engine } = sessionFor(context, delivery);
+  // What a person says into a chat is not on the delivery ledger, so the chat's standing is judged here as the ledger's are.
+  const unstarted = chatStandingRefusal(found);
+  if (unstarted) throw new Error(unstarted);
+  // The person speaking is behind the chat from now on (call C85).
+  recordWriters(initDb(), found.id, delivery.behind);
   const mode = effectiveMode(context, found, engine, delivery);
   const sessionKey = found.sessionKey || found.sourceRef || found.id;
   if (mode === "interrupt") supersedeRunningTurn(found);

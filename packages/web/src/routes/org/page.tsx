@@ -10,12 +10,15 @@ import { Button } from "@/components/ui/button";
 import { X } from "@/components/ui/icon";
 import { PageLayout } from "@/components/page-layout";
 import { useSettings } from "@/routes/settings-provider";
-import { PRODUCT_NAME, LEGACY_PORTAL_NAME } from "@/lib/brand"
 import { useEscapeToClose } from "./use-escape-to-close";
+import { useCooNode } from "./coo-node";
 
 const OrgMap = lazy(() =>
   import("@/components/org/org-map").then((m) => ({ default: m.OrgMap })),
 );
+
+/** The map draws no title of its own, so the page's name is for assistive technology alone. */
+const PageName = <h1 className="sr-only">Organization</h1>;
 
 const OrgMapFallback = (
   <div className="flex flex-col items-center justify-center h-full gap-[var(--space-3)] text-[var(--text-tertiary)] text-[length:var(--text-subheadline)]">
@@ -24,7 +27,7 @@ const OrgMapFallback = (
 );
 
 export default function OrgPage() {
-  const [employees, setEmployees] = useState<Employee[]>([]);
+  const [written, setWritten] = useState<Employee[]>([]);
   const [hierarchy, setHierarchy] = useState<OrgHierarchy | undefined>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -35,9 +38,14 @@ export default function OrgPage() {
   const selectedName = params.get("employee");
   // A department's panel is linkable the same way, and the two never show together.
   const selectedDepartment = params.get("department");
+  const { settings } = useSettings();
+  // The top node runs on the home's default engine, so the map waits for the registry that names it too.
+  const { coo, mapLoading } = useCooNode(settings.portalName, loading);
+  const employees = useMemo(() => [coo, ...written], [coo, written]);
+  // An employee of the COO node's name is the one with a file behind it.
   const selected = useMemo(
-    () => employees.find((e) => e.name === selectedName) ?? null,
-    [employees, selectedName],
+    () => [...written, coo].find((e) => e.name === selectedName) ?? null,
+    [written, coo, selectedName],
   );
   const openPanel = useCallback(
     (key: "employee" | "department" | null, value?: string) => {
@@ -47,6 +55,7 @@ export default function OrgPage() {
           const next = new URLSearchParams(current);
           next.delete("employee");
           next.delete("department");
+          next.delete("edit");
           if (key && value) next.set(key, value);
           return next;
         },
@@ -55,6 +64,16 @@ export default function OrgPage() {
     },
     [setParams],
   );
+  // `edit=fallback` beside `employee` opens the editor at the fallback chain (the chat inspector's "Edit chain").
+  // It is spent once the editor is up, so the same link opens it again and a reload does not.
+  const editFallback = params.get("edit") === "fallback";
+  const takeEditRequest = useCallback(() => {
+    setParams((current) => {
+      const next = new URLSearchParams(current);
+      next.delete("edit");
+      return next;
+    }, { replace: true });
+  }, [setParams]);
   const setSelected = useCallback(
     (emp: Employee | null) => openPanel(emp ? "employee" : null, emp?.name),
     [openPanel],
@@ -71,7 +90,6 @@ export default function OrgPage() {
   }, [departments.data]);
   const panelOpen = !!selected || !!selectedDepartment;
   const closeRef = useRef<HTMLButtonElement>(null);
-  const { settings } = useSettings();
 
   const loadData = useCallback(() => {
     setLoading(true);
@@ -79,21 +97,12 @@ export default function OrgPage() {
     api
       .getOrg()
       .then((data: OrgData) => {
-        const coo: Employee = {
-          name: (settings.portalName ?? LEGACY_PORTAL_NAME).toLowerCase(), // internal COO slug, not a display string
-          displayName: settings.portalName ?? PRODUCT_NAME,
-          department: "",
-          rank: "executive",
-          engine: "claude",
-          model: "opus",
-          persona: "COO and AI gateway daemon",
-        };
-        setEmployees([coo, ...data.employees]);
+        setWritten(data.employees);
         setHierarchy(data.hierarchy);
       })
       .catch((err) => setError(err.message))
       .finally(() => setLoading(false));
-  }, [settings.portalName]);
+  }, []);
 
   useEffect(() => {
     loadData();
@@ -116,7 +125,7 @@ export default function OrgPage() {
   // a reportsTo change) and refresh the open panel with the saved employee.
   const handleEmployeeUpdated = useCallback(
     (emp: Employee) => {
-      setEmployees((current) => current.map((e) => (e.name === emp.name ? emp : e)));
+      setWritten((current) => current.map((e) => (e.name === emp.name ? emp : e)));
       loadData();
       setSelected(emp);
     },
@@ -127,6 +136,7 @@ export default function OrgPage() {
     return (
       <PageLayout>
         <div className="flex flex-col items-center justify-center h-full gap-[var(--space-4)] text-[var(--text-tertiary)]">
+          {PageName}
           <div className="rounded-[var(--radius-md)] bg-danger-soft px-[var(--space-4)] py-[var(--space-3)] text-[length:var(--text-body)] text-danger-soft-foreground">
             Failed to load organization: {error}
           </div>
@@ -139,9 +149,10 @@ export default function OrgPage() {
   return (
     <PageLayout>
       <div className="flex h-full min-h-0 relative bg-surface">
+        {PageName}
         {/* Map (the only view) */}
         <div className="flex-1 h-full relative">
-          {loading ? (
+          {mapLoading ? (
             <div className="flex items-center justify-center h-full text-[var(--text-tertiary)] text-[length:var(--text-subheadline)]">
               Loading...
             </div>
@@ -169,8 +180,8 @@ export default function OrgPage() {
 
         {/* Detail panel: it floats over the map, so it is an overlay, inset from the tab's edges from sm up. */}
         {panelOpen && (
-          <div className="absolute top-0 right-0 bottom-0 left-0 sm:left-auto sm:top-[var(--space-3)] sm:right-[var(--space-3)] sm:bottom-[var(--space-3)] z-30">
-            <div className="w-full sm:w-[420px] lg:w-[468px] xl:w-[520px] max-w-[100vw] h-full overflow-y-auto bg-overlay flex flex-col shadow-overlay sm:rounded-[var(--radius-xl)]">
+          <div className="absolute top-0 right-0 bottom-0 left-0 sm:left-auto sm:top-[var(--space-3)] sm:right-[var(--space-3)] sm:bottom-[var(--space-3)] sm:max-w-[calc(100%-2*var(--space-3))] z-30">
+            <div className="w-full sm:w-[420px] lg:w-[468px] xl:w-[520px] max-w-full h-full overflow-y-auto bg-overlay flex flex-col shadow-overlay sm:rounded-[var(--radius-xl)]">
               {/* Close button */}
               <div className="sticky top-0 z-10 flex items-center justify-end px-[var(--space-4)] py-[var(--space-3)] bg-overlay">
                 <Button
@@ -191,8 +202,10 @@ export default function OrgPage() {
                 {selected ? (
                   <EmployeeDetail
                     name={selected.name}
-                    prefetched={selected.rank === "executive" ? selected : undefined}
+                    unwritten={selected === coo ? coo : undefined}
                     onUpdated={handleEmployeeUpdated}
+                    editFallback={editFallback}
+                    onEditFallbackTaken={takeEditRequest}
                   />
                 ) : (
                   <DepartmentPanel

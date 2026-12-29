@@ -25,7 +25,7 @@ Registered as a required, additive table in `work-items/migrate.ts`, as `session
 ## Changes to existing rows at detach
 
 - `sessions.work_item_id`, `sessions.work_item_role`: set NULL (and the self-started meta key removed).
-- `work_item_employee_sessions`: the (T, employee) row naming S is deleted.
+- `work_item_employee_sessions`: the (T, agent) row naming S is deleted.
 - `work_item_delegation_briefs`: the (T, S) rows are deleted.
 - `work_item_claims`: released when held by S.
 - `work_item_runs`: S's open run on T closed `abandoned` with `error = 'detached'` (the outcome CHECK is frozen); the `session_detached` event is an evidence floor, so neither the reconciler nor recovery reads it as a failure.

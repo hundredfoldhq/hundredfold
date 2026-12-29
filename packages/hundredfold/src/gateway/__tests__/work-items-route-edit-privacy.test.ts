@@ -20,7 +20,7 @@ describe("PATCH /api/work-items/:id — typed responses never reflect the input"
     [
       "an unknown assignee",
       (hostile: string) => ({ assignee: hostile }),
-      { error: "Unknown employee for Todo assignee. Check the organization directory.", code: "todo_invalid_assignee" },
+      { error: "Unknown agent for Todo assignee. Check the organization directory.", code: "todo_invalid_assignee" },
     ],
   ] as const)("never reflects %s in its typed validation response", async (_name, buildPatch, expected) => {
     for (const hostile of hostileInputs) {

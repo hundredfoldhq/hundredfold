@@ -12,7 +12,7 @@ All `path:line` references verified against the worktree on the date above.
 
 **Rationale**: The browser has exactly one edge-walking primitive —
 `getSessionChildren` (`packages/web/src/lib/api.ts:796`) — and walking a tree with it is one
-HTTP round trip per node. A three-level fan-out of eight employees is nine requests before the
+HTTP round trip per node. A three-level fan-out of eight agents is nine requests before the
 first node renders, and the depth is unknown in advance, so the request count is unbounded by
 construction. That fails SC-005 (a 50-node tree stays interactive) on its own.
 

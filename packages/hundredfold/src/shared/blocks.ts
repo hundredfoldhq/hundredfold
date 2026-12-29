@@ -7,6 +7,7 @@ import type {
   JsonValue,
 } from "./types.js";
 import { STRUCTURED_MESSAGE_BODY_MAX_CHARS } from "./types.js";
+import { decisionBlockFallback } from "../decisions/text.js";
 
 const BLOCK_TYPES = new Set<ChatBlockType>([
   "task-list",
@@ -15,6 +16,7 @@ const BLOCK_TYPES = new Set<ChatBlockType>([
   "todo-activity",
   "workflow-definition",
   "workflow-run",
+  "decision",
 ]);
 const STATUSES = new Set<ChatBlockStatus>([
   "queued",
@@ -177,6 +179,12 @@ function validatePayload(type: ChatBlockType, blockId: string, payload: JsonObje
       return "dispatch payload requires sentAt";
     }
   }
+  if (type === "decision" && op === "put") {
+    if (!/^dec_[0-9a-f]{12}$/.test(blockId)) return "decision block id must be the decision id";
+    if (typeof payload.question !== "string" || !payload.question.trim()) return "decision payload requires question";
+    if (!Array.isArray(payload.options) || payload.options.length < 2 || payload.options.length > 4) return "decision payload requires 2 to 4 options";
+    if (payload.state !== "open" && payload.state !== "answered" && payload.state !== "withdrawn") return "decision payload requires state";
+  }
   if (ACTIVITY_TYPES.has(type)) return validateActivityPayload(type, blockId, payload, op);
   return null;
 }
@@ -284,6 +292,7 @@ export function blockFallbackText(block: ChatBlock): string {
     const detail = action === "updated" ? `updated to v${block.version}` : action;
     return `Workflow “${prefix}” · ${detail}`;
   }
+  if (block.type === "decision") return decisionBlockFallback(block.payload);
   if (block.type === "workflow-run") {
     const runStatus = typeof block.payload.runStatus === "string" && block.payload.runStatus.trim()
       ? block.payload.runStatus

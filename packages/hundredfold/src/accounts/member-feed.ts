@@ -2,11 +2,14 @@ import { getWorkItem, type WorkItem } from "../work-items/store.js";
 import { boardOfTodo } from "../work-items/board-of.js";
 import { memberIdentity } from "../work-items/member-identity.js";
 import { memberWorkItem, type Viewer } from "./member-serialise.js";
+import { withDateOnly } from "../calendar/precision.js";
+import { initDb } from "../shared/db.js";
 
 /**
  * What a board member's socket is told about a gateway event, or nothing.
  *
- * Only Todo-shaped change events pass: `company:changed` with `entity: "todo"`, which is what Todo writes,
+ * A change to the member's own calendar passes, as `{ entity, owner, kind }`. Otherwise only Todo-shaped change
+ * events do: `company:changed` with `entity: "todo"`, which is what Todo writes,
  * comment and attachment changes and status moves all announce. Every other event (sessions, deltas, the
  * org, config, sprints, departments) is dropped. A passing event is rebuilt as `{ entity, action, id }`
  * plus the Todo's version and, when the original carried a value, the member-safe Todo; the original's
@@ -33,6 +36,29 @@ export interface TodoChange {
   statusMove: { fromStatus: string; toStatus: string } | undefined;
   item: WorkItem | undefined;
   after: string | null;
+}
+
+/** What a notification names, rebuilt field by field: nothing else a payload carries reaches a socket. */
+export interface CalendarNoticeFrame { kind: string; title: string; body: string; key: string; at: string }
+
+function noticeOf(value: unknown): CalendarNoticeFrame | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const { kind, title, body, key, at } = value as Record<string, unknown>;
+  const strings = [kind, title, body, key, at];
+  return strings.every((entry) => typeof entry === "string") ? { kind, title, body, key, at } as CalendarNoticeFrame : undefined;
+}
+
+/**
+ * A calendar change as a member's socket is told of it, rebuilt from the event; undefined for any other event. A
+ * notification (`kind: "notice"`) carries its text, which only the owner's own sockets are sent.
+ */
+export function readCalendarChange(event: string, payload: unknown): { entity: "calendar"; owner: string; kind: string; notice?: CalendarNoticeFrame } | undefined {
+  if (event !== "company:changed" || !payload || typeof payload !== "object") return undefined;
+  const { entity, owner, kind, notice } = payload as Record<string, unknown>;
+  if (entity !== "calendar" || typeof owner !== "string" || typeof kind !== "string") return undefined;
+  if (kind !== "notice") return { entity, owner, kind };
+  const text = noticeOf(notice);
+  return text ? { entity, owner, kind, notice: text } : undefined;
 }
 
 /** The Todo change an event carries, or undefined for any event a member never hears. */
@@ -80,7 +106,7 @@ function changeFrame(change: TodoChange, item: WorkItem, viewer: Viewer): Member
     event: "company:changed",
     payload: {
       entity: "todo", action: change.action, id: change.id, version: item.version,
-      ...(change.hadValue ? { value: memberWorkItem(item, viewer) } : {}),
+      ...(change.hadValue ? { value: memberWorkItem(withDateOnly(initDb(), item), viewer) } : {}),
     },
   };
 }

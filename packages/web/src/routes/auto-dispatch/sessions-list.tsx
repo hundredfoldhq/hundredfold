@@ -93,7 +93,7 @@ export function SessionsList({ sessions, now, unread = false }: { sessions: Star
               ))}
             </TabsList>
           </div>
-          <TabsContent value={engine}>{list}</TabsContent>
+          <TabsContent key={engine} value={engine}>{list}</TabsContent>
         </Tabs>
       )}
     </section>

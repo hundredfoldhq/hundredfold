@@ -6,6 +6,8 @@ Read the relevant playbook before acting. Keep durable procedure in the skill, s
 
 ## Shipped skills
 
+- **calendar**: Read and change a user's calendar: when Todos are worked on, unavailable time, days off.
+- **calendar-scheduler**: How a scheduler run plans one person's calendar; not for chats.
 - **cron-manager**: Manage scheduled jobs and inspect run history.
 - **delegation**: Delegate tracked work and coordinate child sessions.
 - **find-and-install**: Find and install community skills.

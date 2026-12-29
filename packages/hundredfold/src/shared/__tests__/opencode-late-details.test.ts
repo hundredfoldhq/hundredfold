@@ -15,6 +15,7 @@ type Answer = () => OpencodeDiscovery | Promise<OpencodeDiscovery>;
 const discoveries: Answer[] = [];
 /** What a run answers once the test's own answers are used up: nothing. */
 const NOTHING: Answer = () => ({ models: [], detailed: false });
+vi.mock("../opencode-default-model.js", () => ({ readOpencodeDefaultModel: async () => undefined }));
 vi.mock("../opencode-discovery.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../opencode-discovery.js")>()),
   discoverOpencodeModels: vi.fn(async () => (discoveries.shift() ?? NOTHING)()),
@@ -242,13 +243,13 @@ describe("effort while the levels are pending", () => {
     expect(validateSessionPatch(config, "opencode", "opencode/a", { effortLevel: "high" })).toMatchObject({ ok: true, updates: { effortLevel: "high" } });
   });
 
-  it("keeps an employee's default effort on a new session instead of dropping it", async () => {
+  it("keeps an agent's default effort on a new session instead of dropping it", async () => {
     await pendingWindow();
     const result = validateNewSessionSelection(config, { engine: "opencode" }, { model: "opencode/a", effortLevel: "high" });
     expect(result).toMatchObject({ ok: true, effortLevel: "high" });
   });
 
-  it("accepts an employee's effort and keeps the one it has across a model change", async () => {
+  it("accepts an agent's effort and keeps the one it has across a model change", async () => {
     await pendingWindow();
     const current = { name: "dev", displayName: "Dev", department: "eng", rank: "senior", engine: "opencode", model: "opencode/a", persona: "", effortLevel: "high" } as Employee;
     expect(validateEmployeeUpdate(config, current, { effortLevel: "low" })).toMatchObject({ ok: true, updates: { effortLevel: "low" } });

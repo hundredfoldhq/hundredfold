@@ -426,7 +426,7 @@ describe("what never reaches a running turn", () => {
     await busy.settled();
   }
 
-  it("an employee's mention", async () => {
+  it("an agent's mention", async () => {
     const busy = await busyTodo({ steerable: true });
     const bravo = registry.createSession({ engine: "stub", source: "web", sourceRef: "web:bravo", connector: "web", employee: "bravo" });
     workItems.linkSession(busy.item.id, bravo.id);

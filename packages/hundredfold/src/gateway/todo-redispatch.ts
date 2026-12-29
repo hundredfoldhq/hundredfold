@@ -1,6 +1,7 @@
 import { DISPATCHER_ALREADY_RUNNING, isClockRestartable, type AvailabilityRearmResult } from "../work-items/availability-resume.js";
 import { getWorkItem } from "../work-items/store.js";
 import { emitTodoProjectionEvent, type ApiContext } from "./api.js";
+import { NOBODY_BEHIND } from "../calendar/privacy/session-people.js";
 import { startTodoDispatcher } from "./todo-dispatch.js";
 
 /**
@@ -18,6 +19,8 @@ export function redispatchTodo(todoId: string, context: ApiContext, reason: stri
   }
   const started = startTodoDispatcher(item, context, {
     promptSuffix: reason,
+    // A sweep: the gateway starts it by itself.
+    behind: NOBODY_BEHIND,
     emitProjectionEvent: (id, action) => emitTodoProjectionEvent(context, id, action),
   });
   if (!started.ok) return { unavailable: started.body.error };

@@ -72,9 +72,12 @@ function harness(start: SplitLayout) {
     keep: (id) => set(keepTab(layout, id)),
     pin: (id) => set(pinTab(layout, id)),
     unpin: (id) => set(unpinTab(layout, id)),
+    duplicate: vi.fn(),
     show: (id) => set(showTab(layout, id)),
     focusPane: vi.fn(),
     snap: vi.fn(),
+    closeOthers: vi.fn(),
+    splitRight: vi.fn(),
   })
   return { controls, bind: (fn: () => void) => { rerender = fn }, get layout() { return layout } }
 }

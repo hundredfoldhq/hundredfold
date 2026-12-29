@@ -19,10 +19,10 @@ export async function editWithSprintMove(
   const moved = await gatewayRequest(ctx, "PUT", `/api/work-items/${encodeURIComponent(id)}/sprint`, { sprint });
   if (moved.status >= 400) throw gatewayFailure(`moving work item "${id}" to a sprint (nothing was saved)`, moved.status, moved.body);
   const movedBody = moved.body as Record<string, unknown>;
-  if (Object.keys(patch).length === 0) return mutationResult(movedBody, "Todo moved; its sub-tasks follow its sprint.");
+  if (Object.keys(patch).length === 0) return mutationResult(movedBody, "Todo moved; its sub-Todos follow its sprint.");
   try {
     const edited = (await edit(patch)) as Record<string, unknown>;
-    return mutationResult({ ...edited, sprint: movedBody.sprint }, "Todo edited and moved; its sub-tasks follow its sprint.");
+    return mutationResult({ ...edited, sprint: movedBody.sprint }, "Todo edited and moved; its sub-Todos follow its sprint.");
   } catch (err) {
     const ref = movedBody.sprint as { name?: string } | null;
     const where = ref?.name ? `sprint "${ref.name}"` : "no sprint";

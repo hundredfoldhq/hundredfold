@@ -1,4 +1,5 @@
-import type { EngineResult, StreamDelta } from "../shared/types.js";
+import type { EngineResult, StreamDelta, TurnTokenUsage } from "../shared/types.js";
+import { mergeTokenUsage, usageField } from "../shared/turn-usage.js";
 import { isBillingFailureMessage } from "../shared/engine-failure.js";
 import { isRateLimitMessage } from "../shared/rateLimit.js";
 import { extractActivityReceiptId } from "../shared/activity-receipts.js";
@@ -14,6 +15,7 @@ import {
   toolIdentity,
   trimmedString,
   type StepTokens,
+  usageFromStepTokens,
 } from "./opencode-protocol.js";
 
 /**
@@ -40,6 +42,8 @@ export class OpencodeTurn {
   private endedInError = false;
   /** The model said something or ran a tool: the session is alive. */
   private producedOutput = false;
+  /** The model produced something: an answer, a tool call or reasoning. Unlike `producedOutput`, reasoning counts, and nothing else reads it: it only tells a turn that reported no usage from one that never reached a model. */
+  private modelSpoke = false;
   /** Model round trips. A turn that called tools has more than one. */
   private steps = 0;
   /** Why the last finished step ended: `tool-calls` means another step was due. */
@@ -47,9 +51,17 @@ export class OpencodeTurn {
   /** Text arrived after the last finished step, i.e. in a step that did not end on a tool call. */
   private textSinceStepFinish = false;
   private cost = 0;
+  /** The tokens of the steps that finished, one entry each: the cost's own requests. */
+  private stepUsage: TurnTokenUsage[] = [];
   /** The first assistant message this turn's events named: where the turn begins in the session's history. */
   private firstMessageId: string | undefined;
   private contextTokens: number | undefined;
+  /** Parts whose words went out as they were written, by part id, so the complete part replaces what the chat built
+   *  (text) or adds nothing (reasoning) rather than saying it twice. */
+  private readonly streamedText = new Set<string>();
+  private readonly streamedReasoning = new Set<string>();
+  /** Text parts whose complete text has come: a chunk reported after it is out of order and is not shown. */
+  private readonly completedText = new Set<string>();
   /** Calls already announced as a `tool_use`, so a call reported again at its end is not announced twice. */
   private readonly announcedTools = new Set<string>();
   /** opencode assigns this; until it speaks, the id we asked it to resume. */
@@ -68,24 +80,19 @@ export class OpencodeTurn {
 
     const part = asRecord(event.part) ?? {};
     this.noteEvent(event, part);
-    switch (event.type) {
-      case "text":
-        this.readText(part, onStream);
-        break;
-      case "tool_use":
-        this.readToolUse(part, onStream);
-        break;
-      case "reasoning":
-        this.readReasoning(part, onStream);
-        break;
-      case "step_finish":
-        this.readStepFinish(part);
-        break;
-      case "error":
-        this.readError(event);
-        break;
-    }
+    if (event.type === "error") this.readError(event);
+    else this.readers[String(event.type)]?.(part, onStream);
   }
+
+  /** What each event that has a part reads as. */
+  private readonly readers: Record<string, (part: Record<string, unknown>, onStream: ((delta: StreamDelta) => void) | null) => void> = {
+    text: (part, onStream) => this.readText(part, onStream),
+    tool_use: (part, onStream) => this.readToolUse(part, onStream),
+    reasoning: (part, onStream) => this.readReasoning(part, onStream),
+    step_finish: (part, onStream) => this.readStepFinish(part, onStream),
+    text_chunk: (part, onStream) => this.readChunk("text", part, onStream),
+    reasoning_chunk: (part, onStream) => this.readChunk("thinking", part, onStream),
+  };
 
   /** What every event says about the turn, whatever its type. */
   private noteEvent(event: Record<string, unknown>, part: Record<string, unknown>): void {
@@ -110,19 +117,38 @@ export class OpencodeTurn {
     this.resultText = text;
     this.endedInError = false;
     this.producedOutput = true;
+    this.modelSpoke = true;
     this.textSinceStepFinish = true;
-    if (onStream) onStream({ type: "text", content: text });
+    if (!onStream) return;
+    // Words already shown as they were written: the whole part is the authority, and replaces them.
+    const streamed = typeof part.id === "string" && this.streamedText.has(part.id);
+    if (typeof part.id === "string") this.completedText.add(part.id);
+    onStream({ type: streamed ? "text_snapshot" : "text", content: text });
+  }
+
+  /** A chunk of a part still being written. It shows in the chat and changes nothing about the turn: the answer,
+   *  its end and its accounting all come from the complete part. Reasoning stays thinking, never answer text. */
+  private readChunk(type: "text" | "thinking", part: Record<string, unknown>, onStream: ((delta: StreamDelta) => void) | null): void {
+    const chunk = typeof part.text === "string" ? part.text : "";
+    const id = typeof part.id === "string" ? part.id : "";
+    if (!chunk || !id || !onStream || this.completedText.has(id)) return;
+    (type === "text" ? this.streamedText : this.streamedReasoning).add(id);
+    onStream({ type, content: chunk });
   }
 
   /** The model's reasoning, for the chat to show. It is neither an answer nor proof of progress: it
    *  changes nothing about how the turn ends. */
   private readReasoning(part: Record<string, unknown>, onStream: ((delta: StreamDelta) => void) | null): void {
     const text = typeof part.text === "string" ? part.text : "";
-    if (text.trim() && onStream) onStream({ type: "thinking", content: text });
+    if (text.trim()) this.modelSpoke = true;
+    // Reasoning already shown as it was written is not shown again.
+    const streamed = typeof part.id === "string" && this.streamedReasoning.has(part.id);
+    if (text.trim() && onStream && !streamed) onStream({ type: "thinking", content: text });
   }
 
   private readToolUse(part: Record<string, unknown>, onStream: ((delta: StreamDelta) => void) | null): void {
     this.producedOutput = true;
+    this.modelSpoke = true;
     if (!onStream) return;
     const identity = toolIdentity(part);
     const state = asRecord(part.state) ?? {};
@@ -167,14 +193,20 @@ export class OpencodeTurn {
   }
 
   /** One model round trip finished. A turn is several of these, so cost
-   *  ACCUMULATES and the context reading is whichever step spoke last. */
-  private readStepFinish(part: Record<string, unknown>): void {
+   *  ACCUMULATES and the context reading is whichever step spoke last. Each reading is also streamed as a
+   *  `context` delta, so the chat's context window follows the turn as Claude's does rather than
+   *  waiting for it to settle. */
+  private readStepFinish(part: Record<string, unknown>, onStream: ((delta: StreamDelta) => void) | null): void {
     this.steps += 1;
     this.lastFinishReason = trimmedString(part.reason);
     this.textSinceStepFinish = false;
     this.cost += numberOr(part.cost, 0);
+    const usage = usageFromStepTokens(part.tokens);
+    if (usage) this.stepUsage.push(usage);
     const context = contextTokensFromStep(asRecord(part.tokens) as StepTokens | undefined);
-    if (context !== undefined) this.contextTokens = context;
+    if (context === undefined) return;
+    this.contextTokens = context;
+    if (onStream) onStream({ type: "context", content: String(context) });
   }
 
   /** The session opencode ran this turn in, as far as its events named one. */
@@ -191,15 +223,19 @@ export class OpencodeTurn {
   /** Replace the event-derived cost with the one opencode recorded for the turn's
    *  messages. OpenCode 2's `run` stream ends a step on a tool call with a `step_finish`
    *  and a step that answers with none, so what the events carried is partial. */
-  adoptRecordedCost(cost: number): void {
-    this.cost = cost;
+  adoptRecordedCost(recorded: { cost: number; usage?: TurnTokenUsage[] }): void {
+    this.cost = recorded.cost;
+    // The tokens go with the cost: what the events carried is partial in the same way, and the two must cover the same steps.
+    this.stepUsage = recorded.usage ?? [];
   }
 
   /** The turn's step accounting, as far as it went. */
-  private accounting(): Pick<EngineResult, "numTurns" | "cost" | "contextTokens"> {
+  private accounting(): Pick<EngineResult, "numTurns" | "cost" | "usage" | "contextTokens"> {
+    const usage = mergeTokenUsage(this.stepUsage);
     return {
       ...(this.steps > 0 ? { numTurns: this.steps } : {}),
       ...(this.cost > 0 ? { cost: this.cost } : {}),
+      ...usageField(usage),
       ...(this.contextTokens === undefined ? {} : { contextTokens: this.contextTokens }),
     };
   }
@@ -227,7 +263,7 @@ export class OpencodeTurn {
     // provider refusing the next step, or a stream that went away, is the
     // turn's outcome.
     if (this.acceptsAnswer(outcome)) {
-      return { sessionId: this.sessionId, result: this.resultText, ...accounting };
+      return { sessionId: this.sessionId, result: this.resultText, ...accounting, ...this.silentAnswer() };
     }
 
     const { error, plugin } = this.failureOf(outcome);
@@ -248,6 +284,15 @@ export class OpencodeTurn {
       // session id would be wiped and the engine chain never walked.
       ...(plugin || isRateLimitMessage(error) || isBillingFailureMessage(error) ? { rateLimit: { status: "rejected" } } : {}),
     };
+  }
+
+  /**
+   * Said of a turn that ended normally, with an answer, and reported no tokens and no cost. Only such a turn: one a person or the
+   * gateway stopped, that timed out, lost its stream or failed ended partway, and opencode never finished the step that would have
+   * reported its usage, so its silence says nothing about what the backend reports.
+   */
+  private silentAnswer(): Pick<EngineResult, "producedWithoutUsage"> {
+    return this.modelSpoke && !mergeTokenUsage(this.stepUsage) && !(this.cost > 0) ? { producedWithoutUsage: true } : {};
   }
 
   /** Whether the last text is the turn's answer. Not when the transport failed or an error

@@ -15,7 +15,7 @@ describe('the waiting-on popup rows', () => {
   beforeEach(() => { getSessionWaits().mockReset() })
   afterEach(() => vi.useRealTimers())
 
-  it('lists a monitor and two delegated children with their employee, relation and state', async () => {
+  it('lists a monitor and two delegated children with their agent, relation and state', async () => {
     getSessionWaits().mockResolvedValue(respond([builder, reviewer, monitor]))
     mount()
     const { popup } = await openPopup()

@@ -35,12 +35,13 @@ const departments = [{ slug: "platform", prefix: "TSK", createdAt: "2026-07-01T0
 
 function renderDialog() {
   const onCreated = vi.fn()
+  const onTodoMade = vi.fn()
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <NewTodoDialog onClose={vi.fn()} onCreated={onCreated} defaults={{ employees, departments, department: "platform" }} />
+      <NewTodoDialog onClose={vi.fn()} onCreated={onCreated} onTodoMade={onTodoMade} defaults={{ employees, departments, department: "platform" }} />
     </QueryClientProvider>,
   )
-  return { onCreated }
+  return { onCreated, onTodoMade }
 }
 
 beforeEach(() => {
@@ -52,6 +53,31 @@ beforeEach(() => {
 })
 
 describe("the New Todo dialog after the Todo exists", () => {
+  it("hands back the id of each Todo it makes, once its agent and person are set, before the dialog closes", async () => {
+    const user = userEvent.setup()
+    const { onCreated, onTodoMade } = renderDialog()
+    await user.type(screen.getByTestId("todo-new-title"), "Write it up")
+    await user.click(screen.getByTestId("todo-new-assignee-chip"))
+    await user.click(await screen.findByTestId("assignee-option-mason"))
+    await user.click(screen.getByTestId("todo-new-create"))
+    await waitFor(() => expect(onTodoMade).toHaveBeenCalledWith("TSK-9"))
+    expect(onTodoMade).toHaveBeenCalledTimes(1)
+    expect(assignWorkItem.mock.invocationCallOrder[0]).toBeLessThan(onTodoMade.mock.invocationCallOrder[0]!)
+    await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1))
+  })
+
+  it("hands back the id of a Todo whose agent could not be set, since it exists", async () => {
+    assignWorkItem.mockRejectedValueOnce(new Error("refused"))
+    const user = userEvent.setup()
+    const { onTodoMade } = renderDialog()
+    await user.type(screen.getByTestId("todo-new-title"), "Agent refused")
+    await user.click(screen.getByTestId("todo-new-assignee-chip"))
+    await user.click(await screen.findByTestId("assignee-option-mason"))
+    await user.click(screen.getByTestId("todo-new-create"))
+    expect(await screen.findByText(/Created TSK-9, but couldn't set the agent/)).toBeTruthy()
+    expect(onTodoMade).toHaveBeenCalledWith("TSK-9")
+  })
+
   it("names a board member before the agent, so an agent from another board cannot strand the person", async () => {
     auth.value = { principal: { kind: "operator" }, authState: { accountsEnabled: true, hasAccounts: true } }
     listPeople.mockResolvedValue([{ id: "ada1", displayName: "Ada Lovelace", initials: "AL", status: "active", instanceRole: "member", boards: [{ department: "platform", role: "collaborator" }] }])

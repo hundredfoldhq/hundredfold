@@ -1,6 +1,5 @@
 import { useEffect, useRef } from 'react'
 import { Pin, X } from '@/components/ui/icon'
-import { CloseAllTabsButton } from '@/components/chat/close-all-tabs-button'
 import { cn } from '@/lib/utils'
 import { useScrollEdgeFade } from '@/hooks/use-scroll-edge-fade'
 import { PaneTabFace } from './layout/pane-tab-face'
@@ -131,13 +130,11 @@ export function MobileSessionTabs({
   activeId,
   onSelect,
   onClose,
-  onCloseAll,
 }: {
   tabs: MobileSessionTab[]
   activeId: string | null
   onSelect: (tabId: string) => void
   onClose: (tabId: string) => void
-  onCloseAll?: () => void
 }) {
   const activeRef = useFrontInView(tabs, activeId)
   const listRef = useRef<HTMLDivElement>(null)
@@ -167,7 +164,6 @@ export function MobileSessionTabs({
         })}
       </div>
       {front && !front.pinned ? <NamedClose tab={front} onClose={onClose} /> : null}
-      {onCloseAll ? <CloseAllTabsButton onClick={onCloseAll} compact /> : null}
     </nav>
   )
 }

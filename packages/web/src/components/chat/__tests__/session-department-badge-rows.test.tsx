@@ -82,7 +82,7 @@ describe.each(["focused", "all", "tree"])("the desktop sidebar in %s mode", (mod
   })
 })
 
-describe("the sessions listed under an employee in the Team section", () => {
+describe("the sessions listed under an agent in the Team section", () => {
   it("badge a bound session, and only that one", () => {
     sidebarData.sessions = [session({ scopeDepartment: "side-project" }), session({ id: "s-2", title: "Second chat", scopeDepartment: null })]
     const { container } = renderSidebar()
@@ -146,7 +146,7 @@ describe("the phone rows", () => {
 })
 
 describe("the Team roster's start-a-chat rows", () => {
-  it("name each employee's department as the boards do", async () => {
+  it("name each agent's department as the boards do", async () => {
     sidebarData.employees = [
       { name: "quest-lead", displayName: "Quest Lead", department: "side-project", rank: "manager", engine: "claude" },
       { name: "ops-lead", displayName: "Ops Lead", department: "ops", rank: "manager", engine: "claude" },

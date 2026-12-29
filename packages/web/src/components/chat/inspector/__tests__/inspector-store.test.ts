@@ -2,11 +2,13 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import {
   INSPECTOR_STORAGE_KEY,
   INSPECTOR_STORE_MAX,
+  inspectorTabOf,
   isInspectorOpen,
   pendingInspectorReveal,
   resetInspectorStoreForTest,
   revealInspectorSection,
   setInspectorOpen,
+  setInspectorTab,
   takeInspectorReveal,
 } from '../inspector-store'
 
@@ -54,19 +56,41 @@ describe('the inspector open state (plan D18)', () => {
 describe('a request to show a section', () => {
   it('opens the inspector and is taken once', () => {
     setInspectorOpen('a', false)
-    revealInspectorSection('a', 'teammates')
+    revealInspectorSection('a', 'todos')
     expect(isInspectorOpen('a')).toBe(true)
     const reveal = pendingInspectorReveal('a')!
-    expect(reveal.section).toBe('teammates')
+    expect(reveal.section).toBe('todos')
     takeInspectorReveal('a', reveal.seq)
     expect(pendingInspectorReveal('a')).toBeNull()
   })
 
   it('is not taken by an older request', () => {
-    revealInspectorSection('a', 'teammates')
+    revealInspectorSection('a', 'todos')
     const first = pendingInspectorReveal('a')!
     revealInspectorSection('a', 'attachments')
     takeInspectorReveal('a', first.seq)
     expect(pendingInspectorReveal('a')?.section).toBe('attachments')
+  })
+})
+
+describe('the inspector tab', () => {
+  it('is Context until another is chosen, per chat', () => {
+    expect(inspectorTabOf('a')).toBe('context')
+    setInspectorTab('a', 'sessions')
+    expect(inspectorTabOf('a')).toBe('sessions')
+    expect(inspectorTabOf('b')).toBe('context')
+  })
+
+  it('follows a reveal: the Sessions section is its own tab, every other section is Context', () => {
+    revealInspectorSection('a', 'sessions')
+    expect(inspectorTabOf('a')).toBe('sessions')
+    revealInspectorSection('a', 'todos')
+    expect(inspectorTabOf('a')).toBe('context')
+  })
+
+  it('keeps only the most recently set chats', () => {
+    for (let i = 0; i <= INSPECTOR_STORE_MAX; i += 1) setInspectorTab(`s${i}`, 'sessions')
+    expect(inspectorTabOf('s0')).toBe('context')
+    expect(inspectorTabOf(`s${INSPECTOR_STORE_MAX}`)).toBe('sessions')
   })
 })

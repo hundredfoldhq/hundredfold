@@ -193,7 +193,7 @@ export class Harness {
     await this.putConfig({ engines: { opencode: { accounts: { [accounts.names.A]: { provider: accounts.providers.A }, [accounts.names.B]: { provider: accounts.providers.B } }, fallback: on === "engine" ? [group, ...tail] : null } } });
     if (on === "employee") {
       const patched = await this.api("PATCH", `/api/org/employees/${this.layout.employees.onOpencode}`, { fallback: [group, ...tail] });
-      if (patched.status !== 200) throw new Error(`PATCH employee fallback refused (${patched.status}): ${JSON.stringify(patched.body)}`);
+      if (patched.status !== 200) throw new Error(`PATCH agent fallback refused (${patched.status}): ${JSON.stringify(patched.body)}`);
     }
     // A config reload starts a model refresh, and the members count as served once it has run: wait for the view to hold both.
     await waitFor("both members of the opencode group to be candidates", async () => {

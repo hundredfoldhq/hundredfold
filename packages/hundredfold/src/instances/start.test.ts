@@ -119,7 +119,7 @@ describe("offline workspace start", () => {
       provisionAccess: async () => ({ status: "configured", url: "https://machine.example.ts.net:7801" }),
     });
 
-    expect(execFile).toHaveBeenCalledWith(process.execPath, ["/package/dist/bin/hundredfold.js", "start", "--daemon"], {
+    expect(execFile).toHaveBeenCalledWith(process.execPath, ["/package/dist/bin/hundredfold.js", "start", "--daemon", "--no-wait"], {
       env: expect.objectContaining({ HUNDREDFOLD_HOME: instance.home, HUNDREDFOLD_INSTANCE: "atlas", HUNDREDFOLD_NO_OPEN: "1" }),
       timeout: 30_000,
     });

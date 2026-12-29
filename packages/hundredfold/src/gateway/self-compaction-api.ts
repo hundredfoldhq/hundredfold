@@ -1,3 +1,5 @@
+import { STOPPED_SESSION_NOT_DELIVERED } from "./session-stop.js";
+import crypto from "node:crypto";
 import { reportingParentSessionId } from "../work-items/employee-session-delegation.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { UNIDENTIFIED_TOOL_CALL_ERROR } from "../mcp/identity.js";
@@ -5,11 +7,13 @@ import { readJsonBody } from "./http-helpers.js";
 import { json, type ParsedRoute } from "./route-helpers.js";
 import type { CallerIdentity } from "./session-comm-guards.js";
 import { internalGatewayConnection, internalGatewayHeaders } from "../sessions/callback-connection.js";
-import { deliverClaimedSessionDelivery } from "../sessions/callbacks.js";
+import { CALLBACK_DELIVERY_ATTEMPT_LEASE_MS, deliverClaimedSessionDelivery } from "../sessions/callbacks.js";
 import { stampSessionPause } from "../sessions/pause-notice.js";
 import {
   claimSelfCompaction,
   claimSessionDelivery,
+  claimSessionDeliveryAttempt,
+  deadLetterSessionDelivery,
   consumeChildReportedToParent,
   getSession,
   getSessionDelivery,
@@ -46,7 +50,8 @@ import type { HundredfoldConfig, Session } from "../shared/types.js";
  * through the durable session outbox, whose retries can only ever land it
  * later, never earlier.
  */
-export type ResumeDelivery = "accepted" | "retrying" | "stopped";
+/** `stopped`: the stop withdrew it. `refused`: the message route gave up on it for a reason of the chat's own, said as it was. */
+export type ResumeDelivery = "accepted" | "retrying" | "stopped" | { refused: string };
 
 export interface SelfCompactionApiOptions {
   /** The gateway's verified view of who is calling. */
@@ -77,20 +82,75 @@ export class CompactionTurnRefusedAsStopped extends Error {
   }
 }
 
-/** Queue the compaction turn through the message route, as a notification: the
- *  route refuses it on a stopped session, so a stop that lands while this call
- *  is on its way is kept rather than lifted. */
+/** The message route refused the compaction turn for a reason of its own, which is not that the session was stopped: given as it was said. */
+export class CompactionTurnRefused extends Error {
+  constructor(reason: string) {
+    super(reason);
+    this.name = "CompactionTurnRefused";
+  }
+}
+
+/**
+ * Queue the compaction turn through the message route, as a notification: the route refuses it on a stopped session, so a
+ * stop that lands while this call is on its way is kept rather than lifted. The turn is a delivery the gateway claims like
+ * the resume turn is, so the route can tell it from anybody typing into the chat (a chat the operator may not read takes it),
+ * and one that did not go through is given up on rather than left for the retry sweep to send after the session moved on.
+ */
 export async function enqueueViaMessageRoute(sessionId: string, message: string, displayMessage: string): Promise<void> {
   const gateway = internalGatewayConnection();
-  const response = await fetch(`${gateway.baseUrl}/api/sessions/${encodeURIComponent(sessionId)}/message`, {
-    method: "POST",
-    headers: internalGatewayHeaders(gateway),
-    body: JSON.stringify({ message, role: "notification", displayMessage }),
+  const { delivery } = claimSessionDelivery({
+    targetSessionId: sessionId,
+    sourceKind: "session",
+    sourceId: sessionId,
+    sourceAttempt: `compaction-turn:${Date.now()}:${crypto.randomUUID()}`,
+    sourceOutcome: "compaction-requested",
+    sourceVersion: 1,
+    deliveryKind: "self-compaction-turn",
+    payload: { message, displayMessage },
   });
+  const attempt = claimSessionDeliveryAttempt(delivery.id, Date.now(), CALLBACK_DELIVERY_ATTEMPT_LEASE_MS);
+  if (!attempt) {
+    deadLetterSessionDelivery(delivery.id, "the compaction turn could not be claimed");
+    throw new Error("the compaction turn could not be claimed");
+  }
+  const response = await sendCompactionTurn(gateway, sessionId, delivery.id, { message, displayMessage });
   if (response.ok) return;
   const text = await response.text().catch(() => "");
-  if (response.status === 409 && isNotDelivered(text)) throw new CompactionTurnRefusedAsStopped();
+  if (response.status === 409 && isNotDelivered(text)) throw notDeliveredAs(text);
   throw new Error(`the session refused the compaction turn (${response.status}${text ? `: ${text.slice(0, 200)}` : ""})`);
+}
+
+/**
+ * The one send of the compaction turn. A send that throws is told to the caller as a failure, so the row is given up on
+ * here too: left pending, the retry sweep would deliver it a minute later, after the caller was told it did not go.
+ * A refusal is given up on here too.
+ */
+async function sendCompactionTurn(
+  gateway: ReturnType<typeof internalGatewayConnection>, sessionId: string, deliveryId: string, turn: { message: string; displayMessage: string },
+): Promise<Response> {
+  try {
+    const response = await fetch(`${gateway.baseUrl}/api/sessions/${encodeURIComponent(sessionId)}/message`, {
+      method: "POST",
+      headers: internalGatewayHeaders(gateway, deliveryId),
+      body: JSON.stringify({ message: turn.message, role: "notification", displayMessage: turn.displayMessage, callbackDeliveryId: deliveryId }),
+    });
+    if (!response.ok) deadLetterSessionDelivery(deliveryId, "the compaction turn was refused");
+    return response;
+  } catch (error) {
+    deadLetterSessionDelivery(deliveryId, "the compaction turn could not be sent");
+    throw error;
+  }
+}
+
+/** Why the route did not deliver it, as it said: the stop (its own words), or the reason it gave (the chat's standing, a Todo it may not be told of). */
+function notDeliveredAs(text: string): Error {
+  try {
+    const body = JSON.parse(text) as { error?: unknown; reason?: unknown };
+    if (typeof body.reason === "string" && body.reason.trim()) return new CompactionTurnRefused(body.reason.trim());
+  } catch {
+    // Not JSON: it is a refusal all the same.
+  }
+  return new CompactionTurnRefusedAsStopped();
 }
 
 function isNotDelivered(text: string): boolean {
@@ -101,7 +161,7 @@ function isNotDelivered(text: string): boolean {
   }
 }
 
-async function deliverResumeViaOutbox(session: Session, claimedAt: number, message: string): Promise<ResumeDelivery> {
+export async function deliverResumeViaOutbox(session: Session, claimedAt: number, message: string): Promise<ResumeDelivery> {
   const { delivery } = claimSessionDelivery({
     targetSessionId: session.id,
     // A session delivering to itself. "session" is the closest existing source
@@ -119,7 +179,10 @@ async function deliverResumeViaOutbox(session: Session, claimedAt: number, messa
   if ((await deliverClaimedSessionDelivery(delivery.id)) === "accepted") return "accepted";
   // The message route dead-letters a resume for a stopped session and never
   // retries it: nothing will arrive, so it must not be reported as on its way.
-  return getSessionDelivery(delivery.id)?.status === "dead_letter" ? "stopped" : "retrying";
+  const given = getSessionDelivery(delivery.id);
+  if (given?.status !== "dead_letter") return "retrying";
+  // The stop's own words say a stop; any other reason the route gave is said as it was, not called a stop.
+  return given.lastError && given.lastError !== STOPPED_SESSION_NOT_DELIVERED ? { refused: given.lastError } : "stopped";
 }
 
 /** The caller's session when it can be asked to compact or switch at all; otherwise answers why not. The engine's own
@@ -190,6 +253,10 @@ async function queueCompactionTurn(
     logger.warn(`[self-compaction] ${session.id}: compaction turn not queued: ${reason}`);
     if (error instanceof CompactionTurnRefusedAsStopped) {
       send(res, 409, STOPPED_REFUSAL);
+      return false;
+    }
+    if (error instanceof CompactionTurnRefused) {
+      send(res, 409, { error: `nothing was scheduled: ${reason}. This chat takes no turn now.`, refused: true });
       return false;
     }
     send(res, 502, { error: `nothing was scheduled: ${reason}. Carry on without compacting.` });
@@ -308,6 +375,18 @@ interface QueuedCompaction {
   pending?: PendingSwitch;
 }
 
+/** The resume the route gave up on for good: the stop withdrew it, or it was refused for a reason of the chat's own. */
+const isGivenUp = (resume: ResumeDelivery): resume is "stopped" | { refused: string } => resume === "stopped" || typeof resume === "object";
+
+function refusedResume(res: ServerResponse, session: Session, resume: "stopped" | { refused: string }): void {
+  if (resume === "stopped") {
+    logger.info(`[self-compaction] ${session.id}: stopped before the resume was delivered; compaction withdrawn`);
+    return send(res, 409, STOPPED_REFUSAL);
+  }
+  logger.info(`[self-compaction] ${session.id}: the resume was refused (${resume.refused}); compaction withdrawn`);
+  return send(res, 409, { error: `nothing was scheduled: ${resume.refused}. Carry on without compacting.`, refused: true });
+}
+
 async function scheduleResume(
   res: ServerResponse,
   session: Session,
@@ -333,16 +412,14 @@ async function scheduleResume(
           + "End your turn with the handoff written out in your reply, so it is in the transcript the compaction summarizes.",
     });
   }
-  if (resume === "stopped") {
-    // The stop withdrew the queued compaction and refused the resume for good,
-    // so nothing was scheduled after all: give the claim back and say so. The
-    // stopgap suppression goes with it, so the parent is not left waiting on a
-    // report that will never come.
+  if (isGivenUp(resume)) {
+    // The route gave up on the resume for good (the stop withdrew it, or a reason of the chat's own), so nothing was scheduled
+    // after all: give the claim back and say so, and why. The stopgap suppression goes with it, so the parent is not left waiting
+    // on a report that will never come.
     releaseSelfCompaction(session.id, claimedAt);
     if (pending) removePendingSwitch(session.id, claimedAt);
     if (suppressed) consumeChildReportedToParent(session.id, suppressed);
-    logger.info(`[self-compaction] ${session.id}: stopped before the resume was delivered; compaction withdrawn`);
-    return send(res, 409, STOPPED_REFUSAL);
+    return refusedResume(res, session, resume);
   }
   logger.info(`[self-compaction] ${session.id} (${session.engine}) scheduled compaction + resume (resume ${resume})`);
   send(res, 202, {

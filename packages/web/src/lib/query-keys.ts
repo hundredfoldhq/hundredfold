@@ -14,6 +14,7 @@ export const queryKeys = {
     transcript: (id: string) => ['sessions', id, 'transcript'] as const,
     queue: (id: string) => ['sessions', id, 'queue'] as const,
     contextUsage: (id: string) => ['sessions', id, 'context-usage'] as const,
+    inspector: (id: string) => ['sessions', id, 'inspector'] as const,
   },
   /** A session's name for a link in a transcript; its own root so a sessions invalidation does not refetch every link. */
   sessionLinkName: (id: string) => ['session-link-name', id] as const,
@@ -58,6 +59,8 @@ export const queryKeys = {
   },
   /** GET /api/engine-limits, optionally narrowed to one engine. */
   engineLimits: (engine?: string) => ['engine-limits', engine ?? null] as const,
+  /** GET /api/engine-limits/boost: the temporary account boost and the accounts it can name. */
+  accountBoost: ['account-boost'] as const,
   /** GET /api/fallback-chains, optionally with an employee subject. */
   fallbackChains: (employee?: string) => ['fallback-chains', employee ?? null] as const,
   config: ['config'] as const,

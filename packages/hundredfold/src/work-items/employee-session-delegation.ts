@@ -95,6 +95,16 @@ export function recordedDelegateSessionId(workItemId: string, delegatorSessionId
   ).pluck().get(workItemId, delegatorSessionId) as string | undefined;
 }
 
+/** Who has delegated this Todo to this session, by a brief waiting in it or one the gateway has recorded as its own. */
+export function delegatorsOf(workItemId: string, sessionId: string): string[] {
+  return briefsTable().prepare(
+    `SELECT delegator_session_id FROM work_item_delegation_briefs
+      WHERE work_item_id = @workItemId AND session_id = @sessionId AND delegator_session_id IS NOT NULL
+     UNION SELECT delegator_session_id FROM work_item_employee_sessions
+      WHERE work_item_id = @workItemId AND session_id = @sessionId AND delegated_at IS NOT NULL AND delegator_session_id IS NOT NULL`,
+  ).pluck().all({ workItemId, sessionId }) as string[];
+}
+
 /** A brief landed in a live session; its delegator waits for its turn. */
 export function recordLandedBrief(brief: LandedBrief): void {
   briefsTable().prepare(

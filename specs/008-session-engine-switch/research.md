@@ -71,7 +71,7 @@ plan.md's table is the full index.
 per-turn profile is read live (`G/sessions/session-account.ts:118`), and the PTY view already
 cold-respawns on a profile change. Conversations are keyed by `threadSlot` (`:136`): the
 engine, or the Claude account key, where own login is `ownClaudeAccount` (`:90`): the
-employee's own profile key, or `claude` when the employee has none. The only stale reader is
+agent's own profile key, or `claude` when the agent has none. The only stale reader is
 the left conversation's transcript path, so it is computed before the write (plan D4).
 
 ## R6. History pointer instead of a pasted transcript
@@ -91,7 +91,7 @@ Every other writer keeps the pasted catch-up.
 scoped callers; switching gets `resolveSwitchTarget` (plan D2):
 - engine installed where the session runs (`G/sessions/availability-registry.ts:11`);
 - profile a declared **local** account (`G/shared/claude-accounts-config.ts:108`); refused
-  for a remote employee's session;
+  for a remote agent's session;
 - scoped session: engine `claude` only (`G/sessions/scoped-engine.ts:31`); any declared
   local profile, for the operator and for the session itself;
 - model one the engine offers (`G/sessions/session-patch.ts:50`);
@@ -115,6 +115,6 @@ tool count unchanged), `tool-manifest-expectations.ts` and `session-tools.test.t
 
 `W/components/chat/model-selector-row.tsx:230` gates profiles on new chats;
 `W/components/chat/chat-pane.tsx:613`/`:615` pass `allowProfiles={!sessionId}` and the
-new-chat employee's remote flag; `W/lib/api.ts:669` has no `profile`. `EnginePanel` already
+new-chat agent's remote flag; `W/lib/api.ts:669` has no `profile`. `EnginePanel` already
 renders profile rows when given them. The session refetch on `session:updated` keeps the
 chip in step (FR-041).

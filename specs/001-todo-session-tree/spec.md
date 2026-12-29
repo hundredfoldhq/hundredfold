@@ -6,7 +6,7 @@
 
 **Status**: Draft
 
-**Input**: User description: "if the session's running, I want to be able to switch from this Todo to it, and if any sub-employees are working on it, I want to see that tree as well — e.g. I can see a linked session but I can't click into it; I also want to see if that session asks another employee to review a task, that needs linking too."
+**Input**: User description: "if the session's running, I want to be able to switch from this Todo to it, and if any sub-employees are working on it, I want to see that tree as well — e.g. I can see a linked session but I can't click into it; I also want to see if that session asks another agent to review a task, that needs linking too."
 
 ## Why This Matters *(fork direction)*
 
@@ -16,7 +16,7 @@ deliberately. The same principle supplies the reason it is still worth building:
 raises the bar on being able to reconstruct what happened and why... A decision the operator
 cannot audit after the fact is not delegation, it is a black box."*
 
-An org that starts its own work produces a tree of work per Todo: a dispatcher, the employees
+An org that starts its own work produces a tree of work per Todo: a dispatcher, the agents
 it delegates to, the reviewer it hands off to. Today that tree exists in the data and is
 invisible in the product — the operator can see that *something* is running and cannot reach
 it, cannot see who else was pulled in, and cannot tell a review hand-off from a sub-task. Every
@@ -33,7 +33,7 @@ plan is handed over.
 | --- | --- | --- |
 | `packages/web/src/routes/todos/task-page/props-rail.tsx:135` | `createdByLabel` — `createdBy` rendered through `displayNameOf`, which falls back to the raw key | A Todo minted by a session shows the literal text `session:15279347-…`. Inert: no link, no name, no state. This is the reported dead end. |
 | `packages/web/src/routes/todos/task-page/props-rail.tsx:196` | `rail-dispatch-session` button | The *only* clickable session affordance on a Todo today. |
-| `packages/web/src/routes/todos/task-page/task-page.tsx:148` | `dispatcherSession` = the linked session whose `employee === "todo-dispatcher"` **and** whose status is live | Narrows the whole rail to one session. A Todo worked by a non-dispatcher employee, or by a dispatcher that has gone idle, offers nothing to click. |
+| `packages/web/src/routes/todos/task-page/task-page.tsx:148` | `dispatcherSession` = the linked session whose `employee === "todo-dispatcher"` **and** whose status is live | Narrows the whole rail to one session. A Todo worked by a non-dispatcher agent, or by a dispatcher that has gone idle, offers nothing to click. |
 | `packages/web/src/routes/todos/task-page/task-page.tsx:477` | `navigate('/?session=<id>')` | The existing switch-to-session navigation; the tree reuses it rather than inventing a route. |
 | `packages/web/src/routes/todos/task-page/whisper.tsx:87` | `if (actor.startsWith("session:")) return "A session"` | Audit lines name the actor as an anonymous "A session" — the identity is in hand and is thrown away. |
 | `packages/web/src/routes/todos/task-page/activity.tsx:39` | comment author `session:` prefix branch | Same loss on the comment thread. |
@@ -59,19 +59,19 @@ one to the other.
 ### User Story 1 - Click into the session that is working this Todo (Priority: P1)
 
 An operator looking at a Todo that is being worked can reach the session doing the work in one
-click, whoever the employee is and whatever state the session is in — not only when a live
+click, whoever the agent is and whatever state the session is in — not only when a live
 `todo-dispatcher` happens to be the one holding it.
 
 **Why this priority**: It is the reported dead end, and it is the smallest thing that is
 independently useful. Shipped alone, a Todo stops being a terminus.
 
-**Independent Test**: Open a Todo worked by a non-dispatcher employee, click the session
+**Independent Test**: Open a Todo worked by a non-dispatcher agent, click the session
 reference, land in that session's chat. No tree required.
 
 **Acceptance Scenarios**:
 
 1. **Given** a Todo with one linked session that is running, **When** the operator activates the session reference, **Then** the application switches to that session's conversation.
-2. **Given** a Todo whose `createdBy` is a session, **When** the operator views the Details rail, **Then** that reference shows the session's employee and state and is activatable — not the raw `session:<uuid>` string.
+2. **Given** a Todo whose `createdBy` is a session, **When** the operator views the Details rail, **Then** that reference shows the session's agent and state and is activatable — not the raw `session:<uuid>` string.
 3. **Given** a Todo with a linked session that has finished, **When** the operator views the Todo, **Then** the session is still reachable (a finished attempt is the thing an audit most needs to open).
 4. **Given** a Todo with no linked session, **When** the operator views the Todo, **Then** the existing Dispatch affordance is unchanged and no empty tree is drawn.
 
@@ -80,20 +80,20 @@ reference, land in that session's chat. No tree required.
 ### User Story 2 - See the whole tree of work under this Todo (Priority: P2)
 
 The operator sees every session working the Todo and, beneath each, every session it delegated
-to, recursively — each node naming its employee, its live/idle/finished state, and the Todo it
+to, recursively — each node naming its agent, its live/idle/finished state, and the Todo it
 tracks where it minted one. Every node is activatable through to that session, and to its Todo
 where one exists.
 
 **Why this priority**: This is the audit surface the fork's direction requires, but it is
 worthless without US1's navigation, so it follows it.
 
-**Independent Test**: Delegate from a Todo's session to a second employee, then from that
-session to a third; the Todo shows a three-level tree with correct employees and states, and
+**Independent Test**: Delegate from a Todo's session to a second agent, then from that
+session to a third; the Todo shows a three-level tree with correct agents and states, and
 each node opens.
 
 **Acceptance Scenarios**:
 
-1. **Given** a Todo whose session has delegated to two employees, **When** the operator views the Todo, **Then** both child sessions appear beneath their parent with employee, state, and — where the delegation minted one — the Todo they track.
+1. **Given** a Todo whose session has delegated to two agents, **When** the operator views the Todo, **Then** both child sessions appear beneath their parent with agent, state, and — where the delegation minted one — the Todo they track.
 2. **Given** a grandchild session three levels deep, **When** the operator views the Todo, **Then** it appears under its own parent, not flattened to the root.
 3. **Given** a node whose delegation minted a Todo, **When** the operator activates that Todo reference, **Then** the application opens that Todo's page, from which its own tree is visible.
 4. **Given** a child session that finishes while the Todo page is open, **When** its state changes, **Then** the displayed state follows without the operator reloading the page.
@@ -103,7 +103,7 @@ each node opens.
 
 ### User Story 3 - Tell a review hand-off apart from a sub-task (Priority: P3)
 
-When a session hands a task to another employee to review, the reviewer's session and the Todo
+When a session hands a task to another agent to review, the reviewer's session and the Todo
 it is reviewing appear in the tree, marked as a review rather than as more sub-work.
 
 **Why this priority**: The edge is already carried in the data, so this is a labelling and
@@ -130,17 +130,17 @@ the tree labelled as a review and opens like any other node.
 - **A child session with no minted Todo** — renders as a session-only node; it is not given a fake Todo reference.
 - **A Todo reached from a node, whose own tree overlaps the first** — revisiting an already-shown node does not loop.
 - **The tree grows while the operator is looking at it** — new nodes appear in place; the operator's current expansion state is not reset underneath them.
-- **A session whose employee was deleted from the org** — the node still names the recorded employee key rather than rendering nameless.
+- **A session whose agent was deleted from the org** — the node still names the recorded agent key rather than rendering nameless.
 - **Workflow phase sessions** linked to the Todo — appear as nodes and are not mistaken for execution attempts (the same distinction `isExecutionAttempt` already draws).
 
 ## Requirements *(mandatory)*
 
 ### Functional Requirements
 
-- **FR-001**: Every session reference shown on a Todo — the Details rail's creator reference, the linked-session affordances, audit and comment lines whose actor is a session — MUST resolve to a human-readable identity (employee and state) and MUST be activatable to switch to that session.
+- **FR-001**: Every session reference shown on a Todo — the Details rail's creator reference, the linked-session affordances, audit and comment lines whose actor is a session — MUST resolve to a human-readable identity (agent and state) and MUST be activatable to switch to that session.
 - **FR-002**: Activation MUST switch the operator to that session's conversation using the application's existing session navigation; the Todo remains reachable by going back.
 - **FR-003**: The Todo MUST present the tree of sessions rooted at it: every session linked to the Todo, and beneath each, every session spawned from it by delegation, recursively.
-- **FR-004**: Each node MUST show the employee responsible, the session's current state (running / idle / finished / archived), and the Todo it tracks where one exists.
+- **FR-004**: Each node MUST show the agent responsible, the session's current state (running / idle / finished / archived), and the Todo it tracks where one exists.
 - **FR-005**: Each node MUST be activatable to that session; where the node tracks a Todo other than the one being viewed, that Todo MUST be separately activatable.
 - **FR-006**: A node whose link to a Todo is a **review** MUST be visually distinguished from one that is an execution attempt, and MUST appear in the tree on the same terms as any other node.
 - **FR-007**: Tree construction MUST terminate on cyclic parent links, and no session may appear as its own descendant.
@@ -153,17 +153,17 @@ the tree labelled as a review and opens like any other node.
 ### Key Entities
 
 - **Todo (work item)**: the unit of accountability. Has zero or more linked sessions; may itself have been minted by a delegation from another Todo's session.
-- **Session**: one employee's thread of work. Carries the employee, a lifecycle state, an optional parent session (the delegation edge), and an optional linked Todo with a role.
+- **Session**: one agent's thread of work. Carries the agent, a lifecycle state, an optional parent session (the delegation edge), and an optional linked Todo with a role.
 - **Link role**: why a session is attached to a Todo — *execute* (it is doing the work) or *review* (it is checking someone else's). Already recorded; not currently shown.
-- **Tree node**: a session in its position beneath the Todo — its employee, its state, its link role, the Todo it tracks if any, and its children.
+- **Tree node**: a session in its position beneath the Todo — its agent, its state, its link role, the Todo it tracks if any, and its children.
 
 ## Success Criteria *(mandatory)*
 
 ### Measurable Outcomes
 
-- **SC-001**: From a Todo that is being worked, an operator reaches the session doing the work in **one activation**, for **100%** of Todos that have at least one linked session — regardless of which employee holds it or whether that session is still live.
+- **SC-001**: From a Todo that is being worked, an operator reaches the session doing the work in **one activation**, for **100%** of Todos that have at least one linked session — regardless of which agent holds it or whether that session is still live.
 - **SC-002**: **Zero** raw `session:<id>` strings remain visible to the operator anywhere on the Todo page; every one is replaced by a named, activatable reference.
-- **SC-003**: For a Todo whose work fanned out across N employees, an operator can name all N and open any one of them **without leaving the Todo page first** — where today they can name at most one.
+- **SC-003**: For a Todo whose work fanned out across N agents, an operator can name all N and open any one of them **without leaving the Todo page first** — where today they can name at most one.
 - **SC-004**: An operator can tell, for every participant in a Todo's tree, whether that participant was doing the work or reviewing it — in **under 5 seconds**, without opening any session.
 - **SC-005**: A Todo page with a tree of at least 50 nodes remains interactive: it renders and responds to expansion without the operator perceiving a stall.
 - **SC-006**: A delegation made while the Todo page is open becomes visible in the tree **without a manual reload**.

@@ -103,6 +103,19 @@ export function recordEngineServed(key: string, turnStartedAtMs: number, servedM
   clearRecord(store, key, "a turn was served", now);
 }
 
+/**
+ * Clear `key` when what it holds is a signed-out login on `host`, and nothing else: a usage limit recorded under the
+ * same key stands. Two writers record one: opencode's carries `failureClass: "auth"`, and the Claude auth watch's is
+ * the only record about one machine with no failure class.
+ */
+export function clearSignedOutHealth(key: string, host: string, now: Date = new Date()): void {
+  const store = readStore();
+  const record = store[key];
+  if (!record || record.state === "ok" || (record.host !== undefined && record.host !== host)) return;
+  const signedOut = record.failureClass === "auth" || (record.failureClass === undefined && record.host !== undefined);
+  if (signedOut) clearRecord(store, key, "signed in again", now);
+}
+
 /** Write a clear over `key`'s record whatever it holds, for the operator. Returns what it replaced; a key with no record is left alone (a mistyped key must not leave a stray record behind). */
 export function clearEngineHealthByOperator(key: string, now: Date = new Date()): EngineHealth | undefined {
   const store = readStore();

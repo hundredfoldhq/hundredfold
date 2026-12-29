@@ -7,14 +7,14 @@ import { resetDepartmentFixtures, writeDepartmentFile, writeEmployeeFile } from 
 
 /** FR-007: an employee is scoped exactly when its resolved department is not open, and the three places that name it must agree. */
 
-const roster = () => [...orgRegistry().keys()].filter((name) => !["todo-dispatcher", "todo-shaper"].includes(name)).sort();
+const roster = () => [...orgRegistry().keys()].filter((name) => name !== "todo-dispatcher").sort();
 
 beforeEach(() => {
   resetDepartmentFixtures();
   writeDepartmentFile("side-project", "name: side-project\nscope: scoped\n");
 });
 
-describe("an employee whose directory, immediate directory and department field agree", () => {
+describe("an agent whose directory, immediate directory and department field agree", () => {
   it("loads in a scoped department, with and without the field", () => {
     writeEmployeeFile("side-project", "side-dev");
     writeEmployeeFile("side-project", "side-qa", { department: "side-project" });
@@ -31,7 +31,7 @@ describe("an employee whose directory, immediate directory and department field 
   });
 });
 
-describe("an employee whose places disagree about a non-open department", () => {
+describe("an agent whose places disagree about a non-open department", () => {
   it("is refused when its department field names a scoped department but its directory does not", () => {
     const error = vi.spyOn(logger, "error");
     writeEmployeeFile("engineering", "eng-dev", { department: "side-project" });
@@ -97,7 +97,7 @@ describe("departments that are open keep today's behaviour", () => {
     expect(orgRegistry().get("eng-qa")?.department).toBe("qa");
   });
 
-  it.each(["false", "0", '""'])("files an employee whose department field is %s under its directory, as before", (field) => {
+  it.each(["false", "0", '""'])("files an agent whose department field is %s under its directory, as before", (field) => {
     writeEmployeeFile("engineering", "eng-dev", { department: field });
     refreshOrg();
     expect(orgRegistry().get("eng-dev")?.department).toBe("engineering");
@@ -135,7 +135,7 @@ describe("a refused department file", () => {
   });
 });
 
-describe("changing an employee's department through the API", () => {
+describe("changing an agent's department through the API", () => {
   const scopeOf = (slug: string) => (slug === "side-project" ? "scoped" : "open");
 
   it("is refused into or out of a non-open department", () => {

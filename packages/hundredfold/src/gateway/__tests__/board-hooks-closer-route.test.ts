@@ -7,7 +7,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { CALLER_SESSION_CAPABILITY_HEADER, CALLER_SESSION_HEADER, TOOL_CALL_HEADER, TOOL_CALL_HEADER_VALUE, ensureSessionCapability } from "../../mcp/identity.js";
 
 /**
- * The worked example in docs/board-hooks.md, through the real HTTP handler: a hook on
+ * The worked example in docs/internals/board-hooks.md, through the real HTTP handler: a hook on
  * `todo.status_changed` `to: in_review` with a label spawns a `closeTodos` employee, and
  * the close that employee makes (`in_review → done`) is a board event of its own that the
  * `to: in_review` hook does not match.
@@ -20,7 +20,7 @@ const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-board-hooks-c
 process.env.HUNDREDFOLD_HOME = tmpHome;
 fs.mkdirSync(path.join(tmpHome, "org"), { recursive: true });
 const employeeYaml = (name: string, extra: string[] = []) =>
-  [`name: ${name}`, `displayName: ${name}`, "department: ops", "rank: employee", "engine: codex", "model: gpt-5.5", "persona: Route test employee", ...extra, ""].join("\n");
+  [`name: ${name}`, `displayName: ${name}`, "department: ops", "rank: employee", "engine: codex", "model: gpt-5.5", "persona: Route test agent", ...extra, ""].join("\n");
 fs.writeFileSync(path.join(tmpHome, "org", "closer-emp.yaml"), employeeYaml("closer-emp", ["closeTodos: true"]));
 fs.writeFileSync(path.join(tmpHome, "org", "worker-emp.yaml"), employeeYaml("worker-emp"));
 
@@ -105,7 +105,7 @@ beforeEach(() => {
 afterEach(() => boardHooks.stopBoardHooks());
 afterAll(() => boardHooks.stopBoardHooks());
 
-describe("a to: in_review hook that spawns a closeTodos employee", () => {
+describe("a to: in_review hook that spawns a closeTodos agent", () => {
   it("fires on the handoff, and the close it makes does not fire it again", async () => {
     config.hooks = [reviewHook];
     const closers: string[] = [];

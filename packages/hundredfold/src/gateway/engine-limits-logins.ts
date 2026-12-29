@@ -10,6 +10,8 @@ export interface LoginScope {
   /** What the machine is called while its rows are not in yet. */
   host: string;
   remote: boolean;
+  /** The remote machine's ssh destination. */
+  destination?: string;
   employees: Employee[];
   claudeAccounts: ClaudeAccountInfo[];
 }
@@ -44,7 +46,7 @@ export function loginScopes({ config, engines, employees, claudeAccounts, unlist
   };
   const remote = new Map<string, LoginScope>();
   const scope = (destination: string, host: string): LoginScope => {
-    const found = remote.get(destination) ?? { id: `ssh:${destination} ${asked}`, host, remote: true, employees: [], claudeAccounts: [] };
+    const found = remote.get(destination) ?? { id: `ssh:${destination} ${asked}`, host, remote: true, destination, employees: [], claudeAccounts: [] };
     remote.set(destination, found);
     return found;
   };
@@ -57,6 +59,13 @@ export function loginScopes({ config, engines, employees, claudeAccounts, unlist
     if (engines.includes(engine)) scope(sshDestination(employee), employee.remoteHost).employees.push(employee);
   }
   return [local, ...remote.values()];
+}
+
+/** The machine a login key is on: a Claude account's own, an `…@<destination>` key's host, or the gateway. */
+export function scopeOfLogin(scopes: readonly LoginScope[], key: string): LoginScope | undefined {
+  return scopes.find((scope) => scope.claudeAccounts.some((account) => account.key === key))
+    ?? scopes.find((scope) => scope.destination !== undefined && key.endsWith(`@${scope.destination}`))
+    ?? scopes.find((scope) => !scope.remote);
 }
 
 /** Rows in the engines' order; Claude's in its accounts' order; otherwise the gateway's before the hosts'. */

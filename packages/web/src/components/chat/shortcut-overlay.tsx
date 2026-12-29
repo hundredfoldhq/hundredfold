@@ -1,15 +1,15 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { X } from '@/components/ui/icon'
-import type { ShortcutDef } from '@/hooks/use-keyboard-shortcuts'
-import { SHORTCUT_CATEGORY_ORDER, formatShortcutKeys } from '@/lib/shortcut-catalog'
+import { COMMAND_CATEGORY_ORDER, formatKeybinding, type AvailableCommand } from '@/lib/commands'
 
 interface ShortcutOverlayProps {
-  shortcuts: ShortcutDef[]
+  /** The commands that are live now; those with no key on this host are left out. */
+  commands: AvailableCommand[]
   onClose: () => void
 }
 
-export function ShortcutOverlay({ shortcuts, onClose }: ShortcutOverlayProps) {
+export function ShortcutOverlay({ commands, onClose }: ShortcutOverlayProps) {
   const ref = useRef<HTMLDivElement>(null)
   const [isClosing, setIsClosing] = useState(false)
 
@@ -28,11 +28,11 @@ export function ShortcutOverlay({ shortcuts, onClose }: ShortcutOverlayProps) {
     return () => document.removeEventListener('mousedown', handleMouseDown)
   }, [handleClose])
 
-  const enabled = shortcuts.filter(s => s.enabled !== false)
-  const grouped = SHORTCUT_CATEGORY_ORDER
+  const keyed = commands.filter(command => command.keybindings.length > 0)
+  const grouped = COMMAND_CATEGORY_ORDER
     .map(cat => ({
       category: cat,
-      items: enabled.filter(s => s.category === cat),
+      items: keyed.filter(command => command.meta.category === cat),
     }))
     .filter(g => g.items.length > 0)
 
@@ -41,7 +41,7 @@ export function ShortcutOverlay({ shortcuts, onClose }: ShortcutOverlayProps) {
       ref={ref}
       role="complementary"
       aria-label="Keyboard shortcuts"
-      className={`fixed bottom-4 right-4 z-40 w-[280px] overflow-hidden rounded-[var(--radius-lg)] bg-overlay shadow-overlay transition-opacity duration-150 ${isClosing ? 'opacity-0' : 'animate-fade-in'}`}
+      className={`fixed bottom-4 right-4 z-40 w-[340px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-[var(--radius-lg)] bg-overlay shadow-overlay transition-opacity duration-150 ${isClosing ? 'opacity-0' : 'animate-fade-in'}`}
     >
       <div className="flex items-center justify-between px-3 py-2.5 border-b border-[var(--separator)]">
         <span className="text-subheadline font-semibold text-foreground">Keyboard Shortcuts</span>
@@ -61,12 +61,16 @@ export function ShortcutOverlay({ shortcuts, onClose }: ShortcutOverlayProps) {
               {group.category}
             </div>
             <div className="space-y-1">
-              {group.items.map(s => (
-                <div key={s.key + (s.modifiers?.join('') ?? '')} className="flex items-center gap-2 py-0.5">
-                  <kbd className="inline-flex min-w-[24px] items-center justify-center rounded bg-[var(--fill-tertiary)] px-1.5 py-0.5 font-mono text-caption1 font-medium text-foreground">
-                    {formatShortcutKeys(s)}
-                  </kbd>
-                  <span className="text-caption1 text-muted-foreground">{s.description}</span>
+              {group.items.map(({ meta, keybindings }) => (
+                <div key={meta.id} className="flex items-start justify-between gap-3 py-0.5">
+                  <span className="pt-0.5 text-caption1 text-muted-foreground">{meta.title}</span>
+                  <span className="flex flex-wrap justify-end gap-1">
+                    {keybindings.map(binding => (
+                      <kbd key={formatKeybinding(binding)} className="inline-flex min-w-[24px] items-center justify-center whitespace-nowrap rounded bg-[var(--fill-tertiary)] px-1.5 py-0.5 font-mono text-caption1 font-medium text-foreground">
+                        {formatKeybinding(binding)}
+                      </kbd>
+                    ))}
+                  </span>
                 </div>
               ))}
             </div>

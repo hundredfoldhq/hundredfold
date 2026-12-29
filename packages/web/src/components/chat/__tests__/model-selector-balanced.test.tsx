@@ -118,7 +118,7 @@ describe('the new-chat default option on a balanced subject', () => {
     expect(composeSessionEngine(named.engine, named.profile)).toBe('claude:work')
   })
 
-  it('asks for the chosen employee\'s chain and follows the employee\'s subject, not the engine\'s', () => {
+  it('asks for the chosen agent\'s chain and follows the agent\'s subject, not the engine\'s', () => {
     state.subjects = [subject('engine', 'claude'), subject('employee', 'builder', PICK)]
     renderRow(<Harness employee="builder" />)
 
@@ -126,7 +126,7 @@ describe('the new-chat default option on a balanced subject', () => {
     expect(chip().getAttribute('aria-label')).toContain('Balanced (by headroom)')
   })
 
-  it('stays "Own login" for an employee whose chain has no home group, even when the engine\'s has one', () => {
+  it('stays "Own login" for an agent whose chain has no home group, even when the engine\'s has one', () => {
     state.subjects = [subject('engine', 'claude', PICK), subject('employee', 'builder')]
     renderRow(<Harness employee="builder" />)
 
@@ -205,7 +205,7 @@ describe('the "Main login" row beside Balanced', () => {
     expect(engines().queryByRole('button', { name: /main login/i })).toBeNull()
   })
 
-  it('is called "Own login" for an employee whose own login is a named profile', async () => {
+  it('is called "Own login" for an agent whose own login is a named profile', async () => {
     state.subjects = [subject('employee', 'builder', PICK, 'claude:abc123')]
     renderRow(<Harness employee="builder" />)
     await openEnginePanel()
@@ -246,7 +246,7 @@ describe('the chip of an existing chat', () => {
     expect(chip().getAttribute('aria-label')).toContain('Claude · Own login')
   })
 
-  it('follows the session\'s employee: "Own login" for one whose own login is a named profile, and the declared account for one on a profile', () => {
+  it('follows the session\'s agent: "Own login" for one whose own login is a named profile, and the declared account for one on a profile', () => {
     state.subjects = [subject('employee', 'builder', PICK, 'claude:abc123')]
     const { unmount } = renderRow(<Harness mode="existing" employee="builder" ownLoginChosen />)
     expect(chip().getAttribute('aria-label')).toContain('Claude · Own login')

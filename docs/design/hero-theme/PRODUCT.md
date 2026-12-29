@@ -43,7 +43,7 @@ Regions, left to right: rail (56px) | chat list | work area.
   - segmented Focused / All / Tree;
   - New chat, Search (turns into an inline field), Select (a multi-select bar with Archive and Delete).
 - **Sections:** Pinned, Today, Yesterday, Older (collapsible), Terminals, Team, then a "Scheduled" link row.
-  - Team holds employee groups with counts, plus "Start a chat with…" rows.
+  - Team holds agent groups with counts, plus "Start a chat with…" rows.
 - **Row:** emoji avatar, a one-line title, a status dot, and a department badge.
 - **Status dots:**
   - blue, pulsing: running
@@ -61,7 +61,7 @@ Regions, left to right: rail (56px) | chat list | work area.
 
   | Kind | Icon | Content |
   |---|---|---|
-  | chat | employee emoji | a chat |
+  | chat | agent emoji | a chat |
   | new chat | pen | |
   | file | file | monospace title |
   | todo | list-todo | the full Todo page |
@@ -100,7 +100,7 @@ Regions, left to right: rail (56px) | chat list | work area.
   - Collapsed, a tool call is a "Used <tool>" row with an icon.
   - Expanded, it is a card stacking command, file, result and diff, each with a copy button and "Show N more lines".
 - **Thinking:** a quiet "Thought" disclosure, or a shimmering "Thinking…" while it streams.
-- **Delegation cards:** employee plus state (Delegated / Working / Waiting / Replied / Couldn't finish). Clicking one opens **Thread Peek**: a 480px panel from the right with "Open full chat".
+- **Delegation cards:** agent plus state (Delegated / Working / Waiting / Replied / Couldn't finish). Clicking one opens **Thread Peek**: a 480px panel from the right with "Open full chat".
 - **Other inline items:**
   - "Messaged session" rows, relays with hop badges, and callbacks grouped as "N reports";
   - fallback-hop cards ("Fell back from A to B: usage limit");
@@ -109,7 +109,7 @@ Regions, left to right: rail (56px) | chat list | work area.
 ### Composer
 - **Shape:** a borderless floating card, centred in the reading column.
 - **Above it:** a Queued bar ("N queued · Send all now") and queued-message cards (edit, drop, move to front).
-- **While a turn is running:** a "Next message: [Queue] [Send now]" toggle.
+- **While a turn is running:** a compact "Queue / Send now" segment: the rounded left end of the send button (a chevron that opens a short list above it).
 - **Placeholder:** "Type a message..." / "Queue another message..." / "Send now, interrupting the reply...".
 - **Toolbar, left to right:**
   1. Attach (+)
@@ -120,7 +120,7 @@ Regions, left to right: rail (56px) | chat list | work area.
   6. Voice button
   7. One round button: send / stop / queue clock / interrupt.
 - **Autocomplete:** slash commands (/new, /status, /compact, skills) and @mention popovers.
-- **New-chat empty state:** an employee picker grouped by department.
+- **New-chat empty state:** an agent picker grouped by department.
 
 ### Mobile chat
 - **Chat list:** full screen, two-line rows, swipe actions.
@@ -137,7 +137,7 @@ Regions, left to right: rail (56px) | chat list | work area.
 - **Header:**
   - the title **is** the board switcher: "Everything ▾", with lenses Attention (badge) and Everything, then departments with prefix and count;
   - open and blocked counts;
-  - Quick capture, Share, and an accent "New Todo" button.
+  - Share, and an accent "New Todo" button.
 - **Filter bar:**
   - chips Person, Agent, Label and Sprint;
   - a "Filter" menu (Status / Department / Source / Date);
@@ -180,10 +180,10 @@ Regions, left to right: rail (56px) | chat list | work area.
 ## 4. Other pages
 All use a large-title scaffold.
 
-- **Organization:** a node map of employees inside department group boxes. Clicking a node opens a 420–520px right detail panel (avatar, rank, department, engine/model, fallback, persona, Recent Sessions, Edit).
+- **Organization:** a node map of agents inside department group boxes. Clicking a node opens a 420–520px right detail panel (avatar, rank, department, engine/model, fallback, persona, Recent Sessions, Edit).
 - **Cron list:**
   - a Jobs / Week segmented control, and All / Enabled / Disabled filters with counts;
-  - **rounded inset groups per employee**;
+  - **rounded inset groups per agent**;
   - each row: last-run glyph, schedule in words, cron expression in mono, next run, on/off toggle.
 - **Cron detail:** Run now and a toggle in the header, an Overview group, and run history.
 - **Limits:** "Engine usage windows and quotas". A grid of equal-height cards, one per engine or account, showing usage windows and a freshness badge.

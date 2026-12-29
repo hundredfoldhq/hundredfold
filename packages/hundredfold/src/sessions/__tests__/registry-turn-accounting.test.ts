@@ -21,6 +21,11 @@ function seed(id: string, source: string, engine = "claude"): void {
   ).run(id, engine, source, `${source}:${id}`);
 }
 
+function unpricedTurns(id: string): number {
+  const row = dbModule.initDb().prepare("SELECT unpriced_turns AS n FROM sessions WHERE id = ?").get(id) as { n: number };
+  return row.n;
+}
+
 function totals(id: string): { cost: number; turns: number } {
   const row = dbModule.initDb()
     .prepare("SELECT total_cost AS cost, total_turns AS turns FROM sessions WHERE id = ?")
@@ -72,6 +77,17 @@ describe("recordTurnAccounting", () => {
     const t = totals("web-4");
     expect(Number.isNaN(t.cost)).toBe(false);
     expect(t.cost).toBe(0);
+  });
+
+  it("tells a turn of unknown cost from a free one", () => {
+    seed("unknown-1", "web");
+    reg.recordTurnAccounting("unknown-1", { cost: 0, numTurns: 2 });
+    expect(unpricedTurns("unknown-1")).toBe(0);
+    reg.recordTurnAccounting("unknown-1", { numTurns: 3 });
+    expect(unpricedTurns("unknown-1")).toBe(3);
+    reg.recordTurnAccounting("unknown-1", { cost: 0.5, numTurns: 4, unpricedTurns: 1 });
+    expect(unpricedTurns("unknown-1")).toBe(4);
+    expect(totals("unknown-1")).toEqual({ cost: 0.5, turns: 9 });
   });
 
   it("accounts web sessions the same as cron sessions", () => {

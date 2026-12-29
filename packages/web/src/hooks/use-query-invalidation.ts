@@ -4,11 +4,20 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useGateway } from '@/hooks/use-gateway'
 import { queryKeys, TODO_WRITE_KEY } from '@/lib/query-keys'
 import { forgetTodoPreview } from '@/lib/todo-preview'
+import { detachReadsNaming, dropFromChildren } from '@/lib/session-detach-cache'
 import { patchSessionTagStatus, refreshSessionTagOn } from '@/lib/session-tag-query'
 import { patchSessionBackgroundActivity, removeFromSessionsCache } from '@/hooks/use-sessions'
 import { mergeTodoIntoCaches } from '@/routes/todos/todo-edit-request'
 import type { BackgroundActivity, SessionsResponse } from '@/lib/api'
+import { presentCalendarNotice, type CalendarNotice } from '@/platform/notices'
 import { GATEWAY_EVENTS, type GatewayEvent } from '@hundredfold/gateway-events'
+
+/** A notification for this person's calendar changes nothing a read holds; it is only shown. */
+function presentNotice(value: unknown): void {
+  const notice = value as Partial<CalendarNotice> | null
+  if (!notice || typeof notice.title !== 'string' || typeof notice.body !== 'string' || typeof notice.key !== 'string') return
+  void presentCalendarNotice({ kind: String(notice.kind), title: notice.title, body: notice.body, key: notice.key, at: String(notice.at) })
+}
 
 /** The company mutation event: a Todo, a sprint the Todos embed, or a department. */
 function handleCompanyChanged(
@@ -36,14 +45,39 @@ function handleCompanyChanged(
     pending.add('todos')
     pending.add('todo-details')
   }
-  // A department's definition or scope: the board switcher, the org tree and the panel all read it.
-  if (entity === 'department') pending.add('departments')
+  // A calendar's own writes: its reads for that owner, and for whoever asked for their own.
+  if (entity === 'calendar' && p.kind === 'notice') presentNotice(p.notice)
+  else if (entity === 'calendar') pending.add(`calendar:${typeof p.owner === 'string' ? p.owner : ''}`)
+  // A project made, renamed or archived: the switcher and the filter read the list, and every Todo row names its project.
+  if (entity === 'project') {
+    pending.add('projects')
+    pending.add('todos')
+    pending.add('todo-details')
+  }
+  // A department's definition or scope: the board switcher, the org tree and the panel all read it. Its private
+  // setting and who is on it decide which Todos the viewer reads, so the Todo reads are refetched too.
+  if (entity === 'department') {
+    pending.add('projects')
+    pending.add('departments')
+    pending.add('todos')
+    pending.add('todo-details')
+  }
   // Loss recovery for the invoking transcript; normal session:delta stays the
   // surgical live path when the session is streaming.
   if (typeof p.sessionId === 'string' && p.sessionId) {
     qc.invalidateQueries({ queryKey: queryKeys.sessions.detail(p.sessionId) })
     qc.invalidateQueries({ queryKey: queryKeys.sessions.transcript(p.sessionId) })
   }
+}
+
+/** The reads of one owner's calendar. A read that named no owner may be that one's, so it is read again too. */
+function invalidateCalendar(qc: ReturnType<typeof useQueryClient>, owner: string): void {
+  void qc.invalidateQueries({
+    queryKey: ['work-items', 'calendar'],
+    predicate: (query) => owner === '' || query.queryKey[2] === owner || query.queryKey[2] === null,
+  })
+  // An open Todo says whether and when it is planned, which the calendar's change may have moved: its page reads that again.
+  void qc.invalidateQueries({ queryKey: ['work-item'], predicate: (query) => query.queryKey[2] === 'schedule' })
 }
 
 /**
@@ -101,6 +135,14 @@ export function useQueryInvalidation() {
           }
           continue
         }
+        if (key.startsWith('calendar:')) {
+          invalidateCalendar(qc, key.slice('calendar:'.length))
+          continue
+        }
+        if (key.startsWith('session-detach:')) {
+          qc.invalidateQueries({ queryKey: queryKeys.sessionDetach(key.slice('session-detach:'.length)) })
+          continue
+        }
         if (key.startsWith('cron-run:')) {
           const jobId = key.slice('cron-run:'.length)
           qc.invalidateQueries({ queryKey: ['cron-runs', jobId] })
@@ -134,6 +176,9 @@ export function useQueryInvalidation() {
             qc.invalidateQueries({ queryKey: queryKeys.org.all })
             // A department's members come from the roster, so an org change stales them too.
             qc.invalidateQueries({ queryKey: ['departments'] })
+            break
+          case 'projects':
+            qc.invalidateQueries({ queryKey: ['projects'] })
             break
           case 'departments':
             qc.invalidateQueries({ queryKey: ['departments'] })
@@ -196,8 +241,14 @@ export function useQueryInvalidation() {
           pendingRef.current.add('work-item-sessions')
           if (p?.sessionId) {
             qc.invalidateQueries({ queryKey: queryKeys.sessions.detail(p.sessionId as string) })
+            // A detach is told this way too. Only a chat on screen that names the session reads its children again.
+            for (const chat of detachReadsNaming(qc, p.sessionId as string)) pendingRef.current.add(`session-detach:${chat}`)
           }
           break
+        case GATEWAY_EVENTS.scheduledMessagesUpdated:
+          // The context inspector lists the pending sends beside the strip's own list: both read again.
+          if (p?.sessionId) qc.invalidateQueries({ queryKey: queryKeys.sessions.inspector(p.sessionId as string) })
+          return
         case 'session:compacted':
           // The session's context size just changed under any figure a view cached.
           if (p?.sessionId) {
@@ -206,14 +257,20 @@ export function useQueryInvalidation() {
           return
         case 'session:archived':
           // The gateway archived it on its own (a Todo finished): leave the merged list now, as after a manual archive.
-          if (p?.sessionId) removeFromSessionsCache(qc, [p.sessionId as string])
+          if (p?.sessionId) {
+            removeFromSessionsCache(qc, [p.sessionId as string])
+            for (const chat of detachReadsNaming(qc, p.sessionId as string)) pendingRef.current.add(`session-detach:${chat}`)
+          }
           pendingRef.current.add('sessions')
           pendingRef.current.add('work-item-sessions')
           break
         case 'session:deleted':
           // Drop it from the merged list now; merge-on-refetch would otherwise
           // keep it as a previously-loaded extra.
-          if (p?.sessionId) removeFromSessionsCache(qc, [p.sessionId as string])
+          if (p?.sessionId) {
+            removeFromSessionsCache(qc, [p.sessionId as string])
+            dropFromChildren(qc, [p.sessionId as string])
+          }
           pendingRef.current.add('sessions')
           pendingRef.current.add('work-item-sessions')
           if (p?.sessionId) {
@@ -307,6 +364,8 @@ export function useQueryInvalidation() {
     if (connectionSeq === previousConnectionSeqRef.current) return
     previousConnectionSeqRef.current = connectionSeq
     pendingRef.current.add('todos')
+    // A project made, renamed or archived while the socket was down sent no event this tab heard.
+    pendingRef.current.add('projects')
     qc.invalidateQueries({ queryKey: queryKeys.sessions.all })
     scheduleFlushRef.current()
   }, [connectionSeq, qc])

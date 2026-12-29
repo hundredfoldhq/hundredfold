@@ -1,5 +1,5 @@
 /**
- * Limits-page freshness regression guard.
+ * Engines-page freshness regression guard.
  *
  * The old page fetched once on mount and never again, and it trusted the
  * server's frozen `stale` boolean. A tab left open for hours kept showing the

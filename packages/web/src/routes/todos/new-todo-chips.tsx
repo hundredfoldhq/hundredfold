@@ -25,15 +25,29 @@ export function PropertyChip({
   testId,
   active,
   onClick,
+  readOnly = false,
   children,
 }: {
   icon: React.ReactNode
   label: React.ReactNode
   testId: string
   active?: boolean
-  onClick: () => void
+  onClick?: () => void
+  /** Said, not chosen: no button, no chevron and no picker, for a property the form cannot change. */
+  readOnly?: boolean
   children?: React.ReactNode
 }) {
+  if (readOnly) {
+    return (
+      <span
+        data-testid={testId}
+        className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-[var(--fill-tertiary)] px-2.5 text-[12px] font-medium text-[var(--text-secondary)]"
+      >
+        {icon}
+        <span>{label}</span>
+      </span>
+    )
+  }
   return (
     <span className="relative">
       <button

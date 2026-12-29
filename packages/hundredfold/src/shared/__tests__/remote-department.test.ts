@@ -24,7 +24,7 @@ function employee(overrides: Partial<Employee> = {}): Employee {
 
 const scoped: RemoteScope = { departmentOf: () => "side-project", remoteRoot: "/srv/root" };
 
-describe("employeeRemoteTarget for a scoped employee", () => {
+describe("employeeRemoteTarget for a scoped agent", () => {
   it("runs in the department's stage directory, keeps the work area, and passes host, user and profile through", () => {
     expect(employeeRemoteTarget(employee(), scoped)).toEqual({
       remoteHost: "build-box", remoteUser: "ci", remoteCwd: STAGE, remoteClaudeConfigDir: "/srv/profiles/a",
@@ -38,7 +38,7 @@ describe("employeeRemoteTarget for a scoped employee", () => {
     expect(target).toMatchObject({ remoteDepartment: "side-project", remoteWorkArea: "/srv/root/work" });
   });
 
-  it("leaves an unscoped employee's target without the department keys", () => {
+  it("leaves an unscoped agent's target without the department keys", () => {
     const target = employeeRemoteTarget(employee(), { ...scoped, departmentOf: () => null })!;
     expect(target).toEqual({ remoteHost: "build-box", remoteUser: "ci", remoteCwd: "/srv/root/work", remoteClaudeConfigDir: "/srv/profiles/a" });
     expect("remoteDepartment" in target).toBe(false);
@@ -123,8 +123,19 @@ describe("scopedRemoteDepartment and the helpers around it", () => {
     expect(scopedRemoteDepartment({ remoteHost: "build-box", remoteCwd: "/srv/root/work" }, remote, facts, "pi")).toBeUndefined();
   });
 
-  it("refuses a scoped target on an engine other than Claude", () => {
-    expect(() => scopedRemoteDepartment(target, remote, facts, "pi")).toThrow(/department-scoped remote session on pi/);
+  it("accepts a scoped target on claude or opencode, held to the same stage directory and work-area checks", () => {
+    for (const engine of ["claude", "opencode"] as const) {
+      expect(scopedRemoteDepartment(target, remote, facts, engine), engine).toBe("side-project");
+      expect(() => scopedRemoteDepartment({ ...target, remoteCwd: "/srv/root/work" }, remote, facts, engine), engine).toThrow(/runs in its department's stage directory/);
+      expect(() => scopedRemoteDepartment({ ...target, remoteWorkArea: STAGE }, remote, facts, engine), engine).toThrow(/overlaps/);
+      expect(() => scopedRemoteDepartment(target, remote, undefined, engine), engine).toThrow(/stage root is not known/);
+    }
+  });
+
+  it("refuses a scoped target on any other engine, naming the engines a scoped session may use", () => {
+    for (const engine of ["pi", "musecode"] as const) {
+      expect(() => scopedRemoteDepartment(target, remote, facts, engine), engine).toThrow(new RegExp(`department-scoped remote session on ${engine}: .*only on the claude or opencode engine`));
+    }
   });
 
   it("refuses a scoped target whose remoteCwd is not the stage directory", () => {
@@ -163,7 +174,7 @@ describe("validateRemoteTarget and the department stage directories", () => {
   const config = { root: "/srv/root", mount: "/mnt/hundredfold" } as RemoteExecutionConfig;
   const target = (remoteCwd: string, remoteDepartment?: string) => ({ remoteHost: "build-box", remoteCwd, ...(remoteDepartment ? { remoteDepartment } : {}) });
 
-  it("refuses any employee whose remoteCwd is, or lies inside, the departments root", () => {
+  it("refuses any agent whose remoteCwd is, or lies inside, the departments root", () => {
     for (const cwd of ["/srv/root/.hundredfold-departments", "/srv/root/.hundredfold-departments/", "/srv/root/.hundredfold-departments/side-project", "/srv/root/.hundredfold-departments/side-project/x"]) {
       expect(validateRemoteTarget(target(cwd), config)?.error, cwd).toMatch(/lies in "\/srv\/root\/\.hundredfold-departments"/);
     }

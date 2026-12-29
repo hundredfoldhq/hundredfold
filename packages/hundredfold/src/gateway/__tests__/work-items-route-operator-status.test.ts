@@ -39,8 +39,8 @@ describe("PUT/POST /api/work-items/:id/status — the operator authority lane", 
   // The `actor` filter on a todo-status Workflow trigger is only an authority
   // boundary if the operator string is exclusive to the operator surface. An
   // employee session moving the SAME Todo the SAME way must never record it.
-  it("stamps an employee session's identical transition as session:<id>, never as the operator", async () => {
-    const item = store.createWorkItem({ title: "Employee start", status: "backlog", assignee: "platform-worker" });
+  it("stamps an agent session's identical transition as session:<id>, never as the operator", async () => {
+    const item = store.createWorkItem({ title: "Agent start", status: "backlog", assignee: "platform-worker" });
     const caller = reg.createSession({ engine: "codex", source: "web", sourceRef: "web:employee-actor", employee: "platform-worker" });
     store.linkSession(item.id, caller.id);
     const cap = makeRes();

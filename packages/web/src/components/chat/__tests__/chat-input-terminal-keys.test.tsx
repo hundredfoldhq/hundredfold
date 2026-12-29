@@ -48,9 +48,10 @@ describe("ChatInput terminal keys", () => {
 
     const keybar = screen.getByRole("button", { name: "Terminal keys" })
     const send = screen.getByRole("button", { name: "Send message" })
-    // Both live in the composer toolbar; the keybar's wrapper is Send's
-    // immediate previous sibling.
-    expect(keybar.closest("div")?.parentElement?.nextElementSibling).toBe(send)
+    // Both live in the composer toolbar; the keybar's wrapper is the immediate previous sibling of the send group (Send, and the
+    // Schedule segment beside it when there is a scheduler), and Send is that group's first child.
+    const group = keybar.closest("div")?.parentElement?.nextElementSibling
+    expect(group?.firstElementChild).toBe(send)
   })
 
   it("opens the terminal-keys popover and sends each key's data", () => {

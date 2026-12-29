@@ -8,7 +8,7 @@
 
 ## Problem
 
-An employee splits its Todo into child Todos, but the parent's owner often never learns
+An agent splits its Todo into child Todos, but the parent's owner often never learns
 the children finished:
 
 - Parents are woken session to session only. `notifyParentSessionAndWait`
@@ -21,7 +21,7 @@ the children finished:
 - The only safety net is an instruction telling orchestrators to arm an hourly heartbeat
   themselves. It is voluntary and regularly skipped.
 - Every child moved to `in_review` lands on the operator's review desk, even when an
-  employee owns the parent and is the one who has to integrate it.
+  agent owns the parent and is the one who has to integrate it.
 
 ## Goal
 
@@ -32,7 +32,7 @@ child, and carries the tree to completion. Only the root goes to the operator.
 
 - **Settled**: a Todo status in `in_review`, `blocked`, `done`, `cancelled`.
 - **Open child**: a child Todo in `backlog` or `executing`.
-- **Parent owner**: the parent Todo's assignee, when that is an employee in the org
+- **Parent owner**: the parent Todo's assignee, when that is an agent in the org
   (not the operator, not empty).
 - **Parent owner session**: resolved at wake time, first match wins:
   1. the parent owner's newest messageable session linked to execute the parent
@@ -78,7 +78,7 @@ child, and carries the tree to completion. Only the root goes to the operator.
 
 4. **Flush** (one transaction per parent, then delivery after commit):
    - **Parent closed or in `backlog`/`in_review`**: mark rows `recorded`; no wake.
-   - **Self-moves**: a row whose actor is the parent owner (the actor session's employee
+   - **Self-moves**: a row whose actor is the parent owner (the actor session's agent
      is the parent's assignee) is marked `deduped`. The owner made the move and knows.
    - **Dedupe against the session callback**: a row whose actor is a session that reports
      to the resolved target (`withReportingParent(actorSession).parentSessionId ===
@@ -148,34 +148,34 @@ child, and carries the tree to completion. Only the root goes to the operator.
 ## Part C: Children report to the parent owner
 
 1. **Review addressee.** `reviewAddressee(item)` is the parent owner when the item has a
-   parent, the parent's assignee is an employee in the org, and the parent is `executing`
+   parent, the parent's assignee is an agent in the org, and the parent is `executing`
    or `blocked` (the states in which Parts A and D wake or tell its owner); otherwise the
    operator. A parent in `backlog` or `in_review` would never hear of the child, so its
    children's reviews reach the operator. Computed on read, never stored, so a parent reassigned to the
    operator sends its children's reviews to the operator from then on. The Todo payloads
    (compact, board and full) carry `reviewAddressee: { kind: "operator" } | { kind:
-   "employee", employee }`.
+   "employee", agent }`.
 2. **The child producer does nothing new.** It moves its Todo to `in_review` with a note
    as today. Part A wakes the parent owner with that note.
 3. **Parent-owner lane.** The status route (`gateway/work-item-status-lane.ts`) gains a
-   lane: a session whose employee is the child's review addressee may move that child
+   lane: a session whose agent is the child's review addressee may move that child
    - `in_review → done` with a note (posted as a comment, as the closer lane does), and
    - `in_review → executing`, recorded as a review bounce (`bounce: true`, `rounds`
      counts, the policy's max rounds escalates to `blocked` as for the operator).
 
    The self-review ban holds (`closerHandIn`) for a child still `executing` and for the
-   send-back: an employee that worked the child, started it, or handed it to review cannot
+   send-back: an agent that worked the child, started it, or handed it to review cannot
    accept it from `executing`. From `in_review` the close is the ancestor owner's, at any
    depth and whoever produced the child, the owner included (`work-item-ancestor-close.ts`):
    the ban is applied one level up, because a root can never be closed that way and its
    review reaches the operator. Cancelling, reopening and cascading stay the operator's. The `update_work_item` description names the new case within the tool
    manifest budget.
 4. **The operator's desk shows only what is addressed to the operator.** A child in
-   `in_review` addressed to an employee gets attention lane `manager` (not `operator`); the
+   `in_review` addressed to an agent gets attention lane `manager` (not `operator`); the
    recovery classifier gives it lane `manager` with a reason naming the addressee. The
    operator's Needs-you list and its "N waiting" count leave it out (the web filter and
    the server's `needsAttentionFor` query agree, so counts and paging match). Board columns
-   list root Todos only, so the "for <employee>" chip goes where children are shown: the
+   list root Todos only, so the "for <agent>" chip goes where children are shown: the
    card's tree tray and the Todo page's status header (tree nodes carry
    `reviewAddressee`). If the parent owner never acts, the parent trips the ordinary 4 h
    stall check and reaches the operator that way. The root Todo, and any child whose
@@ -185,7 +185,7 @@ child, and carries the tree to completion. Only the root goes to the operator.
    skip parent-addressed reviews. Existing hooks are unchanged until their config adds the
    field (see the deployment notes).
 6. **Brief wording.** The lifecycle lines in `sessions/context.ts` gain: a Todo whose
-   parent an employee owns hands its `in_review` to that employee, who accepts it (`done`
+   parent an agent owns hands its `in_review` to that agent, who accepts it (`done`
    with a note) or sends it back; and the parent owner, when woken about a child in
    review, does exactly that. "Never set done" becomes "never set done, except accepting
    a child of a Todo you own".
@@ -229,7 +229,7 @@ check. Part D notices within minutes.
       (`deliveryKind: "todo-quiet-escalation"`, `sourceAttempt:
       "quiet-escalation:<stint>"`) to whoever owns the work from above: the parent
       owner session (Part A's resolution) for a child Todo, else the session the
-      producer reports to unless that is a system employee (the Dispatcher that started
+      producer reports to unless that is a system agent (the Dispatcher that started
       board-walk work can only nudge again), else a system comment on the Todo. If the
       Todo has a parent in `executing` and no owner session can be messaged, the parent
       is re-dispatched with the escalation as the reason, unless the owner has a session that
@@ -276,7 +276,7 @@ check. Part D notices within minutes.
   the window produce one wake. Tests.
 - The child-watch heartbeat is armed on child creation, delegation and spawn, not
   duplicated, and disarmed when the last child settles. Tests.
-- A child in `in_review` under an employee-owned parent is accepted or bounced by the
+- A child in `in_review` under an agent-owned parent is accepted or bounced by the
   parent owner, stays off the operator's desk, and the stall check agrees. Tests.
 - An `executing` Todo whose session went idle with nothing running is nudged once after
   15 min (60 min while its own background shell task is counted), and escalated once to

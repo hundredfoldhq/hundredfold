@@ -6,14 +6,14 @@ import { PaneTabsContext, type PaneTabsBinding } from '@/components/chat/pane-ta
 
 // The inspector reads its own queries; these tests are about the pane around it.
 vi.mock('@/components/chat/inspector/chat-inspector', () => ({ ChatInspector: () => null }))
-vi.mock('@/components/chat/session-detach-panel', () => ({ ParentDetachedNotice: () => null, ChildSessionsList: () => null, useSessionChildren: () => ({ detachments: [], parentDetached: null, byId: new Map(), hasChildren: false }) }))
+vi.mock('@/components/chat/session-detach-panel', () => ({ ParentDetachedNotice: () => null, useSessionChildren: () => ({ detachments: [], parentDetached: null, children: [] }) }))
 vi.mock('@/lib/api', () => ({ api: { updateSession: vi.fn(() => Promise.resolve({})), sendMessage: vi.fn(() => Promise.resolve({})) } }))
 vi.mock('@/hooks/use-employees', () => ({ useOrg: () => stable.org }))
 vi.mock('@/hooks/use-features', () => ({ useFeatures: () => stable.features }))
 // Stable objects, as the real hooks return between updates: a fresh one per render re-fires effects.
 const stable = vi.hoisted(() => ({
   org: { data: { employees: [] } },
-  features: { data: { notesEnabled: false, staleChat: { enabled: false, tokenThreshold: 0, staleAfterMinutes: 0 } }, isPending: false },
+  features: { data: { notesEnabled: false }, isPending: false },
   live: {
     messages: [], streamingText: '', loading: false, hydrating: false, error: null, liveContextTokens: null, backgroundActivity: null,
     session: { id: 's1', title: 'Release check', status: 'idle', engine: 'claude', model: 'opus' },
@@ -29,10 +29,9 @@ vi.mock('@/components/chat/file-view', () => ({
 
 function binding(overrides: Partial<PaneTabsBinding> = {}): PaneTabsBinding {
   return {
-    renderStrip: () => null,
+    renderStrip: () => <span data-testid="pane-tab-strip-stub" />,
     hasStrips: true,
     keep: () => undefined,
-    closable: () => true,
     shownDoc: (tabId) => (tabId === 's1' ? { kind: 'file', file: { path: 'docs/report.md', sessionId: 's1' } } : null),
     ...overrides,
   }
@@ -57,16 +56,20 @@ describe('ChatPane with a file tab shown', () => {
     expect(screen.getByTestId('pane-file-view').parentElement).toBe(container.querySelector('[data-chat-pane-body]')!.parentElement)
   })
 
+  it('covers the rail of view icons too: the rail is not lifted over the file', async () => {
+    render(pane(binding()))
+    await screen.findByTestId('file-view')
+    expect(screen.getByRole('toolbar', { name: 'Inspector views', hidden: true }).className).not.toMatch(/(^|\s)z-/)
+  })
+
   it('shows the chat where there is no title bar (a phone) to switch back with', () => {
     const { container } = render(pane(binding(), { multiPane: false }))
     expect(screen.queryByTestId('pane-file-view')).toBeNull()
     expect(container.querySelector('[data-chat-pane-body]')!.hasAttribute('inert')).toBe(false)
   })
 
-  it('offers no close button for the only chat on screen', () => {
-    const { rerender } = render(pane(binding()))
-    expect(screen.getByRole('button', { name: 'Close Release check' })).toBeTruthy()
-    rerender(pane(binding({ closable: () => false })))
+  it('draws no header close button: a tabbed pane closes its chat from the tab', () => {
+    render(pane(binding()))
     expect(screen.queryByRole('button', { name: 'Close Release check' })).toBeNull()
     expect(screen.getByTestId('chat-pane-title-bar')).toBeTruthy()
   })

@@ -26,10 +26,10 @@ export function setPeekedBody(req: HttpRequest, body: Record<string, unknown>): 
  * route cannot act on such a body either, so the gate leaves it untouched for the route to
  * refuse in its own words.
  */
-export async function peekJsonObject(req: HttpRequest, res: ServerResponse): Promise<Record<string, unknown> | null | undefined> {
+export async function peekJsonObject(req: HttpRequest, res: ServerResponse, maxBytes = PEEK_MAX_BYTES): Promise<Record<string, unknown> | null | undefined> {
   let raw: string;
   try {
-    raw = peekedBody(req) ?? await readBody(req, { maxBytes: PEEK_MAX_BYTES });
+    raw = peekedBody(req) ?? await readBody(req, { maxBytes });
   } catch (err) {
     if (!(err instanceof BodyTooLargeError)) throw err;
     json(res, { error: "Payload too large" }, 413);

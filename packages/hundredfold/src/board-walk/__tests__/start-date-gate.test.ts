@@ -30,8 +30,8 @@ beforeAll(async () => {
   m.store = await import("../../work-items/store.js");
 });
 
-function start(startAt: string) {
-  const item = m.store.createWorkItem({ title: `starts ${startAt}`, source: "human", startAt });
+function start(startAt: string, startDateOnly = false) {
+  const item = m.store.createWorkItem({ title: `starts ${startAt}`, source: "human", startAt, startDateOnly });
   const dispatch = vi.fn(() => ({ ok: true, status: 201, body: { workItemId: item.id, sessionId: "s-1", status: "running", reused: false } }) as never);
   const entry = m.apply.startTodo({ settings, state: { stuckFlags: {} }, dispatch, now: () => NOW, resolveLink: vi.fn() }, { id: item.id, reason: "spare capacity" } as never);
   return { item, entry, dispatch };
@@ -42,6 +42,13 @@ describe("the start date gate in the board walk", () => {
     const { entry, dispatch } = start("2026-10-07T09:00:00.000Z");
     expect(entry).toMatchObject({ kind: "refused", outcome: "it is held until its start date, 2026-10-07T09:00:00.000Z" });
     expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it("names a whole day as the day, in the refusal, the line and the full view", async () => {
+    const { item, entry } = start("2026-10-08", true);
+    expect(entry).toMatchObject({ kind: "refused", outcome: "it is held until its start date, 2026-10-08" });
+    expect(m.render.boardLine(item, { flagged: false, now: NOW })).toMatch(/not before its start date 2026-10-08( ·|$)/);
+    expect(m.render.renderTodo(await m.board.digestTodo(item, { resolveLink: vi.fn(), now: NOW }))).toContain("starts 2026-10-08 (holds it");
   });
 
   it("starts it once the start date has passed", () => {

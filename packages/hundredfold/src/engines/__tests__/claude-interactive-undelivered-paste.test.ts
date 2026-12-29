@@ -98,6 +98,7 @@ vi.mock("../shared/claude-settings.js", () => ({
 
 import { InteractiveClaudeEngine, transcriptHasPromptSince, viewportShowsRewindMenu } from "../claude-interactive.js";
 import { PtyLifecycleManager } from "../pty-lifecycle.js";
+import { HUNDREDFOLD_HOME } from "../../shared/paths.js";
 
 /** Long enough for the initial CR plus every re-sent one to go unanswered. */
 const PAST_SUBMIT_RETRIES_MS = 25_000;
@@ -388,6 +389,28 @@ describe("InteractiveClaudeEngine — a paste the TUI never took (JIN-3)", () =>
     // re-attach the session's stream and overwrite its recorded model.
     expect(ptys).toHaveLength(1);
     expect(engine.hasWarmPty("s-stopped")).toBe(false);
+  });
+
+  // The config can hold server keys, and the PTY whose cleanup removes it never started.
+  it.each(["cold", "respawned"])("leaves no MCP config behind when a %s turn is stopped before its process starts", async (kind) => {
+    vi.useFakeTimers();
+    const id = `s-mcp-${kind}`;
+    const config = path.join(HUNDREDFOLD_HOME, "tmp", "mcp", id, "config.json");
+    if (kind === "respawned") await warmSession(id);
+    const before = ptys.length;
+    let openGate!: () => void;
+    proxyGate = new Promise((resolve) => { openGate = resolve; });
+    const resolvedMcp = { mcpServers: { search: { command: "node", args: ["s.js"], env: { KEY: "k" } } } };
+    const turn = engine.run({ sessionId: id, prompt: "go", cwd: "/tmp", resolvedMcp, ...(kind === "respawned" ? { resumeSessionId: "c1" } : {}) } as any);
+    await vi.advanceTimersByTimeAsync(PAST_SUBMIT_RETRIES_MS);
+    expect(fs.existsSync(config)).toBe(true);
+
+    engine.kill(id, "Interrupted: stopped by user");
+    openGate();
+    await vi.advanceTimersByTimeAsync(20);
+    expect((await turn).error).toMatch(/^Interrupted/);
+    expect(ptys).toHaveLength(before);
+    expect(fs.existsSync(config)).toBe(false);
   });
 
   it("does not respawn when the local transcript shows the prompt arrived (its hook was lost)", async () => {

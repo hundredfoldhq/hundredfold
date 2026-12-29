@@ -66,12 +66,15 @@ export interface SessionTreeWire {
   directory: Record<string, SessionDirectoryEntryWire>
   truncated: { depth: boolean; count: boolean }
   totals: { nodes: number; live: number }
+  /** Client-side: when the request that brought this tree started (ms), to date its `dispatch` against the Todo's own. */
+  fetchedAt?: number
 }
 
 /** One call for the whole tree. The per-node route (`/api/sessions/:id/children`)
  *  exists, but walking with it is a round trip per node with no bound on depth. */
-export function getWorkItemSessionTree(id: string): Promise<SessionTreeWire> {
-  return get<SessionTreeWire>(`/api/work-items/${encodeURIComponent(id)}/sessions?tree=1`)
+export async function getWorkItemSessionTree(id: string): Promise<SessionTreeWire> {
+  const fetchedAt = Date.now()
+  return { ...(await get<SessionTreeWire>(`/api/work-items/${encodeURIComponent(id)}/sessions?tree=1`)), fetchedAt }
 }
 
 /** The query key. It begins with `work-item-sessions` on purpose: the gateway

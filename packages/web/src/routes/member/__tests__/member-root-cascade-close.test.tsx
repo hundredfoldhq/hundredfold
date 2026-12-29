@@ -15,6 +15,7 @@ vi.mock("@/routes/settings-provider", () => ({
 vi.mock("@/hooks/use-gateway", () => ({ GatewayProvider: ({ children }: { children: React.ReactNode }) => <>{children}</> }))
 vi.mock("@/routes/client-providers", () => ({
   QueryInvalidationBridge: () => null,
+  PhoneNoticesBridge: () => null,
   TodoMentionPrefixes: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }))
 vi.mock("@/components/ui/notices", () => ({ Notices: () => null }))

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { render, screen, fireEvent, waitFor } from "@testing-library/react"
+import { render, screen, fireEvent, waitFor, within, act } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
 import type { WorkItemCompactWire, WorkItemOpenDetailWire, WorkItemStatusWire } from "@/lib/api"
 import { createBrowserGatewayTransport, installGatewayTransport } from "@/lib/gateway-transport"
@@ -17,6 +17,11 @@ import "@/test/preload-dialogs"
 vi.mock("@/routes/settings-provider", () => ({
   useSettings: () => ({ settings: { employeeOverrides: {} } }),
 }))
+vi.mock("@/routes/auth-provider", () => ({ useAuthOptional: () => ({ principal: null, authState: { accountsEnabled: true, hasAccounts: true } }) }))
+vi.mock("@/lib/accounts-api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/accounts-api")>()
+  return { ...actual, accountsApi: { ...actual.accountsApi, listPeople: async () => [{ id: "mia1", displayName: "Mia Member", initials: "MM", email: "m@example.test", instanceRole: "member", status: "active", boards: [] }] } }
+})
 
 const getWorkItem = vi.fn()
 const getWorkItemTree = vi.fn()
@@ -111,6 +116,19 @@ afterEach(() => {
 })
 
 describe("NeedsYouView", () => {
+  it("names a Todo's creator as the member's agent when it made it, in the gateway's words, and as the member when the member did", async () => {
+    renderView([
+      item("wi_private_pat", "in_review", { title: "Made by Pat", source: "connector", sourceRef: null, createdBy: "user:mia1", createdByLabel: "Pat (for Mia Member, a board member)" }),
+      item("wi_private_mia", "in_review", { title: "Made by Mia", source: "connector", sourceRef: null, createdBy: "user:mia1" }),
+    ])
+    const pat = screen.getByText("Made by Pat").closest('[data-testid="needs-item"]') as HTMLElement
+    const mia = screen.getByText("Made by Mia").closest('[data-testid="needs-item"]') as HTMLElement
+    expect(pat.textContent).toContain("Pat (for Mia Member, a board member)")
+    expect(pat.querySelector('[data-testid="human-avatar"], [data-testid="human-avatar-pending"]')).toBeNull()
+    await waitFor(() => expect(mia.textContent).toContain("Mia Member"))
+    expect(mia.textContent).not.toContain("Pat")
+  })
+
   it("shows the All quiet. zero state when nothing needs the caller (states mock §6)", () => {
     renderView([])
     expect(screen.getByTestId("needs-you-empty")).toBeTruthy()
@@ -191,7 +209,7 @@ describe("NeedsYouView", () => {
       fireEvent.pointerDown(trigger, { button: 0, pointerType: "mouse" })
       fireEvent.click(trigger)
       // The menu offers Done live, naming what it also closes, once the sub-Todos are counted.
-      await waitFor(() => expect(screen.getByTestId("needs-unblock-done").textContent).toContain("also closes 1 open sub-task"))
+      await waitFor(() => expect(screen.getByTestId("needs-unblock-done").textContent).toContain("also closes 1 open sub-Todo"))
       fireEvent.click(screen.getByTestId("needs-unblock-done"))
     }
 
@@ -209,6 +227,81 @@ describe("NeedsYouView", () => {
       await answerCascadeClose("confirm")
       await waitFor(() => expect(setWorkItemStatus).toHaveBeenCalledTimes(1))
       expect(setWorkItemStatus).toHaveBeenCalledWith("wi_private_blocked", "done", undefined, { cascade: true })
+    })
+  })
+
+  describe("the close gate where the view holds no tree for the Todo", () => {
+    const node = (id: string, status: WorkItemStatusWire, children: unknown[] = []) => ({ ...item(id, status), children })
+    const treeOf = (root: ReturnType<typeof node>) => ({ tree: { root, totals: {}, spendUsd: 0 } })
+    const withOpenChild = treeOf(node("TSK-61", "blocked", [node("TSK-62", "executing")]))
+
+    function openMenu(card?: HTMLElement) {
+      const trigger = card ? within(card).getByTestId("needs-unblock") : screen.getByTestId("needs-unblock")
+      fireEvent.pointerDown(trigger, { button: 0, pointerType: "mouse" })
+      fireEvent.click(trigger)
+    }
+    const row = (status: WorkItemStatusWire) => screen.getByTestId(`needs-unblock-${status}`)
+    const isHeld = (status: WorkItemStatusWire) => row(status).getAttribute("aria-disabled") === "true"
+
+    it("reads an item past the first 60 when its menu opens, and offers the close that takes its sub-Todo", async () => {
+      getWorkItemTree.mockResolvedValue(withOpenChild)
+      setWorkItemStatus.mockResolvedValue({ workItem: {}, escalated: false })
+      const older = Array.from({ length: 60 }, (_, i) => item(`TSK-${i + 1}`, "blocked", { updatedAt: "2026-07-01T09:00:00.000Z" }))
+      renderView([...older, item("TSK-61", "blocked", { title: "Past the cap" })])
+      await waitFor(() => expect(getWorkItemTrees).toHaveBeenCalled())
+      expect(getWorkItemTrees.mock.calls[0]![0]).not.toContain("TSK-61")
+      expect(getWorkItemTree).not.toHaveBeenCalled()
+
+      openMenu(screen.getByText("Past the cap").closest('[data-testid="needs-item"]') as HTMLElement)
+      await waitFor(() => expect(row("done").textContent).toContain("also closes 1 open sub-Todo"))
+      expect(isHeld("cancelled")).toBe(true)
+      fireEvent.click(row("done"))
+      await answerCascadeClose("confirm")
+      await waitFor(() => expect(setWorkItemStatus).toHaveBeenCalledWith("TSK-61", "done", undefined, { cascade: true }))
+    })
+
+    it("holds Done and Cancelled, and nothing else, until the sub-Todos are read", async () => {
+      let answer!: (value: unknown) => void
+      getWorkItemTree.mockReturnValue(new Promise((resolve) => { answer = resolve }))
+      renderView([item("TSK-61", "blocked")])
+      openMenu()
+
+      expect(isHeld("done")).toBe(true)
+      expect(isHeld("cancelled")).toBe(true)
+      expect(row("done").textContent).toContain("Checking sub-Todos…")
+      expect(isHeld("backlog")).toBe(false)
+      fireEvent.click(row("done"))
+      expect(setWorkItemStatus).not.toHaveBeenCalled()
+
+      answer(treeOf(node("TSK-61", "blocked")))
+      await waitFor(() => expect(isHeld("done")).toBe(false))
+      expect(isHeld("cancelled")).toBe(false)
+    })
+
+    it("keeps Done and Cancelled held, and says why, when the read fails", async () => {
+      renderView([item("TSK-61", "blocked")])
+      openMenu()
+
+      await waitFor(() => expect(row("done").textContent).toContain("Sub-Todos could not be read"))
+      expect(isHeld("done")).toBe(true)
+      expect(isHeld("cancelled")).toBe(true)
+    })
+
+    it("offers a plain Done when only a grandchild is open, as the Todo page does", async () => {
+      const root = node("TSK-61", "blocked", [node("TSK-62", "done", [node("TSK-63", "executing")])])
+      getWorkItemTrees.mockResolvedValue({ trees: { "TSK-61": { root, totals: { blocked: 1, done: 1, executing: 1 }, spendUsd: 0 } } })
+      setWorkItemStatus.mockResolvedValue({ workItem: {}, escalated: false })
+      renderView([item("TSK-61", "blocked")])
+      // The batch tree has to be in the view before the menu is read, or a plain Done here would say nothing about it.
+      await waitFor(() => expect(getWorkItemTrees).toHaveBeenCalled())
+      await act(() => new Promise((resolve) => setTimeout(resolve, 20)))
+      openMenu()
+
+      expect(isHeld("done")).toBe(false)
+      expect(row("done").textContent).not.toContain("also closes")
+      expect(getWorkItemTree).not.toHaveBeenCalled()
+      fireEvent.click(row("done"))
+      await waitFor(() => expect(setWorkItemStatus).toHaveBeenCalledWith("TSK-61", "done", undefined))
     })
   })
 

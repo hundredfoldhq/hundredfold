@@ -7,21 +7,31 @@ import { orgRegistry } from "../gateway/org-registry.js";
 import { initDb } from "../shared/db.js";
 import { getAttachment } from "../work-items/attachments.js";
 import { COMMENT_PAGE_DEFAULT_LIMIT, COMMENT_PAGE_MAX_LIMIT, listComments } from "../work-items/comments.js";
-import { memberIdentity, memberIdOf } from "../work-items/member-identity.js";
+import { memberIdentity } from "../work-items/member-identity.js";
 import { WORK_ITEM_STATUS_VALUES, ensureDepartmentRegistered, getWorkItem, getWorkItemTree, queryWorkItems, type WorkItem, type WorkItemPage, type WorkItemTotals } from "../work-items/store.js";
+import { isOwnSkipped } from "../calendar/series-reopen.js";
+import { isPersonalDepartment, personalEmployeesOf } from "../calendar/privacy/personal-employees.js";
+import { personSlots, privateBoards, visibleFilter, Visibility } from "../calendar/privacy/readable.js";
 import { listGrantsForBoard, listGrantsForUser } from "./board-members.js";
-import { creatorAccess, grantedBoard, grantedTodo } from "./member-access.js";
+import { creatorAccess, grantedBoard, grantedTodo, mayWriteTodo } from "./member-access.js";
+import { memberTodoWork } from "./member-todo-work.js";
+import { memberProjectFields } from "./member-projects.js";
+import { splitProjectQuery } from "../gateway/project-ref-request.js";
 import type { MemberRouteContext } from "./member-context.js";
 import {
-  memberAttachments, memberCommentPage, memberDetailPayload, memberPagePayload, memberTreePayload, viewerOf,
+  memberAttachments, memberCommentPage, memberDetailPayload, memberPagePayload, memberTreePayload, readFilterAsViewer, viewerOf,
 } from "./member-serialise.js";
 import { getUserById } from "./users.js";
+import { skipUnnamableDepartment } from "../work-items/departments.js";
 import { initialsOf } from "./initials.js";
 
 /** `GET /api/member/boards`: the boards the member holds, with the Todo-id prefix the web needs to name a Todo. */
 export function listBoards(ctx: MemberRouteContext): void {
   const db = ctx.deps.accounts.getDb();
-  const boards = listGrantsForUser(db, ctx.principal.userId).map((grant) => {
+  const privacy = privateBoards(db);
+  const made = new Set(db.prepare("SELECT department FROM board_privacy WHERE created_by = ?").pluck().all(`user:${ctx.principal.userId}`) as string[]);
+  const grants = listGrantsForUser(db, ctx.principal.userId).filter((grant) => !skipUnnamableDepartment(initDb(), grant.department));
+  const boards = grants.map((grant) => {
     const record = departmentRecord(grant.department);
     // A board with no Todos yet has no registry row, and the contract gives every board a prefix, so it is registered on
     // read, as the departments API registers a scoped one. Unlike that list, an open department is registered too: here it
@@ -29,7 +39,14 @@ export function listBoards(ctx: MemberRouteContext): void {
     if (!record.definitionError) ensureDepartmentRegistered(grant.department);
     const prefix = initDb().prepare("SELECT prefix FROM departments WHERE slug = ?").pluck().get(grant.department) as string | undefined;
     const displayName = record.definition?.displayName;
-    return { department: grant.department, role: grant.role, ...(prefix ? { prefix } : {}), ...(displayName ? { displayName } : {}) };
+    // Flags the switcher reads; a shared department that is not private carries none of them.
+    const board = privacy.get(grant.department);
+    return {
+      department: grant.department, role: grant.role, ...(prefix ? { prefix } : {}), ...(displayName ? { displayName } : {}),
+      ...(board ? { private: true } : {}), ...(board?.personalOwner != null ? { personal: true } : {}),
+      // Theirs to make private: they created it (C33).
+      ...(made.has(grant.department) ? { created: true } : {}),
+    };
   });
   json(ctx.res, { boards });
 }
@@ -38,22 +55,20 @@ export function listBoards(ctx: MemberRouteContext): void {
 export function boardTodos(ctx: MemberRouteContext): void {
   const department = ctx.params.department;
   if (!grantedBoard(ctx, department)) return;
+  // A ref into another board is as unknown as any other: the list is this board's alone.
+  const viewer = viewerOf(ctx);
+  if (!splitProjectQuery(ctx.res, ctx.route.url, (named) => named === department && viewer.holdsBoard(named))) return;
   const parsed = readWorkItemQueryParams(ctx.route.url);
   if (!parsed.ok) return badRequest(ctx.res, parsed.error);
   const { filter, limit, offset } = parsed.value;
   // The operator's desk (Home, the attention queue) is not a board: only the board's own Todos, whatever else was asked for.
   const { kept: _kept, home: _home, needsAttentionFor: _attention, needsAttentionOperator: _operator, ...scoped } = filter;
-  const viewer = viewerOf(ctx);
-  // A person filter names someone the member may read as a person: the operator, none, or a user they share a board with. Anyone
-  // else is the generic `member` they read, which no Todo stores, so the filter cannot tell them who holds which Todo. Each
-  // name in a comma-separated list is judged on its own, so a known name cannot carry an unknown one past this check.
-  if (scoped.humanAssignee !== undefined) {
-    scoped.humanAssignee = scoped.humanAssignee.split(",").map((person) => {
-      const personId = memberIdOf(person.trim());
-      return personId !== undefined && !viewer.knows(personId) ? "member" : person;
-    }).join(",");
-  }
-  json(ctx.res, memberPagePayload(queryWorkItems({ ...scoped, rootDepartment: department, limit, offset }), viewer));
+  const scopedFilter = readFilterAsViewer(scoped, viewer);
+  const db = ctx.deps.accounts.getDb();
+  const privacy = new Visibility(db, () => ({ kind: "person", slots: personSlots(db, ctx.principal.userId) }));
+  const page = queryWorkItems(visibleFilter(privacy, { ...scopedFilter, rootDepartment: department, limit, offset }));
+  const listed = viewer.holdsBoard(department!) ? department : undefined;
+  json(ctx.res, { ...memberPagePayload(page, viewer), ...memberProjectFields(ctx.route.url, listed) });
 }
 
 /**
@@ -94,10 +109,15 @@ export function movedTodos(ctx: MemberRouteContext): void {
   json(ctx.res, memberPagePayload(page, viewerOf(ctx)));
 }
 
+/** Whether the status route would let this member open a skipped Todo again, so the page offers it there and nowhere else. */
+const reopensSkipped = (ctx: MemberRouteContext, item: WorkItem): boolean =>
+  isOwnSkipped(initDb(), ctx.principal.userId, item) && mayWriteTodo(initDb(), ctx.principal.userId, item.id);
+
 export function showTodo(ctx: MemberRouteContext): void {
   const granted = grantedTodo(ctx, ctx.params.id);
   if (!granted) return;
-  json(ctx.res, memberDetailPayload(viewerOf(ctx), granted.item));
+  const payload = { ...memberDetailPayload(viewerOf(ctx), granted.item), employeeWork: memberTodoWork(ctx, granted.item.id) } as Record<string, unknown>;
+  json(ctx.res, reopensSkipped(ctx, granted.item) ? { ...payload, workItem: { ...payload.workItem as object, memberCanReopen: true } } : payload);
 }
 
 export function showTree(ctx: MemberRouteContext): void {
@@ -121,7 +141,7 @@ export function listTodoComments(ctx: MemberRouteContext): void {
     if (name === "limit") limit = Math.min(Math.max(value, 1), COMMENT_PAGE_MAX_LIMIT);
     else offset = value;
   }
-  json(ctx.res, { ...memberCommentPage(listComments(granted.item.id, { limit, offset }), viewerOf(ctx)), limit, offset });
+  json(ctx.res, { ...memberCommentPage(listComments(granted.item.id, { limit, offset }), viewerOf(ctx), granted.item), limit, offset });
 }
 
 export function listTodoAttachments(ctx: MemberRouteContext): void {
@@ -162,12 +182,27 @@ export function listMemberPeople(ctx: MemberRouteContext): void {
       people.push({ id: user.id, displayName: user.displayName, initials: initialsOf(user.displayName) });
     }
   }
-  const employees = employeesOnTrees(ctx, boards, movedRootIds(ctx));
+  const own = personalEmployeesOf(db, memberIdentity(ctx.principal.userId));
+  const employees = employeesOnTrees(ctx, boards, movedRootIds(ctx), own);
   json(ctx.res, { people, employees });
 }
 
-/** The employees on the member's boards, and on the open trees they created that have left them. */
-function employeesOnTrees(ctx: MemberRouteContext, boards: string[], movedRoots: string[]): Array<{ name: string; displayName: string; emoji?: string }> {
+/**
+ * An employee as a member sees one. `system` marks the gateway's own and `department` one that works on a board of the
+ * member's, named only then: neither is offered where they need no adding to a board.
+ */
+interface MemberEmployee { name: string; displayName: string; emoji?: string; system?: true; department?: string }
+
+/** Whether an employee is shown with its department: one on a board of the member's, and a personal department only for the person's own (the file put back for a removed one is no employee of theirs). */
+function namedDepartment(name: string, department: string, boards: readonly string[], own: readonly string[]): boolean {
+  return boards.includes(department) && (own.includes(name) || !isPersonalDepartment(initDb(), department));
+}
+
+/**
+ * The employees on the member's boards, and on the open trees they created that have left them, and their own employees whether or not
+ * one holds a Todo yet: the app names an employee by what this says, and an employee of theirs it did not name would be shown by its file name.
+ */
+function employeesOnTrees(ctx: MemberRouteContext, boards: string[], movedRoots: string[], own: readonly string[]): MemberEmployee[] {
   if (boards.length === 0) return [];
   const marks = boards.map(() => "?").join(", ");
   const rootMarks = movedRoots.map(() => "?").join(", ");
@@ -178,11 +213,15 @@ function employeesOnTrees(ctx: MemberRouteContext, boards: string[], movedRoots:
      UNION SELECT author FROM work_item_comments WHERE author_kind = 'employee' AND work_item_id IN tree`,
   ).pluck().all(...boards, ...movedRoots) as string[];
   const roster = orgRegistry(ctx.deps.getConfig() as Parameters<typeof orgRegistry>[0]);
-  const out: Array<{ name: string; displayName: string; emoji?: string }> = [];
-  for (const name of [...new Set(names)].sort()) {
+  const out: MemberEmployee[] = [];
+  for (const name of [...new Set([...names, ...own])].sort()) {
     const employee = roster.get(name);
     if (!employee) continue;
-    out.push({ name: employee.name, displayName: employee.displayName ?? employee.name, ...(employee.emoji ? { emoji: employee.emoji } : {}) });
+    out.push({
+      name: employee.name, displayName: employee.displayName ?? employee.name,
+      ...(employee.emoji ? { emoji: employee.emoji } : {}), ...(employee.system ? { system: true as const } : {}),
+      ...(namedDepartment(employee.name, employee.department, boards, own) ? { department: employee.department } : {}),
+    });
   }
   return out;
 }

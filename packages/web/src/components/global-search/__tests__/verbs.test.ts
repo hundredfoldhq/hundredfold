@@ -1,49 +1,45 @@
 import { describe, expect, it } from "vitest"
-import { VERBS, commandFor, parseCommand } from "../verbs"
+import { VERBS, commandFilter, isCommandQuery, verbForCommand } from "../verbs"
 
-/* The layering rule, as a grammar. Command mode is entered by a leading ">" and
- * by nothing else, so a plain query is never parsed for verbs — which is what
- * makes "find wins" structural rather than a tiebreak. */
+/* The layering rule, as a grammar. The command list is entered by a leading ">"
+ * and by nothing else, so a plain query is never read as a command — which is
+ * what makes "find wins" structural rather than a tiebreak. Nothing in the
+ * grammar ever names a verb: a verb is chosen by picking its command. */
 
-describe("parseCommand", () => {
+describe("isCommandQuery", () => {
   it("leaves a plain query alone, even when it opens with a verb word", () => {
-    expect(parseCommand("run the migration")).toBeNull()
-    expect(parseCommand("assign")).toBeNull()
-    expect(parseCommand("new")).toBeNull()
-    expect(parseCommand("")).toBeNull()
+    expect(isCommandQuery("run the migration")).toBe(false)
+    expect(isCommandQuery("assign")).toBe(false)
+    expect(isCommandQuery("new")).toBe(false)
+    expect(isCommandQuery("")).toBe(false)
     // A ">" that is not the first character is a character, not a mode.
-    expect(parseCommand("a > b")).toBeNull()
+    expect(isCommandQuery("a > b")).toBe(false)
   })
 
-  it("offers every verb for a bare '>'", () => {
-    const command = parseCommand(">")
-    expect(command?.matches.map(verb => verb.name)).toEqual(["assign", "move", "run", "new"])
-    expect(command?.verb).toBeUndefined()
+  it("enters the command list on a leading '>'", () => {
+    expect(isCommandQuery(">")).toBe(true)
+    expect(isCommandQuery(">new chat")).toBe(true)
   })
+})
 
-  it("narrows to the verbs a partial word could still become", () => {
-    expect(parseCommand(">m")?.matches.map(verb => verb.name)).toEqual(["move"])
-    expect(parseCommand(">n")?.verb).toBeUndefined()
-    expect(parseCommand(">zzz")?.matches).toEqual([])
+describe("commandFilter", () => {
+  it("is the text after the '>', as typed", () => {
+    expect(commandFilter(">")).toBe("")
+    expect(commandFilter(">new chat")).toBe("new chat")
+    expect(commandFilter("> padded ")).toBe(" padded ")
+    expect(commandFilter("plain")).toBe("plain")
   })
+})
 
-  it("commits the verb once the word names one outright", () => {
-    expect(parseCommand(">assign")?.verb?.name).toBe("assign")
-    expect(parseCommand(">MOVE")?.verb?.name).toBe("move")
-  })
-
-  it("hands `new` the rest of the line as its title", () => {
-    expect(parseCommand(">new some words")?.argument).toBe("some words")
-    expect(parseCommand(">new   padded  title  ")?.argument).toBe("padded  title")
-    expect(parseCommand(">new")?.argument).toBe("")
-  })
-
-  it("names the object kind each verb acts on, and only `run` confirms", () => {
+describe("the verbs", () => {
+  it("name the object kind each acts on, and only `run` confirms", () => {
     expect(VERBS.map(verb => verb.object)).toEqual(["todo", "todo", "cron", undefined])
     expect(VERBS.filter(verb => verb.confirms).map(verb => verb.name)).toEqual(["run"])
   })
 
-  it("commits a verb into the field with the space its argument follows", () => {
-    expect(commandFor(VERBS[3])).toBe(">new ")
+  it("are found by the command that opens them, and nothing else is", () => {
+    expect(VERBS.map(verb => verb.commandId)).toEqual(["todo-assign", "todo-move", "cron-run", "todo-new"])
+    expect(verbForCommand("todo-new")?.name).toBe("new")
+    expect(verbForCommand("new-chat")).toBeUndefined()
   })
 })

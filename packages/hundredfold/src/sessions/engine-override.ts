@@ -11,14 +11,14 @@
  */
 
 import { resolveEffort } from "../shared/effort.js";
-import { resolveSubstituteModel } from "../shared/engine-fallback.js";
-import { isSpellableModelId } from "../shared/model-id.js";
 import { standingOverride } from "./engine-override-revert.js";
-import { effortLevelsForModel, getModelRegistry } from "../shared/models.js";
+import { effortLevelsForModel } from "../shared/models.js";
 import type { Employee, HundredfoldConfig, Session } from "../shared/types.js";
-import { getEngineSessionRef, getSession, nextEngineSessionFields, updateSessionForAttempt } from "./registry.js";
+import { getEngineSessionRef, getSession, nextEngineSessionFields, updateSessionForAttempt, withoutEngineThread } from "./registry.js";
+import { threadSlot } from "./session-account.js";
 import type { FallbackHop } from "../shared/fallback-chain-wire.js";
 import { withHop, withRun, type FallbackRunState } from "./fallback-run.js";
+import { derivedSubstituteModel } from "./substitute-model.js";
 
 export { maybeRevertEngineOverride, onEngineTargetMoved, ownTargetCleared, standingOverrideUntil } from "./engine-override-revert.js";
 
@@ -70,23 +70,7 @@ function overrideRecord(
   };
 }
 
-/** A model id belongs to one provider, and an account swap stays on it: the pin
- *  survives, through the original account's `fallbackModelMap` when it maps it. */
-function accountSwapModel(accounts: AccountSwap, model: string | null | undefined): string | undefined {
-  if (!model) return undefined;
-  const mapped = accounts.fallbackModelMap?.[model];
-  return typeof mapped === "string" && isSpellableModelId(mapped) ? mapped : model;
-}
-
-
 type EngineConfig = { bin?: string; model?: string; effortLevel?: string; childEffortOverride?: string };
-
-/** The model a stand-in nobody chose a model for runs: through the account's map for an account swap, else the engine's. */
-function derivedSubstituteModel(config: HundredfoldConfig, session: Session, substitute: string, accounts: AccountSwap | undefined): string | undefined {
-  return accounts
-    ? accountSwapModel(accounts, session.model)
-    : resolveSubstituteModel(config, getModelRegistry(config), { from: session.engine, to: substitute, model: session.model });
-}
 
 /** What the stand-in runs as, once the session row has been flipped onto it. */
 export interface EngineSubstitution {
@@ -151,7 +135,21 @@ export function beginEngineSubstitution(opts: BeginSubstitutionOpts): EngineSubs
     lastActivity: new Date().toISOString(),
     lastError,
   });
-  return started ? substitutionOf(opts, { engineConfig, model, started }) : undefined;
+  return started ? substitutionOf(opts, { engineConfig, model, started: withoutLeftThread(opts, started) }) : undefined;
+}
+
+/**
+ * A swap onto another Claude account never takes the thread it leaves: that
+ * conversation is filed under the account it ran on, and the other login cannot
+ * resume it. A slot of the target account that names it is wrong, so it is
+ * dropped and the stand-in starts a new conversation.
+ */
+function withoutLeftThread(opts: BeginSubstitutionOpts, flipped: Session): Session {
+  const { session, attemptToken, substitute } = opts;
+  if (substitute !== "claude" || session.engine !== "claude" || threadSlot(session, "claude") === threadSlot(flipped, "claude")) return flipped;
+  const left = getEngineSessionRef(session, "claude").id;
+  if (!left || getEngineSessionRef(flipped, "claude").id !== left) return flipped;
+  return updateSessionForAttempt(session.id, attemptToken, (current) => withoutEngineThread(current, "claude", left)) ?? flipped;
 }
 
 /** What the stand-in runs as, read off the row the swap flipped. */

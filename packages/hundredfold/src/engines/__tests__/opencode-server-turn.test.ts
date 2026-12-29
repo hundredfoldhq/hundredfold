@@ -15,6 +15,7 @@ import {
   drainSseEvents,
   HUNDREDFOLD_PROMPT_METADATA,
   newMessageId,
+  OpencodeServerTurn,
   promptModel,
   replyIsDone,
   runLineForEvent,
@@ -395,5 +396,45 @@ describe("cancelledRequests (what the model is told the user cancelled)", () => 
     expect(notice).toContain("> run sleep 45");
     expect(notice).toContain("y…");
     expect(notice).not.toContain("y".repeat(600));
+  });
+});
+
+describe("words of a reply whose message has not been classified yet", () => {
+  const SES = "ses_held";
+  const MSG = "msg_held_reply";
+  const partEvent = (part: Record<string, unknown>) => ({ type: "message.part.updated", properties: { sessionID: SES, part: { id: "prt_1", sessionID: SES, messageID: MSG, type: "text", ...part } } });
+  const delta = (text: string) => ({ type: "message.part.delta", properties: { sessionID: SES, messageID: MSG, partID: "prt_1", field: "text", delta: text } });
+
+  function turnFor(shown: Array<{ type: string; content: string }>) {
+    const turn = new OpencodeServerTurn({} as never, { prompt: "q" } as never, (d) => shown.push({ type: d.type, content: d.content }), { abort: async () => {} } as never);
+    const inner = turn as unknown as { sessionId: string; userMessageId: string; onEvent(event: unknown): void; turn: { result(end: unknown): { result?: string } } };
+    inner.sessionId = SES;
+    return { inner, result: () => inner.turn.result({ code: 0, terminationReason: null, stderr: "" }).result };
+  }
+
+  it("never lets held words push the complete part out, however many there are", () => {
+    const shown: Array<{ type: string; content: string }> = [];
+    const { inner, result } = turnFor(shown);
+    inner.onEvent(partEvent({ text: "", time: { start: 1 } }));
+    for (let i = 0; i < 600; i++) inner.onEvent(delta("w "));
+    inner.onEvent(partEvent({ text: "The whole answer.", time: { start: 1, end: 2 } }));
+    // The message says whose it is only now: its held words and its complete part are let through.
+    inner.onEvent({ type: "message.updated", properties: { sessionID: SES, info: { id: MSG, sessionID: SES, role: "assistant", parentID: inner.userMessageId, time: { created: 1 } } } });
+    expect(result()).toBe("The whole answer.");
+    expect(shown.at(-1)).toEqual({ type: "text_snapshot", content: "The whole answer." });
+    // The words held are the first ones, up to their own cap.
+    expect(shown.filter((d) => d.type === "text")).toHaveLength(200);
+  });
+
+  it("shows the held words, then the complete text in place of them", () => {
+    const shown: Array<{ type: string; content: string }> = [];
+    const { inner, result } = turnFor(shown);
+    inner.onEvent(partEvent({ text: "", time: { start: 1 } }));
+    inner.onEvent(delta("Hel"));
+    inner.onEvent(delta("lo."));
+    inner.onEvent(partEvent({ text: "Hello.", time: { start: 1, end: 2 } }));
+    inner.onEvent({ type: "message.updated", properties: { sessionID: SES, info: { id: MSG, sessionID: SES, role: "assistant", parentID: inner.userMessageId, time: { created: 1 } } } });
+    expect(shown).toEqual([{ type: "text", content: "Hel" }, { type: "text", content: "lo." }, { type: "text_snapshot", content: "Hello." }]);
+    expect(result()).toBe("Hello.");
   });
 });

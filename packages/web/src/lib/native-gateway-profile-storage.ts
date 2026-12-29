@@ -1,4 +1,5 @@
 import type { GatewayProfile } from "./gateway-transport"
+import { canonicalGatewayOrigin } from "./gateway-address"
 import { LEGACY_STORAGE_KEYS } from "@hundredfold/legacy-names"
 
 const STORAGE_KEY = "hundredfold.native.gateway-profiles.v1"
@@ -25,14 +26,7 @@ export interface LoadedProfiles extends PersistedProfiles {
 }
 
 export function canonicalNativeGatewayOrigin(raw: string): string {
-  const url = new URL(raw)
-  if (url.protocol !== "http:" && url.protocol !== "https:") {
-    throw new Error("Invalid native gateway origin")
-  }
-  if (url.pathname !== "/" || url.search || url.hash || url.username || url.password) {
-    throw new Error("Native gateway profiles require a bare origin")
-  }
-  return url.origin
+  return canonicalGatewayOrigin(raw)
 }
 
 export function nativeGatewayProfileId(origin: string): string {

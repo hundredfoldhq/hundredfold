@@ -4,7 +4,7 @@ import { expect, test, type Browser, type Page } from '@playwright/test'
 import { FRIEND, engineLimits, startedSessions, usage, type LimitsState } from './fixtures'
 
 /**
- * Visual evidence for per-account Claude limits: the Limits page with one, two
+ * Visual evidence for per-account Claude limits: the Engines page with one, two
  * and three Claude accounts (one at its limit, a remote account live, one whose
  * host is asleep, one with no reading) and the Auto-Dispatch usage card's
  * account switcher. Every element in light and dark, at desktop and phone
@@ -22,8 +22,9 @@ const VIEWPORTS = { desktop: { width: 1280, height: 900 }, phone: { width: 390, 
 type Theme = (typeof THEMES)[number]
 type Viewport = keyof typeof VIEWPORTS
 
-/** Cards per fixture: the default Claude card, one per extra account, and Codex. */
-const CARD_COUNTS: Record<LimitsState, number> = { one: 2, two: 3, three: 4, 'host-asleep': 3, 'no-reading': 3 }
+/** Cards per fixture: the default Claude card, one per extra account, and Codex. The `opencode` fixture is Claude, Codex and
+ *  opencode's one account: its own bare engine card is not among them. `openrouter` adds a card of OpenRouter's own. */
+const CARD_COUNTS: Record<LimitsState, number> = { one: 2, two: 3, three: 4, 'host-asleep': 3, 'no-reading': 3, opencode: 3, openrouter: 4 }
 
 const LIMIT_STATES: Array<{ state: LimitsState; name: string; text: RegExp[] }> = [
   { state: 'one', name: 'one-account', text: [/Live/] },
@@ -31,6 +32,8 @@ const LIMIT_STATES: Array<{ state: LimitsState; name: string; text: RegExp[] }> 
   { state: 'three', name: 'three-accounts', text: [/At limit/, /Recorded at its limit — resets in/, /on studio/, /Used by studio-dev/] },
   { state: 'host-asleep', name: 'host-asleep', text: [/Host asleep · 2h ago/, /The host is asleep or unreachable; showing the last reading\./] },
   { state: 'no-reading', name: 'no-reading', text: [/No live reading/, /No quota windows observed yet\./] },
+  { state: 'opencode', name: 'opencode-account', text: [/go-a/, /Reported by the provider/] },
+  { state: 'openrouter', name: 'openrouter', text: [/\$12\.40 credit left/, /\$12\.60 of \$25 used/, /\$9\.37 spent by this key/] },
 ]
 
 async function open(browser: Browser, theme: Theme, viewport: Viewport): Promise<Page> {
@@ -89,20 +92,47 @@ async function mockUsage(page: Page, withAccounts: boolean) {
   return asked
 }
 
+/** A boost on the default login, so every other account's card offers to take it over: the widest button a card holds. */
+async function mockBoost(page: Page) {
+  const accounts = [['claude', 'claude'], [FRIEND, '.claude-friend']].map(([account, label]) => ({ account, label, state: 'fresh' }))
+  const boost = {
+    account: 'claude', label: 'claude', status: 'on', endsAtSource: 'custom',
+    startedAt: new Date().toISOString(), endsAt: new Date(Date.now() + 3_600_000).toISOString(),
+  }
+  await page.route('**/api/engine-limits/boost', (route) => route.fulfill({ json: { boost, accounts } }))
+}
+
+test('no card lets a button spill out of it when its pane is narrow in a wide window', async ({ browser }) => {
+  const page = await open(browser, 'light', 'desktop')
+  await mockLimits(page, 'three')
+  await mockBoost(page)
+  await page.goto('/limits', { waitUntil: 'networkidle' })
+  await expect(page.getByText('Boost this one instead')).toBeVisible()
+  // What a chat opened beside the page does: the pane narrows and the window does not.
+  await page.getByTestId('limits-grid').evaluate((grid) => { grid.parentElement!.style.width = '340px' })
+  const spilled = await page.getByTestId('engine-card').evaluateAll((cards) => cards.flatMap((card) => {
+    const edge = card.getBoundingClientRect().right
+    return [...card.querySelectorAll('button')].filter((button) => button.getBoundingClientRect().right > edge + 0.5).map((button) => button.textContent)
+  }))
+  expect(spilled).toEqual([])
+  await page.context().close()
+})
+
 for (const theme of THEMES) {
   for (const viewport of Object.keys(VIEWPORTS) as Viewport[]) {
     for (const { state, name, text } of LIMIT_STATES) {
-      test(`limits page, ${name}, ${theme}, ${viewport}`, async ({ browser }) => {
+      test(`engines page, ${name}, ${theme}, ${viewport}`, async ({ browser }) => {
         const page = await open(browser, theme, viewport)
         await mockLimits(page, state)
         await page.goto('/limits', { waitUntil: 'networkidle' })
-        await expect(page.getByRole('heading', { name: 'Limits', level: 1 })).toBeVisible()
+        await expect(page.getByRole('heading', { name: 'Engines', level: 1 })).toBeVisible()
         // One flat grid: the engine card plus one card per extra Claude account,
         // and codex beside it. No group headings and no "other engines" section.
         await expect(page.getByTestId('engine-card')).toHaveCount(CARD_COUNTS[state])
         await expect(page.getByTestId('account-group')).toHaveCount(0)
         await expect(page.getByTestId('other-engines')).toHaveCount(0)
         for (const pattern of text) await expect(page.getByText(pattern).first()).toBeVisible()
+        if (state === 'opencode') await expect(page.getByRole('heading', { level: 2, name: 'opencode', exact: true })).toHaveCount(0)
         await page.waitForTimeout(600)
         await shot(page, `limits-${name}-${theme}-${viewport}`)
         await page.context().close()
@@ -162,7 +192,7 @@ test('the real gateway lists both local accounts, the named one at its limit', a
 
 for (const theme of THEMES) {
   for (const viewport of Object.keys(VIEWPORTS) as Viewport[]) {
-    test(`Limits page on the real gateway, ${theme}, ${viewport}`, async ({ browser }) => {
+    test(`Engines page on the real gateway, ${theme}, ${viewport}`, async ({ browser }) => {
       const page = await open(browser, theme, viewport)
       await page.goto('/limits', { waitUntil: 'networkidle' })
       await expect(page.getByText('.claude-friend')).toBeVisible({ timeout: 30_000 })

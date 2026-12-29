@@ -1,37 +1,29 @@
-import fs from "node:fs";
-import path from "node:path";
 import { spawn, execFile } from "node:child_process";
 import type { ModelInfo } from "./types.js";
-import { resolveClaudeConfigDir } from "./home.js";
-import { CLAUDE_KEYCHAIN_SERVICE, claudeKeychainService, type ClaudeProfile } from "./claude-profile.js";
-import { ClaudeCatalogRequestError, parseClaudeCredentials } from "./claude-auth.js";
+import { CLAUDE_KEYCHAIN_SERVICE, type ClaudeProfile } from "./claude-profile.js";
+import { claudeControlRequest } from "./claude-cli-control.js";
 import { buildEngineChildEnv } from "./child-env.js";
 
 export const CLAUDE_EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"];
-export const CLAUDE_ALIAS_IDS = ["opus", "sonnet", "fable"] as const;
+/** The Claude Code family aliases: each resolves to the latest model of its family. */
+export const CLAUDE_ALIAS_IDS = ["opus", "sonnet", "fable", "haiku"] as const;
+/** The aliases the picker features by default; Haiku is listed, but not featured. */
+export const CLAUDE_FEATURED_ALIAS_IDS: readonly (typeof CLAUDE_ALIAS_IDS)[number][] = ["opus", "sonnet", "fable"];
 const CLAUDE_ALIAS_LABELS: Record<(typeof CLAUDE_ALIAS_IDS)[number], string> = {
   opus: "Opus (Latest)",
   sonnet: "Sonnet (Latest)",
   fable: "Fable (Latest)",
+  haiku: "Haiku (Latest)",
 };
 
 export interface ClaudeModelDiscovery {
   defaultModel?: string;
   models: ModelInfo[];
+  /** The CLI reported a signed-in account when it listed the models. Absent when the list was not read from the CLI. */
+  authenticated?: boolean;
+  /** The concrete model each family alias resolved to when the CLI listed them, so an alias can take its target's window. */
+  aliasTargets?: Record<string, string>;
 }
-
-interface ParsedClaudeModel {
-  model: ModelInfo;
-  family?: string;
-  createdAtMs: number;
-}
-
-type FetchLike = (input: string, init?: Record<string, unknown>) => Promise<{
-  ok: boolean;
-  status: number;
-  statusText: string;
-  json(): Promise<unknown>;
-}>;
 
 function cleanEffortLevels(levels: readonly string[] | undefined): string[] {
   if (!levels) return [];
@@ -81,100 +73,95 @@ function claudeFamily(value: string | undefined): string | undefined {
   return undefined;
 }
 
-function effortValues(raw: unknown): string[] {
-  const candidates: unknown[] = [];
-  if (Array.isArray(raw)) candidates.push(raw);
-  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
-    const obj = raw as Record<string, unknown>;
-    candidates.push(obj.values, obj.levels, obj.options, obj.allowed_values, obj.supported_values);
-  }
-
-  for (const candidate of candidates) {
-    if (!Array.isArray(candidate)) continue;
-    const values = cleanEffortLevels(candidate
-      .map((v) => (typeof v === "string" ? v.trim() : ""))
-      .filter(Boolean));
-    if (values.length) return Array.from(new Set(values));
-  }
-  return [];
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function extractEffortLevels(capabilities: unknown): string[] {
-  if (!capabilities || typeof capabilities !== "object" || Array.isArray(capabilities)) return [];
-  const obj = capabilities as Record<string, unknown>;
-  return effortValues(obj.effort ?? obj.reasoning_effort ?? obj.reasoningEffort);
+function text(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
 }
 
-function parseCreatedAt(value: unknown): number {
-  if (typeof value !== "string") return 0;
-  const ms = Date.parse(value);
-  return Number.isFinite(ms) ? ms : 0;
+function isAliasId(value: string): value is (typeof CLAUDE_ALIAS_IDS)[number] {
+  return (CLAUDE_ALIAS_IDS as readonly string[]).includes(value);
 }
 
-function parseConcreteModels(payload: unknown, fallbackEffortLevels?: readonly string[]): ParsedClaudeModel[] {
-  const data = (payload && typeof payload === "object" && !Array.isArray(payload))
-    ? (payload as Record<string, unknown>).data
-    : undefined;
-  if (!Array.isArray(data)) return [];
-
-  const parsed: ParsedClaudeModel[] = [];
-  const seen = new Set<string>();
-  for (const item of data) {
-    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
-    const obj = item as Record<string, unknown>;
-    const id = typeof obj.id === "string" ? obj.id.trim() : "";
-    if (!id.startsWith("claude-") || seen.has(id)) continue;
-    seen.add(id);
-    const label = labelClaudeModel(typeof obj.display_name === "string" ? obj.display_name : "", id);
-    const apiEffortLevels = extractEffortLevels(obj.capabilities);
-    const effortLevels = apiEffortLevels.length > 0
-      ? apiEffortLevels
-      : normalizeClaudeEffortLevels(fallbackEffortLevels);
-    const contextWindow = typeof obj.max_input_tokens === "number" ? obj.max_input_tokens : undefined;
-    parsed.push({
-      family: claudeFamily(`${id} ${label}`),
-      createdAtMs: parseCreatedAt(obj.created_at),
-      model: {
-        id,
-        label,
-        supportsEffort: true,
-        effortLevels,
-        ...(contextWindow ? { contextWindow } : {}),
-      },
-    });
-  }
-
-  return parsed.sort((a, b) => b.createdAtMs - a.createdAtMs);
+/** The numbers in a concrete id that are version parts, not a date: `claude-opus-4-8` is [4, 8], `claude-haiku-4-5-20251001` is [4, 5]. */
+function versionParts(id: string): number[] {
+  return id.split("-").filter((part) => /^\d{1,4}$/.test(part)).map(Number);
 }
 
-export function parseAnthropicModels(payload: unknown, options: { effortLevels?: readonly string[] } = {}): ClaudeModelDiscovery {
-  const concrete = parseConcreteModels(payload, options.effortLevels);
-  const latestByFamily = new Map<string, ParsedClaudeModel>();
-  for (const item of concrete) {
-    if (!item.family || latestByFamily.has(item.family)) continue;
-    latestByFamily.set(item.family, item);
+/** Newest first; models of the same version keep the CLI's order. */
+function compareVersionsDescending(a: string, b: string): number {
+  const left = versionParts(a);
+  const right = versionParts(b);
+  for (let i = 0; i < Math.max(left.length, right.length); i++) {
+    const diff = (right[i] ?? 0) - (left[i] ?? 0);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
+
+/**
+ * The catalogue's models with the context window a session on each reported to the status line, where one has. An
+ * alias takes its target's window first, or its own if a session reported it only under the alias. A model no session has run on
+ * keeps whatever window it already had (none, from the CLI). Applied when the registry is built rather than when the
+ * catalogue is read, so a window learned after discovery reaches the meter without waiting for the next discovery.
+ */
+export function applyClaudeContextWindows(discovery: Pick<ClaudeModelDiscovery, "models" | "aliasTargets">, windows: ReadonlyMap<string, number>): ModelInfo[] {
+  if (windows.size === 0) return discovery.models;
+  return discovery.models.map((model) => {
+    const target = discovery.aliasTargets?.[model.id];
+    const window = (target ? windows.get(target) : undefined) ?? windows.get(model.id);
+    return window === undefined || window === model.contextWindow ? model : { ...model, contextWindow: window };
+  });
+}
+
+function modelFromCliEntry(id: string, label: string, entry: Record<string, unknown>, fallbackEffortLevels: readonly string[] | undefined): ModelInfo {
+  const reported = cleanEffortLevels(Array.isArray(entry.supportedEffortLevels)
+    ? entry.supportedEffortLevels.filter((level): level is string => typeof level === "string")
+    : undefined);
+  if (reported.length > 0) return { id, label, supportsEffort: true, effortLevels: reported };
+  // The CLI says whether the model takes an effort setting at all; only then is the CLI's own list of levels the fallback.
+  if (entry.supportsEffort === true) return { id, label, supportsEffort: true, effortLevels: normalizeClaudeEffortLevels(fallbackEffortLevels) };
+  return { id, label, supportsEffort: false, effortLevels: [] };
+}
+
+/**
+ * Map the `initialize` reply's `models` onto the picker's catalogue: the family
+ * aliases first (in the order the picker has always had, labelled with the
+ * CLI's own name for what each resolves to), then every concrete model id,
+ * newest first. A family the CLI does not list keeps its offline entry.
+ * The CLI states no context window, and none is made up here: a model has one only if `options.contextWindows`
+ * (what the CLI reported to a session on that model) names it; see {@link applyClaudeContextWindows}.
+ */
+export function parseClaudeCliModels(response: unknown, options: { effortLevels?: readonly string[]; contextWindows?: ReadonlyMap<string, number> } = {}): ClaudeModelDiscovery {
+  const entries = isRecord(response) && Array.isArray(response.models) ? response.models.filter(isRecord) : [];
+
+  const aliases = new Map<string, ModelInfo>();
+  const concrete = new Map<string, ModelInfo>();
+  const aliasTargets: Record<string, string> = {};
+  for (const entry of entries) {
+    const value = text(entry.value);
+    const resolved = text(entry.resolvedModel);
+    const label = labelClaudeModel(text(entry.displayName), resolved || value);
+    if (isAliasId(value)) {
+      const first = !aliases.has(value);
+      if (first) aliases.set(value, modelFromCliEntry(value, label, entry, options.effortLevels));
+      if (first && resolved && resolved !== value) aliasTargets[value] = resolved;
+      // An alias is also the concrete model it resolves to, which a session can be pinned to.
+      if (resolved.startsWith("claude-") && !concrete.has(resolved)) {
+        concrete.set(resolved, modelFromCliEntry(resolved, label, entry, options.effortLevels));
+      }
+    } else if (value.startsWith("claude-") && !concrete.has(value)) {
+      concrete.set(value, modelFromCliEntry(value, label, entry, options.effortLevels));
+    }
   }
 
-  const models: ModelInfo[] = [];
-  const seen = new Set<string>();
-  const add = (model: ModelInfo) => {
-    if (seen.has(model.id)) return;
-    seen.add(model.id);
-    models.push(model);
-  };
-
-  for (const alias of CLAUDE_ALIAS_IDS) {
-    const latest = latestByFamily.get(alias);
-    add(latest
-      ? { ...latest.model, id: alias, label: latest.model.label }
-      : knownClaudeModels(undefined, options.effortLevels).models.find((m) => m.id === alias)!);
-  }
-  for (const item of concrete) add(item.model);
-
-  return {
-    defaultModel: "opus",
-    models,
-  };
+  const offline = knownClaudeModels(undefined, options.effortLevels).models;
+  const models: ModelInfo[] = CLAUDE_ALIAS_IDS.map((alias) => aliases.get(alias) ?? offline.find((m) => m.id === alias)!);
+  const sorted = [...concrete.values()].sort((a, b) => compareVersionsDescending(a.id, b.id));
+  const discovery: ClaudeModelDiscovery = { defaultModel: "opus", models: [...models, ...sorted], aliasTargets };
+  return options.contextWindows ? { ...discovery, models: applyClaudeContextWindows(discovery, options.contextWindows) } : discovery;
 }
 
 export function claudeFallbackCandidates(models: ModelInfo[], failedModel: string | undefined): string[] {
@@ -235,28 +222,7 @@ export async function discoverClaudeEffortLevels(bin: string): Promise<string[]>
   return parseClaudeEffortLevels(output);
 }
 
-/**
- * Parse an unexpired access token out of a Claude Code credentials blob. The
- * same JSON shape is stored in the macOS Keychain and in the plaintext
- * credentials file, so both sources share this parser.
- */
-export function claudeTokenFromCredentialsJson(raw: string): string | undefined {
-  const creds = parseClaudeCredentials(raw);
-  if (!creds?.accessToken) return undefined;
-  if (creds.accessExpiresAt !== undefined && creds.accessExpiresAt <= Date.now()) return undefined;
-  return creds.accessToken;
-}
-
-function tokenFromCredentialsFile(configDir: string): string | undefined {
-  try {
-    return claudeTokenFromCredentialsJson(
-      fs.readFileSync(path.join(configDir, ".credentials.json"), "utf-8"),
-    );
-  } catch {
-    return undefined;
-  }
-}
-
+/** Reads the macOS login Keychain entry for a Claude login. Only the credential-status check reads it, locally, to say whether a login exists and has expired; it is never sent anywhere. */
 export function readMacosKeychainCredentials(service: string = CLAUDE_KEYCHAIN_SERVICE): Promise<string | undefined> {
   return new Promise((resolve) => {
     execFile(
@@ -268,72 +234,45 @@ export function readMacosKeychainCredentials(service: string = CLAUDE_KEYCHAIN_S
   });
 }
 
-export interface ReadClaudeOAuthTokenOptions {
-  home?: string;
-  /** Overridable so tests can exercise the darwin branch on any host. */
-  platform?: NodeJS.Platform;
-  /** Overridable so tests never shell out to the real Keychain. Given the
-   *  service name, which carries a named profile's suffix. */
-  readKeychain?: (service: string) => Promise<string | undefined>;
-  /**
-   * A local named profile's account (FR-071): its suffixed Keychain entry, or
-   * its own `.credentials.json`. `$CLAUDE_CODE_OAUTH_TOKEN` is skipped, because
-   * it is the default account's, and would otherwise read as every named
-   * account's usage. Absent or null: the default account, exactly as before.
-   */
-  profile?: ClaudeProfile;
+/** The CLI could not list its models. The reason is a fixed word, never output the CLI printed. */
+export class ClaudeCatalogReadError extends Error {
+  constructor(readonly reason: string) {
+    super(`the Claude CLI did not list its models (${reason})`);
+    this.name = "ClaudeCatalogReadError";
+  }
 }
 
 /**
- * Resolve the Claude Code OAuth token, in precedence order:
- *   1. $CLAUDE_CODE_OAUTH_TOKEN
- *   2. the macOS login Keychain (where Claude Code stores credentials on darwin)
- *   3. the plaintext ~/.claude/.credentials.json (Linux, and older installs)
- *
- * Step 2 is why this is async. Omitting it made every Claude model discovery
- * return zero models on a stock macOS install — Claude Code does not write the
- * credentials file there — which silently degraded the model catalog to the
- * hardcoded "<Name> (Latest)" offline labels. This is the single reader for
- * the whole codebase; engine-limits.ts previously kept a second, divergent copy.
+ * Whether the CLI reported a signed-in account. A signed-out CLI still lists the
+ * family aliases, so a model list alone says nothing about the login.
  */
-export async function readClaudeOAuthToken(
-  options: ReadClaudeOAuthTokenOptions = {},
-): Promise<string | undefined> {
-  const profile = options.profile ?? null;
-  const envToken = profile ? undefined : process.env.CLAUDE_CODE_OAUTH_TOKEN?.trim();
-  if (envToken) return envToken;
-
-  const platform = options.platform ?? process.platform;
-  if (platform === "darwin") {
-    const raw = await (options.readKeychain ?? readMacosKeychainCredentials)(claudeKeychainService(profile));
-    const token = raw ? claudeTokenFromCredentialsJson(raw) : undefined;
-    if (token) return token;
-  }
-
-  // options.home is a test seam for the pre-CLAUDE_CONFIG_DIR layout.
-  return tokenFromCredentialsFile(
-    profile ? profile.dir : options.home ? path.join(options.home, ".claude") : resolveClaudeConfigDir(),
-  );
+function cliReportsLogin(response: Record<string, unknown>): boolean {
+  const account = response.account;
+  return isRecord(account) && (text(account.email) !== "" || text(account.subscriptionType) !== "");
 }
 
+/**
+ * The model catalogue, read from the Claude Code CLI (`initialize` over
+ * stream-json) rather than from Anthropic with the login's token: the gateway
+ * never holds or sends that token. Throws when the CLI cannot answer, and the
+ * caller falls back to {@link knownClaudeModels}.
+ */
 export async function discoverClaudeModels(options: {
-  token?: string;
-  fetchImpl?: FetchLike;
-  endpoint?: string;
+  bin: string;
+  profile?: ClaudeProfile;
+  env?: NodeJS.ProcessEnv;
   effortLevels?: readonly string[];
-} = {}): Promise<ClaudeModelDiscovery> {
-  const token = options.token ?? (await readClaudeOAuthToken());
-  if (!token) return { models: [] };
-  const fetchImpl = options.fetchImpl ?? (globalThis.fetch as unknown as FetchLike | undefined);
-  if (!fetchImpl) return { models: [] };
-  const endpoint = options.endpoint ?? "https://api.anthropic.com/v1/models";
-  const res = await fetchImpl(endpoint, {
-    method: "GET",
-    headers: {
-      Authorization: `Bearer ${token}`,
-      "anthropic-version": "2023-06-01",
-    },
+  timeoutMs?: number;
+}): Promise<ClaudeModelDiscovery> {
+  const read = await claudeControlRequest({
+    bin: options.bin,
+    subtype: "initialize",
+    profile: options.profile,
+    env: options.env,
+    timeoutMs: options.timeoutMs,
   });
-  if (!res.ok) throw new ClaudeCatalogRequestError(res.status, res.statusText);
-  return parseAnthropicModels(await res.json(), { effortLevels: options.effortLevels });
+  if (!read.ok) throw new ClaudeCatalogReadError(read.reason);
+  // A reply with no model list is no catalogue, not an offline one: the caller keeps what it has.
+  if (!Array.isArray(read.response.models) || read.response.models.length === 0) return { models: [] };
+  return { ...parseClaudeCliModels(read.response, { effortLevels: options.effortLevels }), authenticated: cliReportsLogin(read.response) };
 }

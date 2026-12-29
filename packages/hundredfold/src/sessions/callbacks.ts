@@ -12,6 +12,7 @@ import {
   listPendingSessionDeliveries,
   markDelegationCompletionSurfaced,
 } from "./registry.js";
+import { appSessionSettled } from "../apps/side-session-hook.js";
 import { logger } from "../shared/logger.js";
 import type { Session } from "../shared/types.js";
 import { fullMessageDigest, fullMessageMeta } from "../shared/full-message.js";
@@ -34,7 +35,7 @@ export const CALLBACK_DELIVERY_MAX_ATTEMPTS = CALLBACK_DELIVERY_RETRY_DELAYS_MS.
 // Parent wakes travel through argv on cold spawns and bracketed paste on warm PTYs.
 // This is a transport ceiling with headroom under macOS ARG_MAX, not a preview budget.
 export const CALLBACK_REPLY_MAX_CHARS = 128_000;
-const CALLBACK_DELIVERY_ATTEMPT_LEASE_MS = 60_000;
+export const CALLBACK_DELIVERY_ATTEMPT_LEASE_MS = 60_000;
 setHeldReplyRelay({
   send: (child, text, attemptQualifier) => _sendNotification(child, { result: text }, {
     skipCompletionContract: true,
@@ -126,6 +127,7 @@ export async function notifyParentSessionAndWait(
     afterLimit?: boolean;
   },
 ): Promise<void> {
+  appSessionSettled(childSession, result);
   childSession = withNoticeTarget(childSession);
   if (!childSession.parentSessionId) return;
 
@@ -177,6 +179,8 @@ export async function notifyParentOfExternalTurn(
   turnKey: string,
   options?: { alwaysNotify?: boolean },
 ): Promise<void> {
+  // A background sub-agent's end wakes a session outside any turn, and that reply may be a side session's result.
+  appSessionSettled(childSession, { result: text });
   childSession = withNoticeTarget(childSession);
   if (!childSession.parentSessionId) return;
   const relayed = consumeExplicitRelay(childSession);
@@ -325,7 +329,7 @@ export function notifyRateLimitResumed(
   if (isSpentDispatcher(getSession(childSession.parentSessionId))) return;
 
   const employeeName = childSession.employee || "Unknown";
-  const message = `🔄 Employee "${employeeName}" (session ${childSession.id}) has resumed after rate limit cleared.`;
+  const message = `🔄 Agent "${employeeName}" (session ${childSession.id}) has resumed after rate limit cleared.`;
 
   const terminalVersion = Math.max(1, childSession.attemptTerminalVersion ?? 0);
   const attemptToken = childSession.attemptToken
@@ -408,7 +412,7 @@ async function _sendNotification(
   let notificationMeta: JsonObject | undefined;
   let notificationBlock: ChatBlockEnvelope | undefined;
   if (result.error) {
-    message = `⚠️ Employee "${employeeName}" (child session ${childId}) hit an error and could not finish: ${result.error}`;
+    message = `⚠️ Agent "${employeeName}" (child session ${childId}) hit an error and could not finish: ${result.error}`;
     displayMessage = `⚠️ ${employeeName} couldn't finish\n${_clean(result.error, 220)}`;
     if (isTerminal) {
       notificationMeta = childNotificationMeta("child-error", childSession, result.error);
@@ -418,13 +422,13 @@ async function _sendNotification(
     if (raw.length > CALLBACK_REPLY_MAX_CHARS) {
       const inlineReply = raw.slice(0, CALLBACK_REPLY_MAX_CHARS) + "…";
       message =
-        `📩 Employee "${employeeName}" replied in child session ${childId}.\n\n` +
+        `📩 Agent "${employeeName}" replied in child session ${childId}.\n\n` +
         `Reply (clipped to first ${CALLBACK_REPLY_MAX_CHARS.toLocaleString("en-US")} of ${raw.length.toLocaleString("en-US")} characters):\n${inlineReply}\n\n` +
         `The full reply is intact in child session ${childId}; nothing was lost. ` +
         `Read it with read_session { sessionId: "${childId}", last: N } rather than asking the child to resend, shorten, or compress it.`;
     } else {
       message =
-        `📩 Employee "${employeeName}" replied in child session ${childId}.\n\n` +
+        `📩 Agent "${employeeName}" replied in child session ${childId}.\n\n` +
         `Reply:\n${raw}\n\n` +
         `To read the reply in context: read_session { sessionId: "${childId}", last: N } · ` +
         `to follow up: send_to_session { sessionId: "${childId}", message: "<message>" }`;
@@ -588,7 +592,7 @@ async function _sendRaw(
 
   const response = await fetch(`${gateway.baseUrl}/api/sessions/${parentSessionId}/message`, {
     method: "POST",
-    headers: internalGatewayHeaders(gateway),
+    headers: internalGatewayHeaders(gateway, structured?.callbackDeliveryId),
     body: JSON.stringify({
       message,
       role: "notification",

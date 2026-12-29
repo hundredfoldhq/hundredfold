@@ -18,7 +18,8 @@
  *                                icons/favicon-32.png (tab PNG fallback; the tab's SVG icon is the source itself),
  *                                icons/icon-192.png, icons/icon-512.png, icons/icon-maskable-512.png (PWA),
  *                                apple-touch-icon.png (iOS home screen)
- *   desktop (packages/shell/src-tauri/icons)    icon.png, icon.ico (Windows), icon.icns (macOS); Linux uses icon.png
+ *   desktop (packages/shell/src-tauri/icons)    icon.png, icon.ico (Windows), icon.icns (macOS),
+ *                                                {32,48,64,128,256,512}x*.png (the sizes the Linux deb installs; icon.png is 1024 and is not bundled)
  *   Android (src-tauri/gen/android/.../res)     adaptive icon (background + foreground layers, mipmap-anydpi-v26)
  *                                               and the legacy square and round launcher icons
  *   iOS (src-tauri/gen/apple/Assets.xcassets)   every AppIcon size in Contents.json, opaque and square
@@ -40,6 +41,9 @@ const tauriDir = join(repoRoot, "packages", "shell", "src-tauri")
 const androidRes = join(tauriDir, "gen", "android", "app", "src", "main", "res")
 const appIconSet = join(tauriDir, "gen", "apple", "Assets.xcassets", "AppIcon.appiconset")
 const siteDir = join(repoRoot, "site", "public")
+
+/** The PNG sizes the Linux deb installs under hicolor; keep in step with `bundle.icon` in tauri.conf.json. */
+export const LINUX_ICON_SIZES = [32, 48, 64, 128, 256, 512]
 
 const SOURCE = join(publicDir, "icons", "hundredfold-mark.svg")
 
@@ -218,6 +222,18 @@ const ADAPTIVE_XML = `<?xml version="1.0" encoding="utf-8"?>
 </adaptive-icon>
 `
 
+/** Desktop: Windows and Linux draw the tile edge to edge, macOS wants it inset. */
+async function addDesktopIcons(at, source) {
+  const icoSizes = [16, 24, 32, 48, 64, 128, 256]
+  at(tauriDir, "icons/icon.png", await render(source, 1024))
+  // Linux: the deb installs each listed PNG under hicolor/<size>/apps. The theme's index.theme stops at 512 and
+  // names no 1024 directory, so the 1024 icon.png above is never found by a launcher or task manager; these are.
+  for (const size of LINUX_ICON_SIZES) at(tauriDir, `icons/${size}x${size}.png`, await render(source, size))
+  at(tauriDir, "icons/icon.ico", buildIco(await Promise.all(icoSizes.map(async (size) => ({ size, png: await render(source, size) })))))
+  const icnsSizes = [...new Set(ICNS_TYPES.map(([, size]) => size))]
+  at(tauriDir, "icons/icon.icns", buildIcns(new Map(await Promise.all(icnsSizes.map(async (size) => /** @type {[number, Buffer]} */ ([size, await renderInset(source, size)]))))))
+}
+
 /** @returns {Promise<Map<string, Buffer | string>>} every derived file, keyed by absolute path */
 export async function buildAll() {
   const source = await readFile(SOURCE, "utf8")
@@ -235,12 +251,7 @@ export async function buildAll() {
   at(icons, "icon-maskable-512.png", await render(maskable, 512))
   at(publicDir, "apple-touch-icon.png", await render(maskable, 180))
 
-  // Desktop: Windows and Linux draw the tile edge to edge, macOS wants it inset.
-  const icoSizes = [16, 24, 32, 48, 64, 128, 256]
-  at(tauriDir, "icons/icon.png", await render(source, 1024))
-  at(tauriDir, "icons/icon.ico", buildIco(await Promise.all(icoSizes.map(async (size) => ({ size, png: await render(source, size) })))))
-  const icnsSizes = [...new Set(ICNS_TYPES.map(([, size]) => size))]
-  at(tauriDir, "icons/icon.icns", buildIcns(new Map(await Promise.all(icnsSizes.map(async (size) => /** @type {[number, Buffer]} */ ([size, await renderInset(source, size)]))))))
+  await addDesktopIcons(at, source)
 
   // Android: adaptive layers at 108 dp, legacy icons at 48 dp.
   const adaptiveBackground = adaptiveBackgroundSvg(source)

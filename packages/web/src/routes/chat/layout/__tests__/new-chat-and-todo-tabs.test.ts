@@ -56,7 +56,7 @@ describe('tab kinds', () => {
     expect([file, todo, fresh, 'a'].map(isChatTabId)).toEqual([false, false, false, true])
   })
 
-  it('round-trip a Todo id and a new chat (with and without its employee)', () => {
+  it('round-trip a Todo id and a new chat (with and without its agent)', () => {
     expect(parseTodoTabId(todo)).toBe('ACM-1')
     expect(parseDocTabId(todo)).toEqual({ kind: 'todo', todoId: 'ACM-1' })
     expect(parseNewChatTabId(newChatTabId({ serial: 7, employee: 'Sam Lee' }))).toEqual({ serial: 7, employee: 'Sam Lee' })
@@ -79,7 +79,7 @@ describe('openNewChatTab', () => {
     expect(workingSetFromLayout(layout)).toMatchObject({ sessionIds: ['a', 'b'], focusedId: 'b' })
   })
 
-  it('shows the one already open for the same employee instead of stacking another', () => {
+  it('shows the one already open for the same agent instead of stacking another', () => {
     const once = openNewChatTab(twoPanes())
     const twice = openNewChatTab(focusSession(once, 'a'))
     expect(groupsOf(twice).flatMap((group) => group.tabs).filter(isNewChatTabId)).toEqual([newChatOf(once)])
@@ -186,9 +186,9 @@ describe('a Todo tab', () => {
     expect(groupOfSession(again, todo)!.tabs).toEqual([todo])
   })
 
-  it('closes with the chat it sat beside, like a file', () => {
+  it('stays when the chat it sat beside closes, like a file', () => {
     const layout = closeSession(openDocTab(twoPanes(), 'a', todo), 'a')
-    expect(groupOfSession(layout, todo)).toBeNull()
+    expect(groupOfSession(layout, todo)).not.toBeNull()
   })
 })
 

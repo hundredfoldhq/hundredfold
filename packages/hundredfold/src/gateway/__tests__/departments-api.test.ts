@@ -134,7 +134,7 @@ describe("GET /api/departments/:slug", () => {
     });
 
     it("flags nothing when every name matches a configured server, built-in or custom, and never flags hundredfold", async () => {
-      setInstanceMcp({ gateway: { enabled: true }, custom: { docs: { url: "https://docs.invalid/mcp" } } });
+      setInstanceMcp({ browser: { enabled: true }, gateway: { enabled: true }, custom: { docs: { url: "https://docs.invalid/mcp" } } });
       allow("hundredfold, docs, browser");
       const body = await department();
       expect(body.mcp).toEqual(["hundredfold", "docs", "browser"]);
@@ -165,7 +165,7 @@ describe("GET /api/departments/:slug", () => {
     expect(panel.body.department.scope).toBe("scoped");
   });
 
-  it("answers for a department that exists only as an employee's department field, which the org tree groups", async () => {
+  it("answers for a department that exists only as an agent's department field, which the org tree groups", async () => {
     writeEmployeeFile("engineering", "researcher", { department: "research" });
     refreshOrg();
     const panel = await call("GET", "/api/departments/research");

@@ -265,6 +265,9 @@ describe("per-engine hundredfold-server wiring (GRS-018 seam for GRS-017 default
         const source = fs.readFileSync(handle.extensionPath, "utf-8");
         expect(source).toContain("registerTool");
         expect(source).toContain("buildTools");
+        expect(source).toContain("calendarEnabled: calendarEnabledFromConfig()");
+        // A tool's answer opens with the private-board notice here too, however the tool reshapes it (FR-077).
+        expect(source).toContain("await runWithPrivateNotice(tool, ");
         expect(source).not.toContain(TOKEN);
         expect(source).not.toContain(SID);
         expect(source).not.toContain(String(capability));

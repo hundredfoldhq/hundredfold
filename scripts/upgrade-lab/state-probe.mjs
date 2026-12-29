@@ -4,6 +4,10 @@ import fs from "node:fs"
 import path from "node:path"
 import { pathToFileURL } from "node:url"
 
+// stdout carries the snapshot and nothing else, so whatever the package under test logs goes to stderr.
+const writeResult = process.stdout.write.bind(process.stdout)
+process.stdout.write = process.stderr.write.bind(process.stderr)
+
 const [mode, packageRoot, evidenceRoot] = process.argv.slice(2)
 if (!new Set(["seed-old", "query-old", "query-candidate"]).has(mode) || !packageRoot || !evidenceRoot) {
   throw new Error("usage: state-probe.mjs <seed-old|query-old|query-candidate> <package-root> <evidence-root>")
@@ -178,4 +182,4 @@ async function snapshot() {
   return result
 }
 
-process.stdout.write(`${JSON.stringify(await snapshot())}\n`)
+writeResult(`${JSON.stringify(await snapshot())}\n`)

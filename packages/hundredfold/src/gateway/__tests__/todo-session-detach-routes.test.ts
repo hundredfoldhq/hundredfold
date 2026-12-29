@@ -238,7 +238,7 @@ describe("POST .../detach", () => {
 });
 
 describe("POST .../reattach", () => {
-  it("restores the session, takes the employee's session, and says so", async () => {
+  it("restores the session, takes the agent's session, and says so", async () => {
     const { item, session } = heldTodo("reattach");
     await operator(detachUrl(item.id, session.id));
 
@@ -266,7 +266,7 @@ describe("POST .../reattach", () => {
     expect((await operator(reattachUrl("nope", session.id))).status).toBe(400);
   });
 
-  it("409s REATTACH_CONFLICT naming the live session of the same employee, and succeeds once that one is detached", async () => {
+  it("409s REATTACH_CONFLICT naming the live session of the same agent, and succeeds once that one is detached", async () => {
     const { item, session } = heldTodo("conflict");
     await operator(detachUrl(item.id, session.id));
     const s2 = linkedAttempt(item.id, "first-worker", "idle", "conflict:s2");
@@ -329,7 +329,7 @@ describe("Dispatch after a detach", () => {
     expect((await dispatch(item.id)).status).toBe(201);
   });
 
-  it("delegating to the same employee after a detach starts a new session and never lands in the detached one", async () => {
+  it("delegating to the same agent after a detach starts a new session and never lands in the detached one", async () => {
     const { item, session } = heldTodo("delegate after detach");
     const first = await dispatch(item.id);
     expect(first.status).toBe(409); // S still holds it
@@ -528,24 +528,7 @@ describe("the session payload", () => {
   });
 });
 
-describe("relinking a detached session over HTTP", () => {
-  it("land_on_work_item on a Todo below the one it is detached from is a 409 with the code, and a Todo outside the tree lands", async () => {
-    const { item, session } = heldTodo("relink over http");
-    const child = workItems.createWorkItem({ title: "below", source: "human", parentId: item.id, department: "platform" });
-    const outside = executingTodo("outside the tree");
-    await operator(detachUrl(item.id, session.id));
-
-    const refused = await callAs(session.id, "POST", `/api/work-items/${child.id}/capture-landing`, {});
-    expect(refused.status).toBe(409);
-    expect(refused.body).toMatchObject({ code: "SESSION_DETACHED_FROM_TODO", workItemId: item.id });
-    expect(registry.getSession(session.id)?.workItemId ?? null).toBeNull();
-
-    expect((await callAs(session.id, "POST", `/api/work-items/${outside.id}/capture-landing`, {})).status).toBe(200);
-    expect(registry.getSession(session.id)?.workItemId).toBe(outside.id);
-  });
-});
-
-describe("detach racing a delegation to the same employee", () => {
+describe("detach racing a delegation to the same agent", () => {
   it("a delegation that lands first is withdrawn by the detach, and the next one starts a new session", async () => {
     const { item, session } = heldTodo("delegation first");
     const landed = await delegateAsOperator(item.id, "first-worker");

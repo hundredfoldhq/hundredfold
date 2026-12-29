@@ -612,7 +612,7 @@ describe("a Todo that is not quiet", () => {
     expect(deliveries()[0]!.payload.message).toContain("still counts a background command");
   });
 
-  it("is left alone when blocked, unassigned to an employee, never started, or the watch is off", () => {
+  it("is left alone when blocked, unassigned to an agent, never started, or the watch is off", () => {
     const blocked = executingTodo(WORKER);
     sessionOn(WORKER, blocked.id);
     transitions.transition(blocked.id, "blocked", "board-walk", { blockKind: "needs_input" });

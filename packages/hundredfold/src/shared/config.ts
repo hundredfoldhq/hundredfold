@@ -1,6 +1,9 @@
 import fs from "node:fs";
+import { isDeepStrictEqual } from "node:util";
 import yaml from "js-yaml";
 import { CONFIG_PATH } from "./paths.js";
+import { ConfigDocumentError, keepToOwner, rewriteConfigText, writeConfigFile } from "./config-document.js";
+import { parseConfigYaml } from "./config-yaml.js";
 import { applyLegacyFallbackMigration, validateEngineFallbackChains, validateEngineFallbackModelMaps } from "./engine-fallback.js";
 import { validateClaudeAccounts } from "./claude-accounts-config.js";
 import { warnDuplicates, type DuplicateTolerance } from "./fallback-chain-load.js";
@@ -12,22 +15,36 @@ import { rememberOpencodeAccounts } from "./opencode-subscription.js";
 import { autoCompactProblems } from "./auto-compact-config.js";
 import { contextConfigProblems } from "./context-config.js";
 import { voiceKeyEnvNames, warnAboutVoiceProblems } from "./voice-config.js";
+import { titleKeyEnvNames } from "./session-titles-config.js";
 import { sessionFallbackConfigProblems } from "./session-fallback-config.js";
 import type { HundredfoldConfig } from "./types.js";
 import { todoRecoveryProblems } from "./todo-recovery-config.js";
 import { todoDepartmentsProblems } from "./todo-departments-config.js";
+import { calendarConfigProblems, calendarSecretEnvNames } from "./calendar-config.js";
 import { remoteMcpProblems } from "./remote-mcp-config.js";
 import { proxyTrustProblems } from "./proxy-trust-config.js";
 import { warnAboutHookProblems } from "./board-hooks-config.js";
 import { nameAliases } from "./codename.js";
+import { readGatewayFileBinding, type GatewayBinding } from "./gateway-file-binding.js";
 
 type ClaudeEngineConfig = HundredfoldConfig["engines"]["claude"];
+
+const DEFAULT_MAX_LIVE_PTYS = 8;
 
 export function normalizeClaudeEngineConfig(raw: ClaudeEngineConfig): Required<Pick<ClaudeEngineConfig, "maxLivePtys">> & ClaudeEngineConfig {
   return {
     ...raw,
-    maxLivePtys: raw.maxLivePtys ?? 8,
+    maxLivePtys: raw.maxLivePtys ?? DEFAULT_MAX_LIVE_PTYS,
   };
+}
+
+/** The sections the gateway reads without asking whether they are there. A config may leave them out. */
+const SECTIONS_FILLED_IN = ["gateway", "connectors", "logging"] as const;
+
+/** Give each of those sections an empty mapping when config.yaml has none, so every default applies. */
+function fillMissingSections(config: HundredfoldConfig): void {
+  const sections = config as unknown as Record<string, unknown>;
+  for (const section of SECTIONS_FILLED_IN) sections[section] ??= {};
 }
 
 /**
@@ -52,6 +69,7 @@ export function validateConfigShape(config: unknown, options: { tolerateDuplicat
   const c = config as Record<string, any>;
 
   problems.push(...contextConfigProblems(c.context), ...sessionFallbackConfigProblems(c.sessions), ...validateKnowledgeShape(c.knowledge));
+  problems.push(...calendarConfigProblems(c.calendar));
 
   if (c.gateway !== undefined) {
     if (typeof c.gateway !== "object" || c.gateway === null || Array.isArray(c.gateway)) {
@@ -72,10 +90,11 @@ export function validateConfigShape(config: unknown, options: { tolerateDuplicat
       if (c.gateway.allowFileOpen !== undefined && typeof c.gateway.allowFileOpen !== "boolean") {
         problems.push(`gateway.allowFileOpen must be a boolean (got ${typeof c.gateway.allowFileOpen})`);
       }
-      if (c.gateway.authRequired !== undefined && typeof c.gateway.authRequired !== "boolean") {
+      // An empty value (`authRequired:`) reads as a missing key, which leaves sign-in on.
+      if (![undefined, null, "", true, false].includes(c.gateway.authRequired)) {
         problems.push(`gateway.authRequired must be a boolean (got ${typeof c.gateway.authRequired})`);
       }
-      if (c.gateway.authDisabled !== undefined && typeof c.gateway.authDisabled !== "boolean") {
+      if (![undefined, null, "", true, false].includes(c.gateway.authDisabled)) {
         problems.push(`gateway.authDisabled must be a boolean (got ${typeof c.gateway.authDisabled})`);
       }
       if (c.gateway.insecureAllowUnauthenticatedNetwork !== undefined && typeof c.gateway.insecureAllowUnauthenticatedNetwork !== "boolean") {
@@ -133,10 +152,27 @@ export function loadConfig(): HundredfoldConfig {
       `Hundredfold config not found at ${CONFIG_PATH}. Run "hundredfold setup" first.`
     );
   }
-  const raw = fs.readFileSync(CONFIG_PATH, "utf-8");
+  const config = parseConfig(fs.readFileSync(CONFIG_PATH, "utf-8"));
+  warnAboutHookProblems(config.hooks);
+  warnAboutVoiceProblems(config.voice);
+  warnAboutRemovedEngineBlocks(config);
+  // Every other process the gateway starts drops these variables (child-env.ts).
+  setOpencodeAccountKeyEnv(stagedOpencodeAccounts(config).map((account) => account.keyEnv!));
+  rememberOpencodeAccounts(config);
+  // Likewise the voice provider keys, the calendar's OAuth secret and the chat titles' API key: the gateway resolves
+  // them itself (voiceKeyEnvironment), no child gets them.
+  setVoiceKeyEnv([...voiceKeyEnvNames(config.voice), ...calendarSecretEnvNames(config.calendar), ...titleKeyEnvNames(config.sessions)]);
+  return config;
+}
+
+/**
+ * The text of a config.yaml as the gateway would load it, or a throw saying why it would not.
+ * It changes nothing in this process, so a read may describe a file the gateway has not reloaded yet.
+ */
+export function parseConfig(raw: string): HundredfoldConfig {
   let parsed: unknown;
   try {
-    parsed = yaml.load(raw);
+    parsed = parseConfigYaml(raw);
   } catch (err) {
     throw new Error(`Invalid YAML in ${CONFIG_PATH}: ${(err as Error).message}`);
   }
@@ -147,17 +183,10 @@ export function loadConfig(): HundredfoldConfig {
     );
   }
   const config = parsed as HundredfoldConfig;
-  warnAboutHookProblems(config.hooks);
-  warnAboutVoiceProblems(config.voice);
-  warnAboutRemovedEngineBlocks(config);
+  fillMissingSections(config);
   config.engines.claude = normalizeClaudeEngineConfig(config.engines.claude);
   applyLegacyFallbackMigration(config);
   applyGatewayEnvOverrides(config);
-  // Every other process the gateway starts drops these variables (child-env.ts).
-  setOpencodeAccountKeyEnv(stagedOpencodeAccounts(config).map((account) => account.keyEnv!));
-  rememberOpencodeAccounts(config);
-  // Likewise the voice provider keys: the gateway resolves them itself (voiceKeyEnvironment), no child gets them.
-  setVoiceKeyEnv(voiceKeyEnvNames(config.voice));
   return config;
 }
 
@@ -175,12 +204,6 @@ function warnAboutRemovedEngineBlocks(config: HundredfoldConfig): void {
   if (engines.freebuff === undefined || warnedRemovedEngineBlocks.has("freebuff")) return;
   warnedRemovedEngineBlocks.add("freebuff");
   console.warn("Ignoring engines.freebuff in config.yaml: the Freebuff engine was removed in 0.34.0. Delete the block.");
-}
-
-/** The gateway keys HUNDREDFOLD_HOST/HUNDREDFOLD_PORT may name. */
-export interface GatewayBinding {
-  host?: string;
-  port?: number;
 }
 
 // Warn once per bad value: gatewayEnvOverrides() is reached from loadConfig(), which
@@ -220,21 +243,9 @@ export function applyGatewayEnvOverrides(config: HundredfoldConfig, env: NodeJS.
   config.gateway = { ...config.gateway, ...overrides };
 }
 
-/** The binding config.yaml itself records, ignoring the environment. Only well-typed
- *  values are returned, so a hand-broken file cannot be written back verbatim. */
+/** The binding this instance's config.yaml itself records, ignoring the environment. */
 export function gatewayFileBinding(configPath = CONFIG_PATH): GatewayBinding {
-  try {
-    const parsed = yaml.load(fs.readFileSync(configPath, "utf-8")) as { gateway?: unknown } | null;
-    const gateway = parsed?.gateway;
-    if (!gateway || typeof gateway !== "object" || Array.isArray(gateway)) return {};
-    const { host, port } = gateway as { host?: unknown; port?: unknown };
-    return {
-      ...(typeof host === "string" && host.trim() ? { host } : {}),
-      ...(typeof port === "number" && Number.isInteger(port) ? { port } : {}),
-    };
-  } catch {
-    return {};
-  }
+  return readGatewayFileBinding(configPath);
 }
 
 /**
@@ -271,27 +282,76 @@ export function withoutGatewayEnvValues<T>(
  */
 const CONFIG_TOP_LEVEL_KEY_SET: Record<keyof HundredfoldConfig, true> = {
   hundredfold: true, gateway: true, engines: true, models: true, connectors: true,
-  logging: true, mcp: true, plugins: true, budgets: true, sessions: true,
+  logging: true, mcp: true, apps: true, budgets: true, sessions: true,
   cron: true, notifications: true, workflows: true, portal: true, context: true, knowledge: true,
-  stt: true, talk: true, realtime: true, voice: true, remote: true, terminal: true, hooks: true,
+  stt: true, talk: true, realtime: true, voice: true, remote: true, terminal: true, hooks: true, calendar: true, navigation: true,
 };
 export const CONFIG_TOP_LEVEL_KEYS = [...new Set([...Object.keys(CONFIG_TOP_LEVEL_KEY_SET), ...nameAliases((n) => n.codename)])]; // the instance block under either codename: a save must not drop an older file's
 
 /**
- * Atomically persist a config object to config.yaml. The live gateway
- * hot-reloads config.yaml via a file watcher, so a torn write would be
- * consumed mid-write — write to a tmp file in the same directory, then rename.
- * `dumpOptions` is forwarded to yaml.dump so call sites keep their formatting.
- *
- * Every writer passes through withoutGatewayEnvValues here rather than remembering to
- * call it: the leak it prevents was found in two handlers and missed in a third.
+ * Take out what `parseConfig` adds to a loaded config that config.yaml does not hold, so that a
+ * save built from a loaded config writes only what somebody chose: the sections it fills in, the
+ * default PTY cap, and the chain it derives from the legacy fallback pair. A key the file holds
+ * with nothing in it (`logging:` over commented-out lines) keeps holding nothing.
  */
-export function saveConfigAtomic(config: unknown, dumpOptions?: yaml.DumpOptions): void {
-  const tmpPath = `${CONFIG_PATH}.tmp-${process.pid}`;
-  fs.writeFileSync(tmpPath, yaml.dump(withoutGatewayEnvValues(config), dumpOptions), {
-    encoding: "utf-8",
-    mode: 0o600,
-  });
-  fs.renameSync(tmpPath, CONFIG_PATH);
-  fs.chmodSync(CONFIG_PATH, 0o600);
+export function withoutLoadedDefaults<T>(config: T, onFile: unknown): T {
+  if (!isRecord(config) || !isRecord(onFile)) return config;
+  const next: Record<string, unknown> = { ...config };
+  for (const section of SECTIONS_FILLED_IN) {
+    const value = next[section];
+    if (isRecord(value) && Object.keys(value).length === 0) asOnFile(next, onFile, section);
+  }
+  const engines = next.engines;
+  if (!isRecord(engines) || !isRecord(engines.claude)) return next as T;
+  const stored = isRecord(onFile.engines) && isRecord(onFile.engines.claude) ? onFile.engines.claude : {};
+  const claude: Record<string, unknown> = { ...engines.claude };
+  if (claude.maxLivePtys === DEFAULT_MAX_LIVE_PTYS && stored.maxLivePtys == null) asOnFile(claude, stored, "maxLivePtys");
+  if (stored.fallback === undefined && isDerivedChain(claude.fallback, next.sessions as HundredfoldConfig["sessions"])) delete claude.fallback;
+  return { ...next, engines: { ...engines, claude } } as T;
+}
+
+/** Give `key` back what the file has for a key that holds nothing: the empty key itself, or no key. */
+function asOnFile(target: Record<string, unknown>, onFile: Record<string, unknown>, key: string): void {
+  if (onFile[key] === null) target[key] = null;
+  else if (onFile[key] === undefined) delete target[key];
+}
+
+/** Whether this is the chain the loader makes of the legacy fallback pair. */
+function isDerivedChain(chain: unknown, sessions: HundredfoldConfig["sessions"]): boolean {
+  return sessions?.rateLimitStrategy === "fallback" && isDeepStrictEqual(chain, [sessions.fallbackEngine ?? "codex"]);
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
+
+/** config.yaml as plain data, or undefined when there is no file. Throws when there is one that does not parse. */
+function readOnFile(configPath: string): { raw: string; value: unknown } | undefined {
+  let raw: string;
+  try {
+    raw = fs.readFileSync(configPath, "utf-8");
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw err;
+  }
+  try {
+    return { raw, value: parseConfigYaml(raw) };
+  } catch (err) {
+    throw new ConfigDocumentError(`config.yaml is not valid YAML, so it was not overwritten: ${(err as Error).message}`);
+  }
+}
+
+/**
+ * Persist a whole config object to config.yaml, editing only what differs from the file so that
+ * comments, key order and formatting survive (config-splice.ts). Returns the text the file then
+ * holds. A file that does not parse is never overwritten.
+ *
+ * Every writer of a config object passes through withoutGatewayEnvValues here rather than
+ * remembering to call it: the leak it prevents was found in two handlers and missed in a third.
+ */
+export function saveConfigAtomic(config: unknown, configPath: string = CONFIG_PATH): string {
+  const onFile = readOnFile(configPath);
+  const chosen = withoutLoadedDefaults(withoutGatewayEnvValues(config, { file: gatewayFileBinding(configPath) }), onFile?.value);
+  const text = onFile ? rewriteConfigText(onFile.raw, chosen) : yaml.dump(chosen, { lineWidth: -1 });
+  if (text !== onFile?.raw) writeConfigFile(configPath, text);
+  else keepToOwner(configPath);
+  return text;
 }

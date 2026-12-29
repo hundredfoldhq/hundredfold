@@ -33,7 +33,7 @@ const systemReplies = (todoId: string, commentId: string) =>
   comments.listComments(todoId).comments.filter((c) => (c.repliedToId ?? c.parentCommentId) === commentId && c.authorKind === "system");
 
 describe("mentions that cannot be woken", () => {
-  it("notes an employee whose engine cannot run, and still wakes the others in the comment", async () => {
+  it("notes an agent whose engine cannot run, and still wakes the others in the comment", async () => {
     const item = h.store.createWorkItem({ title: "one offline" });
     const asked = await h.comment(item.id, "@offline and @alpha, please look");
 
@@ -42,7 +42,7 @@ describe("mentions that cannot be woken", () => {
     expect(h.sessionsOf(item.id, "alpha")).toHaveLength(1);
   });
 
-  it("wakes an employee whose name has capitals, however the mention is cased", async () => {
+  it("wakes an agent whose name has capitals, however the mention is cased", async () => {
     const item = h.store.createWorkItem({ title: "cased" });
     await h.comment(item.id, "@casey-ops can you check?");
 
@@ -51,7 +51,7 @@ describe("mentions that cannot be woken", () => {
 });
 
 describe("replies between sessions", () => {
-  it("does not wake a system employee's session", async () => {
+  it("does not wake a system agent's session", async () => {
     const item = h.store.createWorkItem({ title: "dispatcher asked" });
     const dispatcher = h.employeeSession("todo-dispatcher");
     h.store.linkSession(item.id, dispatcher.id);

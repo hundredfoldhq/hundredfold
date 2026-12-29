@@ -1,4 +1,5 @@
 import type { WorkItemDetailWire, WorkItemTreeNodeWire } from "@/lib/api"
+import { standingEvents } from "../util"
 import type { CrumbAncestor } from "./crumb-bar"
 
 /** Walk the root tree to the item: the crumb bar's ancestor trail. */
@@ -27,16 +28,15 @@ export function nodeOf(root: WorkItemTreeNodeWire | undefined, id: string): Work
   return undefined
 }
 
+/** Every Todo below this one, at any level. */
+export function countSubTodos(node: WorkItemTreeNodeWire | undefined): number {
+  return (node?.children ?? []).reduce((sum, child) => sum + 1 + countSubTodos(child), 0)
+}
+
 /** How long the live run has been going, for the chip cluster; null unless executing. */
 export function workingElapsed(detail: WorkItemDetailWire): string | null {
   if (detail.workItem.status !== "executing") return null
-  let startedAt: string | undefined
-  for (let i = detail.events.length - 1; i >= 0; i--) {
-    if (detail.events[i].toStatus === "executing") {
-      startedAt = detail.events[i].createdAt
-      break
-    }
-  }
+  const startedAt = standingEvents(detail.events).filter((event) => event.toStatus === "executing").at(-1)?.createdAt
   const start = Date.parse(startedAt ?? detail.workItem.updatedAt)
   if (Number.isNaN(start)) return null
   const mins = Math.max(0, Math.round((Date.now() - start) / 60_000))

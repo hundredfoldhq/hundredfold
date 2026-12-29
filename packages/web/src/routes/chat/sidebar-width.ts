@@ -15,6 +15,9 @@ export const MAX_SIDEBAR_WIDTH = 480
 export const COLLAPSE_SIDEBAR_WIDTH = 120
 /** The nav ribbon beside the list (pill-nav.tsx, w-14). */
 export const NAV_RIBBON_WIDTH = 56
+/** The gap between the list's panel and the thread: the panel's right margin, inside the list's width (globals.css,
+ * "Shell surfaces"). */
+export const SIDEBAR_GUTTER = 8
 /** What the thread keeps however wide the list is dragged: above the panes' own floor
  * (MIN_PANE_WIDTH) so a single pane's composer never clips. */
 export const MIN_THREAD_WIDTH = 420
@@ -78,6 +81,8 @@ export function saveSidebarWidth(width: number | null, storage: WidthStorage = l
  * fractions are of the row beside the ribbon. moveHandle never lets a side pass half the pair.
  * The drag floor is zero, not the open minimum, so the edge can be pulled down into the collapse
  * zone below MIN_SIDEBAR_WIDTH; the width is resolved (resolveSidebarWidth) on release.
+ * The handle's line runs down the middle of the gap between the list and the thread, and its reach (SplitHandleBar) takes
+ * in the whole gap but stops short of the list's scrollbar. A folded list has no gap: the handle is the ribbon's edge.
  */
 export function sidebarHandle(width: number, viewportWidth: number, height: number): SplitHandle {
   const { max } = sidebarWidthBounds(viewportWidth)
@@ -87,7 +92,9 @@ export function sidebarHandle(width: number, viewportWidth: number, height: numb
     splitId: 'sidebar',
     index: 0,
     direction: 'row',
-    rect: { left: width, top: 0, width: 0, height },
+    rect: width >= SIDEBAR_GUTTER
+      ? { left: width - SIDEBAR_GUTTER / 2 - 1, top: 0, width: 2, height }
+      : { left: width, top: 0, width: 0, height },
     sizes: [list, 1 - list],
     extent,
     minimums: [0, 0],

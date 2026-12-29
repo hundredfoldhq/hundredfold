@@ -3,6 +3,7 @@ import { AlertTriangle, CheckCircle, CircleAlert, Clock, Info, type IconComponen
 import type { EngineLogin, EngineLoginState } from "@/lib/api"
 import { engineDisplayName } from "@/lib/engine-names"
 import { agoLabel, expiryLabel } from "./format"
+import { LoginRetryPanel } from "./login-retry-panel"
 
 // Each state is a chip with an icon and its words, so none rests on colour alone.
 const STATE: Record<EngineLoginState, { label: string; variant: "success" | "warning" | "destructive" | "secondary"; Icon: IconComponent }> = {
@@ -39,7 +40,7 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
   )
 }
 
-function LoginRow({ login, now }: { login: EngineLogin; now: number }) {
+function LoginRow({ login, now, onRetry }: { login: EngineLogin; now: number; onRetry: () => void }) {
   const state = STATE[login.state]
   return (
     <li
@@ -78,6 +79,7 @@ function LoginRow({ login, now }: { login: EngineLogin; now: number }) {
         {login.detail}
         {needsAction(login.state) ? <span className="font-[var(--weight-medium)] text-[var(--text-primary)]"> Renew: {login.renew}.</span> : null}
       </div>
+      <LoginRetryPanel login={login} renewShown={needsAction(login.state)} now={now} onRetry={onRetry} />
     </li>
   )
 }
@@ -87,7 +89,7 @@ function LoginRow({ login, now }: { login: EngineLogin; now: number }) {
  * the gateway's own and each remote host's. Beneath the usage cards: usage is how much is left,
  * this is whether the login will still work.
  */
-export function LoginsSection({ logins = [], pending = [], now }: { logins: EngineLogin[] | undefined; pending?: string[]; now: number }) {
+export function LoginsSection({ logins = [], pending = [], now, onRetry }: { logins: EngineLogin[] | undefined; pending?: string[]; now: number; onRetry: () => void }) {
   if (logins.length === 0 && pending.length === 0) return null
   return (
     <section className="mt-[var(--space-8)]" aria-labelledby="logins-heading" data-testid="logins-section">
@@ -95,11 +97,11 @@ export function LoginsSection({ logins = [], pending = [], now }: { logins: Engi
         Logins
       </h2>
       <p className="mt-[var(--space-1)] text-[length:var(--text-footnote)] text-[var(--text-tertiary)]">
-        Whether each engine&rsquo;s sign-in still works, read without running a turn. A date is shown only when the engine states one.
+        Whether each engine&rsquo;s sign-in still works, read without running a turn. A date is shown only when the engine states one. When a sign-out stops sessions, sign in again and restart them from here.
       </p>
       {/* A well on the tab's panel, like the usage cards above: surface-secondary, no border or shadow. */}
       <ul className="mt-[var(--space-4)] divide-y divide-[var(--separator)] rounded-[var(--radius-xl)] bg-surface-secondary p-[var(--space-5)]">
-        {logins.map((login) => <LoginRow key={login.key} login={login} now={now} />)}
+        {logins.map((login) => <LoginRow key={login.key} login={login} now={now} onRetry={onRetry} />)}
         {pending.map((host) => (
           <li key={`pending-${host}`} role="status" data-testid="login-pending" className="py-[var(--space-3)] text-[length:var(--text-footnote)] text-[var(--text-tertiary)]">
             Reading the logins on {host}…

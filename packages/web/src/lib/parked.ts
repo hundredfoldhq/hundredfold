@@ -19,7 +19,7 @@ export interface TodoStopCauseWire {
    *  non-empty only while it waits on work and not on a person (older gateways omit it). */
   waitingOn?: string[]
   /** Todo-recovery attention lane (older gateways omit it). */
-  attentionLane?: "recovering" | "manager" | "operator" | null
+  attentionLane?: "recovering" | "manager" | "operator" | "deadline" | null
 }
 
 /** Expiry is what the clock says, not what a sweeper got around to, so the board

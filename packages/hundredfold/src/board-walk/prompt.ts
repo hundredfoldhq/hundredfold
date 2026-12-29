@@ -85,7 +85,7 @@ export function buildPrompt(input: {
     "Readings are live; a `prediction` is drawn from the retained readings and is an estimate, not a reading.",
     "`startedThisWindow` counts sessions started on that engine in its current five-hour window, by what started them",
     "(your own walk turns are not counted): `board-walk-dispatch` is a Todo Dispatcher the board walk started, so those are your starts;",
-    "`dispatch` is one started by hand; the rest are chats, cron, delegations and captures.",
+    "`dispatch` is one started by hand; the rest are chats, cron and delegations.",
     "",
     "```json",
     JSON.stringify(snapshot, null, 1),

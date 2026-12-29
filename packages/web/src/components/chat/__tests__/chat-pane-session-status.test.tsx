@@ -1,18 +1,20 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen } from '@testing-library/react'
-import { revealInspectorSection, resetInspectorStoreForTest } from '@/components/chat/inspector/inspector-store'
-import { useEffect } from 'react'
+import { inspectorTabOf, revealInspectorSection, resetInspectorStoreForTest, setInspectorOpen } from '@/components/chat/inspector/inspector-store'
+import type { PaneSessionActions } from '@/components/chat/pane-session-actions'
+import { useEffect, type ReactNode } from 'react'
+import type { EnginesResponse } from '@/lib/api'
 import { ChatPane } from '../chat-pane'
 
 const apiMocks = vi.hoisted(() => ({
   updateSession: vi.fn(() => Promise.resolve({})),
   sendMessage: vi.fn(() => Promise.resolve({})),
 }))
-vi.mock('@/components/chat/session-detach-panel', () => ({ ParentDetachedNotice: () => null, ChildSessionsList: () => null, useSessionChildren: () => ({ detachments: [], parentDetached: null, byId: new Map(), hasChildren: false }) }))
+vi.mock('@/components/chat/session-detach-panel', () => ({ ParentDetachedNotice: () => null, useSessionChildren: () => ({ detachments: [], parentDetached: null, children: [] }) }))
 vi.mock('@/lib/api', () => ({ api: apiMocks }))
 // Stable references: a fresh object per render would re-trigger the pane's effects.
 const orgResult = { data: { employees: [] } }
-const featuresResult = { data: { notesEnabled: false, staleChat: { enabled: false } }, isPending: false }
+const featuresResult = { data: { notesEnabled: false }, isPending: false }
 vi.mock('@/hooks/use-employees', () => ({ useOrg: () => orgResult }))
 vi.mock('@/hooks/use-features', () => ({ useFeatures: () => featuresResult }))
 
@@ -27,7 +29,11 @@ vi.mock('@/components/chat/chat-input', () => ({
     return <div data-testid="chat-input" />
   },
 }))
-vi.mock('@/components/chat/model-selector-row', () => ({ ModelSelectorRow: () => null }))
+vi.mock('@/components/chat/new-chat-start', () => ({ NewChatStart: () => null }))
+vi.mock('@/components/chat/model-selector-row', async (importActual) => ({
+  ...(await importActual<typeof import('@/components/chat/model-selector-row')>()),
+  ModelSelectorRow: () => null,
+}))
 vi.mock('@/components/chat/chat-messages', () => ({ ChatMessages: () => <div data-testid="messages" /> }))
 vi.mock('@/components/chat/chat-employee-picker', () => ({ ChatEmployeePicker: () => null }))
 vi.mock('@/components/chat/background-activity-status', () => ({ BackgroundActivityStatus: () => null }))
@@ -35,12 +41,14 @@ vi.mock('@/components/chat/cli-keybar', () => ({ CliKeybar: () => null }))
 vi.mock('@/components/chat/inspector/chat-inspector', () => ({
   ChatInspector: (props: Record<string, unknown>) => {
     useEffect(() => { mounts.push(String(props.sessionId)) }, [])
-    const { modelControl: _model, fallbackControl: _fallback, onClose: _close, ...figures } = props
+    const { modelControl: _model, fallbackControl: _fallback, statusControl: _status, session: _session, onClose: _close, ...figures } = props
     return <aside data-testid="inspector" data-props={JSON.stringify(figures)} />
   },
 }))
 
 vi.mock('@/components/chat/inspector/inspector-sheet', () => ({
+  InspectorLineButton: ({ label, onOpen }: { label: string; onOpen: () => void }) => <button type="button" data-testid="new-chat-line" aria-label={label} onClick={onOpen} />,
+  InspectorSheet: ({ open, children }: { open: boolean; children: ReactNode }) => (open ? <div data-testid="new-chat-sheet">{children}</div> : null),
   PhoneInspector: (props: { open: boolean; sessionId: string; onOpenChange: (open: boolean) => void }) => (
     <>
       <button type="button" data-testid="context-line" data-session={props.sessionId} onClick={() => props.onOpenChange(true)}>context</button>
@@ -106,9 +114,42 @@ describe('the context figures of a chat', () => {
     expect(mounts).toEqual(['s1', 's2'])
   })
 
-  it('has no inspector, and no meter, on a new chat', () => {
+  it('keeps a rail of view icons at the right edge: an icon shows its view, the one already shown hides it, and the rail stays', () => {
+    resetInspectorStoreForTest()
+    setInspectorOpen('s1', false)
+    render(<ChatPane sessionId="s1" isActive onFocus={() => {}} subscribe={() => () => {}} sessionActions={{ pinnedIds: new Set() } as unknown as PaneSessionActions} />)
+    const context = () => screen.getByRole('button', { name: 'Context' })
+    const sessions = () => screen.getByRole('button', { name: 'Sessions' })
+    expect(screen.queryByTestId('inspector')).toBeNull()
+    expect(context().getAttribute('aria-pressed')).toBe('false')
+    fireEvent.click(sessions())
+    expect(screen.getByTestId('inspector')).toBeTruthy()
+    expect(inspectorTabOf('s1')).toBe('sessions')
+    expect(sessions().getAttribute('aria-pressed')).toBe('true')
+    expect(context().getAttribute('aria-pressed')).toBe('false')
+    // The other icon switches the view without closing the bar.
+    fireEvent.click(context())
+    expect(screen.getByTestId('inspector')).toBeTruthy()
+    expect(inspectorTabOf('s1')).toBe('context')
+    expect(context().getAttribute('aria-pressed')).toBe('true')
+    // The shown one hides the bar; the rail is still there to bring it back.
+    fireEvent.click(context())
+    expect(screen.queryByTestId('inspector')).toBeNull()
+    expect(sessions().getAttribute('aria-pressed')).toBe('false')
+  })
+
+  it('has no Sessions icon on the rail where the page gives the pane no session actions', () => {
+    resetInspectorStoreForTest()
+    setInspectorOpen('s1', false)
+    renderPane('s1')
+    expect(screen.getByRole('button', { name: 'Context' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Sessions' })).toBeNull()
+  })
+
+  it('has no session inspector, and no meter, on a new chat: its inspector holds only the model controls', () => {
     renderPane(null)
     expect(screen.queryByTestId('inspector')).toBeNull()
+    expect(screen.getByRole('complementary', { name: 'Context inspector' }).querySelector('[data-inspector-section]:not([data-inspector-section="model"])')).toBeNull()
     expect(composer.props.at(-1)?.sessionStatusSlot).toBeUndefined()
   })
 })
@@ -126,7 +167,7 @@ describe('the context inspector on a phone (T407)', () => {
   it('is a context line above the composer, not a column or its toggle, and the line opens the sheet', () => {
     renderPane('s1')
     expect(screen.queryByTestId('inspector')).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Show the context inspector' })).toBeNull()
+    expect(screen.queryByRole('toolbar', { name: 'Inspector views' })).toBeNull()
     expect(screen.queryByTestId('inspector-sheet')).toBeNull()
     const line = screen.getByTestId('context-line')
     // Above the composer, in document order.
@@ -135,14 +176,27 @@ describe('the context inspector on a phone (T407)', () => {
     expect(screen.getByTestId('inspector-sheet').getAttribute('data-session')).toBe('s1')
   })
 
-  it('opens the sheet when a section is asked for (a header\'s +N, the Teammates menu entry)', () => {
+  it('opens the sheet when a section is asked for (a header\'s +N, the Sessions menu entry)', () => {
     renderPane('s1')
     act(() => { revealInspectorSection('s1', 'todos') })
     expect(screen.getByTestId('inspector-sheet')).toBeTruthy()
   })
 
-  it('has no context line on a new chat', () => {
+  it('has a model line on a new chat, not a context line, and the line opens a sheet of the model controls', () => {
     renderPane(null)
     expect(screen.queryByTestId('context-line')).toBeNull()
+    expect(screen.queryByTestId('new-chat-sheet')).toBeNull()
+    fireEvent.click(screen.getByTestId('new-chat-line'))
+    expect(screen.getByTestId('new-chat-sheet')).toBeTruthy()
+  })
+
+  it('names the model and the effort a new chat will run at on that line, before anything is sent', () => {
+    localStorage.setItem('hundredfold-chat-new-session-selector', JSON.stringify({ engine: 'claude', model: 'sonnet-5', effortLevel: 'high' }))
+    const registry = {
+      default: 'claude',
+      engines: { claude: { name: 'claude', available: true, defaultModel: 'sonnet-5', effortMechanism: 'claude-flag', models: [{ id: 'sonnet-5', label: 'Sonnet 5.5', supportsEffort: true, effortLevels: ['low', 'medium', 'high'] }] } },
+    } as unknown as EnginesResponse
+    render(<ChatPane sessionId={null} isActive onFocus={() => {}} subscribe={() => () => {}} engineRegistry={registry} />)
+    expect(screen.getByTestId('new-chat-line').getAttribute('aria-label')).toBe('Model and fallback: Sonnet 5.5 · High. Open the context sheet')
   })
 })

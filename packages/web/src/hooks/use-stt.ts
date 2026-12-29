@@ -32,7 +32,7 @@ export interface UseSttReturn {
   /** Error message when state is "error" */
   error: string | null
   /** Why dictation cannot run, when state is "unavailable" */
-  unavailableReason: string | null
+  unavailable: DictationProblem | null
   handleMicClick: () => Promise<void>
   startRecording: () => Promise<void>
   stopRecording: () => Promise<string | null>
@@ -93,26 +93,47 @@ function createAudioContext(): AudioContext {
   return new Ctor()
 }
 
-const TURN_VOICE_ON = "Dictation uses voice mode's speech engine. Turn voice mode on in Settings to use it."
+const TURN_VOICE_ON = "Dictation uses voice mode's speech engine, which is off. Set voice.enabled: true in config.yaml and restart the gateway."
 
-/** Whether voice mode's speech-to-text can take a recording now, and if not, why in words a person can act on. */
-async function dictationReason(): Promise<string | null> {
-  const config = (await api.getVoiceConfig()) as { enabled?: unknown; stt?: { status?: { available?: unknown; reason?: unknown } } } | null
-  if (!config || config.enabled !== true) return TURN_VOICE_ON
+/** Why dictation cannot run, in words a person can act on, and what the dialog can do about it. */
+export interface DictationProblem {
+  reason: string
+  /** `voiceOff`: only the config file turns voice on. `install`, `retry`: local speech can be installed from here. */
+  fix: "voiceOff" | "install" | "retry" | null
+}
+
+interface DictationConfig {
+  enabled?: unknown
+  stt?: { provider?: unknown; status?: { available?: unknown; reason?: unknown; needs?: unknown } }
+  install?: { state?: unknown }
+}
+
+/** Local speech is all the gateway installs, and it cannot while the machine lacks something it needs. */
+function installFix(config: DictationConfig): DictationProblem["fix"] {
+  if (config.stt?.provider !== "local" || config.stt.status?.needs) return null
+  if (config.install?.state === "not_installed") return "install"
+  return config.install?.state === "failed" ? "retry" : null
+}
+
+/** Whether voice mode's speech-to-text can take a recording now, and if not, why. */
+async function dictationProblem(): Promise<DictationProblem | null> {
+  const config = (await api.getVoiceConfig()) as DictationConfig | null
+  if (!config || config.enabled !== true) return { reason: TURN_VOICE_ON, fix: "voiceOff" }
   const status = config.stt?.status
-  if (status && status.available === false) {
-    return typeof status.reason === "string" && status.reason
-      ? `Voice mode's speech engine is not ready: ${status.reason}`
-      : "Voice mode's speech engine is not ready."
-  }
-  return null
+  if (!status || status.available !== false) return null
+  const fix = installFix(config)
+  if (fix === "install") return { reason: "Local speech isn't installed yet. Installing downloads it once, which can take a few minutes.", fix }
+  const reason = typeof status.reason === "string" && status.reason
+    ? `Voice mode's speech engine is not ready: ${status.reason}`
+    : "Voice mode's speech engine is not ready."
+  return { reason, fix }
 }
 
 export function useStt(onAutoTranscript?: (text: string) => void): UseSttReturn {
   const [state, setState] = useState<SttState>("idle")
   const [analyser, setAnalyser] = useState<AnalyserNode | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [unavailableReason, setUnavailableReason] = useState<string | null>(null)
+  const [unavailable, setUnavailable] = useState<DictationProblem | null>(null)
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null)
   const audioContextRef = useRef<AudioContext | null>(null)
@@ -279,11 +300,11 @@ export function useStt(onAutoTranscript?: (text: string) => void): UseSttReturn 
     setState("starting")
 
     try {
-      const reason = await dictationReason()
+      const problem = await dictationProblem()
       if (startAttemptRef.current !== attempt || attempt.cancelled || !mountedRef.current) return
-      if (reason) {
+      if (problem) {
         startAttemptRef.current = null
-        setUnavailableReason(reason)
+        setUnavailable(problem)
         setState("unavailable")
         return
       }
@@ -360,7 +381,7 @@ export function useStt(onAutoTranscript?: (text: string) => void): UseSttReturn 
 
   const dismissUnavailable = useCallback(() => {
     setState("idle")
-    setUnavailableReason(null)
+    setUnavailable(null)
   }, [])
 
   const dismissError = useCallback(() => {
@@ -372,7 +393,7 @@ export function useStt(onAutoTranscript?: (text: string) => void): UseSttReturn 
     state,
     analyser,
     error,
-    unavailableReason,
+    unavailable,
     handleMicClick,
     startRecording,
     stopRecording,

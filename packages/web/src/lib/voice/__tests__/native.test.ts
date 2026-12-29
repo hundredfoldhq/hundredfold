@@ -118,6 +118,32 @@ describe("NativeVoiceSession", () => {
     expect(session.getSnapshot().error).toBeTruthy()
   })
 
+  it("offers the decision buttons only where the shell has the command, and a tap goes through it with the id and the word", async () => {
+    const tap = vi.fn(async () => ({ ok: true }))
+    const withIt = bridge({ voiceDecisionReply: tap } as Partial<NativeVoiceBridge>)
+    const session = new NativeVoiceSession(withIt.value, { sessionId: "s", mode: "hands-free", origin: ORIGIN })
+    await session.start()
+    withIt.send(READY)
+    withIt.send({ type: "decision", decisionId: "dec_000000000001", phase: "confirm", question: "Which?", choice: { option: 2, label: "Everyone", text: null } })
+    expect(session.getSnapshot().decision).toMatchObject({ decisionId: "dec_000000000001", phase: "confirm" })
+    session.decisionReply?.("dec_000000000001", "yes")
+    session.decisionReply?.("dec_000000000001", "cancel")
+    expect(tap.mock.calls).toEqual([[{ decisionId: "dec_000000000001", reply: "yes" }], [{ decisionId: "dec_000000000001", reply: "cancel" }]])
+
+    // A shell that predates the command: no buttons to draw.
+    const without = new NativeVoiceSession(bridge().value, { sessionId: "s", mode: "hands-free", origin: ORIGIN })
+    expect(without.decisionReply).toBeUndefined()
+  })
+
+  it("a tap the shell refuses is not an error the person sees", async () => {
+    const tap = vi.fn(async () => { throw new Error("invalid-request") })
+    const { value } = bridge({ voiceDecisionReply: tap } as Partial<NativeVoiceBridge>)
+    const session = new NativeVoiceSession(value, { sessionId: "s", mode: "hands-free", origin: ORIGIN })
+    expect(() => session.decisionReply?.("dec_000000000001", "no")).not.toThrow()
+    await Promise.resolve()
+    expect(session.getSnapshot().error).toBeNull()
+  })
+
   it("push-to-talk goes through voice_ptt, and hands-free never sends it", async () => {
     const ptt = bridge()
     const talk = new NativeVoiceSession(ptt.value, { sessionId: "s", mode: "push-to-talk", origin: ORIGIN })

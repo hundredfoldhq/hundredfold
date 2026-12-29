@@ -162,7 +162,7 @@ describe("connector writes stand where the operator's do (FR-013a lifted)", () =
     expect(updated.status).toBe(200);
   });
 
-  it("closes, cancels and archives a Todo, where an ordinary employee session cannot", async () => {
+  it("closes, cancels and archives a Todo, where an ordinary agent session cannot", async () => {
     const employee = registry.createSession({ engine: "codex", source: "web", sourceRef: "web:remote-rules-employee", employee: "platform-worker" });
     const employeeHeaders = {
       [TOOL_CALL_HEADER]: TOOL_CALL_HEADER_VALUE,
@@ -175,7 +175,7 @@ describe("connector writes stand where the operator's do (FR-013a lifted)", () =
     const toClose = await fresh("Close from claude.ai");
     const toCancel = await fresh("Cancel from claude.ai");
     const toArchive = await fresh("Archive from claude.ai");
-    const refused = await fresh("Refused for an employee");
+    const refused = await fresh("Refused for an agent");
 
     expect((await call("POST", `/api/work-items/${toClose}/status`, { status: "done" })).status).toBe(200);
     expect((await call("POST", `/api/work-items/${toCancel}/status`, { status: "cancelled" })).status).toBe(200);

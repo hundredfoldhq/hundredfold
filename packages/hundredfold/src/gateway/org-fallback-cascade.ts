@@ -13,13 +13,13 @@ import type { FallbackWrittenEntry } from "../shared/fallback-chain-wire.js";
  * employees, so a report in another department keeps its own team's chains.
  * Built-in system employees are left out: their fallback is not writable.
  */
-export function fallbackCascadeReports(registry: Map<string, Employee>, name: string): string[] {
+export function fallbackCascadeReports(registry: Map<string, Employee>, name: string, skip?: (employee: Employee) => boolean): string[] {
   const own = registry.get(name);
   if (!own) return [];
   const nodes = resolveOrgHierarchy(registry).nodes;
   const reachable = (who: string, direct: boolean): boolean => {
     const member = registry.get(who);
-    return !!member && !member.system && (direct || member.department === own.department);
+    return !!member && cascadesTo(member, own, direct, skip);
   };
   const included: string[] = [];
   const seen = new Set<string>([name]);
@@ -36,6 +36,14 @@ export function fallbackCascadeReports(registry: Map<string, Employee>, name: st
     level = next;
   }
   return included;
+}
+
+/**
+ * Whether a fallback change reaches this report: a direct one, or a deeper one in the same department, never a system employee
+ * and never one `skip` names: a person's own employees keep what their person saved (call C81).
+ */
+function cascadesTo(member: Employee, own: Employee, direct: boolean, skip: ((employee: Employee) => boolean) | undefined): boolean {
+  return !member.system && !skip?.(member) && (direct || member.department === own.department);
 }
 
 /** What a cascade writes to each report: its chain, or null to inherit. */
@@ -72,7 +80,7 @@ export function writeFallbackCascade(updates: FallbackCascadeUpdates): FallbackC
   const outcome: FallbackCascadeOutcome = { changed: [], failed: [] };
   for (const [name, update] of updates) {
     if (updateEmployeeYaml(name, update)) outcome.changed.push(name);
-    else outcome.failed.push({ name, error: "the employee file could not be written" });
+    else outcome.failed.push({ name, error: "the agent file could not be written" });
   }
   return outcome;
 }
@@ -91,8 +99,9 @@ export function splitApplyToReports(body: Record<string, unknown>): { ok: true; 
  */
 export function planFallbackCascade(
   config: HundredfoldConfig, registry: Map<string, Employee>, name: string, fallback: FallbackWrittenEntry[] | null,
+  skip?: (employee: Employee) => boolean,
 ): { ok: true; updates: FallbackCascadeUpdates } | { ok: false; body: Record<string, unknown> } {
-  const checked = checkFallbackCascade(config, registry, fallbackCascadeReports(registry, name), fallback);
+  const checked = checkFallbackCascade(config, registry, fallbackCascadeReports(registry, name, skip), fallback);
   if (checked.ok) return checked;
   const why = checked.problems.map((p) => `${p.name}: ${p.error}`).join("; ");
   return { ok: false, body: { error: `the fallback cannot be applied to every report, so nothing was changed (${why})`, failed: checked.problems, changed: [] } };

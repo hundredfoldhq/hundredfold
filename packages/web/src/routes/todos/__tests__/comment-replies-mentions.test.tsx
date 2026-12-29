@@ -63,6 +63,11 @@ function renderThread(comments: WorkItemCommentWire[], mentionRoot?: MentionRoot
   )
 }
 
+/** Replies are folded under their thread until its footer is opened. */
+async function openReplies(rootId = "root") {
+  fireEvent.click(await screen.findByTestId(`comment-replies-toggle-${rootId}`))
+}
+
 const T1 = "2026-07-20T09:00:00.000Z"
 const T2 = "2026-07-20T09:01:00.000Z"
 const T3 = "2026-07-20T09:02:00.000Z"
@@ -82,11 +87,12 @@ describe("replying", () => {
     const user = userEvent.setup()
     renderThread(thread())
 
+    await openReplies()
     await user.click(await screen.findByTestId("activity-reply-r1"))
     const row = screen.getByText(/Replying to/).parentElement as HTMLElement
     expect(row.textContent).toContain("Build Lead")
 
-    await user.type(screen.getByTestId("composer-input"), "thanks")
+    await user.type(screen.getByTestId("reply-composer-input"), "thanks")
     await user.keyboard("{Enter}")
     await waitFor(() => expect(addWorkItemComment).toHaveBeenCalledWith("TSK-12", "thanks", "r1"))
   })
@@ -96,26 +102,30 @@ describe("replying", () => {
     renderThread(thread())
 
     await user.click(await screen.findByTestId("activity-reply-root"))
-    await user.type(screen.getByTestId("composer-input"), "again")
+    await user.type(screen.getByTestId("reply-composer-input"), "again")
     await user.keyboard("{Enter}")
     await waitFor(() => expect(addWorkItemComment).toHaveBeenCalledWith("TSK-12", "again", "root"))
   })
 })
 
-describe("who a flattened reply answers", () => {
+describe("who a reply answers", () => {
   const base = [
     comment("root", "question", T1, { author: "mason" }),
     comment("r1", "answer", T2, { author: "build-lead", parentCommentId: "root" }),
   ]
 
-  it("names the comment actually answered when it is not the thread root", async () => {
+  // The reply stands under the comment it answered, stepped in: the position says it, so there is no line
+  // (the line returns where the step stops growing; comment-card.test.tsx).
+  it("puts a reply under the comment actually answered, with no line while the step still grows", async () => {
     renderThread([
       ...base,
       comment("r2", "follow-up", T3, { author: "test-lead", parentCommentId: "root", repliedToId: "r1" }),
     ])
-    const line = await screen.findByTestId("activity-replied-to-r2")
-    expect(line.textContent).toContain("replying to")
-    expect(line.textContent).toContain("Build Lead")
+    await openReplies()
+    const reply = await screen.findByTestId("activity-comment-r2")
+    expect(screen.getByTestId("comment-row-r2").getAttribute("data-depth")).toBe("2")
+    expect(screen.getByTestId("activity-comment-r1").compareDocumentPosition(reply) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.queryByTestId("activity-replied-to-r2")).toBeNull()
   })
 
   it("shows nothing when the reply answered the root itself", async () => {
@@ -123,6 +133,7 @@ describe("who a flattened reply answers", () => {
       ...base.slice(0, 1),
       comment("r1", "answer", T2, { parentCommentId: "root", repliedToId: "root" }),
     ])
+    await openReplies()
     await screen.findByTestId("activity-comment-r1")
     expect(screen.queryByTestId("activity-replied-to-r1")).toBeNull()
   })
@@ -132,12 +143,14 @@ describe("who a flattened reply answers", () => {
       ...base,
       comment("r2", "follow-up", T3, { parentCommentId: "root", repliedToId: "not-loaded" }),
     ])
+    await openReplies()
     await screen.findByTestId("activity-comment-r2")
     expect(screen.queryByTestId("activity-replied-to-r2")).toBeNull()
   })
 
   it("shows nothing when the gateway recorded no target", async () => {
     renderThread([...base])
+    await openReplies()
     await screen.findByTestId("activity-comment-r1")
     expect(screen.queryByTestId("activity-replied-to-r1")).toBeNull()
   })
@@ -146,7 +159,7 @@ describe("who a flattened reply answers", () => {
 describe("the @mention picker", () => {
   const input = () => screen.getByTestId("composer-input") as HTMLTextAreaElement
 
-  it("lists matching employees, leaves system ones out, and matches display names", async () => {
+  it("lists matching agents, leaves system ones out, and matches display names", async () => {
     const user = userEvent.setup()
     renderThread([])
     await user.type(await screen.findByTestId("composer-input"), "@t")
@@ -221,14 +234,14 @@ describe("the @mention picker", () => {
 })
 
 describe("mention chips in a comment body", () => {
-  it("chips a roster employee, with the handle as the title", async () => {
+  it("chips a roster agent, with the handle as the title", async () => {
     renderThread([comment("c", "over to @build-lead, thanks", T1)])
     const chip = await screen.findByTestId("employee-mention")
     expect(chip.textContent).toBe("Build Lead")
     expect(chip.getAttribute("title")).toBe("@build-lead")
   })
 
-  it("leaves unknown names, system employees, emails and code as plain text", async () => {
+  it("leaves unknown names, system agents, emails and code as plain text", async () => {
     renderThread([
       comment("c", "@nobody @ops-bot mail x@mason.com `@mason`\n\n```\n@mason\n```", T1),
     ])

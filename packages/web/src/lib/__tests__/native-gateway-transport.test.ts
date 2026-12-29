@@ -32,6 +32,38 @@ describe("native gateway transport", () => {
     expect(JSON.stringify(bridge.request.mock.calls)).not.toContain("cookie")
   })
 
+  it("sends an upload as the multipart body a browser would, without asking the web view to serialise the form", async () => {
+    // WebKitGTK throws when a form holding a file is read back out of a Response.
+    const RealResponse = globalThis.Response
+    vi.stubGlobal("Response", class extends RealResponse {
+      constructor(body?: BodyInit | null, init?: ResponseInit) {
+        if (body instanceof FormData) throw new DOMException("Unable to read form data blob", "InvalidStateError")
+        super(body, init)
+      }
+    })
+    try {
+      const bridge = fakeBridge()
+      const bytes = new Uint8Array([0x89, 0x50, 0x00, 0x0d, 0x0a, 0xff])
+      const form = new FormData()
+      form.append("sessionId", "one\ntwo")
+      form.append("file", new File([bytes], 'a "b"\r\nX-Evil: 1 é.png', { type: "image/png" }))
+      await createNativeGatewayTransport("http://127.0.0.1:7779", bridge).request("/api/files", { method: "POST", body: form })
+
+      const sent = bridge.request.mock.calls[0][0] as { headers: { name: string; value: string }[]; bodyBase64: string }
+      const contentType = sent.headers.find((header) => header.name === "content-type")!.value
+      const raw = Uint8Array.from(atob(sent.bodyBase64), (char) => char.charCodeAt(0))
+      const boundary = contentType.split("boundary=")[1]
+      const text = new TextDecoder().decode(raw)
+      expect(text.startsWith(`--${boundary}\r\nContent-Disposition: form-data; name="sessionId"\r\n\r\none\r\ntwo\r\n--${boundary}\r\n`)).toBe(true)
+      expect(text).toContain(`Content-Disposition: form-data; name="file"; filename="a %22b%22%0D%0AX-Evil: 1 é.png"\r\nContent-Type: image/png\r\n\r\n`)
+      expect(text.endsWith(`\r\n--${boundary}--\r\n`)).toBe(true)
+      const tail = `\r\n--${boundary}--\r\n`.length
+      expect([...raw.slice(raw.length - tail - bytes.length, raw.length - tail)]).toEqual([...bytes])
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it("maps native stream events onto the socket contract", async () => {
     const bridge = fakeBridge()
     const socket = createNativeGatewayTransport("http://127.0.0.1:7779", bridge).openSocket("/ws")

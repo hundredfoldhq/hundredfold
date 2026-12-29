@@ -18,9 +18,31 @@ const MAX_READ_SESSIONS = 500
 // Same bound for folded Tree parents: the most recently folded survive.
 const MAX_TREE_COLLAPSED = 500
 
+const readListeners = new Set<() => void>()
+
+/** Told when a session is marked read, here or in another window. */
+export function subscribeReadSessions(listener: () => void): () => void {
+  readListeners.add(listener)
+  const onStorage = (event: StorageEvent) => { if (event.key === READ_STORAGE_KEY || event.key === null) listener() }
+  window.addEventListener("storage", onStorage)
+  return () => {
+    readListeners.delete(listener)
+    window.removeEventListener("storage", onStorage)
+  }
+}
+
+/** The stored read set as written: one string while nothing has changed, so it can be compared. */
+export function rawReadSessions(): string | null {
+  try {
+    return localStorage.getItem(READ_STORAGE_KEY)
+  } catch {
+    return null
+  }
+}
+
 export function getReadSessions(): Set<string> {
   try {
-    const raw = localStorage.getItem(READ_STORAGE_KEY)
+    const raw = rawReadSessions()
     return raw ? new Set(JSON.parse(raw)) : new Set()
   } catch {
     return new Set()
@@ -31,6 +53,7 @@ function saveReadSessions(read: Set<string>) {
   const ids = Array.from(read)
   if (ids.length > MAX_READ_SESSIONS) ids.splice(0, ids.length - MAX_READ_SESSIONS)
   localStorage.setItem(READ_STORAGE_KEY, JSON.stringify(ids))
+  for (const listener of readListeners) listener()
 }
 
 export function markSessionRead(id: string) {

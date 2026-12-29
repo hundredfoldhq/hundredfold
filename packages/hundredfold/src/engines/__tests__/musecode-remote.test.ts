@@ -103,7 +103,7 @@ const sshCalls = (): string[][] => (fs.existsSync(sshLog) ? fs.readFileSync(sshL
 const isControl = (argv: string[]) => /^sh -s /.test(argv[argv.length - 1] ?? "");
 const turnSsh = () => sshCalls().filter((argv) => !isControl(argv));
 
-describe("a remote employee's turn", () => {
+describe("a remote agent's turn", () => {
   it("runs `muse serve` on its host over ssh -T, in its remote working directory, and answers", async () => {
     const result = await engine.run(remoteOpts({ model: "muse-spark-1.3" }));
     expect(result.error).toBeUndefined();
@@ -175,6 +175,17 @@ describe("a remote employee's turn", () => {
     expect(input[1]).toMatchObject({ type: "image", mediaType: "image/png" });
   });
 
+  it("runs without a refused file held from an interrupted message, and tells the agent and the chat", async () => {
+    const secret = path.join(process.env.HUNDREDFOLD_HOME!, "tmp", "token.txt");
+    fs.mkdirSync(path.dirname(secret), { recursive: true });
+    fs.writeFileSync(secret, "0123456789");
+    const result = await engine.run(remoteOpts({ prompt: "look", attachments: [secret], heldAttachments: [secret] }));
+    const { text } = sent("turn/start")[0]!.input[0];
+    expect(text).toContain('Not readable here: "token.txt"');
+    expect(result.notices).toEqual([expect.stringContaining('Could not deliver to the remote host: "token.txt"')]);
+    expect(text).not.toContain("Attached files:");
+  });
+
   it("ends a host that ignores the interrupt on its own machine, then lets the client go", async () => {
     const run = engine.run(remoteOpts({ prompt: "work\n\n---\n\nSTUCK" }));
     const pidFile = path.join(hoisted.stage.sessionHome, "tmp", "engine.pid");
@@ -214,7 +225,7 @@ describe("a remote turn that cannot start", () => {
     expect(turnSsh()).toEqual([]);
   });
 
-  it("runs locally, as before, for an employee with no remote host", async () => {
+  it("runs locally, as before, for an agent with no remote host", async () => {
     const result = await engine.run({ ...remoteOpts(), remoteHost: undefined, bin: FAKE } as EngineRunOpts);
     expect(result.result).toBe("fake muse: hello");
     expect(sshCalls()).toEqual([]);

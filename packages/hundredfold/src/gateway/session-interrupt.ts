@@ -1,13 +1,16 @@
 // Cutting a session's turn short. A leaf module: the stop route, the board walk
 // and the stop's own bookkeeping (`session-stop.ts`) all reach it, and none of
 // them may pull `api.ts` in behind it.
+import { appSessionFailed } from "../apps/side-session-hook.js";
 import type { Engine, Session } from "../shared/types.js";
-import { isInterruptibleEngine } from "../shared/types.js";
+import { isInterruptibleEngine, mayHaveTypedTurn } from "../shared/types.js";
+import { isBackgroundTasksSource, type BackgroundTaskWait } from "../shared/session-waits.js";
 import { updateSession } from "../sessions/registry.js";
 import { notifySessionSettled } from "../sessions/settled-listeners.js";
 import type { ApiContext } from "./api.js";
 
-export function killSessionEngines(context: ApiContext, session: Session, reason: string): void {
+/** Every engine that may hold a process for the session: its own, and any it ran on before. */
+function enginesOf(context: ApiContext, session: Session): Set<Engine> {
   const engines = new Set<Engine>();
   const primary = context.sessionManager.getEngine(session.engine);
   const pty = context.ptyViewEngines?.[session.engine];
@@ -15,12 +18,32 @@ export function killSessionEngines(context: ApiContext, session: Session, reason
   if (pty) engines.add(pty);
   for (const engine of context.sessionManager.getEngines().values()) engines.add(engine);
   for (const engine of Object.values(context.ptyViewEngines ?? {})) engines.add(engine);
+  return engines;
+}
 
-  for (const engine of engines) {
+/** The background tasks the session's engines are tracking for it now. */
+export function sessionBackgroundTasks(context: ApiContext, session: Session): BackgroundTaskWait[] {
+  const tasks = new Map<string, BackgroundTaskWait>();
+  for (const engine of enginesOf(context, session)) {
+    if (!isBackgroundTasksSource(engine)) continue;
+    for (const task of engine.backgroundTasks(session.id).tasks) tasks.set(task.id, task);
+  }
+  return [...tasks.values()];
+}
+
+/** Whether one of the session's engine processes is up with a turn the operator typed into its terminal. */
+export function hasOpenTypedTurn(context: ApiContext, session: Session): boolean {
+  return [...enginesOf(context, session)].some((engine) => mayHaveTypedTurn(engine) && engine.hasOpenTypedTurn(session.id));
+}
+
+export function killSessionEngines(context: ApiContext, session: Session, reason: string): void {
+  for (const engine of enginesOf(context, session)) {
     if (isInterruptibleEngine(engine)) engine.kill(session.id, reason);
   }
   // Reached for a terminal only on delete: /stop and /reset refuse terminals.
   context.terminalEngine?.forget(session.id);
+  // Every caller ends the session's work on purpose: a stop, a reset, a deletion. An app waiting on it hears so.
+  appSessionFailed(session, reason);
 }
 
 /** Stop a session's turn the way `POST /api/sessions/:id/stop` does: kill its

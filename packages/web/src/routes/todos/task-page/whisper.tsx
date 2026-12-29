@@ -1,13 +1,17 @@
-import { ChevronRight, CornerDownRight, Flag, Link2, Paperclip, Pencil, Plus, RotateCw, Tags, UserRound } from "@/components/ui/icon"
+import { ChevronRight, CornerDownRight, Flag, Folder, Link2, Paperclip, Pencil, Plus, RotateCw, Tags, UserRound } from "@/components/ui/icon"
 import type { Employee, WorkItemEventWire } from "@/lib/api"
 import { STATUS_LABEL } from "@/lib/todos"
-import { displayNameOf, formatRelativeTime, memberActorWord, OPERATOR_ASSIGNEE, type Viewer } from "../util"
-import { EventActor, useViewer } from "../attribution"
+import { displayNameOf, OPERATOR_ASSIGNEE, type Viewer } from "../util"
+import { EmployeeForMemberChip, EventActor, MemberChip, useViewer } from "../attribution"
+import { activityActorWord, describeCreation } from "./activity-words"
+import { AppName } from "./app-name"
+import { FeedLine } from "./feed-line"
+import { SessionRef } from "./session-ref"
 
 /* One audit event read back as a sentence: who did it, and what it was. A field
  * change reads old → new wherever the event carries both values (status, sprint);
  * an edit the gateway records by field name only says which fields. The history
- * that orders these lines lives in history.tsx. */
+ * that orders and folds these lines is in activity-feed.ts and history.tsx. */
 
 interface Whisper {
   Icon: typeof Pencil
@@ -31,10 +35,11 @@ const ESCALATED_TEXT: Record<string, string> = {
 }
 
 const WHISPERS: Record<string, WhisperRule> = {
-  created: { Icon: Plus, text: "created this todo" },
+  // Drawn by `CreatedLine`, which says who made it and from where; this is what it reads as where only the words are asked for.
+  created: { Icon: Plus, text: "created this Todo" },
   child_created: (detail) => ({
     Icon: Plus,
-    text: `added a sub-task${typeof detail.childId === "string" ? ` ${detail.childId}` : ""}`,
+    text: `added a sub-Todo${typeof detail.childId === "string" ? ` ${detail.childId}` : ""}`,
   }),
   status_change: (detail, event) => {
     if (detail.bounce === true) {
@@ -53,7 +58,7 @@ const WHISPERS: Record<string, WhisperRule> = {
   }),
   // Naming the guard is the point: an unnamed hold reads as silence, and the
   // operator re-arms blind until they give up. Kept short so the name itself
-  // survives the line's truncation at 390px.
+  // reads on one line at 390px.
   respawn_guard_held: (detail) => ({
     Icon: CornerDownRight,
     text: `held the dispatch${typeof detail.guard === "string" ? ` — ${detail.guard}` : ""}`,
@@ -94,7 +99,8 @@ const WHISPERS: Record<string, WhisperRule> = {
   attachment_removed: { Icon: Paperclip, text: "removed an attachment" },
   label_changed: { Icon: Tags, text: "changed the labels" },
   sprint_changed: (detail) => ({ Icon: Flag, text: sprintText(detail) }),
-  relation_added: { Icon: Link2, text: "linked a related todo" },
+  project_changed: (detail) => ({ Icon: Folder, text: projectText(detail) }),
+  relation_added: { Icon: Link2, text: "linked a related Todo" },
   relation_removed: { Icon: Link2, text: "removed a relation" },
   session_linked: { Icon: Link2, text: "linked a session" },
   session_detached: (detail) => ({
@@ -115,6 +121,23 @@ function sprintText(detail: Record<string, unknown>): string {
   return from ? `changed sprint ${from} → ${to}` : `moved it to ${to}`
 }
 
+/** Why a project changed when nobody set it. */
+const PROJECT_REASON: Record<string, string> = {
+  department_moved: " when it moved department",
+  reparented: " when it moved under another Todo",
+  series_project_unavailable: " because the repeating Todo's project was not available",
+}
+
+/** A change of project. Either side is null for no project, and also for one the reader may not be told. */
+function projectText(detail: Record<string, unknown>): string {
+  const nameOf = (side: unknown): string | null => (side as { name?: string } | null | undefined)?.name ?? null
+  const to = nameOf(detail.project)
+  const from = nameOf(detail.from)
+  const why = PROJECT_REASON[String(detail.reason)] ?? ""
+  if (to) return `${from ? `moved it from ${from} to` : "put it in"} ${to}${why}`
+  return from ? `took it out of ${from}${why}` : `changed its project${why}`
+}
+
 /** The words for the fields a `metadata_edited` event names; a field with none is left to "the details". */
 const FIELD_WORD: Record<string, string> = {
   title: "title",
@@ -124,6 +147,39 @@ const FIELD_WORD: Record<string, string> = {
   department: "department",
   dueAt: "due date",
   startAt: "start date",
+}
+
+/** The one word a folded group of field changes lists for a kind of event. */
+const KIND_WORD: Record<string, string> = {
+  created: "created",
+  child_created: "sub-Todo",
+  status_change: "status",
+  person_changed: "person",
+  attachment_added: "attachment",
+  attachment_removed: "attachment",
+  label_changed: "labels",
+  sprint_changed: "sprint",
+  project_changed: "project",
+  relation_added: "relation",
+  relation_removed: "relation",
+}
+
+const editedWords = (detail: Record<string, unknown>): string[] => {
+  const fields = Array.isArray(detail.updatedFields) ? detail.updatedFields : []
+  return fields.length > 0 ? fields.map((field) => FIELD_WORD[String(field)] ?? "details") : ["details"]
+}
+
+const noteWord = (detail: Record<string, unknown>): string => {
+  if ("assignee" in detail) return "assignee"
+  return detail.reparented || detail.childReparented ? "parent" : "note"
+}
+
+/** What an event changed, for the summary under "5 field changes". */
+export function fieldWords(event: WorkItemEventWire): string[] {
+  const detail = event.detail ?? {}
+  if (event.kind === "metadata_edited") return editedWords(detail)
+  if (event.kind === "note") return [noteWord(detail)]
+  return [KIND_WORD[event.kind] ?? event.kind.replace(/_/g, " ")]
 }
 
 /** "changed the priority and due date": the gateway records which fields an edit touched, not their old values. */
@@ -146,14 +202,17 @@ function reparentedWhisper(detail: Record<string, unknown>): Whisper | undefined
   if (moved) return movedWhisper(moved)
   const child = detail.childReparented as { child?: unknown; to?: unknown } | undefined
   if (typeof child?.child !== "string") return undefined
-  return { Icon: CornerDownRight, text: `moved sub-task ${child.child} ${typeof child.to === "string" ? `under ${child.to}` : "to top level"}` }
+  return { Icon: CornerDownRight, text: `moved sub-Todo ${child.child} ${typeof child.to === "string" ? `under ${child.to}` : "to top level"}` }
 }
 
 function movedWhisper(moved: { from?: unknown; to?: unknown; with?: unknown }): Whisper {
   if (typeof moved.with === "string") return { Icon: CornerDownRight, text: `moved along with ${moved.with}` }
-  if (typeof moved.to === "string") return { Icon: CornerDownRight, text: `made it a sub-task of ${moved.to}` }
+  if (typeof moved.to === "string") return { Icon: CornerDownRight, text: `made it a sub-Todo of ${moved.to}` }
   return { Icon: CornerDownRight, text: `moved it to top level${typeof moved.from === "string" ? `, out of ${moved.from}` : ""}` }
 }
+
+/** Every kind of event this page words, for the test that holds them all to the same rules. */
+export const WHISPER_KINDS: readonly string[] = Object.keys(WHISPERS)
 
 export function whisperOf(event: WorkItemEventWire): Whisper {
   const rule = WHISPERS[event.kind]
@@ -161,29 +220,58 @@ export function whisperOf(event: WorkItemEventWire): Whisper {
   return typeof rule === "function" ? rule(event.detail ?? {}, event) : rule
 }
 
-function actorLabel(actor: string | null, byName: Map<string, Employee>, viewer: Viewer): string {
-  const word = memberActorWord(actor, viewer)
-  if (word) return word
-  if (!actor || actor === "system") return viewer === "member" ? "System" : "The gateway"
-  if (actor === "operator") return "You"
-  return displayNameOf(actor, byName, viewer)
+/** Whom a line names. Never a bare `connector`, `session`, `system` or `agent`: those say what kind of thing it was and not which
+ *  (`activity-words.ts`), and the Todo's own creation line says where it came from. */
+export function actorLabel(actor: string | null, byName: Map<string, Employee>, viewer: Viewer): string {
+  if (!actor) return viewer === "member" ? "Hundredfold" : "The gateway"
+  if (actor === "operator") return viewer === "member" ? "Operator" : "You"
+  return activityActorWord(actor, viewer) ?? displayNameOf(actor, byName, viewer)
 }
 
-export function WhisperLine({ event, byName }: { event: WorkItemEventWire; byName: Map<string, Employee> }) {
+/** The words of a Todo's making, which name a session only as a link, and only for a reader who may open it. */
+function CreationText({ made, label, byName }: { made: ReturnType<typeof describeCreation>; label?: string; byName: Map<string, Employee> }) {
+  const viewer = useViewer()
+  const session = (id: string | null | undefined, label: string) => (id ? <SessionRef sessionId={id} byName={byName} inline label={label} /> : label)
+  switch (made.kind) {
+    case "operator": return <>{viewer === "member" ? "Operator" : "You"} created this Todo</>
+    case "member": return <>{label ? <EmployeeForMemberChip label={label} /> : <MemberChip identity={made.identity} />} created this Todo</>
+    case "employee": {
+      const who = made.employee ? displayNameOf(made.employee, byName, viewer) : "An agent"
+      return <>{who} created this Todo {made.how === "from a session" ? <>from {session(made.sessionId, "a session")}</> : made.how}</>
+    }
+    case "app": return <>Created by the app <AppName appId={made.appId} /></>
+    default: return made.sessionId ? <>Created in {session(made.sessionId, "chat")}</> : <>{made.text}</>
+  }
+}
+
+/** The first line of the tab: who made the Todo and from where, in words a reader can place. */
+function CreatedLine({ event, byName }: { event: WorkItemEventWire; byName: Map<string, Employee> }) {
+  const detail = event.detail ?? {}
+  const text = (value: unknown) => (typeof value === "string" ? value : null)
+  const made = describeCreation({ source: text(detail.source) ?? event.actor ?? "", sourceRef: text(detail.sourceRef), createdBy: text(detail.createdBy) }, useViewer())
+  return (
+    <FeedLine icon={<Plus size={12} aria-hidden />} at={event.createdAt} testId={`whisper-${event.id}`}>
+      <span className="font-semibold text-[var(--text-secondary)]"><CreationText made={made} label={event.actorLabel} byName={byName} /></span>
+    </FeedLine>
+  )
+}
+
+export function WhisperLine({ event, byName, children }: {
+  event: WorkItemEventWire
+  byName: Map<string, Employee>
+  /** Follows the sentence: the session chip of a link row. */
+  children?: React.ReactNode
+}) {
   const whisper = whisperOf(event)
   const viewer = useViewer()
+  if (event.kind === "created") return <CreatedLine event={event} byName={byName} />
   return (
-    <div className="flex items-center gap-2 py-[7px] text-[12.5px] text-[var(--text-tertiary)]" data-testid={`whisper-${event.id}`}>
-      <span className="mr-1.5 grid w-4 flex-none place-items-center text-[var(--text-quaternary)]">
-        <whisper.Icon size={12} aria-hidden />
-      </span>
-      <span className="min-w-0 truncate">
-        <span className={`font-semibold ${whisper.tinted ? "text-[var(--system-red)]" : "text-[var(--text-secondary)]"}`}>
-          <EventActor actor={event.actor} byName={byName}>{actorLabel(event.actor, byName, viewer)}</EventActor>
-        </span>{" "}
-        {whisper.text}
-      </span>
-      <span className="flex-none text-[var(--text-quaternary)]">· {formatRelativeTime(event.createdAt)}</span>
-    </div>
+    <FeedLine icon={<whisper.Icon size={12} aria-hidden />} at={event.createdAt} testId={`whisper-${event.id}`}>
+      <span className={`font-semibold ${whisper.tinted ? "text-[var(--system-red)]" : "text-[var(--text-secondary)]"}`}>
+        <EventActor actor={event.actor} label={event.actorLabel} byName={byName}>{actorLabel(event.actor, byName, viewer)}</EventActor>
+      </span>{" "}
+      {whisper.text}
+      {children}
+    </FeedLine>
   )
 }

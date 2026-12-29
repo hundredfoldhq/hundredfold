@@ -51,4 +51,21 @@ describe("globals.css focus ring", () => {
     })
     expect(outline).toBe("2px solid var(--system-blue)")
   })
+
+  // A click on a trigger puts focus on the menu's list, which fills a surface that scrolls: its ring was cut off there.
+  it("rings a menu's items and not the list that holds them", () => {
+    const menu = document.createElement("div")
+    menu.innerHTML = '<div role="menu" tabindex="-1" class="menu"><div role="menuitem" tabindex="-1" class="menu-item"></div></div>'
+    const ringed = (selector: string) => {
+      const el = menu.querySelector(selector)!
+      let hit = false
+      root.walkRules((rule) => {
+        const draws = rule.nodes.some((node) => node.type === "decl" && node.prop.startsWith("outline") && node.value !== "none")
+        if (draws && rule.selectors.some((one) => one.includes(":focus-visible")) && el.matches(rule.selector.replaceAll(":focus-visible", ""))) hit = true
+      })
+      return hit
+    }
+    expect(ringed(".menu-item")).toBe(true)
+    expect(ringed(".menu")).toBe(false)
+  })
 })

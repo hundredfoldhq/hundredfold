@@ -160,6 +160,14 @@ function TreeRow({
   )
 }
 
+/** Every session row the panel lists under the Todo (detached roots are a separate group, not the Todo's live tree). */
+export function sessionTreeCount(tree: SessionTreeWire | undefined): number {
+  if (!tree) return 0
+  const count = (nodes: readonly SessionTreeNodeWire[]): number =>
+    nodes.reduce((total, node) => total + 1 + count(node.children), 0)
+  return count(tree.roots)
+}
+
 export function SessionTreePanel({
   tree,
   byName,
@@ -175,6 +183,7 @@ export function SessionTreePanel({
   const detached = tree?.detached ?? []
   if (!tree || (tree.roots.length === 0 && detached.length === 0)) return null
   const working = workingCount(tree.roots)
+  const total = sessionTreeCount(tree)
   return (
     <div data-testid="session-tree" className="flex flex-col gap-[1px]">
       {/* One place for every refusal (Detach, Re-attach, the rail's Detach), above the rows. */}
@@ -182,9 +191,9 @@ export function SessionTreePanel({
       {tree.roots.map((node) => (
         <TreeRow key={node.id} node={node} depth={0} byName={byName} todoId={todoId} detachable />
       ))}
-      {tree.totals.nodes > 1 && (
+      {total > 1 && (
         <div className="pt-1 text-[11.5px] text-[var(--text-quaternary)]" data-testid="session-tree-totals">
-          {tree.totals.nodes} sessions{working > 0 ? ` · ${working} working` : ""}
+          {total} sessions{working > 0 ? ` · ${working} working` : ""}
         </div>
       )}
       <DetachedGroup

@@ -4,6 +4,8 @@ import makeWASocketImport, {
   fetchLatestWaWebVersion,
   useMultiFileAuthState,
   downloadMediaMessage,
+  normalizeMessageContent,
+  proto,
   type WASocket,
   type WAMessage,
 } from "@whiskeysockets/baileys";
@@ -18,7 +20,9 @@ import type {
 } from "../../shared/types.js";
 import { logger } from "../../shared/logger.js";
 import { HUNDREDFOLD_HOME } from "../../shared/paths.js";
+import { holdsAHome, markCredentialDir } from "../../shared/credential-dir.js";
 import { formatResponse } from "./format.js";
+import { randomUUID } from "node:crypto";
 import path from "node:path";
 import fs from "node:fs";
 
@@ -27,7 +31,7 @@ export interface WhatsAppConnectorConfig {
   id?: string;
   /** Where to store session credentials (default: HUNDREDFOLD_HOME/.whatsapp-auth) */
   authDir?: string;
-  /** Allowed phone numbers in JID format (e.g. "447700900000@s.whatsapp.net") — empty = allow all */
+  /** Who besides your own note-to-self chat may message, as JIDs (e.g. "447700900000@s.whatsapp.net") — empty = nobody else */
   allowFrom?: string[];
   ignoreOldMessagesOnBoot?: boolean;
 }
@@ -42,6 +46,78 @@ const silentLogger = {
   warn: () => {},
   error: () => {},
 };
+
+type MessageContent = ReturnType<typeof normalizeMessageContent>;
+
+function isForwarded(content: MessageContent): boolean {
+  return [content?.extendedTextMessage, content?.imageMessage, content?.documentMessage, content?.videoMessage, content?.audioMessage]
+    .some((part) => part?.contextInfo?.isForwarded === true);
+}
+
+const { AssociationType } = proto.MessageAssociation;
+/** Extra uploads of a photo or video that has its own message (its HD or motion version). */
+const SECOND_UPLOADS: ReadonlySet<number> = new Set([
+  AssociationType.HD_IMAGE_DUAL_UPLOAD,
+  AssociationType.HD_VIDEO_DUAL_UPLOAD,
+  AssociationType.HEVC_VIDEO_DUAL_UPLOAD,
+  AssociationType.MOTION_PHOTO,
+]);
+
+function isSecondUpload(...contents: MessageContent[]): boolean {
+  return contents.some((content) => SECOND_UPLOADS.has(content?.messageContextInfo?.messageAssociation?.associationType ?? 0));
+}
+
+// A Map: the type is the sender's to choose, and an object would answer to "constructor".
+const AUDIO_EXTENSIONS = new Map([["audio/ogg", "ogg"], ["audio/mp4", "m4a"], ["audio/mpeg", "mp3"], ["audio/aac", "aac"], ["audio/amr", "amr"]]);
+
+const DOCUMENT_EXTENSIONS = new Map([
+  ...AUDIO_EXTENSIONS,
+  ["application/pdf", "pdf"],
+  ["application/msword", "doc"],
+  ["application/vnd.openxmlformats-officedocument.wordprocessingml.document", "docx"],
+  ["application/vnd.ms-excel", "xls"],
+  ["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "xlsx"],
+  ["application/vnd.ms-powerpoint", "ppt"],
+  ["application/vnd.openxmlformats-officedocument.presentationml.presentation", "pptx"],
+  ["application/vnd.oasis.opendocument.text", "odt"],
+  ["application/vnd.oasis.opendocument.spreadsheet", "ods"],
+  ["application/vnd.oasis.opendocument.presentation", "odp"],
+  ["application/rtf", "rtf"],
+  ["application/json", "json"],
+  ["application/xml", "xml"],
+  ["application/zip", "zip"],
+  ["text/plain", "txt"],
+  ["text/csv", "csv"],
+  ["text/markdown", "md"],
+  ["text/html", "html"],
+  ["image/jpeg", "jpg"],
+  ["image/png", "png"],
+  ["image/gif", "gif"],
+  ["image/webp", "webp"],
+  ["image/heic", "heic"],
+  ["video/mp4", "mp4"],
+  ["video/quicktime", "mov"],
+]);
+
+/** A media type as the tables above spell it: the sender's may be in any case, and carry parameters. */
+function mediaType(mimetype: string | null | undefined): string {
+  return mimetype?.split(";")[0]!.trim().toLowerCase() ?? "";
+}
+
+/** How the file a message carries is saved and, should it not arrive, named; null when it carries none. */
+function mediaOf(content: MessageContent): { ext: string; mimeType: string; name: string } | null {
+  if (content?.imageMessage) return { ext: "jpg", mimeType: "image/jpeg", name: "unnamed image" };
+  if (content?.videoMessage) return { ext: "mp4", mimeType: "video/mp4", name: "unnamed video" };
+  if (content?.audioMessage) {
+    const mimeType = mediaType(content.audioMessage.mimetype) || "audio/ogg";
+    return { ext: AUDIO_EXTENSIONS.get(mimeType) ?? "bin", mimeType, name: "unnamed audio" };
+  }
+  if (content?.documentMessage) {
+    const mimeType = mediaType(content.documentMessage.mimetype) || "application/octet-stream";
+    return { ext: DOCUMENT_EXTENSIONS.get(mimeType) ?? "bin", mimeType, name: content.documentMessage.fileName || "unnamed document" };
+  }
+  return null;
+}
 
 export class WhatsAppConnector implements Connector {
   name = "whatsapp";
@@ -72,7 +148,11 @@ export class WhatsAppConnector implements Connector {
     const defaultAuthDir = path.join(HUNDREDFOLD_HOME, ".whatsapp-auth");
     this.authDir = config.authDir ?? (this.id === "whatsapp" ? defaultAuthDir : path.join(defaultAuthDir, this.id));
     this.allowedJids = new Set(config.allowFrom ?? []);
+    if (holdsAHome(this.authDir)) {
+      throw new Error(`WhatsApp authDir "${this.authDir}" holds your home or the instance folder: give it a folder of its own`);
+    }
     fs.mkdirSync(this.authDir, { recursive: true });
+    markCredentialDir(this.authDir);
   }
 
   onMessage(handler: (msg: IncomingMessage) => void): void {
@@ -126,6 +206,7 @@ export class WhatsAppConnector implements Connector {
         const isLoggedOut = statusCode === DisconnectReason.loggedOut;
         logger.info(`WhatsApp connection closed (${statusCode}), reconnecting: ${!isLoggedOut}`);
         if (!isLoggedOut && this.connectionStatus !== "stopped") {
+          this.connectionStatus = "starting";
           this.scheduleReconnect();
         } else {
           this.connectionStatus = "stopped";
@@ -219,12 +300,13 @@ export class WhatsAppConnector implements Connector {
   }
 
   async setTypingStatus(channelId: string, _threadTs: string | undefined, status: string): Promise<void> {
-    if (!this.sock || this.connectionStatus !== "running") return;
+    // Cleared before the connection check: a turn can end while the socket is reconnecting.
     const existing = this.typingIntervals.get(channelId);
     if (existing) {
       clearInterval(existing);
       this.typingIntervals.delete(channelId);
     }
+    if (!this.sock || this.connectionStatus !== "running") return;
     if (status) {
       // Show "typing..." and refresh every 20s (WhatsApp composing expires ~25s)
       await this.sock.sendPresenceUpdate("composing", channelId).catch(() => {});
@@ -235,6 +317,35 @@ export class WhatsAppConnector implements Connector {
     } else {
       await this.sock.sendPresenceUpdate("paused", channelId).catch(() => {});
     }
+  }
+
+  private async isAllowed(message: WAMessage, jid: string): Promise<boolean> {
+    if (this.allowedJids.size === 0) return false;
+    if (this.allowedJids.has(jid)) return true;
+    // A linked ID (`@lid`) stands in for a phone number, which is what allowFrom lists.
+    if (!jid.endsWith("@lid")) return false;
+    const phone = await this.phoneJidFor(message, jid);
+    if (!phone) {
+      logger.warn(`WhatsApp message from ${jid} refused: no phone number is known for this linked ID, so it cannot be matched against allowFrom`);
+      return false;
+    }
+    return this.allowedJids.has(phone);
+  }
+
+  /** The sender's phone JID as the library reports it: beside the message, or in its stored mapping. */
+  private async phoneJidFor(message: WAMessage, lid: string): Promise<string | null> {
+    const isPhone = (jid: string | null | undefined): jid is string => Boolean(jid?.endsWith("@s.whatsapp.net"));
+    let phone: string | null | undefined = message.key.remoteJidAlt;
+    if (!isPhone(phone)) {
+      try {
+        phone = await this.sock?.signalRepository.lidMapping.getPNForLID(lid);
+      } catch (err) {
+        logger.debug(`WhatsApp linked ID lookup failed: ${err}`);
+        return null;
+      }
+    }
+    // A mapping can name one of the person's devices (`number:device@...`).
+    return isPhone(phone) ? phone.replace(/:\d+(?=@)/, "") : null;
   }
 
   private async handleMessage(message: WAMessage): Promise<void> {
@@ -266,42 +377,47 @@ export class WhatsAppConnector implements Connector {
 
     // If no allowFrom configured, only self-chat is allowed.
     // If allowFrom is set, also allow those specific JIDs.
-    if (!isSelfChat && (this.allowedJids.size === 0 || !this.allowedJids.has(jid))) return;
+    if (!isSelfChat && !(await this.isAllowed(message, jid))) return;
     if (!this.handler) return;
 
-    const text =
-      message.message?.conversation ||
-      message.message?.extendedTextMessage?.text ||
-      message.message?.imageMessage?.caption ||
-      message.message?.documentMessage?.caption ||
-      "";
+    // Disappearing, view-once and captioned-document messages hold the words and the file inside a wrapper.
+    const content = normalizeMessageContent(message.message);
+    if (isSecondUpload(message.message ?? undefined, content)) return;
 
-    if (!text.trim()) return;
+    const text =
+      content?.conversation ||
+      content?.extendedTextMessage?.text ||
+      content?.imageMessage?.caption ||
+      content?.documentMessage?.caption ||
+      content?.videoMessage?.caption ||
+      "";
+    const media = mediaOf(content);
+
+    // A file counts without words: a voice note never has any.
+    if (!text.trim() && !media) return;
     logger.info(`WhatsApp message received from ${jid}`);
 
     // Download media attachment if present
     const attachments: Array<{ name: string; localPath: string; mimeType: string; url: string }> = [];
-    const hasMedia = message.message?.imageMessage || message.message?.documentMessage || message.message?.audioMessage;
-    if (hasMedia && this.sock) {
+    const failedAttachments: string[] = [];
+    if (media && this.sock) {
       try {
         const buffer = await downloadMediaMessage(message, "buffer", {}, {
           logger: silentLogger as never,
           reuploadRequest: this.sock.updateMediaMessage,
         });
-        const ext = message.message?.imageMessage ? "jpg"
-          : message.message?.audioMessage ? "ogg"
-          : "bin";
-        const filename = `wa-attachment-${message.key.id}.${ext}`;
+        const filename = `wa-attachment-${randomUUID()}.${media.ext}`;
         const tmpDir = path.join(HUNDREDFOLD_HOME, "tmp");
         const localPath = path.join(tmpDir, filename);
         fs.mkdirSync(tmpDir, { recursive: true });
         fs.writeFileSync(localPath, buffer as Buffer);
-        const mimeType = ext === "jpg" ? "image/jpeg"
-          : ext === "ogg" ? "audio/ogg"
-          : "application/octet-stream";
-        attachments.push({ name: filename, localPath, mimeType, url: localPath });
-      } catch {
-        // Non-fatal: continue without attachment
+        // The sender's name for a document is for reading only; it never becomes part of a path.
+        const name = content?.documentMessage?.fileName || filename;
+        attachments.push({ name, localPath, mimeType: media.mimeType, url: localPath });
+      } catch (err) {
+        // Non-fatal: the turn runs without the file and is told it is missing.
+        logger.warn(`[whatsapp] Failed to download attachment ${JSON.stringify(media.name)}: ${err instanceof Error ? err.message : err}`);
+        failedAttachments.push(media.name);
       }
     }
 
@@ -317,7 +433,10 @@ export class WhatsAppConnector implements Connector {
       user: jid.replace("@s.whatsapp.net", ""),
       userId: jid,
       text,
+      // A forwarded message is somebody else's words.
+      typedText: isForwarded(content) ? undefined : text,
       attachments,
+      failedAttachments,
       replyContext,
       messageId: message.key.id ?? undefined,
       transportMeta: { jid },

@@ -10,10 +10,13 @@ interface MutableDelegatedActivity {
  * Build the derived "work still happening below me" summary for every parent.
  * Active sessions propagate through the entire ancestor chain; graph cycles are
  * contained and an active session is never counted as its own descendant.
+ * `find` reads an ancestor that `sessions` does not hold; without it the chain
+ * stops there, so `sessions` has to be every session that can be one.
  */
 export function buildDelegatedActivityIndex(
   sessions: readonly Session[],
   activeSessionIds: ReadonlySet<string>,
+  find?: (id: string) => Session | undefined,
 ): Map<string, DelegatedActivity> {
   const byId = new Map(sessions.map((session) => [session.id, session]));
   const mutable = new Map<string, MutableDelegatedActivity>();
@@ -32,7 +35,7 @@ export function buildDelegatedActivityIndex(
       summary.activeSessions += 1;
       if (active.employee) summary.employees.add(active.employee);
       mutable.set(parentId, summary);
-      const parent = byId.get(parentId);
+      const parent = byId.get(parentId) ?? find?.(parentId);
       parentId = parent ? reportingParentSessionId(parent) : null;
     }
   }

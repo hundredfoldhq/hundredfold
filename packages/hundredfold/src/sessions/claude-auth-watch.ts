@@ -5,6 +5,7 @@ import { isRemoteTarget, resolveRemoteClaudeConfigDir, sshDestination } from "..
 import { resolveEmployeeClaudeProfile } from "../shared/claude-profile.js";
 import { remoteClaudeOutageScope } from "../shared/claude-auth-scope.js";
 import { recordEngineUnavailable } from "../shared/engine-health.js";
+import { ClaudeSignedOutError } from "../shared/login-refusal.js";
 import { readClaudeCredentialStatus, type ClaudeCredentialStatus } from "../shared/claude-auth.js";
 import {
   CLAUDE_AUTH_RECHECK_MS,
@@ -43,7 +44,7 @@ import { notifyOperatorChannel } from "./callbacks.js";
 const CLAUDE_AUTH_FAILURE_RE = /\b(authentication_failed|oauth_org_not_allowed)\b/;
 
 export function isClaudeAuthFailure(error: string | null | undefined): boolean {
-  return typeof error === "string" && CLAUDE_AUTH_FAILURE_RE.test(error);
+  return typeof error === "string" && (CLAUDE_AUTH_FAILURE_RE.test(error) || error.includes(ClaudeSignedOutError.WORDS));
 }
 
 type ScopeSession = { transportMeta?: Session["transportMeta"]; claudeConfigDir?: string | null };
@@ -243,7 +244,8 @@ function reportClaudeAuthFailure(scope: string, reason: string, now: Date, profi
   raiseClaudeAuthOutage({ scope, note, status, reason, kind: "failure", ...(profileDir ? { profileDir } : {}) }, now);
 }
 
-function reportClaudeAuthOk(scope: string, now: Date): void {
+/** A launch on this scope authenticated: close its outage, if one is open, and say so once. */
+export function reportClaudeAuthOk(scope: string, now: Date = new Date()): void {
   const closed = noteClaudeAuthOk(scope);
   if (!closed) return;
   const host = hostname();

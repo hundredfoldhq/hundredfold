@@ -62,7 +62,6 @@ describe('chat grid placement', () => {
         onNewChat={noop}
         onRefresh={noop}
         onContentReady={noop}
-        onStartFreshChat={async () => {}}
         pickerPane={pickerPane}
       />,
     )

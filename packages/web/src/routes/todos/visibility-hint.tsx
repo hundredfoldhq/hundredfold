@@ -13,14 +13,18 @@ export function VisibleToMembersHint({ testId, className }: { testId: string; cl
   )
 }
 
+/** The board member who reads an open Todo they created, and whether it was their employee that made it. */
+export interface CreatorReader { identity: string; byEmployee: boolean }
+
 /**
  * The operator's line on an open Todo a board member created: they read every comment and attachment on it wherever it now
  * sits, including a board with no members of its own and the company board, so an internal note written there reaches them.
+ * It is still the member who reads it when their employee made it, and the line says so.
  */
-export function VisibleToCreatorHint({ identity, testId, className }: { identity: string; testId: string; className?: string }) {
+export function VisibleToCreatorHint({ reader, testId, className }: { reader: CreatorReader; testId: string; className?: string }) {
   return (
     <span data-testid={testId} className={`${HINT_CLASS} ${className ?? ""}`}>
-      Visible to <MemberName identity={identity} />, who created it
+      Visible to <MemberName identity={reader.identity} />, {reader.byEmployee ? "whose agent created it" : "who created it"}
     </span>
   )
 }

@@ -127,7 +127,7 @@ describe("POST /api/work-items — Todos v2 sub-task creation", () => {
     });
   });
 
-  it("stamps the resolved employee SLUG as createdBy; session:<uuid> only for employee-less sessions (slice-5 decision 7)", async () => {
+  it("stamps the resolved agent SLUG as createdBy; session:<uuid> only for agent-less sessions (slice-5 decision 7)", async () => {
     const employeeSession = reg.createSession({ engine: "codex", source: "web", sourceRef: "createdby-emp", employee: "platform-worker" });
     const bareSession = reg.createSession({ engine: "codex", source: "web", sourceRef: "createdby-bare" });
 

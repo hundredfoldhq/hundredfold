@@ -55,7 +55,7 @@ describe("a mention while the session is detached", () => {
     expect(h.registry.getMessages(s.id).filter((message) => message.content.includes("while you are detached"))).toEqual([]);
   });
 
-  it("still reaches the session of the same employee that was never detached", async () => {
+  it("still reaches the session of the same agent that was never detached", async () => {
     const item = h.store.createWorkItem({ title: "mention control", status: "executing", assignee: "alpha" });
     const s = h.executing(item.id, "alpha");
 

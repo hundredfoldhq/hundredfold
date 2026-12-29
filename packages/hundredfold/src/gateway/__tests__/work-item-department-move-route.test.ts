@@ -106,15 +106,15 @@ describe("moving a Todo's department", () => {
     expect([deptOf(root.id), deptOf(child.id)]).toEqual(["engineering", "engineering"]);
   });
 
-  it("works for an employee holding closeTodos, in a web chat the operator opened with it, on the operator's turn", async () => {
-    const { root } = tree("Employee chat");
+  it("works for an agent holding closeTodos, in a web chat the operator opened with it, on the operator's turn", async () => {
+    const { root } = tree("Agent chat");
     const chat = await operatorSays(await sessionOf("closer-dev"));
     const res = await moveIn(chat, root.id, { department: "labs" });
     expect([res.status, deptOf(root.id)]).toEqual([200, "labs"]);
     expect(listWorkItemEvents(root.id).find((event) => (event.detail as { movedAsOperator?: boolean } | null)?.movedAsOperator)?.detail).toMatchObject({ actorEmployee: "closer-dev" });
   });
 
-  it("refuses an employee without closeTodos in an operator-opened chat on the operator's turn, and says the grant is missing", async () => {
+  it("refuses an agent without closeTodos in an operator-opened chat on the operator's turn, and says the grant is missing", async () => {
     const { root } = tree("No grant");
     const chat = await operatorSays(await sessionOf("plain-dev"));
     const res = await moveIn(chat, root.id, { department: "labs" });
@@ -122,7 +122,7 @@ describe("moving a Todo's department", () => {
     expect(res.body.error).toMatch(/does not hold the closeTodos grant/);
   });
 
-  it("refuses a scoped department's employee without the grant, so it cannot export its own Todos", async () => {
+  it("refuses a scoped department's agent without the grant, so it cannot export its own Todos", async () => {
     const root = workItems.createWorkItem({ title: "Scoped export", department: "side-project" });
     const chat = await operatorSays(await sessionOf("side-dev"));
     const res = await moveIn(chat, root.id, { department: "engineering" });
@@ -148,12 +148,12 @@ describe("moving a Todo's department", () => {
   describe("refuses whoever is not the operator talking", () => {
     const explained = /moving Todo \S+ to another department is the operator's decision: it works only in a chat the operator opened/;
 
-    it("an employee's own session, with the reason, and moves nothing", async () => {
-      const { root } = tree("Employee session");
+    it("an agent's own session, with the reason, and moves nothing", async () => {
+      const { root } = tree("Agent session");
       const res = await as((await sessionOf("plain-dev")).id)("POST", `/api/work-items/${root.id}/department`, { department: "labs" });
       expect(res.status).toBe(403);
       expect(res.body.error).toMatch(explained);
-      expect(res.body.error).toContain('employee "plain-dev"');
+      expect(res.body.error).toContain('agent "plain-dev"');
       expect(deptOf(root.id)).toBe("engineering");
     });
 

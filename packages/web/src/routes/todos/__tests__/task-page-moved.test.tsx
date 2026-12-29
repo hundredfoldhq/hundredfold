@@ -123,7 +123,7 @@ describe("a member's Todo that left their boards", () => {
     expect(screen.getByTestId("rail-priority").closest("button")).toBeNull()
     // The board it left is not offered as where it is, and "visible to this board" would be untrue of it.
     expect(screen.queryByTestId("task-visibility-hint")).toBeNull()
-    await openTaskTab("Sub-tasks")
+    await openTaskTab("Sub-Todos")
     await waitFor(() => expect(screen.queryByTestId("subtask-row-PLT-2")).toBeTruthy())
     expect(screen.queryByTestId("subtask-add")).toBeNull()
     await openTaskTab("Comments")
@@ -200,7 +200,7 @@ describe("the operator assigning or moving a Todo a member created", () => {
     return screen.findByTestId("picker-assignee")
   }
 
-  it("is told, before choosing, what the change does to their access, and the choice still commits (another department's employee)", async () => {
+  it("is told, before choosing, what the change does to their access, and the choice still commits (another department's agent)", async () => {
     principal = { kind: "operator" }
     setup(full("PLT-1"))
     const picker = await openAssignee()
@@ -278,12 +278,20 @@ describe("the operator assigning or moving a Todo a member created", () => {
   it("is told for a sub-task too, since its root is the member's", async () => {
     principal = { kind: "operator" }
     setup(full("PLT-1"), [full("PLT-2", { parentId: "PLT-1", createdBy: "operator" })])
-    await openTaskTab("Sub-tasks")
+    await openTaskTab("Sub-Todos")
     const row = await screen.findByTestId("subtask-row-PLT-2")
     fireEvent.mouseEnter(row)
     fireEvent.click(within(row).getByLabelText(/assign/i))
     const picker = await screen.findByTestId("subtask-assign-picker-PLT-2")
     await waitFor(() => expect(within(picker).getByTestId("picker-member-creator-note").textContent).toBe(WARNING))
+  })
+
+  it("says whose agent made an open Todo the member reads, when it did", async () => {
+    principal = { kind: "operator" }
+    setup(full("PLT-1", { department: null, createdByLabel: "Pat (for Mia Member, a board member)" }))
+    await waitFor(() => expect(screen.getByTestId("task-creator-hint").textContent).toBe("Visible to Mia Member, whose agent created it"))
+    await openTaskTab("Comments")
+    expect(screen.getByTestId("composer-creator-hint").textContent).toBe("Visible to Mia Member, whose agent created it")
   })
 
   it("tells the operator who reads an open Todo a member created, wherever it sits, and not once it is closed", async () => {
@@ -340,7 +348,7 @@ describe("the operator assigning or moving a Todo a member created", () => {
     expect(screen.queryByTestId("task-visibility-hint")).toBeNull()
   })
 
-  it("says nothing about a Todo the operator or an employee made", async () => {
+  it("says nothing about a Todo the operator or an agent made", async () => {
     principal = { kind: "operator" }
     setup(full("PLT-1", { createdBy: "operator" }))
     const picker = await openAssignee()

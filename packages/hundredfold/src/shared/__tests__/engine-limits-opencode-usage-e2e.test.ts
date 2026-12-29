@@ -99,6 +99,27 @@ describe("collectEngineLimits: opencode's provider-reported usage", () => {
     expect(JSON.stringify(out)).not.toContain("GO_SECOND_KEY=");
   });
 
+  it("shows OpenRouter's spend on the engine's card when an agent runs on it and the default provider has an account", async () => {
+    const { registerAccountRoster } = await import("../engine-limits-accounts.js");
+    registerAccountRoster(() => [{ name: "or-dev", engine: "opencode", model: "openrouter/some-model" } as never]);
+    try {
+      const reading: ProviderUsage = {
+        source: "OpenRouter usage API", status: "ok", provider: "openrouter", fetchedAt: new Date(NOW).toISOString(), windows: [],
+        credit: { keyUsedUsd: 3.5, totalUsd: 10, usedUsd: 6, remainingUsd: 4 },
+      };
+      const out = await collect(cfg({ accounts: { "go-a": { provider: "opencode-go" } } }), {
+        goUsage: async () => new Map([["opencode-go", usage(20, false)]]),
+        openrouterUsage: async () => new Map([["openrouter", reading]]),
+      });
+      expect(out.engines.opencode?.providerUsage).toMatchObject({ provider: "openrouter", credit: { remainingUsd: 4 } });
+      expect(out.engines.opencode?.status).toBe("snapshot");
+      const cards = (out.accounts?.opencode ?? []) as OpencodeAccountLimitSnapshot[];
+      expect(cards.map((a) => [a.provider, a.providerUsage?.status])).toEqual([["opencode-go", "ok"]]);
+    } finally {
+      registerAccountRoster(() => []);
+    }
+  });
+
   it("does not ask the provider when opencode is not among the engines read", async () => {
     let asked = false;
     await collect(cfg({}), { engine: "codex", goUsage: async () => { asked = true; return new Map(); } });

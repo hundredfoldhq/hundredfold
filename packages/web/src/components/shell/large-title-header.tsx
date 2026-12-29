@@ -11,8 +11,8 @@ const INLINE_TITLE_CLASS =
 // The gap between a header and the content under it, owned here so every page
 // that scrolls its header (the collapsing title) spaces its body the same way.
 // The subtitle carries it; with no subtitle a spacer does. Never the title: the
-// large title is display:none under reduced motion and without scroll timelines,
-// and a hidden box takes its margin with it.
+// large title is visually hidden and out of flow under reduced motion and without
+// scroll timelines, so its margin would space nothing.
 // Where the title does not collapse (a page that scrolls its own body under the
 // header, like the Todos board) the same gap applies, but the header carries it
 // rather than the subtitle: when the trailing actions wrap under the title in a
@@ -20,9 +20,11 @@ const INLINE_TITLE_CLASS =
 // and the actions.
 const HEADER_GAP_CLASS = "mb-[22px]"
 
-function LargeTitle({ title }: { title: ReactNode }) {
+/** `collapses` marks a title the sticky bar can stand in for, which is the only kind the stylesheet may fade or
+ *  hide. The bar repeats a string alone, and an uncollapsed header has no bar, so any other title has to stay put. */
+function LargeTitle({ title, collapses = false }: { title: ReactNode; collapses?: boolean }) {
   return (
-    <div className={cn("hundredfold-large-title", LARGE_TITLE_CLASS)}>
+    <div data-collapses={collapses && typeof title === "string" ? "" : undefined} className={cn("hundredfold-large-title", LARGE_TITLE_CLASS)}>
       {typeof title === "string" ? <h1>{title}</h1> : title}
     </div>
   )
@@ -56,13 +58,45 @@ function TitleBar({ title, trailing }: { title: ReactNode; trailing: ReactNode }
           trailing width on the leading side: JS measurement, or a mirrored copy
           of the buttons. Neither is worth those 39px. The bar is a constant 44px,
           so one line is all the title gets either way.
-          `aria-hidden` because the real <h1> is still in the scroll flow above:
-          announced, this copy would give the page a second heading. */}
+          `aria-hidden` because the large title's <h1> is always in the accessibility
+          tree, even where it is visually hidden: announced, this copy would give
+          the page a second heading. */}
       <div aria-hidden="true" className={cn("hundredfold-inline-title pointer-events-none col-start-2 truncate text-center lg:hidden", INLINE_TITLE_CLASS)}>
         {typeof title === "string" ? title : null}
       </div>
       <div className="relative col-start-3 flex items-center gap-2 justify-self-end">{trailing}</div>
     </div>
+  )
+}
+
+/** The header on a page that scrolls its own body under it and so never collapses:
+ *  the large title stays in flow and the actions sit beside it. */
+function UncollapsedHeader({
+  title,
+  subtitle,
+  leading,
+  trailing,
+  bodyGap,
+}: {
+  title: ReactNode
+  subtitle?: ReactNode
+  leading?: ReactNode
+  trailing?: ReactNode
+  bodyGap: boolean
+}) {
+  return (
+    <header data-slot="large-title-header" className={cn("flex items-start gap-3", bodyGap && HEADER_GAP_CLASS)}>
+      <div data-slot="large-title-heading" className="min-w-0 flex-1">
+        {leading}
+        <LargeTitle title={title} />
+        {subtitle ? <Subtitle>{subtitle}</Subtitle> : null}
+      </div>
+      {trailing ? (
+        // The route's controls and the primary action are one toolbar group here,
+        // with the same gap-2 the collapsing bar uses between them.
+        <div className="flex items-center gap-2">{trailing}</div>
+      ) : null}
+    </header>
   )
 }
 
@@ -90,14 +124,13 @@ export function LargeTitleHeader({
   )
   if (!chrome.collapse) {
     return (
-      <header data-slot="large-title-header" className={cn("flex items-start gap-3", bodyGap && HEADER_GAP_CLASS)}>
-        <div className="min-w-0 flex-1">
-          {leading}
-          <LargeTitle title={title} />
-          {subtitle ? <Subtitle>{subtitle}</Subtitle> : null}
-        </div>
-        {trailingSlot}
-      </header>
+      <UncollapsedHeader
+        title={title}
+        subtitle={subtitle}
+        leading={leading}
+        bodyGap={bodyGap}
+        trailing={trailing || chrome.trailingAction ? trailingSlot : null}
+      />
     )
   }
 
@@ -111,7 +144,7 @@ export function LargeTitleHeader({
     <header data-slot="large-title-header" className="contents">
       <TitleBar title={title} trailing={trailingSlot} />
       {leading}
-      <LargeTitle title={title} />
+      <LargeTitle title={title} collapses />
       {subtitle ? <Subtitle className={gapClass}>{subtitle}</Subtitle> : bodyGap ? <div aria-hidden data-slot="large-title-gap" className="h-[22px]" /> : null}
     </header>
   )

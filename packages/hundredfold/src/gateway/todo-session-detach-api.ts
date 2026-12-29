@@ -38,6 +38,8 @@ export interface TodoSessionDetachOptions {
   context: ApiContext;
   /** The caller as the Todo routes resolve it; `undefined` once the resolver has answered a refusal. */
   resolveCaller: () => WorkItemCaller | undefined;
+  /** True for a session the caller may not open: it is answered as one that does not exist (call C38). */
+  isClosed: (sessionId: string) => boolean;
   /** The signed-in person behind the request, if any: recorded as `user:<id>` instead of `operator`. */
   userId?: string;
   /** A session as readers see its status (background work folded in), as the stop route reads it. */
@@ -118,7 +120,7 @@ async function detachRoute(
 ): Promise<void> {
   const body = await readStop(req, res);
   if (!body.ok) return;
-  const session = getSession(sessionId);
+  const session = options.isClosed(sessionId) ? undefined : getSession(sessionId);
   if (!session) return json(res, { error: `Session ${sessionId} not found` }, 404);
   const effective = options.effectiveStatus(session);
   const refusal = detachRefusal(todoId, session, body.stop, effective);
@@ -151,7 +153,7 @@ function detachAnswer(
 }
 
 function reattachRoute(res: ServerResponse, todoId: string, sessionId: string, options: TodoSessionDetachOptions): void {
-  if (!getSession(sessionId)) return json(res, { error: `Session ${sessionId} not found` }, 404);
+  if (options.isClosed(sessionId) || !getSession(sessionId)) return json(res, { error: `Session ${sessionId} not found` }, 404);
   const result = reattachSessionToTodo({ todoId, sessionId, by: actorOf(options) });
   if (!result.ok) {
     switch (result.code) {

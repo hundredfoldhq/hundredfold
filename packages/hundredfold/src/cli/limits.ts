@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import { loadConfig } from "../shared/config.js";
+import { declaredClaudeAccounts, declaredRemoteClaudeAccounts } from "../shared/claude-accounts-config.js";
 import { HUNDREDFOLD_HOME } from "../shared/paths.js";
 import { collectEngineLimits } from "../shared/engine-limits.js";
 import { refreshGrokModels, refreshPiModels, refreshHermesModels, refreshOpencodeModels, refreshMusecodeModels } from "../shared/models.js";
@@ -67,6 +68,16 @@ function printProviderUsage(usage: ProviderUsage): void {
   for (const window of usage.windows ?? []) console.log(`    - ${formatWindow(window)}${window.limited ? " (rate limited)" : ""}`);
   if (usage.monthlyLimitUsd !== undefined && usage.consumedUsd !== undefined && usage.remainingUsd !== undefined) {
     console.log(`    - month: $${usage.consumedUsd} of $${usage.monthlyLimitUsd} used, $${usage.remainingUsd} left`);
+  }
+  if (usage.credit) printCredit(usage.credit);
+}
+
+/** A credit-metered provider's dollars: what the key spent, its own limit if it has one, and the account's credits. */
+function printCredit(credit: NonNullable<ProviderUsage["credit"]>): void {
+  const keyLimit = credit.keyLimitUsd === undefined ? "" : ` of its $${credit.keyLimitUsd} limit${credit.keyRemainingUsd === undefined ? "" : `, $${credit.keyRemainingUsd} left`}`;
+  console.log(`    - key: $${credit.keyUsedUsd} spent${keyLimit}`);
+  if (credit.totalUsd !== undefined && credit.usedUsd !== undefined && credit.remainingUsd !== undefined) {
+    console.log(`    - credits: $${credit.usedUsd} of $${credit.totalUsd} used, $${credit.remainingUsd} left`);
   }
 }
 
@@ -139,7 +150,7 @@ function printAccount(engineName: string, account: EngineLimitAccountSnapshot): 
     console.log(`  Provider: ${account.provider}${account.base ? ` (clones ${account.base})` : ""}`);
     if (account.keyEnv) console.log(`  Key: ${account.keyEnv} (${account.keySet ? "set" : "NOT SET"})`);
   }
-  if (account.employees.length) console.log(`  Employees: ${account.employees.join(", ")}`);
+  if (account.employees.length) console.log(`  Agents: ${account.employees.join(", ")}`);
   if (account.accountPlan) console.log(`  Plan: ${account.accountPlan}`);
   if (account.windows?.length) {
     console.log("  Limits:");
@@ -166,20 +177,39 @@ function describeReplaced(replaced: EngineHealth): string {
   return parts.filter(Boolean).join(", ");
 }
 
-/** Write a clear for one health key: for a reset the limits readout cannot see. */
-function clearHealth(key: string): void {
-  const replaced = clearEngineHealthByOperator(key);
+/** The health key of the declared account `claude:<name>` names, local or remote: records are kept by key, a hash of its directory. */
+function declaredAccountKeyOf(key: string): string | undefined {
+  if (!key.startsWith("claude:")) return undefined;
+  const name = key.slice("claude:".length);
+  try {
+    const config = loadConfig();
+    return [...declaredClaudeAccounts(config), ...declaredRemoteClaudeAccounts(config)].find((account) => account.name === name)?.key;
+  } catch {
+    return undefined; // A config that will not load leaves the key as written, which needs no config.
+  }
+}
+
+/** Write a clear for one health key, or for the account a name stands for: for a reset the limits readout cannot see. */
+function clearHealth(given: string): void {
+  let key = given;
+  let replaced = clearEngineHealthByOperator(key);
+  const declared = replaced ? undefined : declaredAccountKeyOf(given);
+  if (declared) {
+    key = declared;
+    replaced = clearEngineHealthByOperator(key);
+  }
+  const named = key === given ? given : `${given} (${key})`;
   if (!replaced) {
-    console.log(`Nothing to clear: ${key} has no record (a key is an engine, or a Claude account such as claude:<profile>).`);
+    console.log(`Nothing to clear: ${named} has no record (a key is an engine, or a Claude account such as claude:<profile>).`);
     return;
   }
-  console.log(`Cleared ${key} (was ${describeReplaced(replaced)}).`);
+  console.log(`Cleared ${named} (was ${describeReplaced(replaced)}).`);
   console.log("Sessions standing in for it go back to it at their next turn; one waiting on its stand-in's limit hands back within a minute.");
 }
 
 export async function runLimits(opts: LimitsOptions = {}): Promise<void> {
   if (!fs.existsSync(HUNDREDFOLD_HOME)) {
-    console.log("Gateway is not set up. Run \"hundredfold setup\" first.");
+    (opts.json ? console.error : console.log)("Gateway is not set up. Run \"hundredfold setup\" first.");
     return;
   }
   if (opts.clear !== undefined) {

@@ -99,7 +99,7 @@ describe("search tools — registry + schemas", () => {
     expect(names).toContain("search_messages");
     expect(names).toContain("search_sessions");
     expect(names).toContain("get_message_context");
-    expect(names).toHaveLength(53);
+    expect(names).toHaveLength(54);
   });
 
   it("domain teaching lives on search_messages; the others stay short", () => {
@@ -386,7 +386,7 @@ beforeAll(async () => {
 }, 60_000);
 
 describe("search tools — integration against the real routes/registry", () => {
-  it("the operator headline: seed a decision in one session → find it → pull its context → find the session by employee+status", async () => {
+  it("the operator headline: seed a decision in one session → find it → pull its context → find the session by agent+status", async () => {
     const ctx = ctxFor();
     const decisionSession = seedSession({ employee: "alpha-dev", engine: "codex", title: "Pricing decision" });
     registry.insertMessage(decisionSession, "user", "what did we decide on the axolotl pricing tier?");

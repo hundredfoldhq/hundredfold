@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react"
 import { type BackgroundActivity, type DelegatedActivity } from "@/lib/api"
+import { localDay, localTime } from "@/lib/local-time"
 import { isSessionWaiting, SESSION_WAITING_COLOR, sessionWaitingTitle } from "@/lib/session-waiting"
 import { cn } from "@/lib/utils"
 import { isBackgroundActivityStale } from "./pending-work"
@@ -48,7 +49,7 @@ export function isArchivedSession(session: Pick<Session, "archivedAt"> | { archi
 const formatTimeCache = new Map<string, string>()
 const FORMAT_TIME_CACHE_MAX = 200
 
-export function formatTime(dateStr?: string): string {
+export function formatTime(dateStr?: string, locale?: string): string {
   if (!dateStr) return ""
   const cached = formatTimeCache.get(dateStr)
   if (cached !== undefined) return cached
@@ -59,9 +60,9 @@ export function formatTime(dateStr?: string): string {
   if (diff < 60_000) result = "now"
   else if (diff < 3_600_000) result = `${Math.floor(diff / 60_000)}m`
   else if (diff < 86_400_000) {
-    result = new Date(dateStr).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true })
+    result = localTime(d, locale)
   } else if (diff < 172_800_000) result = "yesterday"
-  else result = new Date(dateStr).toLocaleDateString("en-US", { month: "short", day: "numeric" })
+  else result = localDay(d, locale)
   if (formatTimeCache.size >= FORMAT_TIME_CACHE_MAX) {
     const oldest = formatTimeCache.keys().next().value
     if (oldest !== undefined) formatTimeCache.delete(oldest)

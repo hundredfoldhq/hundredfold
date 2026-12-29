@@ -1,5 +1,5 @@
-import { extractCodexContextTokens, extractCodexTokenUsage, codexUsageDelta, lastCodexTranscriptContextTokens, type CodexTokenUsage } from './codex-usage.js';
-export { extractCodexContextTokens, extractCodexTokenUsage, codexUsageDelta, lastCodexTranscriptContextTokens, type CodexTokenUsage } from './codex-usage.js';
+import { NO_CODEX_USAGE, codexTurnSpend, extractCodexContextTokens, extractCodexTokenUsage, lastCodexTranscriptContextTokens, lastCodexTranscriptTotalUsage, type CodexTokenUsage } from './codex-usage.js';
+export { NO_CODEX_USAGE, codexRolloutTotalUsage, extractCodexContextTokens, extractCodexTokenUsage, codexUsageDelta, codexTurnSpend, lastCodexTranscriptContextTokens, type CodexTokenUsage } from './codex-usage.js';
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -9,10 +9,10 @@ import { logger } from "../shared/logger.js";
 import { resolveBin } from "../shared/resolve-bin.js";
 import { CODEX_HOMES_DIR } from "../shared/paths.js";
 import { buildEngineChildEnv } from "../shared/child-env.js";
-import { costOfUsage } from "../shared/model-pricing.js";
 import { buildPromptWithPlatformContext } from "./platform-context.js";
 import { argumentLimitApplies, assertArgumentsFit, describeMessage } from "./argv-limit.js";
 import { CodexNativeAgents } from "./codex-native-agents.js";
+import { stageMcpEnvFiles } from "../mcp/env-file.js";
 import {
   CODEX_SESSIONS_DIR,
   codexRateLimitFor,
@@ -57,11 +57,9 @@ export function codexCliFlags(flags: string[] | undefined): string[] {
  *
  * SECURITY: `-c` values land in the process argv, which is world-readable (e.g.
  * `ps`). So this NEVER serializes an arbitrary `server.env` — only env keys on an
- * explicit non-secret allowlist are emitted. Any secret-bearing env (a
+ * explicit non-secret allowlist are emitted. A server with any other env (a
  * `${SECRET}`-expanded API key on the `search` server or a custom server) is
- * deliberately dropped from argv; such servers must receive their secrets via the
- * engine's inherited process env instead — wiring that up for non-`hundredfold` servers
- * is a later slice.
+ * launched with it read from a 0600 file instead (`stageMcpEnvFiles`, mcp/env-file.ts).
  *
  * GRS-018 unified builtin-env model: codex spawns MCP servers with a CLEAN env
  * (probe-verified, ~8 baseline keys — nothing inherits), so the BUILTIN `hundredfold`
@@ -73,10 +71,10 @@ export function codexCliFlags(flags: string[] | undefined): string[] {
  *     must never ride argv.
  *
  * GRS-021c hygiene: the per-session capability is not on that allowlist. When a
- * bound capability is present, CodexEngine writes the full builtin-hundredfold server
- * stanza to a 0600 Codex profile file and passes only `--profile <name>` on argv.
- * Third-party servers stay on the URL-only base list — identity, capability,
- * and the token path are builtin-hundredfold privileges, not a general grant.
+ * bound capability is present, the full builtin-hundredfold server stanza goes in the
+ * 0600 config.toml of a per-session CODEX_HOME (`prepareCodexSessionHome`), off argv.
+ * A third-party server's argv carries the URL only — identity, capability, and
+ * the token path are builtin-hundredfold privileges, not a general grant.
  */
 const CODEX_ARGV_SAFE_ENV_KEYS: ReadonlySet<string> = new Set(["HUNDREDFOLD_GATEWAY_URL"]);
 const CODEX_ARGV_HUNDREDFOLD_SAFE_ENV_KEYS: ReadonlySet<string> = new Set([
@@ -478,10 +476,22 @@ export function codexChildEnv(
 }
 
 
+/**
+ * The thread's counters before a turn. They are the thread's, not the session's and not this process's: Codex keeps
+ * them in the thread's rollout, which the interactive engine and a restarted gateway write and read as well, so a
+ * turn counts on from there. A new thread starts from zero. Undefined when a resumed thread's rollout cannot be read.
+ */
+function usageBefore(resumeThreadId: string | undefined, sessionsDir: string): CodexTokenUsage | undefined {
+  return resumeThreadId ? lastCodexTranscriptTotalUsage(resumeThreadId, sessionsDir) : NO_CODEX_USAGE;
+}
+
+function codexCountersEqual(a: CodexTokenUsage, b: CodexTokenUsage): boolean {
+  return a.inputTokens === b.inputTokens && a.cachedInputTokens === b.cachedInputTokens && a.outputTokens === b.outputTokens;
+}
+
 export class CodexEngine implements InterruptibleEngine {
   name = "codex" as const;
   private liveProcesses = new Map<string, LiveProcess>();
-  private totalUsage = new Map<string, CodexTokenUsage>();
 
   constructor(private readonly opts: CodexEngineOpts = {}) {}
 
@@ -517,6 +527,16 @@ export class CodexEngine implements InterruptibleEngine {
   }
 
   async run(opts: EngineRunOpts): Promise<EngineResult> {
+    // The env of the operator's own MCP servers reaches them by file, for this turn only.
+    const staged = stageMcpEnvFiles(opts.resolvedMcp, opts.sessionId || "codex", CODEX_ARGV_SAFE_ENV_KEYS);
+    try {
+      return await this.runTurn({ ...opts, resolvedMcp: staged.resolvedMcp });
+    } finally {
+      staged.cleanup();
+    }
+  }
+
+  private async runTurn(opts: EngineRunOpts): Promise<EngineResult> {
     let prompt = buildPromptWithPlatformContext(opts, "\n\n---\n\n");
     if (opts.attachments?.length) {
       prompt += "\n\nAttached files:\n" + opts.attachments.map((a) => `- ${a}`).join("\n");
@@ -557,6 +577,7 @@ export class CodexEngine implements InterruptibleEngine {
 
     const cleanEnv = this.buildCleanEnv(sessionId, sessionHome?.home);
     const nativeAgents = new CodexNativeAgents(transcriptSessionsDir, opts.resumeSessionId);
+    const usageAtTurnStart = usageBefore(opts.resumeSessionId, transcriptSessionsDir);
 
     return new Promise((resolve, reject) => {
       const proc = spawn(bin, args, {
@@ -579,8 +600,6 @@ export class CodexEngine implements InterruptibleEngine {
       let terminalSeen = false;
       let turnError: string | null = null;
       let lastContextTokens: number | undefined;
-      const usageAtTurnStart = this.totalUsage.get(sessionId)
-        ?? { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0 };
       let latestTotalUsage: CodexTokenUsage | undefined;
       let lineBuf = "";
       let hardTimeout: NodeJS.Timeout | undefined;
@@ -597,10 +616,15 @@ export class CodexEngine implements InterruptibleEngine {
         if (nativeAgentTimer) { clearInterval(nativeAgentTimer); nativeAgentTimer = undefined; }
       };
       const resetTextBlockRun = () => { lastStreamedTextBlock = null; };
-      const turnCost = (): number | undefined => {
-        if (!latestTotalUsage) return undefined;
-        this.totalUsage.set(sessionId, latestTotalUsage);
-        return costOfUsage(opts.model, codexUsageDelta(usageAtTurnStart, latestTotalUsage));
+      // What the turn added to its thread's counters. A turn cut off before its terminal event has no counters of its
+      // own to report, but the rollout has kept what it spent so far.
+      const turnSpend = (): Pick<EngineResult, "cost" | "usage"> => {
+        if (!usageAtTurnStart) return {}; // The turn's share of the counters is unknown, which is not zero.
+        if (latestTotalUsage) return codexTurnSpend(opts.model, usageAtTurnStart, latestTotalUsage);
+        const thread = threadId || opts.resumeSessionId || "";
+        const sofar = thread ? lastCodexTranscriptTotalUsage(thread, transcriptSessionsDir) : undefined;
+        if (!sofar || codexCountersEqual(usageAtTurnStart, sofar)) return {};
+        return codexTurnSpend(opts.model, usageAtTurnStart, sofar);
       };
       const streamTextBlock = (delta: StreamDelta) => {
         if (!onStream) return;
@@ -643,7 +667,7 @@ export class CodexEngine implements InterruptibleEngine {
         }
 
         logger.info(`Codex turn settled on terminal event (thread: ${threadId || "none"}, turns: ${numTurns})`);
-        const cost = turnCost();
+        const spend = turnSpend();
         const settledError = terminationReason || (nativeInterrupted ? "Native agent work stopped before completion" : resultText.trim() ? undefined : (turnError ?? undefined));
         resolve({
           sessionId: resolvedThreadId,
@@ -651,7 +675,7 @@ export class CodexEngine implements InterruptibleEngine {
           error: settledError,
           numTurns: numTurns || undefined,
           ...(typeof lastContextTokens === "number" ? { contextTokens: lastContextTokens } : {}),
-          ...(cost === undefined ? {} : { cost }),
+          ...spend,
           ...codexRateLimitFor(settledError, resolvedThreadId, transcriptSessionsDir),
         });
       };
@@ -825,6 +849,7 @@ export class CodexEngine implements InterruptibleEngine {
             error: terminationReason,
             numTurns: numTurns || undefined,
             ...(typeof lastContextTokens === "number" ? { contextTokens: lastContextTokens } : {}),
+            ...turnSpend(),
           });
           return;
         }
@@ -833,7 +858,7 @@ export class CodexEngine implements InterruptibleEngine {
           // A non-empty agent message means the turn genuinely succeeded — don't
           // surface a transient/benign error item (e.g. the `web_search_request`
           // deprecation notice that codex emits before the answer) as a failure.
-          const cost = turnCost();
+          const spend = turnSpend();
           const settledError = nativeInterrupted ? "Native agent work stopped before completion" : resultText.trim() ? undefined : (turnError ?? undefined);
           resolve({
             sessionId: resolvedThreadId,
@@ -841,7 +866,7 @@ export class CodexEngine implements InterruptibleEngine {
             error: settledError,
             numTurns: numTurns || undefined,
             ...(typeof lastContextTokens === "number" ? { contextTokens: lastContextTokens } : {}),
-            ...(cost === undefined ? {} : { cost }),
+            ...spend,
             ...codexRateLimitFor(settledError, resolvedThreadId, transcriptSessionsDir),
           });
           return;
@@ -853,7 +878,8 @@ export class CodexEngine implements InterruptibleEngine {
           logger.warn(
             `Codex resume failed: no rollout found for thread ${missingThreadId}; starting a fresh thread for Hundredfold session ${sessionId}`,
           );
-          this.run({ ...opts, resumeSessionId: undefined }).then(resolve, reject);
+          // Not run(): this turn's MCP env files are staged already, and staging the servers again breaks their launch.
+          this.runTurn({ ...opts, resumeSessionId: undefined }).then(resolve, reject);
           return;
         }
         logger.error(errMsg);
@@ -862,6 +888,7 @@ export class CodexEngine implements InterruptibleEngine {
           result: resultText,
           error: errMsg,
           ...(typeof lastContextTokens === "number" ? { contextTokens: lastContextTokens } : {}),
+          ...turnSpend(),
           ...codexRateLimitFor(errMsg, resolvedThreadId, transcriptSessionsDir),
         });
       });

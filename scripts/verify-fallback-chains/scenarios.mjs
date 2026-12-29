@@ -6,11 +6,12 @@
 import fs from "node:fs";
 import { Harness, parseArgs } from "./lib.mjs";
 import { GROUP_SCENARIOS } from "./group-scenarios.mjs";
+import { LOGIN_SCENARIOS } from "./login-scenarios.mjs";
 import { OPENCODE_GROUP_SCENARIOS } from "./opencode-group-scenarios.mjs";
 import { REMOTE_GROUP_SCENARIOS } from "./remote-group-scenarios.mjs";
 import { SCENARIOS as BASE_SCENARIOS } from "./scenario-defs.mjs";
 
-const SCENARIOS = [...BASE_SCENARIOS, ...GROUP_SCENARIOS, ...OPENCODE_GROUP_SCENARIOS, ...REMOTE_GROUP_SCENARIOS];
+const SCENARIOS = [...BASE_SCENARIOS, ...GROUP_SCENARIOS, ...OPENCODE_GROUP_SCENARIOS, ...REMOTE_GROUP_SCENARIOS, ...LOGIN_SCENARIOS];
 
 const args = parseArgs(process.argv.slice(2));
 const csv = (value) => new Set(String(value ?? "").split(",").map((id) => id.trim()).filter(Boolean));

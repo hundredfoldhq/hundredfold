@@ -15,7 +15,7 @@ import type { EngineLimitEngineSnapshot, EngineLimitWindow, HundredfoldConfig, M
 // Re-exported so the store split is invisible to callers: every consumer of this
 // module reads a record and asks a question about it in the same breath.
 export { readEngineHealth };
-export { clearContradictedHealth, clearEngineHealthByOperator, recordEngineServed } from "./engine-health-clear.js";
+export { clearContradictedHealth, clearEngineHealthByOperator, clearSignedOutHealth, recordEngineServed } from "./engine-health-clear.js";
 export type { EngineHealth, EngineHealthReading, EngineHealthState } from "./engine-health-store.js";
 
 /**

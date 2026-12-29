@@ -6,12 +6,13 @@ import { triagePaneBody } from "./chat.mjs";
 // The rail and the section sidebar only change what you can open; the panes, their tabs and the split
 // stay put, and each screen only changes which tab is active (and which pane has focus).
 //
-// Pane 1 (two thirds): app tabs (Todos board, Calendar, Settings, Org, Cron, Limits; icon only until
+// Pane 1 (two thirds): app tabs (Todos board, Settings, Org, Cron, Limits; icon only until
 // active), then the PLT-214 group led by the Todo itself, with its Nightly export chat and "export tests" console.
+// The Calendar is NOT an app tab: it is a regular tab (icon, title, close button) that appears after the others,
+// where it lands because it was opened last ("View all" in the Calendar sidebar opens or focuses it).
 // Pane 2 (one third): the Triage chat, the memory-profile.png image and the staging-timeout.log preview.
 export const APPS = [
   { key: "todos", title: "Todos", icon: "listChecks", screen: "board" },
-  { key: "calendar", title: "Calendar", icon: "calendar", screen: "calendar" },
   { key: "settings", title: "Settings", icon: "settings", screen: "settings" },
   { key: "org", title: "Org", icon: "org", screen: "org" },
   { key: "cron", title: "Cron", icon: "cron", screen: "utility" },
@@ -19,7 +20,7 @@ export const APPS = [
 ];
 export const GROUPS = { "PLT-214": { label: "PLT-214", tone: "blue", title: "Nightly export times out on large tenants" } };
 
-export function openTabs(ctx, { a1 = "chat", a2 = "triage", focus = 1 } = {}) {
+export function openTabs(ctx, { a1 = "chat", a2 = "triage", focus = 1, cal = false } = {}) {
   const { data } = ctx;
   const h = s => ctx.href(s);
   const chat = data.panes[0].tabs[1], triage = data.panes[1].tabs[1];
@@ -29,6 +30,8 @@ export function openTabs(ctx, { a1 = "chat", a2 = "triage", focus = 1 } = {}) {
     { key: "todo", kind: "todo", title: data.todoDetail.id, group: "PLT-214", href: h("todo") },
     { key: "chat", kind: "chat", title: chat.title, who: chat.who, status: chat.status, group: "PLT-214", href: h("chat") },
     { key: "console", kind: "console", title: k1.title, status: k1.status, group: "PLT-214", href: h("console") },
+    // opened last, so it sits last; only present once opened (cal), never pinned to the front
+    ...(cal ? [{ key: "calendar", kind: "calendar", title: "Calendar", href: h("calendar") }] : []),
   ].map(t => ({ ...t, active: t.key === a1 }));
   const p2 = [
     { key: "triage", kind: "chat", title: triage.title, who: triage.who, unread: 2, href: h("chat") },
@@ -47,6 +50,7 @@ export function todoPaneBody(ctx) {
 const GUTTER = `<div class="h-gutter" role="separator" aria-orientation="vertical" aria-label="Resize panes" aria-valuenow="67" tabindex="0"><span class="h-gutter__grip" aria-hidden="true"></span></div>`;
 
 // shell(ctx, o): the workspace every desktop screen uses.
+//  o.cal      true once the Calendar tab has been opened (View all): it joins pane 1's strip as a regular tab
 //  o.rail     rail item that is current (the section)
 //  o.sidebar  the section's sidebar html ("" for sections whose rail item just opens a tab)
 //  o.a1/o.a2  active tab keys in pane 1 / pane 2; o.focus 1|2

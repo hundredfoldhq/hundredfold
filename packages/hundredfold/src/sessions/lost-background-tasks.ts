@@ -1,4 +1,4 @@
-import { isBoardWalkTurn } from "../board-walk/started-sessions.js";
+import { isConfinedTurn } from "../calendar/runs/confine.js";
 import { loadConfig } from "../shared/config.js";
 import { initDb } from "../shared/db.js";
 import { logger } from "../shared/logger.js";
@@ -47,7 +47,7 @@ export function lostBackgroundTasksMessage(tasks: readonly LostBackgroundTask[])
 function nobodyReads(session: NonNullable<ReturnType<typeof getSession>>): "archived" | "board-walk-turn" | null {
   if (session.archivedAt) return "archived";
   // The next tick replaces a board walk turn; nobody reads its answer.
-  return isBoardWalkTurn(session) ? "board-walk-turn" : null;
+  return isConfinedTurn(session) ? "board-walk-turn" : null;
 }
 
 /** No turn is started for this loss, so the session's next one is told instead of nobody. */

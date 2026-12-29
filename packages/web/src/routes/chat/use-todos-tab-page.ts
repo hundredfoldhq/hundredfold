@@ -1,11 +1,12 @@
 import { useCallback, type MutableRefObject } from 'react'
 import { useNavigate } from 'react-router-dom'
 import type { useSplitWorkingSet } from './layout/use-split-working-set'
-import { useTodosOpenIntent } from './use-layout-tab-openers'
+import { useCalendarOpenIntent, useTodosOpenIntent } from './use-layout-tab-openers'
 
 type SplitWorkingSet = ReturnType<typeof useSplitWorkingSet>
 
 const TODOS_PATH = '/todos'
+const CALENDAR_PATH = '/calendar'
 
 /**
  * The page's ways into and out of the Todos tab. The board has an address of its own (plan D7), at every width:
@@ -34,6 +35,12 @@ export function useTodosTabPage({ workingSet, selectedIdRef, handleSelect, newes
   // The `?open=todos` link is spent once the board is open: its address takes the link's place.
   const openTodosFromIntent = useCallback(() => openTodosTab({ replace: true }), [openTodosTab])
   useTodosOpenIntent(openTodosFromIntent, workingSet.hydrated, sessionListFailed)
+  // `?open=calendar` (the calendar sidebar's View all) is taken the same way: the calendar's address opens its tab.
+  const openCalendarFromIntent = useCallback((): boolean => {
+    void navigate(CALENDAR_PATH, { replace: true })
+    return true
+  }, [navigate])
+  useCalendarOpenIntent(openCalendarFromIntent, workingSet.hydrated, sessionListFailed)
 
   const showChat = useCallback((): boolean => {
     if (mobile) {

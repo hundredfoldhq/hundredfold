@@ -140,7 +140,7 @@ removed. Start from QA's repros where they exist.
   `detached` before it writes `P`'s transcript or queue or flips `P` to running. Add a test with
   a Todo-kind row.
 - [x] E7 G6 (comments): reproduce QA's suspicion first. Reproduced: a session the Dispatcher started on a Todo below the detached child's Todo, commenting on a Todo its parent created, woke the parent. G6 and the queued-wake withdrawal now walk the Todo tree through one `detachedCommentSourceFor`. A session started by the Dispatcher on a
-  Todo below `C`'s @mentions `P`'s employee. If that wakes `P`, have G6 also walk the Todo tree
+  Todo below `C`'s @mentions `P`'s agent. If that wakes `P`, have G6 also walk the Todo tree
   (`detachedTodoSourceFor`), the way G2 and G3 do, and add a test. If it does not wake `P`, say
   so with the evidence.
 - [x] E8 Nits:

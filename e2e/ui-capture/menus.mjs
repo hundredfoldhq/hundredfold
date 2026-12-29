@@ -7,6 +7,7 @@
 // pointer; Escape; an outside press reaching what it landed on; the context menu by right-click and by
 // Shift+F10; a tap at phone width; and the engine and model menu's search. Photographs the open states
 // to <out-dir> for a look.
+import { openChatMenu } from './chat-menu.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import { chromium, firefox } from '@playwright/test'
@@ -101,7 +102,7 @@ await runCold({ browser, headers, baseUrl, fixtures }, kit)
   })
 
   await check('pane menu: Open beside, then the pane menu opens, and focus returns to its button', async () => {
-    await page.getByRole('button', { name: 'More options' }).first().click()
+    await openChatMenu(page)
     await page.getByText('Open beside').first().click()
     const trigger = page.locator('[data-chat-pane-menu-trigger]').first()
     await trigger.waitFor({ state: 'attached', timeout: 10000 })

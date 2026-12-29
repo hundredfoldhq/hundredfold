@@ -3,7 +3,7 @@ import { useGateway } from "@/hooks/use-gateway"
 import { usePageVisibility } from "@/hooks/use-page-visibility"
 
 /**
- * One polled read of the gateway, with the refresh policy the Limits page
+ * One polled read of the gateway, with the refresh policy the Engines page
  * established and the Auto-Dispatch page then needed too: initial
  * load, expiry-while-visible, visibility-return and reconnect, all funnelled
  * through one in-flight guard so coincident triggers coalesce into a single

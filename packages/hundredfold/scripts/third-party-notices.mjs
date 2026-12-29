@@ -45,6 +45,24 @@ export const PERMISSIVE_LICENSES = new Set([
  *  the production closure of the web package does not see them. */
 const SERVICE_WORKER_RUNTIME = ["workbox-core", "workbox-precaching", "workbox-routing", "workbox-strategies"];
 
+/**
+ * Packages the web build never bundles, though a dependency of the web package names them. pdf.js reaches
+ * `@napi-rs/canvas` (a native Node canvas, and one package per platform beside it) only on its Node path: the browser
+ * build is guarded by an `isNodeJS` check and only mentions the name, so neither the package nor its `.node` binary is
+ * in dist/web or the worker. Listing it would publish notices for code the tarball does not carry.
+ */
+export const NOT_BUNDLED = [/^@napi-rs\/canvas(-.+)?$/];
+
+/**
+ * Whether the scan leaves `manifest` out. A package that declares `os` or `cpu` is a platform-native binary: a browser
+ * bundle can never contain one, and it is installed only on the platforms it fits, so counting it would make the
+ * notices depend on the machine that generated them.
+ */
+export function isNotShipped(manifest) {
+  if (NOT_BUNDLED.some((pattern) => pattern.test(manifest.name ?? ""))) return true;
+  return Array.isArray(manifest.os) && manifest.os.length > 0 || Array.isArray(manifest.cpu) && manifest.cpu.length > 0;
+}
+
 const LICENSE_FILE = /^(licen[cs]e|copying)([-._].*)?$/i;
 
 /** Code-unit order, so the output does not depend on the machine's locale. */
@@ -113,12 +131,13 @@ function licenseText(dir, manifest, license) {
 
 /** Walk the dependency closure from the given manifests. Workspace packages are
  *  this repository's own code and are skipped. */
-function collectClosure(roots) {
+export function collectClosure(roots) {
   const seen = new Map();
   const queue = [...roots];
   while (queue.length > 0) {
     const { dir, optional } = queue.shift();
     const manifest = readJson(path.join(dir, "package.json"));
+    if (isNotShipped(manifest)) continue;
     const key = `${manifest.name}@${manifest.version}`;
     if (seen.has(key)) continue;
     seen.set(key, { manifest, dir, optional });

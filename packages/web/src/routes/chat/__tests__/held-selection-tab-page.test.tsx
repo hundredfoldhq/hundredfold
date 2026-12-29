@@ -143,6 +143,13 @@ describe('a chat chosen while its transcript is still loading', () => {
     await settle()
     expect(shownChats()).toEqual(['a', 'b'])
 
+    // The pane it left is still in front and may still take focus (a pending auto-focus): that is not
+    // choosing it again, and must not drag the address back before d can paint.
+    fireEvent.focusIn(pane('a').querySelector('[data-chat-textarea]')!)
+    await settle()
+    expect(address()).toBe('/?session=d')
+    expect(shownChats()).toEqual(['a', 'b'])
+
     await held.release()
     held = null
     await waitFor(() => expect(shownChats()).toEqual(['b', 'd']))

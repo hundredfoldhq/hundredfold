@@ -14,6 +14,8 @@ import { engineLimitsFeed } from "./engine-limits-feed.js";
 import { readEngineHealth } from "../shared/engine-health.js";
 import { onLateOpencodeDetails } from "../shared/opencode-catalogue.js";
 import { observeClaudeCredentialsValid } from "../sessions/claude-auth-watch.js";
+import { readClaudeCliUsage } from "../shared/claude-cli-usage.js";
+import { resolveBin } from "../shared/resolve-bin.js";
 import { checkEngineLogins } from "../sessions/login-watch.js";
 import {
   refreshAntigravityModels,
@@ -24,7 +26,10 @@ import {
   refreshPiModels,
   refreshOpencodeModels,
   refreshMusecodeModels,
+  getModelRegistry,
 } from "../shared/models.js";
+import { warnUnservedLinks } from "../shared/fallback-chain-served.js";
+import { orgRegistry } from "./org-registry.js";
 import { opencodeDiscoveryEnv } from "../engines/opencode-launch.js";
 
 /**
@@ -40,33 +45,62 @@ export { ENGINE_HEALTH_REFRESH_INTERVAL_MS };
 
 export interface BackgroundRefreshes {
   /** Re-discover models now. The config-reload path asks for this directly,
-   *  because engine bins and auth may have changed under it. */
-  refreshModels: () => void;
+   *  because engine bins and auth may have changed under it. `opencodeAfter` is what opencode's own discovery waits for. */
+  refreshModels: (opencodeAfter?: Promise<void>) => void;
   stop: () => void;
 }
 
-export function startBackgroundRefreshes(getConfig: () => HundredfoldConfig, emit: GatewayEmit): BackgroundRefreshes {
+/** Once the models are discovered: warn about a fallback link naming a model its engine does not serve. Advisory; it never throws. */
+function warnAboutUnservedLinks(config: HundredfoldConfig): void {
+  try {
+    warnUnservedLinks(config, getModelRegistry(config), orgRegistry(config).values());
+  } catch (error) {
+    logger.warn(`Fallback chain check failed: ${String(error)}`);
+  }
+}
+
+/**
+ * An open Claude login outage closes on proof that the login works, and only a request that needs a working token is
+ * that: the CLI's model list and its account come from local files, so a dead token still reads as signed in there.
+ * The plan usage is the proof (the CLI asked Anthropic for it as the account), read through the same one-a-minute
+ * cache as the Limits page's. Never rejects.
+ */
+export async function confirmClaudeLogin(config: HundredfoldConfig): Promise<void> {
+  try {
+    const bin = resolveBin("claude", config.engines.claude?.bin);
+    if (await readClaudeCliUsage({ bin })) observeClaudeCredentialsValid();
+  } catch (error) {
+    logger.debug(`Claude login check failed: ${String(error)}`);
+  }
+}
+
+/** Re-discover every engine's models, announce it, then warn about fallback links the new catalogs leave unserved. Never rejects. */
+async function discoverAllModels(config: HundredfoldConfig, emit: GatewayEmit, opencodeAfter?: Promise<void>): Promise<void> {
+  await Promise.all([
+    refreshClaudeModels(config).then(() => confirmClaudeLogin(config)),
+    refreshCodexModels(config),
+    refreshAntigravityModels(config),
+    refreshPiModels(config),
+    refreshOpencodeModels(config, { secondLook: true, env: opencodeDiscoveryEnv(config), ...(opencodeAfter ? { after: opencodeAfter } : {}) }),
+    refreshGrokModels(config),
+    refreshMusecodeModels(config),
+    refreshHermesModels(config),
+  ]).finally(() => {
+    emit("engines:updated", {});
+    warnAboutUnservedLinks(config);
+  });
+}
+
+/** `opencodeAfter`: what the first opencode discovery waits for (engines/opencode-support-install.ts). */
+export function startBackgroundRefreshes(getConfig: () => HundredfoldConfig, emit: GatewayEmit, opencodeAfter?: Promise<void>): BackgroundRefreshes {
   // Fire-and-forget: the registry serves known/synthesized fallbacks until the
   // snapshots land, then the web UI invalidates its cache via engines:updated.
-  const refreshModels = (): void => {
-    const config = getConfig();
-    void Promise.all([
-      refreshClaudeModels(config).then((authenticated) => { if (authenticated) observeClaudeCredentialsValid(); }),
-      refreshCodexModels(config),
-      refreshAntigravityModels(config),
-      refreshPiModels(config),
-      refreshOpencodeModels(config, { secondLook: true, env: opencodeDiscoveryEnv(config) }),
-      refreshGrokModels(config),
-      refreshMusecodeModels(config),
-      refreshHermesModels(config),
-    ])
-      .finally(() => emit("engines:updated", {}));
-  };
+  const refreshModels = (after?: Promise<void>): void => { void discoverAllModels(getConfig(), emit, after); };
 
   // Reading a limit already writes a fully-spent quota window through to the
   // health store, so this needs no persistence of its own — it only makes the
   // reading exist before a session burns a turn discovering it, and before the
-  // Limits page is first opened.
+  // Engines page is first opened.
   const refreshEngineHealth = (): void => {
     // Every engine's login, on every profile, account and host: a stated expiry is
     // announced once, well ahead, and a refused or unusable login once per outage.
@@ -84,10 +118,10 @@ export function startBackgroundRefreshes(getConfig: () => HundredfoldConfig, emi
   // A slow first `opencode models --verbose` lands its details after the refresh announced the plain list.
   const stopLateDetails = onLateOpencodeDetails(() => emit("engines:updated", {}));
 
-  refreshModels();
+  refreshModels(opencodeAfter);
   refreshEngineHealth();
   const timers = [
-    setInterval(refreshModels, MODEL_REFRESH_INTERVAL_MS),
+    setInterval(() => refreshModels(), MODEL_REFRESH_INTERVAL_MS),
     setInterval(refreshEngineHealth, ENGINE_HEALTH_REFRESH_INTERVAL_MS),
   ];
   for (const timer of timers) timer.unref?.();

@@ -87,7 +87,7 @@ const NETWORK_SIGNATURES: readonly RegExp[] = [
 
 /** Errors no retry can fix, because the credentials themselves are the problem. */
 const AUTH_TERMINAL_SIGNATURES: readonly RegExp[] = [
-  /unauthori[sz]|unauthenticated|forbidden|\b401\b|\b403\b|invalid[ _-]?(api[ _-]?)?key|invalid[ _-]?token|expired[ _-]?(token|credential|session)|credential|authenticat|not logged in|please log in|oauth/i,
+  /unauthori[sz]|unauthenticated|forbidden|\b401\b|\b403\b|invalid[ _-]?(api[ _-]?)?key|invalid[ _-]?token|expired[ _-]?(token|credential|session)|credential|authenticat|not (?:logged|signed) in|please log in|oauth/i,
 ];
 
 /**

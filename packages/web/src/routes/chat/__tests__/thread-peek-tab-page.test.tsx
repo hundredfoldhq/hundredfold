@@ -13,7 +13,7 @@ vi.mock('@/components/chat/doc-view', () => ({ DocView: () => <div data-testid="
 const VIEW_TAB = viewTabId({ url: '/api/files/f1', name: 'shot.png' })
 
 /**
- * A delegation card or a dispatch row opens the chat it names as a preview tab beside the chat it sits in (spec 014,
+ * An exchange card's open button opens the chat it names as a preview tab beside the chat it sits in (spec 014,
  * U2): no overlay, a tab replaced by the next preview, the address following it so Back returns to the source chat.
  */
 
@@ -65,7 +65,7 @@ function withDelegations() {
   }))
 }
 
-async function peek(sourceId: string, name: RegExp) {
+async function peek(sourceId: string, name: string) {
   await hydrated()
   const card = await waitFor(() => within(pane(sourceId)).getByRole('button', { name }))
   fireEvent.click(card)
@@ -93,7 +93,7 @@ describe('a thread peek opens the chat as a preview tab', () => {
       seedLayout([{ tabs: ['a'] }, { tabs: ['b'] }])
       renderRoute('/?session=a')
 
-      await peek('a', /^Reviewer, .*Open preview\.$/)
+      await peek('a', 'Open Title c in a tab')
 
       await waitFor(() => expect(address()).toBe('/?session=c'))
       await waitFor(() => expect(groupOfSession(stored(), 'c')?.id).toBe(groupOfSession(stored(), 'a')?.id))
@@ -120,7 +120,7 @@ describe('a thread peek opens the chat as a preview tab', () => {
       seedLayout([{ tabs: ['a'], previewTab: 'a' }])
       renderRoute('/?session=a')
 
-      await peek('a', /^Reviewer, .*Open preview\.$/)
+      await peek('a', 'Open Title c in a tab')
 
       await waitFor(() => expect(groupOfSession(stored(), 'c')?.tabs).toEqual(['a', 'c']))
       expect(groupOfSession(stored(), 'c')!.previewTab).toBe('c')
@@ -130,12 +130,12 @@ describe('a thread peek opens the chat as a preview tab', () => {
       seedLayout([{ tabs: ['a'] }, { tabs: ['b'] }])
       renderRoute('/?session=a')
 
-      await peek('a', /^Reviewer, .*Open preview\.$/)
+      await peek('a', 'Open Title c in a tab')
       await waitFor(() => expect(address()).toBe('/?session=c'))
       fireEvent.click(screen.getByRole('button', { name: 'Test browser back' }))
       await waitFor(() => expect(address()).toBe('/?session=a'))
 
-      await peek('a', /^Writer, .*Open preview\.$/)
+      await peek('a', 'Open Title d in a tab')
 
       await waitFor(() => expect(address()).toBe('/?session=d'))
       await waitFor(() => expect(groupOfSession(stored(), 'd')?.tabs).toEqual(['a', 'd']))
@@ -150,7 +150,7 @@ describe('a thread peek opens the chat as a preview tab', () => {
       await waitFor(() => expect(pane('a')).toBeTruthy())
       const before = groupsOf(stored()).map((group) => group.tabs)
 
-      await peek('a', /^Reviewer, .*Open preview\.$/)
+      await peek('a', 'Open Title c in a tab')
 
       await waitFor(() => expect(address()).toBe('/?session=c'))
       await waitFor(() => expect(focusedGroup(stored())?.activeTab).toBe('c'))
@@ -164,7 +164,7 @@ describe('a thread peek opens the chat as a preview tab', () => {
       seedLayout([{ tabs: ['a'] }, { tabs: ['c', VIEW_TAB], activeTab: VIEW_TAB }])
       renderRoute('/?session=a')
 
-      await peek('a', /^Reviewer, .*Open preview\.$/)
+      await peek('a', 'Open Title c in a tab')
 
       await waitFor(() => expect(address()).toBe('/?session=c'))
       await waitFor(() => expect(groupOfSession(stored(), 'c')!.activeTab).toBe('c'))
@@ -176,7 +176,7 @@ describe('a thread peek opens the chat as a preview tab', () => {
       seedLayout([{ tabs: ['a'] }, { tabs: ['b'] }])
       renderRoute('/?session=a')
 
-      await peek('a', /^Reviewer, .*Open preview\.$/)
+      await peek('a', 'Open Title c in a tab')
       await waitFor(() => expect(address()).toBe('/?session=c'))
 
       fireEvent.click(screen.getByRole('button', { name: 'Test browser back' }))
@@ -206,7 +206,7 @@ describe('a thread peek opens the chat as a preview tab', () => {
       await waitFor(() => expect(address()).toBe('/?session=b'))
 
       // A click with no focus before it, as Safari and a phone's tap give: the card's pane was never focused.
-      await peek('a', /^Reviewer, .*Open preview\.$/)
+      await peek('a', 'Open Title c in a tab')
 
       await waitFor(() => expect(address()).toBe('/?session=c'))
       await waitFor(() => expect(groupOfSession(stored(), 'c')?.tabs).toEqual(['a', 'c']))
@@ -236,7 +236,7 @@ describe('a thread peek opens the chat as a preview tab', () => {
       seedLayout([{ tabs: ['a'] }, { tabs: ['b'] }], 1)
       renderDataRoute('/?session=b')
       await waitFor(() => expect(address()).toBe('/?session=b'))
-      const card = await waitFor(() => within(pane('a')).getByRole('button', { name: /^Reviewer, .*Open preview\.$/ }))
+      const card = await waitFor(() => within(pane('a')).getByRole('button', { name: 'Open Title c in a tab' }))
 
       // The card's chat is selected first; another navigation in the same tick overtakes it.
       act(() => {
@@ -280,7 +280,7 @@ describe('a thread peek opens the chat as a preview tab', () => {
       // The source is not the first transcript on the page, which is the one a plain selection records.
       expect(document.querySelector('.chat-messages-scroll')).toBe(scroller('b'))
 
-      await peek('a', /^Reviewer, .*Open preview\.$/)
+      await peek('a', 'Open Title c in a tab')
       await waitFor(() => expect(address()).toBe('/?session=c'))
       fireEvent.click(screen.getByRole('button', { name: 'Test browser back' }))
       await waitFor(() => expect(address()).toBe('/?session=a'))
@@ -296,7 +296,7 @@ describe('a thread peek opens the chat as a preview tab', () => {
       seedLayout([{ tabs: ['a'] }])
       renderRoute('/?session=a')
 
-      await peek('a', /^Reviewer, .*Open preview\.$/)
+      await peek('a', 'Open Title c in a tab')
 
       await waitFor(() => expect(address()).toBe('/?session=c'))
       await waitFor(() => expect(groupOfSession(stored(), 'c')?.tabs).toEqual(['a', 'c']))

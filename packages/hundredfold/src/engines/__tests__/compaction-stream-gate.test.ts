@@ -23,6 +23,23 @@ describe("CompactionStreamGate", () => {
     expect(out).toEqual([]);
   });
 
+  /** Claude Code 2.1.357 writes the summary with no `<analysis>` block ahead of it. */
+  it.each([
+    ["whole", ["<summary>\n1. Primary Request and Intent:", " the rest</summary>"]],
+    ["split across deltas", ["<sum", "mary", ">\n1. Primary Request and Intent:", " the rest</summary>"]],
+    ["after a line break", ["\n", "<summary>\n1. Primary Request and Intent:</summary>"]],
+  ])("drops a summary that opens with its own tag, %s", (_name, chunks) => {
+    const gate = new CompactionStreamGate();
+    const out = [...gate.accept([{ type: "thinking", content: "what matters?" }]), ...chunks.flatMap((chunk) => gate.accept(text(chunk))), ...gate.end()];
+    expect(out).toEqual([]);
+  });
+
+  it.each(["<sum> is not a tag", "<summary-table> is a component", "Here is the <summary> element."])("passes a reply that only looks like a summary: %s", (reply) => {
+    const gate = new CompactionStreamGate();
+    const out = [...[...reply].flatMap((char) => gate.accept(text(char))), ...gate.end()];
+    expect(joined(out)).toBe(reply);
+  });
+
   it("passes a normal reply through, losing nothing", () => {
     const gate = new CompactionStreamGate();
     const out = [

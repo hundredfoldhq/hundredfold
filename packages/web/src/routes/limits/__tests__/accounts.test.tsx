@@ -1,5 +1,5 @@
 /**
- * Limits page — the flat card grid. One card per configured agent: the engine
+ * Engines page — the flat card grid. One card per configured agent: the engine
  * itself, or one card per account (engine + profile) when it has several. No
  * group headings and no "other engines" section: the grid is the layout.
  */

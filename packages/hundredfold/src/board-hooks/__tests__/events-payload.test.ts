@@ -141,6 +141,16 @@ describe("payloads", () => {
     expect(build(lastOf("status_change", item.id)).text).toBeNull();
   });
 
+  it("todo.status_changed to blocked by undoing a close: the text is why it was blocked, not the operator's comment since", () => {
+    const item = store.createWorkItem({ title: "Closed by mistake", status: "executing", assignee: "senior-developer" });
+    const posted = comments.addComment({ workItemId: item.id, body: "Need the vendor key.", author: "senior-developer", authorKind: "employee" });
+    transitions.transition(item.id, "blocked", "session:s-1", { detail: { blockerCommentId: posted.id } });
+    transitions.transition(item.id, "done", "operator", { human: true, manual: true });
+    comments.addComment({ workItemId: item.id, body: "Wrong one.", author: "operator", authorKind: "operator" });
+    transitions.transition(item.id, "blocked", "operator", { human: true, manual: true, undoClose: true });
+    expect(build(lastOf("status_change", item.id))).toMatchObject({ event: "todo.status_changed", from: "done", to: "blocked", text: "Need the vendor key." });
+  });
+
   it("todo.status_changed from a block-loop escalation: the blocker comment is still the text", () => {
     const item = store.createWorkItem({ title: "Loops", assignee: "senior-developer" });
     const posted = comments.addComment({ workItemId: item.id, body: "Same blocker again; needs the operator.", author: "senior-developer", authorKind: "employee" });
@@ -151,7 +161,7 @@ describe("payloads", () => {
     expect(build(lastOf("escalated", item.id))).toMatchObject({ event: "todo.status_changed", to: "blocked", text: posted.body });
   });
 
-  it("actor: an employee by session, by actorEmployee, the operator, and system", () => {
+  it("actor: an agent by session, by actorEmployee, the operator, and system", () => {
     const item = store.createWorkItem({ title: "Actors" });
     const session = registry.createSession({ engine: "claude", source: "web", sourceRef: "web:actor", employee: "merger" });
     const bare = registry.createSession({ engine: "claude", source: "web", sourceRef: "web:bare" });
@@ -165,7 +175,7 @@ describe("payloads", () => {
     expect(build(lastOf("status_change", item.id)).actor).toEqual({ raw: "reconciler", kind: "system" });
   });
 
-  it("actor: an operator's close an employee carried out names the employee, and stays the operator's", () => {
+  it("actor: an operator's close an agent carried out names the agent, and stays the operator's", () => {
     const item = store.createWorkItem({ title: "Closed on the operator's word", status: "in_review" });
     transitions.transition(item.id, "done", "operator", { manual: true, detail: { asOperator: "session:chat", asOperatorEmployee: "closer" } });
     expect(build(lastOf("status_change", item.id)).actor).toEqual({ raw: "operator", kind: "operator", employee: "closer" });

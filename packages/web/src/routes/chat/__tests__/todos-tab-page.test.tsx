@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { apiMocks, chatTabsMock, gateway, renderRoute, seededChatTabs, sessionIds } from './multi-pane-page-harness'
 import { getTodosTabFocused } from '@/lib/todos-tab-focus'
+import { tabButton } from '../layout/__tests__/pane-tab-cell'
 import { chatPanes, composerPanes, railLink, seedLayout, settled, setViewport, storedGroups, todosPanes } from './todos-tab-page-support'
 
 // The board has its own suites; here it is a stand-in that says it is on screen.
@@ -96,8 +97,8 @@ describe('the Todos tab on the chat page', () => {
       expect(composerPanes()).toHaveLength(0)
       expect(chatPanes()).toEqual([])
       expect(screen.getByTestId('route-location').textContent).toBe('/todos')
-      // It is the lone pane: its own title bar names it.
-      expect(within(document.querySelector<HTMLElement>('[data-testid="doc-pane-title"]')!).getByText('Todos')).toBeTruthy()
+      // It is the lone pane: its group's strip names it, as a strip of several tabs would.
+      expect(within(document.querySelector<HTMLElement>('[data-testid="pane-tab-strip"]')!).getByText('Todos')).toBeTruthy()
       first.unmount()
 
       renderRoute('/')
@@ -144,7 +145,8 @@ describe('the Todos tab on the chat page', () => {
       await waitFor(() => expect(chatPanes()).toEqual(['a']))
       await waitFor(() => expect(todosPanes()).toHaveLength(1))
 
-      fireEvent.click(await within(document.querySelector<HTMLElement>('[data-chat-pane-session="a"]')!).findByRole('button', { name: 'Close Title a' }))
+      await waitFor(() => expect(document.querySelector('[aria-label="Close tab Title a"]')).not.toBeNull())
+      fireEvent.click(tabButton('Close tab Title a'))
 
       await waitFor(() => expect(screen.getByTestId('route-location').textContent).toBe('/todos'))
       await waitFor(() => expect(chatPanes()).toEqual([]))

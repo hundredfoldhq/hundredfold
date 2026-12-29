@@ -52,12 +52,12 @@ describe("configuredEngineNames", () => {
     expect(names.has("musecode")).toBe(false);
   });
 
-  it("counts an engine an employee runs on, even with no block of its own", () => {
+  it("counts an engine an agent runs on, even with no block of its own", () => {
     const names = configuredEngineNames(config({}), [employee({ engine: "pi" })]);
     expect(names.has("pi")).toBe(true);
   });
 
-  it("counts engines named by config and employee fallback chains, legacy strings included", () => {
+  it("counts engines named by config and agent fallback chains, legacy strings included", () => {
     const names = configuredEngineNames(
       config({
         claude: {

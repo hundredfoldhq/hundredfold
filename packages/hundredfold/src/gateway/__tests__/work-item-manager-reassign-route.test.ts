@@ -126,7 +126,7 @@ describe.each([
 });
 
 describe("standing over an assigned child stays bounded", () => {
-  it("refuses an employee who neither owns the root nor manages the assignee", async () => {
+  it("refuses an agent who neither owns the root nor manages the assignee", async () => {
     const { child } = await assignedChild("peer-owner", "peer-report", "bounded");
     const stranger = sessionOf("outsider", "bounded-stranger");
 
@@ -212,7 +212,7 @@ describe("a root nobody is assigned to", () => {
     return { root, child };
   }
 
-  it.each(["session", "delegate"] as const)("belongs to the employee whose session made it (%s source)", async (prefix) => {
+  it.each(["session", "delegate"] as const)("belongs to the agent whose session made it (%s source)", async (prefix) => {
     const { child } = unassignedRootBy("lead", `creator-${prefix}`, prefix);
     const creator = sessionOf("lead", `creator-${prefix}-later`);
     const stranger = sessionOf("outsider", `creator-${prefix}-stranger`);
@@ -259,7 +259,7 @@ describe("claiming a parent", () => {
     expect(workItems.getWorkItem(child.id)?.assignee).toBe("peer-report");
   });
 
-  it("refuses a self-claim of another employee's parent, and leaves the creator its standing", async () => {
+  it("refuses a self-claim of another agent's parent, and leaves the creator its standing", async () => {
     const { root, child } = parentWithChild("claim-creator", "lead", "lead-report", "backlog");
     const stranger = sessionOf("outsider", "claim-creator-stranger");
 
@@ -435,7 +435,7 @@ describe("a Dispatcher handing a parent on", () => {
 
     const response = await delegateAs(root.id, "mgr", dispatcherOn(root.id).id);
     expect(response.status).toBe(403);
-    expect(response.body.error).toContain(`assignee was employee "mgr-report"`);
+    expect(response.body.error).toContain(`assignee was agent "mgr-report"`);
     expect(workItems.getWorkItem(root.id)?.assignee).toBe("@operator");
 
     const take = await call("POST", `/api/work-items/${child.id}/assign`, { assignee: "mgr-report" }, callerHeaders(sessionOf("mgr", "operator-press-take").id));
@@ -454,7 +454,7 @@ describe("a Dispatcher handing a parent on", () => {
 
     const response = await delegateAs(root.id, "mgr", dispatcherOn(root.id).id);
     expect(response.status).toBe(403);
-    expect(response.body.error).toContain(`assignee was employee "mgr-report"`);
+    expect(response.body.error).toContain(`assignee was agent "mgr-report"`);
     expect(workItems.getWorkItem(root.id)?.assignee).toBe("@operator");
   });
 

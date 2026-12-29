@@ -67,7 +67,7 @@ and clock. Route-rule tests drive the real `handleApiRequest` as a connector ses
 ## Design decisions
 
 - **D1: the anchor session.** One per verified email, found or created on the first call:
-  - `source: "remote-mcp"`, `sourceRef: "remote-mcp:<email>"`, no employee, no parent;
+  - `source: "remote-mcp"`, `sourceRef: "remote-mcp:<email>"`, no agent, no parent;
   - title "Remote MCP connector (<email>)";
   - engine set to the config default, but it is never run (D3).
 
@@ -75,10 +75,10 @@ and clock. Route-rule tests drive the real `handleApiRequest` as a connector ses
   `createdBy: session:<anchor-id>`.
 - **D2: not the portal.** `isPortalAgentSession` returns false for `source === "remote-mcp"`.
   That removes the COO lane at all four call sites at once: approvals, Workflow deciders,
-  work-item authority and arming (SC-007). Without an employee the anchor also fails every
+  work-item authority and arming (SC-007). Without an agent the anchor also fails every
   rank check, so it holds no approval authority (FR-011).
 - **D3: never runs.** `refuseTurn` refuses a connector session. A callback, comment or
-  message routed to it settles as an error instead of spawning an employee-less engine,
+  message routed to it settles as an error instead of spawning an agent-less engine,
   which would be COO-shaped.
 - **D4: route allow-list.** At `api.ts:1261`, a connector caller may reach only the
   (method, route) pairs its tool profile uses. Everything else gets `403`, before any

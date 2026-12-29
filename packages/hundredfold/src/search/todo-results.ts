@@ -1,3 +1,4 @@
+import { visibleFilter, type Visibility } from "../calendar/privacy/readable.js";
 import type { WorkItemMatch } from "../work-items/search.js";
 import { queryWorkItems, type ListWorkItemsFilter, type WorkItem, type WorkItemStatus } from "../work-items/store.js";
 import { facetReasons, withoutMarks } from "./match-reason.js";
@@ -59,12 +60,12 @@ function toResult(item: WorkItem, found: WorkItemMatch[], parsed: ParsedQuery): 
   };
 }
 
-export function searchTodos(parsed: ParsedQuery, limit: number): { results: GlobalSearchResult[]; total: number } {
+export function searchTodos(parsed: ParsedQuery, limit: number, visibility: Visibility): { results: GlobalSearchResult[]; total: number } {
   const filter = todoFilterFor(parsed);
   // Every filter key is a narrowing one, so an empty filter would return the
   // whole ledger rather than an answer to the question that was asked.
   if (Object.keys(filter).length === 0) return { results: [], total: 0 };
-  const page = queryWorkItems({ ...filter, limit });
+  const page = queryWorkItems(visibleFilter(visibility, { ...filter, limit }));
   const matches = page.matches ?? {};
   return {
     results: page.workItems.map((item) => toResult(item, matches[item.id] ?? [], parsed)),

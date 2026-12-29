@@ -5,6 +5,7 @@ import type {
   HundredfoldConfig,
   Connector,
 } from "../shared/types.js";
+import { NOBODY_BEHIND, OPERATOR_BEHIND } from "../calendar/privacy/session-people.js";
 import { runCronJob } from "./runner.js";
 import { logger } from "../shared/logger.js";
 import type { SessionManager } from "../sessions/manager.js";
@@ -12,6 +13,7 @@ import type { GatewayEmit } from "../shared/gateway-events.js";
 import { loadJobs, saveJobs } from "./jobs.js";
 import { cronEngineError, validateCronSchedule } from "./validation.js";
 import { cronActionError } from "./actions.js";
+import { cronTodoProblem } from "./job-todo.js";
 
 type SchedulerDeps = {
   sessionManager: SessionManager;
@@ -21,7 +23,8 @@ type SchedulerDeps = {
 };
 
 let tasks: cron.ScheduledTask[] = [];
-let deps: SchedulerDeps;
+/** Unset until `startScheduler`: nothing can run a job before then, so nothing is armed. */
+let deps: SchedulerDeps | undefined;
 /** The job each built-in action is armed from, as of the last reload. */
 let armedActions = new Map<CronAction, CronJob>();
 /** Highest scheduled slot (unix seconds) each job has already fired. Kept across
@@ -40,6 +43,9 @@ export function startScheduler(jobs: CronJob[], schedulerDeps: SchedulerDeps): v
 }
 
 export function reloadScheduler(jobs: CronJob[]): { scheduled: number; skipped: number } {
+  // A reload ahead of `startScheduler` (a route that seeds a job at boot) has nothing to run a fire with: arming would
+  // crash on the first tick. `startScheduler` arms from the jobs file it reads, which holds what the caller wrote.
+  if (!deps) return { scheduled: 0, skipped: 0 };
   const started: cron.ScheduledTask[] = [];
   let skipped = 0;
   // A built-in action is scheduled once: a second enabled job naming the same
@@ -88,6 +94,9 @@ function createTask(job: CronJob): cron.ScheduledTask {
   if (actionError) throw new Error(actionError);
   const engineError = cronEngineError(job.engine);
   if (engineError) throw new Error(engineError);
+  // A hand-edited `todo` that is neither true nor false skips this one job, with the reason in the log, as the checks above do.
+  const todoProblem = cronTodoProblem(job);
+  if (todoProblem) throw new Error(todoProblem);
   return cron.schedule(job.schedule, scheduledFire(job), { timezone: job.timezone, scheduled: false, recoverMissedExecutions: true });
 }
 
@@ -129,7 +138,9 @@ function scheduledFire(job: CronJob): (now: Date | "manual" | "init") => void {
       // (not recomputed inside runCronJob) and names the same session/work-item/link
       // on any re-invocation of this fire (GRS-003b-1).
       const fireIso = new Date().toISOString();
-      runCronJob(job, deps.sessionManager, deps.getConfig(), deps.connectors, { fireIso, emit: deps.emit, trigger: "schedule" }).catch((err) => {
+      const live = deps;
+      if (!live) return;
+      runCronJob(job, live.sessionManager, live.getConfig(), live.connectors, { fireIso, emit: live.emit, trigger: "schedule", behind: NOBODY_BEHIND }).catch((err) => {
         logger.error(`Cron job "${job.name}" crashed: ${err instanceof Error ? err.message : err}`);
       });
     });
@@ -143,7 +154,8 @@ export async function triggerCronJob(idOrName: string): Promise<CronJob | undefi
   // run-now (api.ts), it passes NO `fireIso`. Each manual trigger is a fresh fire
   // (runner defaults to a new per-call ISO). Only the scheduled TICK carries a
   // deterministic per-fire identity (GRS-003b-1).
-  await runCronJob(job, deps.sessionManager, deps.getConfig(), deps.connectors, { emit: deps.emit });
+  if (!deps) throw new Error("The scheduler has not started");
+  await runCronJob(job, deps.sessionManager, deps.getConfig(), deps.connectors, { emit: deps.emit, behind: OPERATOR_BEHIND });
   return job;
 }
 

@@ -1,4 +1,3 @@
-import { InlineSessionMessage } from './inline-session-message'
 import type { Message } from '@/lib/conversations'
 
 export interface TeammateReplyData {
@@ -84,34 +83,3 @@ export function cleanLikeGateway(text: string, max = 220): string {
   return (lastSpace > max * 0.6 ? cut.slice(0, lastSpace) : cut).trimEnd() + '…'
 }
 
-/* ── Component ──────────────────────────────────────────── */
-
-interface TeammateReplyProps {
-  data: TeammateReplyData
-  timestamp: number
-  messageId: string
-  arriving?: boolean
-  arrivalDelayMs?: number
-}
-
-/** A child session's reply or failure, inline in the thread: its name (a link to the child),
- *  then what it said. The child's full final message when the gateway persisted it, else the banner's preview. */
-export function TeammateReply({ data, timestamp, messageId, arriving, arrivalDelayMs }: TeammateReplyProps) {
-  const error = data.kind === 'error'
-  const text = data.fullMessage || data.preview || (error ? "Couldn't finish" : '')
-  return (
-    <InlineSessionMessage
-      sessionId={data.childSessionId}
-      displayName={data.employeeDisplay}
-      employee={data.employee}
-      text={text}
-      timestamp={timestamp}
-      messageId={messageId}
-      state={data.kind}
-      error={error}
-      ariaLabel={(name, time) => `${name} ${error ? "couldn't finish" : 'replied'}, ${time}`}
-      arriving={arriving}
-      arrivalDelayMs={arrivalDelayMs}
-    />
-  )
-}

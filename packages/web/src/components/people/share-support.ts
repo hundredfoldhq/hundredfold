@@ -17,6 +17,9 @@ export function endpoints(mode: ShareMode) {
         revoke: accountsApi.revokeBoardInvite,
         setRole: accountsApi.setBoardRole,
         remove: accountsApi.removeBoardMember,
+        employees: accountsApi.getBoardEmployees,
+        addEmployee: accountsApi.addBoardEmployee,
+        removeEmployee: accountsApi.removeBoardEmployee,
       }
     : {
         roster: accountsApi.getMemberBoardRoster,
@@ -24,6 +27,9 @@ export function endpoints(mode: ShareMode) {
         revoke: accountsApi.memberRevokeBoardInvite,
         setRole: accountsApi.memberSetBoardRole,
         remove: accountsApi.memberRemoveBoardMember,
+        employees: accountsApi.getMemberBoardEmployees,
+        addEmployee: accountsApi.memberAddBoardEmployee,
+        removeEmployee: accountsApi.memberRemoveBoardEmployee,
       }
 }
 

@@ -1,6 +1,8 @@
+import { isKnownClaudeModelId } from "./model-pricing.js";
 import { readAccountPick } from "../sessions/account-pick-meta.js";
 import { ownClaudeAccountOf, ownClaudeProfile } from "../sessions/session-account.js";
 import { engineAllowedAsSubstitute, sessionSubstituteScope } from "../sessions/substitute-filters.js";
+import { scopedEngineUsable } from "./scoped-engines.js";
 import { declaredAccountByKey, declaredClaudeAccounts, declaredRemoteAccountByName } from "./claude-accounts-config.js";
 import { linkAccount, ownTargetLink } from "./fallback-chain-links.js";
 import { accountForEmployee, claudeAccountKey, DEFAULT_CLAUDE_ACCOUNT, isRemoteClaudeAccount } from "./engine-account.js";
@@ -11,7 +13,7 @@ import { orderGroupLinks, type GroupRankInputs } from "./fallback-chain-group.js
 import { isOpencodeAccountKey, opencodeMemberTarget, opencodeOwnModel } from "./fallback-chain-opencode-group.js";
 import {
   fallbackGroupOf, fallbackLinkKey, fallbackLinkLabel,
-  type AccountPick, type FallbackChainEntry, type FallbackChainSource, type FallbackLink, type FallbackSkipReason, type ResolvedFallbackLink,
+  type AccountPick, type FallbackChainEntry, type FallbackChainOrigin, type FallbackChainSource, type FallbackLink, type FallbackSkipReason, type ResolvedFallbackLink,
 } from "./fallback-chain-wire.js";
 import { engineSupportsRemote, REMOTE_ENGINE_CLI, type EngineName } from "./models.js";
 import { remoteEngineAvailable } from "../engines/remote-stage.js";
@@ -85,17 +87,20 @@ function profileHostProblem(config: HundredfoldConfig, scope: FallbackChainSpec[
   return remote.destination === scope.host ? undefined : `profile "${link.profile}" is on ${remote.destination}, not this session's host ${scope.host ?? "(unknown)"}`;
 }
 
-/** Why the subject's department or host rules the link out: a scoped session takes Claude only, a remote one an engine that runs on a host and a profile only on its own host, a local one no profile on another. */
+/** Why the subject's department or host rules the link out: a scoped session takes Claude or opencode only; a remote one an engine that runs on a host, and a profile only on its own host; a scoped one on a host both at once; a local one no profile on another host. */
 function scopeSkip(config: HundredfoldConfig, scope: FallbackChainSpec["scope"], link: FallbackLink): "scoped" | "remote" | undefined {
   const engine = link.engine as EngineName;
-  if (!engineAllowedAsSubstitute({ scoped: scope.scoped, remote: false }, engine)) return "scoped";
-  const remoteRefused = !engineAllowedAsSubstitute({ scoped: false, remote: scope.remote }, engine) || profileHostProblem(config, scope, link) !== undefined;
+  if (scope.scoped && !scopedEngineUsable(engine, config, { remote: scope.remote })) return "scoped";
+  // A scoped session on a host is judged as both at once, so an engine only one of the two allows is refused there.
+  const remoteRefused = !engineAllowedAsSubstitute({ scoped: scope.scoped, remote: scope.remote }, engine, config) || profileHostProblem(config, scope, link) !== undefined;
   return remoteRefused ? "remote" : undefined;
 }
 
 /** A model the link names that the registry, which lists models for the engine, does not serve. */
 function modelNotServed(entry: ModelRegistry[string], link: FallbackLink): boolean {
-  return link.model !== undefined && entry.models.length > 0 && !entry.models.some((model) => model.id === link.model);
+  if (link.model === undefined || entry.models.length === 0 || entry.models.some((model) => model.id === link.model)) return false;
+  // The Claude CLI's list is the models it offers to choose from, not every id it accepts: a model the gateway prices is one it knows to be real.
+  return !(link.engine === "claude" && isKnownClaudeModelId(link.model));
 }
 
 /** Why a link cannot be used by this subject at all, if it cannot; `exhausted` and `tried` are the walk's to say, not this. */
@@ -214,6 +219,13 @@ export function resolveFallbackLinks(env: FallbackChainEnv, subject: FallbackCha
   return links.some((link) => link.group) ? orderGroupLinks(env, links, rankModel) : links;
 }
 
+/** A chain as written, and where: `sourceId` names the employee, account or engine it is written on (none for `none`). */
+export interface WrittenChain {
+  source: Exclude<FallbackChainSource, "session">;
+  sourceId?: string;
+  entries: readonly FallbackChainEntry[];
+}
+
 /**
  * The chain a target inherits when no session or employee names one: its
  * declared account's, else (for the default profile and every other engine) its
@@ -221,27 +233,29 @@ export function resolveFallbackLinks(env: FallbackChainEnv, subject: FallbackCha
  */
 export function inheritedChain(
   config: HundredfoldConfig, engine: string, mode: FallbackExpansionMode, ownAccount: string,
-): { source: Exclude<FallbackChainSource, "session">; entries: readonly FallbackChainEntry[] } {
+): WrittenChain {
   if (mode === "account" && ownAccount !== DEFAULT_CLAUDE_ACCOUNT) {
     const declared = declaredAccountByKey(config, ownAccount);
-    return declared ? { source: "account", entries: declared.fallback ?? [] } : { source: "none", entries: [] };
+    return declared ? { source: "account", sourceId: declared.name, entries: declared.fallback ?? [] } : { source: "none", entries: [] };
   }
-  return { source: "engine", entries: engineChain(config, engine) };
+  return engineWritten(config, engine);
 }
 
-/** Which chain a session gets, first match wins: its own target, its employee's chain, then what its account and engine give. */
-function chainSource(
+function engineWritten(config: HundredfoldConfig, engine: string): WrittenChain {
+  return { source: "engine", sourceId: engine, entries: engineChain(config, engine) };
+}
+
+/** Which chain a session follows when it has no target of its own, first match wins: the one its pick came from, its employee's, then what its account and engine give. */
+function writtenChain(
   config: HundredfoldConfig, session: Session, employee: Employee | undefined, runs: { mode: FallbackExpansionMode; ownAccount: string; remote: boolean },
-): { source: FallbackChainSource; entries: readonly FallbackChainEntry[] } {
+): WrittenChain {
   const { mode, ownAccount, remote } = runs;
-  const target = session.fallbackTarget;
-  if (target) return { source: "session", entries: [{ engine: target.engine, model: target.model }] };
   // A remote employee's session is balanced too: its pick names the chain it came from (the employee's, else the engine's).
   // So is an opencode session's, which is pinned by its model: it keeps the chain whose group picked it.
   const picked = mode === "account" || remote || session.engine === "opencode" ? readAccountPick(session.transportMeta) : undefined;
   const fromPick = picked && pickedChainSource(config, picked, employee, session.engine);
   if (fromPick) return fromPick;
-  if (employee?.fallback !== undefined) return { source: "employee", entries: employee.fallback };
+  if (employee?.fallback !== undefined) return { source: "employee", sourceId: employee.name, entries: employee.fallback };
   return inheritedChain(config, session.engine, mode, ownAccount);
 }
 
@@ -260,13 +274,22 @@ function holdingGroup<T extends { entries: readonly FallbackChainEntry[] }>(chai
  */
 function pickedChainSource(
   config: HundredfoldConfig, pick: AccountPick, employee: Employee | undefined, engine: string,
-): { source: FallbackChainSource; entries: readonly FallbackChainEntry[] } | undefined {
+): WrittenChain | undefined {
   if (isOpencodeAccountKey(pick.picked) !== (engine === "opencode")) return undefined;
-  if (pick.source === "employee") return holdingGroup(employee?.fallback === undefined ? undefined : { source: "employee" as const, entries: employee.fallback }, pick);
-  if (pick.source === "engine") return holdingGroup({ source: "engine" as const, entries: engineChain(config, engine === "opencode" ? "opencode" : "claude") }, pick);
+  if (pick.source === "employee") return holdingGroup(employee?.fallback === undefined ? undefined : { source: "employee" as const, sourceId: employee.name, entries: employee.fallback }, pick);
+  if (pick.source === "engine") return holdingGroup(engineWritten(config, engine === "opencode" ? "opencode" : "claude"), pick);
   if (pick.source !== "account" || engine === "opencode") return undefined;
   const inherited = inheritedChain(config, "claude", "account", accountForEmployee(employee, "claude"));
   return holdingGroup(inherited.source === "account" ? inherited : undefined, pick);
+}
+
+function originOf({ source, sourceId }: WrittenChain): FallbackChainOrigin {
+  return { source, ...(sourceId === undefined ? {} : { id: sourceId }) };
+}
+
+/** The one-link chain of a session with its own fallback target, which beats the one it would follow. */
+function ownTargetChain({ fallbackTarget: target }: Session): { source: FallbackChainSource; entries: readonly FallbackChainEntry[] } | undefined {
+  return target ? { source: "session", entries: [{ engine: target.engine, model: target.model }] } : undefined;
 }
 
 export interface SessionFallbackChainOptions extends GroupRankInputs {
@@ -285,8 +308,9 @@ export interface SessionFallbackChainOptions extends GroupRankInputs {
  * no `fallback` has none (source `none`: it waits for its own reset). A balanced
  * session (one the account balancer pinned: `transportMeta.accountPick`) resolves
  * against the chain its pick came from instead of the pinned account's own.
+ * `origin` is the written chain the session follows without its own target, whether or not it has one.
  */
-export function sessionFallbackChain(options: SessionFallbackChainOptions): { source: FallbackChainSource; links: ResolvedFallbackLink[] } {
+export function sessionFallbackChain(options: SessionFallbackChainOptions): { source: FallbackChainSource; origin: FallbackChainOrigin; links: ResolvedFallbackLink[] } {
   const { config, employee, session, registry, scope: givenScope, ...inputs } = options;
   const scope = givenScope ?? sessionSubstituteScope(session, employee, config);
   const mode: FallbackExpansionMode = session.engine === "claude" && !scope.remote ? "account" : "engine";
@@ -297,9 +321,10 @@ export function sessionFallbackChain(options: SessionFallbackChainOptions): { so
   const remoteOwn = isRemoteClaudeAccount(ownAccount) ? ownAccount : undefined;
   const ownProfile = session.engine === "claude" ? (scope.remote ? remoteOwn : claudeAccountKey(ownClaudeProfile(session, employee))) : undefined;
   const own = ownTargetLink(config, { engine: session.engine, model: session.model, account: ownProfile });
-  const { source, entries } = chainSource(config, session, employee, { mode, ownAccount, remote: scope.remote });
+  const written = writtenChain(config, session, employee, { mode, ownAccount, remote: scope.remote });
+  const { source, entries } = ownTargetChain(session) ?? written;
   const env: FallbackChainEnv = { config, registry, ...inputs };
   // An unprofiled link in a remote chain is its employee's own login, whichever account the balancer pinned the session to.
   const loginAccount = scope.remote ? accountForEmployee(employee, "claude") : claudeAccount;
-  return { source, links: resolveFallbackLinks(env, { own, ownAccount, claudeAccount: loginAccount, entries, mode, scope }) };
+  return { source, origin: originOf(written), links: resolveFallbackLinks(env, { own, ownAccount, claudeAccount: loginAccount, entries, mode, scope }) };
 }

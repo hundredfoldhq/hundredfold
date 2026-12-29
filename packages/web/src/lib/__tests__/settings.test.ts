@@ -14,6 +14,15 @@ describe("loadSettings", () => {
     expect("portalIcon" in settings).toBe(false)
   })
 
+  it("drops a saved Portal Subtitle, which nothing ever showed, and keeps the rest", () => {
+    localStorage.setItem("hundredfold-settings", JSON.stringify({ portalSubtitle: "Command Centre", portalEmoji: "🦊" }))
+
+    const settings = loadSettings()
+
+    expect(settings.portalEmoji).toBe("🦊")
+    expect("portalSubtitle" in settings).toBe(false)
+  })
+
   it("loads a saved copy from the retired floating assistant and ignores its keys", () => {
     localStorage.setItem(
       "hundredfold-settings",

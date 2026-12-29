@@ -71,7 +71,7 @@ export function listSessionChildren(sessionId: string): Promise<Record<string, u
 }
 
 export function detachChild(sessionId: string, childSessionId?: string) {
-  return call<{ detached: { childSessionId: string }[] }>(`/api/sessions/${id(sessionId)}/detach`, {
+  return call<{ detached: { childSessionId: string; createdAt: string }[] }>(`/api/sessions/${id(sessionId)}/detach`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(childSessionId ? { childSessionId } : {}),

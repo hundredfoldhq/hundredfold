@@ -117,7 +117,7 @@ describe("expansion in place", () => {
     expect(links[1]).not.toHaveProperty("group");
   });
 
-  it("expands a group in an employee's chain and in a declared account's chain, in the written place", () => {
+  it("expands a group in an agent's chain and in a declared account's chain, in the written place", () => {
     const worker: Employee = { name: "dev", displayName: "Dev", department: "eng", rank: "senior", engine: "claude", model: "opus", persona: "p", fallback: [TAIL, GROUP] };
     expect(keys(resolve({ employee: worker }).links)).toEqual(["claude||opus", "opencode||openrouter/x", "claude|B|opus", "claude|C|opus", "claude|A|opus"]);
     const accountChain = config([], { A: [{ group: [{ engine: "claude", profile: "A" }, { engine: "claude", profile: "B" }] }, TAIL] });
@@ -178,7 +178,7 @@ describe("a balanced session", () => {
     expect(keys(balanced.links)).toEqual(["claude|A|opus", "claude|B|opus", "claude|C|opus", "claude||opus", "opencode||openrouter/x"]);
   });
 
-  it("keeps the employee's chain for a pick from the employee, and the employee's own login's chain for a pick from the account", () => {
+  it("keeps the agent's chain for a pick from the agent, and the agent's own login's chain for a pick from the account", () => {
     const own = [GROUP, TAIL];
     const fromEmployee = resolve({ employee: worker(own), session: { employee: "dev", claudeConfigDir: DIRS.B, transportMeta: { accountPick: pick("employee", key("B")) } } });
     expect(fromEmployee.source).toBe("employee");
@@ -188,6 +188,8 @@ describe("a balanced session", () => {
     const loginA = { ...worker(), claudeConfigDir: DIRS.A };
     const pinnedB = resolve({ config: c, employee: loginA, session: { employee: "dev", claudeConfigDir: DIRS.B, transportMeta: { accountPick: pick("account", key("B")) } } });
     expect(pinnedB.source).toBe("account");
+    // Written on the login's account, not on the one the balancer pinned.
+    expect(pinnedB.origin).toEqual({ source: "account", id: "A" });
     expect(keys(pinnedB.links)).toEqual(["claude|B|opus", "claude|A|opus", "opencode||openrouter/x"]);
   });
 
@@ -272,7 +274,7 @@ describe("the chains API subjects", () => {
     expect(engineSubject(env, "opencode")).not.toHaveProperty("startPick");
   });
 
-  it("an employee subject has one when its own login is in the group, from its own chain or an inherited one", () => {
+  it("an agent subject has one when its own login is in the group, from its own chain or an inherited one", () => {
     const dev: Employee = { name: "dev", displayName: "Dev", department: "eng", rank: "senior", engine: "claude", model: "opus", persona: "p" };
     const open = { scoped: false, remote: false };
     expect(employeeSubject(env, dev, open).startPick).toMatchObject({ source: "engine", picked: key("B") });
@@ -286,14 +288,14 @@ describe("the chains API subjects", () => {
     expect(employeeSubject(env, { ...dev, engine: "opencode", model: "x/y", fallback: [GROUP] }, open)).not.toHaveProperty("startPick");
   });
 
-  it("leaves the default login out of the pick for an employee on a named profile, but not out of its fallback members", () => {
+  it("leaves the default login out of the pick for an agent on a named profile, but not out of its fallback members", () => {
     const onA: Employee = { name: "dev", displayName: "Dev", department: "eng", rank: "senior", engine: "claude", model: "opus", persona: "p", claudeConfigDir: DIRS.A, fallback: [GROUP] };
     const subject = employeeSubject(env, onA, { scoped: false, remote: false });
     expect(subject.startPick!.candidates.map((candidate) => candidate.account).sort()).toEqual([key("A"), key("B"), key("C")].sort());
     expect(subject.effective.filter((link) => link.group).map((link) => link.account)).toContain("claude");
   });
 
-  it("leaves a member out of the pick that the employee cannot use, and says all-exhausted when every candidate is out", () => {
+  it("leaves a member out of the pick that the agent cannot use, and says all-exhausted when every candidate is out", () => {
     const dev: Employee = { name: "dev", displayName: "Dev", department: "eng", rank: "senior", engine: "claude", model: "opus", persona: "p", fallback: [{ group: [{ engine: "claude" }, { engine: "claude", profile: "A" }] }] };
     const spent = (hours: number) => ({ state: "exhausted" as const, until: new Date(now.getTime() + hours * HOUR).toISOString() });
     const out = employeeSubject({ ...env, health: { claude: spent(3), [key("A")]: spent(1) } }, dev, { scoped: false, remote: false });

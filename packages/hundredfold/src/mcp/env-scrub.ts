@@ -29,14 +29,19 @@ import { isBuiltinMcpName } from "./builtin-name.js";
  * legitimately want a local URL, and it carries no secret).
  *
  * Belt-and-braces across engines: claude reads the wrapped spec from its
- * --mcp-config file; codex/grok already spawn MCP servers with a clean/filtered
- * env (so the wrap is redundant but harmless there); hermes filters too. Keeping
+ * --mcp-config file; grok already spawns MCP servers with a filtered env (so the
+ * wrap is redundant but harmless there); hermes filters too. codex spawns them with
+ * a clean env, and there the launcher is what gives a server its own configured env
+ * ({@link withLauncherEnvFile}), so codex depends on it. Keeping
  * ONE wrapped shape in the resolver means the guarantee holds no matter which
  * engine consumes the set, and future third-party attach paths inherit it free.
  */
 
 /** Basename of the compiled launcher (sits next to this module in dist). */
 export const SCRUB_ENTRY_BASENAME = "scrub-entry.js";
+
+/** The launcher's own argument, before the command: a file of env for the server. Not `--env-file`, which node reads itself. */
+export const MCP_ENV_FILE_FLAG = "--mcp-env-file";
 
 /** Absolute path to the compiled scrub launcher, resolved robustly across
  *  worktree/dist without a hardcoded path. */
@@ -97,4 +102,11 @@ export function wrapServersWithScrub(servers: Record<string, McpServerConfig>): 
     out[name] = wrapped;
   }
   return out;
+}
+
+/** `spec`, launched through the scrub launcher with its env read from `envFile`. A wrapped spec already is; another is wrapped here. */
+export function withLauncherEnvFile(spec: McpServerStdioConfig, envFile: string): McpServerStdioConfig {
+  const launcher = scrubEntryPath();
+  const [command, ...args] = spec.args?.[0] === launcher ? spec.args.slice(1) : [spec.command, ...(spec.args ?? [])];
+  return { ...spec, command: process.execPath, args: [launcher, MCP_ENV_FILE_FLAG, envFile, command!, ...args] };
 }

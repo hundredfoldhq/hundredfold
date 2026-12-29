@@ -20,6 +20,7 @@ const SCAN_PATHS = [
   "LICENSE",
   "docs",
   "packages/hundredfold/template",
+  "packages/hundredfold/teams",
   "packages/hundredfold/src",
   "packages/web/src",
 ];
@@ -123,7 +124,7 @@ describe("privacy guard", () => {
     const repo = mkdtempSync(join(tmpdir(), "hundredfold-privacy-guard-"));
     try {
       mkdirSync(join(repo, "docs"));
-      const file = join(repo, "docs", "hundredfold-vs-upstream.md");
+      const file = join(repo, "docs", "upgrading.md");
       writeFileSync(
         file,
         [
@@ -134,7 +135,7 @@ describe("privacy guard", () => {
 
       const findings = findBlockedTerms([file], repo);
       expect(findings).toHaveLength(1);
-      expect(findings[0]).toContain(`${join("docs", "hundredfold-vs-upstream.md")}:2 contains`);
+      expect(findings[0]).toContain(`${join("docs", "upgrading.md")}:2 contains`);
     } finally {
       rmSync(repo, { recursive: true, force: true });
     }

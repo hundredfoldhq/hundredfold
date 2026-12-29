@@ -71,7 +71,7 @@ describe("an opencode assignee whose chain opens with a group of accounts", () =
     return { id: item.id, assignee };
   };
 
-  it("previews the pick for an opencode Todo, and for a Claude employee's Todo that names opencode", async () => {
+  it("previews the pick for an opencode Todo, and for a Claude agent's Todo that names opencode", async () => {
     // B has the headroom, so the balancer would send a start there.
     writeUsage({ [A]: 90, [B]: 10 });
     const { resetAccountCredits } = await import("../../shared/fallback-account-pick.js");

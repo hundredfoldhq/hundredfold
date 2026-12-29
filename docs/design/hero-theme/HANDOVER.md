@@ -51,7 +51,9 @@ All content is invented sample data.
    - **Every rail destination is a tab kind**, not only the ones mocked. That covers console,
      settings, calendar, org, cron and limits (mocked), and also Notes, Auto-Dispatch, Hooks,
      Activity, Skills and pages contributed by plugins (not mocked; they follow the same rule).
-   - App pages sit at the front of the strip as icon tabs that show their name when active.
+   - App pages (Todos, Settings, Org, Cron, Limits) sit at the front of the strip as icon tabs that show
+     their name when active. The Calendar is not one: it is a regular tab (icon, title, close button) that
+     lands after the others when you open it (`CONTRACT.md` section 9).
    - Tabs that belong to one Todo run together as a tinted group headed by that Todo.
    - Chat tabs show a running ring and an unread count.
    - Hovering a tab shows a preview card. A layout menu snaps the panes (split right, split down,
@@ -82,7 +84,7 @@ All content is invented sample data.
      minimum chunk, deadline, Add to calendar), Dispatch (held by, Open / Detach, Dispatch
      later…), Auto-start and Spend.
 5. **Consoles.** They get their own rail item and sidebar, like chats. Console tabs live in the
-   shared strip. An employee's console is read-only with Take over.
+   shared strip. An agent's console is read-only with Take over.
 6. **Board.** The shipped kanban, plus a clock chip on Todos with a scheduled dispatch
    ("Starts Mon 09:00").
 7. **Calendar** (the product spec is `specs/013-todo-calendar` on the `spec/todo-calendar` branch).
@@ -92,9 +94,17 @@ All content is invented sample data.
      - pinned fixed-time Todos, and busy blocks and external meetings;
      - repeating Todos: must-do ones stack ("×2"), skippable ones do not;
      - suggested estimates ("~45m"), time off and non-working weekends.
-   - **The scheduler as a collaborator:** a proposal banner ("Scheduler proposes 3 changes":
-     Review / Accept), per-day capacity, and at-risk flags on the blocks themselves.
-   - **Side lists:** at risk, unscheduled, and repeating.
+   - **The scheduler as a collaborator:** a banner that says what the last run did ("Scheduler
+     moved 3 blocks": Review / Undo; runs apply their change set and are undone, not accepted),
+     per-day capacity, and at-risk flags on the blocks themselves.
+   - **More calendar states** are drawn in sections 8 and 9 of `CONTRACT.md` (the `cal-*`,
+     `board-private` and `m-cal-*` screens): deadline warning, what a run moved, Google
+     connection, repeating series, day override, private boards and the phone sheets.
+   - **Side lists:** at risk, unscheduled, and repeating, in the Calendar sidebar under today's day view
+     (View all opens the Calendar tab); on the phone they follow the day view on `m-calendar`.
+   - **Calendar sidebar and tab:** the rail item opens a sidebar (today's day view, scheduler line, the three
+     lists, View all); the full calendar is a regular tab that defaults to the working week beside it
+     (`CONTRACT.md` section 9).
    - **Settings → Calendar** covers Google Calendar sync, working hours, time zone, default
      estimate and chunk, and the scheduler.
 8. **Attachments open in-app.**
@@ -108,8 +118,8 @@ All content is invented sample data.
      Activity, Skills and Settings. Revisit this if Notes turns out to be used daily on the phone.
    - **m-chat's strip** carries the same mixed set of tabs (chats, a console, Settings, the
      Todo, the image).
-   - **Other screens:** m-todo has the single tab row, m-calendar is a day view with a day
-     switcher, and m-console has a key row.
+   - **Other screens:** m-todo has the single tab row, m-calendar is the daily home (day view with a day
+     switcher, then At risk / Unscheduled / Repeating, then View all), and m-console has a key row.
    - **Touch targets** are at least 44px.
 
 ## 4. Where the current code lives (origin/main, `packages/web/src`)
@@ -177,7 +187,7 @@ All content is invented sample data.
 - **Mock-up compromises, not intended behaviour:**
   - chat-solo shows a single pane being split, which is a layout the user chose;
   - the hover card is shown open over Limits;
-  - the calendar proposal summary is truncated;
+  - the scheduler banner's summary line is truncated;
   - the phone key row reads "Ctrl";
   - m-todo keeps an attachment row that repeats its Files tab, because the contract asked for it
     as the link to the phone viewer.
@@ -200,8 +210,8 @@ All content is invented sample data.
 5. **Tabs polish (S–M).** Todo tab groups, running and unread states, hover card, layout menu.
 6. **Consoles (S–M).** Their own sidebar, console tabs in the shared strip, read-only with Take
    over.
-7. **Calendar UI (L).** Waits on the calendar spec. Covers the views, deadline strip, blocks,
-   proposal review and side lists.
+7. **Calendar UI (L).** Waits on the calendar spec. Covers the Calendar sidebar (day view, lists, View all),
+   the Calendar tab with its views, deadline strip and blocks, run review (Review / Undo).
 8. **Phone (M, alongside each phase).** Tab bar with Calendar, the mixed tab strip, m-todo,
    m-calendar and m-console.
 

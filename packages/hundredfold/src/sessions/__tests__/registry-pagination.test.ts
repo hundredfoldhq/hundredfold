@@ -54,7 +54,7 @@ describe("searchSessions", () => {
     expect(hits.map((r) => r.id)).toContain("titled-1");
   });
 
-  it("matches employee and id, and returns nothing for misses", () => {
+  it("matches agent and id, and returns nothing for misses", () => {
     expect(reg.searchSessions("bob").length).toBeGreaterThanOrEqual(3);
     expect(reg.searchSessions("alice-7").map((r) => r.id)).toEqual(["alice-7"]);
     expect(reg.searchSessions("nonexistent-zzz")).toEqual([]);
@@ -88,7 +88,7 @@ describe("listRecentPerGroup", () => {
 });
 
 describe("listSessionsForGroup", () => {
-  it("paginates a single employee newest-first", () => {
+  it("paginates a single agent newest-first", () => {
     const page1 = reg.listSessionsForGroup("alice", 5, 0);
     const page2 = reg.listSessionsForGroup("alice", 5, 5);
     expect(page1.map((r) => r.id)).toEqual(["alice-11", "alice-10", "alice-9", "alice-8", "alice-7"]);
@@ -151,7 +151,7 @@ describe("portal-slug sessions fold into the direct group", () => {
     expect(direct.every((r) => r.source !== "cron")).toBe(true);
   });
 
-  it("requesting the portal slug as an employee group yields nothing (folded to direct)", () => {
+  it("requesting the portal slug as an agent group yields nothing (folded to direct)", () => {
     expect(reg.listSessionsForGroup("jimbo", 100, 0, "jimbo")).toEqual([]);
   });
 

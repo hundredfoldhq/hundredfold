@@ -15,7 +15,7 @@ import { appendRunLog } from "./jobs.js";
  * A fire with no handler is recorded as a failed run, not dropped.
  */
 
-export const CRON_ACTIONS: readonly CronAction[] = ["board-walk"];
+export const CRON_ACTIONS: readonly CronAction[] = ["board-walk", "calendar"];
 
 export function isCronAction(value: unknown): value is CronAction {
   return typeof value === "string" && (CRON_ACTIONS as readonly string[]).includes(value);

@@ -25,7 +25,7 @@ import {
   USAGE_UNANSWERED,
   type HeldUsage,
 } from "./engine-limits-held.js";
-import { loginScopes, orderLogins, type LoginScope } from "./engine-limits-logins.js";
+import { loginScopes, orderLogins, scopeOfLogin, type LoginScope } from "./engine-limits-logins.js";
 import { LIMITS_REVALIDATE_MS, LIMITS_SLOW_MS, Slot, type SlotRead, type SlotTiming } from "./engine-limits-slot.js";
 
 /**
@@ -116,6 +116,24 @@ export class EngineLimitsFeed {
     return this.compose(plan);
   }
 
+  /**
+   * One login read again from its own machine, caches aside, with its usage read behind it. Resolves with the
+   * reading taken now; undefined when the machine did not answer or lists no such login.
+   */
+  async recheckLogin(config: HundredfoldConfig, login: { key: string; engine: string }, options: Pick<FeedOptions, "employees"> = {}): Promise<EngineLogin | undefined> {
+    const plan = this.plan(config, { ...options, engine: login.engine });
+    const account = plan.claudeAccounts.find((info) => info.key === login.key && info.key !== DEFAULT_CLAUDE_ACCOUNT);
+    if (account) void this.accountSlot(account.key).refresh((fresh) => this.readAccount(config, account, fresh), true);
+    else if (getModelRegistry(config)[login.engine]) void this.engineSlot(login.engine).refresh((fresh) => this.readEngine(config, login.engine, fresh), true);
+    const scope = scopeOfLogin(plan.scopes, login.key);
+    if (!scope) return undefined;
+    const slot = this.hostSlot(scope);
+    await slot.refresh((fresh) => this.readLogins(plan, scope, fresh), true);
+    const row = slot.failed ? undefined : slot.value?.find((entry) => entry.key === login.key);
+    // A silent host's rows are its last ones: no answer now.
+    return row?.outOfDate ? undefined : row;
+  }
+
   /** The periodic refresh: every engine the registry knows, resolving when all are read. */
   async warm(config: HundredfoldConfig): Promise<void> {
     const plan = this.plan(config, {});
@@ -192,7 +210,7 @@ export class EngineLimitsFeed {
 
   private async readEngine(config: HundredfoldConfig, name: string, fresh: boolean): Promise<EngineValue> {
     const usage = this.sources.usage(config, [name], { fresh });
-    const snapshot = await this.sources.engine(config, name, usage);
+    const snapshot = await this.sources.engine(config, name, usage, { fresh });
     return { snapshot, usage: await usage, held: new Set() };
   }
 

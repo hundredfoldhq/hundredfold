@@ -11,8 +11,8 @@ import { openPage, screenshotPath, SIZES, THEMES, type Size, type Theme } from '
 const HINT = /Scope follows the file location under org\/.*; move the YAML by hand\./
 
 async function openEditor(page: Page) {
-  await page.getByRole('button', { name: 'Edit employee' }).click()
-  await expect(page.getByText('Edit employee', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Edit agent' }).click()
+  await expect(page.getByText('Edit agent', { exact: true })).toBeVisible()
 }
 
 const shoot = (page: Page, name: string, theme: Theme, size: Size) => page.screenshot({ path: screenshotPath(name, theme, size) })

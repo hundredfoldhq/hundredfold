@@ -1,0 +1,190 @@
+import type { IncomingMessage as HttpRequest, ServerResponse } from "node:http";
+import { requestPerson } from "../accounts/request-account.js";
+import { declaredModelOf } from "../calendar/own-employee.js";
+import { runModelOf } from "../calendar/planner.js";
+import { personOf, type BoardActor } from "../calendar/privacy/boards.js";
+import { changedOutside, employeeStanding, personalEmployeesOf, personalSlots } from "../calendar/privacy/personal-employees.js";
+import { initDb } from "../shared/db.js";
+import { HUNDREDFOLD_HOME } from "../shared/paths.js";
+import type { Employee, HundredfoldConfig } from "../shared/types.js";
+import { DISPLAY_NAME_MAX, PERSONA_MAX } from "./own-employee-words.js";
+import { readJsonBody } from "./http-helpers.js";
+import { operatorActor, personalBoard, type BoardHost } from "./private-boards.js";
+import type { EmployeeUpdate } from "./org-yaml-files.js";
+import { changeOwnEmployee, checkedNewEmployee, makeOwnEmployee, OPERATOR_ACCOUNT_UNSET, operatorIsShared, type NewFields } from "./personal-employee-make.js";
+import { removeOwnEmployee } from "./personal-employee-remove.js";
+import { orgRegistry } from "./org-registry.js";
+import { validateEmployeeUpdate } from "./org.js";
+import { badRequest, json, matchRoute, notFound, type ParsedRoute } from "./route-helpers.js";
+import type { ApiContext } from "./api.js";
+
+/**
+ * A person's own employees (spec 013, personal-department.md section 3; calls C81 and C88). The route that makes one, changes
+ * one and takes one away: the only writer of a personal employee's file and of its row, so that nothing else can make one.
+ *
+ *   GET    /api/personal-employees          the person's employees
+ *   POST   /api/personal-employees          {displayName, persona, engine?, model?}: a new one, under a name no session has used
+ *   PATCH  /api/personal-employees/:name    the same fields; 404 for one that is not theirs
+ *   DELETE /api/personal-employees/:name    404 for one that is not theirs; a calendar file that named it names none, and the reply says so. It
+ *                                           comes off the Todos it holds in backlog or blocked (`todos`); 409 while it is working on one
+ *
+ * Only the person, and only where `@operator` is one account: where several owners share it, whose employee it would be is not
+ * settled (`409 operator_account_unset`). A board member is refused here: theirs are made on their own route, held and limited. It is
+ * the operator's surface (control-plane-routes.ts), so neither an agent session nor a member reaches it.
+ */
+
+const FIELDS = ["displayName", "persona", "engine", "model"] as const;
+
+/** The employee as the person's board shows it: with `changedOutside` where its file is not what they last saved. */
+function view(db: ReturnType<typeof initDb>, config: HundredfoldConfig, employee: Employee, createdAt: string | undefined): Record<string, unknown> {
+  const outside = changedOutside(db, employee);
+  const person = db.prepare("SELECT person FROM personal_employees WHERE employee = ?").pluck().get(employee.name) as string | undefined;
+  const runsOn = person === undefined ? undefined : runModelOf(db, config, person, employee.name);
+  return {
+    name: employee.name,
+    displayName: employee.displayName,
+    department: employee.department,
+    persona: employee.persona ?? "",
+    engine: employee.engine,
+    // What its file names: a Claude employee that names none is loaded with an alias, which is not a choice and not what its scheduler runs use.
+    model: declaredModelOf(employee.name) ?? null,
+    ...(runsOn === undefined ? {} : { runModel: runsOn }),
+    ...(createdAt ? { createdAt } : {}),
+    ...(outside ? { changedOutside: true, file: outside } : {}),
+  };
+}
+
+const rowCreatedAt = (db: ReturnType<typeof initDb>, name: string): string | undefined =>
+  db.prepare("SELECT created_at FROM personal_employees WHERE employee = ?").pluck().get(name) as string | undefined;
+
+async function readFields(req: HttpRequest, res: ServerResponse): Promise<Record<string, unknown> | undefined> {
+  const parsed = await readJsonBody(req, res);
+  if (!parsed.ok) return undefined;
+  if (!parsed.body || typeof parsed.body !== "object" || Array.isArray(parsed.body)) return badRequest(res, "body must be a JSON object"), undefined;
+  const body = parsed.body as Record<string, unknown>;
+  const unknown = Object.keys(body).filter((key) => !(FIELDS as readonly string[]).includes(key));
+  if (unknown.length > 0) return badRequest(res, `unknown field(s): ${unknown.join(", ")}`), undefined;
+  return body;
+}
+
+/** What a new employee must have, or undefined: a name and a persona, in words. */
+function missingText(body: Record<string, unknown>): string | undefined {
+  for (const key of ["displayName", "persona"] as const) {
+    if (typeof body[key] !== "string" || !(body[key] as string).trim()) return `${key} must be a non-empty string`;
+  }
+  return undefined;
+}
+
+function textTooLong(body: Record<string, unknown>): string | undefined {
+  if (typeof body.displayName === "string" && body.displayName.trim().length > DISPLAY_NAME_MAX) return `displayName is at most ${DISPLAY_NAME_MAX} characters`;
+  if (typeof body.persona === "string" && body.persona.length > PERSONA_MAX) return `persona is at most ${PERSONA_MAX} characters`;
+  return undefined;
+}
+
+interface Ask {
+  req: HttpRequest;
+  res: ServerResponse;
+  context: ApiContext;
+  host: BoardHost;
+  actor: BoardActor;
+  person: string;
+}
+
+/** Every name the person is, read now: their own, and for the account that stands for the operator `@operator` too, whichever of the two an employee was made under. */
+const namesOf = (ask: Ask): string[] => [...new Set([ask.person, ...personalSlots(initDb(), ask.person)])];
+
+/** The employee of this person's called `name`, or undefined: a file in the department that no row backs is nobody's. */
+function theirs(ask: Ask, name: string): Employee | undefined {
+  const employee = orgRegistry(ask.context.getConfig()).get(name);
+  const standing = employeeStanding(initDb(), name);
+  return employee && standing.kind === "personal" && namesOf(ask).includes(standing.person) ? employee : undefined;
+}
+
+function list(ask: Ask): true {
+  const db = initDb();
+  const roster = orgRegistry(ask.context.getConfig());
+  const names = [...new Set(namesOf(ask).flatMap((person) => personalEmployeesOf(db, person)))];
+  const employees = names.flatMap((name) => roster.get(name) ?? []);
+  json(ask.res, { employees: employees.map((employee) => view(db, ask.context.getConfig(), employee, rowCreatedAt(db, employee.name))) });
+  return true;
+}
+
+/** What a new employee is made of, from the body, or undefined once a 400 has been written. */
+async function newFields(ask: Ask, department: string): Promise<NewFields | undefined> {
+  const body = await readFields(ask.req, ask.res);
+  if (!body) return undefined;
+  const refusal = textTooLong(body) ?? missingText(body);
+  const fields = refusal ? refusal : checkedNewEmployee(ask.context.getConfig(), department, body);
+  if (typeof fields === "string") return badRequest(ask.res, fields), undefined;
+  return fields;
+}
+
+async function make(ask: Ask): Promise<true> {
+  const department = personalBoard(ask.host, ask.actor).body.department as string;
+  const fields = await newFields(ask, department);
+  if (!fields) return true;
+  const made = makeOwnEmployee(ask.host, ask.person, department, fields);
+  if (!made.ok) return json(ask.res, { error: made.error }, made.status ?? 500), true;
+  json(ask.res, view(initDb(), ask.context.getConfig(), made.employee, rowCreatedAt(initDb(), made.name)), 201);
+  return true;
+}
+
+/** The changes asked for an employee of theirs, or undefined once a 400 has been written. */
+async function changedFields(ask: Ask, name: string): Promise<EmployeeUpdate | undefined> {
+  const body = await readFields(ask.req, ask.res);
+  if (!body) return undefined;
+  // The body took time: the employee is read again, as it is now.
+  const current = theirs(ask, name);
+  if (!current) return notFound(ask.res), undefined;
+  const long = textTooLong(body);
+  if (long) return badRequest(ask.res, long), undefined;
+  const checked = validateEmployeeUpdate(ask.context.getConfig(), current, body);
+  if (!checked.ok || !checked.updates) return badRequest(ask.res, checked.error ?? "invalid agent"), undefined;
+  const updates: EmployeeUpdate = {};
+  for (const key of FIELDS) if (checked.updates[key] !== undefined) (updates as Record<string, unknown>)[key] = checked.updates[key];
+  return updates;
+}
+
+async function change(ask: Ask, name: string): Promise<true> {
+  if (!theirs(ask, name)) return notFound(ask.res), true;
+  const updates = await changedFields(ask, name);
+  if (!updates) return true;
+  const changed = changeOwnEmployee(ask.host, ask.person, name, updates);
+  if (!changed.ok) return (changed.gone ? notFound(ask.res) : json(ask.res, { error: changed.error }, changed.status)), true;
+  const db = initDb();
+  json(ask.res, view(db, ask.context.getConfig(), changed.employee, rowCreatedAt(db, name)));
+  return true;
+}
+
+function remove(ask: Ask, name: string): true {
+  const current = theirs(ask, name);
+  if (!current) return notFound(ask.res), true;
+  const removed = removeOwnEmployee(ask.host, ask.person, name);
+  if (!removed.ok) return ("gone" in removed ? notFound(ask.res) : json(ask.res, removed.body, removed.status)), true;
+  json(ask.res, { deleted: removed.deleted, calendars: removed.calendars, todos: removed.todos });
+  return true;
+}
+
+/** Whether the path is one of these routes. */
+export const isPersonalEmployeesRoute = ({ pathname }: ParsedRoute): boolean =>
+  pathname === "/api/personal-employees" || matchRoute("/api/personal-employees/:name", pathname) !== null;
+
+/** `false` when the request is none of these routes. */
+export async function handlePersonalEmployeesApi(req: HttpRequest, res: ServerResponse, route: ParsedRoute, context: ApiContext): Promise<boolean> {
+  const { method, pathname } = route;
+  const one = matchRoute("/api/personal-employees/:name", pathname);
+  const collection = pathname === "/api/personal-employees";
+  const wanted = collection ? ["GET", "POST"] : one ? ["PATCH", "DELETE"] : [];
+  if (!wanted.includes(method)) return false;
+  const db = initDb();
+  const request = requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken);
+  if (operatorIsShared(db)) {
+    json(res, { error: OPERATOR_ACCOUNT_UNSET.message, code: OPERATOR_ACCOUNT_UNSET.code }, 409);
+    return true;
+  }
+  const actor = operatorActor(request);
+  const host: BoardHost = { getConfig: () => context.getConfig(), emit: context.emit };
+  const ask: Ask = { req, res, context, host, actor, person: personOf(actor) };
+  if (collection) return method === "GET" ? list(ask) : make(ask);
+  return method === "PATCH" ? change(ask, one!.name!) : remove(ask, one!.name!);
+}

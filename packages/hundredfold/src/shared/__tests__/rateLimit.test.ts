@@ -232,6 +232,14 @@ describe("a spent prepaid balance", () => {
   });
 });
 
+describe("a login the engine refuses", () => {
+  it("is not a dead session when the engine did no work before it, so signing in again resumes the same conversation", () => {
+    expect(isDeadSessionError(makeResult({ error: "HTTP 401 unauthorized: please sign in" }))).toBe(false);
+    expect(isDeadSessionError(makeResult({ error: "authentication_failed: OAuth token has expired" }))).toBe(false);
+    expect(isDeadSessionError(makeResult({ error: "session expired" }))).toBe(true);
+  });
+});
+
 describe("an opencode provider that refuses the turn", () => {
   const EXPIRED = "provider.auth: This API key has expired. Create a new API key in OpenCode Console. (HTTP 401)";
   const NO_ACCESS = "provider.auth: Upstream request failed: Model access is disabled (HTTP 403)";

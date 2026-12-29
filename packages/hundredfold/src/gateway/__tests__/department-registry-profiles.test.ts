@@ -11,7 +11,7 @@ import { resetDepartmentFixtures, writeDepartmentFile, writeEmployeeFile } from 
 
 beforeEach(() => resetDepartmentFixtures());
 
-describe("an employee's Claude profile (FR-033)", () => {
+describe("an agent's Claude profile (FR-033)", () => {
   // Beside the instance home: the test temp directory sits inside it, which is a protected tree.
   const repo = fs.realpathSync(fs.mkdtempSync(path.join(path.dirname(resolveHundredfoldHome()), "hundredfold-department-profile-")));
   const profile = path.join(repo, "profile");
@@ -23,15 +23,15 @@ describe("an employee's Claude profile (FR-033)", () => {
   afterAll(() => fs.rmSync(repo, { recursive: true, force: true }));
   const workdirs = `workdirs: ['${repo}', '${profile}', '${path.join(profile, "projects")}', '${path.join(repo, "app")}']`;
 
-  it("is kept when no employee runs on it", () => {
+  it("is kept when no agent runs on it", () => {
     writeDepartmentFile("side-project", `name: side-project\nscope: scoped\n${workdirs}\n`);
     refreshDepartments();
     expect(departmentRecord("side-project").definition?.workdirs).toEqual([repo, profile, path.join(profile, "projects"), path.join(repo, "app")]);
   });
 
   it.each([
-    ["an employee that loads", "engineering", {}],
-    ["an employee the scan refuses", "side-project", { department: "engineering" }],
+    ["an agent that loads", "engineering", {}],
+    ["an agent the scan refuses", "side-project", { department: "engineering" }],
   ])("is dropped, with what contains it, when %s runs on it", (_label, directory, extra) => {
     writeDepartmentFile("side-project", `name: side-project\nscope: scoped\n${workdirs}\n`);
     writeEmployeeFile(directory, "friend", { ...extra, claudeConfigDir: profile });

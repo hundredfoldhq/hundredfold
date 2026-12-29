@@ -1,6 +1,8 @@
 import { Fragment, type ReactNode } from "react"
 import type { SearchMatchReasonWire, SearchPreviewWire } from "@/lib/search-api"
+import { AppResultPreview } from "./app-result"
 import { FIELD_ATTRIBUTION, metaFor, statusTint } from "./kind-meta"
+import { literalSearchKeyLabel } from "./literal-search-key"
 import { MatchSnippet } from "./match-snippet"
 import type { SearchRow } from "./rows"
 import { Workbench } from "./workbench"
@@ -60,7 +62,7 @@ function Rejection({ message, literal, onSearchLiterally }: { message: string; l
           data-testid="search-error-literal"
           className="mt-3 self-start rounded-[var(--radius-md)] bg-[var(--accent-fill)] px-3 py-1.5 text-[13px] text-[var(--accent-soft-foreground)]"
         >
-          Search literally <kbd className="ml-1 font-[family-name:var(--font-code)] text-[11px]">⌘⏎</kbd>
+          Search literally <kbd className="ml-1 font-[family-name:var(--font-code)] text-[11px]">{literalSearchKeyLabel()}</kbd>
         </button>
       )}
     </Notice>
@@ -129,5 +131,6 @@ export function PreviewPane({ row, error, hint, literal, onSearchLiterally, work
   if (error) return <Rejection message={error.message} literal={literal} onSearchLiterally={onSearchLiterally} />
   if (!row) return <Notice><p data-testid="search-preview-hint">{hint}</p></Notice>
   if (row.kind === "recent") return <RecentPreview label={row.recent.label} />
+  if (row.kind === "app") return <AppResultPreview name={row.group} hit={row.hit} />
   return <ResultPreview row={row} workbench={workbench} />
 }

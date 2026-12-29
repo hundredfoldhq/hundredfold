@@ -34,7 +34,7 @@ export function resetVoiceConfigCache(): void {
 
 /**
  * The gateway's voice configuration. Disabled until it says otherwise, so nothing shows while it loads.
- * A signed-in board member never asks: the operator-only route would answer 403 and members cannot chat yet.
+ * A signed-in board member never asks: the operator-only route would answer 403, and a member's chats with their own employees have no voice.
  */
 export function useVoiceConfig(): { config: VoiceClientConfig; refresh: () => void } {
   const isMember = useMember() !== null

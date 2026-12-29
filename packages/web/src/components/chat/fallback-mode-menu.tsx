@@ -9,6 +9,8 @@ import {
 import { AccountPickSummary } from './account-pick-summary'
 import { FALLBACK_MODE_OPTIONS, hasOwnTarget, servedByLabel, type SessionFallbackView } from './fallback-mode-model'
 
+const MENU_HEADING = 'pt-1 pb-1.5 text-[length:var(--text-caption2)] font-[var(--weight-bold)] uppercase tracking-[0.4px] text-[var(--text-quaternary)]'
+
 /** The three modes, as a radio list; the session's current one is checked. */
 function ModeOptions({ local, onPick }: { local: SessionFallbackView; onPick: (mode: string) => void }) {
   return (
@@ -41,6 +43,7 @@ function TargetRows({ local, onChooseModel, onUseConfig }: { local: SessionFallb
   return (
     <>
       <DropdownMenuSeparator className="bg-[var(--separator)]" />
+      <DropdownMenuLabel className={MENU_HEADING}>Override for this chat only</DropdownMenuLabel>
       <DropdownMenuItem
         onSelect={(e) => { e.preventDefault(); onChooseModel() }}
         className="gap-2 rounded-[var(--radius-sm)] py-1.5 pl-2 pr-2 text-[length:var(--text-footnote)] text-[var(--text-secondary)]"
@@ -76,9 +79,7 @@ export function FallbackModeMenu({ local, error, onPick, onChooseModel, onUseCon
           <DropdownMenuSeparator className="bg-[var(--separator)]" />
         </>
       )}
-      <DropdownMenuLabel className="pt-1 pb-1.5 text-[length:var(--text-caption2)] font-[var(--weight-bold)] uppercase tracking-[0.4px] text-[var(--text-quaternary)]">
-        When the usage limit is hit
-      </DropdownMenuLabel>
+      <DropdownMenuLabel className={MENU_HEADING}>When the usage limit is hit</DropdownMenuLabel>
       <ModeOptions local={local} onPick={onPick} />
       <TargetRows local={local} onChooseModel={onChooseModel} onUseConfig={onUseConfig} />
       {!local.target && (

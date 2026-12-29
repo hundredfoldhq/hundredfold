@@ -9,7 +9,7 @@ Direction for the v4 asks (you own the details):
 - **Todo links:** in the chat header and at the top of the inspector, with the main Todo primary.
 - **Tabs:** the showpiece. Consider status glyphs with a running indicator, an unread badge, tab groups or colour-coded groups per pane, a hover preview card, an overflow "N more" quick switcher (⌃Tab), and a layout/snap menu (split right, split down, 2×2). Show at least the hover card or the switcher open in one screen.
 - **Todo Activity filter:** filter tabs with counts, plus richer entries (inline diffs of field changes, run cards with handoff).
-- **Consoles:** the sidebar plus split terminals in the work area (k1 beside k2), the employee console read-only with "Take over".
+- **Consoles:** the sidebar plus split terminals in the work area (k1 beside k2), the agent console read-only with "Take over".
 - **Calendar:** the scheduler as a visible collaborator: a proposal banner ("Scheduler proposes 3 changes", Review / Accept), per-day capacity (planned vs free), at-risk warnings on the blocks themselves, drag affordances.
 - **Send later / dispatch later / attachment tab:** as CONTRACT v4, and richer where it helps (e.g. scheduled sends listed in the inspector, the image tab with zoom and a filmstrip of the Todo's attachments).
 

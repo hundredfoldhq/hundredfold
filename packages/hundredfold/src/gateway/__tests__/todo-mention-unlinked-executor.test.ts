@@ -43,7 +43,7 @@ async function startAs(sessionId: string, assignee: string, title: string): Prom
   return id;
 }
 
-describe("a mention of the employee whose busy session started the Todo", () => {
+describe("a mention of the agent whose busy session started the Todo", () => {
   it("lands in that session when it created the Todo, and spawns no second one", async () => {
     const { open, session } = busyWorker();
     const id = await startAs(session.id, "worker", "started while busy");
@@ -85,7 +85,7 @@ describe("a mention of the employee whose busy session started the Todo", () => 
     expect(h.deliveriesTo(session.id, "todo-mention")).toHaveLength(2);
   });
 
-  it("leaves a mention of a different employee to a consultation of their own", async () => {
+  it("leaves a mention of a different agent to a consultation of their own", async () => {
     const { session } = busyWorker();
     const id = await startAs(session.id, "worker", "somebody else is tagged");
 
@@ -109,7 +109,7 @@ describe("a mention of the employee whose busy session started the Todo", () => 
   });
 });
 
-describe("a mention when the employee also has a consultation linked to the Todo", () => {
+describe("a mention when the agent also has a consultation linked to the Todo", () => {
   /** The Todo is mentioned while still in the backlog, which starts a consultation linked to it. */
   async function consultedThenStarted(sessionId: string) {
     const item = h.store.createWorkItem({ title: "consulted, then started", assignee: "worker" });
@@ -136,7 +136,7 @@ describe("a mention when the employee also has a consultation linked to the Todo
     expect(h.sessionsOf(id, "worker").map((s) => s.id)).toEqual([consult.id]);
   });
 
-  it("lands in the employee's session even while a chat that restarted the Todo is running", async () => {
+  it("lands in the agent's session even while a chat that restarted the Todo is running", async () => {
     const { session } = busyWorker();
     const { id, consult } = await consultedThenStarted(session.id);
     h.registry.updateSession(session.id, { status: "idle" });

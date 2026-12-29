@@ -1,3 +1,4 @@
+import { rememberFileType } from "@/lib/file-type-hints"
 import { gatewayTransport } from "@/lib/gateway-transport"
 
 /**
@@ -78,9 +79,11 @@ function addressParts(href: string): { pathname: string; query: string } | null 
  * route for one (`/api/member/todos/<id>/attachments/<aid>`, what memberAttachmentPath builds), each as a root-relative path or as an absolute URL on the active gateway's own origin, optionally
  * with the byte route's own query. No `..`, `//`, `\`, `#`, percent-encoding or other origin is ever accepted.
  */
-export function gatewayFileRef(href: string, name?: string): GatewayFileRef | null {
+export function gatewayFileRef(href: string, name?: string, type?: string | null): GatewayFileRef | null {
   const parts = typeof href === "string" ? addressParts(href) : null
   if (!parts || !SHAPES.some((shape) => shape.test(parts.pathname)) || !queryIsRouteParams(parts.query)) return null
+  // The ref has room for a name only; a caller that knows the file's type says so here, for the glyph a tab draws it with.
+  if (type) rememberFileType(parts.pathname, type)
   return { url: parts.pathname, name: cleanName(name) }
 }
 

@@ -5,7 +5,7 @@ import { makeSession } from "./helpers/session-fixture.js";
 
 /** A notice an engine asks for (`EngineResult.notices`) is posted once, by the turn, before it settles. */
 
-function attempt(result: Partial<EngineResult>, failing = false) {
+function attempt(result: Partial<EngineResult>, failing = false, postedNotices?: Set<string>) {
   const notice = vi.fn(async (_text: string) => {
     if (failing) throw new Error("surface down");
   });
@@ -21,6 +21,7 @@ function attempt(result: Partial<EngineResult>, failing = false) {
     partialStream: { finish() {}, persist() {} } as any,
     turnStartedAt: Date.now(),
     model: undefined,
+    ...(postedNotices ? { postedNotices } : {}),
   }).then((outcome) => ({ outcome, notice }));
 }
 
@@ -35,6 +36,13 @@ describe("engine notices", () => {
     const { outcome, notice } = await attempt({ notices: ["first", "second"] }, true);
     expect(notice).toHaveBeenCalledTimes(2);
     expect(outcome.result.result).toBe("ok");
+  });
+
+  it("does not repeat a notice when the turn's attempt is run again", async () => {
+    const posted = new Set<string>();
+    await attempt({ notices: ["first"] }, false, posted);
+    const { notice } = await attempt({ notices: ["first", "second"] }, false, posted);
+    expect(notice.mock.calls.map((c) => c[0])).toEqual(["second"]);
   });
 
   it("posts nothing when there are none", async () => {

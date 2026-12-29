@@ -235,7 +235,7 @@ describe("POST /api/work-items/:id/dispatch", () => {
     expect(engineRuns).toHaveLength(runsBefore);
   });
 
-  it("lets the linked Dispatcher hand the same Todo to the selected employee", async () => {
+  it("lets the linked Dispatcher hand the same Todo to the selected agent", async () => {
     const item = workItems.createWorkItem({ title: "Hand this work off", source: "human" });
     const dispatched = await call("POST", `/api/work-items/${item.id}/dispatch`, {});
     const dispatcherSessionId = dispatched.body.sessionId as string;

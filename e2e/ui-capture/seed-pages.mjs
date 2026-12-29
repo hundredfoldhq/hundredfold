@@ -84,6 +84,13 @@ const HOOKS_YAML = `hooks:
     action:
       command:
         run: "echo the operator was notified"
+  - name: calendar-watch
+    event:
+      - calendar.busy_changed
+      - calendar.block_changed
+    action:
+      command:
+        run: "echo the calendar changed"
   - name: changelog
     enabled: false
     event: todo.status_changed

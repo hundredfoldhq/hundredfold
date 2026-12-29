@@ -1,7 +1,9 @@
 import { render, screen } from "@testing-library/react"
+import type { ReactElement } from "react"
 import { describe, expect, it } from "vitest"
 import { LargeTitleHeader } from "../large-title-header"
 import { PageScaffold } from "../page-scaffold"
+import { PrimaryAction } from "../primary-action"
 
 describe("LargeTitleHeader", () => {
   it("renders the large title in the scroll flow and the inline title in the sticky bar", () => {
@@ -29,11 +31,48 @@ describe("LargeTitleHeader", () => {
     expect(document.querySelector(".hundredfold-large-title")).toBeTruthy()
   })
 
+  // The stylesheet hides only a marked title, under reduced motion and without scroll timelines.
+  it("marks a title as collapsing only where the inline bar repeats it", () => {
+    const marked = (header: ReactElement, scroll?: "external") => {
+      const { container, unmount } = render(
+        <PageScaffold scroll={scroll} header={header}>
+          <div />
+        </PageScaffold>,
+      )
+      const result = container.querySelector(".hundredfold-large-title")?.hasAttribute("data-collapses")
+      unmount()
+      return result
+    }
+
+    expect(marked(<LargeTitleHeader title="Settings" />)).toBe(true)
+    expect(marked(<LargeTitleHeader title={<button type="button">Home</button>} />)).toBe(false)
+    expect(marked(<LargeTitleHeader title="Todos" />, "external")).toBe(false)
+    expect(marked(<LargeTitleHeader title={<button type="button">Home</button>} />, "external")).toBe(false)
+  })
+
   it("renders trailing in the sticky bar", () => {
     render(
       <LargeTitleHeader title="Plugins" trailing={<button type="button" aria-label="Rescan">go</button>} />,
     )
     expect(screen.getByRole("button", { name: "Rescan" })).toBeTruthy()
+  })
+
+  it("groups trailing controls with the primary action at the toolbar gap on an externally scrolled route", () => {
+    render(
+      <PageScaffold
+        scroll="external"
+        header={<LargeTitleHeader title="Todos" trailing={<button type="button" aria-label="Share">q</button>} />}
+        primaryAction={<PrimaryAction aria-label="New todo" label="New Todo" testId="new" onClick={() => {}} />}
+      >
+        <div />
+      </PageScaffold>,
+    )
+    const quick = screen.getByRole("button", { name: "Share" })
+    const create = screen.getByTestId("new")
+    const group = quick.parentElement
+    expect(group?.contains(create)).toBe(true)
+    expect(group?.className).toContain("gap-2")
+    expect(document.querySelector("[data-slot='large-title-heading']")?.contains(quick)).toBe(false)
   })
 
   // Non-collapse is the rule for an externally scrolled route, not a shortfall
@@ -82,7 +121,7 @@ describe("LargeTitleHeader", () => {
       )
       const title = document.querySelector(".hundredfold-large-title")
       const spacer = document.querySelector("[data-slot='large-title-gap']")
-      // The title is display:none under reduced motion, which would take its margin with it.
+      // The title is out of flow under reduced motion, so its margin would space nothing.
       expect(spacer).toBeTruthy()
       expect(title?.contains(spacer)).toBe(false)
       expect(gapOf(title)).toBeFalsy()

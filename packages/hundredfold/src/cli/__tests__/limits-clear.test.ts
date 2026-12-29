@@ -13,7 +13,11 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-limits-clear-"));
 process.env.HUNDREDFOLD_HOME = tmp;
 const collect = vi.fn();
 vi.mock("../../shared/engine-limits.js", () => ({ collectEngineLimits: (...args: unknown[]) => collect(...args) }));
-vi.mock("../../shared/config.js", async (importOriginal) => ({ ...(await importOriginal<typeof import("../../shared/config.js")>()), loadConfig: () => ({ engines: {} }) }));
+const accounts = {
+  friend: { configDir: "/srv/claude-friend" },
+  spare: { remoteHost: "build-box", remoteUser: "me", configDir: "/home/me/.claude-b" },
+};
+vi.mock("../../shared/config.js", async (importOriginal) => ({ ...(await importOriginal<typeof import("../../shared/config.js")>()), loadConfig: () => ({ engines: { claude: { accounts } } }) }));
 
 // The readout path discovers models by running each engine's CLI; none of that is under test.
 vi.mock("../../shared/models.js", async (importOriginal) => {
@@ -23,6 +27,7 @@ vi.mock("../../shared/models.js", async (importOriginal) => {
 
 const { runLimits } = await import("../limits.js");
 const { readEngineHealth, recordEngineUnavailable } = await import("../../shared/engine-health.js");
+const { declaredClaudeAccounts, declaredRemoteClaudeAccounts } = await import("../../shared/claude-accounts-config.js");
 
 let out: string[];
 beforeEach(() => {
@@ -58,6 +63,31 @@ describe("limits --clear", () => {
 
     expect(out).toEqual(["Nothing to clear: claude:friend01 has no record (a key is an engine, or a Claude account such as claude:<profile>)."]);
     expect(readEngineHealth()["claude:friend01"]).toBeUndefined();
+  });
+
+  it.each([
+    ["friend", () => declaredClaudeAccounts({ engines: { claude: { accounts } } })[0]!.key],
+    ["spare", () => declaredRemoteClaudeAccounts({ engines: { claude: { accounts } } })[0]!.key],
+  ])("clears the account the name %s stands for", async (name, keyOf) => {
+    const key = keyOf();
+    expect(key).not.toBe(`claude:${name}`);
+    recordEngineUnavailable(key, "usage limit", Date.now() / 1000 + 3600, new Date());
+
+    await runLimits({ clear: `claude:${name}` });
+
+    expect(readEngineHealth()[key]).toMatchObject({ state: "ok", reason: "cleared by the operator" });
+    expect(readEngineHealth()[`claude:${name}`]).toBeUndefined();
+    expect(out[0]).toContain(`Cleared claude:${name} (${key}) (was exhausted`);
+  });
+
+  it("still clears by the key itself", async () => {
+    const key = declaredClaudeAccounts({ engines: { claude: { accounts } } })[0]!.key;
+    recordEngineUnavailable(key, "usage limit", Date.now() / 1000 + 3600, new Date());
+
+    await runLimits({ clear: key });
+
+    expect(readEngineHealth()[key]?.clearedAt).toBeDefined();
+    expect(out[0]).toContain(`Cleared ${key} (was`);
   });
 
   it("without --clear still reads the limits and touches no record", async () => {

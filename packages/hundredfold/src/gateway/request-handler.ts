@@ -1,10 +1,16 @@
 import type http from "node:http";
-import { handleApiRequest, type ApiContext } from "./api.js";
+import { calendarServices, emitTodoProjectionEvent, handleApiRequest, type ApiContext } from "./api.js";
+import { memberChats } from "./member-chats.js";
+import { memberStart } from "./member-start.js";
+import { calendarRunsOf, turnCalendarJobOn } from "./calendar-runs.js";
 import { authenticateGatewayRequest, authRequiredForRequest } from "./auth.js";
 import { isAllowedCorsOrigin, serveStatic } from "./server.js";
 import { createRemoteMcpHandler, type RemoteMcpHandler } from "./remote-mcp/http.js";
+import { handleHook, HOOKS_PREFIX } from "./hooks-api.js";
 import { adoptLegacyHeaders, wireHeaderDisplayAliases } from "../shared/wire-names.js";
+import { CalendarRepair } from "../calendar/repair-service.js";
 import { handleMemberRequest, isApiTarget } from "../accounts/member-router.js";
+import { answerHeld } from "./held-router.js";
 import { requestUserToken } from "../accounts/cookie.js";
 import type { AccountsRuntime } from "../accounts/runtime.js";
 
@@ -36,6 +42,8 @@ export const CORS_ALLOWED_REQUEST_HEADERS = [
   "Authorization",
   ...wireHeaderDisplayAliases("bootstrap-grant"),
   ...wireHeaderDisplayAliases("config-revision"),
+  // What an app's page sends with a call.
+  ...wireHeaderDisplayAliases("caller-kind"),
 ].join(", ");
 export const CORS_EXPOSED_RESPONSE_HEADERS = wireHeaderDisplayAliases("config-revision").join(", ");
 
@@ -84,7 +92,21 @@ function answerMember(req: http.IncomingMessage, res: http.ServerResponse, deps:
   return handleMemberRequest(req, res, principal, {
     accounts, getConfig: deps.apiContext.getConfig, gatewayAuthToken: deps.gatewayAuthToken, home: deps.home,
     emit: deps.apiContext.emit,
+    calendarRepair: () => (deps.apiContext.calendarRepair ??= new CalendarRepair({ config: () => deps.apiContext.getConfig() })),
+    calendarRuns: () => calendarRunsOf(deps.apiContext, (todoId) => emitTodoProjectionEvent(deps.apiContext, todoId, "metadata-updated")),
+    calendarTurnedOn: () => turnCalendarJobOn(),
+    calendarGoogle: calendarServices(deps.apiContext).google,
+    calendarGoogleSync: calendarServices(deps.apiContext).googleSync,
+    calendarNotices: calendarServices(deps.apiContext).notices,
+    startTodo: memberStart(deps.apiContext),
+    chats: memberChats(deps.apiContext),
   });
+}
+
+/** The auth gate; then, for a held session's request, its own router (from the gateway's own record of the session). False when neither answered. */
+function afterGate(req: http.IncomingMessage, res: http.ServerResponse, deps: GatewayRequestHandlerDependencies, proceed: () => void | Promise<void>): void | Promise<void> | false {
+  if (rejectedUnauthenticated(req, res, deps)) return;
+  return answerHeld(req, res, deps.apiContext, proceed);
 }
 
 /** Static files for the web UI, and the two answers for a path it has nothing at. */
@@ -101,14 +123,14 @@ function serveWebUi(req: http.IncomingMessage, res: http.ServerResponse, webDir:
 }
 
 /**
- * The gateway's HTTP request handler: the remote MCP connector paths (their own
- * auth), then CORS, then the `OPTIONS` short-circuit, then the member branch,
+ * The gateway's HTTP request handler: apps' webhooks (their secret address),
+ * then the remote MCP connector paths (their own auth), then CORS, then the `OPTIONS` short-circuit, then the member branch,
  * then the auth gate, then the connector status read, then the `/api/` dispatch,
  * then static files.
  *
- * That order is itself a security property — `/api/plugins/<id>/*` answers 404
+ * That order is itself a security property — an app's `/api/apps` route answers 404
  * versus 200 only to a caller the auth gate has already let through, so an
- * anonymous caller cannot walk the operator's installed plugins off the status
+ * anonymous caller cannot walk the operator's installed apps off the status
  * code. It lives in an exported function rather than in a closure so a test can
  * run the order instead of describing it.
  *
@@ -118,6 +140,9 @@ function serveWebUi(req: http.IncomingMessage, res: http.ServerResponse, webDir:
 export function createGatewayRequestHandler(deps: GatewayRequestHandlerDependencies) {
   const remoteMcp = deps.remoteMcp ?? createRemoteMcpHandler({ getConfig: deps.apiContext.getConfig, gatewayAuthToken: deps.gatewayAuthToken });
   return (req: http.IncomingMessage, res: http.ServerResponse): void | Promise<void> => {
+    // Webhooks answer before anything reads or rewrites the request: a handler checks signatures over what its caller
+    // sent. No login and no CORS; the secret in the address is the credential.
+    if (req.url?.startsWith(HOOKS_PREFIX)) return handleHook(req, res);
     // A peer from before a codename change names its headers the old way; every reader below reads the current name.
     adoptLegacyHeaders(req.headers);
     const url = req.url || "/";
@@ -144,12 +169,14 @@ export function createGatewayRequestHandler(deps: GatewayRequestHandlerDependenc
     const member = answerMember(req, res, deps);
     if (member !== false) return member;
 
-    if (rejectedUnauthenticated(req, res, deps)) return;
-
-    if (remoteMcp.serveStatus(req, res)) return;
-
-    if (url.startsWith("/api/")) return handleApiRequest(req, res, deps.apiContext);
-
-    serveWebUi(req, res, deps.webDir);
+    // The 401 gate, and then a held session's tools, answered by the router for held sessions and nothing else.
+    const rest = (): void | Promise<void> => {
+      if (remoteMcp.serveStatus(req, res)) return;
+      if (url.startsWith("/api/")) return handleApiRequest(req, res, deps.apiContext);
+      serveWebUi(req, res, deps.webDir);
+    };
+    const gated = afterGate(req, res, deps, rest);
+    if (gated !== false) return gated;
+    return rest();
   };
 }

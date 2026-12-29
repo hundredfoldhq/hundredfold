@@ -1,7 +1,7 @@
 import type { BoardHookEvent } from "../shared/board-hooks-config.js";
 import type { ReviewAddressee } from "../work-items/review-addressee.js";
 
-/** Most hooks one causal chain may pass through, re-entry or not (docs/board-hooks.md, Loop guard). */
+/** Most hooks one causal chain may pass through, re-entry or not (docs/internals/board-hooks.md, Loop guard). */
 export const MAX_HOOK_CHAIN = 5;
 
 export interface HookActor {
@@ -25,6 +25,8 @@ export interface BasePayload {
     title: string;
     status: string;
     department: string | null;
+    /** Its root's project (specs/018-todo-projects, FR-014), null when it is in none. */
+    project: { ref: string; name: string } | null;
     labels: string[];
     assignee: string | null;
     parentId: string | null;
@@ -54,10 +56,15 @@ export type HookRunAction = "spawn" | "command" | "notify" | "none";
 
 export interface HookRun {
   id: string;
+  /** Which log the run is from: a Todo's event (`todo`), or a calendar's (`calendar`, with no Todo and no payload kept). */
+  kind: "todo" | "calendar";
+  /** Whose calendar a `calendar` run was for (`@operator` or `user:<id>`); null on a Todo's run. */
+  owner: string | null;
   fireId: string;
   hook: string;
   event: string;
   eventId: string;
+  /** Empty on a calendar run. */
   todoId: string;
   action: HookRunAction;
   status: HookRunStatus;

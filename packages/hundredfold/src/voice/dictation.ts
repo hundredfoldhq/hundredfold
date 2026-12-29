@@ -1,6 +1,6 @@
 /**
  * Dictation: a finished recording turned into text by the speech-to-text provider voice mode is set up with.
- * The Notes mic, the Todo quick-capture mic and Telegram voice notes all come through here, so there is one speech
+ * The Notes mic and Telegram voice notes all come through here, so there is one speech
  * engine to configure. The recording is PCM16LE mono at 16 kHz; a long one is cut into segments, because a provider
  * (the local sidecar most of all) decodes a bounded stretch of audio at a time.
  */
@@ -30,7 +30,7 @@ export class DictationError extends Error {}
 /** Why dictation cannot run now, or null when it can. It runs on voice mode's speech-to-text provider, so voice must be set up. */
 export function dictationUnavailableReason(config: { voice?: unknown }, deps: ProviderDeps = {}): string | null {
   const resolved = resolveVoiceConfig(config);
-  if (!resolved) return "Dictation uses voice mode's speech engine; turn voice mode on in Settings first";
+  if (!resolved) return "Dictation uses voice mode's speech engine, which is off. Set voice.enabled: true in config.yaml and restart the gateway";
   const status = createSttProvider(resolved, deps).status();
   return status.available ? null : `Dictation uses voice mode's speech engine, which is not ready: ${status.reason ?? "unavailable"}`;
 }

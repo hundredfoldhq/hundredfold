@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type React from 'react'
 import type { EnginesResponse } from '@/lib/api'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MemoryRouter } from 'react-router-dom'
 import { ChatPane } from '../chat-pane'
 import type { SessionFallbackView } from '../fallback-mode-model'
 
@@ -20,7 +21,7 @@ vi.mock('@/lib/api', () => ({ api: apiMocks }))
 const orgResult = vi.hoisted(() => ({ data: { employees: [{ name: 'platform-lead', displayName: 'Platform Lead' }] } }))
 vi.mock('@/hooks/use-employees', () => ({ useOrg: () => orgResult }))
 vi.mock('@/hooks/use-features', () => ({
-  useFeatures: () => ({ data: { notesEnabled: false, staleChat: { enabled: true, tokenThreshold: 300_000, staleAfterMinutes: 60 } }, isPending: false }),
+  useFeatures: () => ({ data: { notesEnabled: false }, isPending: false }),
 }))
 
 let liveSessionState: Record<string, unknown>
@@ -91,7 +92,7 @@ beforeEach(() => {
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
 const pane = (props: Partial<React.ComponentProps<typeof ChatPane>> = {}) => (
   <QueryClientProvider client={queryClient}>
-    <ChatPane sessionId={null} isActive onFocus={() => {}} subscribe={() => () => {}} {...props} />
+    <MemoryRouter><ChatPane sessionId={null} isActive onFocus={() => {}} subscribe={() => () => {}} {...props} /></MemoryRouter>
   </QueryClientProvider>
 )
 function renderPane(props: Partial<React.ComponentProps<typeof ChatPane>> = {}) {
@@ -193,7 +194,7 @@ describe('a running turn', () => {
     openMenu()
     await act(async () => { fireEvent.click(await screen.findByRole('menuitemradio', { name: /auto-resume/i })) })
     expect(apiMocks.updateSession).toHaveBeenCalledWith('s1', { fallbackMode: 'auto-resume' })
-    await waitFor(() => expect(chip().textContent).toContain('off (auto-resume)'))
+    await waitFor(() => expect(chip().textContent).toContain('Auto-resume'))
   })
 
   it('saves a fallback model picked mid-turn to the session', async () => {
@@ -201,6 +202,6 @@ describe('a running turn', () => {
     renderPane({ sessionId: 's1' })
     await pickFallbackModel('Sonnet')
     expect(apiMocks.updateSession).toHaveBeenCalledWith('s1', { fallbackTarget: { engine: 'claude', model: 'sonnet' } })
-    await waitFor(() => expect(chip().textContent).toContain('Fallback: sonnet'))
+    await waitFor(() => expect(chip().title).toContain('Fallback: sonnet'))
   })
 })

@@ -53,7 +53,7 @@ describe("validateNewSessionSelection", () => {
     });
   });
 
-  it("uses employee engine/model/effort defaults when the request only names an employee", () => {
+  it("uses agent engine/model/effort defaults when the request only names an agent", () => {
     const r = validateNewSessionSelection(
       cfg(),
       {},
@@ -67,7 +67,7 @@ describe("validateNewSessionSelection", () => {
     });
   });
 
-  it("lets explicit request values override employee defaults", () => {
+  it("lets explicit request values override agent defaults", () => {
     const r = validateNewSessionSelection(
       cfg(),
       { model: "opus", effortLevel: "medium" },
@@ -93,7 +93,7 @@ describe("validateNewSessionSelection", () => {
     expect(r.error).toMatch(/unknown model/i);
   });
 
-  it("an EMPLOYEE'S unknown configured model yields a clear actionable error naming employee+model+known-set+fix (GRS-017f)", () => {
+  it("an AGENT'S unknown configured model yields a clear actionable error naming agent+model+known-set+fix (GRS-017f)", () => {
     // A gateway can still reject a stale employee model that is neither a
     // Claude Code alias nor a registered custom model.
     // doesn't know it. The error must name the culprit (employee + its model),
@@ -117,7 +117,7 @@ describe("validateNewSessionSelection", () => {
     expect(r.error).not.toMatch(/assistant/);
   });
 
-  it("an unknown employee-default model without an employee slug falls back to the generic error", () => {
+  it("an unknown employee-default model without an agent slug falls back to the generic error", () => {
     const r = validateNewSessionSelection(cfg(), {}, { engine: "claude", model: "claude-not-real" });
     expect(r.ok).toBe(false);
     expect(r.error).toMatch(/unknown model "claude-not-real"/i);
@@ -135,7 +135,7 @@ describe("validateNewSessionSelection", () => {
     expect(r.error).toMatch(/does not support effort/i);
   });
 
-  it("drops a stale employee-default effort when the employee engine/model does not support effort", () => {
+  it("drops a stale employee-default effort when the agent engine/model does not support effort", () => {
     const r = validateNewSessionSelection(
       cfg(),
       {},
@@ -161,6 +161,14 @@ describe("validateNewSessionSelection", () => {
 });
 
 describe("validateSessionPatch", () => {
+  it("takes a priced Claude id the picker does not list, as a new session does, and no id that only looks priced", () => {
+    expect(validateSessionPatch(cfg(), "claude", "opus", { model: "claude-sonnet-4-5" })).toMatchObject({ ok: true, updates: { model: "claude-sonnet-4-5" } });
+    expect(validateNewSessionSelection(cfg(), { model: "claude-sonnet-4-5" })).toMatchObject({ ok: true, model: "claude-sonnet-4-5" });
+    const madeUp = { model: "claude-sonnet-4-5-20990101" };
+    expect(validateSessionPatch(cfg(), "claude", "opus", madeUp)).toMatchObject({ ok: false, error: expect.stringMatching(/unknown model/) });
+    expect(validateNewSessionSelection(cfg(), madeUp)).toMatchObject({ ok: false });
+  });
+
   it("accepts a valid model switch for the engine", () => {
     const r = validateSessionPatch(cfg(), "claude", "opus", { model: "claude-sonnet-4-6" });
     expect(r.ok).toBe(true);

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 // The harness first: its mocks (the gateway, the API, the sidebar) must be in place before the page loads.
 import { apiMocks, chatTabsMock, gateway, listReport, renderRoute, sessionIds } from './multi-pane-page-harness'
-import { resetShortcutPressMemory } from '@/hooks/use-keyboard-shortcuts'
+import { resetCommandPressMemory } from '@/lib/commands/dispatcher'
 import { seedLayout, setViewport } from './todos-tab-page-support'
 
 /**
@@ -37,7 +37,7 @@ describe('a console on no loaded page of the sessions list', () => {
     sessionIds.splice(0, sessionIds.length, 'a', 'b', 'c')
     localStorage.clear()
     gateway.listeners.clear()
-    resetShortcutPressMemory()
+    resetCommandPressMemory()
     apiMocks.deleteSession.mockClear()
     apiMocks.getSession.mockImplementation(async (id: string) => (id === 'far'
       ? { ...(await chatRecord(id)), engine: 'terminal', source: 'terminal', messages: [] }

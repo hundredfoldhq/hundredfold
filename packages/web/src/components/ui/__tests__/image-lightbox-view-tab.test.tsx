@@ -6,6 +6,7 @@ import { MemoryRouter, useLocation } from "react-router-dom"
 import { ImageLightbox, type ImageLightboxItem } from "../image-lightbox"
 import { ViewTabOpenContext, type OpenViewTab } from "@/components/chat/file-open-context"
 import { viewTabId } from "@/routes/chat/layout/view-tab"
+import { clearGalleries, galleryOf, rememberGallery } from "@/lib/gateway-gallery"
 
 /* A picture the gateway holds never opens in a modal: the lightbox hands it to the in-app viewer (a `view:` tab
  * beside the chat where the layout has one, else the viewer's full-screen route) and closes. A picture with no
@@ -50,7 +51,7 @@ function inApp(ui: ReactNode, layout: OpenViewTab | null) {
   )
 }
 
-afterEach(() => vi.restoreAllMocks())
+afterEach(() => { vi.restoreAllMocks(); clearGalleries() })
 
 describe("ImageLightbox for a gateway picture", () => {
   it("opens it as a view: tab where the layout has an opener, closes, and shows no dialog", () => {
@@ -91,7 +92,7 @@ describe("ImageLightbox for a gateway picture", () => {
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 
-  it("drops the gallery: only the picture tapped opens, and nothing steps through the others", () => {
+  it("opens only the picture tapped, and files the others with it so the viewer steps through them", () => {
     const layout = vi.fn<OpenViewTab>(() => true)
     const onNavigate = vi.fn()
     inApp(<Caller image={second} gallery={[shot, second, third]} onClose={vi.fn()} onNavigate={onNavigate} />, layout)
@@ -100,7 +101,13 @@ describe("ImageLightbox for a gateway picture", () => {
     expect(layout).toHaveBeenCalledWith({ url: "/api/files/shot-b", name: "shot-b.png" }, null)
     expect(onNavigate).not.toHaveBeenCalled()
     expect(screen.queryByTestId("attachment-lightbox-prev")).toBeNull()
-    expect(screen.queryByTestId("attachment-lightbox-next")).toBeNull()
+    expect(galleryOf({ url: "/api/files/shot-b", name: "shot-b.png" }).map((file) => file.name)).toEqual(["shot-a.png", "shot-b.png", "shot-c.png"])
+  })
+
+  it("files no gallery for a lone picture, and drops an earlier group it was in", () => {
+    rememberGallery([{ url: "/api/files/shot-a", name: "shot-a.png" }, { url: "/api/files/shot-b", name: "shot-b.png" }])
+    inApp(<Caller image={shot} gallery={[shot]} onClose={vi.fn()} />, vi.fn<OpenViewTab>(() => true))
+    expect(galleryOf({ url: "/api/files/shot-a", name: "shot-a.png" })).toHaveLength(1)
   })
 
   it("keeps the lightbox where there is no router to open the viewer in", () => {

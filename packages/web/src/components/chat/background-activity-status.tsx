@@ -63,7 +63,7 @@ function activityCopy(
     if (employees.length > 1) {
       return {
         kind: 'delegated-many',
-        long: `${employees.length} employees working`,
+        long: `${employees.length} agents working`,
         short: `${employees.length} working`,
         title,
         count: employees.length,
@@ -127,6 +127,7 @@ export function BackgroundActivityStatus({
   employeeDisplayNames = {},
   sessionId = null,
   onOpenSubagent,
+  placement = 'toolbar',
 }: {
   activity: BackgroundActivity | null
   delegatedActivity?: DelegatedActivity | null
@@ -134,6 +135,8 @@ export function BackgroundActivityStatus({
   sessionId?: string | null
   /** Shows a sub-agent's conversation, held by whoever outlives this status: without it a sub-agent row is plain text. */
   onOpenSubagent?: (agent: SubagentRef, returnFocusTo: HTMLElement | null) => void
+  /** `toolbar` is a line in the composer's flexible middle and picks its short or long words by that row's width; `panel` is the inspector's, always in the long words, its popup opening to the side. */
+  placement?: 'toolbar' | 'panel'
 }) {
   const currentCopy = activityCopy(activity, delegatedActivity, employeeDisplayNames)
   const active = currentCopy !== null
@@ -180,8 +183,14 @@ export function BackgroundActivityStatus({
   const label = (
     <>
       <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--system-orange)] animate-[hundredfold-pulse_1.4s_infinite] motion-reduce:animate-none" />
-      <span className="hidden min-w-0 truncate @min-[480px]/composer:inline">{renderLabel(shownCopy.long)}</span>
-      <span className="min-w-0 truncate @min-[480px]/composer:hidden">{renderLabel(shownCopy.short)}</span>
+      {placement === 'panel' ? (
+        <span className="min-w-0 truncate">{renderLabel(shownCopy.long)}</span>
+      ) : (
+        <>
+          <span className="hidden min-w-0 truncate @min-[480px]/composer:inline">{renderLabel(shownCopy.long)}</span>
+          <span className="min-w-0 truncate @min-[480px]/composer:hidden">{renderLabel(shownCopy.short)}</span>
+        </>
+      )}
     </>
   )
 
@@ -214,7 +223,7 @@ export function BackgroundActivityStatus({
             </button>
           </PopoverTrigger>
           <PopoverContent
-            side="top"
+            side={placement === 'panel' ? 'left' : 'top'}
             aria-label="What this session is waiting on"
             data-pane-focus-preserving
             data-testid="session-waits-popup"

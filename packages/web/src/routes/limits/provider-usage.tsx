@@ -1,5 +1,6 @@
 import { AlertTriangle } from "@/components/ui/icon"
 import type { EngineLimitBucket, ProviderUsage } from "@/lib/api"
+import type { ProviderCredit } from "@/lib/api-engine-limits"
 import { ModelBuckets, WindowRow } from "./opencode-account-parts"
 
 function money(value: number): string {
@@ -10,6 +11,16 @@ function money(value: number): string {
 function dollarLine(usage: ProviderUsage): string | null {
   if (usage.monthlyLimitUsd === undefined || usage.consumedUsd === undefined || usage.remainingUsd === undefined) return null
   return `${money(usage.consumedUsd)} of ${money(usage.monthlyLimitUsd)} used this month · ${money(usage.remainingUsd)} left`
+}
+
+/** A credit-metered provider's dollars, the credit left first: the account's balance when the provider gave one, and what this key has spent. */
+function creditLines(credit: ProviderCredit): { key: string; text: string; strong?: boolean }[] {
+  const keyLimit = credit.keyLimitUsd === undefined ? "" : ` of its ${money(credit.keyLimitUsd)} limit${credit.keyRemainingUsd === undefined ? "" : ` · ${money(credit.keyRemainingUsd)} left`}`
+  const balance = credit.remainingUsd !== undefined && credit.totalUsd !== undefined && credit.usedUsd !== undefined
+  return [
+    ...(balance ? [{ key: "left", text: `${money(credit.remainingUsd!)} credit left`, strong: true }, { key: "used", text: `${money(credit.usedUsd!)} of ${money(credit.totalUsd!)} used` }] : []),
+    { key: "spent", text: `${money(credit.keyUsedUsd)} spent by this key${keyLimit}` },
+  ]
 }
 
 /** What the provider reports of the plan, window by window, or why it cannot: never a zero nobody measured. */
@@ -23,12 +34,22 @@ export function ProviderUsagePanel({ usage, now }: { usage: ProviderUsage; now: 
     )
   }
   const dollars = dollarLine(usage)
+  const windows = usage.windows ?? []
   return (
     <section className="mt-[var(--space-6)] min-w-0" data-testid="provider-usage">
       <h3 className="truncate text-[length:var(--text-footnote)] font-[var(--weight-semibold)] text-[var(--text-primary)]">Reported by the provider</h3>
-      <div className="mt-[var(--space-2)] grid gap-[var(--space-3)]">
-        {(usage.windows ?? []).map((window) => <WindowRow key={window.name} window={window} now={now} />)}
-      </div>
+      {windows.length > 0 && (
+        <div className="mt-[var(--space-2)] grid gap-[var(--space-3)]">
+          {windows.map((window) => <WindowRow key={window.name} window={window} now={now} />)}
+        </div>
+      )}
+      {usage.credit && (
+        <div className="mt-[var(--space-2)] grid gap-[var(--space-1)]" data-testid="usage-credit">
+          {creditLines(usage.credit).map(({ key, text, strong }) => (
+            <div key={key} data-credit={key} className={strong ? "text-[length:var(--text-body)] font-[var(--weight-bold)] text-[var(--text-primary)] tabular-nums" : "text-[length:var(--text-footnote)] text-[var(--text-secondary)] tabular-nums"}>{text}</div>
+          ))}
+        </div>
+      )}
       {dollars && <div className="mt-[var(--space-3)] text-[length:var(--text-footnote)] text-[var(--text-secondary)]" data-testid="usage-dollars">{dollars}</div>}
     </section>
   )

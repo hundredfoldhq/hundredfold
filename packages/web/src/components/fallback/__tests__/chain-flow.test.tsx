@@ -32,7 +32,7 @@ describe('buildChainFlow', () => {
   it('reads used percent and the reset from health, the reset only for a target at its limit', () => {
     const [own, second] = buildChainFlow({ links: CHAIN, now: NOW }, 'horizontal').nodes
     expect(own.data.used).toBe('100% used')
-    expect(own.data.resets).toBe('resets 16:00')
+    expect(own.data.resets).toMatch(/^resets (16:00|4:00\sPM)$/)
     expect(second.data.used).toBe('42% used')
     expect(second.data.resets).toBeNull()
   })
@@ -112,7 +112,7 @@ describe('ChainFlow', () => {
     await renderFlow({ links: CHAIN, now: NOW })
 
     expect(document.querySelectorAll('[data-chain-flow-node]').length).toBe(4)
-    expect(screen.getByText('100% used · resets 16:00')).toBeTruthy()
+    expect(screen.getByText(/^100% used · resets (16:00|4:00\sPM)$/)).toBeTruthy()
     expect(screen.getByText('42% used')).toBeTruthy()
   })
 

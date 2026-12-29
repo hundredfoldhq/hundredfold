@@ -9,11 +9,14 @@
  * tee is part of `emit`, which the rest of the gateway holds from boot.
  */
 import { randomUUID } from "node:crypto";
+import type { Behind } from "../calendar/privacy/session-people.js";
 import fs from "node:fs";
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import { WebSocketServer, type WebSocket } from "ws";
 import type { MemberPrincipal } from "../accounts/runtime.js";
+import type { Reader } from "../calendar/privacy/readable.js";
+import { sessionOpenTo } from "../calendar/privacy/session-watch.js";
 import type { ApiContext } from "../gateway/api.js";
 import { cleanUpDeletedSession } from "../gateway/session-cleanup.js";
 import { isEmptySpokenStart } from "../sessions/awaiting-first-message.js";
@@ -24,6 +27,7 @@ import { logger } from "../shared/logger.js";
 import type { GatewayEmit } from "../shared/gateway-events.js";
 import type { HundredfoldConfig } from "../shared/types.js";
 import { voiceDeliveryFor, turnRunningFor } from "./deliver.js";
+import { decisionPort } from "./decision-port.js";
 import { createVoiceEmitTee } from "./emit-tee.js";
 import { VoiceHub } from "./hub.js";
 import { systemClock, type VoiceHubDeps, type VoiceProviderSet } from "./hub-types.js";
@@ -37,6 +41,10 @@ export interface VoiceRuntimeOptions {
   getContext(): ApiContext;
   /** The operator's own credential, or a same-origin browser where auth is not required. */
   operatorAuthenticated(req: IncomingMessage): boolean;
+  /** Who is behind an operator's socket, under private boards; nobody when it is not said. */
+  readerOf?(req: IncomingMessage): () => Reader;
+  /** Who is behind an operator's socket, as `session_people` keeps them (call C85). */
+  behindOf?(req: IncomingMessage): () => Behind;
   /** Replace the speech providers (tests); the default is the provider registry. */
   providers?: (config: ResolvedVoiceConfig) => VoiceProviderSet;
 }
@@ -122,12 +130,14 @@ function hubDeps(options: VoiceRuntimeOptions): VoiceHubDeps {
     config: memoisedConfig(options.getConfig),
     providers: options.providers ?? ((config) => createVoiceProviders(config)),
     getSession: (sessionId) => getSession(sessionId),
+    mayHear: (sessionId, reader) => sessionOpenTo(sessionId, () => reader),
     getEngine: (name) => options.getContext().sessionManager.getEngine(name),
     turnRunning: (sessionId, engine) => {
       const session = getSession(sessionId);
       return session ? turnRunningFor(session, engine, sessionId) : false;
     },
     deliver: (delivery) => voiceDeliveryFor(options.getContext())(delivery),
+    decisions: decisionPort(),
     discardIfEmptySpokenStart: (sessionId) => discardEmptySpokenStart(options.getContext(), sessionId),
     mergeMessageMeta: (messageId, patch) => { mergeMessageMeta(messageId, patch); },
     findReplyMessageId: latestAssistantMessageId,
@@ -146,7 +156,7 @@ export function createVoiceRuntime(options: VoiceRuntimeOptions): VoiceRuntime |
   const hub = new VoiceHub(deps);
   const wss = new WebSocketServer({ noServer: true, maxPayload: VOICE_MAX_PAYLOAD_BYTES });
   const upgradeDeps: VoiceUpgradeDeps = {
-    hub, wss, enabled: () => deps.config() !== null, operatorAuthenticated: options.operatorAuthenticated,
+    hub, wss, enabled: () => deps.config() !== null, operatorAuthenticated: options.operatorAuthenticated, readerOf: options.readerOf, behindOf: options.behindOf,
   };
   return {
     hub,

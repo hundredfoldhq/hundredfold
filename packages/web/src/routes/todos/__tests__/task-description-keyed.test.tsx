@@ -8,7 +8,7 @@ import { TaskDescription } from "../task-page/task-document"
 function page(client: QueryClient, todoId: string, body: string) {
   return (
     <QueryClientProvider client={client}>
-      <TaskDescription todoId={todoId} body={body} editable isDark onCommit={() => {}} contributed={false} />
+      <TaskDescription todoId={todoId} body={body} editable isDark onCommit={() => {}} />
     </QueryClientProvider>
   )
 }

@@ -7,12 +7,13 @@ import { BoardNotShared } from "@/routes/member/board-not-shared"
  *  the pane's width: the route's columns share the screen's. */
 export const TAB_COLUMNS = "[&>[data-board-column]]:min-w-[238px]"
 
-export function BoardErrorCard({ error, testId = "board-error" }: { error: unknown; testId?: string }) {
+/** `belowFilterBar`: the filter bar above the scroller already leaves a 12px gap, so the top padding is 12px less. */
+export function BoardErrorCard({ error, testId = "board-error", belowFilterBar = false }: { error: unknown; testId?: string; belowFilterBar?: boolean }) {
   // A member told 404 for their board has lost it (the grant was removed): the same page as a board that was never theirs.
   const member = useMember()
   if (member && error instanceof ApiError && error.status === 404) return <BoardNotShared embedded />
   return (
-    <div className="px-10 pt-5 max-[700px]:px-0 max-[700px]:pt-2">
+    <div className={`px-10 ${belowFilterBar ? "pt-2" : "pt-5"} max-[700px]:px-0 max-[700px]:pt-2`}>
       <div
         data-testid={testId}
         className="max-w-[560px] rounded-[var(--radius-lg)] bg-[var(--fill-quaternary)] p-4 text-[length:var(--text-subheadline)] text-[var(--system-red)]"
@@ -27,10 +28,10 @@ export function BoardErrorCard({ error, testId = "board-error" }: { error: unkno
 
 /** Loading keeps exact card geometry so nothing shifts when data lands
  *  (states mock §6 .skel-col: 56px overline bar, 85%/55% title bars). */
-export function BoardSkeleton({ embedded = false }: { embedded?: boolean }) {
+export function BoardSkeleton({ embedded = false, belowFilterBar = false }: { embedded?: boolean; belowFilterBar?: boolean }) {
   const cardsPerColumn = [3, 2, 3, 2, 1]
   return (
-    <div className={`flex min-h-full items-stretch gap-3 px-10 pb-8 pt-5 max-[700px]:w-max max-[700px]:items-start max-[700px]:px-4 max-[700px]:pt-3 ${embedded ? TAB_COLUMNS : ""}`} data-testid="board-skeleton" aria-hidden>
+    <div className={`flex min-h-full items-stretch gap-3 px-10 pb-8 ${belowFilterBar ? "pt-2" : "pt-5"} max-[700px]:w-max max-[700px]:items-start max-[700px]:px-4 max-[700px]:pt-3 ${embedded ? TAB_COLUMNS : ""}`} data-testid="board-skeleton" aria-hidden>
       {cardsPerColumn.map((cards, column) => (
         <div key={column} data-board-column="loading" className="flex min-w-0 flex-1 flex-col max-[700px]:w-[84vw] max-[700px]:flex-none">
           <div className="flex items-center gap-2 px-[11px] pb-2.5 pt-0.5">

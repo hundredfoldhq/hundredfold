@@ -94,6 +94,20 @@ export function isMissingConversationOutput(text: string, id: string | undefined
 }
 
 /**
+ * The engine's own sentence saying conversation `id` is gone, for the chat and the log to quote: that sentence alone,
+ * never the rest of the output, which can name hosts and paths. Undefined when `error` has no such sentence (an adapter
+ * that reports it in a typed answer).
+ */
+export function missingConversationReport(error: string, id: string | undefined): string | undefined {
+  if (!id) return undefined;
+  for (const pattern of missingConversation(id)) {
+    const said = pattern.exec(error)?.[0];
+    if (said) return said.replace(/\s+/g, " ");
+  }
+  return undefined;
+}
+
+/**
  * The failure an adapter reports when the conversation it was asked to resume is
  * gone, for an engine that says so in a typed answer rather than in CLI output
  * (Muse Code's `sessionNotFound`). The wording is the adapter's own, so

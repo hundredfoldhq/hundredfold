@@ -67,7 +67,7 @@ const employeeChain = async () => {
 const skips = (links: Array<{ engine: string; skip?: string; skipDetail?: string }>) =>
   links.map((link) => [link.engine, link.skip ?? null, link.skipDetail ?? null]);
 
-describe("GET /api/fallback-chains?employee=<remote employee>", () => {
+describe("GET /api/fallback-chains?employee=<remote agent>", () => {
   it("offers the Muse Code link on a host that has `muse`, and skips only what cannot go remote", async () => {
     const chain = await employeeChain();
     expect(skips(chain.effective).slice(0, 2)).toEqual([
@@ -83,7 +83,7 @@ describe("GET /api/fallback-chains?employee=<remote employee>", () => {
     expect(skips(chain.effective)[0]).toEqual(["musecode", "not-installed", "builder@build-box has no `muse` on its non-interactive PATH"]);
   });
 
-  it("judges only the employee's chain on its host: the engine chains are the gateway's", async () => {
+  it("judges only the agent's chain on its host: the engine chains are the gateway's", async () => {
     onHost = { musecode: false };
     setConfig({ ...remoteConfig(), engines: { ...remoteConfig().engines, claude: { ...(remoteConfig().engines as any).claude, fallback: [{ engine: "musecode" }] } } } as HundredfoldConfig);
     const got = await call("GET", "/api/fallback-chains?employee=a-worker");

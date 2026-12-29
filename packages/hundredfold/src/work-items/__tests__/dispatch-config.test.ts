@@ -4,6 +4,9 @@ import fs from "node:fs";
 import path from "node:path";
 import type { HundredfoldConfig } from "../../shared/types.js";
 
+/** The configuration the dispatch gates read: opencode in server mode, so a scoped opencode override is runnable. */
+const SERVER_MODE_CONFIG = { engines: { opencode: { mode: "server" } } };
+
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-wi-dispatch-config-"));
 process.env.HUNDREDFOLD_HOME = tmp;
 const skillsDir = path.join(tmp, "skills");
@@ -189,7 +192,7 @@ describe("autoStart is the Todo's opt-out of being auto-started on assignment", 
   it("reads as a no-op dispatch preamble when the Todo has only opted out", () => {
     const id = todo("auto-start only");
     dispatch.setTodoDispatchConfig(id, { autoStart: false }, config());
-    expect(dispatch.resolveTodoDispatch(id)).toEqual({ ok: true, preamble: { prefix: "", engine: null, model: null } });
+    expect(dispatch.resolveTodoDispatch(id, SERVER_MODE_CONFIG)).toEqual({ ok: true, preamble: { prefix: "", engine: null, model: null } });
   });
 });
 
@@ -201,7 +204,7 @@ describe("skills are re-resolved at DISPATCH, against the workspace as it is the
     fs.renameSync(path.join(skillsDir, "dev-workflow"), path.join(tmp, "moved-dev-workflow"));
     fs.renameSync(path.join(skillsDir, "browser-use"), path.join(tmp, "moved-browser-use"));
     try {
-      const resolved = dispatch.resolveTodoDispatch(id);
+      const resolved = dispatch.resolveTodoDispatch(id, SERVER_MODE_CONFIG);
       expect(resolved.ok).toBe(false);
       const error = resolved.ok === false ? resolved.error : "";
       expect(error).toContain("dev-workflow");
@@ -219,7 +222,7 @@ describe("skills are re-resolved at DISPATCH, against the workspace as it is the
     fs.renameSync(path.join(skillsDir, "browser-use"), path.join(tmp, "gone-browser-use"));
     const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
     try {
-      const resolved = dispatch.resolveTodoDispatch(id);
+      const resolved = dispatch.resolveTodoDispatch(id, SERVER_MODE_CONFIG);
       expect(resolved.ok).toBe(true);
       const prefix = resolved.ok ? resolved.preamble.prefix : "";
       expect(prefix).toContain("skills/dev-workflow/SKILL.md");
@@ -241,7 +244,7 @@ describe("skills are re-resolved at DISPATCH, against the workspace as it is the
 
     const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
     try {
-      expect(dispatch.resolveTodoDispatch(id).ok).toBe(true);
+      expect(dispatch.resolveTodoDispatch(id, SERVER_MODE_CONFIG).ok).toBe(true);
       expect(warn).not.toHaveBeenCalled();
     } finally {
       warn.mockRestore();
@@ -252,7 +255,7 @@ describe("skills are re-resolved at DISPATCH, against the workspace as it is the
     const id = todo("dispatch all present");
     dispatch.setTodoDispatchConfig(id, { skills: ["dev-workflow", "browser-use"], engine: "claude", model: "opus" }, config());
 
-    const resolved = dispatch.resolveTodoDispatch(id);
+    const resolved = dispatch.resolveTodoDispatch(id, SERVER_MODE_CONFIG);
     expect(resolved.ok).toBe(true);
     if (!resolved.ok) return;
     expect(resolved.preamble.prefix).toContain("skills/dev-workflow/SKILL.md");
@@ -261,7 +264,7 @@ describe("skills are re-resolved at DISPATCH, against the workspace as it is the
   });
 
   it("is a no-op preamble for a Todo that has no dispatch config at all", () => {
-    const resolved = dispatch.resolveTodoDispatch(todo("dispatch none"));
+    const resolved = dispatch.resolveTodoDispatch(todo("dispatch none"), SERVER_MODE_CONFIG);
     expect(resolved).toEqual({ ok: true, preamble: { prefix: "", engine: null, model: null } });
   });
 });

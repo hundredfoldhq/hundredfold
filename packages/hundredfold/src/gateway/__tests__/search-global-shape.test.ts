@@ -59,6 +59,17 @@ describe("GET /api/search/global — every result is renderable", () => {
     expect(restored.body.results.some((result: any) => result.kind === "note")).toBe(true);
   });
 
+  it("lists the Calendar page only while the calendar is on", async () => {
+    const urls = async () => (await search("calendar", "&scope=page")).body.results.map((result: any) => result.url);
+    expect(await urls()).not.toContain("/calendar");
+    features.calendarEnabled = true;
+    try {
+      expect(await urls()).toContain("/calendar");
+    } finally {
+      features.calendarEnabled = false;
+    }
+  });
+
   it("omits the note kind entirely when a search finds none", async () => {
     const { body } = await search("settings", "&scope=note");
     expect(body.results).toEqual([]);

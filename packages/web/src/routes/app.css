@@ -70,6 +70,14 @@
   .switch:has(input:focus-visible) .switch__control {
     @apply status-focused;
   }
+  /* White on HeroUI's red is under AA in both themes, and its hover is lighter
+     still. The fill is darkened here and not in --danger, which also tints soft
+     fills, borders and marks that carry no text. */
+  .button--danger {
+    --button-bg: color-mix(in oklab, var(--danger) 85%, black);
+    --button-bg-hover: color-mix(in oklab, var(--danger) 77%, black);
+    --button-bg-pressed: var(--button-bg-hover);
+  }
   .input[aria-invalid="true"],
   .textarea[aria-invalid="true"] {
     @apply status-invalid-field;

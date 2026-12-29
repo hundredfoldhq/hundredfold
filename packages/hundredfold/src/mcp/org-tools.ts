@@ -67,7 +67,7 @@ async function fetchOrgEmployees(ctx: HundredfoldMcpContext): Promise<OrgEmploye
 export function buildOrgTools(): HundredfoldMcpTool[] {
   const listEmployees: HundredfoldMcpTool = {
     name: "list_employees",
-    description: "List compact employee rows with reporting lines.",
+    description: "List compact agent rows with reporting lines.",
     inputSchema: { type: "object", properties: {} },
     handler: async (_args, ctx) => {
       assertBoundCaller(ctx);
@@ -81,7 +81,7 @@ export function buildOrgTools(): HundredfoldMcpTool[] {
 
   const getEmployee: HundredfoldMcpTool = {
     name: "get_employee",
-    description: "Get one employee full record by slug.",
+    description: "Get one agent full record by slug.",
     inputSchema: {
       type: "object",
       properties: { name: { type: "string" } },
@@ -93,10 +93,10 @@ export function buildOrgTools(): HundredfoldMcpTool[] {
       const { status, body } = await gatewayGet(ctx, `/api/org/employees/${encodeURIComponent(name)}`);
       if (status === 404) {
         throw new HundredfoldMcpToolError(
-          `employee "${name}" not found. Discover valid slugs with find_employees (filter by department/rank/engine) or list_employees.`,
+          `agent "${name}" not found. Discover valid slugs with find_employees (filter by department/rank/engine) or list_employees.`,
         );
       }
-      if (status >= 400) throw new HundredfoldMcpToolError(`getting employee "${name}" failed (HTTP ${status})`);
+      if (status >= 400) throw new HundredfoldMcpToolError(`getting agent "${name}" failed (HTTP ${status})`);
       return {
         employee: body,
         hint: `Next: spawn_session { employee: "${name}", prompt: ... } or delegate_task.`,

@@ -155,6 +155,33 @@ fs.writeFileSync(${JSON.stringify(outFile)}, JSON.stringify({
     }
   }, 20_000);
 
+  it("gives the child the env of the file it is handed, still scrubbed, and says nothing of a file it cannot read", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "scrub-env-file-"));
+    const outFile = path.join(dir, "env.json");
+    const dumpScript = path.join(dir, "dump.mjs");
+    const envFile = path.join(dir, "server.json");
+    fs.writeFileSync(dumpScript, `import fs from "node:fs";
+fs.writeFileSync(${JSON.stringify(outFile)}, JSON.stringify({ key: process.env.ACME_SERVER_KEY ?? null, hasToken: "HUNDREDFOLD_GATEWAY_TOKEN" in process.env }));`);
+    fs.writeFileSync(envFile, JSON.stringify({ ACME_SERVER_KEY: "sk-from-file", HUNDREDFOLD_GATEWAY_TOKEN: "should-vanish" }));
+    const launch = (file: string) => new Promise<{ code: number; stderr: string }>((resolve) => {
+      const child = spawn(process.execPath, [DIST_SCRUB, "--mcp-env-file", file, process.execPath, dumpScript], { env: { ...process.env }, stdio: ["ignore", "ignore", "pipe"] });
+      let stderr = "";
+      child.stderr!.on("data", (chunk) => { stderr += chunk; });
+      child.on("exit", (c) => resolve({ code: c ?? -1, stderr }));
+    });
+    try {
+      expect((await launch(envFile)).code).toBe(0);
+      expect(JSON.parse(fs.readFileSync(outFile, "utf-8"))).toEqual({ key: "sk-from-file", hasToken: false });
+
+      fs.writeFileSync(envFile, "sk-not-json");
+      const broken = await launch(envFile);
+      expect(broken.code).toBe(2);
+      expect(broken.stderr).not.toContain("sk-not-json");
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }, 20_000);
+
   it("strips HUNDREDFOLD_GATEWAY_TOKEN from the child env, keeps everything else, propagates exit 0", async () => {
     const outFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "scrub-")), "env.json");
     const dumpScript = path.join(path.dirname(outFile), "dump.mjs");

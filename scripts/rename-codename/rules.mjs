@@ -10,6 +10,7 @@ const codename = escape(LEGACY.codename);
 
 const readme = /^README\.md$/;
 const licence = /^(?:packages\/[^/]+\/)?(?:LICENSE|NOTICE)$/;
+const siteFooter = /^site\/\.vitepress\/theme\/CityPage\.vue$/;
 const portalName = escape(LEGACY.portalName);
 
 /**
@@ -18,7 +19,7 @@ const portalName = escape(LEGACY.portalName);
  */
 const KEEP = [
   // The credit the licence asks for, in the files that carry it.
-  { pattern: new RegExp(`fork of \\[?${upstreamName}\\]?`, "g"), files: [readme, licence] },
+  { pattern: new RegExp(`fork of \\[?${upstreamName}\\]?`, "g"), files: [readme, licence, siteFooter] },
   { pattern: new RegExp(`${upstreamName} Contributors`, "g"), files: [readme, licence] },
   { pattern: new RegExp(`hristo2612/${codename}`, "g"), files: [readme, licence] },
   // The old command a package still installs, so a script that runs it keeps working for the compatibility window.

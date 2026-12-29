@@ -15,8 +15,17 @@ import { SESSION_DETACHMENTS_DDL, SESSION_DETACHMENTS_TABLE_DDL } from "../sessi
 import { WORK_ITEM_SESSION_DETACHMENTS_DDL, WORK_ITEM_SESSION_DETACHMENTS_TABLE_DDL } from "./todo-detachments-schema.js";
 import { WORK_ITEM_QUIET_WATCH_DDL, WORK_ITEM_QUIET_WATCH_TABLE_DDL } from "./quiet-watch-rows.js";
 import { ACCOUNT_TABLES } from "../accounts/schema.js";
+import { PRIVACY_TABLES, privacyRowsAreSound } from "../accounts/privacy-schema.js";
 import { WORK_ITEM_RECOVERY_TABLES } from "./recovery.js";
 import { clearAutoKeptOnce, WORK_ITEM_KEPT_DDL } from "./kept.js";
+import { GOOGLE_SYNC_TABLES, GOOGLE_TABLES, googleRowsAreSound } from "../calendar/google/schema.js";
+import { CALENDAR_TABLES, calendarRowsAreSound } from "../calendar/schema.js";
+import { CALENDAR_HOOK_TABLES, hookRowsAreSound } from "../calendar/hooks/schema.js";
+import { CALENDAR_OPERATOR_TABLES } from "../calendar/operator-account.js";
+import { PREFERRED_TIME_TABLES, preferredTimeRowsAreSound } from "../calendar/preferred-time.js";
+import { BUSY_KIND_TABLES, PLACEMENT_TABLES, placementRowsAreSound, PRIVATE_WORDS_TABLES } from "../calendar/placement-schema.js";
+import { CALENDAR_RUN_TABLES, runRowsAreSound } from "../calendar/runs/schema.js";
+import { CALENDAR_SERIES_TABLES, SERIES_PARENT_TABLES, seriesRowsAreSound } from "../calendar/series-schema.js";
 import { migrateRetiredWorkItemData } from "./retired-approvals.js";
 import { hasFiveOutcomeRunTable, widenRunOutcomes } from "./runs-migrate.js";
 import { WORK_ITEM_RUNS_DDL, WORK_ITEM_RUNS_TABLE_DDL, workItemRunRowsAreSound } from "./runs-schema.js";
@@ -43,9 +52,19 @@ import {
   V2_APPROVAL_WORK_ITEMS_TABLE_DDL,
 } from "./frozen-schemas.js";
 import { reconcileDepartmentRegistry } from "./departments.js";
+import { reconcileProjectMemberships } from "./project-membership.js";
+import {
+  logProjectRefClashes,
+  PROJECTS_DDL,
+  PROJECTS_TABLE_DDL,
+  projectRowsAreSound,
+  WORK_ITEM_PROJECTS_DDL,
+  WORK_ITEM_PROJECTS_TABLE_DDL,
+} from "./projects-schema.js";
 import { DEPARTMENT_SCOPES_DDL, DEPARTMENT_SCOPES_TABLE_DDL } from "./department-scopes-schema.js";
 import { DEPARTMENT_ARCHIVES_DDL, DEPARTMENT_ARCHIVES_TABLE_DDL } from "./department-archives-schema.js";
 import { SPRINTS_DDL, SPRINTS_TABLE_DDL, sprintRowsAreSound, WORK_ITEM_SPRINTS_DDL, WORK_ITEM_SPRINTS_TABLE_DDL } from "./sprints-schema.js";
+import { WORK_ITEM_DISPATCH_SCHEDULES_DDL, WORK_ITEM_DISPATCH_SCHEDULES_TABLE_DDL } from "./dispatch-schedule.js";
 import { startDateRowsAreSound, WORK_ITEM_START_DATES_DDL, WORK_ITEM_START_DATES_TABLE_DDL } from "./start-date.js";
 import { CORRUPT_SESSIONS_DATABASE, isSqliteCorruption, UNSUPPORTED_PRERELEASE_TODO_DATA } from "./migrate-refusals.js";
 
@@ -505,7 +524,10 @@ const REQUIRED_TABLE_SQL = new Map<string, string>([
   ["work_item_labels", WORK_ITEM_LABELS_TABLE_DDL],
   ["sprints", SPRINTS_TABLE_DDL],
   ["work_item_sprints", WORK_ITEM_SPRINTS_TABLE_DDL],
+  ["projects", PROJECTS_TABLE_DDL],
+  ["work_item_projects", WORK_ITEM_PROJECTS_TABLE_DDL],
   ["work_item_start_dates", WORK_ITEM_START_DATES_TABLE_DDL],
+  ["work_item_dispatch_schedules", WORK_ITEM_DISPATCH_SCHEDULES_TABLE_DDL],
   ["work_item_child_settles", WORK_ITEM_CHILD_SETTLES_TABLE_DDL],
   ["session_detachments", SESSION_DETACHMENTS_TABLE_DDL],
   ["work_item_session_detachments", WORK_ITEM_SESSION_DETACHMENTS_TABLE_DDL],
@@ -530,6 +552,19 @@ const REQUIRED_TABLE_SQL = new Map<string, string>([
   ["department_scopes", DEPARTMENT_SCOPES_TABLE_DDL],
   ["department_archives", DEPARTMENT_ARCHIVES_TABLE_DDL],
   ...ACCOUNT_TABLES.map((table) => [table.name, table.tableDdl] as [string, string]),
+  ...CALENDAR_TABLES.map((table) => [table.name, table.tableDdl] as [string, string]),
+  ...GOOGLE_TABLES.map((table) => [table.name, table.tableDdl] as [string, string]),
+  ...PRIVACY_TABLES.map((table) => [table.name, table.tableDdl] as [string, string]),
+  ...PLACEMENT_TABLES.map((table) => [table.name, table.tableDdl] as [string, string]),
+  ...CALENDAR_RUN_TABLES.map((table) => [table.name, table.tableDdl] as [string, string]),
+  ...GOOGLE_SYNC_TABLES.map((table) => [table.name, table.tableDdl] as [string, string]),
+  ...CALENDAR_SERIES_TABLES.map((table) => [table.name, table.tableDdl] as [string, string]),
+  ...CALENDAR_HOOK_TABLES.map((table) => [table.name, table.tableDdl] as [string, string]),
+  ...CALENDAR_OPERATOR_TABLES.map((table) => [table.name, table.tableDdl] as [string, string]),
+  ...PRIVATE_WORDS_TABLES.map((table) => [table.name, table.tableDdl] as [string, string]),
+  ...BUSY_KIND_TABLES.map((table) => [table.name, table.tableDdl] as [string, string]),
+  ...PREFERRED_TIME_TABLES.map((table) => [table.name, table.tableDdl] as [string, string]),
+  ...SERIES_PARENT_TABLES.map((table) => [table.name, table.tableDdl] as [string, string]),
 ]);
 
 /** Tables added additively AFTER the v2 rebuild first shipped, in ship order. A v2 database whose
@@ -554,14 +589,33 @@ const V2_ADDITIVE_TABLES: ReadonlyArray<{ name: string; ddl: string }> = [
   { name: "work_item_auto_start", ddl: WORK_ITEM_AUTO_START_DDL },
   { name: "sprints", ddl: SPRINTS_DDL }, // before its membership, which references it
   { name: "work_item_sprints", ddl: WORK_ITEM_SPRINTS_DDL },
+  { name: "projects", ddl: PROJECTS_DDL }, // before its membership, which references it
+  { name: "work_item_projects", ddl: WORK_ITEM_PROJECTS_DDL },
   { name: "department_scopes", ddl: DEPARTMENT_SCOPES_DDL },
   { name: "department_archives", ddl: DEPARTMENT_ARCHIVES_DDL }, // after `departments`, which it references
   { name: "work_item_start_dates", ddl: WORK_ITEM_START_DATES_DDL },
+  { name: "work_item_dispatch_schedules", ddl: WORK_ITEM_DISPATCH_SCHEDULES_DDL }, // after the start dates it is armed on
   { name: "work_item_child_settles", ddl: WORK_ITEM_CHILD_SETTLES_DDL },
   { name: "session_detachments", ddl: SESSION_DETACHMENTS_DDL },
   { name: "work_item_session_detachments", ddl: WORK_ITEM_SESSION_DETACHMENTS_DDL },
   { name: "work_item_quiet_watch", ddl: WORK_ITEM_QUIET_WATCH_DDL },
-].concat(WORK_ITEM_RECOVERY_TABLES, ACCOUNT_TABLES.map((table) => ({ name: table.name, ddl: table.ddl })));
+].concat(
+  WORK_ITEM_RECOVERY_TABLES,
+  ACCOUNT_TABLES.map((table) => ({ name: table.name, ddl: table.ddl })),
+  CALENDAR_TABLES.map((table) => ({ name: table.name, ddl: table.ddl })),
+  GOOGLE_TABLES.map((table) => ({ name: table.name, ddl: table.ddl })),
+  PRIVACY_TABLES.map((table) => ({ name: table.name, ddl: table.ddl })),
+  PLACEMENT_TABLES.map((table) => ({ name: table.name, ddl: table.ddl })),
+  CALENDAR_RUN_TABLES.map((table) => ({ name: table.name, ddl: table.ddl })),
+  GOOGLE_SYNC_TABLES.map((table) => ({ name: table.name, ddl: table.ddl })),
+  CALENDAR_SERIES_TABLES.map((table) => ({ name: table.name, ddl: table.ddl })),
+  CALENDAR_HOOK_TABLES.map((table) => ({ name: table.name, ddl: table.ddl })),
+  CALENDAR_OPERATOR_TABLES.map((table) => ({ name: table.name, ddl: table.ddl })),
+  PRIVATE_WORDS_TABLES.map((table) => ({ name: table.name, ddl: table.ddl })),
+  BUSY_KIND_TABLES.map((table) => ({ name: table.name, ddl: table.ddl })),
+  PREFERRED_TIME_TABLES.map((table) => ({ name: table.name, ddl: table.ddl })),
+  SERIES_PARENT_TABLES.map((table) => ({ name: table.name, ddl: table.ddl })),
+);
 /**
  * Copy a shadow-column table's `approval_*` values into `work_item_approvals`,
  * one row per item carrying a state — a one-shot step inside each rebuild, and
@@ -769,6 +823,7 @@ export function verifyCurrentWorkItemSchema(db: DatabaseType): void {
     if (!byId.has(pair.work_item_id) || !labelIds.has(pair.label_id)) refusal();
   }
   if (!sprintRowsAreSound(db, (id) => byId.has(id))) refusal();
+  if (!projectRowsAreSound(db, (id) => byId.has(id))) refusal();
   if (!startDateRowsAreSound(db, (id) => byId.has(id))) refusal();
   // Approvals: every row references a live item, and at most one PENDING row per
   // item. The partial unique index makes the latter unforgeable through SQL, but
@@ -808,6 +863,8 @@ export function verifyCurrentWorkItemSchema(db: DatabaseType): void {
   if (!workItemDispatchRowsAreSound(db, (id) => byId.has(id))) refusal();
   if (!workItemCreateReceiptRowsAreSound(db, (id) => byId.has(id))) refusal();
   if (!workItemAutoStartRowsAreSound(db, (id) => byId.has(id))) refusal();
+  if (!calendarRowsAreSound(db) || !googleRowsAreSound(db) || !placementRowsAreSound(db) || !runRowsAreSound(db) || !seriesRowsAreSound(db) || !hookRowsAreSound(db) || !preferredTimeRowsAreSound(db)) refusal();
+  if (!privacyRowsAreSound(db)) refusal();
 }
 
 /** Corruption or an I/O failure — never a schema shape. Other SQLite errors
@@ -912,6 +969,9 @@ export function migrateWorkItemsSchema(
       // Slice-5 review F2: departments that gained Todos through pre-fix
       // move-only writes get their registry rows.
       reconcileDepartmentRegistry(db);
+      // An older build moves Todos without knowing of their projects: repaired, never refused.
+      reconcileProjectMemberships(db);
+      logProjectRefClashes(db);
     }
     // The read-only preflight necessarily precedes the write lock. Reclassify after
     // BEGIN IMMEDIATE so a concurrent winner's committed schema is never dropped.

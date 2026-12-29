@@ -10,7 +10,7 @@ export const railV4 = [
   { id: "chat", label: "Chat", screen: "chat" },
   { id: "consoles", label: "Consoles", screen: "console" },
   { id: "todos", label: "Todos", screen: "board" },
-  { id: "calendar", label: "Calendar", screen: "calendar" },
+  { id: "calendar", label: "Calendar", screen: "cal-side" },
   { id: "notes", label: "Notes", screen: null },
   { id: "org", label: "Organization", screen: "org" },
   { id: "cron", label: "Cron", screen: "utility" },
@@ -198,7 +198,7 @@ export const calendar = {
   range: "Dec 13 – 19",
   hours: [8, 19],
   scheduler: { lastRun: "11:02", nextRun: "~12:00", state: "Up to date", runs: "Hourly, and on changes",
-    proposal: { changes: 3, summary: "Day off on Wed: 2 blocks moved to Thu, 1 to Fri" } },
+    proposal: { changes: 3, summary: "Wed 18 is a day off: 1 block to Thu, 1 to Mon, 1 to Fri · 1 added, 1 removed" } },
   sync: { provider: "Google Calendar", account: "sam@brightline.example", state: "Synced 2 min ago" },
   days: [
     { key: "fri13", label: "Fri 13", today: true,
@@ -272,3 +272,156 @@ export const calendar = {
     actions: ["Mark block done", "Pin here", "Open Todo"] },
 };
 
+
+// ---------- Calendar states the first mock-ups do not draw (spec 013) ----------
+// Invented content only. Used by the cal-* , board-private and m-cal-* screens.
+export const calendarStates = {
+  // Deadline warning on a block (FR-032, FR-033) and a day over capacity (FR-035).
+  risk: {
+    todo: "ME-24", title: "Write the Q1 hiring plan", board: "Personal", block: "Mon 16 · 10:00–12:00 · chunk 1 of 2",
+    state: "Will miss", deadline: "Tue 17, 16:00", deadlineKind: "Soft deadline",
+    left: "4h", leftMin: 240, free: "2h", freeMin: 120, short: "2h",
+    unplaced: "The second chunk (2h) has no room before the deadline.",
+    took: [
+      { what: "Meetings and busy blocks", amount: "4h 15m" },
+      { what: "Pinned: ME-22, Mon 09:30", amount: "30m" },
+      { what: "Ahead of it: ME-12, due Thu", amount: "3h" },
+    ],
+    fixes: [
+      { id: "deadline", icon: "calendar", label: "Move deadline to Thu 19", effect: "Fits it all", best: true },
+      { id: "priority", icon: "up", label: "Raise priority to High", effect: "Recovers 1h 30m, 30m short" },
+      { id: "hard", icon: "shield", label: "Make the deadline hard", effect: "Adds evenings, fits it" },
+      { id: "estimate", icon: "edit", label: "Shorten estimate to 2h", effect: "Matches what fits" },
+      { id: "free", icon: "x", label: "Free “Lunch” on Mon 16", effect: "Gives 1h, 1h short" },
+    ],
+    // Monday, packed: the day the scheduler cannot fit everything into.
+    monday: [
+      { kind: "repeat", title: "Gym", start: "07:00", end: "08:00", repeat: "skippable", outside: true },
+      { kind: "work", todo: "ME-35", title: "Reconcile the card statements", start: "08:00", end: "09:00", priority: 2 },
+      { kind: "busy", title: "Standup", start: "09:00", end: "09:15", source: "Google", repeat: "daily" },
+      { kind: "fixed", todo: "ME-22", title: "Call the accountant", start: "09:30", end: "10:00", pinned: true },
+      { kind: "work", todo: "ME-24", title: "Write the Q1 hiring plan", start: "10:00", end: "12:00", chunk: "1 of 2", state: "miss" },
+      { kind: "work", todo: "ME-38", title: "Reply to the landlord", start: "12:00", end: "12:30" },
+      { kind: "busy", title: "Lunch", start: "12:30", end: "13:30", source: "Busy block", repeat: "weekdays" },
+      { kind: "work", todo: "ME-39", title: "Update the packing list", start: "13:30", end: "14:00", priority: 3 },
+      { kind: "work", todo: "ME-12", title: "Quarterly VAT return", start: "14:00", end: "15:00", chunk: "3 of 3" },
+      { kind: "busy", title: "School run", start: "15:00", end: "15:30", source: "Busy block", repeat: "weekdays" },
+      { kind: "work", todo: "ME-40", title: "Draft the offsite agenda", start: "15:30", end: "17:30", chunk: "1 of 1" },
+      { kind: "work", todo: "ME-41", title: "Tidy the shared drive", start: "17:30", end: "19:00", priority: 3 },
+    ],
+    over: { day: "Mon 16", by: "1h 15m", planned: "9h", free: "9h 15m", why: "ME-37 “Send the offsite agenda” is due Mon 17:00 and has no room.", moves: "ME-41 and ME-39 (1h 45m, Low) to Thu 19" },
+    atRisk: [
+      { todo: "ME-24", title: "Write the Q1 hiring plan", state: "miss", why: "Short by 2h before Tue 17, 16:00" },
+      { todo: "ME-37", title: "Send the offsite agenda", state: "miss", why: "Not placed: Mon 16 is over capacity" },
+    ],
+  },
+
+  // A run applied its changes; the user reviews or undoes (FR-034, FR-039, FR-057; plan call C17).
+  moved: {
+    n: 3, sub: "1 added · 1 removed", ran: "11:02",
+    groups: [
+      { kind: "moved", label: "Moved", items: [
+        { todo: "ME-31", title: "Prepare board update slides", from: "Wed 18 · 09:30", to: "Thu 19 · 09:30", why: "Wed 18 is a day off." },
+        { todo: "ME-24", title: "Write the Q1 hiring plan", chunk: "2 of 2", from: "Wed 18 · 14:00", to: "Mon 16 · 15:30", why: "Wed 18 is a day off. Monday keeps the Tue 17 deadline." },
+        { todo: "ME-17", title: "Read the carrier contract draft", from: "Wed 18 · 10:00", to: "Fri 13 · 14:00", why: "Wed 18 is a day off. First free slot after now." },
+      ]},
+      { kind: "added", label: "Added", items: [
+        { todo: "ME-26", title: "Renew domain names", to: "Tue 17 · 09:30", why: "New Todo, placed with a suggested 15m estimate." },
+      ]},
+      { kind: "removed", label: "Removed", items: [
+        { todo: "ME-29", title: "Book the dentist follow-up", from: "Wed 18 · 16:00", why: "You marked it done at 10:58." },
+      ]},
+    ],
+    run: { trigger: "Day off set on Wed 18", at: "11:02 – 11:03", who: "Claude · Sonnet", cost: "$0.04",
+      against: "Did not move ME-12 off Thu 19. Its deadline is hard and no later slot exists." },
+  },
+
+  // Settings → Calendar with Google: sync failing, and the reconnect steps (FR-009, FR-060 to FR-069).
+  google: {
+    account: "sam@brightline.example", lastSync: "08:41", lastSyncAgo: "3 h ago",
+    error: { title: "Sync stopped: Google no longer accepts the saved access",
+      why: "Access was removed or expired. Nothing is lost; changes since 08:41 sync after you reconnect." },
+    steps: [
+      { n: 1, title: "Open Google", body: "Allow access. The page Google ends on will not load, as expected." },
+      { n: 2, title: "Paste the address from the browser bar", body: "Copy the whole address of that page and paste it here.", value: "http://127.0.0.1:8765/oauth/google?code=4%2F0Aea9x…&state=h7f2" },
+    ],
+    calendars: [
+      { id: "main", name: "Brightline", note: "Your main calendar · 41 events this month", read: true, ignore: false },
+      { id: "oncall", name: "Team on-call", note: "Read-only · 30 events", read: true, ignore: true },
+      { id: "holidays", name: "UK holidays", note: "Subscribed · 9 events", read: false, ignore: false },
+    ],
+    hideTitles: { on: false, example: "Busy (Hundredfold)" },
+    rules: [
+      { id: "r1", when: "Calendar is", value: "Brightline › Focus", then: "Becomes a Todo on Personal" },
+      { id: "r2", when: "Title contains", value: "#todo", then: "Becomes a Todo on Personal" },
+    ],
+  },
+
+  // The repeating-series editor (FR-040 to FR-048). The dialog is the shared one.
+  series: {
+    todo: "ME-9", title: "Weekly review", board: "Personal",
+    days: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"], on: [0, 0, 0, 0, 1, 0, 0], every: 1, unit: "week",
+    fixed: true, time: "11:30", length: "1h",
+    kinds: [
+      { id: "must", label: "Must-do", line: "A missed one stays open and stacks up (×2) until you do it." },
+      { id: "skip", label: "Skippable", line: "A missed one is skipped when the next one is due." },
+    ],
+    kind: "must", stack: 5, paused: false, end: "Mar 28",
+    open: "2 open now: Dec 6 (overdue) and Dec 13",
+    note: "Changes apply to occurrences not yet created.",
+  },
+
+  // Busy block editor, per-event buffers and the single-day override menu (FR-025, FR-029a).
+  dayoff: {
+    menu: { title: "Fri 13 · this day only", current: "Stop early", currentAt: "18:00",
+      items: [
+        { id: "later", label: "Start later today", icon: "clock", more: true },
+        { id: "early", label: "Stop early", icon: "moveTo", more: true, on: "18:00" },
+        { id: "block", label: "Block 13:00–15:00", icon: "x" },
+        { id: "off", label: "No tasks today", icon: "moon" },
+        { id: "reset", label: "Reset to normal hours", icon: "back", sep: true },
+      ],
+      foot: "Resets tomorrow. Runs the scheduler when you choose." },
+    busy: { title: "Dentist", day: "Tue 17", start: "14:30", end: "15:30", repeat: "Does not repeat",
+      before: "20m", after: "10m", defBefore: "0m", defAfter: "10m",
+      hint: "Work is kept out of the buffers. The default is 0m before meetings and 10m after." },
+    edit: "Tue 17, 14:30–15:30",
+  },
+
+  // A private board of the user's own (FR-073, FR-075, FR-076).
+  privateBoard: {
+    name: "Kitchen renovation", prefix: "KIT", members: ["sam", "tomas"], open: 5, blocked: 1,
+    sprint: null,
+    todos: [
+      { id: "KIT-6", title: "Get a third quote for the extractor hood", status: "backlog", priority: 2, assignee: null, dept: "platform", labels: ["quotes"], due: null, comments: 0, sub: null },
+      { id: "KIT-7", title: "Order the tap and sink", status: "backlog", priority: 3, assignee: null, dept: "platform", labels: ["order"], due: null, comments: 1, sub: null },
+      { id: "KIT-5", title: "Confirm the water shut-off window", status: "blocked", priority: 1, assignee: null, dept: "platform", labels: ["schedule"], due: "Dec 20", comments: 2, sub: null, blockedOn: "Tomas: ask the landlord" },
+      { id: "KIT-2", title: "Agree the electrician's start date", status: "executing", priority: 1, assignee: null, dept: "platform", labels: ["schedule"], due: "Dec 18", comments: 3, sub: [1, 3] },
+      { id: "KIT-4", title: "Choose worktop and splashback", status: "executing", priority: 2, assignee: null, dept: "platform", labels: ["design"], due: null, comments: 5, sub: null },
+      { id: "KIT-1", title: "Measure the room and check the plan", status: "in_review", priority: 2, assignee: null, dept: "platform", labels: ["measure"], due: null, comments: 2, sub: [2, 2] },
+    ],
+    people: { "KIT-2": "tomas", "KIT-5": "tomas", "KIT-4": "sam", "KIT-1": "sam", "KIT-6": "sam", "KIT-7": "sam" },
+    boards: {
+      personal: { name: "Personal", prefix: "ME", note: "Only you" },
+      all: [{ name: "Everything", note: "Boards you can read" }],
+      shared: [{ name: "Platform", prefix: "PLT" }, { name: "Support", prefix: "SUP" }, { name: "Research", prefix: "RSH" }],
+      mine: [{ name: "Kitchen renovation", prefix: "KIT", note: "Private · you and 1 member", current: true }],
+    },
+    confirm: {
+      title: "Make Kitchen renovation visible to everyone?",
+      body: "Its 6 Todos and their comments will show to everyone who can read boards. Agents working on it will no longer be told it is private.",
+      keep: "Keep private", go: "Make not private",
+    },
+  },
+
+  // Phone: the block action sheet (FR-008, FR-036).
+  phone: {
+    sheet: { todo: "ME-12", title: "Quarterly VAT return", when: "Fri 15:30–16:30 · chunk 2 of 3", left: "2h left",
+      actions: [
+        { id: "done", icon: "check", label: "Mark done", hint: "Counts the full 1h" },
+        { id: "part", icon: "clock", label: "Mark 30m done", hint: "The other 30m stays scheduled" },
+        { id: "replan", icon: "refresh", label: "Re-plan from now", hint: "Unfinished blocks before now are placed again" },
+      ],
+      move: { day: "Fri 13", start: "15:30", step: "5 min steps" } },
+  },
+};

@@ -14,13 +14,15 @@ import { Button } from "@/components/ui/button"
 import { EmployeeChip } from "@/components/ui/employee-chip"
 import { isMemberIdentity, MemberProvenance } from "./attribution"
 import { STATUS_LABEL, operatorSafeTodoError, provenanceLabel, publicWorkItemReference } from "@/lib/todos"
-import { legalTargets } from "@/lib/legal-targets"
+import { closeGateCounts, legalTargetsOnceRead, type CloseGateCounts } from "@/lib/legal-targets"
 import { runConfirmingCascade } from "@/lib/cascade-close-confirm"
 import { ATTENTION_COPY, ATTENTION_GROUPS, attentionKind, stopCauseQuote, type AttentionKind } from "./needs-you-support"
 import { ProvenanceIcon, StatusCircle } from "./state-glyph"
-import { reasonOf, rollupOf } from "./board/card"
+import { reasonOf } from "./board/card"
 import { useBoardTrees } from "./board/use-board"
+import { useCardCloseGate } from "./pickers/close-gate"
 import { useOpenDetails, useSetWorkItemStatus } from "./use-todos"
+import { NeedsYouDecisionEntry } from "./needs-you-decision"
 import { displayNameOf, formatRelativeTime, stopMoveOf } from "./util"
 
 /* Todos v2 slice 6 stage C — the Attention inbox restyled to the approved
@@ -29,8 +31,8 @@ import { displayNameOf, formatRelativeTime, stopMoveOf } from "./util"
  * longest-waiting ask wins). Every entry is the same object: neutral card,
  * 34px state disc, title + mono ID line, then the VOICE (attribution row +
  * 2px-rail quote in the delegation language). Blocked entries unblock through
- * their legal manual exits. The menu consumes the same legalTargets() module as
- * drag and the pickers — one legality truth. */
+ * their legal manual exits. The menu consumes the same legalTargets() module and
+ * close gate as the board menus and the pickers — one legality truth. */
 
 function shortRef(id: string): string {
   return id.length > 18 ? `${id.slice(0, 17)}…` : id
@@ -59,7 +61,7 @@ function WorkRef({ item }: { item: WorkItemCompactWire }) {
       </span>
     )
   }
-  if (isMemberIdentity(item.createdBy)) return <MemberProvenance identity={item.createdBy!} />
+  if (isMemberIdentity(item.createdBy)) return <MemberProvenance identity={item.createdBy!} label={item.createdByLabel} />
   return <ProvChip source={item.source} sourceRef={item.sourceRef} />
 }
 
@@ -86,24 +88,61 @@ export function attentionIdLine(
 
 const BTN = "h-[34px] whitespace-nowrap rounded-[17px] px-3.5 text-[13px] font-semibold"
 
+/** The exits, mounted only while the menu is open, so a Todo's own tree is read only for a menu someone is looking at. */
+function RouteRows({
+  item,
+  held,
+  onTransition,
+  testId,
+}: {
+  item: WorkItemCompactWire
+  held: CloseGateCounts | undefined
+  onTransition: (id: string, status: WorkItemStatusWire, cascade?: boolean) => void
+  testId: string
+}) {
+  const targets = legalTargetsOnceRead(item.status, useCardCloseGate(item.id, held))
+  return targets.map((target) => (
+    <DropdownMenuItem
+      key={target.status}
+      data-testid={`${testId}-${target.status}`}
+      disabled={target.gated}
+      aria-disabled={target.gated || undefined}
+      onClick={() => {
+        if (!target.gated) onTransition(item.id, target.status, target.cascade)
+      }}
+      className={`flex min-h-10 cursor-pointer flex-col items-start justify-center gap-0 rounded-[9px] px-2.5 text-[length:var(--text-footnote)] font-medium text-[var(--text-primary)] focus:bg-[var(--fill-secondary)] ${
+        target.gated ? "cursor-default opacity-50" : ""
+      }`}
+    >
+      <span className="flex items-center gap-2">
+        <StatusCircle status={target.status} size={18} decorative />
+        {STATUS_LABEL[target.status]}
+      </span>
+      {target.reason && (
+        <span className="pl-[26px] text-[11px] font-normal text-[var(--text-tertiary)]">{target.reason}</span>
+      )}
+    </DropdownMenuItem>
+  ))
+}
+
 /** Legal-exit menu (Route… / Unblock…): the same legalTargets() map the board
  *  drag and the pickers consume; every row carries its reason, gated ones at 50%. */
 function RouteMenu({
   label,
   item,
-  openChildren,
+  held,
   busy,
   onTransition,
   testId,
 }: {
   label: string
   item: WorkItemCompactWire
-  openChildren: number
+  /** The close gate's counts, where the view holds the Todo's tree. Absent = the menu reads the Todo's own when it opens. */
+  held: CloseGateCounts | undefined
   busy: boolean
   onTransition: (id: string, status: WorkItemStatusWire, cascade?: boolean) => void
   testId: string
 }) {
-  const targets = legalTargets(item.status, { openChildren })
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -115,28 +154,7 @@ function RouteMenu({
         align="start"
         className="min-w-[220px] rounded-[var(--radius-lg)] p-1.5"
       >
-        {targets.map((target) => (
-          <DropdownMenuItem
-            key={target.status}
-            data-testid={`${testId}-${target.status}`}
-            disabled={target.gated}
-            aria-disabled={target.gated || undefined}
-            onClick={() => {
-              if (!target.gated) onTransition(item.id, target.status, target.cascade)
-            }}
-            className={`flex min-h-10 cursor-pointer flex-col items-start justify-center gap-0 rounded-[9px] px-2.5 text-[length:var(--text-footnote)] font-medium text-[var(--text-primary)] focus:bg-[var(--fill-secondary)] ${
-              target.gated ? "cursor-default opacity-50" : ""
-            }`}
-          >
-            <span className="flex items-center gap-2">
-              <StatusCircle status={target.status} size={18} decorative />
-              {STATUS_LABEL[target.status]}
-            </span>
-            {target.reason && (
-              <span className="pl-[26px] text-[11px] font-normal text-[var(--text-tertiary)]">{target.reason}</span>
-            )}
-          </DropdownMenuItem>
-        ))}
+        <RouteRows item={item} held={held} onTransition={onTransition} testId={testId} />
       </DropdownMenuContent>
     </DropdownMenu>
   )
@@ -156,7 +174,7 @@ function PersonNamedQuote({ text }: { text: string }) {
 function NeedsYouCard({
   item,
   detail,
-  openChildren,
+  held,
   byName,
   resolving,
   onTransition,
@@ -164,7 +182,7 @@ function NeedsYouCard({
 }: {
   item: WorkItemCompactWire
   detail: WorkItemOpenDetailWire | undefined
-  openChildren: number
+  held: CloseGateCounts | undefined
   byName: Map<string, Employee>
   resolving: boolean
   onTransition: (id: string, status: WorkItemStatusWire, cascade?: boolean) => void
@@ -224,14 +242,16 @@ function NeedsYouCard({
       </div>
 
       <div className="ml-[58px] mt-3.5 flex flex-wrap items-center gap-2.5">
-        <RouteMenu
-          label="Unblock…"
-          item={item}
-          openChildren={openChildren}
-          busy={resolving}
-          onTransition={onTransition}
-          testId="needs-unblock"
-        />
+        {kind !== "deadline" && (
+          <RouteMenu
+            label="Unblock…"
+            item={item}
+            held={held}
+            busy={resolving}
+            onTransition={onTransition}
+            testId="needs-unblock"
+          />
+        )}
         <Button variant="ghost" data-testid="needs-open" onClick={() => onOpen(item.id)} className={`${BTN} text-[var(--text-tertiary)]`}>
           Open
         </Button>
@@ -275,8 +295,8 @@ export function NeedsYouView({
   onOpen: (id: string) => void
 }) {
 
-  // The voice needs the reason note + rounds (details) and the roll-up gate
-  // pre-check for the route menus (trees) — the inbox is small and bounded.
+  // The voice needs the reason note + rounds (details); the route menus' close
+  // gate takes its counts from the trees where this batch holds them.
   const detailIds = useMemo(() => items.map((item) => item.id).slice(0, 60), [items])
   const details = useOpenDetails(detailIds)
   const detailById = useMemo(() => {
@@ -284,13 +304,10 @@ export function NeedsYouView({
     for (const d of details.data ?? []) map.set(d.workItem.id, d)
     return map
   }, [details.data])
-  const routeIds = detailIds
-  const trees = useBoardTrees(routeIds)
-  const openChildrenOf = (id: string, status: WorkItemStatusWire): number => {
+  const trees = useBoardTrees(detailIds)
+  const closeGateOf = (id: string) => {
     const tree = trees.data?.get(id)
-    if (!tree) return 0
-    const roll = rollupOf(tree, status)
-    return roll ? roll.total - roll.closed : 0
+    return tree && closeGateCounts(tree.root)
   }
 
   // Route…/Unblock… commit through the operator PUT lane; a refusal surfaces
@@ -331,12 +348,19 @@ export function NeedsYouView({
             {group.label}
             <span className="tracking-normal text-[var(--text-quaternary)]">{group.items.length}</span>
           </div>
-          {group.items.map((item) => (
+          {group.items.map((item) => item.openDecision ? (
+            <NeedsYouDecisionEntry
+              key={item.id}
+              item={item}
+              idLine={attentionIdLine(item, group.kind, detailById.get(item.id))}
+              onOpen={onOpen}
+            />
+          ) : (
             <NeedsYouCard
               key={item.id}
               item={item}
               detail={detailById.get(item.id)}
-              openChildren={openChildrenOf(item.id, item.status)}
+              held={closeGateOf(item.id)}
               byName={byName}
               resolving={setStatus.isPending}
               onTransition={onTransition}

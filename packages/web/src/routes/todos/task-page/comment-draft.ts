@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, type Dispatch, type SetStateAction } from "react"
+import { useCallback, useRef, useSyncExternalStore, type Dispatch, type SetStateAction } from "react"
 import { useQueryClient, type QueryClient } from "@tanstack/react-query"
 
 /* What someone has started writing on a Todo's Comments tab: the composer's text, the comment it
@@ -8,35 +8,37 @@ import { useQueryClient, type QueryClient } from "@tanstack/react-query"
  * the app's lifetime only, beside its query client (so each client, a test's included, starts
  * with none), and sending a comment clears it. */
 
-const stores = new WeakMap<QueryClient, Map<string, unknown>>()
+interface Drafts {
+  values: Map<string, unknown>
+  listeners: Set<() => void>
+}
 
-function draftsOf(client: QueryClient): Map<string, unknown> {
+const stores = new WeakMap<QueryClient, Drafts>()
+
+function draftsOf(client: QueryClient): Drafts {
   let drafts = stores.get(client)
   if (!drafts) {
-    drafts = new Map()
+    drafts = { values: new Map(), listeners: new Set() }
     stores.set(client, drafts)
   }
   return drafts
 }
 
 /** A `useState` whose value is kept under `key` across unmounts. A new key starts from what is kept under it.
- *  The setter writes the store at once, not inside React's updater, so a write made after the section
- *  has unmounted (a send that settles once its tab is gone) still lands. */
+ *  The store is the only copy, so every component reading a key sees each write to it: a send that fails after
+ *  its box has gone puts the text back in whichever box is on screen for that comment by then. */
 export function useCommentDraft<T>(key: string, initial: T): [T, Dispatch<SetStateAction<T>>] {
   const drafts = draftsOf(useQueryClient())
   const initialRef = useRef(initial)
-  const read = useCallback((): T => (drafts.has(key) ? (drafts.get(key) as T) : initialRef.current), [drafts, key])
-  const [state, setState] = useState(() => ({ key, value: read() }))
-  // Another Todo on the same mounted section: take up its draft, not the last one's.
-  let current = state
-  if (state.key !== key) {
-    current = { key, value: read() }
-    setState(current)
-  }
+  const read = useCallback((): T => (drafts.values.has(key) ? (drafts.values.get(key) as T) : initialRef.current), [drafts, key])
+  const subscribe = useCallback((listener: () => void) => {
+    drafts.listeners.add(listener)
+    return () => { drafts.listeners.delete(listener) }
+  }, [drafts])
+  const value = useSyncExternalStore(subscribe, read)
   const set = useCallback<Dispatch<SetStateAction<T>>>((next) => {
-    const value = typeof next === "function" ? (next as (value: T) => T)(read()) : next
-    drafts.set(key, value)
-    setState({ key, value })
+    drafts.values.set(key, typeof next === "function" ? (next as (value: T) => T)(read()) : next)
+    for (const listener of [...drafts.listeners]) listener()
   }, [drafts, key, read])
-  return [current.value, set]
+  return [value, set]
 }

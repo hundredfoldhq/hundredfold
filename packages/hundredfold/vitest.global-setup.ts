@@ -5,6 +5,7 @@ import {
   assertIsolatedTestHome,
   ensureIsolatedTestHome,
 } from './vitest.test-home.js';
+import { reapStaleTestHomes, writeOwnerMarker } from './vitest.stale-homes.js';
 
 const TEMP_ENV_KEYS = ['TMPDIR', 'TMP', 'TEMP'] as const;
 
@@ -22,6 +23,7 @@ function installEngineShims(systemTempRoot: string): {
   restore: () => void;
 } {
   const shimDir = fs.mkdtempSync(path.join(systemTempRoot, 'hundredfold-engine-shims-'));
+  writeOwnerMarker(shimDir);
   for (const bin of ENGINE_SHIM_BINS) {
     const shimPath = path.join(shimDir, bin);
     fs.writeFileSync(shimPath, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
@@ -55,6 +57,10 @@ function makeTestDirectoriesRemovable(root: string): void {
 export default function setup(): () => void {
   const systemTempRoot = os.tmpdir();
   const result = ensureIsolatedTestHome();
+  // Stamp the home this run made, then clear the ones earlier runs left when they were killed
+  // before teardown. A home given by the launch environment is not ours to stamp or reap around.
+  if (result.created) writeOwnerMarker(result.home);
+  reapStaleTestHomes({ root: systemTempRoot, keep: [result.home] });
 
   // Belt-and-suspenders: never continue if assignment/canonicalization did not
   // actually move the run away from the production or another non-temp home.

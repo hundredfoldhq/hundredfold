@@ -41,14 +41,14 @@ beforeEach(() => {
 });
 
 describe("runRateLimitTurn", () => {
-  it("passes the stage directory, department and work area for a scoped remote employee", async () => {
+  it("passes the stage directory, department and work area for a scoped remote agent", async () => {
     const opts = await turn(makeSession({ employee: "turn-side-dev", scopeDepartment: SLUG }), remoteEmployee("turn-side-dev"));
     expect(opts).toMatchObject({
       remoteHost: "build-box", remoteCwd: `/srv/root/.hundredfold-departments/${SLUG}`, remoteDepartment: SLUG, remoteWorkArea: "/srv/root/work",
     });
   });
 
-  it("passes the employee's own cwd for an unscoped remote employee", async () => {
+  it("passes the agent's own cwd for an unscoped remote agent", async () => {
     const opts = await turn(makeSession({ employee: "turn-eng-dev" }), remoteEmployee("turn-eng-dev"));
     expect(opts).toMatchObject({ remoteHost: "build-box", remoteCwd: "/srv/root/work" });
     expect(opts.remoteDepartment).toBeUndefined();

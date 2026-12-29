@@ -50,13 +50,13 @@ describe("person chips in a comment body", () => {
     expect(screen.queryByTestId("person-mention")).toBeNull()
   })
 
-  it("leaves the employee chip unchanged, and lets it win when an employee is named operator", () => {
+  it("leaves the agent chip unchanged, and lets it win when an agent is named operator", () => {
     renderBody("@build-lead asks @operator", humans("You"), EMPLOYEES)
     expect(screen.getAllByTestId("employee-mention").map((chip) => chip.textContent)).toEqual(["Build Lead", "Operator Bot"])
     expect(screen.queryByTestId("person-mention")).toBeNull()
   })
 
-  it("renders no person chip without person data, and employee chips still work", () => {
+  it("renders no person chip without person data, and agent chips still work", () => {
     renderBody("@build-lead and @operator", undefined, EMPLOYEES.has("build-lead") ? new Map([["build-lead", EMPLOYEES.get("build-lead")!]]) : undefined)
     expect(screen.queryByTestId("person-mention")).toBeNull()
     expect(screen.getByTestId("employee-mention").textContent).toBe("Build Lead")

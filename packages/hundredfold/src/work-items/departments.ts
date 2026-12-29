@@ -1,7 +1,10 @@
 import fs from "node:fs";
 import type { Database as DatabaseType } from "better-sqlite3";
+import { isPrivacyBoard } from "../calendar/privacy/private-board.js";
 import { loadConfig } from "../shared/config.js";
+import { logger } from "../shared/logger.js";
 import { CONFIG_PATH } from "../shared/paths.js";
+import { TodoDepartmentNotAllowedError } from "../shared/todo-departments-config.js";
 import { DepartmentBoundaryError, isNonOpenDepartment } from "./department-scope.js";
 import { deriveTodoIdPrefix, resolveTodoIdPrefix } from "./id.js";
 import { DETACHED_SPEND_ROWS_SQL } from "./todo-detachments-schema.js";
@@ -41,21 +44,56 @@ export function pickFreePrefix(candidate: string, taken: ReadonlySet<string>): s
   throw new Error(`no free Todo ID prefix near ${candidate}`);
 }
 
+/** A new department with a colon in its name, which would read as a department and one of its projects. Callers that
+ *  answer the closed department policy's refusal answer this one the same way. */
+export class DepartmentNameRefusedError extends TodoDepartmentNotAllowedError {
+  constructor(department: string) {
+    super(department, []);
+    this.message = `no department "${department}" exists, and a new one cannot have a colon in its name`;
+    this.name = "DepartmentNameRefusedError";
+  }
+}
+
+/** A department that is registered, or one that may be. */
+export function canBeDepartment(db: DatabaseType, slug: string): boolean {
+  return !slug.includes(":") || db.prepare("SELECT 1 FROM departments WHERE slug = ?").get(slug) !== undefined;
+}
+
+const skipped = new Set<string>();
+
+/** For a listing that registers what an org file, the config or a board role names: true, and logged once, for a
+ *  name it has to leave out. The rest of the listing carries on. */
+export function skipUnnamableDepartment(db: DatabaseType, slug: string): boolean {
+  if (canBeDepartment(db, slug)) return false;
+  if (!skipped.has(slug)) {
+    skipped.add(slug);
+    logger.warn(`[departments] skipping "${slug}": a new department cannot have a colon in its name`);
+  }
+  return true;
+}
+
+function assertMayBeNew(slug: string): void {
+  if (slug.includes(":")) throw new DepartmentNameRefusedError(slug);
+}
+
+/** Every prefix a new department may not take. Every allocated namespace is reserved too — a retired company prefix
+ *  keeps its history and must never be silently claimed by a department (two semantically different sequences would
+ *  interleave under one prefix). */
+function takenPrefixes(db: DatabaseType, reservedCompanyPrefix: string): Set<string> {
+  const rows = db.prepare("SELECT prefix FROM departments UNION SELECT prefix FROM work_item_id_allocator").pluck().all() as string[];
+  return new Set([...rows, reservedCompanyPrefix]);
+}
+
 /** Resolve (lazily registering) the immutable ID prefix for a department slug.
  *  `reservedCompanyPrefix` is the company namespace and can never be assigned
- *  to a department. Registration races resolve via the UNIQUE constraint. */
-export function resolveDepartmentPrefix(db: DatabaseType, slug: string, reservedCompanyPrefix: string): string {
+ *  to a department. Registration races resolve via the UNIQUE constraint.
+ *  Every department row is made here, so this is where a new one with a colon is
+ *  refused; `oldData` is the boot repair's alone, which must never fail. */
+export function resolveDepartmentPrefix(db: DatabaseType, slug: string, reservedCompanyPrefix: string, { oldData = false } = {}): string {
   const existing = db.prepare("SELECT prefix FROM departments WHERE slug = ?").get(slug) as { prefix: string } | undefined;
   if (existing) return existing.prefix;
-  const taken = new Set(db.prepare("SELECT prefix FROM departments").pluck().all() as string[]);
-  // Every allocated namespace is reserved too — a retired company prefix keeps
-  // its history and must never be silently claimed by a department (two
-  // semantically different sequences would interleave under one prefix).
-  for (const allocated of db.prepare("SELECT prefix FROM work_item_id_allocator").pluck().all() as string[]) {
-    taken.add(allocated);
-  }
-  taken.add(reservedCompanyPrefix);
-  const prefix = pickFreePrefix(derivePrefixCandidate(slug), taken);
+  if (!oldData) assertMayBeNew(slug);
+  const prefix = pickFreePrefix(derivePrefixCandidate(slug), takenPrefixes(db, reservedCompanyPrefix));
   try {
     db.prepare("INSERT INTO departments (slug, prefix, created_at) VALUES (?, ?, ?)")
       .run(slug, prefix, new Date().toISOString());
@@ -67,7 +105,7 @@ export function resolveDepartmentPrefix(db: DatabaseType, slug: string, reserved
     if (code !== "SQLITE_CONSTRAINT_UNIQUE" && code !== "SQLITE_CONSTRAINT_PRIMARYKEY") throw err;
     const winner = db.prepare("SELECT prefix FROM departments WHERE slug = ?").get(slug) as { prefix: string } | undefined;
     if (winner) return winner.prefix;
-    return resolveDepartmentPrefix(db, slug, reservedCompanyPrefix);
+    return resolveDepartmentPrefix(db, slug, reservedCompanyPrefix, { oldData });
   }
 }
 
@@ -107,7 +145,8 @@ export function listDepartmentsWithCounts(db: DatabaseType, allowed?: readonly s
       prefix: row.prefix as string,
       createdAt: row.created_at as string,
       todoCount: Number(row.todo_count),
-      selectable: archivedAt === null && (!allowed || allowed.includes(row.slug as string)),
+      // A closed policy does not close the boards people make for themselves (FR-075, FR-076).
+      selectable: archivedAt === null && (!allowed || allowed.includes(row.slug as string) || isPrivacyBoard(db, row.slug as string)),
       archived: archivedAt !== null,
       archivedAt,
     };
@@ -130,6 +169,11 @@ export function departmentSpend(db: DatabaseType): Map<string, number> {
   return new Map(rows.map((row) => [row.department, row.spend]));
 }
 
+/** Whether the board has, or ever had, Todos in this department: its registry row outlives them. */
+export function boardKnowsDepartment(db: DatabaseType, slug: string): boolean {
+  return db.prepare("SELECT 1 FROM departments WHERE slug = ? UNION ALL SELECT 1 FROM work_items WHERE department = ? LIMIT 1").get(slug, slug) !== undefined;
+}
+
 /**
  * Register any department that holds Todos but is missing from the registry
  * (review F2). Department-changing writes now mint the row in their own
@@ -147,7 +191,7 @@ export function reconcileDepartmentRegistry(db: DatabaseType): number {
   const portal = fs.existsSync(CONFIG_PATH) ? loadConfig().portal : undefined;
   const companyPrefix = resolveTodoIdPrefix(portal?.companyName ?? LEGACY_PORTAL_NAME, portal?.companyPrefix);
   for (const slug of missing) {
-    resolveDepartmentPrefix(db, slug, companyPrefix);
+    resolveDepartmentPrefix(db, slug, companyPrefix, { oldData: true });
   }
   return missing.length;
 }
@@ -158,7 +202,7 @@ export function reconcileDepartmentRegistry(db: DatabaseType): number {
  * across that boundary is refused. Between open departments nothing changes: a
  * sub-task may still name its own, and otherwise inherits its parent's.
  *
- * Lives in the store's create path, not in a route, because plugin and cron creates
+ * Lives in the store's create path, not in a route, because app and cron creates
  * pass a draft straight through.
  */
 export function resolveSubtaskDepartment(
@@ -177,5 +221,5 @@ export function resolveSubtaskDepartment(
 function boundaryRefusal(root: WorkItem, named: string | null): DepartmentBoundaryError {
   const where = root.department ? `department "${root.department}"` : 'the company';
   const target = named ? `department "${named}"` : 'the company';
-  return new DepartmentBoundaryError(`a sub-task of ${root.id} stays in ${where}: it cannot be created in ${target} because one of them is scoped`);
+  return new DepartmentBoundaryError(`a sub-Todo of ${root.id} stays in ${where}: it cannot be created in ${target} because one of them is scoped`);
 }

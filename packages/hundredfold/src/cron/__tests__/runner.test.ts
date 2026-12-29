@@ -80,6 +80,16 @@ function makeMockSessionManager(delayMs = 0) {
   } as any;
 }
 
+describe("runCronJob — who is behind the run", () => {
+  it("names the people it is given, and a run that says nothing is unknown", async () => {
+    const sessionManager = makeMockSessionManager(0);
+    await runCronJob(makeJob(), sessionManager, makeConfig(), new Map(), { behind: ["nobody"] } as never);
+    expect(sessionManager.route.mock.calls[0][2].behind).toEqual(["nobody"]);
+    await runCronJob(makeJob(), sessionManager, makeConfig(), new Map());
+    expect(sessionManager.route.mock.calls[1][2].behind).toEqual(["unknown"]);
+  });
+});
+
 describe("runCronJob — latency alerting", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
@@ -362,7 +372,7 @@ describe("runCronJob — engine selection", () => {
     vi.restoreAllMocks();
   });
 
-  it("passes cron job effortLevel as the session-level override without clobbering the employee default", async () => {
+  it("passes cron job effortLevel as the session-level override without clobbering the agent default", async () => {
     vi.mocked(orgRegistry).mockReturnValue(new Map([["jimbo", {
       name: "jimbo",
       department: "operations",
@@ -421,7 +431,7 @@ describe("runCronJob — engine selection", () => {
     expect(routeOpts.employee.effortLevel).toBe("medium");
   });
 
-  it("passes cron job effortLevel even when no employee file is found", async () => {
+  it("passes cron job effortLevel even when no agent file is found", async () => {
     vi.mocked(orgRegistry).mockReturnValue(new Map() as any);
     const connectors = new Map<string, Connector>([["slack", makeMockConnector()]]);
     const sessionManager = makeMockSessionManager(0);
@@ -487,5 +497,46 @@ describe("gateway cron run lifecycle", () => {
       { emit } as never,
     );
     expect(emit).toHaveBeenCalledWith("cron:run-finished", { jobId: "nightly", status: "error" });
+  });
+});
+
+describe("runCronJob — a job that keeps no Todo (T111)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("runs, is in the run history and the chat, and makes no Todo when todo is false", async () => {
+    const { createWorkItem, linkSession } = await import("../../work-items/store.js");
+    const { appendRunLog } = await import("../jobs.js");
+    const sessionManager = makeMockSessionManager(0);
+
+    await runCronJob(makeJob({ id: "chore", todo: false }), sessionManager, makeConfig(), new Map());
+
+    expect(createWorkItem).not.toHaveBeenCalled();
+    expect(linkSession).not.toHaveBeenCalled();
+    expect(sessionManager.route).toHaveBeenCalledTimes(1);
+    // Nothing is waiting to be linked: the session is not made for a Todo.
+    expect(sessionManager.route.mock.calls[0][2].onSessionReady).toBeUndefined();
+    expect(appendRunLog).toHaveBeenCalledWith("chore", expect.objectContaining({ status: "success", sessionId: "sess-123" }));
+  });
+
+  it.each([[undefined], [true]])("makes its Todo as every job always has when todo is %s", async (todo) => {
+    const { createWorkItem } = await import("../../work-items/store.js");
+
+    await runCronJob(makeJob({ id: "kept", ...(todo === undefined ? {} : { todo }) }), makeMockSessionManager(0), makeConfig(), new Map());
+
+    expect(createWorkItem).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([["false"], ["no"], [0], [null], [{}]])("refuses a job whose todo is %j, says why in its run log, and starts nothing", async (todo) => {
+    const { createWorkItem } = await import("../../work-items/store.js");
+    const { appendRunLog } = await import("../jobs.js");
+    const sessionManager = makeMockSessionManager(0);
+
+    await runCronJob(makeJob({ id: "typo", todo: todo as never }), sessionManager, makeConfig(), new Map());
+
+    expect(sessionManager.route).not.toHaveBeenCalled();
+    expect(createWorkItem).not.toHaveBeenCalled();
+    expect(appendRunLog).toHaveBeenCalledWith("typo", expect.objectContaining({ status: "error", error: expect.stringContaining("todo must be true or false") }));
   });
 });

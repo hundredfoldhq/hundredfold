@@ -6,8 +6,8 @@ import {
   classifyEngineHealth,
   legacyFallbackEngine,
   legacyMigrationMutations,
-  substituteChainFor,
 } from '../chain-model'
+import { substituteChainFor } from '../model-map-reach'
 
 describe('classifyEngineHealth', () => {
   const NOW = Date.parse('2026-08-19T10:00:00.000Z')

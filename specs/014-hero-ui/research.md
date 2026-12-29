@@ -97,12 +97,12 @@ Overlay imports from `react-aria-components` today are all inside `components/ui
 | Context used / window, Compact now | existing `GET /api/sessions/:id/context-usage` (`packages/hundredfold/src/gateway/session-context-api.ts:29,199`; web client `lib/api-context-usage.ts:47`, `ContextUsageWire` `:20`): tokens, window, auto-compact and compact availability with refusal reasons |
 | Teammates | existing `GET /api/sessions/:id/children` (`packages/hundredfold/src/gateway/api.ts:2400-2401`) |
 | Todos (main, others) | new `/inspector` route: the work-item ↔ session links; main is the Todo with the session's execute link, others every other Todo linking it |
-| Engine, model, effort, fallback, profile | new route: the session record and its employee's config (the composer's picker reads the same today, `components/chat/model-picker-panels.tsx:20`) |
+| Engine, model, effort, fallback, profile | new route: the session record and its agent's config (the composer's picker reads the same today, `components/chat/model-picker-panels.tsx:20`) |
 | Attachments | new route: the session's uploaded files |
-| Skills | new route: the session employee's skills |
+| Skills | new route: the session agent's skills |
 | Spend | new route: the session's `costUsd` |
 | Scheduled sends | new route, when send-later is on `main` (D16) |
-| MCP servers attached | new route: the employee's `mcp` / `hundredfoldMcp` / `toolset` resolved as the gateway attaches them (`packages/hundredfold/src/shared/types.ts:711-724`) |
+| MCP servers attached | new route: the agent's `mcp` / `hundredfoldMcp` / `toolset` resolved as the gateway attaches them (`packages/hundredfold/src/shared/types.ts:711-724`) |
 | Tool list | not known to the gateway (servers expose their own, engines add built-ins): out of scope |
 | Workspace (branch, files) | no probe: out of scope |
 

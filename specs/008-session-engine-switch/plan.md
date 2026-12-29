@@ -29,7 +29,7 @@ Lines verified against `origin/main` at `f5334300`. `G/` = `packages/hundredfold
 | `G/sessions/registry.ts:565` | `UpdateSessionFields` (no `claudeConfigDir`) | unchanged; the profile is written only by `switchSessionTarget` |
 | `G/sessions/engine-override.ts:135` | `beginEngineSubstitution`: precedent for an in-turn target change via `updateSessionForAttempt` | pattern followed |
 | `G/sessions/session-account.ts:136` | `threadSlot` (engine, or Claude account key) | unchanged; the slot follows `claudeConfigDir` |
-| `G/sessions/session-account.ts:90` | `ownClaudeAccount` (own login = employee's own profile, else `claude`) | "own target" for same-target checks |
+| `G/sessions/session-account.ts:90` | `ownClaudeAccount` (own login = agent's own profile, else `claude`) | "own target" for same-target checks |
 | `G/sessions/session-account.ts:172` | `withoutAccountOverride` | parks the left slot under its own account |
 | `G/sessions/primary-profile.ts:68` | `resolvePrimaryEngine` (creation-time profile refusals: scoped caller 403, remote 400) | rejected for switching (scoped sessions may switch profiles); its parse `:29` reused |
 | `G/sessions/scoped-engine.ts:31` | `scopedSwitchRefusal` (scoped sessions stay on claude) | reused |
@@ -60,7 +60,7 @@ Lines verified against `origin/main` at `f5334300`. `G/` = `packages/hundredfold
 | `G/mcp/__tests__/tool-manifest-budget.test.ts:11`, `:303` | `MAX_MANIFEST_TOKENS = 4371`; Pi attested at 4371 | see Constitution Check IV |
 | `G/mcp/__tests__/context-diet.test.ts:9` | "a read tool that shrinks no prompt does not ship" | why there is no list tool |
 | `W/components/chat/model-selector-row.tsx:230` | `profilesEnabled` only in `new` mode | lifted |
-| `W/components/chat/chat-pane.tsx:613`, `:615` | `allowProfiles={!sessionId}`, `employeeRemote={selectedEmployeeRemote}` (new-chat employee) | both changed for existing chats |
+| `W/components/chat/chat-pane.tsx:613`, `:615` | `allowProfiles={!sessionId}`, `employeeRemote={selectedEmployeeRemote}` (new-chat agent) | both changed for existing chats |
 | `W/lib/api.ts:669` | `updateSession` body type | gains `profile` |
 | `packages/hundredfold/template/CLAUDE.md:72` | "Long sessions: self-compaction" teaching | gains the switch |
 | `docs/session-fallback-mode.md:71` | "Starting on a chosen profile" (creation-only) | updated |
@@ -146,7 +146,7 @@ property test feeding every listed target back through the resolver).
 - **Own target**: the session's own engine (under an engine override, the overridden one, not
   the stand-in), its own Claude account key (`ownClaudeAccount`), its model with `null` read as
   the engine's default. Profiles are compared by account key, so a declared profile sharing the
-  employee's own directory is the same target.
+  agent's own directory is the same target.
 - Rules: research R7. Codes: `invalid-target`, `not-allowed`, `target-exhausted` (self only),
   `same-target` (self only).
 
@@ -241,11 +241,11 @@ compacts first. The unreleased migration bundle is regenerated with the repo's
 
 ### D10. Web (`W/components/chat/*`)
 
-- `model-selector-row.tsx`: `profilesEnabled` in both modes unless the session's employee is
+- `model-selector-row.tsx`: `profilesEnabled` in both modes unless the session's agent is
   remote; chip label `Claude · <profile|Own login> · <model>` or `<Engine> · <model>`; on a narrow
   composer effort drops first, then the profile.
 - `chat-pane.tsx`: `allowProfiles` both modes; for an existing chat `employeeRemote` comes from
-  the session's own employee, not the new-chat selection; seed `profile` from
+  the session's own agent, not the new-chat selection; seed `profile` from
   `claudeProfile.name`; send `profile` (`null` for own login) when changed.
 - `lib/api.ts:669`: `profile?: string | null`.
 - Notices with `meta.sessionSwitch` render through the existing notification row.

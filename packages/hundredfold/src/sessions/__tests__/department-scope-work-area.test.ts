@@ -18,7 +18,7 @@ beforeEach(() => {
 });
 
 describe("departmentScopeSections", () => {
-  it("tells a scoped remote employee its working directory is the stage directory, and where its work goes", () => {
+  it("tells a scoped remote agent its working directory is the stage directory, and where its work goes", () => {
     const [section] = departmentScopeSections({ employee: { name: "prompt-side-dev", remoteHost: "build-box", remoteCwd: "/srv/root/work" } });
     expect(section!.content).toContain("This session is scoped to department **side-project**");
     expect(section!.content).toContain("You run on build-box.");
@@ -26,7 +26,7 @@ describe("departmentScopeSections", () => {
     expect(section!.content).toContain("`/srv/root/work`");
   });
 
-  it("does not say it of a local scoped employee", () => {
+  it("does not say it of a local scoped agent", () => {
     const [section] = departmentScopeSections({ employee: { name: "prompt-side-dev" } });
     expect(section!.content).toContain("## Department scope");
     expect(section!.content).not.toContain(STAGE_LINE);

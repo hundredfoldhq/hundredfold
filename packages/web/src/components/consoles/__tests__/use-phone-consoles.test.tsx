@@ -1,6 +1,6 @@
 import { act, renderHook } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
-import { CONSOLES_LIST_STATE, useDeleteFromPhoneConsoles, usePhoneConsoles, type PhoneConsolesArgs } from '../use-phone-consoles'
+import { CHATS_LIST_STATE, CONSOLES_LIST_STATE, useDeleteFromPhoneConsoles, usePhoneConsoles, type PhoneConsolesArgs } from '../use-phone-consoles'
 
 const isConsole = (sessionId: string) => sessionId === 'term-1'
 
@@ -40,6 +40,14 @@ describe('usePhoneConsoles: the phone list view, chats or consoles', () => {
   it("the bar's Chat, a bare address, puts the chat list back", () => {
     const { result, rerender, props } = setup({ location: at('a', '/', '', CONSOLES_LIST_STATE) })
     rerender({ ...props, location: at('b') })
+    expect(result.current.shown).toBe(false)
+  })
+
+  it("an address carrying Chat's state puts the chat list in front of the pane", () => {
+    const { result, rerender, showList, props } = setup({ onList: false, location: at('a', '/org') })
+    rerender({ ...props, location: at('b', '/', '', CHATS_LIST_STATE) })
+    expect(showList).toHaveBeenCalledTimes(1)
+    rerender({ ...props, onList: true, location: at('b', '/', '', CHATS_LIST_STATE) })
     expect(result.current.shown).toBe(false)
   })
 

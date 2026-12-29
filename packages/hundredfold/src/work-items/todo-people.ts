@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Database as DatabaseType } from "better-sqlite3";
+import { notifyDispatchScheduleChanged } from "./dispatch-schedule-changes.js";
 import { OPERATOR_ASSIGNEE } from "./operator-assignee.js";
 
 /** The person responsible for a Todo, beside the agent `assignee` names.
@@ -28,11 +29,14 @@ export function writeTodoPerson(db: DatabaseType, todoId: string, person: string
     `INSERT INTO todo_people (todo_id, person, set_by, set_at) VALUES (?, ?, ?, ?)
      ON CONFLICT(todo_id) DO UPDATE SET person = excluded.person, set_by = excluded.set_by, set_at = excluded.set_at`,
   ).run(todoId, person, setBy, at);
+  notifyDispatchScheduleChanged();
 }
 
 /** Drop a Todo's row. Whatever deletes a Todo calls this; no path deletes one today. */
 export function clearTodoPerson(db: DatabaseType, todoId: string): boolean {
-  return db.prepare("DELETE FROM todo_people WHERE todo_id = ?").run(todoId).changes > 0;
+  const cleared = db.prepare("DELETE FROM todo_people WHERE todo_id = ?").run(todoId).changes > 0;
+  if (cleared) notifyDispatchScheduleChanged();
+  return cleared;
 }
 
 /**
@@ -45,6 +49,7 @@ export function clearPeopleOfUser(db: DatabaseType, userIdentity: string, actor 
   const ids = db.prepare("SELECT todo_id FROM todo_people WHERE person = ?").pluck().all(userIdentity) as string[];
   if (ids.length === 0) return [];
   db.prepare("DELETE FROM todo_people WHERE person = ?").run(userIdentity);
+  notifyDispatchScheduleChanged();
   const now = new Date().toISOString();
   const bump = db.prepare("UPDATE work_items SET updated_at = ?, version = version + 1 WHERE id = ? RETURNING assignee");
   const append = db.prepare(

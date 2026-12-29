@@ -4,6 +4,23 @@ import type { Message } from '@/lib/conversations'
 import { ChatMessages } from '../chat-messages'
 import { readAnchorFromDom, type ReadAnchor } from '../transcript-virtualizer'
 import { installVirtualLayout } from './virtual-layout'
+import type { TranscriptOpenOptions } from '../transcript-open'
+
+/**
+ * The opening settle window closes 400ms after the opening write, read off
+ * `performance.now()`. A 120-row transcript renders in a few ms on a quiet host
+ * and in more than 400ms on a loaded one, which ends the window before it has
+ * held the row and fails these cases for a reason that is not the behaviour
+ * they guard. They are about the window's work, not its length (that is
+ * `transcript-open.test.tsx`), so its clock stands still here.
+ */
+vi.mock('../transcript-open', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../transcript-open')>()
+  return {
+    ...actual,
+    useTranscriptOpen: (options: TranscriptOpenOptions) => actual.useTranscriptOpen({ ...options, now: () => 0 }),
+  }
+})
 
 /**
  * Leaving a windowed transcript and coming back to it.

@@ -28,13 +28,25 @@ function endCommand(child: ChildProcess): void {
   }
 }
 
-export function hookCommandEnv(payload: HookPayload, json: string): Record<string, string> {
+/** What a command is told of the hook that ran it: a Todo's payload and a calendar's both have these. */
+export interface CommandPayload {
+  hook: string;
+  event: string;
+  fireId: string;
+  actor: HookPayload["actor"];
+  chain: readonly string[];
+  todo?: { id: string };
+  from?: string | null;
+  to?: string | null;
+}
+
+export function hookCommandEnv(payload: CommandPayload, json: string): Record<string, string> {
   return {
     ...buildEngineChildEnv(process.env),
     HUNDREDFOLD_HOOK_NAME: payload.hook,
     HUNDREDFOLD_HOOK_EVENT: payload.event,
     HUNDREDFOLD_HOOK_FIRE_ID: payload.fireId,
-    HUNDREDFOLD_HOOK_TODO_ID: payload.todo.id,
+    HUNDREDFOLD_HOOK_TODO_ID: payload.todo?.id ?? "",
     HUNDREDFOLD_HOOK_FROM: payload.from ?? "",
     HUNDREDFOLD_HOOK_TO: payload.to ?? "",
     HUNDREDFOLD_HOOK_ACTOR: payload.actor.employee ?? payload.actor.kind,
@@ -73,7 +85,7 @@ function runChild(child: ChildProcess, json: string): Promise<ActionOutcome> {
  * exits or the gateway stops. A command the gateway's command policy refuses is
  * an error run, and nothing is started.
  */
-export async function runCommandAction(command: BoardHookCommand, payload: HookPayload): Promise<ActionOutcome> {
+export async function runCommandAction(command: BoardHookCommand, payload: CommandPayload): Promise<ActionOutcome> {
   const decision = evaluateCommandPolicy(command.run);
   if (decision.action === "block") return { status: "error", error: `refused by the command policy: ${decision.reason}` };
   const json = JSON.stringify(payload);

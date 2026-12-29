@@ -53,7 +53,7 @@ beforeEach(() => {
 });
 
 describe("newSessionEngineSelection with claude's allowance spent", () => {
-  it("keeps a scoped employee on claude, with no reroute to return from", () => {
+  it("keeps a scoped agent on claude, with no reroute to return from", () => {
     const selection = newSessionEngineSelection(config, engines, { employee: worker("lab-dev") });
 
     expect(selection.engine).toBe("claude");
@@ -61,7 +61,7 @@ describe("newSessionEngineSelection with claude's allowance spent", () => {
     expect(selection.transportMeta).toBeUndefined();
   });
 
-  it("still moves an open employee down the chain", () => {
+  it("still moves an open agent down the chain", () => {
     const selection = newSessionEngineSelection(config, engines, { employee: worker("open-dev") });
 
     expect(selection.engine).toBe("codex");

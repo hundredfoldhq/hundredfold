@@ -1,5 +1,5 @@
 import { afterEach, describe, it, expect, vi } from "vitest";
-import { enforcePtyIdleCap, PtyLifecycleManager } from "../pty-lifecycle.js";
+import { createPtyHandle, enforcePtyIdleCap, PtyLifecycleManager } from "../pty-lifecycle.js";
 
 function fakeHandle() {
   const h: any = { killed: false, pid: Math.floor(Math.random() * 9999) };
@@ -30,8 +30,23 @@ describe("PtyLifecycleManager", () => {
     expect(cleaned).toBe("sess-2");
   });
 
-  it("escalates a release to SIGKILL if SIGTERM does not exit", () => {
-    vi.useFakeTimers();
+  it("sends nothing more to a process that exited on its SIGTERM", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    const signals: string[] = [];
+    let exit = () => {};
+    const proc = { pid: 123, onExit: (cb: () => void) => { exit = cb; }, kill: (signal?: string) => { signals.push(signal ?? "SIGHUP"); } };
+    const m = new PtyLifecycleManager({ maxLivePtys: 8 });
+    m.adopt("polite", createPtyHandle(proc as never));
+    m.releaseSession("polite");
+    exit();
+    vi.advanceTimersByTime(2000);
+    vi.useRealTimers();
+    await new Promise((resolve) => setTimeout(resolve, 300)); // longer than an escalation takes to read the process table
+    expect(signals).toEqual(["SIGTERM"]);
+  });
+
+  it("escalates a release to SIGKILL if SIGTERM does not exit", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
     const signals: string[] = [];
     const h = { pid: 123, killed: false, kill: (signal?: string) => { signals.push(signal || "SIGTERM"); } };
     const m = new PtyLifecycleManager({ maxLivePtys: 8 });
@@ -40,7 +55,8 @@ describe("PtyLifecycleManager", () => {
     m.releaseSession("stubborn");
     expect(signals).toEqual(["SIGTERM"]);
     vi.advanceTimersByTime(2000);
-    expect(signals).toEqual(["SIGTERM", "SIGKILL"]);
+    vi.useRealTimers();
+    await vi.waitFor(() => expect(signals).toEqual(["SIGTERM", "SIGKILL"]), { timeout: 10_000 });
   });
 
   it("keeps an idle warm PTY alive even after days pass", () => {

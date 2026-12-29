@@ -1,3 +1,4 @@
+import type { Behind } from "../calendar/privacy/session-people.js";
 import crypto from "node:crypto";
 import { initDb } from "../shared/db.js";
 import { declaredAccountByKey } from "../shared/claude-accounts-config.js";
@@ -17,12 +18,13 @@ import { reconcileWorkItem } from "../work-items/reconcile.js";
 import { openWorkItemRun } from "../work-items/runs.js";
 import { appendWorkItemEvent, getWorkItem, linkSession, type WorkItem } from "../work-items/store.js";
 import { persistAndEmitActivityBlock, type ChatActivityContext } from "./chat-activity.js";
-import { rehomeAttachmentsToSession } from "./files.js";
+import { fileIdsToMedia, rehomeAttachmentsToSession } from "./files.js";
 import { surfaceManagerVisibility } from "./manager-visibility.js";
 import type { RouteTodoClaim } from "./todo-claim.js";
 import { REPLACED_SESSION_META_KEY } from "./delegation-fresh-session.js";
 import { resolveAttachmentPaths } from "./web-session-dispatch.js";
 import type { ApiContext } from "./api.js";
+import { withDateOnly } from "../calendar/precision.js";
 
 /**
  * The tail of a delegation, shared by its two shapes: a new session spawned for
@@ -101,7 +103,7 @@ export function announceDelegation(input: DelegationAnnouncement): void {
       action: "delegated",
       id: delegatedItem.id,
       version: delegatedItem.version,
-      value: delegatedItem as unknown as JsonObject,
+      value: withDateOnly(initDb(), delegatedItem) as unknown as JsonObject,
       ...(eventSessionId ? { sessionId: eventSessionId } : {}),
     },
   });
@@ -129,13 +131,15 @@ export interface LandInLiveSessionInput {
   parentSessionId: string | undefined;
   brief: string;
   title: string;
-  /** The delegation's managed file ids. The outbox carries text, so they are
-   *  re-homed to the session and the brief names their paths. */
+  /** The delegation's managed file ids, re-homed to the session. The brief's turn
+   *  runs on them as its attachments; its text names no path. */
   attachments: string[] | undefined;
   /** A retry with the same key delivers the brief once. */
   idempotencyDigest: string | undefined;
   /** The delegator asked for no updates (`notifyParent: false`) and has been detached from this session. */
   notListening?: boolean;
+  /** Everybody behind the delegation (call C85), recorded with the brief that lands in the live session. */
+  behind?: Behind;
 }
 
 /** What a delegate is told when its delegator is not listening: the outcome belongs on the Todo, and a message back would wake the delegator anyway. */
@@ -154,13 +158,11 @@ export function withNotListeningNotice(brief: string, notice: string, notListeni
 }
 
 function delegatedBrief(input: LandInLiveSessionInput): string {
-  const paths = resolveAttachmentPaths(input.attachments);
-  const files = paths.length > 0 ? `\n\nAttached files:\n${paths.map((file) => `- ${file}`).join("\n")}` : "";
   const reporting = input.notListening
     ? `You now hold the Todo. ${DELEGATOR_NOT_LISTENING_NOTICE}`
     : "You now hold the Todo, and your report goes to whoever delegated it.";
   return `📋 Todo ${input.workItem.id} has been delegated to you, in the session you already have on it. `
-    + `${reporting}\n\n${input.brief}${files}`;
+    + `${reporting}\n\n${input.brief}`;
 }
 
 /** A session that executed the Todo stays its executor: relinking it as a
@@ -219,7 +221,13 @@ function deliverLandedBrief(input: LandInLiveSessionInput, briefKey: string): vo
     sourceOutcome: "todo-delegation",
     sourceVersion: 1,
     deliveryKind: "todo-delegation",
-    payload: { message: delegatedBrief(input), displayMessage: `📋 ${workItem.id} · delegated to you\n${input.title}` },
+    behind: input.behind,
+    payload: {
+      message: delegatedBrief(input),
+      displayMessage: `📋 ${workItem.id} · delegated to you\n${input.title}`,
+      attachments: resolveAttachmentPaths(input.attachments),
+      media: fileIdsToMedia(input.attachments),
+    },
   });
   if (isTodoDetachedRefusal(delivery)) {
     logger.info(`Delegation ${workItem.id}: brief not delivered, session ${session.id} is detached from the Todo`);

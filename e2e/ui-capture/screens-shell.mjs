@@ -57,6 +57,19 @@ async function openConsole(page) {
   await page.waitForTimeout(1_500)
 }
 
+async function focusTerminalWithOutput(page) {
+  await openConsole(page)
+  const terminal = page.locator('[data-cli-terminal]')
+  await terminal.waitFor({ timeout: 10_000 })
+  await terminal.click()
+  await page.keyboard.type("clear; printf 'first row\\nsecond row\\nthird row\\n'\n", { delay: 5 })
+  await page.waitForFunction(() => {
+    const text = document.querySelector('.xterm-rows')?.textContent ?? ''
+    return text.includes('first row') && text.includes('third row')
+  }, null, { timeout: 10_000 })
+  await page.waitForTimeout(600)
+}
+
 export const SHELL_SCREENS = [
   {
     // Desktop: the rail's Consoles, the consoles list beside the work area, a console open in its tab.
@@ -70,6 +83,36 @@ export const SHELL_SCREENS = [
     prepare: async (page) => {
       await openConsolesSection(page)
       await openConsole(page)
+    },
+  },
+  {
+    // Desktop: a console focused with a few lines of output, so the interactive
+    // terminal's focus outline and its top edge are photographed.
+    name: 'console-terminal',
+    viewports: ['desktop'],
+    title: 'Terminal: focused with output',
+    url: (f) => `/?session=${f.chatSession}`,
+    ready: PLAN_READY,
+    setup: consoleSetup,
+    serviceWorkers: 'block',
+    prepare: async (page) => {
+      await openConsolesSection(page)
+      await focusTerminalWithOutput(page)
+    },
+  },
+  {
+    // Phone: the full-screen console focused with output, under its header.
+    name: 'console-terminal-phone',
+    viewports: ['narrow'],
+    title: 'Terminal: focused with output, phone',
+    url: () => '/more',
+    ready: 'Consoles',
+    setup: consoleSetup,
+    serviceWorkers: 'block',
+    prepare: async (page) => {
+      await page.getByRole('link', { name: 'Consoles' }).click()
+      await page.getByRole('complementary', { name: 'Consoles' }).waitFor({ timeout: 10_000 })
+      await focusTerminalWithOutput(page)
     },
   },
   {
@@ -133,6 +176,21 @@ export const SHELL_SCREENS = [
       await field.waitFor({ timeout: 10_000 })
       await field.fill('release')
       await page.waitForTimeout(1_000)
+    },
+  },
+  {
+    // Global search showing the page-result label for /limits ("Limits" before, "Engines" after).
+    name: 'global-search-engines',
+    title: 'Global search: Engines',
+    url: (f) => `/?session=${f.chatSession}`,
+    ready: PLAN_READY,
+    prepare: async (page) => {
+      await page.keyboard.press('ControlOrMeta+k')
+      const field = page.getByRole('combobox').or(page.getByRole('textbox', { name: /^Search/ })).locator('visible=true').first()
+      await field.waitFor({ timeout: 10_000 })
+      await field.fill('limits')
+      await page.getByText(/^(Limits|Engines)$/).first().waitFor({ timeout: 10_000 })
+      await page.waitForTimeout(800)
     },
   },
   {

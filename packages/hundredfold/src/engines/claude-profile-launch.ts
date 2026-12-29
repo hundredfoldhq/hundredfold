@@ -1,7 +1,7 @@
 import { operatorSettingsCarry } from "../shared/claude-profile-settings.js";
 import { claudeJsonPathFor, claudeProfileDirExists, claudeProfileMissingMessage, type ClaudeProfile } from "../shared/claude-profile.js";
 import { seedTrust, writeSessionSettings } from "../shared/claude-settings.js";
-import { localClaudeKnowsToolFailureHook } from "../shared/claude-tool-failure-hook.js";
+import { localClaudeHookSupport } from "../shared/claude-hook-support.js";
 import { remoteAccountForTarget } from "../shared/engine-account.js";
 import type { ClaudeResetSource } from "../shared/engine-reset-times.js";
 import { logger } from "../shared/logger.js";
@@ -11,8 +11,15 @@ import { CLAUDE_LIMITS_DIR, CLAUDE_SETTINGS_DIR, HOOK_RELAY_SCRIPT } from "../sh
 import { ancestorMemoryExcludes } from "../shared/remote-department.js";
 import { departmentStageDir } from "../gateway/department-scope/paths.js";
 import { resolvedStageDir } from "../gateway/department-stage/stage.js";
+import { isConfinedTurn } from "../calendar/runs/confine.js";
 import { getSession } from "../sessions/registry.js";
 import { sessionScopeDepartment } from "../sessions/session-cwd.js";
+
+/** Whether every turn of this session is clamped to a purpose-built toolset (the board walk's, a scheduler run's). */
+export function isConfinedClaudeSession(hundredfoldSessionId: string): boolean {
+  const session = getSession(hundredfoldSessionId);
+  return session !== undefined && isConfinedTurn(session);
+}
 
 /**
  * The per-turn `--settings` file for a Claude session. Local and remote
@@ -22,9 +29,10 @@ import { sessionScopeDepartment } from "../sessions/session-cwd.js";
  * skips the instructions in every directory above its stage directory, as a remote one
  * does (`ancestorMemoryExcludes`): the stage directory sits beside the instance home, so
  * the operator's home directory is one of them. `localBin` is the Claude Code a local
- * session runs: it also registers PostToolUseFailure when that build knows the event.
+ * session runs: it also registers PostToolUseFailure and PostToolBatch when that build knows them. A confined
+ * session's file denies Claude Code's own tools as well (`confinedClaudePermissions`, beside the confinement flags).
  */
-export function writeClaudeSessionSettings(hundredfoldSessionId: string, profile: ClaudeProfile | undefined, localBin?: string, showThinkingSummaries = false): string {
+export function writeClaudeSessionSettings(hundredfoldSessionId: string, profile: ClaudeProfile | undefined, localBin?: string, showThinkingSummaries = false, held = false): string {
   const department = sessionScopeDepartment(getSession(hundredfoldSessionId));
   return writeSessionSettings(CLAUDE_SETTINGS_DIR, hundredfoldSessionId, {
     sessionId: hundredfoldSessionId,
@@ -32,7 +40,9 @@ export function writeClaudeSessionSettings(hundredfoldSessionId: string, profile
     statusLineDir: CLAUDE_LIMITS_DIR,
     carry: operatorSettingsCarry(profile ?? null),
     ...(showThinkingSummaries ? { showThinkingSummaries: true } : {}),
-    ...(localBin !== undefined && localClaudeKnowsToolFailureHook(localBin) ? { toolFailureHook: true } : {}),
+    ...(isConfinedClaudeSession(hundredfoldSessionId) ? { confined: true } : {}),
+    ...(held ? { held: true } : {}),
+    ...(localBin !== undefined ? localClaudeHookSupport(localBin) : {}),
     ...(department ? { claudeMdExcludes: ancestorMemoryExcludes([departmentStageDir(department), resolvedStageDir(department)]) } : {}),
   });
 }

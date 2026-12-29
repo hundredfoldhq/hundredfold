@@ -10,7 +10,8 @@ import type { OpencodeApi } from "./opencode-version.js";
  * opencode's shell tool (`bash` on 1.x, `shell` on 2.x) runs a command for as
  * long as the model asks: 1.x takes any `timeout`, and 2.x also takes `0` for
  * none. A hung command then holds the turn for as long. Both kill a command
- * at its timeout and tell the model (verified on 1.19.0 and 2.0.29), so the
+ * at its timeout and tell the model (verified on 1.19.0 and 2.0.29; 2.6 moves
+ * it to the background instead, and the 2.x plugin stops it there), so the
  * ceiling caps that timeout: a small opencode plugin, shipped in this package
  * (`assets/opencode/command-timeout/`), rewrites each shell call's timeout to
  * at most the ceiling, and 2.x background commands are left alone. Hundredfold lists

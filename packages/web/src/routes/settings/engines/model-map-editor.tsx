@@ -7,7 +7,6 @@ import { ROW_BUTTON_CLASS } from "./chain-editor"
 import { engineDisplayName } from "@/lib/engine-names"
 import {
   addMapPair,
-  firstSubstitute,
   mapPairProblem,
   removeMapPair,
   setMapTarget,
@@ -17,6 +16,7 @@ import {
   type ModelMapPair,
   type ServedModels,
 } from "./model-map-model"
+import { targetEngineOf, type MapReach } from "./model-map-reach"
 
 const LABEL_CLASS = "text-[length:var(--text-caption1)] text-[var(--text-tertiary)]"
 
@@ -173,6 +173,27 @@ function MapRows({ engine, pairs, targets, context, onChange }: {
   )
 }
 
+/** What the map does with a model it does not list, or why it does nothing. */
+function floorSentence(engine: string, reach: MapReach, defaultModels: Record<string, string>): string {
+  const name = engineDisplayName(engine)
+  const ownDefault = (other: string) => {
+    const model = defaultModels[other]
+    return `${engineDisplayName(other)}'s own default${model ? ` (${model})` : ""}`
+  }
+  if (reach.substitute) {
+    const onAccounts = reach.accountSwaps ? `, and keeps its name on another ${name} account` : ""
+    return `Any model not listed runs on ${ownDefault(reach.substitute)}${onAccounts}.`
+  }
+  if (reach.accountSwaps) return `Any model not listed keeps its name on another ${name} account.`
+  if (reach.elsewhere) {
+    const unlisted = reach.elsewhere.landing === engine ? "" : ` Any model not listed runs on ${ownDefault(reach.elsewhere.landing)}.`
+    return `${name}'s own chain does not use these mappings, but ${reach.elsewhere.by} does.${unlisted}`
+  }
+  return reach.chained
+    ? `Nothing in ${name}'s fallback chain reads these mappings, so they have no effect.`
+    : `${name} has no fallback chain, so these mappings have no effect until it does.`
+}
+
 /**
  * `engines.<name>.fallbackModelMap`, editable.
  *
@@ -182,9 +203,9 @@ function MapRows({ engine, pairs, targets, context, onChange }: {
  * not anything is mapped, because "nothing happens" is the answer for almost
  * every model and an operator should not have to infer it from an empty list.
  */
-export function ModelMapEditor({ engine, chain, pairs, served, defaultModels, onChange }: {
+export function ModelMapEditor({ engine, reach, pairs, served, defaultModels, onChange }: {
   engine: string
-  chain: string[]
+  reach: MapReach
   pairs: ModelMapPair[]
   served: ServedModels
   /** Each engine's own default model, so the floor rule can name the one an
@@ -193,19 +214,16 @@ export function ModelMapEditor({ engine, chain, pairs, served, defaultModels, on
   onChange: (pairs: ModelMapPair[]) => void
 }) {
   const [adding, setAdding] = useState(false)
-  const substitute = firstSubstitute(chain)
-  const targets = targetOptionsFor(served, substitute)
-  const context = { engine, substitute, served }
-  const floorModel = substitute ? defaultModels[substitute] : undefined
+  const targets = targetOptionsFor(served, targetEngineOf(reach, engine))
+  // A row is judged against the other engine this chain leaves for, the same as the save is.
+  const context = { engine, substitute: reach.substitute, served }
 
   return (
     <div className="mt-[var(--space-3)]">
       <div className={LABEL_CLASS}>Models carried onto the stand-in</div>
       <MapRows engine={engine} pairs={pairs} targets={targets} context={context} onChange={onChange} />
       <p className={`mt-[var(--space-1)] ${LABEL_CLASS}`} data-model-map-floor={engine}>
-        {substitute
-          ? `Any model not listed runs on ${engineDisplayName(substitute)}'s own default${floorModel ? ` (${floorModel})` : ""}.`
-          : `${engineDisplayName(engine)} has no fallback chain, so these mappings have no effect until it does.`}
+        {floorSentence(engine, reach, defaultModels)}
       </p>
       {adding ? (
         <AddMapping

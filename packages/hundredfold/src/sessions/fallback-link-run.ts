@@ -1,4 +1,5 @@
 import { isClaudeAuthFailure, observeClaudeTurnOutcome, refuseClaudeLaunch } from "./claude-auth-watch.js";
+import { QUICK_SYSTEM_PROMPT, runsQuick } from "./quick-preset.js";
 import { verifyLocalClaudeProfile } from "../shared/claude-profile-signin.js";
 import type { HundredfoldConfig } from "../shared/config-types.js";
 import { linkHealthKey } from "../shared/fallback-chain-health.js";
@@ -14,6 +15,7 @@ import type { EngineSubstitution } from "./engine-override.js";
 import { isRemoteClaudeAccount } from "../shared/engine-account.js";
 import { RemoteProfileNotReadyError } from "../shared/remote-profile-error.js";
 import { recordAccountRateLimit } from "./rate-limit-account.js";
+import { timedEngine } from "./run-timed.js";
 import type { SubstituteChoice } from "./rate-limit-substitute.js";
 
 /**
@@ -90,6 +92,13 @@ function remoteAccountDir(choice: SubstituteChoice): { remoteClaudeConfigDir?: s
     : {};
 }
 
+/** What the link's engine is given to work with: a quick session stays without tools on an engine that can run so, and
+ *  is a plain one on any other. */
+function toolsOn(opts: WalkInput["opts"], engine: Engine, name: EngineName) {
+  if (runsQuick(opts.session, engine, name)) return { quick: true, systemPrompt: QUICK_SYSTEM_PROMPT };
+  return resolveEngineRunMcp({ config: opts.config, employee: opts.employee, engine: name, sessionId: opts.session.id });
+}
+
 /**
  * Run the turn on the link, turning a thrown spawn into the error result every
  * other engine failure already is.
@@ -110,8 +119,9 @@ export async function runLink(args: RunLinkArgs): Promise<LinkResult> {
   const { opts, remoteTarget } = walk;
   const name = choice.engine as EngineName;
   try {
-    return await engine.run({
+    return await timedEngine(engine).run({
       prompt,
+      typedText: opts.typedText,
       resumeSessionId: substitution.resumeSessionId,
       systemPrompt: opts.systemPrompt,
       cwd,
@@ -127,7 +137,7 @@ export async function runLink(args: RunLinkArgs): Promise<LinkResult> {
       // gateway — the failure Branch A used to be skipped entirely to avoid.
       ...remoteTarget,
       ...remoteAccountDir(choice),
-      ...resolveEngineRunMcp({ config: opts.config, employee: opts.employee, engine: name, sessionId: opts.session.id }),
+      ...toolsOn(opts, engine, name),
       claudeProfile: choice.claudeProfile,
       attachments: opts.attachments?.length ? opts.attachments : undefined,
       sessionId: opts.session.id,

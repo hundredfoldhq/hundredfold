@@ -1,4 +1,4 @@
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -338,6 +338,7 @@ function seedInstance(rel: string, content: string): string {
 
 beforeAll(() => {
   instanceHome = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-knowledge-store-"));
+  seedInstance("skills/notes/SKILL.md", "# Notes\n\nkeep notes short\n");
   seedInstance(
     "knowledge/pricing-strategy.md",
     "# Pricing strategy 2026\n\nThe axolotl tier was approved at 19 euro after the June review.\nRepeat: axolotl axolotl.\n",
@@ -458,15 +459,15 @@ describe("readKnowledgeFile — happy path", () => {
     expect(nested.ok).toBe(true);
     if (nested.ok) expect(nested.content).toContain("useful newt pattern");
 
-    const config = readKnowledgeFile("config.yaml", instanceHome);
-    expect(config.ok).toBe(true);
-    if (config.ok) expect(config.content).toContain("port: 7777");
+    const skill = readKnowledgeFile("skills/notes/SKILL.md", instanceHome);
+    expect(skill.ok).toBe(true);
+    if (skill.ok) expect(skill.content).toContain("keep notes short");
   });
 
-  it("reads files in other instance directories", () => {
-    const r = readKnowledgeFile("secrets/api-keys.json", instanceHome);
-    expect(r.ok).toBe(true);
-    if (r.ok) expect(r.content).toContain("TOPSECRET-zq9");
+  it("refuses credential files in other instance directories", () => {
+    for (const rel of ["secrets/api-keys.json", "config.yaml"]) {
+      expect(readKnowledgeFile(rel, instanceHome), rel).toMatchObject({ ok: false, reason: "forbidden" });
+    }
   });
 
   it("follows a symlink that resolves INSIDE the root", () => {
@@ -528,5 +529,44 @@ describe("readKnowledgeFile — the containment battery (every escape rejected)"
   it("404s a directory masquerading as a file", () => {
     fs.mkdirSync(path.join(instanceHome, "knowledge", "dir.md"), { recursive: true });
     rejected("knowledge/dir.md", "not-found");
+  });
+});
+
+describe("readKnowledgeFile — a file swapped after it was checked", () => {
+  /** Runs `swap` once, as soon as the first descriptor on the file has been closed: after the checks, before the read. */
+  function readWithSwap(swap: () => void) {
+    const close = fs.closeSync;
+    const spy = vi.spyOn(fs, "closeSync").mockImplementationOnce((fd) => {
+      close(fd);
+      swap();
+    });
+    try {
+      return readKnowledgeFile("knowledge/note.md", home);
+    } finally {
+      spy.mockRestore();
+    }
+  }
+
+  function replaceWithLink(target: string): void {
+    const note = path.join(home, "knowledge", "note.md");
+    fs.rmSync(note);
+    fs.symlinkSync(target, note);
+  }
+
+  it("refuses a credential file, a file outside the instance and binary content", () => {
+    const outside = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-notes-outside-")), "plain.md");
+    fs.writeFileSync(outside, "outside the instance");
+    seed("secrets/key.md", "a secret");
+    const swaps: Array<() => void> = [
+      () => replaceWithLink(path.join(home, "secrets", "key.md")),
+      () => replaceWithLink(outside),
+      () => fs.writeFileSync(path.join(home, "knowledge", "note.md"), Buffer.from([83, 0, 1])),
+    ];
+    seed("config.yaml", "{}");
+    for (const swap of swaps) {
+      fs.rmSync(path.join(home, "knowledge", "note.md"), { force: true });
+      seed("knowledge/note.md", "harmless");
+      expect(readWithSwap(swap)).toMatchObject({ ok: false, reason: "forbidden" });
+    }
   });
 });

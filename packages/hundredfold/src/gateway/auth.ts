@@ -26,6 +26,12 @@ export {
   parseCookieHeader,
 } from "./auth-cookies.js";
 export const LOCAL_BOOTSTRAP_GRANT_HEADER = wireHeader("bootstrap-grant");
+/**
+ * Whom the gateway's own replay of a request acts for, which only a request carrying the gateway's own bearer may name:
+ * `user:<id>` for an account, `none` for a browser with no account. A message set for later is sent this way, so it
+ * arrives as whoever set it and not as the operator (call C79).
+ */
+export const ACT_AS_HEADER = wireHeader("act-as");
 export const LOCAL_BOOTSTRAP_GRANT_TTL_MS = 60_000;
 const PAIRING_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 export const PAIRING_CODE_TTL_MS = 5 * 60 * 1000;
@@ -179,6 +185,16 @@ export function ensureGatewayAuthToken(hundredfoldHome: string): string {
   return token;
 }
 
+/** The gateway's own token as the file holds it, or undefined: unlike `ensureGatewayAuthToken` it never writes one. */
+export function readGatewayAuthToken(hundredfoldHome: string): string | undefined {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(path.join(hundredfoldHome, "gateway.json"), "utf-8")) as { token?: unknown };
+    return typeof parsed.token === "string" && parsed.token.length >= 32 ? parsed.token : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function safeEqual(a: string, b: string): boolean {
   if (!a || !b) return false;
   const ab = Buffer.from(a);
@@ -219,6 +235,7 @@ export function hasGatewayBearerAuth(
   return scheme?.toLowerCase() === "bearer" && safeEqual(rest.join(" "), expectedToken);
 }
 
+// A header read here as a credential belongs in shared/credential-headers.ts, so that it is never written down.
 export function authenticateGatewayRequest(
   req: Pick<IncomingMessage, "headers" | "socket">,
   expectedToken: string | undefined,
@@ -264,14 +281,25 @@ export function authRequiredForRequest(method: string | undefined, pathname: str
   return false;
 }
 
+/** The host the running gateway's listener was opened on. Unset in a process that serves nothing. */
+let listeningHost: string | undefined;
+
+/** Record the bound host: an edit to `gateway.host` waits for a restart, so it must not narrow who has to sign in. */
+export function setListeningHost(host: string | undefined): void {
+  listeningHost = host;
+}
+
+/**
+ * Sign-in is required unless config.yaml turns it off in writing: `authDisabled: true`, or `authRequired: false` on a
+ * loopback host. A missing or empty key means required, because a loopback gateway behind a proxy or tunnel is
+ * reachable from further than its host says. A gateway is on the network when its file or its listener says so, and
+ * there `authDisabled` counts only with its override, which start refuses to go without and a reload must too.
+ */
 export function shouldRequireGatewayAuth(config: Pick<HundredfoldConfig, "gateway">): boolean {
-  const gateway = config.gateway as HundredfoldConfig["gateway"] & {
-    authRequired?: boolean;
-    authDisabled?: boolean;
-  };
-  if (gateway.authDisabled === true) return false;
-  if (gateway.authRequired === true) return true;
-  return isNetworkHost(gateway.host);
+  const gateway = config.gateway;
+  const onNetwork = isNetworkHost(gateway.host) || isNetworkHost(listeningHost);
+  if (gateway.authDisabled === true) return onNetwork && gateway.insecureAllowUnauthenticatedNetwork !== true;
+  return onNetwork || gateway.authRequired !== false;
 }
 
 export function validateGatewayExposure(config: Pick<HundredfoldConfig, "gateway">): { ok: true } | { ok: false; error: string } {
@@ -405,7 +433,7 @@ function pruneStaleAutomatedAuthSessions(
 }
 
 function inferAuthSessionName(req: Pick<IncomingMessage, "headers" | "socket">, kind: AuthSessionKind): string {
-  if (kind === "local") return "This Mac";
+  if (kind === "local") return "This computer";
   const ua = headerValue(req.headers, "user-agent") || "";
   if (/iphone|ipad/i.test(ua)) return "iPhone or iPad browser";
   if (/android/i.test(ua)) return "Android browser";

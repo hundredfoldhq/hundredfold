@@ -280,6 +280,16 @@ describe("the Auto-Dispatch page", () => {
     expect(within(list).getByText("Draft the post")).toBeTruthy()
   })
 
+  it("names the list on screen as the panel of the selected engine tab, after a switch too", async () => {
+    render(<MemoryRouter><AutoDispatchPage /></MemoryRouter>)
+    const list = await screen.findByTestId("sessions")
+    for (const name of ["Codex", "Claude", "Codex"]) {
+      const tab = within(list).getByRole("tab", { name })
+      fireEvent.click(tab)
+      expect(tab.getAttribute("aria-controls")).toBe(within(list).getByRole("tabpanel").id)
+    }
+  })
+
   it("has no controls left for the deleted policy", async () => {
     render(<MemoryRouter><AutoDispatchPage /></MemoryRouter>)
     await screen.findByTestId("board-walk")

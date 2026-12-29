@@ -10,6 +10,14 @@ export type DepartmentScopeWire = "open" | "scoped" | "dedicated"
 
 /** A GET /api/departments row: the registry row plus the department's definition. */
 export interface DepartmentRowWire extends DepartmentSummaryWire {
+  /** Only its members read the board's Todos. */
+  private?: boolean
+  /** The reader's own personal board (another person's is never listed). */
+  personal?: boolean
+  /** The reader owns this private board, so they may change it. */
+  owned?: boolean
+  /** A member created this board, so they may make it private. */
+  created?: boolean
   scope?: DepartmentScopeWire
   displayName?: string | null
   description?: string | null

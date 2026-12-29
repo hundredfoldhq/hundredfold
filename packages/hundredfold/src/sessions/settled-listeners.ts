@@ -27,3 +27,29 @@ export function notifySessionSettled(session: Session): void {
     }
   }
 }
+
+/**
+ * Listeners on a turn's cost that was recorded after the session had settled without it: a stop settles a session at
+ * once, and the turn it cut off is priced when the engine has ended. They are told nothing about who has the session
+ * now, so this is no sign that it is at rest.
+ */
+export type LateTurnCostListener = (sessionId: string) => void;
+
+const lateCostListeners = new Set<LateTurnCostListener>();
+
+export function addLateTurnCostListener(listener: LateTurnCostListener): () => void {
+  lateCostListeners.add(listener);
+  return () => {
+    lateCostListeners.delete(listener);
+  };
+}
+
+export function notifyLateTurnCost(sessionId: string): void {
+  for (const listener of [...lateCostListeners]) {
+    try {
+      listener(sessionId);
+    } catch {
+      // Best-effort, as above.
+    }
+  }
+}

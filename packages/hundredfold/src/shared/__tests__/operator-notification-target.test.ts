@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { operatorAlertEnabled, resolveOperatorNotificationTarget } from "../operator-notification-target.js";
+import { operatorAlertEnabled, operatorHears, resolveOperatorNotificationTarget } from "../operator-notification-target.js";
 import type { HundredfoldConfig } from "../types.js";
 
 const base = { engines: { default: "claude" }, connectors: {}, logging: { file: false, stdout: false, level: "info" } };
@@ -56,5 +56,17 @@ describe("operatorAlertEnabled", () => {
   it("treats only a literal false as off", () => {
     const config = cfg({ notifications: { events: { fallback: "false", paused: 0, stopped: null, resumed: true } } });
     for (const event of ["fallback", "paused", "stopped", "resumed"] as const) expect(operatorAlertEnabled(config, event)).toBe(true);
+  });
+});
+
+describe("operatorHears", () => {
+  const channel = { connector: "discord", channel: "ops" };
+  it.each([
+    ["a channel resolves", { notifications: channel }, true],
+    ["none does", {}, false],
+    ["the operator muted the category", { notifications: { ...channel, events: { calendar: false } } }, false],
+    ["they muted another one", { notifications: { ...channel, events: { mcpAttach: false } } }, true],
+  ])("when %s", (_when, config, hears) => {
+    expect(operatorHears(config as never, "calendar")).toBe(hears);
   });
 });

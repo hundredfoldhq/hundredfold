@@ -82,7 +82,7 @@ describe("a Dispatcher that has handed its Todo on", () => {
     expect(childWatchSettledReason({ purpose: CHILD_WATCH_PURPOSE, ownerSessionId: dispatcherId })).toBe("children-settled");
   });
 
-  it("still arms the child-watch for an ordinary employee with a child in flight", async () => {
+  it("still arms the child-watch for an ordinary agent with a child in flight", async () => {
     const { delegateId } = await handedOff("Delegate that itself delegates");
     registry.updateSession(delegateId, { status: "running" });
     const parent = employeeSession("second-worker", "watcher:1");

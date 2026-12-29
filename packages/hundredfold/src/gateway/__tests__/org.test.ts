@@ -93,7 +93,7 @@ alwaysNotify: "yes"
   });
 });
 
-describe("scanOrg — hundredfoldMcp per-employee override (GRS-017e-fix, live-QA phase-D catch)", () => {
+describe("scanOrg — hundredfoldMcp per-agent override (GRS-017e-fix, live-QA phase-D catch)", () => {
   beforeEach(() => {
     makeTmpOrg("org-test-");
   });
@@ -102,15 +102,15 @@ describe("scanOrg — hundredfoldMcp per-employee override (GRS-017e-fix, live-Q
     fs.rmSync(tmpHome, { recursive: true, force: true });
   });
 
-  it("parses hundredfoldMcp: true/false from the employee YAML (the scan whitelist previously dropped it — a YAML pilot could never arm the smoke gate)", () => {
+  it("parses hundredfoldMcp: true/false from the agent YAML (the scan whitelist previously dropped it — a YAML pilot could never arm the smoke gate)", () => {
     writeYaml("platform", "pilot.yaml", `
 name: pilot
-persona: pilot employee
+persona: pilot agent
 hundredfoldMcp: true
 `);
     writeYaml("platform", "optout.yaml", `
 name: optout
-persona: opted-out employee
+persona: opted-out agent
 hundredfoldMcp: false
 `);
     const registry = scanOrg();
@@ -121,7 +121,7 @@ hundredfoldMcp: false
   it("leaves hundredfoldMcp undefined when absent or non-boolean (follow the global setting)", () => {
     writeYaml("platform", "plain.yaml", `
 name: plain
-persona: plain employee
+persona: plain agent
 `);
     writeYaml("platform", "bad.yaml", `
 name: badhundredfold
@@ -169,7 +169,7 @@ describe("scanOrg — reserved author identities", () => {
     fs.rmSync(tmpHome, { recursive: true, force: true });
   });
 
-  it("skips employees whose name collides with the operator/system/session author namespaces and keeps scanning", async () => {
+  it("skips agents whose name collides with the operator/system/session author namespaces and keeps scanning", async () => {
     const { logger } = await import("../../shared/logger.js");
     (logger.warn as ReturnType<typeof vi.fn>).mockClear();
     writeYaml("platform", "operator.yaml", "name: Operator\npersona: sentinel impostor\n");
@@ -191,8 +191,8 @@ describe("scanOrg — reserved author identities", () => {
     expect(registry.get("usr_other")).toBeDefined();
     expect(registry.has("usr_0123456789ab")).toBe(false);
     expect(registry.has("USR_0123456789AB")).toBe(false);
-    // dev, usr_other, plus the two compiled-in system employees.
-    expect(registry.size).toBe(4);
+    // dev, usr_other, plus the compiled-in system employee.
+    expect(registry.size).toBe(3);
     expect(registry.has("Operator")).toBe(false);
     expect(registry.has("system")).toBe(false);
     expect(registry.has("session:0a1b2c3d")).toBe(false);
@@ -204,7 +204,7 @@ describe("scanOrg — reserved author identities", () => {
   });
 });
 
-describe("scanOrg — an employee naming the removed Freebuff engine", () => {
+describe("scanOrg — an agent naming the removed Freebuff engine", () => {
   beforeEach(() => {
     makeTmpOrg("org-test-removed-engine-");
   });

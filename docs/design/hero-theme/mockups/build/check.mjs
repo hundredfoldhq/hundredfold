@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
-import { buildConcept, SCREENS } from "./build.mjs";
+import { buildConcept, loadConcept, screensOf, sizeOf } from "./build.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
@@ -14,6 +14,7 @@ const themeArg = (args.find(a => a.startsWith("--theme=")) || "--theme=both").sp
 const rest = args.filter(a => !a.startsWith("--"));
 const id = rest[0];
 if (!id) { console.error("usage: node build/check.mjs <conceptId> [screen ...]"); process.exit(2); }
+const concept = await loadConcept(id), SCREENS = screensOf(concept);
 const screens = rest.length > 1 ? rest.slice(1) : SCREENS;
 const themes = themeArg === "both" ? ["light", "dark"] : [themeArg];
 const port = process.env.PORT || 8828;
@@ -26,7 +27,7 @@ const log = s => { console.log(s); lines.push(s); };
 
 for (const s of screens) for (const t of themes) {
   const mobile = s.startsWith("m-");
-  const ctx = await browser.newContext({ viewport: mobile ? { width: 390, height: 844 } : { width: 1440, height: 900 }, deviceScaleFactor: mobile ? 2 : 1, isMobile: mobile, hasTouch: mobile });
+  const ctx = await browser.newContext({ viewport: sizeOf(concept, s), deviceScaleFactor: mobile ? 2 : 1, isMobile: mobile, hasTouch: mobile });
   const page = await ctx.newPage();
   const errs = [];
   page.on("pageerror", e => errs.push("pageerror " + String(e)));
@@ -53,8 +54,12 @@ for (const s of screens) for (const t of themes) {
       if (el.closest("[aria-hidden=true],[data-decor]")) continue;
       const cs = getComputedStyle(el);
       let fg = parse(cs.color); if (!fg) continue; const bg = bgOf(el);
-      if (!bg) { gradient.push(n.nodeValue.trim().slice(0, 30)); continue; }
-      let op = 1; for (let e = el; e; e = e.parentElement) op *= parseFloat(getComputedStyle(e).opacity); fg = over({ ...fg, a: fg.a * op }, bg);
+      let op = 1; for (let e = el; e; e = e.parentElement) op *= parseFloat(getComputedStyle(e).opacity);
+      if (!bg) { // on a gradient: measured below, from the pixels the text sits on
+        const r = document.createRange(); r.selectNodeContents(n); const b = r.getBoundingClientRect(), x = b.x + b.width / 2, y = b.y + b.height / 2;
+        const top = document.elementFromPoint(x, y); if (!top || !(el.contains(top) || top.contains(el))) continue; // covered by something else
+        gradient.push({ txt: n.nodeValue.trim().slice(0, 32), x: b.x, y: b.y, w: b.width, h: b.height, fg: { ...fg, a: fg.a * op }, size: parseFloat(cs.fontSize), bold: parseInt(cs.fontWeight) >= 700 }); continue; }
+      fg = over({ ...fg, a: fg.a * op }, bg);
       const L1 = lum(fg), L2 = lum(bg); const ratio = (Math.max(L1, L2) + .05) / (Math.min(L1, L2) + .05);
       const size = parseFloat(cs.fontSize), bold = parseInt(cs.fontWeight) >= 700; const large = size >= 24 || (size >= 18.66 && bold);
       if (ratio < (large ? 3 : 4.5)) contrast.push({ txt: n.nodeValue.trim().slice(0, 32), ratio: +ratio.toFixed(2), size });
@@ -72,19 +77,33 @@ for (const s of screens) for (const t of themes) {
     }
     return { sw: document.documentElement.scrollWidth, sh: document.documentElement.scrollHeight, w: innerWidth, h: innerHeight, contrast, gradient, clipped };
   });
+  if (r.gradient.length) {
+    await page.addStyleTag({ content: "*{color:transparent!important;text-decoration-color:transparent!important}svg{visibility:hidden!important}" });
+    const shot = (await page.screenshot({ scale: "css" })).toString("base64");
+    r.contrast.push(...await page.evaluate(async ({ shot, items }) => {
+      const img = new Image(); img.src = `data:image/png;base64,${shot}`; await img.decode();
+      const c = Object.assign(document.createElement("canvas"), { width: img.width, height: img.height }).getContext("2d", { willReadFrequently: true }); c.drawImage(img, 0, 0);
+      const lum = p => p.reduce((s, v, i) => { v /= 255; return s + [.2126, .7152, .0722][i] * (v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); }, 0);
+      return items.flatMap(t => {
+        const x = Math.max(0, Math.floor(t.x)), y = Math.max(0, Math.floor(t.y)), w = Math.min(img.width - x, Math.ceil(t.w)), h = Math.min(img.height - y, Math.ceil(t.h)); if (w < 1 || h < 1) return [];
+        const d = c.getImageData(x, y, w, h).data; let worst = 21;
+        for (let i = 0; i < d.length; i += 4) { const bg = [d[i], d[i + 1], d[i + 2]], fg = [t.fg.r, t.fg.g, t.fg.b].map((v, k) => v * t.fg.a + bg[k] * (1 - t.fg.a)), a = lum(fg), b = lum(bg); worst = Math.min(worst, (Math.max(a, b) + .05) / (Math.min(a, b) + .05)); }
+        return worst < (t.size >= 24 || (t.size >= 18.66 && t.bold) ? 3 : 4.5) ? [{ txt: t.txt, ratio: +worst.toFixed(2), size: t.size, on: "gradient" }] : [];
+      });
+    }, { shot, items: r.gradient }));
+  }
   const flags = [];
   if (r.sw > r.w) flags.push(`HSCROLL(${r.sw}>${r.w})`);
   if (r.sh > r.h + 1) flags.push(`VSCROLL(${r.sh}>${r.h})`);
   if (errs.length) flags.push(`ERR x${errs.length}`);
   if (r.contrast.length) flags.push(`CONTRAST x${r.contrast.length}`);
   if (r.clipped.length) flags.push(`CLIPPED? x${r.clipped.length}`);
-  if (r.gradient.length) flags.push(`unchecked-on-gradient x${r.gradient.length}`);
+  if (r.gradient.length) flags.push(`measured-on-gradient x${r.gradient.length}`);
   problems += (r.sw > r.w) + (r.sh > r.h + 1) + errs.length + r.contrast.length;
   log(`${s}-${t}: ${flags.length ? flags.join(" ") : "ok"}`);
   for (const e of errs) log(`    ${e}`);
   for (const c of r.contrast.slice(0, 15)) log(`    contrast ${JSON.stringify(c)}`);
   for (const c of r.clipped.slice(0, 15)) log(`    clipped? ${c}`);
-  for (const g of r.gradient.slice(0, 5)) log(`    unchecked (gradient bg) "${g}"`);
   await ctx.close();
 }
 await browser.close();

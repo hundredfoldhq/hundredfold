@@ -149,7 +149,7 @@ Rules for the detach and reattach routes:
 - **Auth.** Only the session itself (`caller.kind === "session" && caller.callerId === :id`) or the operator may call them. Every other caller gets 403.
 - **Tree check.** The child must reach `:id` through `reportingParentSessionId`. Otherwise 404 "not your child".
 - **Todo refusal (FR-005).**
-  - Look at Todos in `executing` whose execute-linked session is `:id`, and Todos in `blocked` assigned to `:id`'s employee whose owner session is `:id`.
+  - Look at Todos in `executing` whose execute-linked session is `:id`, and Todos in `blocked` assigned to `:id`'s agent whose owner session is `:id`.
   - Within those, find child Todos that are not `done` or `cancelled` and whose `detachedTodoSourceFor` would match the proposed detachment.
   - If any exist, return 409 with `{ error, blockingTodos: [ids] }`.
   - Evaluate this before anything is written, so detach-all is all or nothing.

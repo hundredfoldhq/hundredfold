@@ -1,6 +1,7 @@
 import { kit, esc } from "./kit.mjs";
 import { px } from "./style.mjs";
 import { shell } from "./shell.mjs";
+import { calSidebar, calSections } from "./calside.mjs";
 
 // Hero · Advanced: the calendar (spec 013). The scheduler is a visible collaborator: a status + proposal bar,
 // per-day capacity in every day header, at-risk warnings on the blocks themselves, drag affordances.
@@ -11,6 +12,9 @@ const LI = {
   resize: '<path d="M8 10h8M8 14h8"/>',
   chevL: '<path d="m15 6-6 6 6 6"/>',
   chevR: '<path d="m9 6 6 6-6 6"/>',
+  undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
+  lock: '<rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/>',
+  minus: '<path d="M6 12h12"/>',
 };
 const li = (n, size = 16, cls = "") => `<svg class="ic ${cls}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${LI[n]}</svg>`;
 
@@ -31,15 +35,15 @@ function capacity(day) {
   return { planned, busy, free: total - planned - busy, total };
 }
 
-function parts(ctx) {
+function parts(ctx, o = {}) {
   const k = kit(ctx);
   const { data } = ctx;
-  const C = data.calendar;
+  const C = o.C || data.calendar;
   const { ic, btn, chip } = k;
   const todoById = Object.fromEntries(data.todos.map(t => [t.id, t]));
-  const riskIds = new Set(C.atRisk.map(r => r.todo));
+  const riskIds = new Set(o.noRisk ? [] : C.atRisk.map(r => r.todo));
   const sel = C.selected;
-  const isSel = (d, it) => d.key === "fri13" && it.todo === sel.todo && it.start === "15:30";
+  const isSel = o.isSel || ((d, it) => d.key === "fri13" && it.todo === sel.todo && it.start === "15:30");
 
   const kindIcon = it => {
     if (it.kind === "busy") return it.source === "Google" ? ic("google", 14) : li("busy", 14);
@@ -50,7 +54,7 @@ function parts(ctx) {
   };
   const kindWord = it => it.kind === "busy" ? (it.source === "Google" ? "Google Calendar" : "Busy block")
     : it.kind === "fixed" ? "Fixed time, pinned" : it.kind === "repeat" ? `Repeating, ${it.repeat}` : it.suggested ? "Auto-scheduled, suggested estimate" : "Auto-scheduled";
-  const blockCls = (d, it) => ["h-cal-b", `h-cal-b--${it.kind}`, it.done ? "is-done" : "", it.suggested ? "is-sug" : "", riskIds.has(it.todo) && !it.done ? "is-risk" : "", it.stack ? "is-stack" : "", isSel(d, it) ? "is-sel" : ""].join(" ");
+  const blockCls = (d, it) => ["h-cal-b", `h-cal-b--${it.kind}`, it.done ? "is-done" : "", it.suggested ? "is-sug" : "", riskIds.has(it.todo) && !it.done && it.state !== "miss" ? "is-risk" : "", it.state === "miss" ? "is-miss" : "", it.state === "moved" ? "is-moved" : "", it.state === "new" ? "is-new" : "", it.skipped ? "is-skipped" : "", it.stack ? "is-stack" : "", isSel(d, it) ? "is-sel" : ""].join(" ");
   const meta = it => {
     const bits = [];
     if (it.todo && it.kind !== "repeat") bits.push(`<span class="h-cal-id">${it.todo}</span>`);
@@ -63,40 +67,71 @@ function parts(ctx) {
     if (it.done) bits.push("Done");
     return bits.join(" · ");
   };
-  return { k, C, ic, btn, chip, todoById, riskIds, sel, isSel, kindIcon, kindWord, blockCls, meta };
+  const stateTag = (it, risk, compact = false) => {
+    const flag = (cls, icon, word, title) => compact
+      ? `<span class="h-cal-flag ${cls}" role="img" aria-label="${word}" title="${title}">${ic(icon, 12)}</span>`
+      : `<span class="h-cal-flag ${cls}">${ic(icon, 12)}${word}</span>`;
+    if (it.state === "miss") return `<span class="h-cal-risk h-cal-risk--miss">${ic("warn", 12)}Will miss</span>`;
+    if (it.state === "moved") return flag("", "arrowRight", "Moved", "Moved by the scheduler");
+    if (it.state === "new") return flag("h-cal-flag--new", "plus", "New", "Added by the scheduler");
+    if (it.skipped) return flag("h-cal-flag--skip", "skipped", "Skipped", "Skipped");
+    return risk ? `<span class="h-cal-risk">${ic("warn", 12)}At risk</span>` : "";
+  };
+  return { k, C, ic, btn, chip, todoById, riskIds, sel, isSel, kindIcon, kindWord, blockCls, meta, stateTag };
 }
 
 // ================================================================ desktop
-export function calendarScreen(ctx) {
-  const p = parts(ctx);
+export const calIcon = li;
+export const calParts = parts;
+export const calCapacity = capacity;
+export const calDur = dur;
+export const calToMin = toMin;
+
+// The scheduler status bar. mode "moved": a run applied its change set, the user reviews or undoes it
+// (plan call C17, FR-034, FR-057). mode "warn": deadline warnings are open (FR-032, FR-033).
+export function schedBar(p, { mode = "moved", reviewOpen = false, n, line, sub, warnN } = {}) {
+  const { ic, btn, chip, C } = p;
+  const S = C.scheduler;
+  const status = `<span class="h-cal-sched__ic">${ic("wand", 18)}</span>
+<div class="h-cal-sched__st"><p class="h-cal-sched__t"><strong>Scheduler</strong>${chip(S.state, { tone: "success", icon: ic("check", 12) })}</p><p class="h-cal-sched__s h-num">Last run ${S.lastRun} · next ${S.nextRun}</p></div>
+${btn("Run scheduler now", { v: "tertiary", only: true, icon: ic("refresh", 16), cls: "h-cal-run" })}
+<span class="h-cal-sched__sep" aria-hidden="true"></span>`;
+  if (mode === "warn") {
+    return `<section class="h-cal-sched h-cal-sched--warn" aria-label="Scheduler">${status}
+<div class="h-cal-prop"><p class="h-cal-prop__t"><span class="h-cal-prop__n h-cal-prop__n--warn h-num">${warnN}</span><strong>${esc(line)}</strong></p><p class="h-cal-prop__s">${esc(sub)}</p></div>
+<div class="h-cal-prop__a">${btn("Review", { v: "secondary", attrs: `aria-expanded="${reviewOpen}"`, cls: reviewOpen ? "is-open" : "" })}</div></section>`;
+  }
+  const cnt = n ?? S.proposal.changes;
+  return `<section class="h-cal-sched" aria-label="Scheduler">${status}
+<div class="h-cal-prop"><p class="h-cal-prop__t"><span class="h-cal-prop__n h-num">${cnt}</span><strong>Scheduler moved ${cnt} blocks</strong></p><p class="h-cal-prop__s">${esc(sub || S.proposal.summary)}</p></div>
+<div class="h-cal-prop__a">${btn("Review", { v: "secondary", attrs: `aria-expanded="${reviewOpen}"`, cls: reviewOpen ? "is-open" : "" })}${btn("Undo", { v: "tertiary", icon: li("undo", 14) })}</div>
+</section>`;
+}
+
+// o: { C, isSel, noRisk, bar, notice, card, tray, leftExtra, dayHead(d, html), col(d, html), after, shell, label1 }
+export function calendarScreen(ctx, o = {}) {
+  const p = parts(ctx, o);
   const { k, C, ic, btn, chip, sel } = p;
   const { data } = ctx;
   const S = C.scheduler;
-  const days = C.days;
+  // At the tab's width (about 720px beside the sidebar) seven columns leave about 105px for a weekday, too narrow
+  // for block titles, so the tab opens on Week: the working days only (non-working days hidden), about 125px each.
+  // 7 days is one click away and keeps the weekend as two 40px strips.
+  const view = o.view || "Week";
+  const days = view === "7 days" ? C.days : C.days.filter(d => !d.weekend);
   const cols = days.map(d => d.weekend ? "40px" : "minmax(0,1fr)").join(" ");
 
-  // ---- header ----
-  const views = k.tabs(C.views.map(v => ({ label: v, selected: v === C.view })), { label: "Calendar view", cls: "h-cal-views" });
-  const header = `<header class="h-cal-head">
-<div class="h-cal-nav" role="group" aria-label="Date range">${btn("Previous week", { v: "ghost", only: true, icon: li("chevL", 16) })}${btn("Next week", { v: "ghost", only: true, icon: li("chevR", 16) })}${btn("Today", { v: "tertiary" })}</div>
-<h2 class="h-cal-range h-num">${esc(C.range)}</h2>
-<span class="h-grow"></span>
-<span class="h-cal-sync" title="${esc(C.sync.account)}">${ic("google", 16)}<span><strong>${esc(C.sync.provider)}</strong> · ${esc(C.sync.state)}</span>${ic("check", 14, 'class="ic h-cal-sync__ok"')}</span>
-${views}
-</header>`;
+  // ---- header: the standard in-tab page header (large title, sub, actions), as on Cron and Limits ----
+  const views = k.tabs(C.views.map(v => ({ label: v, selected: v === view })), { label: "Calendar view", cls: "h-cal-views" });
+  const nav = `<div class="h-cal-nav" role="group" aria-label="Date range">${btn("Previous week", { v: "ghost", only: true, icon: li("chevL", 16) })}${btn("Next week", { v: "ghost", only: true, icon: li("chevR", 16) })}${btn("Today", { v: "tertiary" })}</div>`;
+  const sync = `<span class="h-cal-sync" title="${esc(C.sync.account)}">${ic("google", 16)}<span><strong>${esc(C.sync.provider)}</strong> · ${esc(C.sync.state)}</span>${ic("check", 14, 'class="ic h-cal-sync__ok"')}</span>`;
+  const header = k.largeTitle("Calendar", { sub: `<span class="h-num">${esc(C.range)}</span>`, actions: `${nav}${views}${sync}` });
 
-  // ---- scheduler bar: status + proposal ----
-  const bar = `<section class="h-cal-sched" aria-label="Scheduler">
-<span class="h-cal-sched__ic">${ic("wand", 18)}</span>
-<div class="h-cal-sched__st"><p class="h-cal-sched__t"><strong>Scheduler</strong>${chip(S.state, { tone: "success", icon: ic("check", 12) })}</p><p class="h-cal-sched__s h-num">Last run ${S.lastRun} · next ${S.nextRun} · ${esc(S.runs)}</p></div>
-${btn("Run scheduler now", { v: "tertiary", only: true, icon: ic("refresh", 16), cls: "h-cal-run" })}
-<span class="h-cal-sched__sep" aria-hidden="true"></span>
-<div class="h-cal-prop"><p class="h-cal-prop__t"><span class="h-cal-prop__n h-num">${S.proposal.changes}</span><strong>Scheduler proposes ${S.proposal.changes} changes</strong></p><p class="h-cal-prop__s">${esc(S.proposal.summary)}</p></div>
-<div class="h-cal-prop__a">${btn("Review", { v: "secondary" })}${btn("Accept all", { v: "primary", icon: ic("check", 14) })}</div>
-</section>`;
+  // ---- scheduler bar: status + what the last run did ----
+  const bar = o.bar ? o.bar(p) : schedBar(p, {});
 
   // ---- day heads, deadline strip, early row ----
-  const head = d => {
+  const defHead = d => {
     if (d.weekend) return `<div class="h-cal-dh h-cal-dh--we"><p class="h-cal-dh__d">${d.label.split(" ")[0]}</p><p class="h-cal-dh__n h-num">${d.label.split(" ")[1]}</p><p class="h-cal-dh__off">Off</p></div>`;
     const cap = capacity(d);
     const capHtml = d.off
@@ -106,17 +141,18 @@ ${btn("Run scheduler now", { v: "tertiary", only: true, icon: ic("refresh", 16),
 <p class="h-cal-cap__t h-num" aria-hidden="true"><span>${dur(cap.planned)}</span><span>${dur(cap.free)} free</span></p></div>`;
     return `<div class="h-cal-dh ${d.today ? "is-today" : ""} ${d.off ? "is-off" : ""}"><p class="h-cal-dh__r"><span class="h-cal-dh__d">${d.label.split(" ")[0]}</span><span class="h-cal-dh__n h-num">${d.label.split(" ")[1]}</span>${d.today ? `<span class="h-cal-today">Today</span>` : ""}</p>${capHtml}</div>`;
   };
+  const head = d => o.dayHead ? o.dayHead(d, defHead(d), p) : defHead(d);
   const dl = d => {
     if (d.weekend) return `<div class="h-cal-dl h-cal-dl--we"></div>`;
-    return `<div class="h-cal-dl">${d.deadlines.map(x => `<a class="h-cal-dlc ${x.hard ? "is-hard" : ""}" href="${x.todo === "PLT-214" ? ctx.href("todo") : "#"}" title="Deadline: ${esc(x.todo + " " + x.title)}${x.hard ? " (hard)" : ""}">
-<span class="h-cal-dlc__h">${ic("flag", 12)}<span>Deadline</span>${x.hard ? `<span class="h-cal-hard">Hard</span>` : ""}</span>
+    return `<div class="h-cal-dl">${d.deadlines.map(x => `<a class="h-cal-dlc ${x.hard || x.state === "miss" ? "is-hard" : ""}" href="${x.todo === "PLT-214" ? ctx.href("todo") : "#"}" title="Deadline: ${esc(x.todo + " " + x.title)}${x.hard ? " (hard)" : ""}${x.state === "miss" ? " (will miss)" : ""}">
+<span class="h-cal-dlc__h">${ic("flag", 12)}<span>Deadline</span>${x.state === "miss" ? `<span class="h-cal-hard h-cal-hard--miss">Will miss</span>` : x.hard ? `<span class="h-cal-hard">Hard</span>` : ""}</span>
 <span class="h-cal-dlc__t">${x.time ? `<span class="h-num">${x.time}</span> · ` : ""}<span class="h-cal-id">${x.todo}</span> ${esc(x.title)}</span></a>`).join("")}</div>`;
   };
   const early = d => {
     if (d.weekend) return `<div class="h-cal-er h-cal-er--we"></div>`;
     const it = d.items.find(i => i.outside);
     if (!it) return `<div class="h-cal-er"></div>`;
-    return `<div class="h-cal-er"><button class="h-cal-ec ${it.done ? "is-done" : ""}" type="button" aria-label="${esc(it.title)} ${it.start}, repeating, ${it.repeat}${it.done ? ", done" : ""}">${it.done ? ic("check", 12) : ic("repeat", 12)}<span class="h-cal-ec__t">${esc(it.title)}</span><span class="h-num">${it.start}</span><span class="h-cal-ec__k">${it.done ? "Done" : "Skippable"}</span></button></div>`;
+    return `<div class="h-cal-er"><button class="h-cal-ec ${it.done ? "is-done" : ""} ${it.skipped ? "is-skipped" : ""}" type="button" aria-label="${esc(it.title)} ${it.start}, repeating, ${it.repeat}${it.done ? ", done" : ""}${it.skipped ? ", skipped" : ""}">${it.skipped ? ic("skipped", 12) : it.done ? ic("check", 12) : ic("repeat", 12)}<span class="h-cal-ec__t">${esc(it.title)}</span><span class="h-num">${it.start}</span><span class="h-cal-ec__k">${it.skipped ? "Skipped" : it.done ? "Done" : "Skippable"}</span></button></div>`;
   };
 
   // ---- body ----
@@ -126,10 +162,11 @@ ${btn("Run scheduler now", { v: "tertiary", only: true, icon: ic("refresh", 16),
     const size = m >= 90 ? "xl" : m >= 58 ? "l" : "s";
     const selNow = p.isSel(d, it);
     const risk = p.riskIds.has(it.todo) && !it.done;
+    const stateOn = risk || !!it.state || !!it.skipped;
     const grip = selNow ? `<span class="h-cal-grip" title="Drag to move" aria-hidden="true">${ic("grip", 14)}</span>` : "";
     const title = `<span class="h-cal-b__t">${p.kindIcon(it)}<span class="h-cal-b__tt">${esc(it.title)}</span>${it.stack ? `<span class="h-cal-x h-num" aria-hidden="true">×${it.stack}</span>` : ""}${grip}</span>`;
     const time = `<span class="h-num">${it.start}–${it.end}</span>`;
-    const riskTag = risk ? `<span class="h-cal-risk">${ic("warn", 12)}At risk</span>` : "";
+    const riskTag = p.stateTag(it, risk, size === "s");
     const bits = [];
     if (it.todo && it.kind !== "repeat") bits.push(`<span class="h-cal-id">${it.todo}</span>`);
     if (it.kind === "busy") bits.push(it.source === "Google" ? "Google" : "Busy block");
@@ -142,7 +179,7 @@ ${btn("Run scheduler now", { v: "tertiary", only: true, icon: ic("refresh", 16),
     if (it.done) bits.push("Done");
     let body;
     if (size === "s") {
-      const tail = risk ? riskTag : it.suggested ? `<span class="h-cal-b__m h-cal-b__m--in">${esc(it.estimate)}</span>` : "";
+      const tail = stateOn ? riskTag : it.suggested ? `<span class="h-cal-b__m h-cal-b__m--in">${esc(it.estimate)}</span>` : "";
       body = `<span class="h-cal-b__row">${title}${tail}</span>`;
     } else if (size === "m") {
       body = `${title}<span class="h-cal-b__m">${riskTag}${bits.join(" · ")}</span>`;
@@ -151,7 +188,7 @@ ${btn("Run scheduler now", { v: "tertiary", only: true, icon: ic("refresh", 16),
     }
     const prog = it.progress && size !== "l" ? `<span class="h-cal-b__pgbar" aria-hidden="true"><i style="width:33%"></i></span>` : "";
     const resize = selNow ? `<span class="h-cal-resize" title="Drag to resize" aria-hidden="true">${li("resize", 14)}</span>` : "";
-    const label = `${it.title}, ${it.start} to ${it.end}, ${p.kindWord(it)}${it.chunk ? ", chunk " + it.chunk : ""}${it.progress ? ", " + it.progress + " done" : ""}${it.stack ? ", " + it.stack + " occurrences stacked" : ""}${it.done ? ", done" : ""}${risk ? ", at risk" : ""}`;
+    const label = `${it.title}, ${it.start} to ${it.end}, ${p.kindWord(it)}${it.chunk ? ", chunk " + it.chunk : ""}${it.progress ? ", " + it.progress + " done" : ""}${it.stack ? ", " + it.stack + " occurrences stacked" : ""}${it.done ? ", done" : ""}${it.state === "miss" ? ", will miss its deadline" : risk ? ", at risk" : ""}${it.state === "moved" ? ", moved by the scheduler" : ""}${it.state === "new" ? ", added by the scheduler" : ""}${it.skipped ? ", skipped" : ""}`;
     const stack = it.stack ? `<span class="h-cal-stack" aria-hidden="true" style="top:calc(${H(s)} + 4px);height:calc(var(--hh) * ${(m / 60).toFixed(4)})"></span>` : "";
     return `${stack}<button class="${p.blockCls(d, it)} h-cal-b--${size}" type="button" style="top:${H(s)};height:max(calc(var(--hh) * ${(m / 60).toFixed(4)}), 22px)" aria-label="${esc(label)}" ${selNow ? 'aria-pressed="true"' : ""}>${body}${prog}${resize}</button>`;
   };
@@ -169,7 +206,8 @@ ${btn("Run scheduler now", { v: "tertiary", only: true, icon: ic("refresh", 16),
       ? `<div class="h-cal-offlabel">${ic("moon", 16)}<span>${esc(d.offLabel)}</span></div>`
       : d.items.filter(i => !i.outside).map(it => (it.kind === "dispatch" || it.kind === "deadline-marker") ? marker(d, it) : block(d, it)).join("");
     const now = d.today ? `<div class="h-cal-now" style="top:${H(toMin(C.now))}" role="img" aria-label="Now, ${C.now}"><i></i></div>` : "";
-    return `<div class="h-cal-col ${d.off ? "is-off" : ""} ${d.today ? "is-today" : ""}" role="group" aria-label="${d.label}">${inner}${now}</div>`;
+    const extra = o.colExtra ? o.colExtra(d) : "";
+    return `<div class="h-cal-col ${d.off ? "is-off" : ""} ${d.today ? "is-today" : ""}" role="group" aria-label="${d.label}">${extra}${inner}${now}</div>`;
   };
   const hours = [];
   for (let h = 8; h <= 19; h++) hours.push(h);
@@ -193,35 +231,31 @@ ${btn("Run scheduler now", { v: "tertiary", only: true, icon: ic("refresh", 16),
 <div class="h-cal-row h-cal-row--dl"><div class="h-cal-lab">Due</div>${days.map(dl).join("")}</div>
 <div class="h-cal-row h-cal-row--er"><div class="h-cal-lab">Early</div>${days.map(early).join("")}</div>
 </div>
-<div class="h-cal-body">${lines}${gutter}${days.map(col).join("")}${selCard}</div>
+<div class="h-cal-body">${lines}${gutter}${days.map(col).join("")}${o.card !== undefined ? o.card : selCard}</div>
 </div>`;
 
-  // ---- the tray under the grid: at risk, unscheduled (drag onto a day), repeating ----
-  const risk = `<section class="h-cal-tsec" aria-label="At risk"><h2 class="h-cal-sec__h">${ic("warn", 14)}<span>At risk</span><span class="h-count">${C.atRisk.length}</span></h2>
-${C.atRisk.map(r => `<a class="h-cal-li h-cal-li--risk" href="#"><span class="h-cal-li__t"><span class="h-cal-id">${r.todo}</span> ${esc(r.title)}</span><span class="h-cal-li__s">${esc(r.why)}</span></a>`).join("")}</section>`;
-  const uns = `<section class="h-cal-tsec" aria-label="Unscheduled"><h2 class="h-cal-sec__h">${ic("inbox", 14)}<span>Unscheduled</span><span class="h-count">${C.unscheduled.length}</span><span class="h-cal-sec__hint">Drag onto a day</span></h2>
-${C.unscheduled.map(u => `<div class="h-cal-li h-cal-li--drag" draggable="true"><button class="h-cal-li__grip" type="button" aria-label="Drag ${u.todo} onto the calendar">${ic("grip", 14)}</button><span class="h-cal-li__b"><span class="h-cal-li__t"><span class="h-cal-id">${u.todo}</span> ${esc(u.title)}</span><span class="h-cal-li__s">${u.estimate ? `<span class="h-num">${u.estimate}</span> · ` : ""}${esc(u.why)}</span></span>${u.estimate ? "" : btn("Add estimate", { v: "ghost", cls: "h-cal-li__btn" })}</div>`).join("")}</section>`;
-  const rep = `<section class="h-cal-tsec" aria-label="Repeating"><h2 class="h-cal-sec__h">${ic("repeat", 14)}<span>Repeating</span><span class="h-count">${C.repeating.length}</span></h2>
-${C.repeating.map(r => `<div class="h-cal-li"><span class="h-cal-li__t">${esc(r.title)}<span class="h-cal-kind ${r.kind === "must-do" ? "is-must" : ""}">${r.kind === "must-do" ? "Must-do" : "Skippable"}</span></span><span class="h-cal-li__s h-num">${esc(r.rule)} · ${esc(r.note)}</span></div>`).join("")}</section>`;
-  const tray = `<div class="h-cal-tray">${risk}${uns}${rep}</div>`;
-
-  const body1 = `<div class="h-cal">${header}<div class="h-cal-left">${bar}${grid}${tray}</div></div>`;
-  return shell(ctx, { rail: "calendar", a1: "calendar", focus: 1, body1, label1: "Calendar", cls1: "h-pane--cal" });
+  // The tab is only the calendar: At risk, Unscheduled and Repeating live in the Calendar sidebar (calside.mjs).
+  const body1 = `<div class="h-page h-intab h-cal-tab">${header}<div class="h-cal-left">${bar}${o.notice || ""}${grid}${o.leftExtra || ""}</div></div>`;
+  return shell(ctx, { rail: "calendar", sidebar: calSidebar(ctx, p, o.side), cal: true, a1: "calendar", focus: 1, body1, label1: "Calendar", cls1: "h-pane--cal", ...(o.shell || {}) });
 }
 
-// ================================================================ phone: Day view of Fri 13
-export function mCalendarScreen(ctx) {
-  const p = parts(ctx);
+// ================================================================ phone: the daily home (no sidebar on the phone)
+// Day view of Fri 13, then At risk / Unscheduled / Repeating (the sidebar's lists), then View all (the week view).
+const LONGDAY = { Mon: "Monday", Tue: "Tuesday", Wed: "Wednesday", Thu: "Thursday", Fri: "Friday", Sat: "Saturday", Sun: "Sunday" };
+// o: { C, dayIndex, isSel, noRisk, top(p, cur), overlay, tabBar }
+export function mCalendarScreen(ctx, o = {}) {
+  const p = parts(ctx, o);
   const { k, C, ic, btn } = p;
-  const today = C.days[0];
+  const today = C.days[o.dayIndex || 0];
   const cap = capacity(today);
   const nextDl = C.days.find(d => d.deadlines.length);
   const sw = C.days.map(d => {
     const [w, n] = d.label.split(" ");
     const busy = d.items.some(i => i.kind === "busy");
+    const isCur = d === today;
     const mark = d.off ? `<span class="h-mcal-off">Off</span>` : busy ? `<span class="h-mcal-dot" aria-hidden="true"></span>` : `<span class="h-mcal-nodot" aria-hidden="true"></span>`;
     const lab = `${d.label}${d.today ? ", today" : ""}${d.off ? ", day off" : d.weekend ? ", weekend" : busy ? ", has busy time" : ""}`;
-    return `<button class="h-mcal-day ${d.today ? "is-on" : ""} ${d.weekend ? "is-we" : ""} ${d.off ? "is-off" : ""}" type="button" role="tab" aria-selected="${!!d.today}" aria-label="${lab}"><span class="h-mcal-day__w">${w}</span><span class="h-mcal-day__n h-num">${n}</span>${mark}</button>`;
+    return `<button class="h-mcal-day ${isCur ? "is-on" : ""} ${d.weekend ? "is-we" : ""} ${d.off ? "is-off" : ""}" type="button" role="tab" aria-selected="${isCur}" aria-label="${lab}"><span class="h-mcal-day__w">${w}</span><span class="h-mcal-day__n h-num">${n}</span>${mark}</button>`;
   }).join("");
 
   // compressed timeline: rows sized by duration (min 44px), free gaps shown, the now line placed in time
@@ -242,23 +276,29 @@ export function mCalendarScreen(ctx) {
     const it = r.it, m = r.e - r.s;
     const risk = p.riskIds.has(it.todo) && !it.done;
     const mt = p.meta(it);
-    const isNow = nowM >= r.s && nowM < r.e;
+    const stateOn = risk || !!it.state || !!it.skipped;
+    const isNow = !!today.today && nowM >= r.s && nowM < r.e;
     const nowIn = isNow ? `<span class="h-mcal-now" style="top:${Math.round((nowM - r.s) * pxPer)}px" role="img" aria-label="Now, ${C.now}"><i></i><span class="h-num">${C.now}</span></span>` : "";
     const label = `${it.title}, ${it.start} to ${it.end}, ${p.kindWord(it)}${it.chunk ? ", chunk " + it.chunk : ""}${it.done ? ", done" : ""}`;
-    return `<li class="h-mcal-r ${it.outside ? "is-early" : ""}" style="height:${h(m)}px"><span class="h-mcal-t h-num">${isNow ? "" : it.start}${it.outside ? `<span class="h-mcal-t__e">Early</span>` : ""}</span>
-${it.stack ? `<span class="h-cal-stack h-mcal-stack" aria-hidden="true"></span>` : ""}<a class="${p.blockCls(today, it)} h-mcal-b" href="#" aria-label="${esc(label)}"><span class="h-cal-b__t">${p.kindIcon(it)}<span class="h-cal-b__tt">${esc(it.title)}</span>${it.stack ? `<span class="h-cal-x h-num">×${it.stack}</span>` : ""}</span>${m >= 45 || mt ? `<span class="h-cal-b__m">${risk ? `<span class="h-cal-risk">${ic("warn", 12)}At risk</span>` : ""}${mt ? mt + " · " : ""}<span class="h-num">${it.start}–${it.end}</span>${it.progress ? ` · <span class="h-num">${it.progress}</span>` : ""}</span>` : ""}</a>${nowIn}</li>`;
+    const picked = o.scrollSel && p.isSel(today, it);
+    return `<li ${picked ? 'id="h-mcal-picked" ' : ""}class="h-mcal-r ${it.outside ? "is-early" : ""}" style="height:${h(m)}px"><span class="h-mcal-t h-num">${isNow ? "" : it.start}${it.outside ? `<span class="h-mcal-t__e">Early</span>` : ""}</span>
+${it.stack ? `<span class="h-cal-stack h-mcal-stack" aria-hidden="true"></span>` : ""}<a class="${p.blockCls(today, it)} h-mcal-b" href="#" aria-label="${esc(label)}"><span class="h-cal-b__t">${p.kindIcon(it)}<span class="h-cal-b__tt">${esc(it.title)}</span>${it.stack ? `<span class="h-cal-x h-num">×${it.stack}</span>` : ""}</span>${m >= 45 || mt ? `<span class="h-cal-b__m">${stateOn ? p.stateTag(it, risk) + " " : ""}${mt ? mt + " · " : ""}<span class="h-num">${it.start}–${it.end}</span>${it.progress ? ` · <span class="h-num">${it.progress}</span>` : ""}</span>` : ""}</a>${nowIn}</li>`;
   };
 
-  return `<div class="h-m h-mcal">
-<header class="h-mcal-nav"><div class="h-mcal-nav__t"><h1 class="h-mcal-h1">Friday 13 Dec</h1><p class="h-mcal-sub h-num">Today · ${dur(cap.planned)} planned · ${dur(cap.free)} free</p></div>
-<button class="button button--tertiary button--sm h-mcal-view" type="button" aria-haspopup="menu" aria-label="View: Day. Change view"><span>Day</span>${ic("chevdown", 14)}</button>${btn("New Todo", { v: "ghost", only: true, icon: ic("plus", 20) })}</header>
-<div class="h-mcal-days" role="tablist" aria-label="Days">${sw}</div>
-<div class="h-mcal-top">
+  const [wk, dn] = today.label.split(" ");
+  const nav = `<header class="h-mcal-nav"><div class="h-mcal-nav__t"><h1 class="h-mcal-h1">${LONGDAY[wk]} ${dn} Dec</h1><p class="h-mcal-sub h-num">${today.today ? "Today" : o.sub || today.label} · ${dur(cap.planned)} planned · ${dur(cap.free)} free</p></div>
+<button class="button button--tertiary button--sm h-mcal-view" type="button" aria-haspopup="menu" aria-label="View: Day. Change view"><span>Day</span>${ic("chevdown", 14)}</button>${btn("New Todo", { v: "ghost", only: true, icon: ic("plus", 20) })}</header>`;
+  const daysBar = `<div class="h-mcal-days" role="tablist" aria-label="Days">${sw}</div>`;
+  const defTop = `<div class="h-mcal-top">
 <a class="h-mcal-dl" href="${ctx.href("m-todo")}">${ic("flag", 14)}<span class="h-mcal-dl__t"><strong>No deadlines today</strong><span>Next: Mon 16 · <span class="h-cal-id">${nextDl.deadlines[0].todo}</span> ${esc(nextDl.deadlines[0].title)}</span></span>${ic("chevron", 14)}</a>
-<div class="h-mcal-sched">${ic("wand", 16)}<span class="h-mcal-sched__t"><strong>Scheduler proposes ${C.scheduler.proposal.changes} changes</strong><span class="h-num">Up to date · last run ${C.scheduler.lastRun}</span></span><button class="button button--secondary button--sm" type="button">Review</button></div>
-</div>
-<main class="h-mcal-tl"><ol class="h-mcal-list">${rows.map(row).join("")}</ol></main>
-${k.tabBar("calendar")}
+<div class="h-mcal-sched">${ic("wand", 16)}<span class="h-mcal-sched__t"><strong>Scheduler moved ${C.scheduler.proposal.changes} blocks</strong><span class="h-num">Up to date · last run ${C.scheduler.lastRun}</span></span><button class="button button--secondary button--sm" type="button">Review</button><button class="button button--tertiary button--sm" type="button">Undo</button></div>
+</div>`;
+  const top = o.top ? o.top(p, today) : defTop;
+  const secs = calSections(p, { mobile: true });
+  return `<div class="h-m h-mcal ${o.cls || ""}">${nav}${daysBar}${top}
+<main class="h-mcal-tl"><ol class="h-mcal-list">${rows.map(row).join("")}</ol>
+<div class="h-mcal-secs">${secs.risk}${secs.uns}${secs.rep}<a class="button button--secondary h-mcal-all" href="#" aria-label="View all: open the week view">${ic("calendar", 20)}<span>View all</span><span class="h-mcal-all__h">Week view</span>${ic("chevron", 16)}</a></div>${o.scrollLists ? `<script>(function(){var m=document.querySelector("main.h-mcal-tl"),go=function(){m.scrollTop=m.scrollHeight};go();addEventListener("load",go);if(document.fonts&&document.fonts.ready)document.fonts.ready.then(go)})()</script>` : ""}${o.scrollSel ? `<script>(function(){var r=document.getElementById("h-mcal-picked");if(r){var m=r.closest("main");m.scrollTop+=r.getBoundingClientRect().top-m.getBoundingClientRect().top-6}})()</script>` : ""}</main>
+${k.tabBar("calendar")}${o.overlay || ""}
 </div>`;
 }
 
@@ -478,7 +518,21 @@ a.h-cal-li:hover{background:var(--surface-tertiary, var(--default))}
 .h-mcal-sched__t{display:flex;flex-direction:column;flex:1;min-width:0;font-size:var(--fs-xs);line-height:1rem;color:color-mix(in oklab,var(--accent-soft-foreground) 70%,var(--foreground))}
 .h-mcal-sched__t strong{font-size:.8125rem;line-height:1.25rem;color:var(--foreground);font-weight:600}
 .h-mcal-sched .button{--button-bg:var(--surface);background:var(--surface)}
-.h-mcal-tl{min-height:0;overflow:auto;padding:var(--s1) var(--s3) var(--s3) 0}
+.h-mcal-tl{min-height:0;overflow:auto;padding:var(--s1) 0 var(--s3)}
+.h-mcal-list{padding-right:var(--s3)}
+.h-mcal-secs{display:flex;flex-direction:column;gap:var(--s2);padding:var(--s3) var(--s3) var(--s2)}
+.h-mcal-secs .h-cal-tsec{padding:var(--s2);gap:6px}
+.h-mcal-secs .h-cal-sec__h{min-height:28px;font-size:.8125rem}
+.h-mcal-secs .h-cal-li{min-height:44px;justify-content:center;padding:6px var(--s3)}
+.h-mcal-secs .h-cal-li--drag{padding:0 6px 0 0;flex-direction:row;align-items:center;gap:2px}
+.h-mcal-secs .h-cal-li__grip{width:44px;height:44px}
+.h-mcal-secs .h-cal-li__t{font-size:var(--fs-sm);line-height:1.25rem;white-space:normal}
+.h-mcal-secs .h-cal-li__s{font-size:var(--fs-xs);white-space:normal}
+.h-mcal-secs .h-cal-li__btn.button{height:44px;min-height:44px;padding:0 var(--s3);font-size:.8125rem}
+.h-mcal-all.button{display:flex;align-items:center;gap:var(--s2);width:100%;min-height:48px;padding:0 var(--s4);font-weight:600;font-size:var(--fs-sm);margin-top:var(--s1)}
+.h-mcal-all.button>span:first-of-type{flex:1;text-align:left}
+.h-mcal-all__h{font-weight:500;font-size:var(--fs-xs);color:var(--ink-2)}
+.h-mcal-all.button>.ic:last-child{color:var(--ink-2)}
 .h-mcal-list{display:flex;flex-direction:column;gap:4px}
 .h-mcal-r{display:grid;grid-template-columns:56px minmax(0,1fr);position:relative}
 .h-mcal-t{display:flex;flex-direction:column;align-items:flex-end;padding:4px var(--s2) 0 0;font-size:var(--fs-xs);font-weight:500;color:var(--ink-2);line-height:1rem}
@@ -495,37 +549,36 @@ a.h-cal-li:hover{background:var(--surface-tertiary, var(--default))}
 .h-mcal-now i{position:absolute;left:0;top:-6px;width:10px;height:10px;border-radius:50%;background:var(--danger)}
 .h-mcal-now span{position:absolute;left:-50px;top:-9px;padding:0 4px;border-radius:5px;background:color-mix(in oklab,var(--danger) 78%,black);color:#fff;font-size:11px;font-weight:600;line-height:1rem}
 
-/* ============ v4.1: the calendar as a tab in pane 1, its section sidebar on the left ============ */
-.h-pane--cal .h-cal{flex:1;min-height:0;padding:var(--s2) var(--s3) 0}
-.h-pane--cal .h-cal-head{min-height:40px;padding:0 0 var(--s2);gap:var(--s2)}
-.h-pane--cal .h-cal-range{font-size:var(--fs-md);margin-left:var(--s1)}
-.h-pane--cal .h-cal-left{flex:1}
-.h-pane--cal .h-cal-sched{gap:var(--s2)}
+/* ============ the calendar is a regular tab in pane 1, beside its section sidebar ============ */
+.h-cal-tab{min-width:0}
+.h-cal-tab .h-pagehead{flex-wrap:wrap;gap:var(--s2) var(--s3);min-height:44px;padding-bottom:var(--s2)}
+.h-cal-tab .h-pagehead__a{gap:var(--s2);min-width:0}
+.h-pane--cal .h-cal-left{flex:1;gap:6px;padding-bottom:var(--s2)}
+.h-pane--cal .h-cal-sched{gap:var(--s2);min-height:48px;padding-top:4px;padding-bottom:4px}
 .h-pane--cal .h-cal-sched__st{flex:0 1 auto;min-width:0}
+.h-pane--cal .h-cal-prop{flex:1 0 0}
+.h-pane--cal .h-cal-prop__t{white-space:nowrap}
+.h-pane--cal .h-cal-prop__t strong{overflow:hidden;text-overflow:ellipsis}
 .h-pane--cal .h-cal-sched__s{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .h-pane--cal .h-cal-run.button{width:32px;min-width:32px}
 .h-pane--cal .h-cal-col{overflow:visible}
+.h-pane--cal .h-cal-dl{min-height:0}
+.h-cal-dlc__h{white-space:nowrap}
+.h-cal-tab .h-cal-ec{overflow:hidden}
+.h-cal-tab .h-cal-ec__t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.h-cal-tab .h-cal-ec .h-num{flex:none}
+.h-cal-tab .h-cal-ec__k{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.h-cal-tab .h-cal-ec{position:relative}
+.h-cal-mk__t strong,.h-cal-mk__t>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.h-pane--cal .h-cal-mk__tag{padding:3px 6px;gap:4px}
+.h-pane--cal .h-cal-b--l{padding:2px var(--s2);justify-content:center}
+.h-pane--cal .h-cal-tab,.h-cal-tab{--hh:39px}
 .h-cal-pop{position:absolute;left:calc(100% + 10px);width:300px;z-index:6;gap:var(--s2);padding:var(--s3)}
 .h-cal-pop .h-cal-props{gap:6px var(--s3)}
 .h-cal-pop{top:6px}
 .h-cal-body>.h-cal-pop{left:auto;right:2px;width:296px}
-.h-pane--cal .h-cal{--hh:39px}
-.h-pane--cal .h-cal-left{gap:var(--s2);padding-bottom:var(--s2)}
-.h-cal-tray{flex:none;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--s2)}
-.h-cal-tsec{display:flex;flex-direction:column;gap:4px;padding:var(--s2);border-radius:var(--r-lg);background:var(--surface-secondary);min-width:0}
-.h-cal-tray .h-cal-li{padding:4px var(--s2)}
-.h-cal-tray .h-cal-li--drag{padding-left:2px}
-.h-cal-tray .h-cal-li__grip{height:28px}
-.h-cal-tray .h-cal-li__s{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.h-cal-tsec{display:flex;flex-direction:column;gap:4px;padding:6px;border-radius:var(--r-lg);background:var(--surface-secondary);min-width:0}
 .h-cal-dh__off{font-size:11px;font-weight:500;color:var(--ink-2);line-height:1rem}
-.h-pane--cal .h-cal-dl{min-height:0}
-.h-pane--cal .h-cal-b--l{padding:2px var(--s2);justify-content:center}
-.h-pane--cal .h-cal-head{min-height:40px;padding-bottom:4px}
-.h-pane--cal .h-cal-sched{min-height:48px;padding-top:4px;padding-bottom:4px}
-.h-pane--cal .h-cal-left{gap:6px;padding-bottom:6px}
-.h-cal-tsec{padding:6px}
-.h-cal-tray .h-cal-li{padding:3px var(--s2)}
-.h-cal-tray .h-cal-li__t{line-height:1.125rem}
 .h-cal-b__pgi{display:inline-block;width:22px;height:4px;margin-right:4px;border-radius:2px;background:color-mix(in oklab,var(--accent) 22%,var(--surface));overflow:hidden;vertical-align:1px}
 .h-cal-b__pgi i{display:block;height:100%;background:var(--accent)}
 `);

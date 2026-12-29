@@ -84,6 +84,13 @@ export const CREATE_LAST_ACTIVITY_INDEX = `
 CREATE INDEX IF NOT EXISTS idx_sessions_last_activity ON sessions (last_activity DESC)
 `;
 
+// Backs every read of the sessions not archived (the sidebar's list and its counts, and the delegated-activity index that each
+// session payload builds). Archived rows are kept for good, so they come to outnumber the rest many times over, and a read of the
+// others walked all of them. Partial: only what is not archived is in it.
+export const CREATE_LIVE_SESSIONS_INDEX = `
+CREATE INDEX IF NOT EXISTS idx_sessions_live ON sessions (last_activity DESC) WHERE archived_at IS NULL
+`;
+
 // Backs the children lookup (was a full-table deserialization + JS filter).
 export const CREATE_PARENT_INDEX = `
 CREATE INDEX IF NOT EXISTS idx_sessions_parent ON sessions (parent_session_id)
@@ -377,6 +384,9 @@ export function migrateSessionsSchema(database: Database.Database): void {
     ['engine_sessions', 'TEXT'],
     ['total_cost', 'REAL', '0'],
     ['total_turns', 'INTEGER', '0'],
+    // Of total_turns, those whose cost is unknown and so missing from total_cost. No backfill: an older row
+    // cannot say whether its zero cost was free or unknown, so counting starts with this column.
+    ['unpriced_turns', 'INTEGER', '0'],
     ['effort_level', 'TEXT'],
     ['last_context_tokens', 'INTEGER'],
     // NULL follows `sessions.fallbackMode` (shared/session-fallback-config.ts).
@@ -411,6 +421,9 @@ export function migrateSessionsSchema(database: Database.Database): void {
     // Archive is reversible: it only hides the chat from lists. NULL keeps existing sessions visible.
     ['archived_at', 'TEXT'],
     ['scope_department', 'TEXT'], // a scoped employee's binding, set in registry.ts createSession
+    // Who last wrote `title`: 'generated' (sessions/title-generation.ts) or 'manual' (a rename). NULL is the title made from
+    // the first message at creation, which a generated one may replace; it never replaces either of the others.
+    ['title_source', 'TEXT'],
   ];
 
   for (const [name, type, defaultVal] of missingColumns) {

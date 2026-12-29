@@ -1,6 +1,5 @@
 import type { FallbackChainEntry } from "@hundredfold/fallback-chain-wire"
 import type { EngineHealth } from "@/lib/api"
-import { linksOfEntries } from "./chain-links"
 
 /** One engine's block under `engines.` in config.yaml. */
 export interface EngineSettings {
@@ -105,17 +104,6 @@ export function remoteAccounts(engines: EnginesConfig | undefined): RemoteAccoun
     const user = typeof settings.remoteUser === "string" ? settings.remoteUser.trim() : ""
     return [{ name, destination: user ? `${user}@${host}` : host, configDir: settings.configDir ?? "" }]
   })
-}
-
-/**
- * The engines the model map carries a turn onto: those of the chain's links that
- * leave the model unnamed and sit on another engine. A link that names a model
- * ignores the map, and a link on the engine itself keeps the session's own model.
- */
-export function substituteChainFor(engines: EnginesConfig | undefined, engine: string): string[] {
-  return linksOfEntries(chainEntriesFor(engines, engine))
-    .filter((link) => link.model === undefined && link.engine !== engine)
-    .map((link) => link.engine)
 }
 
 /** The model translations configured for one engine, as `[from, to]` pairs in

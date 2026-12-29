@@ -20,8 +20,8 @@
       "@/*": [
         "./src/*"
       ],
-      "@hundredfold/plugin-sdk": [
-        "./src/plugins/sdk/index.ts"
+      "@hundredfold/app": [
+        "./src/apps/sdk/app.ts"
       ],
       "@hundredfold/fallback-map-wire": [
         "../hundredfold/src/shared/fallback-map-wire.ts"
@@ -29,11 +29,17 @@
       "@hundredfold/fallback-chain-wire": [
         "../hundredfold/src/shared/fallback-chain-wire.ts"
       ],
+      "@hundredfold/usage-analytics-wire": [
+        "../hundredfold/src/shared/usage-analytics-wire.ts"
+      ],
       "@hundredfold/effort-mechanism": [
         "../hundredfold/src/shared/effort-mechanism.ts"
       ],
       "@hundredfold/model-id": [
         "../hundredfold/src/shared/model-id.ts"
+      ],
+      "@hundredfold/calendar-settings": [
+        "../hundredfold/src/shared/calendar-settings.ts"
       ],
       "@hundredfold/codename": [
         "../hundredfold/src/shared/codename-constant.ts"

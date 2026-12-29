@@ -55,8 +55,8 @@ function decide() {
 
 beforeEach(() => { health = {}; recordEngineUnavailable.mockClear(); recordClaudeRateLimit.mockClear(); });
 
-describe("a remote employee's unprofiled Claude link", () => {
-  it("is keyed on the employee's remote login, the own target included", () => {
+describe("a remote agent's unprofiled Claude link", () => {
+  it("is keyed on the agent's remote login, the own target included", () => {
     const { chain } = decide();
     expect(chain!.links.filter((link) => link.engine === "claude").map((link) => [link.key, link.account])).toEqual([
       ["claude||opus", REMOTE_ACCOUNT], ["claude||sonnet", REMOTE_ACCOUNT],
@@ -111,7 +111,7 @@ describe("a remote employee's unprofiled Claude link", () => {
       ]);
     });
 
-    it("shows the employee's chain in the editor on the remote login too", () => {
+    it("shows the agent's chain in the editor on the remote login too", () => {
       const subject = fallbackChainsResponse({ config, registry: installed, health: {} }, { employee: remoteEmployee, scope: { scoped: false, remote: true } })
         .subjects.find((entry) => entry.kind === "employee")!;
       expect(subject.primary?.account).toBe(REMOTE_ACCOUNT);

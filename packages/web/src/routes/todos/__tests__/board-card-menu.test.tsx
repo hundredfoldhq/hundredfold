@@ -32,6 +32,7 @@ const setWorkItemStatus = vi.fn()
 const updateWorkItem = vi.fn()
 const keepWorkItem = vi.fn()
 const dispatchTodo = vi.fn()
+const scheduleDispatch = vi.fn()
 const getWorkItemTrees = vi.fn()
 
 vi.mock("@/lib/api", async (importOriginal) => {
@@ -44,7 +45,9 @@ vi.mock("@/lib/api", async (importOriginal) => {
       updateWorkItem: (...args: unknown[]) => updateWorkItem(...args),
       setWorkItemKept: (...args: unknown[]) => keepWorkItem(...args),
       dispatchTodo: (...args: unknown[]) => dispatchTodo(...args),
-      getWorkItemTree: vi.fn().mockRejectedValue(new Error("no tree")),
+      scheduleDispatch: (...args: unknown[]) => scheduleDispatch(...args),
+      // A card the board holds no tree for has its menu read the Todo's own: these have no sub-Todos.
+      getWorkItemTree: vi.fn((id: string) => Promise.resolve({ tree: { root: { id, children: [] }, totals: {}, spendUsd: 0 } })),
       getWorkItemTrees: (...args: unknown[]) => getWorkItemTrees(...args),
       getWorkItem: vi.fn().mockRejectedValue(Object.assign(new Error("nf"), { status: 404 })),
       getWorkItems: vi.fn().mockResolvedValue({ workItems: [] }),
@@ -196,6 +199,7 @@ describe("right-clicking a card on the board", () => {
     expect(menu.getByText("TSK-3")).toBeTruthy()
     expect(menu.getByTestId("board-card-open")).toBeTruthy()
     // Every column but the one it is in. The card's own legal moves are the rows: In review would have no To do.
+    await waitFor(() => expect(screen.getByTestId("board-card-move-done").getAttribute("aria-disabled")).toBeNull())
     const moves = screen.getAllByTestId(/^board-card-move-/).map((row) => row.textContent)
     expect(moves).toEqual(["Move to To do", "Move to Blocked", "Move to In review", "Move to Done", "Move to Cancelled"])
     // The page behind it did not open.
@@ -228,12 +232,13 @@ describe("right-clicking a card on the board", () => {
     renderBoard()
     rightClick(await screen.findByTestId("board-card-TSK-3"))
     await menuOf()
+    await waitFor(() => expect(screen.getByTestId("board-card-move-done").getAttribute("aria-disabled")).toBeNull())
 
     fireEvent.click(screen.getByTestId("board-card-move-done"))
 
     await waitFor(() => expect(setWorkItemStatus).toHaveBeenCalledWith("TSK-3", "done"))
     await waitFor(() => expect(screen.queryByTestId("board-card-menu")).toBeNull())
-    await waitFor(() => expect(screen.getByTestId("board-callout").textContent).toBe("TSK-3 moved to Done"))
+    expect(await screen.findByText("TSK-3 moved to Done")).toBeTruthy()
     expect(screen.queryByTestId("task-probe")).toBeNull()
   })
 
@@ -274,7 +279,7 @@ describe("right-clicking a card on the board", () => {
 
     const done = screen.getByRole("menuitem", { name: /Move to Done/ })
     expect(done.getAttribute("aria-disabled")).toBeNull()
-    expect(done.textContent).toContain("also closes 1 open sub-task")
+    expect(done.textContent).toContain("also closes 1 open sub-Todo")
     fireEvent.click(done)
     // Nothing moves until the dialog is answered.
     await screen.findByTestId("cascade-close-dialog")
@@ -282,13 +287,13 @@ describe("right-clicking a card on the board", () => {
     await answerCascadeClose("confirm")
 
     await waitFor(() => expect(setWorkItemStatus).toHaveBeenCalledWith("TSK-3", "done", undefined, { cascade: true }))
-    await waitFor(() => expect(screen.getByTestId("board-callout").textContent).toBe("TSK-3 moved to Done"))
+    expect(await screen.findByText("TSK-3 moved to Done")).toBeTruthy()
   })
 
   it("changes nothing when the menu is dismissed instead of choosing the close", async () => {
     withOpenSubTask()
     await openMenuOnTreeCard()
-    expect(screen.getByRole("menuitem", { name: /Move to Done/ }).textContent).toContain("also closes 1 open sub-task")
+    expect(screen.getByRole("menuitem", { name: /Move to Done/ }).textContent).toContain("also closes 1 open sub-Todo")
 
     fireEvent.keyDown(screen.getByTestId("board-card-menu"), { key: "Escape" })
 
@@ -326,7 +331,7 @@ describe("right-clicking a card on the board", () => {
     await openMenuOnTreeCard()
     const cancelled = screen.getByRole("menuitem", { name: /Move to Cancelled/ })
     expect(cancelled.getAttribute("aria-disabled")).toBe("true")
-    expect(cancelled.textContent).toContain("1 sub-task still open")
+    expect(cancelled.textContent).toContain("1 sub-Todo still open")
     fireEvent.click(cancelled)
     expect(setWorkItemStatus).not.toHaveBeenCalled()
   })
@@ -438,9 +443,9 @@ describe("right-clicking a card on the board", () => {
       await waitFor(() => expect(screen.getByTestId("board-rollup-TSK-3")).toBeTruthy())
       rightClick(card)
       const menu = await menuOf()
-      // Next to Open, before the moves.
+      // Next to Open (and the auto-dispatch row), before the moves.
       const labels = menu.getAllByRole("menuitem").map((row) => row.textContent)
-      expect(labels.slice(0, 2)).toEqual(["Open", "View as board"])
+      expect(labels.slice(0, 3)).toEqual(["Open", "Turn auto-dispatch off", "View as board"])
 
       fireEvent.click(menu.getByTestId("board-card-view-board"))
 
@@ -514,6 +519,80 @@ async function openMoveMenu(id: string) {
   await screen.findByRole("menu")
 }
 
+describe("Dispatch later on a card's menu", () => {
+  const openFlyout = async () => {
+    rightClick(await screen.findByTestId("board-card-TSK-1"))
+    const menu = await menuOf()
+    // A flyout opens from its entry with the Right key, as the assign entries' do (a bare click on it is a toggle React Aria may close again).
+    const entry = menu.getByTestId("board-card-dispatch-later")
+    act(() => entry.focus())
+    fireEvent.keyDown(entry, { key: "ArrowRight" })
+    const flyout = await screen.findByTestId("board-card-dispatch-later-flyout")
+    await within(flyout).findByTestId("board-card-dispatch-later-pick")
+    return flyout
+  }
+
+  it("opens a flyout of the picker's quick times, 1am among them, and schedules the one chosen", async () => {
+    scheduleDispatch.mockResolvedValue({ scheduled: true, workItemId: "TSK-1", at: "x" })
+    renderBoard()
+    const flyout = within(await openFlyout())
+    for (const id of ["hour", "tomorrow", "midnight", "1am"]) expect(flyout.getByTestId(`board-card-dispatch-later-${id}`)).toBeTruthy()
+    expect(flyout.getByTestId("board-card-dispatch-later-1am").textContent).toMatch(/^1am(Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d{1,2} [A-Z][a-z]{2}, 01:00$/)
+    expect(flyout.getByTestId("board-card-dispatch-later-pick")).toBeTruthy()
+
+    const row1am = flyout.getByTestId("board-card-dispatch-later-1am")
+    fireEvent.click(row1am)
+    await waitFor(() => expect(scheduleDispatch).toHaveBeenCalledTimes(1))
+    const [id, at] = scheduleDispatch.mock.calls[0]
+    expect(id).toBe("TSK-1")
+    const when = new Date(at as string)
+    expect([when.getHours(), when.getMinutes()]).toEqual([1, 0])
+    expect(when.getTime()).toBeGreaterThan(Date.now())
+    await waitFor(() => expect(screen.getByTestId("board-callout").textContent).toMatch(/^TSK-1: dispatch scheduled for /))
+  })
+
+  it("opens the date and time picker from Pick date & time…, and schedules what is confirmed", async () => {
+    scheduleDispatch.mockResolvedValue({ scheduled: true, workItemId: "TSK-1", at: "x" })
+    renderBoard()
+    fireEvent.click(within(await openFlyout()).getByTestId("board-card-dispatch-later-pick"))
+    expect(await screen.findByTestId("board-card-dispatch-later-dialog", {}, { timeout: 8000 })).toBeTruthy()
+    expect(screen.getByTestId("card-dispatch-time")).toBeTruthy()
+    fireEvent.click(screen.getByTestId("card-dispatch-preset-1am"))
+    await waitFor(() => expect(scheduleDispatch).toHaveBeenCalledTimes(1))
+    expect(new Date(scheduleDispatch.mock.calls[0][1] as string).getHours()).toBe(1)
+    await waitFor(() => expect(screen.queryByTestId("board-card-dispatch-later-dialog")).toBeNull())
+  })
+
+  it("is offered on a backlog Todo only", async () => {
+    renderBoard()
+    rightClick(await screen.findByTestId("board-card-TSK-3"))
+    const menu = await menuOf()
+    expect(menu.getByTestId("board-card-open")).toBeTruthy()
+    expect(menu.queryByTestId("board-card-dispatch-later")).toBeNull()
+  })
+
+  it("is not offered on a Todo on a personal board", async () => {
+    rows = { backlog: [{ ...compact("TSK-1", "backlog"), personalBoard: true }] }
+    renderBoard()
+    rightClick(await screen.findByTestId("board-card-TSK-1"))
+    const menu = await menuOf()
+    expect(menu.getByTestId("board-card-open")).toBeTruthy()
+    expect(menu.queryByTestId("board-card-dispatch-later")).toBeNull()
+  })
+
+  it("is one row that opens the picker on a phone, where there is no hover for a flyout", async () => {
+    setViewport(true)
+    scheduleDispatch.mockResolvedValue({ scheduled: true, workItemId: "TSK-1", at: "x" })
+    renderBoard()
+    rightClick(await screen.findByTestId("board-card-TSK-1"))
+    fireEvent.click((await menuOf()).getByTestId("board-card-dispatch-later"))
+    expect(await screen.findByTestId("board-card-dispatch-later-dialog")).toBeTruthy()
+    expect(screen.queryByTestId("board-card-dispatch-later-flyout")).toBeNull()
+    fireEvent.click(screen.getByTestId("card-dispatch-preset-1am"))
+    await waitFor(() => expect(scheduleDispatch).toHaveBeenCalledTimes(1))
+  })
+})
+
 describe("Dispatch on a card's menu", () => {
   const dispatched = { workItemId: "TSK-1", sessionId: "ses-1", status: "running", reused: false }
 
@@ -527,7 +606,7 @@ describe("Dispatch on a card's menu", () => {
     rightClick(await screen.findByTestId("board-card-TSK-1"))
     const menu = await menuOf()
     const labels = menu.getAllByRole("menuitem").map((row) => row.textContent)
-    expect(labels.slice(0, 3)).toEqual(["Open", "Dispatch", "Keep on Home"])
+    expect(labels.slice(0, 5)).toEqual(["Open", "Dispatch", "Dispatch later", "Turn auto-dispatch off", "Keep on Home"])
 
     fireEvent.click(menu.getByTestId("board-card-dispatch"))
 
@@ -567,13 +646,13 @@ describe("Dispatch on a card's menu", () => {
     expect(cardDispatchRow(compact("TSK-9", "executing"), false, now)).toBeNull()
     expect(cardDispatchRow(compact("TSK-9", "backlog"), false, now)).toEqual({ disabled: false })
     expect(cardDispatchRow({ ...compact("TSK-9", "backlog"), startAt: "2026-11-19T00:00:00.000Z" }, false, now)).toEqual({ disabled: false })
-    expect(cardDispatchRow({ ...compact("TSK-9", "backlog"), startAt: "2026-12-24T12:00:00.000Z" }, false, now)).toEqual({ disabled: true, reason: "Starts Dec 24" })
+    expect(cardDispatchRow({ ...compact("TSK-9", "backlog"), startAt: "2026-12-24T00:00:00.000Z", startDateOnly: true }, false, now)).toEqual({ disabled: true, reason: "Starts Dec 24" })
     expect(cardDispatchRow(compact("TSK-9", "backlog"), true, now)).toEqual({ disabled: true, reason: "Starting Dispatcher…" })
   })
 
   it("shows a Todo that starts later disabled, with the reason, and does not dispatch it", async () => {
     const later = new Date(Date.now() + 30 * 86_400_000).toISOString()
-    rows = { backlog: [{ ...compact("TSK-1", "backlog"), startAt: later }] }
+    rows = { backlog: [{ ...compact("TSK-1", "backlog"), startAt: later, startDateOnly: true }] }
     renderBoard()
     rightClick(await screen.findByTestId("board-card-TSK-1"))
     const row = (await menuOf()).getByTestId("board-card-dispatch")

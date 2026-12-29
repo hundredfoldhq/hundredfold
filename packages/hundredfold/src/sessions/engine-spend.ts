@@ -49,6 +49,8 @@ let lastPruneMs = 0;
  * would charge old spend to whatever the default is by then. The row's own
  * model is the fallback for a caller that could not say.
  *
+ * `engine` is for spend found after its turn, by when the session may have moved.
+ *
  * A turn that cost nothing is not a row: it spent no allowance.
  */
 export function recordEngineSpend(
@@ -56,13 +58,13 @@ export function recordEngineSpend(
   sessionId: string,
   cost: number,
   atMs: number,
-  ranOn?: string,
+  ran: { model?: string; engine?: string } = {},
 ): void {
   if (!(cost > 0) || !Number.isFinite(cost)) return;
   database.prepare(
     `INSERT INTO engine_spend (session_id, engine, model, cost, at_ms)
-     SELECT id, engine, COALESCE(?, model), ?, ? FROM sessions WHERE id = ?`,
-  ).run(ranOn ?? null, cost, atMs, sessionId);
+     SELECT id, COALESCE(?, engine), COALESCE(?, model), ?, ? FROM sessions WHERE id = ?`,
+  ).run(ran.engine ?? null, ran.model ?? null, cost, atMs, sessionId);
   if (atMs - lastPruneMs >= PRUNE_INTERVAL_MS) {
     lastPruneMs = atMs;
     database.prepare('DELETE FROM engine_spend WHERE at_ms < ?').run(atMs - ENGINE_SPEND_RETENTION_MS);

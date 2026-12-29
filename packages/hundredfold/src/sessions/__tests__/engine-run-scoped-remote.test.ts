@@ -51,7 +51,7 @@ beforeEach(() => {
 });
 
 describe("a remote turn's engine target", () => {
-  it("is the department's stage directory, department and work area for a scoped employee, with host, user and profile unchanged", async () => {
+  it("is the department's stage directory, department and work area for a scoped agent, with host, user and profile unchanged", async () => {
     const opts = await attempt(makeSession({ employee: "remote-side-dev", scopeDepartment: SLUG }), remoteEmployee("remote-side-dev"));
     expect(opts).toMatchObject({
       remoteHost: "build-box", remoteUser: "ci", remoteCwd: STAGE, remoteClaudeConfigDir: "/srv/profiles/a",
@@ -59,13 +59,13 @@ describe("a remote turn's engine target", () => {
     });
   });
 
-  it("is exactly host, user, cwd and profile for an unscoped employee, as before", async () => {
+  it("is exactly host, user, cwd and profile for an unscoped agent, as before", async () => {
     const opts = await attempt(makeSession({ employee: "remote-eng-dev" }), remoteEmployee("remote-eng-dev"));
     expect(Object.keys(opts).filter((key) => key.startsWith("remote")).sort()).toEqual(["remoteClaudeConfigDir", "remoteCwd", "remoteHost", "remoteUser"]);
     expect(opts).toMatchObject({ remoteHost: "build-box", remoteUser: "ci", remoteCwd: "/srv/root/work", remoteClaudeConfigDir: "/srv/profiles/a" });
   });
 
-  it("has no remote cwd for a scoped employee when remote.root is not configured, so the engine refuses it", async () => {
+  it("has no remote cwd for a scoped agent when remote.root is not configured, so the engine refuses it", async () => {
     const opts = await attempt(makeSession({ employee: "remote-side-dev", scopeDepartment: SLUG }), remoteEmployee("remote-side-dev"), {});
     expect("remoteCwd" in opts).toBe(false);
   });

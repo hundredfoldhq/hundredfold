@@ -108,8 +108,11 @@ describe("V2RunLines.lineFor", () => {
   it("turns a reasoning block into a reasoning line when it ends, from its text or from what streamed", () => {
     const lines = new V2RunLines(SES);
     expect(lineFor(lines, ev("session.reasoning.started", { ordinal: 0 }))).toBeUndefined();
-    expect(lineFor(lines, ev("session.reasoning.delta", { ordinal: 0, delta: "Let me " }))).toBeUndefined();
-    expect(lineFor(lines, ev("session.reasoning.delta", { ordinal: 0, delta: "think." }))).toBeUndefined();
+    // Each chunk is reported as it comes, under the id its complete line carries.
+    const first = parsed(lineFor(lines, ev("session.reasoning.delta", { ordinal: 0, delta: "Let me " })));
+    expect(first).toEqual({ type: "reasoning_chunk", sessionID: SES, part: { id: `${MSG}#reasoning0`, text: "Let me " } });
+    expect(parsed(lineFor(lines, ev("session.reasoning.delta", { ordinal: 0, delta: "think." }))).part.text).toBe("think.");
+    expect(lineFor(lines, ev("session.reasoning.delta", { ordinal: 0, delta: "" }))).toBeUndefined();
     const streamed = parsed(lineFor(lines, ev("session.reasoning.ended", { ordinal: 0 })));
     expect(streamed).toMatchObject({ type: "reasoning", sessionID: SES, part: { messageID: MSG, type: "reasoning", text: "Let me think." } });
     const carried = parsed(lineFor(lines, ev("session.reasoning.ended", { ordinal: 1, text: "Whole text." })));
@@ -203,9 +206,12 @@ describe("the lines fed to OpencodeTurn", () => {
       result: "tool done",
       numTurns: 2,
       cost: 0.75,
+      usage: [{ inputTokens: 3200, outputTokens: 40, cacheReadTokens: 300, cacheWriteTokens: 100 }],
       contextTokens: 2000,
     });
-    expect(deltas.map((d) => d.type)).toEqual(["tool_use", "tool_result", "text"]);
+    expect(deltas.map((d) => d.type)).toEqual(["tool_use", "tool_result", "context", "text", "context"]);
+    // Each step streams the window's size as it ends, so the chat follows the turn; the last is the turn's reading.
+    expect(deltas.filter((d) => d.type === "context").map((d) => d.content)).toEqual(["1600", "2000"]);
     expect(deltas[0]).toMatchObject({ toolName: "shell", toolId: CALL, content: "shell: echo hi" });
     expect(deltas[1]).toMatchObject({ content: "hi\n", toolName: "shell" });
   });
@@ -329,8 +335,8 @@ describe("text that introduces a call", () => {
   it("is reported before the call it introduced, once", () => {
     const lines = new V2RunLines(SES);
     const out = events.flatMap((event) => lines.linesFor(event)).map((line) => JSON.parse(line));
-    expect(out.map((line) => line.type === "tool_use" ? `tool:${line.part.state.status}` : line.type === "text" ? `text:${line.part.text}` : line.type))
-      .toEqual(["text:Now I'll run it.", "tool:running", "tool:completed", "step_finish", "text:Done."]);
+    expect(out.map((line) => line.type === "tool_use" ? `tool:${line.part.state.status}` : line.type === "text" || line.type === "text_chunk" ? `${line.type}:${line.part.text}` : line.type))
+      .toEqual(["text_chunk:Now I'll", "text_chunk: run it.", "text:Now I'll run it.", "tool:running", "tool:completed", "step_finish", "text_chunk:Done.", "text:Done."]);
   });
 
   it("reaches the chat in the order it was written, and the answer is the last text alone", () => {
@@ -338,14 +344,19 @@ describe("text that introduces a call", () => {
     const turn = new OpencodeTurn("");
     const deltas: StreamDelta[] = [];
     for (const event of events) for (const line of lines.linesFor(event)) turn.readLine(line, (d) => deltas.push(d));
-    expect(deltas.map((d) => d.type === "text" ? `text:${d.content}` : d.type)).toEqual(["text:Now I'll run it.", "tool_use", "tool_result", "text:Done."]);
+    // The words go out as they are written; the complete text then replaces them, so each is said once.
+    expect(deltas.filter((d) => d.type !== "context").map((d) => d.type.startsWith("text") ? `${d.type}:${d.content}` : d.type))
+      .toEqual(["text:Now I'll", "text: run it.", "text_snapshot:Now I'll run it.", "tool_use", "tool_result", "text:Done.", "text_snapshot:Done."]);
     expect(turn.result({ code: 0, terminationReason: null, stderr: "" }).result).toBe("Done.");
   });
 
   it("is reported at its end when no call cut it short", () => {
     const lines = new V2RunLines(SES);
     const out = events.slice(9).flatMap((event) => lines.linesFor(event)).map((line) => JSON.parse(line));
-    expect(out).toEqual([{ type: "text", sessionID: SES, part: { id: `${STEP_THREE}#0`, messageID: STEP_THREE, type: "text", text: "Done.", time: { end: 1_700_000_000_000 } } }]);
+    expect(out).toEqual([
+      { type: "text_chunk", sessionID: SES, part: { id: `${STEP_THREE}#0`, text: "Done." } },
+      { type: "text", sessionID: SES, part: { id: `${STEP_THREE}#0`, messageID: STEP_THREE, type: "text", text: "Done.", time: { end: 1_700_000_000_000 } } },
+    ]);
   });
 });
 

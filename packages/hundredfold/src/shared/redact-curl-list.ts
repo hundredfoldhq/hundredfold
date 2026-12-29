@@ -1,0 +1,221 @@
+/**
+ * Curl's `-u` where the command is a list of arguments, as `["curl", "-u", "name:password"]` or
+ * `spawn("curl", ["-u", "name:password"])`. The option is found by itself, with the item after it, and is curl's
+ * where a `curl` item stands before it: what is between may be any code, so it is not read. A list before its
+ * command, as `{"args": [...], "command": "curl"}`, is read item by item. A call's input is read here as it is
+ * structured too, before it is text: each of its strings is redacted on its own, where none says it is curl's.
+ */
+import { FLAGS_BEFORE_USER } from "./redact-curl-words.js";
+
+/** An item that is `curl`, or a path to it. */
+const CURL_ITEM = /(?<!\\)(\\*)(["'])(?:[^"'\n]{0,256}[/\\])?curl(?:\.exe)?\1\2/i;
+/** `-u`, also behind other flags, or `--user`. */
+const USER_NAME = String.raw`(?:-${FLAGS_BEFORE_USER}{0,24}u|--user)`;
+/** What stands between two items, also with the line breaks that a string writes. */
+const BETWEEN_ITEMS = String.raw`(?:\s|\\+[nrt]){0,64},(?:\s|\\+[nrt]){0,64}`;
+/** Such an option as an item, up to the text of the item after it, whose quote and its backslashes are captured. */
+const USER_ITEM = new RegExp(String.raw`(?<!\\)(\\*)(["'\x60])${USER_NAME}\1\2${BETWEEN_ITEMS}[bBrRuUfF]{0,2}(\\*)(["'\x60])`, "g");
+/** The same with the value in the item itself, up to that value. */
+const GLUED_ITEM = new RegExp(String.raw`(?<!\\)(\\*)(["'\x60])(?:-${FLAGS_BEFORE_USER}{0,24}u|--user=)`, "g");
+/** What can follow an item's closing quote. */
+const AFTER_AN_ITEM = /(?:\s|\\+[nrt]){0,64}(?:$|[,\])}+%.;|:]|\\*["'\x60])/y;
+/** What follows an item that is the key of an object's next pair, no value. */
+const AFTER_KEY = /\s{0,8}:/y;
+/** What stands between an item and the next string, also where the list ends. */
+const ONLY_SEPARATORS = /^(?:[\s,;[\](){}]|\\+[nrt])*$/;
+const ITEM_REACH = 8192;
+
+function standsAt(pattern: RegExp, text: string, at: number): boolean {
+  pattern.lastIndex = at;
+  return pattern.test(text);
+}
+
+function slashesBefore(text: string, at: number): number {
+  let start = at;
+  while (text[start - 1] === "\\") start -= 1;
+  return at - start;
+}
+
+/**
+ * Where the text of a string from `from` ends, one whose quotes have `slashes` backslashes before them. A quote with
+ * more is in the text, and one with fewer ends a string around this one. None where it does not end on its line.
+ *
+ * `pa\\'` is either all of an item that ends in a backslash, or `pa\'` as a string around the list writes it, with the
+ * rest of the item to come. So such a quote is the end only where no certain one follows, or where that one opens the
+ * next item.
+ */
+export function textEnd(text: string, from: number, quote: string, slashes: number): number | undefined {
+  const reach = Math.min(text.length, from + ITEM_REACH);
+  let likely: number | undefined;
+  for (let i = from; i < reach && text[i] !== "\n"; i += 1) {
+    if (text[i] !== quote) continue;
+    const extra = slashesBefore(text, i) - slashes;
+    if (extra < 0) break;
+    if (extra === 0) return likely !== undefined && opensNextItem(text, likely + slashes + 1, i, slashes) ? likely : i - slashes;
+    // The string's own backslashes come in pairs, at each level that it is escaped.
+    if (extra % (2 * (slashes + 1)) === 0 && standsAt(AFTER_AN_ITEM, text, i + 1)) likely = i - slashes;
+  }
+  return likely;
+}
+
+/** Whether the quote at `at` opens an item after one that ended before `from`: only separators are between. */
+function opensNextItem(text: string, from: number, at: number, slashes: number): boolean {
+  return ONLY_SEPARATORS.test(text.slice(from, at - slashes)) && !standsAt(AFTER_AN_ITEM, text, at + 1);
+}
+
+/** Whether a value holds a password: something after its colon. */
+export function holdsPassword(value: string): boolean {
+  const colon = value.indexOf(":");
+  return colon >= 0 && colon < value.length - 1;
+}
+
+/** The value from `from` as a range to hide, where it ends and holds a password. */
+function valueSpan(text: string, from: number, quote: string, slashes: number): [number, number] | undefined {
+  const to = textEnd(text, from, quote, slashes);
+  if (to === undefined || !holdsPassword(text.slice(from, to))) return undefined;
+  return standsAt(AFTER_KEY, text, to + slashes + 1) ? undefined : [from, to];
+}
+
+/** Spaces and line breaks, also as a string writes them. */
+const GAP = String.raw`(?:\s|\\+[nrt]){0,64}`;
+/** A key of an object, with its colon and what stands around that. */
+const keyOf = (name: string): string => String.raw`(?:\\{0,16}["'])?(?:${name})(?:\\{0,16}["'])?\s{0,8}:${GAP}`;
+const ARGS_NAMES = "args|argv|arguments";
+/** The key of a list of arguments, up to inside its `[`. */
+const ARGS_KEY = new RegExp(String.raw`(?<![\w-])${keyOf(ARGS_NAMES)}\[`, "g");
+/** Whether a key is that of a command's arguments. */
+export const ARGS_FIELD = new RegExp(`^(?:${ARGS_NAMES})$`);
+/** A comma, then the key of the next pair, which is captured. */
+const NEXT_PAIR = new RegExp(String.raw`${GAP},${GAP}(?:\\{0,16}["'])?([\w-]{1,32})(?:\\{0,16}["'])?\s{0,8}:${GAP}`, "y");
+/** The keys that name a command. A `file` is one only where it names curl. */
+const COMMAND_KEY = /^(?:command|cmd|program|executable)$/i;
+const FILE_KEY = /^file$/i;
+const CURL_NAME = /^(?:[^"'\n]{0,256}[/\\])?curl(?:\.exe)?$/i;
+/** How many pairs can stand between a list and its command. */
+const PAIRS_BETWEEN = 4;
+const AT_GAP = new RegExp(GAP, "y");
+const AT_NO_STRING = /-?[\d.]{1,32}|true|false|null|True|False|None/y;
+/** An item that is `-u` or `--user`, and one that starts with it and its value. */
+const WHOLE_USER = new RegExp(`^${USER_NAME}$`);
+const STARTS_USER = new RegExp(String.raw`^(?:-${FLAGS_BEFORE_USER}{0,24}u|--user=)`);
+
+function skip(pattern: RegExp, text: string, at: number): number {
+  pattern.lastIndex = at;
+  return pattern.test(text) ? pattern.lastIndex : at;
+}
+
+/** The string or other plain value at `at`: its text's range, and where it ends. None for a list or an object. */
+function readScalar(text: string, at: number): { from: number; to: number; end: number } | undefined {
+  let quoteAt = at;
+  while (text[quoteAt] === "\\") quoteAt += 1;
+  const quote = text.charAt(quoteAt);
+  if (quote !== '"' && quote !== "'") {
+    const to = skip(AT_NO_STRING, text, at);
+    return to === at ? undefined : { from: at, to, end: to };
+  }
+  const to = textEnd(text, quoteAt + 1, quote, quoteAt - at);
+  return to === undefined ? undefined : { from: quoteAt + 1, to, end: to + quoteAt - at + 1 };
+}
+
+/** Whether what follows a list at `at` names curl as its command. The first key that names a command tells. */
+function namesCurlNext(text: string, at: number): boolean {
+  let from = at;
+  for (let pairs = 0; pairs <= PAIRS_BETWEEN; pairs += 1) {
+    NEXT_PAIR.lastIndex = from;
+    const key = NEXT_PAIR.exec(text)?.[1];
+    const value = key === undefined ? undefined : readScalar(text, NEXT_PAIR.lastIndex);
+    if (key === undefined || !value) return false;
+    const isCurl = CURL_NAME.test(text.slice(value.from, value.to));
+    if (COMMAND_KEY.test(key) || (isCurl && FILE_KEY.test(key))) return isCurl;
+    from = value.end;
+  }
+  return false;
+}
+
+/** The strings of the list that `from` is inside, and where reading it stopped: past its `]` when it `closed`. */
+function readList(text: string, from: number): { items: [number, number][]; end: number; closed: boolean } {
+  const items: [number, number][] = [];
+  let i = from;
+  for (;;) {
+    i = skip(AT_GAP, text, i);
+    if (text[i] === "]") return { items, end: i + 1, closed: true };
+    const value = readScalar(text, i);
+    if (!value) return { items, end: i + 1, closed: false };
+    if (value.from > i) items.push([value.from, value.to]);
+    i = value.end;
+    i = skip(AT_GAP, text, i);
+    if (text[i] === ",") i += 1;
+    else if (text[i] !== "]") return { items, end: i, closed: false };
+  }
+}
+
+/** Which of curl's arguments hold a password, and from which character of each. */
+function passwordPlaces(items: readonly string[]): [index: number, from: number][] {
+  const places: [number, number][] = [];
+  items.forEach((item, i) => {
+    if (WHOLE_USER.test(item)) {
+      if (holdsPassword(items[i + 1] ?? "")) places.push([i + 1, 0]);
+      return;
+    }
+    const option = STARTS_USER.exec(item)?.[0];
+    if (option && holdsPassword(item.slice(option.length))) places.push([i, option.length]);
+  });
+  return places;
+}
+
+/** The passwords among the items of a list of curl's arguments. */
+function itemSpans(text: string, items: readonly [number, number][]): [number, number][] {
+  const places = passwordPlaces(items.map(([from, to]) => text.slice(from, to)));
+  return places.map(([i, at]) => [items[i][0] + at, items[i][1]]);
+}
+
+const isCurlName = (value: unknown): boolean => typeof value === "string" && CURL_NAME.test(value);
+
+/**
+ * `list` with curl's passwords hidden: those after its `curl` item, or anywhere in it where the object around it
+ * names curl as the command of these arguments.
+ */
+export function redactCurlItems(list: unknown[], allCurls = false): unknown[] {
+  const first = allCurls ? 0 : list.findIndex(isCurlName);
+  if (first < 0) return list;
+  const out = [...list];
+  const items = list.map((item, i) => (i >= first && typeof item === "string" ? item : ""));
+  for (const [i, at] of passwordPlaces(items)) out[i] = `${items[i].slice(0, at)}[REDACTED]`;
+  return out;
+}
+
+/** Whether an object names curl as its command, by the keys that the same object as text is read by. */
+export function namesCurl(fields: Record<string, unknown>): boolean {
+  return Object.entries(fields).some(([key, value]) => (COMMAND_KEY.test(key) || FILE_KEY.test(key)) && isCurlName(value));
+}
+
+/** The passwords of curl's `-u` in lists of arguments that stand before their command, as ranges to hide. */
+export function curlListFirstSpans(text: string): [number, number][] {
+  const spans: [number, number][] = [];
+  let read = 0;
+  for (const m of text.matchAll(ARGS_KEY)) {
+    if (m.index < read) continue;
+    const list = readList(text, m.index + m[0].length);
+    read = list.end;
+    // One by one: a long list has more spans than one call takes arguments.
+    if (list.closed && namesCurlNext(text, list.end)) for (const span of itemSpans(text, list.items)) spans.push(span);
+  }
+  return spans;
+}
+
+/** The passwords of curl's `-u` in the lists of arguments of `text`, as ranges to hide, in order. */
+export function curlListSpans(text: string): [number, number][] {
+  const curl = CURL_ITEM.exec(text)?.index;
+  if (curl === undefined) return [];
+  const spans: [number, number][] = [];
+  const add = (pattern: RegExp, slashes: number, quote: number): void => {
+    for (const m of text.matchAll(pattern)) {
+      if (m.index < curl) continue;
+      const span = valueSpan(text, m.index + m[0].length, m[quote], m[slashes].length);
+      if (span) spans.push(span);
+    }
+  };
+  add(USER_ITEM, 3, 4);
+  add(GLUED_ITEM, 1, 2);
+  return spans.sort((a, b) => a[0] - b[0]);
+}

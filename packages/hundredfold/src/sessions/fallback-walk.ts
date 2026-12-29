@@ -7,16 +7,20 @@ import { engineHealthForTarget, readEngineHealth } from "../shared/engine-health
 import { recordTurnServed } from "../shared/engine-health-opencode.js";
 import type { EngineName } from "../shared/models.js";
 import type { EngineResult, Session } from "../shared/types.js";
-import { claudeLinkRefusal, linkFailure, noteLinkAuthFailure, recordLinkLimit, runLink } from "./fallback-link-run.js";
+import { claudeLinkRefusal, linkFailure, noteLinkAuthFailure, recordLinkLimit, runLink, type LinkResult } from "./fallback-link-run.js";
 import { buildHop, chainExhaustedReason, hopLogLine, limitReason, windowOf, type ChainExhausted, type HopEnd } from "./fallback-hop.js";
-import { metaOf, readFallbackRun, servedBy, targetOfLink, withHop, withRun, withServedBy, type FallbackRunState } from "./fallback-run.js";
+import { metaOf, readFallbackHops, readFallbackRun, servedBy, targetOfLink, withHop, withRun, withServedBy, type FallbackRunState } from "./fallback-run.js";
 import { abandonEngineSubstitution, beginEngineSubstitution, standingOverrideUntil, type EngineSubstitution } from "./engine-override.js";
 import { chooseSubstituteOrReason, type SubstituteDecision } from "./rate-limit-substitute.js";
 import type { RateLimitHandlerOpts } from "./rate-limit-contract.js";
-import { getSession, nextEngineSessionFields, updateSessionForAttempt } from "./registry.js";
+import { getSession, nextEngineSessionFields, updateSessionForAttempt, withoutEngineThread } from "./registry.js";
+import { isConversationOnAnotherAccount, isLostConversationError, missingConversationReport } from "../shared/process-start.js";
+import { isRawEngineCommand } from "../shared/skill-commands.js";
+import { LOST_CONVERSATION_META_KEY } from "./sync-markers.js";
 import { withLeftBackgroundTasksNote, withLeftBackgroundTasksOf } from "./left-background-tasks.js";
 import { handoffPrompt, resumedPrompt } from "./rate-limit-hop-prompt.js";
 import { spawnCwd } from "./session-cwd.js";
+import { recordCutOffSpend } from "./turn/accounting.js";
 import type { RemoteTarget, SessionRemoteTarget } from "../shared/types.js";
 
 /**
@@ -77,7 +81,7 @@ interface Walk {
   failure: Failure;
   triedLabels: string[];
   /** The links this walk tried whose key or login was refused (`auth`), in the order it tried them. */
-  signedOut: string[];
+  signedOut: HopEnd[];
   /** The session's chain, from the first look at it. */
   links: readonly ResolvedFallbackLink[];
   ownLabel: string;
@@ -89,6 +93,11 @@ interface Walk {
 type Found = SubstituteDecision & { choice: NonNullable<SubstituteDecision["choice"]>; next: NonNullable<SubstituteDecision["next"]>; chain: NonNullable<SubstituteDecision["chain"]> };
 
 const endOf = (link: ResolvedFallbackLink): HopEnd => ({ key: link.key, label: link.label });
+
+/** What a link tried in an earlier turn is named: what its latest hop recorded, since the chain's label says what it inherits, not what ran. */
+function recordedLabel(hops: readonly FallbackHop[], link: ResolvedFallbackLink): string {
+  return hops.find((hop) => hop.to === link.key)?.toLabel ?? hops.find((hop) => hop.from === link.key)?.fromLabel ?? link.label;
+}
 
 /** The session row the choice reads: the turn's own snapshot, with the mode and target as they stand on the stored row (they may have changed while the turn ran). */
 function sessionForChoice(w: Walk): Session {
@@ -122,7 +131,8 @@ function adopt(w: Walk, decision: SubstituteDecision): void {
   w.failure.end = endOf(here);
   for (const key of w.runAtStart?.tried ?? []) w.tried.add(key);
   // What the run has tried so far, own target apart, in chain order: the notice names it all.
-  w.triedLabels = chain.links.slice(1).filter((link) => w.tried.has(link.key)).map((link) => link.label);
+  const hops = readFallbackHops(metaOf({ transportMeta: w.metaBefore }));
+  w.triedLabels = chain.links.slice(1).filter((link) => w.tried.has(link.key)).map((link) => recordedLabel(hops, link));
 }
 
 function startWalk(input: WalkInput): Walk {
@@ -229,6 +239,25 @@ function promptFor(w: Walk, substitution: EngineSubstitution): string {
   return promptToRun;
 }
 
+/**
+ * Run the turn on the link's thread. A thread the engine can no longer resume (deleted, or another login's) is
+ * dropped, and the link runs once more in a new conversation handed the session so far.
+ */
+async function runOnThread(w: Walk, choice: Found["choice"], substitution: EngineSubstitution, cwd: string): Promise<LinkResult> {
+  const { opts } = w.input;
+  const run = (on: EngineSubstitution) => runLink({ walk: w.input, choice, engine: opts.engines.get(choice.engine)!, substitution: on, prompt: promptFor(w, on), cwd });
+  const result = await run(substitution);
+  const lost = substitution.resumeSessionId;
+  // An engine command is not run again: wrapped in a handoff it would reach the model as text.
+  if (!lost || !result.error || !isLostConversationError(result.error, lost) || isRawEngineCommand(choice.engine, opts.prompt)) return result;
+  // Fenced: a turn stopped or superseded while the link was starting is not run again.
+  if (!updateSessionForAttempt(opts.session.id, opts.attemptToken, (current) => withoutEngineThread(current, choice.engine, lost))) return result;
+  logger.warn(`Session ${opts.session.id}: ${choice.engine} cannot resume conversation ${lost}; starting a new one with the session's recent messages (${result.error})`);
+  const reported = missingConversationReport(result.error, lost);
+  await opts.hooks.onFallbackThreadLost?.({ engine: choice.engine, otherAccount: isConversationOnAnotherAccount(result.error, lost), ...(reported ? { reported } : {}) });
+  return await run({ ...substitution, resumeSessionId: undefined, syncedThrough: undefined });
+}
+
 async function launch(w: Walk, found: Found, hop: FallbackHop): Promise<WalkOutcome | undefined> {
   const { opts, remote } = w.input;
   const { choice } = found;
@@ -236,9 +265,10 @@ async function launch(w: Walk, found: Found, hop: FallbackHop): Promise<WalkOutc
   const substitution = await flipOnto(w, found, hop);
   if (!substitution) return { kind: "cancelled" };
   const startedMs = Date.now();
-  const result = await runLink({ walk: w.input, choice, engine: opts.engines.get(choice.engine)!, substitution, prompt: promptFor(w, substitution), cwd });
+  const result = await runOnThread(w, choice, substitution, cwd);
   const failure = linkFailure(result, choice.engine);
   if (!failure) return await served(w, found, substitution.model ?? substitution.engineConfig.model, { result, startedMs });
+  recordCutOffSpend(opts.session.id, result, { engine: choice.engine, model: substitution.model ?? substitution.engineConfig.model });
   await opts.hooks.onFallbackFailed?.(result);
   if (failure.reason === "auth" && result.error) noteLinkAuthFailure(opts, choice, result.error);
   // A remote profile that is not ready to run there moves the walk on as a login that is down does, but its key was not refused.
@@ -252,7 +282,7 @@ function failedOver(w: Walk, found: Found, failure: { reason: FallbackHopReason;
   w.failedOver = true;
   w.tried.add(link.key);
   w.triedLabels.push(link.label);
-  if (failure.refused) w.signedOut.push(link.label);
+  if (failure.refused) w.signedOut.push(endOf(link));
   w.cursor = found.next.index;
   w.at = link.key;
   w.failure = { end: endOf(link), engine: link.engine, account: link.account, reason: failure.reason, resetsAt: failure.resetsAt };
@@ -269,7 +299,7 @@ async function served(w: Walk, found: Found, model: string | undefined, ran: { r
     // The live row carries the override, so an account substitute's id lands in its own account's slot.
     const thread = result.sessionId ? nextEngineSessionFields(live, found.choice.engine, result.sessionId) : {};
     // A link that failed in an ordinary way (a dropped connection, say) did not serve the turn; its thread id is still kept.
-    const served = result.error ? {} : { transportMeta: withServedBy(metaOf(live), servedBy(found.next.link)) as never };
+    const served = result.error ? {} : { transportMeta: withServedBy(historyCarried(w, live, found.choice.engine, result), servedBy(found.next.link)) as never };
     updateSessionForAttempt(session.id, attemptToken, { ...thread, ...served });
   }
   // A link that answered a turn begun after its limit was recorded has lifted it.
@@ -279,6 +309,18 @@ async function served(w: Walk, found: Found, model: string | undefined, ran: { r
   }
   await hooks.onFallbackComplete?.(result, { engine: found.choice.engine as EngineName, model, carriedLeftBackgroundTaskIds: w.carried });
   return { kind: "served", result };
+}
+
+/**
+ * The live meta once a link has answered. A conversation this walk marked lost is no longer owed its history when the
+ * answer left a thread to resume: the run that began it carried the history. A mark older than the walk is not ours.
+ */
+function historyCarried(w: Walk, live: Session, engine: string, result: EngineResult): Record<string, unknown> {
+  const meta = { ...metaOf(live) };
+  if (result.sessionId && meta[LOST_CONVERSATION_META_KEY] === engine && !metaOf({ transportMeta: w.metaBefore })[LOST_CONVERSATION_META_KEY]) {
+    delete meta[LOST_CONVERSATION_META_KEY];
+  }
+  return meta;
 }
 
 /** Nothing left to move to. A session that left its own target goes back to where this turn found it; the run's hops are kept either way. */
@@ -302,9 +344,9 @@ async function unserved(w: Walk, decision: SubstituteDecision): Promise<WalkOutc
  */
 function signedOutLinks(w: Walk): string[] {
   const health = engineHealthForTarget(readEngineHealth(), w.input.remoteTarget);
-  const refused = new Set(w.signedOut);
-  const inChain = w.links.slice(1).filter((link) => refused.has(link.label) || isLinkSignedOut(health, link)).map((link) => link.label);
-  return [...new Set([...inChain, ...w.signedOut])];
+  const refused = new Map(w.signedOut.map((end) => [end.key, end.label]));
+  const inChain = w.links.slice(1).filter((link) => refused.has(link.key) || isLinkSignedOut(health, link)).map((link) => refused.get(link.key) ?? link.label);
+  return [...new Set([...inChain, ...refused.values()])];
 }
 
 /** Why nothing took the turn: the session target's own reason, or that the chain ran out, naming what was tried and what the session waits for. */

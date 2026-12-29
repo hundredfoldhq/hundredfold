@@ -125,10 +125,16 @@ export function mergeAuthoritative(
   return { ...next, engines }
 }
 
+/** Whether the gateway has more to say soon: a reading still out, or a login being retried. */
+function followUpMs(data: EngineLimitsResponse): number | undefined {
+  const retrying = data.logins?.some((login) => login.retry !== undefined && login.retry.phase !== "done")
+  return data.refreshing || retrying ? LIMITS_FOLLOW_UP_MS : undefined
+}
+
 export type EngineLimitsState = PolledReadState<EngineLimitsResponse>
 
 /**
- * Owns the Limits page's refresh policy — the shared polled read (initial load,
+ * Owns the Engines page's refresh policy — the shared polled read (initial load,
  * expiry-while-visible, visibility-return, reconnect, one in-flight guard, an
  * abort-bounded request, last-known data kept on failure, a display clock) —
  * plus the one rule that is this page's own: a degraded refresh merges over the
@@ -141,7 +147,7 @@ export function useEngineLimits(engine?: string): EngineLimitsState {
   return usePolledRead<EngineLimitsResponse>({
     fetch: (signal) => api.getEngineLimits(engine, { signal }),
     forceFetch: () => api.refreshEngineLimits(engine),
-    followUpMs: (data) => (data.refreshing ? LIMITS_FOLLOW_UP_MS : undefined),
+    followUpMs,
     merge: mergeAuthoritative,
     intervalMs: LIMITS_REFRESH_INTERVAL_MS,
     timeoutMs: LIMITS_REQUEST_TIMEOUT_MS,

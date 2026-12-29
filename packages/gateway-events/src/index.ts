@@ -1,10 +1,12 @@
 /** The gateway → browser event protocol: the event map, its names, and the runtime that
  *  decodes a frame. The JSON-only shapes those events carry live in ./payloads.js,
  *  and the per-event payload guards in ./payload-guards.js. */
+import type { ChatChangedEvent, ChatDeltaEvent } from "./chat-frames.js"
 import type { CompanyChangedEvent, JsonObject, JsonValue, MessageMediaWire } from "./payloads.js"
 export type * from "./payloads.js"
 export * from "./voice-protocol.js"
 export * from "./comment-tokens.js"
+export * from "./chat-frames.js"
 
 export interface GatewayEventMap {
   /** A turn started. `userTurn` is false when it answers a notification (a child's report, a message from
@@ -85,23 +87,24 @@ export interface GatewayEventMap {
     withdrawnMessageId?: string
     withdrawnMessageIds?: string[]
   }
+  /** A send-later message of this session (its target) was created, edited, sent, cancelled or failed; the scheduled strip refetches. */
+  "scheduled-messages:updated": { sessionId: string }
   /** A board hook run row was written or finished; the Hooks page refetches. */
   "hooks:run": { id: string; hook: string; status: string }
+  /** A board member's own chat changed; sent to that member's socket only. Read again on a reconnect: a frame can be missed. */
+  "chat:changed": ChatChangedEvent
+  /** Words of a board member's own chat, as they are written; sent to that member's socket only. */
+  "chat:delta": ChatDeltaEvent
   "company:changed": CompanyChangedEvent
   "pins:changed": Record<string, never>
   "notes:changed": { path: string; revision: string; action: "created" | "updated" }
-  /** A quick capture moved. The payload is a nudge, not the truth: the browser
-   *  re-reads GET /api/todo-captures/:id, which DERIVES the stage from real
-   *  state, so a reload recovers and no stage can be shown before its fact. */
-  "todo-capture:stage": { captureId: string; stage: string; workItemId: string | null }
   "org:changed": Record<string, never>
   "config:reloaded": Record<string, never>
   "skills:changed": Record<string, never>
-  "plugins:changed": Record<string, never>
-  /** One plugin's backend asking the dashboard to say something. The browser
-   *  half of the same plugin can call `host.notify` directly; a backend has no
-   *  DOM, so this frame is how the two halves reach one notification surface. */
-  "plugin:notice": { pluginId: string; message: string; level: "info" | "warning" | "error" }
+  /** An app was scanned, built, enabled, disabled or broke; `id` names it when one did. */
+  "apps:changed": { id?: string }
+  /** `ctx.host.notify` of an app's gateway code. */
+  "app:notice": { appId: string; message: string; level: "info" | "warning" | "error" }
   "cron:reloaded": Record<string, never>
   "cron:run-finished": { jobId: string; status: "success" | "error" }
   "engines:updated": Record<string, never>
@@ -133,16 +136,18 @@ export const GATEWAY_EVENTS = {
   sessionAttachment: "session:attachment",
   sessionBackground: "session:background",
   queueUpdated: "queue:updated",
+  scheduledMessagesUpdated: "scheduled-messages:updated",
   hooksRun: "hooks:run",
+  chatChanged: "chat:changed",
+  chatDelta: "chat:delta",
   companyChanged: "company:changed",
   pinsChanged: "pins:changed",
   notesChanged: "notes:changed",
-  todoCaptureStage: "todo-capture:stage",
   orgChanged: "org:changed",
   configReloaded: "config:reloaded",
   skillsChanged: "skills:changed",
-  pluginsChanged: "plugins:changed",
-  pluginNotice: "plugin:notice",
+  appsChanged: "apps:changed",
+  appNotice: "app:notice",
   cronReloaded: "cron:reloaded",
   cronRunFinished: "cron:run-finished",
   enginesUpdated: "engines:updated",

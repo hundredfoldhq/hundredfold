@@ -26,7 +26,7 @@ async function consoleUnder(parentSessionId: string): Promise<string> {
   return created.body.id as string;
 }
 
-describe("a console opened from an employee's Todo session", () => {
+describe("a console opened from an agent's Todo session", () => {
   it("is not archived when that Todo is done, while the session's own delegate is", async () => {
     const root = workItems.createWorkItem({ title: "Root", status: "executing" });
     const worker = await sessionOf("eng-dev", {});

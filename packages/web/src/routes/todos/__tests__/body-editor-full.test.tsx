@@ -25,7 +25,7 @@ describe("a long Todo description", () => {
   it("opens the editor when its text is clicked", async () => {
     renderBody()
 
-    fireEvent.click(screen.getByTestId("task-body-read").querySelector("h2")!)
+    fireEvent.click(screen.getByTestId("task-body-read").querySelector("h3")!)
 
     await waitFor(() => expect(document.querySelector(".ProseMirror[contenteditable=true]")).toBeTruthy(), {
       timeout: 4000,

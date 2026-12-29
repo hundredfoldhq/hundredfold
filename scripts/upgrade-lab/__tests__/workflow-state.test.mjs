@@ -52,6 +52,8 @@ import path from "node:path"
 import { createRequire } from "node:module"
 const Database = createRequire(${JSON.stringify(sqlite)})("better-sqlite3")
 export function openWorkflowDatabase() {
+  console.log("a package that logs to stdout as it opens")
+  process.stdout.write("and one that writes there itself\\n")
   const file = path.join(process.env.HUNDREDFOLD_HOME, "workflows", "workflows.db")
   fs.mkdirSync(path.dirname(file), { recursive: true })
   const database = new Database(file)

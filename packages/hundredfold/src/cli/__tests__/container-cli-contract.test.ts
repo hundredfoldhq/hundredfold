@@ -14,7 +14,6 @@ vi.mock("../setup.js", () => ({ runSetup: handlers.setup }));
 vi.mock("../restart.js", () => ({ runRestart: handlers.restart }));
 vi.mock("../../shared/runtime-guard.js", () => ({
   assertNativeRuntime: vi.fn(),
-  repairNodePtySpawnHelper: vi.fn(),
 }));
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-container-cli-contract-"));

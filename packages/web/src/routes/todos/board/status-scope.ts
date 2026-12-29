@@ -1,5 +1,5 @@
 import type { WorkItemStatusWire } from "@/lib/api"
-import type { StatusFilter } from "@/lib/todos"
+import type { StatusFilter } from "@/lib/todo-filters"
 
 /* What a status-filtered board IS — the status universe and the two questions
  * asked of it — kept pure so it can be unit-tested away from the queries.

@@ -13,13 +13,15 @@ export class FakeWebSocket extends EventEmitter {
   readyState = this.OPEN;
   sent: Array<string | Buffer> = [];
   closed = false;
+  closedWith: unknown[] = [];
 
   send(data: string | Buffer): void {
     this.sent.push(data);
   }
 
-  close(): void {
+  close(...why: unknown[]): void {
     this.closed = true;
+    this.closedWith = why;
     this.readyState = 3;
     this.emit("close");
   }

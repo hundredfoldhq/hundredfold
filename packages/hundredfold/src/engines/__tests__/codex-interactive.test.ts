@@ -558,10 +558,11 @@ describe("CodexInteractiveEngine — terminal-marker gating + transcript discove
       + taskComplete("t-1", "first done"),
     );
     const firstResult = await first;
+    // A new thread counts from zero, so the request before the turn's second counter is in it.
     expect(firstResult.cost).toBe(costOfUsage("gpt-5.5", {
-      inputTokens: 3_000,
-      cachedInputTokens: 1_000,
-      outputTokens: 500,
+      inputTokens: 3_800,
+      cachedInputTokens: 1_200,
+      outputTokens: 600,
     }));
 
     const second = engine.run({
@@ -583,11 +584,129 @@ describe("CodexInteractiveEngine — terminal-marker gating + transcript discove
       cachedInputTokens: 1_000,
       outputTokens: 400,
     }));
-    expect(firstResult.cost! + secondResult.cost!).toBe(costOfUsage("gpt-5.5", {
-      inputTokens: 5_000,
-      cachedInputTokens: 2_000,
-      outputTokens: 900,
-    }));
+    expect(firstResult.cost! + secondResult.cost!).toBeCloseTo(costOfUsage("gpt-5.5", {
+      inputTokens: 5_800,
+      cachedInputTokens: 2_200,
+      outputTokens: 1_000,
+    })!, 12);
     lifecycle.dispose();
   }, 15000);
+
+  it("reports each turn's tokens by kind beside its cost: only the growth of the counters, cached ones out of the input", async () => {
+    const first = engine.run({ prompt: "first", sessionId: "it-usage", cwd: "/tmp", model: "gpt-5.5" });
+    const file = freshTranscriptPath();
+    fs.writeFileSync(
+      file,
+      sessionMeta("codex-usage")
+      + taskStarted("t-1")
+      + tokenCount({ input_tokens: 1_000, cached_input_tokens: 200, output_tokens: 100 })
+      + tokenCount({ input_tokens: 5_000, cached_input_tokens: 1_200, output_tokens: 600 })
+      + taskComplete("t-1", "first done"),
+    );
+    const firstResult = await first;
+    expect(firstResult.usage).toEqual([{
+      model: "gpt-5.5", inputTokens: 3_800, outputTokens: 600, cacheReadTokens: 1_200, cacheWriteTokens: 0, cost: firstResult.cost,
+    }]);
+
+    const second = engine.run({ prompt: "second", sessionId: "it-usage", resumeSessionId: "codex-usage", cwd: "/tmp", model: "gpt-5.5" });
+    fs.appendFileSync(
+      file,
+      taskStarted("t-2")
+      + tokenCount({ input_tokens: 8_000, cached_input_tokens: 2_200, output_tokens: 1_000 })
+      + taskComplete("t-2", "second done"),
+    );
+    const secondResult = await second;
+    expect(secondResult.usage).toEqual([expect.objectContaining({ inputTokens: 2_000, outputTokens: 400, cacheReadTokens: 1_000, cost: secondResult.cost })]);
+    lifecycle.dispose();
+  }, 15000);
+  describe("what a turn counts on from: the thread's rollout, never this engine's memory", () => {
+    const counters = (input: number, output = 0, cached = 0) => ({ input_tokens: input, cached_input_tokens: cached, output_tokens: output });
+    const usageOf = (result: { usage?: Array<{ inputTokens: number; outputTokens: number }> }) =>
+      ({ input: result.usage?.[0]?.inputTokens, output: result.usage?.[0]?.outputTokens });
+    const turn = (id: string, ...totals: ReturnType<typeof counters>[]) =>
+      taskStarted(id) + totals.map(tokenCount).join("") + taskComplete(id, `${id} done`);
+
+    it("counts the first request of a new thread's first turn", async () => {
+      const run = engine.run({ prompt: "p", sessionId: "it-new", cwd: "/tmp", model: "gpt-5.5" });
+      fs.writeFileSync(freshTranscriptPath(), sessionMeta("codex-new") + turn("t-1", counters(7_000, 70)));
+      // One counter only: it is the whole turn, not the turn's starting point.
+      expect(usageOf(await run)).toEqual({ input: 7_000, output: 70 });
+      lifecycle.dispose();
+    }, 15000);
+
+    it("counts on from the rollout for a thread resumed after its process was released", async () => {
+      const file = freshTranscriptPath();
+      const first = engine.run({ prompt: "p", sessionId: "it-rel", cwd: "/tmp", model: "gpt-5.5" });
+      fs.writeFileSync(file, sessionMeta("codex-rel") + turn("t-1", counters(10_000, 100)));
+      expect(usageOf(await first)).toEqual({ input: 10_000, output: 100 });
+
+      lifecycle.releaseSession("it-rel");
+      const second = engine.run({ prompt: "p", sessionId: "it-rel", resumeSessionId: "codex-rel", cwd: "/tmp", model: "gpt-5.5" });
+      fs.appendFileSync(file, turn("t-2", counters(15_000, 150), counters(20_000, 200)));
+      expect(usageOf(await second)).toEqual({ input: 10_000, output: 100 });
+      lifecycle.dispose();
+    }, 15000);
+
+    it("counts on from the rollout for a thread resumed by a restarted gateway, whose first counter is mid-turn", async () => {
+      const file = freshTranscriptPath();
+      fs.writeFileSync(file, sessionMeta("codex-restart") + turn("t-1", counters(10_000, 100)));
+      const restarted = new CodexInteractiveEngine(new PtyLifecycleManager({ maxLivePtys: 8 }));
+      const run = restarted.run({ prompt: "p", sessionId: "it-restart", resumeSessionId: "codex-restart", cwd: "/tmp", model: "gpt-5.5" });
+      fs.appendFileSync(file, turn("t-2", counters(14_000, 140), counters(20_000, 200)));
+      // The old way took 14,000 as the starting point and missed the turn's first request.
+      expect(usageOf(await run)).toEqual({ input: 10_000, output: 100 });
+    }, 15000);
+
+    it("reports no tokens and no cost when a resumed thread's past holds no counters, and counts the next turn", async () => {
+      const file = freshTranscriptPath();
+      fs.writeFileSync(file, sessionMeta("codex-blind"));
+      const first = engine.run({ prompt: "p", sessionId: "it-blind", resumeSessionId: "codex-blind", cwd: "/tmp", model: "gpt-5.5" });
+      fs.appendFileSync(file, turn("t-1", counters(10_000, 100)));
+      const firstResult = await first;
+      expect(firstResult).not.toHaveProperty("usage");
+      expect(firstResult).not.toHaveProperty("cost");
+
+      const second = engine.run({ prompt: "p", sessionId: "it-blind", resumeSessionId: "codex-blind", cwd: "/tmp", model: "gpt-5.5" });
+      fs.appendFileSync(file, turn("t-2", counters(16_000, 160)));
+      expect(usageOf(await second)).toEqual({ input: 6_000, output: 60 });
+      lifecycle.dispose();
+    }, 15000);
+
+    it("reads the past of a rollout longer than one read chunk", async () => {
+      const file = freshTranscriptPath();
+      const filler = assistantMessage("x".repeat(200)).repeat(1_000); // ~220 KB after the last counter
+      fs.writeFileSync(file, sessionMeta("codex-long") + turn("t-1", counters(10_000, 100)) + filler);
+      const run = engine.run({ prompt: "p", sessionId: "it-long", resumeSessionId: "codex-long", cwd: "/tmp", model: "gpt-5.5" });
+      fs.appendFileSync(file, turn("t-2", counters(13_000, 130)));
+      expect(usageOf(await run)).toEqual({ input: 3_000, output: 30 });
+      lifecycle.dispose();
+    }, 15000);
+
+    it("reports what a turn aborted after a counter spent, and the next turn does not count it again", async () => {
+      const file = freshTranscriptPath();
+      const first = engine.run({ prompt: "p", sessionId: "it-abort", cwd: "/tmp", model: "gpt-5.5" });
+      fs.writeFileSync(file, sessionMeta("codex-abort") + taskStarted("t-1") + tokenCount(counters(4_000, 40)) + turnAborted("t-1"));
+      const aborted = await first;
+      expect(aborted.error).toMatch(/aborted/);
+      expect(usageOf(aborted)).toEqual({ input: 4_000, output: 40 });
+      expect(aborted.cost).toBeGreaterThan(0);
+
+      const second = engine.run({ prompt: "p", sessionId: "it-abort", resumeSessionId: "codex-abort", cwd: "/tmp", model: "gpt-5.5" });
+      fs.appendFileSync(file, turn("t-2", counters(10_000, 100)));
+      expect(usageOf(await second)).toEqual({ input: 6_000, output: 60 });
+      lifecycle.dispose();
+    }, 15000);
+
+    it("reports what an interrupted turn spent so far", async () => {
+      const file = freshTranscriptPath();
+      const run = engine.run({ prompt: "p", sessionId: "it-int", cwd: "/tmp", model: "gpt-5.5" });
+      fs.writeFileSync(file, sessionMeta("codex-int") + taskStarted("t-1") + tokenCount(counters(4_000, 40)));
+      await sleep(800); // discovery and a tail poll
+      spawnCalls[spawnCalls.length - 1]!.proc._exit(1);
+      const result = await run;
+      expect(result.error).toBeDefined();
+      expect(usageOf(result)).toEqual({ input: 4_000, output: 40 });
+      lifecycle.dispose();
+    }, 15000);
+  });
 });

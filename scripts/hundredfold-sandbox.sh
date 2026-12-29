@@ -285,7 +285,7 @@ cmd_start() {
   local port; port="$(sandbox_port)"
   if port_listening "$port"; then die "port $port is already in use" 1; fi
   mkdir -p "$SANDBOX_HOME/.claude-sandbox"
-  hundredfold start --daemon --port "$port" </dev/null >"$SANDBOX_HOME/start.log" 2>&1 \
+  hundredfold start --daemon --no-wait --port "$port" </dev/null >"$SANDBOX_HOME/start.log" 2>&1 \
     || { cat "$SANDBOX_HOME/start.log" >&2; die "hundredfold start failed" 1; }
   if ! wait_healthy "$port"; then
     # Leave nothing listening: a daemon that never got healthy still holds the port.

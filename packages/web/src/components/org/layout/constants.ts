@@ -3,3 +3,8 @@
 // node-size never drifts from what dagre/d3 think a node is.
 export const NODE_W = 220
 export const NODE_H = 88
+
+// React Flow draws its edge layer below the node layer, so an opaque department
+// well at the default z-index covers every reporting line inside it. Put the well
+// behind the edge layer; employee cards keep the default and stay above both.
+export const DEPARTMENT_Z = -1

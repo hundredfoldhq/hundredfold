@@ -79,6 +79,9 @@ describe("settleRefusedTurn", () => {
 
     expect(reg.getSession(started.id)!.status).toBe("error");
     expect(settledCalls).toHaveLength(1);
+    // The reason stored in the chat is the turn's reply, as the message counts see it, and the turn failed.
+    const { initDb } = await import("../../shared/db.js");
+    expect(initDb().prepare("SELECT kind FROM message_events WHERE session_id = ? ORDER BY id").all(started.id)).toEqual([{ kind: "agentToOperator" }, { kind: "turnError" }]);
   });
 
   it("does not settle a turn another owner has already taken", async () => {

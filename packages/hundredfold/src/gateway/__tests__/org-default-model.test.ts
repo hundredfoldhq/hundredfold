@@ -38,7 +38,7 @@ function configWith(opencodeModel?: string): HundredfoldConfig {
   } as unknown as HundredfoldConfig;
 }
 
-describe("employee files that set no model", () => {
+describe("agent files that set no model", () => {
   beforeEach(() => {
     tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "org-default-model-"));
   });
@@ -46,7 +46,7 @@ describe("employee files that set no model", () => {
     fs.rmSync(tmpHome, { recursive: true, force: true });
   });
 
-  it("keeps the sonnet alias for a Claude employee", () => {
+  it("keeps the sonnet alias for a Claude agent", () => {
     writeEmployee("claude-worker", "engine: claude");
     writeEmployee("implicit-worker", "");
     const registry = scanOrg(configWith("opencode-go/deepseek-v4.1-flash"));
@@ -54,7 +54,7 @@ describe("employee files that set no model", () => {
     expect(registry.get("implicit-worker")!.model).toBe("sonnet");
   });
 
-  it("starts an opencode employee on engines.opencode.model, not a Claude alias", () => {
+  it("starts an opencode agent on engines.opencode.model, not a Claude alias", () => {
     writeEmployee("oc-worker", "engine: opencode");
     const employee = scanOrg(configWith("opencode-go/deepseek-v4.1-flash")).get("oc-worker")!;
     expect(employee.engine).toBe("opencode");
@@ -109,7 +109,7 @@ describe("employee files that set no model", () => {
     expect(newSessionEngineSelection(config, engines, { employee }).model).toBeFalsy();
   });
 
-  it("moves a system employee's model with its engine override", () => {
+  it("moves a system agent's model with its engine override", () => {
     writeEmployee("todo-dispatcher", "engine: opencode");
     const withModel = scanOrg(configWith("opencode-go/deepseek-v4.1-flash")).get("todo-dispatcher")!;
     expect(withModel.engine).toBe("opencode");
@@ -120,14 +120,14 @@ describe("employee files that set no model", () => {
     expect(scanOrg(configWith()).get("todo-dispatcher")!.model).toBe("openrouter/z-ai/glm-5");
   });
 
-  it("leaves an engine-less system employee file on the built-in's model", () => {
+  it("leaves an engine-less system agent file on the built-in's model", () => {
     writeEmployee("todo-dispatcher", "alwaysNotify: false");
     const dispatcher = scanOrg(configWith("opencode-go/deepseek-v4.1-flash")).get("todo-dispatcher")!;
     expect(dispatcher.engine).toBe("claude");
     expect(dispatcher.model).toBe("opus");
   });
 
-  it("gives system employees no model on a non-Claude default engine with none configured", () => {
+  it("gives system agents no model on a non-Claude default engine with none configured", () => {
     const config = { engines: { default: "opencode", opencode: { bin: "opencode" } } } as unknown as HundredfoldConfig;
     for (const employee of resolveSystemEmployees(config)) {
       expect(employee.engine).toBe("opencode");

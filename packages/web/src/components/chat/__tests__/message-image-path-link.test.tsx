@@ -4,6 +4,9 @@ import { formatMessage } from '../chat-messages'
 import { inFileLinkSession } from '../file-link-session-context'
 import { FileOpenContext, type OpenFile } from '../file-open-context'
 
+// Every path opens here: whether one does is file-link-reachability.test.tsx's to say.
+vi.mock('@/lib/file-reachability', () => ({ useFileReachable: (path: string | null) => path !== null }))
+
 function renderMessage(text: string, openFile: OpenFile | null = vi.fn<OpenFile>(() => true)) {
   return render(
     <FileOpenContext.Provider value={openFile}>{inFileLinkSession('chat-1', formatMessage(text))}</FileOpenContext.Provider>,

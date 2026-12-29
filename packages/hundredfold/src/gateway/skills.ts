@@ -36,7 +36,7 @@ function validateSkillContent(name: string, content: string): { ok: true } | { o
   return { ok: true };
 }
 
-function resolveSkillFile(name: string): { ok: true; path: string; mode: number } | { ok: false; status: 403 | 404; error: string } {
+export function resolveSkillFile(name: string): { ok: true; path: string; mode: number } | { ok: false; status: 403 | 404; error: string } {
   let rootRealPath: string;
   try {
     rootRealPath = fs.realpathSync(SKILLS_DIR);

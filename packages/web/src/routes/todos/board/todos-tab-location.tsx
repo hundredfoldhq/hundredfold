@@ -2,6 +2,7 @@ import { useCallback, useMemo, useRef, useSyncExternalStore, type MouseEvent, ty
 import { NavigationType, useNavigate } from "react-router-dom"
 import { useFileLinkSession } from "@/components/chat/file-link-session-context"
 import { useOpenTodo } from "@/components/chat/file-open-context"
+import { onGatewayLayoutSwitch } from "@/lib/native-gateway-layout"
 import { todoPath } from "@/lib/todo-id"
 import { BoardLocationContext, type BoardLocation } from "./board-location"
 import { boardKey, parseBoardParam, type BoardId } from "./board-route"
@@ -17,6 +18,8 @@ const VERSION = 1
 
 interface StoredLocation {
   board: BoardId
+  /** The board as it was written, for an exact match once the boards there are have been read. */
+  name?: string
   search: string
 }
 
@@ -40,8 +43,10 @@ function parse(raw: string | null): StoredLocation {
   try {
     const stored = JSON.parse(raw) as { version?: unknown; board?: unknown; search?: unknown }
     if (stored.version !== VERSION) return DEFAULT_LOCATION
+    const name = typeof stored.board === "string" ? stored.board : undefined
     return {
-      board: parseBoardParam(typeof stored.board === "string" ? stored.board : undefined),
+      board: parseBoardParam(name),
+      name,
       search: typeof stored.search === "string" ? stored.search : "",
     }
   } catch {
@@ -69,10 +74,10 @@ function subscribe(listener: () => void): () => void {
   }
 }
 
-function commit(board: BoardId, search: string): void {
+function commit(board: BoardId, search: string, name: string = boardKey(board)): void {
   const current = getSnapshot()
-  if (boardKey(current.board) === boardKey(board) && current.search === search) return
-  const raw = JSON.stringify({ version: VERSION, board: boardKey(board), search })
+  if ((current.name ?? boardKey(current.board)) === name && current.search === search) return
+  const raw = JSON.stringify({ version: VERSION, board: name, search })
   try {
     localStorage.setItem(TODOS_TAB_LOCATION_KEY, raw)
     memoryRaw = null
@@ -88,6 +93,12 @@ export function readTodosTabLocation(): { board: BoardId; search: string } {
 }
 export { subscribe as subscribeTodosTabLocation }
 
+// Another gateway's layout is now live: a location held in memory is not this one's.
+onGatewayLayoutSwitch(() => {
+  memoryRaw = null
+  listeners.forEach((listener) => listener())
+})
+
 /** Test-only: forget a location held in memory because storage refused it. */
 export function clearTodosTabLocationMemory(): void {
   memoryRaw = null
@@ -95,8 +106,8 @@ export function clearTodosTabLocationMemory(): void {
 
 /** Where the Todos tab opens next, for the page to call when a board link is taken into the tab:
  *  the board, and the query string its filters ride. A tab already on screen follows it. */
-export function seedTodosTabLocation(board: BoardId, search: string): void {
-  commit(board, search.replace(/^\?/, ""))
+export function seedTodosTabLocation(board: BoardId, search: string, name?: string): void {
+  commit(board, search.replace(/^\?/, ""), name)
 }
 
 /** Opening a card: a Todo tab where the layout can take one, else the Todo's page, as at the route.
@@ -137,14 +148,14 @@ export function TodosTabLocationProvider({ children }: { children: ReactNode }) 
   const openedOn = useRef(boardKey(stored.board)).current
   const navigationType = boardKey(stored.board) === openedOn ? NavigationType.Pop : NavigationType.Push
 
-  const setBoard = useCallback((board: BoardId) => commit(board, ""), [])
+  const setBoard = useCallback((board: BoardId, search?: URLSearchParams) => commit(board, search?.toString() ?? ""), [])
   const setSearchParams = useCallback(
-    (next: URLSearchParams) => commit(getSnapshot().board, next.toString()),
+    (next: URLSearchParams) => commit(getSnapshot().board, next.toString(), getSnapshot().name),
     [],
   )
   const value = useMemo<BoardLocation>(
-    () => ({ board: stored.board, setBoard, searchParams, setSearchParams, navigationType, openTodo }),
-    [stored.board, setBoard, searchParams, setSearchParams, navigationType, openTodo],
+    () => ({ board: stored.board, name: stored.name, setBoard, searchParams, setSearchParams, navigationType, openTodo }),
+    [stored, setBoard, searchParams, setSearchParams, navigationType, openTodo],
   )
   return (
     <BoardLocationContext.Provider value={value}>
@@ -152,7 +163,7 @@ export function TodosTabLocationProvider({ children }: { children: ReactNode }) 
       <div
         data-testid="todos-tab-view"
         onClick={onClick}
-        className="relative flex h-full min-h-0 flex-1 flex-col [&_[data-slot=large-title-header]]:flex-wrap [&_[data-slot=large-title-header]>div]:min-w-40"
+        className="relative flex h-full min-h-0 flex-1 flex-col [&_[data-slot=large-title-header]]:flex-wrap [&_[data-slot=large-title-heading]]:min-w-40"
       >
         {children}
       </div>

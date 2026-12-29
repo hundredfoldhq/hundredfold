@@ -5,14 +5,27 @@ import { parseDispatchPayload } from "./queue-dispatch.js";
 /** The outbox kind of the notice that tells a sender its messages have not been delivered. */
 export const LATERAL_STALL_DELIVERY_KIND = "lateral-send-stalled";
 
-/** Every message id a notice named, waiting or dropped, from its stored payload. */
-function reportedIdsOf(payload: string): Set<string> | null {
+/** The message ids a notice's stored payload lists under `field`: by default every one it named, waiting or dropped. */
+function reportedIdsOf(payload: string, field: "queueItemIds" | "unreadInterruptIds" = "queueItemIds"): Set<string> | null {
   try {
-    const ids = (JSON.parse(payload) as { meta?: { queueItemIds?: unknown } }).meta?.queueItemIds;
+    const ids = (JSON.parse(payload) as { meta?: Partial<Record<typeof field, unknown>> }).meta?.[field];
     return Array.isArray(ids) ? new Set(ids.filter((id): id is string => typeof id === "string")) : null;
   } catch {
     return null;
   }
+}
+
+/**
+ * The messages to `targetSessionId` that a notice to `callerSessionId` has reported as an unread interrupt, a
+ * retired notice's left out. One a notice only named as waiting is not among them: it may have asked to
+ * interrupt since, by being sent again, and was promised a report then.
+ */
+export function reportedUnreadInterrupts(callerSessionId: string, targetSessionId: string): Set<string> {
+  const payloads = initDb().prepare(
+    `SELECT payload FROM callback_deliveries
+     WHERE delivery_kind = ? AND target_session_id = ? AND source_id = ? AND source_attempt NOT LIKE '%${RETIRED_SUFFIX}%'`,
+  ).pluck().all(LATERAL_STALL_DELIVERY_KIND, callerSessionId, targetSessionId) as string[];
+  return new Set(payloads.flatMap((payload) => [...(reportedIdsOf(payload, "unreadInterruptIds") ?? [])]));
 }
 
 /** The message ids a notice reported as still waiting (queued or unowned), from its stored payload. */

@@ -2,20 +2,27 @@ import { isTodoId } from '@/lib/todo-id'
 import { viewHref, viewQueryFile } from '@/lib/gateway-file'
 import { isTerminalSession } from '@/lib/terminal-session'
 import {
+  CALENDAR_TAB_ID,
+  CALENDAR_TAB_TITLE,
   TODOS_TAB_ID,
   TODOS_TAB_TITLE,
   newChatTabId,
   parseNewChatTabId,
+  boardTabIdOf,
+  parseBoardTabId,
   parseTodoBoardTabId,
   parseTodoTabId,
   todoBoardTabId,
   todoTabId,
+  type BoardTabRef,
   type NewChatTabRef,
 } from '@/routes/chat/layout/core-tab-ids'
 import { fileTabId, fileTabTitle, parseFileTabId, type FileTabRef } from '@/routes/chat/layout/file-tab'
 import { parseSubagentTabId, subagentTabId, subagentTabTitle, type SubagentTabRef } from '@/routes/chat/layout/subagent-tab'
 import { parseViewTabId, viewTabId, viewTabTitle, type ViewTabRef } from '@/routes/chat/layout/view-tab'
 import { APP_PAGES, appPage, appTabId, parseAppTabId, type AppTabRef } from './app-tabs'
+import { customAppTabId, customAppTabPath, matchCustomAppPath, parseCustomAppTabId, type CustomAppTabRef, type CustomAppTabState } from '@/apps/app-tabs'
+import { appRow } from '@/apps/directory'
 
 /**
  * The tab-kind registry: every kind of tab the layout holds, as one record each (plan D5, data-model
@@ -45,8 +52,8 @@ export const NO_TAB_CONTEXT: TabContext = { session: () => undefined }
 
 /** The glyph a tab is drawn with; the shell maps each name to an icon. */
 export type TabIconName =
-  | 'chat' | 'console' | 'new-chat' | 'file' | 'view' | 'todo' | 'todo-board' | 'todos' | 'subagent'
-  | 'settings' | 'org' | 'cron' | 'limits' | 'notes' | 'auto-dispatch' | 'hooks' | 'logs' | 'skills' | 'plugin'
+  | 'chat' | 'console' | 'new-chat' | 'file' | 'view' | 'todo' | 'todo-board' | 'board' | 'todos' | 'calendar' | 'subagent'
+  | 'settings' | 'org' | 'cron' | 'limits' | 'statistics' | 'notes' | 'auto-dispatch' | 'hooks' | 'logs' | 'skills' | 'custom-app'
 
 export interface TabLocation {
   pathname: string
@@ -70,7 +77,7 @@ export interface TabKindDef<Ref, State = unknown> {
   minWidth?: number
 }
 
-export type TabKindName = 'session' | 'new-chat' | 'file' | 'view' | 'todo' | 'todo-board' | 'todos' | 'subagent' | 'app'
+export type TabKindName = 'session' | 'new-chat' | 'file' | 'view' | 'todo' | 'todo-board' | 'board' | 'todos' | 'calendar' | 'subagent' | 'app' | 'apps'
 
 export const DEFAULT_TAB_MIN_WIDTH = 360
 
@@ -182,6 +189,20 @@ const todoBoardKind: TabKindDef<{ todoId: string }> = {
   icon: () => 'todo-board',
 }
 
+/** A board of its own. What it is called comes from the departments and projects (routes/todos/board/board-tab-name.ts),
+ *  which the strips read; here it is just a board. */
+const boardKind: TabKindDef<BoardTabRef> = {
+  kind: 'board',
+  prefixes: ['board:'],
+  parse: parseBoardTabId,
+  idOf: boardTabIdOf,
+  singleton: true,
+  matchPath: NOTHING,
+  toPath: NOTHING,
+  title: () => 'Board',
+  icon: () => 'board',
+}
+
 const todosKind: TabKindDef<Record<string, never>, TodosTabState> = {
   kind: 'todos',
   prefixes: ['todos:'],
@@ -196,6 +217,18 @@ const todosKind: TabKindDef<Record<string, never>, TodosTabState> = {
   toPath: (_ref, state) => (state?.board ? `/todos/b/${encodeURIComponent(state.board)}` : '/todos'),
   title: () => TODOS_TAB_TITLE,
   icon: () => 'todos',
+}
+
+const calendarKind: TabKindDef<Record<string, never>> = {
+  kind: 'calendar',
+  prefixes: ['calendar:'],
+  parse: (tabId) => (tabId === CALENDAR_TAB_ID ? {} : null),
+  idOf: () => CALENDAR_TAB_ID,
+  singleton: true,
+  matchPath: ({ pathname }) => (pathname === '/calendar' ? { ref: {} } : null),
+  toPath: () => '/calendar',
+  title: () => CALENDAR_TAB_TITLE,
+  icon: () => 'calendar',
 }
 
 const subagentKind: TabKindDef<SubagentTabRef> = {
@@ -226,18 +259,35 @@ const appKind: TabKindDef<AppTabRef, Record<string, unknown>> = {
     return null
   },
   toPath: (ref, state) => {
-    const path = appPage(ref)?.toPath(state) ?? null
     const search = typeof state?.search === 'string' && state.search.startsWith('?') ? state.search : ''
-    return path === null ? null : `${path}${search}`
+    return `${appPage(ref).toPath(state)}${search}`
   },
-  title: (ref) => appPage(ref)?.title ?? 'Page',
-  icon: (ref) => appPage(ref)?.icon ?? 'plugin',
+  title: (ref) => appPage(ref).title,
+  icon: (ref) => appPage(ref).icon,
+}
+
+/** A custom app's full view (`apps:<id>`): its address is `/apps/<id>` and below, its name and icon the app's own. */
+const appsKind: TabKindDef<CustomAppTabRef, CustomAppTabState> = {
+  kind: 'apps',
+  prefixes: ['apps:'],
+  parse: parseCustomAppTabId,
+  idOf: ({ appId, serial }) => customAppTabId(appId, serial),
+  singleton: false,
+  // The query is the view's, kept with the tab as a page's is.
+  matchPath: (location) => {
+    const match = matchCustomAppPath(location.pathname)
+    if (!match) return null
+    return { ref: match.ref, state: location.search ? { ...match.state, search: location.search } : match.state }
+  },
+  toPath: (ref, state) => customAppTabPath(ref, state),
+  title: ({ appId }) => appRow(appId)?.name || appId,
+  icon: () => 'custom-app',
 }
 
 /** Every kind, the session kind last: it owns every id the others do not. */
 // The defs differ in Ref and State; the registry's callers go through the helpers below, which keep a
 // kind's ref with its own def, so the list is typed loosely.
-export const TAB_KINDS: readonly TabKindDef<any, any>[] = [newChatKind, fileKind, viewKind, todoBoardKind, todoKind, todosKind, subagentKind, appKind, sessionKind]
+export const TAB_KINDS: readonly TabKindDef<any, any>[] = [newChatKind, fileKind, viewKind, todoBoardKind, boardKind, todoKind, todosKind, calendarKind, subagentKind, appKind, appsKind, sessionKind]
 
 function ownerOf(tabId: string): TabKindDef<any, any> | null {
   const prefix = PREFIX_PATTERN.exec(tabId)?.[0]
@@ -264,7 +314,7 @@ export function isUnknownTabId(tabId: string): boolean {
 }
 
 /** The tab a location names, with the inner state it carries; null for a path no tab owns (the bare route,
- *  a page that is no tab). Plugin routes are resolved by the shell, which knows the contributions. */
+ *  a page that is no tab). */
 export function tabForLocation(location: TabLocation): { tabId: string; state?: unknown } | null {
   for (const def of TAB_KINDS) {
     const match = def.matchPath(location)
@@ -293,7 +343,9 @@ export function tabMinWidth(tabId: string): number {
   return resolveTabId(tabId)?.def.minWidth ?? DEFAULT_TAB_MIN_WIDTH
 }
 
-/** An app tab: a singleton page tab, ordered first in its group (plan D9). */
+/** An app tab: a page's singleton tab, ordered first in its group (plan D9). A custom app's views are app tabs too,
+ *  and it may have several. */
 export function isAppTabId(tabId: string): boolean {
-  return tabKindOf(tabId) === 'app'
+  const kind = tabKindOf(tabId)
+  return kind === 'app' || kind === 'apps'
 }

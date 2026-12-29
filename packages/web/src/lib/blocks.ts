@@ -7,6 +7,7 @@ export type ChatBlockType =
   | 'todo-activity'
   | 'workflow-definition'
   | 'workflow-run'
+  | 'decision'
 export type ChatBlockStatus = 'queued' | 'dispatched' | 'running' | 'waiting' | 'done' | 'completed' | 'error'
 export type ChatBlockOp = 'put' | 'patch' | 'remove'
 export type JsonPrimitive = string | number | boolean | null
@@ -93,10 +94,6 @@ export function isActiveDelegationStatus(status: ChatBlockStatus | undefined): b
     || status === 'waiting'
 }
 
-export function isTerminalDelegationStatus(status: ChatBlockStatus | undefined): boolean {
-  return status === 'done' || status === 'completed' || status === 'error'
-}
-
 const SUPPORTED_BLOCK_TYPES = new Set<ChatBlockType>([
   'task-list',
   'delegation',
@@ -104,6 +101,7 @@ const SUPPORTED_BLOCK_TYPES = new Set<ChatBlockType>([
   'todo-activity',
   'workflow-definition',
   'workflow-run',
+  'decision',
 ])
 const ACTIVITY_BLOCK_TYPES = new Set<ChatBlockType>([
   'todo-activity',
@@ -243,6 +241,11 @@ export function blockFallbackContent(block: ChatBlock): string {
       ? block.payload.status.replace(/[_-]+/g, ' ')
       : block.status ?? 'updated'
     return `Todo “${prefix}” · ${status}`
+  }
+  if (block.type === 'decision') {
+    return typeof block.payload.question === 'string' && block.payload.question.trim()
+      ? block.payload.question
+      : prefix
   }
   if (block.type === 'workflow-definition') {
     const action = typeof block.payload.action === 'string' && block.payload.action.trim()

@@ -185,7 +185,7 @@ jobs:
   docker:
     runs-on: ubuntu-latest
     # The failure worth catching is a gateway that builds but cannot spawn a
-    # session — a wrong-ABI sqlite binding, or a skipped node-pty build. `docker
+    # session — a native addon with no binary that loads in the image. `docker
     # build` never loads a native addon or starts the gateway, so the two steps
     # after it are what actually exercise that. Plain `docker build` because
     # nothing is published and fork PRs get a read-only token.

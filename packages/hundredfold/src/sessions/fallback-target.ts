@@ -6,6 +6,7 @@ import { isLinkExhausted, isLinkSignedOut } from "../shared/fallback-chain-healt
 import {
   sessionFallbackTargetShapeError, parseStoredFallbackTarget, type StoredFallbackTarget,
 } from "../shared/session-fallback-config.js";
+import { SCOPED_ENGINES_PHRASE, SCOPED_OPENCODE_PLATFORM_PROBLEM, scopedEngineAllowed, scopedEngineUnusableReason, scopedUnusableWhile } from "../shared/scoped-engines.js";
 import type { Employee, HundredfoldConfig, Session } from "../shared/types.js";
 import { orgRegistry } from "../gateway/org-registry.js";
 import { scopedDepartmentOf } from "../work-items/department-scope.js";
@@ -70,6 +71,13 @@ function targetName(target: StoredFallbackTarget): string {
   return `${target.engine} (${target.model})`;
 }
 
+/** Why a stored fallback engine is no stand-in for a session of this scope. */
+function notAllowedWhy(scope: { scoped: boolean; remote: boolean }, engine: string, config: HundredfoldConfig): string {
+  if (scope.scoped && !scopedEngineAllowed(engine)) return `this session is confined to a department, so its fallback must stay on ${SCOPED_ENGINES_PHRASE} (not "${engine}")`;
+  const reason = scope.scoped ? scopedEngineUnusableReason(engine, config, { remote: scope.remote }) : undefined;
+  return reason ? `this session is confined to a department, and ${reason}` : `this session runs on a remote host, and "${engine}" cannot run there`;
+}
+
 /** Why `target` is not one this session may have as its fallback, or null. Used when the choice is stored. */
 export function fallbackTargetRefusal(
   config: HundredfoldConfig,
@@ -81,11 +89,7 @@ export function fallbackTargetRefusal(
   const entry = registry[target.engine];
   if (!entry) return `unknown engine "${target.engine}"`;
   const scope = sessionSubstituteScope(session, employee, config);
-  if (!engineAllowedAsSubstitute(scope, target.engine as EngineName)) {
-    return scope.scoped && target.engine !== "claude"
-      ? `this session is confined to a department, so its fallback must stay on claude (not "${target.engine}")`
-      : `this session runs on a remote host, and "${target.engine}" cannot run there`;
-  }
+  if (!engineAllowedAsSubstitute(scope, target.engine as EngineName, config)) return notAllowedWhy(scope, target.engine, config);
   if (!engineAvailable(config, target.engine as EngineName)) return `engine "${target.engine}" is not installed`;
   if (!entry.models.some((m) => m.id === target.model) && !hasDynamicModelCatalog(target.engine)) {
     return `unknown model "${target.model}" for engine "${target.engine}"`;
@@ -108,14 +112,20 @@ function keptAccountSwap(session: Session, remote: boolean): SubstituteChoice["a
 
 export type TargetDecision = { choice: SubstituteChoice } | { reason: string };
 
+/** Why an engine is no stand-in for a scoped and/or remote session, as the chosen-target refusal says it. */
+function scopedOrRemoteWhy(scoped: boolean, remote: boolean, engine: string, config: HundredfoldConfig): string {
+  if (scoped && !scopedEngineAllowed(engine)) return "is not allowed for a department-scoped session";
+  const reason = scoped ? scopedEngineUnusableReason(engine, config, { remote }) : undefined;
+  if (reason) return `is not usable by a department-scoped session${reason === SCOPED_OPENCODE_PLATFORM_PROBLEM ? " on a Windows gateway" : scopedUnusableWhile(reason)}`;
+  return "cannot run on this session's remote host";
+}
+
 /** Why the chosen engine cannot serve this session at all (not an engine we know, not allowed, not installed), or undefined. */
 function engineRefusal(input: ChooseSubstituteInput, target: StoredFallbackTarget): string | undefined {
   const { config, engines, session, remote, remoteTarget } = input;
   if (!isKnownEngine(target.engine)) return "is not an engine this gateway knows";
   const scoped = substituteScoped(session, remoteTarget);
-  if (!engineAllowedAsSubstitute({ scoped, remote: Boolean(remote) }, target.engine)) {
-    return scoped && target.engine !== "claude" ? "is not allowed for a department-scoped session" : "cannot run on this session's remote host";
-  }
+  if (!engineAllowedAsSubstitute({ scoped, remote: Boolean(remote) }, target.engine, config)) return scopedOrRemoteWhy(scoped, Boolean(remote), target.engine, config);
   const installed = remote
     ? remoteEngineAvailable(sshDestination(remote), target.engine as RemoteEngineName) !== false
     : engines.has(target.engine) && engineAvailable(config, target.engine);

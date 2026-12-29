@@ -1,6 +1,7 @@
 import { logger } from "../../shared/logger.js";
-import { LOST_CONVERSATION_NOTICE_KIND } from "../sync-markers.js";
-import { detectRateLimit, isDeadSessionError, rateLimitEngineLabel, type RateLimitDetection } from "../../shared/rateLimit.js";
+import { LOST_CONVERSATION_NOTICE_KIND, UNHEARD_CONVERSATION_META_KEY } from "../sync-markers.js";
+import { lostConversationNotice } from "./lost-conversation-notice.js";
+import { detectRateLimit, isDeadSessionError, wasCharged, type RateLimitDetection } from "../../shared/rateLimit.js";
 import { observeClaudeTurnOutcome } from "../claude-auth-watch.js";
 import { observeEngineLoginOutcome } from "../login-watch.js";
 import type { EngineResult, Session } from "../../shared/types.js";
@@ -8,24 +9,28 @@ import { awaitEffortLevels } from "../../shared/effort-wait.js";
 import { completedStreamedBlockIds } from "../../gateway/streamed-blocks.js";
 import {
   deletePartialMessages,
+  getMessages,
   getPartialMessages,
   getSession,
   settlePartialMessages,
   updateSession,
   type UpdateSessionFields,
 } from "../registry.js";
+import { recordCutOffSpend } from "./accounting.js";
 import { createPartialStreamWriter } from "../partial-stream.js";
 import { runEngineAttempt, resolveModelFallback, type EngineAttempt } from "./engine-run.js";
 import { compactColdSessionFirst, settlePreemptedBeforeEngine } from "./auto-compact.js";
 import { armTurnHeartbeat } from "./heartbeat.js";
 import { clearTurnOutput, markTurnOutput } from "./output-clock.js";
-import { preflightTurn, resolveTurnPrompt, warnIfNearUsageLimit } from "./preflight.js";
+import { preflightTurn, resolveTurnPrompt, warnIfNearUsageLimit, withHeldFiles } from "./preflight.js";
 import { withLeftBackgroundNote } from "../left-background-tasks.js";
-import { backgroundSessionMayHoldPrompt, isConversationOnAnotherAccount, isLostConversationError, isProcessStartFailure } from "../../shared/process-start.js";
+import { backgroundSessionMayHoldPrompt, isConversationOnAnotherAccount, isLostConversationError, isProcessStartFailure, missingConversationReport } from "../../shared/process-start.js";
 import { isRawEngineCommand } from "../../shared/skill-commands.js";
 import { ensureRemoteHostReady } from "./remote-ready.js";
 import { settleHundredfoldAttachGate } from "../../mcp/attachment.js";
 import { runRateLimitTurn } from "./rate-limit-turn.js";
+import { settleTurn } from "./completion.js";
+import { compactionSurface, DISCARDED_STREAM } from "./compaction-stream.js";
 import {
   clearDeadEngineSession,
   markConversationOnAnotherAccount,
@@ -35,11 +40,15 @@ import {
   settleRefusedTurn,
   settleThrownTurn,
 } from "./settle.js";
+import { postEngineNotices } from "./engine-notices.js";
 import { COMPACT_STARTED_STATUS } from "../compact-command.js";
-import { clearSupersededTurnMeta, isTurnSuperseded } from "./superseded.js";
-import type { TurnInput, TurnRun, TurnSurface } from "./types.js";
+import { clearSupersededTurnMeta, heldFiles, isTurnSuperseded, removeSpentDownloads } from "./superseded.js";
+import type { TurnInput, TurnPlan, TurnRun, TurnSurface } from "./types.js";
+import { confineRunEmployee } from "../../calendar/runs/confine.js";
 import { recordEngineReached } from "../engine-reach.js";
 import { noteTurnServed } from "./served-health.js";
+import { isSignedOutError, recordLoginStop, settleLoginStops } from "../login-stops.js";
+import { closeLoginVerdict, isUnreachableError, noteLoginVerdict } from "./login-verdict.js";
 
 /**
  * Run one turn, from preflight to terminal receipt, for every transport.
@@ -49,13 +58,35 @@ import { noteTurnServed } from "./served-health.js";
  * the only thing they supply differently is the `TurnSurface`.
  */
 export async function runTurn(input: TurnInput, surface: TurnSurface): Promise<void> {
-  let turn: TurnInput | undefined = input;
+  // A scheduler run's session is clamped to its own tools on every turn and transport.
+  let turn: TurnInput | undefined = { ...input, employee: confineRunEmployee(input.session, input.employee) };
+  // Files an earlier interrupt kept for this turn to carry; a downloaded one is removed once no longer owed.
+  const carried = heldFiles(input.session.id);
   try {
     while (turn) turn = await runTurnOnce(turn, surface);
+  } catch (err) {
+    await settleEscapedTurn(input, surface, err);
+    throw err;
   } finally {
     // The turn is over, every pass of it: a stale clock must not speak for the next one.
     clearTurnOutput(input.session.id);
+    removeSpentDownloads(carried);
+    const { session: { id: sessionId }, attemptToken, queueItemId } = input;
+    closeLoginVerdict(input, (verdict) => settleLoginStops({ sessionId, attemptToken, queueItemId, answered: verdict === "accepted" }));
   }
+}
+
+/**
+ * A pass threw where nothing settles it (its files could not be written, before the engine ran): the attempt failed.
+ * Written down here, for every transport, so that whatever reads how the turn ended finds it. A turn already settled,
+ * stopped or replaced keeps what it has.
+ */
+async function settleEscapedTurn(input: TurnInput, surface: TurnSurface, err: unknown): Promise<void> {
+  const error = err instanceof Error ? err.message : String(err);
+  const { session, attemptToken, employee } = input;
+  await settleTurn({ sessionId: session.id, attemptToken, outcome: "failed", error, employee, expectedStatuses: ["running", "waiting"], surface }).catch((failure: unknown) => {
+    logger.error(`Session ${session.id}: could not settle a turn that threw (${error}): ${failure instanceof Error ? failure.message : String(failure)}`);
+  });
 }
 
 /**
@@ -74,6 +105,7 @@ async function runTurnOnce(input: TurnInput, surface: TurnSurface): Promise<Turn
   if (!await awaitCompanyToolset(input)) return undefined;
   const plan = preflightTurn(input);
   if (!plan.ok) {
+    if (plan.signedOut) keepSignedOutTurn(input);
     if (plan.declined) await settleDeclinedTurn(input, surface, plan.error, terminalFields);
     else await settleRefusedTurn(input, surface, plan.error, terminalFields);
     return undefined;
@@ -84,6 +116,8 @@ async function runTurnOnce(input: TurnInput, surface: TurnSurface): Promise<Turn
   // `running` against a machine that is still booting. No-op for local employees.
   const remoteReady = await ensureRemoteHostReady(input, plan.engineName);
   if (!remoteReady.ok) {
+    if (remoteReady.signedOut) keepSignedOutTurn(input);
+    else if (remoteReady.unreachable) noteLoginVerdict(input, "unreachable");
     await settleRefusedTurn(input, surface, remoteReady.error, terminalFields);
     return undefined;
   }
@@ -91,22 +125,29 @@ async function runTurnOnce(input: TurnInput, surface: TurnSurface): Promise<Turn
   logger.info(`Session ${sessionId} running engine "${plan.engineName}" (model: ${plan.model || "default"})`);
   recordEngineReached(sessionId);
   await surface.started();
-  // A compaction streams nothing the chat shows, so say what is happening.
+  // Nothing a compaction streams is shown (see compaction-stream.ts), so say what is happening.
   if (plan.compaction) surface.delta({ type: "status", content: COMPACT_STARTED_STATUS });
   await warnIfNearUsageLimit(input, plan, surface);
+  await postEngineNotices(surface, sessionId, plan.heldFilesNotices);
 
   const run: TurnRun = {
     input,
     plan,
-    surface,
+    ...streamDestinations(input, plan, surface),
     heartbeat: armTurnHeartbeat(sessionId, input.attemptToken),
-    partialStream: createPartialStreamWriter(sessionId, input.attemptToken),
     turnStartedAt: Date.now(),
+    postedNotices: new Set(),
     terminalFields,
   };
   markTurnOutput(sessionId, run.turnStartedAt);
 
   return await runPlannedTurn(run);
+}
+
+/** Where what the engine streams goes: the chat and its stored rows, or nowhere for a compaction's summary. */
+function streamDestinations(input: TurnInput, plan: TurnPlan, surface: TurnSurface): Pick<TurnRun, "surface" | "partialStream"> {
+  if (plan.compaction) return { surface: compactionSurface(surface), partialStream: DISCARDED_STREAM };
+  return { surface, partialStream: createPartialStreamWriter(input.session.id, input.attemptToken) };
 }
 
 /**
@@ -207,10 +248,10 @@ async function runEngineOrStartAfresh(run: TurnRun): Promise<{ attempt: EngineAt
   logger.warn(
     `Session ${sessionId}: ${run.plan.engineName} `
     + (otherAccount ? `conversation ${lostId} belongs to another account than the one the session runs on now, so it cannot be resumed here` : `has no conversation ${lostId} to resume`)
-    + "; starting a fresh one with the session's recent messages",
+    + `; starting a fresh one with the session's recent messages (${lostError})`,
   );
-  clearDeadEngineSession(sessionId, run.plan.engineName, { lostConversation: true });
-  await startAfresh(run, otherAccount ? "other-account" : "gone");
+  clearDeadEngineSession(sessionId, run.plan.engineName, { lostConversation: true, cause: lostError });
+  await startAfresh(run, otherAccount ? "other-account" : "gone", missingConversationReport(lostError, lostId));
   return await runEngineWithModelFallback(run);
 }
 
@@ -218,14 +259,20 @@ async function runEngineOrStartAfresh(run: TurnRun): Promise<{ attempt: EngineAt
  * Point the turn at a fresh conversation, once the session is marked as having lost its own: the plan resumes
  * nothing and carries the lost-conversation prompt, which stays owed until a turn settles cleanly with it.
  */
-async function startAfresh(run: TurnRun, why: "gone" | "other-account"): Promise<void> {
+async function startAfresh(run: TurnRun, why: "gone" | "other-account", reported?: string): Promise<void> {
   const sessionId = run.input.session.id;
   // Say so in the chat: the engine now holds a rebuilt copy of the session, not the
   // conversation it had, and the operator should not have to infer that from the
-  // answers. The messages above stay as they are.
-  await run.surface.notice(lostConversationNotice(run.plan.engineName, why), { kind: LOST_CONVERSATION_NOTICE_KIND }).catch((err: unknown) => {
-    logger.warn(`Session ${sessionId}: could not post the lost-conversation notice: ${err instanceof Error ? err.message : String(err)}`);
-  });
+  // answers. The messages above stay as they are. Not when the engine has no such
+  // conversation and never said anything here: its first turn was ended as it began,
+  // so there was nothing to lose, and the messages it never answered are in the prompt below.
+  if (why === "other-account" || !nothingHeard(sessionId, run.plan.engineName)) {
+    await run.surface.notice(lostConversationNotice(run.plan.engineName, why, reported), { kind: LOST_CONVERSATION_NOTICE_KIND }).catch((err: unknown) => {
+      logger.warn(`Session ${sessionId}: could not post the lost-conversation notice: ${err instanceof Error ? err.message : String(err)}`);
+    });
+  } else {
+    logger.info(`Session ${sessionId}: no reply had been given in the conversation that could not be resumed, so the chat is not told`);
+  }
   deletePartialMessages(sessionId);
   updateSession(sessionId, { lastError: null });
   const session = getSession(sessionId) ?? run.input.session;
@@ -236,25 +283,20 @@ async function startAfresh(run: TurnRun, why: "gone" | "other-account"): Promise
     resumeRefused: undefined,
     threadOnAnotherAccount: undefined,
     // The session is marked as having lost the conversation, so this is the
-    // lost-conversation prompt. The note about tasks left behind is recomposed
-    // with it: the plan's own is gone.
-    ...withLeftBackgroundNote(session, resolveTurnPrompt(session, run.plan.engineName, run.input.prompt, false)),
+    // lost-conversation prompt. The notes about tasks left behind and held files
+    // that are gone are recomposed with it: the plan's own are gone.
+    ...withHeldFiles(session, run.input.attachments, withLeftBackgroundNote(session, resolveTurnPrompt(session, run.plan.engineName, run.input.prompt, false))),
   };
 }
 
 /**
- * What the chat says when the engine's own conversation could not be resumed and a new one was started in its place:
- * because the engine no longer has it (`gone`), or because it was started on another account than the one the
- * session's profile signs in as now (`other-account`), which the engine will not resume without copying its history there.
+ * Whether the conversation is known to have given nothing back: every turn on it was cut off before any output, and the
+ * chat holds none either (a turn typed in the terminal leaves its rows). The rows alone cannot say so, since a cut-off
+ * turn's prose is not kept.
  */
-export function lostConversationNotice(engineName: string, why: "gone" | "other-account" = "gone"): string {
-  const label = rateLimitEngineLabel(engineName);
-  const cause = why === "other-account"
-    ? `The ${label} conversation this chat was running was started on another account than the one this session now signs in as, so it could not be resumed. `
-    : `${label} no longer has the conversation this chat was running, so it could not be resumed. `;
-  return `⚠️ ${cause}`
-    + "A new one was started and given the most recent messages from this chat; anything older is not in its memory. "
-    + "Everything said here so far is still on this page.";
+function nothingHeard(sessionId: string, engineName: string): boolean {
+  if (getSession(sessionId)?.transportMeta?.[UNHEARD_CONVERSATION_META_KEY] !== engineName) return false;
+  return getMessages(sessionId).every((message) => message.role === "user" || message.role === "notification");
 }
 
 /**
@@ -365,10 +407,25 @@ function noteClaudeLogin(run: TurnRun, result: EngineResult, silent: boolean): v
   if (silent) return;
   // A clean turn that produced nothing and cost nothing (a native `/command`)
   // never reached the API, so it is no evidence the login works.
-  if (!result.error && !result.result?.trim() && !result.cost) return;
+  if (!result.error && !result.result?.trim() && !wasCharged(result)) return;
+  noteAnswer(run, result);
   if (run.plan.engineName === "claude") observeClaudeTurnOutcome(run.input.employee, result.error, new Date(), run.input.session);
   // Every other engine's login: a refusal opens its outage, a served turn closes it.
   else observeEngineLoginOutcome(run.plan.engineName, run.input.employee, result.error);
+}
+
+/** Whether the provider answered this turn, refused its login or could not be reached. A turn that was charged for was
+ *  answered, however it ended; one whose model has no known price is not taken as that, since a CLI's own error notice can look the same. */
+function noteAnswer(run: TurnRun, result: EngineResult): void {
+  if (isSignedOutError(run.plan.engineName, result.error)) keepSignedOutTurn(run.input);
+  else if (!result.error || wasCharged(result)) noteLoginVerdict(run.input, "accepted");
+  else if (isUnreachableError(result.error)) noteLoginVerdict(run.input, "unreachable");
+}
+
+/** The login refused this turn: it is owed once somebody signs in, and whoever is watching the session has their answer. */
+function keepSignedOutTurn(input: TurnInput): void {
+  recordLoginStop(input);
+  noteLoginVerdict(input, "refused");
 }
 
 /** What the turn's outcome says about its target: the login it ran under, and whether it could serve. A silent turn (preempted, dead, limited) says nothing of either. */
@@ -382,12 +439,21 @@ function noteTurnOutcome(run: TurnRun, model: string | undefined, outcome: { res
  * fallback engine. Not a compaction, though — a substitute would get "/compact"
  * as text to answer, or compact a different conversation — which is settled
  * where it is, for the operator to send again once the limit lifts.
+ *
+ * What the turn spent before the limit is recorded here, while the session
+ * still names the engine that spent it: whatever settles the turn later
+ * accounts only for the engine that answered. A turn refused outright spent
+ * nothing, and is not a turn of its own.
  */
 async function settleLimitedTurn(
   run: TurnRun,
   attempt: EngineAttempt,
   rateLimit: RateLimitDetection,
+  model: string | undefined,
 ): Promise<Session | undefined> {
+  // A limit is answered to a login the provider knows; only a dead key is not.
+  noteLoginVerdict(run.input, rateLimit.refused === "auth" ? "refused" : "accepted");
+  recordCutOffSpend(run.input.session.id, attempt.result, { model });
   if (run.plan.compaction) {
     await settleRateLimitedCompaction(run, rateLimit.resetsAt);
     return undefined;
@@ -419,7 +485,7 @@ async function concludeTurn(run: TurnRun, attempt: EngineAttempt, model: string 
   // A stale engine-session id can carry text like "429" that would otherwise
   // read as a rate limit, so dead sessions are cleared before that check.
   const dead = !quietPreempted && isDeadSessionError(result);
-  if (dead) clearDeadEngineSession(sessionId, run.plan.engineName, { lostConversation: Boolean(run.plan.resumeSessionId) });
+  if (dead) clearDeadEngineSession(sessionId, run.plan.engineName, { lostConversation: Boolean(run.plan.resumeSessionId), cause: result.error });
   const rateLimit = !quietPreempted && !dead ? detectRateLimit(result) : { limited: false as const };
   noteTurnOutcome(run, model, { result, silent: quietPreempted || dead || rateLimit.limited });
 
@@ -435,7 +501,7 @@ async function concludeTurn(run: TurnRun, attempt: EngineAttempt, model: string 
     streamedBlocks,
   }));
 
-  if (rateLimit.limited) return await settleLimitedTurn(run, attempt, rateLimit);
+  if (rateLimit.limited) return await settleLimitedTurn(run, attempt, rateLimit, model);
 
   const streamedThrough = streamedBlocks.reduce((latest, message) => Math.max(latest, message.timestamp), 0);
   // A turn killed before it emitted anything is one the engine never began, so

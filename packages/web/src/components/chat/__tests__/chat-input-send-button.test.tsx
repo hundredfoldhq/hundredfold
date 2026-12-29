@@ -1,4 +1,6 @@
+import '@/test/preload-dialogs'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ChatInput } from '../chat-input'
 import { SEND_DELIVERY_STORAGE_KEY } from '../send-delivery'
@@ -8,6 +10,11 @@ vi.mock('@/hooks/use-employees', () => { const data = { employees: [] }; return 
 vi.mock('@/hooks/use-skills', () => { const data: never[] = []; const refetch = vi.fn(); return { useSkills: () => ({ data, refetch }) } })
 
 const base = { disabled: false, onNewSession: vi.fn(), onStatusRequest: vi.fn() }
+
+async function chooseDelivery(label: 'Queue' | 'Send now') {
+  await userEvent.click(screen.getByRole('combobox', { name: 'Delivery for the next message' }))
+  await userEvent.click(await screen.findByRole('option', { name: label }))
+}
 
 function draft(text: string) {
   fireEvent.change(screen.getByRole('textbox'), { target: { value: text } })
@@ -48,7 +55,7 @@ describe('composer send button', () => {
     expect(btn.disabled).toBe(true)
     expect(btn.getAttribute('aria-label')).toBe('Send message')
     expect(btn.className).not.toMatch(/system-red/)
-    expect(shown(btn)).toEqual({ glyph: 'arrow', icons: [] })
+    expect(shown(btn)).toEqual({ glyph: 'arrow', icons: ['SendArrow'] })
   })
 
   it('idle with a draft: plain accent send, not red', () => {
@@ -73,7 +80,7 @@ describe('composer send button', () => {
     expect(onInterrupt).toHaveBeenCalledTimes(1)
   })
 
-  it('running + typed + delivery queue: a clock, accent not red, queues', async () => {
+  it('running + typed + delivery queue: a queue list (not a clock), accent not red, queues', async () => {
     const onSend = vi.fn().mockResolvedValue(true)
     const onInterrupt = vi.fn()
     render(<ChatInput {...base} loading onSend={onSend} onInterrupt={onInterrupt} sessionId="s1" />)
@@ -82,7 +89,7 @@ describe('composer send button', () => {
     expect(btn.dataset.sendMode).toBe('queue')
     expect(btn.getAttribute('aria-label')).toBe('Queue message')
     expect(btn.getAttribute('title')).toMatch(/^Queue message/)
-    expect(shown(btn)).toEqual({ glyph: 'queue', icons: ['Clock'] })
+    expect(shown(btn)).toEqual({ glyph: 'queue', icons: ['Queue'] })
     expect(btn.className).not.toMatch(/system-red/)
     expect(btn.className).toMatch(/--accent/)
 
@@ -110,6 +117,38 @@ describe('composer send button', () => {
     expect(onSend.mock.calls[0][2]).toBe(true)
   })
 
+  it('every send control state, Send later included, shows a different icon', () => {
+    const icons = new Map<string, string>()
+    const record = (name: string) => {
+      const el = button().querySelector('[data-glyph][data-active="true"]') as HTMLElement
+      const own = Array.from(el.querySelectorAll('[data-icon]')).map((i) => i.getAttribute('data-icon'))
+      // The stop square is an inline svg without a name: key it by its glyph.
+      icons.set(name, own.length ? own.join('+') : el.dataset.glyph!)
+    }
+    for (const [name, loading, delivery, text] of [
+      ['send', false, 'queue', 'x'],
+      ['queue', true, 'queue', 'x'],
+      ['interrupt', true, 'now', 'x'],
+      ['stop', true, 'queue', ''],
+    ] as const) {
+      sessionStorage.clear() // each state starts from an empty draft
+      localStorage.setItem(SEND_DELIVERY_STORAGE_KEY, delivery)
+      const { unmount } = render(<ChatInput {...base} loading={loading} onSend={vi.fn()} onInterrupt={vi.fn()} onSchedule={vi.fn()} sessionId="s1" />)
+      if (text) draft(text)
+      record(name)
+      if (name === 'send') {
+        const later = screen.getByTestId('schedule-chevron').querySelector('[data-glyph="send-later"]') as HTMLElement
+        icons.set('later', Array.from(later.querySelectorAll('[data-icon]')).map((i) => i.getAttribute('data-icon')).join('+'))
+      }
+      unmount()
+    }
+    expect(Object.fromEntries(icons)).toEqual({ send: 'SendArrow', later: 'SendArrow+Clock', queue: 'Queue', interrupt: 'Send+X', stop: 'stop' })
+    expect(new Set(icons.values()).size).toBe(5)
+    // Neither Queue nor Send later is a bare clock.
+    expect(icons.get('queue')).not.toBe('Clock')
+    expect(icons.get('later')).not.toBe('Clock')
+  })
+
   it('the four running/idle states each show a different glyph set', () => {
     const seen = new Map<string, string>()
     for (const [loading, delivery, text] of [
@@ -128,13 +167,13 @@ describe('composer send button', () => {
     expect(new Set(seen.values()).size).toBe(4)
   })
 
-  it('switching the delivery toggle changes the icon live, with no stale state', () => {
+  it('switching the delivery select changes the icon live, with no stale state', async () => {
     render(<ChatInput {...base} loading onSend={vi.fn()} onInterrupt={vi.fn()} sessionId="s1" />)
     draft('hello')
     expect(button().dataset.sendMode).toBe('queue')
-    fireEvent.click(screen.getByRole('button', { name: 'Send now' }))
+    await chooseDelivery('Send now')
     expect(button().dataset.sendMode).toBe('interrupt')
-    fireEvent.click(screen.getByRole('button', { name: 'Queue' }))
+    await chooseDelivery('Queue')
     expect(button().dataset.sendMode).toBe('queue')
   })
 

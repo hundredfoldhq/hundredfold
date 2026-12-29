@@ -16,20 +16,10 @@ describe("Homebrew formula", () => {
     expect(existsSync(FORMULA)).toBe(true);
   });
 
-  // Issues #108 and #109 both trace to this one call. Homebrew's
-  // npm_install_security_args defaults ignore_scripts: true, so a bare
-  // *std_npm_args installs with --ignore-scripts: better-sqlite3's addon is
-  // never built and node-pty's spawn-helper never regains its exec bit.
-  it("opts out of --ignore-scripts so native addons are actually built", () => {
-    const src = formula();
-    expect(src).toMatch(/std_npm_args\(ignore_scripts:\s*false\)/);
-    // No bare *std_npm_args left anywhere — that is the broken form.
-    expect(src).not.toMatch(/\*std_npm_args(?!\()/);
-  });
-
-  it("keeps the build toolchain the source compile needs", () => {
-    const src = formula();
-    expect(src).toMatch(/depends_on "python" => :build/);
+  // std_npm_args passes --build-from-source, on which node-pty's install script deletes its shipped
+  // binaries and compiles, so running scripts would bring back the compiler the formula does not ask for.
+  it("leaves install scripts off, so the shipped binaries are used", () => {
+    expect(formula()).toMatch(/system "npm", "install", \*std_npm_args$/m);
   });
 
   describe("test block", () => {

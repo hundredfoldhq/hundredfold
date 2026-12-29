@@ -103,7 +103,7 @@ describe("a rate-limited scoped remote session (Branch B)", () => {
     expect(run.mock.calls[0]![0]).toMatchObject({ ...REMOTE, remoteCwd: STAGE, remoteDepartment: SLUG, remoteWorkArea: "/srv/root/work" });
   });
 
-  it("is refused before any engine runs when it has no employee record to place it by", async () => {
+  it("is refused before any engine runs when it has no agent record to place it by", async () => {
     const run = answered();
     const substitute = answered();
     await expect(handleRateLimit(opts(run, { ...REMOTE, engines: new Map([["codex", { run: substitute } as never]]) }))).rejects.toThrow(/Refusing to retry/);
@@ -111,7 +111,7 @@ describe("a rate-limited scoped remote session (Branch B)", () => {
     expect(substitute).not.toHaveBeenCalled();
   });
 
-  it("still retries an unscoped session with no employee record on the target it was passed", async () => {
+  it("still retries an unscoped session with no agent record on the target it was passed", async () => {
     const run = answered();
     const outcome = await handleRateLimit(opts(run, { ...REMOTE, scoped: false }));
     expect(outcome.kind).toBe("resumed");
@@ -157,7 +157,7 @@ describe("a rate-limited scoped remote session whose chain names another engine 
   });
 });
 
-describe("a rate-limited local scoped session with no employee record", () => {
+describe("a rate-limited local scoped session with no agent record", () => {
   it("waits and retries in its stage directory, as it always has", async () => {
     const run = answered();
     const outcome = await handleRateLimit(opts(run));

@@ -6,6 +6,7 @@ import { installGatewayTransport, type GatewayTransport } from '@/lib/gateway-tr
 import { HIGHLIGHT_LIMIT_BYTES, HIGHLIGHT_LIMIT_LINES, TEXT_LIMIT_BYTES } from '@/lib/gateway-file-kind'
 import { NATIVE_MAX_RESPONSE_BYTES } from '@/platform/native-bridge'
 import { probeGatewayFile } from '@/lib/gateway-file-probe'
+import { clearGalleries, rememberGallery } from '@/lib/gateway-gallery'
 
 vi.mock('@/routes/providers', () => ({ useTheme: () => ({ theme: 'light' }) }))
 vi.mock('@/components/markdown-view', () => ({
@@ -62,6 +63,8 @@ describe('the gateway file viewer zooms a picture', () => {
     respond = () => served('png', 'image/png')
     render(<GatewayFileView file={file('shot.png')} embedded />)
     const image = (await screen.findByTestId('gateway-file-image')) as HTMLImageElement
+    // jsdom has no layout: say where the picture is drawn, so a press can be on it or beside it.
+    image.getBoundingClientRect = () => ({ left: 0, right: 400, top: 0, bottom: 300, width: 400, height: 300, x: 0, y: 0, toJSON: () => ({}) })
     if (natural) {
       Object.defineProperty(image, 'naturalWidth', { configurable: true, value: natural.natural })
       Object.defineProperty(image, 'offsetWidth', { configurable: true, value: natural.drawn })
@@ -158,34 +161,84 @@ describe('the gateway file viewer zooms a picture', () => {
     elsewhere.remove()
   })
 
-  it('toggles 2x on a double tap or double click, and back to fit on the next', async () => {
+  it('zooms to 2x on one click or tap on the picture, and back to fit on the next', async () => {
     const image = await picture()
-    const stage = screen.getByTestId('gateway-file-image-stage')
-    const tap = () => {
-      fireEvent.pointerDown(stage, { pointerId: 1, clientX: 50, clientY: 50 })
-      fireEvent.pointerUp(stage, { pointerId: 1, clientX: 50, clientY: 50 })
+    const tap = (at = 50) => {
+      fireEvent.pointerDown(image, { pointerId: 1, clientX: at, clientY: at })
+      fireEvent.pointerUp(image, { pointerId: 1, clientX: at, clientY: at })
     }
     tap()
-    await new Promise((resolve) => setTimeout(resolve, 100))
-    expect(image.dataset.zoom).toBe('1')
-    tap()
     await waitFor(() => expect(image.dataset.zoom).toBe('2'))
-    tap()
-    tap()
+    tap(80)
     await waitFor(() => expect(image.dataset.zoom).toBe('1'))
   })
 
-  it('does not take a drag, or taps far apart, for a double tap', async () => {
+  it('does not take a drag, or a click on the frame beside the picture, for a click on the picture', async () => {
     const image = await picture()
     const stage = screen.getByTestId('gateway-file-image-stage')
-    fireEvent.pointerDown(stage, { pointerId: 1, clientX: 50, clientY: 50 })
-    fireEvent.pointerUp(stage, { pointerId: 1, clientX: 50, clientY: 50 })
-    fireEvent.pointerDown(stage, { pointerId: 2, clientX: 300, clientY: 300 })
-    fireEvent.pointerUp(stage, { pointerId: 2, clientX: 300, clientY: 300 })
-    fireEvent.pointerDown(stage, { pointerId: 3, clientX: 20, clientY: 20 })
-    fireEvent.pointerUp(stage, { pointerId: 3, clientX: 120, clientY: 20 })
+    fireEvent.pointerDown(stage, { pointerId: 1, clientX: 700, clientY: 500 })
+    fireEvent.pointerUp(stage, { pointerId: 1, clientX: 700, clientY: 500 })
+    fireEvent.pointerDown(image, { pointerId: 3, clientX: 20, clientY: 20 })
+    fireEvent.pointerUp(image, { pointerId: 3, clientX: 120, clientY: 20 })
     await new Promise((resolve) => setTimeout(resolve, 300))
     expect(image.dataset.zoom).toBe('1')
+  })
+
+  it('drags a zoomed picture without toggling the zoom, and Escape puts it back at fit', async () => {
+    const image = await picture()
+    fireEvent.pointerDown(image, { pointerId: 1, clientX: 50, clientY: 50 })
+    fireEvent.pointerUp(image, { pointerId: 1, clientX: 50, clientY: 50 })
+    await waitFor(() => expect(image.dataset.zoom).toBe('2'))
+    fireEvent.pointerDown(image, { pointerId: 2, clientX: 200, clientY: 200 })
+    fireEvent.pointerMove(image, { pointerId: 2, clientX: 120, clientY: 160 })
+    fireEvent.pointerUp(image, { pointerId: 2, clientX: 120, clientY: 160 })
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    expect(image.dataset.zoom).toBe('2')
+    fireEvent.keyDown(screen.getByRole('group', { name: 'shot.png, zoom with + and -' }), { key: 'Escape' })
+    await waitFor(() => expect(image.dataset.zoom).toBe('1'))
+  })
+
+  it('draws Actual size as 1:1 and presses it on a large picture, then goes back to fit on a second press', async () => {
+    const image = await picture({ natural: 4000, drawn: 1000 })
+    fireEvent.load(image)
+    const button = screen.getByRole('button', { name: 'Actual size' }) as HTMLButtonElement
+    await waitFor(() => expect(button.title).toBe('Actual size (1:1)'))
+    expect(button.textContent).toBe('1:1')
+    fireEvent.click(button)
+    await waitFor(() => expect(image.dataset.zoom).toBe('4'))
+    await waitFor(() => expect(button.getAttribute('aria-pressed')).toBe('true'))
+    fireEvent.click(button)
+    await waitFor(() => expect(image.dataset.zoom).toBe('1'))
+  })
+
+  it('measures 1:1 again when the frame is resized: wider than the picture, there is no larger size to go to', async () => {
+    let resized: () => void = () => {}
+    vi.stubGlobal('ResizeObserver', class { constructor(callback: () => void) { resized = callback } observe() {} disconnect() {} unobserve() {} })
+    const image = await picture({ natural: 1200, drawn: 800 })
+    fireEvent.load(image)
+    const button = screen.getByRole('button', { name: 'Actual size' }) as HTMLButtonElement
+    await waitFor(() => expect(button.disabled).toBe(false))
+    Object.defineProperty(image, 'offsetWidth', { configurable: true, value: 1200 })
+    resized()
+    await waitFor(() => expect(button.disabled).toBe(true))
+    expect(button.title).toBe('Already shown at its own size')
+    vi.unstubAllGlobals()
+  })
+
+  it('zooms for the primary button only: a right or middle click is not a tap', async () => {
+    const image = await picture()
+    for (const button of [1, 2]) {
+      fireEvent.pointerDown(image, { pointerId: 1, button, clientX: 50, clientY: 50 })
+      fireEvent.pointerUp(image, { pointerId: 1, button, clientX: 50, clientY: 50 })
+    }
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    expect(image.dataset.zoom).toBe('1')
+  })
+
+  it('turns Actual size off for a picture already at its own size', async () => {
+    const image = await picture({ natural: 24, drawn: 24 })
+    fireEvent.load(image)
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Actual size' }) as HTMLButtonElement).disabled).toBe(true))
   })
 
   it('names the stage a reader focuses to zoom: a labelled group, so its name is read out', async () => {
@@ -193,6 +246,123 @@ describe('the gateway file viewer zooms a picture', () => {
     const stage = screen.getByRole('group', { name: 'shot.png, zoom with + and -' })
     expect(stage.contains(image)).toBe(true)
     expect(stage.getAttribute('tabindex')).toBe('0')
+  })
+})
+
+describe('the gateway file viewer steps through the pictures opened together', () => {
+  const group = [file('one.png', 'a'), file('two.png', 'b'), file('three.png', 'c')]
+  beforeEach(() => clearGalleries())
+  afterEach(() => clearGalleries())
+
+  async function open(opened: { url: string; name: string }, embedded = true, onBack?: () => void) {
+    respond = () => served('png', 'image/png')
+    render(<GatewayFileView file={opened} embedded={embedded} onBack={onBack} />)
+    await screen.findByTestId('gateway-file-image')
+  }
+  const shownName = () => screen.getByTestId('gateway-file-image').getAttribute('alt')
+
+  it('opens at the picture tapped, and steps left and right through the others, wrapping at either end', async () => {
+    rememberGallery(group)
+    await open(group[1])
+    expect(shownName()).toBe('two.png')
+    expect(screen.getByTestId('gateway-file-position').textContent).toBe('2 / 3')
+    fireEvent.click(screen.getByRole('button', { name: 'Previous image' }))
+    await waitFor(() => expect(shownName()).toBe('one.png'))
+    expect(screen.getByTestId('gateway-file-position').textContent).toBe('1 / 3')
+    fireEvent.click(screen.getByRole('button', { name: 'Previous image' }))
+    await waitFor(() => expect(shownName()).toBe('three.png'))
+    fireEvent.click(screen.getByRole('button', { name: 'Next image' }))
+    await waitFor(() => expect(shownName()).toBe('one.png'))
+    fireEvent.click(screen.getByRole('button', { name: 'Next image' }))
+    await waitFor(() => expect(shownName()).toBe('two.png'))
+    expect(requests).toContain('/api/files/c')
+  })
+
+  it('shows no buttons and no position for a single picture, or one opened with nothing filed for it', async () => {
+    await open(group[0])
+    expect(screen.queryByTestId('gateway-file-prev')).toBeNull()
+    expect(screen.queryByTestId('gateway-file-next')).toBeNull()
+    expect(screen.queryByTestId('gateway-file-position')).toBeNull()
+  })
+
+  it('steps with the arrow keys from the picture, starts the next at fit, and leaves the arrows to a zoomed picture', async () => {
+    rememberGallery(group)
+    await open(group[0])
+    const stage = screen.getByRole('group', { name: 'one.png, zoom with + and -' })
+    await waitFor(() => expect((screen.getByTestId('gateway-file-zoom-in') as HTMLButtonElement).disabled).toBe(false))
+    fireEvent.click(screen.getByTestId('gateway-file-zoom-in'))
+    await waitFor(() => expect(screen.getByTestId('gateway-file-image').dataset.zoom).toBe('1.5'))
+    fireEvent.keyDown(stage, { key: 'ArrowRight' })
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    expect(shownName()).toBe('one.png')
+    fireEvent.click(screen.getByTestId('gateway-file-zoom-fit'))
+    await waitFor(() => expect(screen.getByTestId('gateway-file-image').dataset.zoom).toBe('1'))
+    fireEvent.keyDown(stage, { key: 'ArrowRight' })
+    await waitFor(() => expect(shownName()).toBe('two.png'))
+    expect(screen.getByTestId('gateway-file-image').dataset.zoom).toBe('1')
+    fireEvent.keyDown(screen.getByRole('group', { name: 'two.png, zoom with + and -' }), { key: 'ArrowLeft' })
+    await waitFor(() => expect(shownName()).toBe('one.png'))
+  })
+
+  it('takes focus on open and keeps it through steps, so arrows pressed in turn on the focused element all land', async () => {
+    rememberGallery(group)
+    await open(group[0])
+    const view = screen.getByTestId('gateway-file-view')
+    await waitFor(() => expect(document.activeElement).toBe(view))
+    const press = (key: string) => fireEvent.keyDown(document.activeElement ?? document.body, { key })
+    press('ArrowRight')
+    await waitFor(() => expect(shownName()).toBe('two.png'))
+    await waitFor(() => expect(view.contains(document.activeElement)).toBe(true))
+    press('ArrowRight')
+    await waitFor(() => expect(shownName()).toBe('three.png'))
+    press('ArrowLeft')
+    await waitFor(() => expect(shownName()).toBe('two.png'))
+    expect(view.contains(document.activeElement)).toBe(true)
+  })
+
+  it('takes focus from the tile that was tapped to open it, not only from the page', async () => {
+    rememberGallery(group)
+    const tile = document.createElement('button')
+    document.body.append(tile)
+    tile.focus()
+    await open(group[0])
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('gateway-file-view')))
+    tile.remove()
+  })
+
+  it('leaves focus on a button the reader used to step', async () => {
+    rememberGallery(group)
+    await open(group[0])
+    const next = screen.getByRole('button', { name: 'Next image' })
+    next.focus()
+    fireEvent.click(next)
+    await waitFor(() => expect(shownName()).toBe('two.png'))
+    expect(document.activeElement).toBe(next)
+  })
+
+  it('on the full page hears the arrows on the window, and Escape goes back', async () => {
+    rememberGallery(group)
+    const onBack = vi.fn()
+    await open(group[0], false, onBack)
+    fireEvent.keyDown(window, { key: 'ArrowLeft' })
+    await waitFor(() => expect(shownName()).toBe('three.png'))
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(onBack).toHaveBeenCalledTimes(1)
+  })
+
+  it('swipes between pictures at fit, a phone\'s way of the buttons', async () => {
+    rememberGallery(group)
+    await open(group[0])
+    const image = screen.getByTestId('gateway-file-image')
+    fireEvent.pointerDown(image, { pointerId: 1, clientX: 300, clientY: 100 })
+    fireEvent.pointerUp(image, { pointerId: 1, clientX: 100, clientY: 100 })
+    await waitFor(() => expect(shownName()).toBe('two.png'))
+  })
+
+  it('does not take a file that is not a picture, or one outside the group, into the steps', async () => {
+    rememberGallery(group)
+    await open(file('elsewhere.png', 'z'))
+    expect(screen.queryByTestId('gateway-file-next')).toBeNull()
   })
 })
 
@@ -228,15 +398,64 @@ describe('the gateway file viewer', () => {
     expect((await screen.findByTestId('rendered-markdown')).textContent).toBe('# Title')
   })
 
-  it('shows text as text with its language, escaped, and HTML as source rather than a page', async () => {
-    respond = () => served('<h1>hi</h1><script>window.pwned = 1</script>', 'text/html')
+  it('shows HTML as a page in a frame with no powers, and its source on the Source toggle', async () => {
+    const page = '<!doctype html><h1>hi</h1><script>window.pwned = 1</script>'
+    respond = () => served(page, 'text/html')
     const { container } = render(<GatewayFileView file={file('page.html')} />)
-    const code = await screen.findByTestId('highlighted')
-    expect(code.textContent).toBe('<h1>hi</h1><script>window.pwned = 1</script>')
-    expect(code.getAttribute('data-language')).toBe('markup')
-    expect(screen.getByTestId('gateway-file-text').querySelector('h1')).toBeNull()
-    expectNoFramedContent(container)
+    const frame = (await screen.findByTestId('gateway-file-html-preview')) as HTMLIFrameElement
+    // No sandbox token at all: no scripts, no same-origin, no popups, forms, downloads or top navigation.
+    expect(frame.getAttribute('sandbox')).toBe('')
+    expect(frame.hasAttribute('src')).toBe(false)
+    // The file's text is the frame's whole document, under a head of ours with a policy that bars script and the network.
+    const doc = frame.getAttribute('srcdoc') ?? ''
+    expect(doc.startsWith('<!doctype html><meta name="referrer" content="no-referrer">')).toBe(true)
+    expect(doc.endsWith('<h1>hi</h1><script>window.pwned = 1</script>')).toBe(true)
+    expect(doc).toContain("default-src 'none'")
+    expect(screen.getByTestId('gateway-file-html').querySelector('h1')).toBeNull()
+    for (const tag of ['object', 'embed', 'script', 'frame']) expect(container.querySelector(tag), tag).toBeNull()
+    expect(container.querySelectorAll('iframe')).toHaveLength(1)
     expect((window as { pwned?: number }).pwned).toBeUndefined()
+    // Only the file's own bytes are in the preview: nothing is requested for it, and no token or address is in the frame.
+    expect(requests).toEqual(['/api/files/f1'])
+    expect(frame.outerHTML).not.toMatch(/token|authorization|blob:/i)
+
+    // Preview / Source share the header row with the file's Save button, not a row of their own in the body.
+    const header = container.querySelector('header') as HTMLElement
+    expect(header.contains(screen.getByTestId('gateway-file-html-mode-preview'))).toBe(true)
+    expect(header.contains(screen.getByTestId('gateway-file-html-mode-source'))).toBe(true)
+    expect(screen.getByTestId('gateway-file-html').contains(screen.getByTestId('gateway-file-html-mode-source'))).toBe(false)
+
+    fireEvent.click(screen.getByTestId('gateway-file-html-mode-source'))
+    const code = await screen.findByTestId('highlighted')
+    expect(code.textContent).toBe(page)
+    expect(code.getAttribute('data-language')).toBe('markup')
+    expect(container.querySelector('iframe')).toBeNull()
+    expect(screen.getByTestId('gateway-file-html-mode-source').getAttribute('aria-pressed')).toBe('true')
+
+    fireEvent.click(screen.getByTestId('gateway-file-html-mode-preview'))
+    expect(await screen.findByTestId('gateway-file-html-preview')).toBeTruthy()
+  })
+
+  it('previews an .htm file the gateway served without a type, and keeps other text as source', async () => {
+    respond = () => served('<p>old</p>', 'application/octet-stream')
+    const first = render(<GatewayFileView file={file('legacy.htm')} />)
+    expect(await screen.findByTestId('gateway-file-html-preview')).toBeTruthy()
+    first.unmount()
+
+    respond = () => served('<p>not a page</p>', 'text/plain')
+    const second = render(<GatewayFileView file={file('notes.txt')} />)
+    expect((await screen.findByTestId('highlighted')).textContent).toBe('<p>not a page</p>')
+    expect(second.container.querySelector('iframe')).toBeNull()
+    expect(screen.queryByTestId('gateway-file-html-mode-source')).toBeNull()
+  })
+
+  it('previews HTML in the native shell too, from one bounded read', async () => {
+    ;(window as { __HUNDREDFOLD_NATIVE__?: unknown }).__HUNDREDFOLD_NATIVE__ = {}
+    respond = (_path, method) => (method === 'HEAD' ? served('', 'text/html', { 'content-length': '12' }) : served('<b>bold</b>', 'text/html'))
+    render(<GatewayFileView file={file('page.html')} />)
+    const frame = (await screen.findByTestId('gateway-file-html-preview')) as HTMLIFrameElement
+    expect(frame.getAttribute('sandbox')).toBe('')
+    expect(ranges).toEqual([`bytes=0-${TEXT_LIMIT_BYTES}`])
   })
 
   it('lets long lines scroll rather than wrap: wrapped lines break every token apart beside line numbers on a phone', async () => {
@@ -272,23 +491,23 @@ describe('the gateway file viewer', () => {
     expect(await screen.findByTestId('gateway-file-card')).toBeTruthy()
   })
 
-  it('makes a card of anything else (a PDF, an archive): name, type, size and Save, never a frame', async () => {
-    respond = () => served(new Uint8Array(2048), 'application/pdf')
-    const { container } = render(<GatewayFileView file={file('spec.pdf')} />)
+  it('makes a card of anything else (an archive, a spreadsheet): name, type, size and Save, never a frame', async () => {
+    respond = () => served(new Uint8Array(2048), 'application/zip')
+    const { container } = render(<GatewayFileView file={file('spec.zip')} />)
     const card = await screen.findByTestId('gateway-file-card')
-    expect(card.textContent).toContain('spec.pdf')
-    expect(card.textContent).toContain('application/pdf')
+    expect(card.textContent).toContain('spec.zip')
+    expect(card.textContent).toContain('application/zip')
     expect(card.textContent).toContain('2.0 KB')
     expect(screen.getAllByTestId('gateway-file-save').length).toBeGreaterThan(0)
     expectNoFramedContent(container)
   })
 
   it("does not say the file's name again in the body of a tab, for a card or a failure; the full page keeps both", async () => {
-    respond = () => served(new Uint8Array(2048), 'application/pdf')
-    const tab = render(<GatewayFileView file={file('spec.pdf')} embedded />)
+    respond = () => served(new Uint8Array(2048), 'application/zip')
+    const tab = render(<GatewayFileView file={file('spec.zip')} embedded />)
     const card = await screen.findByTestId('gateway-file-card')
-    expect(card.textContent).not.toContain('spec.pdf')
-    expect(card.textContent).toContain('application/pdf')
+    expect(card.textContent).not.toContain('spec.zip')
+    expect(card.textContent).toContain('application/zip')
     expect(card.textContent).toContain('2.0 KB')
     tab.unmount()
     respond = () => served('png', 'image/png')
@@ -296,9 +515,9 @@ describe('the gateway file viewer', () => {
     fireEvent.error(await screen.findByTestId('gateway-file-image'))
     expect(screen.getByRole('alert').textContent).toBe('This image could not be loaded.')
     broken.unmount()
-    respond = () => served(new Uint8Array(2048), 'application/pdf')
-    render(<GatewayFileView file={file('spec.pdf', 'f3')} />)
-    expect((await screen.findByTestId('gateway-file-card')).textContent).toContain('spec.pdf')
+    respond = () => served(new Uint8Array(2048), 'application/zip')
+    render(<GatewayFileView file={file('spec.zip', 'f3')} />)
+    expect((await screen.findByTestId('gateway-file-card')).textContent).toContain('spec.zip')
   })
 
   it("names the file as the gateway does once it has answered, not by the text of the link that opened it", async () => {
@@ -460,6 +679,46 @@ describe('a large text', () => {
   })
 })
 
+describe('the viewer in the desktop shell, where Save writes to the Downloads folder', () => {
+  const head = (type: string, headers: Record<string, string> = {}) => new Response(null, { status: 200, headers: { 'content-type': type, ...headers } })
+  let saveToDownloads: ReturnType<typeof vi.fn>
+  beforeEach(() => {
+    saveToDownloads = vi.fn(async () => ({ fileName: 'backup (1).zip', directory: '/home/u/Downloads' }))
+    ;(window as { __HUNDREDFOLD_NATIVE__?: unknown }).__HUNDREDFOLD_NATIVE__ = { runtime: 'tauri', platform: 'macos', saveToDownloads }
+    // A macOS WebView offers the share sheet; the desktop shell must not use it.
+    vi.stubGlobal('navigator', { ...navigator, canShare: () => true, share: vi.fn(async () => {}) })
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('offers Save to Downloads on a card without reading the file: the shell fetches it itself', async () => {
+    respond = (_path, method) => { if (method !== 'HEAD') throw new Error('the body must not be read'); return head('application/zip', { 'content-length': '5' }) }
+    render(<GatewayFileView file={file('a.zip')} />)
+    const card = await screen.findByTestId('gateway-file-card')
+    expect(card.textContent).toContain("This kind of file can't be previewed here.")
+    expect(calls).toEqual(['HEAD /api/files/f1'])
+    const button = screen.getByRole('button', { name: 'Save a.zip to Downloads' })
+    expect(button.getAttribute('title')).toBe('Save to Downloads')
+  })
+
+  it('saves a file past the bridge limit, which the page could never hold, and says where it went', async () => {
+    respond = () => head('application/zip', { 'content-length': String(NATIVE_MAX_RESPONSE_BYTES * 2) })
+    render(<GatewayFileView file={file('backup.zip')} />)
+    fireEvent.click(await screen.findByTestId('gateway-file-save'))
+    expect((await screen.findByTestId('gateway-file-save-status')).textContent).toBe('Saved backup (1).zip to Downloads')
+    expect(saveToDownloads).toHaveBeenCalledWith({ target: { origin: 'http://localhost' }, path: '/api/files/f1', fileName: 'backup.zip' })
+    expect(calls).toEqual(['HEAD /api/files/f1'])
+    expect(navigator.share).not.toHaveBeenCalled()
+  })
+
+  it('says so when the save fails', async () => {
+    saveToDownloads.mockRejectedValue({ code: 'downloads-unavailable', message: 'x' })
+    respond = () => head('application/zip', { 'content-length': '5' })
+    render(<GatewayFileView file={file('backup.zip')} />)
+    fireEvent.click(await screen.findByTestId('gateway-file-save'))
+    expect((await screen.findByTestId('gateway-file-save-status')).textContent).toBe("Couldn't find your Downloads folder")
+  })
+})
+
 describe('the viewer in the native shell, where a read of the body cannot be cut short', () => {
   const MB = 1024 * 1024
   const head = (type: string, headers: Record<string, string> = {}) => new Response(null, { status: 200, headers: { 'content-type': type, ...headers } })
@@ -549,8 +808,8 @@ describe('the viewer in the native shell, where a read of the body cannot be cut
   it('holds a small file for Save with one GET after the HEAD, where a share sheet can save it', async () => {
     vi.stubGlobal('navigator', { ...navigator, canShare: () => true, share: async () => {} })
     try {
-      gateway(() => head('application/pdf', { 'content-length': '5' }), () => served('hello', 'application/pdf'))
-      render(<GatewayFileView file={file('a.pdf')} />)
+      gateway(() => head('application/zip', { 'content-length': '5' }), () => served('hello', 'application/zip'))
+      render(<GatewayFileView file={file('a.zip')} />)
       await screen.findByTestId('gateway-file-card')
       expect(calls).toEqual(['HEAD /api/files/f1', 'GET /api/files/f1'])
     } finally {
@@ -558,11 +817,11 @@ describe('the viewer in the native shell, where a read of the body cannot be cut
     }
   })
 
-  it('reads nothing of a file it cannot save: with no share sheet a small PDF is one HEAD and a card', async () => {
-    gateway(() => head('application/pdf', { 'content-length': '193' }), () => { throw new Error('the body must not be read') })
-    render(<GatewayFileView file={file('spec.pdf')} />)
+  it('reads nothing of a file it cannot save: with no share sheet a small archive is one HEAD and a card', async () => {
+    gateway(() => head('application/zip', { 'content-length': '193' }), () => { throw new Error('the body must not be read') })
+    render(<GatewayFileView file={file('spec.zip')} />)
     const card = await screen.findByTestId('gateway-file-card')
-    expect(card.textContent).toContain('spec.pdf')
+    expect(card.textContent).toContain('spec.zip')
     expect(calls).toEqual(['HEAD /api/files/f1'])
   })
 
@@ -603,7 +862,7 @@ describe('the viewer in the native shell, where a read of the body cannot be cut
 
     it('a 405 makes a card of anything else, with no body read', async () => {
       respond = (_path, method) => (method === 'HEAD' ? refused() : (() => { throw new Error('no GET expected') })())
-      render(<GatewayFileView file={file('a.pdf')} />)
+      render(<GatewayFileView file={file('a.zip')} />)
       await screen.findByTestId('gateway-file-card')
       expect(calls).toEqual(['HEAD /api/files/f1'])
     })

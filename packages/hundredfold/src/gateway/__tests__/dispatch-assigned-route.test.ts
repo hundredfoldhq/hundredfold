@@ -69,7 +69,7 @@ describe("Dispatch on a backlog Todo that has an assignee", () => {
 
   // The board walk starts the same Dispatcher with its own routing brief (a
   // reason and an engine preference), so its routing stays its own decision.
-  it("still lets a board-walk-started Dispatcher re-route an owned Todo to the employee it picked", async () => {
+  it("still lets a board-walk-started Dispatcher re-route an owned Todo to the agent it picked", async () => {
     const item = assignedTodo("Assigned, started by the board walk");
     const dispatcherId = (await dispatch(item.id)).body.sessionId as string;
     registry.updateSession(dispatcherId, { transportMeta: { startedBy: BOARD_WALK_STARTED_BY } });
@@ -143,8 +143,8 @@ describe("Dispatch on a backlog Todo that has an assignee", () => {
     for (const employee of ["second-worker", "first-worker"]) {
       const delegated = await delegate(dispatcherId, item.id, employee);
       expect(delegated.status).toBe(403);
-      expect(delegated.body.error).toContain(`assignee was employee "first-worker"`);
-      expect(delegated.body.error).toContain(`reassigned to employee "second-worker"`);
+      expect(delegated.body.error).toContain(`assignee was agent "first-worker"`);
+      expect(delegated.body.error).toContain(`reassigned to agent "second-worker"`);
       expect(delegated.body.error).toMatch(/Comment this refusal tagging the person it waits on \(the person responsible, else @operator\), then move the Todo to blocked/);
     }
     expect(workItems.getWorkItem(item.id)).toMatchObject({ assignee: "second-worker" });
@@ -204,14 +204,14 @@ describe("Dispatch on a backlog Todo that has an assignee", () => {
 });
 
 describe("delegate_task ownership guard", () => {
-  it("still refuses an employee that is not the Todo's owner, manager or root", async () => {
+  it("still refuses an agent that is not the Todo's owner, manager or root", async () => {
     const item = assignedTodo("Owned by the first worker");
     const outsider = employeeSession("second-worker", "outsider:1");
 
     const delegated = await delegate(outsider.id, item.id, "second-worker");
 
     expect(delegated.status).toBe(403);
-    expect(delegated.body.error).toMatch(/employee "second-worker" does not own Todo .* cannot delegate/);
+    expect(delegated.body.error).toMatch(/agent "second-worker" does not own Todo .* cannot delegate/);
     expect(workItems.getWorkItem(item.id)).toMatchObject({ assignee: "first-worker", status: "backlog" });
   });
 
@@ -223,7 +223,7 @@ describe("delegate_task ownership guard", () => {
     const delegated = await delegate(dispatcherId, other.id, "second-worker");
 
     expect(delegated.status).toBe(403);
-    expect(delegated.body.error).toMatch(/employee "todo-dispatcher" does not own Todo/);
+    expect(delegated.body.error).toMatch(/agent "todo-dispatcher" does not own Todo/);
     expect(workItems.getWorkItem(other.id)).toMatchObject({ assignee: "first-worker" });
   });
 
@@ -336,7 +336,7 @@ describe("a Dispatcher whose delegate stopped", () => {
 
   // The other half of the incident: a child spawned with no employee (or, before
   // the spawn route refused it, as the operator's coordinator) has no standing.
-  it("refuses an employee-less child, saying who can act on the Todo", async () => {
+  it("refuses an agent-less child, saying who can act on the Todo", async () => {
     const { item, dispatcherId } = await crashedHandoff("Delegate crashed, a plain child tries");
     const child = registry.createSession({
       engine: "codex", source: "web", sourceRef: "plain-child:1", connector: "web", prompt: "delegate it", parentSessionId: dispatcherId,
@@ -345,7 +345,7 @@ describe("a Dispatcher whose delegate stopped", () => {
     const attempted = await delegate(child.id, item.id, "first-worker");
 
     expect(attempted.status).toBe(403);
-    expect(attempted.body.error).toMatch(/has no employee identity and cannot delegate Todo/);
+    expect(attempted.body.error).toMatch(/has no agent identity and cannot delegate Todo/);
     expect(attempted.body.error).toMatch(/owner, their manager or the operator/);
   });
 });

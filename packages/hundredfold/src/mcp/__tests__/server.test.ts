@@ -89,6 +89,7 @@ describe("buildTools", () => {
     const names = buildTools().map((t) => t.name).sort();
     expect(names).toEqual([
       "archive_work_item", "arm_heartbeat",
+      "ask_decision",
       "assign_work_item",
       "attach_to_work_item",
       "comment_work_item",
@@ -107,7 +108,7 @@ describe("buildTools", () => {
       "get_message_context",
       "get_work_item",
       "get_work_item_tree",
-      "label_work_item", "land_on_work_item",
+      "label_work_item",
       "link_work_items",
       "list_cron_jobs",
       "list_departments",
@@ -125,6 +126,7 @@ describe("buildTools", () => {
       "read_knowledge",
       "read_note",
       "read_session",
+      "remove_work_item_attachment",
       "search_knowledge",
       "search_messages",
       "search_sessions",
@@ -223,7 +225,7 @@ describe("handleMcpRequest — tools/call", () => {
 
   it("compiles every advertised registry schema or supplies its shared runtime schema", () => {
     const tools = buildTools();
-    expect(tools).toHaveLength(53);
+    expect(tools).toHaveLength(54);
     for (const tool of tools) {
       expect(() => tool.runtimeSchema ?? z.fromJSONSchema({ ...tool.inputSchema, additionalProperties: false } as Parameters<typeof z.fromJSONSchema>[0]), tool.name).not.toThrow();
     }

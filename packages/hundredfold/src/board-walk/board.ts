@@ -2,18 +2,21 @@ import { initDb } from "../shared/db.js";
 import { todoHoldRefusal } from "../work-items/todo-hold.js";
 import type { Session } from "../shared/types.js";
 import { listSessionsByWorkItem } from "../sessions/registry.js";
-import { listWorkItems, type WorkItem, type WorkItemStatus } from "../work-items/store.js";
+import { getWorkItem, listWorkItems, type WorkItem, type WorkItemStatus } from "../work-items/store.js";
+import { employeeStanding } from "../calendar/privacy/personal-employees.js";
+import { privateBoardOfTodo, privateBoards } from "../calendar/privacy/readable.js";
 import { commentsTail } from "../work-items/comments.js";
 import { isMemberIdentity, memberDisplayName } from "../work-items/member-identity.js";
 import { listRelations } from "../work-items/relations.js";
 import { getWorkItemLabels } from "../work-items/labels.js";
+import { projectRefOfTodo } from "../work-items/project-membership.js";
 import { getTodoDispatchConfig } from "../work-items/dispatch-config.js";
 import { readStopCause } from "../work-items/stop-cause.js";
 import { readBlockRecord } from "../work-items/blocks.js";
-import { listWorkItemEvents } from "../work-items/event-log.js";
+import { listWorkItemEvents, standingEvents } from "../work-items/event-log.js";
 import { OPERATOR_ASSIGNEE } from "../work-items/assignment.js";
 import { findLinks, type LinkResolver, type LinkState } from "./pr-state.js";
-import { startDateHold } from "../work-items/start-date.js";
+import { startDateHold, startDateName } from "../work-items/start-date.js";
 
 /**
  * The board as the walk reads it: every open Todo with what its gates could
@@ -47,12 +50,15 @@ export interface BoardTodo {
   assignee: string | null;
   priority: number;
   department: string | null;
+  /** Its root's project (specs/018-todo-projects, FR-013): no rule of the walk's own uses it, the operator's may. */
+  project: { ref: string; name: string } | null;
   labels: string[];
   parentId: string | null;
   createdAt: string;
   updatedAt: string;
   dueAt: string | null;
   /** Nothing starts it before this; the Dispatcher refuses until then. */
+  /** As it is named: an instant, or a whole day's date. */
   startAt: string | null;
   /** The start date holds it now (a backlog Todo whose date is still ahead). */
   startHeld?: boolean;
@@ -78,7 +84,7 @@ export const truncate = (text: string | null | undefined, max: number): string |
 
 /** When the Todo last changed status: its newest `status_change` event, or its creation. */
 export function statusSince(item: WorkItem): string {
-  const events = listWorkItemEvents(item.id);
+  const events = standingEvents(listWorkItemEvents(item.id));
   for (let i = events.length - 1; i >= 0; i--) {
     if (events[i].kind === "status_change" && events[i].toStatus === item.status) return events[i].createdAt;
   }
@@ -89,6 +95,9 @@ export function statusSince(item: WorkItem): string {
  *  config's `autoStart` is the one per-Todo opt-out; the `no-auto-start` label
  *  that once did the same is carried into it at boot (retired-opt-out-label.ts). */
 export function noAutoStartReason(item: WorkItem): string | undefined {
+  if (privateBoardOfTodo(initDb(), item)?.personalOwner != null) return "on a personal board";
+  // A person's own employee is started by that person and their other employees, never by the walk (call C83).
+  if (item.assignee && item.assignee !== OPERATOR_ASSIGNEE && employeeStanding(initDb(), item.assignee).kind !== "ordinary") return "assigned to a personal agent";
   if (getTodoDispatchConfig(item.id)?.autoStart === false) return "autoStart is false";
   if (item.assignee === OPERATOR_ASSIGNEE) return "assigned to the operator";
   return todoHoldRefusal(item) ?? undefined;
@@ -151,15 +160,17 @@ export async function digestTodo(item: WorkItem, opts: DigestOptions): Promise<B
     assignee: item.assignee,
     priority: item.priority,
     department: item.department,
+    project: projectRefOfTodo(item.id),
     labels,
     parentId: item.parentId,
     createdAt: item.createdAt,
     updatedAt: item.updatedAt,
     dueAt: item.dueAt,
-    startAt: item.startAt,
+    startAt: startDateName(item),
     comments,
     commentsTotal: tail.total,
-    relations: listRelations(item.id).map((relation) => ({ kind: relation.kind, direction: relation.direction, other: relation.other })),
+    relations: listRelations(item.id).filter((relation) => walkableTodo(relation.other.id) !== undefined)
+      .map((relation) => ({ kind: relation.kind, direction: relation.direction, other: relation.other })),
     sessions: sessionsOn(item),
     links,
     ...optional<Pick<BoardTodo, "body" | "stop" | "noAutoStart" | "dispatchEngine" | "flaggedStuck" | "startHeld">>({
@@ -173,8 +184,23 @@ export async function digestTodo(item: WorkItem, opts: DigestOptions): Promise<B
   };
 }
 
+/**
+ * A Todo the walk may see, or undefined. It never sees a private board (FR-073): its session acts for nobody, and what
+ * it reads and decides is kept in the tick log.
+ */
+export function walkableTodo(id: string): WorkItem | undefined {
+  const item = getWorkItem(id);
+  return item && !privateBoardOfTodo(initDb(), item) ? item : undefined;
+}
+
+/** The Todos in one status that the walk may see. */
+export function listWalkable(status: WorkItemStatus): WorkItem[] {
+  const hidden = [...privateBoards(initDb()).keys()];
+  return listWorkItems({ status, ...(hidden.length > 0 ? { excludeBoards: hidden } : {}) });
+}
+
 /** The open Todos, highest priority first, oldest first within a priority. */
 export function listOpenTodos(): WorkItem[] {
-  return OPEN_STATUSES.flatMap((status) => listWorkItems({ status }))
+  return OPEN_STATUSES.flatMap(listWalkable)
     .sort((a, b) => b.priority - a.priority || a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
 }

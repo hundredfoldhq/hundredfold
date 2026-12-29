@@ -2,6 +2,7 @@ import type { Database as DatabaseType } from "better-sqlite3";
 import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
 import { boardOfTodo } from "../work-items/board-of.js";
 import { isMemberIdentity, memberIdOf } from "../work-items/member-identity.js";
+import { boardPersonRefusal } from "../work-items/board-person.js";
 import { planOwnership } from "../work-items/person-write.js";
 import type { WorkItem } from "../work-items/store.js";
 import { storedTodoPerson } from "../work-items/todo-people.js";
@@ -35,6 +36,9 @@ export function ownershipEditProblem(
   item: Pick<WorkItem, "id" | "rootId" | "department" | "assignee">,
   patch: { assignee?: string | null; humanAssignee?: string | null; department?: string | null },
 ): { error: string; code: string } | undefined {
+  // A personal board's person is its owner and nobody changes it: the reason comes before any other about who may be named.
+  const fixed = boardPersonRefusal(db, item, patch);
+  if (fixed) return { error: fixed.message, code: fixed.code };
   if (typeof patch.humanAssignee === "string") {
     const landing = item.rootId === item.id && patch.department !== undefined ? { ...item, department: patch.department } : item;
     const problem = personChoiceProblem(db, landing, patch.humanAssignee);

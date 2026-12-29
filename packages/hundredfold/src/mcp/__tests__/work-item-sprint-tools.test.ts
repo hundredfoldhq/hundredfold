@@ -195,7 +195,7 @@ describe("sprints through the Todo tools", () => {
     const before = store.queryWorkItems({ limit: 1 }).total;
 
     await expect(tool("create_work_item").handler({ title: "child", parentId: parent.workItem.id, sprint: "Create Sub Sprint" }, devCtx))
-      .rejects.toThrow(new RegExp(`sub-tasks follow their top-level Todo, so set the sprint on ${parent.workItem.id}`));
+      .rejects.toThrow(new RegExp(`sub-Todos follow their top-level Todo, so set the sprint on ${parent.workItem.id}`));
     expect(store.queryWorkItems({ limit: 1 }).total).toBe(before);
 
     // null on a sub-task is no opinion; without a sprint the sub-task is created and follows its root.
@@ -226,7 +226,7 @@ describe("sprints through the Todo tools", () => {
     expect(retried.sprint.name).toBe("Create Idem Late");
   });
 
-  it("an employee moves their own Todo between sprints, to `active` and to null, on the board's rules", async () => {
+  it("an agent moves their own Todo between sprints, to `active` and to null, on the board's rules", async () => {
     const dev = registry.createSession({ engine: "codex", source: "web", sourceRef: "mcp-sprint-parity", title: "dev", employee: "platform-dev" });
     const other = registry.createSession({ engine: "codex", source: "web", sourceRef: "mcp-sprint-parity-other", title: "other", employee: "platform-lead" });
     const devCtx = ctxFor(dev.id);
@@ -250,7 +250,7 @@ describe("sprints through the Todo tools", () => {
     // A sub-task is refused, naming its root, exactly as on the board.
     const child = (await tool("create_work_item").handler({ title: "parity child", parentId: id }, devCtx)) as { workItem: { id: string } };
     await expect(tool("edit_work_item").handler({ id: child.workItem.id, sprint: "Parity Two" }, devCtx))
-      .rejects.toThrow(new RegExp(`sub-task; sub-tasks follow their top-level Todo, so set the sprint on ${id}`));
+      .rejects.toThrow(new RegExp(`sub-Todo; sub-Todos follow their top-level Todo, so set the sprint on ${id}`));
 
     // The board's standing rule is unchanged: an employee with no hand in the Todo cannot place it.
     await expect(tool("edit_work_item").handler({ id, sprint: "Parity Two" }, ctxFor(other.id))).rejects.toThrow(/requires the operator, the item creator, or the assignee/);

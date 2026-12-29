@@ -51,3 +51,7 @@ function telegramSoleUserTarget(config: HundredfoldConfig): OperatorNotification
 export function operatorAlertEnabled(config: HundredfoldConfig, event: OperatorAlertEvent): boolean {
   return config.notifications?.events?.[event] !== false;
 }
+
+/** Whether an alert of this category has anywhere to go: a channel resolves, and the operator has not muted it. */
+export const operatorHears = (config: HundredfoldConfig, event: OperatorAlertEvent): boolean =>
+  operatorAlertEnabled(config, event) && resolveOperatorNotificationTarget(config) !== undefined;

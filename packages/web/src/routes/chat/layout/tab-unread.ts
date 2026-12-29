@@ -1,5 +1,6 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { GATEWAY_EVENTS, type GatewayEvent } from '@hundredfold/gateway-events'
+import { onGatewayLayoutSwitch } from '@/lib/native-gateway-layout'
 
 /**
  * The unread count a chat tab carries (FR-055): replies that finished, or notices posted into the chat,
@@ -71,6 +72,12 @@ function subscribeStore(listener: () => void): () => void {
   listeners.add(listener)
   return () => listeners.delete(listener)
 }
+
+// Another gateway's layout is now live: counts held from the last one are not this one's.
+onGatewayLayoutSwitch(() => {
+  current = null
+  for (const listener of listeners) listener()
+})
 
 export function resetTabUnreadForTests(): void {
   current = null

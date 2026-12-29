@@ -1,4 +1,6 @@
+import type { DecisionReader } from "../decisions/types.js";
 import type { IncomingHttpHeaders } from "node:http";
+import { visibleFilter, type Visibility } from "../calendar/privacy/readable.js";
 import { verifySessionCapability } from "../mcp/identity.js";
 import { getSession } from "../sessions/registry.js";
 import { initDb } from "../shared/db.js";
@@ -7,6 +9,8 @@ import { queryWorkItems, type SearchWorkItemsFilter } from "../work-items/store.
 import { resolveCallerIdentity } from "./session-comm-guards.js";
 import { sprintEntries } from "./work-item-query.js";
 import { workItemPagePayload } from "./work-item-payload.js";
+import { listProjectsOf } from "./project-ref-request.js";
+import { departmentProjects } from "./project-wire.js";
 
 /**
  * The sprint scope an agent's Todo list or search gets when it names none: the
@@ -41,6 +45,11 @@ export function toolCallerSessionId(headers: IncomingHttpHeaders): string | unde
     requireCapability: true,
   });
   return identity.kind === "session" ? identity.callerId : undefined;
+}
+
+/** Who reads a decision on a Todo this request returns: an agent tool call reads it as an agent (it can never answer), anyone else as the operator. */
+export function decisionReaderOfHeaders(headers: IncomingHttpHeaders): DecisionReader {
+  return toolCallerSessionId(headers) ? { kind: "agent" } : { kind: "operator" };
 }
 
 /** The sprints the request names, cleaned as the filter parser cleans them (an unusable list never gets this far). */
@@ -95,14 +104,30 @@ export function applyAgentSprintScope(headers: IncomingHttpHeaders, url: URL, fi
   return requestedScope(url, filter) ?? defaultScope(filter);
 }
 
+/**
+ * What a list says of projects beside its page: how many of the refs it was asked for are not available, and, when it
+ * names exactly one department, that department's projects. Naming it is how a session reads a private board's.
+ */
+function projectPageFields(url: URL, filter: SearchWorkItemsFilter, visibility: Visibility): Record<string, unknown> {
+  const unavailable = listProjectsOf(url)?.unavailable ?? 0;
+  const named = [...new Set([filter.department, filter.rootDepartment, ...(filter.projectBoards ?? [])].filter((name): name is string => !!name))];
+  const [department] = named;
+  const listed = named.length === 1 && department !== undefined && visibility.canReadBoard(department)
+    && initDb().prepare("SELECT 1 FROM departments WHERE slug = ?").get(department) !== undefined;
+  return { ...(unavailable > 0 ? { unavailable } : {}), ...(listed ? { projects: departmentProjects(department) } : {}) };
+}
+
 /** One page of Todos for the list and search routes, scoped for an agent caller and carrying its `sprintScope`. */
 export function workItemPageFor(
   headers: IncomingHttpHeaders,
   url: URL,
   filter: SearchWorkItemsFilter,
   page: { limit: number; offset: number },
+  visibility: Visibility,
 ): Record<string, unknown> {
   const sprintScope = applyAgentSprintScope(headers, url, filter);
-  const payload = workItemPagePayload(queryWorkItems({ ...filter, ...page }));
-  return sprintScope ? { ...payload, sprintScope } : payload;
+  const payload = workItemPagePayload(
+    queryWorkItems(visibleFilter(visibility, { ...filter, ...page })), decisionReaderOfHeaders(headers), visibility.canSee,
+  );
+  return { ...payload, ...projectPageFields(url, filter, visibility), ...(sprintScope ? { sprintScope } : {}) };
 }

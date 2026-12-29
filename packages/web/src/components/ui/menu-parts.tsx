@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils"
 import { placementOf, type Align, type OverlayDomProps, type Side } from "./overlay-placement"
 import { useMenuRoot } from "./menu-root"
 import { useClosesOnOutsidePress } from "./use-closes-on-outside-press"
+import { SearchBody, type MenuSearch } from "./menu-search"
 
 /**
  * What the dropdown and context menus share: React Aria's Menu in HeroUI's menu
@@ -256,11 +257,32 @@ function SubmenuEscape() {
   return null
 }
 
-export function MenuSubContentPart({ slot, className, children, ...props }: OverlayDomProps & { slot: string; children?: React.ReactNode }) {
+/** In a submenu's search field the arrow keys move through the text, so Left, which closes a submenu, is the field's own unless
+ *  the caret is at the start: there it is pressed on the item that opened the submenu, which closes it (React Aria does not close a
+ *  submenu on Left while an input holds focus, since the key may be moving its caret), and focus goes back to that item. */
+function closeOnLeft(own?: MenuSearch["onKeyDown"]): NonNullable<MenuSearch["onKeyDown"]> {
+  return (event) => {
+    own?.(event)
+    const input = event.currentTarget
+    if (event.key !== "ArrowLeft" || event.shiftKey || input.selectionStart !== 0 || input.selectionEnd !== 0) return
+    const trigger = Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"][aria-expanded="true"]')).pop()
+    if (!trigger) return
+    event.preventDefault()
+    trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true }))
+    trigger.focus()
+  }
+}
+
+export function MenuSubContentPart({ slot, className, children, search, empty, ...props }: OverlayDomProps & { slot: string; children?: React.ReactNode; search?: MenuSearch; /** Shown in place of the list while it has no item. */ empty?: React.ReactNode }) {
+  const list = (
+    <MenuList className={search ? "min-h-0 overflow-y-auto overscroll-contain" : undefined} renderEmptyState={empty === undefined ? undefined : () => empty}>
+      {children}
+    </MenuList>
+  )
   return (
-    <MenuSurface data-slot={slot} className={className} {...props}>
+    <MenuSurface data-slot={slot} className={cn(search && "flex flex-col overflow-hidden", className)} {...props}>
       <SubmenuEscape />
-      <MenuList>{children}</MenuList>
+      {search ? <SearchBody search={{ ...search, onKeyDown: closeOnLeft(search.onKeyDown) }} list={list} /> : list}
     </MenuSurface>
   )
 }

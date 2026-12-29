@@ -9,7 +9,8 @@ import { CommentsSection } from "../task-page/activity"
 import { clearComposerFocusRequests, requestComposerFocus } from "../task-page/composer-focus"
 
 /* A request for the composer outlives the moment a reader who cannot comment has no textarea:
- * it is taken when the textarea arrives, not spent on the empty ref. */
+ * it is taken when the textarea arrives, not spent on the empty ref. Nor is it spent on a phone's
+ * textarea while its bar is hidden. */
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>()
@@ -26,13 +27,13 @@ const detail = {
   comments: { comments: [], total: 0 },
 } as unknown as WorkItemDetailWire
 
-function thread(comment: boolean) {
+function thread(comment: boolean, phone: { barHidden?: boolean } | null = null) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return (
     <QueryClientProvider client={client}>
       <MemoryRouter>
         <TodoCapabilitiesProvider value={{ ...OPERATOR_CAPABILITIES, comment }}>
-          <CommentsSection detail={detail} byName={new Map()} mobile={false} announce={() => {}} />
+          <CommentsSection detail={detail} byName={new Map()} mobile={phone !== null} barHidden={phone?.barHidden} announce={() => {}} />
         </TodoCapabilitiesProvider>
       </MemoryRouter>
     </QueryClientProvider>
@@ -50,5 +51,18 @@ describe("a composer focus request for a reader who cannot comment yet", () => {
     view.rerender(thread(true))
     const composer = await screen.findByTestId("composer-input")
     await waitFor(() => expect(document.activeElement).toBe(composer))
+  })
+})
+
+describe("a composer focus request while the phone's bar is hidden", () => {
+  it("waits for the bar to return", async () => {
+    const view = render(thread(true, { barHidden: true }))
+    const composer = await screen.findByTestId("composer-input")
+    act(() => requestComposerFocus("TSK-12"))
+    // jsdom lets a hidden field take focus, which a browser does not: the request must not be spent at all.
+    expect(document.activeElement).not.toBe(composer)
+
+    view.rerender(thread(true, { barHidden: false }))
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("composer-input")))
   })
 })
