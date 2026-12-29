@@ -18,7 +18,7 @@ You can pair one app with several gateways and switch between them.
 
 ## Get ready to build
 
-You need Git, Node.js 24, pnpm, [Rust](https://rustup.rs) and the Tauri command-line tool.
+You need Git, Node.js 24, pnpm, [Rust](https://rustup.rs) 1.94 or later and the Tauri command-line tool.
 
 ```bash
 git clone https://github.com/hundredfoldhq/hundredfold.git
