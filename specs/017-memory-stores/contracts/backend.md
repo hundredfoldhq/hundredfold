@@ -35,5 +35,7 @@ added again with `put`.
 | `search` | `POST /search` `{ query, filters: { user_id: namespace }, top_k: limit }` |
 
 `X-API-Key` on every call. 10 s timeout. No retries here: the outbox retries. Errors are reported
-without request bodies, so no entry text or key reaches the log. `check` runs at start, every 60 s
-while not `ok`, and after any 401 or connection error.
+without request bodies, so no entry text or key reaches the log. `check` runs at start, every 60 s,
+and after any 401 or connection error. It goes on while the last one was `ok`: a server restarted
+with auth off between two calls fails neither, and would otherwise be sent entry text and the key
+until something else went wrong. That leaves at most 60 s in which it can be.
