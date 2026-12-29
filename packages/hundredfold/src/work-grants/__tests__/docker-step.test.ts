@@ -1,8 +1,21 @@
 import { execFileSync } from "node:child_process";
+import fs from "node:fs";
 import { describe, expect, it } from "vitest";
 import { dockerFix } from "../docker-step.js";
 
+/** A script as it was tried on a real Docker, kept beside the record of that. */
+const tried = (name: string) =>
+  fs.readFileSync(new URL(`../../../../../specs/021-work-grants/research/docker-ceiling/${name}.sh`, import.meta.url), "utf8").replace(/\n+$/, "");
+
 describe("the administrator's Docker step", () => {
+  it("carries the tried scripts, the number aside", () => {
+    // 2 is the number `do.sh` is written with.
+    const [doStep, check, undo] = dockerFix(2).commands;
+    expect(doStep).toBe(tried("do"));
+    expect(check!.split("\n").slice(1).join("\n")).toBe(tried("check"));
+    expect(undo!.split("\n").slice(1).map((line) => line.slice(2)).join("\n")).toBe(tried("undo"));
+  });
+
   it("fills in the number of CPUs and nothing else", () => {
     const fix = dockerFix(10);
     expect(fix.commands[0]).toMatch(/^sudo CEILING_CPUS=10 sh -eu <<'CEILING'\n/);

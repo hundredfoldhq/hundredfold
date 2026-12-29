@@ -95,9 +95,15 @@ describe.skipIf(process.platform !== "linux")("grant check of a host's container
     expect(containersItem(4, 32, paths)).toMatchObject({ ok: false, detail: "whether containers are limited cannot be told", fix: { commands: [] } });
   });
 
-  it("is not limited once Docker's settings no longer name the slice", () => {
+  it.each([
+    ["the slice has no CPU limit", () => write(path.join(slice(), "cpu.max"), "max 100000\n")],
+    ["Docker's own service is not in it", () => fs.rmSync(path.join(slice(), "docker.service"), { recursive: true })],
+    ["daemon.json does not name it", () => write(paths.daemonConfig, "{}")],
+    ["a container runs outside it", () => write(path.join(paths.cgroupRoot, "system.slice", "docker-abc.scope", "cgroup.procs"), "1\n")],
+  ])("is not limited where %s", (_, spoil) => {
     limited(true);
-    write(paths.daemonConfig, "{}");
+    expect(containersLimited(paths)).toBe(true);
+    spoil();
     expect(containersLimited(paths)).toBe(false);
   });
 
