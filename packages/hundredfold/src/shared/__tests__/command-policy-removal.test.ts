@@ -31,6 +31,11 @@ describe("destructive removal", () => {
     expect(performance.now() - started).toBeLessThan(5_000);
   });
 
+  // A throw in the hook would let the command run, so more here-strings than a call takes arguments must not cause one.
+  it("answers a line of very many here-strings", () => {
+    expect(evaluateCommandPolicy(`sh ${"<<<x ".repeat(150_000)}`).action).toBe("allow");
+  });
+
   // Bash does not continue a comment: the line below one that ends in a backslash still runs.
   it.each(REFUSED_REMOVALS)("refuses %j below a comment ending in a backslash", (removal) => {
     for (const comment of ["# note \\", "echo ok # note \\", "ls;# note \\", "# don't \\", "# don't"]) {

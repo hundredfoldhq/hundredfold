@@ -254,20 +254,40 @@ function parseRmArgs(args: readonly string[]): { recursive: boolean; operands: s
   return { recursive, operands };
 }
 
-/** A redirection operator written as a word of its own (`>`, `2>>`, `<`, `>|`, `&>`): the word after it is a file, not an argument. */
-const REDIRECTION = /^(?:\d*|&)(?:[<>]|>>|>\||<>|<<-?|<<<|[<>]&)$/;
+/** A redirection operator standing alone (`>`, `2>>`, `<`, `>|`, `&>`, `{fd}>`): the word after it is a file, not an argument. */
+const REDIRECTION = /^(?:\d*|&|\{[A-Za-z_]\w*\})(?:[<>]|>>|>\||<>|<<-?|<<<|[<>]&)$/;
 
-/** A redirection written together with its file (`2>/dev/null`, `>&2`, `&>log`). */
-const JOINED_REDIRECTION = /^(?:\d+|\{[A-Za-z_]\w*\})?(?:&>|[<>])/;
+/** The pieces of a shell word: a redirection operator (captured), or a run up to the next unquoted `<` or `>`. */
+const REDIRECTION_SPLIT = /([<>]+[&|]?)|(?:\$'(?:\\[\s\S]|[^'\\])*'?|'[^']*'?|"(?:\\[\s\S]|[^"\\])*"?|\\[\s\S]?|\$\{[^{}]*\}|\$|[^'"\\<>$]+)+/g;
+/** What, alone in front of an operator, is part of it: `2>`, `&>`, `{fd}>`. */
+const DESCRIPTOR = /^(?:\d+|&|\{[A-Za-z_]\w*\})$/;
 
-/** `args` without redirections: an operator and its file, as one word (`2>/dev/null`) or two (`> /dev/null`). */
+/** A word's parts. The shell ends a word at an unquoted `<` or `>`: `'a b'>log` is `'a b'`, `>` and `log`. */
+function splitAtRedirections(word: string): string[] {
+  if (!/[<>]/.test(word)) return [word];
+  const parts: string[] = [];
+  for (const [piece, operator] of word.matchAll(REDIRECTION_SPLIT)) {
+    if (operator && parts.length === 1 && DESCRIPTOR.test(parts[0]!)) parts[0] += piece;
+    else parts.push(piece);
+  }
+  return parts;
+}
+
+/** `args` without redirections and the files they name, written apart (`> /dev/null`) or together (`2>/dev/null`). */
 function withoutRedirections(args: readonly string[]): string[] {
+  const parts = args.flatMap(splitAtRedirections);
   const kept: string[] = [];
-  for (let i = 0; i < args.length; i++) {
-    if (REDIRECTION.test(args[i]!)) i++;
-    else if (!JOINED_REDIRECTION.test(args[i]!)) kept.push(args[i]!);
+  for (let i = 0; i < parts.length; i++) {
+    if (REDIRECTION.test(parts[i]!)) i++;
+    else kept.push(parts[i]!);
   }
   return kept;
+}
+
+/** The files `words` redirect to or from. A here-document's delimiter and a here-string's text are none. */
+function redirectionTargets(words: readonly string[]): string[] {
+  const parts = words.flatMap(splitAtRedirections);
+  return parts.filter((_part, i) => i > 0 && REDIRECTION.test(parts[i - 1]!) && !parts[i - 1]!.includes("<<"));
 }
 
 /** The reason `rm …` (its arguments) is refused, if it removes a protected target recursively. */
@@ -424,10 +444,8 @@ function commandString(args: readonly string[]): string | undefined {
 
 /** The text of each here-string (`<<< '…'`) among `words`. */
 function hereStrings(words: readonly string[]): string[] {
-  return words.flatMap((word, i) => {
-    const match = /^\d*<<<([\s\S]*)$/.exec(word);
-    return match ? [unquoted(match[1] || (words[i + 1] ?? ""))] : [];
-  });
+  const parts = words.flatMap(splitAtRedirections);
+  return parts.flatMap((part, i) => (/^\d*<<<$/.test(part) ? [unquoted(parts[i + 1] ?? "")] : []));
 }
 
 /** What `su -c '…'` hands to the user's shell. */
@@ -441,13 +459,16 @@ function suScript(args: readonly string[]): string | undefined {
 
 /** The scripts one command hands to a shell as text, to be judged as if typed. */
 function handedScripts(commandLine: readonly string[]): { scripts: string[]; elevated: boolean } {
-  const { words, elevated, scripts } = stripCommandPrefix(commandLine);
+  const stripped = stripCommandPrefix(commandLine);
+  const { words, elevated } = stripped;
+  let { scripts } = stripped;
   const name = commandName(words[0] ?? "");
   const args = words.slice(1);
   // `eval` runs its arguments joined by spaces.
   if (name === "eval") scripts.push((args[0] === "--" ? args.slice(1) : args).map(unquoted).join(" "));
   else if (name === "su") scripts.push(suScript(args) ?? "");
-  else if (SHELLS.has(name)) scripts.push(commandString(args) ?? "", ...hereStrings(commandLine));
+  // Not spread into a call: a line can hold more here-strings than a call takes arguments.
+  else if (SHELLS.has(name)) scripts = scripts.concat(commandString(args) ?? "", hereStrings(commandLine));
   return { scripts: scripts.filter(Boolean), elevated };
 }
 
@@ -909,8 +930,7 @@ function namedWords(segment: string): string[] {
  * every database; any other command is held to the registry itself, since in a
  * log line or a script `x.db` is more often a word than a file.
  */
-function liveDatabaseNamed(segment: string, roots: DatabaseRoots): string | undefined {
-  const command = commandName(launchedWords(segment)[0] ?? "");
+function liveDatabaseNamed(segment: string, roots: DatabaseRoots, command: string): string | undefined {
   const named = (word: string): string | undefined => {
     if (ROOTED_WORD.test(word) && !PWD_VARIABLE.test(word)) return namesLiveDatabase(word, roots) ? word : undefined;
     if (SEARCH_TOOLS.has(command)) return undefined;
@@ -922,6 +942,18 @@ function liveDatabaseNamed(segment: string, roots: DatabaseRoots): string | unde
     if (found) return found;
   }
   return undefined;
+}
+
+/**
+ * The live database one command opens from this host, if any. The local shell
+ * opens what a command redirects whatever the command is, so those files are
+ * judged even where its words are not: an `ssh`'s name files on its target,
+ * and a search tool's are text to look for.
+ */
+function liveDatabaseOpened(segment: string, roots: DatabaseRoots, local: boolean): string | undefined {
+  const redirected = liveDatabaseNamed(redirectionTargets(commandWords(segment, true)).join(" "), roots, "");
+  if (redirected || !local) return redirected;
+  return liveDatabaseNamed(segment, roots, commandName(launchedWords(segment)[0] ?? ""));
 }
 
 /** The script a `bash -c '…'` runs, which starts in the directory the shell is in. */
@@ -1002,7 +1034,7 @@ function scriptText(text: string): string {
  *  a script inside it does. An `ssh` still runs its `"$( )"` on this host. */
 function commandDatabaseReason(segment: string, substitutions: readonly string[], roots: DatabaseRoots, depth: number): string | undefined {
   const local = !runsOverSsh(segment);
-  const named = local ? liveDatabaseNamed(segment, roots) : undefined;
+  const named = liveDatabaseOpened(segment, roots, local);
   if (named) return liveDatabaseReason(named);
   if (depth === MAX_SCRIPT_DEPTH) return undefined;
   const script = local ? shellScript(segment) : undefined;

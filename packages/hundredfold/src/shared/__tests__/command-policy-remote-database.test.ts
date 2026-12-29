@@ -59,6 +59,15 @@ describe("remote live-database refusal", () => {
     `ssh gateway echo $'it\\'s'\nsqlite3 ${DB}`,
     // An escaped space starts no comment, so the next command still runs.
     `echo a\\ #b; sqlite3 ${DB}`,
+    // The local shell opens what is redirected, though an ssh's words name files on its target.
+    `>${DB} ssh gateway true`,
+    `2>${DB} ssh gateway true`,
+    `<${DB} ssh gateway 'cat > copy.db'`,
+    `ssh gateway true >${DB}`,
+    `ssh gateway true > "${DB}"`,
+    `ssh gateway true>${DB}`,
+    `cd ${MOUNT}/sessions && >registry.db ssh gateway true`,
+    `cd ${MOUNT}/sessions && >registry.db grep x notes.md`,
   ])("refuses %s", (command) => {
     const decision = evaluateCommandPolicy(command, REMOTE);
     expect(decision.action).toBe("block");
