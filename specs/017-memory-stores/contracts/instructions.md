@@ -43,7 +43,8 @@ Phase 3 adds, each only when it is true:
 ```
 
 Until phase 3 a session without memory (plan M14) gets one line in place of the list: "Memory is not
-available to this session yet, because it works with a private board."
+available to this session yet, because it works with a private board." One that started on a Todo of a
+dedicated department it is no member of (FR-005c) gets, in every phase: "Memory is not available to this session, because it works on a Todo of a dedicated department that is not its own."
 
 The third line is left out when neither of the others applies. Nothing is said about private stores
 that the session may not read: not that they exist, and not that any were left out.
@@ -67,7 +68,8 @@ nothing. One paragraph, one line, starting with a fixed label so a transcript sy
 [Memory changed] This session now works with private content, so memory is not available to it yet.
 ```
 
-That one is for phases 1 and 2 (plan M14). From phase 3:
+That one is for phases 1 and 2 (plan M14). A session whose Todo's department was made dedicated is given the
+line of its section after the label. From phase 3:
 
 ```text
 [Memory changed] This session has received private content from Alex (personal), so it is marked private for good. You can now save memory only to that store.

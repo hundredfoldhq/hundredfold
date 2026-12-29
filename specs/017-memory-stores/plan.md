@@ -162,6 +162,10 @@ The session is pinned to the Todo and to the board that Todo is on then (`todo_b
 board's store from then on, whoever moves or deletes the Todo. The session has no memory while the board it
 started on is private, or the one its Todo is on now is, linked to the Todo or not.
 
+A session from outside a dedicated department that started on one of its Todos has no memory either, whenever it
+was pinned (FR-005c). The hold rule keeps such Todos from other departments' agents, but a delegation that names
+an engine and no employee passes it.
+
 The turn runner makes the pin as the first turn starts, before the session can act, and says so
 (`todo_counts`). A session pinned any later or from anywhere else gets no store from its Todo, whether that
 Todo moved or not: rule 4 applies, else rule 5. That is a session that had a turn while memory was off or
@@ -242,7 +246,7 @@ longest case.
   session of its own on another open department's Todo, and that session reads and writes that department's
   store. Scoping holds a department's own agents in; it does not keep an open department's agent, which
   may be assigned a scoped department's Todos, out of that department's store. Only a dedicated department
-  and a private board do.
+  (FR-005c) and a private board do.
 - *What a marked session writes elsewhere.* It can still put what it read in a note, a comment or a
   message. Spec 013 dropped that check on purpose; its notice asks, and nothing checks.
 - *A session that sets out to get round it.* The bearer token in every session's shell, remote

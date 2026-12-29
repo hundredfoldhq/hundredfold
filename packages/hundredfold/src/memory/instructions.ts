@@ -9,6 +9,7 @@ import { initDb } from "../shared/db.js";
 import { logger } from "../shared/logger.js";
 import { memoryOn } from "../shared/memory-config.js";
 import type { HundredfoldConfig } from "../shared/types.js";
+import { NO_MEMORY } from "./refusals.js";
 import { sessionScope, type SessionScope } from "./scope.js";
 import { promptName } from "./store-names.js";
 
@@ -50,7 +51,7 @@ const TOOL_HOW = "Long-term memory is kept by the gateway; use the `memory` tool
 
 /** The Memory section. `attached`: whether the session has the hundredfold tools. */
 export function memorySection(scope: SessionScope, attached: boolean): string {
-  if (scope.writeStore === null) return "## Memory\nMemory is not available to this session yet, because it works with a private board.";
+  if (scope.noMemory !== null) return `## Memory\n${NO_MEMORY[scope.noMemory]}`;
   const forCompany = scope.mayName.length ? ' To save something the whole company needs, write with store "company".' : "";
   return [
     "## Memory",
@@ -80,7 +81,10 @@ const TOOL_NOTICE_HOW = `Long-term memory is kept by the gateway; use the \`memo
  * never have heard how to reach memory, so the line also says that.
  */
 export function memoryNotice(scope: SessionScope, introduce?: { attached: boolean }): string {
-  if (scope.writeStore === null) return `${MEMORY_NOTICE_LABEL} This session now works with private content, so memory is not available to it yet.`;
+  if (scope.noMemory !== null) {
+    const now = scope.noMemory === "private" ? "This session now works with private content, so memory is not available to it yet." : NO_MEMORY.dedicated;
+    return `${MEMORY_NOTICE_LABEL} ${now}`;
+  }
   const how = introduce ? ` ${introduce.attached ? TOOL_NOTICE_HOW : HTTP_NOTICE_HOW}` : "";
   return `${MEMORY_NOTICE_LABEL} You now write to ${promptName(scope.writeStore)}, ${because(scope)}. You recall from ${recalls(scope)}.${how}`;
 }

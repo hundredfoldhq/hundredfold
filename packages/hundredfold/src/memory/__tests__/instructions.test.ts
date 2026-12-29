@@ -138,6 +138,17 @@ describe("the Memory section", () => {
     }
   });
 
+  it("is one line, and so is the notice, for a session that has none because it works on a dedicated department's Todo", async () => {
+    const { memoryNotice, memorySection } = await import("../instructions.js");
+    const scope = {
+      writeStore: null, rule: "unavailable", noMemory: "dedicated", because: "", recall: [], mayName: [], todoId: null, refusalStore: null,
+    } as const;
+    const why = "Memory is not available to this session, because it works on a Todo of a dedicated department that is not its own.";
+    const none = { ...scope, recall: [], mayName: [] };
+    expect(memorySection(none, true)).toBe(`## Memory\n${why}`);
+    expect(memoryNotice(none, { attached: true })).toBe(`[Memory changed] ${why}`);
+  });
+
   it("is one line for a session that has no memory because of a private board", async () => {
     const { session } = await w.working("support-agent", "vault");
     privacy.makePrivate(w.h.db, "vault");

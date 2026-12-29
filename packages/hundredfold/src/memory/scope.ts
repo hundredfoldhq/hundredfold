@@ -10,7 +10,7 @@ import { isHeldSession } from "../sessions/held/held-sessions.js";
 import { sessionScopeDepartment } from "../sessions/session-scope.js";
 import type { Session } from "../shared/types.js";
 import { boardOfTodo } from "../work-items/board-of.js";
-import { employeeDepartment } from "../work-items/department-scope.js";
+import { departmentScope, employeeDepartment } from "../work-items/department-scope.js";
 import { getWorkItem } from "../work-items/store.js";
 import { isStoreClosed } from "./access.js";
 import { pinnedTodo, type Pinned } from "./pin.js";
@@ -19,10 +19,10 @@ import { boardStore, COMPANY_STORE, type StoreId } from "./types.js";
 
 export type ScopeRule = "scope" | "todo" | "employee" | "default" | "unavailable";
 
-export interface SessionScope {
-  /** Null only for a session that has no memory, whose `rule` is `unavailable`. */
-  writeStore: StoreId | null;
-  rule: ScopeRule;
+/** What leaves a session without memory: a private board behind it, or a dedicated department's Todo that it is no member for. */
+export type NoMemory = "private" | "dedicated";
+
+interface ScopeRules {
   because: string;
   /** What a recall that names no store searches, the write store first. */
   recall: StoreId[];
@@ -33,6 +33,12 @@ export interface SessionScope {
   /** Whose readers are shown a refusal of this session (data-model.md, "Refusals"). */
   refusalStore: StoreId | null;
 }
+
+/** With no write store the session has no memory at all, and `noMemory` says why. */
+export type SessionScope = ScopeRules & (
+  | { writeStore: StoreId; rule: Exclude<ScopeRule, "unavailable">; noMemory: null }
+  | { writeStore: null; rule: "unavailable"; noMemory: NoMemory }
+);
 
 interface Applying {
   rule: Exclude<ScopeRule, "unavailable">;
@@ -66,6 +72,26 @@ function privateBoardBehind(db: Database, session: Session, department: string |
   return boards.find((board): board is string => board !== null && isStoreClosed(db, boardStore(board)));
 }
 
+/**
+ * The dedicated department on whose Todo a session from outside it started, if any. Only that department's own agents may
+ * hold its Todos, and rule 2 gives them its store; but a session with no employee can be put on one. It gets no memory:
+ * neither that store, nor the next rule's, which would file the department's work under the company. Asked live, so it
+ * closes too when a department is made dedicated.
+ */
+function dedicatedElsewhere({ rule }: Applying, { board }: Pinned): string | undefined {
+  return rule !== "scope" && board !== null && departmentScope(board) === "dedicated" ? board : undefined;
+}
+
+const NO_MEMORY_BECAUSE: Record<NoMemory, string> = {
+  private: "this session works with a private board",
+  dedicated: "this session works on a Todo of a dedicated department that is not its own",
+};
+
+const withoutMemory = (noMemory: NoMemory, department: string, todoId: string | null): SessionScope => ({
+  writeStore: null, rule: "unavailable", noMemory, because: NO_MEMORY_BECAUSE[noMemory],
+  recall: [], mayName: [], todoId, refusalStore: boardStore(department),
+});
+
 function reason({ rule, department }: Applying, todoId: string | null): string {
   if (rule === "scope") return "this session is scoped to that department";
   if (rule === "employee") return "that is your department";
@@ -80,16 +106,13 @@ export function sessionScope(db: Database, session: Session): SessionScope | nul
   const { todoId } = pinned;
   const applying = applyingRule(session, pinned);
   const hiddenBehind = privateBoardBehind(db, session, applying.department, pinned);
-  if (hiddenBehind !== undefined) {
-    return {
-      writeStore: null, rule: "unavailable", because: "this session works with a private board",
-      recall: [], mayName: [], todoId, refusalStore: boardStore(hiddenBehind),
-    };
-  }
+  if (hiddenBehind !== undefined) return withoutMemory("private", hiddenBehind, todoId);
+  const dedicated = dedicatedElsewhere(applying, pinned);
+  if (dedicated !== undefined) return withoutMemory("dedicated", dedicated, todoId);
   const writeStore = applying.department === null ? COMPANY_STORE : boardStore(applying.department);
   const others = writeStore === COMPANY_STORE ? [] : [COMPANY_STORE];
   return {
-    writeStore, rule: applying.rule, because: reason(applying, todoId),
+    writeStore, rule: applying.rule, noMemory: null, because: reason(applying, todoId),
     recall: [writeStore, ...others], mayName: others, todoId, refusalStore: writeStore,
   };
 }
