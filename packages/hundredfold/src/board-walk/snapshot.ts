@@ -13,6 +13,8 @@ import { projectWindow, type WindowProjection } from "./projection.js";
 import { countStarts, listStartedSessions, type StartCounts, type StartedSession } from "./started-sessions.js";
 import type { PriorFiveHour } from "./store.js";
 import { snapshotAccounts, type AccountSnapshotDeps, type SnapshotAccount } from "./snapshot-accounts.js";
+import { workGrantsOn } from "../work-grants/config.js";
+import { readWalkHosts, type WalkHost } from "../work-grants/walk-hosts.js";
 
 /**
  * The capacity snapshot: everything the board walk knows about capacity, in
@@ -82,6 +84,8 @@ export interface CapacitySnapshot {
   enginesWithoutReadings: string[];
   sessionsHoldingCapacityNow: number;
   operator: OperatorSignals;
+  /** Each host's load and grant queue, only while work grants are on. */
+  hosts?: WalkHost[];
 }
 
 export interface SnapshotDeps {
@@ -98,6 +102,7 @@ export interface SnapshotDeps {
   statuslineMtime?: () => number | undefined;
   startedSince?: (sinceMs: number, engine: string) => StartedSession[];
   exhausted?: (engine: string, now: number) => boolean;
+  hosts?: (now: number) => WalkHost[];
 }
 
 // ── Operator signals (moved from the retired idle-capacity loop) ─────────────
@@ -263,6 +268,7 @@ function engineContext(deps: SnapshotDeps, holding: readonly Session[]): EngineC
 
 /** The accounts key only when there are accounts, so a single-account snapshot is byte-identical. */
 const withAccounts = (accounts: SnapshotAccount[] | undefined) => (accounts ? { accounts } : {});
+const withHosts = (deps: SnapshotDeps) => (workGrantsOn(deps.config) ? { hosts: (deps.hosts ?? readWalkHosts)(deps.now) } : {});
 
 export async function buildCapacitySnapshot(deps: SnapshotDeps): Promise<CapacitySnapshot> {
   const limits = await (deps.collect ?? collectEngineLimits)(deps.config);
@@ -277,6 +283,7 @@ export async function buildCapacitySnapshot(deps: SnapshotDeps): Promise<Capacit
     enginesWithoutReadings: all.filter((engine) => !USABLE.has(engine.status) && engine.available).map(unusableNote),
     sessionsHoldingCapacityNow: holding.length,
     operator: operatorSignals(deps, limits.engines.claude, holding),
+    ...withHosts(deps),
     ...withAccounts(deps.accounts ? snapshotAccounts(limits.accounts?.claude, { ...deps.accounts, now: deps.now, holding }) : undefined),
   };
 }
