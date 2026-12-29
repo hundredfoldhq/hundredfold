@@ -1,8 +1,0 @@
-{
-  "name": "hundredfold-mcp-wait",
-  "version": "1.0.0",
-  "private": true,
-  "type": "module",
-  "main": "index.js",
-  "description": "Holds an OpenCode 2 run until the MCP servers Hundredfold staged have their tools registered (staged by Hundredfold)."
-}

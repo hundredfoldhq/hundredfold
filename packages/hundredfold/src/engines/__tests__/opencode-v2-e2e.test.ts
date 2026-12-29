@@ -148,6 +148,26 @@ describe.skipIf(!RUN)("opencode server mode on OpenCode 2", () => {
     expect(mainRequests()[before]!.tools).toContain("hundredfold_echo");
   }, 120_000);
 
+  // More than one turn: with its plugins cached, opencode boots a later one differently from the first.
+  it("lists the session's MCP tools in every run-mode turn's first request, however slowly their server starts", async () => {
+    const resolvedMcp = { mcpServers: { hundredfold: { command: process.execPath, args: [MCP_STUB], env: { STUB_START_DELAY_MS: "2000" } } } };
+    const run = new OpencodeEngine({ mode: () => "run" });
+    let first: string | undefined;
+    // Two new sessions, then the first one resumed.
+    for (const n of [1, 2, 1]) {
+      const before = mainRequests().length;
+      const result = await run.run({
+        prompt: "say hello", cwd: path.join(home, "work"), sessionId: `${sessionId}-run-mcp-${n}`, bin: BIN, model: "mock/m1", resolvedMcp,
+        ...(n === 1 && first ? { resumeSessionId: first } : {}),
+      });
+      first ??= result.sessionId;
+      expect(result.error).toBeUndefined();
+      expect(result.result).toBe("hello from mock");
+      expect(mainRequests()[before]!.tools).toContain("hundredfold_echo");
+      expect(mainRequests()[before]!.all).toContain(`Working directory: ${fs.realpathSync(path.join(home, "work"))}`);
+    }
+  }, 120_000);
+
   it("keeps its answer when the operator steers a message in while its tool runs", async () => {
     const args = Buffer.from(JSON.stringify({ command: "sleep 3", description: "wait" })).toString("base64");
     const running = turn(`wait CALLTOOL=shell ARGS64=${args}`);

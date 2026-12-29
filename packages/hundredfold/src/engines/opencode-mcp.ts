@@ -221,7 +221,7 @@ export interface OpencodeV2PermissionRule {
 export interface OpencodeV2SessionConfig {
   $schema: string;
   mcp: { servers: Record<string, Omit<OpencodeMcpServer, "enabled"> & { codemode: false }> };
-  plugins?: (string | { package: string; options: Record<string, unknown> })[];
+  plugins?: string[];
   agents?: Record<string, { mode: "primary"; permissions: OpencodeV2PermissionRule[] }>;
   /** The same `provider` blocks as 1.x's: OpenCode 2 reads them in this shape too. */
   provider?: Record<string, OpencodeProviderBlock>;

@@ -357,6 +357,9 @@ opencode run --format json --dangerously-skip-permissions \
   [-m provider/model] [-s <session>]
 ```
 
+On OpenCode 2 the command also has `--standalone`, `PWD` is set to the session's folder (`run` takes the folder it works in from
+`PWD`, which otherwise says where the gateway was started), and a turn with MCP servers is started through a launcher, below.
+
 The prompt goes on **stdin**, never argv: `run` takes its message as trailing positionals, so a prompt beginning with a dash would be read as a flag, and a long one would run into `ARG_MAX`.
 
 opencode emits one JSON event per stdout line:
@@ -434,23 +437,32 @@ native shape takes the per-server switch that turns that off:
 }
 ```
 
-2.x also connects MCP servers in the background and builds each model request
-from the tools registered by then; 1.x waits for them itself. A `run` turn is a
-new process, so it waits from inside: a plugin in this package
-(`assets/opencode/mcp-wait/`), listed in the staged config of `run` turns only,
-with the staged servers' names as its option. opencode awaits its setup before
-the first request, and it returns once each connected server's tools are
-registered. A server that fails costs only its tools, one with no tools holds
-the turn for one second, and one that stays `pending` for 30 seconds. A remote
-host uses the plugin from its own `hundredfold` install; an older install has
-none, and the first request goes out as before.
+2.x also connects MCP servers lazily, on the first request that asks about
+them. So a server is handed to its first turn only once `GET /api/mcp` shows
+the staged servers connected, plus one second: a session created straight
+after `connected` could still miss their tools. A server that does not
+connect within the bootstrap budget is logged (`MCP server(s) not
+connected`), and the turn runs without its tools.
 
-Server mode waits from outside, where asking is what starts the connections:
-a server is handed to its first turn only once `GET /api/mcp` shows the staged
-servers connected, plus one second, because a session created straight after
-`connected` could still miss their tools. A server that does not connect within
-the bootstrap budget is logged (`MCP server(s) not connected`), and the turn
-runs without its tools.
+### MCP tools in `run` mode (OpenCode 2)
+
+2.x builds each model request from the tools registered at that moment, and `run` sends the prompt without waiting for MCP
+servers; 1.x waits for them itself. A plugin cannot hold it back: once a plugin's package is cached, its `setup` runs before the
+MCP servers are even registered. So the gateway starts such a turn through `assets/opencode/run-with-tools.mjs`, which:
+
+1. starts a private `opencode serve` on the loopback with a one-off password;
+2. waits until the staged servers have connected for the folder the turn works in (a resumed session keeps the folder it was made
+   in), plus one second, as server mode does;
+3. runs the same command with `--server` in place of `--standalone`, passing stdin, stdout and the exit code through;
+4. stops the server.
+
+A warm turn takes about a second longer for it. A server that fails to connect costs its tools; one still `pending` after 30
+seconds no longer holds the turn. If `opencode serve` itself does not answer, the command runs as before, with `--standalone`.
+The password is in the environment of the turn's own shell tool and of MCP servers that opencode launches from its own config, as
+in server mode. A remote host is sent its own copy of the script, so its `hundredfold` install does not matter.
+
+Not covered: a gateway running on Windows (a kill would not reach the launcher's children), and a turn whose `cliFlags` choose a
+server (`--server`, `--no-standalone`).
 
 ---
 
