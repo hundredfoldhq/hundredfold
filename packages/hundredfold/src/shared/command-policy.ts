@@ -164,7 +164,8 @@ function stripCommandPrefix(words: readonly string[]): { words: string[]; elevat
       i++;
       continue;
     }
-    const name = commandName(word);
+    // Homebrew installs the coreutils wrappers with a `g` in front.
+    const name = commandName(word).replace(/^g(?=(?:nice|stdbuf|timeout)$)/, "");
     const prefix = COMMAND_PREFIXES.get(name);
     if (!prefix) break;
     if (ELEVATING_PREFIXES.has(name)) elevated = true;
@@ -175,6 +176,8 @@ function stripCommandPrefix(words: readonly string[]): { words: string[]; elevat
       i += optionWidth(option, prefix);
     }
     if (PREFIXES_WITH_AN_OPERAND.has(name)) i++;
+    // `chrt` alone of these also takes a `--` between its priority and the command.
+    if (name === "chrt" && words[i] === "--") i++;
   }
   return { words: words.slice(i), elevated };
 }
@@ -219,7 +222,7 @@ function recursiveRemovalReason(args: readonly string[], elevated: boolean): str
 /** A quoted string, an escape, a comment (captured, with the delimiter before
  *  it) or one other character, read across lines so that a quote inside a
  *  comment opens no string. An escaped space or `;` starts no comment. */
-const SCRIPT_COMMENT_SCAN = /'[^']*'?|"(?:\\[\s\S]|[^"\\])*"?|\\[\s\S]?|((?:^|[\s;&|()])#[^\n]*)|[\s\S]/g;
+const SCRIPT_COMMENT_SCAN = /\$'(?:\\[\s\S]|[^'\\])*'?|'[^']*'?|"(?:\\[\s\S]|[^"\\])*"?|\\[\s\S]?|((?:^|[\s;&|()])#[^\n]*)|[\s\S]/g;
 
 /** The offsets in `text` at which a comment ends. */
 function commentEnds(text: string): number[] {
@@ -310,7 +313,7 @@ function commandWords(segment: string, shellReading: boolean): string[] {
  * a comment (captured), or any other single character. Only a `#` that starts
  * a word outside quotes begins a comment, so `"a #b"` and `x\ #y` are words.
  */
-const COMMENT_SCAN = /'[^']*'?|"(?:\\[\s\S]|[^"\\])*"?|\\[\s\S]?|((?:^|\s)#[\s\S]*)|[\s\S]/g;
+const COMMENT_SCAN = /\$'(?:\\[\s\S]|[^'\\])*'?|'[^']*'?|"(?:\\[\s\S]|[^"\\])*"?|\\[\s\S]?|((?:^|\s)#[\s\S]*)|[\s\S]/g;
 
 /** `segment` without its trailing comment, if it has one. */
 function withoutComment(segment: string): string {
@@ -714,6 +717,13 @@ function launchedWords(segment: string): string[] {
   return stripCommandPrefix(commandWords(segment, true)).words;
 }
 
+/** The words in front of the command a segment launches: its wrappers and what they were given, such as the file
+ *  `flock` locks or `time -o` writes. Assignments are left out: they open nothing. */
+function wrapperWords(segment: string): string[] {
+  const words = commandWords(segment, true);
+  return words.slice(0, words.length - launchedWords(segment).length).filter((word) => !ENV_ASSIGNMENT.test(word));
+}
+
 /** Where `word` leads: the one place it names, or one from each directory the command may be in. */
 function placesOf(word: string, roots: DatabaseRoots): string[] {
   const relative = word.replace(PWD_VARIABLE, ".");
@@ -857,7 +867,8 @@ function scriptText(text: string): string {
  *  a script inside it does. An `ssh` still runs its `"$( )"` on this host. */
 function commandDatabaseReason(segment: string, substitutions: readonly string[], roots: DatabaseRoots, depth: number): string | undefined {
   const local = !runsOverSsh(segment);
-  const named = local ? liveDatabaseNamed(segment, roots) : undefined;
+  // A wrapper runs on this host even when its command is an `ssh` or a search, so its own words are judged apart.
+  const named = liveDatabaseNamed(wrapperWords(segment).join(" "), roots) ?? (local ? liveDatabaseNamed(segment, roots) : undefined);
   if (named) return liveDatabaseReason(named);
   if (depth === MAX_SCRIPT_DEPTH) return undefined;
   const script = local ? shellScript(segment) : undefined;
