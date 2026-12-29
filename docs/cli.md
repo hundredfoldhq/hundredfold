@@ -167,6 +167,34 @@ For agents that run [on another machine](remote-execution.md).
 | `remote status [agent]` | Check each host, without waking it |
 | `remote wake [agent]` | Wake a host and wait until it is ready |
 
+### `hundredfold grant`
+
+Work grants make heavy commands on one machine take turns, so that many agents testing and building at once don't slow each other down.
+With work grants off, `grant run` says so and runs the command straight away.
+
+```bash
+hundredfold grant run --cpus 4 -- pnpm test
+```
+
+| Command | What it does |
+|---|---|
+| `grant run -- <command>` | Wait for a turn, run the command and exit with its status |
+| `grant list` | Show what is running and waiting on this machine. `--json` prints it as JSON |
+| `grant cancel <id>` | End a waiting or running grant |
+| `grant check` | Show what this machine can enforce, what is missing and how to fix it. `--json` prints it as JSON |
+
+`grant run` takes these options, before the `--`:
+
+| Option | What it does |
+|---|---|
+| `--cpus <n>` | Ask for this many CPUs |
+| `--time <duration>` | Stop the command after this long, such as `90m` |
+| `--wait <duration>` | Give up waiting for a turn sooner, such as `10m`. It only shortens the wait: this machine's own limit still applies |
+| `--shell '<line>'` | Run one shell line instead of a command. It runs in your own shell if that is bash or zsh, otherwise in bash, or `sh` where there is no bash. A line handed to an external command never uses zsh, so one written for zsh follows bash's rules there: an unquoted `$NAME` splits, and a pattern that matches nothing stays as it is |
+| `--auto` | Run the command without a grant if this machine can't run grants |
+
+If its turn doesn't come in time, `grant run` exits with 75 and nothing has run. Ask again within ten minutes to keep the place in line.
+
 ### `hundredfold fallback migrate-opencode`
 
 Turns the settings of opencode's `rate-limit-fallback` plugin into a [fallback chain](fallback-chains.md) and prints it. `--file <path>`

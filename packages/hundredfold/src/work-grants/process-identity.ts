@@ -26,13 +26,17 @@ function linuxStart(pid: number): string | null {
   return state === "Z" || state === "X" ? null : (fields[19] ?? null);
 }
 
-function psStart(pid: number, env: NodeJS.ProcessEnv = process.env): string | null {
-  const line = execFileSync("ps", ["-o", "stat=,lstart=", "-p", String(pid)], {
+function ps(columns: string, pid: number, env: NodeJS.ProcessEnv = process.env): string {
+  return execFileSync("ps", ["-o", columns, "-p", String(pid)], {
     encoding: "utf-8",
     env: { ...env, TZ: "UTC0", LC_ALL: "C" },
     stdio: ["ignore", "pipe", "ignore"],
     timeout: 5_000,
   }).trim();
+}
+
+function psStart(pid: number): string | null {
+  const line = ps("stat=,lstart=", pid);
   const space = line.indexOf(" ");
   if (space < 0 || line.startsWith("Z")) return null;
   return line.slice(space).trim();
@@ -75,6 +79,97 @@ export function isProcessAlive(ref: ProcessRef): boolean {
   } catch {
     return true;
   }
+}
+
+function parentOf(pid: number): number {
+  if (process.platform === "linux") {
+    const stat = fs.readFileSync(`/proc/${pid}/stat`, "utf-8");
+    return Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1]);
+  }
+  return Number(ps("ppid=", pid));
+}
+
+/**
+ * Whether this process is in its terminal's foreground group, which a Ctrl-C reaches as a whole. Standard
+ * input does not tell: it may be a file or a pipe while the terminal is still there.
+ */
+export function inForeground(): boolean {
+  try {
+    if (process.platform === "linux") {
+      const stat = fs.readFileSync("/proc/self/stat", "utf-8");
+      const [, , group, , terminal, foreground] = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+      return terminal !== "0" && group === foreground;
+    }
+    if (process.platform !== "win32") return ps("stat=", process.pid).includes("+");
+  } catch {
+    // Cannot be read: go by the streams.
+  }
+  return [process.stdin, process.stdout, process.stderr].some((stream) => stream.isTTY);
+}
+
+/** Every process as `[pid, parent]`. None on Windows. */
+function processParents(): [number, number][] {
+  if (process.platform === "win32") return [];
+  if (process.platform !== "linux") {
+    const lines = execFileSync("ps", ["-A", "-o", "pid=,ppid="], { encoding: "utf-8", stdio: ["ignore", "pipe", "ignore"], timeout: 5_000 });
+    return lines.trim().split("\n").map((line) => line.trim().split(/\s+/).map(Number) as [number, number]);
+  }
+  return fs.readdirSync("/proc").filter((name) => /^[0-9]+$/.test(name)).flatMap((name): [number, number][] => {
+    try {
+      return [[Number(name), parentOf(Number(name))]];
+    } catch {
+      // Ended since it was listed.
+      return [];
+    }
+  });
+}
+
+/** The processes below `pid`, a parent always before its children. None when they cannot be listed. */
+function descendantsOf(pid: number): number[] {
+  const found = [pid];
+  try {
+    const all = processParents();
+    for (const next of found) found.push(...all.filter(([, parent]) => parent === next).map(([child]) => child));
+  } catch {
+    // Only `pid` itself is told.
+  }
+  return found.slice(1);
+}
+
+/**
+ * Sends `signal` to `pid` and everything below it, as a Ctrl-C in a terminal would. Parents first: a shell whose
+ * command ends before the shell is told goes on to its next one. Looks before and after `pid` is told, since that
+ * may end it and leave what it started without a parent; never later, when it may be starting its cleanup.
+ */
+export function signalTree(pid: number, signal: NodeJS.Signals): void {
+  const send = (to: number) => {
+    try {
+      process.kill(to, signal);
+    } catch {
+      // Ended since it was listed.
+    }
+  };
+  const before = descendantsOf(pid);
+  send(pid);
+  new Set([...before, ...descendantsOf(pid)]).forEach(send);
+}
+
+/** The processes above `pid`, nearest first. Only the direct parent on Windows. */
+export function ancestorsOf(pid: number): ProcessRef[] {
+  const found: ProcessRef[] = [];
+  try {
+    let next = pid === process.pid ? process.ppid : parentOf(pid);
+    while (next > 1 && found.length < 64) {
+      const start = processStartTime(next);
+      if (start === null) break;
+      found.push({ pid: next, start });
+      if (process.platform === "win32") break;
+      next = parentOf(next);
+    }
+  } catch {
+    // A process above ended while we walked: what was read stands.
+  }
+  return found;
 }
 
 export function formatProcessRef(ref: ProcessRef): string {
