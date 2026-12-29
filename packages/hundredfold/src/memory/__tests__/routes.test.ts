@@ -276,7 +276,9 @@ describe("where an entry came from", () => {
   const projectOn = async (department: string, todo: string) => {
     const projects = await import("../../work-items/projects.js");
     const project = projects.createProject({ department, name: "Website", createdBy: "@operator" });
-    w.h.db.prepare("INSERT INTO work_item_projects (work_item_id, project_id, added_at) VALUES (?, ?, '2026-01-01')").run(todo, (project as { id: string }).id);
+    const { id } = project as { id: string };
+    w.h.db.prepare("INSERT INTO work_item_projects (work_item_id, project_id, added_at) VALUES (?, ?, '2026-01-01')").run(todo, id);
+    return id;
   };
   const recalled = async (sessionId: string, id: string) =>
     (await w.as(sessionId, "POST", "/api/memory/recall", { query: "shared rota note" })).body.entries.find((entry: { id: string }) => entry.id === id);
@@ -335,6 +337,31 @@ describe("where an entry came from", () => {
     const wrote = await w.as(member.id, "POST", "/api/memory/entries", { text: "another note", store: "company" });
     expect(wrote.status).toBe(201);
     carriesNone("write", wrote.text);
+  });
+
+  it("marks a member with nothing when an entry's own words are a private project's id", async () => {
+    const from = await inCompany("support");
+    const projectId = await projectOn("support", from.todo);
+    const id = await w.write((await w.working("platform-agent", "platform")).session.id, projectId, { store: "company" });
+    const member = (await w.working("platform-agent", "platform")).session;
+    (await fixture()).grantEmployee(w.h.db, "support", "platform-agent");
+    await hide("support");
+    const marks = () => w.h.db.prepare("SELECT COUNT(*) FROM session_private_marks").pluck().get();
+    const url = `/api/memory/entries/${id}`;
+    const asks: ReadonlyArray<[string, string, unknown?]> = [
+      ["POST", "/api/memory/recall", { query: projectId }],
+      ["GET", url],
+      ["PATCH", url, { text: projectId, kind: "log", version: 9 }],
+      ["PATCH", url, { kind: "log", version: 1 }],
+      ["POST", `${url}/archive`, { version: 2 }],
+    ];
+    for (const [method, path, body] of asks) {
+      const reply = await w.as(member.id, method, path, body);
+      expect({ method, path, said: reply.text.includes(projectId), marks: marks() }).toEqual({ method, path, said: true, marks: 0 });
+    }
+    // The same session is marked by what does hand it the project's board, so a mark would have been seen.
+    expect((await w.as(member.id, "GET", `/api/work-items/${from.todo}`)).status).toBe(200);
+    expect(marks()).toBe(1);
   });
 
   it("shows an owner who is off a private board nothing of it, and the operator who is on it all of it", async () => {
