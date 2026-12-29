@@ -209,12 +209,11 @@ function insert(db: Database, { store, by }: AdoptInput, row: Row, now: Date): v
   const live = row.archivedAt === null;
   db.prepare(
     `INSERT INTO memory_entries (id, store, text, kind, writer_kind, writer, session_id, deposited, created_at, updated_at,
-       version, strength_base, strength_at, recall_count, archived_at, archived_reason, index_ref, index_state)
-     VALUES (?, ?, ?, ?, 'import', ?, ?, 0, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)`,
+       version, strength_base, strength_at, recall_count, last_recalled_at, archived_at, archived_reason, index_ref, index_state)
+     VALUES (?, ?, ?, ?, 'import', ?, ?, 0, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(row.id, store, row.text, row.kind, row.writer, row.sessionId, row.createdAt, row.createdAt, row.strength, now.toISOString(),
-    row.recallCount, row.archivedAt, live ? null : "import", live ? row.id : null, live ? "indexed" : "none");
-  const detail = row.lastRecalledAt === null ? undefined : { lastRecalledAt: row.lastRecalledAt };
-  recordActivity(db, { action: "adopt", entryId: row.id, store, by, detail }, now);
+    row.recallCount, row.lastRecalledAt, row.archivedAt, live ? null : "import", live ? row.id : null, live ? "indexed" : "none");
+  recordActivity(db, { action: "adopt", entryId: row.id, store, by }, now);
 }
 
 /** One batch, in one transaction. A dry run answers the same and changes nothing. */

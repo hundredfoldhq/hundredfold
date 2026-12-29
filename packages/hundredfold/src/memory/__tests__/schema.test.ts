@@ -10,11 +10,13 @@ process.env.HUNDREDFOLD_HOME = tmp;
 let migrate: typeof import("../../work-items/migrate.js");
 let schema: typeof import("../schema.js");
 let index: typeof import("../search-index.js");
+let activity: typeof import("../activity.js");
 
 beforeAll(async () => {
   migrate = await import("../../work-items/migrate.js");
   schema = await import("../schema.js");
   index = await import("../search-index.js");
+  activity = await import("../activity.js");
 });
 
 const shape = (sql: string | undefined) =>
@@ -77,6 +79,18 @@ describe("the memory tables", () => {
     insert.run("mac_1");
     expect(() => insert.run("mac_1")).toThrow(/UNIQUE/);
     expect(() => insert.run(null)).toThrow(/NOT NULL/);
+    db.close();
+  });
+
+  it("give a line of Activity a ref that says nothing of how many lines there are", () => {
+    const db = fresh("random-refs.db");
+    for (let line = 0; line < 8; line += 1) activity.recordActivity(db, { action: "write", by: { kind: "person" } }, new Date());
+    const rows = db.prepare("SELECT id, ref FROM memory_activity ORDER BY id").all() as Array<{ id: number; ref: string }>;
+    const numbers = rows.map((line) => /^mac_([0-9a-f]{12})$/.exec(line.ref)![1]!);
+    rows.forEach((line, index) => {
+      expect([Number(numbers[index]), parseInt(numbers[index]!, 16)]).not.toContain(line.id);
+      if (index > 0) expect(parseInt(numbers[index]!, 16)).not.toBe(parseInt(numbers[index - 1]!, 16) + 1);
+    });
     db.close();
   });
 

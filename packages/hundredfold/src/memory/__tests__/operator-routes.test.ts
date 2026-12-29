@@ -48,6 +48,14 @@ describe("adopt", () => {
     expect(read.body.history).toEqual([expect.objectContaining({ action: "adopt", store: "company" })]);
   });
 
+  it("answers when an adopted entry was last used, or that it never has been", async () => {
+    await adopt({ entries: [row("used", { recallCount: 2, lastRecalledAt: "2025-05-04T03:02:01+01:00" }), row("unused")] });
+    const lastUsed = async (id: string) => (await w.person("GET", `/api/memory/entries/${id}`)).body.entry.lastUsedAt;
+    expect([await lastUsed("used"), await lastUsed("unused")]).toEqual(["2025-05-04T02:02:01.000Z", null]);
+    // It is history only: strength counts from the adoption.
+    expect((await w.person("GET", "/api/memory/entries/used")).body.entry.strength).toBeCloseTo(1, 3);
+  });
+
   it("sends nothing to the backend when the gateway next starts", async () => {
     await adopt();
     const backend = new InMemoryBackend();
@@ -104,7 +112,7 @@ describe("adopt", () => {
   it("does not bring back an entry deleted for good", async () => {
     await adopt();
     w.h.db.prepare("DELETE FROM memory_entries WHERE id = 'a2'").run();
-    w.h.db.prepare("INSERT INTO memory_activity (at, action, entry_id, store) VALUES ('2026-01-01', 'delete', 'a2', 'company')").run();
+    w.h.db.prepare("INSERT INTO memory_activity (ref, at, action, entry_id, store) VALUES ('mac_gone', '2026-01-01', 'delete', 'a2', 'company')").run();
     expect((await adopt()).body).toEqual(answer({ adopted: 0, skipped: 3 }));
     expect(entries().map((entry) => entry.id)).toEqual(["a1", "a3"]);
   });
