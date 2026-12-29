@@ -43,12 +43,13 @@ function whoRuns(admin: boolean, commands: boolean): string {
   return commands ? "Run this on the machine. Hundredfold does not run it." : "To be done on the machine. Hundredfold does not do it."
 }
 
-function DockerCost({ commands }: { commands: boolean }) {
+/** Only beside commands: a step that is just a note restarts nothing. */
+function DockerCost() {
   return (
     <p className={WARNING}>
       <AlertTriangle size={14} aria-hidden className="mt-0.5 shrink-0" />
       <span>
-        <b>{commands ? "Read before running." : "What it costs."}</b> Limiting containers applies to every container on this machine, including ones that have nothing to do with Hundredfold. Docker restarts once, which stops the containers that are running.
+        <b>Read before running.</b> Limiting containers applies to every container on this machine, including ones that have nothing to do with Hundredfold. Docker restarts once, which stops the containers that are running.
       </span>
     </p>
   )
@@ -65,7 +66,7 @@ function Fix({ item }: { item: CheckItem }) {
         {whoRuns(fix.admin, commands)}
       </p>
       {commands ? <Commands commands={fix.commands} /> : null}
-      {containers ? <DockerCost commands={commands} /> : null}
+      {containers && commands ? <DockerCost /> : null}
       {fix.note ? <p className="text-[length:var(--text-caption1)] text-[var(--text-secondary)]">{fix.note}</p> : null}
     </div>
   )

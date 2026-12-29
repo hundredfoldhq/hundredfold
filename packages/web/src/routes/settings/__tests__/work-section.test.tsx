@@ -178,7 +178,7 @@ describe("Settings, Work", () => {
     expect(atlas.textContent).not.toContain("Kept free")
   })
 
-  it("draws no command box for a step that has no commands yet, and still says what it costs", async () => {
+  it("shows a step that is only a note without a command box or a restart warning", async () => {
     const user = userEvent.setup()
     const check = sampleCheck("atlas-1")
     check.items.find((item) => item.id === "containers-limited")!.fix = { admin: true, commands: [], note: "The steps are not written yet." }
@@ -190,8 +190,7 @@ describe("Settings, Work", () => {
     expect(within(checks).queryByRole("button", { name: "Copy commands" })).toBeNull()
     expect(within(checks).queryByLabelText("Commands to run")).toBeNull()
     expect(checks.textContent).toContain("Needs an administrator of this machine. Hundredfold never does it.")
-    expect(checks.textContent).toContain("What it costs.")
-    expect(checks.textContent).toContain("Docker restarts once, which stops the containers that are running")
+    expect(checks.textContent).not.toContain("Docker restarts")
     expect(checks.textContent).toContain("The steps are not written yet.")
   })
 
