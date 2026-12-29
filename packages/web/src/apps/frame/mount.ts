@@ -7,6 +7,7 @@ import { gatewayTransport, openThroughShell } from '@/lib/gateway-transport'
 import { hostNavigator, hostNotificationSink } from '../sdk/host-bridge'
 import { host } from '../sdk/host'
 import { getHostState, subscribeHostState } from '../sdk/host-state'
+import { openAppStorage } from './app-storage'
 import { createAppBroker, type BrokerDeps } from './broker'
 import { claimKey, claimNavigation, claimOpen, watchPerson } from './person'
 import { CONNECT_MESSAGE, EXPOSED_MESSAGE, READY_MESSAGE, type FrameKey, type FrameLook, type FrameTask, type ToFrame } from './protocol'
@@ -70,7 +71,7 @@ function press(key: FrameKey): void {
   document.body.dispatchEvent(new KeyboardEvent('keydown', { ...key, bubbles: true, cancelable: true }))
 }
 
-function depsFor(frame: HTMLIFrameElement, spec: FrameSpec, person: ReturnType<typeof watchPerson>, refocus: () => void): BrokerDeps {
+function depsFor(frame: HTMLIFrameElement, spec: FrameSpec, person: ReturnType<typeof watchPerson>, refocus: () => void): Omit<BrokerDeps, 'store'> {
   return {
     request: (path, init) => authFetch(path, init),
     openSocket: (path) => gatewayTransport().openSocket(path),
@@ -97,14 +98,15 @@ function depsFor(frame: HTMLIFrameElement, spec: FrameSpec, person: ReturnType<t
 }
 
 /** Gives the frame's document a port with a broker at the other end, and the app to run. */
-function connectFrame(target: Window, spec: FrameSpec, deps: BrokerDeps, task: FrameTask) {
+function connectFrame(target: Window, spec: FrameSpec, deps: Omit<BrokerDeps, 'store'>, task: FrameTask) {
   const channel = new MessageChannel()
   const post = (message: ToFrame) => channel.port1.postMessage(message)
-  const broker = createAppBroker(spec.appId, post, deps)
+  const storage = openAppStorage(spec.appId, (change) => post({ type: 'storage', change }))
+  const broker = createAppBroker(spec.appId, post, { ...deps, store: storage.write })
   channel.port1.onmessage = (event) => broker.receive(event.data)
   // `*` because the frame's origin is its own and unnameable. The port reaches that one document and nothing else.
   target.postMessage({ type: CONNECT_MESSAGE }, '*', [channel.port2])
-  post({ type: 'load', appId: spec.appId, name: spec.name, source: spec.source, task, state: getHostState(), look: readLook() })
+  post({ type: 'load', appId: spec.appId, name: spec.name, source: spec.source, task, state: getHostState(), look: readLook(), storage: storage.read() })
   const stopState = subscribeHostState((state) => post({ type: 'state', state }))
   const stopLook = watchLook((look) => post({ type: 'look', look }))
   return {
@@ -112,6 +114,7 @@ function connectFrame(target: Window, spec: FrameSpec, deps: BrokerDeps, task: F
     close(): void {
       stopState()
       stopLook()
+      storage.close()
       broker.dispose()
       channel.port1.close()
     },

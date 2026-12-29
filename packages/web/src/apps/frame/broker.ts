@@ -15,7 +15,7 @@ import { SHARED_KEY } from '../shared-store'
 import { isAppId } from '../types'
 import { assetPath, dashboardPath, refuse, text, webAddress } from './addresses'
 import { dashboardKey } from './forwarded-keys'
-import type { FrameKey, FrameRequest, FrameResponse, ToFrame } from './protocol'
+import type { FrameKey, FrameRequest, FrameResponse, StorageChange, ToFrame } from './protocol'
 
 export interface BrokerSocket {
   onopen: ((event: Event) => void) | null
@@ -46,6 +46,8 @@ export interface BrokerDeps {
   activated(): boolean
   pressKey(key: FrameKey): void
   pointerDown(): void
+  /** Keeps what this app stored. It names a key of the app's own storage, never one of the dashboard's. */
+  store(change: StorageChange): void
   onLoaded(): void
   onDone(error?: string): void
 }
@@ -96,6 +98,14 @@ function noticeOf(value: unknown): HostNotice {
   const notice = pick<HostNotice>(value, ['title', 'description', 'level'])
   const level = notice.level === 'warning' || notice.level === 'error' ? notice.level : 'info'
   return { title: text(notice.title), ...(notice.description === undefined ? {} : { description: text(notice.description) }), level }
+}
+
+function storageChange(value: unknown): StorageChange {
+  const { area, key, value: stored } = pick<StorageChange>(value, ['area', 'key', 'value'])
+  if (area !== 'local' && area !== 'session') refuse('there is no such storage')
+  // Without a key it empties the area, so a value with none is a mistake, not that.
+  if (key === null && stored !== null) refuse('a stored value needs a key')
+  return { area, key: key === null ? null : text(key), value: stored === null ? null : text(stored) }
 }
 
 type Message = Record<string, unknown>
@@ -210,6 +220,7 @@ function dashboardMessages(deps: BrokerDeps): Record<string, (message: Message) 
       const pressed = dashboardKey(message)
       if (pressed && deps.focused() && deps.activated() && deps.claimKey(pressed.changes)) deps.pressKey(pressed.key)
     },
+    storage: (message) => deps.store(storageChange(message.change)),
     loaded: () => deps.onLoaded(),
     done: (message) => deps.onDone(typeof message.error === 'string' ? message.error : undefined),
   }

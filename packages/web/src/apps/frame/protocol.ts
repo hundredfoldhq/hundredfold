@@ -31,6 +31,21 @@ export interface FrameLook {
   css: string[]
 }
 
+/** What an app may keep in each of `localStorage` and `sessionStorage`, in characters. All of it is in the dashboard's own. */
+export const MAX_APP_STORAGE = 256 * 1024
+
+export type StorageArea = 'local' | 'session'
+
+/** An app's two storages, as pairs: a key can be any string, `__proto__` too. */
+export type FrameStorage = Record<StorageArea, [string, string][]>
+
+/** One write. A `null` value removes the key, and a `null` key empties the area. */
+export interface StorageChange {
+  area: StorageArea
+  key: string | null
+  value: string | null
+}
+
 export type FrameTask = { kind: 'view'; part: AppPart; path: string } | { kind: 'command'; commandId: string }
 
 export interface FrameError {
@@ -39,12 +54,14 @@ export interface FrameError {
 }
 
 export type ToFrame =
-  | { type: 'load'; appId: string; name: string; source: string; task: FrameTask; state: HostState; look: FrameLook }
+  | { type: 'load'; appId: string; name: string; source: string; task: FrameTask; state: HostState; look: FrameLook; storage: FrameStorage }
   | { type: 'path'; path: string }
   /** The focus that was taken from the frame is its own again: what had it in there may have it back. */
   | { type: 'refocus' }
   | { type: 'look'; look: FrameLook }
   | { type: 'state'; state: HostState }
+  /** The same app wrote in another of its frames. */
+  | { type: 'storage'; change: StorageChange }
   | { type: 'event'; frame: HostEvent }
   | { type: 'reply'; id: number; value?: unknown; error?: FrameError }
   | { type: 'socket'; socket: number; event: 'open' | 'message' | 'close'; data?: string }
@@ -74,6 +91,7 @@ export type FromFrame =
   | { type: 'navigate'; path: string }
   | { type: 'open'; url: string }
   | { type: 'pointer' }
+  | { type: 'storage'; change: StorageChange }
   | ({ type: 'key' } & FrameKey)
   | { type: 'loaded' }
   | { type: 'done'; error?: string }

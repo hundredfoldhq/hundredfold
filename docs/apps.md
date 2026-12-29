@@ -181,7 +181,9 @@ data, timers, webhooks, background tasks and notifications. There, an app's page
 itself or another app's page. So a few things a page can do in the browser, it can't do there:
 
 - `fetch` anything but its own server functions, or show an image from another website. Do that in a server function.
-- Keep things in `localStorage` or cookies. Use [shared data](apps-reference.md), which also follows you to other devices.
+- Keep more than a little on the device. `localStorage` and `sessionStorage` work there, up to 256 KB each per app, and each
+  paired gateway has its own. Cookies, IndexedDB and the Cache API don't. Use [shared data](apps-reference.md) for anything
+  that matters: it also follows you to other devices.
 - Draw a menu or dialog outside its own frame.
 - Save a file to your computer or phone, or open a `mailto:` or `tel:` link. The app says so instead.
 - Show a file from its `assets/` folder any other way than as an element's `src` or `poster`: not from a stylesheet, as a font
@@ -197,7 +199,7 @@ full authority on the gateway. The Mac and Windows apps don't run custom apps ye
 
 On Android this needs an up-to-date **Android System WebView**. With an old one, apps offer **Open in the browser** instead.
 
-On iPhone and iPad this has not been tested on a device yet. There, an app's `alert`, `confirm` and `prompt` show nothing, and
+On iPhone and iPad apps have had little testing on a device yet. There, an app's `alert`, `confirm` and `prompt` show nothing, and
 `confirm` always answers no, so ask in the app's own page instead. Links in an app need iOS 16.4 or later.
 
 ## Turn an app off or remove it

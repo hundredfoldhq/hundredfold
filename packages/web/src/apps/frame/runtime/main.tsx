@@ -20,6 +20,7 @@ import { nameDialogs } from './dialogs'
 import { createLink, type FrameLink } from './link'
 import { applyLook, followFocus, joinDashboard } from './page'
 import { frameSdk } from './sdk'
+import { giveStorage } from './storage'
 
 type Load = Extract<ToFrame, { type: 'load' }>
 
@@ -87,11 +88,13 @@ function start(port: MessagePort): void {
   registerHostNavigator((to) => link.send({ type: 'navigate', path: to }))
   registerHostNotificationSink((notice) => link.send({ type: 'notify', notice }))
   joinDashboard(link, page)
+  let stored: ReturnType<typeof giveStorage> | undefined
 
   const handlers: { [Type in ToFrame['type']]: (message: Extract<ToFrame, { type: Type }>) => void } = {
     load: (message) => {
       appId = message.appId
       nameDialogs(window, message.name)
+      stored = giveStorage(window, message.storage, (change) => link.send({ type: 'storage', change }))
       if (message.task.kind === 'view') path = message.task.path
       publishHostState(message.state)
       applyLook(message.look)
@@ -101,6 +104,7 @@ function start(port: MessagePort): void {
     refocus: followFocus(),
     look: (message) => applyLook(message.look),
     state: (message) => publishHostState(message.state),
+    storage: (message) => stored?.(message.change),
     event: (message) => dispatchHostEvent(message.frame),
     reply: link.reply,
     socket: link.socketEvent,

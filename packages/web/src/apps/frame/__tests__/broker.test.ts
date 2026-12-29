@@ -71,6 +71,7 @@ beforeEach(() => {
     activated: () => activated,
     pressKey: vi.fn(),
     pointerDown: vi.fn(),
+    store: vi.fn(),
     onLoaded: vi.fn(),
     onDone: vi.fn(),
   }
@@ -319,5 +320,26 @@ describe('the broker of an app frame', () => {
     const b = broker()
     b.receive({ type: 'notify', notice: { title: 'Done', level: 'shout', onClick: 'x' } })
     expect(deps.notify).toHaveBeenCalledWith({ title: 'Done', level: 'info' })
+  })
+})
+
+describe('what an app stores', () => {
+  it('is passed on as a write to one of its two areas', () => {
+    const changes = [
+      { area: 'local', key: 'theme', value: 'dark' },
+      { area: 'session', key: 'theme', value: null },
+      { area: 'local', key: null, value: null },
+    ]
+    for (const change of changes) broker().receive({ type: 'storage', change })
+    expect(vi.mocked(deps.store).mock.calls.map(([change]) => change)).toEqual(changes)
+  })
+
+  it('carries nothing else, and is refused when it is not a write', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    broker().receive({ type: 'storage', change: { area: 'local', key: 'a', value: 'b', appId: 'other-app' } })
+    expect(deps.store).toHaveBeenCalledExactlyOnceWith({ area: 'local', key: 'a', value: 'b' })
+    const wrong = [undefined, null, 'local', {}, { area: 'dashboard', key: 'a', value: 'b' }, { area: '__proto__', key: 'a', value: 'b' }, { area: 'local', key: null, value: 'b' }, { area: 'local', value: null }, { area: 'local', key: 'a' }, { area: 'local', key: 1, value: 'b' }, { area: 'local', key: 'a', value: {} }]
+    for (const change of wrong) broker().receive({ type: 'storage', change })
+    expect(deps.store).toHaveBeenCalledOnce()
   })
 })

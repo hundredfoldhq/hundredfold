@@ -58,6 +58,8 @@ export const PROFILE_BOUND_PREFIXES = [
   "hundredfold-board-tab:",
   // What plugins stored while they ran: still that gateway's, and removed with it.
   "hundredfold.plugin.",
+  // What each app stored from its frame (apps/frame/app-storage.ts).
+  "hundredfold.app-storage:",
 ] as const
 
 /**
