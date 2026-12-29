@@ -171,6 +171,7 @@ import { todoArchiveEnv } from "./todo-done-archive.js";
 import { deletePendingArchive } from "../sessions/todo-archive-pending.js";
 import { refuseRemoteMcpRoute, remoteMcpHasOperatorStanding } from "./remote-mcp/rules.js";
 import { handleScopedCaller, type ScopedGateDeps } from "./department-scope/gate.js";
+import { refuseNoteCreate, refuseNoteUpdate } from "./department-scope/open-note-writes.js";
 import { handlePrivateTodos } from "./private-todo-gate.js";
 import { claimedDeliveryInto, deliveryIdOf, deliveryRefusal, stopRefusedHeartbeat } from "./own-delivery.js";
 import { closedToItsSender, hidePrivateSession, mayDeleteInBulk, mayMessageSession, mayNameSession, messageClosedToSender } from "./private-session-gate.js";
@@ -2196,6 +2197,8 @@ export async function handleApiRequest(
       if (typeof body.title !== "string") return badRequest(res, "title is required and must be a string");
       if (body.body !== undefined && typeof body.body !== "string") return badRequest(res, "body must be a string");
       if (body.folder !== undefined && typeof body.folder !== "string") return badRequest(res, "folder must be a string");
+      const caller = resolveScopedWriteCallerIdentity(req, context);
+      if (refuseNoteCreate(res, context.getConfig(), caller, { title: body.title, folder: typeof body.folder === "string" ? body.folder : "" })) return;
       const result = createNote({
         title: body.title,
         ...(typeof body.body === "string" ? { body: body.body } : {}),
@@ -2221,6 +2224,7 @@ export async function handleApiRequest(
       if (body.title === undefined && body.body === undefined && body.append === undefined) {
         return badRequest(res, "at least one of title, body, or append is required");
       }
+      if (refuseNoteUpdate(res, context.getConfig(), resolveScopedWriteCallerIdentity(req, context), body.path)) return;
       const result = updateNote({
         path: body.path,
         expectedRevision: body.expectedRevision,
