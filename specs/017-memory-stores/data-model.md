@@ -132,13 +132,16 @@ Append-only. It is the Activity tab and each entry's history.
 | `rule` | TEXT | for a refusal, its code; for a write, the rule that chose the store |
 | `detail` | TEXT (JSON) | `before` and `after` text for an edit; the request kind and route for a refusal. **Never refused text** |
 
-Deleting an entry for good removes `before` and `after` from its rows and keeps the rows. In the same
-transaction the entry's suggestions go, those that name it as a target included, and the full-text index is
-cleared of its words. `memory_entries_fts` is created with FTS5's `secure-delete` option for that: without it
-the words stay in the index's blocks, where `MATCH` no longer finds them. That is not enough alone. A word can also
-be the key of one of the index's pages (`memory_entries_fts_idx`), whole where the word before it starts alike, so a
-delete for good also rebuilds the index, in the same transaction. That reads every entry, and the gateway answers
-nothing else meanwhile: seconds at 50,000 entries.
+Deleting an entry for good removes `before` and `after` from its rows and keeps the rows. In the same transaction
+the entry's suggestions go, those that name it as a target included, and the full-text index is cleared of its
+words. `memory_entries_fts` is created with FTS5's `secure-delete` option for that: without it the words stay in the
+index's blocks, where `MATCH` no longer finds them. That is not enough alone. A word can also be the key of one of
+the index's pages (`memory_entries_fts_idx`), whole where the word before it starts alike. So the same transaction
+then adds a marker row to the index, at a rowid no entry has, takes it out again and runs FTS5's `optimize`, which
+writes the index again, keys and all. The marker is needed because `optimize` leaves an index that is in one segment
+as it is. If any step fails the entry is still there and the request says so. It reads the whole index, and the
+gateway answers nothing else meanwhile: at 50,000 entries about 0.3 s where they average 300 characters, 0.6 s at
+1,000, and 2 to 3 s were every one at the 4,000 maximum.
 
 Who sees a row: readers of `store`. A row whose `store` the viewer may not read is not listed. A
 `target` is named only when it is a store the viewer may read. Otherwise it reads "another store",

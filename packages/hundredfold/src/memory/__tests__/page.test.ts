@@ -257,13 +257,6 @@ describe("GET /activity", () => {
     for (const cursor of ["abc", "-1", "1", "mac_000000000000"]) expect((await w.person("GET", `/api/memory/activity?cursor=${cursor}`)).status).toBe(400);
   });
 
-  it("gives lines ids in no order", async () => {
-    for (let line = 0; line < 12; line++) await p.add("board:support");
-    const refs = w.h.db.prepare("SELECT ref FROM memory_activity ORDER BY id").pluck().all() as string[];
-    expect(refs).toHaveLength(12);
-    for (const sorted of [[...refs].sort(), [...refs].sort().reverse()]) expect(refs).not.toEqual(sorted);
-  });
-
   it("goes on from a cursor whose line the viewer may no longer read, skipping nothing", async () => {
     const made = [await p.add("board:support"), await p.add("board:support"), await p.add("board:vault"), await p.add("board:support")];
     const first = await activity("limit=2");

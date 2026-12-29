@@ -166,8 +166,8 @@ describe("DELETE /entries/:id", () => {
     expect([...backend.copies.values()].map((copy) => copy.entryId)).not.toContain(id);
   });
 
-  it("leaves no word behind that keyed a page of the word index", async () => {
-    // Words that differ only at their ends, so that the key of a page is a whole word or all but.
+  /** Words that differ only at their ends, so that the key of a page is a whole word or all but. */
+  async function keyedWords(): Promise<void> {
     await p.add("board:platform");
     const add = w.h.db.prepare(
       `INSERT INTO memory_entries (id, store, text, kind, writer_kind, deposited, created_at, updated_at, version, strength_base, strength_at, recall_count, index_state, archived_at, archived_reason)
@@ -179,12 +179,76 @@ describe("DELETE /entries/:id", () => {
       }
     })();
     w.h.db.exec("INSERT INTO memory_entries_fts(memory_entries_fts) VALUES ('optimize')");
-    const keys = (w.h.db.prepare("SELECT term FROM memory_entries_fts_idx").pluck().all() as Buffer[]).map((key) => key.toString("latin1").slice(1));
-    const word = keys.find((key) => /^correcthorsebatterystaple\d{5}$/.test(key))!;
-    expect(word).toBeDefined();
-    const id = w.h.db.prepare("SELECT id FROM memory_entries WHERE text = ?").pluck().get(word) as string;
+  }
+
+  const pageKeys = () => (w.h.db.prepare("SELECT term FROM memory_entries_fts_idx").pluck().all() as Buffer[]).map((key) => key.toString("latin1").slice(1));
+  const idOf = (word: string) => w.h.db.prepare("SELECT id FROM memory_entries WHERE text = ?").pluck().get(word) as string;
+  const inIndex = (word: string) => ["memory_entries_fts_data", "memory_entries_fts_idx"]
+    .some((table) => (w.h.db.prepare(`SELECT * FROM ${table}`).raw().all() as unknown[][]).flat().some((value) => Buffer.isBuffer(value) && value.includes(word)));
+  /** FTS5's own check, the index against the entries' text too: it throws when they differ. */
+  const sound = () => w.h.db.exec("INSERT INTO memory_entries_fts(memory_entries_fts, rank) VALUES ('integrity-check', 1)");
+
+  /** What deleting the row alone, and then `optimize` alone, would leave of the word. Changes nothing. */
+  function leftByLess(word: string): boolean[] {
+    const left: boolean[] = [];
+    const undo = new Error("undo");
+    expect(() => w.h.db.transaction(() => {
+      w.h.db.prepare("DELETE FROM memory_entries WHERE text = ?").run(word);
+      left.push(inIndex(word));
+      w.h.db.exec("INSERT INTO memory_entries_fts(memory_entries_fts) VALUES ('optimize')");
+      left.push(inIndex(word));
+      throw undo;
+    })()).toThrow(undo);
+    return left;
+  }
+
+  it("leaves no word behind that keyed a page of the word index, one delete after another", async () => {
+    await keyedWords();
+    // The second is deleted from the index as the first delete left it: in one segment.
+    for (const which of ["first", "second"]) {
+      const word = pageKeys().find((key) => /^correcthorsebatterystaple\d{5}$/.test(key))!;
+      expect([which, word]).toEqual([which, expect.any(String)]);
+      expect([which, leftByLess(word)]).toEqual([which, [true, true]]);
+      expect((await destroy(idOf(word), 1)).status).toBe(200);
+      expect([which, inIndex(word), everythingKept().includes(word)]).toEqual([which, false, false]);
+      sound();
+    }
+  });
+
+  it("leaves a sound, empty index when the only entry is deleted", async () => {
+    const id = await p.add("board:support", "xylographic");
+    await archived(id);
+    expect((await destroy(id, 2)).status).toBe(200);
+    expect(inIndex("ylographic")).toBe(false);
+    sound();
+    // It still takes and finds words.
+    await p.add("board:support", "afterwards");
+    expect((await w.person("GET", "/api/memory/entries?q=afterwards")).body.total).toBe(1);
+    sound();
+  });
+
+  it("keeps the entry, and says so, when the words cannot be cleared", async () => {
+    await keyedWords();
+    const word = pageKeys().find((key) => /^correcthorsebatterystaple\d{5}$/.test(key))!;
+    const id = idOf(word);
+    // No room to write the index again, as on a full disk: the free pages are used up and no more are allowed.
+    const pages = (name: string) => w.h.db.pragma(name, { simple: true }) as number;
+    const room = pages("max_page_count");
+    w.h.db.exec("CREATE TABLE used_up (bytes BLOB)");
+    while (pages("freelist_count") > 0) w.h.db.prepare("INSERT INTO used_up VALUES (zeroblob(3000))").run();
+    w.h.db.pragma(`max_page_count = ${pages("page_count")}`);
+    let reply;
+    try {
+      reply = await destroy(id, 1);
+    } finally {
+      w.h.db.pragma(`max_page_count = ${room}`);
+      w.h.db.exec("DROP TABLE used_up");
+    }
+    expect(reply.status).toBe(500);
+    expect(row(id)).toBeDefined();
+    expect(actions(id)).toEqual([]);
+    sound();
     expect((await destroy(id, 1)).status).toBe(200);
-    expect(everythingKept()).not.toContain(word);
   });
 
   it("removes the copy a first put makes after its row has gone", async () => {

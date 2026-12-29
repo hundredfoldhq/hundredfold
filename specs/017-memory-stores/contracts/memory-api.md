@@ -188,6 +188,7 @@ viewer may not read.
 
 A cursor carries the `id` of the last line shown, and the line's place is looked up when it is used. One whose
 line the viewer may no longer read still works: the answer goes on from that place, with what they may read now.
+One that names no line is `400`, as a bad cursor of `GET /entries` is.
 
 ## Board members (phase 2)
 
