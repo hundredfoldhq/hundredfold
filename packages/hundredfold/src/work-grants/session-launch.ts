@@ -101,7 +101,7 @@ function preludeFor(host: string, sessionId: string, args: readonly string[], { 
 }
 
 /** Whether spawning `bin` with `env` would find something to run. */
-function found(bin: string, env: Record<string, string | undefined>): boolean {
+function found(bin: string, env: Record<string, string | undefined> = process.env): boolean {
   if (bin.includes(path.sep)) return fs.existsSync(path.isAbsolute(bin) ? bin : path.resolve(bin));
   return (env.PATH ?? "").split(path.delimiter).some((folder) => folder !== "" && fs.existsSync(path.join(folder, bin)));
 }
@@ -119,7 +119,7 @@ export function sessionLaunch(bin: string, args: string[], sessionId: string | u
     return { bin, args };
   }
   // A missing engine must still fail as a spawn does, not as a shell that could not find it.
-  if (!found(bin, env ?? process.env)) return { bin, args };
+  if (!found(bin, env)) return { bin, args };
   const script = `${preludeFor(LOCAL, sessionId ?? "", args, grants)}\nexec "$@"`;
   const { bin: run, flags } = shell();
   return { bin: run, args: [...flags, script, "sh", bin, ...args] };
