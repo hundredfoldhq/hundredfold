@@ -27,7 +27,7 @@ Tests that need systemd skip with a reason where there is none, and use units an
 
 ## Stream B: Docker proof (US6; FR-019)
 
-- [ ] T020 In a throwaway virtual machine (never the build host's own Docker): prove or disprove that a system slice with a CPU ceiling set as
+- [x] T020 In a throwaway virtual machine (never the build host's own Docker): prove or disprove that a system slice with a CPU ceiling set as
       Docker's `cgroup-parent` holds `docker run`, `docker run` in a script, Compose, the API and image builds. Record commands and
       numbers in `research/docker-ceiling.md`. Deliver the exact steps to do, check and undo it, and what restarting stops.
 
