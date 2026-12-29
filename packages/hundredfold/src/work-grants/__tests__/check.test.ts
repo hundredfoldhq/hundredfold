@@ -113,6 +113,10 @@ describe.skipIf(process.platform !== "linux")("grant check of a host's container
   it.each([
     ["the slice is still up", () => fs.rmSync(path.join(slice(), "docker.service"), { recursive: true })],
     ["the slice is gone too", () => fs.rmSync(paths.cgroupRoot, { recursive: true })],
+    ["only a user's own Docker running", () => {
+      fs.rmSync(path.join(slice(), "docker.service"), { recursive: true });
+      write(path.join(paths.cgroupRoot, "user.slice", "rootless.service", "docker.service", "cgroup.procs"), "1\n");
+    }],
   ])("says Docker is not running, and offers no commands, with the step in place and %s", (_, stop) => {
     limited(true);
     stop();

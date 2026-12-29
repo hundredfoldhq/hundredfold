@@ -134,7 +134,7 @@ export function containersItem(containerCpus: number | null, hostCpus: number, p
   if (!hasDocker(paths)) return item("containers-limited", true, "no Docker on this host");
   const ceiling = containerCeiling(paths);
   // With the step in place and Docker stopped, its service is not under the ceiling, and nothing needs setting up again.
-  if (ceiling?.slice === DOCKER_SLICE && !dockerServiceRuns(paths)) {
+  if (ceiling?.slice === DOCKER_SLICE && !dockerServiceRuns(DOCKER_SLICE, paths)) {
     return item("containers-limited", false, "Docker is not running",
       { admin: true, commands: [], note: "Whether containers are limited can be told only while Docker runs. Start Docker, then check again." });
   }

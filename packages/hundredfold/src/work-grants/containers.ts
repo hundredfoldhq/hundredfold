@@ -61,10 +61,12 @@ export function containerCeiling(paths: DockerPaths = DOCKER_PATHS): ContainerCe
   };
 }
 
-/** Whether Docker's own service has a group anywhere, as it does while it runs. */
-export function dockerServiceRuns(paths: DockerPaths = DOCKER_PATHS): boolean {
-  const found = (dir: string): boolean => folders(dir).some((name) => name === "docker.service" || found(path.join(dir, name)));
-  return found(paths.cgroupRoot);
+/**
+ * Whether the system's Docker service has a group, as it does while it runs: in its usual slice or in `slice`. A user's
+ * own rootless Docker is elsewhere.
+ */
+export function dockerServiceRuns(slice: string, paths: DockerPaths = DOCKER_PATHS): boolean {
+  return ["system.slice", slice].some((name) => fs.existsSync(path.join(slicePath(paths.cgroupRoot, name), "docker.service")));
 }
 
 /** Whether any container's scope is under `dir` but not under `ceiling`, wherever it was put. */
