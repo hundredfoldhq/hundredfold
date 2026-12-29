@@ -8,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { envName } from "../shared/codename-env.js";
 import { sessionPrelude } from "./session-prelude.js";
-import type { GrantBackend } from "./types.js";
+import { GRANT_ENV, type GrantBackend } from "./types.js";
 
 /** What a start on a host with a backend is told. */
 export interface SessionGrants {
@@ -19,6 +19,8 @@ export interface SessionGrants {
 }
 
 const LOCAL = "local";
+/** Leaves a capped wait time to answer inside OpenCode's ten minutes in the foreground. */
+const CAPPED_WAIT_MINUTES = 4;
 
 let read: ((host: string) => SessionGrants | null) | null = null;
 
@@ -62,4 +64,15 @@ export function sessionLaunch(bin: string, args: string[], sessionId: string | u
 export function remoteSessionPrelude(host: string, sessionId: string | undefined): string {
   const grants = sessionId ? sessionGrants(host) : null;
   return grants ? `{ ${sessionPrelude({ ...grants, sessionId: sessionId! })}\n} && ` : "";
+}
+
+/**
+ * What an OpenCode server session is told on a host with a backend. From 2.6 a command still running after ten
+ * minutes moves to the background and the turn ends without it, so a grant there does not wait long
+ * (contracts/gateway.md, "Long waits").
+ */
+export function serverWaitCap(host: string | undefined, version: string | undefined): Record<string, string> {
+  const [major = 0, minor = 0] = (version ?? "").split(".").map(Number);
+  const moves = major > 2 || (major === 2 && minor >= 6);
+  return moves && sessionGrants(host) ? { [GRANT_ENV.maxWaitMinutes]: String(CAPPED_WAIT_MINUTES) } : {};
 }
