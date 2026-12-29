@@ -232,10 +232,13 @@ export class WorkGrantsService implements WorkGrantsSource {
       const policy = hostPolicy(this.deps.config(), host);
       if (!policy) return null;
       const runtime = this.hosts.get(host);
-      // Commands are only rewritten for a host that last answered that it can run grants.
-      const ready = policy.wrap && this.health(runtime).state === "ready";
-      const wrap = ready ? { rules: policy.heavy, cli: runtime!.reply!.cli } : null;
-      return { gateway: this.gateway, backend: policy.backend, wrap, cli: runtime?.reply?.cli };
+      // The last answer decides whether commands are rewritten. A later call that fails or is late changes nothing, since
+      // a busy host is the one most likely to miss it. After a restart there is no answer yet, so nothing is rewritten.
+      // An enforced host must have answered that it can run grants; a command host has nothing of its own to be ready.
+      const reply = runtime?.reply;
+      const runs = reply && (policy.backend !== "enforced" || reply.state === "ready");
+      const wrap = policy.wrap && runs ? { rules: policy.heavy, cli: reply.cli } : null;
+      return { gateway: this.gateway, backend: policy.backend, wrap, cli: reply?.cli };
     }) ?? null;
   }
 

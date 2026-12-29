@@ -44,7 +44,7 @@ function cgroupItem(): CheckItem {
 
 const DELEGATE_CPU = [
   "sudo mkdir -p /etc/systemd/system/user@.service.d",
-  "printf '[Service]\\nDelegate=cpu memory pids\\n' | sudo tee /etc/systemd/system/user@.service.d/delegate.conf",
+  "printf '[Service]\\nDelegate=cpu memory pids\\n' | sudo tee /etc/systemd/system/user@.service.d/hundredfold-delegate.conf",
   "sudo systemctl daemon-reload",
 ];
 

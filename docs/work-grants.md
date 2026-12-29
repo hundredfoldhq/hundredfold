@@ -54,7 +54,7 @@ never does.
 Until the check passes, heavy commands are **not** wrapped. Everything in it must pass except the containers line. If only
 lingering is missing, `grant run` typed by hand still works.
 
-Sessions that were already running are not limited until they next start. The machine's card says how many.
+Sessions that started while work grants were off are not limited until they next start. The machine's card says how many.
 
 ### Command: hand work to your own command
 
@@ -418,6 +418,10 @@ command is still left as typed, and does not queue:
 
 An agent can still ask for a grant itself. On the enforced kind, heavy work run without one is held to the session's small
 share: slow for that agent, but it does not take the granted CPUs.
+
+**Wrapping goes by the machine's last answer.** After Hundredfold restarts, nothing is wrapped on a machine until it has
+answered once. A later check-in that fails or is late changes nothing, so a busy machine keeps its queue even while the
+Work page shows it as unreachable.
 
 **On opencode 1.x, a wrapped command skips one question.** For a message you type into its CLI view, opencode does not ask
 about files outside the project that a wrapped command uses. A deny or ask rule of your own for those files still keeps the

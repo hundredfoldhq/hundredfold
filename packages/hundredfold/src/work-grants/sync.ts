@@ -16,7 +16,7 @@ import { sampleLoad } from "./load.js";
 import { effectivePolicy, enforcedPolicy, parsePolicy, PolicyError } from "./policy.js";
 import { sweep } from "./queue.js";
 import { sessionScopePattern } from "./session-prelude.js";
-import { holdSessionsLimit } from "./sessions-limit.js";
+import { holdSessionsLimit, restoreSessionLimits, unlimitedSessions } from "./sessions-limit.js";
 import { selectGrants } from "./store.js";
 import { stopStrayScopes } from "./strays.js";
 import { cpuLimit, populatedScopes, setCpuLimit, slicePath, userCgroupRoot } from "./systemd.js";
@@ -211,12 +211,20 @@ function changedGrants(database: Database.Database, cursor: string) {
   })();
 }
 
+/** The limit each of this gateway's sessions is to have here; null where its policy gives them none. */
+function sessionLimit(request: SyncRequest, effective: EffectivePolicy | null): number | null {
+  return request.policy && effective?.backend === "enforced" ? effective.sessionCpus : null;
+}
+
+/** A live session is not covered with no scope, or with one that has no limit. */
 function uncoveredSessions(host: GrantHost, request: SyncRequest, effective: EffectivePolicy | null): number {
-  if (effective?.backend !== "enforced" || effective.sessionCpus === null) return 0;
+  if (sessionLimit(request, effective) === null) return 0;
   const scopes = liveUnits(host, request.gateway)?.sessionScopes ?? [];
+  const unlimited = new Set(unlimitedSessions(host, scopes));
   return request.live.filter((id) => {
     const [before] = sessionScopePattern(request.gateway, id, host.unitPrefix).split("*");
-    return !scopes.some((unit) => unit.startsWith(before));
+    const own = scopes.filter((unit) => unit.startsWith(before));
+    return own.length === 0 || own.some((unit) => unlimited.has(unit));
   }).length;
 }
 
@@ -226,6 +234,9 @@ function applyPolicy(host: GrantHost, database: Database.Database, request: Sync
     storePolicy(host, database, request.gateway, request.policy);
     const numbers = numbersInForce(host, request.gateway);
     const problem = applyNumbers(host, database, numbers);
+    // Only its own: another gateway's scopes are never touched.
+    const cpus = sessionLimit(request, numbers.effective);
+    if (cpus !== null) restoreSessionLimits(host, liveUnits(host, request.gateway)?.sessionScopes ?? [], cpus);
     refreshSessionEnv(host.stateDir, host.cpus, commandFolder(script, host.env));
     return { numbers, health: problem ? { state: "not-working" as const, reason: problem } : currentHealth(host) };
   });

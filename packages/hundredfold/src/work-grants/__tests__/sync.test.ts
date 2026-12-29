@@ -25,9 +25,11 @@ afterEach(() => {
   if (real) removeUnits(host.unitPrefix);
 });
 
-async function sync(value: HostPolicy | null, changes: { cursor?: string; live?: string[]; gateway?: string } = {}): Promise<SyncResponse> {
+type Changes = { cursor?: string; live?: string[]; gateway?: string; env?: NodeJS.ProcessEnv };
+
+async function sync(value: HostPolicy | null, { env, ...changes }: Changes = {}): Promise<SyncResponse> {
   const request = { gateway: host.gateway, policy: value, cursor: "", live: [], ...changes };
-  const found = await host.start(["sync"], { input: JSON.stringify(request) }).done;
+  const found = await host.start(["sync"], { env, input: JSON.stringify(request) }).done;
   expect(found.status, found.stderr).toBe(0);
   return JSON.parse(found.stdout) as SyncResponse;
 }
@@ -155,14 +157,14 @@ describe.skipIf(!posix)("grant sync", { timeout: 30_000 }, () => {
 /** A cgroup with no limit anywhere at its level has no `cpu.max` at all. */
 const limit = (dir: string) => (fs.existsSync(path.join(dir, "cpu.max")) ? fs.readFileSync(path.join(dir, "cpu.max"), "utf-8").trim() : "max");
 
-/** A scope of this gateway's with something in it, and the folder of its cgroup. */
-async function startSession(): Promise<{ dir: string; stop(): void }> {
-  const session = inSession(host);
+/** A scope of a gateway's with something in it, and the folder of its cgroup. This host's gateway unless one is named. */
+async function startSession(gateway?: string): Promise<{ unit: string; dir: string; stop(): void }> {
+  const session = inSession(host, gateway);
   const [bin, ...args] = session.before;
   const child = spawn(bin, [...args, "sleep", "30"], { stdio: "ignore" });
   const dir = path.join(sliceDir(host.unitPrefix, "sessionsSlice"), session.unit);
   await until(() => fs.existsSync(path.join(dir, "cpu.max")));
-  return { dir, stop: () => void child.kill("SIGKILL") };
+  return { unit: session.unit, dir, stop: () => void child.kill("SIGKILL") };
 }
 
 describe.skipIf(!real)("grant sync on an enforced host", { timeout: 60_000 }, () => {
@@ -271,6 +273,48 @@ describe.skipIf(!real)("grant sync on an enforced host", { timeout: 60_000 }, ()
       expect(answer).toMatchObject({ state: "not-working" });
       expect(limit(sliceDir(host.unitPrefix, "sessionsSlice"))).toBe("200000 100000");
       expect(fs.readFileSync(sessionEnvPath(host.stateDir), "utf-8")).toContain("session_cpus=1\n");
+    } finally {
+      session.stop();
+    }
+  });
+
+  it("puts its own sessions' limit back after off and on, and touches no other gateway's", async () => {
+    const two = () => policy({ grantCpus: 3, sessionsCpus: 4, sessionCpus: 2 });
+    const live = ["sess0001-has-a-scope"];
+    const session = await startSession();
+    const other = await startSession("0b0b0b0b");
+    try {
+      expect((await sync(two(), { live })).uncovered).toBe(0);
+      await sync(null);
+      await until(() => limit(session.dir).startsWith("max"), 3_000);
+      expect(limit(other.dir)).toBe("100000 100000");
+      execFileSync("systemctl", ["--user", "set-property", "--runtime", other.unit, "CPUQuota="], { stdio: "ignore" });
+      await until(() => limit(other.dir).startsWith("max"), 3_000);
+
+      expect((await sync(two(), { live })).uncovered).toBe(0);
+      expect(limit(session.dir)).toBe("200000 100000");
+      expect(limit(other.dir)).toMatch(/^max/);
+    } finally {
+      session.stop();
+      other.stop();
+    }
+  });
+
+  it("counts a session whose limit cannot be put back as not covered", async () => {
+    const live = ["sess0001-has-a-scope"];
+    const session = await startSession();
+    // A `systemctl` that refuses to set anything on a session's scope.
+    const shim = path.join(host.root, "shim");
+    fs.mkdirSync(shim);
+    const real = execFileSync("sh", ["-c", "command -v systemctl"], { encoding: "utf-8" }).trim();
+    fs.writeFileSync(path.join(shim, "systemctl"), `#!/bin/sh\ncase "$*" in *set-property*-session-*) exit 1;; esac\nexec ${real} "$@"\n`, { mode: 0o755 });
+    const env = { PATH: `${shim}${path.delimiter}${process.env.PATH}` };
+    try {
+      await sync(numbers());
+      execFileSync("systemctl", ["--user", "set-property", "--runtime", session.unit, "CPUQuota="], { stdio: "ignore" });
+      await until(() => limit(session.dir).startsWith("max"), 3_000);
+      expect((await sync(numbers(), { live, env })).uncovered).toBe(1);
+      expect(limit(session.dir)).toMatch(/^max/);
     } finally {
       session.stop();
     }
