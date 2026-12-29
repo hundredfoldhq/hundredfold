@@ -90,11 +90,16 @@ function openInBrowser(links: NativeLinks, address: string): void {
 async function goTo(follower: Follower, profileId: string | undefined, path: string, startup: boolean): Promise<void> {
   const { profiles, navigate } = follower
   if (!profileId) return navigate(path, { replace: startup })
-  // A restart may have been asked for while the link was on its way here: ask again, with this page.
-  if (pageIsRestarting() && profileId === profiles?.nextActiveId()) return restartPage(path)
+  // The person may have switched gateways while the link was on its way here, and this page is already leaving. A
+  // page of the gateway it starts on can still be asked for; anything else would act on both pages at once.
+  if (pageIsRestarting()) {
+    if (profileId === profiles?.nextActiveId()) restartPage(path)
+    return
+  }
   const opened = openOn(follower, profileId, path, startup)
-  // At startup only a switch that ends this page is waited for, so that nothing of the gateway being left is shown.
-  if (profiles?.leavingPage() || profiles?.restartsOn(profileId)) await opened
+  // A switch that ends this page is waited for: the next link is then left for the page that starts, and at startup
+  // nothing of the gateway being left is shown. A gateway that stays in this page is not waited on.
+  if (profiles?.restartsOn(profileId)) await opened
 }
 
 async function follow(follower: Follower, startup: boolean): Promise<void> {
@@ -125,11 +130,13 @@ export async function followAppLinks(navigate: LinkNavigator): Promise<void> {
   const links = nativeBridge()?.links
   if (!links) return
   const follower: Follower = { links, profiles: nativeGatewayProfiles(), navigate }
+  // One link at a time, in the order they were told: the last one then wins.
+  let following: Promise<void> = Promise.resolve()
   const run = (startup: boolean) =>
-    follow(follower, startup).catch(() => {
+    (following = following.then(() => follow(follower, startup)).catch(() => {
       // The link itself is left out: it may hold something private.
       console.warn("[app-links] a link could not be followed")
-    })
+    }))
   // Listening before the first take: a link that arrives between the two is still told.
   await links.onWaiting(() => void run(false)).catch(() => {
     console.warn("[app-links] the app cannot hear of links while it runs")

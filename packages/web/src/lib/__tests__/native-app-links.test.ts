@@ -177,38 +177,55 @@ describe("following links", () => {
     expect(restartPage).toHaveBeenCalledTimes(1)
   })
 
-  it("keeps the last of two links to the other gateway", async () => {
-    const page = await pairedPage()
-    await page.follower.followAppLinks(page.navigate)
-    const cancel = holdSwitch(page)
-
-    await page.send("https://beta.example/chat/one")
-    await page.send("https://beta.example/chat/two")
-    cancel.release()
-    await settle()
-
-    expect(restartPage).toHaveBeenCalledExactlyOnceWith("/chat/two")
-    expect(page.navigate).not.toHaveBeenCalled()
-  })
-
-  it("comes back when the last link is for the gateway the page is on, and forgets the other target", async () => {
+  it.each([
+    ["the gateway switched to", "https://beta.example/chat/two"],
+    ["the gateway the page was on", "https://alpha.example/chat/two"],
+  ])("leaves the next link, for %s, in the shell while a switch that ends the page is made", async (_, second) => {
     const page = await pairedPage()
     await page.follower.followAppLinks(page.navigate)
     const held = holdSwitch(page)
 
     await page.send("https://beta.example/chat/one")
-    await page.send("https://alpha.example/chat/two")
+    await page.send(second)
+    expect(page.waiting()).toBe(second)
+
     held.release()
     await settle()
     await settle()
 
-    expect(page.profiles.snapshot().activeId).toBe(page.alpha.id)
-    expect(page.navigate).toHaveBeenLastCalledWith("/chat/two", { replace: false })
-    expect(restartPage).not.toHaveBeenCalled()
+    expect(restartPage).toHaveBeenCalledExactlyOnceWith("/chat/one")
+    expect(page.navigate).not.toHaveBeenCalled()
+    expect(page.profiles.snapshot().activeId).toBe(page.beta.id)
+    expect(page.waiting()).toBe(second)
 
-    // A later switch the person makes goes to the root, not to the dropped page.
-    await page.profiles.select(page.beta.id)
-    expect(restartPage).toHaveBeenCalledExactlyOnceWith(undefined)
+    // The page that starts takes it, so the last one wins.
+    restartPage.mockReset()
+    const next = await load(window.__HUNDREDFOLD_NATIVE__!)
+    next.bootstrap.installSavedNativeGateway()
+    const navigate = vi.fn()
+    await next.follower.followAppLinks(navigate)
+
+    expect(page.waiting()).toBeNull()
+    if (second.includes("alpha")) expect(restartPage).toHaveBeenCalledExactlyOnceWith("/chat/two")
+    else expect(navigate).toHaveBeenCalledExactlyOnceWith("/chat/two", { replace: true })
+  })
+
+  it("follows links that arrive together one after another, and the last wins", async () => {
+    const page = await pairedPage()
+    await page.follower.followAppLinks(page.navigate)
+    // The shell may answer a later take first: only one is ever asked for at a time.
+    const answers: ((link: string) => void)[] = []
+    vi.mocked(page.links.take).mockImplementation(() => new Promise((resolve) => answers.push(resolve)))
+
+    await page.send("unused")
+    await page.send("unused")
+    expect(answers).toHaveLength(1)
+    answers[0]!("https://alpha.example/chat/one")
+    await settle()
+    answers[1]!("https://alpha.example/chat/two")
+    await settle()
+
+    expect(page.navigate.mock.calls.map(([path]) => path)).toEqual(["/chat/one", "/chat/two"])
   })
 
   it("drops the target when the person chooses another gateway before the switch is made", async () => {
