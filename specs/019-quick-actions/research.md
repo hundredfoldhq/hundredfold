@@ -74,15 +74,20 @@ the next one. Whether one is coming is the sweep's question.
 
 **A message never runs after its run has ended**, or "Try again" would send it twice. Two things hold that:
 
-- *Ending takes the message back*, in the same transaction: `cancelQueueItem` for a pending row, and the row's entry in `login_stops`. If a turn has just
-  claimed the row, the cancel fails and the run is left.
+- *Ending takes the message back*, in the same transaction: `cancelQueueItem` for a pending row, the row's entry in `login_stops`, and its text where the chat
+  holds it for the next turn (below). If a turn has just claimed the row, the cancel fails and the run is left.
 - *Whatever would run it asks first.* A row or delivery whose run has ended is dropped in the three places that already drop what has gone stale:
   `dropWakeWithNothingToSay` (`gateway/web-session-dispatch.ts:92`), which every turn with a queue row passes first; `staleQueuedWake`
   (`gateway/callback-queue-recovery.ts:21`), so that a replay does not mark the chat running for it; and `deliveryRefusal`
   (`gateway/own-delivery.ts:65`), for an outbox entry somebody puts back by hand.
 
-The second does not depend on knowing each way back. The ways found are the replay at boot, a stranded row, a dead letter put back, and "Retry after signing in":
+For queue rows and outbox entries, the second does not depend on knowing each way back. The ways found are the replay at boot, a stranded row, a dead letter put back, and "Retry after signing in":
 `takeLoginStops` (`sessions/login-stops.ts:177`) sets a finished row to pending again.
+
+One way back has no row, so no refusal sees it. When a newer message cuts a turn off before the engine has read its prompt, `holdPromptTheEngineNeverRead`
+(`sessions/turn/settle.ts:230`) keeps the text in the chat's meta, and the next turn's prompt carries it. If that turn fails before its engine reads
+anything, the run ends and the text is still held: the operator's next message there would take it along. So ending a run drops its held text. An
+entry holds only text and files today, and gets the queue row's id to be found by.
 
 **A login that is signed out** ends the run as `failed`, with that as the error. "Try again" is there once somebody has signed in, and the retry in Settings no longer
 includes this message. Keeping the run waiting, as for a usage limit, was the alternative. A limit lifts by itself, while a sign-in may come days later or
