@@ -139,8 +139,8 @@ export function EntriesList({ controls, ...content }: ContentProps & { controls:
   const kept = useKeptFocus<HTMLDivElement>()
   return (
     <>
-      {controls}
       {content.tab === "pinned" && <p className="mem-pinned-note">{PINNED_NOTE}</p>}
+      {controls}
       <div {...kept} className="mem-list" data-scrollable>
         <Content {...content} />
       </div>
