@@ -47,6 +47,9 @@ puts no size in the line: `grant run` works that out on the host (host contract,
 policy. Defaults cover test, build, typecheck and lint runs of the common JavaScript, Python, Go, Rust, make, CMake, Gradle and Maven
 tools, and `docker build`. A targeted run of one file is heavy too: size is not guessed.
 
+A plain `cd <directory> &&` at the start stays in front of the grant (`cd web && <cli> grant run --auto … --shell 'pnpm test'`), because an agent's
+shell keeps its directory between commands. A `cd` anywhere else outside a subshell: null.
+
 ## Long waits
 
 A granted command may wait and then run for longer than an engine's own limit on a shell command. What was run on real engines is in
@@ -97,8 +100,9 @@ for it. The first session on a new host therefore starts without an allowance, a
 | `POST /api/work-grants/hosts/:host/check` | the host's `grant check --json` as it is |
 
 A grant on the wire: `{ id, host, mine, command, cwd, session, sessionTitle, employee, todo, cpusAsked, cpus, backend, state, askedAt, startedAt,
-endedAt, exitCode, cpuMs, reason, place }`. `mine` is false for another gateway's, and `session` is null for
-a person's. A change is pushed on the existing event stream as `work-grants:changed` with the host.
+endedAt, exitCode, cpuMs, reason, place }`. `mine` is false for another gateway's and for a person's, and `session` is null
+for a person's. The gateway sets `todo` to the Todo the session is working
+on when it first sees the grant, and keeps it. A change is pushed on the existing event stream as `work-grants:changed` with the host.
 
 Shapes used above:
 
