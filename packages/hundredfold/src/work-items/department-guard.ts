@@ -46,16 +46,18 @@ export function assertMayHold(assignee: string | null | undefined, todoId: strin
   if (why) throw new DepartmentBoundaryError(why, [{ todo: todoId, assignee: assignee! }]);
 }
 
-/** Refuses a session with no agent a Todo of a dedicated department, whoever starts it, the operator included. */
+/** Refuses a non-member (a session with no agent is one) a Todo of a dedicated department, whoever starts it, the operator included. */
 export function assertAgentlessMayTakeOn(todo: string, rootDept: string | null | undefined): void {
   if (mayAgentlessTakeOn(rootDept)) return;
-  throw new DepartmentBoundaryError(`${todo} is in dedicated department "${rootDept}", which only its own members can work on; a session with no agent is not one. Delegate to a member of the department`);
+  throw new DepartmentBoundaryError(`${todo} is in dedicated department "${rootDept}", which only its own members can work on; delegate to one of them`);
 }
 
 /** The create-time hold check: the new Todo's root is its parent's root, or itself. */
-export function assertCreateMayHold(db: Db, parent: WorkItem | undefined, department: string | null, assignee: string | null | undefined): void {
-  if (!assignee) return;
-  assertMayHold(assignee, parent ? `a sub-Todo of ${parent.id}` : 'the new Todo', parent ? rootDepartment(db, parent) : department);
+export function assertCreateMayHold(db: Db, parent: WorkItem | undefined, department: string | null, held: { assignee?: string | null; workedByNonMember?: boolean }): void {
+  const todo = parent ? `a sub-Todo of ${parent.id}` : 'the new Todo';
+  const rootDept = parent ? rootDepartment(db, parent) : department;
+  if (held.workedByNonMember) assertAgentlessMayTakeOn(todo, rootDept);
+  if (held.assignee) assertMayHold(held.assignee, todo, rootDept);
 }
 
 function subtaskMoveRefusal(item: WorkItem, rootDept: string | null, next: string | null): DepartmentBoundaryError | null {

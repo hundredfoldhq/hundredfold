@@ -124,6 +124,8 @@ export interface CreateWorkItemInput {
   status?: WorkItemStatus;
   department?: string | null;
   assignee?: string | null;
+  /** The caller will put a session that is no member of any dedicated department to work on it, so the create is refused in one. */
+  workedByNonMember?: boolean;
   /** Creator identity; defaults to 'operator' for source=human, 'system' otherwise. */
   createdBy?: string;
   /** Create as a sub-task of an existing Todo (depth ≤ 3). Department is
@@ -425,7 +427,7 @@ export function createWorkItem(input: CreateWorkItemInput): WorkItem {
   // Every create path lands here — routes, MCP, delegation, cron, apps — and a
   // sub-task inheriting an archived parent's department is a new Todo in it too.
   assertDepartmentTakesNewTodos(db, department);
-  assertCreateMayHold(db, parent, department, input.assignee);
+  assertCreateMayHold(db, parent, department, input);
   assertCreateMayFile(db, parent, department, input.projectId);
   const prefix = department ? resolveDepartmentPrefix(db, department, companyPrefix) : companyPrefix;
   const claim = allocateWorkItemId(db, now, prefix);
@@ -527,11 +529,6 @@ function todoDefaultSprintEnabled(): boolean {
  *  with no `gateway:` block, which validateConfigShape allows. */
 export function resolveTodoDepartments(): TodoDepartmentPolicy | null {
   return fs.existsSync(CONFIG_PATH) ? resolveTodoDepartmentPolicy(loadConfig().gateway?.todoDepartments) : null;
-}
-
-/** The department a root Todo that names none is filed in. */
-export function defaultTodoDepartment(): string | null {
-  return usableDefaultDepartment(initDb(), resolveTodoDepartments()?.defaultDepartment);
 }
 
 /** Register a department in the registry if it is not there yet (review F2):

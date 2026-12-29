@@ -225,7 +225,6 @@ import {
   linkSession,
   listWorkItemEventsForItems,
   resolveTodoDepartments,
-  defaultTodoDepartment,
   STICKY_STATUSES,
   updateWorkItemConditional,
   WorkItemIdempotencyConflictError,
@@ -4284,7 +4283,6 @@ export async function handleApiRequest(
         // Made on a private board the caller is not on, the Todo would be one they could not see.
         const unseen = mintRefusal(initDb(), mintedIn, requestVisibility(req, context));
         if (unseen) return json(res, { error: unseen.message, code: unseen.code }, 409);
-        if (!employeeName) assertAgentlessMayTakeOn("a new Todo", mintedIn ?? defaultTodoDepartment());
         try {
           workItem = createWorkItem({
             title,
@@ -4295,6 +4293,7 @@ export async function handleApiRequest(
               ? `delegate:${callerRef}:idempotency:${idempotencyDigest}`
               : `delegate:${callerRef}:${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`,
             assignee: employeeName ?? null,
+            workedByNonMember: !employeeName,
             department: mintedIn,
             // Slice-5 decision 7: the DELEGATING caller is the creator — the
             // operator, or the delegating session's resolved employee slug

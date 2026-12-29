@@ -7,8 +7,7 @@ import { orgRegistry } from "../gateway/org-registry.js";
 import { CronConnector } from "../connectors/cron/index.js";
 import type { SessionManager } from "../sessions/manager.js";
 import { getSession, getSessionBySessionKey } from "../sessions/registry.js";
-import { createWorkItem, defaultTodoDepartment, linkSession, type WorkItem } from "../work-items/store.js";
-import { mayAgentlessTakeOn } from "../work-items/department-scope.js";
+import { createWorkItem, linkSession, type WorkItem } from "../work-items/store.js";
 import { reconcileWorkItem } from "../work-items/reconcile.js";
 import { claimWorkItem } from "../work-items/claims.js";
 import { notifyTodoChanged } from "../work-items/live-events.js";
@@ -129,15 +128,16 @@ export async function runCronJob(
   let workItem: WorkItem | undefined;
   // A job naming a department-scoped or a personal employee is refused below; it mints nothing first. One set to keep no Todo
   // (`todo: false`) mints none either: its run history and its chat are what the run leaves, and nothing else on the board.
-  // Nor does one whose Todo would land in a dedicated department: no cron session may take that on, and an unlinked Todo
-  // would be left for the board walk to start a second time.
-  if (cronKeepsTodo(job) && !cronJobTargetRefusal(job.employee) && mayAgentlessTakeOn(defaultTodoDepartment())) try {
+  if (cronKeepsTodo(job) && !cronJobTargetRefusal(job.employee)) try {
     workItem = createWorkItem({
       title: job.name,
       body: job.prompt,
       status: "backlog",
       source: "cron",
       sourceRef: sessionKey,
+      // No cron job runs as a member of a dedicated department, so none is minted there: the link would be refused, and
+      // the unlinked Todo left for the board walk to start a second time.
+      workedByNonMember: true,
       // Slice-5 decision 7: cron-created items stamp the creating job.
       createdBy: `cron:${job.id}`,
     });
