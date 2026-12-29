@@ -42,14 +42,14 @@ const sha256 = (text: string): string => crypto.createHash("sha256").update(text
  *  these scripts and files spell (the kill script names none, so its hash is the original), except `factsScript`: the facts
  *  probe has since learned to read the host's `opencode --version` (OpenCode 2
  *  support), to look for an opencode internal fallback (a read-only probe) and to
- *  look for Muse Code's `muse` (Muse runs remotely too), deliberate changes for
+ *  look for Muse Code's `muse` (Muse runs remotely too) and for `bash` (which reads the launch line where work grants are on), deliberate changes for
  *  every session, scoped or not. `prepareCommands` was
  *  re-pinned when staging learned to ask `claude --version`, for the hooks the host's build knows. `farmScript` was
  *  re-pinned when the farm stopped linking copies of the session database. `prepareCommands` is taken with the folder of
  *  the node binary replaced, so it is the same wherever node is installed. */
 const MAIN = {
   farmScript: "7c69b88a64efc3cacef282ed0ecebfa4d51ed8f31e16bc5ee385b18dac7ceb22",
-  factsScript: "1307ac278103761afd19bc01c428cb02ef5c97a26b55540bc300286dcd25aa1e",
+  factsScript: "401dc969e4922a2d94527e47a6972068e164f6a72aa5e79a333e1afff1664860",
   killScript: "d400383f3c8c055691322b6513249351035165e2aae839d87bb95c250e89eaf6",
   trustSeedCommand: "c84fddf24e3f5e6c2859e545b41984701928cf80567bdd7b78b7da7a0dc90f48",
   sessionEnvFile: "d866e3facb784d5441be3395dc892ca6874089d870f8659da7ec5932aa47eb92",
