@@ -70,8 +70,12 @@ export interface EngineLaunch {
 /** What starts `hundredfold` on this machine: the Node the gateway runs on, and this install's script. */
 const ownCli = (): string[] => [process.execPath, fileURLToPath(new URL("../../bin/hundredfold.js", import.meta.url))];
 
-/** A tool list with a rule that a shell command is held to: `Bash`, `Read`, `Edit`, or `*`, which is every tool. */
-const HOLDS_SHELL = /(?:^|[\s,])(?:Bash|Read|Edit|\*)(?=$|[\s,(])/;
+/**
+ * What a tool list may deny and leave commands wrapped: the tools `assets/hook-relay.mjs` names, and those Hundredfold
+ * takes from every session itself (`claudeDisallowedTools`), which are no rule of the user's.
+ */
+const HARMLESS = /(?<![^\s,])(?:mcp__[^\s,(]*|WebSearch|Skill|Agent|Task|Workflow|AskUserQuestion|ExitPlanMode)(?:\([^)]*\))?(?![^\s,])/g;
+const holdsShell = (list: string): boolean => /[^\s,]/.test(list.replace(HARMLESS, ""));
 const SETTINGS_FLAG = /^--settings(?:=([\s\S]*))?$/;
 const DENIES_FLAG = /^--disallowed(?:Tools|-tools)(?:=([\s\S]*))?$/;
 
@@ -83,7 +87,7 @@ function listAfter(args: readonly string[], at: number): string[] {
 
 /**
  * What an engine's command line says about the user's permission rules, which the hook relay cannot see: the settings
- * it passes, and whether it denies anything a shell command is held to (`assets/hook-relay.mjs` says what). Words after `--` are the message.
+ * it passes, and whether it denies anything a shell command may be held to. Words after `--` are the message.
  */
 export function commandLineRules(args: readonly string[]): { settings: string[]; denies: boolean } {
   const end = args.indexOf("--");
@@ -94,7 +98,7 @@ export function commandLineRules(args: readonly string[]): { settings: string[];
     const passed = SETTINGS_FLAG.exec(arg);
     if (passed) settings.push(passed[1] ?? flags[at + 1] ?? "");
     const denied = DENIES_FLAG.exec(arg);
-    if (denied) denies ||= (denied[1] === undefined ? listAfter(flags, at) : [denied[1]]).some((list) => HOLDS_SHELL.test(list));
+    if (denied) denies ||= (denied[1] === undefined ? listAfter(flags, at) : [denied[1]]).some(holdsShell);
   });
   return { settings, denies };
 }

@@ -143,28 +143,43 @@ const wraps = (policy: HostPolicy, stateDir: string): boolean =>
 
 /** OpenCode's shell tool, `bash` in 1.x and `shell` after. */
 const SHELL_TOOLS = ["bash", "shell"];
-/** What 1.x also holds a shell command to: the files it names outside the project. Its own rules ask about most. */
-const OUTSIDE = ["external_directory"];
+/** What 1.x also holds a shell command to: the files it names outside the project. No version looks at another rule. */
+const OUTSIDE = "external_directory";
+const HOLD_SHELL = [...SHELL_TOOLS, OUTSIDE];
 const names = (pattern: string, tools: readonly string[]): boolean => {
   const glob = new RegExp(`^${pattern.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".")}$`);
   return tools.some((tool) => glob.test(tool));
 };
 
+type Rule = Record<string, unknown> | null | undefined;
+
 /** One resolved rule: `{permission, pattern, action}` in 1.x, `{action, resource, effect}` after. */
-function restricts(rule: Record<string, unknown> | null): boolean {
+function restricts(rule: Rule): boolean {
   const [tool, effect] = rule?.effect === undefined ? [rule?.permission, rule?.action] : [rule.action, rule.effect];
   if (typeof tool !== "string" || typeof effect !== "string") return true;
-  return (effect !== "allow" && names(tool, SHELL_TOOLS)) || (effect === "deny" && names(tool, OUTSIDE));
+  return effect !== "allow" && names(tool, HOLD_SHELL);
 }
 
+const asksAboutAll = (rule: Rule, tool: string): boolean => rule?.permission === tool && rule.pattern === "*" && rule.action === "ask";
+
 /**
- * Whether the rules in force deny or ask about any shell command, or deny files outside the project, or cannot be read. A wrapped command is one quoted
+ * Where 1.x's own rule about files outside the project stands: every agent's list has it, directly after the one about
+ * repeated calls, and Hundredfold's way of running OpenCode approves what it asks. The user's own rules come after it,
+ * the same rule written by the user included, and count.
+ */
+const builtInAsk = (rules: readonly Rule[]): number =>
+  rules.findIndex((rule, at) => asksAboutAll(rule, OUTSIDE) && asksAboutAll(rules[at - 1], "doom_loop"));
+
+/**
+ * Whether the user's rules deny or ask about any shell command or files outside the project, or cannot be read. A wrapped command is one quoted
  * argument, so such a rule would not see what is in it, and the line is left as typed.
  */
 async function userRulesHold(rules: () => Promise<unknown>): Promise<boolean> {
   try {
     const list = await rules();
-    return !Array.isArray(list) || list.some((rule) => restricts(rule as Record<string, unknown> | null));
+    if (!Array.isArray(list)) return true;
+    const known = builtInAsk(list as Rule[]);
+    return (list as Rule[]).some((rule, at) => at !== known && restricts(rule));
   } catch {
     return true;
   }

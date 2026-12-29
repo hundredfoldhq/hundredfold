@@ -11,6 +11,12 @@ import type { HostPolicy } from "../types.js";
 const GATEWAY = "0a1b2c3d";
 const MINUTE = 60_000;
 
+/** What every agent's rules start with on 1.x. */
+const BUILT_IN = [
+  { permission: "doom_loop", pattern: "*", action: "ask" }, { permission: "external_directory", pattern: "*", action: "ask" },
+  { permission: "external_directory", pattern: "/tmp/opencode/*", action: "allow" },
+];
+
 const policy = (over: Partial<HostPolicy> = {}): HostPolicy => ({
   version: 1, backend: "enforced", grantCpus: null, grantSize: null, sessionCpus: null, sessionsCpus: null,
   containerCpus: null, atOnce: null, waitMinutes: null, runMinutes: null, command: null, wrap: true,
@@ -151,7 +157,12 @@ describe.skipIf(process.platform === "win32")("a shell call of an OpenCode sessi
     ["a 1.x ask on every tool", [{ permission: "*", pattern: "*", action: "ask" }]],
     ["a 2.x deny on the shell", [{ action: "shell", resource: "git push *", effect: "deny" }]],
     ["a 2.x ask on a tool pattern", [{ action: "*", resource: "rm *", effect: "allow" }, { action: "sh*", resource: "rm *", effect: "ask" }]],
-    ["a 1.x deny on files outside the project", [{ permission: "external_directory", pattern: "*", action: "deny" }]],
+    ["a 1.x deny on files outside the project", [...BUILT_IN, { permission: "external_directory", pattern: "*", action: "deny" }]],
+    ["a 1.x ask on them, written as the built-in one", [...BUILT_IN, { permission: "external_directory", pattern: "*", action: "ask" }]],
+    ["the same beside an ask on repeated calls", [...BUILT_IN, ...BUILT_IN]],
+    ["a 1.x ask on some of them", [...BUILT_IN, { permission: "external_directory", pattern: "/etc/*", action: "ask" }]],
+    ["an ask on them where the built-in one is not known", [BUILT_IN[1]]],
+    ["a 2.x ask on them", [{ action: "external_directory", resource: "*", effect: "ask" }]],
     ["a rule it cannot read", [{ resource: "*" }]],
     ["no list of rules", undefined],
   ])("leaves a heavy line as typed with %s, and times a grant typed by hand all the same", async (_what, rules) => {
@@ -165,8 +176,7 @@ describe.skipIf(process.platform === "win32")("a shell call of an OpenCode sessi
     expect((await call({ command: "pnpm test" }, {}, async () => { throw new Error("no server"); })).command).toBe("pnpm test");
     const elsewhere = [
       { action: "*", resource: "*", effect: "allow" }, { action: "read", resource: "*.txt", effect: "ask" },
-      // OpenCode's own rule for files outside the project.
-      { permission: "external_directory", pattern: "*", action: "ask" },
+      ...BUILT_IN, { permission: "read", pattern: "*.env", action: "ask" },
       { permission: "*", pattern: "*", action: "allow" }, { permission: "question", pattern: "*", action: "deny" },
     ];
     expect((await call({ command: "pnpm test" }, {}, async () => elsewhere)).command).toEqual(wrapped);
