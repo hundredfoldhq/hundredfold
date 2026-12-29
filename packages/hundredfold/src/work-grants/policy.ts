@@ -24,6 +24,12 @@ function words(value: unknown, path: string): string[] | null {
   return [...(value as string[])];
 }
 
+function flag(value: unknown, path: string): boolean {
+  if (value === null || value === undefined) return false;
+  if (typeof value !== "boolean") throw new PolicyError(`${path} must be true or false`);
+  return value;
+}
+
 function object(value: unknown, path: string): Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     throw new PolicyError(`${path} must be an object`);
@@ -68,7 +74,7 @@ export function parsePolicy(value: unknown): HostPolicy {
     waitMinutes: count(raw.waitMinutes, "policy.waitMinutes"),
     runMinutes: count(raw.runMinutes, "policy.runMinutes"),
     command: words(raw.command, "policy.command"),
-    wrap: raw.wrap === true,
+    wrap: flag(raw.wrap, "policy.wrap"),
     heavy: heavy.map((rule, index) => heavyRule(rule, `policy.heavy[${index}]`)),
   };
 }

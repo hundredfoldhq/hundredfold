@@ -86,6 +86,7 @@ describe("parsePolicy", () => {
     [{ grantCpus: -1 }, "policy.grantCpus"],
     [{ grantSize: 1.5 }, "policy.grantSize"],
     [{ waitMinutes: "25" }, "policy.waitMinutes"],
+    [{ wrap: "true" }, "policy.wrap"],
     [{ command: [] }, "policy.command"],
     [{ command: "make" }, "policy.command"],
     [{ heavy: [{ match: " " }] }, "policy.heavy[0].match"],

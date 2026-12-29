@@ -141,6 +141,8 @@ export interface SyncResponse {
   cli: string[];
   /** `<database id>:<revision>`: the host's to read, the caller only hands it back. */
   cursor: string;
+  /** Whether `grants` is every row the host has: the caller then ends, as lost, what it holds as open and is not there. */
+  full: boolean;
   /** Rows changed since the cursor, of every gateway and of people. */
   grants: GrantRow[];
   load: HostLoad;
