@@ -14,6 +14,8 @@ import { departmentScopeSections, withDepartmentScope } from "./context/departme
 import { LEGACY_PORTAL_NAME } from "../shared/brand.js";
 import { initDb } from "../shared/db.js";
 import { personalEmployeeBrief } from "../calendar/privacy/notice.js";
+import { workGrantsBackend, workGrantsHostKey } from "../work-grants/config.js";
+import { HEAVY_WORK_LINE } from "../work-grants/skill.js";
 
 /**
  * Token budget strategy:
@@ -75,6 +77,8 @@ export interface PlatformContextSnapshot {
   configuredDefaultEngine: string;
   configuredModels: Record<string, string>;
   logLevel: string;
+  /** Set when the session's host has a work grant backend; absent otherwise, so an off feature changes nothing. */
+  heavyWork?: true;
 }
 
 export interface BuildContextOptions {
@@ -159,7 +163,14 @@ export function buildPlatformContextSnapshot(opts: BuildContextOptions): Platfor
     configuredDefaultEngine: opts.config?.engines.default ?? "",
     configuredModels,
     logLevel: opts.config?.logging ? opts.config.logging.level || "info" : "",
+    ...heavyWorkOf(opts),
   };
+}
+
+/** Whether the session is asked to run heavy work through grants: the machine it runs on has a backend. */
+function heavyWorkOf(opts: BuildContextOptions): Pick<PlatformContextSnapshot, "heavyWork"> {
+  const asked = opts.config && workGrantsBackend(opts.config, workGrantsHostKey(opts.employee)) !== "off";
+  return asked ? { heavyWork: true } : {};
 }
 
 export function renderPlatformSessionContext(snapshot: PlatformContextSnapshot): string {
@@ -187,6 +198,7 @@ export function renderPlatformConfigContext(snapshot: PlatformContextSnapshot): 
   if (snapshot.selectedEngine) lines.push(`- Active engine: ${snapshot.selectedEngine}`);
   if (snapshot.resolvedModel) lines.push(`- Active model: ${snapshot.resolvedModel}`);
   if (snapshot.resolvedEffort) lines.push(`- Active effort: ${snapshot.resolvedEffort}`);
+  if (snapshot.heavyWork) lines.push(`- ${HEAVY_WORK_LINE}`);
   return lines.join("\n");
 }
 

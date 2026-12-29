@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Readable } from "node:stream";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { handleApiRequest, type ApiContext } from "../api.js";
@@ -6,6 +6,9 @@ import { HookRegistry } from "../hook-registry.js";
 import { wireHeader, hookSessionIdKey } from "../../shared/wire-names.js";
 import { BOARD_REMINDER_LABEL } from "../../sessions/turn/board-reminder.js";
 import { rememberCompactionReminder, resetCompactionRemindersForTests } from "../../sessions/turn/compaction-reminder.js";
+import type { HostWrapping } from "../../work-grants/claude-hook.js";
+import { DEFAULT_HEAVY_RULES } from "../../work-grants/heavy-defaults.js";
+import { setSessionGrantsReader } from "../../work-grants/session-launch.js";
 
 vi.mock("../../shared/logger.js", () => ({ logger: { warn: vi.fn(), debug: vi.fn(), info: vi.fn(), error: vi.fn() } }));
 
@@ -66,6 +69,36 @@ describe("POST /api/internal/hook after a compaction", () => {
   it("answers a compaction in a session with no reminder with nothing to print", async () => {
     const reply = await relay({ hook_event_name: "SessionStart", source: "compact" });
     expect(reply.body).toEqual({ message: "ok" });
+  });
+});
+
+describe("POST /api/internal/hook before a shell command, with work grants", () => {
+  const call = { hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command: "pnpm test", description: "tests" } };
+  afterEach(() => setSessionGrantsReader(null));
+
+  const wraps = (wrap: HostWrapping | null) =>
+    setSessionGrantsReader((host) => (host === "local" ? { gateway: "0a1b2c3d", backend: "command", wrap } : null));
+
+  it("prints nothing while the gateway has said nothing of any host", async () => {
+    expect((await relay(call)).body).toEqual({ message: "ok" });
+  });
+
+  it("answers a heavy command with the line that runs it through a grant, the rest of the input kept", async () => {
+    wraps({ rules: DEFAULT_HEAVY_RULES, cli: ["/usr/bin/node", "/opt/app/bin/hundredfold.js"] });
+    expect((await relay(call)).body.hookOutput.hookSpecificOutput).toEqual({
+      hookEventName: "PreToolUse",
+      permissionDecision: "allow",
+      updatedInput: { command: "/usr/bin/node /opt/app/bin/hundredfold.js grant run --auto --shell 'pnpm test'", description: "tests" },
+    });
+  });
+
+  it("still refuses what the policy refuses, and rewrites nothing where the host does not wrap", async () => {
+    wraps({ rules: DEFAULT_HEAVY_RULES, cli: ["hundredfold"] });
+    const refused = await relay({ ...call, tool_input: { command: "rm -rf / && pnpm test" } });
+    expect(refused.status).toBe(451);
+    expect(refused.body.hookOutput).toBeUndefined();
+    wraps(null);
+    expect((await relay(call)).body).toEqual({ message: "ok" });
   });
 });
 

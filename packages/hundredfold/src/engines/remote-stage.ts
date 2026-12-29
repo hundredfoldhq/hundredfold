@@ -36,6 +36,9 @@ import { readHostAsset, relayStampShellCheck } from "../shared/host-assets.js";
 import { NAMES, nameAliases } from "../shared/codename.js";
 import { FALLBACK_FACTS_SNIPPET, remoteFallbackSources } from "./opencode-internal-fallback-remote.js";
 import { recordRemoteInternalFallback } from "./opencode-internal-fallback.js";
+import { BASH_FLAGS, remoteSessionPrelude } from "../work-grants/session-launch.js";
+import { UNITS_SCRIPT, unitsSaid, type UnitsQuestion } from "../work-grants/session-scope.js";
+import { envName } from "../shared/codename-env.js";
 
 /**
  * Everything the gateway does to a remote host that is NOT the interactive
@@ -82,6 +85,14 @@ const CONTROL_TIMEOUT_MS = 60_000;
  *  command. The remote is POSIX by assumption (it runs `claude` in a PTY). */
 export function shq(value: string): string {
   return `'${String(value).replace(/'/g, `'\\''`)}'`;
+}
+
+/**
+ * {@link shq} for a word a login shell reads, `fish` included: it takes `\\\\` and `\\'` as escapes inside single
+ * quotes, so neither character may stand there.
+ */
+export function shqAnyShell(value: string): string {
+  return `'${value.replace(/[\\']/g, (c) => (c === "'" ? `'"'"'` : `'"\\\\"'`))}'`;
 }
 
 /** ssh options shared by every control invocation.
@@ -246,6 +257,8 @@ export interface RemoteFacts {
   museBin?: string;
   /** What that opencode's `--version` said: which config shape it reads. */
   opencodeVersion?: string;
+  /** Where `bash` is, on a host that has it. */
+  bashBin?: string;
   hundredfoldVersion: string;
   /** Directory holding the remote install's `server-entry.js` / `scrub-entry.js`. */
   entryDir: string;
@@ -288,6 +301,7 @@ if ! command -v node >/dev/null 2>&1; then
 fi
 export PATH
 printf 'home=%s\\n' "$HOME"
+printf 'bash=%s\\n' "$(command -v bash 2>/dev/null || true)"
 printf 'node=%s\\n' "$(command -v node 2>/dev/null || true)"
 printf 'claude=%s\\n' "$(command -v claude 2>/dev/null || true)"
 printf 'pi=%s\\n' "$(command -v pi 2>/dev/null || true)"
@@ -505,6 +519,7 @@ export async function gatherFacts(destination: string, timeoutMs?: number): Prom
     stageDir: path.posix.join(kv.home, REMOTE_STAGE_DIR),
     nodeBin: kv.node,
     ...engineFacts(kv),
+    ...(kv.bash ? { bashBin: kv.bash } : {}),
     hundredfoldVersion: remoteVersion,
     entryDir: kv.entrydir,
   };
@@ -1913,6 +1928,16 @@ export function scopedLoginEnvCapture(): string {
   return String.raw`set -- && for v in $(env | sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p'); do case "$v" in ${keep}) eval "if [ -n \"\${$v+x}\" ]; then set -- \"\$@\" \"$v=\${$v}\"; fi" ;; esac; done && `;
 }
 
+/**
+ * What reads a launch line in place of the login shell, which may be one, such as `fish`, that cannot. `bash` where the
+ * host has it, as for a local start: `dash`, which `sh` often is, drops what is not a shell name from the environment,
+ * a function the login shell exported among it.
+ */
+function readBySh(destination: string, line: string): string {
+  const bash = cachedRemoteFacts(destination)?.bashBin;
+  return `exec ${bash ? `${shqAnyShell(bash)} ${BASH_FLAGS.join(" ")}` : "sh -c"} ${shqAnyShell(line)}`;
+}
+
 /** The command the remote shell runs: into the working directory, the session files sourced, the agent exec'd with its environment. */
 function remoteLaunchCommand(opts: SshSpawnOpts): string {
   const unset = (opts.unsetRemoteEnv ?? []).flatMap((key) => ["-u", key]).map(shq).join(" ");
@@ -1937,13 +1962,15 @@ function remoteLaunchCommand(opts: SshSpawnOpts): string {
   const recordPid = opts.pidFile
     ? `printf '%s\\n%s\\n' "$$" "$(ps -o lstart= -p $$ 2>/dev/null)" > ${shq(opts.pidFile)} && `
     : "";
+  // The session's CPU allowance, asked for by the shell before it becomes the agent; empty while work grants are off.
+  const allowance = remoteSessionPrelude(opts.destination, opts.remoteEnv[envName("SESSION_ID")], opts.args);
   // `exec` so the remote shell is replaced by claude: one fewer process between
   // sshd and the TUI, so a dropped connection reaches claude directly.
-  const launch = `${source}${recordPid}exec env ${unset ? `${unset} ` : ""}${pathEntry}${env} ${agent}`;
+  const launch = `${source}${allowance}${recordPid}exec env ${unset ? `${unset} ` : ""}${pathEntry}${env} ${agent}`;
   // A scoped session's launch runs in a shell of its own, started from the allow-listed login environment alone.
   const remoteCommand = opts.scopedLoginEnv
     ? `cd ${shq(opts.remoteCwd)} && ${scopedLoginEnvCapture()}exec env -i "$@" sh -c ${shq(launch)}`
-    : `cd ${shq(opts.remoteCwd)} && ${launch}`;
+    : `cd ${shq(opts.remoteCwd)} && ${allowance ? readBySh(opts.destination, launch) : launch}`;
   return remoteCommand;
 }
 
@@ -2105,6 +2132,14 @@ export async function killRemoteEngine(handle: RemoteEngineHandle): Promise<Remo
     `remote kill on ${handle.destination} did not complete (exit ${res.code}): ${res.stderr.trim() || res.stdout.trim() || "no output"}`,
   );
   return "unreachable";
+}
+
+/** Asks a host about systemd user units, by name: which are loaded, and null when it could not. Never throws. */
+export async function askRemoteUnits(destination: string, question: UnitsQuestion, units: readonly string[]): Promise<string[] | null> {
+  const res = await sshScript(destination, UNITS_SCRIPT, [question, ...units], { timeoutMs: REMOTE_KILL_TIMEOUT_MS, outliveGateway: true });
+  if (res.code === 0) return unitsSaid(res.stdout);
+  logger.warn(`could not ${question} ${units.join(" ")} on ${destination} (exit ${res.code}): ${res.stderr.trim()}`);
+  return null;
 }
 
 /**

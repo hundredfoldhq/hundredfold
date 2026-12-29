@@ -5,7 +5,7 @@
 | Command | Does |
 |---|---|
 | `hundredfold grant run [--cpus N] [--time 90m] [--wait 25m] -- <cmd> [args]` | waits, runs, returns the command's exit code |
-| `hundredfold grant run … --shell '<line>'` | the same, for one shell line |
+| `hundredfold grant run … --shell '<line>'` | the same, for one shell line, run by the session's own shell where `SHELL` is bash or zsh and can be run, else bash, else `sh`, with `-c` |
 | `hundredfold grant run --auto …` | what automatic wrapping uses: as above, but falls back to running the work as typed when this host cannot run grants (rule below) |
 | `hundredfold grant list [--json]` | running and waiting on this host |
 | `hundredfold grant cancel <id>` | ends a waiting or running grant, recorded as cancelled by the operator |
@@ -56,6 +56,9 @@ Given to every session on a host with a backend, whether or not it has an allowa
 `HUNDREDFOLD_SESSION_CPUS` and `HUNDREDFOLD_SESSION_UNIT`. The folder that holds the host's
 `hundredfold` command is added to the end of `PATH`.
 
+`HUNDREDFOLD_GRANT_MAX_WAIT_MINUTES`, set by the gateway for some sessions (gateway contract, "Long waits"): the longest `grant run` waits.
+The smallest of it, `--wait` and the policy's wait applies.
+
 **Gateway id**: eight random hexadecimal characters, made once and kept in the gateway's session database. A request takes it from
 the environment. A person's request in a plain terminal has none.
 
@@ -71,10 +74,12 @@ another one.
   For `sessionCpus`, `sessionsCpus`, `containerCpus` and `atOnce`, 0 or unset-without-a-default means "no limit" and is left out of the
   minimum, so it never removes another gateway's limit. `grantCpus` and `grantSize` are at least 1. `waitMinutes`, `runMinutes`, `wrap`
   and `heavy` do not merge: a request uses its own gateway's. A person's uses the smallest wait and run. Two different backends is
-  an error that names both gateways.
-- `session.env`, written by `sync` for the prelude to read: the effective `sessionCpus`, which is "no limit" unless the backend is
-  `enforced`, and the folder that holds the `hundredfold` command (not the folder of the script in `cli`). Removed with the last policy.
-- `grants.db`: WAL, one `grants` table.
+  an error that names both gateways: the host is `not-working` for both, so no new grant starts. No limit is lifted for it: running
+  grants keep their caps, and `sessionCpus` and `sessionsCpus` stay as the `enforced` policies give them.
+- `session.env`, written by `sync` for the prelude to read: the effective `sessionCpus`, worked out from the `enforced` policies only and
+  "no limit" when there are none, and the folder that holds the `hundredfold` command (not the folder of the script in `cli`). Removed with the last policy.
+- `grants.db`: WAL. A `grants` table, below, and a `meta` table with a random database id, the counters behind `seq` and
+  `revision`, and the previous load sample.
 
 ```
 id, seq, gateway, session, employee, todo, cwd, command, request_key,
@@ -82,10 +87,12 @@ cpus_asked, cpus, backend, state, asked_at, seen_at, started_at, ended_at,
 exit_code, cpu_ms, reason, caller_pid, caller_start, unit, boot_id, revision
 ```
 
+`todo` is always null on the host, which does not know it: the gateway fills it in for its own.
+
 `id` is 16 random hexadecimal characters. `gateway` and `session` are null for a person.
 
 `request_key` = hash of session, directory and command. `command` is stored with secrets removed. `revision` rises on every change
-and is the cursor for `sync`. Ended rows are dropped after 7 days; the gateway keeps its own for 30.
+and is part of the cursor for `sync`. Ended rows are dropped after 7 days; the gateway keeps its own for 30.
 
 Policy, as the gateway sends it and the host stores it (`null` = unset):
 
@@ -144,11 +151,15 @@ The supervisor enforces the run limit itself, so it can record `timed-out`; `Run
 Session scopes also have `TimeoutStopSec` = 4 s. One is stopped by name in two places only: when a session is stopped, and when it is
 cleaned up or deleted. Closing an idle terminal does not stop it: detached children live on, still inside the allowance, and grants end
 because their engine has gone. Stopping it ends **everything** in it, including a server an agent detached, which today survives. The
-docs say so. Hundredfold's own daemon and restart helper, when started from inside a session, first move themselves to a scope of their own
+docs say so. Hundredfold's own daemon and restart helper, when started from inside a session or a grant, first move themselves to a scope of their own
 (`hundredfold-daemon-<random>.scope`, no limit).
 
-**Prelude** (`sh`, in front of the engine's `exec`): export the two variables every session gets; read `session.env`, found through the
-password database (`~user`, not `$HOME`); if it is missing, or
+**Prelude** (`sh` syntax, in front of the engine's `exec`; a local start runs it with bash where there is one, because dash drops environment
+variables whose names are not shell names): export the two variables every session gets, and three that only Hundredfold's own hook and
+plugin read: `HUNDREDFOLD_GRANTS_STATE_DIR` (this account's state folder), `HUNDREDFOLD_GRANT_CLI` (the `cli` words, where the gateway knows
+them) and `HUNDREDFOLD_GRANT_COMMAND_LINE` (what the engine's command line says about permission rules, no more); read `session.env`, found through the
+password database (`~user`, not `$HOME`); if it is missing, or this session's own gateway has the
+`command` backend here (the gateway leaves the rest out), or
 `sessionCpus` is no limit, `exec`; ask systemd for the scope; if that call fails, `exec` at once; else look for the scope in
 `/proc/self/cgroup` for up to a second, export the other two variables if it is there, and `exec`.
 Start times come from `/proc` on Linux and from `ps` on macOS. On Windows there is no prelude: the gateway sets
@@ -160,8 +171,10 @@ engine by pid **and start time**; on any ending sends `TERM` to everything else 
 
 ## Command backend
 
-`command` is a list of words. The work is appended: its own words, or `sh -c <line>` for `--shell`. Run in the same directory with the
-same input and output. Ending it: `INT`, thirty seconds, `TERM`, five seconds, `KILL`. If `INT` was not enough the ending is recorded with
+`command` is a list of words. The work is appended: its own words, or `bash -c <line>` (`sh` where this host has no bash) for `--shell`. Run in the same directory with the
+same input and output. So a line typed in zsh follows bash's rules there (an unquoted `$NAME` splits, `echo` keeps `\t`, a pattern that matches
+nothing stays as it is). This is accepted: leaving such lines as typed would run the heavy work on the agent's own machine. The docs say it.
+Ending it: `INT`, thirty seconds, `TERM`, five seconds, `KILL`. If `INT` was not enough the ending is recorded with
 the reason "ended here, remote state unknown". A command that cannot be started is 69.
 
 ## `sync`
@@ -172,13 +185,16 @@ grants keep their cap until they end, because they share the machine with that g
 then set again from the policies that are left. If none is left, it and every grant scope lose their limits and `session.env` is
 removed.
 
-Out: `{ version, state, reason, cpus, effective, gateways, containersLimited, cli, cursor, grants, load, uncovered }`
+Out: `{ version, state, reason, cpus, effective, gateways, containersLimited, cli, cursor, full, grants, load, uncovered }`
 
-- `state`: `ready | not-working`, from the last check, which `sync` repeats when the policy changes, after a boot, and after an `--auto` failure.
+- `state`: `ready | not-working`, from the last check, which `sync` repeats when the policy changes, after a boot, after an `--auto`
+  failure, and when a failed one is five minutes old: one slow moment must not switch a host off until somebody presses Check.
 - `effective`: the effective policy without `wrap` and `heavy`. `gateways`: how many policies it came from.
 - `cli`: the absolute words that start this host's `hundredfold` (`[node, script]`).
-- `grants`: rows changed since the cursor, **of every gateway and of people**, because they share one queue. A cursor newer than
-  the database (it was made again) returns every row.
+- `grants`: rows changed since the cursor, **of every gateway and of people**, because they share one queue. The cursor is
+  `<database id>:<revision>`, and `""` on the first call. `""`, or one with another id (the database was made again), returns every row.
+- `full`: true when `grants` is every row the host has. The caller then ends, as `lost`, each grant of this host it still holds as open and that is
+  not in the list.
 - `containersLimited`: true, false, or null where it cannot be told.
 
 `load` = `{ at, cpus, usedMs: { grants, sessions, containers, other }, intervalMs, waiting }`. `waiting` is the percentage of the interval in which some work on the
@@ -188,10 +204,16 @@ number of `live` sessions with no scope. A call also marks lost grants, and stop
 scope whose row has ended or whose caller and supervisor are both dead. It never stops a session scope. While there is
 any policy, every call compares the `cpu.max` of each live grant scope with its row, and sets it again if it is missing or higher.
 
+One `sync` runs at a time on a host: storing or removing the policy, the limits and `session.env` are one unit, so two gateways' calls cannot
+leave a limit behind once the last policy is gone. The grants database is not locked for writing while systemd is called. On a host that had
+no policy, the caps of grants still running are put back **before** the policy file is written. Otherwise new grants would start
+beside work that has no cap.
+
 ## `check --json`
 
 `{ ok, backend, cpus, items: [{ id, ok, detail, fix: { admin: bool, commands: [text], note } | null }] }`
 
 Items: `linux-systemd`, `cgroup-v2`, `cpu-delegation`, `limits-hold` (starts a scope and reads it back), `lingering` (fix:
 `loginctl enable-linger`), `containers-limited` (fix: the administrator's Docker step; not being done does not make `ok` false), `command-found` (command
-backend). `ok` is false when any other item fails.
+backend). `ok` is false when any other item fails. Policies that cannot be used together (two backends on one host) are a failed
+`limits-hold` with the policy error as its detail, whatever the backend.

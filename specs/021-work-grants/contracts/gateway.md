@@ -30,7 +30,8 @@ skipping variable settings. The words are compared as typed first. Only if no ru
 `pnpm exec`, `yarn`, `nice`, `time`, `env` or `timeout` (with its options and duration) skipped. In both passes the options a package manager
 takes before its command are skipped too, for `pnpm`, `npm`, `yarn` and `bun`: `pnpm -r test` and `pnpm --filter web test` match `pnpm test`.
 Which options take a value is a fixed list per manager; an option not on it means no match, because the next word could be its value. A shell builtin (`test`, `[`, `time` alone) never matches as typed. The longest match wins. `remove` names a
-default by its exact `match`; a name that is no default is reported as a mistake.
+default by its exact `match`; a name that is no default is a warning and is otherwise ignored, from the file and from Settings: a later version may rename a
+default, and that must never keep a gateway from starting.
 
 Unset numbers are worked out on the host (its CPU count is not known here) and come back in `effective`. They follow the host's CPUs: half for grants, an eighth for one grant (at least 2), 3/16 each for all sessions and
 containers, a sixteenth for one session (at least 1). On 64 CPUs these are the numbers above. The rest is the reserve.
@@ -41,11 +42,65 @@ the host's CPUs is a warning, not an error. Read live: no restart.
 
 A pure function in `G/work-grants/wrap.ts`, used by the Claude hook in the gateway and by the OpenCode plugin on the host:
 `wrap(line, rules, cli) → { line } | null`, where the new line is `<cli> grant run --auto … --shell '<line>'` with
-`cli` the absolute words from `sync` (on OpenCode, from the plugin's own install). Null means leave it alone. It
+`cli` the absolute words from `sync` (OpenCode's plugin reads them from the session's environment: host contract, "Prelude"). Null means leave it alone. It
 puts no size in the line: `grant run` works that out on the host (host contract, "Size and time"), so a grant typed by hand is treated the same. Null also for a line that already uses
-`hundredfold grant`, that the parser cannot fully read, that ends in `&`, or on a host that is not `ready` (enforced) or has no
-policy. Defaults cover test, build, typecheck and lint runs of the common JavaScript, Python, Go, Rust, make, CMake, Gradle and Maven
+`hundredfold grant`, that the parser cannot fully read, that holds an unquoted `**` (the shell that runs the line may match fewer files), that ends in `&`, or on a host that is not `ready` (enforced) or has no
+policy. OpenCode on Windows never wraps in this version; the docs say so. Defaults cover test, build, typecheck and lint runs of the common JavaScript, Python, Go, Rust, make, CMake, Gradle and Maven
 tools, and `docker build`. A targeted run of one file is heavy too: size is not guessed.
+
+A plain `cd <directory> &&` at the start stays in front of the grant (`cd web && <cli> grant run --auto … --shell 'pnpm test'`), because an agent's
+shell keeps its directory between commands. A `cd` anywhere else outside a subshell: null. Only when `&&` and `|` alone join the rest: with `;`, `||` or
+a newline after it, the line would do something else when the directory is missing, so: null.
+
+**The user's own permission rules win.** What the user's rules refuse or ask about with the feature off, they refuse or ask about with it on. An
+engine checks its rules against the rewritten line, where the command is one quoted argument, so a rule that denies `git push` would not see it
+in `pnpm test && git push`, and one that denies reading `secret.txt` would not see it in `make test && cat secret.txt`. So every line stays as
+typed, and only the session allowance holds, where the session's settings hold a deny or ask rule that can reach a shell line, or should be
+readable and are not.
+
+- Claude: any deny or ask rule counts, for whatever tool (`Bash`, `Read`, `Edit`, `Write`, a name not known here), except one for a tool that
+  has nothing to do with a shell line: `mcp__*`, `WebSearch`, `Skill`, `Agent` or `Task`. The tools Hundredfold itself takes from every session
+  on the command line (`AskUserQuestion`, `ExitPlanMode`, `Workflow`) are no rule of the user's either.
+- OpenCode: a deny or ask rule for the shell or for files outside the project, and any other rule that version checks a shell line against. A
+  built-in default that Hundredfold's way of running the engine approves by itself is no such rule: with it, nothing differs.
+
+A Claude session that is not in bypass mode is never wrapped: the rewrite would skip the approval it asks for.
+Nor is any Claude session while `engines.claude.autoApproveSafetyPrompts` is `false`: Claude asks about some removals in bypass mode too, that
+setting leaves the answer to a person, and Claude would not see the removal in a wrapped line.
+
+One case is accepted in this version, and the docs say it: on OpenCode 1.x, for a message a person types in the terminal view, OpenCode's
+built-in question about files outside the project is left to that person, and a wrapped line does not raise it. The plugin cannot tell such a
+message from any other. A rule of the user's own for those files still keeps the line as typed.
+
+This is decided on the machine the engine runs on, because only there can the settings be read: for Claude in the hook relay, which drops the
+rewrite (managed, user, project and local settings, and what Hundredfold passes on the command line); for OpenCode in the plugin, from the
+resolved configuration, the agent's included. A missing file is no rule. The skill and the docs say it, and that such a session queues heavy work
+only when the agent types the grant itself.
+
+A wrapped line runs without the functions and aliases of the agent's own shell. The skill and the docs say what to do for a command that is a
+function: load the file that defines it in the same grant, `hundredfold grant run --shell 'source <file>; <line>'`. The file must hold only the
+functions: a stock `~/.bashrc` returns early in a shell that is not interactive. Where there is no such file, `bash -ic '<line>'` runs it with no
+grant and no queue. Never the two together: an interactive bash inside a grant goes on with the next step after a cancel.
+
+## Long waits
+
+A granted command may wait and then run for longer than an engine's own limit on a shell command. What was run on real engines is in
+`research/long-waits.md`. This holds for a grant typed by hand as well as a wrapped one.
+
+- **Claude Code** moves the command to the background at its limit and wakes the agent with the result. Hundredfold tracks a command moved
+  that way like one the agent put there.
+- **OpenCode 1.x and 2.0**, both modes: the command-timeout plugin sets the limit of a granted command, whatever the model asked for, to its longest wait plus its longest
+  run (`--wait` and `--time` where given) plus five minutes. Without that the command is killed and the work never runs.
+- **OpenCode 2.6 and later, run mode**: the engine moves any command to the background after ten minutes and the turn waits for it. The
+  command-timeout plugin leaves a granted one running.
+- **OpenCode 2.6 and later, server mode**: not supported for long work in this version. The turn would end while the work runs, and the
+  agent's answer to the result would not reach the chat. So the command-timeout plugin's ten-minute limit stays, for granted commands too, as
+  for every command there today. A granted command always gets the full ten minutes, also when the model asked for less. To leave the work time, a wait gives up after four minutes (75, "ask again", the place is kept): the gateway
+  sets `HUNDREDFOLD_GRANT_MAX_WAIT_MINUTES=4` for such sessions, and `grant run` never waits longer than that, whatever `--wait` says.
+  The docs name the limit.
+
+Stopping the session ends its grants. So does stopping a turn that is waiting on the granted command. An interrupt that leaves background
+work running today still does.
 
 ## Command policy
 
@@ -77,8 +132,9 @@ for it. The first session on a new host therefore starts without an allowance, a
 | `POST /api/work-grants/hosts/:host/check` | the host's `grant check --json` as it is |
 
 A grant on the wire: `{ id, host, mine, command, cwd, session, sessionTitle, employee, todo, cpusAsked, cpus, backend, state, askedAt, startedAt,
-endedAt, exitCode, cpuMs, reason, place }`. `mine` is false for another gateway's, and `session` is null for
-a person's. A change is pushed on the existing event stream as `work-grants:changed` with the host.
+endedAt, exitCode, cpuMs, reason, place }`. `mine` is false for another gateway's and for a person's, and `session` is null
+for a person's. The gateway sets `todo` to the Todo the session is working
+on when it first sees the grant, and keeps it. A change is pushed on the existing event stream as `work-grants:changed` with the host.
 
 Shapes used above:
 
@@ -105,4 +161,4 @@ included. The skill ships in `template/skills/work-grants/` and is on disk only 
 ## Auto-Dispatch
 
 `CapacitySnapshot.hosts`: `[{ host, cpus, cpusBusy, grantsRunning, grantsWaiting, oldestWaitMinutes, sampledAt }]`, only while the feature
-is on. No refusal in code.
+is on, with `hostsNote` beside it: one line for the walk agent saying what `hosts` is. The shipped walk text does not mention work grants. No refusal in code.
