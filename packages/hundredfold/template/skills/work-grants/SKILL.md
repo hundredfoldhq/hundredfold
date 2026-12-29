@@ -1,0 +1,61 @@
+---
+name: work-grants
+description: Run heavy work (tests, builds, typechecks, repo-wide lint) through "hundredfold grant" so it takes turns on the machine's CPUs
+---
+
+# Work Grants Skill
+
+Many agents share one machine. A **work grant** is permission for one command, and everything it starts, to use a number
+of the machine's CPUs. Ask for one before heavy work:
+
+```sh
+hundredfold grant run -- <command> [args]
+```
+
+Heavy work is anything that keeps several CPUs busy: a test suite, a build, a typecheck, a repository-wide lint. Reading
+files, `git` and one quick script are not heavy: run those as usual.
+
+## What happens
+
+- With room free it starts at once. Otherwise it says your place in the queue and starts by itself. Waiting is not a
+  failure and not a hang.
+- Output and exit code are the command's own. Messages from Hundredfold go to standard error, prefixed
+  `hundredfold grant:`.
+- A heavy command may be wrapped for you. If you see `hundredfold grant run --auto` in front of yours, it already asks:
+  do not add a second one.
+
+## Options
+
+- `--cpus N`: how many CPUs to ask for. Leave it out to get the usual size for the command.
+- `--time 90m`: the longest the work may run.
+- `--wait 8m`: how long to wait for a turn. Keep it shorter than your shell tool's own time limit.
+- `--shell '<line>'` for a shell line with `&&`, pipes or redirects:
+
+```sh
+hundredfold grant run --shell 'cd web && pnpm test 2>&1 | tail -20'
+```
+
+## Exit codes
+
+The command's own, except when Hundredfold stopped it. A command can exit with these numbers itself, so read the message
+on standard error.
+
+| Code | Meaning | What to do |
+|---|---|---|
+| 75 | still waiting at the wait limit; **no work ran** | run the same command from the same directory again within ten minutes to keep your place. It is not a test failure |
+| 69 | this machine cannot run grants; no work ran | report the reason |
+| 124 | stopped at the run limit | run less, or ask for a longer `--time` |
+| 130 | cancelled | do not start it again unless you are asked to |
+
+## Looking
+
+- `hundredfold grant list`: what is running and waiting on this machine.
+- `hundredfold grant check`: what this machine can limit.
+
+## Rules
+
+- Do not go round the queue. Heavy work started another way, or left in the background, may be held to your session's
+  small share of the machine, where it is very slow.
+- No watch modes or servers under a grant: it holds its CPUs until the command ends.
+- Do not start more workers than you were given. Where the limit is enforced, `HUNDREDFOLD_GRANT_CPUS` is the number.
+- Never cancel another session's grant.
