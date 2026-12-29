@@ -1,6 +1,8 @@
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildSshSpawnArgs, type SshSpawnOpts } from "../../engines/remote-stage.js";
 import { envName } from "../../shared/codename-env.js";
@@ -72,6 +74,22 @@ describe("an engine start on a host with a backend", () => {
     const env = { PATH: "/usr/bin:/bin", "a.b": "1", "BASH_FUNC_x%%": "() { :; }", BASH_ENV: "/nowhere/startup" };
     const out = execFileSync(launch.bin, launch.args, { encoding: "utf8", env, stdio: ["ignore", "pipe", "inherit"] });
     expect(out.split("\n")).toEqual(expect.arrayContaining(["a.b=1", "BASH_FUNC_x%%=() { :; }"]));
+  });
+
+  // Bash reads `~/.bashrc` for one command too when it is the first shell and its input is a socket, as Node's pipes are.
+  it.skipIf(!fs.existsSync("/bin/bash"))("does not run the user's .bashrc", async () => {
+    on("local");
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "hf-bashrc-"));
+    fs.writeFileSync(path.join(home, ".bashrc"), "echo printed\nexport LEAKED=1\n");
+    const launch = sessionLaunch("/usr/bin/env", [], "1f2e3d4c-0000");
+    const child = spawn(launch.bin, launch.args, { env: { PATH: "/usr/bin:/bin", HOME: home, SSH_CLIENT: "::1 1 22" }, stdio: ["pipe", "pipe", "inherit"] });
+    let out = "";
+    child.stdout.on("data", (chunk: Buffer) => { out += chunk.toString(); });
+    child.stdin.end();
+    await once(child, "close");
+    fs.rmSync(home, { recursive: true, force: true });
+    expect(out).toContain(`HOME=${home}`);
+    expect(out).not.toMatch(/printed|LEAKED/);
   });
 
   it("leaves a missing engine to fail as a spawn", () => {

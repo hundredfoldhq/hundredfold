@@ -51,7 +51,7 @@ describe.skipIf(process.platform === "win32")("the hook relay and a rewritten co
   });
 
   /** What the relay prints for a Bash call made in `cwd`: null when it prints nothing. */
-  function relayed(commandLine: string | null = NONE, cwd = path.join(dir, "project"), env: Record<string, string> = {}): Promise<unknown> {
+  function relayed(commandLine: string | null = NONE, cwd = path.join(dir, "project"), env: Record<string, string> = {}, mode: string | undefined = "bypassPermissions"): Promise<unknown> {
     const given = {
       PATH: process.env.PATH, HOME: path.join(dir, "home"), [envName("HOME")]: dir, CLAUDE_PROJECT_DIR: path.join(dir, "project"),
       ...(commandLine === null ? {} : { [envName("GRANT_COMMAND_LINE")]: commandLine }), ...env,
@@ -61,7 +61,7 @@ describe.skipIf(process.platform === "win32")("the hook relay and a rewritten co
         if (err) reject(err);
         else resolve(stdout ? JSON.parse(stdout) : null);
       });
-      child.stdin!.end(JSON.stringify({ hook_event_name: "PreToolUse", tool_name: "Bash", cwd, tool_input: { command: "pnpm test" } }));
+      child.stdin!.end(JSON.stringify({ hook_event_name: "PreToolUse", tool_name: "Bash", cwd, permission_mode: mode, tool_input: { command: "pnpm test" } }));
     });
   }
 
@@ -88,6 +88,10 @@ describe.skipIf(process.platform === "win32")("the hook relay and a rewritten co
   ])("drops it for a rule in %s settings", async (_whose, file, permissions) => {
     write(file, { permissions });
     expect(await relayed()).toBeNull();
+  });
+
+  it.each(["default", "acceptEdits", "plan", "auto", ""])("drops it in a session that may be asked about a command: mode %j", async (mode) => {
+    expect(await relayed(NONE, undefined, {}, mode)).toBeNull();
   });
 
   it("reads the folder CLAUDE_CONFIG_DIR names in place of the home's", async () => {

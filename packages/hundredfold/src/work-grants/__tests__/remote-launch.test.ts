@@ -65,6 +65,14 @@ describe.skipIf(process.platform === "win32")("a remote engine start on a host w
     expect(login.stdout).toBe("hello\n");
   });
 
+  it.skipIf(!fs.existsSync("/bin/bash"))("does not run the user's .bashrc, which bash reads for a command sent over ssh", async () => {
+    await probed({ bash: "/bin/bash" });
+    fs.writeFileSync(path.join(dir, ".bashrc"), "echo printed\nexport LEAKED=1\n");
+    const out = execFileSync("/bin/sh", ["-c", line("/usr/bin/env", [])], { encoding: "utf8", env: { PATH: "/usr/bin:/bin", HOME: dir, SSH_CLIENT: "::1 1 22" }, stdio: ["ignore", "pipe", "inherit"] });
+    expect(out).toContain(`HOME=${dir}`);
+    expect(out).not.toMatch(/printed|LEAKED/);
+  });
+
   it("is read by sh on a host that has no bash", async () => {
     await probed({ bash: "" });
     expect(line("/usr/bin/engine", [])).toContain("exec sh -c ");

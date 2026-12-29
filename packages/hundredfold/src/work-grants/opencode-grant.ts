@@ -74,8 +74,9 @@ const roughCallsIn = (line: string): GrantRunCall[] => callsIn(roughCommands(lin
 function grantRunsIn(line: string): GrantRunCall[] {
   const commands = readShellLine(line);
   if (commands) return callsIn(commands);
-  const whole = roughCallsIn(line);
-  const byLine = line.split("\n").flatMap(roughCallsIn);
+  const joined = line.replace(/\\\n/g, "");
+  const whole = roughCallsIn(joined);
+  const byLine = joined.split("\n").flatMap(roughCallsIn);
   return byLine.length > whole.length ? byLine : whole;
 }
 

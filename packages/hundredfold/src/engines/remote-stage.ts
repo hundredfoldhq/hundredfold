@@ -36,7 +36,7 @@ import { readHostAsset, relayStampShellCheck } from "../shared/host-assets.js";
 import { NAMES, nameAliases } from "../shared/codename.js";
 import { FALLBACK_FACTS_SNIPPET, remoteFallbackSources } from "./opencode-internal-fallback-remote.js";
 import { recordRemoteInternalFallback } from "./opencode-internal-fallback.js";
-import { remoteSessionPrelude } from "../work-grants/session-launch.js";
+import { BASH_FLAGS, remoteSessionPrelude } from "../work-grants/session-launch.js";
 import { UNITS_SCRIPT, unitsSaid, type UnitsQuestion } from "../work-grants/session-scope.js";
 import { envName } from "../shared/codename-env.js";
 
@@ -1935,7 +1935,7 @@ export function scopedLoginEnvCapture(): string {
  */
 function readBySh(destination: string, line: string): string {
   const bash = cachedRemoteFacts(destination)?.bashBin;
-  return `exec ${bash ? `${shqAnyShell(bash)} -p` : "sh"} -c ${shqAnyShell(line)}`;
+  return `exec ${bash ? `${shqAnyShell(bash)} ${BASH_FLAGS.join(" ")}` : "sh -c"} ${shqAnyShell(line)}`;
 }
 
 /** The command the remote shell runs: into the working directory, the session files sourced, the agent exec'd with its environment. */

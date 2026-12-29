@@ -140,7 +140,8 @@ describe.skipIf(process.platform === "win32")("the record of a session that star
     connect();
     remote.mockResolvedValue(null);
     const units = Array.from({ length: 260 }, () => start("agent@build-box"));
-    await settle();
+    // It is asked at every 20th start and no more, also once the record is full.
+    await vi.waitFor(() => expect(remote).toHaveBeenCalledTimes(13));
     expect(recorded()).toEqual(units.slice(-200));
   });
 });

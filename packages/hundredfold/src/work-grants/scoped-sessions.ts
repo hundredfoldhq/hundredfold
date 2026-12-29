@@ -3,8 +3,9 @@
  * it has a name of its own, however late the host hears the stop. They are ended even when work grants were switched
  * off since the start, or the gateway restarted. Nothing is written for a start that asked for no scope.
  *
- * A name leaves the record only when its host has said that the scope is gone. A long-lived session starts many
- * times, so every so often the older names are asked about ({@link noteScope} says which).
+ * A name leaves the record when its host has said that the scope is gone. A long-lived session starts many times, so
+ * every so often the older names are asked about ({@link noteScope} says which). Of a host that never answers, the oldest
+ * are given up in the end.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -53,7 +54,9 @@ function save(sessionId: string, hosts: ScopedUnits): void {
 /** Notes the scope a start is about to ask for. Returns the older ones it is time to ask the host about, mostly none. */
 export function noteScope(sessionId: string, host: string, unit: string): string[] {
   const hosts = scopesOf(sessionId);
-  const units = [...(hosts[host] ?? []), unit].slice(-MOST);
+  const all = [...(hosts[host] ?? []), unit];
+  const units = all.length > MOST ? all.slice(CHECK_EVERY) : all;
+  if (units !== all) logger.warn(`Session ${sessionId} has over ${MOST} starts on ${host} that may still run: its oldest ${CHECK_EVERY} will not be ended with it`);
   save(sessionId, { ...hosts, [host]: units });
   return units.length % CHECK_EVERY === 0 ? units.slice(0, -TOO_NEW_TO_ASK) : [];
 }

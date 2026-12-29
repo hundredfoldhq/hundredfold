@@ -51,14 +51,17 @@ export function sessionGrants(host: string = LOCAL): SessionGrants | null {
 
 /**
  * `dash`, which `sh` usually is, drops environment variables whose names are not shell names. `bash` keeps
- * them, and with `-p` reads no start-up file and takes no function from the environment.
+ * them, and with `-p` takes no function and no start-up file from the environment. `--norc` is for `~/.bashrc`, which it
+ * otherwise reads even for one command when it is the first shell and its input is a socket, as Node's pipes are, or came
+ * over `ssh`: what that file exports or prints is not the session's.
  */
+export const BASH_FLAGS: readonly string[] = ["--norc", "-p", "-c"];
 const BASH = ["/bin/bash", "/usr/bin/bash", "/usr/local/bin/bash"];
 
-let localShell: { bin: string; flags: string[] } | undefined;
+let localShell: { bin: string; flags: readonly string[] } | undefined;
 
-function shell(): { bin: string; flags: string[] } {
-  localShell ??= ((bash) => (bash ? { bin: bash, flags: ["-p", "-c"] } : { bin: "/bin/sh", flags: ["-c"] }))(BASH.find((file) => fs.existsSync(file)));
+function shell(): { bin: string; flags: readonly string[] } {
+  localShell ??= ((bash) => (bash ? { bin: bash, flags: BASH_FLAGS } : { bin: "/bin/sh", flags: ["-c"] }))(BASH.find((file) => fs.existsSync(file)));
   return localShell;
 }
 

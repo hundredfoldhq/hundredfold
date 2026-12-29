@@ -36,6 +36,8 @@ function logBestEffort(err) {
 // it, and Claude Code holds a shell command to rules for other tools too, such as Read, for the files it names. Only here,
 // beside the engine, can the session's settings be read: with any such rule in any of them, or with one of them there and
 // unreadable, the command runs as typed. The exceptions are tools that have nothing to do with a shell command.
+// The rewrite also allows the command it gives, so it is for a session that asks about none: with bypassing forbidden by
+// a policy, or another mode chosen, it would skip the question.
 const MANAGED_DIR = process.platform === "darwin" ? "/Library/Application Support/ClaudeCode" : "/etc/claude-code";
 const MISSING = new Set(["ENOENT", "ENOTDIR"]);
 
@@ -86,6 +88,7 @@ function managedElsewhere() {
 
 function userRulesHold(payload) {
   try {
+    if (payload.permission_mode !== "bypassPermissions") return true;
     // Windows keeps a policy in its registry, which is not read here.
     if (process.platform === "win32" || managedElsewhere()) return true;
     // What the engine's command line says, from the start that made this session. Unsaid, it cannot be read.
