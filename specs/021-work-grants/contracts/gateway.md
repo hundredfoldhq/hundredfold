@@ -68,8 +68,10 @@ rewrite (managed, user, project and local settings, and what Hundredfold passes 
 resolved configuration, the agent's included. A missing file is no rule. The skill and the docs say it, and that such a session queues heavy work
 only when the agent types the grant itself.
 
-A wrapped line runs without the functions and aliases of the agent's own shell. The skill and the docs say what to do for a command that is one:
-`bash -ic '<line>'`, which is not wrapped.
+A wrapped line runs without the functions and aliases of the agent's own shell. The skill and the docs say what to do for a command that is a
+function: load the file that defines it in the same grant, `hundredfold grant run --shell 'source <file>; <line>'`. The file must hold only the
+functions: a stock `~/.bashrc` returns early in a shell that is not interactive. Where there is no such file, `bash -ic '<line>'` runs it with no
+grant and no queue. Never the two together: an interactive bash inside a grant goes on with the next step after a cancel.
 
 ## Long waits
 
