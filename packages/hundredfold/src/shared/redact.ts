@@ -87,24 +87,25 @@ function isSecretJsonKey(key: string): boolean {
 /** A range of text to redact, as `[from, to)`. */
 type Span = [number, number];
 
-/** Replaces each span, spans that touch or overlap as one. */
-function redactSpans(text: string, spans: Span[]): string {
+/** Replaces each span, spans that touch or overlap as one, and moves `moving` as `replaceMoving` does. */
+function redactSpans(text: string, spans: Span[], moving: Span[] = []): string {
+  const merged: Span[] = [];
+  for (const [from, to] of spans.sort((a, b) => a[0] - b[0])) {
+    const open = merged.at(-1);
+    if (open && from <= open[1]) open[1] = Math.max(open[1], to);
+    else merged.push([from, to]);
+  }
+  const edits: Edit[] = [];
   let out = "";
   let last = 0;
-  let open: Span | undefined;
-  for (const [from, to] of spans.sort((a, b) => a[0] - b[0])) {
-    if (open && from <= open[1]) {
-      open[1] = Math.max(open[1], to);
-      continue;
-    }
-    if (open) {
-      out += `${text.slice(last, open[0])}[REDACTED]`;
-      last = open[1];
-    }
-    open = [from, to];
+  for (const [from, to] of merged) {
+    out += text.slice(last, from);
+    edits.push({ at: from, length: to - from, put: REDACTED_MARK.length, kept: 0, shift: out.length - from });
+    out += REDACTED_MARK;
+    last = to;
   }
-  if (!open) return text;
-  return `${out}${text.slice(last, open[0])}[REDACTED]${text.slice(open[1])}`;
+  moveSpans(moving, edits);
+  return out + text.slice(last);
 }
 
 /** A shell's line continuation, as written and as a JSON string writes it. */
@@ -250,6 +251,7 @@ function isLiteralQuote(text: string, token: Quote, around: readonly string[]): 
 
 const QUOTE_OR_ESCAPE = /["'\\]/;
 const QUOTE_ESCAPE_OR_BREAK = /["'\\\n]/g;
+const NEXT_QUOTE_OR_ESCAPE = /["'\\]/g;
 
 /** The first character from `i` that `stop`, a global pattern of one character, matches, else the text's end. */
 function skipTo(text: string, i: number, stop: RegExp): number {
@@ -379,18 +381,19 @@ function runKind(token: Quote, around: readonly string[]): string {
   return token.quote === "'" ? "printed'" : `printed${quoteLevel(token.backslashes, around)}"`;
 }
 
-/** The same quote at the same escape level, on the same line. A failed search is not repeated. */
-function closeFinder(text: string): CloseFinder {
+/** The same quote at the same escape level, on the same line, or with `overLines` on any later one. A failed search is not repeated. */
+function closeFinder(text: string, overLines = false): CloseFinder {
+  const stop = overLines ? NEXT_QUOTE_OR_ESCAPE : QUOTE_ESCAPE_OR_BREAK;
   const noneBefore = new Map<string, number>();
   return (from, opening, around) => {
     const kind = runKind(opening, around);
     if (from < (noneBefore.get(kind) ?? 0)) return undefined;
-    let i = skipTo(text, from, QUOTE_ESCAPE_OR_BREAK);
+    let i = skipTo(text, from, stop);
     while (i < text.length && text[i] !== "\n") {
       const token = readQuote(text, i);
       if (token.quote && runKind(token, around) === kind) return { start: i, end: token.end };
       if (endsOuterString(token, opening, around) || endsOuterLine(text, token, opening, around)) break;
-      i = skipTo(text, token.end, QUOTE_ESCAPE_OR_BREAK);
+      i = skipTo(text, token.end, stop);
     }
     noneBefore.set(kind, i);
     return undefined;
@@ -1282,7 +1285,6 @@ const optionItem = (name: string): OptionItem => ({
   spliced: new RegExp(`('\\\\+''|'\\\\*"'\\\\*"')${name}\\1${LIST_COMMA}\\1`, "gi"),
 });
 const SECRET_OPTION_ITEM = optionItem(SECRET_OPTION_NAME);
-const LATE_ITEM = optionItem(LATE_OPTION_NAME);
 /** An item that is an option of its own: the secret one before it has no value. */
 const OPTION_ITEM = /^(?:--[a-z][\w-]*(?:=.*)?|-[a-z]{1,3})$/i;
 /** A call that names the option as its first argument defines or looks it up: `option("--token", "help text")`. */
@@ -2287,6 +2289,12 @@ function movedPlace(edits: readonly Edit[], p: number, isEnd: boolean): number {
   return p + shift + put - length;
 }
 
+/** Moves `spans`, places in a text, to where the same text is after `edits`. */
+function moveSpans(spans: Span[], edits: readonly Edit[]): void {
+  if (edits.length === 0) return;
+  for (const span of spans) [span[0], span[1]] = [movedPlace(edits, span[0], false), movedPlace(edits, span[1], true)];
+}
+
 /** Replaces as `text.replace` does, and moves `spans`, places in `text`, to where the same text is in the result. */
 function replaceMoving(text: string, pattern: RegExp, standIn: (match: string, name: string, at: number) => string, spans: Span[]): string {
   const edits: Edit[] = [];
@@ -2304,7 +2312,7 @@ function replaceMoving(text: string, pattern: RegExp, standIn: (match: string, n
     }
     return put;
   });
-  if (edits.length > 0) for (const span of spans) [span[0], span[1]] = [movedPlace(edits, span[0], false), movedPlace(edits, span[1], true)];
+  moveSpans(spans, edits);
   return out;
 }
 
@@ -2497,18 +2505,21 @@ function asUserOptions(text: string, isCurls: CurlCommands): AsUser | undefined 
  * Read over what the other rules leave, so that it can only hide more: among their spans, one of these could take
  * the text that a later rule goes by, as the `@` after a URL's password.
  */
-function hideQuotedPasswords(text: string): string {
+function hideQuotedPasswords(text: string, moving: Span[]): string {
   if (!/curl/i.test(text)) return text;
   const isCurls = curlCommands(text);
   const spans = [...escapedQuoteSpans(text, isCurls), ...quotedOptionSpans(text, isCurls), ...curlListFirstSpans(text)];
-  return redactSpans(text, spans.map((span) => overKeyMark(text, overMark(text, span))));
+  return redactSpans(text, spans.map((span) => overKeyMark(text, overMark(text, span))), moving);
 }
 
 /**
  * A late option up to its value: the quote before it, if there is one, the same quote where it closes the option,
  * and what parts the option from the value.
  */
-const LATE_OPTION = new RegExp(String.raw`(?<![\w-])(?<=(${SPLICE.source}|\\{0,16}["'])?)${LATE_OPTION_NAME}(\1)?(${OPTION_SEPARATOR})(?!\s|\$\()`, "gi");
+const lateOption = (name: string): RegExp => new RegExp(String.raw`(?<![\w-])(?<=(${SPLICE.source}|\\{0,16}["'])?)${name}(\1)?(${OPTION_SEPARATOR})(?!\s|\$\()`, "gi");
+const LATE_OPTION = lateOption(LATE_OPTION_NAME);
+/** curl's option and the others, read apart: where quotes are left open, what one takes could else change how another is read. */
+const LATE_READINGS = ["--oauth2-bearer", MORE_OPTION_NAME].map((name) => ({ option: lateOption(name), item: optionItem(name) }));
 const HAS_LATE_OPTION = new RegExp(LATE_OPTION_NAME, "i");
 /**
  * One of the others with what of its value is not quoted: all up to a space, as for `--token`, so that a shell's
@@ -2528,13 +2539,22 @@ const PAST_A_STRING = /[\s;&,)\]}:"'\\`]|[|.](?![\w.+/~|=-])|$/y;
 /** The values of the late options, each read as the shell reads a word, or as the next item of a list. */
 function lateOptionSpans(text: string): Span[] {
   if (!HAS_LATE_OPTION.test(text)) return [];
-  const spans = optionItemSpans(text, { outer: [], lenient: false }, LATE_ITEM);
-  append(spans, optionItemSpans(text, { outer: [], lenient: true }, LATE_ITEM));
-  for (const m of text.matchAll(MORE_PLAIN_VALUE)) spans.push([m.index + m[1].length, m.index + m[0].length]);
+  const spans = [...text.matchAll(MORE_PLAIN_VALUE)].map((m): Span => [m.index + m[1].length, m.index + m[0].length]);
+  for (const { option, item } of LATE_READINGS) {
+    append(spans, optionItemSpans(text, { outer: [], lenient: false }, item));
+    append(spans, optionItemSpans(text, { outer: [], lenient: true }, item));
+    append(spans, lateWordSpans(text, option));
+  }
+  return spans;
+}
+
+/** The values of the options that `option` matches, each read as the shell reads a word. */
+function lateWordSpans(text: string, option: RegExp): Span[] {
+  const spans: Span[] = [];
   const closeOf = closeFinder(text);
   const { line, overLines } = readAround(text, []);
   const readersAt = (at: number): TailReaders => ({ around: line(at), overLines: overLines(at), closeOf, wider: true, literal: { found: false } });
-  const options = [...text.matchAll(LATE_OPTION)].filter((m) => !endsItem(text, m));
+  const options = [...text.matchAll(option)].filter((m) => !endsItem(text, m));
   let read = 0;
   for (const [i, m] of options.entries()) {
     // Of the options inside a value only the last can have its own run on past that one's end. All of them read again would add up.
@@ -2552,12 +2572,39 @@ function endsItem(text: string, m: RegExpExecArray): boolean {
 }
 
 /** The value of the option `m`, and the strings that it stands in. */
-function lateValue(text: string, m: RegExpExecArray, readersAt: (at: number) => TailReaders): { value: Value; around: readonly string[] } {
+function lateValue(text: string, m: RegExpExecArray, readersAt: (at: number) => TailReaders): { value: Value; around: readonly string[]; held: boolean } {
   // Asked in order of place. From inside the option's own quotes, their first would read as a string around the command.
   const before = readersAt(m.index - (m[1] ?? "").length);
   const held = heldToken(text, m, before);
   const readers = held || m[2] ? before : readersAt(m.index);
-  return { value: held ?? lateToken(text, m.index + m[0].length, readers), around: readers.around };
+  return { value: held ?? lateToken(text, m.index + m[0].length, readers), around: readers.around, held: held !== undefined };
+}
+
+/**
+ * The values of the late options that run over a line break inside their quotes: `--db-password="one`, and `two"` on
+ * the next line. Read before the other rules, as `password="one` is an assignment, whose rule takes the opening quote,
+ * and hidden after them (`hideLast`).
+ */
+function overLinesSpans(text: string): Span[] {
+  if (!text.includes("\n") || !HAS_LATE_OPTION.test(text)) return [];
+  const spans: Span[] = [];
+  const closeOnAnyLine = closeFinder(text, true);
+  // The apostrophe of `--db-password isn't` opens nothing that a later line could close.
+  const closeOf: CloseFinder = (from, opening, around) =>
+    isContraction(text, opening.end - 1 - opening.backslashes) ? undefined : closeOnAnyLine(from, opening, around);
+  const { line, overLines } = readAround(text, []);
+  const readersAt = (at: number): TailReaders => ({ around: line(at), overLines: overLines(at), closeOf, wider: true, literal: { found: false } });
+  let read = 0;
+  for (const m of text.matchAll(LATE_OPTION)) {
+    const from = m.index + m[0].length;
+    if (from < read || endsItem(text, m)) continue;
+    const { value, around, held } = lateValue(text, m, readersAt);
+    read = value.end;
+    if (!text.slice(from, value.end).includes("\n")) continue;
+    // With its quotes, as `--token`'s goes. One in the same quotes as its option leaves them.
+    append(spans, withinStrings(text, from, value.end, around, held ? value.spans : [[from, value.end]]));
+  }
+  return spans;
 }
 
 /**
@@ -2638,19 +2685,22 @@ function proxyUserSpans(text: string): Span[] {
 }
 
 export function redactText(input: string): string {
-  return hideLast(redactPart(String(input ?? ""), [], []));
+  const text = String(input ?? "");
+  const late = overLinesSpans(text);
+  return hideLast(redactPart(text, [], [], late), late);
 }
 
 /**
  * The rules that read the whole text as the others leave it: curl's `-U` and `--proxy-user`, the arguments after a
- * command line that runs curl, and the late options. Nothing else reads the text after them, so they only hide more.
+ * command line that runs curl, and the late options. Nothing else reads the text after them, so they only hide more. `late` is what
+ * `overLinesSpans` found, moved to where it is in `text`: no rule at all reads the text without it.
  */
-function hideLast(text: string): string {
-  const read = hideQuotedPasswords(text);
+function hideLast(text: string, late: Span[]): string {
+  const read = hideQuotedPasswords(text, late);
   const spans = commandLineSpans(read);
   append(spans, proxyUserSpans(read));
-  const hidden = redactSpans(read, spans.map((span) => overKeyMark(read, overMark(read, span))));
-  return redactSpans(hidden, lateOptionSpans(hidden).map((span) => overKeyMark(hidden, overMark(hidden, span))));
+  const hidden = redactSpans(read, spans.map((span) => overKeyMark(read, overMark(read, span))), late);
+  return redactSpans(hidden, [...lateOptionSpans(hidden), ...late].map((span) => overKeyMark(hidden, overMark(hidden, span))));
 }
 
 /**
@@ -2703,13 +2753,14 @@ interface Whole {
 
 /**
  * `redactText` over a text, or a part of a longer one that starts inside the strings `outer`, which the lenient
- * reading of them makes `lenientOuter`. `whole` is what is told of it from before the part.
+ * reading of them makes `lenientOuter`. `late` are places in it that are hidden later, and moved here with their text.
+ * `whole` is what is told of it from before the part.
  */
-function redactPart(text: string, outer: readonly string[], lenientOuter: readonly string[], whole?: Whole): string {
+function redactPart(text: string, outer: readonly string[], lenientOuter: readonly string[], late: Span[], whole?: Whole): string {
   let s = text;
-  s = s.replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g, "[REDACTED PRIVATE KEY]");
+  s = replaceMoving(s, /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g, () => KEY_MARK, late);
   // A body cut before its END line (a long file read) is still a key.
-  s = s.replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*$/, "[REDACTED PRIVATE KEY]");
+  s = replaceMoving(s, /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*$/, () => KEY_MARK, late);
   // Read before the header rules take the backslashes it goes by, and hidden with the rest, so that no rule reads less.
   const own = curlCommands(s);
   const fromWhole = s === text ? whole : undefined;
@@ -2720,14 +2771,15 @@ function redactPart(text: string, outer: readonly string[], lenientOuter: readon
   append(tails, fromWhole?.listSpans ?? []);
   append(tails, escapedKeySpliceSpans(s));
   append(tails, urlPasswordSpans(s));
-  s = hideHeaderValue(s, API_KEY_HEADER, tails);
+  const moving = [...tails, ...late];
+  s = hideHeaderValue(s, API_KEY_HEADER, moving);
   // A value is taken up to its first backslash: `optionSpans` reads what that escapes.
-  s = replaceMoving(s, PLAIN_OPTION_VALUE, (_match, name) => `${name}[REDACTED]`, tails);
+  s = replaceMoving(s, PLAIN_OPTION_VALUE, (_match, name) => `${name}[REDACTED]`, moving);
   // curl's `-u user:pass`; a bare `-u name` (git, sort) carries no password.
-  s = hideHeaderValue(s, USER_PASSWORD, tails);
-  s = replaceMoving(s, /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g, () => "[REDACTED]", tails);
-  s = replaceMoving(s, /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g, () => "[REDACTED]", tails);
-  s = hideHeaderValue(s, AUTHORIZATION_HEADER, tails);
+  s = hideHeaderValue(s, USER_PASSWORD, moving);
+  s = replaceMoving(s, /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g, () => "[REDACTED]", moving);
+  s = replaceMoving(s, /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g, () => "[REDACTED]", moving);
+  s = hideHeaderValue(s, AUTHORIZATION_HEADER, moving);
   // Every rule here reads the same text, so none can remove what another goes by: a quoted assignment
   // can run over a later pair's key, a pair's value can hold the name of an assignment, and one with a
   // raw line break in it the name of a line.
@@ -2739,10 +2791,9 @@ function redactPart(text: string, outer: readonly string[], lenientOuter: readon
   // Apart from `pairs`: a line's value is dropped where one of those covers it, and these are only to add.
   const broken = [...pairSpans(s, strict, BROKEN_PAIR_HEAD), ...barePairSpans(s, strict, BROKEN_BARE_PAIR_HEAD)];
   const others = [...readingSpans(s, strict), ...lenientSpans, ...broken, ...everySplicedSpan(s, outer), ...continuedSpans(s), ...tails];
-  s = redactSpans(s, [...others, ...pairs, ...outsidePairs(s, lines, pairs)]);
-  s = s.replace(/\b((?:sk|pk|rk|xox[baprs]|gh[pousr]|glpat|hf|api)[-_][A-Za-z0-9._-]{8,})\b/g, "[REDACTED]");
-  s = s.replace(URL_PASSWORD, "$1$2:[REDACTED]@");
-  return s;
+  s = redactSpans(s, [...others, ...pairs, ...outsidePairs(s, lines, pairs)], late);
+  s = replaceMoving(s, /\b((?:sk|pk|rk|xox[baprs]|gh[pousr]|glpat|hf|api)[-_][A-Za-z0-9._-]{8,})\b/g, () => REDACTED_MARK, late);
+  return replaceMoving(s, URL_PASSWORD, (match) => `${match.slice(0, match.indexOf(":", match.indexOf("//")))}:${REDACTED_MARK}@`, late);
 }
 
 /** Tells the parts of `spans`, sorted by where they start, that are in `[from, to)`, as places in that part. Asked in order of `from`. */
@@ -3302,6 +3353,10 @@ export function redactLargeText(input: string): string {
   const isCurls = curlCommands(withoutKeys);
   const listSpansIn = spansInOrder(curlListSpans(withoutKeys));
   const twoCutReadings = MORE_THAN_CONTRACTIONS.test(withoutKeys);
+  const lateIn = spansInOrder(overLinesSpans(withoutKeys));
+  const late: Span[] = [];
+  let carryLate: Span[] = [];
+  let kept = 0;
   let carry = "";
   for (let from = 0; from < withoutKeys.length;) {
     const seam = Math.max(0, from - REDACT_SEAM);
@@ -3310,16 +3365,24 @@ export function redactLargeText(input: string): string {
     const to = cutAt(cuttable, from, openAt(from), twoCutReadings ? openForCutAt(from) : undefined);
     const start = from;
     const whole: Whole = { isCurls: (at) => isCurls(start + at), listSpans: listSpansIn(from, to) };
-    const chunk = redactPart(withoutKeys.slice(from, to), openAt(from), lenientAt(from), whole);
-    const current = redactPart(carry + chunk.slice(0, REDACT_SEAM), aroundSeam, lenientAroundSeam) + chunk.slice(REDACT_SEAM);
+    const chunkLate = lateIn(from, to);
+    const chunk = redactPart(withoutKeys.slice(from, to), openAt(from), lenientAt(from), chunkLate, whole);
+    const before = carry.length;
+    const currentLate = [...carryLate, ...chunkLate.map(([a, b]): Span => [a + before, b + before])];
+    const current = redactPart(carry + chunk.slice(0, REDACT_SEAM), aroundSeam, lenientAroundSeam, currentLate) + chunk.slice(REDACT_SEAM);
     from = to;
     if (from >= withoutKeys.length) {
       pieces.push(current);
+      append(late, currentLate.map(([a, b]): Span => [a + kept, b + kept]));
       break;
     }
     const keep = Math.max(0, current.length - REDACT_SEAM);
     pieces.push(current.slice(0, keep));
     carry = current.slice(keep);
+    // What reaches into the text carried over moves with it, when that is redacted again.
+    append(late, currentLate.filter(([, b]) => b <= keep).map(([a, b]): Span => [a + kept, b + kept]));
+    carryLate = currentLate.filter(([, b]) => b > keep).map(([a, b]): Span => [a - keep, b - keep]);
+    kept += keep;
   }
-  return hideLast(pieces.join(""));
+  return hideLast(pieces.join(""), late);
 }

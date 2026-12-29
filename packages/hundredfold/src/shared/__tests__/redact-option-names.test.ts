@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { redactLargeText, redactText, redactToolInput } from "../redact.js";
-import { redactedInputStart } from "../tool-detail.js";
+import { redactedInputStart, redactToolDelta, toolStartDetail } from "../tool-detail.js";
 
 const NAMES = ["--access-token", "--auth-token", "--client-secret", "--db-password"];
 
@@ -53,6 +53,66 @@ describe.each(NAMES)("the value of %s", (name) => {
 
   it("leaves an option that follows it in a list, where it has no value", () => {
     expect(redactToolInput({ cmd: ["tool", name, "--host", "db"] })).toEqual({ cmd: ["tool", name, "--host", "db"] });
+  });
+});
+
+describe.each(NAMES)("a quoted value of %s that runs over a line break", (name) => {
+  const cases: [string, string][] = ["\n", "\r\n"].flatMap((br): [string, string][] => [
+    [`tool ${name} "one${br}two zz1" --host db`, `tool ${name} [REDACTED] --host db`],
+    [`tool ${name}="one${br}two zz1" --host db`, `tool ${name}=[REDACTED] --host db`],
+    [`tool ${name} 'one${br}two zz1' --host db`, `tool ${name} [REDACTED] --host db`],
+    [`tool ${name}='one${br}${br}two${br}zz1' --host db`, `tool ${name}=[REDACTED] --host db`],
+    [`tool ${name} "${br}zz1" --host db`, `tool ${name} [REDACTED] --host db`],
+    [`tool ${name}="it's${br}two zz1" --host db`, `tool ${name}=[REDACTED] --host db`],
+    [`tool ${name}=abc"one${br}two zz1"'${br}zz1' --host db`, `tool ${name}=[REDACTED] --host db`],
+    [`tool "${name}=one${br}two zz1" --host db`, `tool "${name}=[REDACTED]" --host db`],
+    [`sh -c "cd x${br}tool ${name}='one${br}two zz1' --host db" && ls`, `sh -c "cd x${br}tool ${name}=[REDACTED] --host db" && ls`],
+    [`sh -c "tool ${name}=\\"one${br}two zz1\\" --host db" && ls`, `sh -c "tool ${name}=[REDACTED] --host db" && ls`],
+  ]);
+
+  it.each(cases)("is hidden up to its closing quote in %j", (text, shown) => {
+    expect(redactText(text)).toBe(shown);
+  });
+
+  it.each(cases)("is hidden in the card and the live summary line of %j", (command, shown) => {
+    expect(toolStartDetail({ command })?.input).toEqual({ command: shown });
+    expect(redactToolDelta({ type: "tool_use", content: `bash: ${command}` }).content).toBe(`bash: ${shown}`);
+  });
+
+  it("is hidden where a long text is read in parts, one of which ends inside it", () => {
+    const value = Array.from({ length: 40 }, (_, i) => `zz1 part ${i}`).join("\n");
+    // Every offset at which the end of a part can fall in the value, or in what is read again around it.
+    for (let pad = 32_768 - value.length - 64; pad <= 32_768 + 8; pad += 5) {
+      const text = `${"x ".repeat(pad >> 1)}${"y".repeat(pad % 2)} ${name}="${value}" --host db ${"w ".repeat(1_500)}`;
+      const shown = redactLargeText(text);
+      expect(shown, `padded by ${pad}`).not.toContain("zz1");
+      expect(shown, `padded by ${pad}`).toContain(`${name}=[REDACTED] --host db `);
+    }
+  });
+
+  it("is hidden where it is longer than such a part", () => {
+    expect(redactLargeText(`tool ${name} "${"zz1 line\n".repeat(9_000)}" --host db`)).toBe(`tool ${name} [REDACTED] --host db`);
+  });
+
+  it.each([
+    `{"a":"x ${name} ","b":1}`,
+    `{\n  "a": "x ${name} ",\n  "b": 1,\n  "c": "d"\n}`,
+    `{"a":"x ${name} "}\n{"b":"y"}`,
+    `const a = "x ${name} ";\nconst b = "y";`,
+    `const a = 'x ${name} ';\nconst b = 'y';`,
+    `echo "one\nx ${name} "\nls "b"`,
+  ])("is not read from a quote that ends the string around the option, as in %j", (text) => {
+    expect(redactText(text)).toBe(text);
+  });
+
+  it("is not read from the apostrophe of a contraction", () => {
+    expect(redactText(`${name} isn't needed.\nIt's fine`)).toContain("\nIt's fine");
+  });
+
+  it("does not take the text that another rule goes by", () => {
+    // By a stray quote, the value runs over the `curl` which tells that the `-U` after it takes a password.
+    const text = `set ${name} 'x\ncurl 'http://db.invalid -U me:zz1`;
+    expect(redactText(text)).not.toContain("zz1");
   });
 });
 
