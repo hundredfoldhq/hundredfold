@@ -193,6 +193,27 @@ describe("any other Todo done before its time", () => {
       return id;
     };
 
+    it.each(["work placed by hand", "an event"])("goes when its mark is undone and %s has taken its time since", async (what) => {
+      const id = await createTodo({ title: "Parent" });
+      await createTodo({ title: "Child", parentId: id });
+      const { block } = await place(id, "14:00", "15:00");
+      const { changeId } = await expectStatus(call("PATCH", `/api/calendar/blocks/${block.id}`, { doneMin: 60 }), 200);
+      vi.setSystemTime(Date.now() + 20_000);
+      await settle();
+      const other = await createTodo({ title: "Other" });
+      if (what === "an event") await expectStatus(call("POST", "/api/calendar/busy", { kind: "event", title: "Visit", start: at(MONDAY, "14:30"), end: at(MONDAY, "15:00") }), 201);
+      else await place(other, "14:30", "15:30");
+      vi.setSystemTime(Date.now() + 1_000);
+      await settle();
+      expect(await plan(id)).toEqual(["04 14:00-15:00"]);
+      await expectStatus(call("POST", `/api/calendar/changes/${changeId}/undo`, {}), 200);
+      vi.setSystemTime(Date.now() + 1_000);
+      await settle();
+      expect(await plan(id)).toEqual([]);
+      expect(await plan(other)).toEqual(what === "an event" ? [] : ["04 14:30-15:30"]);
+      expect((await readCalendar()).atRisk).toEqual([]);
+    });
+
     it("has no next time on its card", async () => {
       const id = await markedEarly();
       const { planned: next } = await expectStatus(call("GET", `/api/calendar/planned?ids=${id}`), 200);
