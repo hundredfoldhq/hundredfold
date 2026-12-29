@@ -42,8 +42,8 @@ function useEntryPanel({ id, viewer, onClose }: EntryPanelProps) {
   const run = (action: EntryAction) => actions.send(action, about)
   const change = (next: EditDraft | null) => keepEdit(viewer, id, next)
   const close = () => {
-    // Seen. An edit nothing was typed into is over; one with words in it waits for them.
-    if (outcome && !outcome.ok) forget(viewer, id)
+    // What was said here has been seen. An edit nothing was typed into is over; one with words in it waits for them.
+    if (outcome) forget(viewer, id)
     const left = readEdit(viewer, id)
     if (left && !left.text && !left.kind) keepEdit(viewer, id, null)
     onClose()

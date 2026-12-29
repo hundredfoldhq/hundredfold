@@ -9,7 +9,7 @@ import type { MemoryActivityAction, MemoryLineWire } from "@/lib/memory-api"
 import { ChoiceButtons, type Choice } from "./choice-list"
 import { EmptyState, LoadingRows, More } from "./entry-list"
 import { chatAddress } from "./entry-view"
-import { activityWhy, activityWords, actorName, byDay, clockTime, type NameStore } from "./history"
+import { ACTION_WORD, activityWhy, activityWords, actorName, byDay, clockTime, type NameStore } from "./history"
 import { Sheet } from "./sheet"
 import { useSeenActors, type Activity } from "./use-activity"
 import type { ActivityFilters } from "./use-memory-address"
@@ -17,11 +17,6 @@ import type { ActivityFilters } from "./use-memory-address"
 const ICONS: Record<MemoryActivityAction, IconComponent> = {
   refused: CircleAlert, write: Plus, deposit: Lock, edit: Pencil, archive: Archive, restore: ArchiveRestore, move: ArrowRightLeft,
   delete: Trash2, pin: Pin, unpin: PinOff, adopt: Plus,
-}
-
-const ACTION_WORD: Record<MemoryActivityAction, string> = {
-  write: "Wrote", deposit: "Filed", edit: "Edited", move: "Moved", archive: "Archived", restore: "Restored", pin: "Pinned",
-  unpin: "Unpinned", adopt: "Brought in", delete: "Deleted", refused: "Refused",
 }
 
 /** The value of "any" in a filter's choices: no action or actor is this. */

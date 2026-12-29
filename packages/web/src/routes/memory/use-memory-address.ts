@@ -3,6 +3,7 @@
 import { useCallback, useMemo, useRef } from "react"
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom"
 import { readFilters, writeFilters, type MemoryFilters } from "./filters"
+import { ACTION_WORD } from "./history"
 
 const ADD = "add"
 const ENTRY = "entry"
@@ -33,6 +34,12 @@ function withParams(current: URLSearchParams, set: Record<string, string | null>
 }
 
 const readTab = (params: URLSearchParams): MemoryTab => MEMORY_TABS.find((tab) => tab === params.get(TAB)) ?? "entries"
+
+/** As filters.ts does for the list's: an action there is none of is dropped, so a link never makes every request fail. */
+const readActivity = (params: URLSearchParams): ActivityFilters => {
+  const action = params.get("action")
+  return { action: action && Object.hasOwn(ACTION_WORD, action) ? action : null, actor: params.get("actor") || null }
+}
 
 /** The one way the address is written. */
 function useWrite() {
@@ -84,7 +91,7 @@ export function useMemoryAddress(phone: boolean) {
   const tab = readTab(params)
   const adding = params.get(ADD) === "1"
   const entry = adding ? null : params.get(ENTRY) || null
-  const activity: ActivityFilters = { action: params.get("action") || null, actor: params.get("actor") || null }
+  const activity = readActivity(params)
   const setFilters = useCallback((next: MemoryFilters) => change((current) => writeFilters(next, current)), [change])
   /** Changes some of the filters and keeps whatever else has just been asked for. */
   const patchFilters = useCallback((patch: Partial<MemoryFilters>) => change((current) => writeFilters({ ...readFilters(current), ...patch }, current)), [change])

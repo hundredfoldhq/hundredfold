@@ -192,7 +192,7 @@
 .mem-quote { padding: 8px 12px; border-radius: 12px; background: var(--surface-secondary); font-size: 0.8125rem; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .mem-dlg__f { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .mem-dlg[data-phone] .mem-dlg__f { flex-direction: column-reverse; flex-wrap: nowrap; align-items: stretch; }
-.mem-dlg[data-phone] .button { flex: none; min-height: 44px; }
+.mem-dlg[data-phone] .button { flex: none; width: 100%; min-height: 44px; }
 .mem-dlg[data-phone] .mem-opt { min-height: 48px; font-size: 0.875rem; }
 .mem-opt:has(input:disabled) { cursor: default; color: var(--muted); }
 .mem-opt:has(input:disabled):hover { background: none; }
@@ -251,7 +251,7 @@
 .mem[data-phone] .textarea { font-size: 1rem; }
 .mem[data-phone] .mem-tools--act { padding-bottom: 4px; }
 .mem[data-phone] .mem-seg { border-radius: 24px; }
-.mem[data-phone] .mem-seg button { min-height: 44px; border-radius: 22px; }
+.mem[data-phone] .mem-seg button { min-width: 44px; min-height: 44px; border-radius: 22px; }
 .mem[data-phone] .mem-hint { width: 100%; margin: 0; }
 .mem[data-phone] .mem-go { min-width: 44px; min-height: 44px; }
 .mem[data-phone] .mem-prop:has(a) { min-height: 44px; }

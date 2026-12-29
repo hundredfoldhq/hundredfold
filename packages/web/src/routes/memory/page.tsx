@@ -58,7 +58,8 @@ function useReturnToRow(entry: string | null) {
     const closed = was.current
     was.current = entry
     if (closed === null || entry !== null || document.activeElement !== document.body) return
-    const row = document.querySelector<HTMLElement>(`.mem [data-opens="${CSS.escape(closed)}"]`)
+    // Within the list: a notice above it may name the same entry, and is not where it was opened from.
+    const row = document.querySelector<HTMLElement>(`.mem .mem-list [data-opens="${CSS.escape(closed)}"]`)
     if (row) return row.focus()
     const list = document.querySelector<HTMLElement>(".mem .mem-list")
     if (!list) return

@@ -38,10 +38,17 @@ export function record(viewer: string, outcome: Outcome): void {
   write(viewer, [...read(viewer).filter((each) => each.entryId !== outcome.entryId), outcome])
 }
 
-/** What went well has been said once the page is asked something else. What failed stays until it is seen to. */
+/**
+ * What went well has been said once the page is asked something else. What failed stays until it is seen to, and that an
+ * entry is deleted stays true: only its words go.
+ */
 export function forgetDone(viewer: string): void {
   const now = read(viewer)
-  if (now.some((each) => each.ok && !each.deleted)) write(viewer, now.filter((each) => !each.ok || each.deleted))
+  if (!now.some((each) => each.ok && each.words)) return
+  write(viewer, now.flatMap((each) => {
+    if (!each.ok) return [each]
+    return each.deleted ? [{ ...each, words: "" }] : []
+  }))
 }
 
 export const useOutcomes = (viewer: string): readonly Outcome[] => useSyncExternalStore(subscribe, () => read(viewer))

@@ -2,6 +2,12 @@
 import type { MemoryActivityAction, MemoryLineWire } from "@/lib/memory-api"
 import { KIND_WORD, whoName } from "./labels"
 
+/** What the Activity filter calls each action. */
+export const ACTION_WORD: Record<MemoryActivityAction, string> = {
+  write: "Wrote", deposit: "Filed", edit: "Edited", move: "Moved", archive: "Archived", restore: "Restored", pin: "Pinned",
+  unpin: "Unpinned", adopt: "Brought in", delete: "Deleted", refused: "Refused",
+}
+
 /** A store's name by its id, or "another store" for one the viewer is not told of. */
 export type NameStore = (id: string | null) => string
 
@@ -21,6 +27,31 @@ export const textChange = ({ detail }: MemoryLineWire): LineChange | null =>
   typeof detail?.before === "string" && typeof detail.after === "string" && detail.before !== detail.after
     ? { before: detail.before, after: detail.after }
     : null
+
+/** How many of the two lists' first words are the same. */
+function shared(one: readonly string[], other: readonly string[]): number {
+  let count = 0
+  while (count < one.length && count < other.length && one[count] === other[count]) count += 1
+  return count
+}
+
+/**
+ * The two texts cut down to where they differ, with `around` words either side so the change can be placed. A long entry
+ * with one figure changed would otherwise read as the same text twice.
+ */
+export function excerpt({ before, after }: LineChange, around: number): LineChange {
+  // Split keeping the gaps, so that what is shown is spaced as it was written.
+  const one = before.split(/(\s+)/)
+  const other = after.split(/(\s+)/)
+  const head = shared(one, other)
+  const tail = Math.min(shared([...one].reverse(), [...other].reverse()), Math.min(one.length, other.length) - head)
+  const from = Math.max(0, head - around * 2)
+  const cut = (words: readonly string[]) => {
+    const to = words.length - Math.max(0, tail - around * 2)
+    return `${from > 0 ? "… " : ""}${words.slice(from, to).join("").trim()}${to < words.length ? " …" : ""}`
+  }
+  return { before: cut(one), after: cut(other) }
+}
 
 function kindChange({ detail }: MemoryLineWire): string {
   const kind = detail?.kind
@@ -100,7 +131,9 @@ const REFUSED_WHY: Record<string, string> = {
 
 function changed(line: MemoryLineWire): string {
   const change = textChange(line)
-  return change ? `“${clip(change.before)}” became “${clip(change.after)}”.` : ""
+  if (!change) return ""
+  const { before, after } = excerpt(change, 2)
+  return `“${clip(before)}” became “${clip(after)}”.`
 }
 
 const WHY: Partial<Record<MemoryActivityAction, Words>> = {

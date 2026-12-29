@@ -131,6 +131,20 @@ describe("an entry's details", () => {
     await waitFor(() => expect(document.activeElement).toBe(row))
   })
 
+  it("give the focus back to the row, not to a notice naming the same entry", async () => {
+    device.phone = true
+    api.pin.mockRejectedValue(new Error("down"))
+    open("/memory")
+    fireEvent.click((await screen.findByText("fact one")).closest("button")!)
+    const pushed = await screen.findByRole("region", { name: "Entry details" })
+    fireEvent.click(await within(pushed).findByRole("button", { name: "Pin" }))
+    await within(pushed).findByRole("alert")
+    // The phone's back button leaves without the panel's own way out, so the notice is there on the list.
+    await act(async () => { await go(-1) })
+    expect(await screen.findByRole("button", { name: "Open entry" })).toBeTruthy()
+    await waitFor(() => expect(document.activeElement?.className).toBe("mem-row__main"))
+  })
+
   it("say where it came from and what happened to it, newest first, leaving out what the viewer may not read", async () => {
     held.set("one", detail(entry("one", { todoId: "SUP-7", recallCount: 2, lastUsedAt: "2026-01-07T09:00:00.000Z" }), {
       history: [line("write", { actor: { kind: "employee", id: "ada", name: "Ada" } }), line("edit", { detail: { before: "old words", after: "fact one" } })],
@@ -364,6 +378,9 @@ describe("the actions", () => {
     expect(address).toBe("?tab=archive")
     expect(screen.queryByText("fact one")).toBeNull()
     expect(api.remove.mock.calls).toEqual([["one", 1]])
+    // Said once: it goes when the list is asked something else.
+    fireEvent.click(screen.getByRole("button", { name: "Entries" }))
+    await waitFor(() => expect(screen.queryByText("Deleted for good.")).toBeNull())
   })
 
   it("delete nothing on a press meant for other words", async () => {
@@ -407,6 +424,12 @@ describe("the sections", () => {
     await waitFor(() => expect(Object.fromEntries(api.list.mock.calls.at(-1)![0] as URLSearchParams).state).toBe("archived"))
     expect(await screen.findByText("2 archived entries")).toBeTruthy()
     expect(screen.queryByRole("button", { name: "Add" })).toBeNull()
+  })
+
+  it("drop an action a link cannot mean", async () => {
+    open("/memory?tab=activity&action=constructor")
+    await screen.findByText("Nothing has happened yet")
+    expect(Object.fromEntries(api.activity.mock.calls[0]![0] as URLSearchParams)).toEqual({ limit: "50" })
   })
 
   it("list Activity day by day, a refused request without its text", async () => {

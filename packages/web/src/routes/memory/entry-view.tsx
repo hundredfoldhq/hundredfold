@@ -3,7 +3,7 @@ import { Link } from "react-router-dom"
 import { sessionPath } from "@/components/chat/chat-route-helpers"
 import { Archive, Lock, Pin } from "@/components/ui/icon"
 import type { MemoryDetailWire, MemoryEntryWire, MemoryLineWire } from "@/lib/memory-api"
-import { actorName, clockTime, historyWords, textChange, type NameStore } from "./history"
+import { actorName, clockTime, excerpt, historyWords, textChange, type NameStore } from "./history"
 import { KIND_WORD, shortDate, strengthWords, whoName } from "./labels"
 import { StateMark } from "./state-mark"
 
@@ -74,7 +74,8 @@ function Provenance({ entry, name, member }: { entry: MemoryEntryWire; name: Nam
 }
 
 function Line({ line, name }: { line: MemoryLineWire; name: NameStore }) {
-  const change = textChange(line)
+  const whole = textChange(line)
+  const change = whole && excerpt(whole, 5)
   return (
     <li>
       <p className="mem-hist__h">
