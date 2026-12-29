@@ -13,7 +13,7 @@ vi.mock("../../sessions/session-account.js", () => ({
 }));
 
 const { endSessionAllowance } = await import("../end-session.js");
-const { setSessionGrantsReader } = await import("../session-launch.js");
+const { remoteSessionPrelude, sessionLaunch, setSessionGrantsReader } = await import("../session-launch.js");
 
 const session = { id: "1f2e3d4c-5b6a-7980-0000-000000000000", employee: null } as unknown as Session;
 const config = () => ({}) as HundredfoldConfig;
@@ -28,7 +28,7 @@ afterEach(() => {
 });
 
 describe("ending a session's allowance", () => {
-  it("does nothing, and reads no config, while work grants are not connected", async () => {
+  it("does nothing, and reads no config, while the gateway has said nothing of any host", async () => {
     const read = vi.fn(config);
     endSessionAllowance(session, read);
     await settle();
@@ -67,5 +67,33 @@ describe("ending a session's allowance", () => {
     stopLocal.mockRejectedValueOnce(new Error("no bus"));
     expect(() => endSessionAllowance(session, config)).not.toThrow();
     await settle();
+  });
+});
+
+describe("a session started in a scope before work grants were switched off", () => {
+  const started = (host: string): void => {
+    connect(host);
+    if (host === "local") sessionLaunch("/bin/sh", [], session.id);
+    else remoteSessionPrelude(host, session.id);
+    setSessionGrantsReader(() => null);
+  };
+
+  it("has it ended at its stop, once", async () => {
+    started("local");
+    endSessionAllowance(session, config);
+    await settle();
+    expect(stopLocal).toHaveBeenCalledWith("0a1b2c3d", session.id);
+    stopLocal.mockClear();
+    endSessionAllowance(session, config);
+    await settle();
+    expect(stopLocal).not.toHaveBeenCalled();
+  });
+
+  it("has it ended on the host it was started on, even after its employee moved and the gateway restarted", async () => {
+    started("agent@build-box");
+    setSessionGrantsReader(null);
+    endSessionAllowance(session, config);
+    await settle();
+    expect(stopRemote).toHaveBeenCalledWith("agent@build-box", "hundredfold-session-0a1b2c3d-1f2e3d4c-*.scope");
   });
 });

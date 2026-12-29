@@ -5,21 +5,21 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { sessionPrelude } from "../session-prelude.js";
-import { sessionScopeIn, stopSessionScopes } from "../session-scope.js";
+import { scopeToLeave, stopSessionScopes } from "../session-scope.js";
 
 const GATEWAY = "0a1b2c3d";
 /** Units of this run alone, never the real ones. */
 const PREFIX = `hfscope${crypto.randomBytes(3).toString("hex")}`;
 const userSystemd = process.platform === "linux" && spawnSync("systemd-run", ["--user", "--scope", "--quiet", "--collect", "true"], { stdio: "ignore" }).status === 0;
 
-describe("the session scope of a process", () => {
-  it("is read from its cgroup, and only when it is a session's", () => {
-    const at = (unit: string): string | null => sessionScopeIn(`0::/user.slice/x.slice/${unit}\n`, "x");
+describe("the scope a gateway started here must leave", () => {
+  it("is read from its cgroup, and only when it is a session's or a grant's", () => {
+    const at = (unit: string): string | null => scopeToLeave(`0::/user.slice/x.slice/${unit}\n`, "x");
     expect(at("x-session-0a1b2c3d-1f2e3d4c-9a8b7c6d.scope")).toBe("x-session-0a1b2c3d-1f2e3d4c-9a8b7c6d.scope");
-    expect(at("x-grant-0123456789abcdef.scope")).toBeNull();
+    expect(at("x-grant-0123456789abcdef.scope")).toBe("x-grant-0123456789abcdef.scope");
     expect(at("x-daemon-9a8b7c6d.scope")).toBeNull();
     expect(at("session-12.scope")).toBeNull();
-    expect(sessionScopeIn("", "x")).toBeNull();
+    expect(scopeToLeave("", "x")).toBeNull();
   });
 });
 

@@ -10,28 +10,36 @@ import { remoteScopeFor } from "../sessions/session-cwd.js";
 import { logger } from "../shared/logger.js";
 import { isRemoteTarget, sshDestination } from "../shared/remote-target.js";
 import type { HundredfoldConfig, Session } from "../shared/types.js";
+import { takeScoped } from "./scoped-sessions.js";
 import { sessionGrants, sessionGrantsConnected } from "./session-launch.js";
 import { sessionScopePattern } from "./session-prelude.js";
 import { stopSessionScopes } from "./session-scope.js";
 
-/** The destination a session's engine runs on, or undefined for the gateway's own machine. */
-function remoteDestination(session: Session, config: HundredfoldConfig): string | undefined {
+/** The host a session's engine runs on: `local`, or a remote destination. */
+function hostOf(session: Session, config: HundredfoldConfig): string {
   const employee = session.employee ? orgRegistry(config).get(session.employee) : undefined;
   const target = sessionRemoteTarget(employee, remoteScopeFor(config.remote, session), session);
-  return isRemoteTarget(target) ? sshDestination(target) : undefined;
+  return isRemoteTarget(target) ? sshDestination(target) : "local";
+}
+
+/** Where to end scopes: what was noted at its starts, and what its host has now. */
+function scopesOf(session: Session, config: () => HundredfoldConfig): [host: string, gateway: string][] {
+  const hosts = takeScoped(session.id);
+  if (sessionGrantsConnected()) {
+    const host = hostOf(session, config());
+    const grants = sessionGrants(host);
+    if (grants) hosts[host] = grants.gateway;
+  }
+  return Object.entries(hosts);
 }
 
 async function end(session: Session, config: () => HundredfoldConfig): Promise<void> {
-  const destination = remoteDestination(session, config());
-  const grants = sessionGrants(destination);
-  if (!grants) return;
-  if (destination === undefined) await stopSessionScopes(grants.gateway, session.id);
-  else await stopRemoteUnits(destination, sessionScopePattern(grants.gateway, session.id));
+  await Promise.all(scopesOf(session, config).map(([host, gateway]) =>
+    host === "local" ? stopSessionScopes(gateway, session.id) : stopRemoteUnits(host, sessionScopePattern(gateway, session.id))));
 }
 
 /** Never fails and is not waited for: a stop or a deletion goes ahead whatever the host says. */
 export function endSessionAllowance(session: Session, config: () => HundredfoldConfig): void {
-  if (!sessionGrantsConnected()) return;
   void end(session, config).catch((error: unknown) => {
     logger.warn(`Could not end the scope of session ${session.id}: ${error instanceof Error ? error.message : String(error)}`);
   });
