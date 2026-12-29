@@ -14,8 +14,8 @@ Memory is off by default. While it is off, agents get no memory tool and are tol
   [log](logs.md) says why.
 - **There is no page for memory yet.** You can't browse or search what is stored. You ask an agent, which sees only what its chat
   may recall.
-- **A chat's memory follows its work.** An agent of an open department that works on another department's Todo reads and writes
-  that department's memory. Only [closed departments](departments.md#close-a-department-off) are always held to their own.
+- **A chat's memory follows its work.** A chat of an open department's agent that was started on another department's Todo, by
+  dispatch or delegation, reads and writes that department's memory. Only [closed departments](departments.md#close-a-department-off) are always held to their own.
 - **It does not stop an agent that sets out to get round it.** Read [What it does not stop](#what-it-does-not-stop).
 
 > **Copying an instance?** Before you start a copy of a home folder, including a backup restored on a second machine, turn memory
@@ -129,10 +129,10 @@ applies:
 | is anything else | the company |
 
 It recalls from that store and the company store. To save something for everyone, an agent writes to `company` by name. It can
-name no other store. A support agent sent to work on a Todo of another department's board therefore gets that department's store,
-not support's.
+name no other store. Say support is an open department: a chat of its agent that was started on a Todo of another department's board gets
+that department's store, not support's. Delegating such a Todo into a chat later changes nothing.
 
-**This includes closed departments.** Their agents recall the company store and can write to it.
+**Closed departments share the company store too.** Their agents recall it and can write to it.
 
 About the Todo rule:
 
@@ -198,10 +198,10 @@ that was refused. Nothing in the app shows that record yet.
 
 While memory is on, an agent can't use the [note](notes.md) tools, or the notes API as itself, to create or change a note in
 another department's folder (`knowledge/departments/<name>/`) or in another agent's file (`knowledge/employees/<name>.md` and the
-folder `<name>/` beside it). It can still read them. Chats with no agent, and you, can write anywhere.
+folder `<name>/` beside it). An agent of an open department can still read them. Chats with no agent, and you, can write anywhere.
 
-This does not hold file edits. An agent with a file editor or a shell can change the files directly, and with Notes off, as they
-are by default, that is how agents write them.
+This does not hold file edits. An agent with a file editor or a shell can change the files directly. With Notes off, as they
+are by default, that is how agents of open departments write them.
 
 ## From a script
 
