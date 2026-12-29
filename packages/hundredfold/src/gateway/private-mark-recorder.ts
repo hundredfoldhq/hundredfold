@@ -140,6 +140,9 @@ export function recordReceived(res: ServerResponse, route: ParsedRoute, caller: 
   if (!seen.active) return;
   const sessionId = caller.callerId;
   keepLinkMark(initDb(), sessionId);
+  // A memory answer names nothing private: `memory/provenance.ts` has taken that out. What is left is an entry's own words,
+  // which may be exactly a project's id, and reading them as naming it would mark the reader for good (specs/017, FR-028a).
+  if (route.pathname.split("/")[2] === "memory") return;
   tapSuccess(res, (body, isJson) => {
     try {
       record(sessionId, route, seen, parsed(body, isJson));

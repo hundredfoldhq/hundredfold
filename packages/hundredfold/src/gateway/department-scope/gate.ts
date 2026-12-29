@@ -266,6 +266,7 @@ const TODO_KINDS: Partial<Record<ScopedRouteKind, KindHandler>> = {
   "delegation": delegateInDepartment,
   "decision-ask": askInDepartment,
   "knowledge": handleKnowledgeRoute,
+  "memory": () => false,
   "pass": () => false,
 };
 

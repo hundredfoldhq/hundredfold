@@ -1,0 +1,276 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { MemoryWorld } from "./api-world.js";
+
+let w: MemoryWorld;
+let scope: typeof import("../scope.js");
+let registry: typeof import("../../sessions/registry.js");
+let store: typeof import("../../work-items/store.js");
+
+beforeAll(async () => {
+  const { startMemoryWorld } = await import("./api-world.js");
+  w = await startMemoryWorld();
+  scope = await import("../scope.js");
+  registry = await import("../../sessions/registry.js");
+  store = await import("../../work-items/store.js");
+}, 60_000);
+afterAll(async () => { await w?.h.close(); });
+beforeEach(() => w.reset());
+
+const scopeOf = (sessionId: string) => scope.sessionScope(w.h.db, registry.getSession(sessionId)!)!;
+const reply = (sessionId: string) => registry.insertMessage(sessionId, "assistant", "done");
+const writes = (sessionId: string) => [scopeOf(sessionId).rule, scopeOf(sessionId).writeStore];
+
+describe("the first rule that applies", () => {
+  it("is the department of a scoped session, ahead of its Todo", async () => {
+    const { session } = await w.working("walled-agent", "walled");
+    expect(writes(session.id)).toEqual(["scope", "board:walled"]);
+    expect(scopeOf(session.id).recall).toEqual(["board:walled", "company"]);
+  });
+
+  it("is the board of the Todo it started on, ahead of its employee", async () => {
+    const { session, todo } = await w.working("support-agent", "platform");
+    expect(scopeOf(session.id)).toEqual({
+      writeStore: "board:platform", rule: "todo", because: `this session works on ${todo}, on the Platform board`,
+      recall: ["board:platform", "company"], mayName: ["company"], todoId: todo, refusalStore: "board:platform",
+    });
+  });
+
+  it("gives the company store for a Todo on the company board", async () => {
+    const { session, todo } = await w.working("support-agent", null);
+    expect(scopeOf(session.id)).toMatchObject({
+      writeStore: "company", rule: "todo", because: `this session works on ${todo}, on the company board`, recall: ["company"], mayName: [],
+    });
+  });
+
+  it("is its employee's department with no Todo", () => {
+    expect(scopeOf(w.session("support-agent").id)).toMatchObject({ writeStore: "board:support", rule: "employee", todoId: null });
+  });
+
+  it("is the company with neither", () => {
+    expect(scopeOf(w.session(null).id)).toMatchObject({ writeStore: "company", rule: "default", recall: ["company"], mayName: [] });
+  });
+});
+
+/** Plan §3.1: which Todo counts for rule 3, a test a row. Each link is made by the gateway's own route or writer. */
+describe("which Todo counts", () => {
+  const delegate = async (body: Record<string, unknown>) => {
+    const made = await w.h.operator("POST", "/api/delegations", { task: "do it", ...body });
+    expect(made.status, made.text).toBeLessThan(300);
+    return made.body as { sessionId: string; workItemId: string };
+  };
+
+  it("counts dispatch", async () => {
+    (await import("../../mcp/attachment.js")).setHundredfoldAttachGate({ ok: true });
+    const todo = w.todo("platform");
+    const started = await w.h.operator("POST", `/api/work-items/${todo}/dispatch`, {});
+    expect(started.status, started.text).toBe(201);
+    expect(writes(started.body.sessionId)).toEqual(["todo", "board:platform"]);
+  });
+
+  it("counts a delegation that started the session", async () => {
+    const todo = w.todo("platform");
+    const { sessionId } = await delegate({ employee: "support-agent", workItemId: todo });
+    // Delegating moves a Todo nobody had started to its delegate's department, and its board is read as it is now.
+    expect(writes(sessionId)).toEqual(["todo", `board:${store.getWorkItem(todo)!.department}`]);
+  });
+
+  it("does not count a delegation landing in a session that already had a turn", async () => {
+    const todo = w.todo("platform");
+    const session = w.session("support-agent");
+    store.linkSession(todo, session.id, "operator", "consult");
+    reply(session.id);
+    store.linkSession(todo, session.id, "operator", "execute", { via: "delegation" });
+    expect(writes(session.id)).toEqual(["employee", "board:support"]);
+  });
+
+  it("does not count a delegation landing during the first turn of a session that was on the Todo already", async () => {
+    const todo = w.todo("platform");
+    const session = w.session("support-agent");
+    store.linkSession(todo, session.id, "operator", "consult");
+    registry.insertMessage(session.id, "user", "look at this");
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    store.linkSession(todo, session.id, "operator", "execute", { via: "delegation" });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    reply(session.id);
+    expect(writes(session.id)).toEqual(["employee", "board:support"]);
+  });
+
+  it("reads past a link event whose detail cannot be read, and finds a session's links by the index", async () => {
+    const { session, todo } = await w.working("support-agent", "platform");
+    w.h.db.prepare("INSERT INTO work_item_events (id, work_item_id, kind, detail, created_at) VALUES ('wie_unreadable', ?, 'session_linked', '{bad', '2020-01-01')").run(todo);
+    try {
+      expect(scopeOf(session.id)).toMatchObject({ rule: "todo", todoId: todo });
+    } finally {
+      w.h.db.prepare("DELETE FROM work_item_events WHERE id = 'wie_unreadable'").run();
+    }
+    const { STARTED_ON_SQL } = await import("../pin.js");
+    const plan = w.h.db.prepare(`EXPLAIN QUERY PLAN ${STARTED_ON_SQL}`).all({ sessionId: session.id, before: null }) as Array<{ detail: string }>;
+    expect(plan.map((step) => step.detail).join(" | ")).toContain("idx_wi_events_session");
+  });
+
+  it("does not count a delegation that lands after the session's first turn set its answer", async () => {
+    const session = w.session("support-agent");
+    expect(writes(session.id)).toEqual(["employee", "board:support"]);
+    store.linkSession(w.todo("platform"), session.id, "operator", "execute", { via: "delegation" });
+    expect(writes(session.id)).toEqual(["employee", "board:support"]);
+  });
+
+  it("does not count a review delegation", async () => {
+    const todo = w.todo("platform");
+    const { sessionId } = await delegate({ employee: "support-agent", workItemId: todo, intent: "review" });
+    expect(writes(sessionId)).toEqual(["employee", "board:support"]);
+  });
+
+  it("does not count a comment that wakes someone", async () => {
+    const routing = await import("../../gateway/todo-comment-routing.js");
+    const stop = routing.installTodoCommentRouting(w.h.context);
+    try {
+      const todo = w.todo("platform");
+      const posted = await w.person("POST", `/api/work-items/${todo}/comments`, { body: "@support-agent look at this" });
+      expect(posted.status, posted.text).toBeLessThan(300);
+      const woken = await vi.waitFor(() => {
+        const found = registry.listSessionsByWorkItem(todo).find((session) => session.employee === "support-agent");
+        if (!found) throw new Error("nobody woken yet");
+        return found;
+      });
+      expect(writes(woken.id)).toEqual(["employee", "board:support"]);
+    } finally {
+      stop();
+    }
+  });
+
+  it("does not count a delegation to a session a mention woke, though it has not had its first turn", async () => {
+    const routing = await import("../../gateway/todo-comment-routing.js");
+    const stop = routing.installTodoCommentRouting(w.h.context);
+    try {
+      const todo = w.todo("platform");
+      await w.person("POST", `/api/work-items/${todo}/comments`, { body: "@support-agent look at this" });
+      const woken = await vi.waitFor(() => {
+        const found = registry.listSessionsByWorkItem(todo).find((session) => session.employee === "support-agent");
+        if (!found) throw new Error("nobody woken yet");
+        return found;
+      });
+      const { sessionId } = await delegate({ employee: "support-agent", workItemId: todo });
+      expect(sessionId, "the brief landed in the woken session").toBe(woken.id);
+      expect(registry.getSession(woken.id)!.workItemRole).toBe("execute");
+      expect(registry.getMessages(woken.id).filter((message) => message.role === "assistant")).toEqual([]);
+      expect(writes(woken.id)).toEqual(["employee", "board:support"]);
+    } finally {
+      stop();
+    }
+  });
+
+  it("does not count a Todo the session started itself", async () => {
+    const session = w.session("support-agent");
+    const todo = w.todo("platform", { assignee: "support-agent" });
+    const moved = await w.as(session.id, "POST", `/api/work-items/${todo}/status`, { status: "executing" });
+    expect(moved.status, moved.text).toBe(200);
+    expect(registry.getSession(session.id)!.workItemId).toBe(todo);
+    expect(writes(session.id)).toEqual(["employee", "board:support"]);
+  });
+
+  it("does not count cron's own Todo, so an employee's job files under its department and one with none under the company", async () => {
+    const { runCronJob } = await import("../../cron/runner.js");
+    for (const [employee, expected] of [["support-agent", ["employee", "board:support"]], [undefined, ["default", "company"]]] as const) {
+      const session = w.session(employee ?? null);
+      const manager = {
+        route: async (_msg: unknown, _connector: unknown, opts: { onSessionReady?: (made: unknown) => void }) => {
+          opts.onSessionReady?.(session);
+          return { sessionId: session.id };
+        },
+      };
+      const job = { id: `job-${session.id}`, name: "sweep", schedule: "0 * * * *", prompt: "sweep", enabled: true, ...(employee ? { employee } : {}) };
+      await runCronJob(job as never, manager as never, w.h.context.getConfig(), new Map());
+      expect(registry.getSession(session.id)!.workItemId, "cron linked its Todo").toBeTruthy();
+      expect(writes(session.id)).toEqual(expected);
+    }
+  });
+
+  it("judges a session from before this by the links it had when it first answered", async () => {
+    const first = w.todo("platform");
+    const session = w.session("support-agent");
+    store.linkSession(first, session.id, "operator", "execute", { via: "dispatch" });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    reply(session.id);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    store.linkSession(w.todo("walled"), session.id, "operator", "execute", { via: "delegation" });
+    expect(scopeOf(session.id).todoId).toBe(first);
+  });
+});
+
+describe("the pinned Todo", () => {
+  it("is set as the session's first turn starts, and only while memory is on", async () => {
+    const { pinMemoryTodo } = await import("../pin.js");
+    const { session, todo } = await w.working("support-agent", "platform");
+    const pinned = () => w.h.db.prepare("SELECT todo_id FROM session_memory_scope WHERE session_id = ?").get(session.id);
+    pinMemoryTodo({ ...w.h.context.getConfig(), memory: { enabled: false } }, session.id);
+    expect(pinned()).toBeUndefined();
+    pinMemoryTodo(w.h.context.getConfig(), session.id);
+    expect(pinned()).toEqual({ todo_id: todo });
+  });
+
+  it("has its board read as it is now", async () => {
+    const { session, todo } = await w.working("support-agent", "platform");
+    expect(writes(session.id)).toEqual(["todo", "board:platform"]);
+    w.h.db.prepare("UPDATE work_items SET department = 'walled' WHERE id = ?").run(todo);
+    expect(writes(session.id)).toEqual(["todo", "board:walled"]);
+  });
+
+  it("leaves the next rule to apply once the Todo is deleted", async () => {
+    const { session, todo } = await w.working("support-agent", "platform");
+    expect(writes(session.id)).toEqual(["todo", "board:platform"]);
+    w.h.db.pragma("foreign_keys = OFF");
+    w.h.db.prepare("DELETE FROM work_items WHERE id = ?").run(todo);
+    w.h.db.pragma("foreign_keys = ON");
+    expect(writes(session.id)).toEqual(["employee", "board:support"]);
+  });
+});
+
+describe("a session with no memory until private stores are built (plan M14)", () => {
+  const none = (refusalStore: string) => ({
+    writeStore: null, rule: "unavailable", because: "this session works with a private board", recall: [], mayName: [], refusalStore,
+  });
+  const hide = async (department: string) => (await import("../../calendar/__tests__/private-boards-fixture.js")).makePrivate(w.h.db, department);
+
+  it("is one marked with a private board, whatever its rules would give", async () => {
+    await hide("vault");
+    const session = w.session("support-agent");
+    (await import("../../calendar/__tests__/private-boards-fixture.js")).markSession(w.h.db, session.id, "vault");
+    expect(scopeOf(session.id)).toMatchObject(none("board:vault"));
+  });
+
+  it("is one whose Todo, employee or scope gives a private board, which never falls through to the company", async () => {
+    const onTodo = await w.working("support-agent", "vault");
+    const byEmployee = w.session("vault-agent");
+    const scoped = w.session("walled-agent");
+    await hide("vault");
+    expect(scopeOf(onTodo.session.id)).toMatchObject(none("board:vault"));
+    expect(scopeOf(byEmployee.id)).toMatchObject(none("board:vault"));
+    await hide("walled");
+    expect(scopeOf(scoped.id)).toMatchObject(none("board:walled"));
+  });
+
+  it("files a refusal under the first private board by name when it carries several", async () => {
+    await hide("vault");
+    await hide("platform");
+    const session = w.session("support-agent");
+    const fixture = await import("../../calendar/__tests__/private-boards-fixture.js");
+    fixture.markSession(w.h.db, session.id, "vault");
+    fixture.markSession(w.h.db, session.id, "platform");
+    expect(scopeOf(session.id).refusalStore).toBe("board:platform");
+  });
+
+  it("is a person's own agent, marked or not", async () => {
+    await hide("vault");
+    const session = w.session("support-agent");
+    w.h.db.prepare("INSERT INTO personal_employee_sessions (session_id, employee, department, person, created_at) VALUES (?, 'support-agent', 'vault', '@operator', '2026-01-01')").run(session.id);
+    expect(scopeOf(session.id)).toMatchObject(none("board:vault"));
+  });
+
+  it("is nothing at all for a held session", async () => {
+    const { recordHold } = await import("../../sessions/held/held-sessions.js");
+    const session = w.session("support-agent");
+    recordHold(w.h.db, session.id, { person: "user:someone", toolset: "held-chat", tools: [] });
+    expect(scope.sessionScope(w.h.db, session)).toBeNull();
+  });
+});

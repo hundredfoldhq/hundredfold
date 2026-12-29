@@ -34,6 +34,8 @@ import { matchRoute } from "../route-helpers.js";
  *   org, org-employee, departments
  *                   only D's members, and only D (its projects too)
  *   knowledge       Notes and knowledge, rooted at D's folder (FR-028)
+ *   memory          unchanged: the memory routes hold a session to its own stores, which for a scoped one are D's
+ *                   and the company's (memory/scope.ts)
  *   pass            unchanged (the handler already confines the caller to itself, or the
  *                   route reveals nothing outside D)
  */
@@ -42,7 +44,7 @@ export type ScopedRouteKind =
   | "todo-sessions" | "todo-reparent" | "todo-assign" | "todo-dispatch" | "dispatch-config"
   | "delegation" | "spawn" | "decision-ask"
   | "sessions-list" | "session-search" | "message-search" | "session" | "session-children" | "session-message" | "own-session" | "own-scheduled-message"
-  | "org" | "org-employee" | "departments" | "knowledge" | "pass";
+  | "org" | "org-employee" | "departments" | "knowledge" | "memory" | "pass";
 
 export interface ScopedRoute {
   method: string;
@@ -109,6 +111,10 @@ export const SCOPED_ROUTES: readonly ScopedRoute[] = [
   // Engine-internal, and nothing in them reaches beyond the caller.
   ...rows("pass", ["GET"], "/api/status", "/api/features"),
   ...rows("pass", ["POST"], "/api/internal/hook"),
+  // Each handler resolves the session's own stores (memory/scope.ts).
+  ...rows("memory", ["GET"], "/api/memory/scope", "/api/memory/status", "/api/memory/entries/:id"),
+  ...rows("memory", ["POST"], "/api/memory/recall", "/api/memory/entries", "/api/memory/entries/:id/archive", "/api/memory/entries/:id/restore"),
+  ...rows("memory", ["PATCH"], "/api/memory/entries/:id"),
 ];
 
 /**

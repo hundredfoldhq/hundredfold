@@ -49,6 +49,7 @@ import { recordEngineReached } from "../engine-reach.js";
 import { noteTurnServed } from "./served-health.js";
 import { isSignedOutError, recordLoginStop, settleLoginStops } from "../login-stops.js";
 import { closeLoginVerdict, isUnreachableError, noteLoginVerdict } from "./login-verdict.js";
+import { pinMemoryTodo } from "../../memory/pin.js";
 
 /**
  * Run one turn, from preflight to terminal receipt, for every transport.
@@ -101,6 +102,8 @@ async function runTurnOnce(input: TurnInput, surface: TurnSurface): Promise<Turn
   markTurnOutput(sessionId);
   const terminalFields = (): UpdateSessionFields => input.terminalFields?.() ?? {};
 
+  // The Todo a session's memory follows is set as its first turn starts (memory/pin.ts).
+  pinMemoryTodo(input.config, sessionId);
   await awaitEffortLevels(input.config, input.session.engine, input.session, input.employee);
   if (!await awaitCompanyToolset(input)) return undefined;
   const plan = preflightTurn(input);

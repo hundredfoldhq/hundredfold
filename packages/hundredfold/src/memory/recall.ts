@@ -28,7 +28,8 @@ export interface RecallResult {
   degraded: boolean;
 }
 
-function checkedLimit(input: RecallInput): number {
+/** Refuse a request that asks badly, before anything is looked up. Answers its limit. */
+export function checkedLimit(input: Pick<RecallInput, "query" | "kind" | "limit">): number {
   const limit = input.limit ?? DEFAULT_RECALL_LIMIT;
   if (!Number.isInteger(limit) || limit < 1 || limit > MAX_RECALL_LIMIT) {
     throw new MemoryError("bad_request", `limit must be a whole number from 1 to ${MAX_RECALL_LIMIT}`);
