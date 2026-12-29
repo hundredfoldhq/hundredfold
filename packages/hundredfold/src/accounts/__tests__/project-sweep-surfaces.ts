@@ -109,6 +109,7 @@ const FILLS: ReadonlyArray<readonly [RegExp, Fill]> = [
   [/\/(apps|cron|skills|heartbeats|connectors|instances|pins|scheduled-messages|callback-deliveries|labels|sessions|people|invites|tokens)/, {
     id: fixed("x"), name: fixed("x"), key: fixed("x"), fn: fixed("x"), callId: fixed("x"),
   }],
+  [/\/work-grants\//, { host: fixed("local"), id: fixed("0000000000000000") }],
   [/\/member\//, { id: fixed("x") }],
 ];
 

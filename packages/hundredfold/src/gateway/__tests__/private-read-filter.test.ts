@@ -1,6 +1,7 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearPrivacy, makePrivate } from "../../calendar/__tests__/private-boards-fixture.js";
-import { call, startRouteHarness, stopRouteHarness, type Registry } from "./todo-route-harness.js";
+import type { GrantRow } from "../../work-grants/types.js";
+import { call, config, context, startRouteHarness, stopRouteHarness, type Registry } from "./todo-route-harness.js";
 
 /** FR-073 on the logs that run across every board: rows naming what the caller may not read are left out. */
 
@@ -82,6 +83,48 @@ describe("the logs across every board", () => {
     clearPrivacy(db);
     expect(await bodyOf("/api/auto-dispatch/sessions", asOutsider())).toContain(secret);
     expect(await bodyOf("/api/hooks/runs")).toContain(todoId);
+  });
+});
+
+describe("the work grants of a board", () => {
+  afterEach(() => {
+    context.getConfig = config;
+    delete context.workGrants;
+  });
+
+  it("leave someone off a private board without its grants, waiting and in the history", async () => {
+    const { saveGrants } = await import("../../work-grants/gateway-store.js");
+    const { WorkGrantsService } = await import("../../work-grants/service.js");
+    const now = Date.now();
+    const grant = (id: string, command: string, over: Partial<GrantRow>): GrantRow => ({
+      id: id.padStart(16, "0"), seq: Number(id), gateway: "ffffffff", session: null, employee: null, todo: null, cwd: "/work", command,
+      requestKey: id, cpusAsked: 1, cpus: null, backend: "enforced", state: "queued", askedAt: now, seenAt: now, startedAt: null,
+      endedAt: null, exitCode: null, cpuMs: null, reason: null, callerPid: 1, callerStart: "1", unit: null, bootId: null, revision: 1,
+      ...over,
+    });
+    const ended: Partial<GrantRow> = { state: "finished", startedAt: now, endedAt: now };
+    saveGrants(db, "local", [
+      grant("1", "zebrafish waiting", { session: secret }),
+      grant("2", "zebrafish done", { ...ended, todo: todoId }),
+      grant("3", "open waiting", { session: open }),
+      grant("4", "open done", { ...ended, session: open }),
+    ]);
+    context.getConfig = () => ({ ...config(), workGrants: { enabled: true, hosts: { local: { backend: "enforced" } } } });
+    context.workGrants = new WorkGrantsService({
+      db, config: context.getConfig, employees: () => [], busy: () => [], title: () => null,
+      call: { sync: vi.fn(), check: vi.fn(), cancel: vi.fn() }, changed: () => {}, warn: () => {},
+    });
+    const read = async () => (await bodyOf("/api/work-grants")) + (await bodyOf("/api/work-grants/history?range=1h"));
+    expect(await read()).toContain("zebrafish waiting");
+    expect(await read()).toContain("zebrafish done");
+
+    await madePrivateByAMember();
+    const after = await read();
+    expect(after).not.toContain("zebrafish");
+    expect(after).not.toContain(secret);
+    expect(after).not.toContain(todoId);
+    expect(after).toContain("open waiting");
+    expect(after).toContain("open done");
   });
 });
 
