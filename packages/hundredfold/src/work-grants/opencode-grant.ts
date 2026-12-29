@@ -44,12 +44,10 @@ interface GrantRunCall {
 
 const TAKES_VALUE: ReadonlySet<string> = new Set(["--cpus", "--time", "--wait", "--shell"]);
 
-/** The `grant run` that the words of one command are, or null. */
-function grantRunCall(words: readonly string[]): GrantRunCall | null {
-  const grant = grantAt(words);
-  if (grant < 0 || unquote(words[grant + 1] ?? "") !== "run") return null;
+/** `grant run`'s own words from `at`: its options, then the command after `--` or from the first other word. */
+function optionsAndCommand(words: readonly string[], at: number): GrantRunCall {
   const options = new Map<string, string>();
-  for (let at = grant + 2; at < words.length; at++) {
+  for (; at < words.length; at++) {
     const word = words[at]!;
     if (word === "--") return { options, command: words.slice(at + 1) };
     if (!word.startsWith("-")) return { options, command: words.slice(at) };
@@ -61,6 +59,12 @@ function grantRunCall(words: readonly string[]): GrantRunCall | null {
   return { options, command: [] };
 }
 
+/** The `grant run` that the words of one command are, or null. */
+function grantRunCall(words: readonly string[]): GrantRunCall | null {
+  const grant = grantAt(words);
+  return grant >= 0 && unquote(words[grant + 1] ?? "") === "run" ? optionsAndCommand(words, grant + 2) : null;
+}
+
 /** Every `grant run` in a line. A line too involved to read is split roughly: all that is wanted is to find them. */
 function grantRunsIn(line: string): GrantRunCall[] {
   const commands = readShellLine(line) ?? line.split(/[;&|\n]+/).map((part) => part.trim().split(/\s+/));
@@ -69,18 +73,25 @@ function grantRunsIn(line: string): GrantRunCall[] {
 
 export const isGranted = (line: unknown): boolean => typeof line === "string" && grantRunsIn(line).length > 0;
 
+/** The rules of this host's policy that a granted run falls under. */
+function rulesMatched(call: GrantRunCall, rules: readonly HeavyRule[]): HeavyRule[] {
+  const script = call.options.get("--shell");
+  if (script !== undefined) return heavyRulesIn(script, rules);
+  const rule = heavyRuleFor(call.command, rules);
+  return rule ? [rule] : [];
+}
+
+/** How long the work may run: the longest its rules give it, one left unset counting as the policy's own. */
+function runMs(call: GrantRunCall, policy: HostPolicy | undefined): number {
+  const otherwise = policy?.runMinutes ?? DEFAULT_RUN_MINUTES;
+  const minutes = rulesMatched(call, policy?.heavy ?? []).map((rule) => rule.runMinutes ?? otherwise);
+  return (minutes.length ? Math.max(...minutes) : otherwise) * MINUTE_MS;
+}
+
 /** How long one granted run may take, its wait included: what was asked, else the gateway's policy for this host. */
 function waitAndRunMs(call: GrantRunCall, policy: HostPolicy | undefined): number {
   const wait = durationMs(call.options.get("--wait")) ?? (policy?.waitMinutes ?? DEFAULT_WAIT_MINUTES) * MINUTE_MS;
-  const asked = durationMs(call.options.get("--time"));
-  if (asked !== undefined) return wait + asked;
-  const otherwise = policy?.runMinutes ?? DEFAULT_RUN_MINUTES;
-  const rules: readonly HeavyRule[] = policy?.heavy ?? [];
-  const script = call.options.get("--shell");
-  const single = script === undefined ? heavyRuleFor(call.command, rules) : undefined;
-  const matched = script === undefined ? (single ? [single] : []) : heavyRulesIn(script, rules);
-  const minutes = matched.length ? Math.max(...matched.map((rule) => rule.runMinutes ?? otherwise)) : otherwise;
-  return wait + minutes * MINUTE_MS;
+  return wait + (durationMs(call.options.get("--time")) ?? runMs(call, policy));
 }
 
 /**
@@ -128,14 +139,21 @@ function policyOf(stateDir: string, gateway: string): HostPolicy | undefined {
 const wraps = (policy: HostPolicy, stateDir: string): boolean =>
   policy.wrap && (policy.backend === "command" || readHostHealth(stateDir)?.state === "ready");
 
+/** The line to run in place of `line`: through a grant where it is heavy and this host takes it. */
+function rewritten(line: string, policy: HostPolicy | undefined, env: NodeJS.ProcessEnv, stateDir: string): string {
+  if (!policy || !wraps(policy, stateDir)) return line;
+  return wrap(line, policy.heavy, ownCli(env))?.line ?? line;
+}
+
 /** Rewrites one shell call's input in place. It is left as it is off a host with a backend. */
 export function applyGrant(input: ShellCallInput, env: NodeJS.ProcessEnv = process.env, stateDir: string = grantsStateDir()): void {
   const gateway = env[GRANT_ENV.gateway];
   if (!gateway || typeof input.command !== "string") return;
   const policy = policyOf(stateDir, gateway);
-  if (policy && wraps(policy, stateDir)) input.command = wrap(input.command, policy.heavy, ownCli(env))?.line ?? input.command;
+  const line = rewritten(input.command, policy, env, stateDir);
+  input.command = line;
   // A background command holds no turn, and has no timeout to run out.
   if (input.background === true) return;
-  const timeout = grantedTimeoutMs(input.command as string, policy, env);
+  const timeout = grantedTimeoutMs(line, policy, env);
   if (timeout !== null) input.timeout = timeout;
 }
