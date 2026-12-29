@@ -30,17 +30,17 @@ export interface AddEntryProps {
 
 /** Why it was not added, in words the person can act on. Their text stays where it is whatever this says. */
 function failure(error: unknown): string {
-  if (error instanceof ApiError && error.status === 409) return "That store takes no new entries now. Pick another store."
+  if (error instanceof ApiError && error.status === 409) return CLOSED
   if (error instanceof ApiError && (error.status === 403 || error.status === 404 || error.status === 413)) return error.message
   return "The entry could not be added. Your text is still here; try again."
 }
 
-function useAdd({ draft, onDraft, onAdded }: Pick<AddEntryProps, "draft" | "onDraft" | "onAdded">) {
+function useAdd({ onDraft, onAdded }: Pick<AddEntryProps, "onDraft" | "onAdded">) {
   const client = useQueryClient()
   return useMutation({
     mutationFn: memoryApi.add,
     onSuccess: (added) => {
-      onDraft({ ...EMPTY_DRAFT, store: draft.store })
+      onDraft(EMPTY_DRAFT)
       void client.invalidateQueries({ queryKey: MEMORY_KEY })
       onAdded(added.storeName)
     },
@@ -66,17 +66,20 @@ function StoreChoices({ stores, chosen, onChoose }: { stores: readonly MemorySto
   )
 }
 
-/** The store the entry goes to: the one picked, else the one the page shows, else the only one there is. */
+const CLOSED = "That store takes no new entries now. Pick another store."
+
+/** The store the entry goes to: the one picked, else the one the page shows, else the only one there is. A picked store
+ *  that has stopped taking entries is not swapped for another: the words were meant for that one. */
 function chosenStore(stores: readonly MemoryStoreWire[], picked: string | null, current: string | null): string | null {
   const offered = (id: string | null) => stores.some((store) => store.id === id)
-  if (offered(picked)) return picked
+  if (picked !== null) return offered(picked) ? picked : null
   if (offered(current)) return current
   return stores.length === 1 ? stores[0]!.id : null
 }
 
-/** What stops it being added, or null. */
-function problemWith(store: string | null, text: string): string | null {
-  if (!store) return "Pick a store."
+/** What stops it being added, or null. `gone` says a store was picked and is no longer offered. */
+function problemWith(store: string | null, text: string, gone: boolean): string | null {
+  if (!store) return gone ? CLOSED : "Pick a store."
   if (!text.trim()) return "Write something to remember."
   return [...text].length > MAX_TEXT ? "That is over 4,000 characters." : null
 }
@@ -88,7 +91,11 @@ function TextField({ text, onText }: { text: string; onText: (next: string) => v
   return (
     <div className="mem-fld">
       <label htmlFor={id}>Text</label>
-      <Textarea id={id} autoFocus rows={5} value={text} aria-invalid={over || undefined} aria-describedby={`${id}-hint`} onChange={(event) => onText(event.target.value)} />
+      <Textarea
+        id={id} autoFocus rows={5} value={text} aria-invalid={over || undefined} aria-describedby={`${id}-hint`} onChange={(event) => onText(event.target.value)}
+        // A browser leaves a field alone that is partly in view, which in a short window is half of it.
+        onFocus={(event) => event.currentTarget.scrollIntoView?.({ block: "nearest" })}
+      />
       <p id={`${id}-hint`} className="mem-fld__h">
         <span>One fact per entry.</span>
         <span className={over ? "mem-over" : undefined}>{length.toLocaleString("en-GB")} / 4,000</span>
@@ -108,10 +115,10 @@ function KindField({ kind, onKind, phone }: { kind: AddDraft["kind"]; onKind: (n
 }
 
 function AddForm({ stores, current, draft, onDraft, onClose, onAdded, phone }: AddEntryProps) {
-  const add = useAdd({ draft, onDraft, onAdded })
+  const add = useAdd({ onDraft, onAdded })
   const [tried, setTried] = useState(false)
   const store = chosenStore(stores, draft.store, current)
-  const problem = problemWith(store, draft.text)
+  const problem = problemWith(store, draft.text, draft.store !== null)
   // Once added, the draft is empty while the form is still on its way out: that is nothing to complain of.
   const said = add.isSuccess ? null : (tried && problem) || (add.error ? failure(add.error) : null)
   const submit = (event: React.FormEvent) => {
@@ -137,7 +144,8 @@ function AddForm({ stores, current, draft, onDraft, onClose, onAdded, phone }: A
 
 export function AddEntry(props: AddEntryProps) {
   const { onClose, phone, stores } = props
-  const form = stores.length > 0
+  // With no store left to add to, the form stays while it holds words.
+  const form = stores.length > 0 || props.draft.text
     ? <AddForm {...props} />
     : <p className="mem-fld__h">There is no store you can add to.</p>
   // Escape leaves, as it does anywhere; the draft is kept, so nothing is lost by it.

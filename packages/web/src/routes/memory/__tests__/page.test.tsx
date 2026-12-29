@@ -135,6 +135,8 @@ describe("a new entry", () => {
     expect(screen.queryByRole("alert")).toBeNull()
     await waitFor(() => expect(screen.queryByRole("complementary", { name: "New entry" })).toBeNull())
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Add" })))
+    // The next one starts empty: the last entry's store is not carried over.
+    expect(sessionStorage.length).toBe(0)
   })
 
   it("keeps what was typed through a live update, a close and a page opened again", async () => {
@@ -160,6 +162,26 @@ describe("a new entry", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add entry" }))
     expect(await screen.findByRole("alert")).toHaveProperty("textContent", "That store takes no new entries now. Pick another store.")
     expect(textBox().value).toBe("Keep me")
+  })
+
+  it("never moves words to another store when the picked one stops taking entries", async () => {
+    open("/memory?add=1&store=board%3Asupport")
+    await screen.findByRole("radio", { name: "Support" })
+    fireEvent.change(textBox(), { target: { value: "Meant for Support" } })
+    api.stores.mockResolvedValue([store("company", "Company"), store("board:support", "Support", { closed: true })])
+    await act(() => client.invalidateQueries({ queryKey: ["memory"] }))
+    await waitFor(() => expect(screen.queryByRole("radio", { name: "Support" })).toBeNull())
+    fireEvent.click(screen.getByRole("button", { name: "Add entry" }))
+    expect((await screen.findByRole("alert")).textContent).toBe("That store takes no new entries now. Pick another store.")
+    expect(textBox().value).toBe("Meant for Support")
+    expect(api.add).not.toHaveBeenCalled()
+  })
+
+  it("is not offered while a store that takes none is shown", async () => {
+    api.stores.mockResolvedValue([store("company", "Company"), store("board:support", "Support", { role: "viewer" })])
+    open("/memory?store=board%3Asupport")
+    await screen.findByText("fact one")
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Add" })).toBeNull())
   })
 
   it("is not sent without a store or words, and says which is missing", async () => {

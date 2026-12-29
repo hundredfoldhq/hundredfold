@@ -138,9 +138,15 @@ function useMemoryPage() {
 
 type Page = ReturnType<typeof useMemoryPage>
 
+/** Whether "Add" means something here: in one store, whether that one takes entries; across them, whether any does. */
+function mayAddHere({ stores, writable, filters }: Page): boolean {
+  const shown = stores.find((each) => each.id === filters.store)
+  return shown ? takesEntries(shown) : writable.length > 0
+}
+
 function AddButton({ page, phone }: { page: Page; phone: boolean }) {
-  // Kept while the panel is open, even if the last store it could add to has just closed: the draft is in there.
-  if (page.writable.length === 0 && !page.adding) return null
+  // Kept while the panel is open, even if the store has just closed: the focus comes back to it.
+  if (!mayAddHere(page) && !page.adding) return null
   return (
     <Button ref={page.addButton} className={phone ? "mem-add-touch" : undefined} onClick={page.openAdd}>
       <Plus size={16} aria-hidden />Add
@@ -166,14 +172,13 @@ function Header({ page, phone }: { page: Page; phone: boolean }) {
 
 function Column({ page, phone }: { page: Page; phone: boolean }) {
   const store = page.stores.find((each) => each.id === page.filters.store)
-  const mayAdd = store ? takesEntries(store) : page.writable.length > 0
   return (
     <div className="mem-col">
       <Degraded status={page.status} degraded={page.list.degraded} />
       <Controls page={page} phone={phone} />
       <p className="mem-added" role="status">{page.added && `Added to ${page.added}.`}</p>
       <div className="mem-list" data-scrollable>
-        <Content list={page.list} filters={page.filters} onChange={page.setFilters} store={store} onAdd={mayAdd ? page.openAdd : null} />
+        <Content list={page.list} filters={page.filters} onChange={page.setFilters} store={store} onAdd={mayAddHere(page) ? page.openAdd : null} />
       </div>
     </div>
   )

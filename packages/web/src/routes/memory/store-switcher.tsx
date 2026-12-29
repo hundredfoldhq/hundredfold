@@ -4,7 +4,7 @@ import { ChevronDown, Lock } from "@/components/ui/icon"
 import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select"
 import type { MemoryStoreWire } from "@/lib/memory-api"
 import { ChoiceBody, ChoiceButtons, type Choice } from "./choice-list"
-import { ROLE_WORD } from "./labels"
+import { entriesWords, ROLE_WORD } from "./labels"
 import { Sheet } from "./sheet"
 
 /** The select's value for every store: no store's id is this. */
@@ -37,7 +37,7 @@ function choices({ stores, member }: SwitcherProps): Choice[] {
   ]
 }
 
-const spoken = (choice: Choice): string => [choice.label, choice.note, `${choice.count} entries`].filter(Boolean).join(", ")
+const spoken = (choice: Choice): string => [choice.label, choice.note, entriesWords(choice.count!)].filter(Boolean).join(", ")
 
 function Trigger({ props }: { props: SwitcherProps }) {
   return (
