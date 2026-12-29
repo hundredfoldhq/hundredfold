@@ -19,3 +19,6 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# Only Rust calls this, by name (src/android_browser.rs).
+-keep class run.hundredfold.shell.BrowserHandOff { *; }

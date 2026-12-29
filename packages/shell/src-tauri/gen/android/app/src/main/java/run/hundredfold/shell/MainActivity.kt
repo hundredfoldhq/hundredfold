@@ -32,7 +32,11 @@ class MainActivity : TauriActivity() {
       navigationBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),
     )
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) window.isNavigationBarContrastEnforced = false
+    // Before the plugin that reads links sees the intent: an old link must not be followed again.
+    if (isReplayedLaunch(savedInstanceState != null, intent?.flags ?: 0)) intent?.data = null
     super.onCreate(savedInstanceState)
+    // How Rust hands an address to a browser (see src/android_browser.rs).
+    BrowserHandOff(applicationContext).register()
     showTheme(PageTheme.DARK)
     keepContentClearOfSystemBars()
     // Native voice mode: Rust drives audio through this bridge (see src/android.rs).

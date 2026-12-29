@@ -23,6 +23,7 @@ import './routes/app.css'
 import './components/shell/window-chrome/window-chrome.css'
 import { startWindowChrome } from './components/shell/window-chrome/window-chrome-state'
 import { MacosButtonsCutout, WindowControls, WindowDragStrip } from './components/shell/window-chrome/window-controls'
+import { Notices } from './components/ui/notices'
 
 let profiles: NativeGatewayProfiles | undefined
 let initialNativeOrigin: string | undefined
@@ -178,7 +179,8 @@ function App() {
   // Where the desktop shell has no OS title bar the window controls are the page's, on every screen. The
   // pairing and switching screens have no top row to move the window by, so they get a strip; so does a narrow
   // workspace, whose phone layout leaves the top row to the controls. A wide workspace's rows are the strips.
-  if (Gate) return <><WindowDragStrip /><Gate /><WindowControls /></>
+  // These screens stand in for the app, so they need a notice surface of their own.
+  if (Gate) return <><WindowDragStrip /><Gate /><Notices /><WindowControls /></>
   return (
     <>
       <AppErrorBoundary>
@@ -214,9 +216,10 @@ async function mount(): Promise<void> {
   // Before the first render: the insets the stylesheet reads from <html> must be there for the first paint.
   startWindowChrome()
   if (nativeBridge()) {
-    const [bootstrap, pairing] = await Promise.all([
+    const [bootstrap, pairing, links] = await Promise.all([
       import('./lib/native-gateway-bootstrap'),
       import('./components/auth/native-pairing-screen'),
+      import('./lib/native-app-links'),
     ])
     // Before the first read of the saved workspace, so the page opens on the shell's
     // record when the WebView lost the last selection.
@@ -225,9 +228,12 @@ async function mount(): Promise<void> {
     profiles = bootstrap.nativeGatewayProfiles()
     PairingScreen = pairing.NativePairingScreen
     SwitchingScreen = pairing.NativeSwitchingScreen
+    // Before the first render, so the app opens on the page a link named rather than passing through its root.
+    await links.followAppLinks((path, options) => void router.navigate(path, options))
     // Synchronous up to its first await, so the first paint is already the
     // connecting state rather than a router mounted on an origin nobody proved.
-    void profiles?.verifyActive()
+    // A link to another gateway has already left this page's one.
+    if (!profiles?.leavingPage()) void profiles?.verifyActive()
   }
   createRoot(rootEl!).render(<App />)
 }

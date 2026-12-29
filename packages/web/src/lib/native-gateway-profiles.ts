@@ -73,8 +73,9 @@ interface NativeGatewayProfilesOptions {
    * for has finished (a removal included: its credential is gone by then). The page starts again on the
    * new gateway, so nothing the old one left in memory (an app's code, a cached transcript, a socket)
    * outlives the switch. Not run for the first gateway paired, which has nothing to leave behind.
+   * Given the gateway now active.
    */
-  afterSwitch?: () => void
+  afterSwitch?: (activeId: string | undefined) => void
 }
 
 /** Settles with `work`, or rejects once `ms` have passed; the work is left to finish on its own. */
@@ -197,6 +198,14 @@ export class NativeGatewayProfiles {
    */
   leavingPage = (): boolean => this.#pageActive !== undefined && this.#snapshot.activeId !== this.#pageActive
 
+  /** The gateway that will be active once every change the person has asked for has run. */
+  nextActiveId = (): string | undefined => this.#endOfQueue()
+
+  /** Whether making `id` the active gateway ends with the page starting again. */
+  restartsOn(id: string): boolean {
+    return this.options.afterSwitch !== undefined && this.#pageActive !== undefined && id !== this.#pageActive
+  }
+
   /** Whether this page will start again on another gateway: it shows nothing, and reaches no gateway, until then. */
   #restarting(): boolean {
     return this.options.afterSwitch !== undefined && this.leavingPage()
@@ -212,7 +221,7 @@ export class NativeGatewayProfiles {
     // The page is left as the old gateway's until it starts again, so it keeps showing the switch. What it
     // still has to tell the person goes over to the page that starts on the new gateway.
     if (this.#snapshot.notice) handNoticeOver(this.options.storage, this.#snapshot.activeId, this.#snapshot.notice)
-    this.options.afterSwitch()
+    this.options.afterSwitch(this.#snapshot.activeId)
   }
 
   async #pair(rawOrigin: string, code: string, options: { activate?: boolean }): Promise<NativeGatewayProfile> {

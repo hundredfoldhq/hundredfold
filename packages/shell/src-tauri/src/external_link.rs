@@ -6,17 +6,37 @@
 //! the display server for a token from the click that is being handled (a startup-notification id on
 //! X11, an `xdg-activation` token on Wayland) and hands it to the browser with the URL. macOS and
 //! Windows already bring the browser forward when they launch it, so they keep the plugin.
+//!
+//! On Android a plain request to open an address this app handles comes straight back to the app, so the
+//! link is handed to a browser by name (android_browser.rs).
 
 use tauri::{AppHandle, Runtime, Url};
+#[cfg(not(target_os = "android"))]
 use tauri_plugin_opener::OpenerExt;
 
 pub fn open<R: Runtime>(app: &AppHandle<R>, url: &Url) {
-    #[cfg(target_os = "linux")]
-    if open_with_activation(app, url) {
-        return;
+    // The address is left out of the log: it may hold something private.
+    if launch(app, url).is_err() {
+        eprintln!("The link could not be opened");
     }
-    if let Err(error) = app.opener().open_url(url.as_str(), None::<&str>) {
-        eprintln!("The link could not be opened: {error}");
+}
+
+/// Hands the address to a browser, and says whether something took it.
+pub fn launch<R: Runtime>(app: &AppHandle<R>, url: &Url) -> Result<(), ()> {
+    #[cfg(target_os = "android")]
+    {
+        let _ = app;
+        crate::android_browser::open(url.as_str())
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        #[cfg(target_os = "linux")]
+        if open_with_activation(app, url) {
+            return Ok(());
+        }
+        app.opener()
+            .open_url(url.as_str(), None::<&str>)
+            .map_err(|_| ())
     }
 }
 
@@ -27,8 +47,8 @@ fn open_with_activation<R: Runtime>(app: &AppHandle<R>, url: &Url) -> bool {
     use crate::MAIN_WINDOW;
     use tauri::Manager;
 
-    // Both callers run inside the web view's own navigation callbacks, on the GTK thread; anything else
-    // must not touch GTK.
+    // Every caller runs on the GTK thread (the web view's navigation callbacks and a command that is not
+    // `async`); anything else must not touch GTK.
     if !gtk::is_initialized_main_thread() {
         return false;
     }
