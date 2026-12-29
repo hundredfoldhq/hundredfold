@@ -1,5 +1,5 @@
 /**
- * The script of `app-frame.html`, the sandboxed frame an app's page runs in inside the desktop app. It is built apart
+ * The script of `app-frame.html`, the sandboxed frame an app's page runs in inside an installed app. It is built apart
  * from the dashboard (vite.app-frame.config.ts) into one classic script: an opaque origin cannot load modules.
  *
  * It holds nothing of the dashboard's: no credential, no shell bridge, no other app. It takes a port from the page that
@@ -13,10 +13,12 @@ import { publishHostState } from '../../sdk/host-state'
 import { appImportMap, evaluate, type AppModule } from '../../rewrite'
 import { installSharedStoreDeps, sharedStoreFor, whenCurrent } from '../../shared-store'
 import { AppBody, findCommand, Notice } from '../../view-parts'
-import { CONNECT_MESSAGE, READY_MESSAGE, type ToFrame } from '../protocol'
+import { CONNECT_MESSAGE, EXPOSED_MESSAGE, READY_MESSAGE, type ToFrame } from '../protocol'
+import { shellReaches } from './alone'
 import { showAssets } from './assets'
+import { nameDialogs } from './dialogs'
 import { createLink, type FrameLink } from './link'
-import { applyLook, joinDashboard } from './page'
+import { applyLook, followFocus, joinDashboard } from './page'
 import { frameSdk } from './sdk'
 
 type Load = Extract<ToFrame, { type: 'load' }>
@@ -89,12 +91,14 @@ function start(port: MessagePort): void {
   const handlers: { [Type in ToFrame['type']]: (message: Extract<ToFrame, { type: Type }>) => void } = {
     load: (message) => {
       appId = message.appId
+      nameDialogs(window, message.name)
       if (message.task.kind === 'view') path = message.task.path
       publishHostState(message.state)
       applyLook(message.look)
       void run(link, message)
     },
     path: (message) => setPath(message.path),
+    refocus: followFocus(),
     look: (message) => applyLook(message.look),
     state: (message) => publishHostState(message.state),
     event: (message) => dispatchHostEvent(message.frame),
@@ -104,15 +108,18 @@ function start(port: MessagePort): void {
   port.onmessage = (event: MessageEvent<ToFrame>) => (handlers[event.data.type] as (message: ToFrame) => void)(event.data)
 }
 
-// Outside a frame there is no dashboard to take orders from, and `window.parent` would be this window.
-if (window.parent !== window) {
+// Outside a frame there is no dashboard to take orders from, and `window.parent` would be this window. In a frame an app
+// made, the orders would be the app's.
+if (window.parent !== window && window.parent === window.top) {
   const connect = (event: MessageEvent) => {
     // Another app's frame can reach this window too: only the dashboard that framed it is heard, once.
     if (event.source !== window.parent || event.data?.type !== CONNECT_MESSAGE || !event.ports[0]) return
     window.removeEventListener('message', connect)
     start(event.ports[0])
   }
-  window.addEventListener('message', connect)
+  // A frame the shell's scripts reached takes no app: it would hold what the dashboard is kept apart to protect.
+  const exposed = shellReaches(window)
+  if (!exposed) window.addEventListener('message', connect)
   // `*`: this origin is its own and cannot name the other. The message holds nothing.
-  window.parent.postMessage({ type: READY_MESSAGE }, '*')
+  window.parent.postMessage({ type: exposed ? EXPOSED_MESSAGE : READY_MESSAGE }, '*')
 }

@@ -158,6 +158,9 @@ function watchForEdgeDrag(sink: { current: EdgeBackHandlers }): () => void {
   const onDown = (event: PointerEvent) => {
     // A second finger joins the gesture already running; it does not start one.
     if (detach) return
+    // A press an app's frame reports (apps/frame/mount.ts) is replayed on the frame itself, where no real one is heard. It
+    // says nothing of where it was, and no release follows it.
+    if (event.target instanceof HTMLIFrameElement) return
     if (!reduce({ kind: "down", x: event.clientX, y: event.clientY, at: event.timeStamp }).origin) return
     window.addEventListener("pointermove", onMove, { passive: false })
     window.addEventListener("pointerup", onRelease)

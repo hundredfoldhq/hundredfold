@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { showAssets } from '../runtime/assets'
 import type { FrameLink } from '../runtime/link'
-import { joinDashboard } from '../runtime/page'
+import { followFocus, joinDashboard } from '../runtime/page'
 import type { FromFrame } from '../protocol'
 
 const sent: FromFrame[] = []
@@ -32,7 +32,7 @@ describe('a link in a frame', () => {
     expect(clicked({ href: '//example.com/' })).toEqual([{ type: 'open', url: 'https://example.com/' }])
   })
 
-  it.each<Record<string, string>>([{ href: 'blob:x', download: 'a.csv' }, { href: 'data:text/csv,a' }, { href: 'mailto:a@example.com' }, { href: 'tel:100' }])('says so for %j, which the desktop app can’t do', (attributes) => {
+  it.each<Record<string, string>>([{ href: 'blob:x', download: 'a.csv' }, { href: 'data:text/csv,a' }, { href: 'mailto:a@example.com' }, { href: 'tel:100' }])('says so for %j, which an installed app can’t do', (attributes) => {
     expect(clicked(attributes)).toEqual([expect.objectContaining({ type: 'notify' })])
   })
 
@@ -44,6 +44,54 @@ describe('a link in a frame', () => {
     expect(clicked({ href: 'javascript:void(0)' })).toEqual([])
   })
 
+})
+
+describe('a press in a frame', () => {
+  const press = (type: string, pointerType: string) => {
+    sent.length = 0
+    document.body.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType }))
+    return sent.length
+  }
+
+  it('is told of as a mouse goes down, and as a touch becomes a click, when the dashboard can tell the frame is under it', () => {
+    expect([press('pointerdown', 'mouse'), press('click', 'mouse')]).toEqual([1, 0])
+    expect([press('pointerdown', 'touch'), press('click', 'touch')]).toEqual([0, 1])
+    // A scroll, and then a click no touch made.
+    expect([press('pointerdown', 'touch'), press('pointercancel', 'touch'), press('pointerdown', 'mouse'), press('click', 'mouse')]).toEqual([0, 0, 1, 0])
+  })
+
+  it('has no mouse events when its pointerdown was prevented, as in a browser', () => {
+    const button = document.body.appendChild(document.createElement('button'))
+    const heard = vi.fn()
+    for (const type of ['mousedown', 'mouseup']) button.addEventListener(type, heard)
+    const press = () => {
+      button.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerType: 'touch' }))
+      return ['mousedown', 'mouseup'].map((type) => button.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true })))
+    }
+    expect(press()).toEqual([true, true])
+    expect(heard).toHaveBeenCalledTimes(2)
+    button.addEventListener('pointerdown', (event) => event.preventDefault())
+    expect(press()).toEqual([false, false])
+    expect(heard).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('the focus the dashboard gives back', () => {
+  it('goes to what had it, unless that is gone or the app has moved it', () => {
+    const refocus = followFocus()
+    const [field, other] = [document.createElement('input'), document.createElement('input')]
+    document.body.append(field, other)
+    field.focus()
+    field.blur()
+    refocus()
+    expect(document.activeElement).toBe(field)
+    other.focus()
+    refocus()
+    expect(document.activeElement).toBe(other)
+    other.remove()
+    refocus()
+    expect(document.activeElement).toBe(document.body)
+  })
 })
 
 describe('an app’s asset in a frame', () => {
