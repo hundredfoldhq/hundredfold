@@ -21,18 +21,27 @@ export function namedStore(name: string): StoreId | null {
   return department ? name : null;
 }
 
-/** The longest name a store goes by. */
-const MAX_NAME_CHARS = 32;
-
-/** A department's name is free text, and goes into prompts: kept to one short line with no markup in it. */
-function oneLine(title: string): string {
-  const plain = title.replace(/[*_`#<>[\]|~\\]/g, "").replace(/[\s\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, " ").trim();
-  return [...plain].slice(0, MAX_NAME_CHARS).join("").trim();
-}
-
+/** A department's name as somebody chose it: whole, as the API and the pages show it. */
 export function storeName(store: StoreId): string {
   const department = departmentOfStore(store);
   if (department === null) return "Company";
-  const title = oneLine(departmentRecord(department).definition?.displayName ?? "");
-  return title || department.charAt(0).toUpperCase() + department.slice(1).replace(/-/g, " ");
+  const title = departmentRecord(department).definition?.displayName;
+  return title ?? department.charAt(0).toUpperCase() + department.slice(1).replace(/-/g, " ");
+}
+
+const unbroken = (text: string): string => text.replace(/[\s\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, " ").trim();
+
+/** A name in a line of text an agent reads: it is free text, so nothing in it ends the line. */
+export function unbrokenName(store: StoreId): string {
+  return unbroken(storeName(store));
+}
+
+/** The longest a name is in a prompt, the "…" of a cut one included. */
+const MAX_PROMPT_NAME_CHARS = 32;
+
+/** A name as a prompt gives it: one short line with no markup. */
+export function promptName(store: StoreId): string {
+  const plain = [...unbroken(storeName(store).replace(/[*_`#<>[\]|~\\]/g, ""))];
+  if (plain.length <= MAX_PROMPT_NAME_CHARS) return plain.join("");
+  return `${plain.slice(0, MAX_PROMPT_NAME_CHARS - 1).join("").trimEnd()}…`;
 }

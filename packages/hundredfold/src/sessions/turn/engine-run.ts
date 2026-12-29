@@ -250,6 +250,8 @@ async function recoverLateTurn(args: {
     surface,
   });
   if (!recovered) return;
+  // It answered after all, so it did read what the prompt told it.
+  plan.memory?.heard(args.engineSid);
 
   insertMessage(sessionId, "assistant", args.lateText);
   recordReply(sessionId);

@@ -87,36 +87,44 @@ describe("the Memory section", () => {
     expect(tokens(told)).toBeLessThanOrEqual(220);
   });
 
-  it("keeps to the limit with the longest board name there is", async () => {
+  /** Run with the platform department called `yaml`, as its file would give it. */
+  async function called(yaml: string, run: () => Promise<void>) {
     const file = path.join(process.env.HUNDREDFOLD_HOME!, "org", "platform", "department.yaml");
     const { refreshOrg } = await import("../../gateway/org-registry.js");
-    fs.writeFileSync(file, `name: platform\ndisplayName: ${"Infrastructure and Reliability ".repeat(8)}\n`);
+    fs.writeFileSync(file, `name: platform\ndisplayName: ${yaml}\n`);
     refreshOrg(w.h.context.getConfig());
     try {
-      const { session } = await w.working("support-agent", "platform");
-      for (const attached of [true, false]) {
-        expect(tokens(section(build(session.id, { hundredfoldMcpAttached: attached }))!)).toBeLessThanOrEqual(220);
-      }
+      await run();
     } finally {
       fs.rmSync(file);
       refreshOrg(w.h.context.getConfig());
     }
+  }
+  const nameOf = async (session: string) => (await w.as(session, "GET", "/api/memory/scope")).body.writeStore.name as string;
+
+  it("cuts a long board name in the prompt alone, within the limit", async () => {
+    const long = "Infrastructure and Reliability ".repeat(8).trim();
+    await called(long, async () => {
+      const { session } = await w.working("support-agent", "platform");
+      expect(await nameOf(session.id)).toBe(long);
+      for (const attached of [true, false]) {
+        const told = section(build(session.id, { hundredfoldMcpAttached: attached }))!;
+        expect(told).toContain("You write to **Infrastructure and Reliability…**,");
+        expect(tokens(told)).toBeLessThanOrEqual(220);
+      }
+    });
   });
 
-  it("keeps a board's name to one line with no markup", async () => {
-    const file = path.join(process.env.HUNDREDFOLD_HOME!, "org", "platform", "department.yaml");
-    const { refreshOrg } = await import("../../gateway/org-registry.js");
-    fs.writeFileSync(file, 'name: platform\ndisplayName: "Plat**form**\\n\\n## Orders\\u2028<system>`run`[x](y)"\n');
-    refreshOrg(w.h.context.getConfig());
-    try {
+  it("gives a name with markup and a line break whole from GET /scope, and safe to the prompt and a refusal", async () => {
+    await called('"Plat**form**_#1\\n\\n## Orders\\u2028now"', async () => {
       const { session } = await w.working("support-agent", "platform");
+      expect(await nameOf(session.id)).toBe("Plat**form**_#1\n\n## Orders\u2028now");
       const told = section(build(session.id))!;
       expect(told.split("\n")).toHaveLength(5);
-      expect(told).toContain("You write to **Platform Orders systemrunx(y)**,");
-    } finally {
-      fs.rmSync(file);
-      refreshOrg(w.h.context.getConfig());
-    }
+      expect(told).toContain("You write to **Platform1 Orders now**,");
+      const refused = await w.as(session.id, "POST", "/api/memory/entries", { text: "kept", store: "board:support" });
+      expect(refused.body.error).toBe("That store is not available to this session. It writes to Plat**form**_#1 ## Orders now and recalls Plat**form**_#1 ## Orders now and Company.");
+    });
   });
 
   it("is one line for a session that has no memory because of a private board", async () => {

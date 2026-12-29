@@ -3,7 +3,15 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import type { MemoryWorld } from "./api-world.js";
 import type { TurnDriver } from "./turn-driver.js";
 
-vi.mock("../../shared/models.js", async (original) => ({ ...await original<object>(), engineAvailable: () => true }));
+// opencode lists no models here, so the chain's made-up ones are not judged against the host's catalog.
+vi.mock("../../shared/models.js", async (original) => {
+  const actual = await original<typeof import("../../shared/models.js")>();
+  const getModelRegistry: typeof actual.getModelRegistry = (config) => {
+    const registry = actual.getModelRegistry(config);
+    return { ...registry, opencode: { ...registry.opencode!, available: true, models: [] } };
+  };
+  return { ...actual, engineAvailable: () => true, getModelRegistry };
+});
 vi.mock("../../sessions/availability-registry.js", async (original) => ({ ...await original<object>(), engineInstalledWhereRun: () => true }));
 vi.mock("../../shared/claude-profile-signin.js", async (original) => ({ ...await original<object>(), verifyLocalClaudeProfile: () => undefined }));
 
@@ -18,7 +26,10 @@ beforeAll(async () => {
   privacy = await import("../../calendar/__tests__/private-boards-fixture.js");
 }, 60_000);
 afterAll(async () => { await w?.h.close(); });
-beforeEach(() => w.reset());
+beforeEach(() => {
+  w.reset();
+  for (const engine of Object.keys(driver.engines)) delete driver.engines[engine];
+});
 
 const notice = (prompt: string): string | undefined => prompt.split("\n").find((line) => line.startsWith("[Memory changed]"));
 const moved = (todo: string) => `[Memory changed] You now write to Platform, because this session works on ${todo} on that board. You recall from Platform and Company.`;
@@ -70,7 +81,8 @@ describe("a resumed conversation", () => {
     expect(await next(session)).toBe("[Memory changed] This session now works with private content, so memory is not available to it yet.");
     expect(await next(session)).toBeUndefined();
     privacy.clearPrivacy(w.h.db);
-    expect(await next(session)).toBe(`[Memory changed] You now write to Support, because this session works on ${todo} on that board. You recall from Support and Company.`);
+    // It last heard that there was no memory, so the way to it is said again.
+    expect(await next(session)).toContain(`[Memory changed] You now write to Support, because this session works on ${todo} on that board. You recall from Support and Company. Long-term memory is kept by the gateway`);
   });
 
   it("is told when the session is marked mid-run", async () => {
@@ -101,6 +113,25 @@ describe("a resumed conversation", () => {
     const { session } = await started();
     w.h.db.prepare("UPDATE session_memory_scope SET told = ? WHERE session_id = ?").run(raw, session);
     expect(await next(session)).toContain("You now write to Support");
+    expect(await next(session)).toBeUndefined();
+  });
+
+  it("is not told again after a command moved its conversation to a new id", async () => {
+    const { session, todo } = await started("claude");
+    await driver.turn(session, "/clear", { sessionId: "after-the-command" });
+    expect(await next(session, "carry on", { sessionId: "after-the-command" })).toBeUndefined();
+    driver.move(todo, "platform");
+    await driver.turn(session, "/clear", { sessionId: "and-another" });
+    expect(await next(session)).toBe(moved(todo));
+  });
+
+  it("counts a late recovery of a failed turn as heard", async () => {
+    const { session, todo } = await started("claude");
+    driver.move(todo, "platform");
+    const opts = await driver.turn(session, "carry on", { error: "the engine broke", result: "", cost: 0.01, numTurns: 1 });
+    expect(notice(opts.prompt)).toBe(moved(todo));
+    opts.onLateRecovery!({ result: "here after all", sessionId: "claude-conversation" });
+    await vi.waitFor(() => expect(w.h.db.prepare("SELECT status FROM sessions WHERE id = ?").pluck().get(session)).toBe("idle"));
     expect(await next(session)).toBeUndefined();
   });
 
@@ -153,6 +184,33 @@ describe("a usage limit", () => {
     expect(await next(session)).toBeUndefined();
   }, 30_000);
 
+  it("says nothing to the retry of a conversation's first turn, which the section told", async () => {
+    const { session } = driver.working("codex");
+    await driver.turn(session, "start the work", () => (driver.runs.length > 1 ? {} : limited()));
+    expect(driver.runs.map((run) => run.opts.resumeSessionId)).toEqual([undefined, "codex-conversation"]);
+    expect(notice(driver.runs[1]!.opts.prompt)).toBeUndefined();
+    expect(await next(session)).toBeUndefined();
+  }, 30_000);
+
+  it("tells the retry of a first turn a change that came while it waited, and no more than that", async () => {
+    const { session, todo } = driver.working("codex");
+    await driver.turn(session, "start the work", () => {
+      if (driver.runs.length > 1) return {};
+      driver.move(todo, "platform");
+      return limited();
+    });
+    expect(notice(driver.runs[1]!.opts.prompt)).toBe(moved(todo));
+  }, 30_000);
+
+  it("says nothing to a fallback link that takes up the thread a first turn started", async () => {
+    // opencode keeps one session store, so a link to another of its providers resumes the thread on another model.
+    driver.engines.opencode = { fallback: [{ engine: "opencode", model: "other/model" }] };
+    const { session } = driver.working("opencode", { fallbackMode: "fallback", model: "first/model" });
+    await driver.turn(session, "start the work", () => (driver.runs.length > 1 ? {} : limited()));
+    expect(driver.runs.map((run) => [run.opts.model, run.opts.resumeSessionId])).toEqual([["first/model", undefined], ["other/model", "opencode-conversation"]]);
+    expect(notice(driver.runs[1]!.opts.prompt)).toBeUndefined();
+  }, 30_000);
+
   it("gives a fallback's fresh conversation the section alone, and its resumed one the notice it is owed", async () => {
     const registry = await import("../../sessions/registry.js");
     const { session, todo } = await started("pi", { fallbackMode: "fallback" });
@@ -186,12 +244,24 @@ describe("a usage limit", () => {
 
 describe("a compaction that moves a conversation to a new id", () => {
   it("takes what it was told with it", async () => {
-    const { carryMemoryTold } = await import("../told.js");
-    const { session } = await started("codex");
-    carryMemoryTold(session, "codex-conversation", "after-compaction");
-    const record = JSON.parse(told(session)!) as Record<string, string>;
-    expect(record["after-compaction"]).toBe(record["codex-conversation"]);
-    carryMemoryTold(session, "never-told", "elsewhere");
-    expect(JSON.parse(told(session)!)).not.toHaveProperty("elsewhere");
+    const registry = await import("../../sessions/registry.js");
+    driver.engines.claude = { autoCompact: { enabled: true, maxContextTokens: 1000, minContextTokens: 100 } };
+    const { session } = await started("claude");
+    registry.updateSession(session, { lastContextTokens: 500_000 });
+    await driver.turn(session, "carry on", (opts) => (
+      opts.prompt.startsWith("/compact") ? { sessionId: "after-compaction", compaction: { preTokens: 500_000, postTokens: 10 }, contextTokens: 10 } : { sessionId: "after-compaction" }
+    ));
+    expect(driver.runs.map((run) => [run.opts.prompt.split(" ")[0], run.opts.resumeSessionId])).toEqual([["/compact", "claude-conversation"], ["carry", "after-compaction"]]);
+    expect(notice(driver.runs[1]!.opts.prompt)).toBeUndefined();
+  });
+});
+
+describe("a quick side session", () => {
+  it("is told nothing of memory, on a first turn or a resumed one", async () => {
+    const made = driver.working("claude", { transportMeta: { quickPreset: true } });
+    const first = await driver.turn(made.session, "one question");
+    const second = await driver.turn(made.session, "and another");
+    expect([second.quick, second.resumeSessionId]).toEqual([true, "claude-conversation"]);
+    expect([first.prompt, second.prompt].map(notice)).toEqual([undefined, undefined]);
   });
 });

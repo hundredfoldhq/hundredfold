@@ -10,7 +10,7 @@ import type { MemoryCall } from "./request.js";
 import { memoryStatus } from "./runtime.js";
 import { sessionScope, type SessionScope } from "./scope.js";
 import { checkText } from "./service.js";
-import { departmentOfStore, namedStore, storeName } from "./store-names.js";
+import { departmentOfStore, namedStore, storeName, unbrokenName } from "./store-names.js";
 import { namespaceOf } from "./stores.js";
 import { checkKind, type EntryKind, type StoreId } from "./types.js";
 
@@ -29,9 +29,9 @@ const list = (names: string[]): string => (names.length > 1 ? `${names.slice(0, 
 
 /** The same words whether the store named exists or not. */
 function sessionRefusal(scope: SessionScope, target: string): Refused {
-  const write = scope.writeStore ? storeName(scope.writeStore) : "no store";
+  const write = scope.writeStore ? unbrokenName(scope.writeStore) : "no store";
   return forbidden("store_not_available",
-    `That store is not available to this session. It writes to ${write} and recalls ${list(scope.recall.map(storeName))}.`, { target });
+    `That store is not available to this session. It writes to ${write} and recalls ${list(scope.recall.map(unbrokenName))}.`, { target });
 }
 
 /** The store a session named, when it is one it may name: its own, and the others its rules give it. */

@@ -11,9 +11,12 @@ import { memoryNotice, toldScope } from "./instructions.js";
 import type { SessionScope } from "./scope.js";
 
 /** What a change is judged on: the stores, or that there are none. */
-function scopeHash({ writeStore, recall, mayName }: SessionScope): string {
+function scopeHash({ writeStore, recall, mayName }: Pick<SessionScope, "writeStore" | "recall" | "mayName">): string {
   return createHash("sha256").update(JSON.stringify([writeStore, recall, mayName])).digest("hex").slice(0, 16);
 }
+
+/** The hash of a scope with no memory, which was told nothing of how to reach it. */
+const NO_MEMORY_HASH = scopeHash({ writeStore: null, recall: [], mayName: [] });
 
 /** Conversation id to hash. Anything that cannot be read is nothing told. */
 function readTold(sessionId: string): Record<string, string> {
@@ -72,21 +75,23 @@ export class TurnMemory {
 
   /**
    * The notice the prompt for `conversationId` carries, if any. A fresh conversation (no id) is told by the section,
-   * and gets one only when that has been overtaken, as by a change during a usage-limit wait.
+   * and so is one this same turn started (`startedByTurn`), which has no record until the turn settles. Either gets a
+   * notice only when the section has been overtaken, as by a change during a usage-limit wait.
    */
-  notice(conversationId: string | undefined): string | undefined {
+  notice(conversationId: string | undefined, startedByTurn = false): string | undefined {
     this.conversation = conversationId;
     const scope = toldScope(this.turn.config, this.turn.sessionId);
     const hash = scope ? scopeHash(scope) : undefined;
-    const known = conversationId ? readTold(this.turn.sessionId)[conversationId] : this.section;
+    const known = conversationId && !startedByTurn ? readTold(this.turn.sessionId)[conversationId] : this.section;
     if (this.turn.command) {
-      // It carries no notice and uses none up: a fresh conversation has its section, a resumed one is as it was.
-      this.carried = conversationId ? undefined : this.section;
+      // It carries no notice and uses none up: what was told goes with the conversation, on a new id if it moves to one.
+      this.carried = known;
       return undefined;
     }
     this.carried = hash;
     if (!scope || hash === known) return undefined;
-    return memoryNotice(scope, known === undefined ? { attached: this.turn.attached } : undefined);
+    const introduce = known === undefined || known === NO_MEMORY_HASH;
+    return memoryNotice(scope, introduce ? { attached: this.turn.attached } : undefined);
   }
 
   /** `conversationId`: the one the engine answered on, when it says. */

@@ -350,9 +350,11 @@ function rateLimitHooks(args: RateLimitTurnArgs): RateLimitHandlerHooks {
  * The prompt a turn sends again after a usage limit, to the conversation it is to run on: the sender's text, the pause
  * notice, what that conversation is owed about the session's memory, and the board reminder.
  */
-function promptAgain(input: TurnInput, plan: TurnPlan, pause: string | undefined, conversationId: string | undefined): string {
+function promptAgain(
+  input: TurnInput, plan: TurnPlan, pause: string | undefined, to: { conversationId: string | undefined; startedByTurn: boolean },
+): string {
   const paused = withPauseNotice(input.prompt, pause);
-  return withBoardReminder(withPauseNotice(paused, plan.memory?.notice(conversationId)), plan.boardReminder);
+  return withBoardReminder(withPauseNotice(paused, plan.memory?.notice(to.conversationId, to.startedByTurn)), plan.boardReminder);
 }
 
 /**
@@ -366,7 +368,8 @@ function usageLimitRetryPrompt(input: TurnInput, plan: TurnPlan): (conversationI
   let taken: { notice: string | undefined } | undefined;
   return (conversationId) => {
     taken ??= { notice: takeRetryPauseNotice(input.session.id, input.prompt, plan.pauseStamp) };
-    return promptAgain(input, plan, taken.notice, conversationId);
+    // The retry runs on the session's own thread, which this turn started when it had none to resume.
+    return promptAgain(input, plan, taken.notice, { conversationId, startedByTurn: !plan.resumeSessionId });
   };
 }
 
@@ -384,7 +387,10 @@ export async function runRateLimitTurn(args: RateLimitTurnArgs): Promise<Session
     attemptToken: input.attemptToken,
     prompt: withBoardReminder(withPauseNotice(input.prompt, plan.pauseNotice), plan.boardReminder),
     retryPrompt: usageLimitRetryPrompt(input, plan),
-    promptOn: (conversationId) => promptAgain(input, plan, plan.pauseNotice, conversationId),
+    // A link can take up the thread this turn started: the same conversation, on another model.
+    promptOn: (conversationId) => promptAgain(input, plan, plan.pauseNotice, {
+      conversationId, startedByTurn: !plan.resumeSessionId && conversationId === args.originalResult.sessionId,
+    }),
     typedText: input.typedText,
     systemPrompt: args.systemPrompt,
     platformContextRefresh: args.platformContextRefresh,

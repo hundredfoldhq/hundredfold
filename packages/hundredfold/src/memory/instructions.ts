@@ -10,7 +10,7 @@ import { logger } from "../shared/logger.js";
 import { memoryOn } from "../shared/memory-config.js";
 import type { HundredfoldConfig } from "../shared/types.js";
 import { sessionScope, type SessionScope } from "./scope.js";
-import { storeName } from "./store-names.js";
+import { promptName } from "./store-names.js";
 
 /** Opens the change notice, so a transcript sync can tell it from what the sender wrote. */
 export const MEMORY_NOTICE_LABEL = "[Memory changed]";
@@ -37,7 +37,7 @@ function because({ rule, todoId }: SessionScope): string {
   return "because this session has no Todo and no department";
 }
 
-const recalls = (scope: SessionScope): string => scope.recall.map(storeName).join(" and ");
+const recalls = (scope: SessionScope): string => scope.recall.map(promptName).join(" and ");
 
 /** Without the tool, the way in is the API, with the identity the session's shell holds (contracts/mcp-memory.md). */
 const HTTP_HOW = [
@@ -55,7 +55,7 @@ export function memorySection(scope: SessionScope, attached: boolean): string {
   return [
     "## Memory",
     attached ? TOOL_HOW : HTTP_HOW,
-    `- You write to **${storeName(scope.writeStore)}**, ${because(scope)}.${forCompany}`,
+    `- You write to **${promptName(scope.writeStore)}**, ${because(scope)}.${forCompany}`,
     `- You recall from ${recalls(scope)}. No other store is available to you.`,
     "- Save one fact at a time, in your own words, with what a later reader needs. Never save secrets.",
   ].join("\n");
@@ -72,10 +72,10 @@ const HTTP_NOTICE_HOW = 'Long-term memory is kept by the gateway: POST {"query":
 
 /**
  * The one line that tells a resumed conversation what applies to it now. `introduce`: whether the conversation may
- * never have heard of memory, so the line also says how to reach it.
+ * never have heard how to reach memory, so the line also says that.
  */
 export function memoryNotice(scope: SessionScope, introduce?: { attached: boolean }): string {
   if (scope.writeStore === null) return `${MEMORY_NOTICE_LABEL} This session now works with private content, so memory is not available to it yet.`;
   const how = introduce ? ` ${introduce.attached ? TOOL_HOW : HTTP_NOTICE_HOW}` : "";
-  return `${MEMORY_NOTICE_LABEL} You now write to ${storeName(scope.writeStore)}, ${because(scope)}. You recall from ${recalls(scope)}.${how}`;
+  return `${MEMORY_NOTICE_LABEL} You now write to ${promptName(scope.writeStore)}, ${because(scope)}. You recall from ${recalls(scope)}.${how}`;
 }

@@ -16,6 +16,8 @@ export interface TurnDriver {
   turn(sessionId: string, prompt: string, answer?: Answer): Promise<EngineRunOpts>;
   /** Every engine run of the latest turn, in order, a retry's and a fallback hop's included. */
   runs: Array<{ engine: string; opts: EngineRunOpts }>;
+  /** Engine blocks added to the config of the turns that follow. */
+  engines: Record<string, unknown>;
   /** Move a Todo to another board, as a change from outside the session. */
   move(todo: string, department: string): void;
 }
@@ -25,8 +27,10 @@ export async function turnDriver(w: MemoryWorld): Promise<TurnDriver> {
   const store = await import("../../work-items/store.js");
   const { runTurn } = await import("../../sessions/turn/runner.js");
   const runs: TurnDriver["runs"] = [];
+  const engines: TurnDriver["engines"] = {};
   return {
     runs,
+    engines,
     working(engine, extra = {}) {
       const made = w.session("support-agent", { engine, ...extra });
       const todo = w.todo("support");
@@ -37,6 +41,7 @@ export async function turnDriver(w: MemoryWorld): Promise<TurnDriver> {
       runs.length = 0;
       const fake = (name: Engine["name"]): Engine => ({
         name,
+        supportsQuick: name === "claude",
         async run(opts) {
           runs.push({ engine: name, opts });
           return { sessionId: `${name}-conversation`, result: "done", cost: 0, ...(typeof answer === "function" ? await answer(opts, name) : answer) };
@@ -44,7 +49,7 @@ export async function turnDriver(w: MemoryWorld): Promise<TurnDriver> {
       });
       const base = w.h.context.getConfig();
       // pi falls back to codex, for the turns whose session allows it.
-      const config = { ...base, engines: { default: "claude", pi: { fallback: ["codex"] }, codex: {} } } as unknown as HundredfoldConfig;
+      const config = { ...base, engines: { default: "claude", pi: { fallback: ["codex"] }, codex: {}, ...engines } } as unknown as HundredfoldConfig;
       const attempt = registry.beginSessionAttempt(sessionId)!;
       registry.insertMessage(sessionId, "user", prompt);
       await runTurn({
