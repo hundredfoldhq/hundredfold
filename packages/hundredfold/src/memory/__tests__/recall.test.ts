@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { StoreId } from "../types.js";
+import { searchTerms } from "../word-search.js";
 import { agent, DAY, person, platform, setup, stores, support, type Harness } from "./harness.js";
 
 let h: Harness;
@@ -139,13 +140,14 @@ describe("what is answered", () => {
     expect(answer).toContain("deploy window friday moved");
   });
 
-  it("searches a long query by its twelve longest words", async () => {
+  it("searches a long query by its eight longest words, equal lengths in the order asked", async () => {
     write("so is it");
     write("quarterly invoicing");
     h.backend.state = "down";
     const long = "so is it the and for but not you all can had her was one our out day quarterly invoicing";
     expect(await texts(long)).toEqual(["quarterly invoicing"]);
     expect(await texts("so is it")).toEqual(["so is it"]);
+    expect(searchTerms("jj ii hh gg ff ee dd cc bb aa")).toEqual(["jj", "ii", "hh", "gg", "ff", "ee", "dd", "cc"]);
   });
 
   it("refuses a kind there is none of", async () => {

@@ -3,12 +3,12 @@ import type { EntryRow } from "./entries.js";
 import type { EntryKind, StoreId } from "./types.js";
 
 /** Each term costs a search of the whole index, so a query is searched by no more than these (SC-007). */
-const MAX_TERMS = 12;
+const MAX_TERMS = 8;
 
 /**
  * The query's different words, split as the index's `unicode61` tokenizer splits. Of a long query the longest words
- * are kept: the short ones are mostly those in every entry. Length, unlike a count of matches, tells nothing of other
- * stores (plan M17).
+ * are kept, those of equal length in the query's order: the short ones are mostly those in every entry. Length, unlike
+ * a count of matches, tells nothing of other stores (plan M17).
  */
 export function searchTerms(query: string): string[] {
   const words = [...new Set(query.toLowerCase().split(/[^\p{L}\p{N}\p{M}]+/u).filter(Boolean))];
