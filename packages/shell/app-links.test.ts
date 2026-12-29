@@ -12,7 +12,7 @@ interface Domain { scheme: string[]; host?: string; pathPrefix?: string[]; appLi
 const domains = (root: string, name: string) =>
   (JSON.parse(read(root, name)) as { plugins: { "deep-link": { mobile: Domain[] } } }).plugins["deep-link"].mobile
 
-/** `is_app_link` and `validate` of tauri-plugin-deep-link's `AssociatedDomain` (src/config.rs). */
+/** `is_app_link` and `validate` of tauri-plugin-deep-link 2.6's `AssociatedDomain` (src/config.rs). */
 const isWebLink = (domain: Domain) => domain.scheme.some((scheme) => scheme === "https" || scheme === "http")
 const isAppLink = (domain: Domain) => domain.appLink ?? (isWebLink(domain) && domain.host !== undefined)
 const isValid = (domain: Domain) =>
@@ -73,10 +73,10 @@ describe("links:set", () => {
   it("commits the URL type the plugin writes for the app's scheme, so a build does not change Info.plist", () => {
     expect(read(here, "src-tauri/gen/apple/hundredfold-shell_iOS/Info.plist")).toContain(
       "<key>CFBundleURLTypes</key>\n\t<array>\n\t\t<dict>\n\t\t\t<key>CFBundleURLSchemes</key>\n\t\t\t<array>\n" +
-        "\t\t\t\t<string>hundredfold</string>\n\t\t\t</array>\n\t\t\t<key>CFBundleURLName</key>\n\t\t\t<string>hundredfold</string>",
+        "\t\t\t\t<string>hundredfold</string>\n\t\t\t</array>\n\t\t\t<key>CFBundleURLName</key>\n\t\t\t<string>$(PRODUCT_BUNDLE_IDENTIFIER).hundredfold</string>",
     )
     expect(read(here, "src-tauri/gen/apple/project.yml")).toContain(
-      "CFBundleURLTypes:\n          - CFBundleURLSchemes: [hundredfold]\n            CFBundleURLName: hundredfold\n",
+      "CFBundleURLTypes:\n          - CFBundleURLSchemes: [hundredfold]\n            CFBundleURLName: $(PRODUCT_BUNDLE_IDENTIFIER).hundredfold\n",
     )
   })
 

@@ -59,7 +59,7 @@
 				<string>hundredfold</string>
 			</array>
 			<key>CFBundleURLName</key>
-			<string>hundredfold</string>
+			<string>$(PRODUCT_BUNDLE_IDENTIFIER).hundredfold</string>
 		</dict>
 	</array>
 </dict>

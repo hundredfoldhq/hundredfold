@@ -59,7 +59,7 @@ targets:
           UIApplicationSupportsMultipleScenes: true
         CFBundleURLTypes:
           - CFBundleURLSchemes: [hundredfold]
-            CFBundleURLName: hundredfold
+            CFBundleURLName: $(PRODUCT_BUNDLE_IDENTIFIER).hundredfold
     entitlements:
       path: hundredfold-shell_iOS/hundredfold-shell_iOS.entitlements
     scheme:
