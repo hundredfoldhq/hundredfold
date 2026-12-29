@@ -194,6 +194,11 @@ number of `live` sessions with no scope. A call also marks lost grants, and stop
 scope whose row has ended or whose caller and supervisor are both dead. It never stops a session scope. While there is
 any policy, every call compares the `cpu.max` of each live grant scope with its row, and sets it again if it is missing or higher.
 
+One `sync` runs at a time on a host: storing or removing the policy, the limits and `session.env` are one unit, so two gateways' calls cannot
+leave a limit behind once the last policy is gone. The grants database is not locked for writing while systemd is called. On a host that had
+no policy, the caps of grants still running are put back **before** the policy file is written. Otherwise new grants would start
+beside work that has no cap.
+
 ## `check --json`
 
 `{ ok, backend, cpus, items: [{ id, ok, detail, fix: { admin: bool, commands: [text], note } | null }] }`
