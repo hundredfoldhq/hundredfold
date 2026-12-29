@@ -110,6 +110,13 @@ describe("the Work page", () => {
     expect(within(pool).queryByText("Enforced")).toBeNull()
   })
 
+  it("says how much work waits for a CPU, and nothing where the machine does not report it", async () => {
+    serve((data) => Object.assign(data.hosts[1]!.now!, { waiting: null }))
+    await renderPage()
+    expect(within(host("atlas-1")).getByText("Low \u00b7 1%")).toBeTruthy()
+    expect(within(host("atlas-2")).queryByText("Waiting for CPU")).toBeNull()
+  })
+
   it("says whether containers are limited", async () => {
     await renderPage()
     expect(within(host("atlas-1")).getByText("Containers share 12 CPUs")).toBeTruthy()

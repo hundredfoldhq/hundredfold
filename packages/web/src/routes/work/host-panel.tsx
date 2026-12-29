@@ -38,6 +38,12 @@ function containerReading(host: WorkHost, used: number | null): Reading {
   return { label: share ? `Containers share ${share} CPUs` : "Containers", value }
 }
 
+/** How much work was held up for want of a CPU, as a word and the figure. From 15% it is marked. */
+function waitingReading(waiting: number): Reading {
+  const level = waiting >= 15 ? "High" : waiting >= 5 ? "Some" : "Low"
+  return { label: "Waiting for CPU", value: `${level} \u00b7 ${Math.round(waiting)}%`, warn: waiting >= 15 }
+}
+
 function enforcedReadings(host: WorkHost, now: number): Reading[] {
   const load = currentLoad(host, now)
   if (!load) {
@@ -47,6 +53,7 @@ function enforcedReadings(host: WorkHost, now: number): Reading[] {
   const sessions = host.effective?.sessionsCpus
   return [
     { label: "CPU now", value: host.cpus ? `${Math.round((totalOf(load) / host.cpus) * 100)}%` : `${cpuFigure(totalOf(load))} CPUs` },
+    ...(load.waiting === null ? [] : [waitingReading(load.waiting)]),
     { label: "Agent sessions", value: sessions ? `${cpuFigure(load.sessions)} of ${sessions} CPUs` : `${cpuFigure(load.sessions)} CPUs` },
     containerReading(host, load.containers),
   ]

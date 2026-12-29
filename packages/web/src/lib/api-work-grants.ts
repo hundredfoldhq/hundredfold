@@ -47,6 +47,12 @@ export interface LoadPoint {
   other: number
 }
 
+/** The latest sample. `waiting` is the share of the time, in percent, that some work was held up for want of a CPU;
+ *  null where the host does not report it. */
+export interface NowSample extends LoadPoint {
+  waiting: number | null
+}
+
 export interface CountPoint {
   at: number
   running: number
@@ -83,7 +89,7 @@ export interface WorkHost {
   /** Running sessions that have no limit until they next start. */
   uncovered: number | null
   sampledAt: number | null
-  now: LoadPoint | null
+  now: NowSample | null
   running: Grant[]
   waiting: Grant[]
 }
