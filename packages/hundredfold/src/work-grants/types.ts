@@ -180,6 +180,8 @@ export const GRANT_ENV = {
   /** Given to every session on a host with a backend: `<pid>:<start time>` and the gateway id. */
   enginePid: envName("ENGINE_PID"),
   gateway: envName("GRANTS_GATEWAY"),
+  /** Given to some sessions by the gateway: the longest `grant run` waits there, whatever it was asked. */
+  maxWaitMinutes: envName("GRANT_MAX_WAIT_MINUTES"),
   /** Given to a session once it is inside its allowance. */
   sessionCpus: envName("SESSION_CPUS"),
   sessionUnit: envName("SESSION_UNIT"),
