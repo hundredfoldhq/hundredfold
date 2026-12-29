@@ -8,6 +8,7 @@ import { css as pagesCss } from "./pages41.mjs";
 import { screens as projectScreens } from "./projects.mjs";
 import { css as csCss } from "./calside.mjs";
 import { css as stCss, calSideScreen, calRiskScreen, calMovedScreen, calGoogleScreen, calSeriesScreen, calDayoffScreen, boardPrivateScreen, mCalSheetScreen, mCalRiskScreen, mCalHomeScreen } from "./calstates.mjs";
+import { screens as quickActionScreens } from "./quickactions.mjs";
 const css = [baseCss, viewCss, conCss, calCss, pagesCss, stCss, csCss].join("\n");
 
 export default {
@@ -66,5 +67,6 @@ export default {
     "m-cal-sheet": mCalSheetScreen,
     "m-cal-risk": mCalRiskScreen,
     ...projectScreens,
+    ...quickActionScreens,
   },
 };
