@@ -127,6 +127,17 @@ describe("the Memory section", () => {
     });
   });
 
+  it("names a board by its slug where the display name leaves nothing to show", async () => {
+    for (const [yaml, refusalName] of [['"<>"', "<>"], ['"\\u200B"', "Platform"]]) {
+      await called(yaml, async () => {
+        const { session } = await w.working("support-agent", "platform");
+        expect(section(build(session.id))).toContain("You write to **Platform**,");
+        const refused = await w.as(session.id, "POST", "/api/memory/entries", { text: "kept", store: "board:support" });
+        expect(refused.body.error).toContain(`It writes to ${refusalName} and recalls`);
+      });
+    }
+  });
+
   it("is one line for a session that has no memory because of a private board", async () => {
     const { session } = await w.working("support-agent", "vault");
     privacy.makePrivate(w.h.db, "vault");
