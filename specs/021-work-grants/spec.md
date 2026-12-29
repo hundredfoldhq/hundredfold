@@ -83,7 +83,8 @@ under a grant, or was held to the session allowance.
 5. **Given** the wait reaches its limit, **Then** the agent gets a clear "still waiting, try again" result that is not mistaken
    for failing tests, and asking again within ten minutes keeps the request's place.
 6. **Given** an engine with a time limit on commands, **Then** waiting does not use up the time the work itself is allowed. Work
-   that waited is not cut off part-way because of the wait.
+   that waited is not cut off part-way because of the wait. One exception in this version: on OpenCode 2.6 and later in server mode, up to
+   four of a command's ten minutes can go to waiting.
 7. **Given** a session at its allowance, **Then** stopping it, its command checks and its messages still work.
 
 ---
@@ -156,8 +157,8 @@ can enforce there, what needs a one-off step by an administrator, and the exact 
    not working. It is never shown as enforced.
 3. **Given** a step needs an administrator, **Then** the command is shown for a person to run. Hundredfold never runs it.
 4. **Given** the same settings written in `config.yaml`, **Then** the result is the same. A mistake there is reported by name.
-5. **Given** the feature is turned off, **Then** the limits on running sessions and grants are lifted within a minute, waiting
-   work starts, and new sessions start with no allowance.
+5. **Given** the feature is turned off, **Then** the limits on running sessions and grants are lifted within a minute (a running
+   grant keeps its limit until it ends if another gateway still uses grants on that host), waiting work starts, and new sessions start with no allowance.
 6. **Given** it is turned on while sessions run, **Then** those sessions are not covered until they next start, and the host shows
    how many are not yet covered.
 7. **Given** a host where the agents' user services end when the last login does, **Then** Settings says so and gives the command

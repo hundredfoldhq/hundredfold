@@ -103,8 +103,11 @@ the reserve. Each grant is also capped at the size it was given, and each sessio
 no group has to outrank another. If the operator's numbers do not fit, Settings warns.
 
 **Why**: a ceiling is the only guarantee available without root (`os-mechanisms.md`). The cap per grant is what makes Node report
-the right CPU count (probe P3), which a tool that asks Node for it then uses to size itself. That vitest and others do so under
-a cap is expected, not yet tested. The cost is that a lone grant does not use an otherwise idle machine; the grant size is the
+the right CPU count, but only while nothing above it has a limit: with one on the slice, Node 22 (libuv 1.51) reports the slice's (scope 2
+under slice 4: 4; scope 4 under slice 32: 32; scope 2 with no slice limit: 2). So the grants slice has none, and the grant budget is held by
+the cap on each grant and by admission: two 2-CPU grants with four busy loops each used 16.2 s of CPU in 4 s, against 16 allowed. Sessions
+do need their shared ceiling, because their allowances add up to more than it, so in a session without a grant Node reports the ceiling, not
+the allowance, and such a tool starts more workers than it has CPUs for. The cost is that a lone grant does not use an otherwise idle machine; the grant size is the
 setting to raise.
 
 **What the session ceiling costs**: it protects grants and the reserve, not agents from each other. With it full, a session doing

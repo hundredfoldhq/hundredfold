@@ -40,6 +40,11 @@ outlives the shell that started it, until the engine or session ends.
 `--wait` are ignored with a line saying so. "Inside" means the process's cgroup is a grant scope, or an ancestor process (pid and start
 time) is the caller of a running row. The second is the only test possible on a command host.
 
+**Size and time**: `--cpus` and `--time` win. Otherwise `grant run` matches the command against its gateway's `heavy` rules, with the same
+function automatic wrapping uses. In a shell line every command is matched, and the largest size and the longest time apply, a rule that
+leaves one unset counting as the host's default. No match, or a person's request, which has no gateway and so no rules: the host's
+defaults.
+
 ## Environment
 
 Given to the work: `HUNDREDFOLD_GRANT_ID` and, on an enforced host only, `HUNDREDFOLD_GRANT_CPUS` and, unless already set by the caller,
@@ -50,6 +55,9 @@ Given to every session on a host with a backend, whether or not it has an allowa
 (`<pid>:<start time>`) and `HUNDREDFOLD_GRANTS_GATEWAY` (the gateway id, below). Only once it is inside its allowance:
 `HUNDREDFOLD_SESSION_CPUS` and `HUNDREDFOLD_SESSION_UNIT`. The folder that holds the host's
 `hundredfold` command is added to the end of `PATH`.
+
+`HUNDREDFOLD_GRANT_MAX_WAIT_MINUTES`, set by the gateway for some sessions (gateway contract, "Long waits"): the longest `grant run` waits.
+The smallest of it, `--wait` and the policy's wait applies.
 
 **Gateway id**: eight random hexadecimal characters, made once and kept in the gateway's session database. A request takes it from
 the environment. A person's request in a plain terminal has none.
@@ -66,10 +74,12 @@ another one.
   For `sessionCpus`, `sessionsCpus`, `containerCpus` and `atOnce`, 0 or unset-without-a-default means "no limit" and is left out of the
   minimum, so it never removes another gateway's limit. `grantCpus` and `grantSize` are at least 1. `waitMinutes`, `runMinutes`, `wrap`
   and `heavy` do not merge: a request uses its own gateway's. A person's uses the smallest wait and run. Two different backends is
-  an error that names both gateways.
-- `session.env`, written by `sync` for the prelude to read: the effective `sessionCpus`, which is "no limit" unless the backend is
-  `enforced`, and the folder that holds the `hundredfold` command (not the folder of the script in `cli`). Removed with the last policy.
-- `grants.db`: WAL, one `grants` table.
+  an error that names both gateways: the host is `not-working` for both, so no new grant starts. No limit is lifted for it: running
+  grants keep their caps, and `sessionCpus` and `sessionsCpus` stay as the `enforced` policies give them.
+- `session.env`, written by `sync` for the prelude to read: the effective `sessionCpus`, worked out from the `enforced` policies only and
+  "no limit" when there are none, and the folder that holds the `hundredfold` command (not the folder of the script in `cli`). Removed with the last policy.
+- `grants.db`: WAL. A `grants` table, below, and a `meta` table with a random database id, the counters behind `seq` and
+  `revision`, and the previous load sample.
 
 ```
 id, seq, gateway, session, employee, todo, cwd, command, request_key,
@@ -80,7 +90,7 @@ exit_code, cpu_ms, reason, caller_pid, caller_start, unit, boot_id, revision
 `id` is 16 random hexadecimal characters. `gateway` and `session` are null for a person.
 
 `request_key` = hash of session, directory and command. `command` is stored with secrets removed. `revision` rises on every change
-and is the cursor for `sync`. Ended rows are dropped after 7 days; the gateway keeps its own for 30.
+and is part of the cursor for `sync`. Ended rows are dropped after 7 days; the gateway keeps its own for 30.
 
 Policy, as the gateway sends it and the host stores it (`null` = unset):
 
@@ -92,7 +102,8 @@ Policy, as the gateway sends it and the host stores it (`null` = unset):
 
 States: `queued → running → finished | failed | cancelled | timed-out`, `queued → gave-up | cancelled`, and `lost` for a running row that
 is no longer **held** and has no ending. A running row is held while its boot is the current one and either its caller is alive or its
-scope exists. Admission writes `running` before the scope is there, and the caller is alive for all of that time.
+scope exists. A scope **exists** while its cgroup is there and `cgroup.events` says `populated 1`, whatever systemd calls its state: one that
+is stopping still uses CPU. If that cannot be read, the row counts as held. Admission writes `running` before the scope is there, and the caller is alive for all of that time.
 
 ## Admission (pure, clock injected)
 
@@ -108,7 +119,8 @@ Input: waiting rows, running rows, effective policy, now. Output: the row to sta
 4. `asked` is cut to the budget. For the command backend the unit is one grant, and the budget is how many may run at once
    (none set: no limit).
 
-CPUs in use are those of every held row (above), whatever its state says. Before the supervisor starts the work it claims its row again in a
+CPUs in use are those of every held row (above), whatever its state says, and of every live `hundredfold-grant-*.scope` that has no row (the
+database was made again): its `cpu.max`, or the whole budget if it has none. Before the supervisor starts the work it claims its row again in a
 transaction. If the row is no longer `running` with this caller, it starts nothing and exits 69.
 
 ## Units (enforced)
@@ -118,13 +130,19 @@ their name, and no other gateway changes them.
 
 | Unit | Limit |
 |---|---|
-| `hundredfold-grants.slice` | grant budget |
+| `hundredfold-grants.slice` | none: it groups the grants, for measuring |
 | `hundredfold-sessions.slice` | session ceiling |
 | `hundredfold-session-<gateway>-<8 of session id>-<random>.scope` | session allowance |
 | `hundredfold-grant-<id>.scope` | the grant's CPUs, `RuntimeMaxSec` = run limit + 60 s, `TimeoutStopSec` = 4 s, `BindsTo` and `After` the caller's session scope when it has one |
 
-Before the work starts, the supervisor reads `cpu.max` of its own cgroup and of the slice. If either is missing or higher than the
-policy, it sets them again once, then fails with 69.
+The grants slice has **no limit of its own**. Together, grants keep to the budget because each scope is capped at its CPUs and admission only
+starts what fits. A limit on the slice would make Node report the slice's CPUs instead of the grant's (research R6). It would also catch
+any mistake in the counting, so these rules stand in for it: what counts as a scope and as CPUs in use ("States", "Admission"), and
+that a running grant's cap is lifted only with the last policy and is put back by `sync` (below).
+When the budget is lowered, running grants keep their size and new ones wait.
+
+Before the work starts, the supervisor reads `cpu.max` of its own cgroup. If it is missing or higher than the grant's CPUs, it sets it again
+once, then fails with 69. `sync` and `check` read back the sessions slice's limit and set it again if it is missing.
 
 The supervisor enforces the run limit itself, so it can record `timed-out`; `RuntimeMaxSec` is for a supervisor that is dead.
 
@@ -135,7 +153,8 @@ docs say so. Hundredfold's own daemon and restart helper, when started from insi
 (`hundredfold-daemon-<random>.scope`, no limit).
 
 **Prelude** (`sh`, in front of the engine's `exec`): export the two variables every session gets; read `session.env`, found through the
-password database (`~user`, not `$HOME`); if it is missing, or
+password database (`~user`, not `$HOME`); if it is missing, or this session's own gateway has the
+`command` backend here (the gateway leaves the rest out), or
 `sessionCpus` is no limit, `exec`; ask systemd for the scope; if that call fails, `exec` at once; else look for the scope in
 `/proc/self/cgroup` for up to a second, export the other two variables if it is there, and `exec`.
 Start times come from `/proc` on Linux and from `ps` on macOS. On Windows there is no prelude: the gateway sets
@@ -154,8 +173,9 @@ the reason "ended here, remote state unknown". A command that cannot be started 
 ## `sync`
 
 In: `{ gateway, policy | null, cursor, live: [session ids] }`. `policy: null` turns this gateway off on the host: its file is removed, its own
-session scopes lose their cap, its running grants lose theirs, and its waiting requests run without a grant and say so. The slices are
-then set again from the policies that are left. If none is left, both slices and every grant scope lose their limits and `session.env` is
+session scopes lose their cap, and its waiting requests run without a grant and say so. While another gateway's policy is left, its running
+grants keep their cap until they end, because they share the machine with that gateway's. The sessions slice is
+then set again from the policies that are left. If none is left, it and every grant scope lose their limits and `session.env` is
 removed.
 
 Out: `{ version, state, reason, cpus, effective, gateways, containersLimited, cli, cursor, grants, load, uncovered }`
@@ -163,14 +183,16 @@ Out: `{ version, state, reason, cpus, effective, gateways, containersLimited, cl
 - `state`: `ready | not-working`, from the last check, which `sync` repeats when the policy changes, after a boot, and after an `--auto` failure.
 - `effective`: the effective policy without `wrap` and `heavy`. `gateways`: how many policies it came from.
 - `cli`: the absolute words that start this host's `hundredfold` (`[node, script]`).
-- `grants`: rows changed since the cursor, **of every gateway and of people**, because they share one queue. A cursor newer than
-  the database (it was made again) returns every row.
+- `grants`: rows changed since the cursor, **of every gateway and of people**, because they share one queue. The cursor is
+  `<database id>:<revision>`. One with another id (the database was made again) returns every row.
 - `containersLimited`: true, false, or null where it cannot be told.
 
-`load` = `{ at, cpus, usedMs: { grants, sessions, containers, other }, intervalMs, waiting }`. Used times are differences since the
+`load` = `{ at, cpus, usedMs: { grants, sessions, containers, other }, intervalMs, waiting }`. `waiting` is the percentage of the interval in which some work on the
+host was held up for want of a CPU (the `some` total of `/proc/pressure/cpu`), null where the host does not report it. Used times are differences since the
 previous sample, which the host keeps, so one call never sleeps. `containers` is null where the host cannot tell. `uncovered` is the
 number of `live` sessions with no scope. A call also marks lost grants, and stops a grant
-scope whose row has ended or whose caller and supervisor are both dead. It never stops a session scope.
+scope whose row has ended or whose caller and supervisor are both dead. It never stops a session scope. While there is
+any policy, every call compares the `cpu.max` of each live grant scope with its row, and sets it again if it is missing or higher.
 
 ## `check --json`
 
