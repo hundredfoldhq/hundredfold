@@ -20,6 +20,7 @@ describe("a secret option's value in a structured list", () => {
     ["after an option with no value", { cmd: ["tool", "--password", "--token", "zz1"] }],
     ["curl's bearer token", { cmd: ["curl", "--oauth2-bearer", "zz1abcdef"] }],
     ["curl's bearer token beside its command", { command: "curl", args: ["--oauth2-bearer", "zz1abcdef"] }],
+    ["the bearer option's own item", { cmd: ["curl", "--oauth2-bearer=12|zz1abcdef"] }],
   ])("is hidden in %s", (_name, input) => {
     expectHidden(everywhere(input));
   });
@@ -48,6 +49,14 @@ describe("a secret option's value in a structured list", () => {
     expectHidden(JSON.stringify(toolEndParts({ output })));
   });
 
+  it("is hidden to the end of the option's own item", () => {
+    expect(redactToolInput({ cmd: ["mysql", "--password=two zz1"] })).toEqual({ cmd: ["mysql", "--password=[REDACTED]"] });
+  });
+
+  it("is hidden where it is a number", () => {
+    expect(redactToolInput({ cmd: ["mysql", "--password", 12345] })).toEqual({ cmd: ["mysql", "--password", "[REDACTED]"] });
+  });
+
   it("keeps the option, and an option that follows one with no value", () => {
     expect(redactToolInput({ cmd: ["mysql", "--password", "--host", "db"] })).toEqual({ cmd: ["mysql", "--password", "--host", "db"] });
     expect(redactToolInput({ cmd: ["mysql", "--password", "zz1", "db"] })).toEqual({ cmd: ["mysql", "--password", "[REDACTED]", "db"] });
@@ -73,9 +82,33 @@ describe("curl's -U, --proxy-user and --oauth2-bearer", () => {
     "curl --oauth2-bearer zz1abcdef https://example.test",
     "curl --oauth2-bearer=zz1abcdef https://example.test",
     'curl --oauth2-bearer "zz1abcdef" https://example.test',
+    'curl "--oauth2-bearer" zz1abcdef',
+    "curl '--oauth2-bearer' zz1abcdef",
+    'curl "--oauth2-bearer" "zz1abcdef"',
+    'curl "--oauth2-bearer=12|zz1abcdef"',
+    'curl --oauth2-bearer "12|zz1abcdef"',
+    "curl --oauth2-bearer '12&zz1;zz1' | jq .",
+    "curl --oauth2-bearer $'12|zz1abcdef'",
+    "curl --oauth2-bearer 12\\|zz1abcdef",
+    'curl --oauth2-bearer "Bearer zz1abcdef" https://example.test',
+    'curl --oauth2-bearer "12|zz1abcdef',
+    `bash -c 'curl --oauth2-bearer '\\''12|zz1abcdef'\\'' -s'`,
   ])("are hidden in %s", (command) => {
     expectHidden(redactText(command));
     expectHidden(everywhere({ command }));
+    expectHidden(JSON.stringify(JSON.parse(redactText(JSON.stringify({ command, next: "kept" })))));
+  });
+
+  it("end the bearer token where its quotes or its word do", () => {
+    expect(redactText(`curl --oauth2-bearer "12|zz1" -s | jq .`)).toBe(`curl --oauth2-bearer "[REDACTED]" -s | jq .`);
+    expect(redactText("curl --oauth2-bearer zz1|jq .")).toBe("curl --oauth2-bearer [REDACTED]|jq .");
+    expect(redactText("curl '--oauth2-bearer' zz1 -s")).toBe("curl '--oauth2-bearer' [REDACTED] -s");
+    expect(redactText("curl --oauth2-bearer $'12|zz1' -s")).toBe("curl --oauth2-bearer $'[REDACTED]' -s");
+  });
+
+  it("leave the words after a string that ends in the bearer option", () => {
+    const text = 'echo "pass --oauth2-bearer" for auth';
+    expect(redactText(text)).toBe(text);
   });
 
   it.each([

@@ -87,6 +87,8 @@ const keyOf = (name: string): string => String.raw`(?:\\{0,16}["'])?(?:${name})(
 const ARGS_NAMES = "args|argv|arguments";
 /** The key of a list of arguments, up to inside its `[`. */
 const ARGS_KEY = new RegExp(String.raw`(?<![\w-])${keyOf(ARGS_NAMES)}\[`, "gi");
+/** What every such key has. Asked first: `ARGS_KEY` starts at any quote, which is slow over a long text that has none. */
+const HAS_ARGS_KEY = new RegExp(String.raw`(?:${ARGS_NAMES})(?:\\{0,16}["'])?\s{0,8}:`, "i");
 /** Whether a key is that of a command's arguments. */
 export const ARGS_FIELD = new RegExp(`^(?:${ARGS_NAMES})$`, "i");
 /** A comma, then the key of the next pair, which is captured. */
@@ -287,6 +289,7 @@ export function namesCurl(fields: Record<string, unknown>, wider = false): boole
 
 /** The passwords of curl's `-u` in lists of arguments that stand before their command, as ranges to hide. */
 export function curlListFirstSpans(text: string, wider = false): [number, number][] {
+  if (!HAS_ARGS_KEY.test(text)) return [];
   const spans: [number, number][] = [];
   let read = 0;
   for (const m of text.matchAll(ARGS_KEY)) {
@@ -301,7 +304,7 @@ export function curlListFirstSpans(text: string, wider = false): [number, number
 
 /** The passwords in the lists of arguments beside a command line in `text` that runs curl, before it or after. */
 export function commandLineSpans(text: string): [number, number][] {
-  if (!/curl/i.test(text)) return [];
+  if (!/curl/i.test(text) || !HAS_ARGS_KEY.test(text)) return [];
   const spans = curlListFirstSpans(text, true);
   for (const m of text.matchAll(COMMAND_PAIR)) {
     const value = readScalar(text, m.index + m[0].length);

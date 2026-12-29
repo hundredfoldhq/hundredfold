@@ -54,7 +54,10 @@ export function redactToolInput<T>(input: T): T {
 
 function redactOptionValues(value: unknown): unknown {
   if (Array.isArray(value)) {
-    return value.map((item, i) => (isOptionValue(value[i - 1], item) ? "[REDACTED]" : redactOptionValues(item)));
+    return value.map((item, i) => {
+      if (isOptionValue(value[i - 1], item)) return "[REDACTED]";
+      return typeof item === "string" ? item.replace(GLUED_SECRET_OPTION, "$1[REDACTED]") : redactOptionValues(item);
+    });
   }
   if (!value || typeof value !== "object") return value;
   return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, redactOptionValues(v)]));
@@ -63,6 +66,7 @@ function redactOptionValues(value: unknown): unknown {
 /** Whether `item` is the value of the secret option `before` it, and no option itself. */
 function isOptionValue(before: unknown, item: unknown): boolean {
   if (typeof before !== "string" || !WHOLE_SECRET_OPTION.test(before)) return false;
+  if (typeof item === "number") return true;
   return typeof item === "string" && item !== "" && !OPTION_ITEM.test(item.slice(0, 100));
 }
 
@@ -120,8 +124,10 @@ const CONTINUATIONS = `(?:(?:${CONTINUATION}${INDENT})+${VALUE_START})?`;
 const SPACE = String.raw`(?:\s+${CONTINUATIONS}|${CONTINUATION}(?=\s|\\+t)${INDENT}${CONTINUATIONS}${VALUE_START})`;
 
 const SECRET_OPTION_NAME = "--(?:password|passwd|pwd|passphrase|token|secret|api-key|access-key|secret-key|secret-access-key)";
-/** In a structured list those, and curl's `--oauth2-bearer`, whose value in a text is `BEARER_VALUE`'s to read. */
+/** In a structured list those, and curl's `--oauth2-bearer`, whose value in a text is `hideBearerTokens`'s to read. */
 const WHOLE_SECRET_OPTION = new RegExp(`^(?:${SECRET_OPTION_NAME}|--oauth2-bearer)$`, "i");
+/** Such an option with its value in the same item, which is all of the rest of it. */
+const GLUED_SECRET_OPTION = new RegExp(`^((?:${SECRET_OPTION_NAME}|--oauth2-bearer)=)[^]+$`, "i");
 /** What stands between an option and its value: `=` or space, which a continuation may come before or after. */
 const OPTION_SEPARATOR = `(?:=${CONTINUATIONS}|${SPACE})`;
 
@@ -1471,15 +1477,32 @@ const PLAIN_OPTION_VALUE = new RegExp(String.raw`(${SECRET_OPTION_NAME}${OPTION_
 const USER_PASSWORD = new RegExp(String.raw`(\s(?:-u|--user)${SPACE})(?:"[^":]*:[^"]*"|'[^':]*:[^']*'|[^\s"':]+:[^\s"']+)`, "g");
 const AUTHORIZATION_HEADER = new RegExp(String.raw`\b(Authorization\s*:\s*(?:Bearer|Basic)${SPACE})[^\s,;]+`, "gi");
 
+const BEARER_OPTION = "--oauth2-bearer";
+/** After the option: the quote that closes it, where one opened right before it. */
+const BEARER_NAME_CLOSED = String.raw`(?:(?<=(\\{0,16}["'])${BEARER_OPTION})\2)?`;
+const BEARER_SEPARATOR = `${BEARER_NAME_CLOSED}(?:=|${SPACE})`;
+/** What a token starts with. No string that ends in the option goes on so after its closing quote, which is thus no value's. */
+const BEARER_START = String.raw`(?!-|\[REDACTED\])[^\s"'\\;|&<>()\x60,\[\]{}]`;
 /**
- * The token after curl's `--oauth2-bearer`, also in quotes or as the next item of a list: up to a space, a quote or
- * what ends a word, none of which a token holds. Replaced after every other rule has read the text, so that it can
- * only hide more. Read as the other options are, a string that ends in it has its closing quote taken as the value's.
+ * The token after curl's `--oauth2-bearer`, in quotes or as the next item of a list: up to the next quote, or where
+ * none follows on its line, up to a space. Replaced after every other rule has read the text, so that it can only hide
+ * more. Read as the other options are, a string that ends in it has its closing quote taken as the value's.
  */
-const BEARER_VALUE = new RegExp(
-  String.raw`(--oauth2-bearer(?:\\{0,16}["'](?:\s|\\+[nrt]){0,64},(?:\s|\\+[nrt]){0,64}\\{0,16}["']|(?:=|${SPACE})(?:\\{0,7}["']|${SPLICE.source})?))(?!-|\[REDACTED\])(?:\$\{\w{1,64}\}|[^\s"'\\;|&<>()\x60,\[\]{}])+`,
+const QUOTED_BEARER = new RegExp(
+  String.raw`(${BEARER_OPTION}(?:\\{0,16}["'](?:\s|\\+[nrt]){0,64},(?:\s|\\+[nrt]){0,64}\\{0,16}["']|${BEARER_SEPARATOR}(?:\$?\\{0,7}["']|${SPLICE.source})))${BEARER_START}(?:(?:[^"'\\\r\n]|\\+(?![\\"'nrt])){0,8192}(?=\\{0,16}["'])|[^\s"'\\]*)`,
   "gi",
 );
+/** The same where the quotes are around the option too, as `"--oauth2-bearer=x"`. What follows a space may be the next option. */
+const BEARER_IN_QUOTES = new RegExp(String.raw`((?<=["'])${BEARER_OPTION}=)${BEARER_START}[^\s"'\\]*`, "gi");
+/** The same with no quotes: up to a space or what ends a word, unless that is escaped. */
+const PLAIN_BEARER = new RegExp(
+  String.raw`(${BEARER_OPTION}${BEARER_SEPARATOR})(?!\$\\{0,7}["'])(?:\$\{\w{1,64}\}|${BEARER_START}|\\{1,16}[^\s\w"'\\])(?:\$\{\w{1,64}\}|[^\s"'\\;|&<>()\x60,\[\]{}]|\\{1,16}[^\s\w"'\\])*`,
+  "gi",
+);
+
+function hideBearerTokens(text: string): string {
+  return [QUOTED_BEARER, BEARER_IN_QUOTES, PLAIN_BEARER].reduce((read, token) => read.replace(token, "$1[REDACTED]"), text);
+}
 
 /**
  * Stands after a replaced header value that the shell joins to the next line, until `continuedSpans` hides the rest.
@@ -2515,7 +2538,7 @@ function hideLast(text: string): string {
   const spans = commandLineSpans(read);
   append(spans, proxyUserSpans(read));
   const hidden = redactSpans(read, spans.map((span) => overKeyMark(read, overMark(read, span))));
-  return hidden.replace(BEARER_VALUE, "$1[REDACTED]");
+  return hideBearerTokens(hidden);
 }
 
 /**
