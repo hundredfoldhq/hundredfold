@@ -44,9 +44,16 @@ A pure function in `G/work-grants/wrap.ts`, used by the Claude hook in the gatew
 `wrap(line, rules, cli) → { line } | null`, where the new line is `<cli> grant run --auto … --shell '<line>'` with
 `cli` the absolute words from `sync` (OpenCode's plugin reads them from the session's environment: host contract, "Prelude"). Null means leave it alone. It
 puts no size in the line: `grant run` works that out on the host (host contract, "Size and time"), so a grant typed by hand is treated the same. Null also for a line that already uses
-`hundredfold grant`, that the parser cannot fully read, that holds an unquoted `**` (the shell that runs the line may match fewer files), that ends in `&`, or on a host that is not `ready` (enforced) or has no
-policy. Nothing is wrapped on Windows in this version; the docs say so. Defaults cover test, build, typecheck and lint runs of the common JavaScript, Python, Go, Rust, make, CMake, Gradle and Maven
+`hundredfold grant`, that the parser cannot fully read, that holds an unquoted `**` (the shell that runs the line may match fewer files), that ends in `&`, that holds a server or a watch (below), or on a host that has no policy or, for an
+enforced one, whose last answer was not `ready`. Both sides decide from the host's **last answer**: a call that fails or times out changes
+nothing, because a busy host is the one most likely to miss it, and `--auto` runs the work anyway where a grant cannot be had. Nothing is wrapped on Windows in this version; the docs say so. Defaults cover test, build, typecheck and lint runs of the common JavaScript, Python, Go, Rust, make, CMake, Gradle and Maven
 tools, and `docker build`. A targeted run of one file is heavy too: size is not guessed.
+
+**Servers and watches stay as typed.** They do not end, so a grant would hold its CPUs for nothing and then kill them. A line is left alone where
+a matched command has a watch flag (`--watch`, `--watchAll`, `-w` for `tsc`, `watch` as its subcommand) or names a target that serves (`dev`,
+`serve`, `start`, `up`, `bootRun`, `spring-boot:run`), or where any other command in the line is one (`pnpm build && pnpm start`). A flag
+that turns watching off (`--watch=false`, `--no-watch`) is not a watch. A rule the operator added that names such a word itself still wraps. The skill
+and the docs say: start a server in a call of its own.
 
 A plain `cd <directory> &&` at the start stays in front of the grant (`cd web && <cli> grant run --auto … --shell 'pnpm test'`), because an agent's
 shell keeps its directory between commands. A `cd` anywhere else outside a subshell: null. Only when `&&` and `|` alone join the rest: with `;`, `||` or
@@ -64,7 +71,8 @@ readable and are not.
 - OpenCode: a deny or ask rule for the shell or for files outside the project, and any other rule that version checks a shell line against. A
   built-in default that Hundredfold's way of running the engine approves by itself is no such rule: with it, nothing differs.
 
-A Claude session that is not in bypass mode is never wrapped: the rewrite would skip the approval it asks for.
+A Claude session that is not in bypass mode is never wrapped: the rewrite would skip the approval it asks for. Nor is one whose settings turn on
+Claude's sandbox: what the sandbox leaves out is told by the command's name, which a wrapped line hides.
 Nor is any Claude session while `engines.claude.autoApproveSafetyPrompts` is `false`: Claude asks about some removals in bypass mode too, that
 setting leaves the answer to a person, and Claude would not see the removal in a wrapped line. A turn a person types in Claude's terminal view is
 not wrapped either, whatever the setting: its questions are that person's to answer. A turn Claude starts by itself, when background work

@@ -38,7 +38,7 @@ Tests that need systemd skip with a reason where there is none, and use units an
 - [ ] T032 API routes, event, department-scope listing, cancel, host check with the administrator's steps from T020.
 - [ ] T035 Prompt line, platform snapshot, skill text and its on/off sync, scoped departments, remote sessions. The skill says
       to ask again at once after an interruption or a "still waiting", so the place is kept.
-- [ ] T036 Auto-Dispatch snapshot field and a line on it in the rules template's data description.
+- [ ] T036 Auto-Dispatch snapshot field, which explains itself (`hostsNote`); the shipped rules text stays as it is.
 
 ## Stream D: sessions and wrapping (US2; FR-010–013, 026, 027)
 

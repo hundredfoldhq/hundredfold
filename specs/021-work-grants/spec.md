@@ -73,8 +73,8 @@ under a grant, or was held to the session allowance.
 
 **Acceptance Scenarios**:
 
-1. **Given** automatic wrapping is on and the engine supports it, **When** the agent runs a recognised heavy command, **Then**
-   it runs under a grant, and the agent can see that it did.
+1. **Given** automatic wrapping is on, the engine supports it and none of FR-011's exceptions applies, **When** the agent runs a
+   recognised heavy command, **Then** it runs under a grant, and the agent can see that it did.
 2. **Given** an enforced host, **When** a session runs heavy work with no grant, **Then** its processes together use no more
    than its allowance, and all sessions together no more than the session ceiling. Containers it starts are not counted here.
 3. **Given** the feature is on, **Then** the session's instructions have one short line on heavy work and the work-grant skill is
@@ -220,8 +220,8 @@ so its reasons can mention them and the operator's own rules can refer to them.
   other people's runs. It must be switched off both under a grant and inside a session allowance.
 - **The limit did not take, or has gone**: the operating system can accept a limit and ignore it, and a restart of the host can
   remove one. Limits are read back at every grant. If one is missing it is set again; if that fails the host is not working.
-- **A session cannot be given its allowance**: it starts anyway, without one, the host is shown as not working, and
-  its commands are no longer wrapped. Agents are never stopped by this feature.
+- **A session cannot be given its allowance**: it starts anyway, without one, and the host counts it as not covered. Its heavy
+  commands still take turns. Agents are never stopped by this feature.
 - **An agent that tries to get out**: a session can start work outside its allowance on purpose. This guards against forgetting,
   not against a determined agent.
 - **A scoped department** gets the instruction, the skill and the grants like any other.
@@ -256,7 +256,9 @@ so its reasons can mention them and the operator's own rules can refer to them.
 - **FR-010**: While the feature is on, every session on a host with a backend MUST get one short instruction line and have the
   work-grant skill. While it is off, neither may appear.
 - **FR-011**: With automatic wrapping on, recognised heavy commands MUST be run under a grant on every engine that lets
-  Hundredfold see a command before it runs. Docs and Settings MUST list which engines do.
+  Hundredfold see a command before it runs, except where that could change what the command does, hold a grant for work that does not end, or
+  get round a permission rule or a question the user would have been asked. The gateway contract ("Heavy commands") names every
+  exception. Docs and Settings MUST list which engines wrap, and the docs the exceptions.
 - **FR-012**: The list of heavy commands MUST come with sensible defaults, and the operator can add to it and remove from it.
 - **FR-013**: On an enforced host, if the allowance is on, the processes of each agent session MUST be held to it outside grants,
   and all sessions together to the session ceiling. Containers are covered by FR-019 only.
@@ -295,7 +297,8 @@ so its reasons can mention them and the operator's own rules can refer to them.
 **Keeping agents working**
 
 - **FR-026**: Stopping a session, its command checks and its terminal MUST work as before while a session is at its allowance.
-- **FR-027**: If a session cannot be given its allowance, it MUST start without one, and the host MUST be shown as not working.
+- **FR-027**: If a session cannot be given its allowance, it MUST start without one, and the host MUST count it as not covered.
+  Its heavy commands are still wrapped.
 
 ### Key Entities
 
@@ -315,7 +318,8 @@ so its reasons can mention them and the operator's own rules can refer to them.
   session ceiling is full is measured and published with the result.
 - **SC-003**: Over 50 grants ended in mixed ways (finished, failed, caller killed, agent stopped, gateway restarted, host
   restarted), none stays held, none leaves work running, and none is missing from the record.
-- **SC-004**: Asked only to "run the tests", sessions on engines with automatic wrapping use a grant in at least 19 of 20 runs.
+- **SC-004**: Asked only to "run the tests", sessions on engines with automatic wrapping, and with no permission rules of the user's own,
+  use a grant in at least 19 of 20 runs.
 - **SC-005**: With the feature off, agent instructions, the skill list, process start-up and commands are the same as before it.
 - **SC-006**: The same three commands (pass, fail, cancel) give the same results to the caller on both backends.
 - **SC-007**: From the page alone, the operator can say which host was busiest in the last day and what caused it.

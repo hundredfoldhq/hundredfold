@@ -149,7 +149,10 @@ once, then fails with 69. `sync` and `check` read back the sessions slice's limi
 The supervisor enforces the run limit itself, so it can record `timed-out`; `RuntimeMaxSec` is for a supervisor that is dead.
 
 Session scopes also have `TimeoutStopSec` = 4 s. One is stopped by name in two places only: when a session is stopped, and when it is
-cleaned up or deleted. Closing an idle terminal does not stop it: detached children live on, still inside the allowance, and grants end
+cleaned up or deleted. A stop first lets the interrupted turn settle, for five seconds at most, because an engine whose processes are killed
+while it answers the interrupt loses what the turn did; a message sent meanwhile starts after the scope has ended, never on a server about to
+die. Resetting a session, and `/new` in a chat tied to a Todo, leave the scope, as they leave detached processes today; its grants end with
+the engine. Closing an idle terminal does not stop it: detached children live on, still inside the allowance, and grants end
 because their engine has gone. Stopping it ends **everything** in it, including a server an agent detached, which today survives. The
 docs say so. Hundredfold's own daemon and restart helper, when started from inside a session or a grant, first move themselves to a scope of their own
 (`hundredfold-daemon-<random>.scope`, no limit).
@@ -202,8 +205,9 @@ Out: `{ version, state, reason, cpus, effective, gateways, containersLimited, cl
 `load` = `{ at, cpus, usedMs: { grants, sessions, containers, other }, intervalMs, waiting }`. `waiting` is the percentage of the interval in which some work on the
 host was held up for want of a CPU (the `some` total of `/proc/pressure/cpu`), null where the host does not report it. Used times are differences since the
 previous sample, which the host keeps, so one call never sleeps. `containers` is null where the host cannot tell. `uncovered` is the
-number of `live` sessions with no scope. A call also marks lost grants, and stops a grant
-scope whose row has ended or whose caller and supervisor are both dead. It never stops a session scope. While there is
+number of `live` sessions with no scope, or with one that has no limit where the policy has one. A call also marks lost grants, and stops a grant
+scope whose row has ended or whose caller and supervisor are both dead. It never stops a session scope. A live session scope of its own gateway that has
+no limit where the policy has one gets it back: the feature was off for a while. While there is
 any policy, every call compares the `cpu.max` of each live grant scope with its row, and sets it again if it is missing or higher.
 
 One `sync` runs at a time on a host: storing or removing the policy, the limits and `session.env` are one unit, so two gateways' calls cannot
