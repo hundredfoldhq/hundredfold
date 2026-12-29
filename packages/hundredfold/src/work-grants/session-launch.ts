@@ -88,6 +88,18 @@ function listAfter(args: readonly string[], at: number): string[] {
   return args.slice(at + 1, end < 0 ? args.length : end);
 }
 
+/** Settings as passed: the file they name, or, written out, their permission rules alone. The rest may hold a key. */
+function rulesOf(settings: string): string {
+  if (!settings.trimStart().startsWith("{")) return settings;
+  try {
+    const { deny, ask } = (JSON.parse(settings) as { permissions?: { deny?: unknown; ask?: unknown } }).permissions ?? {};
+    return JSON.stringify({ permissions: { deny, ask } });
+  } catch {
+    // Not to be read by the relay either, which then leaves commands as typed.
+    return "{";
+  }
+}
+
 /**
  * What an engine's command line says about the user's permission rules, which the hook relay cannot see: the settings
  * it passes, and whether it denies anything a shell command may be held to. Words after `--` are the message.
@@ -99,7 +111,7 @@ export function commandLineRules(args: readonly string[]): { settings: string[];
   let denies = false;
   flags.forEach((arg, at) => {
     const passed = SETTINGS_FLAG.exec(arg);
-    if (passed) settings.push(passed[1] ?? flags[at + 1] ?? "");
+    if (passed) settings.push(rulesOf(passed[1] ?? flags[at + 1] ?? ""));
     const denied = DENIES_FLAG.exec(arg);
     if (denied) denies ||= (denied[1] === undefined ? listAfter(flags, at) : [denied[1]]).some(holdsShell);
   });

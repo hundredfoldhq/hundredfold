@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -6,6 +7,7 @@ import { envName } from "../../shared/codename-env.js";
 import { DEFAULT_HEAVY_RULES } from "../heavy-defaults.js";
 import { writeHostHealth, writePolicy } from "../host-state.js";
 import { applyGrant, isGranted, type ShellCallInput } from "../opencode-grant.js";
+import { remoteSessionPrelude, setSessionGrantsReader } from "../session-launch.js";
 import type { HostPolicy } from "../types.js";
 
 const GATEWAY = "0a1b2c3d";
@@ -147,6 +149,23 @@ describe.skipIf(process.platform === "win32")("a shell call of an OpenCode sessi
     expect(await call({ command: "pnpm test" })).toEqual({ command: "pnpm test" });
     ready({}, "not-working");
     expect(await call({ command: "pnpm test" })).toEqual({ command: "pnpm test" });
+  });
+
+  it("rewrites in a remote session that was started before its host was ready", async () => {
+    // What the gateway says of a host that has answered, and cannot run grants yet. `command`: this machine is asked for no unit.
+    setSessionGrantsReader(() => ({ gateway: GATEWAY, backend: "command", wrap: null, cli: CLI }));
+    const start = `${remoteSessionPrelude("agent@build-box", "s1")}exec "$0" -p 'JSON.stringify(process.env)'`;
+    setSessionGrantsReader(null);
+    const session = JSON.parse(execFileSync("/bin/sh", ["-c", start, process.execPath], { encoding: "utf8", env: { PATH: "/usr/bin:/bin" }, stdio: ["ignore", "pipe", "inherit"] })) as Record<string, string>;
+    const command = async () => {
+      const input: ShellCallInput = { command: "pnpm test" };
+      await applyGrant(input, noRules, session, dir);
+      return input.command;
+    };
+    ready({}, "not-working");
+    expect(await command()).toBe("pnpm test");
+    ready();
+    expect(await command()).toBe(`${CLI.join(" ")} grant run --auto --shell 'pnpm test'`);
   });
 
   it("needs no check of a command host", async () => {

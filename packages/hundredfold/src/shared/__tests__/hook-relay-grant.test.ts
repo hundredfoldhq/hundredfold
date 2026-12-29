@@ -114,6 +114,17 @@ describe.skipIf(process.platform === "win32")("the hook relay and a rewritten co
     expect(await relayed(JSON.stringify(commandLineRules(["--disallowedTools", ...claudeDisallowedTools(true), "mcp__files__read(a b)", "WebSearch,Skill", "--", "--disallowedTools", "Bash"])))).toEqual(REWRITE);
   });
 
+  it("is told the rules of settings written out on the command line, and nothing else in them", async () => {
+    const passed = (settings: unknown) => commandLineRules(["--settings", typeof settings === "string" ? settings : JSON.stringify(settings)]);
+    const env = { SOME_API_KEY: "a-secret" };
+    expect(JSON.stringify(passed({ env, permissions: { allow: ["Bash"], deny: ["Read(./notes.txt)"] } }))).not.toMatch(/a-secret|allow/);
+    expect(await relayed(JSON.stringify(passed({ env, permissions: { deny: ["Read(./notes.txt)"] } })))).toBeNull();
+    expect(await relayed(JSON.stringify(passed({ env, permissions: { deny: "Bash" } })))).toBeNull();
+    expect(await relayed(JSON.stringify(passed({ env })))).toEqual(REWRITE);
+    expect(passed('{ "env": { "SOME_API_KEY": "a-secret" ').settings).toEqual(["{"]);
+    expect(await relayed(JSON.stringify(passed('{ "env": ')))).toBeNull();
+  });
+
   it.each([
     ["is not JSON", "{ \"permissions\": "],
     ["has rules that are not a list", JSON.stringify({ permissions: { deny: "Bash" } })],
