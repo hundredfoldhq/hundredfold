@@ -462,10 +462,23 @@ describe("curl's -u with the option in quotes", () => {
     ["--user joined by a =", 'curl "--user"=bob:zz1 u'],
     ["no name, joined", 'curl "-u"":zz1" u'],
     ["no name, joined bare", 'curl "-u":zz1 u'],
+    ["a bare value that starts with an escaped character, joined to it", String.raw`curl '-u'\%U:zz1 u`],
+    ["a bare value that starts with a percent sign, joined to it", `curl "-u"%U%:zz1 u`],
+    ["a bare value that starts with an escaped space, joined to it", String.raw`curl "-u"\ bob:zz1 u`],
+    ["no name, joined, with an escaped character", String.raw`curl '-u':\$zz1 u`],
     ["after a quoted word that ends in a backslash", String.raw`curl 'C:\' 'a;b' '-u' 'bob:zz1' u`],
     ["after such a word and an escaped operator", String.raw`curl 'C:\' a\;b "c && d" '-ubob:zz1' u`],
   ])("hides it: %s", (_name, input) => {
     for (const text of [input, json(input), json(json(input))]) expect(redactText(text)).not.toContain("zz1");
+  });
+
+  it.each(["%USER%:zz1", "+bob:zz1", " bob:zz1", "&b:zz1", ";b:zz1", "|b:zz1", ">b:zz1", ")b:zz1", "}b:zz1", "]b:zz1", ",b:zz1", ": zz1", ":,zz1"])("hides a quoted value that starts as the text after a string may: %j", (value) => {
+    for (const option of [`"-u"`, `'-u'`, `"--user"`, `-d 'a;b' '-su'`]) {
+      for (const quote of [`"`, `'`]) {
+        const input = `curl ${option} ${quote}${value}${quote} u`;
+        for (const text of [input, json(input), json(json(input))]) expect(redactText(text)).not.toContain("zz1");
+      }
+    }
   });
 
   // A splice has no string of its own to end at, so what it takes is cut off where a string around it ends.
@@ -509,6 +522,9 @@ describe("curl's -u with the option in quotes", () => {
     JSON.stringify(["curl '-u' ", 'c:d" x']),
     String.raw`{"m":"curl \\'-u,","n":"curl a-u\\'"}`,
     `["curl '","curl '-u' ","https://example.test/x"]`,
+    `log 'curl "-u" ' 'https://example.test/x'`,
+    `{"cmd":"curl '-u'","x":"a:kept"}`,
+    String.raw`{"m":"curl '-u'\n","n":"a:kept"}`,
     `["curl ", "-u:"]`,
     `{"a": "curl x", "b": "-ubob:kept"}`,
   ])("leaves %j", (input) => {

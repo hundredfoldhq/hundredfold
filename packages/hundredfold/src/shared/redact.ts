@@ -1922,10 +1922,11 @@ function escapedQuoteSpans(text: string, isCurls: CurlCommands): Span[] {
 const QUOTED_OPTION = new RegExp(String.raw`(?<=\s|\\[nrt])(\\{0,7}["']|${SPLICE.source})(?:-${FLAGS_BEFORE_USER}{0,24}u|(--user)(?![\w-]))`, "g");
 /** What parts an option from the word that it takes, as after an unquoted `-u`. */
 const WORD_GAP = new RegExp(USER_GAP, "y");
-/** What a shell joins to a quoted option, as in `"-u"name:password`. */
-const GLUED_WORD = /[\w$.@=]|:(?![\s\\"'])|\\{0,7}["']/y;
-/** What follows a quote that closes a string, and seldom starts a value. */
-const NOT_A_VALUE = /$|\s|\\+[nrt]|[,}\])>;|&+%]|:(?=[\s,}\])])/y;
+/**
+ * What a shell joins to a quoted option, as in `"-u"name:password`. Not what goes on after a string's end: a written
+ * line break, or the colon of a key.
+ */
+const GLUED_WORD = /[\w$.@=%+]|:(?!\s|\\*["']|\\+[nrt])|\\{0,7}["']|\\{1,7}[^\w\r\n\\]/y;
 /** Spaces that the quotes hold before a value. */
 const HELD_SPACE = /[ \t]{0,8}/y;
 
@@ -1959,7 +1960,7 @@ function takenValue(text: string, at: number, readers: TailReaders): Value {
   const quote = text.charAt(quoteAt);
   if ((quote === '"' || quote === "'") && !splicedRun(text, at)) {
     const token = readQuote(text, at);
-    if (standsFrom(NOT_A_VALUE, text, token.end) || endsWordString(text, token, readers)) return { spans: [], end: at };
+    if (endsWordString(text, token, readers)) return { spans: [], end: at };
     // Plain quotes are followed to their end, whatever they hold.
     const close = readers.closeOf(token.end, token, readers.around);
     if (close) return quotedValue(text, token.end, close.start, close.end - close.start, readers);
