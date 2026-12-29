@@ -184,6 +184,15 @@ describe('the broker of an app frame', () => {
     expect(deps.navigate).toHaveBeenCalledWith('/apps/meal-prep')
   })
 
+  it('takes no address the dashboard could not afford to remember', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const longest = `/notes/f/${'"'.repeat(1_991)}`
+    broker().receive({ type: 'navigate', path: `${longest}"` })
+    expect(deps.navigate).not.toHaveBeenCalled()
+    broker().receive({ type: 'navigate', path: longest })
+    expect(deps.navigate).toHaveBeenCalledExactlyOnceWith(longest)
+  })
+
   it('moves the dashboard only as often as it is let', () => {
     navigations = 2
     const b = broker()

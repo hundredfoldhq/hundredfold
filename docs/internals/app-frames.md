@@ -64,7 +64,7 @@ and is made for one app id that no message can change. A message names an operat
 | `storage` | keeps a write to this app's own `localStorage` or `sessionStorage` ([below](#storage)) |
 | `listen` | forwards a gateway event type, as `host.onEvent` does in the web UI |
 | `notify` | a notice |
-| `navigate` | a path inside the dashboard, at most twenty in ten seconds |
+| `navigate` | a path inside the dashboard of at most 2,000 characters (it is remembered), at most twenty in ten seconds |
 | `open` | an `http(s)` link: from the frame the person is using, right after a press, at most one in five seconds, and never the gateway's own address |
 | `key` | a shortcut from a fixed list (`forwarded-keys.ts`), from the frame the person is using, right after a press; one that closes, opens or splits at most once in five seconds |
 | `pointer` | a press, from the frame under the pointer: its pane comes forward and open menus shut. A touch is reported when it becomes a click: before that the frame does not count as under it |
@@ -102,7 +102,7 @@ setting while it draws would not draw at all. Before any app code runs, `runtime
   and unsaved note drafts. Forgetting a gateway deletes its apps' entries.
 - Each is limited to 256 Ki characters an app, checked in the frame, where the app gets a `QuotaExceededError`, and again by the
   dashboard. The dashboard also limits an entry as written, and all entries on all gateways together to 1 Mi characters, so
-  that most of the web view's storage is left to it whatever apps do. A write over either of those is not kept, with a warning on
+  that what apps store always leaves it most of the web view's storage. A write over either of those is not kept, with a warning on
   the console; the app is not told, and has it until its frame closes.
 - `document.cookie` reads as empty and ignores a write. IndexedDB, the Cache API and service workers still refuse.
 
