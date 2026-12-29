@@ -133,8 +133,9 @@ function mustHaveMemory(call: MemoryCall, route: MemoryRoute): void {
   if (call.caller.kind !== "session") return;
   // A held session has no memory at all (FR-015a).
   if (!call.access.scope) throw forbidden("not_allowed", "Memory is not available to this session.");
-  if (call.access.scope.rule !== "unavailable" || route.kind === "scope") return;
-  throw forbidden("private_mark", NO_MEMORY, call.id ? aboutEntry(call) : {});
+  const { noMemory } = call.access.scope;
+  if (noMemory === null || route.kind === "scope") return;
+  throw forbidden(noMemory === "private" ? "private_mark" : "not_allowed", NO_MEMORY[noMemory], call.id ? aboutEntry(call) : {});
 }
 
 async function answer(call: MemoryCall, route: MemoryRoute): Promise<void> {

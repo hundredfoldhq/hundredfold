@@ -45,6 +45,11 @@ data at the same url cannot be noticed this way.
 | `remove` | `DELETE /memories/{ref}`; 404 is success |
 | `search` | `POST /search` `{ query, filters: { user_id: namespace }, top_k: limit }` |
 
+mem0's ids are UUIDs, and it answers a `PUT` on anything else with 502, not 404. So for a ref that is not a
+UUID, such as the id of an adopted entry, `replace` answers `false` and `remove` returns, both without a
+request: the entry is added with `put` and its new id recorded. This is the mem0 adapter's rule alone; another
+backend's ids may have another shape.
+
 `X-API-Key` on every call. 10 s timeout. No retries here: the outbox retries. Errors are reported
 without request bodies, so no entry text or key reaches the log. `check` runs at start, every 60 s,
 and after any 401 or connection error. It goes on while the last one was `ok`: a server restarted

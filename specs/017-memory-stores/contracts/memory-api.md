@@ -79,7 +79,7 @@ on which the viewer would see null, and `total` does not count it.
 
 ```json
 { "writeStore": { "id": "board:support", "name": "Support" },
-  "rule": "todo", "because": "this session works on SUP-12, on the Support board",
+  "rule": "todo", "because": "this session started on SUP-12, on the Support board",
   "recall": [ { "id": "board:support", "name": "Support" }, { "id": "company", "name": "Company" } ],
   "mayName": ["company"],
   "private": [], "deposit": null, "marked": false }
@@ -90,7 +90,9 @@ on which the viewer would see null, and `total` does not count it.
 someone) and `marked`.
 
 Until phase 3, a session plan M14 leaves without memory gets `writeStore` null, `rule` `unavailable`,
-`because` "this session works with a private board", and empty lists.
+`because` "this session works with a private board", and empty lists. So does, in every phase, one that FR-005c
+leaves without memory, with `because` "this session works on a Todo of a dedicated department that is not its own";
+its other requests are refused with `not_allowed`.
 
 `recall` follows FR-008. With marks of several private boards and no single store that fits,
 `writeStore` is null. For a marked session that is not a member `writeStore` is

@@ -1,4 +1,5 @@
 /** How a memory request is refused (contracts/memory-api.md, "Errors"). */
+import type { NoMemory } from "./scope.js";
 import type { MemoryErrorCode, StoreId } from "./types.js";
 
 export type RefusalCode = Exclude<MemoryErrorCode, "pinned"> | "identify_session" | "private_mark" | "not_allowed";
@@ -32,7 +33,10 @@ export const IDENTIFY_SESSION =
   "Memory needs to know which session is asking. Send x-hundredfold-caller-session: $HUNDREDFOLD_SESSION_ID and "
   + "x-hundredfold-session-capability: $HUNDREDFOLD_SESSION_CAPABILITY.";
 
-export const NO_MEMORY = "Memory is not available to this session yet, because it works with a private board.";
+export const NO_MEMORY: Record<NoMemory, string> = {
+  private: "Memory is not available to this session yet, because it works with a private board.",
+  dedicated: "Memory is not available to this session, because it works on a Todo of a dedicated department that is not its own.",
+};
 
 export const forbidden = (code: RefusalCode, message: string, about: About = {}): Refused =>
   new Refused(403, code, message, { record: true, ...about });

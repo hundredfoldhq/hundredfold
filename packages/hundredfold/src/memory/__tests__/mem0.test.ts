@@ -5,6 +5,7 @@ import { MemoryBackendError } from "../backend/types.js";
 import { KEY, startMem0Double, type Mem0Double } from "./mem0-double.js";
 
 const SECRET = "the door code is 4421";
+const GONE = "3f2b8c1e-9a4d-4e7f-b6c2-0d5a1e8f7b93";
 
 let double: Mem0Double;
 let backend: Mem0Backend;
@@ -54,9 +55,15 @@ describe("requests", () => {
   });
 
   it("says false for a ref that is gone, and takes its removal as done", async () => {
-    expect(await backend.replace("gone/../x", "text")).toBe(false);
-    await expect(backend.remove("gone/../x")).resolves.toBeUndefined();
-    expect(double.requests.map((request) => request.path)).toEqual(["/memories/gone%2F..%2Fx", "/memories/gone%2F..%2Fx"]);
+    expect(await backend.replace(GONE, "text")).toBe(false);
+    await expect(backend.remove(GONE)).resolves.toBeUndefined();
+    expect(double.requests.map((request) => request.path)).toEqual([`/memories/${GONE}`, `/memories/${GONE}`]);
+  });
+
+  it.each(["mem_1", "41", "gone/../x", "", `${GONE}0`])("asks nothing about the ref %j, which is none of mem0's ids", async (ref) => {
+    expect(await backend.replace(ref, "text")).toBe(false);
+    await expect(backend.remove(ref)).resolves.toBeUndefined();
+    expect(double.requests).toEqual([]);
   });
 });
 
@@ -127,9 +134,9 @@ describe("failures", () => {
     double.status = status;
     for (const call of [
       () => backend.put("ns", "mem_1", SECRET),
-      () => backend.replace("ref-1", SECRET),
+      () => backend.replace(GONE, SECRET),
       () => backend.search("ns", SECRET, 3),
-      () => backend.remove("ref-1"),
+      () => backend.remove(GONE),
     ]) {
       const error = await failureOf(call());
       expect(error.kind).toBe(kind);

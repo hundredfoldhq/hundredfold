@@ -163,7 +163,9 @@ are null for a viewer who may not read them.
 | column | type | notes |
 |---|---|---|
 | `session_id` | TEXT PK | |
-| `todo_id` | TEXT | rule 3's Todo, or null for a session that started on none |
+| `todo_id` | TEXT | the Todo the session started on, or null for a session that started on none |
+| `todo_board` | TEXT | the department of the board that Todo was on at the pin, written with `todo_id` and never changed. Null with a `todo_id` is the company's board |
+| `todo_counts` | INTEGER NOT NULL | 1 when the pin was made as the first turn started, so rule 3 takes `todo_board`; else 0, and the two columns above serve privacy and provenance alone |
 | `pinned_at` | TEXT NOT NULL | set at the first turn, never changed |
 | `told` | TEXT (JSON) | engine conversation id → hash of the scope it was last told, for the change notice |
 
@@ -172,7 +174,8 @@ are null for a viewer who may not read them.
 written when a turn that carried the section or the notice settles without a failure. A value that cannot be read, and a
 conversation with no entry, count as not told. A turn taken while memory is off sets `told` to null.
 
-A session from before the feature gets its row on its next turn. Which links count is in plan §3.1.
+A session from before the feature, or one that had turns while memory was off, gets its row on its next turn, with
+`todo_counts` 0. Which links count is in plan §3.1.
 
 ## `memory_suggestions` (phase 4)
 
