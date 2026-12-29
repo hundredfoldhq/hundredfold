@@ -23,6 +23,7 @@ files, `git` and one quick script are not heavy: run those as usual.
   `hundredfold grant:`.
 - A heavy command may be wrapped for you. If you see `hundredfold grant run --auto` in front of yours, it already asks:
   do not add a second one.
+- On `unknown command 'grant'`, report that Hundredfold on this machine is too old for grants.
 - Where your own permission rules can reach a shell line (a rule that denies or asks), nothing is wrapped: every line
   runs as you typed it, so heavy work queues only when you type the grant yourself.
 - A grant does not have your shell's functions and aliases. If a command that normally works says `command not found`
