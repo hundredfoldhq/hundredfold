@@ -6,7 +6,7 @@ import { envName } from "../../shared/codename-env.js";
 import { formatProcessRef, processStartTime } from "../process-identity.js";
 import { remoteSessionPrelude, serverWaitCap, sessionLaunch, setSessionGrantsReader } from "../session-launch.js";
 
-const GRANTS = { gateway: "0a1b2c3d", backend: "enforced" } as const;
+const GRANTS = { gateway: "0a1b2c3d", backend: "enforced", wrap: null } as const;
 const args = ["--model", "a model", "it's"];
 
 const remote: SshSpawnOpts = {
@@ -53,7 +53,7 @@ describe("an engine start on a host with a backend", () => {
   });
 
   it.skipIf(process.platform === "win32")("names the engine as the host reads it", async () => {
-    setSessionGrantsReader(() => ({ gateway: GRANTS.gateway, backend: "command" }));
+    setSessionGrantsReader(() => ({ ...GRANTS, backend: "command" }));
     const launch = sessionLaunch("/bin/sh", ["-c", `echo "$${envName("ENGINE_PID")}"; read -r _`], "1f2e3d4c-0000");
     const child = spawn(launch.bin, launch.args, { stdio: ["pipe", "pipe", "ignore"] });
     const [said] = (await once(child.stdout, "data")) as [Buffer];

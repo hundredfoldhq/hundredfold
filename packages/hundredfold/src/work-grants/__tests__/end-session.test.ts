@@ -19,7 +19,7 @@ const session = { id: "1f2e3d4c-5b6a-7980-0000-000000000000", employee: null } a
 const config = () => ({}) as HundredfoldConfig;
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 const connect = (host: string) =>
-  setSessionGrantsReader((asked) => (asked === host ? { gateway: "0a1b2c3d", backend: "enforced" } : null));
+  setSessionGrantsReader((asked) => (asked === host ? { gateway: "0a1b2c3d", backend: "enforced", wrap: null } : null));
 
 afterEach(() => {
   setSessionGrantsReader(null);
