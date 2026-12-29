@@ -5,13 +5,15 @@ import { Readable } from "node:stream";
 import { describe, expect, it } from "vitest";
 import { api, callbacks, dbModule, eventually, makeContext, queueModule, registry, workItems } from "../../gateway/__tests__/helpers/callback-harness.js";
 import { makeResponse, withRouteBackedFetch } from "../../gateway/__tests__/helpers/callback-requests.js";
+import { refreshOrg } from "../../gateway/org-registry.js";
 import { installTodoCommentRouting } from "../../gateway/todo-comment-routing.js";
 import type { Engine, EngineRunOpts, SteerOutcome } from "../../shared/types.js";
 import { MEMORY_CONFIG } from "./api-world.js";
 
 fs.mkdirSync(path.join(process.env.HUNDREDFOLD_HOME!, "org"), { recursive: true });
-fs.writeFileSync(path.join(process.env.HUNDREDFOLD_HOME!, "org", "alpha.yaml"),
-  "name: alpha\ndisplayName: alpha\ndepartment: platform\nrank: employee\nengine: stub\npersona: test agent\n");
+const alphaIn = (department: string) => fs.writeFileSync(path.join(process.env.HUNDREDFOLD_HOME!, "org", "alpha.yaml"),
+  `name: alpha\ndisplayName: alpha\ndepartment: ${department}\nrank: employee\nengine: stub\npersona: test agent\n`);
+alphaIn("platform");
 
 /** A steerable engine whose turns end when the test lets them. */
 function heldEngine() {
@@ -39,7 +41,7 @@ function heldEngine() {
 
 describe("a message steered into a running turn", () => {
   it("leaves the notice owed to the next turn", async () => {
-    const db = dbModule.initDb();
+    dbModule.initDb();
     callbacks.__resetCallbackRetrySweepForTest();
     const fake = heldEngine();
     const queue = new queueModule.SessionQueue();
@@ -55,7 +57,8 @@ describe("a message steered into a running turn", () => {
     };
     const todo = workItems.createWorkItem({ title: "review the design", assignee: "alpha", status: "executing" });
     const session = registry.createSession({ engine: "stub", source: "web", sourceRef: "web:steer", sessionKey: "web:steer", connector: "web", employee: "alpha", prompt: "work" });
-    workItems.linkSession(todo.id, session.id, "operator", "execute", { via: "dispatch" });
+    // No `via`, so the Todo is not what its memory follows, and its employee's department can change under it.
+    workItems.linkSession(todo.id, session.id, "operator", "execute");
     installTodoCommentRouting(context);
     const message = (text: string) => call(`/api/sessions/${session.id}/message`, { message: text });
     const idle = () => eventually(() => expect(queue.isRunning(session.sessionKey)).toBe(false));
@@ -67,7 +70,8 @@ describe("a message steered into a running turn", () => {
       await idle();
       await message("a long turn");
       await eventually(() => expect(fake.prompts).toHaveLength(2));
-      db.prepare("UPDATE work_items SET department = 'support' WHERE id = ?").run(todo.id);
+      alphaIn("support");
+      refreshOrg(context.getConfig());
 
       expect((await call(`/api/work-items/${todo.id}/comments`, { body: "@alpha look at this now" })).status).toBe(201);
       await eventually(() => expect(fake.steers).toHaveLength(1));

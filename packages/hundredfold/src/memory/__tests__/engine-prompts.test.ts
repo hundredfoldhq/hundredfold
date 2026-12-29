@@ -33,12 +33,13 @@ beforeAll(async () => {
 afterAll(async () => { await w?.h.close(); });
 beforeEach(() => {
   w.reset();
+  driver.move("support");
   vi.stubEnv("FAKE_MUSE_STATE_DIR", path.join(process.env.HUNDREDFOLD_HOME!, "fake-muse"));
 });
 
 describe.each(WIRE_ENGINES)("%s", (engine) => {
-  it("is told of its memory on its first prompt, and on a resumed one that its Todo moved", async () => {
-    const { session, todo } = driver.working(engine);
+  it("is told of its memory on its first prompt, and on a resumed one that its employee moved", async () => {
+    const { session } = driver.working(engine);
     const conversation = await conversationOf(engine);
     const first = await driver.turn(session, "start the work", { sessionId: conversation });
     const opening = await wireText(engine, first, "start the work");
@@ -46,11 +47,11 @@ describe.each(WIRE_ENGINES)("%s", (engine) => {
     expect(opening).toContain("You write to **Support**");
     expect(opening).not.toContain("[Memory changed]");
 
-    driver.move(todo, "platform");
+    driver.move("platform");
     const second = await driver.turn(session, "carry on please");
     expect(second.resumeSessionId).toBe(conversation);
     const resumed = await wireText(engine, second, "carry on please");
-    expect(resumed).toContain(`[Memory changed] You now write to Platform, because this session works on ${todo} on that board. You recall from Platform and Company.`);
+    expect(resumed).toContain(`[Memory changed] You now write to Platform, because that is your department. You recall from Platform and Company.`);
     // Claude Code is given its system prompt on every start, so the section there is the new one; the others resume without it.
     if (engine !== "claude") expect(resumed).not.toContain("## Memory");
   }, 30_000);

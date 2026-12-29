@@ -45,8 +45,8 @@ async function cases() {
   const onCompany = await w.working("support-agent", null);
   return [
     ["scope", scoped.session.id, written("Walled", "because this session is scoped to that department", "Walled and Company")],
-    ["todo", onTodo.session.id, written("Platform", `because this session works on ${onTodo.todo} on that board`, "Platform and Company")],
-    ["todo, company board", onCompany.session.id, written("Company", `because this session works on ${onCompany.todo} on that board`, "Company", false)],
+    ["todo", onTodo.session.id, written("Platform", `because this session started on ${onTodo.todo} on that board`, "Platform and Company")],
+    ["todo, company board", onCompany.session.id, written("Company", `because this session started on ${onCompany.todo} on that board`, "Company", false)],
     ["employee", w.session("support-agent").id, written("Support", "because that is your department", "Support and Company")],
     ["default", w.session(null).id, written("Company", "because this session has no Todo and no department", "Company", false)],
   ] as const;
@@ -136,6 +136,17 @@ describe("the Memory section", () => {
         expect(refused.body.error).toContain(`It writes to ${refusalName} and recalls`);
       });
     }
+  });
+
+  it("is one line, and so is the notice, for a session that has none because it works on a dedicated department's Todo", async () => {
+    const { memoryNotice, memorySection } = await import("../instructions.js");
+    const scope = {
+      writeStore: null, rule: "unavailable", noMemory: "dedicated", because: "", recall: [], mayName: [], todoId: null, refusalStore: null,
+    } as const;
+    const why = "Memory is not available to this session, because it works on a Todo of a dedicated department that is not its own.";
+    const none = { ...scope, recall: [], mayName: [] };
+    expect(memorySection(none, true)).toBe(`## Memory\n${why}`);
+    expect(memoryNotice(none, { attached: true })).toBe(`[Memory changed] ${why}`);
   });
 
   it("is one line for a session that has no memory because of a private board", async () => {

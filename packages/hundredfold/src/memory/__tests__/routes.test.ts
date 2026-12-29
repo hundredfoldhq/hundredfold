@@ -38,7 +38,7 @@ describe("each route, field by field", () => {
     const { session, todo } = await w.working("support-agent", "support");
     const reply = await w.as(session.id, "GET", "/api/memory/scope");
     expect([reply.status, reply.body]).toEqual([200, {
-      writeStore: { id: "board:support", name: "Support" }, rule: "todo", because: `this session works on ${todo}, on the Support board`,
+      writeStore: { id: "board:support", name: "Support" }, rule: "todo", because: `this session started on ${todo}, on the Support board`,
       recall: [{ id: "board:support", name: "Support" }, { id: "company", name: "Company" }],
       mayName: ["company"], private: [], deposit: null, marked: false,
     }]);

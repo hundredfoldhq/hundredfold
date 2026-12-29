@@ -88,6 +88,8 @@ export const SESSION_MEMORY_SCOPE_TABLE_DDL = `
 CREATE TABLE IF NOT EXISTS session_memory_scope (
   session_id TEXT PRIMARY KEY,
   todo_id    TEXT,
+  todo_board TEXT,
+  todo_counts INTEGER NOT NULL CHECK (todo_counts IN (0, 1)),
   pinned_at  TEXT NOT NULL,
   told       TEXT
 )`;

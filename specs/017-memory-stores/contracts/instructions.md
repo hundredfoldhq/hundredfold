@@ -8,7 +8,7 @@ Built from the same resolver as `GET /scope`. A held session gets none. Phase 1:
 ```text
 ## Memory
 Long-term memory is kept by the gateway; use the `memory` tool.
-- You write to **Support**, because this session works on SUP-12 on that board. To save something the whole company needs, write with store "company".
+- You write to **Support**, because this session started on SUP-12 on that board. To save something the whole company needs, write with store "company".
 - You recall from Support and Company. No other store is available to you.
 - Save one fact at a time, in your own words, with what a later reader needs. Never save secrets.
 ```
@@ -18,7 +18,7 @@ The reason by rule:
 | rule | text |
 |---|---|
 | `scope` | because this session is scoped to that department |
-| `todo` | because this session works on <Todo> on that board |
+| `todo` | because this session started on <Todo> on that board |
 | `employee` | because that is your department |
 | `default` | because this session has no Todo and no department |
 | `mark` | because this session works with private content |
@@ -43,7 +43,8 @@ Phase 3 adds, each only when it is true:
 ```
 
 Until phase 3 a session without memory (plan M14) gets one line in place of the list: "Memory is not
-available to this session yet, because it works with a private board."
+available to this session yet, because it works with a private board." One that started on a Todo of a
+dedicated department it is no member of (FR-005c) gets, in every phase: "Memory is not available to this session, because it works on a Todo of a dedicated department that is not its own."
 
 The third line is left out when neither of the others applies. Nothing is said about private stores
 that the session may not read: not that they exist, and not that any were left out.
@@ -54,18 +55,21 @@ within 6,000 characters, then "N more pinned entries were left out; recall them.
 ## The change notice
 
 Added to the turn's message by `promptForEngine`, after the sender's text, when the session's scope
-differs from what it was last told (`session_memory_scope.told`). One paragraph, one line, starting
-with a fixed label so a transcript sync removes it (as `withoutPauseNotice` does):
+differs from what it was last told (`session_memory_scope.told`): its board turning private or open
+again, memory off and on again, or its employee changing department. A Todo that moves changes
+nothing. One paragraph, one line, starting with a fixed label so a transcript sync removes it (as
+`withoutPauseNotice` does):
 
 ```text
-[Memory changed] You now write to Support, because this session works on SUP-12 on that board. You recall from Support and Company.
+[Memory changed] You now write to Support, because that is your department. You recall from Support and Company.
 ```
 
 ```text
 [Memory changed] This session now works with private content, so memory is not available to it yet.
 ```
 
-That one is for phases 1 and 2 (plan M14). From phase 3:
+That one is for phases 1 and 2 (plan M14). A session whose Todo's department was made dedicated is given the
+line of its section after the label. From phase 3:
 
 ```text
 [Memory changed] This session has received private content from Alex (personal), so it is marked private for good. You can now save memory only to that store.
