@@ -98,3 +98,42 @@ describe("what changes while the index is asked", () => {
     expect([found(body), body.entries[0].todoId]).toEqual([[id], null]);
   });
 });
+
+describe("a search of more stores than are asked at once", () => {
+  const stores = Array.from({ length: 11 }, (_, at) => `board:team-${at}` as const);
+
+  /** Search them all against an index that counts the calls it has in hand, and fails the one for `failing`. */
+  async function searchAll(failing?: string) {
+    const { searchIndex } = await import("../index-search.js");
+    const { ensureStore } = await import("../stores.js");
+    for (const store of stores) ensureStore(w.h.db, store, new Date());
+    const asked: string[] = [];
+    let inHand = 0;
+    let most = 0;
+    backend.search = async (namespace: string) => {
+      asked.push(namespace);
+      most = Math.max(most, ++inHand);
+      await new Promise((resolve) => setImmediate(resolve));
+      inHand -= 1;
+      if (failing !== undefined && namespace.endsWith(failing)) throw new Error("the index is down");
+      return [{ ref: namespace, score: 1 }];
+    };
+    const hits = await searchIndex(w.h.db, backend, { stores, query: "heron", limit: 5 });
+    // Whatever was in hand has answered by now, so that no call is begun after the count is read.
+    for (let turn = 0; turn < 20; turn += 1) await new Promise((resolve) => setImmediate(resolve));
+    return { hits, asked, most };
+  }
+
+  it("asks about four at a time, and about every one", async () => {
+    const { hits, asked, most } = await searchAll();
+    expect([most, asked.length, hits?.length]).toEqual([4, stores.length, stores.length]);
+    expect(hits!.map((hit) => hit.namespace)).toEqual(asked);
+  });
+
+  it("asks about no more once one has failed", async () => {
+    const { hits, asked } = await searchAll("board:team-1");
+    expect(hits).toBeNull();
+    // The four first, and whichever was begun as one of them answered ahead of the failure.
+    expect(asked.length).toBeLessThanOrEqual(5);
+  });
+});
