@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-19
 
-**Status**: Draft, waiting at the spec gate (see Questions for the gate)
+**Status**: Approved 2026-12-29, with every recommended answer (see Decisions at the gate)
 
 **Input**: Many agent sessions share one machine, and several starting a test suite or a build at once slows all of them. Let
 every agent run at once, but make heavy work ask first and wait its turn. It must work differently in different places:
@@ -334,6 +334,14 @@ so its reasons can mention them and the operator's own rules can refer to them.
 - Agents on one host run as one operating-system user, as they do today.
 - The external command takes the work as arguments, waits for it, returns its output and exit code, gets the files there itself,
   and stops the remote work when interrupted (gate question 6).
+
+## Decisions at the gate
+
+The operator accepted every recommendation below on 2026-12-29 and asked for the build to go ahead without a second stop at
+the plan: (1) session allowance plus automatic wrapping; (2) 32 CPUs for grants at 8 each, 12 for sessions at 4 each, 12 for
+containers, 8 free, wait 25 minutes, run 60; (3) the administrator's Docker step, once its exact commands are proven, run by the
+operator; (4) page A; (5) Auto-Dispatch sees load and is never held back by it; (6) the enforced backend first, the command
+backend tested against a stand-in script.
 
 ## Questions for the gate
 

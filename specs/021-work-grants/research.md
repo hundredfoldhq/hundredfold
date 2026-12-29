@@ -91,7 +91,10 @@ has). The backend contract is written down, but there is no plugin loader for th
 point: anything that can be put in a script can be a backend, without a fork.
 
 **Rejected for now**: `nice` as a backend (it only ranks work within one login session, so it would claim more than it
-does); an SSH or cloud-VM backend built in (`command` covers it); macOS and Windows enforcement (no consumer).
+does); an SSH or cloud-VM backend built in (`command` covers it); macOS and Windows enforcement (no consumer);
+[sandbox-runtime](https://github.com/anthropics/sandbox-runtime) (read at `47408b1`, not run: it limits files, network and Unix
+sockets, and has no CPU limit). By its docs its Linux default blocks all Unix sockets, which would also stop a grant from
+reaching systemd, so a grant asked for inside such a sandbox must fail with that reason.
 
 ## R6. How the enforced backend divides CPU
 
@@ -190,3 +193,23 @@ caller may name a number of CPUs.
 [schedulers note](research/schedulers.md) suggests named classes (test, build, full suite). A size on the list entry does
 the same job without agents
 having to choose.
+
+## R13. A session enters its allowance from a shell prelude
+
+**Decision**: the engine is started through a few lines of `sh` that ask systemd to put the shell's own pid in a new scope,
+wait up to two seconds to see it there, then `exec` the engine. If any step fails the engine is `exec`ed anyway.
+
+**Why**: probed on 2026-12-29 (systemd 257, no root). The pid and arguments the gateway sees do not change, it works over ssh
+with a terminal, it added about 0.1 s, four busy loops in a 1-CPU session used 3093 ms in 3 s, Node reported one CPU, and with
+no session bus the command still ran. FR-027 holds by construction.
+
+**Rejected**: `systemd-run --scope` as the parent command (if the unit cannot be made, the engine does not start).
+
+## R14. The host's queue is a small SQLite file
+
+**Decision**: `better-sqlite3`, already a dependency, in the user's local state directory on the host. Admission is one
+`BEGIN IMMEDIATE` transaction.
+
+**Why**: the lock is released by the kernel when a process dies, so there is no stale lock to take over, unlike the lock
+directory in `scripts/test-core-budget.mjs`. Queue and record are the same rows. It is never opened from another machine: the
+gateway asks the host's own command line for it.
