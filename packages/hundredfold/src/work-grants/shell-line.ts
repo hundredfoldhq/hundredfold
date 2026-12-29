@@ -275,6 +275,24 @@ export function readShellLine(line: string): ShellCommand[] | null {
   return commands && commands.every(meansTheSameInSh) ? commands : null;
 }
 
+/**
+ * Whether `&&` and `|` alone join the commands of a line that {@link readShellLine} reads, as what comes after them
+ * is skipped with what comes before. A new line directly after one of them only carries the line on.
+ */
+export function joinsOnlyByAndOrPipe(line: string): boolean {
+  // True at the start: the line may itself follow a `&&`.
+  let carriesOn = true;
+  let ended = false;
+  for (const token of tokenize(line)) {
+    if (token.kind !== "separator") {
+      if (ended) return false;
+      carriesOn = false;
+    } else if (token.text === "&&" || token.text === "|") carriesOn = true;
+    else if (token.text !== "\n" || !carriesOn) ended = true;
+  }
+  return true;
+}
+
 /** `word` as one word of a POSIX shell line. */
 export function shellQuoteWord(word: string): string {
   return /^[\w\-./:@%+=,]+$/.test(word) ? word : `'${word.replace(/'/g, `'\\''`)}'`;

@@ -6,7 +6,7 @@
  * same rules with {@link heavyRulesIn} and {@link heavyRuleFor}.
  */
 import { grantAt } from "./grant-line.js";
-import { ASSIGNMENT, readShellLine, shellQuoteWord } from "./shell-line.js";
+import { ASSIGNMENT, joinsOnlyByAndOrPipe, readShellLine, shellQuoteWord } from "./shell-line.js";
 
 import type { HeavyRule } from "./heavy-defaults.js";
 
@@ -169,13 +169,15 @@ function changesDirectory(words: readonly string[]): boolean {
 
 /**
  * `line` as the part the agent's own shell keeps and the part to run through the grant. A shell keeps its
- * directory between commands, so a leading `cd` stays in front; null when the line moves it anywhere else.
+ * directory between commands, so a leading `cd` stays in front; null when the line moves it anywhere else, or when
+ * anything after `;`, `||` or a new line would then be skipped with a `cd` that fails.
  */
 function splitLeadingCd(line: string): { kept: string; run: string } | null {
   const kept = LEADING_CD.exec(line)?.[0] ?? "";
   const run = line.slice(kept.length);
   const commands = readShellLine(run);
-  return commands && !commands.some(changesDirectory) ? { kept, run } : null;
+  if (!commands || commands.some(changesDirectory)) return null;
+  return kept === "" || joinsOnlyByAndOrPipe(run) ? { kept, run } : null;
 }
 
 /**
