@@ -5,7 +5,7 @@ import { isTodoId } from "../work-items/id.js";
 import { getWorkItem, type WorkItem } from "../work-items/store.js";
 import type { CalendarCaller } from "./caller.js";
 import { lastChangeOf } from "./change-log.js";
-import { closeForMark, finishesTodo, ownClose } from "./mark-close.js";
+import { closeForMark, finishesTodo, ownClose, type Closed } from "./mark-close.js";
 import { commitChangeSet, type ChangeSet } from "./changes.js";
 import { onlyFields, readInteger, readReason, readText, readTime, type Body } from "./input.js";
 import { deleteBlock, insertBlock, readBlock, updateBlock, type WorkBlock } from "./placement-store.js";
@@ -196,6 +196,16 @@ function finishesByMark({ db, caller }: Write, before: WorkBlock, next: WorkBloc
   return caller.kind === "person" && !moved && counted > 0 && next.doneMin >= minutesBetween(next.start, next.end) && finishesTodo(db, marked(before), counted);
 }
 
+/** What a patch's mark comes to: whether it finishes the Todo, and what the block then does with time it has left. */
+function markOf(write: Write, block: WorkBlock, next: WorkBlock): { finishing: boolean; early: DoneEarly } {
+  const finishing = finishesByMark(write, block, next);
+  const early = doneEarly(block, next, Date.now());
+  return { finishing, early: early === "gone" && finishing ? undefined : early };
+}
+
+const closeAfter = ({ r, db, caller }: Write, block: WorkBlock, changeId: string, finishing: boolean): Closed =>
+  finishing ? closeForMark(db, r.deps.markClose ?? ownClose(caller.actor), { ...marked(block), changeId }) : {};
+
 async function patchBlock(r: CalendarRequest): Promise<void> {
   const write = await writeOf(r);
   const block = write && namedBlock(write);
@@ -205,9 +215,7 @@ async function patchBlock(r: CalendarRequest): Promise<void> {
   if (write.body.doneMin !== undefined) requireTodoWrite(r, { id: block.todoId }, "fields");
   const author = authorOf(write.caller, block.owner, readReason(write.body.reason));
   const delta = next.doneMin - block.doneMin;
-  const finishing = finishesByMark(write, block, next);
-  const gaveUp = doneEarly(block, next, Date.now());
-  const early = gaveUp === "gone" && finishing ? undefined : gaveUp;
+  const { finishing, early } = markOf(write, block, next);
   const { stored, changeId } = commitChangeSet(write.db, block.owner, author, (set) => {
     const row = storePatched(write.db, set, block, next, early);
     addProgress(write.db, set, block.todoId, delta, write.caller.actor);
@@ -215,7 +223,7 @@ async function patchBlock(r: CalendarRequest): Promise<void> {
   });
   // Moved and not pinned: its new time was chosen, and the time it left is not for it to slide back into.
   if (stored.start !== block.start && !stored.pinned) r.deps.repair().settle(block.owner);
-  const closed = finishing ? closeForMark(write.db, r.deps.markClose ?? ownClose(write.caller.actor), { ...marked(block), changeId }) : {};
+  const closed = closeAfter(write, block, changeId, finishing);
   const item = delta === 0 ? undefined : getWorkItem(block.todoId);
   if (item) r.deps.announce(item);
   json(r.res, { ...written(write, stored), changeId, ...(early === "gone" ? { removed: true } : {}), ...closed });
