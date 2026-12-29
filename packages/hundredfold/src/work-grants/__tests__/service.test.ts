@@ -375,17 +375,35 @@ describe("what is kept and reported", () => {
     expect(h.service.sessionGrants("local")).toMatchObject({ wrap: null, cli });
   });
 
-  it("wraps nothing for a host that cannot run grants, or did not answer", async () => {
+  it("goes by the host's last answer: a call that fails changes nothing", async () => {
     const h = harness(ON);
-    h.state.answers.local = { state: "not-working", reason: "no user manager" };
+    const wrap = () => h.service.sessionGrants("local")!.wrap;
+    h.state.answers.local = new Error("no route to host");
     await h.service.configChanged();
-    expect(h.service.sessionGrants("local")!.wrap).toBeNull();
-    h.state.answers.local = {};
+    expect(wrap()).toBeNull();
+    h.state.answers.local = { state: "not-working", reason: "no user manager" };
     await h.service.sync("local");
-    expect(h.service.sessionGrants("local")!.wrap).not.toBeNull();
+    expect(wrap()).toBeNull();
     h.state.answers.local = new Error("no route to host");
     await h.service.sync("local");
-    expect(h.service.sessionGrants("local")!.wrap).toBeNull();
+    expect(wrap()).toBeNull();
+    h.state.answers.local = {};
+    await h.service.sync("local");
+    expect(wrap()).not.toBeNull();
+    h.state.answers.local = new Error("no answer within 20 seconds");
+    await h.service.sync("local");
+    expect(h.service.report("local")!.state).toBe("unreachable");
+    expect(wrap()).not.toBeNull();
+  });
+
+  it("asks no ready answer of a command host, and wraps nothing after a restart until there is an answer", async () => {
+    const config: WorkGrantsConfig = { enabled: true, hosts: { local: { backend: "command", command: ["remote-run"] } } };
+    const h = harness(config);
+    h.state.answers.local = { state: "not-working", reason: "the command was not found" };
+    await h.service.configChanged();
+    expect(h.service.sessionGrants("local")!.wrap).not.toBeNull();
+    const restarted = harness(config, h.db);
+    expect(restarted.service.sessionGrants("local")!.wrap).toBeNull();
   });
 
   it("starts with a removal that is no default, and says so once", async () => {

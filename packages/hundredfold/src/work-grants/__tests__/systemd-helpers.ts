@@ -60,9 +60,9 @@ export function engine(): { env: NodeJS.ProcessEnv; kill(): void } {
 }
 
 /** The words that start what follows inside a session scope of this test's gateway. */
-export function inSession(host: TestHost): { unit: string; before: string[] } {
+export function inSession(host: TestHost, gateway = host.gateway): { unit: string; before: string[] } {
   const names = grantUnitNames(host.unitPrefix);
-  const unit = names.sessionScope(host.gateway, "sess0001", Math.random().toString(36).slice(2, 8));
+  const unit = names.sessionScope(gateway, "sess0001", Math.random().toString(36).slice(2, 8));
   return {
     unit,
     before: ["systemd-run", "--user", "--scope", "--quiet", "--collect", `--slice=${names.sessionsSlice}`, `--unit=${unit}`, "-p", "CPUQuota=100%", "-p", "TimeoutStopSec=4s", "--"],
