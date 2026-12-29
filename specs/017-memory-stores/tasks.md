@@ -96,9 +96,9 @@ phase 1 to reach `main`, so that phase's PR does not carry it.
 
 ### Stream D: Instructions
 
-- [ ] T012 `G/memory/instructions.ts` and its place in `buildContext` (contracts/instructions.md), from T006's resolver. Tests: each rule; scoped; no tools attached; the 220-token limit; memory off leaves the prompt byte-identical
-- [ ] T013 The change notice in `promptForEngine` with its transcript-sync half, `told` updated on settle. Tests: a Todo moved between turns; a slash command keeps it owed; a failed turn keeps it owed; a fresh conversation gets none; sync does not store it; a session marked mid-run in phase 1 is told memory is not available; the usage-limit retry and the fallback hop carry it once (`G/sessions/turn/rate-limit-turn.ts:353`, `:370`), a hop resuming a substitute's conversation included; a steered message leaves it owed
-- [ ] T014 One test per engine that its real first prompt holds the section, and a resumed one the notice (SC-002)
+- [x] T012 `G/memory/instructions.ts` and its place in `buildContext` (contracts/instructions.md), from T006's resolver. Tests: each rule; scoped; no tools attached; the 220-token limit; memory off leaves the prompt byte-identical
+- [x] T013 The change notice in `promptForEngine` with its transcript-sync half, `told` updated on settle. Tests: a Todo moved between turns; a slash command keeps it owed; a failed turn keeps it owed; a fresh conversation gets none; sync does not store it; a session marked mid-run in phase 1 is told memory is not available; the usage-limit retry and the fallback hop carry it once (`G/sessions/turn/rate-limit-turn.ts:353`, `:370`), a hop resuming a substitute's conversation included; a steered message leaves it owed
+- [x] T014 One test per engine that its real first prompt holds the section, and a resumed one the notice (SC-002)
 
 ### Stream E: Tool and adoption
 
