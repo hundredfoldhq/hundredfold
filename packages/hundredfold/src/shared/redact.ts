@@ -2188,11 +2188,11 @@ function credentialSpans(text: string, m: RegExpExecArray, readers: CredentialRe
  * What `quotedHeaderSpans` leaves of a quoted credential: an `Authorization` token, an apostrophe spliced into the
  * value, and what is glued to the closing quote where the value has no space.
  */
-function quotedCredentialSpans(text: string, outer: readonly string[]): Span[] {
+function quotedCredentialSpans(text: string, outer: readonly string[], pattern = QUOTED_CREDENTIAL): Span[] {
   const spans: Span[] = [];
   const readers = { ...readAround(text, outer), closeOf: closeFinder(text), spliceCloseOf: closeFinder(text), wordCloseOf: closeFinder(text) };
   let read = 0;
-  for (const m of text.matchAll(QUOTED_CREDENTIAL)) {
+  for (const m of text.matchAll(pattern)) {
     // A header inside what was hidden: read again for each, a long run of them would take quadratic time.
     if (m.index + m[0].length < read) continue;
     const found = credentialSpans(text, m, readers);
@@ -2626,20 +2626,67 @@ function proxyUserSpans(text: string): Span[] {
   return spans.map(([a, b]): Span => [back(a), back(b)]);
 }
 
+/** A space between the parts of a header: as it is, escaped for the shell, or a break or a tab as a string writes it. */
+const HEADER_GAP = String.raw`(?:\\{0,16}\s|\\{3,16}(?:r\\{1,16})?n|\\{1,16}t)`;
+/** A header that carries a credential, up to the credential. */
+const CREDENTIAL_HEADER = new RegExp(
+  String.raw`(?:x-api-key${HEADER_GAP}{0,8}:${HEADER_GAP}{0,8}|Authorization${HEADER_GAP}{0,8}:${HEADER_GAP}{0,8}(?:Bearer|Basic)${HEADER_GAP}{1,8})`,
+  "gi",
+);
+/** Curl's `-H`, also behind other flags, with the header glued to it. */
+const GLUED_HEADER_FLAG = String.raw`-${FLAGS_BEFORE_USER}{0,24}H`;
+const ENDS_IN_GLUED_FLAG = new RegExp(String.raw`(?:(?<![\w-])|(?<=\\[nrt]))${GLUED_HEADER_FLAG}$`);
+/** `QUOTED_CREDENTIAL` where the quote opens before the flag, as an item of a list has it: `"-Hx-api-key: k"`. */
+const QUOTED_GLUED_CREDENTIAL = new RegExp(
+  String.raw`(\\{0,7}["'])${GLUED_HEADER_FLAG}(?:x-api-key[ \t]*:|Authorization[ \t]*:[ \t]*(?:Bearer|Basic)(?=[ \t]))[ \t]*`,
+  "gi",
+);
+
+/**
+ * The credential of a header that the other rules do not see: one whose spaces are escaped, as
+ * `Authorization:\ Bearer\ x`, or one glued to its flag, as `-HAuthorization: Bearer x`.
+ */
+function credentialHeaderSpans(text: string): Span[] {
+  if (!/x-api-key|authorization/i.test(text)) return [];
+  const spans = quotedCredentialSpans(text, [], QUOTED_GLUED_CREDENTIAL);
+  const closeOf = closeFinder(text);
+  const { line, overLines } = readAround(text, []);
+  let read = 0;
+  for (const m of text.matchAll(CREDENTIAL_HEADER)) {
+    const from = m.index + m[0].length;
+    // What a command prints is not written here.
+    if (from < read || text.startsWith("$(", from)) continue;
+    const isGlued = ENDS_IN_GLUED_FLAG.test(text.slice(Math.max(0, m.index - 32), m.index));
+    // A header with plain spaces that stands by itself is the other rules'.
+    if (!isGlued && (!m[0].includes("\\") || /\w/.test(text.charAt(m.index - 1)))) continue;
+    const around = line(m.index);
+    const value = bearerToken(text, from, { around, overLines: overLines(m.index), closeOf, wider: true, literal: { found: false } });
+    const found = withinStrings(text, from, value.end, around, value.spans);
+    append(spans, found);
+    // No further than what was hidden: a header past the end of this one's string is still to be read.
+    read = found.reduce((end, span) => Math.max(end, span[1]), from);
+  }
+  return spans;
+}
+
 export function redactText(input: string): string {
   return hideLast(redactPart(String(input ?? ""), [], []));
 }
 
 /**
  * The rules that read the whole text as the others leave it: curl's `-U` and `--proxy-user`, the arguments after a
- * command line that runs curl, and `--oauth2-bearer`. Nothing else reads the text after them, so they only hide more.
+ * command line that runs curl, a header with escaped spaces or glued to its `-H`, and `--oauth2-bearer`. Nothing
+ * else reads the text after them, so they only hide more.
  */
 function hideLast(text: string): string {
   const read = hideQuotedPasswords(text);
   const spans = commandLineSpans(read);
   append(spans, proxyUserSpans(read));
   const hidden = redactSpans(read, spans.map((span) => overKeyMark(read, overMark(read, span))));
-  return redactSpans(hidden, bearerSpans(hidden).map((span) => overKeyMark(hidden, overMark(hidden, span))));
+  // Both over the same text: hidden first, a header's credential could be the option that the other goes by.
+  const last = bearerSpans(hidden);
+  append(last, credentialHeaderSpans(hidden));
+  return redactSpans(hidden, last.map((span) => overKeyMark(hidden, overMark(hidden, span))));
 }
 
 /**
