@@ -1,0 +1,67 @@
+/**
+ * Recognising `hundredfold grant …` in the words of a command, and the command
+ * it is asked to run: `grant run [options] -- <cmd> [args]` or
+ * `grant run [options] --shell '<line>'`. Words are as written, quotes included.
+ */
+import { nameAliases } from "../shared/codename.js";
+import { ASSIGNMENT } from "./shell-line.js";
+
+const PROGRAMS: ReadonlySet<string> = new Set(nameAliases((n) => n.codename).flatMap((name) => [name, `${name}.js`]));
+/** Words that can stand in front of the program. */
+const IN_FRONT: ReadonlySet<string> = new Set(["node", "npx", "npm", "pnpm", "yarn", "bunx", "exec", "dlx", "env", "nice", "time", "timeout", "sudo"]);
+/** `grant run` options that take the next word. */
+const TAKES_VALUE: ReadonlySet<string> = new Set(["--cpus", "--time", "--wait", "--shell"]);
+
+const fileName = (word: string): string => word.replace(/^.*\//, "");
+
+const QUOTED_PIECE = /\$'((?:\\[\s\S]|[^'\\])*)'?|'([^']*)'?|"((?:\\[\s\S]|[^"\\])*)"?|\\([\s\S])|([^'"\\$]+|\$)/g;
+const ANSI_ESCAPES: Record<string, string> = { n: "\n", t: "\t", r: "\r" };
+
+/** A word as the shell hands it to the program: quoting and escapes removed. */
+export function unquote(word: string): string {
+  return [...word.matchAll(QUOTED_PIECE)].map(([, ansi, single, double, escaped, plain]) => {
+    if (ansi !== undefined) return ansi.replace(/\\([\s\S])/g, (_, c: string) => ANSI_ESCAPES[c] ?? c);
+    if (double !== undefined) return double.replace(/\\(["\\$`\n])/g, "$1");
+    return single ?? escaped ?? plain ?? "";
+  }).join("");
+}
+
+/** The index of `grant` in a `hundredfold … grant` command, or -1. */
+export function grantAt(words: readonly string[]): number {
+  const plain = words.map(unquote);
+  const program = plain.findIndex((word) => PROGRAMS.has(fileName(word)));
+  if (program < 0) return -1;
+  const before = plain.slice(0, program);
+  if (!before.every((word) => IN_FRONT.has(fileName(word)) || word.startsWith("-") || ASSIGNMENT.test(word) || /^\d/.test(word))) return -1;
+  // Only the CLI's own options, `-i <name>` among them, sit between it and the subcommand.
+  for (let at = program + 1; at < plain.length; at++) {
+    if (plain[at] === "grant") return at;
+    if (plain[at] === "-i" || plain[at] === "--instance") at += 1;
+    else if (!plain[at]!.startsWith("-")) break;
+  }
+  return -1;
+}
+
+export interface GrantRun {
+  /** The words after the options: the command of the `--` form. */
+  command: string[];
+  /** The line of the `--shell` form, unquoted. */
+  script: string | null;
+}
+
+/** What a `hundredfold grant run` is asked to run, or undefined for any other command. */
+export function grantRunIn(words: readonly string[]): GrantRun | undefined {
+  const grant = grantAt(words);
+  if (grant < 0 || unquote(words[grant + 1] ?? "") !== "run") return undefined;
+  let script: string | null = null;
+  let at = grant + 2;
+  while (at < words.length) {
+    const word = unquote(words[at]!);
+    if (word === "--") return { command: words.slice(at + 1), script };
+    if (!word.startsWith("-")) break;
+    if (word === "--shell") script = unquote(words[at + 1] ?? "");
+    else if (word.startsWith("--shell=")) script = word.slice("--shell=".length);
+    at += TAKES_VALUE.has(word) ? 2 : 1;
+  }
+  return { command: words.slice(at), script };
+}
