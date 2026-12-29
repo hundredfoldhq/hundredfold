@@ -3,6 +3,7 @@ import { useMutation } from "@tanstack/react-query"
 import { AlertTriangle, CheckCircle, Copy, RefreshCw } from "@/components/ui/icon"
 import { Button } from "@/components/ui/button"
 import { checkHost, type CheckItem } from "@/lib/api-work-grants"
+import { copyText } from "@/platform"
 
 /** What each check is about. An id this build does not know is shown as it is. */
 const CHECK_LABEL: Record<string, string> = {
@@ -16,9 +17,9 @@ const CHECK_LABEL: Record<string, string> = {
 }
 
 function Commands({ commands }: { commands: string[] }) {
-  const [copied, setCopied] = useState(false)
+  const [copied, setCopied] = useState<boolean | null>(null)
   const copy = () => {
-    void navigator.clipboard?.writeText(commands.join("\n")).then(() => setCopied(true))
+    void copyText(commands.join("\n")).then((result) => setCopied(result.status === "performed"))
   }
   return (
     <div className="flex flex-col items-start gap-2">
@@ -29,6 +30,7 @@ function Commands({ commands }: { commands: string[] }) {
         <Copy size={14} aria-hidden />
         {copied ? "Copied" : "Copy commands"}
       </Button>
+      {copied === false ? <p role="alert" className="text-[length:var(--text-footnote)] text-[var(--danger-soft-foreground)]">Not copied. Select the commands and copy them by hand.</p> : null}
     </div>
   )
 }

@@ -147,6 +147,21 @@ describe("Settings, Work", () => {
     expect(checks.textContent).toContain("Docker restarts once, which stops the containers that are running")
   })
 
+  it("copies the commands of a step, and says so when it cannot", async () => {
+    const user = userEvent.setup()
+    const writeText = vi.spyOn(navigator.clipboard, "writeText").mockRejectedValueOnce(new Error("denied"))
+    renderSection()
+    const atlas = await card("atlas-1")
+    await user.click(within(atlas).getByRole("button", { name: "Check atlas-1" }))
+    const [copy] = await within(atlas).findAllByRole("button", { name: "Copy commands" })
+    await user.click(copy!)
+    expect(await within(atlas).findByText(/Not copied/)).toBeTruthy()
+    await user.click(copy!)
+    await waitFor(() => expect(copy!.textContent).toContain("Copied"))
+    expect(within(atlas).queryByText(/Not copied/)).toBeNull()
+    expect(writeText).toHaveBeenCalledTimes(2)
+  })
+
   it("turns wrapping off and edits the heavy-command list", async () => {
     const user = userEvent.setup()
     renderSection()
