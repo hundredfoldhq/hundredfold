@@ -1948,12 +1948,14 @@ function splitUserSpans(text: string, outer: readonly string[], isCurls: CurlCom
 
 /** Where the text from `from` comes to the end of a string around it, else `to`: a splice can be paired past one. */
 function stringEndBefore(text: string, from: number, to: number, around: readonly string[]): number {
-  for (let i = skipTo(text, from, QUOTE_ESCAPE_OR_BREAK); i < to; ) {
+  // Looked for only up to there: to the text's end it would be read again for every value on a long line.
+  const read = text.slice(0, to);
+  for (let i = skipTo(read, from, QUOTE_ESCAPE_OR_BREAK); i < to; ) {
     const splice = endOf(AT_SPLICE, text, i);
     const token = readQuote(text, i);
     // A splice's quotes end no string.
     if (splice === undefined && token.quote && closesOneOf(text, token, around) && standsFrom(AFTER_STRING_END, text, token.end)) return i;
-    i = skipTo(text, splice ?? Math.max(token.end, i + 1), QUOTE_ESCAPE_OR_BREAK);
+    i = skipTo(read, splice ?? Math.max(token.end, i + 1), QUOTE_ESCAPE_OR_BREAK);
   }
   return to;
 }

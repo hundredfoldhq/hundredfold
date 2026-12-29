@@ -147,6 +147,16 @@ describe("curl's -U, --proxy-user and --oauth2-bearer", () => {
     expect(redactText(`--oauth2-bearer "a --oauth2-bearer "12|zz1" u`)).not.toContain("zz1");
   });
 
+  it.each([
+    ["on one line", (line: string) => line],
+    ["in a JSON string", (line: string) => JSON.stringify({ output: line })],
+  ])("are read in linear time where bearer options repeat %s", (_name, wrap) => {
+    const text = wrap("--oauth2-bearer abc ".repeat(100_000));
+    const started = Date.now();
+    redactText(text);
+    expect(Date.now() - started).toBeLessThan(4_000);
+  }, 60_000);
+
   it("leave the words after a string that ends in the bearer option", () => {
     const text = 'echo "pass --oauth2-bearer" for auth';
     expect(redactText(text)).toBe(text);
