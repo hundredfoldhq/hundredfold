@@ -1,5 +1,6 @@
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
+import fs from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildSshSpawnArgs, type SshSpawnOpts } from "../../engines/remote-stage.js";
 import { envName } from "../../shared/codename-env.js";
@@ -46,8 +47,8 @@ describe("an engine start on a host with a backend", () => {
   it.skipIf(process.platform === "win32")("goes through a shell that becomes the engine, with the same arguments", () => {
     on("local");
     const launch = sessionLaunch("/usr/bin/printf", ["%s|", ...args], "1f2e3d4c-0000");
-    expect(launch.bin).toBe("/bin/sh");
-    expect(launch.args.slice(2)).toEqual(["sh", "/usr/bin/printf", "%s|", ...args]);
+    expect(launch.bin).toMatch(/\/(bash|sh)$/);
+    expect(launch.args.slice(launch.args.indexOf("-c") + 2)).toEqual(["sh", "/usr/bin/printf", "%s|", ...args]);
     const out = execFileSync(launch.bin, launch.args, { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
     expect(out).toBe("--model|a model|it's|");
   });
@@ -61,6 +62,14 @@ describe("an engine start on a host with a backend", () => {
     child.stdin.end("\n");
     await once(child, "close");
     expect(said.toString().trim()).toBe(expected);
+  });
+
+  it.skipIf(!fs.existsSync("/bin/bash"))("keeps environment names that are not shell names, and reads no start-up file", () => {
+    on("local");
+    const launch = sessionLaunch("/usr/bin/env", [], "1f2e3d4c-0000");
+    const env = { PATH: "/usr/bin:/bin", "a.b": "1", "BASH_FUNC_x%%": "() { :; }", BASH_ENV: "/nowhere/startup" };
+    const out = execFileSync(launch.bin, launch.args, { encoding: "utf8", env, stdio: ["ignore", "pipe", "inherit"] });
+    expect(out.split("\n")).toEqual(expect.arrayContaining(["a.b=1", "BASH_FUNC_x%%=() { :; }"]));
   });
 
   it("leaves a missing engine to fail as a spawn", () => {

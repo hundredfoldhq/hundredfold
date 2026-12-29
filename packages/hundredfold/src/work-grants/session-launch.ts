@@ -44,6 +44,19 @@ export function sessionGrants(host: string = LOCAL): SessionGrants | null {
   return read?.(host) ?? null;
 }
 
+/**
+ * `dash`, which `sh` usually is, drops environment variables whose names are not shell names. `bash` keeps
+ * them, and with `-p` reads no start-up file and takes no function from the environment.
+ */
+const BASH = ["/bin/bash", "/usr/bin/bash", "/usr/local/bin/bash"];
+
+let localShell: { bin: string; flags: string[] } | undefined;
+
+function shell(): { bin: string; flags: string[] } {
+  localShell ??= ((bash) => (bash ? { bin: bash, flags: ["-p", "-c"] } : { bin: "/bin/sh", flags: ["-c"] }))(BASH.find((file) => fs.existsSync(file)));
+  return localShell;
+}
+
 export interface EngineLaunch {
   bin: string;
   args: string[];
@@ -64,7 +77,8 @@ export function sessionLaunch(bin: string, args: string[], sessionId: string | u
   // A missing engine must still fail as a spawn does, not as a shell that could not find it.
   if (path.isAbsolute(bin) && !fs.existsSync(bin)) return { bin, args };
   const script = `${sessionPrelude({ ...grants, sessionId: sessionId ?? "" })}\nexec "$@"`;
-  return { bin: "/bin/sh", args: ["-c", script, "sh", bin, ...args] };
+  const { bin: run, flags } = shell();
+  return { bin: run, args: [...flags, script, "sh", bin, ...args] };
 }
 
 /** `sh` statements ending `&& `, to put in front of a remote engine's `exec`, or nothing. */
