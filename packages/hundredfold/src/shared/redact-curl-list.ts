@@ -81,13 +81,14 @@ const GAP = String.raw`(?:\s|\\+[nrt]){0,64}`;
 const keyOf = (name: string): string => String.raw`(?:\\{0,16}["'])?(?:${name})(?:\\{0,16}["'])?\s{0,8}:${GAP}`;
 /** The key of a list of arguments, up to inside its `[`. */
 const ARGS_KEY = new RegExp(String.raw`(?<![\w-])${keyOf("args|argv|arguments")}\[`, "g");
-/** A value that is no list and no object, short enough to stand between a list and its command. */
-const SCALAR = String.raw`(?:\\{0,16}"[^"\\\n]{0,256}\\{0,16}"|\\{0,16}'[^'\\\n]{0,256}\\{0,16}'|-?[\d.]{1,32}|true|false|null|True|False|None)`;
-/** What follows a list whose command is curl, with a few pairs between them. */
-const THEN_CURL = new RegExp(
-  String.raw`${GAP},${GAP}(?:${keyOf(String.raw`[\w-]{1,32}`)}${SCALAR}${GAP},${GAP}){0,4}?${keyOf("command|cmd|program|executable|file")}\\{0,16}["'](?:[^"'\n]{0,256}[/\\])?curl(?:\.exe)?\\{0,16}["']`,
-  "iy",
-);
+/** A comma, then the key of the next pair, which is captured. */
+const NEXT_PAIR = new RegExp(String.raw`${GAP},${GAP}(?:\\{0,16}["'])?([\w-]{1,32})(?:\\{0,16}["'])?\s{0,8}:${GAP}`, "y");
+/** The keys that name a command. A `file` is one only where it names curl. */
+const COMMAND_KEY = /^(?:command|cmd|program|executable)$/i;
+const FILE_KEY = /^file$/i;
+const CURL_NAME = /^(?:[^"'\n]{0,256}[/\\])?curl(?:\.exe)?$/i;
+/** How many pairs can stand between a list and its command. */
+const PAIRS_BETWEEN = 4;
 const AT_GAP = new RegExp(GAP, "y");
 const AT_NO_STRING = /-?[\d.]{1,32}|true|false|null|True|False|None/y;
 /** An item that is `-u` or `--user`, and one that starts with it and its value. */
@@ -99,6 +100,34 @@ function skip(pattern: RegExp, text: string, at: number): number {
   return pattern.test(text) ? pattern.lastIndex : at;
 }
 
+/** The string or other plain value at `at`: its text's range, and where it ends. None for a list or an object. */
+function readScalar(text: string, at: number): { from: number; to: number; end: number } | undefined {
+  let quoteAt = at;
+  while (text[quoteAt] === "\\") quoteAt += 1;
+  const quote = text.charAt(quoteAt);
+  if (quote !== '"' && quote !== "'") {
+    const to = skip(AT_NO_STRING, text, at);
+    return to === at ? undefined : { from: at, to, end: to };
+  }
+  const to = textEnd(text, quoteAt + 1, quote, quoteAt - at);
+  return to === undefined ? undefined : { from: quoteAt + 1, to, end: to + quoteAt - at + 1 };
+}
+
+/** Whether what follows a list at `at` names curl as its command. The first key that names a command tells. */
+function namesCurlNext(text: string, at: number): boolean {
+  let from = at;
+  for (let pairs = 0; pairs <= PAIRS_BETWEEN; pairs += 1) {
+    NEXT_PAIR.lastIndex = from;
+    const key = NEXT_PAIR.exec(text)?.[1];
+    const value = key === undefined ? undefined : readScalar(text, NEXT_PAIR.lastIndex);
+    if (key === undefined || !value) return false;
+    const isCurl = CURL_NAME.test(text.slice(value.from, value.to));
+    if (COMMAND_KEY.test(key) || (isCurl && FILE_KEY.test(key))) return isCurl;
+    from = value.end;
+  }
+  return false;
+}
+
 /** The strings of the list that `from` is inside, and where reading it stopped: past its `]` when it `closed`. */
 function readList(text: string, from: number): { items: [number, number][]; end: number; closed: boolean } {
   const items: [number, number][] = [];
@@ -106,19 +135,10 @@ function readList(text: string, from: number): { items: [number, number][]; end:
   for (;;) {
     i = skip(AT_GAP, text, i);
     if (text[i] === "]") return { items, end: i + 1, closed: true };
-    let quoteAt = i;
-    while (text[quoteAt] === "\\") quoteAt += 1;
-    const quote = text.charAt(quoteAt);
-    if (quote === '"' || quote === "'") {
-      const to = textEnd(text, quoteAt + 1, quote, quoteAt - i);
-      if (to === undefined) return { items, end: quoteAt + 1, closed: false };
-      items.push([quoteAt + 1, to]);
-      i = to + quoteAt - i + 1;
-    } else {
-      const to = skip(AT_NO_STRING, text, i);
-      if (to === i) return { items, end: i, closed: false };
-      i = to;
-    }
+    const value = readScalar(text, i);
+    if (!value) return { items, end: i + 1, closed: false };
+    if (value.from > i) items.push([value.from, value.to]);
+    i = value.end;
     i = skip(AT_GAP, text, i);
     if (text[i] === ",") i += 1;
     else if (text[i] !== "]") return { items, end: i, closed: false };
@@ -149,7 +169,8 @@ export function curlListFirstSpans(text: string): [number, number][] {
     if (m.index < read) continue;
     const list = readList(text, m.index + m[0].length);
     read = list.end;
-    if (list.closed && standsAt(THEN_CURL, text, list.end)) spans.push(...itemSpans(text, list.items));
+    // One by one: a long list has more spans than one call takes arguments.
+    if (list.closed && namesCurlNext(text, list.end)) for (const span of itemSpans(text, list.items)) spans.push(span);
   }
   return spans;
 }
