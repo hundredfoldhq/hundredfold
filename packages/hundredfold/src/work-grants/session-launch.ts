@@ -7,6 +7,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { envName } from "../shared/codename-env.js";
+import type { HostWrapping } from "./claude-hook.js";
 import { sessionPrelude } from "./session-prelude.js";
 import { GRANT_ENV, type GrantBackend } from "./types.js";
 
@@ -16,6 +17,8 @@ export interface SessionGrants {
   gateway: string;
   /** What it has on that host. */
   backend: GrantBackend;
+  /** What a heavy command there is rewritten with: null while wrapping is off or the host is not ready. */
+  wrap: HostWrapping | null;
 }
 
 const LOCAL = "local";
@@ -24,7 +27,11 @@ const CAPPED_WAIT_MINUTES = 4;
 
 let read: ((host: string) => SessionGrants | null) | null = null;
 
-/** The gateway says which hosts have a backend; until it does, none has. */
+/**
+ * The gateway says what each host has: null while the feature, or that host's backend, is off. `host` is
+ * `local` or a remote destination as `ssh` takes it. Until a reader is given, no host has anything, and
+ * every start, hook reply and stop is as it was.
+ */
 export function setSessionGrantsReader(reader: ((host: string) => SessionGrants | null) | null): void {
   read = reader;
 }
