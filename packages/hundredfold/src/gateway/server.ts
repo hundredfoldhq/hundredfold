@@ -92,6 +92,8 @@ import { CalendarNotices } from "../calendar/notices.js";
 import { memberIdOf } from "../work-items/member-identity.js";
 import { startTodoTreeWake } from "./todo-tree-wake.js";
 import { startTodoQuietWatch } from "./todo-quiet-watch.js";
+import { startMemorySweep } from "../memory/sweep.js";
+import { memoryOn, warnAboutMemoryProblems } from "../shared/memory-config.js";
 import { startLateralSendWatch } from "./lateral-send-watch.js";
 import { createGatewayRequestHandler } from "./request-handler.js";
 import { sessionCommGuards, LATERAL_MAX_HOPS } from "./session-comm-guards.js";
@@ -1055,11 +1057,13 @@ export async function startGateway(
     sessionCommGuards.setMaxHops(cfg.sessions?.lateralMaxHops ?? LATERAL_MAX_HOPS);
   };
   applyLateralHopConfig(currentConfig);
+  warnAboutMemoryProblems(currentConfig);
 
   const reloadConfig = (): void => {
     try {
       const previousConfig = currentConfig;
       currentConfig = loadConfig();
+      warnAboutMemoryProblems(currentConfig);
       resetCreditsOnGroupChange(previousConfig, currentConfig);
       apiContext.config = currentConfig;
       accounts.onConfigReload(); // closes member sockets (4401) if auth is no longer required
@@ -1383,6 +1387,7 @@ export async function startGateway(
   const stopTodoTreeWake = startTodoTreeWake(apiContext);
   // An executing Todo with nothing running is nudged, then escalated upward.
   const stopTodoQuietWatch = startTodoQuietWatch(apiContext);
+  const stopMemorySweep = startMemorySweep(() => memoryOn(currentConfig));
   // An agent-to-agent message that sits undelivered is dispatched again, or its sender is told.
   const stopLateralSendWatch = startLateralSendWatch(apiContext);
   // FTS migration installs guarded triggers synchronously, but historical row
@@ -1472,7 +1477,7 @@ export async function startGateway(
     shuttingDown = true;
 
     // Stop the periodic sweeps before we start marking sessions interrupted below — a mid-shutdown sweep must not race the teardown.
-    registerLiveSessionQueue(undefined); stopStatusReconciler(); stopWorkItemReconciler(); stopTodoSweeps(); calendarRepair.stop(); stopOperatorAccount(); calendarNotices.stop(); stopCalendarHooks(); stopCalendarRealtime(); calendarRuns.stop(); googleSync.stop(); stopTodoTreeWake(); stopTodoQuietWatch(); stopLateralSendWatch(); stopSessionSchedulers(); stopScheduledMessages(); stopTodoDoneArchive();
+    registerLiveSessionQueue(undefined); stopStatusReconciler(); stopWorkItemReconciler(); stopTodoSweeps(); calendarRepair.stop(); stopOperatorAccount(); calendarNotices.stop(); stopCalendarHooks(); stopCalendarRealtime(); calendarRuns.stop(); googleSync.stop(); stopTodoTreeWake(); stopTodoQuietWatch(); stopMemorySweep(); stopLateralSendWatch(); stopSessionSchedulers(); stopScheduledMessages(); stopTodoDoneArchive();
     backgroundRefreshes.stop(); stopCommentRouting(); stopBoardHooks();
 
     // Stop caffeinate

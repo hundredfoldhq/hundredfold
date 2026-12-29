@@ -26,6 +26,7 @@ import { PREFERRED_TIME_TABLES, preferredTimeRowsAreSound } from "../calendar/pr
 import { BUSY_KIND_TABLES, PLACEMENT_TABLES, placementRowsAreSound, PRIVATE_WORDS_TABLES } from "../calendar/placement-schema.js";
 import { CALENDAR_RUN_TABLES, runRowsAreSound } from "../calendar/runs/schema.js";
 import { CALENDAR_SERIES_TABLES, SERIES_PARENT_TABLES, seriesRowsAreSound } from "../calendar/series-schema.js";
+import { MEMORY_TABLES } from "../memory/schema.js";
 import { migrateRetiredWorkItemData } from "./retired-approvals.js";
 import { hasFiveOutcomeRunTable, widenRunOutcomes } from "./runs-migrate.js";
 import { WORK_ITEM_RUNS_DDL, WORK_ITEM_RUNS_TABLE_DDL, workItemRunRowsAreSound } from "./runs-schema.js";
@@ -565,6 +566,7 @@ const REQUIRED_TABLE_SQL = new Map<string, string>([
   ...BUSY_KIND_TABLES.map((table) => [table.name, table.tableDdl] as [string, string]),
   ...PREFERRED_TIME_TABLES.map((table) => [table.name, table.tableDdl] as [string, string]),
   ...SERIES_PARENT_TABLES.map((table) => [table.name, table.tableDdl] as [string, string]),
+  ...MEMORY_TABLES.map((table) => [table.name, table.tableDdl] as [string, string]),
 ]);
 
 /** Tables added additively AFTER the v2 rebuild first shipped, in ship order. A v2 database whose
@@ -615,6 +617,7 @@ const V2_ADDITIVE_TABLES: ReadonlyArray<{ name: string; ddl: string }> = [
   BUSY_KIND_TABLES.map((table) => ({ name: table.name, ddl: table.ddl })),
   PREFERRED_TIME_TABLES.map((table) => ({ name: table.name, ddl: table.ddl })),
   SERIES_PARENT_TABLES.map((table) => ({ name: table.name, ddl: table.ddl })),
+  MEMORY_TABLES.map((table) => ({ name: table.name, ddl: table.ddl })),
 );
 /**
  * Copy a shadow-column table's `approval_*` values into `work_item_approvals`,

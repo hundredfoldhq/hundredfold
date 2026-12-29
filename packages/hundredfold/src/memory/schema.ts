@@ -1,0 +1,113 @@
+/** The memory tables (specs/017-memory-stores/data-model.md). With memory off they exist and stay empty. */
+
+export const MEMORY_STORES_TABLE_DDL = `
+CREATE TABLE IF NOT EXISTS memory_stores (
+  id         TEXT PRIMARY KEY,
+  namespace  TEXT NOT NULL UNIQUE,
+  created_at TEXT NOT NULL
+)`;
+
+export const MEMORY_ENTRIES_TABLE_DDL = `
+CREATE TABLE IF NOT EXISTS memory_entries (
+  id              TEXT PRIMARY KEY,
+  store           TEXT NOT NULL,
+  text            TEXT NOT NULL,
+  kind            TEXT NOT NULL CHECK (kind IN ('fact', 'log')),
+  writer_kind     TEXT NOT NULL,
+  writer          TEXT,
+  session_id      TEXT,
+  todo_id         TEXT,
+  deposited       INTEGER NOT NULL CHECK (deposited IN (0, 1)),
+  created_at      TEXT NOT NULL,
+  updated_at      TEXT NOT NULL,
+  version         INTEGER NOT NULL,
+  strength_base   REAL NOT NULL CHECK (strength_base BETWEEN 0 AND 1),
+  strength_at     TEXT NOT NULL,
+  recall_count    INTEGER NOT NULL,
+  pinned_at       TEXT,
+  pinned_by       TEXT,
+  archived_at     TEXT,
+  archived_reason TEXT,
+  moved_from      TEXT,
+  index_ref       TEXT,
+  index_state     TEXT NOT NULL CHECK (index_state IN ('pending', 'indexed', 'none')),
+  CHECK ((pinned_at IS NULL) = (pinned_by IS NULL)),
+  CHECK (pinned_at IS NULL OR archived_at IS NULL)
+)`;
+
+const MEMORY_ENTRIES_INDEX_DDL = `
+CREATE INDEX IF NOT EXISTS idx_memory_entries_store ON memory_entries(store, archived_at, created_at);
+CREATE INDEX IF NOT EXISTS idx_memory_entries_ref ON memory_entries(index_ref);
+CREATE INDEX IF NOT EXISTS idx_memory_entries_session ON memory_entries(session_id);
+CREATE INDEX IF NOT EXISTS idx_memory_entries_todo ON memory_entries(todo_id);
+CREATE INDEX IF NOT EXISTS idx_memory_entries_pinned ON memory_entries(store, pinned_at);
+CREATE INDEX IF NOT EXISTS idx_memory_entries_pending ON memory_entries(store) WHERE index_state = 'pending';`;
+
+export const MEMORY_INDEX_JOBS_TABLE_DDL = `
+CREATE TABLE IF NOT EXISTS memory_index_jobs (
+  id         INTEGER PRIMARY KEY,
+  entry_id   TEXT,
+  op         TEXT NOT NULL CHECK (op IN ('put', 'delete')),
+  ref        TEXT,
+  namespace  TEXT,
+  attempts   INTEGER NOT NULL,
+  next_at    TEXT NOT NULL,
+  last_error TEXT
+)`;
+
+const MEMORY_INDEX_JOBS_INDEX_DDL = `
+CREATE INDEX IF NOT EXISTS idx_memory_index_jobs_entry ON memory_index_jobs(entry_id, id);
+CREATE INDEX IF NOT EXISTS idx_memory_index_jobs_ref ON memory_index_jobs(ref);`;
+
+export const MEMORY_ACTIVITY_TABLE_DDL = `
+CREATE TABLE IF NOT EXISTS memory_activity (
+  id         INTEGER PRIMARY KEY,
+  at         TEXT NOT NULL,
+  action     TEXT NOT NULL,
+  entry_id   TEXT,
+  store      TEXT,
+  target     TEXT,
+  actor_kind TEXT,
+  actor      TEXT,
+  session_id TEXT,
+  todo_id    TEXT,
+  rule       TEXT,
+  detail     TEXT
+)`;
+
+const MEMORY_ACTIVITY_INDEX_DDL = `
+CREATE INDEX IF NOT EXISTS idx_memory_activity_entry ON memory_activity(entry_id, id);
+CREATE INDEX IF NOT EXISTS idx_memory_activity_store ON memory_activity(store, id);`;
+
+export const SESSION_MEMORY_SCOPE_TABLE_DDL = `
+CREATE TABLE IF NOT EXISTS session_memory_scope (
+  session_id TEXT PRIMARY KEY,
+  todo_id    TEXT,
+  pinned_at  TEXT NOT NULL,
+  told       TEXT
+)`;
+
+/** In creation order. Added after every table before it, so it goes at the very end of `V2_ADDITIVE_TABLES`. */
+export const MEMORY_TABLES: ReadonlyArray<{ name: string; tableDdl: string; ddl: string }> = [
+  { name: "memory_stores", tableDdl: MEMORY_STORES_TABLE_DDL, ddl: `${MEMORY_STORES_TABLE_DDL};` },
+  { name: "memory_entries", tableDdl: MEMORY_ENTRIES_TABLE_DDL, ddl: `${MEMORY_ENTRIES_TABLE_DDL};${MEMORY_ENTRIES_INDEX_DDL}` },
+  { name: "memory_index_jobs", tableDdl: MEMORY_INDEX_JOBS_TABLE_DDL, ddl: `${MEMORY_INDEX_JOBS_TABLE_DDL};${MEMORY_INDEX_JOBS_INDEX_DDL}` },
+  { name: "memory_activity", tableDdl: MEMORY_ACTIVITY_TABLE_DDL, ddl: `${MEMORY_ACTIVITY_TABLE_DDL};${MEMORY_ACTIVITY_INDEX_DDL}` },
+  { name: "session_memory_scope", tableDdl: SESSION_MEMORY_SCOPE_TABLE_DDL, ddl: `${SESSION_MEMORY_SCOPE_TABLE_DDL};` },
+];
+
+/** Word search over entry text: FTS5 with external content, kept current by triggers (the `work_items_fts` pattern). */
+export const MEMORY_FTS_STATEMENTS = [
+  `CREATE VIRTUAL TABLE IF NOT EXISTS memory_entries_fts USING fts5(text, content='memory_entries', content_rowid='rowid', tokenize='unicode61')`,
+  `CREATE TRIGGER IF NOT EXISTS memory_entries_fts_ai AFTER INSERT ON memory_entries BEGIN
+  INSERT INTO memory_entries_fts(rowid, text) VALUES (new.rowid, new.text);
+END`,
+  `CREATE TRIGGER IF NOT EXISTS memory_entries_fts_ad AFTER DELETE ON memory_entries BEGIN
+  INSERT INTO memory_entries_fts(memory_entries_fts, rowid, text) VALUES ('delete', old.rowid, old.text);
+END`,
+  // Only a change of text reindexes: a recall strengthens rows without touching their words.
+  `CREATE TRIGGER IF NOT EXISTS memory_entries_fts_au AFTER UPDATE OF text ON memory_entries BEGIN
+  INSERT INTO memory_entries_fts(memory_entries_fts, rowid, text) VALUES ('delete', old.rowid, old.text);
+  INSERT INTO memory_entries_fts(rowid, text) VALUES (new.rowid, new.text);
+END`,
+];
