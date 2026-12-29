@@ -1,14 +1,16 @@
 /**
  * The running backend over the mem0 adapter and the HTTP double: what is sent and when, the config followed without a
- * restart, and writes made while the backend is down (SC-006). The clock is injected and the timer faked.
+ * restart, and writes made while the backend is down (SC-006). The clock moves only when a test moves it, the timer is
+ * faked, and a server that is down is refused at once rather than by a socket.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { logger } from "../../shared/logger.js";
 import { BackendLink } from "../backend/link.js";
+import { Mem0Backend } from "../backend/mem0.js";
 import { MemoryBackendError, type MemoryBackend } from "../backend/types.js";
 import { memoryService, memoryStatus, startMemoryRuntime, type MemoryRuntime, type MemoryRuntimeDeps } from "../runtime.js";
 import { InMemoryBackend } from "../test-support/in-memory-backend.js";
-import { agent, setup, stores, support, type Harness } from "./harness.js";
+import { agent, at, setup, stores, support, type Harness } from "./harness.js";
 import { KEY, startMem0Double, type Mem0Double } from "./mem0-double.js";
 
 type Config = ReturnType<MemoryRuntimeDeps["getConfig"]>;
@@ -21,7 +23,19 @@ let runtime: MemoryRuntime | null = null;
 let config: Config;
 let ahead: number;
 
-const now = (): Date => new Date(Date.now() + ahead);
+const now = (): Date => at(ahead);
+
+/** Addresses that refuse every connection. */
+const unreachable = new Set<string>();
+
+const connect: typeof fetch = async (url, init) => {
+  if ([...unreachable].some((base) => String(url).startsWith(base))) {
+    throw new TypeError("fetch failed", { cause: { code: "ECONNREFUSED" } });
+  }
+  return fetch(url, init);
+};
+
+const overDouble: MemoryRuntimeDeps["createBackend"] = (target) => new Mem0Backend({ ...target, fetch: connect });
 
 const configured = (url: string, apiKey = KEY): Config =>
   ({ gateway: { port: 0, host: "127.0.0.1" }, memory: { enabled: true, backend: { url, apiKey } } });
@@ -41,8 +55,8 @@ async function pass(seconds: number): Promise<void> {
   }
 }
 
-async function start(): Promise<void> {
-  runtime = startMemoryRuntime({ getConfig: () => config, now });
+async function start(createBackend = overDouble): Promise<void> {
+  runtime = startMemoryRuntime({ getConfig: () => config, now, createBackend });
   await runtime.settle();
 }
 
@@ -56,6 +70,7 @@ beforeEach(async () => {
   double = await startMem0Double();
   config = configured(double.url);
   ahead = 0;
+  unreachable.clear();
 });
 
 afterEach(async () => {
@@ -135,11 +150,10 @@ describe("a backend that fails while ok", () => {
   });
 
   it("a connection error shuts the gate and checks at once", async () => {
-    await double.stop();
+    unreachable.add(double.url);
     await recall("blue door");
     await runtime!.settle();
     expect(memoryStatus()).toMatchObject({ state: "down", error: "mem0 GET /memories could not be reached (ECONNREFUSED)" });
-    await double.restart();
   });
 
   it("is seen to be down at the next check when it has lost its database", async () => {
@@ -170,13 +184,13 @@ describe("a backend that fails while ok", () => {
 describe("down for an hour (SC-006)", () => {
   it("takes every write, and finds each by the index within two minutes of the return", async () => {
     await start();
-    await double.stop();
+    unreachable.add(double.url);
     const ids = Array.from({ length: 10 }, (_, i) => write(`fact number${i} about the door`));
     await pass(3_600);
     expect(await recall("door")).toMatchObject({ degraded: true });
     expect(memoryStatus()).toMatchObject({ state: "down", pendingJobs: 10 });
 
-    await double.restart();
+    unreachable.clear();
     let waited = 0;
     while (memoryStatus().pendingJobs > 0 && waited < 120) {
       await pass(1);
@@ -263,8 +277,9 @@ describe("the config, followed without a restart", () => {
     expect(double.sent().map((request) => request.key)).toEqual([double.key]);
   });
 
-  it("is run by the timer", async () => {
-    await start();
+  it("is run by the timer, over the adapter the runtime makes itself", async () => {
+    runtime = startMemoryRuntime({ getConfig: () => config, now });
+    await runtime.settle();
     write("the blue door");
     vi.advanceTimersByTime(SECOND);
     await runtime!.settle();
@@ -405,7 +420,7 @@ describe("logs", () => {
     double.status = 401;
     await pass(60);
     double.status = null;
-    await double.stop();
+    unreachable.add(double.url);
     await recall("secretquery door");
     await pass(60);
     const kept = h.db.prepare("SELECT last_error FROM memory_index_jobs").pluck().all() as Array<string | null>;
@@ -414,7 +429,31 @@ describe("logs", () => {
     expect(everything).not.toContain("secretword");
     expect(everything).not.toContain("secretquery");
     expect(everything).not.toContain(KEY);
-    await double.restart();
+  });
+});
+
+describe("a call that fails after its backend is no longer the config's", () => {
+  it.each([
+    ["memory turned off", (): Config => off()],
+    ["a new url", (): Config => configured("http://127.0.0.1:9/elsewhere")],
+  ])("sends it nothing more: %s", async (_what, changed) => {
+    const made: InMemoryBackend[] = [];
+    let fail = (_error: Error): void => {};
+    await start(() => {
+      const backend = new InMemoryBackend();
+      if (made.length === 0) backend.put = () => new Promise<string>((_resolve, reject) => (fail = reject));
+      made.push(backend);
+      return backend;
+    });
+    write("the blue door");
+    runtime!.tick();
+    config = changed();
+    runtime!.tick();
+    const sent = made[0]!.calls.length;
+    fail(new MemoryBackendError("unauthorised", "refused"));
+    await runtime!.settle();
+    await pass(120);
+    expect(made[0]!.calls).toHaveLength(sent);
   });
 });
 

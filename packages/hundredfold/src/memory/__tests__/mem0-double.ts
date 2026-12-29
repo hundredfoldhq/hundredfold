@@ -30,7 +30,6 @@ export interface Mem0Double {
   /** Requests other than the check's two. */
   sent(): Request[];
   stop(): Promise<void>;
-  restart(): Promise<void>;
 }
 
 const isCheck = (request: Request): boolean => request.method === "GET" && request.path === "/memories?user_id=hundredfold-check&top_k=1";
@@ -87,10 +86,7 @@ function answer(double: Mem0Double, request: Request): Reply {
 
 /** `copies` is what the server holds: a double given another's is the same server at a new address. */
 export async function startMem0Double(copies: Mem0Double["copies"] = new Map()): Promise<Mem0Double> {
-  let server: http.Server;
-  let port = 0;
-  const listen = async (): Promise<void> => {
-    server = http.createServer((incoming, response) => {
+  const server = http.createServer((incoming, response) => {
       const chunks: Buffer[] = [];
       incoming.on("data", (chunk: Buffer) => chunks.push(chunk));
       incoming.on("end", () => {
@@ -108,12 +104,10 @@ export async function startMem0Double(copies: Mem0Double["copies"] = new Map()):
         response.writeHead(reply.status, { "Content-Type": "application/json", Connection: "close" });
         response.end(JSON.stringify(reply.body));
       });
-    });
-    await new Promise<void>((resolve) => server.listen(port, "127.0.0.1", resolve));
-    port = (server.address() as AddressInfo).port;
-  };
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const double: Mem0Double = {
-    url: "",
+    url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
     requests: [],
     copies,
     open: false,
@@ -125,9 +119,6 @@ export async function startMem0Double(copies: Mem0Double["copies"] = new Map()):
       server.closeAllConnections();
       server.close(() => resolve());
     }),
-    restart: listen,
   };
-  await listen();
-  double.url = `http://127.0.0.1:${port}`;
   return double;
 }

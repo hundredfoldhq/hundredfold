@@ -111,6 +111,8 @@ class Runtime {
 }
 
 let running: Runtime | null = null;
+/** Stops the runtime started last, its timer with it. */
+let stopStarted: (() => Promise<void>) | null = null;
 
 const clock = (): Date => running?.now() ?? new Date();
 
@@ -135,19 +137,17 @@ export function memoryStatus(): { state: MemoryBackendState; error: string | nul
 
 /** Start the backend and the indexer for the gateway. A second start stops the first. */
 export function startMemoryRuntime(deps: MemoryRuntimeDeps): MemoryRuntime {
-  void running?.stop();
+  void stopStarted?.();
   const runtime = new Runtime(deps);
   running = runtime;
   runtime.tick();
   const timer = setInterval(() => runtime.tick(), TICK_MS);
   timer.unref?.();
-  return {
-    tick: () => runtime.tick(),
-    settle: () => runtime.settle(),
-    stop: () => {
-      clearInterval(timer);
-      if (running === runtime) running = null;
-      return runtime.stop();
-    },
+  const stop = (): Promise<void> => {
+    clearInterval(timer);
+    if (running === runtime) running = null;
+    return runtime.stop();
   };
+  stopStarted = stop;
+  return { tick: () => runtime.tick(), settle: () => runtime.settle(), stop };
 }

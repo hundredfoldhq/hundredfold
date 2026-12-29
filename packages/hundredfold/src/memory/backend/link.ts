@@ -64,8 +64,9 @@ export class BackendLink {
     return this.checking;
   }
 
+  /** A backend the config no longer names is asked nothing, so a late failure sends it no further request or key. */
   private async ask(): Promise<void> {
-    for (;;) {
+    while (this.deps.current(this)) {
       const before = this.faults;
       this.checkedAt = this.deps.now().getTime();
       const result = await this.backend.check().catch((): CheckResult => ({ state: "down", error: "the check failed" }));
