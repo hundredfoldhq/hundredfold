@@ -144,6 +144,8 @@ About the Todo rule:
   starting a Todo itself changes nothing. A [cron job's](cron.md) Todo doesn't count.
 - The board is the one the Todo was on as the chat's first turn started. Moving or deleting the Todo afterwards never gives the
   chat another store, whoever does it. A new chat on a moved Todo gets the new board.
+- Delegating a Todo that nobody has started can itself move it, to the department of the agent it is given to. The chat then
+  starts on that board.
 - If the Todo moves onto a private board, the chat has [no memory](#no-memory-on-private-boards).
 - A chat whose first turn started while memory was off takes no store from its Todo, even once memory is on. Its agent's
   department applies, or else the company. A chat that started with memory on keeps its store when you turn memory off and on
