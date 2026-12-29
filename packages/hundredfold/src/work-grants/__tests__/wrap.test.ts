@@ -118,13 +118,6 @@ describe("wrap", () => {
     // The way out for a command that is a shell function.
     "bash -ic 'pnpm test'",
     "cd web && bash -ic 'make'",
-    // Another shell would read it differently.
-    'rm -rf "$D"/{dist,build} && pnpm build',
-    "printf '%s ' 'x'{1,2} && pnpm test",
-    'pnpm lint "src"/**/*.ts',
-    'echo "a\\tb" > .env && pnpm test',
-    "echo 'a\\nb' && pnpm test",
-    "echo -n -e x && pnpm test",
     // Already asks for a grant, however it is started.
     "timeout -s INT 60 hundredfold grant run -- pnpm test && pnpm build",
     "bun /opt/app/bin/hundredfold.js grant run --shell 'x' && pnpm test",
@@ -163,25 +156,36 @@ describe("wrap", () => {
     "pnpm test ; ; pnpm lint",
     "pnpm test >",
     // Means something else to sh.
-    "set -o pipefail; pnpm test | tee log",
-    "set -euo pipefail && pnpm test",
     "source .venv/bin/activate && pytest",
     ". ./env.sh; pnpm test",
     "[[ -f x ]] && pnpm test",
-    "[ $CI == 1 ] && pnpm test",
     "time pnpm test",
     "nvm use && pnpm test",
-    "eslint src/**/*.ts",
-    "vitest run src/{a,b}.test.ts",
     "pnpm test ${FILES[@]}",
     "pnpm test ${DIR/a/b}",
     "pnpm test $'a\\tb'",
-    "echo $RANDOM && pnpm test",
-    "echo -e 'a\\nb' && pnpm test",
-    "FILES+=x pnpm test",
     "pnpm test\r\n",
   ])("leaves %j as typed", (line) => {
     expect(wrapped(line)).toBeNull();
+  });
+
+  // These mean something else to `sh`, and the line runs in the session's own shell.
+  it.each([
+    'rm -rf "$D"/{dist,build} && pnpm build',
+    "printf '%s ' 'x'{1,2} && pnpm test",
+    'pnpm lint "src"/**/*.ts',
+    'echo "a\\tb" > .env && pnpm test',
+    "echo 'a\\nb' && pnpm test",
+    "echo -n -e x && pnpm test",
+    "set -o pipefail; pnpm test | tee log",
+    "set -euo pipefail && pnpm test",
+    "[ $CI == 1 ] && pnpm test",
+    "eslint src/**/*.ts",
+    "vitest run src/{a,b}.test.ts",
+    "echo $RANDOM && pnpm test",
+    "echo -e 'a\\nb' && pnpm test",
+  ])("wraps %j whole", (line) => {
+    expect(wrapped(line)).toBe(`${PREFIX}'${line.replace(/'/g, `'\\''`)}'`);
   });
 
   it.each([

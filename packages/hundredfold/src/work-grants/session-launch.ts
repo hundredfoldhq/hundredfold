@@ -9,7 +9,7 @@ import path from "node:path";
 import { envName } from "../shared/codename-env.js";
 import type { HostWrapping } from "./claude-hook.js";
 import { recordScoped } from "./scoped-sessions.js";
-import { sessionPrelude } from "./session-prelude.js";
+import { newRandom, sessionPrelude, sessionUnit } from "./session-prelude.js";
 import { GRANT_ENV, type GrantBackend } from "./types.js";
 
 /** What a start on a host with a backend is told. */
@@ -37,9 +37,6 @@ export function setSessionGrantsReader(reader: ((host: string) => SessionGrants 
   read = reader;
 }
 
-/** Whether the gateway has said anything about hosts at all. */
-export const sessionGrantsConnected = (): boolean => read !== null;
-
 /** What a session start on `host` is told, or null while it has no backend. */
 export function sessionGrants(host: string = LOCAL): SessionGrants | null {
   return read?.(host) ?? null;
@@ -65,8 +62,15 @@ export interface EngineLaunch {
 
 /** The prelude of one start, noting a session that is about to ask for a scope. */
 function preludeFor(host: string, sessionId: string, { gateway, backend }: SessionGrants): string {
-  if (backend === "enforced") recordScoped(sessionId, host, gateway);
-  return sessionPrelude({ gateway, backend, sessionId });
+  const start = { gateway, backend, sessionId, random: newRandom() };
+  if (backend === "enforced") recordScoped(sessionId, host, sessionUnit(start));
+  return sessionPrelude(start);
+}
+
+/** Whether spawning `bin` with `env` would find something to run. */
+function found(bin: string, env: Record<string, string | undefined>): boolean {
+  if (bin.includes(path.sep)) return fs.existsSync(path.isAbsolute(bin) ? bin : path.resolve(bin));
+  return (env.PATH ?? "").split(path.delimiter).some((folder) => folder !== "" && fs.existsSync(path.join(folder, bin)));
 }
 
 /**
@@ -82,7 +86,7 @@ export function sessionLaunch(bin: string, args: string[], sessionId: string | u
     return { bin, args };
   }
   // A missing engine must still fail as a spawn does, not as a shell that could not find it.
-  if (path.isAbsolute(bin) && !fs.existsSync(bin)) return { bin, args };
+  if (!found(bin, env ?? process.env)) return { bin, args };
   const script = `${preludeFor(LOCAL, sessionId ?? "", grants)}\nexec "$@"`;
   const { bin: run, flags } = shell();
   return { bin: run, args: [...flags, script, "sh", bin, ...args] };

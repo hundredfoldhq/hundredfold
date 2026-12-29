@@ -2517,7 +2517,7 @@ export async function handleApiRequest(
       // kill() is safe to call unconditionally — it's a no-op when nothing is running.
       logger.info(`Killing engine process for deleted session ${params.id}`);
       killSessionEngines(context, session, "Interrupted: session deleted");
-      endSessionAllowance(session, () => context.getConfig());
+      endSessionAllowance(session);
       context.sessionManager.getQueue().clearQueue(session.sessionKey || session.sourceRef || session.id);
 
       const deleted = deleteSession(params.id);
@@ -2708,7 +2708,7 @@ export async function handleApiRequest(
       // to call unconditionally — it's a no-op when nothing is running.
       for (const session of deletable) {
         killSessionEngines(context, session, "Interrupted: session deleted");
-        endSessionAllowance(session, () => context.getConfig());
+        endSessionAllowance(session);
         context.sessionManager.getQueue().clearQueue(session.sessionKey || session.sourceRef || session.id);
       }
 

@@ -3,7 +3,7 @@ import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { envName } from "../../shared/codename-env.js";
 import { HUNDREDFOLD_HOME } from "../../shared/paths.js";
-import type { HundredfoldConfig, Session } from "../../shared/types.js";
+import type { Session } from "../../shared/types.js";
 
 const ran = vi.fn();
 vi.mock("node:child_process", async (original) => ({
@@ -40,12 +40,10 @@ describe("with no grants reader", () => {
   });
 
   it("answers no hook, asks no host and runs nothing when a session is stopped or a gateway starts", async () => {
-    const config = vi.fn(() => ({}) as HundredfoldConfig);
     expect(sessionHookOutput({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command: "pnpm test" } }, remote, false)).toBeUndefined();
-    endSessionAllowance(session, config);
+    endSessionAllowance(session);
     await new Promise((resolve) => setImmediate(resolve));
     leaveSessionScope("off-test-units", { PATH: "/usr/bin" });
-    expect(config).not.toHaveBeenCalled();
     expect(ran).not.toHaveBeenCalled();
     expect(fs.existsSync(path.join(HUNDREDFOLD_HOME, "work-grants"))).toBe(false);
   });

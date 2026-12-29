@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { sessionPrelude } from "../session-prelude.js";
+import { newRandom, sessionPrelude, sessionUnit } from "../session-prelude.js";
 import { scopeToLeave, stopSessionScopes } from "../session-scope.js";
 
 const GATEWAY = "0a1b2c3d";
@@ -39,26 +39,50 @@ describe.skipIf(!userSystemd)("stopping a session's scope", () => {
     }
   };
 
-  /** An "engine" of one session that leaves a detached server behind, and the server's pid. */
-  function startSession(sessionId: string, server: string): number {
-    const script = `${sessionPrelude({ gateway: GATEWAY, backend: "enforced", sessionId, unitPrefix: PREFIX, stateDir: dir })}\nexec "$@"`;
+  /** What one start of a session asks for: the shell lines in front of its engine, and the unit they name. */
+  function aStart(sessionId: string): { script: string; unit: string } {
+    const start = { gateway: GATEWAY, backend: "enforced" as const, sessionId, unitPrefix: PREFIX, stateDir: dir, random: newRandom() };
+    return { script: `${sessionPrelude(start)}\nexec "$@"`, unit: sessionUnit(start) };
+  }
+
+  /** An "engine" of one start that leaves a detached server behind: the server's pid, and the start's unit. */
+  function startSession(sessionId: string, server: string): { pid: number; unit: string } {
+    const { script, unit } = aStart(sessionId);
     const out = execFileSync("/bin/sh", ["-c", script, "sh", "/bin/sh", "-c", `setsid ${server} >/dev/null 2>&1 & echo $!`], { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
-    return Number(out.trim());
+    return { pid: Number(out.trim()), unit };
   }
 
   const until = async (check: () => boolean): Promise<void> => {
     for (let i = 0; i < 200 && !check(); i++) await new Promise((r) => setTimeout(r, 25));
   };
 
-  it("ends what the session left running, and no other session's", async () => {
+  it("ends what the named start left running, and nothing of another session", async () => {
     const mine = startSession("aaaaaaaa-0000", "sleep 30");
     const theirs = startSession("bbbbbbbb-0000", "sleep 30");
-    expect([alive(mine), alive(theirs)]).toEqual([true, true]);
+    expect([alive(mine.pid), alive(theirs.pid)]).toEqual([true, true]);
 
-    await stopSessionScopes(GATEWAY, "aaaaaaaa-0000", PREFIX);
-    await until(() => !alive(mine));
-    expect([alive(mine), alive(theirs)]).toEqual([false, true]);
-    await stopSessionScopes(GATEWAY, "bbbbbbbb-0000", PREFIX);
+    await stopSessionScopes([mine.unit]);
+    await until(() => !alive(mine.pid));
+    expect([alive(mine.pid), alive(theirs.pid)]).toEqual([false, true]);
+    await stopSessionScopes([theirs.unit]);
+  });
+
+  it("leaves a later start of the same session alone, however late the stop comes", async () => {
+    const stopped = startSession("dddddddd-0000", "sleep 30");
+    const next = startSession("dddddddd-0000", "sleep 30");
+
+    await stopSessionScopes([stopped.unit]);
+    await until(() => !alive(stopped.pid));
+    expect([alive(stopped.pid), alive(next.pid)]).toEqual([false, true]);
+    await stopSessionScopes([next.unit]);
+  });
+
+  it("ends the others when one of the named units has already gone", async () => {
+    const left = startSession("eeeeeeee-0000", "sleep 30");
+
+    await stopSessionScopes([`${PREFIX}-session-${GATEWAY}-eeeeeeee-00000000.scope`, left.unit]);
+    await until(() => !alive(left.pid));
+    expect(alive(left.pid)).toBe(false);
   });
 
   // Runs the built module in a process of its own, as the daemon's entry does; `pnpm test` builds first.
@@ -73,7 +97,7 @@ describe.skipIf(!userSystemd)("stopping a session's scope", () => {
       process.stdout.write(JSON.stringify({ pid: process.pid, problem, cgroup: (await import("node:fs")).readFileSync("/proc/self/cgroup", "utf8") }) + "\\n");
       setTimeout(() => {}, 30_000);
     `);
-    const script = `${sessionPrelude({ gateway: GATEWAY, backend: "enforced", sessionId: "cccccccc-0000", unitPrefix: PREFIX, stateDir: dir })}\nexec "$@"`;
+    const { script, unit } = aStart("cccccccc-0000");
     const engine = spawn("/bin/sh", ["-c", script, "sh", process.execPath, daemon], {
       detached: true,
       stdio: ["ignore", "pipe", "inherit"],
@@ -83,7 +107,7 @@ describe.skipIf(!userSystemd)("stopping a session's scope", () => {
     expect(seen.problem).toBeNull();
     expect(seen.cgroup).toContain(`${PREFIX}-daemon-`);
 
-    await stopSessionScopes(GATEWAY, "cccccccc-0000", PREFIX);
+    await stopSessionScopes([unit]);
     await new Promise((r) => setTimeout(r, 500));
     expect(alive(seen.pid)).toBe(true);
     process.kill(seen.pid, "SIGKILL");

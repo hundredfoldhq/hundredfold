@@ -9,7 +9,6 @@ import { execFile, execFileSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import { CODENAME } from "../shared/codename.js";
-import { sessionScopePattern } from "./session-prelude.js";
 import { GRANT_ENV, grantUnitNames } from "./types.js";
 
 /** What a session is told about itself, which is not the business of a gateway started from inside it. */
@@ -23,17 +22,11 @@ function busEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return { ...env, XDG_RUNTIME_DIR: `/run/user/${process.getuid()}` };
 }
 
-/** Ends every scope of one session on this machine. It never fails: a session without one has nothing to end. */
-export function stopSessionScopes(
-  gateway: string,
-  sessionId: string,
-  unitPrefix?: string,
-  env: NodeJS.ProcessEnv = process.env,
-): Promise<void> {
-  if (process.platform !== "linux") return Promise.resolve();
-  const args = ["--user", "stop", sessionScopePattern(gateway, sessionId, unitPrefix)];
+/** Ends a session's scopes on this machine, by name. It never fails: one that has ended is nothing to end. */
+export function stopSessionScopes(units: readonly string[], env: NodeJS.ProcessEnv = process.env): Promise<void> {
+  if (process.platform !== "linux" || units.length === 0) return Promise.resolve();
   return new Promise((resolve) => {
-    execFile("systemctl", args, { env: busEnv(env), timeout: 15_000 }, () => resolve());
+    execFile("systemctl", ["--user", "stop", ...units], { env: busEnv(env), timeout: 15_000 }, () => resolve());
   });
 }
 

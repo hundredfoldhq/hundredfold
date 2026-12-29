@@ -351,10 +351,11 @@ function gitSubcommand(args: readonly string[]): string | undefined {
  * anything, or a reading `git` subcommand. Anything else, a command this does not
  * know included, is not cleared, so the broad write match still judges it.
  */
-function isReadOnlySegment(segment: string): boolean {
-  const run = grantRunIn(commandWords(segment, true));
-  // A `--shell` line is judged on its own; the `--` form reads as the command it runs.
-  if (run?.script) return true;
+function isReadOnlySegment(segment: string, judged: readonly string[]): boolean {
+  const run = grantRunOf(segment);
+  // A `--shell` line is cleared only where it is judged on its own (a segment cut inside its quotes holds its start);
+  // the `--` form reads as the command it runs.
+  if (run?.script) return judged.some((command) => command.startsWith(run.script!));
   return isReadOnlyCommand(run?.command ?? segment.trim().split(/\s+/).filter(Boolean));
 }
 
@@ -375,7 +376,8 @@ function isReadOnlyCommand(words: readonly string[]): boolean {
  * xargs rm`, `if cp …`, `git mv …` and every command this does not know are not.
  */
 function runsWriteCommand(text: string): boolean {
-  return text.split(/[;&|()`\n]/).some((segment) => WRITE_COMMAND.test(segment) && !isReadOnlySegment(segment));
+  const judged = grantedCommands(text);
+  return text.split(/[;&|()`\n]/).some((segment) => WRITE_COMMAND.test(segment) && !isReadOnlySegment(segment, judged));
 }
 /** `> path` / `>> path`, where the target is absolute or home-relative.
  *  `$HOME`/`${HOME}` count as home-relative: without them a plain
@@ -655,6 +657,11 @@ function grantedWords(words: string[]): string[] {
   return inner;
 }
 
+/** The `grant run` one command is, however it is started. Every part of the policy that looks for one asks here. */
+function grantRunOf(segment: string): ReturnType<typeof grantRunIn> {
+  return grantRunIn(commandWords(segment, true)) ?? grantRunIn(launchedWords(segment));
+}
+
 /**
  * The commands `text` asks `hundredfold grant run` to run, from both readings of
  * it. A grant is never a way past this policy, so each is judged on its own, as
@@ -662,7 +669,7 @@ function grantedWords(words: string[]): string[] {
  */
 function grantedCommands(text: string): string[] {
   const commands = [...commandSegments(text), ...quotedCommandSegments(text)].flatMap((segment) => {
-    const run = grantRunIn(launchedWords(segment));
+    const run = grantRunOf(segment);
     return run ? [run.script ?? "", run.command.join(" ")] : [];
   });
   return [...new Set(commands.filter(Boolean))];
@@ -735,10 +742,9 @@ function liveDatabaseNamed(segment: string, roots: DatabaseRoots): string | unde
 
 /** The script a `bash -c '…'` or `grant run --shell '…'` runs, which starts in the directory the shell is in. */
 function shellScript(segment: string): string | undefined {
-  const launched = launchedWords(segment);
-  const granted = grantRunIn(launched)?.script;
+  const granted = grantRunOf(segment)?.script;
   if (granted) return granted;
-  const words = grantedWords(launched);
+  const words = grantedWords(launchedWords(segment));
   if (!SHELLS.has(commandName(words[0] ?? ""))) return undefined;
   const option = words.findIndex((word) => /^-[a-z]*c$/i.test(word));
   return option < 0 ? undefined : words[option + 1]?.replace(/^(['"])([\s\S]*)\1$/, "$2");

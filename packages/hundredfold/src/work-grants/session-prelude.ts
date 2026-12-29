@@ -21,6 +21,8 @@ export interface SessionPrelude {
    */
   backend: GrantBackend;
   sessionId: string;
+  /** What makes this start's unit name its own. The gateway gives it, to stop that unit later; otherwise made here. */
+  random?: string;
   /** The first part of every unit name. A test passes its own, so it never touches the real ones. */
   unitPrefix?: string;
   /** The folder that holds `session.env`. A test passes its own; otherwise it is found through the password database. */
@@ -65,17 +67,18 @@ function enterScope(unit: string, slice: string): string {
 esac`;
 }
 
-/** The unit names of every start of one session, as a `systemctl` pattern. */
-export function sessionScopePattern(gateway: string, sessionId: string, unitPrefix: string = CODENAME): string {
-  return grantUnitNames(unitPrefix).sessionScope(gateway, sessionId, "*");
+/** The unit one start of a session asks for. The name is new every time: a child left behind keeps the old one taken. */
+export function sessionUnit({ gateway, sessionId, random, unitPrefix }: SessionPrelude & { random: string }): string {
+  return grantUnitNames(unitPrefix).sessionScope(gateway, sessionId, random);
 }
 
-/** The scope a start asks for. The name is new every time: a child left behind keeps the old one taken. */
 function allowanceStep(opts: SessionPrelude): string[] {
   if (opts.backend === "command") return [];
-  const units = grantUnitNames(opts.unitPrefix);
-  return [enterScope(units.sessionScope(opts.gateway, opts.sessionId, crypto.randomBytes(4).toString("hex")), units.sessionsSlice)];
+  const unit = sessionUnit({ ...opts, random: opts.random ?? newRandom() });
+  return [enterScope(unit, grantUnitNames(opts.unitPrefix).sessionsSlice)];
 }
+
+export const newRandom = (): string => crypto.randomBytes(4).toString("hex");
 
 /** The prelude as `sh` statements, ending true, to put in front of an `exec`. */
 export function sessionPrelude(opts: SessionPrelude): string {

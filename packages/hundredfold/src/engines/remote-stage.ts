@@ -86,6 +86,14 @@ export function shq(value: string): string {
   return `'${String(value).replace(/'/g, `'\\''`)}'`;
 }
 
+/**
+ * {@link shq} for a word a login shell reads, `fish` included: it takes `\\\\` and `\\'` as escapes inside single
+ * quotes, so neither character may stand there.
+ */
+export function shqAnyShell(value: string): string {
+  return `'${value.replace(/[\\']/g, (c) => (c === "'" ? `'"'"'` : `'"\\\\"'`))}'`;
+}
+
 /** ssh options shared by every control invocation.
  *  - BatchMode: never prompt for a password/passphrase. Key auth or failure.
  *  - StrictHostKeyChecking is deliberately NOT relaxed to `accept-new`: silently
@@ -1947,7 +1955,8 @@ function remoteLaunchCommand(opts: SshSpawnOpts): string {
   // A scoped session's launch runs in a shell of its own, started from the allow-listed login environment alone.
   const remoteCommand = opts.scopedLoginEnv
     ? `cd ${shq(opts.remoteCwd)} && ${scopedLoginEnvCapture()}exec env -i "$@" sh -c ${shq(launch)}`
-    : `cd ${shq(opts.remoteCwd)} && ${launch}`;
+    // The allowance is `sh`, which a login shell such as `fish` cannot read, so `sh` is given the line.
+    : `cd ${shq(opts.remoteCwd)} && ${allowance ? `exec sh -c ${shqAnyShell(launch)}` : launch}`;
   return remoteCommand;
 }
 
@@ -2111,16 +2120,19 @@ export async function killRemoteEngine(handle: RemoteEngineHandle): Promise<Remo
   return "unreachable";
 }
 
-/** Stops the user units `$1` names; a host with no systemd has none. */
+/** Stops those of the named user units that are loaded; a host with no systemd has none. */
 const STOP_UNITS_SCRIPT = `
 command -v systemctl >/dev/null 2>&1 || exit 0
-XDG_RUNTIME_DIR="\${XDG_RUNTIME_DIR:-/run/user/$(id -u)}" systemctl --user stop "$1"
+export XDG_RUNTIME_DIR="\${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+loaded=$(systemctl --user list-units --all --plain --no-legend "$@" | cut -d' ' -f1) || exit 1
+[ -z "$loaded" ] || systemctl --user stop $loaded
 `;
 
-/** Ends the systemd user units a pattern names on a host. Never throws: it runs on the way out of a session. */
-export async function stopRemoteUnits(destination: string, pattern: string): Promise<void> {
-  const res = await sshScript(destination, STOP_UNITS_SCRIPT, [pattern], { timeoutMs: REMOTE_KILL_TIMEOUT_MS, outliveGateway: true });
-  if (res.code !== 0) logger.warn(`could not stop ${pattern} on ${destination} (exit ${res.code}): ${res.stderr.trim()}`);
+/** Ends systemd user units on a host. Never throws: it runs on the way out of a session. False when it could not. */
+export async function stopRemoteUnits(destination: string, units: string[]): Promise<boolean> {
+  const res = await sshScript(destination, STOP_UNITS_SCRIPT, units, { timeoutMs: REMOTE_KILL_TIMEOUT_MS, outliveGateway: true });
+  if (res.code !== 0) logger.warn(`could not stop ${units.join(" ")} on ${destination} (exit ${res.code}): ${res.stderr.trim()}`);
+  return res.code === 0;
 }
 
 /**

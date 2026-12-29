@@ -18,6 +18,12 @@ function underGrant(inner: string): string[] {
     `cd /tmp && timeout 60 hundredfold grant run --shell ${quoted} | tail`,
     `hundredfold grant run -- hundredfold grant run --shell ${quoted}`,
     `echo "$(hundredfold grant run --shell ${quoted})"`,
+    // Launchers whose own options take a value, and a path or package that bears the program's name.
+    `timeout -k 5 600 hundredfold grant run --shell ${quoted}`,
+    `stdbuf -o L hundredfold grant run --shell ${quoted}`,
+    `npx -p hundredfold hundredfold grant run --shell ${quoted}`,
+    `pnpm -C packages/hundredfold exec hundredfold grant run --shell ${quoted}`,
+    `npx hundredfold@latest grant run --shell ${quoted}`,
   ];
 }
 
