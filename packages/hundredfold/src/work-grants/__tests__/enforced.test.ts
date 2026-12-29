@@ -333,6 +333,29 @@ describe.skipIf(skipped !== null)("grant run with the enforced backend", { timeo
     expect(readHostHealth(host.stateDir)).toBeNull();
   });
 
+  const ENDINGS = ["SIGINT", "SIGTERM", "SIGHUP", "cancel"] as const;
+  it.each([
+    ...ENDINGS.map((ending) => [ending, "the work, in the supervisor", "bash", 300] as const),
+    ...ENDINGS.map((ending) => [ending, "the supervisor, in its caller", "systemd-run", 2_000] as const),
+    ...ENDINGS.map((ending) => [ending, "the external command", process.execPath, 300] as const),
+  ])("ends at %s from just before the start of %s, however late it is seen", async (ending, _what, before, busyMs) => {
+    if (before === process.execPath) host.setPolicy(commandPolicy());
+    const file = path.join(host.root, "marks");
+    const shellPid = path.join(host.root, "pid");
+    const line = JSON.stringify({ shell: `echo $$ > '${shellPid}'; sleep 4; ${mark(file)}` });
+    const caller = await host.terminal(["run", line], host.early(ending, before, busyMs));
+    expect(await caller.done, caller.output()).toBe(130);
+    // A grant cancelled before its supervisor looks never runs. In the other cases the work was there first.
+    const never = ending === "cancel" && before === "systemd-run";
+    expect(fs.existsSync(shellPid), caller.output()).toBe(!never);
+    const [row] = await host.rows();
+    expect(row).toMatchObject({ state: "cancelled", exitCode: 130 });
+    const pids = never ? [] : [Number(fs.readFileSync(shellPid, "utf-8"))];
+    if (row.unit) await cleared(row, pids);
+    else await until(() => !pids.some(alive), 1_000);
+    expect(marks(file)).toBe(0);
+  });
+
   it("runs a shell line too long for one argument of a second command", async () => {
     const found = await host.run({ shell: `echo ran # ${"x".repeat(100_000)}` }, []).done;
     expect(found).toMatchObject({ status: 0, stdout: "ran\n" });

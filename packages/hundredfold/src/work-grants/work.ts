@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { resolveBin } from "../shared/resolve-bin.js";
 import { spawnableCommand } from "../shared/windows-spawn.js";
-import { inForeground } from "./process-identity.js";
+import { inForeground, signalTree } from "./process-identity.js";
 
 /** The work as typed: its own words, or one shell line. */
 export interface Work {
@@ -71,16 +71,18 @@ export const signalsHandled = (): Promise<void> => new Promise((resolve) => setI
 /**
  * Listens for the signals a caller is ended with, so this process outlives them. Returns how to stop
  * listening. Called as soon as a child is started, `childHasIt` says the child got the signal too: a Ctrl-C
- * reaches the whole foreground group. Not one handled at once, which may have arrived before the child was there.
+ * reaches the whole foreground group. A signal handled at once is `early`: it may have arrived before the child was
+ * there. It must end the work, not only be passed on to a shell: that ignores an `INT` its command did not get, and
+ * dies of the others leaving its command behind.
  * A `kill -INT` of one process in the foreground cannot be told from a Ctrl-C, and is taken for one.
  */
-export function onEndSignals(handler: (signal: NodeJS.Signals, childHasIt: boolean) => void): () => void {
+export function onEndSignals(handler: (signal: NodeJS.Signals, childHasIt: boolean, early: boolean) => void): () => void {
   let atOnce = true;
   void signalsHandled().then(() => {
     atOnce = false;
   });
   const listeners = FORWARDED.map((signal) => {
-    const listener = () => handler(signal, signal === "SIGINT" && !atOnce && inForeground());
+    const listener = () => handler(signal, signal === "SIGINT" && !atOnce && inForeground(), atOnce);
     process.on(signal, listener);
     return [signal, listener] as const;
   });
@@ -109,8 +111,11 @@ export const neverStarted = (child: ChildProcess): boolean => child.pid === unde
 export function runDirect(work: Work, env: NodeJS.ProcessEnv, cwd: string, say: (message: string) => void): Promise<number> {
   return new Promise((resolve) => {
     const child = spawnWords(workWords(work, sessionShell(env)), env, cwd);
-    const release = onEndSignals((signal, childHasIt) => {
-      if (!childHasIt) child.kill(signal);
+    const release = onEndSignals((signal, childHasIt, early) => {
+      if (childHasIt) return;
+      // There is no scope to clear here, so what the shell has started by now is told too.
+      if (early && child.pid !== undefined) signalTree(child.pid, signal);
+      else child.kill(signal);
     });
     const done = (status: number) => {
       release();

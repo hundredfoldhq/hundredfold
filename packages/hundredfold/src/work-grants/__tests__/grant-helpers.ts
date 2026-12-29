@@ -2,12 +2,13 @@ import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { newGatewayId, writePolicy } from "../host-state.js";
 import type { GrantRow, HostPolicy } from "../types.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const HARNESS = path.join(here, "grant-harness.mjs");
+const EARLY_ENDING = path.join(here, "early-ending.mjs");
 export const STAND_IN = path.join(here, "stand-in.mjs");
 
 export function policy(changes: Partial<HostPolicy> = {}): HostPolicy {
@@ -79,15 +80,26 @@ export class TestHost {
   }
 
   /** One harness command as the foreground job of a terminal of its own. */
-  async terminal(args: string[]) {
+  async terminal(args: string[], env: NodeJS.ProcessEnv = {}) {
     const { spawn: open } = await import("node-pty");
     const [bin, ...rest] = this.words(args);
-    const pty = open(bin, rest, { cwd: this.root, env: this.env() as Record<string, string> });
+    const pty = open(bin, rest, { cwd: this.root, env: this.env(env) as Record<string, string> });
     let output = "";
     pty.onData((chunk) => (output += chunk));
     // A command ended by a Ctrl-C before it could listen has no status of its own: a shell would show 130.
     const done = new Promise<number>((resolve) => pty.onExit(({ exitCode, signal }) => resolve(signal ? 128 + signal : exitCode)));
     return { done, output: () => output, interrupt: () => pty.write("\x03") };
+  }
+
+  /** Makes the process that starts `before` be told `ending` just before, and see it only `busyMs` after. */
+  early(ending: NodeJS.Signals | "cancel", before: string, busyMs: number): NodeJS.ProcessEnv {
+    return {
+      NODE_OPTIONS: `--import=${pathToFileURL(EARLY_ENDING).href}`,
+      EARLY_BEFORE: before,
+      EARLY_ENDING: ending,
+      EARLY_BUSY_MS: String(busyMs),
+      EARLY_HARNESS: JSON.stringify([HARNESS, this.hostJson()]),
+    };
   }
 
   async rows(): Promise<GrantRow[]> {

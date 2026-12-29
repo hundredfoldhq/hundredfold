@@ -144,9 +144,11 @@ async function runWork(database: Database.Database, spec: SuperviseSpec, scope: 
     };
   });
   const child = spawnWords(workWords(spec, sessionShell(env)), workEnv(spec, env), process.cwd());
-  const release = onEndSignals((signal, childHasIt) => {
-    // `INT` is the work's to answer; `TERM` and `HUP` end the grant, inside the time a stopping scope allows.
+  const release = onEndSignals((signal, childHasIt, early) => {
+    // `TERM` and `HUP` end the grant, inside the time a stopping scope allows. So does an `INT` that may be older
+    // than the work; a later one is the work's to answer.
     if (signal !== "SIGINT") return end({ state: "cancelled", reason: "stopped", graceMs: 2_000 });
+    if (early) return end({ state: "cancelled", reason: "interrupted", graceMs: 3_000 });
     interrupted = true;
     if (!childHasIt) child.kill(signal);
   });

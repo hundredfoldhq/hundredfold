@@ -107,6 +107,53 @@ export function inForeground(): boolean {
   return [process.stdin, process.stdout, process.stderr].some((stream) => stream.isTTY);
 }
 
+/** Every process as `[pid, parent]`. None on Windows. */
+function processParents(): [number, number][] {
+  if (process.platform === "win32") return [];
+  if (process.platform !== "linux") {
+    const lines = execFileSync("ps", ["-A", "-o", "pid=,ppid="], { encoding: "utf-8", stdio: ["ignore", "pipe", "ignore"], timeout: 5_000 });
+    return lines.trim().split("\n").map((line) => line.trim().split(/\s+/).map(Number) as [number, number]);
+  }
+  return fs.readdirSync("/proc").filter((name) => /^[0-9]+$/.test(name)).flatMap((name): [number, number][] => {
+    try {
+      return [[Number(name), parentOf(Number(name))]];
+    } catch {
+      // Ended since it was listed.
+      return [];
+    }
+  });
+}
+
+/** The processes below `pid`, a parent always before its children. None when they cannot be listed. */
+function descendantsOf(pid: number): number[] {
+  const found = [pid];
+  try {
+    const all = processParents();
+    for (const next of found) found.push(...all.filter(([, parent]) => parent === next).map(([child]) => child));
+  } catch {
+    // Only `pid` itself is told.
+  }
+  return found.slice(1);
+}
+
+/**
+ * Sends `signal` to `pid` and everything below it, as a Ctrl-C in a terminal would. Parents first: a shell whose
+ * command ends before the shell is told goes on to its next one. Looks before and after `pid` is told, since that
+ * may end it and leave what it started without a parent; never later, when it may be starting its cleanup.
+ */
+export function signalTree(pid: number, signal: NodeJS.Signals): void {
+  const send = (to: number) => {
+    try {
+      process.kill(to, signal);
+    } catch {
+      // Ended since it was listed.
+    }
+  };
+  const before = descendantsOf(pid);
+  send(pid);
+  new Set([...before, ...descendantsOf(pid)]).forEach(send);
+}
+
 /** The processes above `pid`, nearest first. Only the direct parent on Windows. */
 export function ancestorsOf(pid: number): ProcessRef[] {
   const found: ProcessRef[] = [];
