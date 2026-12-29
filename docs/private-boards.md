@@ -98,6 +98,10 @@ was said.
 An instance owner can still get in on purpose, by making a reset link for the person and signing in as them. Deleting somebody's
 account hands their private boards, but not their personal board, to the operator if nobody else owns them.
 
+## No memory
+
+A chat that works with a private board has no [memory](memory.md#no-memory-on-private-boards): it can't recall or save any.
+
 ## What it does not stop
 
 - **The person who runs the machine.** They can open the database and read everything.

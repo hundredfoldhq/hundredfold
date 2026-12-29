@@ -111,7 +111,7 @@ phase 1 to reach `main`, so that phase's PR does not carry it.
 
 ### Stream G: Close of phase 1
 
-- [ ] T018 `docs/memory.md`: what to do before starting a copied instance home (memory off, or another server, in its config), routing, the tool and HTTP, setting up mem0 with a key, adoption, what is enforced and what is not (all of plan §6, a custom app or a session with no employee that writes notes for a session, the bearer token and mem0's own copies included), backups; `T/` instructions point at it; correct what now says a session's shell does not hold its capability: `T/docs/org.md`, and spec 022 (`spec.md` §1 and Decision 9, `contracts/developer-api.md`), whose hint stays a hint
+- [x] T018 `docs/memory.md`: what to do before starting a copied instance home (memory off, or another server, in its config), routing, the tool and HTTP, setting up mem0 with a key, adoption, what is enforced and what is not (all of plan §6, a custom app or a session with no employee that writes notes for a session, the bearer token and mem0's own copies included), backups; `T/` instructions point at it; correct what now says a session's shell does not hold its capability: `T/docs/org.md`, and spec 022 (`spec.md` §1 and Decision 9, `contracts/developer-api.md`), whose hint stays a hint
 - [ ] T019 Quickstart 1 to 7 on an ephemeral instance, with SC-007 measured, evidence on the phase's PR
 
 ## Phase 2

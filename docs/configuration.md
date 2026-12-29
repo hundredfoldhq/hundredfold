@@ -44,7 +44,7 @@ These keys accept the name of an environment variable, written `"${NAME}"`, inst
 
 - `mcp.search.apiKey`, and the `env` values of your own MCP servers
 - `voice.stt.apiKey`, `voice.tts.apiKey` and `sessions.titles.apiKey`, which accept nothing else
-- `calendar.google.clientSecret`
+- `calendar.google.clientSecret` and `memory.backend.apiKey`
 - values under `apps.settings`
 
 Connector tokens have to be written in the file. Only your account can read the home folder, so keep it that way.
@@ -249,6 +249,17 @@ and [Alerts](alerts.md).
 | `calendar.runs.concurrency` | number | `2` | Runs at the same time |
 | `calendar.runs.deadlineMin` | minutes | `15` | Stop a run after this long |
 | `calendar.runs.allowed` | `engines`, `models`, `employees` | the instance's defaults | What people may choose for their own runs |
+
+## Memory
+
+In the file only. See [Memory](memory.md), which says what to check first.
+
+| Key | Type | Default | What it does |
+|---|---|---|---|
+| `memory.enabled` | true/false | `false` | Keep long-term memory for agents. Needs sign-in |
+| `memory.backend.type` | `mem0` | `mem0` | The kind of memory server |
+| `memory.backend.url` | text | none | Its `http` or `https` address |
+| `memory.backend.apiKey` | text | none | Its key, or `"${NAME}"` |
 
 ## Voice
 

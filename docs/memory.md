@@ -1,0 +1,296 @@
+# Memory
+
+Memory is what your agents keep from one chat to the next: short facts such as "the support team answers refunds within two
+days". Hundredfold decides where each one is filed and who can recall it, so you don't have to tell each agent. The words are
+kept in Hundredfold's database, and a [mem0](https://github.com/mem0ai/mem0) server that you run finds them again by meaning.
+
+Memory is off by default. While it is off, agents get no memory tool and are told nothing about it.
+
+## Before you turn it on
+
+- **You need a mem0 server with sign-in on and a key for it.** mem0 needs a model to turn text into embeddings, usually a paid
+  one. Hundredfold calls no model of its own for memory.
+- **Hundredfold's [sign-in](sign-in.md) must be on.** It is, unless you turned it off. With it off, memory stays off and the
+  [log](logs.md) says why.
+- **There is no page for memory yet.** You can't browse or search what is stored. You ask an agent, which sees only what its chat
+  may recall.
+- **It keeps departments apart. It does not stop an agent that sets out to get round it.** Read
+  [What it does not stop](#what-it-does-not-stop).
+
+> **Copying an instance?** Before you start a copy of a home folder, including a backup restored on a second machine, turn memory
+> off in the copy's `config.yaml`, or point it at a different mem0 server. The copy remembers which entries on the server are
+> its own, so it would change and remove the original's.
+
+## Set it up
+
+### 1. Run mem0
+
+Follow mem0's [server instructions](https://github.com/mem0ai/mem0/tree/main/server). With Docker it comes to this:
+
+```bash
+git clone https://github.com/mem0ai/mem0
+cd mem0/server
+cp .env.example .env
+```
+
+In `.env`, set:
+
+| Setting | Value |
+|---|---|
+| `POSTGRES_PASSWORD` | A password for mem0's database |
+| `ADMIN_API_KEY` | A long random key, such as the output of `openssl rand -hex 32`. This is the key Hundredfold uses |
+| `JWT_SECRET` | Another long random value |
+| `AUTH_DISABLED` | `false` |
+| `OPENAI_API_KEY` | Your key for the embedding model |
+
+Then start the server and its database. Hundredfold does not need mem0's own dashboard:
+
+```bash
+docker compose up -d mem0
+```
+
+It listens on `http://localhost:8888`. Check that it asks for the key. The first command must print `401` and the second `200`:
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' 'http://localhost:8888/memories?user_id=test'
+curl -s -o /dev/null -w '%{http_code}\n' 'http://localhost:8888/memories?user_id=test' -H "X-API-Key: <your key>"
+```
+
+mem0's compose file also publishes ports on every network interface. Keep them behind a firewall.
+
+The key reads and changes everything on the server. Give it to Hundredfold and nothing else: if your agents used mem0 directly
+before, take mem0 and its key out of their tools and instructions.
+
+### 2. Point Hundredfold at it
+
+Put the key in the environment of the gateway, for example in the service that starts it, as `MEM0_API_KEY`. Then add this to
+`~/.hundredfold/config.yaml`:
+
+```yaml
+memory:
+  enabled: true
+  backend:
+    type: mem0
+    url: http://localhost:8888
+    apiKey: "${MEM0_API_KEY}"
+```
+
+| Key | What it is |
+|---|---|
+| `memory.enabled` | `true` to turn memory on. Default `false` |
+| `memory.backend.type` | `mem0`, the only kind |
+| `memory.backend.url` | The server's `http` or `https` address, with no user name or password in it. Use `https` if the server is on another machine: the key and your entries are sent to it |
+| `memory.backend.apiKey` | The key, or the name of the variable that holds it, as `"${NAME}"`. A named variable is not passed on to agents |
+
+A change to these applies without a restart. A new environment variable reaches the gateway only when you restart it from
+where the variable is set.
+
+### 3. Check that it works
+
+Look in the [log](logs.md) for this line:
+
+```text
+memory: the backend is ok
+```
+
+If you see something else, this is what it means:
+
+| The log says | What to do |
+|---|---|
+| `memory is off because of problems: …` | Fix what it names, such as a missing address, a variable that is not set, or sign-in turned off |
+| `the backend is open` | The server answers without a key, so Hundredfold sends it nothing. Set `AUTH_DISABLED=false` |
+| `the backend is unauthorised` | The server refused your key |
+| `the backend is down` | The server can't be reached at that address |
+
+Then try it. In a **new** chat, say:
+
+> Save to memory that our release day is Thursday.
+
+The agent names the store it saved to. In another new chat of the same department, ask when the release day is.
+
+A chat that was already open may not have the tool: it gets it when its engine next starts, which for Claude Code can be a long
+time. Start a new chat.
+
+## Where an agent writes
+
+There is one **company** store and one store for each department. Each chat writes to one of them, chosen by the first rule that
+applies:
+
+| The chat | Writes to |
+|---|---|
+| belongs to an agent in a [closed department](departments.md#close-a-department-off) | that department |
+| was started to work on a Todo, by dispatch or delegation | the department of that Todo's board, or the company for the company board |
+| belongs to an agent in a department | that department |
+| is anything else | the company |
+
+It recalls from that store and the company store. To save something for everyone, an agent writes to `company` by name. It can
+name no other store, so one department's agent can't read or write another's.
+
+**This includes closed departments.** Their agents recall the company store and can write to it.
+
+About the Todo rule:
+
+- It is the Todo the chat **started** on. Delegating another Todo into the same chat later, commenting, reviewing or the agent
+  starting a Todo itself changes nothing. A [cron job's](cron.md) Todo doesn't count.
+- The board is read as it is now. If that Todo moves to another department, the chat's store moves with it. If it is deleted, the
+  next rule applies.
+
+Each chat is told its store, and why, in its instructions. When that changes, the next message it gets says so. A Claude Code
+chat whose process is still running keeps the instructions it started with, so that one line is all it is told.
+
+A department's projects share its store. Recall prefers entries from the chat's own project.
+
+### No memory on private boards
+
+Chats that work with a [private board](private-boards.md) have no memory at all. That covers a chat on a private board's Todo, one
+that has read something private, a person's own agent, and any chat the rules above would file under a private board. Nobody can
+recall from, or write to, a private board's store, you included.
+
+Board members' own agents and calendar planning runs have no memory either, and neither does the
+[Claude apps connector](remote-mcp.md).
+
+## What agents can do
+
+Agents with Hundredfold's [tools](mcp.md) get one called `memory`:
+
+| Operation | What it does |
+|---|---|
+| `recall` | Find entries by meaning. 8 by default, up to 25 |
+| `write` | Save an entry of up to 4,000 characters, as a `fact` (the default) or a `log` |
+| `edit` | Replace the text of an entry |
+| `archive` | Take an entry out of recall |
+
+An agent can edit and archive what is in the two stores it recalls from. It can't restore or delete.
+
+An entry that is not used fades. Unused, a fact is archived after about 260 days and a log after about 60. Each recall resets the
+clock and slows the fading, up to eight times as slow.
+
+While the mem0 server is down, saving still works and the entries are sent to it when it is back. Recall then matches words only,
+and says so.
+
+## Why was an agent refused?
+
+| The agent was told | Why |
+|---|---|
+| "That store is not available to this session…" | It named a store its rules don't give it. The answer lists the ones they do. It is the same whether or not the store exists |
+| "Memory is not available to this session yet…" | It works with a private board |
+| "Memory needs to know which session is asking…" | A script called the API with only the gateway's token. See [From a script](#from-a-script) |
+| "No such memory entry." | The entry is in a store it can't recall from, or the id is wrong |
+| "This entry has changed since it was read." | Somebody else edited it first. The agent is shown the current text |
+| "That department is archived…" | An [archived department's](departments.md#archive-a-department) store takes no new entries |
+
+The first two, and a request for an entry in a store the chat can't recall from, are recorded in the database without the text
+that was refused. Nothing in the app shows that record yet.
+
+## Notes are fenced too
+
+While memory is on, an agent can't create or change a [note](notes.md) in another department's folder
+(`knowledge/departments/<name>/`) or in another agent's file (`knowledge/employees/<name>.md` and the folder `<name>/` beside it).
+It can still read them. Chats with no agent, and you, can write anywhere.
+
+## From a script
+
+A script in an agent's shell can use the same API as the tool, under that chat's rules:
+
+```bash
+curl -s "$HUNDREDFOLD_GATEWAY_URL/api/memory/recall" \
+  -H "Authorization: Bearer $HUNDREDFOLD_GATEWAY_TOKEN" \
+  -H "x-hundredfold-caller-session: $HUNDREDFOLD_SESSION_ID" \
+  -H "x-hundredfold-session-capability: $HUNDREDFOLD_SESSION_CAPABILITY" \
+  -H "Content-Type: application/json" \
+  -d '{"query": "release day"}'
+```
+
+| Request | Body |
+|---|---|
+| `GET /api/memory/scope` | none. Answers the chat's store, and why |
+| `POST /api/memory/recall` | `query`, and optionally `store`, `kind`, `limit` |
+| `POST /api/memory/entries` | `text`, and optionally `kind`, `store` |
+| `GET /api/memory/entries/:id` | none. Answers the entry and its history |
+| `PATCH /api/memory/entries/:id` | `text` or `kind`, and the `version` you read |
+| `POST /api/memory/entries/:id/archive` | `version` |
+
+All of them answer `404` while memory is off.
+
+The gateway's token alone is refused: every agent's shell has it, so it doesn't say who is asking.
+
+## Bring in an existing mem0 bank
+
+If your agents already share a bank on the mem0 server, adopt it into a store. The entries keep their ids and nothing is embedded
+again. Hundredfold does not export the bank for you. Write a file with one JSON object on each line:
+
+```json
+{"id": "5f0c2d9e-…", "text": "Refunds are answered within two days", "createdAt": "2026-03-04", "recallCount": 3}
+```
+
+| Field | What it is |
+|---|---|
+| `id` | **The entry's id on the mem0 server.** Required. With any other id, recall finds it only by matching words, and `memory reindex` may fail on it again and again |
+| `text` | The entry. Required, up to 4,000 characters |
+| `kind` | `fact` (default) or `log` |
+| `writer`, `sessionId` | Who wrote it and in which chat |
+| `createdAt`, `lastRecalledAt`, `archivedAt` | A date, or a time with its zone |
+| `strength` | 0 to 1. Default 1. Below 0.05 it is archived at the next daily sweep |
+| `recallCount` | How often it has been recalled |
+| `archived` | `true` for an entry that should not be recalled |
+
+Turn memory on, then run this on the gateway's machine, in your own terminal. The namespace is the `user_id` the bank is filed
+under on mem0:
+
+```bash
+hundredfold memory adopt bank.jsonl --namespace team --dry-run
+hundredfold memory adopt bank.jsonl --namespace team
+```
+
+It goes into the company store unless you add `--store <department>`. It lists the lines it rejects. You can run it again: what
+was adopted is skipped. One bank goes into one store, and only one instance may use it.
+
+The file is sent in batches of 500. A dry run counts an id that appears in two batches as two entries. The real run adopts it
+once.
+
+## Look after the server
+
+- **A new address** in `memory.backend.url` is noticed, and every entry is sent there. With tens of thousands of entries, the
+  gateway can stop answering for some seconds while it lines them up. If you move from one address to another and back, the
+  server keeps a second copy of the entries until a search comes across it.
+- **A server that lost its data** at the same address is not noticed. Run `hundredfold memory reindex`, or
+  `hundredfold memory reindex --store <department>` for one store. Do this after restoring a backup too.
+- **A large bank.** Above about 10,000 entries, mem0's vector search can return too little for a small store. Turn on pgvector's
+  iterative scans, then restart mem0:
+
+  ```bash
+  docker compose exec postgres psql -U postgres -c 'ALTER DATABASE postgres SET hnsw.iterative_scan = relaxed_order'
+  docker compose restart mem0
+  ```
+
+## Backups
+
+Entries are in Hundredfold's database, so [backups](backups.md) include them, and a snapshot holds everything your agents have
+remembered. The mem0 server's data is not in the backup and doesn't need to be: after a restore, run
+`hundredfold memory reindex` to put the server back in step. An entry written after the snapshot is gone, though mem0 may still
+hold its text.
+
+## What it does not stop
+
+Memory's rules hold for agents that use the tool and the API, and for careless scripts.
+
+- **An agent that sets out to get round them can.** Every agent's shell holds the gateway's token, on a remote machine too, and
+  elsewhere in the API that token is you. With it an agent can start a chat that acts for you and read it, or invite an account
+  that can sign in. On the gateway's machine a shell can also read `config.yaml`, the database and Hundredfold's secrets.
+- **The fence around notes has ways round.** It holds an agent's own chats. Such a chat can start one with no agent, which may
+  write any note, or use an [app](apps.md) that is allowed to create notes.
+- **Company memory reaches everyone who can talk to an agent**, board members included.
+- **Nothing is deleted for good.** An archived entry stays in the database, and so does the old text of an edited one. If a
+  secret is saved by mistake, change the secret.
+- **mem0 keeps its own copies.** It records the old text of an edited or removed entry in its history, and logs the new text of
+  an edit. Archiving in Hundredfold clears neither. A copy left behind by a crash stays until a search comes across it.
+- **A mem0 server reopened without sign-in** is noticed within 60 seconds. Until then it can be sent an entry and the key.
+- **Stored text can contain instructions.** Recall hands it to the agent marked as data, which is a request and not a guarantee.
+
+## Related
+
+- [Departments](departments.md)
+- [Private boards](private-boards.md)
+- [Notes](notes.md)
+- [Configuration](configuration.md)
+- [Backups](backups.md)

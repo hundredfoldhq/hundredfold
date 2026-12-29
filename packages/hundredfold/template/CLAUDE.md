@@ -91,6 +91,8 @@ The gateway may also compact a long session for you (`engines.<engine>.autoCompa
 
 Use Notes for facts, decisions, preferences, and project context that future sessions should retain. `docs/` is reference material, not editable Notes.
 
+If your instructions have a `## Memory` section, long-term memory is on: follow that section for short facts and keep Notes for documents. How it works: https://github.com/hundredfoldhq/hundredfold/blob/main/docs/memory.md
+
 When the user gives persistent feedback, update the appropriate knowledge Note or this instruction file. Keep entries concise, factual, and free of secrets.
 
 ## Conventions
