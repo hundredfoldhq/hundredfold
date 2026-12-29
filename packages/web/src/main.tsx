@@ -12,6 +12,7 @@ import { RouteLoading } from './components/route-loading'
 import { RouteFailure } from './components/route-failure'
 import { PublicShell } from './routes/auth/public-shell'
 import { AriaRouter } from './components/ui/aria-router'
+import { OpenInAppBar } from './components/open-in-app-bar'
 import { todosBoardLoader, todosIndexLoader } from './routes/todos/board/todos-index-redirect'
 import { WorkspaceShell } from './components/shell/workspace-shell'
 import { opensOnCalendar } from './components/shell/shell-section'
@@ -186,6 +187,8 @@ function App() {
       <AppErrorBoundary>
         <RouterProvider router={router} />
       </AppErrorBoundary>
+      {/* Outside the router, so it shows over sign-in and pairing too. */}
+      <OpenInAppBar router={router} />
       <WindowDragStrip narrowOnly />
       <MacosButtonsCutout />
       <WindowControls />
