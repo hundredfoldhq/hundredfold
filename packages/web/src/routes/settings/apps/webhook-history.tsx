@@ -5,11 +5,11 @@ import { ChevronDown, ChevronRight } from '@/components/ui/icon'
 import { appsApi } from '@/apps/api'
 import type { WebhookCallSummary } from '@/apps/types'
 import { APPS_KEY } from '@/apps/use-apps'
+import { InlineMessage } from '@/components/ui/inline-message'
 
 /** The calls one webhook has had, newest first, and one of them in full. What a caller sent is only ever text here. */
 
 const NOTE = 'text-[length:var(--text-caption1)] leading-[1.4] text-[var(--text-tertiary)]'
-const DANGER = 'text-[length:var(--text-caption1)] text-[var(--danger-soft-foreground)]'
 
 function Block({ label, text }: { label: string; text: string }) {
   return (
@@ -24,7 +24,7 @@ const lines = (record: Record<string, string>) => Object.entries(record).map(([k
 
 function Call({ appId, name, id }: { appId: string; name: string; id: string }) {
   const query = useQuery({ queryKey: [...APPS_KEY, 'webhook-call', appId, name, id], queryFn: () => appsApi.webhookCall(appId, name, id), gcTime: 0, retry: false })
-  if (query.error) return <p role="alert" className={DANGER}>{query.error.message}</p>
+  if (query.error) return <InlineMessage level="error" size="caption">{query.error.message}</InlineMessage>
   const call = query.data
   if (!call) return <p className={NOTE}>Loading…</p>
   return (
@@ -61,7 +61,7 @@ function Calls({ appId, name }: { appId: string; name: string }) {
   return (
     <div data-testid={`webhook-history-${name}`} className="flex flex-col gap-1">
       {query.isLoading ? <p className={NOTE}>Loading…</p> : null}
-      {query.error ? <p role="alert" className={DANGER}>{query.error.message}</p> : null}
+      {query.error ? <InlineMessage level="error" size="caption">{query.error.message}</InlineMessage> : null}
       {query.data?.length === 0 ? <p className={NOTE}>No calls in the last 14 days.</p> : null}
       {query.data?.map((call) => (
         <div key={call.id}>
