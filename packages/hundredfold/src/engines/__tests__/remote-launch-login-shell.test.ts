@@ -21,7 +21,7 @@ vi.mock("node:child_process", async (importOriginal) => {
   };
 });
 
-const { buildSshSpawnArgs, buildExportsFile, gatherFacts, clearRemoteStagingCache, shqAnyShell } = await import("../remote-stage.js");
+const { buildSshSpawnArgs, buildExportsFile, gatherFacts, clearRemoteStagingCache, forgetRemoteFacts, shqAnyShell } = await import("../remote-stage.js");
 const { getPackageVersion } = await import("../../shared/version.js");
 
 function which(name: string): string | undefined {
@@ -51,11 +51,25 @@ describe("shqAnyShell", () => {
     }
   });
 
-  it.each(LOGIN_SHELLS)("reads back byte for byte under $name", ({ bin, flags }) => {
+  it.skipIf(isWindows).each(LOGIN_SHELLS)("reads back byte for byte under $name", ({ bin, flags }) => {
     for (const value of NASTY) {
       const out = execFileSync(bin, [...flags, `printf %s ${shqAnyShell(value)}`], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
       expect(out, JSON.stringify(value)).toBe(value);
     }
+  });
+});
+
+/** `word` is one quoted word holding nothing `fish` reads as an escape, so it says the same to every login shell. */
+const ONE_WORD = /^'(?:[^\\']|'"(?:\\\\|')+"')*'$/;
+
+describe("the remote launch line, as the login shell reads it", () => {
+  it.each([false, true])("is `exec`, a POSIX shell and the whole line as one word (scoped: %s)", (scopedLoginEnv) => {
+    const command = buildSshSpawnArgs({
+      destination: "unread-box", tunnelPort: 1, gatewayPort: 1, remoteCwd: "/srv/it's a\\dir", remoteEnv: { MARK: "a\\b" },
+      bin: "/usr/bin/agent", args: NASTY, envFile: "/srv/env.sh", pidFile: "/srv/engine.pid", scopedLoginEnv,
+    }).at(-1)!;
+    expect(command.startsWith("exec sh -c ")).toBe(true);
+    expect(command.slice("exec sh -c ".length)).toMatch(ONE_WORD);
   });
 });
 
@@ -110,6 +124,13 @@ describe.skipIf(isWindows)("the remote launch under the host's login shell", { t
     { host: "with bash", bash: BASH, scoped: false }, { host: "with bash", bash: BASH, scoped: true },
     { host: "without bash", bash: undefined, scoped: false }, { host: "without bash", bash: undefined, scoped: true },
   ];
+
+  it("still hands the line to the host's bash after its facts are forgotten, as a staged session may", async () => {
+    await hostWith("/opt/bin/bash");
+    forgetRemoteFacts("box");
+    const command = buildSshSpawnArgs({ destination: "box", tunnelPort: 1, gatewayPort: 1, remoteCwd: cwd, remoteEnv: {}, bin: agent, args: [] }).at(-1)!;
+    expect(command.startsWith("exec '/opt/bin/bash' --norc -p -c ")).toBe(true);
+  });
 
   it.each(cases)("gives the agent exactly its argv and variables on a host $host (scoped: $scoped)", async ({ bash, scoped }) => {
     await hostWith(bash);

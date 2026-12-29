@@ -241,8 +241,6 @@ export interface RemoteFacts {
    *  `sessions/` tree; it is NOT itself a session's HUNDREDFOLD_HOME. */
   stageDir: string;
   nodeBin: string;
-  /** Where `bash` is, on a host that has it. */
-  bashBin?: string;
   /** The agent CLIs found on the remote host, by engine name. Undefined for an
    *  engine whose binary is not there — which is only an error for the engine a
    *  given session actually runs (see {@link requireRemoteEngineBin}), because a
@@ -327,10 +325,14 @@ function parseKeyValues(stdout: string): Record<string, string> {
  *  gateway process. The mount sentinel is deliberately NOT cached — it is the
  *  one fact that can go stale while the gateway keeps running. */
 const factsCache = new Map<string, RemoteFacts>();
+/** Where each host's `bash` was last seen. Kept when its facts are forgotten: a session already staged there may still be
+ *  about to build its launch. */
+const bashBins = new Map<string, string>();
 
 /** Exported for tests: drop cached host facts. */
 export function clearRemoteFactsCache(): void {
   factsCache.clear();
+  bashBins.clear();
 }
 
 /** Drop one host's cached facts: what was installed there has changed (an
@@ -514,11 +516,12 @@ export async function gatherFacts(destination: string, timeoutMs?: number): Prom
     stageDir: path.posix.join(kv.home, REMOTE_STAGE_DIR),
     nodeBin: kv.node,
     ...engineFacts(kv),
-    ...(kv.bash ? { bashBin: kv.bash } : {}),
     hundredfoldVersion: remoteVersion,
     entryDir: kv.entrydir,
   };
   factsCache.set(destination, facts);
+  if (kv.bash) bashBins.set(destination, kv.bash);
+  else bashBins.delete(destination);
   return facts;
 }
 
@@ -1930,7 +1933,7 @@ export function scopedLoginEnvCapture(): string {
  * it. `--norc -p` keeps that `bash` from reading a start-up file or function a second time.
  */
 function readByPosixShell(destination: string, line: string): string {
-  const bash = cachedRemoteFacts(destination)?.bashBin;
+  const bash = bashBins.get(destination);
   return `exec ${bash ? `${shqAnyShell(bash)} --norc -p -c` : "sh -c"} ${shqAnyShell(line)}`;
 }
 
