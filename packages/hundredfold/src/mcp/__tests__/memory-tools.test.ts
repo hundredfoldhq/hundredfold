@@ -139,6 +139,33 @@ describe("when the belt has it", () => {
     expect(buildRemoteMcpTools(true, undefined, true).map((each) => each.name)).not.toContain("memory");
   });
 
+  it("is on a scoped session's belt on a host with no config.yaml, since the gateway says memory is on", async () => {
+    const { resolveEngineRunMcp } = await import("../../sessions/engine-run-mcp.js");
+    const { remapMcpConfigForRemote } = await import("../remote-config.js");
+    const { MEMORY_TOOL_ENV } = await import("../../shared/memory-config.js");
+    (await import("../attachment.js")).setHundredfoldAttachGate({ ok: true });
+    const on = w.h.context.getConfig();
+    const serverEnv = (employee: string, config = on) => {
+      const { resolvedMcp } = resolveEngineRunMcp({ config, engine: "claude", sessionId: w.session(employee).id });
+      const remote = remapMcpConfigForRemote(resolvedMcp!, { remoteNode: "/usr/bin/node", remoteEntryDir: "/stage/mcp", remoteHome: "/stage/home", gatewayUrl: "http://127.0.0.1:2" });
+      return (Object.values(remote.mcpServers)[0] as { env: Record<string, string> }).env;
+    };
+    expect(serverEnv("walled-agent")).toMatchObject({ HUNDREDFOLD_DEPARTMENT: "walled", [MEMORY_TOOL_ENV]: "1" });
+    expect(serverEnv("walled-agent", { ...on, memory: { ...on.memory!, enabled: false } })).not.toHaveProperty(MEMORY_TOOL_ENV);
+    // Every other session's server reads the instance's config.yaml.
+    expect(serverEnv("support-agent")).not.toHaveProperty(MEMORY_TOOL_ENV);
+
+    const config = path.join(process.env.HUNDREDFOLD_HOME!, "config.yaml");
+    const kept = fs.existsSync(config) ? fs.readFileSync(config) : undefined;
+    fs.rmSync(config, { force: true });
+    try {
+      expect(tools.memoryEnabledFromConfig()).toBe(false);
+      expect(tools.memoryEnabledFromConfig({ [MEMORY_TOOL_ENV]: "1" })).toBe(true);
+    } finally {
+      if (kept) fs.writeFileSync(config, kept);
+    }
+  });
+
   it.each([
     ["says nothing of it", "", false],
     ["turns it on, naming a key this process is not given", "memory:\n  enabled: true\n  backend:\n    url: http://127.0.0.1:1\n    apiKey: ${NOT_SET_HERE}\n", true],

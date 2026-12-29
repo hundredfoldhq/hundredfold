@@ -61,6 +61,9 @@ function shapeProblems(config: Settings): string[] {
   ];
 }
 
+/** Set on the MCP server of a department-scoped session while memory is on: on a remote host that has no config.yaml. */
+export const MEMORY_TOOL_ENV = "HUNDREDFOLD_MEMORY_TOOL";
+
 /**
  * Whether config.yaml turns memory on. For a process the gateway starts, such as a session's MCP server: the key's
  * variable is withheld from it, so it cannot ask whether the key is there. The gateway asks {@link memoryOn}.

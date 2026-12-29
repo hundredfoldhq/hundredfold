@@ -5,7 +5,7 @@ import { useOpenTodosTab } from "@/components/chat/file-open-context"
 import { CALENDAR_NAV_ITEM, CONSOLES_NAV_ITEM, MORE_NAV_ITEM, type Navigation, type NavItem } from "@/lib/nav"
 import { useNavigation } from "@/lib/use-navigation"
 import { cn } from "@/lib/utils"
-import { useFeatures } from "@/hooks/use-features"
+import { useNavigationFeatures } from "@/hooks/use-navigation-features"
 import { useCalendarWarmAfterLoad } from "@/hooks/use-calendar-warm"
 
 // ---------------------------------------------------------------------------
@@ -52,8 +52,8 @@ export function MobileTabBar({ showing }: { showing?: MobileTabBarShowing } = {}
   const surface = useNavSurface()
   const openTodosTab = useOpenTodosTab()
   const showChatFromLink = useShowChatFromLink()
-  const { data: features } = useFeatures()
-  const navigation = useNavigation(features?.notesEnabled === true, features?.calendarEnabled === true, features?.memoryEnabled === true)
+  const features = useNavigationFeatures()
+  const navigation = useNavigation(features.notesEnabled, features.calendarEnabled, features.memoryEnabled)
   useCalendarWarmAfterLoad(navigation.mobileItems.some((item) => item.href === CALENDAR_NAV_ITEM.href))
 
   return (

@@ -29,7 +29,7 @@ import {
   type UpdateSessionFields,
 } from "../registry.js";
 import { accountingOf } from "./accounting.js";
-import { carryMemoryTold } from "../../memory/told.js";
+import { forgetMemoryTold } from "../../memory/told.js";
 import { runEngineAttempt, type EngineAttempt } from "./engine-run.js";
 import { settleTurn } from "./completion.js";
 import { preflightTurn } from "./preflight.js";
@@ -168,7 +168,7 @@ function recordCompaction(run: TurnRun, compactPlan: TurnPlan, attempt: EngineAt
   const sessionId = run.input.session.id;
   recordTurnAccounting(sessionId, accountingOf(result, compactPlan.model));
   const nativeId = result.sessionId?.trim() || compactPlan.resumeNativeId;
-  if (nativeId && compactPlan.resumeNativeId) carryMemoryTold(sessionId, compactPlan.resumeNativeId, nativeId);
+  forgetMemoryTold(sessionId, [compactPlan.resumeNativeId, nativeId]);
   updateSessionForAttempt(sessionId, run.input.attemptToken, (current): UpdateSessionFields => ({
     ...(nativeId
       ? nextEngineSessionFields(current, compactPlan.engineName, nativeId, {

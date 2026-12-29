@@ -163,9 +163,13 @@ while the chat runs, for example when:
 The next message to the chat then carries one line, starting `[Memory changed]`, that says what applies now.
 
 Some chats keep the instructions they started with, so that line is all they are told: a Claude Code chat while its process is
-running, and chats on opencode and other engines that read instructions only when a conversation starts. If such a Claude Code
-chat is then cleared with `/clear`, the line goes too, and its instructions may still name the old store. What it writes still
-goes to the right store, and the answer names it.
+running, and chats on opencode and other engines that read instructions only when a conversation starts. The next message says it
+again after `/clear` or a compaction by Hundredfold, and Claude Code is given it back after a compaction of its own. Another
+engine that compacts a chat by itself may drop it. What the chat writes still goes to the right store, and the answer names it.
+
+A copy of a chat keeps its memory rules. One made before Hundredfold had memory stores has no record of the Todo its source
+started on: if that Todo is a dedicated department's, the copy can save to the company store, so archive such copies before you
+turn memory on.
 
 A department's projects share its store. Recall prefers entries from the chat's own project.
 

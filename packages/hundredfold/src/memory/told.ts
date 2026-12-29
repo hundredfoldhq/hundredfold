@@ -4,6 +4,8 @@
  * since a fallback hop or an engine switch can resume one that last heard something else.
  */
 import { createHash } from "node:crypto";
+import { isQuickSession } from "../sessions/quick-preset.js";
+import { getSession } from "../sessions/registry.js";
 import { initDb } from "../shared/db.js";
 import { logger } from "../shared/logger.js";
 import type { HundredfoldConfig } from "../shared/types.js";
@@ -31,19 +33,32 @@ function readTold(sessionId: string): Record<string, string> {
 }
 
 /** The row is there once the session's scope has been asked for, which comes before anything is told. */
-function writeTold(sessionId: string, conversationId: string, hash: string): void {
+function writeTold(sessionId: string, told: Record<string, string>): void {
   try {
-    const told = JSON.stringify({ ...readTold(sessionId), [conversationId]: hash });
-    initDb().prepare("UPDATE session_memory_scope SET told = ? WHERE session_id = ?").run(told, sessionId);
+    initDb().prepare("UPDATE session_memory_scope SET told = ? WHERE session_id = ?").run(JSON.stringify(told), sessionId);
   } catch (error) {
     logger.warn(`Session ${sessionId}: could not record what it was told of its memory: ${error instanceof Error ? error.message : error}`);
   }
 }
 
-/** A compaction that moved the conversation to a new id takes what it was told with it. */
-export function carryMemoryTold(sessionId: string, from: string, to: string): void {
-  const hash = from === to ? undefined : readTold(sessionId)[from];
-  if (hash !== undefined) writeTold(sessionId, to, hash);
+/** A compaction may have left out of the conversation what it was told, so its next turn tells it again. */
+export function forgetMemoryTold(sessionId: string, conversationIds: ReadonlyArray<string | undefined>): void {
+  const told = readTold(sessionId);
+  const kept = Object.fromEntries(Object.entries(told).filter(([id]) => !conversationIds.includes(id)));
+  if (Object.keys(kept).length < Object.keys(told).length) writeTold(sessionId, kept);
+}
+
+/**
+ * What Claude Code is given back after a compaction of its own, which only its hook tells of (compaction-reminder.ts):
+ * the line that says what applies now and how to reach memory. It does not wait for the record of what the session was
+ * told, which is written as a turn settles: the turn that first tells it can be the one compacted. Nothing for a quick
+ * side session, which is told nothing of memory.
+ */
+export function memoryAfterCompaction(config: HundredfoldConfig, sessionId: string): string | undefined {
+  const session = getSession(sessionId);
+  if (!session || isQuickSession(session)) return undefined;
+  const scope = toldScope(config, sessionId);
+  return scope ? memoryNotice(scope, { attached: true }) : undefined;
 }
 
 export interface TurnMemoryInput {
@@ -84,8 +99,8 @@ export class TurnMemory {
     const hash = scope ? scopeHash(scope) : undefined;
     const known = conversationId && !startedByTurn ? readTold(this.turn.sessionId)[conversationId] : this.section;
     if (this.turn.command) {
-      // It carries no notice and uses none up: what was told goes with the conversation, on a new id if it moves to one.
-      this.carried = known;
+      // It carries no notice and uses none up. A conversation that it moves to a new id, as `/clear` does, begins empty.
+      this.carried = conversationId ? undefined : known;
       return undefined;
     }
     this.carried = hash;
@@ -94,9 +109,10 @@ export class TurnMemory {
     return memoryNotice(scope, introduce ? { attached: this.turn.attached } : undefined);
   }
 
-  /** `conversationId`: the one the engine answered on, when it says. */
-  heard(conversationId: string | undefined): void {
+  /** `conversationId`: the one the engine answered on, when it says. `compacted`: the turn was a compaction of it. */
+  heard(conversationId: string | undefined, compacted = false): void {
     const id = conversationId?.trim() || this.conversation;
-    if (id && this.carried !== undefined) writeTold(this.turn.sessionId, id, this.carried);
+    if (compacted) forgetMemoryTold(this.turn.sessionId, [id, this.conversation]);
+    else if (id && this.carried !== undefined) writeTold(this.turn.sessionId, { ...readTold(this.turn.sessionId), [id]: this.carried });
   }
 }

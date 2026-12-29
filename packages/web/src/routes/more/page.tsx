@@ -8,7 +8,7 @@ import { THEMES, type ThemeId } from "@/lib/themes"
 import type { NavItem } from "@/lib/nav"
 import { useNavigation } from "@/lib/use-navigation"
 import { cn } from "@/lib/utils"
-import { useFeatures } from "@/hooks/use-features"
+import { useNavigationFeatures } from "@/hooks/use-navigation-features"
 import { WorkspacesGroup } from "./workspaces-group"
 // GRS-022, plan D12: the phone's "More" overflow. The 4th bottom-tab slot opens
 // this grouped iOS-Settings-style sheet holding every destination that isn't on
@@ -138,10 +138,10 @@ function useCloseSheet() {
 }
 
 export default function MorePage() {
-  const { data: features } = useFeatures()
+  const features = useNavigationFeatures()
   // Subscribed, not a module-time snapshot: this list is the phone's only route
   // to an overflow destination, so an app enabled after boot has to reach it.
-  const { moreItems } = useNavigation(features?.notesEnabled === true, features?.calendarEnabled === true, features?.memoryEnabled === true)
+  const { moreItems } = useNavigation(features.notesEnabled, features.calendarEnabled, features.memoryEnabled)
   // Settings sits with Appearance in the App group while it is last; ordered anywhere else, it stays where it was put.
   const last = moreItems.at(-1)
   const settings = last?.id === "settings" ? last : null

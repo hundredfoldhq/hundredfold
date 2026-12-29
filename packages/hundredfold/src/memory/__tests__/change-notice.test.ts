@@ -117,13 +117,20 @@ describe("a resumed conversation", () => {
     expect(await next(session)).toBeUndefined();
   });
 
-  it("is not told again after a command moved its conversation to a new id", async () => {
+  it("is told again once a command has moved its conversation to a new id, which begins empty", async () => {
     const { session } = await started("claude");
+    await driver.turn(session, "/status");
+    expect(await next(session)).toBeUndefined();
     await driver.turn(session, "/clear", { sessionId: "after-the-command" });
+    const again = await next(session, "carry on", { sessionId: "after-the-command" });
+    expect(again).toMatch(/^\[Memory changed\] You now write to Support, .* Long-term memory is kept by the gateway/);
     expect(await next(session, "carry on", { sessionId: "after-the-command" })).toBeUndefined();
-    driver.move("platform");
-    await driver.turn(session, "/clear", { sessionId: "and-another" });
-    expect(await next(session)).toBe(moved);
+  });
+
+  it("is not told twice when its conversation began with a command, whose prompt had the section", async () => {
+    const { session } = driver.working("claude");
+    expect((await driver.turn(session, "/review")).systemPrompt).toContain("You write to **Support**");
+    expect(await next(session)).toBeUndefined();
   });
 
   it("counts a late recovery of a failed turn as heard", async () => {
@@ -243,17 +250,51 @@ describe("a usage limit", () => {
   }, 30_000);
 });
 
-describe("a compaction that moves a conversation to a new id", () => {
-  it("takes what it was told with it", async () => {
+describe("a compaction, which may leave out what the conversation was told", () => {
+  const TOLD_AGAIN = /^\[Memory changed\] You now write to Support, .* Long-term memory is kept by the gateway/;
+
+  it.each(["claude-conversation", "after-compaction"])("has the turn it made room for tell it again (on %s)", async (id) => {
     const registry = await import("../../sessions/registry.js");
     driver.engines.claude = { autoCompact: { enabled: true, maxContextTokens: 1000, minContextTokens: 100 } };
     const { session } = await started("claude");
     registry.updateSession(session, { lastContextTokens: 500_000 });
     await driver.turn(session, "carry on", (opts) => (
-      opts.prompt.startsWith("/compact") ? { sessionId: "after-compaction", compaction: { preTokens: 500_000, postTokens: 10 }, contextTokens: 10 } : { sessionId: "after-compaction" }
+      opts.prompt.startsWith("/compact") ? { sessionId: id, compaction: { preTokens: 500_000, postTokens: 10 }, contextTokens: 10 } : { sessionId: id }
     ));
-    expect(driver.runs.map((run) => [run.opts.prompt.split(" ")[0], run.opts.resumeSessionId])).toEqual([["/compact", "claude-conversation"], ["carry", "after-compaction"]]);
-    expect(notice(driver.runs[1]!.opts.prompt)).toBeUndefined();
+    expect(driver.runs.map((run) => [run.opts.prompt.split(" ")[0], run.opts.resumeSessionId])).toEqual([["/compact", "claude-conversation"], ["carry", id]]);
+    expect(notice(driver.runs[1]!.opts.prompt)).toMatch(TOLD_AGAIN);
+    expect(await next(session, "carry on", { sessionId: id })).toBeUndefined();
+  });
+
+  it("has the next turn tell it again after a compaction that was asked for", async () => {
+    const { session } = await started("claude");
+    await driver.turn(session, "/compact", { compaction: {} });
+    expect(await next(session)).toMatch(TOLD_AGAIN);
+    expect(await next(session)).toBeUndefined();
+  });
+
+  it("gives Claude Code the line back after one of its own, as things stand", async () => {
+    const { memoryAfterCompaction } = await import("../told.js");
+    const config = w.h.context.getConfig();
+    const { session } = await started("claude");
+    expect(memoryAfterCompaction(config, session)).toMatch(TOLD_AGAIN);
+    driver.move("platform");
+    expect(memoryAfterCompaction(config, session)).toContain("You now write to Platform");
+    expect(memoryAfterCompaction({ ...config, memory: { ...config.memory!, enabled: false } }, session)).toBeUndefined();
+  });
+
+  it("gives the line back in the very turn that first told the conversation, which has no record yet", async () => {
+    const { memoryAfterCompaction } = await import("../told.js");
+    const { session } = await started("claude");
+    w.h.db.prepare("UPDATE session_memory_scope SET told = NULL WHERE session_id = ?").run(session);
+    let line: string | undefined;
+    const { prompt } = await driver.turn(session, "carry on", () => {
+      line = memoryAfterCompaction(w.h.context.getConfig(), session);
+      return {};
+    });
+    expect(notice(prompt)).toMatch(TOLD_AGAIN);
+    expect(line).toMatch(TOLD_AGAIN);
+    expect(await next(session)).toBeUndefined();
   });
 });
 
@@ -264,5 +305,7 @@ describe("a quick side session", () => {
     const second = await driver.turn(made.session, "and another");
     expect([second.quick, second.resumeSessionId]).toEqual([true, "claude-conversation"]);
     expect([first.prompt, second.prompt].map(notice)).toEqual([undefined, undefined]);
+    const { memoryAfterCompaction } = await import("../told.js");
+    expect(memoryAfterCompaction(w.h.context.getConfig(), made.session)).toBeUndefined();
   });
 });

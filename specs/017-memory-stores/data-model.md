@@ -1,7 +1,7 @@
 # Data Model: Memory Stores
 
 All tables are new, in the instance database, registered in `V2_ADDITIVE_TABLES`. With memory off
-they exist and stay empty.
+they exist and stay empty, but for the row a copied session may get (`session_memory_scope`).
 
 ## Store ids
 
@@ -176,6 +176,9 @@ conversation with no entry, count as not told. A turn taken while memory is off 
 
 A session from before the feature, or one that had turns while memory was off, gets its row on its next turn, with
 `todo_counts` 0. Which links count is in plan §3.1.
+
+A copy of a session gets its source's `todo_id`, `todo_board` and `todo_counts`, never its `told`. When the source started
+on a Todo that row is written with memory off too, since nothing could tell it later: the one row this table has then.
 
 ## `memory_suggestions` (phase 4)
 
