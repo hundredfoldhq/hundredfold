@@ -95,9 +95,27 @@ describe("each route, field by field", () => {
 
   it("answers status to a person and not to a session", async () => {
     const reply = await w.person("GET", "/api/memory/status");
-    expect([reply.status, reply.body]).toEqual([200, { enabled: true, backend: { type: "mem0", state: "down", error: null }, pendingJobs: 0, oldestPendingAt: null }]);
+    expect([reply.status, reply.body]).toEqual([200, { enabled: true, backend: { type: "mem0", state: "down", error: "memory is not running" }, pendingJobs: 0, oldestPendingAt: null }]);
     const session = w.session("support-agent");
     expect((await w.as(session.id, "GET", "/api/memory/status")).body).toMatchObject({ code: "not_allowed" });
+  });
+
+  it("answers status from the running backend and the jobs that wait for it", async () => {
+    const { session } = await w.working("support-agent", "support");
+    await w.write(session.id, "a fact");
+    const status = async () => (await w.person("GET", "/api/memory/status")).body;
+    expect(await status()).toMatchObject({ pendingJobs: 1, oldestPendingAt: AT });
+    const { startMemoryRuntime } = await import("../runtime.js");
+    const { InMemoryBackend } = await import("../test-support/in-memory-backend.js");
+    const runtime = startMemoryRuntime({ getConfig: () => w.h.context.getConfig(), createBackend: () => new InMemoryBackend() });
+    try {
+      await runtime.settle();
+      runtime.tick();
+      await runtime.settle();
+      expect(await status()).toEqual({ enabled: true, backend: { type: "mem0", state: "ok", error: null }, pendingJobs: 0, oldestPendingAt: null });
+    } finally {
+      await runtime.stop();
+    }
   });
 
   it("keeps recall and scope for sessions, and restore for people", async () => {
