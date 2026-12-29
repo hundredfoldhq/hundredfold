@@ -51,12 +51,12 @@ list       = project, department, agent; each filtered by the Todo's status; pla
 
 "Replaced" is judged on names before status and usability. A project's action that is off replaces nothing.
 
-Each entry then gets its recipient, the pull requests, `available` or a reason, `asks` with its reasons, and `shown` (research R6).
+Each entry then gets its recipient, the pull requests, `unavailable` or null, `asks` with its reasons, and `shown` (research R6).
 
 | `asks` reason | When |
 |---|---|
 | `setting` | `askFirst: true` |
-| `changed` | No fingerprint of this form for this person, or it showed again in a project that hid it |
+| `changed` | The form is not the one this person last approved, or they have approved none, or it showed again in a project that hid it |
 | `several_pull_requests` | It uses the pull request and the Todo has more than one |
 
 | `unavailable` code | When |
@@ -65,6 +65,7 @@ Each entry then gets its recipient, the pull requests, `available` or a reason, 
 | `needs_pull_request` | It is set to need one, or uses `{{pr}}`, and there is none |
 | `recipient_unknown` | The named agent does not exist or is a system agent |
 | `recipient_refused` | They may not hold this Todo: `holdRefusal`, then `dispatchRefusal` with the operator as starter |
+| `cannot_start` | They have no chat on it, and a new one cannot start: the engine is missing, the engine and model are refused, or none of the Todo's skills is installed. The message is the gateway's own |
 | `unfinished` | The same action is still waiting or working on this Todo |
 
 ## In the database
@@ -90,6 +91,8 @@ CREATE TABLE IF NOT EXISTS quick_action_runs (
   session_id      TEXT,
   queue_item_id   TEXT,
   attempt_token   TEXT,
+  follows         TEXT CHECK (follows IN ('terminal')), -- the engine runs it by itself; no attempt has it
+  missed          INTEGER NOT NULL DEFAULT 0, -- sweeps in a row that found nothing to wait for
   state           TEXT NOT NULL CHECK (state IN ('waiting', 'working', 'replied', 'not_finished')),
   reason          TEXT,                 -- not_finished only
   carry           INTEGER NOT NULL DEFAULT 0, -- its turn was cut off and the next one carries it on
@@ -111,7 +114,7 @@ CREATE TABLE IF NOT EXISTS quick_action_approvals (
   place_kind TEXT NOT NULL,
   place_id   TEXT NOT NULL,
   name_key   TEXT NOT NULL,             -- '' for a project's list of what it hides
-  value      TEXT NOT NULL,             -- the form's hash, or a JSON list of name keys
+  value      TEXT NOT NULL,             -- JSON: the approved form, or a list of name keys
   at         TEXT NOT NULL,
   PRIMARY KEY (person, place_kind, place_id, name_key)
 );
@@ -127,20 +130,26 @@ waiting ──turn starts──▶ working ──turn ends──▶ replied
    │                        │
    │                        ├─ failed, stopped ──▶ not_finished
    │                        └─ cut off, carried on ──▶ working again, in the next turn
+   ├─ taken in by the engine after its turn ──▶ working (Claude), or not_finished (no way to follow it)
    └─ removed from the queue, refused, chat gone ──▶ not_finished
 ```
 
 A `working` run whose chat is waiting for a usage limit is shown as `waiting`. That is worked out when it is read, not stored.
 
-| `reason` | From |
-|---|---|
-| `failed` | The turn ended with an error. The error is shown, scrubbed as it is in the chat |
-| `stopped` | The turn or the chat was stopped |
-| `removed` | Its queue row was cancelled, or the chat was reset, archived or deleted before the reply |
-| `not_delivered` | The outbox gave up, or the recipient is not allowed on the Todo any more |
-| `lost` | Nothing is waiting or under way, and no ending was seen (research R2) |
+| `reason` | From | Written by |
+|---|---|---|
+| `failed` | The turn ended with an error, one that could not begin among them. The error is shown, scrubbed as it is in the chat | The settle listener |
+| `stopped` | The turn or the chat was stopped | The settle listener for a running turn; `checkRuns` in the stop route for a message still waiting |
+| `removed` | Its queue row was cancelled, or the chat was reset, archived or deleted before the reply | `checkRuns` in the reset, archive and delete routes; the sweep for any other |
+| `not_delivered` | The outbox gave up, the recipient is not allowed on the Todo any more, or the chat's engine is gone | The request itself when the start fails; the sweep for the rest |
+| `not_followed` | The message arrived as the turn ended, on an engine whose own turns the gateway cannot follow. The run says that it arrived but its answer cannot be shown | The call in `steered-deliveries.ts` |
+| `lost` | Nothing is waiting or under way, and no ending was seen | The sweep |
 
-An end is written once: a run in `replied` or `not_finished` never changes state again. `closed_by` is set when the Todo's move to done names an actor that is not the operator while a
+`checkRuns(sessionId)` is the sweep for one chat, without the second look where the state is certain (research R2). Archiving a chat ends a run only when
+no turn of its own is under way and it has no receipt, so a merge that closed its Todo reads as `replied`.
+
+An end is written once: a run in `replied` or `not_finished` never changes state again. `closed_by` is set when the Todo's move to done names an actor that
+is not the operator while a
 run is `working`.
 
 ## Event

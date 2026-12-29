@@ -8,7 +8,7 @@
 
 An action is a named message kept in a department's or an agent's file. Using one is the operator's `@mention` without the comment:
 the same rule picks the chat, the same outbox delivers it once, and it hands over no work and no rights. What is new is a record of each use that follows
-the turn to its end, a check that what is sent is what was last seen, and the screens. Two additive tables, no agent tool, no config key.
+the turn to its end, a check that what is sent is what was last approved, and the screens. Two additive tables, no agent tool, no config key.
 
 ## What exists today
 
@@ -21,12 +21,17 @@ Checked on `main` at 9de1dc160. Paths are under `packages/`.
 | `hundredfold/src/sessions/registry.ts:3214`, `:3429` | The outbox: claim and accept | Unchanged |
 | `hundredfold/src/decisions/service.ts:356`, `:532` | An operator's answer sent through the outbox, and sent again at boot | The pattern followed |
 | `hundredfold/src/gateway/web-session-dispatch.ts:138` | A turn starts for a queue row | One call beside it (R2) |
-| `hundredfold/src/sessions/steered-deliveries.ts:68` | A running turn took a message in | One call |
-| `hundredfold/src/sessions/settled-listeners.ts:14` | A session settled or was stopped | One listener, registered before the archive's |
-| `hundredfold/src/gateway/external-turns.ts:403` | A reply from outside a gateway turn | One call |
+| `hundredfold/src/sessions/steered-deliveries.ts:68` | A running turn took a message in, or the engine runs it after the turn | One call, told which |
+| `hundredfold/src/sessions/settled-listeners.ts:14` | A session settled, was stopped, or let a held reply go | One listener, registered before the archive's; it ignores the last |
+| `hundredfold/src/gateway/external-turns.ts:131`, `:403` | A Claude reply from outside a gateway turn, and how its prompt is read | One call, and the run's text read as the gateway's |
+| `hundredfold/src/engines/claude-interactive.ts:4198` | Whether a turn in the terminal is working | Made public on `TypedTurnEngine`; asked by the sweep |
+| `hundredfold/src/gateway/callback-queue-recovery.ts:80` | A delivery's row is kept when its engine is gone | Why the sweep takes a row back (R2) |
+| `hundredfold/src/gateway/api.ts:2520`, `:2534`, `:2591`, `session-stop.ts:138` | Delete, archive, reset and stop a chat | One call each |
+| `hundredfold/src/sessions/turn/sync-transcript.ts:36` | Which notifications a chat that changes engine is told of | One kind more |
+| `hundredfold/src/work-items/dispatch-config.ts:272` | What a new chat on a Todo starts with, or why it cannot | Asked for `unavailable` too |
 | `hundredfold/src/apps/side-session-hook.ts:52` | `carriesOn`: a cut-off turn that goes on | Moves to a shared module; second user |
 | `hundredfold/src/sessions/owed-turns.ts:65` | Whether a turn is still owed | Asked by the sweep |
-| `hundredfold/src/gateway/work-item-status-lane.ts:75`, `:153`, `:221` | Who may close a Todo | Not touched (R3) |
+| `hundredfold/src/gateway/work-item-status-lane.ts:75`, `:153`, `:221`, `work-item-ancestor-close.ts:65` | Who may close a Todo | Not touched (R3) |
 | `hundredfold/src/sessions/registry.ts:1837` | Whether the operator is talking in a chat | Not touched: a run is not that (R3) |
 | `hundredfold/src/work-items/department-scope.ts:105`, `calendar/privacy/dispatch-refusal.ts:99` | Who may hold a Todo or be started on it | Asked for each recipient |
 | `hundredfold/src/work-items/board-of.ts:7`, `project-membership.ts:48` | A Todo's board and project | Which places apply |
@@ -39,7 +44,9 @@ Checked on `main` at 9de1dc160. Paths are under `packages/`.
 | `hundredfold/src/gateway/project-events.ts:57`, `:74` | A Todo's history as each reader may have it | Run events go the same way |
 | `hundredfold/src/gateway/work-item-payload.ts:231`, `:269` | A Todo for the board, and a page of them | One field, read once for the page |
 | `hundredfold/src/accounts/member-serialise.ts:445` | What a member's timeline carries | Run events, short or whole |
-| `hundredfold/src/gateway/control-plane-routes.ts:12`, `department-scope/rules.ts:120`, `held-router.ts:60`, `accounts/member-routes.ts:81` | Which callers reach which routes | Every new route is placed |
+| `hundredfold/src/gateway/control-plane-routes.ts:12`, `department-scope/rules.ts:120`, `accounts/member-routes.ts:81`, `private-read-rules.ts:36` | Which callers reach which routes, and what holds each read | Every new route is placed |
+| `hundredfold/src/gateway/held-router.ts:60`, `remote-mcp/rules.ts:25` | What a member's agent and the connector may call | Not touched: nothing here is theirs |
+| `hundredfold/src/gateway/private-boards.ts:74`, `:104` | Boards made without a folder | Why a save makes one (R4) |
 | `hundredfold/src/calendar/privacy/feed.ts:50` | Who gets a live frame | Unchanged: frames name the Todo alone |
 | `hundredfold/src/mcp/__tests__/tool-manifest-budget.test.ts:11` | Ceiling 4,960 | Unchanged: no tool |
 | `web/src/routes/todos/board/card-menu.tsx:290`, `:343`, `:414` | The menu of cards, list rows and sub-Todo rows | One row under Open, and one phone view |
@@ -53,7 +60,7 @@ Checked on `main` at 9de1dc160. Paths are under `packages/`.
 ## Technical Context
 
 **Language**: TypeScript; Node gateway, React web app. **Storage**: YAML files for actions; SQLite through better-sqlite3 for runs and
-fingerprints. **Testing**: vitest; Playwright for journeys in a sandbox instance. **Performance**: SC-007. **Scale**: 30 actions a place, tens of departments and agents.
+approved forms. **Testing**: vitest; Playwright for journeys in a sandbox instance. **Performance**: SC-007. **Scale**: 30 actions a place, tens of departments and agents.
 **Constraints**: additive schema, zero manifest tokens, per-file size and lint floors (`api.ts`, `registry.ts` and `card-menu.tsx` gain only calls).
 
 ## Constitution Check
@@ -78,14 +85,17 @@ fingerprints. **Testing**: vitest; Playwright for journeys in a sandbox instance
 | P2 | The run follows its queue row and turn; a sweep ends what was missed | R2, FR-044 |
 | P3 | New chats are linked `consult`, deliveries are notifications | R3: the recipient's right to close is as it was, no wider and no narrower |
 | P4 | Actions in files, read on request; writes are one operation with a revision | R4, FR-003, FR-005, FR-034 |
-| P5 | A file is not created for a confined department that has lost its own | R4: it would open the department |
-| P6 | Fingerprints for each person are in the database | R5: a file can be edited by an agent |
-| P7 | `shown` is worked out again when it is sent | R6, FR-032 |
-| P8 | Any session gets a run's short form alone | R7, FR-036, FR-070 |
+| P5 | A save makes a department's missing folder, but no file for a confined department that has lost its own | R4: FR-003; the file would open the department |
+| P6 | The form each person last approved is in the database, whole | R5: a file can be edited by an agent, and the confirmation names what changed |
+| P7 | `shown` covers the whole action, and is worked out again when it is sent | R6, FR-032 |
+| P8 | A session learns of a run from the Todo's history alone, in its short form | R7, FR-036, FR-070 |
 | P9 | Text from the Todo is tagged and escaped, wherever it stands | R8, FR-012 |
 | P10 | The board asks for the list, not the menu | R9, FR-051 |
 | P11 | One action on one Todo has one unfinished run, by a unique index | "Used twice" holds across tabs and people |
 | P12 | "Try again" is a new run that asks | Part of the first may have been done |
+| P13 | Confirming cannot turn "ask first" off; only a save in Settings can | R5, FR-034: an agent could take the line out of the file, and "Deploy" is confirmed by habit |
+| P14 | A run ends only once its message can no longer run: the queue row is taken back first | R2: "Try again" would send it twice |
+| P15 | A message an engine other than Claude runs after its turn ends the run as `not_followed` | R2: the gateway never gets that reply |
 
 ## Order
 
@@ -100,7 +110,7 @@ A usable first version is units A to D with actions written in the file. Setting
 |---|---|
 | An agent gives itself the operator's word | Routes refuse every session; an action changed in the file asks; both are tested by every route (SC-004). An agent with a shell that sets out to pass as the operator is outside this, as spec 005 says |
 | One press too many now that nothing asks | One unfinished run for each action and Todo, a notice that opens the chat, and "ask first" for those that need it |
-| A run never ends on the card | The sweep, and a test for each ending in quickstart.md |
+| A run never ends on the card, or ends while the agent is at work | The sweep's table (R2), a test for each of its rows, and each ending in quickstart.md |
 | A private name leaks through a surface nobody listed | Records hold references; SC-009's test walks the gateway's route table, as spec 018's does |
 | Moving the mention's chat rule breaks mentions | The move is its own commit with mention tests unchanged; SC-005's test compares the two over every combination |
 | Saving in Settings loses comments in a file | As saving a department does today. Settings says so beside the file's name |

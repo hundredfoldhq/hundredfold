@@ -18,34 +18,80 @@ operator. It would stamp the turn as the operator's (R3).
 
 ## R2. How a run ends
 
-**Decision**: the run row holds the queue row that carries it and the turn (attempt token) that read it. Three places tell it:
+**Decision**: the run row holds the queue row that carries it and the turn (attempt token) that read it. These places tell it:
 
 | Moment | Where | What the run learns |
 |---|---|---|
 | A turn starts for a queue row | `gateway/web-session-dispatch.ts:138`, beside `recordTurnRequester` | Its turn. State `working` |
-| A running turn took it in | `sessions/steered-deliveries.ts:68` | The turn that was running. `working` |
-| A session settles or is stopped | `sessions/settled-listeners.ts:14` | `replied`, or `not_finished` with the reason |
+| A running turn took it in (`"steered"`) | `sessions/steered-deliveries.ts:68` | The turn that was running. `working` |
+| The turn ended first and the engine runs it by itself (`"next-turn"`) | The same place | See below |
+| A session settles, or a running one is stopped | `sessions/settled-listeners.ts:14` | `replied`, or `not_finished` with the reason |
+| A chat is stopped, reset, deleted or archived | `checkRuns(sessionId)`, the sweep for one chat, called in each route | `stopped` or `removed`, at once |
+
+**The settle listener** acts only when the session's attempt token is the run's, the session is not running or waiting, and its receipt has an
+outcome. `notifySessionSettled` also fires when a held reply is let go (`sessions/held-replies.ts:264`). That ends no turn, and may come while another runs.
 
 A turn that is cut off and carried on (a restart, a newer message, another engine) hands the run to the next turn of that chat. The test for
 that exists: `carriesOn` in `apps/side-session-hook.ts:52`. It moves to a shared module, since this is its second user.
-When the engine runs the message by itself after the turn (`"next-turn"`), the reply arrives as an external turn, so the run ends
-at `gateway/external-turns.ts:403`.
 
-A sweep, at boot and every minute while a run is unfinished, asks of each one: is a delivery pending, a queue row waiting, a turn
-under way or owed (`sessions/owed-turns.ts:65`)? When none is, for two sweeps in a row, it ends as `not_finished` with the reason `lost`. That is what makes FR-044 hold
-whatever path was missed.
+**`"next-turn"`**: the queue row is finished at once and no gateway turn has the message, so the chat looks at rest while the agent works.
+
+- *Claude* runs it as a turn in its terminal. The run stays `working`, with `follows = 'terminal'`, and ends as `replied` when that turn's reply is
+  stored (`gateway/external-turns.ts:403`, where a parent is woken for such a reply; the call stands beside it, for chats with no parent too). Until then the sweep asks
+  whether that turn is working, by the rule a stop uses: `typedTurnIsWorking` (`engines/claude-interactive.ts:4198`), made public on
+  `TypedTurnEngine`. It is true while there was output in the last 30 seconds or a request is in flight. **Not** `hasOpenTypedTurn`: a turn ended
+  with Esc sends no Stop, so that one stays true for as long as the process is up, and the run would not end.
+- *OpenCode* also answers `"next-turn"` (`engines/opencode-v2-turn.ts:279`), but nothing stores the reply: `syncExternalTurn` returns early for every
+  engine but Claude (`gateway/external-turns.ts:444`). The run ends at once as `not_finished` with the reason `not_followed`: the message
+  arrived, and its answer cannot be shown. The rule is general:
+  any engine that is not a `TypedTurnEngine`.
+
+**The sweep** runs at boot, after the live queue is registered, and every minute while a run is unfinished. The first row that fits counts:
+
+| What it sees | What happens |
+|---|---|
+| The chat is deleted | `removed` |
+| Neither a chat nor a delivery: the gateway died between writing the run and starting the chat | At boot, sent. Later, `not_delivered` on the second look |
+| The delivery is pending | Left: the outbox tries again |
+| The delivery was given up (`dead_letter`) | `not_delivered`, with the outbox's reason |
+| The queue row is cancelled | `stopped` when the chat has the stop mark, else `removed` |
+| The row is pending, and the chat is archived or its last receipt is a reset | Taken back, `removed` |
+| The row is pending and the live queue holds it, its lane paused or not | Left. A pause is the operator's, and the message is there |
+| The row is pending, nobody holds it, and the chat's engine is not available (`settleWithoutEngine`, `gateway/callback-queue-recovery.ts:80`) | Taken back, `not_delivered`, on the second look |
+| The row is pending, nobody holds it, and none of the above | Taken back, `lost`, on the second look |
+| Its turn is running, or waits for a usage limit | Left |
+| Its turn has a receipt the listener missed | As the listener would |
+| Its turn was cut off, and `carriesOn` or `gatewayOwesTurn` says the chat goes on | Left |
+| `follows = 'terminal'`, and that turn is working | Left |
+| Anything else | `lost`, on the second look |
+
+"Taken back" is `cancelQueueItem` in the transaction that ends the run. If a turn has just claimed the row, the cancel fails and the run is left. So a
+run never ends while its message can still run, and "Try again" cannot send it twice. `gatewayOwesTurn` alone would not do, since it says no for a
+paused lane; nor would a pending row alone, since some are stranded (`sessions/owed-turns.ts:47`). An outbox entry the operator puts back by hand
+after its run ended is delivered, and the record stays as it ended.
+
+"The second look" is two sweeps in a row that see the same, so that a moment between two steps is not taken for an end. The minute is a judgement and has
+not been measured. The sweep is what makes FR-044 hold whatever path was missed.
 
 **Rejected**: asking the agent to report through a tool. It costs tokens in every session (FR-070) and agents forget.
 
 ## R3. Who closes the Todo
 
-**Decision**: nothing new. An employee with `closeTodos: true` may already move a Todo from review to done with a reason
-(`gateway/work-item-status-lane.ts:221`), unless they had a hand in it (`:153`). A run only has to stay out of the way:
+**Decision**: nothing new. `resolveStatusLane` (`gateway/work-item-status-lane.ts:314`) already lets two kinds of agent close a Todo, with a reason:
+
+- one with `closeTodos: true`, from review, unless they had a hand in it (`:153`, `:221`);
+- one that owns an `executing` or `blocked` Todo above it, from any open status, their own work included (`gateway/work-item-ancestor-close.ts:65`).
+
+"A hand in it" is read from the Todo's history, not from who holds it now. The Todo's agent usually cannot close it, because they worked it. One with
+`closeTodos` who was given a Todo that somebody else worked can. Settings therefore says "usually" (FR-037), and `mayClose` says whether an agent has
+`closeTodos`, not what will happen on a given Todo. A run only has to stay out of the way:
 
 - A new chat is linked as `consult`, as for a mention. An `execute` link is a hand in the work (`workedBy`) and would bar the
   close that "Merge PR" asks for.
-- The delivery is a notification, so `attemptOperatorTurn` stays false and `asOperator` is refused (`sessions/registry.ts:1837`).
-- The Todo's own agent can never close it, whatever they are allowed elsewhere: that is the self-review ban. Settings says so (FR-037).
+- A turn that a run starts is not the operator's. The delivery is a notification, so `attemptOperatorTurn` is false and `asOperator` is refused
+  (`sessions/registry.ts:1837`). A new chat's key starts with `todo:`, which no chat the operator opened has.
+- A run may also reach a turn the operator started, in a chat they opened with that agent. There `asOperator` was allowed before the run came, and still is, as
+  when a mention arrives. That is kept: the operator is talking there, and holding the run back would break FR-022 and SC-005.
 
 When a top-level Todo is closed its chats are archived as they settle (`gateway/todo-done-archive.ts:36`). The run must read
 the turn's outcome before it looks at whether the chat is archived, or a merge that closed its Todo would read as `not_finished`.
@@ -61,6 +107,10 @@ Writes are one operation each (add, edit, delete, order, turn off), never the wh
 (FR-034). Each carries the revision it was read at: a hash of the file's bytes. Department files keep their writer's behaviour: unknown keys stay, comments are lost,
 the file is replaced atomically (`gateway/department-store.ts:127`). Agent files get the same atomic write.
 
+A department may have no folder either: personal boards, and boards whose name is already their slug, are made without one
+(`gateway/private-boards.ts:74`, `:108`), and `writeDepartmentFile` refuses then. Saving makes `org/<slug>/` first, as `createBoard` does, and only for a
+department that is registered. Who may read a board is in the database, so a folder or a file changes nothing there.
+
 **A trap**: a department that was scoped and lost its file stays scoped (`gateway/department-registry.ts:182`). Making it a new file with no
 `scope` would open it. So a file is created only for a department whose scope is `open` now. Otherwise the save is refused, and says
 to restore the file first.
@@ -70,22 +120,35 @@ custom app (spec 022). An app cannot draw in another view's menu, and it calls t
 
 ## R5. "The exact form last saved or confirmed"
 
-**Decision**: a table of fingerprints, one for each person, place and action: a hash of all its fields. Saving in Settings and confirming a run write
-it. An action whose hash is not there asks. It is a table and not a key in the file, because an agent with a shell can edit the file.
+**Decision**: a table with one row for each person, place and action: the form they last approved, all its fields, as JSON. Saving in Settings and
+confirming a run write it. An action whose form differs asks, and so does one with no row. It keeps the form and not a hash, so that the confirmation can
+name what changed. It is a table and not a key in the file, because an agent with a shell can edit the file.
+
+**What a confirmation approves**: the form that was previewed. `shown` covers the whole form (R6), so an edit between the preview and the confirmation
+is refused as `quick_action_changed`, and what is stored is the form that `shown` was made of.
+
+**One exception**: when the stored form asks first and the file's no longer does, confirming stores the new form with `askFirst` still true. The
+action keeps asking, and says each time that the file no longer asks first, until it is saved in Settings. Somebody who confirms "Deploy" every day would
+click past one more line in a window they know. A save in Settings approves the form as saved, also when nothing was typed.
 
 For a project, a second kind of row lists the department's actions it hides. Names are added whenever the gateway reads the file and finds them
-hidden. They leave it only by a save in Settings or a confirmation, so one that shows again after a file edit asks first.
+hidden. They leave it only by a save in Settings or a confirmation, so one that shows again after a file edit asks first. One
+that was hidden and shown again by hand before the gateway ever read the file is not caught, but still asks if its form was never approved.
 
 ## R6. "What was shown"
 
-**Decision**: every listed action carries `shown`, a hash of everything that would be sent, of the recipient and of the Todo's status. The client sends it back. The gateway works it out
-again in the same transaction that writes the run, and refuses a difference with the new values. There is no secret in it: only the operator can call the
-route, and it guards against surprise, not forgery.
+**Decision**: every listed action carries `shown`, which stands for everything that would be sent, the recipient, the Todo's status and every setting of
+the action (`askFirst`, `showIn` and `needsPullRequest` too). It is one short hash for each part, joined, so the gateway can say which parts differ. The client
+sends it back unread. The gateway works it out again in the transaction that writes the run, and refuses a difference with the new values. There is no
+secret in it: only the operator can call the route, and it guards against surprise, not forgery.
+
+What the gateway adds for any agent it writes to about a Todo is not in it: a private board's notice, and the Todo's skills in a new chat (FR-032).
 
 ## R7. What an agent sees of a run
 
-**Decision**: any session that reads the Todo gets the short form of FR-036 (a quick action ran, its id, when, how it ended), whatever it may
-read. The message names the run's id, so the recipient can check it is real. The compact field for cards is left out for sessions.
+**Decision**: a session learns of a run from the Todo alone. The Todo's history has the event, which every session gets in the short form of FR-036 (a quick
+action ran, its id, when, how it ended), whatever it may read. That is how the recipient checks the id their message names. No route lets a session read a
+run: a held session's routes each belong to a tool, and there is none here (FR-070). The compact field for cards is left out for sessions.
 
 **Why**: it settles spec 018's rule that a session must not be handed a private department's name after the Todo has left that board, by handing over no names at
 all. It also keeps FR-070: nothing about actions reaches an agent.

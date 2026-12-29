@@ -238,7 +238,7 @@ function editor(ctx, { phone = false } = {}) {
 <div class="h-qa-fld"><span class="h-qa-fld__l">Icon</span><button class="h-qa-iconbtn" type="button" aria-haspopup="dialog" aria-label="Icon: pull request. Change">${ic("pr", 18)}${ic("chevdown", 14)}</button></div></div>
 <div class="h-qa-fld"><label class="h-qa-fld__l" for="qa-p-${id}">Message to the agent</label><textarea id="qa-p-${id}" class="textarea textarea--secondary" rows="${phone ? 6 : 4}">${esc(MERGE_PROMPT)}</textarea><div class="h-qa-vars"><span class="h-qa-quiet">Insert</span>${insert}</div><p class="h-qa-hint">The Todo's id, title and link are always sent with it, and its department, project and pull request when it has them.</p></div>
 <div class="h-qa-fld"><span class="h-qa-fld__l">Show when the Todo is</span>${statusPick(ctx, ["in_review"])}</div>
-<div class="h-qa-fld"><span class="h-qa-fld__l">Send to</span>${selectBox(ic, "Tomas Reyes", "Send to")}<p class="h-qa-hint">Tomas can close Todos, so they can finish this one if the message asks them to.</p></div>
+<div class="h-qa-fld"><span class="h-qa-fld__l">Send to</span>${selectBox(ic, "Tomas Reyes", "Send to")}<p class="h-qa-hint">Tomas may close Todos in review that they did not work on, if the message asks them to.</p></div>
 <div class="h-qa-sws">${k.sw(true, "Only when there is a pull request", { visible: true })}${k.sw(false, "Ask me before sending", { visible: true })}</div></div>`;
 }
 export function qaEditScreen(ctx) {
