@@ -25,6 +25,8 @@ export interface AppNotice {
   action?: { label: string; run: () => void }
   /** Runs when the person closes it, rather than when its time runs out. */
   onDismiss?: () => void
+  /** A notice takes the place of the one on screen from the same source with the same key. */
+  replaceKey?: string
 }
 
 /** The surface receives the notice with its level already resolved. */
@@ -60,7 +62,7 @@ function showHeld(): void {
  * after the first one did, or until the person closes it. A later one replaces it.
  */
 export function holdNotice(notice: AppNotice, ms: number): void {
-  held = { notice, ms }
+  held = { notice: { ...notice, replaceKey: "held" }, ms }
   showHeld()
 }
 

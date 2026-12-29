@@ -120,7 +120,7 @@ const appRoutes: RouteObject[] = APP_ROUTES.flatMap((route): RouteObject[] => {
   return element ? [{ path: route.path, element, ...(loader ? { loader } : {}) }] : []
 })
 
-const router = createBrowserRouter([
+const createAppRouter = () => createBrowserRouter([
   { path: '/invite', element: <PublicShell><InvitePage /></PublicShell> },
   { path: '/reset', element: <PublicShell><ResetPage /></PublicShell> },
   {
@@ -142,11 +142,17 @@ const router = createBrowserRouter([
   },
 ])
 
+// Not made here: making it runs the loaders of the address the page opened on, and in the native app a page can
+// start again on a link's address, before the storage they write and the transport they ask through are the
+// gateway's. mount() makes it once they are.
+let router: ReturnType<typeof createAppRouter> | undefined
+const appRouter = () => (router ??= createAppRouter())
+
 // An app navigates from an event handler rather than from a render, so it
 // reaches the router through a module-level handle. The promise is dropped
 // rather than handed back: an app has no latency clock to time against the
 // landing.
-registerHostNavigator((path) => void router.navigate(path))
+registerHostNavigator((path) => void appRouter().navigate(path))
 
 /**
  * Whether the native window has to show its own gateway surface instead of the
@@ -185,10 +191,10 @@ function App() {
   return (
     <>
       <AppErrorBoundary>
-        <RouterProvider router={router} />
+        <RouterProvider router={appRouter()} />
       </AppErrorBoundary>
       {/* Outside the router, so it shows over sign-in and pairing too. */}
-      <OpenInAppBar router={router} />
+      <OpenInAppBar router={appRouter()} />
       <WindowDragStrip narrowOnly />
       <MacosButtonsCutout />
       <WindowControls />
@@ -232,12 +238,13 @@ async function mount(): Promise<void> {
     PairingScreen = pairing.NativePairingScreen
     SwitchingScreen = pairing.NativeSwitchingScreen
     // Before the first render, so the app opens on the page a link named rather than passing through its root.
-    await links.followAppLinks((path, options) => void router.navigate(path, options))
+    await links.followAppLinks((path, options) => void appRouter().navigate(path, options))
     // Synchronous up to its first await, so the first paint is already the
     // connecting state rather than a router mounted on an origin nobody proved.
     // A link to another gateway has already left this page's one.
     if (!profiles?.leavingPage()) void profiles?.verifyActive()
   }
+  appRouter()
   createRoot(rootEl!).render(<App />)
 }
 
