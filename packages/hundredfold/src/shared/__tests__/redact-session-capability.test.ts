@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { redactJson, redactText } from "../redact.js";
+import { redactJson, redactLargeText, redactText, redactToolInput } from "../redact.js";
 
 /* The session capability is a credential a shell can print, so it is hidden wherever the gateway token would be. */
 
@@ -53,6 +53,39 @@ describe("transcript redaction of the session capability", () => {
   it("hides it in a structured value, by the key that names it", () => {
     const hidden = redactJson({ env: { HUNDREDFOLD_SESSION_CAPABILITY: VALUES[0] }, headers: { "x-hundredfold-session-capability": VALUES[1] }, sessionCapability: VALUES[2] });
     for (const value of VALUES) expect(JSON.stringify(hidden)).not.toContain(value);
+  });
+
+  /* The call that the memory notice teaches, which carries the gateway's token and the capability. */
+  const HEADER = "x-hundredfold-session-capability";
+  const CALLS: Record<string, (token: string, capability: string) => string> = {
+    "double quotes": (t, c) => `curl -s -H "Authorization: Bearer ${t}" -H "${HEADER}: ${c}" -d '{"query":"x"}' http://127.0.0.1:7799/api/memory/recall`,
+    "single quotes": (t, c) => `curl -s -H 'Authorization: Bearer ${t}' -H '${HEADER}: ${c}' http://127.0.0.1:7799/api/memory/recall`,
+    "the header in no quotes": (t, c) => `curl -s -H "Authorization: Bearer ${t}" -H ${HEADER}:${c} http://127.0.0.1:7799/api/memory/recall`,
+    "--oauth2-bearer before the header": (t, c) => `curl -s --oauth2-bearer ${t} -H ${HEADER}:${c} http://127.0.0.1:7799/api/memory/recall`,
+    "--oauth2-bearer after it, in quotes": (t, c) => `curl -s -H "${HEADER}: ${c}" --oauth2-bearer "${t}" http://127.0.0.1:7799/api/memory/recall`,
+    "--oauth2-bearer, continued": (t, c) => `curl -s \\\n  --oauth2-bearer '${t}' \\\n  -H '${HEADER}: ${c}' \\\n  http://127.0.0.1:7799/x`,
+    "a proxy password beside them": (t, c) => `curl -U "me:${t}" -H "${HEADER}: ${c}" http://127.0.0.1:7799/x`,
+  };
+
+  for (const [label, form] of Object.entries(CALLS)) {
+    it(`hides both credentials of one curl call: ${label}`, () => {
+      for (const [i, capability] of VALUES.entries()) {
+        const token = VALUES[(i + 1) % VALUES.length];
+        const command = form(token, capability);
+        const shown = [redactText(command), redactLargeText(command), redactText(JSON.stringify({ command })), redactText(JSON.stringify(redactToolInput({ command })))];
+        for (const text of shown) {
+          expect(text, text).not.toContain(token.slice(1, -1));
+          expect(text, text).not.toContain(capability.slice(1, -1));
+        }
+      }
+    });
+  }
+
+  it("hides it as an option's value in a tool call's list of arguments", () => {
+    for (const value of VALUES) {
+      const input = { command: "tool", args: ["--session-capability", `q${value}`, `--session-capability=${value}`, "--verbose"] };
+      expect(redactToolInput(input)).toEqual({ command: "tool", args: ["--session-capability", "[REDACTED]", "--session-capability=[REDACTED]", "--verbose"] });
+    }
   });
 
   it("leaves other uses of the word alone", () => {
