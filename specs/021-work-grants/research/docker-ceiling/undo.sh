@@ -32,7 +32,10 @@ systemctl disable $slice 2>/dev/null || true
 rm -f /etc/systemd/system/slices.target.wants/$slice /etc/systemd/system/$slice
 systemctl daemon-reload
 if [ -e $owed ]; then
-  systemctl restart docker
+  # Docker refuses a fourth start within a minute unless its count is cleared.
+  systemctl reset-failed docker.service docker.socket 2>/dev/null || true
+  systemctl restart docker ||
+    { echo "Docker did not restart (see journalctl -u docker). Fix that, then run the undo commands again."; exit 1; }
   rm $owed
 fi
 

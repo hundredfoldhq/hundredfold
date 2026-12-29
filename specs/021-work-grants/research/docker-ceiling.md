@@ -21,7 +21,7 @@ whole machine. Containers were started by an ordinary user in the `docker` group
 
 The tables of starts and restarts were measured with the step applied by an earlier `do.sh` that wrote the same files;
 the final scripts check more, and `undo.sh` can be rerun. The command blocks below, as printed, were then run in order on
-a second clean machine.
+a clean machine of the same kind.
 
 ## Numbers
 
@@ -54,11 +54,15 @@ It was tested with rootful Docker from Docker's packages, the systemd cgroup dri
 The three scripts are also files, so that docs, the gateway and an administrator copy one source:
 [`do.sh`](docker-ceiling/do.sh), [`check.sh`](docker-ceiling/check.sh), [`undo.sh`](docker-ceiling/undo.sh).
 
-`do.sh` changes nothing and says why when `CEILING_CPUS` is not a whole number, Docker uses another cgroup driver or
-version, `docker.service` runs somewhere unexpected, `daemon.json` already names another parent, `dockerd` is started
-with `--cgroup-parent` or with a `--config-file` other than `/etc/docker/daemon.json`, or the `alpine` image cannot be
-had. It says "done" only after reading back the slice's limit, where `docker.service` runs and where a new container
-lands; otherwise it says `NOT CONFIRMED` and exits 1.
+`do.sh` changes nothing and says why when `CEILING_CPUS` is not a whole number below the machine's CPU count, Docker
+is not answering, Docker uses another cgroup driver or version, `docker.service` runs somewhere unexpected,
+`daemon.json` already names another parent, `dockerd` is started with `--cgroup-parent` or with a `--config-file`
+other than `/etc/docker/daemon.json`, or the `alpine` image cannot be had. It says "done" only after reading back the
+slice's limit, where `docker.service` runs and where a new container lands; otherwise it says `NOT CONFIRMED` and
+exits 1. If Docker does not restart, it says so and exits 1.
+
+Docker's unit refuses a fourth start within a minute and is then left `failed`. `daemon-reload` does not clear that
+count, so both scripts run `systemctl reset-failed` before they restart.
 
 ### Look first
 
@@ -85,6 +89,10 @@ dropin=/etc/systemd/system/docker.service.d/hundredfold-ceiling.conf
 
 # Stop unless this is the kind of install that was tested.
 case $CEILING_CPUS in ''|0*|*[!0-9]*) echo "CEILING_CPUS must be a whole number of CPUs"; exit 1;; esac
+[ "$CEILING_CPUS" -lt "$(nproc --all)" ] ||
+  { echo "CEILING_CPUS must be below the $(nproc --all) CPUs of this machine; nothing was changed"; exit 1; }
+docker version >/dev/null 2>&1 ||
+  { echo "Docker is not answering; nothing was changed. After a failed run, use the undo commands first."; exit 1; }
 [ "$(docker info --format '{{.CgroupDriver}} {{.CgroupVersion}}')" = "systemd 2" ] ||
   { echo "Docker does not use the systemd cgroup driver on cgroup v2; nothing was changed"; exit 1; }
 cg=$(systemctl show docker.service -p ControlGroup --value)
@@ -144,7 +152,9 @@ UNIT
 systemctl daemon-reload
 systemctl enable --now $slice
 mv "$json.new" "$json"
-systemctl restart docker
+# Docker refuses a fourth start within a minute unless its count is cleared.
+systemctl reset-failed docker.service docker.socket 2>/dev/null || true
+systemctl restart docker || { echo "Docker did not restart. Run the undo commands."; exit 1; }
 
 # Say "done" only once it has been read back: the limit, where dockerd runs, and where a new container lands.
 max=$(cat /sys/fs/cgroup/$slice/cpu.max 2>/dev/null || true)
@@ -174,14 +184,15 @@ find /sys/fs/cgroup -type d -name 'docker-*.scope' -not -path "$S/*"    # contai
 grep usage_usec $S/cpu.stat                       # CPU time used by everything under the ceiling
 ```
 
-To see it hold, with the machine otherwise quiet (starts two containers from `alpine`):
+To see it hold, with the machine otherwise quiet and a ceiling below its CPU count (starts two containers from
+`alpine`). The figure should be close to the ceiling; near 0 means that container is not under it:
 
 ```bash
 S=/sys/fs/cgroup/hundredfoldcontainers.slice
 sudo docker run --rm --cgroupns=host alpine cat /proc/self/cgroup     # 0::/hundredfoldcontainers.slice/docker-<id>.scope
 sudo docker run -d --rm --name ceiling-check alpine sh -c 'for i in $(seq $(nproc)); do timeout 40 sh -c "while :; do :; done" & done; wait'
 sleep 10; a=$(awk '/^usage_usec/{print $2}' $S/cpu.stat); sleep 20; b=$(awk '/^usage_usec/{print $2}' $S/cpu.stat)
-awk -v u=$((b - a)) 'BEGIN{printf "CPUs used by all containers: %.2f\n", u / 20e6}'     # at most the ceiling
+awk -v u=$((b - a)) 'BEGIN{printf "CPUs used by all containers: %.2f\n", u / 20e6}'     # close to the ceiling; near 0: not held
 sudo docker rm -f ceiling-check
 ```
 
@@ -235,7 +246,10 @@ systemctl disable $slice 2>/dev/null || true
 rm -f /etc/systemd/system/slices.target.wants/$slice /etc/systemd/system/$slice
 systemctl daemon-reload
 if [ -e $owed ]; then
-  systemctl restart docker
+  # Docker refuses a fourth start within a minute unless its count is cleared.
+  systemctl reset-failed docker.service docker.socket 2>/dev/null || true
+  systemctl restart docker ||
+    { echo "Docker did not restart (see journalctl -u docker). Fix that, then run the undo commands again."; exit 1; }
   rm $owed
 fi
 
@@ -248,7 +262,8 @@ CEILING
 
 ## Failures tried
 
-On the same machine, with the real Docker:
+On machines of the same kind, with the real Docker. Some rows were run before the last change to the scripts, which
+added the refusals for the CPU count and for Docker not running, the message for a failed restart, and `reset-failed`.
 
 | Case | Result |
 |---|---|
@@ -257,6 +272,10 @@ On the same machine, with the real Docker:
 | `dockerd --config-file=` another file, given directly or through a variable | refused, nothing changed |
 | no `alpine` image and no way to pull it (registry unreachable) | refused; `daemon.json`, the units and `dockerd`'s start time unchanged |
 | the same flag naming `/etc/docker/daemon.json` | accepted |
+| `CEILING_CPUS` of 4 or 999 on the 4-CPU machine | refused, nothing changed |
+| Docker not running | `do.sh` refused, nothing changed |
+| Docker made to fail on restart, during `do.sh` or `undo.sh` | said so, exit 1; `undo.sh` finished once the cause was removed |
+| three restarts in a minute, then a fourth | refused; accepted after `reset-failed`, still refused after `daemon-reload` |
 | a second file overriding the slice with `CPUQuota=300%` | `NOT CONFIRMED` |
 | `live-restore` with containers already running | "done", then how many are not held |
 | `undo.sh` run twice | the second run did not restart Docker |
@@ -286,14 +305,16 @@ inside the ceiling; nothing has to be recreated. `undo.sh` behaves the same way 
 **With `live-restore`** running containers are not restarted and are **not moved**: a busy one used 120.8 CPU-seconds
 where 60.5 were allowed, the same as before the step. After `docker restart` it used 60.3. The same goes for a running
 `docker-container` builder. Containers still inside the slice when the step is undone run unlimited (119.7 of the slice
-with no limit). The leftover slice is gone after the next reboot.
+with no limit) until `docker restart` moves each back to `system.slice`. The slice left behind has no limit and is gone
+after a reboot.
 
-**If containers are slow to stop.** Docker gives its whole shutdown 15 seconds. On the emulated machine a restart
-sometimes ran past that (`Force shutdown daemon` in the journal). In one run, with containers that ignore `TERM`, some
-with `--restart always` did not come back and `docker start` answered `task ... already exists`. In one of three `do`
-restarts on the 4-CPU machine with containers that stop on `TERM`, a container with `--restart no` showed exit 255 and
-one that exits 0 came back. Two more rounds of `do`, a plain restart, and a `daemon-reload` plus restart all shut down
-cleanly with identical results. None of this was tried on real hardware.
+**If containers are slow to stop.** Docker gives its whole shutdown 15 seconds. The step does not cause this: a plain
+restart with no step, three rounds with eight `--restart always` containers that ignore `TERM` and keep every CPU busy,
+ran past it each time (`Force shutdown daemon` in the journal). In two of the rounds some did not come back, and
+`docker start` answered `task ... already exists`. The step's restart is exposed to the same. Also once, in one of three
+`do` restarts with containers that stop on `TERM`, a `--restart no` container showed exit 255 and one that exits 0 came
+back; two more rounds of `do`, a plain restart, and a `daemon-reload` plus restart were all clean. All of this is on the
+emulated machine; none of it was tried on real hardware.
 
 **Reboot.** The step survives it: `cpu.max`, `daemon.json` and the daemon's place in the slice were the same, a
 container with `--restart always` came back, and `docker run` and `docker build` used 60.3 of 60.4 CPU-seconds.
@@ -307,14 +328,20 @@ Checked as `nobody`, with no `sudo` and no `docker` group: the ceiling (`cpu.max
 throttling (`nr_throttled`), pressure (`cpu.pressure`), the line in `daemon.json` (the step keeps the file's mode; a
 new file is 0644) and where `docker.service` runs.
 
-The step is in force when both hold:
+Call containers limited only when all four hold, and unknown when `daemon.json` cannot be read:
 
 1. `/sys/fs/cgroup/hundredfoldcontainers.slice/cpu.max` starts with a number, not `max`;
 2. `systemctl show docker.service -p ControlGroup` is under `/hundredfoldcontainers.slice/`, which means Docker has
-   been restarted since the step.
+   been restarted since the drop-in was written;
+3. `daemon.json` has `"cgroup-parent": "hundredfoldcontainers.slice"`. This line is what places containers: the first
+   two stay true without it;
+4. there is no `docker-*.scope` cgroup outside the slice.
 
-The `daemon.json` line says Docker was told to use the slice. A `docker-*.scope` cgroup anywhere outside the slice is a
-container that is not held. The slice's `cpu.stat` includes Docker's own daemon and default-builder steps.
+What this does not detect: the file on disk is not necessarily what the running `dockerd` loaded; a build or a
+realtime container that escapes is not seen by rule 4; and rule 4 also trips on a container that names its own parent,
+although every other container is held.
+
+The slice's `cpu.stat` includes Docker's own daemon and default-builder steps.
 
 ## What is not held
 
@@ -340,8 +367,10 @@ The design's step is the slice and `cgroup-parent` alone. It is the fallback if 
 with the default builder named as not held. It was measured while exploring (8 CPUs, ceiling 4), not from the blocks
 above.
 
-- With it, a `docker build` `RUN` step used about 7 CPUs against a ceiling of 4, none of it charged to the slice. Every
-  other row behaved as in the table.
+- With it, a `docker build` `RUN` step used about 7 CPUs against a ceiling of 4, none of it charged to the slice.
+  `docker run`, in a script, inside a 1-CPU scope, Compose, the Engine API, the legacy builder and the
+  `docker-container` builder were held, and `--cgroup-parent` was not. The other rows of the table were not measured
+  with it.
 - The builder's steps get a cgroup named `<parent>:docker:<id>` created beside `docker.service`, not inside the parent.
   The paths seen: `system.slice/system.slice:docker:<id>` with no step, `system.slice/hundredfoldcontainers.slice:docker:<id>`
   with the designed step, `hundredfoldcontainers.slice/hundredfoldcontainers.slice:docker:<id>` with the drop-in. That
@@ -374,7 +403,7 @@ from single samples taken while exploring (8 CPUs, ceiling 4, five containers):
 - A grant cannot hold the containers its work starts: there is one ceiling for all containers, separate from grants.
 - FR-019 can be met. The administrator's step is the block above, not `cgroup-parent` alone, so R7 and the
   `containers-limited` fix need the drop-in.
-- Report "containers limited" from the two readings above, and the ceiling from `cpu.max`.
+- Report "containers limited" from the four readings above, and the ceiling from `cpu.max`.
 - The warning shown before the step should add that Docker's daemon shares the ceiling, and that with `live-restore`
   running containers stay unlimited until restarted.
 - Settings and the docs should name the exceptions: own parent, realtime class, image pulls, `live-restore` survivors.
