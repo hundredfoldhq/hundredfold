@@ -41,7 +41,7 @@ describe.skipIf(!userSystemd)("stopping a session's scope", () => {
 
   /** An "engine" of one session that leaves a detached server behind, and the server's pid. */
   function startSession(sessionId: string, server: string): number {
-    const script = `${sessionPrelude({ gateway: GATEWAY, sessionId, unitPrefix: PREFIX, stateDir: dir })}\nexec "$@"`;
+    const script = `${sessionPrelude({ gateway: GATEWAY, backend: "enforced", sessionId, unitPrefix: PREFIX, stateDir: dir })}\nexec "$@"`;
     const out = execFileSync("/bin/sh", ["-c", script, "sh", "/bin/sh", "-c", `setsid ${server} >/dev/null 2>&1 & echo $!`], { encoding: "utf8" });
     return Number(out.trim());
   }
@@ -73,7 +73,7 @@ describe.skipIf(!userSystemd)("stopping a session's scope", () => {
       process.stdout.write(JSON.stringify({ pid: process.pid, problem, cgroup: (await import("node:fs")).readFileSync("/proc/self/cgroup", "utf8") }) + "\\n");
       setTimeout(() => {}, 30_000);
     `);
-    const script = `${sessionPrelude({ gateway: GATEWAY, sessionId: "cccccccc-0000", unitPrefix: PREFIX, stateDir: dir })}\nexec "$@"`;
+    const script = `${sessionPrelude({ gateway: GATEWAY, backend: "enforced", sessionId: "cccccccc-0000", unitPrefix: PREFIX, stateDir: dir })}\nexec "$@"`;
     const engine = spawn("/bin/sh", ["-c", script, "sh", process.execPath, daemon], {
       detached: true,
       stdio: ["ignore", "pipe", "inherit"],
