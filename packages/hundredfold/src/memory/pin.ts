@@ -43,6 +43,24 @@ export interface Pinned {
 const BOARD_SQL = `SELECT root.department AS board FROM work_items item
   LEFT JOIN work_items root ON root.id = item.root_id WHERE item.id = ?`;
 
+function readPin(db: Database, sessionId: string): Pinned | undefined {
+  const row = db.prepare("SELECT todo_id AS todoId, todo_board AS board, todo_counts AS counts FROM session_memory_scope WHERE session_id = ?")
+    .get(sessionId) as { todoId: string | null; board: string | null; counts: number } | undefined;
+  return row && { todoId: row.todoId, board: row.board, counts: row.counts === 1 };
+}
+
+function writePin(db: Database, sessionId: string, { todoId, board, counts }: Pinned, now: Date): void {
+  db.prepare("INSERT OR IGNORE INTO session_memory_scope (session_id, todo_id, todo_board, todo_counts, pinned_at) VALUES (?, ?, ?, ?, ?)")
+    .run(sessionId, todoId, board, counts ? 1 : 0, now.toISOString());
+}
+
+/** The Todo the session started on and the board that is on now, giving no store. */
+function startedOn(db: Database, sessionId: string, answeredAt: string | null): Pinned {
+  const todoId = db.prepare(STARTED_ON_SQL).pluck().get({ sessionId, before: answeredAt }) as string | undefined;
+  const todo = todoId === undefined ? undefined : db.prepare(BOARD_SQL).get(todoId) as { board: string | null } | undefined;
+  return todo ? { todoId: todoId!, board: todo.board, counts: false } : { todoId: null, board: null, counts: false };
+}
+
 /**
  * Whether an earlier turn got as far as its engine, which the turn starting now has not yet. A recorded turn says so too,
  * should the mark have been lost (`sessions/engine-reach.ts`).
@@ -63,18 +81,23 @@ function hasRun(db: Database, sessionId: string): boolean {
  * before this is judged by the links it had when it first answered.
  */
 export function pinnedTodo(db: Database, sessionId: string, { turnStarting = false, now = new Date() } = {}): Pinned {
-  const row = db.prepare("SELECT todo_id AS todoId, todo_board AS board, todo_counts AS counts FROM session_memory_scope WHERE session_id = ?")
-    .get(sessionId) as { todoId: string | null; board: string | null; counts: number } | undefined;
-  if (row) return { todoId: row.todoId, board: row.board, counts: row.counts === 1 };
+  const pinned = readPin(db, sessionId);
+  if (pinned) return pinned;
   const answeredAt = firstReplyAt(db, sessionId);
-  const startedOn = db.prepare(STARTED_ON_SQL).pluck().get({ sessionId, before: answeredAt }) as string | undefined;
-  const todo = startedOn === undefined ? undefined : db.prepare(BOARD_SQL).get(startedOn) as { board: string | null } | undefined;
-  const made: Pinned = todo
-    ? { todoId: startedOn!, board: todo.board, counts: turnStarting && answeredAt === null && !hasRun(db, sessionId) }
-    : { todoId: null, board: null, counts: false };
-  db.prepare("INSERT OR IGNORE INTO session_memory_scope (session_id, todo_id, todo_board, todo_counts, pinned_at) VALUES (?, ?, ?, ?, ?)")
-    .run(sessionId, made.todoId, made.board, made.counts ? 1 : 0, now.toISOString());
+  const made = startedOn(db, sessionId, answeredAt);
+  if (made.todoId !== null) made.counts = turnStarting && answeredAt === null && !hasRun(db, sessionId);
+  writePin(db, sessionId, made, now);
   return made;
+}
+
+/**
+ * A copy of a session holds what the session does, so its memory follows the same Todo: a copy has no link of its own to
+ * tell it by. Written with memory off too, since nothing could tell it later. What the session was told is not copied:
+ * the copy is a conversation of its own.
+ */
+export function copyPinnedTodo(db: Database, from: string, to: string, now: Date = new Date()): void {
+  const pinned = readPin(db, from) ?? startedOn(db, from, firstReplyAt(db, from));
+  if (pinned.todoId !== null) writePin(db, to, pinned, now);
 }
 
 /**

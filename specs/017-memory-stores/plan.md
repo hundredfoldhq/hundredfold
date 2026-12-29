@@ -162,6 +162,9 @@ The session is pinned to the Todo and to the board that Todo is on then (`todo_b
 board's store from then on, whoever moves or deletes the Todo. The session has no memory while the board it
 started on is private, or the one its Todo is on now is, linked to the Todo or not.
 
+A copy of a session follows the same Todo by the same rules: it holds what its source holds, and has no link
+of its own to tell it by.
+
 A session from outside a dedicated department that started on one of its Todos has no memory either, whenever it
 was pinned (FR-005c). The hold rule keeps such Todos from other departments' agents, but a delegation that names
 an engine and no employee passes it.

@@ -12,6 +12,8 @@ import path from "node:path";
 import yaml from "js-yaml";
 import { calendarOn } from "../shared/calendar-config.js";
 import { memoryOn } from "../shared/memory-config.js";
+import { copyPinnedTodo } from "../memory/pin.js";
+import { memoryAfterCompaction } from "../memory/told.js";
 import { handleMemoryApi, refuseUnverifiedMemoryCaller } from "../memory/routes.js";
 import type { GatewayEmit } from "../shared/gateway-events.js";
 import type { ChatBlockEnvelope, DelegatedActivity, Employee, Engine, HundredfoldConfig, JsonObject, Session } from "../shared/types.js";
@@ -2644,6 +2646,7 @@ export async function handleApiRequest(
         const { session: newSession, messageCount } = duplicateSession(params.id, undefined, requestUserId(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.getConfig().gateway.userHeader));
         newSessionId = newSession.id;
         copyMarks(initDb(), params.id, newSession.id); // the copy holds the source's content, all its marks, though not its Todo link
+        copyPinnedTodo(initDb(), params.id, newSession.id); // and so follows the same Todo's rules for memory
         // The copy has everybody behind its source, and whoever copied it (call C85).
         recordCopy(initDb(), params.id, newSession.id, behindOfWrite(req, context));
         recordRequester(initDb(), newSession.id, requesterFromCaller(initDb(), resolveScopedWriteCallerIdentity(req, context), () => requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken), source.employee));
@@ -5731,7 +5734,7 @@ export async function handleApiRequest(
       }
       // Claude Code runs this hook after it compacts the conversation; what the relay prints from
       // the reply goes back into the conversation (sessions/turn/compaction-reminder.ts).
-      const hookOutput = compactionHookOutput(hundredfoldSessionId, hook);
+      const hookOutput = compactionHookOutput(hundredfoldSessionId, hook, () => memoryAfterCompaction(context.getConfig(), hundredfoldSessionId));
       return json(res, hookOutput ? { message: "ok", hookOutput } : { message: "ok" });
     }
 
