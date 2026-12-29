@@ -82,6 +82,17 @@ describe.skipIf(!posix)("grant run with the command backend", { timeout: 30_000 
     expect((await host.rows())[0]).toMatchObject({ state: "failed" });
   });
 
+  it("fails with 69, and queues nothing, when the policy names no external command", async () => {
+    host.setPolicy(commandPolicy({ command: null }));
+    const file = path.join(host.root, "marks");
+    const found = await host.run({ shell: mark(file) }, []).done;
+    expect(found.status).toBe(69);
+    expect(found.stderr).toContain("no external command is set");
+    expect(marks(file)).toBe(0);
+    expect((await host.run({ auto: true, shell: mark(file) }, []).done).status).toBe(0);
+    expect(marks(file)).toBe(1);
+  });
+
   it("--auto runs it as typed then, once, says so and marks the host not working", async () => {
     host.setPolicy(commandPolicy({ command: ["/nowhere/runner"] }));
     const file = path.join(host.root, "marks");

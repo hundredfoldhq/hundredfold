@@ -111,6 +111,12 @@ describe.skipIf(skipped !== null)("grant run with the enforced backend", { timeo
     expect((await host.rows()).at(-1)).toMatchObject({ cpus: 3 });
   });
 
+  it("gives a heavy rule of nothing one CPU, and does not stop its work at once", async () => {
+    host.setPolicy(policy({ heavy: [{ match: "printenv", cpus: 0, runMinutes: 0 }] }));
+    const found = await host.run({}, ["printenv", "HUNDREDFOLD_GRANT_CPUS"]).done;
+    expect(found).toMatchObject({ status: 0, stdout: "1\n" });
+  });
+
   it("counts a scope that is stopping but still busy as held", async () => {
     host.setPolicy(policy({ grantCpus: 1, grantSize: 1 }));
     const caller = host.run({ shell: "trap '' TERM; sleep 30" }, []);
