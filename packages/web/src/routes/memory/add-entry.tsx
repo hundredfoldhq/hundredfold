@@ -1,23 +1,18 @@
-/* Adding an entry: a panel beside the list, and on a phone a view of its own with a way back. Not an overlay. */
-import { useId, useLayoutEffect, useRef, useState } from "react"
+/* Adding an entry (see pane.tsx for where it opens). The draft is kept when it is left, so nothing is lost by leaving. */
+import { useId, useState } from "react"
 import { useIsMutating, useMutation, useQueryClient } from "@tanstack/react-query"
 import { Button } from "@/components/ui/button"
-import { ArrowLeft, Lock, X } from "@/components/ui/icon"
+import { Lock } from "@/components/ui/icon"
 import { OptionPills } from "@/components/ui/option-pills"
-import { Textarea } from "@/components/ui/textarea"
 import { ApiError } from "@/lib/api"
 import { refreshMemory } from "@/lib/memory-refresh"
 import { memoryApi, type MemoryStoreWire } from "@/lib/memory-api"
 import { EMPTY_DRAFT, type AddDraft } from "./add-draft"
 import { MEMORY_KEY } from "./use-memory"
-import { useKeptFocus } from "./use-kept-focus"
-
-/** The gateway's limit, in characters. */
-const MAX_TEXT = 4000
+import { Pane } from "./pane"
+import { KINDS, TextField, textProblem } from "./text-field"
 
 const ADD_KEY = [...MEMORY_KEY, "add"]
-
-const KINDS = [{ value: "fact", label: "Fact" }, { value: "log", label: "Log" }]
 
 export interface AddEntryProps {
   /** The stores the viewer may add to. */
@@ -98,33 +93,7 @@ function chosenStore(stores: readonly MemoryStoreWire[], picked: string | null, 
 /** What stops it being added, or null. `gone` says a store was picked and is no longer offered. */
 function problemWith(store: string | null, text: string, gone: boolean): string | null {
   if (!store) return gone ? CLOSED : "Pick a store."
-  if (!text.trim()) return "Write something to remember."
-  return [...text].length > MAX_TEXT ? "That is over 4,000 characters." : null
-}
-
-/** `late` says the form came some time after it was asked for, when the focus may be in use elsewhere. */
-function TextField({ text, onText, late }: { text: string; onText: (next: string) => void; late: boolean }) {
-  const id = useId()
-  const box = useRef<HTMLTextAreaElement>(null)
-  useLayoutEffect(() => {
-    if (!late || document.activeElement === document.body) box.current?.focus()
-  }, [late])
-  const length = [...text].length
-  const over = length > MAX_TEXT
-  return (
-    <div className="mem-fld">
-      <label htmlFor={id}>Text</label>
-      <Textarea
-        id={id} ref={box} rows={5} value={text} aria-invalid={over || undefined} aria-describedby={`${id}-hint`} onChange={(event) => onText(event.target.value)}
-        // A browser leaves a field alone that is partly in view, which in a short window is half of it.
-        onFocus={(event) => event.currentTarget.scrollIntoView?.({ block: "nearest" })}
-      />
-      <p id={`${id}-hint`} className="mem-fld__h">
-        <span>One fact per entry.</span>
-        <span className={over ? "mem-over" : undefined}>{length.toLocaleString("en-GB")} / 4,000</span>
-      </p>
-    </div>
-  )
+  return textProblem(text)
 }
 
 function KindField({ kind, onKind, phone }: { kind: AddDraft["kind"]; onKind: (next: AddDraft["kind"]) => void; phone: boolean }) {
@@ -160,7 +129,7 @@ function AddForm({ stores, current, draft, onDraft, onClose, onSending, onSent, 
       <StoreChoices stores={stores} chosen={store} onChoose={(next) => onDraft({ ...draft, store: next })} />
       {/* Typing settles the store too: it does not move if the page behind turns to another. A settled one stays
           even when it is no longer offered, so the words never go to a store nobody picked. */}
-      <TextField text={draft.text} late={late} onText={(text) => onDraft({ ...draft, store: draft.store ?? store, text })} />
+      <TextField label="Text" text={draft.text} late={late} onText={(text) => onDraft({ ...draft, store: draft.store ?? store, text })} />
       <KindField kind={draft.kind} phone={phone} onKind={(kind) => onDraft({ ...draft, kind })} />
       {said && <p role="alert" className="mem-error">{said}</p>}
       <div className="mem-form__acts">
@@ -190,29 +159,9 @@ function Body(props: AddEntryProps) {
 }
 
 export function AddEntry(props: AddEntryProps) {
-  const { onClose, phone } = props
-  const form = <Body {...props} />
-  const kept = useKeptFocus<HTMLElement>()
-  // Escape leaves, as it does anywhere; the draft is kept, so nothing is lost by it.
-  const escape = (event: React.KeyboardEvent) => { if (event.key === "Escape" && !event.defaultPrevented) { event.preventDefault(); onClose() } }
-  if (phone) {
-    return (
-      <section {...kept} className="mem-push" aria-label="New entry" onKeyDown={escape}>
-        <header className="mem-push__h">
-          <button type="button" className="mem-back" aria-label="Back to Memory" onClick={onClose}><ArrowLeft size={20} aria-hidden /><span aria-hidden>Memory</span></button>
-          <h1>New entry</h1>
-        </header>
-        <div className="mem-push__b">{form}</div>
-      </section>
-    )
-  }
   return (
-    <aside {...kept} className="mem-side" aria-label="New entry" onKeyDown={escape}>
-      <header className="mem-side__h">
-        <h2>New entry</h2>
-        <Button variant="ghost" size="icon" aria-label="Close" onClick={onClose}><X size={16} aria-hidden /></Button>
-      </header>
-      <div className="mem-side__b">{form}</div>
-    </aside>
+    <Pane phone={props.phone} label="New entry" title="New entry" closeLabel="Close" onClose={props.onClose}>
+      <Body {...props} />
+    </Pane>
   )
 }

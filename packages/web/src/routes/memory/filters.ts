@@ -133,13 +133,16 @@ const BOUNDS: Record<StrengthBand, Record<string, string>> = {
   nearly: { maxStrength: "0.1499999" },
 }
 
+/** Which entries a section lists. */
+export type MemoryState = "live" | "pinned" | "archived"
+
 /** The list request for these filters. A search has no cursor, and reaches further only by a larger `limit`. */
-export function listQuery(filters: MemoryFilters, { limit, cursor, now }: { limit: number; cursor?: string; now: Date }): URLSearchParams {
+export function listQuery(filters: MemoryFilters, { limit, cursor, now, state = "live" }: { limit: number; cursor?: string; now: Date; state?: MemoryState }): URLSearchParams {
   const q = searchText(filters)
   const params = new URLSearchParams()
   const single: Array<[string, string | null | undefined]> = [
     ["store", filters.store], ["q", q], ["kind", filters.kind], ["writer", filters.writer], ["todo", filters.todo],
-    ["session", filters.session], ["sort", sortOf(filters)], ["cursor", q ? undefined : cursor],
+    ["session", filters.session], ["sort", sortOf(filters)], ["cursor", q ? undefined : cursor], ["state", state === "live" ? undefined : state],
     ...Object.entries(filters.written ? writtenBounds(filters.written, now) : {}),
     ...Object.entries(filters.strength ? BOUNDS[filters.strength] : {}),
   ]

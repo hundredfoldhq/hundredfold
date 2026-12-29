@@ -1,31 +1,44 @@
-/* The page's state that lives in its address: which store, the search and filters, and whether "New entry" is open, so
- * that a link, a reload and the back button all mean what they say. */
+/* The page's state that lives in its address: which section, store, search and filters, and what is open beside the list,
+ * so that a link, a reload and the back button all mean what they say. */
 import { useCallback, useMemo, useRef } from "react"
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom"
 import { readFilters, writeFilters, type MemoryFilters } from "./filters"
 
 const ADD = "add"
+const ENTRY = "entry"
+const TAB = "tab"
 
-/** Whether this history entry is one "New entry" pushed. The window's state is read too: a tab's location holds none. */
-function wasPushed(state: unknown): boolean {
-  const own = state ?? (window.history.state as { usr?: unknown } | null)?.usr
-  return (own as { memoryAdd?: boolean } | null | undefined)?.memoryAdd === true
+export const MEMORY_TABS = ["entries", "pinned", "archive", "activity"] as const
+export type MemoryTab = (typeof MEMORY_TABS)[number]
+
+export interface ActivityFilters {
+  action: string | null
+  actor: string | null
 }
 
-function withAdd(current: URLSearchParams, adding: boolean): URLSearchParams {
+/** Whether this history entry is one a view pushed. The window's state is read too: a tab's location holds none. */
+function wasPushed(state: unknown): boolean {
+  const own = state ?? (window.history.state as { usr?: unknown } | null)?.usr
+  return (own as { memoryView?: boolean } | null | undefined)?.memoryView === true
+}
+
+/** The address with these set, and those given null taken out. */
+function withParams(current: URLSearchParams, set: Record<string, string | null>): URLSearchParams {
   const next = new URLSearchParams(current)
-  if (adding) next.set(ADD, "1")
-  else next.delete(ADD)
+  for (const [key, value] of Object.entries(set)) {
+    if (value === null) next.delete(key)
+    else next.set(key, value)
+  }
   return next
 }
 
-/** `phone` says "New entry" is a view of its own there, and so a place the back button leaves. */
-export function useMemoryAddress(phone: boolean) {
+const readTab = (params: URLSearchParams): MemoryTab => MEMORY_TABS.find((tab) => tab === params.get(TAB)) ?? "entries"
+
+/** The one way the address is written. */
+function useWrite() {
   const [params, setParams] = useSearchParams()
   const location = useLocation()
   const navigate = useNavigate()
-  const filters = useMemo(() => readFilters(params), [params])
-  const adding = params.get(ADD) === "1"
   // What was last asked for, which the address may not show yet: a tab's follows the window's a moment behind.
   const asked = useRef(params)
   const seen = useRef(params)
@@ -37,19 +50,46 @@ export function useMemoryAddress(phone: boolean) {
   const change = useCallback((to: (current: URLSearchParams) => URLSearchParams, push = false) => {
     asked.current = to(asked.current)
     // A change of filter is not a place to go back to, so it replaces.
-    now.current.setParams(asked.current, push ? { state: { memoryAdd: true } } : { replace: true, state: now.current.state })
+    now.current.setParams(asked.current, push ? { state: { memoryView: true } } : { replace: true, state: now.current.state })
   }, [])
+  return { params, asked, now, change }
+}
+
+/**
+ * What is open over or beside the list: "New entry", or one entry. `phone` says it is a view of its own there, and so a
+ * place the back button leaves; beside the list it is a panel, and replacing leaves one Back to leave the page by.
+ */
+function useViews(phone: boolean, { asked, now, change }: ReturnType<typeof useWrite>) {
+  const show = useCallback((set: { add: string | null; entry: string | null }) => {
+    const open = asked.current.has(ADD) || asked.current.has(ENTRY)
+    change((current) => withParams(current, set), phone && !open)
+  }, [asked, change, phone])
+  const openAdd = useCallback(() => { if (asked.current.get(ADD) !== "1") show({ add: "1", entry: null }) }, [asked, show])
+  const openEntry = useCallback((id: string) => { if (asked.current.get(ENTRY) !== id) show({ add: null, entry: id }) }, [asked, show])
+  /** A pushed view goes back to where it was opened from, so the back button does not open it again. */
+  const close = useCallback(() => {
+    if (wasPushed(now.current.state)) void now.current.navigate(-1)
+    else change((current) => withParams(current, { add: null, entry: null }))
+  }, [change, now])
+  const closeAdd = useCallback(() => { if (asked.current.has(ADD)) close() }, [asked, close])
+  /** Only while it is still that entry: an answer about another one closes nothing. */
+  const closeEntry = useCallback((id: string) => { if (asked.current.get(ENTRY) === id) close() }, [asked, close])
+  return { openAdd, openEntry, closeAdd, closeEntry }
+}
+
+export function useMemoryAddress(phone: boolean) {
+  const address = useWrite()
+  const { params, change } = address
+  const filters = useMemo(() => readFilters(params), [params])
+  const tab = readTab(params)
+  const adding = params.get(ADD) === "1"
+  const entry = adding ? null : params.get(ENTRY) || null
+  const activity: ActivityFilters = { action: params.get("action") || null, actor: params.get("actor") || null }
   const setFilters = useCallback((next: MemoryFilters) => change((current) => writeFilters(next, current)), [change])
   /** Changes some of the filters and keeps whatever else has just been asked for. */
   const patchFilters = useCallback((patch: Partial<MemoryFilters>) => change((current) => writeFilters({ ...readFilters(current), ...patch }, current)), [change])
-  const openAdd = useCallback(() => {
-    // Beside the list it is a panel, not a place: replacing leaves one Back to leave the page by.
-    if (asked.current.get(ADD) !== "1") change((current) => withAdd(current, true), phone)
-  }, [change, phone])
-  /** A pushed view goes back to where it was opened from, so the back button does not open it again. */
-  const closeAdd = useCallback(() => {
-    if (wasPushed(now.current.state)) void now.current.navigate(-1)
-    else change((current) => withAdd(current, false))
-  }, [change])
-  return { filters, setFilters, patchFilters, adding, openAdd, closeAdd }
+  const patchActivity = useCallback((patch: Partial<ActivityFilters>) => change((current) => withParams(current, patch)), [change])
+  /** Another section, with nothing left open from this one. */
+  const setTab = useCallback((next: MemoryTab) => change((current) => withParams(current, { tab: next === "entries" ? null : next, add: null, entry: null })), [change])
+  return { filters, setFilters, patchFilters, tab, setTab, activity, patchActivity, adding, entry, ...useViews(phone, address) }
 }

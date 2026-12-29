@@ -107,7 +107,7 @@ export function appPage(ref: AppTabRef): AppPage {
 }
 
 /** The query parameters under which a page shows a view pushed over itself. */
-const PUSHED_VIEWS: Partial<Record<AppPageId, readonly string[]>> = { memory: ['add'] }
+const PUSHED_VIEWS: Partial<Record<AppPageId, readonly string[]>> = { memory: ['add', 'entry'] }
 
 /** Whether a page's tab is showing a pushed view, which on a phone takes the bottom bar's place, as a Todo's page does. */
 export function appViewPushed(tabId: string, state: unknown): boolean {

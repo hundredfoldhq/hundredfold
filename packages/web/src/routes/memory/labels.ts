@@ -8,12 +8,14 @@ export interface StrengthWords {
   /** How many of the three bars are filled. The word says the same thing: the bars only repeat it. */
   bars: 1 | 2 | 3
   hint: string
+  /** What the details say of an entry in this band. */
+  say: string
 }
 
 export const STRENGTH: readonly (StrengthWords & { min: number })[] = [
-  { band: "strong", min: 0.5, word: "Strong", bars: 3, hint: "Used or changed recently" },
-  { band: "fading", min: 0.15, word: "Fading", bars: 2, hint: "Not used for a while" },
-  { band: "nearly", min: 0, word: "Nearly archived", bars: 1, hint: "Will be archived soon" },
+  { band: "strong", min: 0.5, word: "Strong", bars: 3, hint: "Used or changed recently", say: "Used or changed recently." },
+  { band: "fading", min: 0.15, word: "Fading", bars: 2, hint: "Not used for a while", say: "Not used for a while. It is archived if this goes on." },
+  { band: "nearly", min: 0, word: "Nearly archived", bars: 1, hint: "Will be archived soon", say: "It will be archived soon unless an agent uses it, or you edit or pin it." },
 ]
 
 /** The number is never shown: only which part of its fading an entry is in. */

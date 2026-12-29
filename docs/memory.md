@@ -12,8 +12,8 @@ Memory is off by default. While it is off, agents get no memory tool and are tol
   one. Hundredfold calls no model of its own for memory.
 - **Hundredfold's [sign-in](sign-in.md) must be on.** It is, unless you turned it off. With it off, memory stays off and the
   [log](logs.md) says why.
-- **There is no page for memory yet.** You can't browse or search what is stored. You ask an agent, which sees only what its chat
-  may recall.
+- **The [Memory page](#the-memory-page) shows what is stored**, and lets you correct it. An agent sees only what its chat may
+  recall.
 - **A chat's memory follows its work.** A chat of an open department's agent that was started on another department's Todo, by
   dispatch or delegation, reads and writes that department's memory, a scoped department's too. Only a
   [dedicated department](departments.md#close-a-department-off) and a [private board](private-boards.md) keep other departments'
@@ -118,6 +118,48 @@ saving, check the log for `a put job failed`.
 A chat that was already open is told about memory with its next message, including how to reach it while it has no tool for it.
 The tool itself joins the chat when its engine next starts, which for Claude Code can be a long time.
 
+## The Memory page
+
+While memory is on, **Memory** is in the rail after **Engines**, under **More** on a phone, and beside **Calendar** for a board
+member. Pick a store at the top, or look across all the stores you can read.
+
+| Section | What it lists |
+|---|---|
+| **Entries** | Everything that is live. Search by meaning, or filter by kind, writer, date, strength, project, and source Todo or chat |
+| **Pinned** | Entries that never fade and are never archived |
+| **Archive** | Entries that are no longer recalled, which you can restore |
+| **Activity** | What was written and changed, and every refused request, without the text that was refused |
+
+Open an entry to read it, see where it came from and every change made to it, and:
+
+| Action | What it does |
+|---|---|
+| **Edit** | Change the text, or whether it is a `fact` or a `log`. If somebody else saved first, you see their text beside yours and choose. Unsaved words are kept in that browser tab |
+| **Move** | Put it in another store. It keeps its history |
+| **Archive** and **Restore** | Take it out of recall, and bring it back at full strength |
+| **Pin** | Stop it fading. Only people can pin |
+| **Delete for good** | Archived entries only. The text leaves the entry, its history and search, and Activity keeps a line saying who deleted it. This cannot be undone, and copies may remain on the mem0 server, in [backups](backups.md) and in chats, so change a password or key that was saved by mistake. On a large store it takes some seconds, and the gateway answers nothing else meanwhile |
+
+**Add** writes an entry of your own to a store you pick.
+
+How strong an entry is shows as a word: **Strong**, **Fading** or **Nearly archived**. An entry gains strength each time an
+agent recalls it, or when you edit or restore it. Reading it on the page doesn't count.
+
+While the mem0 server can't be used, the page still lists and edits everything, and says that search matches words only. It
+tells the operator why.
+
+### What a board member sees
+
+A board member sees the stores of the boards they are on, never the company's.
+
+| Role on the board | On that board's store |
+|---|---|
+| Viewer | Reads |
+| Collaborator or owner | Also adds, edits, moves between two stores they can write to, archives, restores and pins |
+
+Deleting for good is the operator's. A member is told the names of the people they share a board with, and everyone else is
+"A member".
+
 ## Where an agent writes
 
 There is one **company** store and one store for each department. Each chat writes to one of them, chosen by the first rule that
@@ -220,8 +262,8 @@ and says so.
 | "This entry has changed since it was read." | Somebody else edited it first. The agent is shown the current text |
 | "That department is archived…" | An [archived department's](departments.md#archive-a-department) store takes no new entries. A chat that writes to it can still recall from it, and save to `company` by name |
 
-The first three, and a request for an entry in a store the chat can't recall from, are recorded in the database without the text
-that was refused. Nothing in the app shows that record yet.
+The first three, and a request for an entry in a store the chat can't recall from, are recorded without the text that was
+refused. The [Memory page](#the-memory-page) lists them under **Activity**.
 
 ## Notes are fenced too
 
@@ -331,8 +373,9 @@ Memory's rules hold for agents that use the tool and the API, and for careless s
   made with only the gateway's token counts as you. An agent's chat can also start one with no agent, which may write any note, or
   use an [app](apps.md) that is allowed to create notes.
 - **Company memory reaches everyone who can talk to an agent**, board members included.
-- **Nothing is deleted for good.** An archived entry stays in the database, and so does the old text of an edited one. If a
-  secret is saved by mistake, change the secret.
+- **Archiving and editing delete nothing.** An archived entry stays in the database, and so does the old text of an edited one,
+  until you [delete the entry for good](#the-memory-page). Backups and chats keep what they hold even then. If a secret is
+  saved by mistake, change the secret.
 - **mem0 keeps its own copies.** It records the old text of an edited or removed entry in its history, and logs the new text of
   an edit. Archiving in Hundredfold clears neither. A copy left behind by a crash stays until a search comes across it.
 - **A mem0 server reopened without sign-in** is noticed within 60 seconds. Until then it can be sent an entry and the key.
