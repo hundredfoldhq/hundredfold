@@ -14,7 +14,8 @@ say() { echo "$(date -u +%H:%M:%S) $*"; }
 guest() { "$here/vm.sh" ssh "$dir" agent -o ServerAliveInterval=30 "$@"; }
 in_vm() { "$here/vm.sh" ssh "$dir" agent "$@"; }
 root() { "$here/vm.sh" ssh "$dir" ops "$@"; }
-boot_id() { in_vm cat /proc/sys/kernel/random/boot_id 2>/dev/null; }
+# Bounded: a connection made while the machine is going down can stay open for good.
+boot_id() { timeout 60 "$here/vm.sh" ssh "$dir" agent cat /proc/sys/kernel/random/boot_id 2>/dev/null; }
 
 # Until the machine answers with a boot id other than the one given (none: any).
 booted() {
@@ -28,8 +29,13 @@ booted() {
 }
 
 [ "${KEEP:-}" = 1 ] || trap '"$here/vm.sh" down "$dir"' EXIT
-say "booting"
-"$here/vm.sh" up "$dir"
+# A machine kept from an earlier run is used as it is.
+if [ -f "$dir/pid" ] && kill -0 "$(cat "$dir/pid")" 2>/dev/null; then
+  say "already up"
+else
+  say "booting"
+  "$here/vm.sh" up "$dir"
+fi
 booted
 root 'sudo cloud-init status --wait >/dev/null; sudo loginctl enable-linger agent'
 in_vm 'uname -r; systemctl --version | head -1; nproc' | tee "$out/machine.txt"

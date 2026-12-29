@@ -76,6 +76,8 @@ export async function api(method, route, body, timeoutMs = 60_000) {
 }
 
 export async function startGateway() {
+  // One left running by the test before this one will do.
+  if (await fetch(`http://127.0.0.1:${PORT}/api/status`).then((response) => response.ok, () => false)) return;
   cli("start", "--daemon", "--no-wait", "--port", String(PORT));
   await until(async () => (await fetch(`http://127.0.0.1:${PORT}/api/status`)).ok, 240_000, "the gateway");
 }

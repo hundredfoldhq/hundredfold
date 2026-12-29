@@ -12,7 +12,7 @@ import os from "node:os";
 import { promisify } from "node:util";
 import {
   api, ENV, GUEST, log, LT, populated, run, scopesIn, scriptDone, setGrants, setupGateway, sleep, sliceDir, startGateway,
-  startSession, stopSession, usageUs, userRoot,
+  startSession, stopGateway, stopSession, usageUs, userRoot,
 } from "./lib.mjs";
 
 const out = process.argv[2];
@@ -20,6 +20,8 @@ const NUMBERS = { grantCpus: 2, grantSize: 1, sessionCpus: 1, sessionsCpus: 1 };
 const THREADS = os.cpus().length;
 const COMMAND_SECONDS = 90;
 const SESSION_SECONDS = 260;
+// Times the one-CPU command is run for each figure; its median is taken.
+const RESERVE_RUNS = 9;
 const node = `${LT}/node`;
 const exec = promisify(execFile);
 const result = { cpus: THREADS, numbers: NUMBERS, commandSeconds: COMMAND_SECONDS };
@@ -123,7 +125,7 @@ async function loaded(granted, root, rounds) {
   log("under load: the reserve, the status request, the idle session");
   const status = [];
   const polling = setInterval(() => statusMs().then((ms) => status.push(ms), () => status.push(-1)), 2000);
-  const reserve = await times(5, () => fixed(rounds));
+  const reserve = await times(RESERVE_RUNS, () => fixed(rounds));
   const idle = await idleSession();
   const ended = await Promise.all(commands);
   clearInterval(polling);
@@ -148,7 +150,7 @@ await setGrants(null);
 const probe = await fixed(200);
 const rounds = Math.max(50, Math.round((200 * 6000) / probe));
 result.rounds = rounds;
-result.idle = { reserveMs: await times(5, () => fixed(rounds)), statusMs: await times(10, statusMs), idleSessionMs: await idleSession() };
+result.idle = { reserveMs: await times(RESERVE_RUNS, () => fixed(rounds)), statusMs: await times(10, statusMs), idleSessionMs: await idleSession() };
 save();
 
 log("off: one command alone");
@@ -159,7 +161,7 @@ save();
 
 log("on");
 result.effective = (await setGrants(NUMBERS)).effective;
-result.idleOn = { reserveMs: await times(5, () => fixed(rounds)), idleSessionMs: await idleSession() };
+result.idleOn = { reserveMs: await times(RESERVE_RUNS, () => fixed(rounds)), idleSessionMs: await idleSession() };
 log("on: one command alone");
 result.soloWith = await solo(true, root);
 save();
@@ -167,5 +169,6 @@ log("on: the whole load");
 result.with = await loaded(true, root, rounds);
 save();
 await setGrants(null);
+stopGateway();
 log("done");
 process.exit(0);

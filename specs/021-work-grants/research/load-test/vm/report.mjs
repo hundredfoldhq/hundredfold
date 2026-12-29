@@ -32,11 +32,16 @@ line("all sessions", numbers.sessionsCpus, withIt.windows.sessions, each(without
 console.log("\n### SC-002: the reserve, the status request, and a session doing nothing heavy\n");
 row("What", "Idle", "Loaded, with", "Ratio", "", "Loaded, without", "Ratio without");
 row("---", "---", "---", "---", "---", "---", "---");
-const idleReserve = median(result.idleOn.reserveMs);
+// The idle machine is measured twice, with the feature off and on. The faster of the two is the one to
+// beat: it gives the larger ratio.
+const idleOff = median(result.idle.reserveMs);
+const idleOn = median(result.idleOn.reserveMs);
+const idleReserve = Math.min(idleOff, idleOn);
 const loadedReserve = median(withIt.reserveMs);
-const baseIdle = median(result.idle.reserveMs);
-row("one-CPU command in the reserve, ms (median of 5)", idleReserve, loadedReserve, (loadedReserve / idleReserve).toFixed(2), verdict(loadedReserve / idleReserve <= 1.5), median(without.reserveMs), (median(without.reserveMs) / baseIdle).toFixed(2));
-row("the same, slowest of 5", most(result.idleOn.reserveMs), most(withIt.reserveMs), (most(withIt.reserveMs) / idleReserve).toFixed(2), "", most(without.reserveMs), (most(without.reserveMs) / baseIdle).toFixed(2));
+const baseIdle = idleOff;
+const runs = withIt.reserveMs.length;
+row(`one-CPU command in the reserve, ms (median of ${runs}; idle ${idleOff} off, ${idleOn} on)`, idleReserve, loadedReserve, (loadedReserve / idleReserve).toFixed(2), verdict(loadedReserve / idleReserve <= 1.5), median(without.reserveMs), (median(without.reserveMs) / baseIdle).toFixed(2));
+row(`the same, slowest of ${runs}`, most([...result.idle.reserveMs, ...result.idleOn.reserveMs]), most(withIt.reserveMs), (most(withIt.reserveMs) / idleReserve).toFixed(2), "", most(without.reserveMs), (most(without.reserveMs) / baseIdle).toFixed(2));
 const failed = (values) => values.filter((ms) => ms < 0).length;
 row("gateway status, slowest ms (under 1000)", most(result.idle.statusMs), most(withIt.statusMs), `${withIt.statusMs.length} asked, ${failed(withIt.statusMs)} failed`, verdict(most(withIt.statusMs) < 1000 && !failed(withIt.statusMs)), most(without.statusMs), `${failed(without.statusMs)} failed`);
 const start = median(result.idleOn.idleSessionMs);

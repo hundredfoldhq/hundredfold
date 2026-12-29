@@ -222,11 +222,15 @@ if (step === "run") {
 } else if (step === "before-restart") {
   await beforeRestart();
 } else if (step === "after-restart") {
+  // Before the gateway is back, so that whatever is found running came through the restart.
+  const restarted = ledger.entries.filter((e) => e.kind === "machine restarted" && !e.afterRestart);
+  for (const entry of restarted) await cleared(entry.tag);
   await startGateway();
   await sleep(45_000);
-  for (const entry of ledger.entries.filter((e) => e.kind === "machine restarted" && !e.afterRestart)) {
+  for (const entry of restarted) {
     entry.afterRestart = rowOf(entry.tag)?.state ?? "missing";
-    await cleared(entry.tag);
+    // A request that was waiting keeps its place for ten minutes; the verdict sees it end.
+    if (entry.afterRestart === "running") note(`${entry.tag} (${entry.how}): still running after the restart`);
   }
   log(`after the restart: ${grantList().length} listed`);
 } else if (step === "verdict") {
