@@ -17,9 +17,12 @@ run with auth on and its own database. Never an existing bank.
    within two minutes recall all ten semantically.
 7. **Adoption.** Adopt a 2,000-line export with 100 archived, twice. Counts match; the second run
    adopts none. Do it on an instance that has already written to company, and find both sets.
-8. **Page (phase 2).** Search, filter, edit, archive, restore at 1440×900 and 390×844 in both themes.
-9. **Private (phase 3, SC-003 to SC-005).** Grant an employee on a personal store. From their
-   session: recall without naming it, recall naming it, then try every write in SC-005. Reply to a
+8. **Page (phase 2).** Search, filter (project included), edit, archive, restore, delete for good (then grep the
+   database for the text) at 1440×900 and 390×844 in both themes.
+9. **Private (phase 3, SC-003 to SC-005).** Add an employee to a private board, and make a person's own
+   agent. From the employee's
+   session: recall without naming it, recall naming it, then try every write in SC-005, and see a shared
+   note and a message to a non-member still go through. Reply to a
    coordinator and read its next prompt. Deposit a fact the store holds and diff the table.
    Compare a non-member's section, scope and refusals with and without the private store, byte for
    byte. Then the reply case: a session that acts for nobody delegates to the granted employee, who

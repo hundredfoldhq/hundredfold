@@ -10,6 +10,7 @@ Base `/api/memory`. JSON in and out. While memory is off every route answers `40
 | Person | signed-in cookie | the stores they may read, by role |
 | Bare bearer token, or an identity that does not verify | | `403 identify_session` |
 | Remote MCP connector | | `403`, as every route outside its profile |
+| Held session | spec 013 | `403`, as every route outside its list |
 
 `403 identify_session`: "Memory needs to know which session is asking. Send
 x-hundredfold-caller-session: $HUNDREDFOLD_SESSION_ID and x-hundredfold-session-capability:
@@ -27,7 +28,7 @@ field ships.
 | 400 | `bad_request` | a missing or wrong field, named in `error` |
 | 403 | `identify_session` | above |
 | 403 | `store_not_available` | the named store is not one this caller may use this way. The same text whether or not it exists: "That store is not available to this session. It writes to <write store> and recalls <stores>." For a person: "That store is not available to you." |
-| 403 | `private_mark` | a marked session asked for a write outside its private store [013 code] |
+| 403 | `private_mark` | a marked session asked for a memory write outside its private store. Until phase 3, any request of a session plan M14 leaves without memory |
 | 403 | `not_allowed` | the caller may read the entry but not do this to it |
 | 404 | `not_found` | no such entry, or one in a store the caller may not read |
 | 409 | `version_conflict` | body adds `current` (the entry) |
@@ -49,14 +50,16 @@ content of more than one board, so it has nowhere to write."
 { "id": "mem_1a2b3c4d5e6f", "store": "board:support", "storeName": "Support", "private": false,
   "text": "…", "kind": "fact",
   "writer": { "kind": "employee", "id": "support-agent", "name": "Support Agent" },
-  "sessionId": "…", "todoId": "SUP-12", "deposited": false,
+  "sessionId": "…", "todoId": "SUP-12", "project": { "ref": "support:website", "name": "Website" },
+  "deposited": false,
   "createdAt": "…", "updatedAt": "…", "version": 1,
   "strength": 0.82, "recallCount": 3, "lastUsedAt": "…",
   "pinned": false, "archivedAt": null, "archivedReason": null, "movedFrom": null,
   "indexed": true }
 ```
 
-`sessionId`, `todoId` and `movedFrom` are null when the viewer may not read what they name.
+`sessionId`, `todoId`, `project` and `movedFrom` are null when the viewer may not read what they name
+(`Visibility.mayNameBoard` for a project).
 
 ## Sessions
 
@@ -74,6 +77,9 @@ content of more than one board, so it has nowhere to write."
 `{id, name}`), `deposit` (`{ "store": "personal", "for": "<person's name>" }` when it acts for
 someone) and `marked`.
 
+Until phase 3, a session plan M14 leaves without memory gets `writeStore` null, `rule` `unavailable`,
+`because` "this session works with a private board", and empty lists.
+
 `recall` follows FR-008. With marks of several private boards and no single store that fits,
 `writeStore` is null. For a marked session that is not a member `writeStore` is
 `{ "id": null, "name": "a private store" }`, `because` is "this session has received private
@@ -85,7 +91,7 @@ Request: `{ "query": "…", "store"?: "…", "kind"?: "fact"|"log", "limit"?: 8 
 
 ```json
 { "entries": [ { "id": "…", "store": "board:support", "text": "…", "kind": "fact",
-                 "writer": "support-agent", "createdAt": "…", "strength": 0.82 } ],
+                 "project": "Website", "writer": "support-agent", "createdAt": "…", "strength": 0.82 } ],
   "stores": ["board:support", "company"], "degraded": false }
 ```
 
@@ -108,12 +114,14 @@ one naming `personal`, one naming a private store it may read, one whose own sto
 
 | Route | Who | Body | Answer |
 |---|---|---|---|
-| `GET /entries/:id` (1) | S, P | | `{ entry, history: [Activity], can: { edit, move, archive, restore, pin } }`. A session gets only entries its scope covers (below) |
+| `GET /entries/:id` (1) | S, P | | `{ entry, history: [Activity], can: { edit, move, archive, restore, pin, delete } }`. A session gets only entries its scope covers (below) |
 | `PATCH /entries/:id` (1) | S, P | `{ text?, kind?, version }` | `{ entry }` |
 | `POST /entries/:id/archive` (1) | S, P | `{ version }` | `{ entry }` |
 | `POST /entries/:id/restore` (1) | P | `{ version }` | `{ entry }` |
 | `PUT /entries/:id/pin` (2) | P | `{ pinned }` | `{ entry }` |
 | `POST /entries/:id/move` (2) | P | `{ store, version, confirm? }` | `{ entry }`. Out of a private store without `confirm`: `409 confirm_move` with `readers` (names of who will be able to read it) |
+
+| `DELETE /entries/:id` (2) | P | `{ version, confirm: true }` | `{ deleted: true }`. Only an archived entry (`409 not_archived`), only those FR-047 names (`403 not_allowed`); without `confirm`, `400` |
 
 `can` is absent for sessions.
 
@@ -125,7 +133,8 @@ member. Naming the store in a recall is what marks it; an id never does.
 ### `GET /entries` (P, phase 2)
 
 Query: `store` (repeatable; default every readable one), `q`, `kind`, `writer`, `from`, `to`,
-`minStrength`, `maxStrength`, `todo`, `session`, `state` (`live` default, `archived`, `pinned`),
+`minStrength`, `maxStrength`, `todo`, `session`, `project` (repeatable; a project's id or `<department>:<slug>`,
+read as spec 018 reads a project filter), `state` (`live` default, `archived`, `pinned`),
 `sort` (`relevance` with `q`, else `newest`, `strength`), `limit` (50, at most 200), `cursor`.
 
 `{ entries: [Entry], nextCursor, total, degraded }`. With `q`, at most 200 results and no cursor.

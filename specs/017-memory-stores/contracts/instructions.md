@@ -3,7 +3,7 @@
 ## The Memory section
 
 A required section of `buildContext`, after "Department scope", on every engine, when memory is on.
-Built from the same resolver as `GET /scope`. Phase 1:
+Built from the same resolver as `GET /scope`. A held session gets none. Phase 1:
 
 ```text
 ## Memory
@@ -37,10 +37,13 @@ API instead of the tool.
 Phase 3 adds, each only when it is true:
 
 ```text
-- You may read these private stores by naming them: Alex (personal). Reading one marks this session private for good.
+- You may read these private stores by naming them: Alex (personal). Reading one marks this session private for good: only that board's members can open it.
 - You act for Alex. To file something personal for them without reading their store, write with store "personal". It tells you only that it was stored.
-- Once marked, this session may write only to that private store; shared notes, other boards, and messages to anyone who is not a member are refused.
+- Once marked, this session can save memory only to that private store.
 ```
+
+Until phase 3 a session without memory (plan M14) gets one line in place of the list: "Memory is not
+available to this session yet, because it works with a private board."
 
 The third line is left out when neither of the others applies. Nothing is said about private stores
 that the session may not read: not that they exist, and not that any were left out.
@@ -59,7 +62,7 @@ with a fixed label so a transcript sync removes it (as `withoutPauseNotice` does
 ```
 
 ```text
-[Memory changed] This session has received private content from Alex (personal), so it is marked private for good. You now write only to that store. Shared notes, other boards, and messages to anyone who is not a member are refused.
+[Memory changed] This session has received private content from Alex (personal), so it is marked private for good. You can now save memory only to that store.
 ```
 
 A board is named only when the session may read it; otherwise "a private board".
@@ -72,5 +75,6 @@ A board is named only when the session may read it; otherwise "a private board".
 - `told` is updated when the turn that carried the notice settles without a failure, so a turn the
   engine never saw does not lose it.
 - A fresh engine conversation gets the section and no notice.
-- With memory off and spec 013's private boards in use, the second notice is still given, without
-  its sentence about stores: it is 013's notice too (plan M5).
+- With memory off there is no notice, as before the feature.
+- A session that starts marked (dispatched on a private board's Todo, or a person's own agent) is told in
+  its section and gets no notice.

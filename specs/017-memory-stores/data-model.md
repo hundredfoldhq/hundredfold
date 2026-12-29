@@ -8,7 +8,8 @@ they exist and stay empty.
 A store id is text: `company`, or `board:<department slug>`. A personal store is the board store
 of the person's personal board (spec 013). Requests also accept `personal` (the acting person's)
 and a bare department slug; `company` and `personal` win over departments of those names, which
-stay reachable as `board:company` and `board:personal`.
+stay reachable as `board:company` and `board:personal`. A project reference (`support:website`) is no
+store. `board:<slug>` is always the store id, even where a department `board` has such a project.
 
 A store's privacy is never stored here: it is the board's, read from spec 013's `board_privacy`.
 
@@ -34,7 +35,7 @@ as moved: `index_ref` cleared, the `delete` of the old copy and a `put` in the n
 | `kind` | TEXT NOT NULL | `fact` or `log` |
 | `writer_kind` | TEXT NOT NULL | `employee`, `session` (no employee), `person`, `import` |
 | `writer` | TEXT | employee id or person slot |
-| `session_id`, `todo_id` | TEXT | provenance. The Todo is the session's at the time of writing |
+| `session_id`, `todo_id` | TEXT | provenance. The Todo is the session's at the time of writing. The entry's project is read from it live (`projectsOfTodos`) and never stored |
 | `deposited` | INTEGER NOT NULL | 1 when written as a deposit |
 | `created_at`, `updated_at` | TEXT NOT NULL | |
 | `version` | INTEGER NOT NULL | edit conflicts |
@@ -62,7 +63,8 @@ adoption, so nothing fades on arrival for being old. `lastRecalledAt` is kept as
 
 **Recall order**: first what the index found, by its score × (0.7 + 0.3 × strength). Then, when that
 is fewer than asked or the backend is down, what the word search adds: entries with any query term,
-by how many different terms they have, then newest. Entries still waiting to be indexed are always
+by how many different terms they have, then the session's own project first, then newest. An index hit of
+the session's own project has its score multiplied by 1.15 (plan M18). Entries still waiting to be indexed are always
 word-searched. No score is returned.
 
 ## `memory_index_jobs`
@@ -92,6 +94,8 @@ back the later ones of the same entry, and only those. Four entries may be in pr
   transaction that records the result. If they differ, the new ref is queued for `delete` when the
   entry is archived or moved or its namespace changed, and otherwise recorded with `index_state` left `pending` and another
   `put` queued.
+- Deleting for good leaves the entry's queued `delete` to run, or queues one. A `put` in flight for a row that is
+  gone queues its new ref for `delete`.
 - An archive while a first `put` is in flight has no ref to delete: the check above cleans it up.
 - A crash after the backend stored a `put` and before it was recorded leaves a copy that carries our
   entry id. It is ignored, and deleted when a search meets it once the entry has another ref or is
@@ -105,7 +109,7 @@ Append-only. It is the Activity tab and each entry's history.
 |---|---|---|
 | `id` | INTEGER PK | |
 | `at` | TEXT NOT NULL | |
-| `action` | TEXT NOT NULL | `write`, `deposit`, `edit`, `move`, `archive`, `restore`, `pin`, `unpin`, `adopt`, `refused` |
+| `action` | TEXT NOT NULL | `write`, `deposit`, `edit`, `move`, `archive`, `restore`, `pin`, `unpin`, `adopt`, `delete`, `refused` |
 | `entry_id` | TEXT | |
 | `store` | TEXT | the entry's store, or for a refusal the caller's write store |
 | `target` | TEXT | a move's destination; the store a refused request named |
@@ -113,13 +117,17 @@ Append-only. It is the Activity tab and each entry's history.
 | `rule` | TEXT | for a refusal, its code; for a write, the rule that chose the store |
 | `detail` | TEXT (JSON) | `before` and `after` text for an edit; the request kind and route for a refusal. **Never refused text** |
 
+Deleting an entry for good removes `before` and `after` from its rows and keeps the rows. The full-text index
+is cleared of its words in the same transaction.
+
 Who sees a row: readers of `store`. A row whose `store` the viewer may not read is not listed. A
 `target` is named only when it is a store the viewer may read. Otherwise it reads "another store",
 the same for a private store, a store of a board they are not on, and a name that is no store. A
 move is listed once for each side, to each side's readers.
 
 A refused session that is marked and not a member has no store it may be shown; its refusals are
-listed under the store rules 2 to 5 give it.
+listed under the store rules 2 to 5 give it, or, where that one is private too, under the marked store, to its
+readers.
 
 ## `session_memory_scope`
 

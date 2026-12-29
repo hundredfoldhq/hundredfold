@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-15
 
-**Status**: Draft
+**Status**: Approved 2026-12-29, brought up to date with `main` the same day
 
 **Input**: Memory becomes a gateway feature. The gateway decides which memory store each session
 may read and write, holds the only credential to the memory backend, refuses cross-store
@@ -30,7 +30,10 @@ It also removes a rung-4 blind spot: nobody can currently see what the company r
 - **Entry**: one remembered text, with who wrote it, when, from which session and Todo, and its
   kind (`fact` or `log`).
 - **Write store**: the one store a session writes to unless it names another it may use.
-- **Marked session**: a session that has received private content (spec 013, FR-078).
+- **Marked session**: a session that carries a private board's mark, because it has received private
+  content or was started on one (spec 013, FR-078).
+- **Held session**: a board member's own agent, or a calendar scheduler run. It has a short list of tools
+  and no shell (spec 013).
 - **Deposit**: a write into a personal store by a session that cannot read it.
 - **Person a session acts for**: spec 013's session requester.
 
@@ -47,6 +50,20 @@ The operator's recommendations were adopted as decisions (they can still be chan
 - Q: Can a connector message be routed to a named employee? → A: yes, in phase 3.
 - Q: Does the private mark travel with a reply, or is the reply withheld? → A: it travels.
   Spec 013 already builds this; this feature reuses it.
+
+### Session 2026-12-29
+
+Projects (spec 018) and private boards (spec 013) are on `main`, and the operator approved the build.
+
+- Q: Does a project get a store of its own? → A: no. Whoever sees a department sees its projects, so
+  it would protect nothing and would hide what the department knows. Entries show their project,
+  recall favours the session's own, and the page filters by it.
+- Q: What does the mark stop? → A: only memory writes outside the private store. On `main` a mark
+  decides who reads a session and holds back no write, message or delegation. Company and
+  department memory is different: other agents recall it later without asking.
+- Q: May an entry be deleted for good? → A: yes, from the archive only (FR-047).
+- Q: Members do not see company memory on the page, but an agent they talk to recalls it. Keep?
+  → A: yes, as for company notes, and the documentation says so.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -129,14 +146,13 @@ restore them in the page, on desktop and phone.
 ### User Story 4 - A personal store that stays personal (Priority: P2)
 
 A user keeps personal facts in a store only they read. They grant one employee to work with it.
-A session that reads it can no longer write anywhere shared, and neither can a session it
+A session that reads it can no longer save to shared memory, and neither can a session it
 replies to.
 
-**Why this priority**: it is what makes it safe to tell an agent something personal. It needs
-the private boards of spec 013.
+**Why this priority**: it is what makes it safe to tell an agent something personal.
 
-**Independent Test**: a granted employee's session reads a personal store, then tries a company
-write, a shared note, and a message to a non-member. Each is refused and recorded.
+**Independent Test**: a session that may read a personal store reads it, then tries to save to the
+company store and to a department's. Each is refused and recorded.
 
 **Acceptance Scenarios**:
 
@@ -146,13 +162,17 @@ write, a shared note, and a message to a non-member. Each is refused and recorde
    labelled private, the session is marked, and its next turn says so.
 3. **Given** a marked session, **When** it writes without naming a store, **Then** the entry
    lands in the private store.
-4. **Given** a marked session, **When** it writes to the company store, a department's, shared
-   notes or state files, or messages or delegates to a non-member, **Then** it is refused with
-   the reason and the refusal appears in Activity.
+4. **Given** a marked session, **When** it saves to the company store or a department's, **Then**
+   it is refused with the reason and the refusal appears in Activity. Its notes, messages and
+   delegations are as spec 013 leaves them.
 5. **Given** a marked session that replies to the session that asked, **When** the reply
    arrives, **Then** the receiving session is marked too and told so.
+   (Not for the personal board's own mark when a person's own agent replies: spec 013 does not hand
+   that one on.)
 6. **Given** a session with no right to read a personal store, **When** it names that store,
    **Then** the answer is the same as for a store that does not exist.
+7. **Given** a person's own agent, **When** it recalls without naming a store, **Then** it gets its
+   person's personal store too, because its sessions carry that mark from their first moment.
 
 ---
 
@@ -223,6 +243,10 @@ default, replacing state files read by hand.
 
 - **The backend is down.** Writes succeed and are indexed later. Recall answers from a
   word search and says it is degraded. Nothing is lost.
+- **A project is named as a store** (`support:website`). It is no store: refused as any other name
+  that is not one.
+- **An entry's Todo moves to another project.** The entry shows the new one: the project is read
+  from the Todo, not kept.
 - **The backend answers without a credential.** The gateway sends it nothing and reports it,
   since anyone who can reach it could read every store.
 - **A caller sends only the gateway's bearer token.** It is refused: every session's shell holds
@@ -258,8 +282,8 @@ default, replacing state files read by hand.
 - **FR-002**: Every entry MUST belong to exactly one store. The gateway's own record decides
   which, never the backend's.
 - **FR-003**: A private board's store MUST be readable only by that board's members as spec 013
-  FR-073 defines them. An owner's grant of an employee on their personal board is also the
-  grant on their personal store.
+  FR-073 defines them. A personal store is read by its person and that person's own agents. A
+  grant made on a personal board before those agents existed still counts.
 
 **Which store a session uses**
 
@@ -296,7 +320,7 @@ default, replacing state files read by hand.
 - **FR-010**: Results from a private store MUST be labelled private and carry spec 013's notice
   (FR-077).
 - **FR-011**: A reply, message, spawn or delegation from a marked session MUST mark the session
-  that receives it.
+  that receives it, by spec 013's own rule and code, its exception for a person's own agent included.
 
 **Deposits**
 
@@ -311,10 +335,11 @@ default, replacing state files read by hand.
 
 **Enforcement**
 
-- **FR-015**: A marked session MUST be refused every write that spec 013 FR-078 refuses, and
-  every memory write outside its private store.
-- **FR-016**: Every refused memory request, and every write refused because of the mark, MUST be
-  recorded with who, when, what kind of request, and which rule. It MUST NOT record the text. A
+- **FR-015**: A marked session MUST be refused every memory write outside its private store: new
+  entries, edits and archiving. The mark refuses nothing else.
+- **FR-015a**: A held session MUST NOT use memory: it has no memory tool and its requests are
+  refused.
+- **FR-016**: Every refused memory request MUST be recorded with who, when, what kind of request, and which rule. It MUST NOT record the text. A
   request by id for an entry in a store the caller may not use is answered as not found and
   recorded as refused.
 - **FR-017**: The gateway MUST hold the only credential to the backend. It MUST NOT appear in a
@@ -340,6 +365,9 @@ default, replacing state files read by hand.
 
 **Lifecycle**
 
+- **FR-023a**: An entry MUST show the project of the Todo it came from, read live. Recall MUST
+  favour entries whose project is the one the session's own Todo is in, and MUST NOT leave an entry
+  out for its project. Projects decide nothing about who may read or write.
 - **FR-024**: Hundredfold MUST own strength and decay, archive and restore, pinning, and store
   membership, independently of the backend.
 - **FR-025**: An entry's strength MUST fall with time since it was last recalled by a session,
@@ -385,7 +413,7 @@ default, replacing state files read by hand.
 **Memory page**
 
 - **FR-037**: The page MUST have a store switcher, search over every store the viewer may read,
-  and filters for kind, writer, date, strength, and source Todo or session.
+  and filters for kind, writer, date, strength, project, and source Todo or session.
 - **FR-038**: An entry MUST open in a drawer with its text, history and provenance, and the
   actions edit, move, archive, restore and pin, as the viewer's role allows. Moving an entry
   out of a private store MUST ask for confirmation that names who will be able to read it.
@@ -396,6 +424,10 @@ default, replacing state files read by hand.
   to and not the company store.
 - **FR-041**: A board viewer reads its store; a collaborator also edits, archives, restores and
   pins; a move needs that right in both stores.
+- **FR-047**: An archived entry MUST be deletable for good, after a confirmation, by the operator for
+  the company store and open boards, by a board's owner for a private board, and by the owner for a
+  personal store. Its text goes from the entry, its history and its suggestions, and from the
+  backend's live copy; Activity keeps a line saying who deleted it and when. Sessions never delete.
 - **FR-042**: The page MUST follow the Hero design (spec 014) on desktop and phone, light and
   dark, with no AA contrast failure.
 
@@ -437,21 +469,23 @@ default, replacing state files read by hand.
   the session's *own* permitted entries come back. It shows nothing of the other store.)
 - **SC-004**: The result of a deposit into a store holding the same fact differs from one into
   an empty store only in the id, and the store's other rows are byte-identical before and after.
-- **SC-005**: A session that read a personal store is refused each of: company write, other
-  department write, shared note, state file, message to a non-member, delegation to a
-  non-member. All of them appear in Activity.
+- **SC-005**: A session that read a personal store is refused each of: a new entry, an edit and an
+  archive in the company store and in a department's. All of them appear in Activity. Its notes,
+  messages and delegations answer as they do with memory off.
 - **SC-006**: With the backend stopped, every write succeeds, and after it returns every one of
   them is found by semantic recall within two minutes.
 - **SC-007**: Recall over 50,000 entries adds at most 50 ms to the backend's own time.
 - **SC-008**: With memory off, the tool manifest, instructions and navigation are byte-identical
   to before the feature.
+- **SC-010**: After an entry is deleted for good, no memory table holds its text and a semantic search
+  of its namespace does not return it. (Chats that wrote or recalled it keep their transcripts.)
 - **SC-009**: Every page screen passes AA contrast and has no clipped or overlapping content at
   1440×900 and 390×844, light and dark.
 
 ## Assumptions
 
-- Phases 1 and 2 need nothing from spec 013. Phase 3 needs its private boards, requesters,
-  marks, mark gate and notice on `main`.
+- Spec 013's private boards, requesters, marks and notice, and spec 018's projects, are on `main`.
+  Until phase 3 a session or store that touches a private board gets no memory (plan M14).
 - Gateway sign-in is on wherever memory is on.
 - Guardrails hold against agents that follow the tools and the API, and against careless scripts.
   They do not hold against a session that sets out to get round them. Every session's shell, on
@@ -465,5 +499,5 @@ default, replacing state files read by hand.
 - A built-in store with no external backend.
 - Memory through the remote MCP connector.
 - Extracting facts from conversations automatically. Agents write what they choose to.
-- Deleting an entry for good from the page. See plan, open question Q1.
 - Stores for projects inside a department.
+- Memory for held sessions, board members' own agents included.
