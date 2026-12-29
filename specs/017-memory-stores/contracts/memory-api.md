@@ -168,7 +168,8 @@ near the query, with room kept for entries holding only some of the words. The w
 holding them is found however many neighbours the index has. **What is found, and so `total`, includes the index's
 nearest entries whether or not they hold a word of the query**: no score cuts them off, since scores differ by
 embedder. So on a search `total` is how many were ranked, not how many match, and the page does not present it as a
-count of matches. The index is asked about at most 4 stores at a time, and about no more once one has failed.
+count of matches. The index is asked about at most 4 stores at a time, and about no more once one has failed. It has 10 s for the whole
+search, however many stores that is; after that the words alone answer.
 
 With `q` there is no cursor (`400` with one) and `nextCursor` is null. `total` is how many were found, **at most 200**,
 and `entries` holds `limit` of them, so more than `limit` found are reached only by a larger `limit`. By relevance the

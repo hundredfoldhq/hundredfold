@@ -10,13 +10,13 @@ import { initDb } from "../shared/db.js";
 import { logger } from "../shared/logger.js";
 import { memoryOn } from "../shared/memory-config.js";
 import type { HundredfoldConfig } from "../shared/types.js";
-import { memoryCaller, type MemoryCaller } from "./access.js";
+import { isStoreClosed, memoryCaller, type MemoryCaller } from "./access.js";
 import { archiveEntry, deleteEntry, editEntry, moveEntry, pinEntry, readEntry, restoreEntry } from "./entry-routes.js";
 import { adopt, ADOPT_BODY_BYTES, reindex, status } from "./operator-routes.js";
 import { listActivity, listEntries, listStores } from "./page-routes.js";
 import { presentEntry } from "./present.js";
 import { provenanceViewer } from "./provenance.js";
-import { ANOTHER_STORE, forbidden, IDENTIFY_SESSION, NO_MEMORY, Refused } from "./refusals.js";
+import { ANOTHER_STORE, forbidden, IDENTIFY_SESSION, NO_MEMORY, Refused, type About } from "./refusals.js";
 import { requestAccess } from "./request-access.js";
 import { objectBody, type MemoryCall } from "./request.js";
 import { memoryService } from "./runtime.js";
@@ -122,15 +122,19 @@ function refuse(call: MemoryCall, route: MemoryRoute, refusal: Refused): void {
   json(call.res, { error: refusal.message, code: refusal.code }, refusal.status);
 }
 
+/** What a refusal over an entry's id says of it. One that is not there and one in a closed store read alike. */
+function aboutEntry({ db, id, service }: MemoryCall): About {
+  const store = service.storeOf(id);
+  return store === null || isStoreClosed(db, store) ? { unnamed: true } : { entryId: id };
+}
+
 /** A session that has no memory is refused everything but the question of what it has (plan M14). */
 function mustHaveMemory(call: MemoryCall, route: MemoryRoute): void {
   if (call.caller.kind !== "session") return;
   // A held session has no memory at all (FR-015a).
   if (!call.access.scope) throw forbidden("not_allowed", "Memory is not available to this session.");
   if (call.access.scope.rule !== "unavailable" || route.kind === "scope") return;
-  // Only an entry that is there is named in the record: an id is whatever the request says it is.
-  const entryId = call.id && call.service.storeOf(call.id) !== null ? call.id : undefined;
-  throw forbidden("private_mark", NO_MEMORY, { entryId });
+  throw forbidden("private_mark", NO_MEMORY, call.id ? aboutEntry(call) : {});
 }
 
 async function answer(call: MemoryCall, route: MemoryRoute): Promise<void> {

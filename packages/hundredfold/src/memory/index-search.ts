@@ -18,8 +18,10 @@ const OVER_FETCH = 3;
 const PROJECT_BOOST = 1.15;
 /** How many stores the index is asked about at once, so that a search of them all is not a call to each together. */
 const SEARCHES_AT_ONCE = 4;
+/** How long the index has for the whole of a search, however many stores that asks about: as long as one call has. */
+export const SEARCH_TIME_MS = 10_000;
 
-/** `ask` of each item, a few at a time and answered in the items' order. After one fails no other is begun. */
+/** `ask` of each item, a few at a time and answered in the items' order. After one fails, or the time is up, no other is begun. */
 async function fewAtATime<T, R>(items: readonly T[], ask: (item: T) => Promise<R>): Promise<R[]> {
   const answers = new Array<R>(items.length);
   let next = 0;
@@ -35,7 +37,18 @@ async function fewAtATime<T, R>(items: readonly T[], ask: (item: T) => Promise<R
       }
     }
   };
-  await Promise.all(Array.from({ length: Math.min(SEARCHES_AT_ONCE, items.length) }, inTurn));
+  let timer: NodeJS.Timeout | undefined;
+  const timeUp = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      failed = true;
+      reject(new Error("the time for this search is up"));
+    }, SEARCH_TIME_MS);
+  });
+  try {
+    await Promise.race([Promise.all(Array.from({ length: Math.min(SEARCHES_AT_ONCE, items.length) }, inTurn)), timeUp]);
+  } finally {
+    clearTimeout(timer);
+  }
   return answers;
 }
 

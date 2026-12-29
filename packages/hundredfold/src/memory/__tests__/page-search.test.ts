@@ -1,5 +1,5 @@
 /** The page's search beside an index that ranks and does not cut off, and what changes while the index is asked. */
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MemoryRuntime } from "../runtime.js";
 import type { MemoryWorld } from "./api-world.js";
 import { pageWorld, type PageWorld } from "./page-world.js";
@@ -135,5 +135,38 @@ describe("a search of more stores than are asked at once", () => {
     expect(hits).toBeNull();
     // The four first, and whichever was begun as one of them answered ahead of the failure.
     expect(asked.length).toBeLessThanOrEqual(5);
+  });
+
+  it("gives up on them together when the time for one search is up, and begins no more", async () => {
+    const { searchIndex, SEARCH_TIME_MS } = await import("../index-search.js");
+    const { ensureStore } = await import("../stores.js");
+    for (const store of stores) ensureStore(w.h.db, store, new Date());
+    const each = SEARCH_TIME_MS * 0.4;
+    let asked = 0;
+    // Each answers well within the time, and all of them together do not.
+    backend.search = async () => {
+      asked += 1;
+      await new Promise((resolve) => setTimeout(resolve, each));
+      return [];
+    };
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const soon = searchIndex(w.h.db, backend, { stores: stores.slice(0, 8), query: "heron", limit: 5 });
+      await vi.advanceTimersByTimeAsync(each * 2);
+      expect([await soon, asked, vi.getTimerCount()]).toEqual([[], 8, 0]);
+
+      asked = 0;
+      let hits: unknown = "waiting";
+      void searchIndex(w.h.db, backend, { stores, query: "heron", limit: 5 }).then((answer) => (hits = answer));
+      await vi.advanceTimersByTimeAsync(SEARCH_TIME_MS - 1);
+      expect(hits).toBe("waiting");
+      await vi.advanceTimersByTimeAsync(1);
+      expect(hits).toBeNull();
+      const begun = asked;
+      await vi.advanceTimersByTimeAsync(SEARCH_TIME_MS);
+      expect(asked).toBe(begun);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
