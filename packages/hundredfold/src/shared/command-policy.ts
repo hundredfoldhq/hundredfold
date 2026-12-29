@@ -107,17 +107,32 @@ function isProtectedRemovalTarget(operand: string): boolean {
   return home ? stack.length === 0 || (stack.length === 1 && GLOB_CHARS.test(stack[0]!)) : isProtectedBelowRoot(stack);
 }
 
-/** Words that start a command line without being its command, and the options of each that take a value. */
+/**
+ * Words that start a command line without being its command, and the options of
+ * each that take a value. A wrapper that only changes how a command runs belongs
+ * here, or the policy judges the wrapper and never sees the command.
+ */
 const COMMAND_PREFIXES: ReadonlyMap<string, ReadonlySet<string>> = new Map(Object.entries({
-  sudo: new Set(["-u", "-g", "-C", "-D", "-h", "-p", "-r", "-t", "-U", "-T"]),
-  doas: new Set(["-u", "-C"]),
-  env: new Set(["-u", "-C", "-S"]),
-  nice: new Set(["-n"]),
-  ionice: new Set(["-c", "-n", "-p"]),
-  nohup: new Set(), exec: new Set(), command: new Set(), builtin: new Set(), time: new Set(), stdbuf: new Set(),
+  sudo: new Set([
+    "-u", "-g", "-C", "-D", "-h", "-p", "-r", "-R", "-t", "-U", "-T", "--user", "--group", "--close-from", "--chdir",
+    "--host", "--prompt", "--role", "--chroot", "--type", "--other-user", "--command-timeout",
+  ]),
+  doas: new Set(["-u", "-C", "-a"]),
+  env: new Set(["-u", "-C", "-a", "--unset", "--chdir", "--argv0"]),
+  nice: new Set(["-n", "--adjustment"]),
+  ionice: new Set(["-c", "-n", "-p", "-P", "-u", "--class", "--classdata", "--pid", "--pgid", "--uid"]),
+  time: new Set(["-f", "-o", "--format", "--output"]),
+  exec: new Set(["-a"]),
+  timeout: new Set(["-k", "-s", "--kill-after", "--signal"]),
+  stdbuf: new Set(["-i", "-o", "-e", "--input", "--output", "--error"]),
+  chrt: new Set(["-T", "-P", "-D", "--sched-runtime", "--sched-period", "--sched-deadline"]),
+  flock: new Set(["-w", "-E", "--timeout", "--wait", "--conflict-exit-code"]),
+  setsid: new Set(), taskset: new Set(), nohup: new Set(), command: new Set(), builtin: new Set(),
   // Shell keywords that precede a command on the same line.
   then: new Set(), do: new Set(), else: new Set(), elif: new Set(), if: new Set(), while: new Set(), until: new Set(), "!": new Set(), "{": new Set(),
 }));
+/** Wrappers with one argument of their own between their options and the command: a duration, a priority, a CPU mask, a lock file. */
+const PREFIXES_WITH_AN_OPERAND = new Set(["timeout", "chrt", "taskset", "flock"]);
 const ELEVATING_PREFIXES = new Set(["sudo", "doas"]);
 
 /**
@@ -129,7 +144,16 @@ function commandName(word: string): string {
   return word.replace(/['"\\]/g, "").replace(/^.*\//, "").toLowerCase();
 }
 
-/** One command's words, with any `VAR=value`, `sudo`/`env`/`nice`… prefix and its options removed. */
+/** How many words `option` takes up: two when its value is the word after it. */
+function optionWidth(option: string, valueOptions: ReadonlySet<string>): number {
+  // GNU tools take any unambiguous prefix of a long option; `--name=value` is one word, and `--` ends the options.
+  if (option.startsWith("--")) return option.length > 2 && [...valueOptions].some((name) => name.startsWith(option)) ? 2 : 1;
+  // In a cluster (`-vk 5`), the first letter that takes a value takes the rest of the word, or else the next one.
+  const value = [...option].findIndex((letter, i) => i > 0 && valueOptions.has(`-${letter}`));
+  return value === option.length - 1 ? 2 : 1;
+}
+
+/** One command's words, with any `VAR=value`, `sudo`/`env`/`timeout`… prefix and its own arguments removed. */
 function stripCommandPrefix(words: readonly string[]): { words: string[]; elevated: boolean } {
   let i = 0;
   let elevated = false;
@@ -144,7 +168,12 @@ function stripCommandPrefix(words: readonly string[]): { words: string[]; elevat
     if (!prefix) break;
     if (ELEVATING_PREFIXES.has(name)) elevated = true;
     i++;
-    while (words[i]?.startsWith("-")) i += prefix.has(words[i]!) ? 2 : 1;
+    while (i < words.length) {
+      const option = words[i]!.replace(/['"\\]/g, "");
+      if (!option.startsWith("-")) break;
+      i += optionWidth(option, prefix);
+    }
+    if (PREFIXES_WITH_AN_OPERAND.has(name)) i++;
   }
   return { words: words.slice(i), elevated };
 }
@@ -632,13 +661,9 @@ function homeAfter(segment: string, current: string): string {
   return values.filter((value) => value && !HOME_REFERENCE.test(value)).pop() ?? current;
 }
 
-/** A command's words after its prefixes, `timeout 30` included. That one is not
- *  in {@link COMMAND_PREFIXES}, which the removal rules read too. */
+/** A command's words after its prefixes. */
 function launchedWords(segment: string): string[] {
-  const { words } = stripCommandPrefix(commandWords(segment, true));
-  if (commandName(words[0] ?? "") !== "timeout") return words;
-  const duration = words.findIndex((word, i) => i > 0 && /^\d/.test(word));
-  return stripCommandPrefix(words.slice(duration + 1)).words;
+  return stripCommandPrefix(commandWords(segment, true)).words;
 }
 
 /** Where `word` leads: the one place it names, or one from each directory the command may be in. */

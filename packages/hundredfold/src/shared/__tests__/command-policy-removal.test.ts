@@ -16,6 +16,7 @@ describe("destructive removal", () => {
   it("names the sudo refusal as such, and any other as a home/root path", () => {
     expect(evaluateCommandPolicy("rm -rf /").reason).toBe("Refusing destructive recursive removal of a home/root path");
     expect(evaluateCommandPolicy("sudo rm -rf /").reason).toBe("Refusing sudo destructive removal");
+    expect(evaluateCommandPolicy("timeout 600 sudo rm -rf /").reason).toBe("Refusing sudo destructive removal");
   });
 
   it("judges a remote session the same way", () => {
