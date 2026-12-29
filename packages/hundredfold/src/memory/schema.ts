@@ -4,7 +4,8 @@ export const MEMORY_STORES_TABLE_DDL = `
 CREATE TABLE IF NOT EXISTS memory_stores (
   id         TEXT PRIMARY KEY,
   namespace  TEXT NOT NULL UNIQUE,
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  indexed_on TEXT
 )`;
 
 export const MEMORY_ENTRIES_TABLE_DDL = `
@@ -52,7 +53,8 @@ CREATE TABLE IF NOT EXISTS memory_index_jobs (
   namespace  TEXT,
   attempts   INTEGER NOT NULL,
   next_at    TEXT NOT NULL,
-  last_error TEXT
+  last_error TEXT,
+  created_at TEXT NOT NULL
 )`;
 
 const MEMORY_INDEX_JOBS_INDEX_DDL = `

@@ -162,6 +162,8 @@ with the visibility rules of data-model.md.
 
 `{ enabled, backend: { type, state: "ok"|"down"|"open"|"unauthorised", error }, pendingJobs, oldestPendingAt }`
 
+`oldestPendingAt` is when the longest-waiting job was queued.
+
 ### `POST /adopt` (O, phase 1)
 
 Used by `hundredfold memory adopt <file.jsonl> --namespace <key> [--store company] [--dry-run]`,

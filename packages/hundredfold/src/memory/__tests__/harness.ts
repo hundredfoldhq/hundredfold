@@ -51,10 +51,9 @@ async function runJob(db: Database, backend: InMemoryBackend, job: Job): Promise
   db.prepare("UPDATE memory_entries SET index_ref = ?, index_state = 'indexed' WHERE id = ?").run(ref, job.entry_id);
 }
 
-export async function setup(): Promise<Harness> {
+export async function setup(backend = new InMemoryBackend()): Promise<Harness> {
   const db = initDb();
   for (const table of ["memory_stores", "memory_entries", "memory_index_jobs", "memory_activity"]) db.exec(`DELETE FROM ${table}`);
-  const backend = new InMemoryBackend();
   let time = START;
   const clock = { now: () => new Date(time), advance: (milliseconds: number) => { time += milliseconds; } };
   const jobs = () => db.prepare("SELECT id, entry_id, op, ref, namespace FROM memory_index_jobs ORDER BY id").all() as Job[];
