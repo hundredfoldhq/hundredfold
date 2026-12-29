@@ -525,7 +525,10 @@ describe("the focus, in use elsewhere", () => {
       if (query.get("cursor")) throw new Error("500")
       return query.get("kind") ? listed([entry("a"), entry("b")]) : listed([entry("one")], { total: 2, nextCursor: "after-one" })
     })
-    open()
+    // Read already, so its rows are there at once when it is come back to.
+    open("/memory?kind=log")
+    await screen.findByText("fact b")
+    await act(async () => { await go("/memory") })
     const more = await screen.findByRole("button", { name: "Load more" })
     more.focus()
     fireEvent.click(more)
