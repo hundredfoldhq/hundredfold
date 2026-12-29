@@ -168,7 +168,7 @@ const HISTORY = {
   ],
   // Only the member draws this one: it was first written in a store they cannot read, so they get the move
   // into Research with no name for the other store, and no line for the write.
-  lanes: [{ who: "Elio Bianchi", what: "moved it to Research from another store", at: "24 Nov, 10:30" }],
+  lanes: [{ who: "Sam Okafor", what: "moved it to Research from another store", at: "24 Nov, 10:30" }],
   dentist: [{ who: "Oskar Lindqvist", what: "filed it in Personal", at: "12 Dec, 16:40", note: "Filed without reading the store." }],
   rows: [
     { who: "Bram Holloway", what: "archived it", at: "10 Dec, 09:02" },
@@ -407,7 +407,7 @@ const ACT = {
 };
 const ACTIVITY = [
   { day: "Today", rows: [
-    { a: "refused", at: "11:42", who: "Oskar Lindqvist", text: "tried to write to Company", why: "This session had read something private, so it can only save to that private store, not to Company.", where: "Session: Morning messages" },
+    { a: "refused", at: "11:42", who: "Oskar Lindqvist", text: "tried to write to Company", why: "This session had read a private store, so it can only save to that store, not to Company.", where: "Session: Morning messages" },
     { a: "write", at: "11:30", who: "Kavya Nair", text: "wrote an entry in Platform", why: "Platform was chosen by the Todo's board.", where: "PLT-214", link: true },
     { a: "refused", at: "11:02", who: "Elio Bianchi", text: "tried to recall from another store", why: "That store is not available to this session.", where: "Session: Lane comparison" },
     { a: "deposit", at: "10:15", who: "Iris Vandermeer", text: "filed an entry in Personal", why: "Filed without reading the store.", link: true },
