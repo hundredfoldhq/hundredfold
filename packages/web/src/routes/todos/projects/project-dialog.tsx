@@ -12,6 +12,8 @@ import type { DepartmentRowWire } from "@/lib/department-api"
 import { departmentNameIn } from "@/lib/department-name"
 import { projectApi, type ProjectWire } from "@/lib/project-api"
 import { useManageableDepartments } from "./project-access"
+import { Banner } from "@/components/ui/banner"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 /* Making a project, and renaming, describing, archiving and un-archiving one. It lives in its own module so the board's
  * chunk loads it only once somebody picks the action. */
@@ -38,9 +40,9 @@ const isTaken = (projects: ProjectWire[], department: string, name: string, exce
 
 function Failure({ error }: { error: unknown }) {
   return (
-    <div role="alert" className={`${NOTICE} text-[var(--system-red)]`} style={{ background: "color-mix(in srgb, var(--system-red) 8%, transparent)" }}>
+    <Banner level="error">
       {error instanceof ApiError ? error.message : "The project could not be saved."}
-    </div>
+    </Banner>
   )
 }
 
@@ -69,9 +71,9 @@ function Fields({ name, onName, description, onDescription, taken, departmentNam
         <span className={LABEL}>Name</span>
         <Input autoFocus aria-label="Name" value={name} onChange={(event) => onName(event.target.value)} maxLength={NAME_MAX} className="max-md:h-11" aria-invalid={taken || undefined} />
         <span className={`flex justify-between gap-3 ${HINT}`}>
-          <span data-testid="project-name-hint" className={taken ? "text-[var(--system-red)]" : undefined}>
-            {departmentName && (taken ? `${departmentName} already has a project with this name.` : `Unique among ${departmentName}'s projects.`)}
-          </span>
+          {taken
+              ? <InlineMessage level="error" size="caption" as="span" data-testid="project-name-hint">{departmentName && `${departmentName} already has a project with this name.`}</InlineMessage>
+              : <span data-testid="project-name-hint">{departmentName && `Unique among ${departmentName}'s projects.`}</span>}
           <span className="flex-none tabular-nums">{name.length} / {NAME_MAX}</span>
         </span>
       </label>

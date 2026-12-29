@@ -20,14 +20,6 @@ export function FieldLabel({ htmlFor, children }: { htmlFor: string; children: R
   )
 }
 
-export function ErrorBanner({ id, children }: { id?: string; children: ReactNode }) {
-  return (
-    <div id={id} role="alert" aria-live="polite" className="animate-auth-reveal rounded-[var(--radius-md)] bg-danger-soft px-[var(--space-3)] py-[var(--space-2)] text-[length:var(--text-footnote)] text-danger-soft-foreground">
-      {children}
-    </div>
-  )
-}
-
 export function waitSentence(seconds: number): string {
   return `Too many attempts. Try again in ${describeWait(seconds)}.`
 }

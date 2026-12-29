@@ -5,6 +5,7 @@ import { MicWaveform } from "@/components/chat/mic-waveform"
 import { DictationUnavailableModal } from "@/components/stt/dictation-unavailable-modal"
 import { classifyMicGesture, MIC_HOLD_THRESHOLD_MS } from "@/lib/mic-gesture"
 import { cn } from "@/lib/utils"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 export function NoteMic({ onTranscript }: { onTranscript: (text: string) => void }) {
   const stt = useStt(onTranscript)
@@ -115,10 +116,10 @@ export function NoteMic({ onTranscript }: { onTranscript: (text: string) => void
           )}
         </button>
         {stt.error && (
-          <div className="pointer-events-auto absolute bottom-[calc(100%+10px)] left-1/2 w-max max-w-[min(320px,calc(100vw-32px))] -translate-x-1/2 rounded-[var(--radius-lg)] bg-overlay px-3 py-2 shadow-overlay text-pretty text-center text-[length:var(--text-footnote)] text-[var(--system-red)]">
+          <InlineMessage level="error" as="div" className="pointer-events-auto absolute bottom-[calc(100%+10px)] left-1/2 w-max max-w-[min(320px,calc(100vw-32px))] -translate-x-1/2 rounded-[var(--radius-lg)] bg-overlay px-3 py-2 shadow-overlay text-pretty text-center">
             {stt.error}
             <button type="button" onClick={stt.dismissError} className="ml-2 min-h-10 font-[var(--weight-semibold)] text-[var(--text-primary)]">Dismiss</button>
-          </div>
+          </InlineMessage>
         )}
       </div>
       <DictationUnavailableModal

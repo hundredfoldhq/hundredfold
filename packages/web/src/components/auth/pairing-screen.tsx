@@ -5,6 +5,7 @@ import { AuthStateIcon, AuthStateLabel } from "./auth-motion"
 import { BrandMark } from "@/components/brand-mark-image"
 import { PRODUCT_NAME } from "@/lib/brand"
 import { SignInForm } from "./sign-in-form"
+import { Banner } from "@/components/ui/banner"
 
 type PairingMode = "code" | "token"
 type PairingFlow = "cli" | "web" | null
@@ -157,9 +158,9 @@ export function PairingScreen({ authState, pairing, error, onPair, onSignIn }: P
           </button>
 
           {visibleError && (
-            <div id={errorId} role="alert" aria-live="polite" className="animate-auth-reveal rounded-[var(--radius-md)] bg-danger-soft px-[var(--space-3)] py-[var(--space-2)] text-[length:var(--text-footnote)] text-danger-soft-foreground">
+            <Banner level="error" id={errorId} aria-live="polite" className="animate-auth-reveal">
               {visibleError}
-            </div>
+            </Banner>
           )}
 
           <button

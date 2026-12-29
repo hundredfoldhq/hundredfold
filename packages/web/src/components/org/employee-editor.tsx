@@ -18,6 +18,8 @@ import {
 } from "@/components/ui/select"
 import { ModelSelectorRow, type SelectorValue } from "@/components/chat/model-selector-row"
 import { rankLabel } from "@/lib/rank-label"
+import { InlineMessage } from "@/components/ui/inline-message"
+import { Banner } from "@/components/ui/banner"
 
 const RANKS = ["executive", "manager", "senior", "employee"] as const
 const NONE = "__none__"
@@ -217,7 +219,7 @@ export function EmployeeEditor({
           />
         )}
         {displayNameInvalid && (
-          <span className="text-[length:var(--text-caption1)] text-[var(--system-red)]">Required.</span>
+          <InlineMessage level="error" size="caption" as="span">Required.</InlineMessage>
         )}
       </Field>
 
@@ -315,7 +317,7 @@ export function EmployeeEditor({
             />
             <div className="flex justify-between">
               {personaInvalid ? (
-                <span className="text-[length:var(--text-caption1)] text-[var(--system-red)]">Persona cannot be empty.</span>
+                <InlineMessage level="error" size="caption" as="span">Persona cannot be empty.</InlineMessage>
               ) : <span />}
               <span className="text-[length:var(--text-caption1)] tabular-nums text-[var(--text-tertiary)]">{persona.length} chars</span>
             </div>
@@ -337,11 +339,9 @@ export function EmployeeEditor({
       </div>
 
       {error && (
-        <div
-          className="rounded-[var(--radius-md)] bg-danger-soft px-[var(--space-3)] py-[var(--space-2)] text-[length:var(--text-caption1)] text-danger-soft-foreground"
-        >
+        <Banner level="error">
           {error}
-        </div>
+        </Banner>
       )}
 
       <div className="sticky bottom-[calc(49px+var(--safe-bottom))] flex items-center justify-end gap-[var(--space-2)] bg-overlay py-[var(--space-2)] lg:bottom-0">

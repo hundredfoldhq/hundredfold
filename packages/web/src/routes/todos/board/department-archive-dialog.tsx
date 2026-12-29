@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { DIALOG_ACTION_CLASS, DIALOG_CANCEL_CLASS } from "@/components/ui/dialog-actions"
 import { DepartmentArchiveError, departmentApi } from "@/lib/department-api"
+import { Banner } from "@/components/ui/banner"
 
 /* The confirmation dialog behind the department board's `⋯` menu. It lives in its
  * own module so the board chunk only loads it once someone picks the action. */
@@ -61,9 +62,9 @@ function dialogText(stage: ArchiveStage, title: string, prefix: string | undefin
 
 function Failure({ error }: { error: unknown }) {
   return (
-    <div role="alert" data-testid="department-archive-error" className={`${NOTICE_CLASS} text-[var(--system-red)]`} style={{ background: "color-mix(in srgb, var(--system-red) 8%, transparent)" }}>
+    <Banner level="error" data-testid="department-archive-error" className="mt-4">
       {error instanceof Error ? error.message : "The department could not be changed."}
-    </div>
+    </Banner>
   )
 }
 

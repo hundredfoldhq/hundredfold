@@ -1,5 +1,6 @@
 import { externalLinkTarget } from "@/lib/app-shell"
 import type { EngineRegistryEntry, InternalFallbackStatus } from "@/lib/engine-registry"
+import { Banner } from "@/components/ui/banner"
 
 /** Where the host migration is written down. */
 export const FALLBACK_MIGRATION_URL = "https://github.com/hundredfoldhq/hundredfold/blob/main/docs/fallback-chains.md#migrating-a-host"
@@ -27,11 +28,7 @@ export function OpencodeFallbackNotice({ entry }: { entry: EngineRegistryEntry }
   const status = entry.internalFallback
   if (entry.name !== "opencode" || !status?.detected) return null
   return (
-    <p
-      data-opencode-internal-fallback={status.neutralised ? "neutralised" : "active"}
-      role="status"
-      className="mt-[var(--space-2)] rounded-[var(--radius-md)] bg-warning-soft px-[var(--space-3)] py-[var(--space-2)] text-[length:var(--text-caption1)] text-[var(--text-primary)]"
-    >
+    <Banner level="warning" data-opencode-internal-fallback={status.neutralised ? "neutralised" : "active"} className="mt-[var(--space-2)]">
       {noticeSentence(status)}
       {!status.neutralised && (
         <>
@@ -43,6 +40,6 @@ export function OpencodeFallbackNotice({ entry }: { entry: EngineRegistryEntry }
           {" to see where it is and confirm it is gone."}
         </>
       )}
-    </p>
+    </Banner>
   )
 }

@@ -23,6 +23,8 @@ import {
   type CronRunWire,
 } from "./shared"
 import { RunRow } from "./run-row"
+import { Banner } from "@/components/ui/banner"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 /* design-cron §2.4 — a cron job opens as a document (the Skills idiom): back
  * link, large-title name, the schedule as a sentence, quiet mono metadata,
@@ -162,16 +164,16 @@ export default function CronDetailPage() {
               </Button>
             </div>
           ) : jobsQuery.isError ? (
-            <div className="rounded-[var(--radius-lg)] bg-danger-soft p-4 text-[length:var(--text-subheadline)] text-[var(--danger-soft-foreground)]">
+            <Banner level="error">
               {jobsQuery.error instanceof Error ? jobsQuery.error.message : "Failed to load the job"}
-            </div>
+            </Banner>
           ) : job ? (
             <>
 
               {trigger.isError && (
-                <div className="mt-4 rounded-[var(--radius-md)] bg-danger-soft px-3 py-2 text-[length:var(--text-footnote)] text-[var(--danger-soft-foreground)]">
+                <Banner level="error" className="mt-4">
                   {trigger.error instanceof Error ? trigger.error.message : "Couldn't trigger the job"}
-                </div>
+                </Banner>
               )}
 
               <section className="mt-8">
@@ -217,12 +219,12 @@ export default function CronDetailPage() {
                       />
                       <span data-testid="cron-keep-todo-text">Keep a Todo for each run</span>
                       {job.problem && (
-                        <span className="text-[length:var(--text-caption1)] text-[var(--danger-soft-foreground)]" role="alert">{job.problem}</span>
+                        <InlineMessage level="error" size="caption" as="span">{job.problem}</InlineMessage>
                       )}
                       {keepTodo.isError && (
-                        <span className="text-[length:var(--text-caption1)] text-[var(--danger-soft-foreground)]" role="alert">
+                        <InlineMessage level="error" size="caption" as="span">
                           {keepTodo.error instanceof Error ? keepTodo.error.message : "Couldn't change it"}
-                        </span>
+                        </InlineMessage>
                       )}
                     </OverviewRow>
                   )}

@@ -10,7 +10,9 @@ import { engineDisplayName } from "@/lib/engine-names"
 import { SettingsSelect } from "../shared"
 import { EmployeeUse, money } from "./person-employee-use"
 import { allowanceKey, employeeUseKey } from "./use-people"
-import { ERROR, NOTE, SUBHEAD } from "./styles"
+import { NOTE, SUBHEAD } from "./styles"
+import { Banner } from "@/components/ui/banner"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 /* A board member's own employees, on their row in People (spec 013, personal-department.md section 6; calls C96 and C97): whether they are
  * allowed, what a month may cost, which engines, models and account they run on, and how they are used. Owners only. An owner is told
@@ -128,7 +130,7 @@ function AllowanceForm({ person, view }: { person: PersonWire; view: EmployeeAll
         <span className={SUBHEAD}>The account they run on</span>
         <SettingsSelect ariaLabel={`Account for ${person.displayName}'s agents`} value={draft.account} onChange={(account) => setDraft({ ...draft, account })} options={accounts} />
       </div>
-      {error && <p role="alert" data-testid={`allowance-error-${person.id}`} className={ERROR}>{accountsErrorText(error)}</p>}
+      {error && <InlineMessage level="error" className="mt-2" data-testid={`allowance-error-${person.id}`}>{accountsErrorText(error)}</InlineMessage>}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" size="sm" disabled={!ready || save.isPending}>{save.isPending ? "Saving…" : saveLabel(view)}</Button>
         {view.allowance?.on && <Button type="button" size="sm" variant="secondary" disabled={off.isPending} onClick={() => off.mutate()}>Turn off</Button>}
@@ -148,7 +150,7 @@ function Month({ view }: { view: EmployeeAllowanceViewWire }) {
       <p className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
         Chats and Todo work {money(month.chatsCostUsd)} · scheduler runs {money(month.runsCostUsd)}
       </p>
-      {month.hold && <p role="status" data-testid="allowance-hold" className="rounded-[var(--radius-md)] bg-warning-soft px-3 py-2 text-[length:var(--text-footnote)] text-[var(--warning-soft-foreground)]">{month.hold.message}</p>}
+      {month.hold && <Banner level="warning" data-testid="allowance-hold">{month.hold.message}</Banner>}
       {month.costUnknownTurns > 0 && <p className={NOTE}>{month.costUnknownTurns} turn{month.costUnknownTurns === 1 ? "" : "s"} cost nothing the gateway could count. Saving clears this.</p>}
     </div>
   )
@@ -173,7 +175,7 @@ export function EmployeesPanel({ person }: { person: PersonWire }) {
           {person.displayName} may have agents of their own once you allow them here. They run on the company&rsquo;s engine account and can only use the gateway&rsquo;s own tools.
         </p>
         {allowance.isPending && <p className={NOTE}>Loading…</p>}
-        {allowance.isError && <p role="alert" className={ERROR}>{accountsErrorText(allowance.error, "Couldn't load what is allowed.")}</p>}
+        {allowance.isError && <Banner level="error" className="mt-2">{accountsErrorText(allowance.error, "Couldn't load what is allowed.")}</Banner>}
         {allowance.data && (
           <>
             <Month view={allowance.data} />

@@ -11,6 +11,7 @@ import { Textarea } from '@/components/ui/textarea'
 import type { ScheduledMessages } from './use-scheduled-messages'
 import { takeScheduledEdit, useScheduledEditRequest } from './scheduled-edit-request'
 import { CHAT_COMPOSER_MEASURE } from './chat-composer-presentation'
+import { InlineMessage } from '@/components/ui/inline-message'
 
 /* The strip above the composer while messages are scheduled for later: every pending one and any that failed in the
  * last week, each with the time it is due, its text, and what can be done with it. A pending row can be edited (its text
@@ -208,7 +209,7 @@ function ScheduledRow({ row, scheduled, clock, editRequest }: {
         )}
       </div>
       {failed && row.error && <p role="note" className="m-0 mt-0.5 break-words text-[length:var(--text-caption1)] text-[var(--danger-soft-foreground)]">{row.error}</p>}
-      {error && error !== row.error && <p role="alert" className="m-0 mt-0.5 break-words text-[length:var(--text-caption1)] text-[var(--danger-soft-foreground)]">{error}</p>}
+      {error && error !== row.error && <InlineMessage level="error" size="caption" className="m-0 mt-0.5">{error}</InlineMessage>}
     </li>
   )
 }
@@ -344,7 +345,7 @@ function ScheduledEditor({ row, clock, onText, onSave, onCancel, busy, error }: 
         busy={busy}
       />
       {picking && isCoarsePointer() && <EditorTimePicker sendAt={sendAt} clock={clock} onPick={setSendAt} onClose={() => setPicking(false)} sheet />}
-      {error && <p role="alert" className="m-0 break-words text-[length:var(--text-caption1)] text-[var(--danger-soft-foreground)]">{error}</p>}
+      {error && <InlineMessage level="error" size="caption" className="m-0">{error}</InlineMessage>}
     </div>
   )
 }

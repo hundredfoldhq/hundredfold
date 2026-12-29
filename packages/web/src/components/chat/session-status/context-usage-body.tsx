@@ -7,6 +7,8 @@ import { fmtDuration, fmtK, formatContextUsage, type ContextUsage } from '@/lib/
 import { InspectorRow } from '@/components/chat/inspector/inspector-frame'
 import { compactDisabledReason, enabledBudget } from './context-meter-model'
 import type { CompactPhase } from './use-compact-flow'
+import { InlineMessage } from '@/components/ui/inline-message'
+import { Banner } from '@/components/ui/banner'
 
 interface ContextUsageBodyProps {
   data: ContextUsageWire
@@ -81,14 +83,10 @@ function IdleNotice({ data, busy, turnRan }: { data: ContextUsageWire; busy: boo
   const idleMs = now == null ? null : coldIdleMs(data, now)
   if (idleMs == null) return null
   return (
-    <p
-      role="status"
-      data-testid="context-idle-notice"
-      className="m-0 flex items-start gap-2 rounded-[var(--radius-md)] bg-[var(--warning-soft)] px-2 py-1.5 text-[length:var(--text-caption1)] leading-snug text-[var(--warning-soft-foreground)]"
-    >
+    <Banner level="warning" data-testid="context-idle-notice" className="flex-nowrap items-start gap-2 rounded-[var(--radius-md)] px-2 py-1.5 text-[length:var(--text-caption1)] leading-snug [&>div]:flex [&>div]:basis-0 [&>div]:items-start [&>div]:gap-2">
       <Clock aria-hidden className="mt-px size-3.5 shrink-0" />
       <span>Idle {fmtDuration(idleMs / 1000)} · compacts before your next message</span>
-    </p>
+    </Banner>
   )
 }
 
@@ -152,10 +150,10 @@ function CompactStatus({ reason, compacting, phase }: { reason: string | null; c
         <p data-testid="compact-reason" className="m-0 text-[length:var(--text-caption2)] leading-snug text-[var(--text-tertiary)]">{reason}</p>
       )}
       {phase.kind === 'done' && (
-        <p role="status" data-testid="compact-outcome" className="m-0 text-[length:var(--text-caption2)] leading-snug text-[var(--text-secondary)]">{phase.message}</p>
+        <InlineMessage level="info" size="caption" data-testid="compact-outcome" className="m-0 leading-snug">{phase.message}</InlineMessage>
       )}
       {phase.kind === 'error' && (
-        <p role="alert" data-testid="compact-error" className="m-0 text-[length:var(--text-caption2)] leading-snug text-[var(--system-red)]">{phase.message}</p>
+        <InlineMessage level="error" size="caption" data-testid="compact-error" className="m-0 leading-snug">{phase.message}</InlineMessage>
       )}
     </>
   )

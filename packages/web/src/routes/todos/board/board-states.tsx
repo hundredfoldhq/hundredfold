@@ -2,6 +2,7 @@ import { operatorSafeTodoError } from "@/lib/todos"
 import { ApiError } from "@/lib/api"
 import { useMember } from "@/hooks/use-principal"
 import { BoardNotShared } from "@/routes/member/board-not-shared"
+import { Banner } from "@/components/ui/banner"
 
 /** In a chat layout tab the columns keep a readable width and the strip scrolls sideways, whatever
  *  the pane's width: the route's columns share the screen's. */
@@ -14,12 +15,9 @@ export function BoardErrorCard({ error, testId = "board-error", belowFilterBar =
   if (member && error instanceof ApiError && error.status === 404) return <BoardNotShared embedded />
   return (
     <div className={`px-10 ${belowFilterBar ? "pt-2" : "pt-5"} max-[700px]:px-0 max-[700px]:pt-2`}>
-      <div
-        data-testid={testId}
-        className="max-w-[560px] rounded-[var(--radius-lg)] bg-[var(--fill-quaternary)] p-4 text-[length:var(--text-subheadline)] text-[var(--system-red)]"
-      >
+      <Banner level="error" data-testid={testId} className="max-w-[560px]">
         {operatorSafeTodoError(error, "Couldn't load this board")}
-      </div>
+      </Banner>
     </div>
   )
 }

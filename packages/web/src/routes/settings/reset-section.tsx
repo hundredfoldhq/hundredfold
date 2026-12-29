@@ -7,6 +7,7 @@ import { LoadBoundary, useIdlePreload } from "@/components/ui/lazy-overlay"
 import { api, type OnboardingStatus } from "@/lib/api"
 import { queryKeys } from "@/lib/query-keys"
 import { Section } from "./shared"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 const loadWizard = () => import("@/components/onboarding-wizard").then((m) => ({ default: m.OnboardingWizard }))
 const OnboardingWizard = lazy(loadWizard)
@@ -82,9 +83,9 @@ export function ResetSection({ resetAll }: { resetAll: () => void }) {
         </Button>
       </div>
       {failed ? (
-        <p role="alert" className="text-[length:var(--text-footnote)] text-[var(--system-red)]">
+        <InlineMessage level="error">
           Couldn&apos;t load your setup. Check that the gateway is running, then try again.
-        </p>
+        </InlineMessage>
       ) : null}
       {rerun ? (
         <LoadBoundary what="The setup wizard" onFailed={closeWizard}>

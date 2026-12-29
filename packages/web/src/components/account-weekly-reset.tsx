@@ -3,6 +3,7 @@ import { Switch } from "@/components/ui/switch"
 import type { WeeklyResetView } from "@/lib/api-engine-limits"
 import { setWeeklyReset } from "@/lib/api-weekly-reset"
 import { agoLabel, expiryLabel } from "@/routes/limits/format"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 /**
  * A local Claude account's weekly 5-hour limit reset, on its card on the Engines page: the switch and one line saying
@@ -51,7 +52,7 @@ export function WeeklyResetControl({ account, label, reading }: { account: strin
       <p className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
         Resets the 5-hour limit by itself when this account reaches it. It cannot be undone, and the usage still counts towards the weekly limit.
       </p>
-      {error ? <p role="alert" className="text-[length:var(--text-caption1)] text-[var(--system-red)]">{error}</p> : null}
+      {error ? <InlineMessage level="error" size="caption">{error}</InlineMessage> : null}
     </div>
   )
 }

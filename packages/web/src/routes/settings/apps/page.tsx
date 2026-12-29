@@ -10,6 +10,7 @@ import type { AppRow } from '@/apps/types'
 import { AppSettingsRow } from './app-row'
 import { useAroundAppsWrite } from './config-write'
 import { WebhooksScreen } from './webhooks-screen'
+import { Banner } from '@/components/ui/banner'
 
 /**
  * Settings › Apps (FR-036, FR-037): every app in the instance's apps folder, on or off or failing, with why, what runs
@@ -17,7 +18,7 @@ import { WebhooksScreen } from './webhooks-screen'
  * are states to act on, not absences.
  */
 function ActionError({ error }: { error: Error }) {
-  return <div role="alert" data-testid="apps-action-error" className="mb-4 rounded-[var(--radius-lg)] bg-danger-soft px-4 py-3 text-[length:var(--text-footnote)] text-[var(--danger-soft-foreground)]">{error.message}</div>
+  return <Banner level="error" data-testid="apps-action-error" className="mb-4">{error.message}</Banner>
 }
 
 type Handlers = { onToggle: (id: string, enabled: boolean) => void; onReveal: (id: string) => void; onDeleteData: (id: string) => void; onWebhooks: (id: string) => void }
@@ -50,7 +51,7 @@ function AppList({ rows, handlers }: { rows: AppRow[]; handlers: Handlers }) {
 }
 
 function LoadFailure({ error }: { error: unknown }) {
-  return <div role="alert" className="rounded-[var(--radius-lg)] bg-danger-soft p-4 text-[length:var(--text-subheadline)] text-[var(--danger-soft-foreground)]">{error instanceof Error ? error.message : 'Failed to load apps'}</div>
+  return <Banner level="error">{error instanceof Error ? error.message : 'Failed to load apps'}</Banner>
 }
 
 function useAppActions(onWebhooks: (id: string) => void) {
