@@ -9,7 +9,9 @@ import { describe, expect, it } from "vitest"
 
 const root = fileURLToPath(new URL("./src-tauri/", import.meta.url))
 const read = (path: string) => readFileSync(join(root, path), "utf8")
-const uncommented = (source: string) => source.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "")
+// Literals are matched first, so a `"audio/*"` does not open a comment.
+const uncommented = (source: string) =>
+  source.replace(/("(?:\\[\s\S]|[^"\\])*"|'(?:\\.|[^'\\\n])')|\/\*[\s\S]*?\*\/|\/\/.*/g, "$1")
 
 const bridgeClass = "run.hundredfold.shell.voice.VoiceBridge"
 const rust = uncommented(read("src/android.rs"))
@@ -21,27 +23,46 @@ const rules = read("gen/android/app/proguard-rules.pro").replace(/#.*$/gm, "")
 /** `name(signature)` of every bridge method `android.rs` asks the JVM for. */
 function calledFromRust(): string[] {
   const calls: string[] = []
-  // `.call(..)` is the helper; `call_method(..)` is the JNI lookup it and the array calls use.
-  for (const match of rust.matchAll(/(?:\.call|\bcall_method)\s*\(\s*/g)) {
+  let passThrough = 0
+  // `call` is the helper; `call_method` is the JNI lookup it and the array calls use.
+  for (const match of rust.matchAll(/(?:\.|::)\s*call\b|\bcall_method\b/g)) {
+    const jni = match[0] === "call_method"
     const rest = rust.slice(match.index + match[0].length)
-    const object = match[0].includes("call_method") ? /^&bridge\.object\s*,\s*/.exec(rest) : [""]
-    const args = object ? rest.slice(object[0].length) : rest
+    const open = (jni ? /^\s*\(\s*&bridge\.object\s*,\s*/ : /^\s*\(\s*/).exec(rest)
+    const args = open ? rest.slice(open[0].length) : ""
     // The helper's own lookup passes its arguments through.
-    if (object && /^name\s*,\s*signature\b/.test(args)) continue
-    const literal = object && /^"(\w+)"\s*,\s*"([^"]+)"/.exec(args)
+    if (jni && /^name\s*,\s*signature\b/.test(args)) {
+      passThrough += 1
+      continue
+    }
+    const literal = /^"(\w+)"\s*,\s*"([^"]+)"/.exec(args)
     // A call this cannot read is a method it cannot check: teach it the new shape.
-    if (!literal) throw new Error(`unreadable JNI call in android.rs: ${rest.slice(0, 80)}`)
+    if (!literal) throw new Error(`unreadable JNI call in android.rs: ${match[0]}${rest.slice(0, 80)}`)
     calls.push(`${literal[1]}${literal[2]}`)
   }
+  // A second pass-through would be a second helper whose callers go unread.
+  expect(passThrough).toBe(1)
   return [...new Set(calls)].sort()
+}
+
+/** The text directly inside a file's one top-level class: no method bodies, no companion. */
+function members(source: string): string {
+  let depth = 0
+  return [...source]
+    .filter((char) => {
+      if (char === "}") depth -= 1
+      const direct = depth === 1
+      if (char === "{") depth += 1
+      return direct
+    })
+    .join("")
 }
 
 /** `name(signature)` of every public `Unit` method of the bridge class itself. */
 function declaredByBridge(): string[] {
   const jni: Record<string, string> = { Boolean: "Z", Int: "I", Float: "F", ByteArray: "[B" }
-  const body = kotlin.slice(0, kotlin.indexOf("companion object"))
-  const plain = body.replace(/@\w+(\([^()]*\))?/g, "")
-  return [...plain.matchAll(/^ {4}fun (\w+)\(([^)]*)\)\s*\{/gm)].map(([, name, params]) => {
+  const plain = members(kotlin.replace(/@\w+(\([^()]*\))?/g, ""))
+  return [...plain.matchAll(/^\s*fun (\w+)\(([^)]*)\)\s*\{/gm)].map(([, name, params]) => {
     const types = params
       .split(",")
       .filter((param) => param.trim())
@@ -67,10 +88,15 @@ describe("Android release build", () => {
     expect(declaredByBridge()).toEqual(expect.arrayContaining(called))
   })
 
-  it("calls Kotlin by name from android.rs only", () => {
-    const callers = readdirSync(join(root, "src"), { recursive: true, encoding: "utf8" })
+  it("reaches Kotlin by name only in ways read above", () => {
+    const sources = readdirSync(join(root, "src"), { recursive: true, encoding: "utf8" })
       .filter((file) => file.endsWith(".rs"))
-      .filter((file) => /\bcall(_static)?_method\s*\(/.test(uncommented(read(join("src", file)))))
-    expect(callers).toEqual(["android.rs"])
+      .map((file) => [file, uncommented(read(join("src", file)))])
+    const using = (pattern: RegExp) => sources.filter(([, text]) => pattern.test(text)).map(([file]) => file)
+    // Other JNI ways to find, build or call a Java class. Nothing here reads them.
+    const unread =
+      /\b(call_(static|nonvirtual)_method(_unchecked)?|call_method_unchecked|get(_static)?_method_id|new_object(_unchecked)?|find_class|load_class|from_reflected_method)\b/
+    expect(using(unread)).toEqual([])
+    expect(using(/\bcall_method\b/)).toEqual(["android.rs"])
   })
 })
