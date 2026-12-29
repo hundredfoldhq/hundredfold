@@ -137,6 +137,11 @@ or archives those of its write store and company, pinned ones excepted (`403 not
 these routes, `409`'s `current` included, unless the session is marked with that store and is a
 member. Naming the store in a recall is what marks it; an id never does.
 
+**Pin, move and delete, for a person.** A pin changes neither `version` nor `strength`: it changes no words, and a
+pinned entry is simply never faded. Asking for what already is answers the entry and records nothing. Pinning an
+archived entry is `403 not_allowed`: restore it first. A move answers the entry as its mover may see it, `movedFrom`
+included only when they may read that store.
+
 ### `GET /entries` (P, phase 2)
 
 Query: `store` (repeatable; default every readable one), `q`, `kind`, `writer`, `from`, `to`,
@@ -144,17 +149,56 @@ Query: `store` (repeatable; default every readable one), `q`, `kind`, `writer`, 
 read as spec 018 reads a project filter), `state` (`live` default, `archived`, `pinned`),
 `sort` (`relevance` with `q`, else `newest`, `strength`), `limit` (50, at most 200), `cursor`.
 
-`{ entries: [Entry], nextCursor, total, degraded }`. With `q`, at most 200 results and no cursor.
+`{ entries: [Entry], nextCursor, total, degraded }`. `store` names only stores the viewer may read
+(`403 store_not_available`). `from` and `to` are a date or a time; a day given as `to` is included whole. A cursor
+holds the list still while entries are added, archived or moved, and strength is measured at the first page's time;
+one this list did not give is `400`.
+
+With `q` there is no cursor (`400` with one) and `nextCursor` is null. `total` is how many were found, **at most 200**,
+and `entries` holds the first `limit` of them, so more than `limit` found are reached only by a larger `limit`.
+`degraded` is true when the index could not answer and words alone were searched. The index holds no archived entry, so
+`state=archived` is searched by words alone, and `degraded` is false.
 
 ### `GET /stores` (P, phase 2)
 
 `{ stores: [ { id, name, kind: "company"|"board"|"personal", private, entries, archived, role: "operator"|"viewer"|"collaborator"|"owner", closed } ] }`
 
+Every store the viewer may read: the company's when it is theirs, and every department's **whether or not anything
+has been written to it**, with counts of 0. An archived department's store is listed only while it has been used.
+Company first, then by name. `entries` counts live entries, pinned ones among them.
+
 ### `GET /activity` (P, phase 2)
 
 Query: `store`, `action` (repeatable), `actor`, `limit`, `cursor`.
 `{ activity: [ { id, at, action, entryId, store, target, actor, sessionId, todoId, rule, detail } ], nextCursor }`,
-with the visibility rules of data-model.md.
+with the visibility rules of data-model.md. Without `store`, every store the viewer may read, used or not. Newest
+first; `limit` 50, at most 200. `actor` is a writer's id, or `gateway` for what the gateway did itself.
+
+A move is two lines, one under each store. **The `in` line is left out when both of its stores are asked about**, so
+one move is one line to whoever sees both. A refused request's `entryId` is null when that entry is now in a store the
+viewer may not read.
+
+## Board members (phase 2)
+
+A board member's sign-in reaches memory only under `/api/member/memory/`, with the bodies, answers and errors above:
+
+| Route under `/api/member/memory/` | As |
+|---|---|
+| `GET entries`, `POST entries` | `GET /entries`, `POST /entries` |
+| `GET stores`, `GET activity` | `GET /stores`, `GET /activity` |
+| `GET entries/:id`, `PATCH entries/:id`, `DELETE entries/:id` | the same under `/entries/:id` |
+| `POST entries/:id/archive`, `POST entries/:id/restore`, `PUT entries/:id/pin`, `POST entries/:id/move` | the same |
+
+There is no `scope`, `recall` or `status`. While memory is off all of them are `404`.
+
+They read the stores of the boards they have a grant on, never the company's. A viewer only reads: naming a store to
+write or move into is `403 store_not_available`, and changing an entry `403 not_allowed`. A collaborator or owner
+writes, edits, archives, restores and pins, and moves between two stores they can write. Delete for good is `403
+not_allowed` for every member until private boards have their stores (FR-047).
+
+`todoId` and `project` are shown to a member as their own board routes would show them. **`sessionId` and
+`sessionTitle` are shown only for a chat of their own**: other sessions are not theirs to read, whatever board they
+worked on.
 
 ## Operator
 
@@ -209,4 +253,5 @@ entries of any store the operator may read. At most 5,000 a call.
 ## Live updates
 
 `company:changed` with `{ entity: "memory", action, id, store }`, sent only to viewers who may read
-the store. No text.
+the store. No text. A move is one frame for each store, neither naming the other. **A change to many entries at once
+(the daily sweep, an adoption) is one frame for each store with `id: null`**: read that store's list again.

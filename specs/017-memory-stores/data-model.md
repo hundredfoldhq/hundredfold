@@ -131,11 +131,15 @@ Append-only. It is the Activity tab and each entry's history.
 Deleting an entry for good removes `before` and `after` from its rows and keeps the rows. In the same
 transaction the entry's suggestions go, those that name it as a target included, and the full-text index is
 cleared of its words. `memory_entries_fts` is created with FTS5's `secure-delete` option for that: without it
-the words stay in the index's blocks, where `MATCH` no longer finds them.
+the words stay in the index's blocks, where `MATCH` no longer finds them. That is not enough alone. A word can also
+be the key of one of the index's pages (`memory_entries_fts_idx`), whole where the word before it starts alike, so a
+delete for good also rebuilds the index, in the same transaction. That reads every entry, and the gateway answers
+nothing else meanwhile: seconds at 50,000 entries.
 
 Who sees a row: readers of `store`. A row whose `store` the viewer may not read is not listed. A
 `target` is named only when it is a store the viewer may read. Otherwise it reads "another store",
 the same for a private store, a store of a board they are not on, and a name that is no store. A
+refusal's `entry_id` is null when that entry is now in a store the viewer may not read. A
 move is two rows: one under the store it left (`detail.direction` `out`) and one under the store it reached
 (`in`), each with the other as `target`. An entry's history shows a viewer who may read both only the `out` row.
 
