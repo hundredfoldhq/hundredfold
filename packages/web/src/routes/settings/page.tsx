@@ -46,6 +46,7 @@ import { instanceLimits } from "./calendar/plan/instance-limits"
 import { PlanSettings } from "./calendar/plan/plan-settings"
 import { useConfigCommit } from "./use-config-commit"
 import { useWhatsAppStates, WhatsAppStatus } from "./whatsapp-state"
+import { WorkSettingsSection } from "./work/section"
 import { DraftInput, EMPTY_ALLOW_LIST, ListInput } from "./draft-input"
 import { SecretInput } from "./secret-input"
 import { useInstanceIdentity } from "./use-instance-identity"
@@ -70,7 +71,7 @@ import { Input } from "@/components/ui/input"
 // ---------------------------------------------------------------------------
 
 /** The sections drawn from the gateway's config, which wait for it to load. */
-const CONFIG_SECTIONS: readonly SettingsSectionId[] = ["branding", "navigation", "calendar", "gateway", "engines", "sessions", "connectors", "cron", "logging", "voice"]
+const CONFIG_SECTIONS: readonly SettingsSectionId[] = ["branding", "navigation", "calendar", "work", "gateway", "engines", "sessions", "connectors", "cron", "logging", "voice"]
 
 export default function SettingsPage() {
   // The section is the address's (and so the tab's): /settings/<section>.
@@ -371,6 +372,8 @@ export default function SettingsPage() {
                   The calendar is switched off on this gateway.
                 </p>
               ))}
+
+              {shown("work") && <WorkSettingsSection config={config.workGrants ?? {}} onChange={updateConfig} saved={saveState.phase === "saved"} />}
 
               {/* -- Navigation: the order of the rail, the phone's bar and More -- */}
               {shown("navigation") && <NavigationSection navigation={config.navigation} onChange={updateConfig} />}

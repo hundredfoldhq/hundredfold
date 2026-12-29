@@ -1,3 +1,4 @@
+import type { WorkGrantsConfig } from "./work/values"
 import type { NavigationOrder } from "@/lib/nav-order"
 import type { PortalConfig } from "@/lib/api-config"
 import type { EnginesConfig } from "./engines/chain-model"
@@ -97,6 +98,7 @@ export interface Config {
     maxRunsPerUserPerDay?: number
     runs?: { monthlyUsdPerUser?: number | null; concurrency?: number; allowUnpricedModels?: boolean; [key: string]: unknown }
   }
+  workGrants?: WorkGrantsConfig
   portal?: PortalConfig
   [key: string]: unknown
 }

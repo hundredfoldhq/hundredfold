@@ -1,6 +1,7 @@
 import type { Visibility } from "../calendar/privacy/readable.js";
 import { calendarOn } from "../shared/calendar-config.js";
 import type { HundredfoldConfig } from "../shared/types.js";
+import { workGrantsOn } from "../work-grants/config.js";
 import {
   cronCandidates,
   employeeCandidates,
@@ -58,7 +59,7 @@ function resultsForKind(kind: SearchKind, parsed: ParsedQuery, request: GlobalSe
   if (kind === "employee") return searchEntities(kind, employeeCandidates(config, request.mayReadPersona, request.showsMemberEmployees === true), words, limit);
   if (kind === "cron") return searchEntities(kind, cronCandidates(), words, limit);
   if (kind === "skill") return searchEntities(kind, skillCandidates(), words, limit);
-  return searchEntities(kind, pageCandidates(config.gateway.notesEnabled === true, calendarOn(config)), words, limit);
+  return searchEntities(kind, pageCandidates(config.gateway.notesEnabled === true, calendarOn(config), workGrantsOn(config)), words, limit);
 }
 
 /** Notes are a gated feature; when it is off the kind does not exist, exactly as

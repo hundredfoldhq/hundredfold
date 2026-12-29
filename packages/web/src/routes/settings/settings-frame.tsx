@@ -14,6 +14,7 @@ export const SETTINGS_SECTION_TITLES: Record<SettingsSectionId, string> = {
   people: "People",
   shortcuts: "Shortcuts",
   calendar: "Calendar",
+  work: "Work",
   gateway: "Gateway",
   engines: "Engines",
   sessions: "Sessions",
