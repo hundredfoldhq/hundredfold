@@ -43,7 +43,8 @@ Tests that need systemd skip with a reason where there is none, and use units an
 
 - [ ] T033 `wrap.ts` with its defaults and tests (quotes, `&&`, pipes, redirects, `cd`, env prefixes, `yarn test` against the builtin `test`, heredocs left alone), and the Claude hook reply.
       Prove a wait longer than the shell tool's limit does not fail the work.
-- [ ] T034 The same in both OpenCode plugins, with the command timeout not counting the wait.
+- [ ] T034 The same in both OpenCode plugins, with the command timeout not counting the wait. The server-mode turn stays open for a moved granted command
+      (gateway contract, "Long waits"): its reply reaches the chat, stop ends it, the time limit closes it.
 - [ ] T037 The command policy judges the command inside `grant run`, both forms, on Claude and both OpenCode plugins.
 - [ ] T040 The prelude and the one helper for every local engine start, and `remoteLaunchCommand`. Off gives byte-identical arguments.
 - [ ] T041 Stop and cleanup end the session's scope; closing an idle terminal does not. The daemon and restart helper leave it: a gateway

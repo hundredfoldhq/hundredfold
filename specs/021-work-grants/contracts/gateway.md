@@ -47,6 +47,22 @@ puts no size in the line: `grant run` works that out on the host (host contract,
 policy. Defaults cover test, build, typecheck and lint runs of the common JavaScript, Python, Go, Rust, make, CMake, Gradle and Maven
 tools, and `docker build`. A targeted run of one file is heavy too: size is not guessed.
 
+## Long waits
+
+A granted command may wait and then run for longer than an engine's own limit on a shell command. The work must not be cut short, and its
+result must reach the agent and the chat. Proven on real engines on 2026-12-29:
+
+- **Claude Code** moves the command to the background at its limit and wakes the agent with the result. Hundredfold tracks a command moved
+  that way like one the agent put there.
+- **OpenCode 1.x and 2.0**: the command-timeout plugin raises the limit of a granted command to the longest wait plus the longest run plus
+  five minutes. Without that the command is killed and the work never runs.
+- **OpenCode 2.6 and later** moves any command to the background after ten minutes. The command-timeout plugin leaves a granted one running.
+  In server mode the turn **stays open** while a moved granted command runs, until the agent has answered its result, as in run mode.
+  It stays open for at most the limit above. Stopping the turn works throughout and ends the grant, the server is not released
+  meanwhile, and a message sent to the session is treated as during any running turn.
+
+This holds for a grant typed by hand as well as a wrapped one.
+
 ## Command policy
 
 The policy that judges a shell command judges the command **inside** `hundredfold grant run`, in both forms, as if it had been typed
