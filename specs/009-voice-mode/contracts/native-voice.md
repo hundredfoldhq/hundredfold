@@ -7,7 +7,7 @@ client handles audio itself.
 
 | Command | Input | Result |
 |---|---|---|
-| `voice_start` | `{ target, sessionId, mode, token? }` | `{ ok }`, or an error code: `permission-denied`, `not-paired`, `unsupported`, `voice-busy`, `voice-cancelled`, `voice-audio-stuck`, `invalid-path`, `invalid-request`, `transport-failed` |
+| `voice_start` | `{ target, sessionId, mode, token? }` | `{ ok }`, or an error code: `permission-denied`, `not-paired`, `unsupported`, `voice-busy`, `voice-cancelled`, `voice-audio-stuck`, `invalid-path`, `invalid-request`, `transport-failed` (`permission-denied` only when the person refused; a permission request that failed or was never answered has its own code) |
 | `voice_stop` | `{ token? }`, or nothing | `{ ok }` (`invalid-request` for a malformed token) |
 | `voice_ptt` | `{ down: boolean }` | `{ ok }` |
 | `voice_decision_reply` | `{ decisionId: string, reply: "yes" \| "no" \| "cancel" }` | `{ ok }` (`invalid-request` for any other word or an id that is not 1-64 letters, digits, `-` or `_`) |
