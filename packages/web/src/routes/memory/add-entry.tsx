@@ -128,7 +128,7 @@ function AddForm({ stores, current, draft, onDraft, onClose, onAdded, phone }: A
       <KindField kind={draft.kind} phone={phone} onKind={(kind) => onDraft({ ...draft, kind })} />
       {said && <p role="alert" className="mem-error">{said}</p>}
       <div className="mem-form__acts">
-        <Button type="button" variant="ghost" onClick={discard}>Cancel</Button>
+        <Button type="button" variant="secondary" onClick={discard}>Cancel</Button>
         <Button type="submit" aria-disabled={add.isPending || undefined}>{add.isPending ? "Adding…" : "Add entry"}</Button>
       </div>
     </form>

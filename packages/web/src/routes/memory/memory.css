@@ -50,6 +50,9 @@
   .mem-tools .mem-chips { display: none; }
   .mem-folded { display: block; }
 }
+/* With the panel beside it there is no room for six chips. */
+.mem-body.has-side .mem-chips { display: none; }
+.mem-body.has-side .mem-folded { display: block; }
 
 /* ── Rows ──────────────────────────────────────────────────────────────────── */
 .mem-rows { display: flex; flex-direction: column; }
@@ -94,7 +97,7 @@
 .mem-side__h { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 8px 4px 16px; }
 .mem-side h2 { font-size: 1rem; font-weight: 600; }
 .mem-side__b { position: relative; flex: 1; min-height: 0; overflow: auto; padding: 4px 16px 16px; }
-.mem-side .textarea, .mem-side .input { background: var(--surface); }
+.mem-side .textarea, .mem-side .input, .mem-side .button--secondary { background: var(--surface); }
 .mem-form { display: flex; flex-direction: column; gap: 16px; }
 .mem-fld { display: flex; flex-direction: column; gap: 6px; min-width: 0; border: 0; }
 .mem-fld > legend, .mem-fld > label, .mem-fld > span { margin-bottom: 4px; font-size: 0.75rem; font-weight: 600; color: var(--muted); }
@@ -144,6 +147,8 @@
 
 /* ── The phone ─────────────────────────────────────────────────────────────── */
 .mem[data-phone] { padding: 0; }
+/* In a tab, the workspace fades what runs under its header; this header does not scroll, so it stands above the fade. */
+.mem[data-phone] > .mem-up, .mem[data-phone] > .mem-head, .mem[data-phone] .mem-push__h { position: relative; z-index: 6; }
 .mem[data-phone] > .mem-up { min-height: 44px; margin-left: 12px; font-size: 0.875rem; }
 .mem[data-phone] .mem-head { justify-content: space-between; padding: 8px 16px; }
 .mem[data-phone] .mem-col > .mem-note { margin-left: 16px; margin-right: 16px; }

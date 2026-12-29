@@ -71,7 +71,7 @@ export function WriterPanel(props: WriterProps) {
   return useMember() ? <WriterList filters={props.filters} onChange={props.onChange} known={seenNames(props.seen)} /> : <OperatorWriterPanel {...props} />
 }
 
-export function ProjectPanel({ filters, onChange, stores }: PanelProps & { stores: readonly MemoryStoreWire[] }) {
+export function ProjectPanel({ filters, onChange, stores, touch }: PanelProps & { stores: readonly MemoryStoreWire[]; touch: boolean }) {
   const projects = useProjectList()
   const [text, setText] = useState("")
   const needle = text.trim().toLowerCase()
@@ -100,7 +100,8 @@ export function ProjectPanel({ filters, onChange, stores }: PanelProps & { store
         ))}
         {shown.length === 0 && <p className="mem-pick__none">{projects.length === 0 ? "No projects yet." : "No match."}</p>}
       </div>
-      {filters.projects.length > 0 && <Button variant="link" size="sm" className="self-start" onClick={() => onChange({ ...filters, projects: [] })}>Clear projects</Button>}
+      {/* The sheet has a Clear of its own under every panel. */}
+      {!touch && filters.projects.length > 0 && <Button variant="link" size="sm" className="self-start" onClick={() => onChange({ ...filters, projects: [] })}>Clear projects</Button>}
     </div>
   )
 }

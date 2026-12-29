@@ -181,12 +181,17 @@ function FilterSheet({ filters, onChange, fields, total, onClose }: ToolbarProps
       />
     ),
   }
-  const footer = (
-    <div className="mem-sheet__acts">
-      <Button variant="ghost" onClick={() => onChange(cleared(filters))}>Clear all</Button>
-      <Button onClick={onClose}>{total === null ? "Show results" : `Show ${entriesWords(total)}`}</Button>
-    </div>
-  )
+  // Under the list it clears everything; under one field's panel, that field.
+  const footer = (open: string | null) => {
+    const field = fields.find((each) => each.id === open)
+    const clear = field ? field.value !== null && { label: "Clear", to: field.clear } : { label: "Clear all", to: cleared(filters) }
+    return (
+      <div className="mem-sheet__acts">
+        {clear && <Button variant="secondary" onClick={() => onChange(clear.to)}>{clear.label}</Button>}
+        <Button onClick={onClose}>{total === null ? "Show results" : `Show ${entriesWords(total)}`}</Button>
+      </div>
+    )
+  }
   return (
     <Sheet title="Filters" onClose={onClose}>
       <FilterMenu rows={[...menuRows(fields), sort]} touch footer={footer} />

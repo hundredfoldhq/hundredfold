@@ -72,7 +72,7 @@ export function useFilterFields({ filters, onChange, stores, seen }: Context): F
     },
     {
       id: "project", label: "Project", unset: "Any", value: projects, clear: { ...filters, projects: [] },
-      panel: () => <ProjectPanel {...panel} stores={stores} />,
+      panel: (_done, touch) => <ProjectPanel {...panel} stores={stores} touch={touch} />,
     },
     {
       id: "source", label: "Todo or session", unset: "Any", clear: { ...filters, todo: null, session: null },

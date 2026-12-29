@@ -15,7 +15,12 @@ export interface MenuRow {
 export const menuRows = (fields: readonly FilterField[]): MenuRow[] =>
   fields.map((field) => ({ id: field.id, label: field.label, value: field.value ?? field.unset, set: field.value !== null, panel: field.panel }))
 
-export function FilterMenu({ rows, touch = false, footer }: { rows: readonly MenuRow[]; touch?: boolean; footer?: ReactNode }) {
+export function FilterMenu({ rows, touch = false, footer }: {
+  rows: readonly MenuRow[]
+  touch?: boolean
+  /** Under the list, and under a row's panel, which says which row it is. */
+  footer?: (open: string | null) => ReactNode
+}) {
   const [open, setOpen] = useState<string | null>(null)
   const [last, setLast] = useState<string | null>(null)
   const list = useRef<HTMLUListElement>(null)
@@ -33,6 +38,7 @@ export function FilterMenu({ rows, touch = false, footer }: { rows: readonly Men
           <span className="sr-only">Back to filters from </span>{row.label}
         </button>
         {row.panel(back, touch)}
+        {footer?.(row.id)}
       </div>
     )
   }
@@ -49,7 +55,7 @@ export function FilterMenu({ rows, touch = false, footer }: { rows: readonly Men
           </li>
         ))}
       </ul>
-      {footer}
+      {footer?.(null)}
     </div>
   )
 }
