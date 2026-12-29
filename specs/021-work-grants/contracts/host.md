@@ -195,7 +195,9 @@ Out: `{ version, state, reason, cpus, effective, gateways, containersLimited, cl
   `<database id>:<revision>`, and `""` on the first call. `""`, or one with another id (the database was made again), returns every row.
 - `full`: true when `grants` is every row the host has. The caller then ends, as `lost`, each grant of this host it still holds as open and that is
   not in the list.
-- `containersLimited`: true, false, or null where it cannot be told.
+- `containersLimited`: true only when all four hold: the containers' slice has a CPU limit; Docker's own service runs in it (or default
+  image builds escape); `daemon.json` names it as `cgroup-parent` (or new containers escape); and no `docker-*.scope` runs outside it. False
+  otherwise, null where it cannot be told. The commands and the proof are in `research/docker-ceiling.md`.
 
 `load` = `{ at, cpus, usedMs: { grants, sessions, containers, other }, intervalMs, waiting }`. `waiting` is the percentage of the interval in which some work on the
 host was held up for want of a CPU (the `some` total of `/proc/pressure/cpu`), null where the host does not report it. Used times are differences since the
