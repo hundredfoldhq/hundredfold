@@ -18,7 +18,7 @@ import type { HundredfoldConfig } from "../shared/types.js";
 import { readClaudeUsageState } from "../shared/usageAwareness.js";
 import {
   BLOCKED_KEY, blockedNotice, described, heldBackNotice, HOLD_REASONS, NOT_AS_EXPECTED, NOTICES, RUN_REASONS, TOO_SLOW, WEEKLY_IN_DOUBT,
-  WEEKLY_UNREADABLE, weeklySpentNotice, type Notice,
+  WEEKLY_HOLDS, WEEKLY_UNREADABLE, weeklySpentNotice, type Notice,
 } from "./claude-dated-reset-notices.js";
 import { DatedResetReminders, latestSample, type ReminderDeps } from "./claude-dated-reset-reminders.js";
 import { oneResetRun } from "./claude-limit-reset-lock.js";
@@ -137,6 +137,8 @@ export class ClaudeDatedResets {
   private again = false;
   private recovered = false;
   private toldUnreadable = false;
+  /** Per Claude account, until when a weekly reset in doubt that could not be put on record keeps the command shut. */
+  private readonly unrecordedDoubt = new Map<string, number>();
   /** The gateway is stopping: nothing further is used, as its proof would never be read. */
   private stopped = false;
 
@@ -245,7 +247,10 @@ export class ClaudeDatedResets {
     const identity = gone ? undefined : this.deps.identity(account.profile);
     if (!identity) return () => "Claude Code's login for it could not be read";
     const dueFor = (usage: DatedUsage): DatedReset[] => (wanted.use ? this.dueNow(account, identity, usage) : []);
-    const inDoubt = (usage: DatedUsage): string | undefined => weeklyInDoubt(account.key, identity, usage, this.deps.now());
+    const inDoubt = (usage: DatedUsage): string | undefined => {
+      const now = this.deps.now();
+      return (this.unrecordedDoubt.get(identity) ?? 0) > now ? WEEKLY_IN_DOUBT : weeklyInDoubt(account.key, identity, usage, now);
+    };
     const opensOn = (usage: DatedUsage): boolean => {
       if (inDoubt(usage)) return false;
       return dueFor(usage).length > 0 ? fiveHourUnder(usage, USE_UNDER_PERCENT) : wanted.find && fiveHourUnder(usage, LOOK_UNDER_PERCENT);
@@ -270,8 +275,8 @@ export class ClaudeDatedResets {
   }
 
   /**
-   * Once per reset: automatic use is not taking it, and why. In its last stretch; at once for a due one that waits on a
-   * weekly reset in doubt, as that can last past its use-by date.
+   * Once per reset: automatic use is not taking it, and why. In its last stretch; at once for a due one that the weekly
+   * reset keeps waiting, as that can last past its use-by date.
    */
   private tellHeldBack(account: ResetAccount, why: Why): void {
     const record = readDatedResets();
@@ -280,7 +285,7 @@ export class ClaudeDatedResets {
       const remaining = Date.parse(reset.useBy) - this.deps.now();
       if (remaining <= TOO_LATE_MS || reset.reminded.includes(HELD_BACK_KEY)) continue;
       const reason = why(reset);
-      if (reason && (remaining < LAST_STRETCH_MS || reason === WEEKLY_IN_DOUBT)) this.tellOnce(reset, HELD_BACK_KEY, heldBackNotice(described(reset), account.label, reason));
+      if (reason && (remaining < LAST_STRETCH_MS || WEEKLY_HOLDS.includes(reason))) this.tellOnce(reset, HELD_BACK_KEY, heldBackNotice(described(reset), account.label, reason));
     }
   }
 
@@ -320,20 +325,27 @@ export class ClaudeDatedResets {
     });
     logger.info(`Claude one-off reset on ${run.account.label}: ${result.kind}`);
     if (!result.entered && run.attemptedAt) this.withdraw(run);
-    if ("weekly" in result && result.weekly) this.weeklySpent(run, result.weekly, "answer" in result ? result.answer : undefined);
+    this.noteWeeklySpent(run, result);
     // Declined for anything else (the switch, the login, a limit reached), what changed decides the next look by itself.
-    if (run.tooSlow) this.couldNotAsk(run, TOO_SLOW);
+    if (run.tooSlow && !result.entered) this.couldNotAsk(run, TOO_SLOW);
     else await this.settle(run, result);
     return result.kind;
   }
 
-  private weeklySpent(run: Run, outcome: "used" | "uncertain", answer: string | undefined): void {
+  /** Puts on record, and tells of, a weekly reset that entering the command used or may have. */
+  private noteWeeklySpent(run: Run, result: DatedPressResult): void {
+    const outcome = "weekly" in result ? result.weekly : undefined;
+    if (!outcome) return;
+    const answer = "answer" in result ? result.answer : undefined;
     const { account, identity, reading } = run;
     run.weeklyInDoubt = outcome === "uncertain";
     const written = recordWeeklySpentElsewhere({
       account: account.key, identity, windowResetsAt: windowResetsAt(reading.usage) ?? this.deps.now() + FIVE_HOURS_MS, outcome, answer,
     });
-    if (!written) logger.warn(`Claude one-off reset on ${account.label}: the weekly reset's record could not be written`);
+    if (!written) {
+      logger.warn(`Claude one-off reset on ${account.label}: the weekly reset's record could not be written`);
+      if (run.weeklyInDoubt) this.unrecordedDoubt.set(identity, this.deps.now() + FIVE_HOURS_MS);
+    }
     this.deps.notify(weeklySpentNotice[outcome](account.label), () => {});
   }
 

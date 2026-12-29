@@ -35,6 +35,7 @@ export const TOO_SLOW = "Claude Code took too long, so the usage read before it 
 
 export const WEEKLY_IN_DOUBT = "opening Claude Code's command may already have used this week's 5-hour limit reset, so it is not opened again in this 5-hour window";
 export const WEEKLY_UNREADABLE = "the record of the weekly 5-hour reset could not be read";
+export const WEEKLY_HOLDS: readonly string[] = [WEEKLY_IN_DOUBT, WEEKLY_UNREADABLE];
 
 /** Why a run for a due reset left it held. A run that used it, or left it to a person, says so otherwise. */
 export const RUN_REASONS: Partial<Record<DatedPressResult["kind"], string>> = {

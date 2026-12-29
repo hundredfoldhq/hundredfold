@@ -437,6 +437,27 @@ describe("a Claude Code that is slow to come up for a due reset", () => {
     expect([vi.mocked(deps.press).mock.calls.length, told(notices, "not been used automatically: Claude Code took too long")]).toEqual([2, 1]);
   });
 
+  it("still has its use proven when Yes may have gone in after all", async () => {
+    const useBy = soon(20);
+    autoUse();
+    hold("weekly", useBy);
+    let late = 0;
+    let said = false;
+    const press: DatedResetDeps["press"] = async (_config, _profile, input) => {
+      const offer = { kind: "weekly" as const, useBy };
+      expect([input.confirm!.accepts(offer), input.confirm!.commit(offer)]).toEqual([true, true]);
+      late = 3 * 60_000;
+      expect(input.mayOpen(true)).toBe(false);
+      said = true;
+      return { kind: "entered", entered: true, offer };
+    };
+    const { service, notices } = world({ screens: {}, over: {
+      press, now: () => Date.now() + late, fetchedAt: () => Date.now() + HOUR, readUsage: async () => reading({ week: said ? 0 : 100 }),
+    } });
+    await service.evaluate(config);
+    expect([states(), outcomes(), told(notices, "could not be used")]).toEqual([["used"], ["used"], 0]);
+  });
+
   it("is not what a use called off for another reason is told as, or waited on for", async () => {
     const useBy = soon(20);
     autoUse();
@@ -685,11 +706,30 @@ describe("the weekly reset spent by opening the command", () => {
       expect(opened(given)).toBe(2);
     });
 
-    it("opens nothing while the weekly record cannot be read, and says so", async () => {
+    it("does not open it again in that window when the weekly record could not be written", async () => {
+      let late = 0;
+      const blocker = `${CLAUDE_WEEKLY_RESET_LEDGER_FILE}.${process.pid}.tmp`;
+      hold("weekly", soon(20));
+      const given = world({
+        screens: { ...unknown, onEnter: () => { fs.mkdirSync(blocker, { recursive: true }); } }, before: { week: 100 },
+        over: { now: () => Date.now() + late, fetchedAt: () => Date.now() + 10 * HOUR },
+      });
+      await given.service.evaluate(config);
+      fs.rmdirSync(blocker);
+      expect([five(), mayHave(given.notices)]).toEqual([[], 1]);
+      late = 4.9 * HOUR;
+      await given.service.evaluate(config);
+      expect(opened(given)).toBe(1);
+      late = 5.1 * HOUR;
+      await given.service.evaluate(config);
+      expect(opened(given)).toBe(2);
+    });
+
+    it.each<[string, number]>([["in its last stretch", 1], ["days from its use-by date", 20]])("opens nothing while the weekly record cannot be read, and says so at once, %s", async (_name, hours) => {
       fs.mkdirSync(path.dirname(CLAUDE_WEEKLY_RESET_LEDGER_FILE), { recursive: true });
       fs.writeFileSync(CLAUDE_WEEKLY_RESET_LEDGER_FILE, "{ not json");
-      hold("weekly", soon(1));
-      const given = world({ screens: unknown });
+      hold("weekly", soon(hours));
+      const given = world({ screens: unknown, before: { week: 100 } });
       await given.service.evaluate(config);
       expect([opened(given), told(given.notices, "the record of the weekly 5-hour reset could not be read")]).toEqual([0, 1]);
     });
