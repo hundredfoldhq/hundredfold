@@ -2,6 +2,7 @@
  * (hooks/use-query-invalidation.ts). */
 import { useMemo, useRef, useState } from "react"
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query"
+import { ApiError } from "@/lib/api"
 import { memoryApi, type MemoryEntryWire, type MemoryListWire, type MemoryWho } from "@/lib/memory-api"
 import { reread } from "@/lib/memory-refresh"
 import { listQuery, MAX_FOUND, PAGE_SIZE, searchText, type MemoryFilters } from "./filters"
@@ -124,13 +125,17 @@ function useSearchedList(filters: MemoryFilters, key: string, enabled: boolean):
 /** Whether asking for more would bring more. */
 const canReach = (data: MemoryListWire | undefined, limit: number): boolean => !!data && limit < MAX_FOUND && data.total > data.entries.length
 
+const refused = (error: unknown): boolean => error instanceof ApiError && (error.status === 403 || error.status === 404)
+
 /** The entries these filters name: pages of a list by cursor, or a search that reaches further by asking for more. */
 export function useMemoryList(filters: MemoryFilters): MemoryList {
   const searching = searchText(filters) !== ""
   const key = JSON.stringify(filters)
   const paged = usePagedList(filters, key, !searching)
   const searched = useSearchedList(filters, key, searching)
-  return searching ? searched : paged
+  const list = searching ? searched : paged
+  // Rows outlive a gateway that does not answer, but not the right to read them.
+  return refused(list.error) ? { ...list, entries: [], total: null, hasMore: false } : list
 }
 
 /**

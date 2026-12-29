@@ -51,7 +51,7 @@ const oneOf = <T extends string>(value: string | null, values: readonly T[]): T 
   value !== null && (values as readonly string[]).includes(value) ? (value as T) : null
 
 const written = (value: string | null): string | null =>
-  value !== null && (value in WRITTEN_DAYS || parseDateRange(value) !== null) ? value : null
+  value !== null && (Object.hasOwn(WRITTEN_DAYS, value) || parseDateRange(value) !== null) ? value : null
 
 export function readFilters(params: URLSearchParams): MemoryFilters {
   const q = (params.get("q") ?? "").slice(0, MAX_QUERY)

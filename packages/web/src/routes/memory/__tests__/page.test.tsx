@@ -7,8 +7,8 @@ import type { MemoryEntryWire, MemoryListWire, MemoryStoreWire } from "@/lib/mem
 
 const api = vi.hoisted(() => ({ list: vi.fn(), stores: vi.fn(), add: vi.fn(), status: vi.fn() }))
 vi.mock("@/lib/memory-api", () => ({ memoryApi: api }))
-const who = vi.hoisted(() => ({ member: null as null | { user: { id: string } } }))
-vi.mock("@/hooks/use-principal", () => ({ useMember: () => who.member }))
+const who = vi.hoisted(() => ({ member: null as null | { user: { id: string } }, owner: null as null | { user: { id: string } } }))
+vi.mock("@/hooks/use-principal", () => ({ useMember: () => who.member, usePrincipal: () => who.member ?? who.owner }))
 vi.mock("@/components/page-layout", () => ({ PageLayout: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }))
 vi.mock("@/hooks/use-projects", () => ({ useProjectList: () => [] }))
 const device = vi.hoisted(() => ({ phone: false }))
@@ -66,6 +66,7 @@ const textBox = () => screen.getByRole("textbox", { name: "Text" }) as HTMLTextA
 
 beforeEach(() => {
   who.member = null
+  who.owner = null
   device.phone = false
   sessionStorage.clear()
   vi.clearAllMocks()
@@ -90,7 +91,9 @@ describe("the list", () => {
       .mockResolvedValue(listed([entry("two")], { total: 2 }))
     open()
     expect(await screen.findByText("1 of 2 shown")).toBeTruthy()
-    fireEvent.click(screen.getByRole("button", { name: "Load more" }))
+    const more = screen.getByRole("button", { name: "Load more" })
+    more.focus()
+    fireEvent.click(more)
     await screen.findByText("fact two")
     expect(asked()[1]!.cursor).toBe("after-one")
     await waitFor(() => expect(document.activeElement).toBe(screen.getByText("fact two").closest("li")))
@@ -116,6 +119,25 @@ describe("the list", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Show all stores" }))
     await screen.findByText("fact one")
     expect(address).toBe("")
+  })
+
+  it("takes the rows away with the right to read them, but not with a gateway that is down", async () => {
+    open("/memory?store=board%3Asupport")
+    await screen.findByText("fact one")
+    api.list.mockRejectedValue(new Error("down"))
+    await act(async () => refreshMemory(client))
+    await waitFor(() => expect(client.isFetching()).toBe(0))
+    expect(screen.getByText("fact one")).toBeTruthy()
+    api.list.mockRejectedValue(new ApiError(403, "That store is not available to you.", "store_not_available"))
+    await act(async () => refreshMemory(client))
+    expect(await screen.findByText("That store is not available to you")).toBeTruthy()
+    expect(screen.queryByText("fact one")).toBeNull()
+  })
+
+  it.each(["constructor", "toString", "__proto__"])("drops a date it does not know (%s)", async (written) => {
+    open(`/memory?written=${written}`)
+    expect(await screen.findByText("fact one")).toBeTruthy()
+    expect(asked()[0]!.from).toBeUndefined()
   })
 
   it("offers to clear what matches nothing", async () => {
@@ -431,6 +453,98 @@ describe("a slow add", () => {
     await act(async () => answer.reject(new Error("down")))
     await waitFor(() => expect(client.isMutating()).toBe(0))
     expect(screen.queryByRole("alert")).toBeNull()
+  })
+})
+
+describe("words that were refused", () => {
+  const box = () => screen.findByRole("textbox", { name: "Text" })
+  async function sent() {
+    const answer = held<typeof added>()
+    api.add.mockReturnValue(answer.promise)
+    const page = open("/memory?add=1&store=board%3Asupport")
+    fireEvent.change(await box(), { target: { value: "Slow one" } })
+    fireEvent.click(screen.getByRole("button", { name: "Add entry" }))
+    await screen.findByRole("button", { name: "Adding…" })
+    return { page, answer }
+  }
+
+  it("say nothing over the next entry when they were thrown away", async () => {
+    const { answer } = await sent()
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    await act(async () => answer.reject(new Error("down")))
+    fireEvent.click(await screen.findByRole("button", { name: "Add" }))
+    fireEvent.change(await box(), { target: { value: "N" } })
+    expect(screen.queryByRole("alert")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Close" }))
+    expect(screen.queryByRole("alert")).toBeNull()
+  })
+
+  it("are said on coming back, if the page was left before the answer", async () => {
+    const { page, answer } = await sent()
+    page.unmount()
+    await act(async () => answer.reject(new Error("down")))
+    open("/memory")
+    expect((await screen.findByRole("alert")).textContent).toBe("Your entry was not added. Its text is kept in New entry.")
+  })
+
+  it("are one owner's own, in a browser another signs in to", async () => {
+    who.owner = { user: { id: "sam" } }
+    const first = open("/memory?add=1")
+    fireEvent.change(await box(), { target: { value: "Sam's words" } })
+    first.unmount()
+    who.owner = { user: { id: "ada" } }
+    const second = open("/memory?add=1")
+    expect(await box()).toHaveProperty("value", "")
+    second.unmount()
+    who.owner = { user: { id: "sam" } }
+    open("/memory?add=1")
+    await waitFor(() => expect(textBox().value).toBe("Sam's words"))
+  })
+})
+
+describe("the focus, in use elsewhere", () => {
+  const twoPages = (next: () => Promise<MemoryListWire>) => api.list.mockImplementation((query: URLSearchParams) =>
+    query.get("cursor") ? next() : Promise.resolve(listed([entry("one")], { total: 2, nextCursor: "after-one" })))
+
+  it("is not taken by the last page while someone types an entry", async () => {
+    const next = held<MemoryListWire>()
+    twoPages(() => next.promise)
+    open()
+    const more = await screen.findByRole("button", { name: "Load more" })
+    more.focus()
+    fireEvent.click(more)
+    fireEvent.click(await screen.findByRole("button", { name: "Add" }))
+    expect(document.activeElement).toBe(textBox())
+    await act(async () => next.resolve(listed([entry("two")], { total: 2 })))
+    await screen.findByText("fact two")
+    expect(document.activeElement).toBe(textBox())
+  })
+
+  it("is not moved in a list that was whole by a page that failed in another", async () => {
+    api.list.mockImplementation(async (query: URLSearchParams) => {
+      if (query.get("cursor")) throw new Error("500")
+      return query.get("kind") ? listed([entry("a"), entry("b")]) : listed([entry("one")], { total: 2, nextCursor: "after-one" })
+    })
+    open()
+    const more = await screen.findByRole("button", { name: "Load more" })
+    more.focus()
+    fireEvent.click(more)
+    await screen.findByRole("button", { name: "Try again" })
+    await act(async () => { await go("/memory?kind=log") })
+    await screen.findByText("fact b")
+    expect(document.activeElement).not.toBe(screen.getByText("fact b").closest("li"))
+  })
+
+  it("is not taken by a form whose stores came late", async () => {
+    const stores = held<MemoryStoreWire[]>()
+    api.stores.mockReturnValue(stores.promise)
+    open("/memory?add=1")
+    await screen.findByText("Loading stores…")
+    const search = screen.getByRole("searchbox", { name: "Search memory" })
+    search.focus()
+    await act(async () => stores.resolve([store("company", "Company")]))
+    await screen.findByRole("textbox", { name: "Text" })
+    expect(document.activeElement).toBe(search)
   })
 })
 

@@ -4,7 +4,7 @@ import { Link } from "react-router-dom"
 import { PageLayout } from "@/components/page-layout"
 import { Button } from "@/components/ui/button"
 import { AlertTriangle, ArrowLeft, Plus } from "@/components/ui/icon"
-import { useMember } from "@/hooks/use-principal"
+import { useMember, usePrincipal } from "@/hooks/use-principal"
 import { ApiError } from "@/lib/api"
 import type { MemoryStatusWire, MemoryStoreWire } from "@/lib/memory-api"
 import { useIsBoardMobile } from "@/routes/todos/board/phone-board"
@@ -135,13 +135,11 @@ function useMemoryPage(phone: boolean) {
   const seen = useSeenWriters(list.entries)
   const status = useMemoryStatus(!member).data
   const fields = useFilterFields({ filters, onChange: setFilters, stores, seen })
-  const [draft, setDraft, dropDraft] = useAddDraft(member?.user.id ?? "operator")
+  // Each owner account is the operator, and still its own person here.
+  const words = useAddDraft(usePrincipal()?.user?.id ?? "operator")
   const [added, setAdded] = useAdded(filters, adding)
-  const [failed, setFailed] = useState<string | null>(null)
   return {
-    ...address, member, stores, list, status, fields, draft, setDraft, dropDraft, added, setAdded, setFailed, read,
-    // About words that are still here: once they are thrown away there is nothing to say.
-    failed: draft.text ? failed : null,
+    ...address, member, stores, list, status, fields, words, added, setAdded, read,
     writable: stores.filter(takesEntries),
     addButton: useReturnFocus(adding),
   }
@@ -188,7 +186,7 @@ function Column({ page, phone }: { page: Page; phone: boolean }) {
       <Degraded status={page.status} degraded={page.list.degraded} />
       <Controls page={page} phone={phone} />
       <p className="mem-added" role="status">{page.added && `Added to ${page.added}.`}</p>
-      {page.failed && !page.adding && <p className="mem-added mem-error" role="alert">Your entry was not added. Its text is kept in New entry.</p>}
+      {page.words.draft.failed && !page.adding && <p className="mem-added mem-error" role="alert">Your entry was not added. Its text is kept in New entry.</p>}
       <div {...useKeptFocus<HTMLDivElement>()} className="mem-list" data-scrollable>
         <Content list={page.list} filters={page.filters} onChange={page.setFilters} store={store} onAdd={mayAddHere(page) ? page.openAdd : null} />
       </div>
@@ -209,8 +207,8 @@ export default function MemoryPage() {
   const page = useMemoryPage(phone)
   const form = page.adding && (
     <AddEntry
-      phone={phone} stores={page.writable} current={page.filters.store} draft={page.draft} onDraft={page.setDraft} onClose={page.closeAdd}
-      onSent={page.dropDraft} onAdded={page.setAdded} failed={page.failed} onFailed={page.setFailed}
+      phone={phone} stores={page.writable} current={page.filters.store} draft={page.words.draft} onDraft={page.words.change} onClose={page.closeAdd}
+      onSending={page.words.sending} onSent={page.words.added} onAdded={page.setAdded} onRefused={page.words.refused}
       unread={page.read.unread} onRetry={page.read.retry} retrying={page.read.retrying}
     />
   )

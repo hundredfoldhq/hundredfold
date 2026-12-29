@@ -1,5 +1,5 @@
 /* Adding an entry: a panel beside the list, and on a phone a view of its own with a way back. Not an overlay. */
-import { useId, useState } from "react"
+import { useId, useLayoutEffect, useRef, useState } from "react"
 import { useIsMutating, useMutation, useQueryClient } from "@tanstack/react-query"
 import { Button } from "@/components/ui/button"
 import { ArrowLeft, Lock, X } from "@/components/ui/icon"
@@ -28,12 +28,12 @@ export interface AddEntryProps {
   onDraft: (next: AddDraft) => void
   /** The panel or view is left, the draft kept. */
   onClose: () => void
+  onSending: () => void
   /** These words are in: the draft that holds them is done with. */
   onSent: (text: string) => void
   onAdded: (storeName: string) => void
-  /** Why the last one sent was not added, or null. Kept by the page: the form may be closed before it is known. */
-  failed: string | null
-  onFailed: (why: string | null) => void
+  /** They are not, and why. */
+  onRefused: (why: string) => void
   /** The stores are not read yet, or could not be: there is nothing to say about them. */
   unread: "loading" | "failed" | null
   onRetry: () => void
@@ -48,7 +48,7 @@ function failure(error: unknown): string {
   return "The entry could not be added. Your text is still here; try again."
 }
 
-function useAdd({ onSent, onAdded, onFailed }: Pick<AddEntryProps, "onSent" | "onAdded" | "onFailed">) {
+function useAdd({ onSent, onAdded, onRefused }: Pick<AddEntryProps, "onSent" | "onAdded" | "onRefused">) {
   const client = useQueryClient()
   return useMutation({
     mutationKey: ADD_KEY,
@@ -61,7 +61,7 @@ function useAdd({ onSent, onAdded, onFailed }: Pick<AddEntryProps, "onSent" | "o
     },
     // A store closed or a role lowered under the form: the list of stores is read again.
     onError: (error) => {
-      onFailed(failure(error))
+      onRefused(failure(error))
       void client.invalidateQueries({ queryKey: [...MEMORY_KEY, "stores"] })
     },
   })
@@ -102,15 +102,20 @@ function problemWith(store: string | null, text: string, gone: boolean): string 
   return [...text].length > MAX_TEXT ? "That is over 4,000 characters." : null
 }
 
-function TextField({ text, onText }: { text: string; onText: (next: string) => void }) {
+/** `late` says the form came some time after it was asked for, when the focus may be in use elsewhere. */
+function TextField({ text, onText, late }: { text: string; onText: (next: string) => void; late: boolean }) {
   const id = useId()
+  const box = useRef<HTMLTextAreaElement>(null)
+  useLayoutEffect(() => {
+    if (!late || document.activeElement === document.body) box.current?.focus()
+  }, [late])
   const length = [...text].length
   const over = length > MAX_TEXT
   return (
     <div className="mem-fld">
       <label htmlFor={id}>Text</label>
       <Textarea
-        id={id} autoFocus rows={5} value={text} aria-invalid={over || undefined} aria-describedby={`${id}-hint`} onChange={(event) => onText(event.target.value)}
+        id={id} ref={box} rows={5} value={text} aria-invalid={over || undefined} aria-describedby={`${id}-hint`} onChange={(event) => onText(event.target.value)}
         // A browser leaves a field alone that is partly in view, which in a short window is half of it.
         onFocus={(event) => event.currentTarget.scrollIntoView?.({ block: "nearest" })}
       />
@@ -132,30 +137,30 @@ function KindField({ kind, onKind, phone }: { kind: AddDraft["kind"]; onKind: (n
   )
 }
 
-function AddForm({ stores, current, draft, onDraft, onClose, onSent, onAdded, failed, onFailed, phone }: AddEntryProps) {
-  const add = useAdd({ onSent, onAdded, onFailed })
+function AddForm({ stores, current, draft, onDraft, onClose, onSending, onSent, onAdded, onRefused, late, phone }: AddEntryProps & { late: boolean }) {
+  const add = useAdd({ onSent, onAdded, onRefused })
   // Also true of a form opened again while the last one's entry is still on its way, which must not be sent twice.
   const sending = useIsMutating({ mutationKey: ADD_KEY }) > 0
   const [tried, setTried] = useState(false)
   const store = chosenStore(stores, draft.store, current)
   const problem = problemWith(store, draft.text, draft.store !== null)
   // Once added, the draft is empty while the form is still on its way out: that is nothing to complain of.
-  const said = add.isSuccess ? null : (tried && problem) || failed
+  const said = add.isSuccess ? null : (tried && problem) || draft.failed
   const submit = (event: React.FormEvent) => {
     event.preventDefault()
     setTried(true)
     // A callback given here is dropped with the form, so a late answer closes nothing.
     if (problem || sending) return
-    onFailed(null)
+    onSending()
     add.mutate({ store: store!, text: draft.text, kind: draft.kind }, { onSuccess: onClose })
   }
-  const discard = () => { onDraft(EMPTY_DRAFT); onFailed(null); onClose() }
+  const discard = () => { onDraft(EMPTY_DRAFT); onClose() }
   return (
     <form className="mem-form" onSubmit={submit} noValidate>
       <StoreChoices stores={stores} chosen={store} onChoose={(next) => onDraft({ ...draft, store: next })} />
       {/* Typing settles the store too: it does not move if the page behind turns to another. A settled one stays
           even when it is no longer offered, so the words never go to a store nobody picked. */}
-      <TextField text={draft.text} onText={(text) => onDraft({ ...draft, store: draft.store ?? store, text })} />
+      <TextField text={draft.text} late={late} onText={(text) => onDraft({ ...draft, store: draft.store ?? store, text })} />
       <KindField kind={draft.kind} phone={phone} onKind={(kind) => onDraft({ ...draft, kind })} />
       {said && <p role="alert" className="mem-error">{said}</p>}
       <div className="mem-form__acts">
@@ -167,6 +172,7 @@ function AddForm({ stores, current, draft, onDraft, onClose, onSent, onAdded, fa
 }
 
 function Body(props: AddEntryProps) {
+  const [late] = useState(props.unread !== null)
   const { stores, unread, onRetry, retrying, draft } = props
   if (unread === "loading") return <p className="mem-fld__h" role="status">Loading stores…</p>
   if (unread === "failed") {
@@ -180,7 +186,7 @@ function Body(props: AddEntryProps) {
     )
   }
   // With no store left to add to, the form stays while it holds words.
-  return stores.length > 0 || draft.text ? <AddForm {...props} /> : <p className="mem-fld__h">There is no store you can add to.</p>
+  return stores.length > 0 || draft.text ? <AddForm {...props} late={late} /> : <p className="mem-fld__h">There is no store you can add to.</p>
 }
 
 export function AddEntry(props: AddEntryProps) {

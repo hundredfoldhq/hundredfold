@@ -59,11 +59,11 @@ function moreWord({ loadingMore, moreFailed, searching }: MemoryList): string {
   return searching ? "Show more" : "Load more"
 }
 
-function More({ list, onMore }: { list: MemoryList; onMore: () => void }) {
+function More({ list, onMore, onHeld }: { list: MemoryList; onMore: () => void; onHeld: (held: boolean) => void }) {
   const shown = list.entries.length.toLocaleString("en-GB")
   if (!list.hasMore) return null
   return (
-    <div className="mem-more">
+    <div className="mem-more" onFocus={() => onHeld(true)} onBlur={() => onHeld(false)}>
       <span>{list.total === null ? `${shown} shown` : `${shown} of ${list.total.toLocaleString("en-GB")} shown`}</span>
       {list.moreFailed && !list.loadingMore && <span role="alert" className="mem-error">Could not load more.</span>}
       {/* Not `disabled` while it loads: a disabled button drops the focus it holds. */}
@@ -76,22 +76,28 @@ function More({ list, onMore }: { list: MemoryList; onMore: () => void }) {
 
 export function Rows({ list, query, withStore }: { list: MemoryList; query: string; withStore: boolean }) {
   const rows = useRef<HTMLUListElement>(null)
-  // Where the first row of the next page will be, while the button that asked for it holds the focus.
+  // Where the first row of the next page will be, from when it is asked for until that is settled either way.
   const asked = useRef<number | null>(null)
+  // Whether the button has the focus. It sends no blur when it is taken away with it.
+  const held = useRef(false)
   const more = () => { asked.current = list.entries.length; list.loadMore() }
   useEffect(() => {
     const first = asked.current
-    if (first === null || list.loadingMore || list.entries.length <= first) return
+    if (list.loadingMore) return
     asked.current = null
-    // The last page takes the button with it, and the focus would go to the top of the document.
-    if (!list.hasMore) (rows.current?.children[first] as HTMLElement | undefined)?.focus()
+    if (list.hasMore) return
+    // The last page takes the button with it, and the focus would go to the top of the document. Whoever has moved on
+    // since asking, to type somewhere, keeps the focus there.
+    const lost = held.current && document.activeElement === document.body
+    held.current = false
+    if (lost && first !== null) (rows.current?.children[first] as HTMLElement | undefined)?.focus()
   }, [list.entries.length, list.hasMore, list.loadingMore])
   return (
     <>
       <ul className="mem-rows" ref={rows}>
         {list.entries.map((entry) => <Row key={entry.id} entry={entry} query={query} withStore={withStore} degraded={list.degraded} />)}
       </ul>
-      <More list={list} onMore={more} />
+      <More list={list} onMore={more} onHeld={(now) => { held.current = now }} />
     </>
   )
 }
