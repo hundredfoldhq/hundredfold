@@ -19,7 +19,7 @@ import { LOGIN_STOPS_DDL } from '../sessions/login-stops-schema.js';
 import { HELD_SESSIONS_DDL } from '../sessions/held/schema.js';
 import { MEMBER_ALLOWANCE_DDL } from '../sessions/held/allowance-schema.js';
 import { migrateAppsSchema } from '../apps/migrate.js';
-import { migrateWorkGrantsSchema } from '../work-grants/store.js';
+import { migrateWorkGrantsSchema } from '../work-grants/gateway-store.js';
 import { migrateFilesSchema } from '../sessions/migrate-files.js';
 import { CREATE_ENGINE_SPEND_TABLE } from '../sessions/engine-spend.js';
 import { CREATE_SESSION_COST_MARKS_TABLE } from '../sessions/cost-marks.js';
