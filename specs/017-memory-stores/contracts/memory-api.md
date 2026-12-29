@@ -40,8 +40,13 @@ field ships.
 
 Every `403` memory gives is recorded in Activity, except `identify_session`, which is logged: nobody is known to
 have asked. A request another gate answers first (a held session's, or a scoped session's whose binding is lost)
-never reaches memory and is not recorded there. A `404` is recorded when the entry exists in a store the caller may not use; the caller
-is told nothing different.
+never reaches memory and is not recorded there. A `404` for an entry's id is recorded too; the caller is told the same
+whether there is such an entry or not.
+
+A refusal over a store that is closed or is none, or over an entry that is in a closed store or in none, is filed
+alike: its `target` is "another store" and its `entryId` null, and it holds no name or id. A session's is filed under
+its write store as every refusal of a session is. A person's is filed under `company`, so only those who read the
+company's store see it. A member does not, their own refusals included.
 
 A store the caller may not read is never named in an answer. Where a session's own write store is one
 (it was marked by a reply and is not a member), its name is "a private store" and its id is null,
@@ -160,7 +165,9 @@ one this list did not give is `400`.
 With `q`, entries holding every word of it come first, the index's best among them first; then what the index finds
 near the query, with room kept for entries holding only some of the words. The words are always searched, so an entry
 holding them is found however many neighbours the index has. **What is found, and so `total`, includes the index's
-nearest entries whether or not they hold a word of the query**: no score cuts them off.
+nearest entries whether or not they hold a word of the query**: no score cuts them off, since scores differ by
+embedder. So on a search `total` is how many were ranked, not how many match, and the page does not present it as a
+count of matches. The index is asked about at most 4 stores at a time, and about no more once one has failed.
 
 With `q` there is no cursor (`400` with one) and `nextCursor` is null. `total` is how many were found, **at most 200**,
 and `entries` holds the first `limit` of them, so more than `limit` found are reached only by a larger `limit`.
