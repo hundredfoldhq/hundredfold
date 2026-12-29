@@ -129,6 +129,8 @@ function CommandField({ config, onChange, held }: Pick<CardProps, "config" | "on
         refusal={(text) => commandRefusal(text, config.backend === "command")}
         onCommit={(text) => {
           const words = splitWords(text) ?? []
+          // Asked again here: a field that goes with its text refused still hands it over, on the rule it first had.
+          if (commandRefusal(text, config.backend === "command")) return
           onChange("command", words.length ? words : null)
         }}
         emptyNote={held ? "Not saved yet: this machine switches once you give the command." : "Needed before this machine can be used."}

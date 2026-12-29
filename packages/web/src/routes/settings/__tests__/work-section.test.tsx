@@ -147,6 +147,22 @@ describe("Settings, Work", () => {
     expect(atlas.textContent).toContain("work sent elsewhere needs a command")
   })
 
+  it("does not save a cleared command when the section is left", async () => {
+    const user = userEvent.setup()
+    const view = renderSection()
+    const atlas = await card("atlas-1")
+    await user.selectOptions(within(atlas).getByRole("combobox", { name: "How heavy work runs on atlas-1" }), "command")
+    const field = within(atlas).getByPlaceholderText("remote-run --pool build")
+    await user.type(field, "my-run{Enter}")
+    await user.clear(field)
+    await user.tab()
+    view.unmount()
+    expect(writes.mock.calls).toEqual([
+      ["workGrants.hosts.atlas-1.command", ["my-run"]],
+      ["workGrants.hosts.atlas-1.backend", "command"],
+    ])
+  })
+
   it("writes the backend at once where a command is already set", async () => {
     const user = userEvent.setup()
     renderSection({ enabled: true, hosts: { "atlas-1": { backend: "enforced", command: ["my-run"] } } })
