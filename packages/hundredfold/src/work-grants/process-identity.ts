@@ -26,10 +26,10 @@ function linuxStart(pid: number): string | null {
   return state === "Z" || state === "X" ? null : (fields[19] ?? null);
 }
 
-function psStart(pid: number): string | null {
+function psStart(pid: number, env: NodeJS.ProcessEnv = process.env): string | null {
   const line = execFileSync("ps", ["-o", "stat=,lstart=", "-p", String(pid)], {
     encoding: "utf-8",
-    env: { ...process.env, TZ: "UTC0", LC_ALL: "C" },
+    env: { ...env, TZ: "UTC0", LC_ALL: "C" },
     stdio: ["ignore", "pipe", "ignore"],
     timeout: 5_000,
   }).trim();
@@ -47,20 +47,34 @@ function existsStart(pid: number): string | null {
   }
 }
 
-/** When `pid` started, or null when there is no such process. */
+/**
+ * When `pid` started, or null when there is no such process. Throws when that cannot be told, as with no
+ * file descriptor left: a process is never reported gone because it could not be read.
+ */
 export function processStartTime(pid: number): string | null {
   if (!Number.isInteger(pid) || pid <= 0) return null;
+  if (process.platform === "win32") return existsStart(pid);
   try {
-    if (process.platform === "linux") return linuxStart(pid);
-    if (process.platform === "win32") return existsStart(pid);
-    return psStart(pid);
-  } catch {
-    return null;
+    return process.platform === "linux" ? linuxStart(pid) : psStart(pid);
+  } catch (error) {
+    if (saysNoProcess(error)) return null;
+    throw error;
   }
 }
 
+/** `/proc` has no such entry, or `ps` found nothing and exited 1. */
+function saysNoProcess(error: unknown): boolean {
+  const { code, status } = error as { code?: string; status?: number };
+  return code === "ENOENT" ? process.platform === "linux" : code === "ESRCH" || status === 1;
+}
+
+/** True also when it cannot be told: what a live process holds is never given away. */
 export function isProcessAlive(ref: ProcessRef): boolean {
-  return processStartTime(ref.pid) === ref.start;
+  try {
+    return processStartTime(ref.pid) === ref.start;
+  } catch {
+    return true;
+  }
 }
 
 export function formatProcessRef(ref: ProcessRef): string {
