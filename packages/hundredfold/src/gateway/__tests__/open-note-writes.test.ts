@@ -30,7 +30,7 @@ const append = (who: ReturnType<typeof as>, target: Made | string, revision?: st
 const create = (who: ReturnType<typeof as>, folder: string, title: string) => who("POST", "/api/notes", { title, folder });
 
 const REFUSAL = {
-  error: "This session cannot write another department's Notes or another agent's file. It may write knowledge/departments/engineering/, knowledge/employees/eng-dev.md and company Notes elsewhere under knowledge/",
+  error: "This session cannot write another department's Notes or another agent's file. It may write knowledge/departments/engineering/, knowledge/employees/eng-dev.md, knowledge/employees/eng-dev/ and company Notes elsewhere under knowledge/",
 };
 
 let theirs: Made;
@@ -93,6 +93,24 @@ describe("an agent in an open department", () => {
     expect(await create(agent, "employees", "side-qa")).toMatchObject({ status: 403, body: REFUSAL });
     expect(await create(agent, "employees/route-worker", "Planted")).toMatchObject({ status: 403, body: REFUSAL });
     expect(content(theirFile.path)).toBe(before);
+  });
+
+  it("is not let into the files of an agent whose name starts with its own, or the other way round", async () => {
+    const sam = as((await sessionOf("sam")).id);
+    const samTwo = as((await sessionOf("sam-two")).id);
+    for (const [who, other] of [[sam, "sam-two"], [samTwo, "sam"]] as const) {
+      expect((await create(who, "employees", other)).status, other).toBe(403);
+      expect((await create(who, `employees/${other}`, "Planted")).status, other).toBe(403);
+    }
+    expect((await create(sam, "employees", "Sam")).status).toBe(201);
+  });
+
+  it("is told to use its folder when a create cannot spell its name", async () => {
+    const odd = as((await sessionOf("Odd_Name")).id);
+    const refused = await create(odd, "employees", "Odd_Name");
+    expect(refused.status).toBe(403);
+    expect(refused.body.error).toContain("create Notes in knowledge/employees/Odd_Name/");
+    expect((await create(odd, "employees/Odd_Name", "Scratch")).status).toBe(201);
   });
 
   it("is answered the same for a refused file that exists and one that does not", async () => {

@@ -101,8 +101,11 @@ function mayWrite(writer: Writer, relPath: string): boolean {
 /** Answer the refusal. It names what the session may write, and says nothing about the refused path. */
 function refuse(res: ServerResponse, writer: Writer): true {
   const own = writer.department ? `knowledge/${departmentNotesFolder(writer.department)}/, ` : "";
+  const file = `knowledge/${EMPLOYEES}/${writer.employee}`;
+  // A create names the file from its title, which cannot spell every agent's name.
+  const unnamable = slugify(writer.employee) === writer.employee ? "" : `. create_note cannot name a file ${writer.employee}.md, so create Notes in ${file}/`;
   json(res, {
-    error: `This session cannot write another department's Notes or another agent's file. It may write ${own}knowledge/${EMPLOYEES}/${writer.employee}.md and company Notes elsewhere under knowledge/`,
+    error: `This session cannot write another department's Notes or another agent's file. It may write ${own}${file}.md, ${file}/ and company Notes elsewhere under knowledge/${unnamable}`,
   }, 403);
   return true;
 }
