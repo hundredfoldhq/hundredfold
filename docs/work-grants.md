@@ -51,8 +51,8 @@ loginctl enable-linger
 If the check says users are not given the CPU controller, it prints the administrator commands. Run them yourself; Hundredfold
 never does.
 
-Until the check passes, heavy commands are **not** wrapped, although `grant run` typed by hand still works. Everything in the
-check must pass except the containers line.
+Until the check passes, heavy commands are **not** wrapped. Everything in it must pass except the containers line. If only
+lingering is missing, `grant run` typed by hand still works.
 
 Sessions that were already running are not limited until they next start. The machine's card says how many.
 
@@ -72,7 +72,7 @@ workGrants:
 
 `remote-run` stands for your own command; Hundredfold does not provide one. Each word is a list entry. Your command must:
 
-- take the work as its last arguments, run it and wait for it to end (a wrapped command arrives as `bash -c '<line>'`);
+- take the work as its last arguments, run it and wait for it to end (a wrapped command arrives as `bash -c '<line>'`, or `sh -c` without bash and on Windows);
 - pass the output and exit code back;
 - get your files to wherever the work runs;
 - stop that work when it is interrupted.
@@ -196,12 +196,12 @@ chat, unless that chat is tied to a Todo. This does not happen with `sessionCpus
 deletion) also leaves them while a turn you typed into the session's terminal is still open.
 
 **A message that interrupts stops a granted command.** It stops the running reply, and with it a command that is waiting or
-running. This matters most on OpenCode, and is true of Claude and other engines that can be interrupted. Use **Queue** (the
+running. This is so on OpenCode, Claude and other engines that can be interrupted. Use **Queue** (the
 default in the [chat box](chats.md#send-a-message-while-the-agent-is-working)). A message you send without that choice follows
 `sessions.interruptOnNewMessage`, which is on by default. Messages from connected chat apps always queue.
 
 **Nothing outlives its grant.** On an enforced machine, whatever a granted command leaves running is killed when the command
-ends, detached processes included. A `make` target that starts a server in the background will find it gone.
+ends, detached processes included ([containers](#containers-the-administrators-step) are separate and stay). A `make` target that starts a server in the background will find it gone.
 
 **OpenCode 2.6 and later in server mode keeps its ten-minute limit on a command.** So a wait gives up after four minutes (the
 agent asks again and keeps its place), and work that needs more than the time left is cut off.
