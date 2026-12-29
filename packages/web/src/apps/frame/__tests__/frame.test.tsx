@@ -5,7 +5,8 @@ import * as app from '../../sdk/app'
 import { appsBlockedHere, appsRunInFrame } from '../../native-block'
 import { createAppFrame } from '../create-frame'
 import { readLook } from '../mount'
-import { FRAME_SANDBOX, READY_MESSAGE, CONNECT_MESSAGE } from '../protocol'
+import { FRAME_SANDBOX, READY_MESSAGE, CONNECT_MESSAGE, EXPOSED_MESSAGE } from '../protocol'
+import { shellReaches } from '../runtime/alone'
 import { createLink } from '../runtime/link'
 import { frameSdk } from '../runtime/sdk'
 import { shieldFramesWhilePressed } from '../shield'
@@ -22,7 +23,9 @@ describe('where an app’s page runs', () => {
     ['a browser', undefined, false, false],
     ['a desktop shell that serves the frame', { platform: 'linux', appFrames: true }, true, false],
     ['a desktop shell that does not', { platform: 'windows' }, false, true],
-    ['a phone shell', { platform: 'android', appFrames: true }, false, true],
+    ['a phone shell that serves the frame', { platform: 'android', appFrames: true }, true, false],
+    ['a phone shell that does not', { platform: 'ios' }, false, true],
+    ['a phone whose web view cannot keep the bridge out of a frame', { platform: 'android', appFrames: false }, false, true],
   ])('in %s', (_name, value, framed, blocked) => {
     bridge.value = value
     expect([appsRunInFrame(), appsBlockedHere()]).toEqual([framed, blocked])
@@ -74,6 +77,29 @@ describe('an app’s frame', () => {
     window.dispatchEvent(new MessageEvent('message', { data: { type: READY_MESSAGE }, source: frame.element.contentWindow }))
     expect(posted).toHaveBeenCalledWith({ type: CONNECT_MESSAGE }, '*', [expect.anything()])
     frame.dispose()
+  })
+
+  it('is given no app, and is taken down, when it finds the shell in its window', () => {
+    const onStopped = vi.fn()
+    const onDone = vi.fn()
+    const frame = createAppFrame(document.body, { appId: 'meal-prep', name: 'Meal prep', source: 'src', task: { kind: 'command', commandId: 'go' }, onStopped, onDone }, 'Meal prep')
+    const source = frame.element.contentWindow!
+    const posted = vi.spyOn(source, 'postMessage').mockImplementation(() => undefined)
+    window.dispatchEvent(new MessageEvent('message', { data: { type: EXPOSED_MESSAGE }, source: window }))
+    expect(onStopped).not.toHaveBeenCalled()
+    window.dispatchEvent(new MessageEvent('message', { data: { type: EXPOSED_MESSAGE }, source }))
+    expect(onStopped).toHaveBeenCalledWith('exposed')
+    expect(onDone).toHaveBeenCalledWith('this app cannot run it safely')
+    expect(document.querySelector('iframe')).toBeNull()
+    // A frame that has been taken down is not listened to.
+    window.dispatchEvent(new MessageEvent('message', { data: { type: READY_MESSAGE }, source }))
+    expect(posted).not.toHaveBeenCalled()
+    frame.dispose()
+  })
+
+  it.each(['__HUNDREDFOLD_NATIVE__', '__TAURI_INTERNALS__', '__TAURI__', 'ipc'])('counts %s in its window as the shell reaching it', (name) => {
+    expect(shellReaches({ [name]: undefined })).toBe(true)
+    expect(shellReaches(window)).toBe(false)
   })
 
   it('takes the look of the dashboard but not the state of its window', () => {

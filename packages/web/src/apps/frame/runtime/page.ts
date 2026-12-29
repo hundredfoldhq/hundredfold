@@ -32,14 +32,14 @@ const schemeOf = (href: string) => /^([a-z][a-z0-9+.-]*):/i.exec(href)?.[1]?.toL
  */
 function linkMessage(href: string, saves: boolean, page: string): FromFrame | null {
   const scheme = schemeOf(href)
-  if (saves || scheme === 'blob' || scheme === 'data') return notice('The desktop app can\u2019t save a file from an app', 'Open the app in a browser to download it.')
+  if (saves || scheme === 'blob' || scheme === 'data') return notice('The installed app can\u2019t save a file from an app', 'Open the app in a browser to download it.')
   if (scheme === 'http' || scheme === 'https') return { type: 'open', url: href }
   if (href.startsWith('//')) return { type: 'open', url: `https:${href}` }
   if (!scheme) {
     const to = new URL(href, `http://dashboard.invalid${page}`)
     return { type: 'navigate', path: `${to.pathname}${to.search}${to.hash}` }
   }
-  return scheme === 'javascript' ? null : notice('Only web links open from an app in the desktop app', href)
+  return scheme === 'javascript' ? null : notice('Only web links open from an app in the installed app', href)
 }
 
 function follow(link: FrameLink, anchor: Element, page: string): void {

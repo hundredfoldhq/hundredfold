@@ -9,7 +9,7 @@ import { host } from '../sdk/host'
 import { getHostState, subscribeHostState } from '../sdk/host-state'
 import { createAppBroker, type BrokerDeps } from './broker'
 import { claimKey, claimNavigation, claimOpen, watchPerson } from './person'
-import { CONNECT_MESSAGE, READY_MESSAGE, type FrameKey, type FrameLook, type FrameTask, type ToFrame } from './protocol'
+import { CONNECT_MESSAGE, EXPOSED_MESSAGE, READY_MESSAGE, type FrameKey, type FrameLook, type FrameTask, type ToFrame } from './protocol'
 
 export interface FrameSpec {
   appId: string
@@ -18,8 +18,16 @@ export interface FrameSpec {
   task: FrameTask
   onLoaded?: () => void
   onDone?: (error?: string) => void
-  /** The frame was taken down: its app kept taking the keyboard. */
-  onStopped?: () => void
+  /** The frame was taken down, for `StopReason`. */
+  onStopped?: (reason: StopReason) => void
+}
+
+/** `keyboard`: its app kept taking the keyboard. `exposed`: the shell's own objects were in it, so it was given no app. */
+export type StopReason = 'keyboard' | 'exposed'
+
+const STOPPED: Record<StopReason, string> = {
+  keyboard: 'it kept taking the keyboard',
+  exposed: 'this app cannot run it safely',
 }
 
 export interface MountedFrame {
@@ -115,12 +123,14 @@ export function mountAppFrame(frame: HTMLIFrameElement, spec: FrameSpec): Mounte
     connected?.close()
     connected = null
   }
-  const person = watchPerson(frame, () => {
+  const stop = (reason: StopReason) => {
+    window.removeEventListener('message', ready)
     disconnect()
     frame.remove()
-    spec.onStopped?.()
-    spec.onDone?.('it kept taking the keyboard')
-  })
+    spec.onStopped?.(reason)
+    spec.onDone?.(STOPPED[reason])
+  }
+  const person = watchPerson(frame, () => stop('keyboard'))
   const connect = () => {
     disconnect()
     if (++connects > MAX_CONNECTS || !frame.contentWindow) return
@@ -129,7 +139,9 @@ export function mountAppFrame(frame: HTMLIFrameElement, spec: FrameSpec): Mounte
   }
 
   const ready = (event: MessageEvent) => {
-    if (event.source === frame.contentWindow && event.data?.type === READY_MESSAGE) connect()
+    if (event.source !== frame.contentWindow) return
+    if (event.data?.type === READY_MESSAGE) connect()
+    else if (event.data?.type === EXPOSED_MESSAGE) stop('exposed')
   }
   window.addEventListener('message', ready)
   return {

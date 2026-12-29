@@ -4,7 +4,7 @@ import { TriangleAlert } from '@/components/ui/icon'
 import type { AppModule } from './rewrite'
 import { AppViewProvider } from './sdk/page'
 
-/** What an app's view is drawn from, shared by the dashboard's view and the desktop app's frame. */
+/** What an app's view is drawn from, shared by the dashboard's view and an installed app's frame. */
 export type AppPart = 'page' | 'panel'
 
 export function Notice({ title, children, tone = 'neutral', testId }: { title: string; children?: ReactNode; tone?: 'neutral' | 'error'; testId: string }) {

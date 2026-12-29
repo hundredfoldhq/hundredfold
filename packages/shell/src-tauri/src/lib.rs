@@ -2,7 +2,7 @@
 
 #[cfg(target_os = "android")]
 mod android;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 mod app_frame;
 mod commands;
 mod credentials;
@@ -116,13 +116,18 @@ const DOWNLOAD_METHODS: &str = "saveToDownloads: (input) => invoke('save_to_down
 #[cfg(not(desktop))]
 const DOWNLOAD_METHODS: &str = "";
 
-/// Custom apps run in the sandboxed frame this shell serves (app_frame.rs); the page reads the entry's absence as
-/// "apps do not run here". Linux only: the frame holds because it has neither the bridge nor the IPC key, which are
-/// injected into the top frame alone. Windows' WebView2 runs initialization scripts in every frame whatever is asked,
-/// so the frame would hold both there; macOS has not been run.
+/// Custom apps run in the sandboxed frame this shell serves (app_frame.rs); the page reads the entry's absence, or
+/// `false`, as "apps do not run here". The frame holds because it has neither the bridge nor the IPC key. On Linux both are
+/// injected into the top frame alone. On Android wry injects them in every frame, so the Android project scopes them, and
+/// the IPC itself, to the shell's own origin (`OwnPage.kt`). It does that where the web view can, and then `window.ipc` is
+/// a message listener, which unlike a JavaScript interface is an event target. Not offered elsewhere: Windows' WebView2
+/// runs initialization scripts in every frame whatever is asked, so the frame would hold both there; macOS and iOS have
+/// not been run.
 #[cfg(target_os = "linux")]
 const APP_FRAME_ENTRY: &str = "appFrames: true,";
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "android")]
+const APP_FRAME_ENTRY: &str = "appFrames: typeof window.ipc?.addEventListener === 'function',";
+#[cfg(not(any(target_os = "linux", target_os = "android")))]
 const APP_FRAME_ENTRY: &str = "";
 
 /// Starting the gateway on this computer when it is not running (local_gateway). Desktop only: a phone has no
@@ -368,7 +373,7 @@ pub fn run() {
             // restored it, and the `show` below is for a saved state that says it was hidden.
             #[cfg(target_os = "linux")]
             let builder = builder.visible(false);
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "android"))]
             let builder = builder.on_web_resource_request(|request, response| {
                 app_frame::serve(request.uri().path(), response.headers_mut());
             });
@@ -451,11 +456,11 @@ mod tests {
     }
 
     #[test]
-    fn the_bridge_offers_app_frames_on_linux_only() {
-        assert_eq!(
-            bridge_script(false).contains("appFrames: true"),
-            cfg!(target_os = "linux")
-        );
+    fn the_bridge_offers_app_frames_on_linux_and_android_only() {
+        let script = bridge_script(false);
+        assert_eq!(script.contains("appFrames: true,"), cfg!(target_os = "linux"));
+        assert_eq!(script.contains("appFrames: typeof window.ipc"), cfg!(target_os = "android"));
+        assert!(!script.contains("/*appFrames*/"));
     }
 
     #[test]

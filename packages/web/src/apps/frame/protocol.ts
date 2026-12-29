@@ -1,5 +1,5 @@
 /**
- * What the dashboard and an app's frame say to each other in the desktop app (docs/internals/desktop-app-frames.md).
+ * What the dashboard and an app's frame say to each other in an installed app (docs/internals/app-frames.md).
  *
  * The frame holds code nobody has reviewed, so nothing it sends is trusted: every request names an operation, never a
  * gateway address, and the dashboard builds the address from the app the frame was made for (broker.ts).
@@ -16,6 +16,8 @@ import type { AppPart } from '../view-parts'
  */
 export const READY_MESSAGE = 'hundredfold:app-frame-ready'
 export const CONNECT_MESSAGE = 'hundredfold:app-frame-connect'
+/** Sent instead of ready by a frame that found the shell's own objects in its window (runtime/alone.ts). */
+export const EXPOSED_MESSAGE = 'hundredfold:app-frame-exposed'
 
 export const FRAME_PAGE = '/app-frame.html'
 /** `allow-same-origin` is never here: without it the frame has an origin of its own, with no way into the dashboard. */

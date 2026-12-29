@@ -1,0 +1,14 @@
+# Added to the web view class wry generates for the Android app (its build script reads this). In the class body, the
+# nested object stands in front of androidx's own of that name, which the class would call with a rule for any origin.
+# OwnPage.kt says why.
+[env]
+WRY_RUSTWEBVIEW_CLASS_EXTENSION = """
+private object WebViewCompat {
+        fun addDocumentStartJavaScript(view: WebView, script: String, @Suppress("UNUSED_PARAMETER") origins: Set<String>) =
+            run.hundredfold.shell.OwnPage.addScript(view, script)
+    }
+
+    override fun addJavascriptInterface(target: Any, name: String) {
+        if (target !is Ipc || !run.hundredfold.shell.OwnPage.bindIpc(this, name, target)) super.addJavascriptInterface(target, name)
+    }
+"""
