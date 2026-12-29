@@ -248,6 +248,14 @@ describe("expiry and the view", () => {
     kept.attempts.push({ ...attempt, resetId: tried.id, kind: "fable", outcome: "used" }, { ...attempt, resetId: "gone", kind: "weekly", outcome: "uncertain" });
     const view = datedResetsView(kept, "claude", NOW);
     expect(view.resets.filter((each) => each.remindOnly).map((each) => each.id)).toEqual([tried.id, alike.id]);
+    expect(view.resets.filter((each) => "remindOnly" in each)).toHaveLength(2);
+  });
+
+  it("says so too of one tried through another key signed in to the same Claude account", () => {
+    const kept = record(reset("fable", 30));
+    kept.attempts.push({ account: "claude:twin", identity: "me", resetId: "gone", kind: "fable", useBy: iso(30), at: iso(-1), outcome: "uncertain" });
+    expect(datedResetsView(kept, "claude", NOW, "me").resets[0].remindOnly).toBe(true);
+    expect(datedResetsView(kept, "claude", NOW, "someone-else").resets[0]).not.toHaveProperty("remindOnly");
   });
 
   it("says an account's resets soonest first, and nothing of another's", () => {

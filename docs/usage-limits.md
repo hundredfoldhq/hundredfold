@@ -158,7 +158,8 @@ used until you move it aside.
 ### API
 
 Each local Claude account on `GET /api/engine-limits` carries `datedResets`: `autoUse`, `offered` (`unknown`, `yes` or `no`),
-`checkedAt` and `resets`. A held reset that was already tried once carries `remindOnly: true`. Every write is operator only and answers with the account's `datedResets`.
+`checkedAt` and `resets`. A `held` reset that automatic use has already tried, and will not try again, carries `remindOnly: true`; the field is absent
+otherwise. Every write is operator only and answers with the account's `datedResets`.
 
 | Request | Body |
 |---|---|

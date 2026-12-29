@@ -263,22 +263,24 @@ export interface DatedResetsView {
   resets: Array<Pick<DatedReset, "id" | "kind" | "useBy" | "source" | "needsLimit" | "state"> & { remindOnly?: boolean }>;
 }
 
-function viewOf(reset: DatedReset, attempts: readonly DatedAttempt[], now: number): DatedResetsView["resets"][number] {
+function viewOf(reset: DatedReset, attempts: readonly DatedAttempt[], now: number, identity: string): DatedResetsView["resets"][number] {
   const { id, kind, useBy, source, needsLimit, state } = reset;
   const past = (state === "held" || state === "needs-person") && Date.parse(useBy) <= now;
-  // No identity: what is asked is only what this account's own record says of this reset.
-  const tried = state === "held" && !past && attemptedBefore(attempts, "", reset);
+  const tried = state === "held" && !past && attemptedBefore(attempts, identity, reset);
   return { id, kind, useBy, source, ...(needsLimit ? { needsLimit } : {}), state: past ? "expired" : state, ...(tried ? { remindOnly: true } : {}) };
 }
 
-/** What `GET /api/engine-limits` says of one local Claude account. */
-export function datedResetsView(record: DatedResetRecord | undefined, account: string, now: number): DatedResetsView {
+/**
+ * What `GET /api/engine-limits` says of one local Claude account. `identity`: the Claude account it is signed in to,
+ * when known, as an attempt made through another key counts for that one too.
+ */
+export function datedResetsView(record: DatedResetRecord | undefined, account: string, now: number, identity = ""): DatedResetsView {
   if (!record) return { autoUse: false, offered: "unknown", resets: [] };
   const settings = record.accounts[account] ?? {};
   const resets = record.resets
     .filter((reset) => reset.account === account)
     .sort((a, b) => Date.parse(a.useBy) - Date.parse(b.useBy))
-    .map((reset) => viewOf(reset, record.attempts, now));
+    .map((reset) => viewOf(reset, record.attempts, now, identity));
   return {
     autoUse: settings.autoUse === true,
     offered: settings.offered ?? "unknown",

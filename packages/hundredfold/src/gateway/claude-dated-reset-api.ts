@@ -1,7 +1,7 @@
 import type { IncomingMessage as HttpRequest, ServerResponse } from "node:http";
 import { datedResetsView, newReset } from "../shared/claude-dated-reset-rules.js";
 import { changeDatedResets, DATED_RESET_KINDS, readDatedResets, type DatedResetKind, type DatedResetRecord } from "../shared/claude-dated-reset-store.js";
-import { weeklyResetAccounts } from "../shared/claude-weekly-reset-accounts.js";
+import { claudeIdentity, weeklyResetAccounts, type ResetAccount } from "../shared/claude-weekly-reset-accounts.js";
 import type { EngineLimitAccountSnapshot } from "../shared/engine-limits-accounts.js";
 import type { EngineLimitsResponse, HundredfoldConfig } from "../shared/types.js";
 import type { ApiContext } from "./api.js";
@@ -25,13 +25,16 @@ const BASE = "/api/engine-limits/dated-resets";
 /** A use-by date further off than this is a mistyped one. */
 const FURTHEST_USE_BY_MS = 400 * 86_400_000;
 
+const viewOf = (record: DatedResetRecord | undefined, account: ResetAccount, now: number) =>
+  datedResetsView(record, account.key, now, claudeIdentity(account.profile));
+
 /** Puts each local account's `datedResets` on the limits response. */
 export function withDatedResets(response: EngineLimitsResponse, config: HundredfoldConfig): EngineLimitsResponse {
   const claude = response.engines.claude;
   if (!claude) return response;
   const record = readDatedResets();
   const now = Date.now();
-  const views = new Map(weeklyResetAccounts(config).map((account) => [account.key, datedResetsView(record, account.key, now)]));
+  const views = new Map(weeklyResetAccounts(config).map((account) => [account.key, viewOf(record, account, now)]));
   const viewed = <T extends object>(snapshot: T, key: string): T => {
     const datedResets = views.get(key);
     return datedResets ? { ...snapshot, datedResets } : snapshot;
@@ -154,6 +157,10 @@ export async function handleClaudeDatedResetApi(req: HttpRequest, res: ServerRes
   }
   // What was just entered may be due to be told of already.
   claudeDatedResets.remind(config);
-  json(res, { account: written.account, datedResets: datedResetsView(readDatedResets(), written.account, Date.now()) });
+  // A reset can outlive its account's declaration, and then there is no login to ask after.
+  const account = weeklyResetAccounts(config).find((each) => each.key === written.account);
+  const record = readDatedResets();
+  const datedResets = account ? viewOf(record, account, Date.now()) : datedResetsView(record, written.account, Date.now());
+  json(res, { account: written.account, datedResets });
   return true;
 }
