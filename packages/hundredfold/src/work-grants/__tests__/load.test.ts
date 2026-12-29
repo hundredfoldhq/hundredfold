@@ -71,6 +71,9 @@ describe.skipIf(process.platform !== "linux")("containers", () => {
     write(path.join(slice, "cpu.max"), "max 100000\n");
     expect(containersLimited(paths)).toBe(false);
     write(path.join(slice, "cpu.max"), "1200000 100000\n");
+    // An image build runs in Docker's own service, which is still outside.
+    expect(containersLimited(paths)).toBe(false);
+    write(path.join(slice, "docker.service", "cgroup.procs"), "1\n");
     expect(containersLimited(paths)).toBe(true);
     write(path.join(slice, "cpu.stat"), "usage_usec 2500000\nuser_usec 1\n");
     expect(containerUsageMs(paths)).toEqual({ "docker-limited.slice": 2500 });

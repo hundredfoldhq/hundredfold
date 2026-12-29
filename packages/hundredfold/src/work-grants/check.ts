@@ -5,7 +5,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { containersLimited, hasDocker } from "./containers.js";
+import { containerCeiling, DOCKER_PATHS, hasDocker, type ContainerCeiling, type DockerPaths } from "./containers.js";
 import { readPolicies, writeHostHealth } from "./host-state.js";
 import { bootId, type GrantHost } from "./host.js";
 import { effectivePolicy } from "./policy.js";
@@ -90,10 +90,18 @@ function lingeringItem(host: GrantHost): CheckItem {
   });
 }
 
-function containersItem(): CheckItem {
-  if (!hasDocker()) return item("containers-limited", true, "no Docker on this host");
-  const ok = containersLimited() === true;
-  return item("containers-limited", ok, ok ? "containers share one CPU ceiling" : "containers are not limited", {
+/** What was found, naming both numbers where the ceiling is not the one the settings say. */
+function containersDetail(ceiling: ContainerCeiling | null, containerCpus: number | null): string {
+  if (!ceiling || ceiling.cpus === null) return "containers are not limited";
+  const found = ceiling.builds ? "containers share one CPU ceiling" : "containers share a CPU ceiling, but image builds are not limited";
+  if (containerCpus === null || ceiling.cpus === containerCpus) return found;
+  return `${found} (the ceiling is ${ceiling.cpus} CPUs, containerCpus in Settings is ${containerCpus})`;
+}
+
+export function containersItem(containerCpus: number | null, paths: DockerPaths = DOCKER_PATHS): CheckItem {
+  if (!hasDocker(paths)) return item("containers-limited", true, "no Docker on this host");
+  const ceiling = containerCeiling(paths);
+  return item("containers-limited", ceiling?.builds === true, containersDetail(ceiling, containerCpus), {
     admin: true,
     commands: [],
     note: "An administrator has to put Docker's containers in a slice with a CPU ceiling; see the work grants documentation.",
@@ -118,20 +126,20 @@ function limitsAndCeiling(host: GrantHost, sessionsCpus: number | null): CheckIt
   }
 }
 
-function enforcedItems(host: GrantHost, sessionsCpus: number | null): CheckItem[] {
+function enforcedItems(host: GrantHost, sessionsCpus: number | null, containerCpus: number | null): CheckItem[] {
   const systemd = systemdItem(host);
   if (!systemd.root) return [systemd.item];
   const limits = limitsAndCeiling(host, sessionsCpus);
-  return [systemd.item, cgroupItem(), delegationItem(systemd.root), limits, lingeringItem(host), containersItem()];
+  return [systemd.item, cgroupItem(), delegationItem(systemd.root), limits, lingeringItem(host), containersItem(containerCpus)];
 }
 
 /** A host with no policy is checked for what it could enforce. */
 export function checkHost(
   host: GrantHost,
-  policy: (Pick<EffectivePolicy, "backend" | "command"> & { sessionsCpus?: number | null }) | null,
+  policy: (Pick<EffectivePolicy, "backend" | "command"> & { sessionsCpus?: number | null; containerCpus?: number | null }) | null,
 ): CheckReport {
   const backend = policy?.backend ?? "enforced";
-  const items = backend === "command" ? commandItems(host, policy?.command ?? null) : enforcedItems(host, policy?.sessionsCpus ?? null);
+  const items = backend === "command" ? commandItems(host, policy?.command ?? null) : enforcedItems(host, policy?.sessionsCpus ?? null, policy?.containerCpus ?? null);
   return { ok: items.every((found) => found.ok || found.id === "containers-limited"), backend, cpus: host.cpus, items };
 }
 
