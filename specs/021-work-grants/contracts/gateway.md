@@ -134,4 +134,4 @@ included. The skill ships in `template/skills/work-grants/` and is on disk only 
 ## Auto-Dispatch
 
 `CapacitySnapshot.hosts`: `[{ host, cpus, cpusBusy, grantsRunning, grantsWaiting, oldestWaitMinutes, sampledAt }]`, only while the feature
-is on. No refusal in code.
+is on, with `hostsNote` beside it: one line for the walk agent saying what `hosts` is. The shipped walk text does not mention work grants. No refusal in code.
