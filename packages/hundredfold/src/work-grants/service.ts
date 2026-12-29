@@ -8,7 +8,6 @@ import type { WorkGrantsHistoryWindow, WorkGrantsHostReport, WorkGrantsSource } 
 import { LOCAL_HOST, workGrantsBackend, workGrantsHostKey, type WorkGrantsConfig } from "./config.js";
 import { withDockerStep } from "./docker-step.js";
 import { workGrantsGatewayId } from "./gateway-id.js";
-import type { HostWrapping } from "./claude-hook.js";
 import type { SessionGrants } from "./session-launch.js";
 import type { HostCall } from "./host-call.js";
 import { hostPolicy, hostSettings } from "./host-policy.js";
@@ -56,9 +55,6 @@ interface HostRuntime {
   failed?: string;
   warned?: boolean;
 }
-
-/** What the reader of `session-launch.ts` answers with. */
-export type HostSessionGrants = SessionGrants & { wrap: HostWrapping | null };
 
 type Refusal = { ok: false; status: number; error: string };
 
@@ -221,7 +217,7 @@ export class WorkGrantsService implements WorkGrantsSource {
   }
 
   /** What a session starting on `host` is told. From memory, since every start asks. */
-  sessionGrants(host: string): HostSessionGrants | null {
+  sessionGrants(host: string): SessionGrants | null {
     return this.guarded(() => {
       const policy = hostPolicy(this.deps.config(), host);
       if (!policy) return null;
