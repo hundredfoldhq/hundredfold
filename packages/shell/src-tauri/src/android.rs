@@ -18,13 +18,13 @@ use jni::{
     JNIEnv, JavaVM,
 };
 use std::{
-    sync::{Arc, Condvar, Mutex},
+    sync::{Arc, Mutex},
     time::Duration,
 };
 
 use crate::{
     commands::NativeError,
-    voice::{permission_answer, platform_capture, platform_event, AudioPlatform, PlatformCommand},
+    voice::{platform_capture, platform_event, AudioPlatform, PermissionPrompt, PlatformCommand},
 };
 
 /// Time allowed for the user to answer the permission prompts.
@@ -38,7 +38,7 @@ struct Bridge {
 /// The activity's bridge. A recreated activity registers a new one, so the latest
 /// registration wins and a destroyed activity's bridge is never called.
 static BRIDGE: Mutex<Option<Arc<Bridge>>> = Mutex::new(None);
-static PERMISSION: (Mutex<Option<bool>>, Condvar) = (Mutex::new(None), Condvar::new());
+static PERMISSION: PermissionPrompt = PermissionPrompt::new();
 
 fn bridge() -> Option<Arc<Bridge>> {
     BRIDGE.lock().ok()?.clone()
@@ -132,14 +132,9 @@ impl AndroidPlatform {
 
 impl AudioPlatform for AndroidPlatform {
     fn request_permissions(&self) -> Result<(), NativeError> {
-        let (lock, condvar) = &PERMISSION;
-        *lock.lock().map_err(|_| NativeError::transport())? = None;
-        self.call("requestPermissions", "()V", &[])?;
-        let guard = lock.lock().map_err(|_| NativeError::transport())?;
-        let (guard, _) = condvar
-            .wait_timeout_while(guard, PERMISSION_TIMEOUT, |answer| answer.is_none())
-            .map_err(|_| NativeError::transport())?;
-        permission_answer(*guard)
+        PERMISSION.ask(PERMISSION_TIMEOUT, || {
+            self.call("requestPermissions", "()V", &[])
+        })
     }
 
     fn start(&self, mode: Mode) -> Result<(), NativeError> {
@@ -305,11 +300,8 @@ pub extern "system" fn Java_run_hundredfold_shell_voice_VoiceNative_nativeNetwor
 pub extern "system" fn Java_run_hundredfold_shell_voice_VoiceNative_nativePermissionResult(
     _env: JNIEnv,
     _class: JClass,
+    answered: jboolean,
     granted: jboolean,
 ) {
-    let (lock, condvar) = &PERMISSION;
-    if let Ok(mut answer) = lock.lock() {
-        *answer = Some(granted == JNI_TRUE);
-        condvar.notify_all();
-    }
+    PERMISSION.answer((answered == JNI_TRUE).then_some(granted == JNI_TRUE));
 }

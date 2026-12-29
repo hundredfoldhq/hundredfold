@@ -132,10 +132,7 @@ impl NativeError {
         Self::new("redirect-denied", "Gateway redirects are not followed")
     }
     pub(crate) fn permission_denied() -> Self {
-        Self::new(
-            "permission-denied",
-            "Voice mode needs microphone and notification access",
-        )
+        Self::new("permission-denied", "Voice mode needs microphone access")
     }
     pub(crate) fn unsupported() -> Self {
         Self::new(

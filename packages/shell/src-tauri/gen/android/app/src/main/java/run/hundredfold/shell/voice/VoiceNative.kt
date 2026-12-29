@@ -39,5 +39,6 @@ object VoiceNative {
     /** The device's default network came up or changed (`true`), or went away (`false`). */
     @JvmStatic external fun nativeNetworkChanged(available: Boolean)
 
-    @JvmStatic external fun nativePermissionResult(granted: Boolean)
+    /** The permission prompt closed; `answered` is false when nobody answered it. */
+    @JvmStatic external fun nativePermissionResult(answered: Boolean, granted: Boolean)
 }
