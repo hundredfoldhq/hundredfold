@@ -162,7 +162,8 @@ read as spec 018 reads a project filter), `state` (`live` default, `archived`, `
 holds the list still while entries are added, archived or moved, and strength is measured at the first page's time;
 one this list did not give is `400`.
 
-With `q`, entries holding every word of it come first, the index's best among them first; then what the index finds
+With `q`, entries holding every word of it (of a longer query, its 8 longest) come first, the index's best among them
+first; then what the index finds
 near the query, with room kept for entries holding only some of the words. The words are always searched, so an entry
 holding them is found however many neighbours the index has. **What is found, and so `total`, includes the index's
 nearest entries whether or not they hold a word of the query**: no score cuts them off, since scores differ by
@@ -170,7 +171,8 @@ embedder. So on a search `total` is how many were ranked, not how many match, an
 count of matches. The index is asked about at most 4 stores at a time, and about no more once one has failed.
 
 With `q` there is no cursor (`400` with one) and `nextCursor` is null. `total` is how many were found, **at most 200**,
-and `entries` holds the first `limit` of them, so more than `limit` found are reached only by a larger `limit`.
+and `entries` holds `limit` of them, so more than `limit` found are reached only by a larger `limit`. By relevance the
+room kept for entries holding only some words is a share of the page, so a larger `limit` can also reorder the first ones.
 `degraded` is true when the index could not answer and words alone were searched. The index holds no archived entry, so
 `state=archived` is searched by words alone, and `degraded` is false.
 

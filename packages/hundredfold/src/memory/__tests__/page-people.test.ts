@@ -49,6 +49,12 @@ const BY_NAME: Request[] = [
   (name) => ["GET", `/api/memory/activity?store=${name}`],
   (name) => ["POST", "/api/memory/entries", { store: name, text: "x" }],
 ];
+/** And those a board member does not have. */
+const OWNERS_ONLY: Request[] = [
+  (name) => ["POST", "/api/memory/recall", { query: "x", store: name }],
+  (name) => ["POST", "/api/memory/adopt", { store: name, namespace: "a-bank", entries: [] }],
+  (name) => ["POST", "/api/memory/reindex", { store: name }],
+];
 /** Every route that takes an entry's id. */
 const BY_ID: Request[] = [
   (id) => ["GET", `/api/memory/entries/${id}`],
@@ -70,8 +76,8 @@ describe("a store a person may not have", () => {
     const byName: Request[] = [
       ...BY_NAME,
       (name) => ["POST", `/api/memory/entries/${mine}/move`, { store: name, version: 1 }],
-      // Recall is no member's route.
-      ...(owner ? [(name: string): [string, string, unknown] => ["POST", "/api/memory/recall", { query: "x", store: name }]] : []),
+      // The rest are no member's routes.
+      ...(owner ? OWNERS_ONLY : []),
     ];
     const pairs = [...byName.map((request) => [request, "vault", "no-such"] as const), ...BY_ID.map((request) => [request, closed, NOWHERE] as const)];
     let count = 0;
