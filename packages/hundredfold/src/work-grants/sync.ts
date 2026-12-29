@@ -128,8 +128,9 @@ const cliScript = (): string => fileURLToPath(new URL("../../bin/hundredfold.js"
 /** A failed check is made again after this, so that one slow moment does not switch a host off. */
 export const FAILED_CHECK_KEPT_MS = 5 * 60_000;
 
-function isStale(recorded: HostHealth, policy: string, now: number): boolean {
-  if (recorded.bootId !== bootId() || recorded.policy !== policy) return true;
+/** Whether a check recorded earlier no longer stands for this host, in this boot and with these policies. */
+export function isStale(recorded: HostHealth, policy: string, boot: string | null, now: number): boolean {
+  if (recorded.bootId !== boot || recorded.policy !== policy) return true;
   return recorded.state === "not-working" && now - recorded.checkedAt >= FAILED_CHECK_KEPT_MS;
 }
 
@@ -139,7 +140,7 @@ function currentHealth(host: GrantHost): HostHealth {
   if (readPolicies(host.stateDir).size === 0) {
     return { state: "ready", reason: null, checkedAt: Date.now(), bootId: bootId(), policy: "" };
   }
-  const current = recorded && !isStale(recorded, policyFingerprint(host.stateDir), Date.now());
+  const current = recorded && !isStale(recorded, policyFingerprint(host.stateDir), bootId(), Date.now());
   return current ? recorded : checkAndRecord(host).health;
 }
 

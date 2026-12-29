@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { policyFingerprint } from "../check.js";
 import { sessionEnvPath, writeHostHealth } from "../host-state.js";
 import { bootId } from "../host.js";
+import { FAILED_CHECK_KEPT_MS, isStale } from "../sync.js";
 import type { CheckReport, HostPolicy, SyncResponse } from "../types.js";
 import { commandPolicy, policy, TestHost, until } from "./grant-helpers.js";
 import { inSession, removeUnits, sliceDir, whyNoSystemd } from "./systemd-helpers.js";
@@ -30,6 +31,19 @@ async function sync(value: HostPolicy | null, changes: { cursor?: string; live?:
   expect(found.status, found.stderr).toBe(0);
   return JSON.parse(found.stdout) as SyncResponse;
 }
+
+describe("a recorded check", () => {
+  const checkedAt = 1_000_000;
+  const stale = (state: "ready" | "not-working", after: number, policy = "p", boot = "b") =>
+    isStale({ state, reason: null, checkedAt, bootId: "b", policy: "p" }, policy, boot, checkedAt + after);
+
+  it("stands until the policies or the boot change, a failed one for five minutes at most", () => {
+    expect(FAILED_CHECK_KEPT_MS).toBe(300_000);
+    expect([stale("not-working", 299_999), stale("not-working", 300_000)]).toEqual([false, true]);
+    expect(stale("ready", 30 * 24 * 3_600_000)).toBe(false);
+    expect([stale("ready", 0, "other"), stale("ready", 0, "p", "other")]).toEqual([true, true]);
+  });
+});
 
 describe.skipIf(!posix)("grant sync", { timeout: 30_000 }, () => {
   it("stores the policy and answers with the numbers in force, the command line and a first load sample", async () => {

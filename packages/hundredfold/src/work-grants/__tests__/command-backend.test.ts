@@ -1,4 +1,5 @@
 /** `grant run` on a host with no systemd limits: the stand-in script is the external command. Needs `dist/`. */
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -30,6 +31,13 @@ describe.skipIf(!posix)("grant run with the command backend", { timeout: 30_000 
     const found = await host.run({ shell: "cat && echo ' done'" }, [], { input: "in" }).done;
     expect(found).toMatchObject({ status: 0, stdout: "in done\n" });
     expect(await host.rows()).toMatchObject([{ state: "finished", command: "cat && echo ' done'" }]);
+  });
+
+  it("runs a shell line as an agent's own shell would, so a backslash prints the same", async () => {
+    host.setPolicy(commandPolicy());
+    const line = 'echo "a\\tb"';
+    const typed = execFileSync("bash", ["-c", line], { encoding: "utf-8", stdio: ["ignore", "pipe", "inherit"] });
+    expect((await host.run({ shell: line }, []).done).stdout).toBe(typed);
   });
 
   it("stores the command with its secrets removed, and the caller's session", async () => {
