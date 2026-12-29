@@ -144,6 +144,17 @@ describe("when a host is called", () => {
     expect(h.sync.mock.calls[1]![1].policy!.grantCpus).toBe(8);
   });
 
+  it("never throws into a turn or a timer when something under it breaks", async () => {
+    const h = harness(ON);
+    h.db.close();
+    expect(() => h.service.sessionStarted("local")).not.toThrow();
+    await h.service.tick();
+    await h.service.configChanged();
+    h.service.start();
+    h.service.stop();
+    expect(h.warnings.length).toBeGreaterThan(0);
+  });
+
   it("is started by a timer every 30 seconds", async () => {
     vi.useFakeTimers();
     const h = harness(ON);

@@ -77,7 +77,9 @@ export class WorkGrantsService implements WorkGrantsSource {
 
   start(): void {
     // A grant left open by the last run keeps its host watched until it answers for it.
-    for (const host of this.wanted()) if (openGrants(this.deps.db, host).length > 0) this.runtime(host).activeAt = this.now();
+    this.guarded(() => {
+      for (const host of this.wanted()) if (openGrants(this.deps.db, host).length > 0) this.runtime(host).activeAt = this.now();
+    });
     void this.configChanged();
     this.timer = setInterval(() => void this.tick(), SYNC_EVERY_MS);
     this.timer.unref?.();
@@ -87,8 +89,22 @@ export class WorkGrantsService implements WorkGrantsSource {
     clearInterval(this.timer);
   }
 
+  /** Nothing here may take a turn or the gateway down with it: agents are never stopped by this feature. */
+  private guarded<T>(work: () => T): T | undefined {
+    try {
+      return work();
+    } catch (error) {
+      this.deps.warn(`Work grants: ${message(error)}`);
+      return undefined;
+    }
+  }
+
   /** Every host whose policy is not what it was last asked, and every host still to be told we are off. */
   configChanged(): Promise<unknown> {
+    return this.guarded(() => this.syncStale()) ?? Promise.resolve();
+  }
+
+  private syncStale(): Promise<unknown> {
     const config = this.deps.config();
     const stale = [...this.wanted(), ...this.owed()].filter((host) => this.hosts.get(host)?.asked !== JSON.stringify(hostPolicy(config, host)));
     return Promise.all(stale.map((host) => this.sync(host)));
@@ -96,6 +112,10 @@ export class WorkGrantsService implements WorkGrantsSource {
 
   /** A session is starting on `host`. It returns at once: a session never waits for a host. */
   sessionStarted(host: string): void {
+    this.guarded(() => this.syncFor(host));
+  }
+
+  private syncFor(host: string): void {
     const owed = this.owed().includes(host);
     if (!owed && workGrantsBackend(this.deps.config(), host) === "off") return;
     const runtime = this.runtime(host);
@@ -104,6 +124,10 @@ export class WorkGrantsService implements WorkGrantsSource {
   }
 
   tick(): Promise<unknown> {
+    return this.guarded(() => this.syncDue()) ?? Promise.resolve();
+  }
+
+  private syncDue(): Promise<unknown> {
     const wanted = this.wanted();
     const owed = this.owed();
     if (wanted.length + owed.length === 0) return Promise.resolve();
