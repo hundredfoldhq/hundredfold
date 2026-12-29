@@ -1749,6 +1749,7 @@ export async function handleApiRequest(
 
     if (pathname.startsWith("/api/work-grants") && await handleWorkGrantsApi(req, res, { method, pathname, url }, {
       config: context.getConfig, employees: () => orgRegistry(context.getConfig()).values(), source: context.workGrants ?? NO_HOSTS,
+      claude: context.interactiveClaudeEngine,
     })) return;
 
     if (await handleTodoDoneArchiveApi(req, res, { method, pathname }, () => todoArchiveEnv(context.emit, context.sessionManager.getQueue()))) return;

@@ -122,6 +122,14 @@ describe("POST /api/internal/hook before a shell command, with work grants", () 
     running.registry.dispose();
   });
 
+  it("wraps in a turn Claude starts by itself when background work ends", async () => {
+    wraps({ rules: DEFAULT_HEAVY_RULES, cli: ["hundredfold"] });
+    const running = claude(true);
+    await relay({ hook_event_name: "UserPromptSubmit", prompt: "<task-notification>\n<status>completed</status>\n</task-notification>" }, running);
+    expect((await relay(call, running)).body.hookOutput).toBeDefined();
+    running.registry.dispose();
+  });
+
   it("still refuses what the policy refuses, and rewrites nothing where the host does not wrap", async () => {
     wraps({ rules: DEFAULT_HEAVY_RULES, cli: ["hundredfold"] });
     const refused = await relay({ ...call, tool_input: { command: "rm -rf / && pnpm test" } });
