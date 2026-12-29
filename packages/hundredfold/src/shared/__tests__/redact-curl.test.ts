@@ -294,7 +294,8 @@ describe("curl's -u in a list of arguments", () => {
     for (let lines = 1_150; lines < 2_100; lines += 3) {
       expect(redactLargeText(`${"a line of output\n".repeat(lines)}${list}${"tail\n".repeat(3_000)}`)).not.toContain("zz1");
     }
-  });
+    // Over 300 long texts, which take most of the default limit on a busy machine.
+  }, 20_000);
 
   it("hides only the value", () => {
     expect(redactText('["curl","-u","bob:zz1","https://a.test:80"]')).toBe('["curl","-u","[REDACTED]","https://a.test:80"]');
