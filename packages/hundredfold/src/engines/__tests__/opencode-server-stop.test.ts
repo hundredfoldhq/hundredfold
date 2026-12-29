@@ -46,7 +46,8 @@ describe.skipIf(process.platform === "win32")("stopping a session whose opencode
   });
 
   const run = (prompt: string) => engine.run({ prompt, cwd: HUNDREDFOLD_HOME, sessionId: ID, bin: FAKE, model: "mock/m1" } satisfies EngineRunOpts);
-  const starts = (): number => fs.readFileSync(path.join(dir, "serve.log"), "utf8").trim().split("\n").length;
+  const served = (): string[] => fs.readFileSync(path.join(dir, "serve.log"), "utf8").trim().split("\n");
+  const starts = (): number => served().filter((line) => line.startsWith("serve ")).length;
   const busy = async (server: OpencodeServer): Promise<boolean> => {
     const res = await fetch(`${server.apiUrl}/session/status`, { headers: { authorization: basicAuthHeader(server.password) } });
     return Object.keys((await res.json()) as object).length > 0;
@@ -79,6 +80,7 @@ describe.skipIf(process.platform === "win32")("stopping a session whose opencode
   });
 
   it("starts a message sent meanwhile on a server of its own, once the old one is gone", async () => {
+    vi.stubEnv("FAKE_OPENCODE_EXIT_MS", "700");
     const { turn, server } = await hanging();
     engine.kill(ID, "Interrupted: operator");
     void engine.retireServer(ID);
@@ -88,9 +90,8 @@ describe.skipIf(process.platform === "win32")("stopping a session whose opencode
     const next = await run("carry on");
 
     expect(next.error).toBeUndefined();
-    expect(server.exited).toBe(true);
     expect(pool.get(ID)).not.toBe(server);
-    expect(starts()).toBe(2);
+    expect(served()).toEqual([`serve ${server.proc.pid}`, `ended ${server.proc.pid}`, `serve ${pool.get(ID)!.proc.pid}`]);
   });
 
   it("takes an idle server out of use at once, and one still starting", async () => {
