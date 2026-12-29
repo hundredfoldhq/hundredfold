@@ -1,0 +1,219 @@
+/**
+ * The memory service: what is remembered, and every change to it. Each change writes its Activity and its index jobs in
+ * one transaction. It takes the stores it may use as an argument and never works out who is asking: that, and every
+ * access rule, is its caller's.
+ */
+import crypto from "node:crypto";
+import type { Database } from "better-sqlite3";
+import { initDb } from "../shared/db.js";
+import { recordActivity, recordRefusal, type ActivityRecord, type Refusal } from "./activity.js";
+import type { MemoryBackend } from "./backend/types.js";
+import { archiveRow, findEntry, toEntry, type EntryRow } from "./entries.js";
+import { insertPut, queueDelete, queuePut } from "./outbox.js";
+import { recallEntries, type RecallInput, type RecallResult } from "./recall.js";
+import { assertStoreTakesNew, ensureStore, namespaceOf } from "./stores.js";
+import { MemoryError, type Actor, type EntryKind, type MemoryEntry, type StoreId } from "./types.js";
+
+export const MAX_TEXT_LENGTH = 4000;
+
+export interface MemoryServiceDeps {
+  /** The backend while its last check was `ok`, else null: nothing is sent to one that is not. */
+  backend: () => MemoryBackend | null;
+  now?: () => Date;
+}
+
+export interface WriteInput {
+  stores: readonly StoreId[];
+  /** One of `stores`. */
+  store: StoreId;
+  text: string;
+  /** By default `fact`. */
+  kind?: EntryKind;
+  by: Actor;
+  /** The rule that chose the store, for Activity. */
+  rule?: string;
+}
+
+/** A change to one entry, by id. */
+export interface ChangeInput {
+  stores: readonly StoreId[];
+  id: string;
+  /** The version the caller read. */
+  version: number;
+  by: Actor;
+}
+
+export type EditInput = ChangeInput & { text?: string; kind?: EntryKind };
+export type MoveInput = ChangeInput & { to: StoreId };
+
+export interface MemoryService {
+  write(input: WriteInput): MemoryEntry;
+  get(input: { stores: readonly StoreId[]; id: string }): MemoryEntry;
+  /** Which store an entry is in, for a caller that records a refusal. Never part of an answer to whoever asked. */
+  storeOf(id: string): StoreId | null;
+  recall(input: RecallInput): Promise<RecallResult>;
+  edit(input: EditInput): MemoryEntry;
+  /** An entry already archived is answered as it is. */
+  archive(input: ChangeInput): MemoryEntry;
+  /** An entry already live is answered as it is. */
+  restore(input: ChangeInput): MemoryEntry;
+  /** Both the entry's store and `to` must be among `stores`. */
+  move(input: MoveInput): MemoryEntry;
+  /** Put a refused request in Activity, under the store the caller names. */
+  recordRefusal(refusal: Refusal): void;
+}
+
+interface Context {
+  db: Database;
+  now: Date;
+}
+
+const notFound = (): MemoryError => new MemoryError("not_found", "No such memory entry.");
+
+const notAvailable = (): MemoryError => new MemoryError("store_not_available", "That store is not available.");
+
+function checkText(text: unknown): asserts text is string {
+  if (typeof text !== "string" || text.trim() === "" || text.includes("\0")) throw new MemoryError("bad_request", "text is required");
+  // Counted in characters, not UTF-16 units.
+  if (text.length > MAX_TEXT_LENGTH && [...text].length > MAX_TEXT_LENGTH) {
+    throw new MemoryError("too_long", `text is over ${MAX_TEXT_LENGTH.toLocaleString("en-GB")} characters`);
+  }
+}
+
+function checkKind(kind: unknown): asserts kind is EntryKind {
+  if (kind !== "fact" && kind !== "log") throw new MemoryError("bad_request", "kind must be fact or log");
+}
+
+/** The entry, when it is in a store the caller may use. One that is not there and one that is elsewhere answer the same. */
+function reachable(db: Database, stores: readonly StoreId[], id: string): EntryRow {
+  const row = findEntry(db, id);
+  if (!row || !stores.includes(row.store)) throw notFound();
+  return row;
+}
+
+function reachableAt({ db, now }: Context, { stores, id, version }: ChangeInput): EntryRow {
+  const row = reachable(db, stores, id);
+  if (row.version !== version) {
+    throw new MemoryError("version_conflict", "This entry has changed since it was read.", toEntry(row, stores, now));
+  }
+  return row;
+}
+
+const read = ({ db, now }: Context, stores: readonly StoreId[], id: string): MemoryEntry => toEntry(findEntry(db, id)!, stores, now);
+
+function log({ db, now }: Context, record: ActivityRecord): void {
+  recordActivity(db, record, now);
+}
+
+function write(context: Context, input: WriteInput): MemoryEntry {
+  const { db, now } = context;
+  const kind = input.kind ?? "fact";
+  if (!input.stores.includes(input.store)) throw notAvailable();
+  checkText(input.text);
+  checkKind(kind);
+  assertStoreTakesNew(db, input.store);
+  const id = `mem_${crypto.randomBytes(6).toString("hex")}`;
+  const at = now.toISOString();
+  ensureStore(db, input.store, now);
+  db.prepare(
+    `INSERT INTO memory_entries (id, store, text, kind, writer_kind, writer, session_id, todo_id, deposited, created_at,
+       updated_at, version, strength_base, strength_at, recall_count, index_state)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 1, 1, ?, 0, 'pending')`,
+  ).run(id, input.store, input.text, kind, input.by.kind, input.by.id, input.by.sessionId ?? null, input.by.todoId ?? null, at, at, at);
+  queuePut(db, id, now);
+  log(context, { action: "write", entryId: id, store: input.store, by: input.by, rule: input.rule });
+  return read(context, input.stores, id);
+}
+
+function checkEdit({ text, kind }: EditInput): void {
+  if (text === undefined && kind === undefined) throw new MemoryError("bad_request", "text or kind is required");
+  if (text !== undefined) checkText(text);
+  if (kind !== undefined) checkKind(kind);
+}
+
+function edit(context: Context, input: EditInput): MemoryEntry {
+  const { db, now } = context;
+  checkEdit(input);
+  const row = reachableAt(context, input);
+  const text = input.text ?? row.text;
+  const kind = input.kind ?? row.kind;
+  // Only new words need indexing again, and an archived entry is not indexed at all.
+  const reindex = text !== row.text && row.archived_at === null;
+  const at = now.toISOString();
+  db.prepare(
+    `UPDATE memory_entries SET text = ?, kind = ?, strength_base = 1, strength_at = ?, updated_at = ?,
+       version = version + 1, index_state = ? WHERE id = ?`,
+  ).run(text, kind, at, at, reindex ? "pending" : row.index_state, row.id);
+  if (reindex) queuePut(db, row.id, now);
+  const detail = { before: row.text, after: text, ...(kind === row.kind ? {} : { kind: { before: row.kind, after: kind } }) };
+  log(context, { action: "edit", entryId: row.id, store: row.store, by: input.by, detail });
+  return read(context, input.stores, row.id);
+}
+
+function archive(context: Context, input: ChangeInput): MemoryEntry {
+  const row = reachableAt(context, input);
+  if (row.archived_at !== null) return toEntry(row, input.stores, context.now);
+  archiveRow(context.db, row, input.by.kind === "person" ? "person" : "session", context.now);
+  if (row.pinned_at !== null) log(context, { action: "unpin", entryId: row.id, store: row.store, by: input.by });
+  log(context, { action: "archive", entryId: row.id, store: row.store, by: input.by });
+  return read(context, input.stores, row.id);
+}
+
+function restore(context: Context, input: ChangeInput): MemoryEntry {
+  const { db, now } = context;
+  const row = reachableAt(context, input);
+  if (row.archived_at === null) return toEntry(row, input.stores, now);
+  const at = now.toISOString();
+  db.prepare(
+    `UPDATE memory_entries SET archived_at = NULL, archived_reason = NULL, strength_base = 1, strength_at = ?,
+       updated_at = ?, version = version + 1, index_state = 'pending' WHERE id = ?`,
+  ).run(at, at, row.id);
+  queuePut(db, row.id, now);
+  log(context, { action: "restore", entryId: row.id, store: row.store, by: input.by });
+  return read(context, input.stores, row.id);
+}
+
+/** Put in the new namespace, then remove the old copy. An archived entry has no copy to move. */
+function reindexMoved({ db, now }: Context, row: EntryRow): void {
+  if (row.archived_at !== null) return;
+  db.prepare("UPDATE memory_entries SET index_ref = NULL, index_state = 'pending' WHERE id = ?").run(row.id);
+  insertPut(db, row.id, now);
+  if (row.index_ref !== null) {
+    queueDelete(db, { entryId: row.id, ref: row.index_ref, namespace: namespaceOf(db, row.store) }, now);
+  }
+}
+
+function move(context: Context, input: MoveInput): MemoryEntry {
+  const { db, now } = context;
+  const row = reachableAt(context, input);
+  if (!input.stores.includes(input.to)) throw notAvailable();
+  if (input.to === row.store) return toEntry(row, input.stores, now);
+  assertStoreTakesNew(db, input.to);
+  ensureStore(db, input.to, now);
+  db.prepare("UPDATE memory_entries SET store = ?, moved_from = coalesce(moved_from, store), updated_at = ?, version = version + 1 WHERE id = ?")
+    .run(input.to, now.toISOString(), row.id);
+  reindexMoved(context, row);
+  // A line for each side, so that each side's readers see the move and neither is told of a store it cannot read.
+  log(context, { action: "move", entryId: row.id, store: row.store, target: input.to, by: input.by, detail: { direction: "out" } });
+  log(context, { action: "move", entryId: row.id, store: input.to, target: row.store, by: input.by, detail: { direction: "in" } });
+  return read(context, input.stores, row.id);
+}
+
+export function createMemoryService(deps: MemoryServiceDeps): MemoryService {
+  const now = deps.now ?? (() => new Date());
+  const inTransaction = <Input>(run: (context: Context, input: Input) => MemoryEntry) => (input: Input): MemoryEntry => {
+    const db = initDb();
+    return db.transaction(() => run({ db, now: now() }, input)).immediate();
+  };
+  return {
+    write: inTransaction(write),
+    get: ({ stores, id }) => toEntry(reachable(initDb(), stores, id), stores, now()),
+    storeOf: (id) => findEntry(initDb(), id)?.store ?? null,
+    recall: async (input) => recallEntries(initDb(), { backend: deps.backend, now }, input),
+    edit: inTransaction(edit),
+    archive: inTransaction(archive),
+    restore: inTransaction(restore),
+    move: inTransaction(move),
+    recordRefusal: (refusal) => recordRefusal(initDb(), refusal, now()),
+  };
+}

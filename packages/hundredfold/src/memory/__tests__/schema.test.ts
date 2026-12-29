@@ -1,0 +1,135 @@
+import { beforeAll, describe, expect, it } from "vitest";
+import os from "node:os";
+import fs from "node:fs";
+import path from "node:path";
+import Database from "better-sqlite3";
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-memory-schema-"));
+process.env.HUNDREDFOLD_HOME = tmp;
+
+let migrate: typeof import("../../work-items/migrate.js");
+let schema: typeof import("../schema.js");
+let index: typeof import("../search-index.js");
+
+beforeAll(async () => {
+  migrate = await import("../../work-items/migrate.js");
+  schema = await import("../schema.js");
+  index = await import("../search-index.js");
+});
+
+const shape = (sql: string | undefined) =>
+  (sql ?? "").replace(/\bIF\s+NOT\s+EXISTS\b/gi, "").replace(/\s+/g, " ").replace(/;\s*$/, "").trim().toLowerCase();
+
+const storedSql = (db: import("better-sqlite3").Database, table: string) =>
+  (db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?").get(table) as { sql: string } | undefined)?.sql;
+
+const INSERT = `INSERT INTO memory_entries (id, store, text, kind, writer_kind, deposited, created_at, updated_at, version,
+    strength_base, strength_at, recall_count, index_state, pinned_at, pinned_by, archived_at)
+  VALUES (@id, 'company', 'the deploy window is on Friday', 'fact', 'person', 0, 'then', 'then', 1, 1, 'then', 0, 'pending', @pinnedAt, @pinnedBy, @archivedAt)`;
+
+const row = (id: string, extra: Record<string, string> = {}) => ({ id, pinnedAt: null, pinnedBy: null, archivedAt: null, ...extra });
+
+const matches = (db: import("better-sqlite3").Database, word: string) =>
+  db.prepare("SELECT count(*) FROM memory_entries_fts WHERE memory_entries_fts MATCH ?").pluck().get(word);
+
+function fresh(name: string): import("better-sqlite3").Database {
+  const db = new Database(path.join(tmp, name));
+  migrate.migrateWorkItemsSchema(db, "absent");
+  index.migrateMemorySearchIndex(db);
+  return db;
+}
+
+describe("the memory tables", () => {
+  it("are the five of the data model", () => {
+    expect(schema.MEMORY_TABLES.map((table) => table.name))
+      .toEqual(["memory_stores", "memory_entries", "memory_index_jobs", "memory_activity", "session_memory_scope"]);
+  });
+
+  it("are created on a fresh database at their frozen shape, empty, and verify", () => {
+    const db = fresh("fresh.db");
+    for (const table of schema.MEMORY_TABLES) {
+      expect(shape(storedSql(db, table.name))).toBe(shape(table.tableDdl));
+      expect(db.prepare(`SELECT count(*) FROM ${table.name}`).pluck().get()).toBe(0);
+    }
+    expect(() => migrate.verifyCurrentWorkItemSchema(db)).not.toThrow();
+    db.close();
+  });
+
+  it("are added to a home that was released without them", () => {
+    const file = path.join(tmp, "released.db");
+    const released = new Database(file);
+    migrate.migrateWorkItemsSchema(released, "absent");
+    for (const table of schema.MEMORY_TABLES) released.exec(`DROP TABLE ${table.name}`);
+    released.close();
+
+    expect(migrate.preflightWorkItemsDatabase(file)).toBe("current");
+    const upgraded = new Database(file);
+    expect(migrate.migrateWorkItemsSchema(upgraded, "current").rebuilt).toBe(false);
+    index.migrateMemorySearchIndex(upgraded);
+    expect(() => migrate.verifyCurrentWorkItemSchema(upgraded)).not.toThrow();
+    upgraded.prepare(INSERT).run(row("mem_1"));
+    expect(matches(upgraded, "deploy")).toBe(1);
+    upgraded.close();
+  });
+
+  it("refuse at preflight when one is present at another shape", () => {
+    const file = path.join(tmp, "changed.db");
+    const db = new Database(file);
+    migrate.migrateWorkItemsSchema(db, "absent");
+    db.exec("DROP TABLE memory_entries");
+    db.exec("CREATE TABLE memory_entries (id TEXT PRIMARY KEY, text TEXT)");
+    db.close();
+    expect(() => migrate.preflightWorkItemsDatabase(file)).toThrow(/prerelease Todo data/);
+  });
+
+  it("keep a pinned entry whole: who and when together, and never archived", () => {
+    const db = fresh("pins.db");
+    const insert = db.prepare(INSERT);
+    expect(() => insert.run(row("mem_a", { pinnedAt: "then" }))).toThrow(/CHECK/);
+    expect(() => insert.run(row("mem_b", { pinnedAt: "then", pinnedBy: "person", archivedAt: "then" }))).toThrow(/CHECK/);
+    expect(() => insert.run(row("mem_c", { pinnedAt: "then", pinnedBy: "person" }))).not.toThrow();
+    db.close();
+  });
+
+  it("keep the word index in step with the text, and rebuild it when it is lost", () => {
+    const db = fresh("words.db");
+    db.prepare(INSERT).run(row("mem_1"));
+    db.prepare("UPDATE memory_entries SET text = 'releases go out on Monday' WHERE id = 'mem_1'").run();
+    expect([matches(db, "friday"), matches(db, "monday")]).toEqual([0, 1]);
+    db.exec("DROP TABLE memory_entries_fts");
+    index.migrateMemorySearchIndex(db);
+    expect(matches(db, "monday")).toBe(1);
+    db.prepare("DELETE FROM memory_entries WHERE id = 'mem_1'").run();
+    expect(matches(db, "monday")).toBe(0);
+    db.close();
+  });
+
+  /** Whether any data block of the index still holds the word, whatever a query would find. */
+  const inBlocks = (db: import("better-sqlite3").Database, word: string) =>
+    (db.prepare("SELECT block FROM memory_entries_fts_data").pluck().all() as Buffer[]).some((block) => block.includes(word));
+
+  it.each(["a new index", "an index rebuilt after it was lost"])("leave no deleted or replaced word in %s's data", (which) => {
+    const db = fresh(`secure-${which.length}.db`);
+    if (which !== "a new index") {
+      db.exec("DROP TABLE memory_entries_fts");
+      index.migrateMemorySearchIndex(db);
+    }
+    index.migrateMemorySearchIndex(db);
+    db.prepare(INSERT).run(row("mem_1"));
+    db.prepare(INSERT).run(row("mem_2"));
+    db.prepare("UPDATE memory_entries SET text = 'the passphrase is xylographic' WHERE id = 'mem_1'").run();
+    db.prepare("UPDATE memory_entries SET text = 'the token is quizzaciously' WHERE id = 'mem_2'").run();
+    expect([inBlocks(db, "ylographic"), inBlocks(db, "uizzaciously")]).toEqual([true, true]);
+
+    db.prepare("UPDATE memory_entries SET text = 'nothing to see' WHERE id = 'mem_1'").run();
+    db.prepare("DELETE FROM memory_entries WHERE id = 'mem_2'").run();
+    expect([inBlocks(db, "ylographic"), inBlocks(db, "uizzaciously")]).toEqual([false, false]);
+    db.close();
+  });
+
+  it("have pow in the bundled SQLite, which the strength query needs", () => {
+    const db = new Database(":memory:");
+    expect(db.prepare("SELECT pow(2, -1)").pluck().get()).toBe(0.5);
+    db.close();
+  });
+});

@@ -18,6 +18,7 @@ import type { MusecodeEngineConfig } from "./musecode-config.js";
 import type { TalkConfig } from "./voice.js";
 import type { VoiceConfig } from "./voice-config.js";
 import type { CalendarConfig } from "./calendar-config.js";
+import type { MemoryConfig } from "./memory-config.js";
 import type {
   ConnectorInstance,
   CronDelivery,
@@ -72,6 +73,8 @@ export interface SessionTitlesConfig {
 export interface HundredfoldConfig {
   /** The Todo calendar. Off unless `enabled` is true. */
   calendar?: CalendarConfig;
+  /** Memory stores. Off unless `enabled` is true and the backend is configured. */
+  memory?: MemoryConfig;
   /** The instance's own record, keyed by the codename in either spelling: version, and the built-in MCP server's name. */
   hundredfold?: { version?: string; mcpServerName?: string };
   gateway: {

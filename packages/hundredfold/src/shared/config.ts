@@ -22,6 +22,7 @@ import { todoRecoveryProblems } from "./todo-recovery-config.js";
 import { todoDepartmentsProblems } from "./todo-departments-config.js";
 import { calendarConfigProblems, calendarSecretEnvNames } from "./calendar-config.js";
 import { remoteMcpProblems } from "./remote-mcp-config.js";
+import { memoryKeyEnvNames, warnAboutMemoryProblems } from "./memory-config.js";
 import { proxyTrustProblems } from "./proxy-trust-config.js";
 import { warnAboutHookProblems } from "./board-hooks-config.js";
 import { nameAliases } from "./codename.js";
@@ -155,13 +156,17 @@ export function loadConfig(): HundredfoldConfig {
   const config = parseConfig(fs.readFileSync(CONFIG_PATH, "utf-8"));
   warnAboutHookProblems(config.hooks);
   warnAboutVoiceProblems(config.voice);
+  warnAboutMemoryProblems(config);
   warnAboutRemovedEngineBlocks(config);
   // Every other process the gateway starts drops these variables (child-env.ts).
   setOpencodeAccountKeyEnv(stagedOpencodeAccounts(config).map((account) => account.keyEnv!));
   rememberOpencodeAccounts(config);
-  // Likewise the voice provider keys, the calendar's OAuth secret and the chat titles' API key: the gateway resolves
-  // them itself (voiceKeyEnvironment), no child gets them.
-  setVoiceKeyEnv([...voiceKeyEnvNames(config.voice), ...calendarSecretEnvNames(config.calendar), ...titleKeyEnvNames(config.sessions)]);
+  // Likewise the voice provider keys, the calendar's OAuth secret, the chat titles' API key and the memory backend's:
+  // the gateway resolves them itself (voiceKeyEnvironment), no child gets them.
+  setVoiceKeyEnv([
+    ...voiceKeyEnvNames(config.voice), ...calendarSecretEnvNames(config.calendar), ...titleKeyEnvNames(config.sessions),
+    ...memoryKeyEnvNames(config.memory),
+  ]);
   return config;
 }
 
@@ -284,7 +289,7 @@ const CONFIG_TOP_LEVEL_KEY_SET: Record<keyof HundredfoldConfig, true> = {
   hundredfold: true, gateway: true, engines: true, models: true, connectors: true,
   logging: true, mcp: true, apps: true, budgets: true, sessions: true,
   cron: true, notifications: true, workflows: true, portal: true, context: true, knowledge: true,
-  stt: true, talk: true, realtime: true, voice: true, remote: true, terminal: true, hooks: true, calendar: true, navigation: true,
+  stt: true, talk: true, realtime: true, voice: true, remote: true, terminal: true, hooks: true, calendar: true, navigation: true, memory: true,
 };
 export const CONFIG_TOP_LEVEL_KEYS = [...new Set([...Object.keys(CONFIG_TOP_LEVEL_KEY_SET), ...nameAliases((n) => n.codename)])]; // the instance block under either codename: a save must not drop an older file's
 

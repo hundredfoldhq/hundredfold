@@ -11,6 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 import yaml from "js-yaml";
 import { calendarOn } from "../shared/calendar-config.js";
+import { memoryOn } from "../shared/memory-config.js";
 import type { GatewayEmit } from "../shared/gateway-events.js";
 import type { ChatBlockEnvelope, DelegatedActivity, Employee, Engine, HundredfoldConfig, JsonObject, Session } from "../shared/types.js";
 import { isBoundaryInterruptibleEngine, isInterruptibleEngine, isSteerableEngine, reportsTurnProgress } from "../shared/types.js";
@@ -1726,6 +1727,7 @@ export async function handleApiRequest(
       return json(res, {
         notesEnabled: config.gateway.notesEnabled === true,
         calendarEnabled: calendarOn(config),
+        memoryEnabled: memoryOn(config),
       });
     }
 

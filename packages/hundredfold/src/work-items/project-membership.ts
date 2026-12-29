@@ -55,6 +55,11 @@ export function projectRefOfTodo(workItemId: string): Pick<TodoProject, "ref" | 
   return project && { ref: project.ref, name: project.name };
 }
 
+/** Every Todo that reads this project, for a query that orders by it without a lookup per row. */
+export function todoIdsInProject(db: DatabaseType, projectId: string): string[] {
+  return db.prepare(`SELECT w.id ${SHOWN_SQL} WHERE p.id = ?`).pluck().all(projectId) as string[];
+}
+
 const onSubtask = (subject: string, rootId: string): ProjectError =>
   new ProjectError("project_on_subtask", `${subject}; sub-Todos are in their top-level Todo's project, so set the project on ${rootId}`);
 
