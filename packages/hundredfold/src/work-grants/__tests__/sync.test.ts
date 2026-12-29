@@ -185,6 +185,26 @@ describe.skipIf(!real)("grant sync on an enforced host", { timeout: 60_000 }, ()
     }
   });
 
+  it("puts a running grant's cap back before the first policy is there to let others start", async () => {
+    await sync(numbers());
+    const { held, scope } = await heldGrant();
+    await sync(null);
+    await until(() => limit(scope).startsWith("max"), 3_000);
+    const seen: string[] = [];
+    const watcher = fs.watch(path.join(host.stateDir, "policies"), (_event, name) => {
+      if (name === `${host.gateway}.json`) seen.push(limit(scope));
+    });
+    try {
+      await sync(numbers());
+      await until(() => seen.length);
+      expect(seen[0]).toBe("100000 100000");
+    } finally {
+      watcher.close();
+    }
+    held.child.kill("SIGTERM");
+    await held.done;
+  });
+
   it("lifts a running grant's cap with the last policy, also when that is another backend's", async () => {
     await sync(numbers());
     const { held, scope } = await heldGrant();

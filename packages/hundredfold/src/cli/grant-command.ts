@@ -14,7 +14,7 @@ export function registerGrantCommand(program: Command): void {
     .argument("[command...]", "The command and its arguments, after --")
     .option("--cpus <n>", "CPUs to ask for")
     .option("--time <duration>", "Run limit, such as 90m")
-    .option("--wait <duration>", "How long to wait for a turn, such as 25m")
+    .option("--wait <duration>", "Give up waiting for a turn sooner, such as 10m; never later than this machine's own limit")
     .option("--shell <line>", "Run one shell line instead of a command")
     .option("--auto", "Run the command as typed when this host cannot run grants")
     .action(async (words: string[], flags) => exit((await grants()).run(words, flags)));

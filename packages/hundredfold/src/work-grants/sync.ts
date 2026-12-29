@@ -101,10 +101,12 @@ function applyLimits(host: GrantHost, database: Database.Database): string | nul
   const enforced = enforcedPolicy(policies, host.cpus);
   const units = liveUnits(host, "");
   if (!units || (!enforced && !wasLimited(database))) return null;
+  // Marked before anything is set and cleared after everything is lifted, so one cut short is finished by the next.
+  recordLimited(database, true);
   const problem = holdSessionsLimit(host, enforced?.sessionsCpus ?? null);
   applyGrantCaps(host, database, policies.size > 0, units.grantScopes);
   // Grants keep their caps while any policy is left, so there is something to lift until the last has gone.
-  recordLimited(database, policies.size > 0);
+  if (policies.size === 0) recordLimited(database, false);
   return problem;
 }
 
@@ -151,8 +153,29 @@ function numbersInForce(host: GrantHost, gateway: string): Numbers {
   }
 }
 
-function storePolicy(host: GrantHost, gateway: string, policy: HostPolicy | null): void {
-  if (policy) return writePolicy(host.stateDir, gateway, policy);
+/** Whether any gateway has a policy here, one that cannot be read included. */
+function hasPolicies(stateDir: string): boolean {
+  try {
+    return readPolicies(stateDir).size > 0;
+  } catch (error) {
+    if (error instanceof PolicyError) return true;
+    throw error;
+  }
+}
+
+/** Grants that outlived the last policy run with no cap: they get it back before the first new one lets others start. */
+function capBeforeFirstPolicy(host: GrantHost, database: Database.Database): void {
+  const scopes = hasPolicies(host.stateDir) ? [] : (liveUnits(host, "")?.grantScopes ?? []);
+  if (!scopes.length) return;
+  recordLimited(database, true);
+  restoreCaps(host, database, scopes);
+}
+
+function storePolicy(host: GrantHost, database: Database.Database, gateway: string, policy: HostPolicy | null): void {
+  if (policy) {
+    capBeforeFirstPolicy(host, database);
+    return writePolicy(host.stateDir, gateway, policy);
+  }
   removePolicy(host.stateDir, gateway);
   // Its own sessions lose their cap; its running grants keep theirs while another gateway is left.
   lift(host, liveUnits(host, gateway)?.sessionScopes ?? []);
@@ -187,7 +210,7 @@ function uncoveredSessions(host: GrantHost, request: SyncRequest, effective: Eff
 /** Stores the policy and sets everything that follows from the policies there are now. */
 function applyPolicy(host: GrantHost, database: Database.Database, request: SyncRequest, script: string) {
   return withPoliciesLocked(host.stateDir, () => {
-    storePolicy(host, request.gateway, request.policy);
+    storePolicy(host, database, request.gateway, request.policy);
     const numbers = numbersInForce(host, request.gateway);
     const problem = applyNumbers(host, database, numbers);
     refreshSessionEnv(host.stateDir, host.cpus, commandFolder(script, host.env));
