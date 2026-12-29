@@ -21,13 +21,45 @@ console.log(`### SC-001: most CPUs used over any 30 s window (${result.cpus} CPU
 row("What", "Limit", "Allowed (+5%)", "With", "", "Without");
 row("---", "---", "---", "---", "---", "---");
 const line = (what, limit, got, base) => row(what, limit, (limit * 1.05).toFixed(2), got.toFixed(3), verdict(got <= limit * 1.05), base.toFixed(3));
-// The one request for 2 CPUs gets at most 2; every other grant has the size of 1.
-const sized = withIt.said.map((said) => Number(/started with (\d+) CPUs/.exec(said)?.[1] ?? numbers.grantSize));
+// Each grant is held to the size it was given, which it says as it starts. The one request for 2 CPUs gets
+// at most 2; every other grant has the size of 1.
+const grants = withIt.said.map((said) => {
+  const [, size, id] = /started with (\d+) CPUs \(([0-9a-f]+)\)/.exec(said);
+  return { size: Number(size), group: `grants/hundredfold-grant-${id}.scope` };
+});
 line("one command alone", numbers.grantSize, result.soloWith, result.soloWithout);
-line(`each grant (sizes ${sized.join(", ")})`, Math.max(numbers.grantSize, ...sized), most(each(withIt.windows, "grants/")), most(each(without.windows, "plain/command")));
+grants.forEach(({ size, group }, at) => line(`grant of command ${at + 1}`, size, withIt.windows[group], most(Object.entries(without.windows).filter(([name]) => name.startsWith(`plain/command-${at}-`)).map(([, cpus]) => cpus))));
 line("all grants", numbers.grantCpus, withIt.windows.grants, each(without.windows, "plain/command").reduce((a, b) => a + b, 0));
 line("each session", numbers.sessionCpus, most(each(withIt.windows, "sessions/")), most(each(without.windows, "plain/session")));
 line("all sessions", numbers.sessionsCpus, withIt.windows.sessions, each(without.windows, "plain/session").reduce((a, b) => a + b, 0));
+
+// A limit that was never reached looks like one that holds. So: how many windows came up to the budget with
+// the feature on, and how many had the whole machine in use without it. Times are slow here, and a machine
+// short of CPU on its host would show as few or none.
+const series = (samples, name, seconds = 30) => {
+  const found = [];
+  for (let from = 0; from < samples.length; from++) {
+    const to = samples.findIndex((sample) => sample.at - samples[from].at >= seconds * 1000);
+    if (to < 0) break;
+    const [first, last] = [samples[from], samples[to]];
+    if (!(name in first.used) || !(name in last.used)) continue;
+    found.push((last.used[name] - first.used[name]) / 1000 / (last.at - first.at));
+  }
+  return found;
+};
+const reached = (title, samples, name, budget, required = true) => {
+  const all = series(samples, name);
+  const counted = all.filter((cpus) => cpus >= budget * 0.95);
+  row(title, budget, `${counted.length} of ${all.length}`, counted.length ? median(counted).toFixed(3) : "-", counted.length ? Math.max(...counted).toFixed(3) : "-", counted.length ? "pressed" : "never pressed");
+  if (!counted.length && required) missed++;
+};
+console.log("\nWindows in which the limit was really pressed (at least 95% of it used):\n");
+row("What", "CPUs", "Windows", "Median of those", "Most of those", "");
+row("---", "---", "---", "---", "---", "---");
+reached("with: all grants", withIt.samples, "grants", numbers.grantCpus);
+grants.forEach(({ size, group }, at) => reached(`with: grant of command ${at + 1}`, withIt.samples, group, size, false));
+reached("with: all sessions", withIt.samples, "sessions", numbers.sessionsCpus);
+reached("without: the whole machine", without.samples, "total", result.cpus);
 
 console.log("\n### SC-002: the reserve, the status request, and a session doing nothing heavy\n");
 row("What", "Idle", "Loaded, with", "Ratio", "", "Loaded, without", "Ratio without");

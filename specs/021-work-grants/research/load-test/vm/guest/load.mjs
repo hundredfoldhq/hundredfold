@@ -66,7 +66,7 @@ function sampler(root) {
       const value = usageUs(dir);
       if (value !== null) used[name] = value;
     }
-    samples.push({ at: performance.now(), used });
+    samples.push({ at: performance.now(), wall: Date.now(), used });
   }, 1000);
   return { samples, stop: () => clearInterval(timer) };
 }

@@ -45,7 +45,13 @@ say "provisioning"
 step() { say "$1"; in_vm "cd lt && ./node guest/$2" 2>&1 | tee -a "$out/$3.log"; }
 
 if [ "$what" = load ] || [ "$what" = all ]; then
-  step "load" "load.mjs \$HOME/load.json" load
+  # What the host gave the machine, beside what the machine believes it used.
+  "$here/host-sample.sh" "$(cat "$dir/pid")" > "$out/host.txt" &
+  sampler=$!
+  status=0
+  step "load" "load.mjs \$HOME/load.json" load || status=$?
+  kill "$sampler" 2>/dev/null || true
+  [ "$status" = 0 ] || exit "$status"
   in_vm cat load.json > "$out/load.json"
 fi
 

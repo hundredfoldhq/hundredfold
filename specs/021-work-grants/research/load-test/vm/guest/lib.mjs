@@ -79,7 +79,7 @@ export async function startGateway() {
   // One left running by the test before this one will do.
   if (await fetch(`http://127.0.0.1:${PORT}/api/status`).then((response) => response.ok, () => false)) return;
   cli("start", "--daemon", "--no-wait", "--port", String(PORT));
-  await until(async () => (await fetch(`http://127.0.0.1:${PORT}/api/status`)).ok, 240_000, "the gateway");
+  await until(async () => (await fetch(`http://127.0.0.1:${PORT}/api/status`)).ok, 900_000, "the gateway");
 }
 
 export const stopGateway = () => cli("stop", "--port", String(PORT));
@@ -92,11 +92,11 @@ export async function setGrants(numbers) {
       : { enabled: false };
   });
   const policies = () => (fs.existsSync(`${STATE}/policies`) ? fs.readdirSync(`${STATE}/policies`).filter((name) => name.endsWith(".json")) : []);
-  if (!numbers) return until(() => policies().length === 0, 120_000, "the policy to be taken back");
+  if (!numbers) return until(() => policies().length === 0, 600_000, "the policy to be taken back");
   return until(async () => {
     const host = (await api("GET", "/api/work-grants")).hosts.find((found) => found.host === "local");
     return host?.state === "ready" && host.effective?.grantCpus === numbers.grantCpus && host.effective?.sessionsCpus === numbers.sessionsCpus ? host : null;
-  }, 180_000, "the host to be ready", 2000);
+  }, 600_000, "the host to be ready", 2000);
 }
 
 // ---- sessions (a stand-in engine that runs one script, see fake-codex.mjs) ----
