@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import { PassThrough, Writable } from "node:stream";
+import { readLaunch } from "./helpers/read-launch.js";
 
 /**
  * opencode server mode for a remote employee.
@@ -307,7 +308,7 @@ describe("opencode accounts on a remote server", () => {
     const pool = new OpencodeServerPool(lifecycle, { remote: () => REMOTE_CONFIG, gatewayPort: () => GATEWAY_PORT, accounts: read });
     const engine = new OpencodeEngine({ remote: () => REMOTE_CONFIG, gatewayPort: () => GATEWAY_PORT, mode: () => "server", servers: pool, accounts: read });
     await engine.run(runOpts());
-    const serverCmd = hoisted.spawns.find((s) => s.kind === "server")!.args.at(-1)!;
+    const serverCmd = readLaunch(hoisted.spawns.find((s) => s.kind === "server")!.args.at(-1)!);
     expect(serverCmd).toContain("HUNDREDFOLD_SCRUB_ENV='GO_B_KEY'");
     expect(serverCmd).not.toContain(SENTINEL);
     // The serve command sources the keys file, after the session-env file the terminal view sources too.
@@ -334,7 +335,7 @@ describe("opencode server mode on a remote host", () => {
     expect(server.args).toContain(`44321:127.0.0.1:${GATEWAY_PORT}`);
     const fwd = server.args[server.args.indexOf("-L") + 1]!;
     expect(fwd).toMatch(new RegExp(`^127\\.0\\.0\\.1:\\d+:127\\.0\\.0\\.1:${SERVER_PORT}$`));
-    const serverCmd = server.args.at(-1)!;
+    const serverCmd = readLaunch(server.args.at(-1)!);
     expect(serverCmd).toContain(`'${REMOTE_BIN}' 'serve' '--port' '${SERVER_PORT}' '--hostname' '127.0.0.1'`);
     expect(serverCmd).toContain(`OPENCODE_CONFIG='${REMOTE_HOME}/tmp/opencode.json'`);
     expect(serverCmd).toContain(`${REMOTE_HOME}/tmp/opencode-server.pid`);
@@ -355,12 +356,12 @@ describe("opencode server mode on a remote host", () => {
 
   it("starts the remote server with OPENCODE_DISABLE_FFF by default", async () => {
     await setup().engine.run(runOpts());
-    expect(hoisted.spawns.find((s) => s.kind === "server")!.args.at(-1)).toContain("OPENCODE_DISABLE_FFF='1'");
+    expect(readLaunch(hoisted.spawns.find((s) => s.kind === "server")!.args.at(-1)!)).toContain("OPENCODE_DISABLE_FFF='1'");
   });
 
   it("starts the remote server without OPENCODE_DISABLE_FFF when the option is off", async () => {
     await setup(() => false).engine.run(runOpts());
-    expect(hoisted.spawns.find((s) => s.kind === "server")!.args.at(-1)).not.toContain("OPENCODE_DISABLE_FFF");
+    expect(readLaunch(hoisted.spawns.find((s) => s.kind === "server")!.args.at(-1)!)).not.toContain("OPENCODE_DISABLE_FFF");
   });
 
   it("names an attachment by the path the server's host sees it at, not the gateway's", async () => {
@@ -427,11 +428,11 @@ describe("opencode server mode on a remote host", () => {
     const view = new OpencodeInteractiveEngine(engine, pool, { mode: () => "server" });
     (view as unknown as { spawnView: (id: string, server: unknown, engineSessionId: undefined) => unknown }).spawnView("sess-1", pool.get("sess-1"), undefined);
 
-    const commandLines = [...hoisted.spawns.filter((s) => s.kind === "server").map((s) => s.args), ...hoisted.views].map((args) => args.join(" "));
+    const commandLines = [...hoisted.spawns.filter((s) => s.kind === "server").map((s) => s.args), ...hoisted.views];
     expect(commandLines).toHaveLength(2);
-    for (const line of commandLines) {
-      expect(line).toContain(`. '${REMOTE_HOME}/tmp/session-env.sh'`);
-      expect(line).not.toContain("HUNDREDFOLD_SESSION_");
+    for (const args of commandLines) {
+      expect(readLaunch(args.at(-1)!)).toContain(`. '${REMOTE_HOME}/tmp/session-env.sh'`);
+      expect(args.join(" ")).not.toContain("HUNDREDFOLD_SESSION_");
     }
   });
 
@@ -544,7 +545,7 @@ describe("the command ceiling on a remote server", () => {
     const pool = new OpencodeServerPool(lifecycle, { remote: () => REMOTE_CONFIG, gatewayPort: () => GATEWAY_PORT, commandTimeoutMs: () => commandTimeoutMs });
     return new OpencodeEngine({ remote: () => REMOTE_CONFIG, gatewayPort: () => GATEWAY_PORT, mode: () => "server", servers: pool, commandTimeoutMs: () => commandTimeoutMs });
   }
-  const serverCommand = () => hoisted.spawns.find((s) => s.kind === "server")!.args.at(-1)!;
+  const serverCommand = () => readLaunch(hoisted.spawns.find((s) => s.kind === "server")!.args.at(-1)!);
 
   it("has the plugin staged on the host and passes the ceiling to the server it starts there", async () => {
     const result = await poolWith(900_000).run(runOpts());

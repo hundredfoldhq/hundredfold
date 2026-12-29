@@ -51,6 +51,7 @@ import { remotePiExtensionSource } from "../pi-mcp.js";
 import { HUNDREDFOLD_HOME } from "../../shared/paths.js";
 import { productBanner } from "../../shared/brand.js";
 import { hostAssetStamp } from "../../shared/host-assets.js";
+import { readLaunch } from "./helpers/read-launch.js";
 
 const isWindows = process.platform === "win32";
 
@@ -123,7 +124,7 @@ function build(over: Partial<Parameters<typeof buildSshSpawnArgs>[0]> = {}): str
  *  `/bin/bash: --: invalid option`. See the argv invariant in
  *  claude-interactive-remote.test.ts, which now pins the shape properly. */
 function remoteCommandOf(args: string[]): string {
-  return args[args.length - 1];
+  return readLaunch(args[args.length - 1]!);
 }
 
 /** Index-aware option lookup: `-o Foo=bar` is two argv elements. */
@@ -168,7 +169,7 @@ describe("buildSshSpawnArgs — ssh flags", () => {
     expect(args.filter((a) => a === "--")).toHaveLength(1);
     expect(args.indexOf("--")).toBeLessThan(args.indexOf("builder@build-box"));
     expect(args[args.length - 2]).toBe("builder@build-box");
-    expect(args[args.length - 1]).toMatch(/^cd '/);
+    expect(readLaunch(args[args.length - 1]!)).toMatch(/^cd '/);
   });
 
   it("carries keepalives so a dead link is noticed rather than hung on", () => {
@@ -178,7 +179,7 @@ describe("buildSshSpawnArgs — ssh flags", () => {
 });
 
 describe("buildSshSpawnArgs — a second sourced file (opencode account keys)", () => {
-  const command = (over: Partial<Parameters<typeof buildSshSpawnArgs>[0]>) => build(over).at(-1)!;
+  const command = (over: Partial<Parameters<typeof buildSshSpawnArgs>[0]>) => readLaunch(build(over).at(-1)!);
 
   it("sources it after the session-env file, and only when asked", () => {
     expect(command({ envFile: "/h/tmp/session-env.sh", extraEnvFile: "/h/tmp/account-keys.sh" }))
@@ -529,19 +530,19 @@ describe("buildSshSpawnArgs — remote PATH", () => {
   };
 
   it("prepends the node directory so Claude Code's bare `node` hooks can run", () => {
-    const cmd = buildSshSpawnArgs({
+    const cmd = readLaunch(buildSshSpawnArgs({
       ...base,
       pathPrepend: ["/home/u/.nvm/versions/node/v22.22.3/bin"],
-    }).at(-1)!;
+    }).at(-1)!);
     expect(cmd).toContain(`PATH='/home/u/.nvm/versions/node/v22.22.3/bin':"$PATH"`);
   });
 
   it("leaves PATH untouched when nothing is prepended", () => {
-    expect(buildSshSpawnArgs(base).at(-1)!).not.toContain("PATH=");
+    expect(readLaunch(buildSshSpawnArgs(base).at(-1)!)).not.toContain("PATH=");
   });
 
   it.skipIf(process.platform === "win32")("expands to the host's own PATH, not a replacement", () => {
-    const cmd = buildSshSpawnArgs({ ...base, pathPrepend: ["/opt/node/bin"] }).at(-1)!;
+    const cmd = readLaunch(buildSshSpawnArgs({ ...base, pathPrepend: ["/opt/node/bin"] }).at(-1)!);
     // Pull out just the PATH assignment and let a real shell evaluate it.
     const assignment = cmd.match(/PATH=[^ ]+/)![0];
     const shown = execFileSync("sh", ["-c", `${assignment} sh -c 'printf %s "$PATH"'`], {

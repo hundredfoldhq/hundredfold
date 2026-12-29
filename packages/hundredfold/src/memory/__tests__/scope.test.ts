@@ -252,17 +252,34 @@ describe("an open department's agent giving itself work in another department", 
     });
   });
 
-  it("gets no memory in one with no employee on a dedicated department's Todo, made there or under one there", async () => {
+  it("gets no session with no employee on one either, made there or under one there", async () => {
     await scoped("dedicated", async () => {
-      const kept = await w.person("POST", "/api/memory/entries", { store: "walled", text: "walled heron fact" });
-      expect(kept.status, kept.text).toBe(201);
       const { session } = await w.working("support-agent", "support");
       for (const place of [{ department: "walled" }, { parentId: w.todo("walled") }]) {
         const made = await w.as(session.id, "POST", "/api/work-items", { title: "for nobody", ...place });
         const delegated = await w.as(session.id, "POST", "/api/delegations", { engine: "claude", workItemId: made.body.workItem.id, task: "do it" });
-        expect(delegated.status, delegated.text).toBe(201);
-        const id = delegated.body.sessionId as string;
-        await start(id);
+        expect([delegated.status, delegated.body.code], delegated.text).toEqual([409, "department-boundary"]);
+        expect(registry.listSessionsByWorkItem(made.body.workItem.id)).toEqual([]);
+      }
+    });
+  });
+
+  it("has no memory in one started there with no employee before the department was made dedicated", async () => {
+    const kept = await w.person("POST", "/api/memory/entries", { store: "walled", text: "walled heron fact" });
+    expect(kept.status, kept.text).toBe(201);
+    const { session } = await w.working("support-agent", "support");
+    const ids: string[] = [];
+    for (const place of [{ department: "walled" }, { parentId: w.todo("walled") }]) {
+      const made = await w.as(session.id, "POST", "/api/work-items", { title: "for nobody", ...place });
+      const delegated = await w.as(session.id, "POST", "/api/delegations", { engine: "claude", workItemId: made.body.workItem.id, task: "do it" });
+      expect(delegated.status, delegated.text).toBe(201);
+      ids.push(delegated.body.sessionId as string);
+    }
+    // One had its first turn by then, and the other has it after.
+    await start(ids[0]!);
+    await scoped("dedicated", async () => {
+      await start(ids[1]!);
+      for (const id of ids) {
         const because = "this session works on a Todo of a dedicated department that is not its own";
         expect((await w.as(id, "GET", "/api/memory/scope")).body).toMatchObject({ writeStore: null, rule: "unavailable", because, recall: [], mayName: [] });
         const refusal = { error: "Memory is not available to this session, because it works on a Todo of a dedicated department that is not its own.", code: "not_allowed" };

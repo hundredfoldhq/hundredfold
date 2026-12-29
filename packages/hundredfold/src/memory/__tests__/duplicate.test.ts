@@ -63,8 +63,9 @@ describe("a copy of a chat", () => {
   });
 
   it("has no memory when its source has none for a dedicated department's Todo", async () => {
+    // Started before the department was closed off: nobody outside it is started on its Todos after that.
+    const source = answered((await w.working(null, "walled")).session.id);
     await dedicated(async () => {
-      const source = answered((await w.working(null, "walled")).session.id);
       const copy = await copyOf(source);
       expect([await scopeOf(source), await scopeOf(copy)].map((scope) => scope.rule)).toEqual(["unavailable", "unavailable"]);
       expect((await w.as(copy, "POST", "/api/memory/entries", { text: "x" })).status).toBe(403);

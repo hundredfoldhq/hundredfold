@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react-swc'
 import { appAliases } from './vite.config'
 
 /**
- * The page of the frame a custom app runs in inside the desktop app (src/apps/frame/runtime). It is not part of the
+ * The page of the frame a custom app runs in inside an installed app (src/apps/frame/runtime). It is not part of the
  * web UI: the desktop shell copies `out-app-frame/` into its own bundle (packages/shell/scripts/prepare-frontend.mjs).
  * The script is a classic one, because the frame's origin is opaque and a module script would fail its CORS check.
  */

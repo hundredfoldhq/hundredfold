@@ -110,7 +110,7 @@ const forwardDialledHostOnUpgrade: NonNullable<ProxyOptions['configure']> = (pro
   })
 }
 
-/** What the dashboard's source imports by name, shared with the build of the desktop app's frame. */
+/** What the dashboard's source imports by name, shared with the build of the installed app's frame. */
 export const appAliases: Record<string, string> = {
   '@': path.resolve(__dirname, 'src'),
   // The app SDK is a specifier, not a package: a real package would need its own build and React peer, and a

@@ -4,11 +4,16 @@ import { declaredClaudeAccounts, declaredRemoteClaudeAccounts } from "../shared/
 import { HUNDREDFOLD_HOME } from "../shared/paths.js";
 import { collectEngineLimits } from "../shared/engine-limits.js";
 import { refreshGrokModels, refreshPiModels, refreshHermesModels, refreshOpencodeModels, refreshMusecodeModels } from "../shared/models.js";
-import type { EngineLimitBucket, EngineLimitEngineSnapshot, EngineLimitWindow, ProviderUsage } from "../shared/types.js";
+import type { HundredfoldConfig, EngineLimitBucket, EngineLimitEngineSnapshot, EngineLimitWindow, ProviderUsage } from "../shared/types.js";
 import type { EngineLimitAccountSnapshot } from "../shared/engine-limits-accounts.js";
 import type { OpencodeAccountLimitSnapshot } from "../shared/engine-limits-opencode-accounts.js";
 import { opencodeDiscoveryEnv } from "../engines/opencode-launch.js";
 import { clearEngineHealthByOperator } from "../shared/engine-health.js";
+import { datedResetsView, KIND_LABELS } from "../shared/claude-dated-reset-rules.js";
+import { readDatedResets } from "../shared/claude-dated-reset-store.js";
+import { resetAccountView, weeklyResetAccounts } from "../shared/claude-weekly-reset-accounts.js";
+import { readWeeklyResetLedger, readWeeklyResetOptIns } from "../shared/claude-weekly-reset-store.js";
+import type { WeeklyResetView } from "../shared/claude-weekly-reset-rules.js";
 import type { EngineHealth } from "../shared/engine-health.js";
 
 export interface LimitsOptions {
@@ -207,6 +212,36 @@ function clearHealth(given: string): void {
   console.log("Sessions standing in for it go back to it at their next turn; one waiting on its stand-in's limit hands back within a minute.");
 }
 
+const RESET_STATES: Record<WeeklyResetView["state"], string> = {
+  unknown: "on",
+  used: "used",
+  "not-offered": "not offered for this account",
+  unrecognised: "Claude Code's wording was not recognised",
+  "needs-person": "stopped at a question from Claude Code",
+  uncertain: "could not confirm the last attempt",
+};
+
+/** One line per account the weekly 5-hour limit reset is switched on for. */
+export function weeklyResetLines(config: HundredfoldConfig): string[] {
+  const optedIn = readWeeklyResetOptIns();
+  const ledger = readWeeklyResetLedger();
+  return weeklyResetAccounts(config).filter((account) => optedIn.has(account.key)).map((account) => {
+    const view = resetAccountView({ account, enabled: true, ledger, now: Date.now() });
+    const used = view.lastUsedAt ? `, last used ${formatTime(view.lastUsedAt)}` : "";
+    const next = view.nextAvailableAt ? `, next available ${formatTime(view.nextAvailableAt)}` : "";
+    return `Weekly 5-hour limit reset, ${account.label}: ${RESET_STATES[view.state]}${used}${next}`;
+  });
+}
+
+/** One line per one-off reset still held. */
+export function datedResetLines(config: HundredfoldConfig): string[] {
+  const record = readDatedResets();
+  if (!record) return ["One-off limit resets: the record cannot be read (see docs/usage-limits.md)"];
+  return weeklyResetAccounts(config).flatMap((account) => datedResetsView(record, account.key, Date.now()).resets
+    .filter((reset) => reset.state === "held" || reset.state === "needs-person")
+    .map((reset) => `One-off ${KIND_LABELS[reset.kind]} limit reset, ${account.label}: use by ${formatTime(reset.useBy)}${reset.state === "held" ? "" : ", to be used by you"}`));
+}
+
 export async function runLimits(opts: LimitsOptions = {}): Promise<void> {
   if (!fs.existsSync(HUNDREDFOLD_HOME)) {
     (opts.json ? console.error : console.log)("Gateway is not set up. Run \"hundredfold setup\" first.");
@@ -242,4 +277,6 @@ export async function runLimits(opts: LimitsOptions = {}): Promise<void> {
       printAccount(engineName, account);
     }
   }
+  const resets = [...weeklyResetLines(config), ...datedResetLines(config)];
+  if (resets.length > 0) console.log(`\n${resets.join("\n")}`);
 }

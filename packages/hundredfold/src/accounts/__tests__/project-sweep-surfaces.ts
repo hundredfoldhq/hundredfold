@@ -106,6 +106,7 @@ const FILLS: ReadonlyArray<readonly [RegExp, Fill]> = [
   [/\/calendar\/blocks\/:id/, { id: (ids) => ids.blocks }],
   [/\/calendar\//, { id: fixed("x"), date: () => [day(2)], todoId: (ids) => ids.todos, calendarId: fixed("c"), eventId: fixed("e") }],
   [/\/hooks\/runs\/:id/, { id: (ids) => ids.hookRuns }],
+  [/\/engine-limits\/dated-resets\/:id/, { id: fixed("x") }],
   [/\/hooks\/:name/, { name: fixed("record") }],
   [/\/(org\/employees|personal-employees|member\/employees)\//, { name: fixed("alice", "insider", "mallorys-planner"), id: fixed("x") }],
   [/\/sprints\/:id/, { id: (ids) => ids.sprints.length > 0 ? ids.sprints : ["spr_000000000000"], action: fixed("start") }],
