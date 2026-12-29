@@ -130,7 +130,7 @@ export function HeaviestList({ title, rows, now, openKey, onOpen }: ListProps & 
             onOpen={onOpen}
             meta={
               <span className="flex flex-wrap items-center gap-2">
-                <span>Ran {duration(ranMs)}</span>
+                <span>{grant.state === "running" ? "So far" : "Ran"} {duration(ranMs)}</span>
                 <span>{momentOf(grant.startedAt ?? grant.askedAt, now)}</span>
                 <StateChip state={grant.state} />
               </span>

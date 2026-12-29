@@ -144,7 +144,8 @@ describe("the Work page", () => {
     await renderPage()
     const waiting = within(host("atlas-1")).getByRole("list", { name: "Waiting grants, in line" })
     expect(within(waiting).getByRole("button", { name: /cargo build -p web.*Another gateway/s })).toBeTruthy()
-    expect(within(waiting).getByRole("button", { name: /pnpm build.*A person/s })).toBeTruthy()
+    // The gateway marks a person's grant as not its own too; no gateway asked for it.
+    expect(within(waiting).getByRole("button", { name: /pnpm build.*A person/s }).textContent).not.toContain("Another gateway")
   })
 
   it("opens a grant with its agent, Todo, CPUs, state, times and session", async () => {
@@ -170,6 +171,7 @@ describe("the Work page", () => {
     const detail = screen.getByRole("region", { name: "Grant details" })
     expect(within(detail).queryByRole("link", { name: "Open the session" })).toBeNull()
     expect(within(detail).queryByRole("link", { name: "SUP-79" })).toBeNull()
+    expect(within(detail).queryByText("Session")).toBeNull()
   })
 
   it("cancels only after being asked twice, and says when the gateway refuses", async () => {

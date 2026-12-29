@@ -90,7 +90,7 @@ export function Who({ grant, linkTodo = false }: { grant: Grant; linkTodo?: bool
       {grant.employee ? <EmployeeAvatar name={grant.employee} size={20} fontSize={11} className="bg-[var(--fill-secondary)]" /> : null}
       <span className="min-w-0 truncate">{name}</span>
       {grant.todo ? <TodoId id={grant.todo} link={linkTodo && grant.mine} /> : null}
-      {!grant.mine ? <Badge variant="secondary">Another gateway</Badge> : null}
+      {!grant.mine && grant.session !== null ? <Badge variant="secondary">Another gateway</Badge> : null}
     </span>
   )
 }

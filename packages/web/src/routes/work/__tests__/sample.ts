@@ -24,7 +24,7 @@ const SEEDS: Seed[] = [
   ["4824aa06", "atlas-1", "eslint .", "kavya", "PLT-214", "queued", 11, null, null, { place: 1 }],
   ["4825aa07", "atlas-1", "pnpm test --filter web", "bram", "PLT-219", "queued", 6, null, null, { place: 2 }],
   ["4827aa08", "atlas-1", "cargo build -p web", "lena", "SUP-79", "queued", 3, null, null, { place: 3, mine: false, session: "other-7", sessionTitle: null }],
-  ["4833aa09", "atlas-1", "pnpm build", null, null, "queued", 2, null, null, { place: 4, session: null, sessionTitle: null }],
+  ["4833aa09", "atlas-1", "pnpm build", null, null, "queued", 2, null, null, { place: 4, mine: false, session: null, sessionTitle: null }],
   ["4819aa10", "atlas-2", "pytest tests/routes", "elio", "RSH-31", "queued", 10, null, null, { place: 1 }],
   ["4801aa11", "atlas-1", "pnpm test --filter api", "kavya", "PLT-214", "finished", 60, 58, 39, { exitCode: 0, cpuMs: 118 * MINUTE }],
   ["4807aa12", "atlas-1", "pnpm build", "lena", "SUP-79", "failed", 38, 37, 29, { exitCode: 1, cpuMs: 52 * MINUTE }],

@@ -284,16 +284,19 @@ export function CountsChart({ label, counts, span, stepMs, limit, ticks }: {
   const shown = cursor.at === null ? null : points[cursor.at]!
   const said = shown ?? points[points.length - 1]
   return (
-    <Row height={44} scale={[{ at: 0.12, label: "0" }, { at: 0.8, label: String(top) }]}>
-      <Plot label={label} testId="counts-chart" cursor={cursor} count={points.length} span={span} said={said ? { at: said.at, words: `${said.running} running, ${said.waiting} waiting` } : null}>
-        <Grid ticks={ticks} span={span} levels={[0]} />
-        <Gaps gaps={gaps} span={span} />
-        <Steps runs={runs} span={span} stepMs={stepMs} top={top} />
-        {limit ? <Level at={(limit / top) * 0.96 + 0.02} /> : null}
-        <span aria-hidden className={cn("pointer-events-none absolute left-1 top-0", AXIS_TEXT)}>Grants: running, and waiting (dashed)</span>
-        {shown ? <Picked at={shown.at} span={span} rows={countRows(shown)} /> : null}
-      </Plot>
-    </Row>
+    <div className="flex flex-col gap-0.5">
+      {/* Above the plot: the line reaches the top of it whenever every place is taken. */}
+      <span aria-hidden className={cn("pl-11", AXIS_TEXT)}>Grants: running, and waiting (dashed)</span>
+      <Row height={44} scale={[{ at: 0.12, label: "0" }, { at: 0.8, label: String(top) }]}>
+        <Plot label={label} testId="counts-chart" cursor={cursor} count={points.length} span={span} said={said ? { at: said.at, words: `${said.running} running, ${said.waiting} waiting` } : null}>
+          <Grid ticks={ticks} span={span} levels={[0]} />
+          <Gaps gaps={gaps} span={span} />
+          <Steps runs={runs} span={span} stepMs={stepMs} top={top} />
+          {limit ? <Level at={(limit / top) * 0.96 + 0.02} /> : null}
+          {shown ? <Picked at={shown.at} span={span} rows={countRows(shown)} /> : null}
+        </Plot>
+      </Row>
+    </div>
   )
 }
 
@@ -312,6 +315,8 @@ export function Unmeasured() {
 
 const LANE = 18
 const GAP = 3
+/** The narrowest a bar is drawn, in pixels. */
+const SLIVER = 8
 
 /** A bar's accessible name: everything the lists say of the grant. */
 function barName(grant: Grant, who: string): string {
@@ -369,13 +374,14 @@ function BarMark({ bar, span, name, open, stop, onFocus, onOpen }: BarProps) {
         onFocus={onFocus}
         onClick={() => onOpen(grant)}
         className={cn(
-          "focus-outline absolute flex min-w-[6px] items-center gap-1 overflow-hidden rounded-[4px] px-1 text-left font-[family-name:var(--font-code)] text-[length:var(--text-caption2)] leading-none",
+          "focus-outline absolute flex min-w-[8px] items-center gap-1 overflow-hidden rounded-[4px] px-1 text-left font-[family-name:var(--font-code)] text-[length:var(--text-caption2)] leading-none",
           // A finger cannot hit a bar this thin: the lists carry the same grants at full size.
           "[@media(pointer:coarse)]:pointer-events-none",
           look,
           open && "ring-2 ring-[var(--accent)] ring-offset-1 ring-offset-[var(--bg-secondary)]",
         )}
-        style={{ left: `${percent(span, box.from)}%`, width: `${width(box)}%`, top, height: LANE }}
+        // A short grant that is just now would start at the very edge and be cut off.
+        style={{ left: `min(${percent(span, box.from)}%, calc(100% - ${SLIVER}px))`, width: `${width(box)}%`, top, height: LANE }}
       >
         <Icon aria-hidden size={11} className="shrink-0" />
         <span className="truncate">{grant.command}</span>

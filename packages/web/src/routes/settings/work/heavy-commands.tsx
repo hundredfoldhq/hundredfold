@@ -56,11 +56,38 @@ function AddRule({ onAdd }: { onAdd: (rule: HeavyAdd) => void }) {
   )
 }
 
-/** Which commands count as heavy: the defaults, what was added, and which defaults were taken away. */
-export function HeavyCommands({ defaults, add, remove, onAdd, onRemove }: HeavyProps) {
+/** The built-in list, folded away. Each can be taken away and put back. */
+function Defaults({ defaults, remove, onRemove }: Pick<HeavyProps, "defaults" | "remove" | "onRemove">) {
   const [open, setOpen] = useState(false)
   const listId = useId()
   const toggle = (match: string) => onRemove(remove.includes(match) ? remove.filter((entry) => entry !== match) : [...remove, match])
+  return (
+    <div className="border-t border-[var(--separator)] py-2">
+      <Button variant="ghost" className="min-h-11" aria-expanded={open} aria-controls={listId} onClick={() => setOpen(!open)}>
+        {open ? "Hide" : "Show"} the {defaults.length} defaults{remove.length ? ` (${remove.length} taken away)` : ""}
+      </Button>
+      <ul id={listId} hidden={!open} aria-label="Default commands">
+        {open ? defaults.map((rule) => {
+          const off = remove.includes(rule.match)
+          return (
+            <li key={rule.match} className={ROW}>
+              <span className={MATCH}>
+                <span className={off ? "line-through opacity-60" : undefined}>{rule.match}</span>
+                {said(rule) ? <span className={NOTE}>{said(rule)}</span> : null}
+              </span>
+              <Button variant="ghost" className="min-h-11" aria-label={`${off ? "Restore" : "Take away"} ${rule.match}`} onClick={() => toggle(rule.match)}>
+                {off ? "Restore" : "Take away"}
+              </Button>
+            </li>
+          )
+        }) : null}
+      </ul>
+    </div>
+  )
+}
+
+/** Which commands count as heavy: the defaults, what was added, and which defaults were taken away. */
+export function HeavyCommands({ defaults, add, remove, onAdd, onRemove }: HeavyProps) {
   return (
     <Section title="Heavy commands">
       <p className="py-2 text-[length:var(--text-caption1)] text-[var(--text-secondary)]">
@@ -82,27 +109,7 @@ export function HeavyCommands({ defaults, add, remove, onAdd, onRemove }: HeavyP
         </ul>
       ) : null}
       <AddRule onAdd={(rule) => onAdd([...add.filter((entry) => entry.match !== rule.match), rule])} />
-      <div className="border-t border-[var(--separator)] py-2">
-        <Button variant="ghost" className="min-h-11" aria-expanded={open} aria-controls={listId} onClick={() => setOpen(!open)}>
-          {open ? "Hide" : "Show"} the {defaults.length} defaults{remove.length ? ` (${remove.length} taken away)` : ""}
-        </Button>
-        <ul id={listId} hidden={!open} aria-label="Default commands">
-          {open ? defaults.map((rule) => {
-            const off = remove.includes(rule.match)
-            return (
-              <li key={rule.match} className={ROW}>
-                <span className={MATCH}>
-                  <span className={off ? "line-through opacity-60" : undefined}>{rule.match}</span>
-                  {said(rule) ? <span className={NOTE}>{said(rule)}</span> : null}
-                </span>
-                <Button variant="ghost" className="min-h-11" aria-label={`${off ? "Restore" : "Take away"} ${rule.match}`} onClick={() => toggle(rule.match)}>
-                  {off ? "Restore" : "Take away"}
-                </Button>
-              </li>
-            )
-          }) : null}
-        </ul>
-      </div>
+      {defaults.length ? <Defaults defaults={defaults} remove={remove} onRemove={onRemove} /> : null}
     </Section>
   )
 }

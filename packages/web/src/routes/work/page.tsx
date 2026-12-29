@@ -53,7 +53,7 @@ function Summary({ hosts, now }: { hosts: WorkHost[]; now: number }) {
 }
 
 function Legend() {
-  const states = ["queued", "running", "finished", "failed", "timed-out", "cancelled"] as const
+  const states = ["queued", "running", "finished", "failed", "timed-out", "cancelled", "gave-up", "lost"] as const
   const item = "flex items-center gap-1.5"
   return (
     <div className="flex flex-col gap-1 text-[length:var(--text-caption1)] text-[var(--text-secondary)]">

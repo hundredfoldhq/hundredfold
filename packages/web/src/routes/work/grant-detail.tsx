@@ -115,7 +115,7 @@ function Facts({ grant, host, now }: { grant: Grant; host: WorkHost | undefined;
   return (
     <dl className="grid grid-cols-[minmax(6.5rem,auto)_minmax(0,1fr)] items-baseline gap-x-3 gap-y-2 text-[length:var(--text-footnote)]">
       <Fact label="Asked by"><Who grant={grant} linkTodo /></Fact>
-      {grant.session !== null ? <Fact label="Session">{grant.sessionTitle ?? "Untitled chat"}</Fact> : null}
+      {grant.mine && grant.session !== null ? <Fact label="Session">{grant.sessionTitle ?? "Untitled chat"}</Fact> : null}
       <Fact label="Machine"><Machine grant={grant} host={host} /></Fact>
       <Fact label="CPUs">{cpusFact(grant, host)}</Fact>
       <Fact label="Time waiting">{duration(waited(grant, now))}</Fact>

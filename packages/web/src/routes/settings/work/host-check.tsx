@@ -35,24 +35,37 @@ function Commands({ commands }: { commands: string[] }) {
   )
 }
 
+const WARNING = "flex gap-2 rounded-[var(--radius-md)] bg-warning-soft px-3 py-2 text-[length:var(--text-footnote)] text-[var(--warning-soft-foreground)]"
+
+/** Who a step is for, in words that hold whether or not there are commands to show. */
+function whoRuns(admin: boolean, commands: boolean): string {
+  if (admin) return commands ? "Needs an administrator of this machine, to be run by a person. Hundredfold never runs it." : "Needs an administrator of this machine. Hundredfold never does it."
+  return commands ? "Run this on the machine. Hundredfold does not run it." : "To be done on the machine. Hundredfold does not do it."
+}
+
+function DockerCost({ commands }: { commands: boolean }) {
+  return (
+    <p className={WARNING}>
+      <AlertTriangle size={14} aria-hidden className="mt-0.5 shrink-0" />
+      <span>
+        <b>{commands ? "Read before running." : "What it costs."}</b> Limiting containers applies to every container on this machine, including ones that have nothing to do with Hundredfold. Docker restarts once, which stops the containers that are running.
+      </span>
+    </p>
+  )
+}
+
 function Fix({ item }: { item: CheckItem }) {
   const fix = item.fix!
   const containers = item.id === "containers-limited"
+  const commands = fix.commands.length > 0
   return (
     <div className="flex flex-col gap-2 rounded-[var(--radius-md)] bg-surface p-3">
       <p className="text-[length:var(--text-footnote)] text-[var(--text-primary)]">
         <b>{containers ? "Optional: limit containers. " : ""}</b>
-        {fix.admin ? "Needs an administrator of this machine, to be run by a person. Hundredfold never runs it." : "Run this on the machine. Hundredfold does not run it."}
+        {whoRuns(fix.admin, commands)}
       </p>
-      <Commands commands={fix.commands} />
-      {containers ? (
-        <p className="flex gap-2 rounded-[var(--radius-md)] bg-warning-soft px-3 py-2 text-[length:var(--text-footnote)] text-[var(--warning-soft-foreground)]">
-          <AlertTriangle size={14} aria-hidden className="mt-0.5 shrink-0" />
-          <span>
-            <b>Read before running.</b> It applies to every container on this machine, including ones that have nothing to do with Hundredfold. Docker restarts once, which stops the containers that are running.
-          </span>
-        </p>
-      ) : null}
+      {commands ? <Commands commands={fix.commands} /> : null}
+      {containers ? <DockerCost commands={commands} /> : null}
       {fix.note ? <p className="text-[length:var(--text-caption1)] text-[var(--text-secondary)]">{fix.note}</p> : null}
     </div>
   )

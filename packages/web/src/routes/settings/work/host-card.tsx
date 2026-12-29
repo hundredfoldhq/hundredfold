@@ -1,12 +1,13 @@
+import { useState } from "react"
 import { AlertTriangle } from "@/components/ui/icon"
 import { Badge } from "@/components/ui/badge"
-import type { WorkHost } from "@/lib/api-work-grants"
+import type { WorkBackend, WorkHost } from "@/lib/api-work-grants"
 import { HostChip, StateBadge } from "@/routes/work/vocab"
 import { DraftInput } from "../draft-input"
 import { FieldBlock, FieldRow, SettingsSelect } from "../shared"
 import { HostCheck } from "./host-check"
 import { NumberSetting } from "./number-setting"
-import { budgetOf, defaultFor, inForce, joinWords, splitWords, type HostConfig, type NumberKey } from "./values"
+import { budgetOf, defaultFor, inForce, joinWords, splitWords, type Budget, type HostConfig, type NumberKey } from "./values"
 
 const BACKENDS = [
   { value: "off", label: "Off" },
@@ -82,27 +83,42 @@ function Numbers({ specs, config, live, onChange }: { specs: Spec[] } & Pick<Car
   })
 }
 
-/** What the numbers add up to against the host's CPUs: a warning, never a refusal. */
-function Sum({ config, live }: Pick<CardProps, "config" | "live">) {
-  if (!live?.cpus) return <p className="border-t border-[var(--separator)] py-[var(--space-3)] text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">This machine has not been read yet, so its CPU count and defaults are not known.</p>
-  const { free, parts, unbounded, promised } = budgetOf(config, live.cpus, live.containersLimited)
-  if (free < 0) {
-    return (
-      <p role="status" className="my-[var(--space-2)] flex gap-2 rounded-[var(--radius-md)] bg-warning-soft px-3 py-2 text-[length:var(--text-footnote)] text-[var(--warning-soft-foreground)]">
-        <AlertTriangle size={14} aria-hidden className="mt-0.5 shrink-0" />
-        <span>{parts.join(" + ")} = {promised} CPUs, more than the machine&rsquo;s {live.cpus}. The reserve is not guaranteed.</span>
-      </p>
-    )
-  }
+function Risk({ budget, cpus }: { budget: Budget; cpus: number }) {
+  const over = budget.free < 0
   return (
-    <p className="border-t border-[var(--separator)] py-[var(--space-3)] text-[length:var(--text-caption1)] text-[var(--text-secondary)]">
-      <b className="text-[var(--text-primary)]">Kept free: {free} CPUs.</b> {[...parts, free].join(" + ")} = {live.cpus}.
-      {unbounded.length ? ` Not guaranteed while ${unbounded.join(" and ")} are not limited.` : ""}
+    <p role="status" className="my-[var(--space-2)] flex gap-2 rounded-[var(--radius-md)] bg-warning-soft px-3 py-2 text-[length:var(--text-footnote)] text-[var(--warning-soft-foreground)]">
+      <AlertTriangle size={14} aria-hidden className="mt-0.5 shrink-0" />
+      <span>
+        {over ? `${budget.parts.join(" + ")} = ${budget.promised} CPUs, more than the machine\u2019s ${cpus}. ` : ""}
+        {budget.unbounded.includes("agent sessions") ? "Agent sessions have no limit. " : ""}
+        The reserve is not guaranteed.
+      </span>
     </p>
   )
 }
 
-function CommandField({ config, onChange }: Pick<CardProps, "config" | "onChange">) {
+/** What the numbers add up to against the host's CPUs: a warning, never a refusal. */
+function Sum({ config, live }: Pick<CardProps, "config" | "live">) {
+  if (!live?.cpus) return <p className="border-t border-[var(--separator)] py-[var(--space-3)] text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">This machine has not been read yet, so its CPU count and defaults are not known.</p>
+  const budget = budgetOf(config, live.effective, live.cpus, live.containersLimited)
+  if (budget.atRisk) return <Risk budget={budget} cpus={live.cpus} />
+  return (
+    <p className="border-t border-[var(--separator)] py-[var(--space-3)] text-[length:var(--text-caption1)] text-[var(--text-secondary)]">
+      <b className="text-[var(--text-primary)]">Kept free: {budget.free} CPUs.</b> {[...budget.parts, budget.free].join(" + ")} = {live.cpus}.
+      {budget.unbounded.length ? ` Not guaranteed while ${budget.unbounded.join(" and ")} are not limited.` : ""}
+    </p>
+  )
+}
+
+/** Why a command line cannot be saved. The gateway refuses each of these, and the whole save with it. */
+function commandRefusal(text: string, needed: boolean): string | null {
+  const words = splitWords(text)
+  if (words === null) return "Not saved: a quote is left open."
+  if (words.some((word) => !word.trim())) return "Not saved: a word is empty."
+  return needed && words.length === 0 ? "Not saved: work sent elsewhere needs a command." : null
+}
+
+function CommandField({ config, onChange, held }: Pick<CardProps, "config" | "onChange"> & { held: boolean }) {
   return (
     <FieldBlock>
       <p className="text-[length:var(--text-subheadline)] font-[var(--weight-medium)] text-[var(--text-primary)]">Command agents use</p>
@@ -110,12 +126,12 @@ function CommandField({ config, onChange }: Pick<CardProps, "config" | "onChange
       <DraftInput
         value={joinWords(config.command ?? [])}
         placeholder="remote-run --pool build"
-        refusal={(text) => (splitWords(text) === null ? "Not saved: a quote is left open." : null)}
+        refusal={(text) => commandRefusal(text, config.backend === "command")}
         onCommit={(text) => {
           const words = splitWords(text) ?? []
           onChange("command", words.length ? words : null)
         }}
-        emptyNote="Needed before this machine can be used."
+        emptyNote={held ? "Not saved yet: this machine switches once you give the command." : "Needed before this machine can be used."}
       />
     </FieldBlock>
   )
@@ -164,7 +180,7 @@ function Notes({ read }: { read: WorkHost }) {
   )
 }
 
-type BodyProps = Pick<CardProps, "config" | "onChange"> & { read: WorkHost | undefined }
+type BodyProps = Pick<CardProps, "config" | "onChange"> & { read: WorkHost | undefined; held: boolean }
 
 function EnforcedBody({ config, read, onChange }: BodyProps) {
   return (
@@ -176,10 +192,10 @@ function EnforcedBody({ config, read, onChange }: BodyProps) {
   )
 }
 
-function CommandBody({ config, read, onChange }: BodyProps) {
+function CommandBody({ config, read, onChange, held }: BodyProps) {
   return (
     <>
-      <CommandField config={config} onChange={onChange} />
+      <CommandField config={config} onChange={onChange} held={held} />
       <Numbers specs={COMMAND_NUMBERS} config={config} live={read} onChange={onChange} />
       <p className="border-t border-[var(--separator)] py-[var(--space-3)] text-[length:var(--text-caption1)] text-[var(--text-secondary)]">
         Hundredfold records when each run starts, ends and how it went. It cannot see that machine&rsquo;s CPU, so the Work page never shows it as measured or enforced.
@@ -190,9 +206,30 @@ function CommandBody({ config, read, onChange }: BodyProps) {
 
 const BODY = { off: null, enforced: EnforcedBody, command: CommandBody } as const
 
+/**
+ * The backend the card shows, and its writes. The gateway refuses "command" without a command, so that choice is
+ * held here, unwritten, until there is one; the command is then written first.
+ */
+function useBackend(config: HostConfig, live: WorkHost | undefined, onChange: CardProps["onChange"]) {
+  const [held, setHeld] = useState(false)
+  const choose = (value: string) => {
+    const wait = value === "command" && !config.command?.length
+    setHeld(wait)
+    if (!wait) onChange("backend", value)
+  }
+  const change: CardProps["onChange"] = (key, value) => {
+    onChange(key, value)
+    if (!held || key !== "command" || !value) return
+    onChange("backend", "command")
+    setHeld(false)
+  }
+  const backend: WorkBackend = held ? "command" : (config.backend ?? live?.backend ?? "off")
+  return { backend, held, choose, change }
+}
+
 /** One machine: how its heavy work runs, its numbers, and what is true of it now. */
 export function HostCard({ host, label, config, live, onChange }: CardProps) {
-  const backend = config.backend ?? live?.backend ?? "off"
+  const { backend, held, choose, change } = useBackend(config, live, onChange)
   // What the host last reported belongs to the backend it was read with.
   const read = live?.backend === backend ? live : undefined
   const Body = BODY[backend]
@@ -201,10 +238,10 @@ export function HostCard({ host, label, config, live, onChange }: CardProps) {
       <CardHead label={label} read={read} />
       {read ? <Notes read={read} /> : null}
       <FieldRow label="How heavy work runs here" hint={BACKEND_HINT[backend]}>
-        <SettingsSelect ariaLabel={`How heavy work runs on ${label}`} value={backend} options={BACKENDS} onChange={(value) => onChange("backend", value)} />
+        <SettingsSelect ariaLabel={`How heavy work runs on ${label}`} value={backend} options={BACKENDS} onChange={choose} />
       </FieldRow>
-      {Body ? <Body config={config} read={read} onChange={onChange} /> : null}
-      {Body ? <HostCheck key={backend} host={host} label={label} /> : null}
+      {Body ? <Body config={config} read={read} held={held} onChange={change} /> : null}
+      {Body && !held ? <HostCheck key={backend} host={host} label={label} /> : null}
     </section>
   )
 }

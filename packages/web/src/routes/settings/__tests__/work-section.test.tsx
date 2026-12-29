@@ -123,14 +123,67 @@ describe("Settings, Work", () => {
     expect(atlas.textContent).toContain("2 gateways share this machine.")
   })
 
-  it("writes the backend and the command's words", async () => {
+  it("writes a command before the backend that needs it, and never the backend without one", async () => {
     const user = userEvent.setup()
     renderSection()
     const atlas = await card("atlas-1")
     await user.selectOptions(within(atlas).getByRole("combobox", { name: "How heavy work runs on atlas-1" }), "command")
-    expect(writes).toHaveBeenCalledWith("workGrants.hosts.atlas-1.backend", "command")
-    await user.type(within(atlas).getByPlaceholderText("remote-run --pool build"), "my-run --name 'big pool' --{Enter}")
-    expect(writes).toHaveBeenCalledWith("workGrants.hosts.atlas-1.command", ["my-run", "--name", "big pool", "--"])
+    expect(writes).not.toHaveBeenCalled()
+    expect(atlas.textContent).toContain("Not saved yet")
+    expect(within(atlas).queryByRole("button", { name: "Check atlas-1" })).toBeNull()
+    const field = within(atlas).getByPlaceholderText("remote-run --pool build")
+    await user.type(field, "my-run ''{Enter}")
+    expect(writes).not.toHaveBeenCalled()
+    expect(atlas.textContent).toContain("a word is empty")
+    await user.clear(field)
+    await user.type(field, "my-run --name 'big pool' --{Enter}")
+    expect(writes.mock.calls).toEqual([
+      ["workGrants.hosts.atlas-1.command", ["my-run", "--name", "big pool", "--"]],
+      ["workGrants.hosts.atlas-1.backend", "command"],
+    ])
+    await user.clear(field)
+    await user.tab()
+    expect(writes).toHaveBeenCalledTimes(2)
+    expect(atlas.textContent).toContain("work sent elsewhere needs a command")
+  })
+
+  it("writes the backend at once where a command is already set", async () => {
+    const user = userEvent.setup()
+    renderSection({ enabled: true, hosts: { "atlas-1": { backend: "enforced", command: ["my-run"] } } })
+    const atlas = await card("atlas-1")
+    await user.selectOptions(within(atlas).getByRole("combobox", { name: "How heavy work runs on atlas-1" }), "command")
+    expect(writes.mock.calls).toEqual([["workGrants.hosts.atlas-1.backend", "command"]])
+  })
+
+  it("warns that nothing is kept free while agent sessions have no limit", async () => {
+    renderSection({ enabled: true, hosts: { "atlas-1": { backend: "enforced", sessionsCpus: 0 } } })
+    const atlas = await card("atlas-1")
+    await waitFor(() => expect(atlas.textContent).toContain("Agent sessions have no limit. The reserve is not guaranteed."))
+    expect(atlas.textContent).not.toContain("Kept free")
+  })
+
+  it("draws no command box for a step that has no commands yet, and still says what it costs", async () => {
+    const user = userEvent.setup()
+    const check = sampleCheck("atlas-1")
+    check.items.find((item) => item.id === "containers-limited")!.fix = { admin: true, commands: [], note: "The steps are not written yet." }
+    reads.checkHost.mockResolvedValue(check)
+    renderSection()
+    const atlas = await card("atlas-1")
+    await user.click(within(atlas).getByRole("button", { name: "Check atlas-1" }))
+    const checks = await within(atlas).findByRole("list", { name: "Checks of atlas-1" })
+    expect(within(checks).queryByRole("button", { name: "Copy commands" })).toBeNull()
+    expect(within(checks).queryByLabelText("Commands to run")).toBeNull()
+    expect(checks.textContent).toContain("Needs an administrator of this machine. Hundredfold never does it.")
+    expect(checks.textContent).toContain("What it costs.")
+    expect(checks.textContent).toContain("Docker restarts once, which stops the containers that are running")
+    expect(checks.textContent).toContain("The steps are not written yet.")
+  })
+
+  it("offers no list of defaults while there is none", async () => {
+    serve((data) => Object.assign(data.heavy, { defaults: [] }))
+    renderSection()
+    await card("atlas-1")
+    expect(screen.queryByRole("button", { name: /defaults/ })).toBeNull()
   })
 
   it("asks a machine only when told to, then shows the step an administrator runs and what it costs", async () => {
@@ -188,9 +241,15 @@ describe("the numbers", () => {
     expect(defaultFor("grantCpus", null)).toBeNull()
   })
 
-  it("leave containers out of the sum while they are not limited, and say nothing is then guaranteed", () => {
-    expect(budgetOf({}, 64, false)).toMatchObject({ promised: 44, free: 20, unbounded: ["containers"] })
-    expect(budgetOf({ sessionsCpus: 0 }, 64, true).unbounded).toEqual(["agent sessions"])
+  it("count containers in the sum even while nothing limits them", () => {
+    expect(budgetOf({}, null, 64, false)).toMatchObject({ promised: 56, free: 8, unbounded: ["containers"], atRisk: false })
+  })
+
+  it("take each share as set here, else as the host has it in force", () => {
+    const effective = { grantCpus: 48, sessionsCpus: 16, containerCpus: 8 }
+    expect(budgetOf({}, effective, 64, true)).toMatchObject({ parts: [48, 16, 8], promised: 72, atRisk: true })
+    expect(budgetOf({ grantCpus: 24 }, effective, 64, true)).toMatchObject({ parts: [24, 16, 8], atRisk: false })
+    expect(budgetOf({ sessionsCpus: 0 }, effective, 64, true)).toMatchObject({ unbounded: ["agent sessions"], atRisk: true })
   })
 
   it("name a number in force only when another gateway holds the host to less", () => {
