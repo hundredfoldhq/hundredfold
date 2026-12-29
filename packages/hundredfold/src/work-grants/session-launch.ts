@@ -20,11 +20,19 @@ export interface SessionGrants {
 
 const LOCAL = "local";
 
-let read = (_host: string): SessionGrants | null => null;
+let read: ((host: string) => SessionGrants | null) | null = null;
 
 /** The gateway says which hosts have a backend; until it does, none has. */
-export function setSessionGrantsReader(reader: (host: string) => SessionGrants | null): void {
+export function setSessionGrantsReader(reader: ((host: string) => SessionGrants | null) | null): void {
   read = reader;
+}
+
+/** Whether the gateway has said anything about hosts at all. */
+export const sessionGrantsConnected = (): boolean => read !== null;
+
+/** What a session start on `host` is told, or null while it has no backend. */
+export function sessionGrants(host: string = LOCAL): SessionGrants | null {
+  return read?.(host) ?? null;
 }
 
 export interface EngineLaunch {
@@ -38,7 +46,7 @@ export interface EngineLaunch {
  * is given the gateway id instead.
  */
 export function sessionLaunch(bin: string, args: string[], sessionId: string | undefined, env?: Record<string, string | undefined>): EngineLaunch {
-  const grants = read(LOCAL);
+  const grants = sessionGrants();
   if (!grants) return { bin, args };
   if (process.platform === "win32") {
     if (env) env[envName("GRANTS_GATEWAY")] = grants.gateway;
@@ -52,6 +60,6 @@ export function sessionLaunch(bin: string, args: string[], sessionId: string | u
 
 /** `sh` statements ending `&& `, to put in front of a remote engine's `exec`, or nothing. */
 export function remoteSessionPrelude(host: string, sessionId: string | undefined): string {
-  const grants = sessionId ? read(host) : null;
+  const grants = sessionId ? sessionGrants(host) : null;
   return grants ? `{ ${sessionPrelude({ ...grants, sessionId: sessionId! })}\n} && ` : "";
 }

@@ -2111,6 +2111,18 @@ export async function killRemoteEngine(handle: RemoteEngineHandle): Promise<Remo
   return "unreachable";
 }
 
+/** Stops the user units `$1` names; a host with no systemd has none. */
+const STOP_UNITS_SCRIPT = `
+command -v systemctl >/dev/null 2>&1 || exit 0
+XDG_RUNTIME_DIR="\${XDG_RUNTIME_DIR:-/run/user/$(id -u)}" systemctl --user stop "$1"
+`;
+
+/** Ends the systemd user units a pattern names on a host. Never throws: it runs on the way out of a session. */
+export async function stopRemoteUnits(destination: string, pattern: string): Promise<void> {
+  const res = await sshScript(destination, STOP_UNITS_SCRIPT, [pattern], { timeoutMs: REMOTE_KILL_TIMEOUT_MS, outliveGateway: true });
+  if (res.code !== 0) logger.warn(`could not stop ${pattern} on ${destination} (exit ${res.code}): ${res.stderr.trim()}`);
+}
+
 /**
  * Before a remote turn starts: make sure the previous turn's agent is gone.
  *

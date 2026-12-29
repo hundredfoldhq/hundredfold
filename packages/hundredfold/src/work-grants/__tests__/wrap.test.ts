@@ -49,7 +49,7 @@ describe("wrap", () => {
     const out = wrapped(line);
     expect(out?.startsWith(PREFIX)).toBe(true);
     const word = out!.slice(PREFIX.length);
-    expect(execFileSync("sh", ["-c", `printf %s ${word}`], { encoding: "utf8" })).toBe(line);
+    expect(execFileSync("sh", ["-c", `printf %s ${word}`], { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] })).toBe(line);
   });
 
   it.each([

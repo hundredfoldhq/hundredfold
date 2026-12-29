@@ -13,7 +13,7 @@ const SESSION = "1f2e3d4c-5b6a-7980-0000-000000000000";
 /** Units of this run alone, never the real ones. */
 const PREFIX = `hfprelude${crypto.randomBytes(3).toString("hex")}`;
 
-const userSystemd = process.platform === "linux" && spawnSync("systemd-run", ["--user", "--scope", "--quiet", "--collect", "true"]).status === 0;
+const userSystemd = process.platform === "linux" && spawnSync("systemd-run", ["--user", "--scope", "--quiet", "--collect", "true"], { stdio: "ignore" }).status === 0;
 const posix = process.platform !== "win32";
 
 /** What the engine would see: its cgroup, its cap and the variables, printed by the program the prelude `exec`s. */
@@ -31,12 +31,12 @@ describe.skipIf(!posix)("the session prelude", () => {
   let dir: string;
   beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), "hf-prelude-")); });
   afterAll(() => {
-    if (userSystemd) spawnSync("systemctl", ["--user", "stop", `${PREFIX}.slice`]);
+    if (userSystemd) spawnSync("systemctl", ["--user", "stop", `${PREFIX}.slice`], { stdio: "ignore" });
   });
 
   function run(env: Record<string, string> = {}, backend: GrantBackend = "enforced"): Record<string, string> {
     const script = `${sessionPrelude({ gateway: GATEWAY, backend, sessionId: SESSION, unitPrefix: PREFIX, stateDir: dir })}\nexec "$@"`;
-    const out = execFileSync("/bin/sh", ["-c", script, "sh", "/bin/sh", "-c", REPORT], { encoding: "utf8", env: { ...process.env, ...env } });
+    const out = execFileSync("/bin/sh", ["-c", script, "sh", "/bin/sh", "-c", REPORT], { encoding: "utf8", env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "inherit"] });
     return Object.fromEntries(out.trim().split("\n").map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]));
   }
 

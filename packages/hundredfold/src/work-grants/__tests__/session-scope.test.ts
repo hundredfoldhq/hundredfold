@@ -10,11 +10,11 @@ import { sessionScopeIn, stopSessionScopes } from "../session-scope.js";
 const GATEWAY = "0a1b2c3d";
 /** Units of this run alone, never the real ones. */
 const PREFIX = `hfscope${crypto.randomBytes(3).toString("hex")}`;
-const userSystemd = process.platform === "linux" && spawnSync("systemd-run", ["--user", "--scope", "--quiet", "--collect", "true"]).status === 0;
+const userSystemd = process.platform === "linux" && spawnSync("systemd-run", ["--user", "--scope", "--quiet", "--collect", "true"], { stdio: "ignore" }).status === 0;
 
 describe("the session scope of a process", () => {
   it("is read from its cgroup, and only when it is a session's", () => {
-    const at = (unit: string): string | null => sessionScopeIn(`0::/user.slice/user@1000.service/x.slice/${unit}\n`, "x");
+    const at = (unit: string): string | null => sessionScopeIn(`0::/user.slice/x.slice/${unit}\n`, "x");
     expect(at("x-session-0a1b2c3d-1f2e3d4c-9a8b7c6d.scope")).toBe("x-session-0a1b2c3d-1f2e3d4c-9a8b7c6d.scope");
     expect(at("x-grant-0123456789abcdef.scope")).toBeNull();
     expect(at("x-daemon-9a8b7c6d.scope")).toBeNull();
@@ -27,7 +27,7 @@ describe.skipIf(!userSystemd)("stopping a session's scope", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hf-scope-"));
   fs.writeFileSync(path.join(dir, "session.env"), "session_cpus=1\n");
   afterAll(() => {
-    spawnSync("systemctl", ["--user", "stop", `${PREFIX}.slice`]);
+    spawnSync("systemctl", ["--user", "stop", `${PREFIX}.slice`], { stdio: "ignore" });
   });
 
   const alive = (pid: number): boolean => {
@@ -42,7 +42,7 @@ describe.skipIf(!userSystemd)("stopping a session's scope", () => {
   /** An "engine" of one session that leaves a detached server behind, and the server's pid. */
   function startSession(sessionId: string, server: string): number {
     const script = `${sessionPrelude({ gateway: GATEWAY, backend: "enforced", sessionId, unitPrefix: PREFIX, stateDir: dir })}\nexec "$@"`;
-    const out = execFileSync("/bin/sh", ["-c", script, "sh", "/bin/sh", "-c", `setsid ${server} >/dev/null 2>&1 & echo $!`], { encoding: "utf8" });
+    const out = execFileSync("/bin/sh", ["-c", script, "sh", "/bin/sh", "-c", `setsid ${server} >/dev/null 2>&1 & echo $!`], { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
     return Number(out.trim());
   }
 
