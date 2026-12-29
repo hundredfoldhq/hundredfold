@@ -46,6 +46,15 @@ describe("the record of hosts", () => {
     expect(loadOf([samples[0]!]).grants).toBe(2);
   });
 
+  it("compacts whole minutes only, so a sample later than a day ago in the same minute is not lost", () => {
+    const db = fresh();
+    const minute = NOW - DAY - 60_000;
+    for (const at of [minute + 10_000, minute + 30_000, minute + 50_000]) saveLoad(db, "local", load(at));
+    pruneWorkGrants(db, minute + 45_000 + DAY);
+    const samples = loadBetween(db, "local", 0, NOW);
+    expect(samples.reduce((sum, sample) => sum + sample.grantsMs, 0)).toBe(90_000);
+  });
+
   it("prunes at most once an hour, and drops grants after 30 days", () => {
     const db = fresh();
     saveGrants(db, "local", [grant("a", NOW - KEPT_MS - DAY, NOW - KEPT_MS - 1), grant("b", NOW - DAY, NOW)]);

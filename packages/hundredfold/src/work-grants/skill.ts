@@ -20,6 +20,10 @@ export function setWorkGrantsSwitch(read: () => boolean): void {
 export const withWorkGrantsSkill = (skills: readonly string[]): readonly string[] =>
   featureOn() && !skills.includes(WORK_GRANTS_SKILL) ? [...skills, WORK_GRANTS_SKILL] : skills;
 
+/** The template's skills the running gateway keeps at the shipped bytes: not this one while the feature is off. */
+export const keptTemplateSkills = (shipped: readonly string[]): string[] =>
+  shipped.filter((name) => name !== WORK_GRANTS_SKILL || featureOn());
+
 /** The template's skills an instance with this config is given. */
 export const offeredTemplateSkills = (shipped: readonly string[], config: { workGrants?: { enabled?: unknown } | null } | null): string[] =>
   shipped.filter((name) => name !== WORK_GRANTS_SKILL || config?.workGrants?.enabled === true);

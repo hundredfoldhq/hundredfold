@@ -80,10 +80,6 @@ export class WorkGrantsService implements WorkGrantsSource {
   }
 
   start(): void {
-    // A grant left open by the last run keeps its host watched until it answers for it.
-    this.guarded(() => {
-      for (const host of this.wanted()) if (openGrants(this.deps.db, host).length > 0) this.runtime(host).activeAt = this.now();
-    });
     void this.configChanged();
     this.timer = setInterval(() => void this.tick(), SYNC_EVERY_MS);
     this.timer.unref?.();
@@ -144,9 +140,10 @@ export class WorkGrantsService implements WorkGrantsSource {
     return Promise.all(due.map((host) => this.sync(host)));
   }
 
+  /** An agent session or a grant we hold open there now, or either in the last 15 minutes. */
   private inUse(host: string, busy: boolean): boolean {
     const runtime = this.runtime(host);
-    if (busy) runtime.activeAt = this.now();
+    if (busy || openGrants(this.deps.db, host).length > 0) runtime.activeAt = this.now();
     return runtime.activeAt !== undefined && this.now() - runtime.activeAt <= IDLE_AFTER_MS;
   }
 
@@ -207,7 +204,6 @@ export class WorkGrantsService implements WorkGrantsSource {
     runtime.reply = { state, reason, cpus, effective, gateways, containersLimited, uncovered };
     runtime.cursor = reply.cursor;
     runtime.failed = undefined;
-    if (openGrants(db, host).length > 0) runtime.activeAt = this.now();
     if (!policy) this.pushed((hosts) => hosts.delete(host));
     else this.warnOfReserve(host, runtime);
   }
@@ -323,6 +319,8 @@ export class WorkGrantsService implements WorkGrantsSource {
     } catch (error) {
       return { ok: false, status: 502, error: message(error) };
     }
+    // A call already out may have left before the cancel did, so its answer would still show the grant.
+    await this.hosts.get(host)?.inFlight;
     await this.sync(host);
     return { ok: true };
   }

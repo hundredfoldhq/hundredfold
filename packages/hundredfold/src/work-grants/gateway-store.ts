@@ -126,7 +126,9 @@ export const loadBetween = (database: Database, host: string, from: number, to: 
   database.prepare(`${SAMPLE} WHERE host = ? AND at_ms >= ? AND at_ms < ? ORDER BY at_ms`).all(host, from, to) as LoadSample[];
 
 /** Older than a day, the samples of one minute become one. */
-function compactLoad(database: Database, before: number): void {
+function compactLoad(database: Database, cutoff: number): void {
+  // Whole minutes only: a minute is replaced as one, so a later sample of it must not be there to be removed with it.
+  const before = Math.floor(cutoff / 60_000) * 60_000;
   const merged = database.prepare(
     "SELECT host, at_ms / 60000 AS minute, MAX(at_ms) AS atMs, MAX(cpus) AS cpus, SUM(grants_ms) AS grantsMs, "
     + "SUM(sessions_ms) AS sessionsMs, SUM(containers_ms) AS containersMs, SUM(other_ms) AS otherMs, SUM(interval_ms) AS intervalMs, "

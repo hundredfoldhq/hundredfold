@@ -107,13 +107,47 @@ describe("when a host is called", () => {
 
   it("stops calling an unreachable host 15 minutes after it was last in use", async () => {
     const h = harness(BOTH);
-    h.state.answers[REMOTE] = { grants: [row("1")], cursor: "aaaa:1" };
-    await h.service.configChanged();
+    h.state.busy = [session("s-2", "far")];
+    await h.later(SYNC_EVERY_MS);
+    h.state.busy = [];
     h.state.answers[REMOTE] = new Error("no route to host");
     await h.later(IDLE_AFTER_MS);
     const before = h.calls.length;
     await h.later(SYNC_EVERY_MS);
     expect(h.calls).toHaveLength(before);
+  });
+
+  it("keeps calling a host that has an open grant, however long it has been unreachable", async () => {
+    const h = harness(BOTH);
+    h.state.answers[REMOTE] = { grants: [row("1")], cursor: "aaaa:1" };
+    await h.service.configChanged();
+    h.state.answers[REMOTE] = new Error("no route to host");
+    await h.later(IDLE_AFTER_MS);
+    await h.later(IDLE_AFTER_MS);
+    const before = h.calls.length;
+    h.state.answers[REMOTE] = { grants: [row("1", { state: "finished", endedAt: START })], cursor: "aaaa:2" };
+    await h.later(SYNC_EVERY_MS);
+    expect(h.calls).toHaveLength(before + 1);
+    expect(h.service.report(REMOTE)!.running).toEqual([]);
+  });
+
+  it("asks again after a cancel although a call was already out", async () => {
+    const h = harness(ON);
+    h.state.answers.local = { grants: [row("1")], cursor: "aaaa:1" };
+    await h.service.configChanged();
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => { answer = resolve; });
+    const usual = h.sync.getMockImplementation()!;
+    h.sync.mockImplementationOnce(async (host, request) => {
+      await held;
+      return usual(host, request);
+    });
+    const out = h.service.sync("local");
+    const cancelled = h.service.cancel("local", row("1").id);
+    await Promise.resolve();
+    answer();
+    await Promise.all([out, cancelled]);
+    expect(h.sync).toHaveBeenCalledTimes(3);
   });
 
   it("runs once at a time for a host, and a session start does not wait for it", async () => {

@@ -6,12 +6,18 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { syncTemplateSkills } from "../../migrations/sync-template-skills.js";
 import { generateStageFileSet, STAGE_SKILLS_DIR } from "../../gateway/department-stage/file-set.js";
 import { followWorkGrantsSwitch } from "../follow-switch.js";
+import { isShippedSkill } from "../../gateway/shipped-skills.js";
 import { setWorkGrantsSwitch, withWorkGrantsSkill, WORK_GRANTS_SKILL } from "../skill.js";
 import { syncShippedSkills } from "../../migrations/sync-on-boot.js";
 import { syncSkillSymlinks } from "../../gateway/watcher.js";
 
 vi.mock("../../migrations/sync-on-boot.js", () => ({ syncShippedSkills: vi.fn() }));
 vi.mock("../../gateway/watcher.js", () => ({ syncSkillSymlinks: vi.fn() }));
+// From source the template is not where `TEMPLATE_DIR` looks for it, which is for the built tree.
+vi.mock("../../shared/paths.js", async (original) => ({
+  ...await original<object>(),
+  TEMPLATE_DIR: fileURLToPath(new URL("../../../template", import.meta.url)),
+}));
 
 const templateDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../template");
 const roots: string[] = [];
@@ -65,6 +71,17 @@ describe("the work-grants skill", () => {
     followWorkGrantsSwitch({ workGrants: { enabled: true } }, {});
     expect(syncShippedSkills).toHaveBeenCalledTimes(2);
     expect(syncSkillSymlinks).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not let a skill it cannot write stop the reload", () => {
+    vi.mocked(syncShippedSkills).mockImplementationOnce(() => { throw new Error("read-only file system"); });
+    expect(() => followWorkGrantsSwitch({}, { workGrants: { enabled: true } })).not.toThrow();
+  });
+
+  it("counts as shipped, so that it cannot be edited or removed, only while the feature is on", () => {
+    expect(isShippedSkill(WORK_GRANTS_SKILL)).toBe(false);
+    setWorkGrantsSwitch(() => true);
+    expect(isShippedSkill(WORK_GRANTS_SKILL)).toBe(true);
   });
 
   it("is offered to a scoped department while the feature is on, whatever its allow-list", () => {
