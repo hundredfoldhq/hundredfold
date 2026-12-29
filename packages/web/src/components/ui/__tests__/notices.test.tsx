@@ -1,7 +1,7 @@
 import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { clearNoticeSink, raiseNotice } from '@/lib/notices'
+import { clearNoticeSink, dismissNotice, raiseNotice } from '@/lib/notices'
 import { clearHostBridge, hostNotificationSink } from '@/apps/sdk/host-bridge'
 import { Notices } from '../notices'
 
@@ -25,8 +25,61 @@ describe('Notices', () => {
 
     act(() => raiseNotice({ title: 'The dialog couldn’t load.', description: 'Reload the page.', level: 'error' }))
 
-    expect(screen.getByRole('status').textContent).toContain('The dialog couldn’t load.')
-    expect(screen.getByRole('status').textContent).toContain('Reload the page.')
+    expect(screen.getByRole('alert').textContent).toContain('The dialog couldn’t load.')
+    expect(screen.getByRole('alert').textContent).toContain('Reload the page.')
+  })
+
+  it('announces a failure as an alert and everything else as a status', () => {
+    render(<Notices />)
+    act(() => {
+      for (const level of ['info', 'success', 'warning'] as const) raiseNotice({ title: level, level })
+      hostNotificationSink()!({ title: 'an app failed', level: 'error' })
+    })
+
+    expect(screen.getAllByRole('status').map((card) => card.textContent)).toEqual([
+      expect.stringContaining('info'), expect.stringContaining('success'), expect.stringContaining('warning'),
+    ])
+    expect(screen.getByRole('alert').textContent).toContain('an app failed')
+  })
+
+  it('leaves one with an action up longer, so there is time to take it back', () => {
+    vi.useFakeTimers()
+    render(<Notices />)
+    act(() => {
+      raiseNotice({ title: 'plain' })
+      raiseNotice({ title: 'with a way back', action: { label: 'Undo', run: vi.fn() } })
+    })
+
+    act(() => { vi.advanceTimersByTime(7_000) })
+    expect(screen.queryByText('plain')).toBeNull()
+    expect(screen.getByText('with a way back')).not.toBeNull()
+
+    act(() => { vi.advanceTimersByTime(1_500) })
+    expect(screen.queryByText('with a way back')).toBeNull()
+  })
+
+  it('puts a notice in the place of the last one with its key, with a reading time of its own', () => {
+    vi.useFakeTimers()
+    render(<Notices />)
+    act(() => raiseNotice({ key: 'copy', title: 'Copied one' }))
+    act(() => { vi.advanceTimersByTime(5_000) })
+    act(() => raiseNotice({ key: 'copy', title: 'Copied two' }))
+
+    expect(screen.queryByText('Copied one')).toBeNull()
+    act(() => { vi.advanceTimersByTime(5_000) })
+    expect(screen.getByText('Copied two')).not.toBeNull()
+  })
+
+  it('takes a notice back by its key, and never an app\'s', () => {
+    render(<Notices />)
+    act(() => {
+      raiseNotice({ key: 'move', title: 'Moved', action: { label: 'Undo', run: vi.fn() } })
+      hostNotificationSink()!({ title: 'from an app', level: 'info', key: 'move' } as never)
+      dismissNotice('move')
+    })
+
+    expect(screen.queryByText('Moved')).toBeNull()
+    expect(screen.getByText('from an app')).not.toBeNull()
   })
 
   it('keeps one that asks for longer until then, and the lines of its description', () => {
@@ -88,7 +141,7 @@ describe('Notices', () => {
     expect(screen.getByText('the dashboard is telling you something')).not.toBeNull()
     expect(screen.queryByText('app 5')).toBeNull()
     expect(screen.getByText('app 8')).not.toBeNull()
-    expect(screen.getAllByRole('status')).toHaveLength(4)
+    expect(document.querySelectorAll('[data-notice]')).toHaveLength(4)
   })
 
   it('keeps only the newest few dashboard notices, as it does for apps', () => {

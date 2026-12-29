@@ -1,7 +1,8 @@
 /**
- * How the app tells the person something no screen of its own is showing: a
- * lazy dialog that would not load, a failure with no place on the page. The
- * surface (`components/ui/notices.tsx`, mounted once for every route)
+ * How the app tells the person about something that has just happened: a Todo
+ * moved, a link copied, a write refused. Which kind of message a thing should be
+ * (this, a banner, a line beside a field) is in `docs/internals/notifications.md`.
+ * The surface (`components/ui/notices.tsx`, mounted once for every route)
  * registers here as it mounts, mirroring `apps/sdk/host-bridge.ts`: the
  * callers are event handlers and promise rejections, not renders, so a
  * module-level registration is how they reach it.
@@ -12,14 +13,16 @@
  * the dashboard's.
  */
 
-/** How loud a notice is. Info stays on the neutral text ramp, the others take a status dot. */
-export type NoticeLevel = "info" | "warning" | "error"
+/** What a message is about, shared by the notice stack, `Banner` and `InlineMessage`. */
+export type NoticeLevel = "info" | "success" | "warning" | "error"
 
 export interface AppNotice {
   title: string
   description?: string
   level?: NoticeLevel
-  /** How long it stays, when the usual few seconds are too short to read it. */
+  /** Names what the notice is about. A later one with the same key takes its place, and `dismissNotice` takes it back. */
+  key?: string
+  /** How long it stays, when it is too long to read in the usual few seconds. One with an action already stays longer. */
   dismissAfterMs?: number
   /** One thing to do about it, such as taking it back. Pressing it also dismisses the notice. */
   action?: { label: string; run: () => void }
@@ -28,21 +31,27 @@ export interface AppNotice {
 /** The surface receives the notice with its level already resolved. */
 export type NoticeSink = (notice: AppNotice & { level: NoticeLevel }) => void
 
-let sink: NoticeSink | null = null
+let sink: { show: NoticeSink; dismiss?: (key: string) => void } | null = null
 
 /** Returns the way to unregister, which does nothing if another surface has registered since. */
-export function registerNoticeSink(fn: NoticeSink): () => void {
-  sink = fn
+export function registerNoticeSink(show: NoticeSink, dismiss?: (key: string) => void): () => void {
+  const surface = { show, dismiss }
+  sink = surface
   return () => {
-    if (sink === fn) sink = null
+    if (sink === surface) sink = null
   }
 }
 
 /** Raise a notice on the app's surface. With none mounted (a test, the first frame) the words go to the console instead of nowhere. */
 export function raiseNotice(notice: AppNotice): void {
   const resolved = { ...notice, level: notice.level ?? "info" }
-  if (sink) sink(resolved)
+  if (sink) sink.show(resolved)
   else console.warn(`[notice] ${resolved.level}: ${resolved.title}`)
+}
+
+/** Take back the notice raised with this key, such as an Undo whose Todo has moved again. Nothing happens once it has gone. */
+export function dismissNotice(key: string): void {
+  sink?.dismiss?.(key)
 }
 
 /** Test-only: drop the registration so a suite starts from a known state. */

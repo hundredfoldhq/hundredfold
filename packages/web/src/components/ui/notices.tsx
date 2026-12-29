@@ -18,6 +18,8 @@ import { registerHostNotificationSink } from '@/apps/sdk/host-bridge'
 /** Long enough to finish a sentence, short enough that an unattended dashboard
  *  is never left holding an hour-old notice. */
 const DISMISS_AFTER_MS = 6_000
+/** Longer with a way back in it: time to notice the wrong thing was done and reach for Undo. */
+const ACTION_DISMISS_AFTER_MS = 8_000
 
 /** An app in a loop must not be able to paper over the dashboard, so the stack has
  *  a ceiling and the oldest falls off it. The ceiling is per source: a flood of
@@ -29,11 +31,12 @@ const MAX_VISIBLE_PER_SOURCE = 3
 
 type Source = 'dashboard' | 'app'
 
-/** Status colour as a dot, never a painted panel — the same restraint the task
- *  page's banner uses. Info stays on the neutral text ramp: most notices are not
- *  events, and tinting them all would leave nothing for the two that are. */
+/** Status colour as a dot, never a painted panel: a notice is gone in seconds, and
+ *  a panel's worth of colour is for a state that lasts (`banner.tsx`). Info stays on
+ *  the neutral text ramp. */
 const LEVEL_DOT: Record<NoticeLevel, string> = {
   info: 'var(--text-tertiary)',
+  success: 'var(--system-green)',
   warning: 'var(--system-orange)',
   error: 'var(--system-red)',
 }
@@ -44,6 +47,7 @@ interface Notice {
   description?: string
   level: NoticeLevel
   source: Source
+  key?: string
   action?: AppNotice['action']
 }
 
@@ -63,19 +67,27 @@ function useNoticeStack() {
 
   useEffect(() => {
     const pending = timers.current
+    const without = (key: string) => (notice: Notice) => notice.source !== 'dashboard' || notice.key !== key
     const show = ({ dismissAfterMs, ...notice }: Omit<Notice, 'id'> & { dismissAfterMs?: number }) => {
       const id = (nextId.current += 1)
-      setNotices((current) => capSource([...current, { ...notice, id }], notice.source))
+      setNotices((current) => {
+        const kept = notice.key === undefined ? current : current.filter(without(notice.key))
+        return capSource([...kept, { ...notice, id }], notice.source)
+      })
       // Per notice rather than one clock for the stack: a notice that arrives
       // while an older one is on screen has its own full reading time.
       const timer = setTimeout(() => {
         pending.delete(timer)
         setNotices((current) => current.filter((notice) => notice.id !== id))
-      }, dismissAfterMs ?? DISMISS_AFTER_MS)
+      }, dismissAfterMs ?? (notice.action ? ACTION_DISMISS_AFTER_MS : DISMISS_AFTER_MS))
       pending.add(timer)
     }
-    const unregisterDashboard = registerNoticeSink((notice) => show({ ...notice, source: 'dashboard' }))
-    const unregisterApps = registerHostNotificationSink((notice) => show({ ...notice, source: 'app' }))
+    const unregisterDashboard = registerNoticeSink(
+      (notice) => show({ ...notice, source: 'dashboard' }),
+      (key) => setNotices((current) => current.filter(without(key))),
+    )
+    // Without a key, whatever an app sends: keys are the dashboard's, and an app's own could replace nothing of ours.
+    const unregisterApps = registerHostNotificationSink((notice) => show({ ...notice, key: undefined, source: 'app' }))
     return () => {
       unregisterDashboard()
       unregisterApps()
@@ -90,14 +102,17 @@ function useNoticeStack() {
 export function Notices() {
   const [notices, setNotices] = useNoticeStack()
 
-  if (notices.length === 0) return null
-
+  // Mounted while empty: React Aria reads the attribute as a dialog opens. It keeps a notice raised over that dialog
+  // announced and pressable, where the rest of the page is hidden, and a press on one does not close the dialog.
   return (
     <div
       data-notices
+      data-react-aria-top-layer="true"
       className={cn(
-        'pointer-events-none fixed inset-x-[var(--space-3)] z-[70] flex flex-col gap-[var(--space-2)]',
-        'top-[max(var(--safe-top),var(--space-3))]',
+        // Above the Todo pickers (120), which are where some of the refusals said here come from.
+        'pointer-events-none fixed inset-x-[var(--space-3)] z-[130] flex flex-col gap-[var(--space-2)]',
+        // Below a page's header row, whose buttons it would otherwise cover for as long as it stays.
+        'top-[calc(var(--safe-top,0px)+58px)]',
         // From `sm` up it settles into the top-right corner at a readable
         // measure; below it, full width is the only way a sentence fits at
         // 390px without wrapping into a paragraph.
@@ -118,7 +133,8 @@ export function Notices() {
 function NoticeCard({ notice, onDismiss }: { notice: Notice; onDismiss: () => void }) {
   return (
     <div
-      role="status"
+      role={notice.level === 'error' ? 'alert' : 'status'}
+      data-notice={notice.level}
       className={cn(
         'pointer-events-auto flex items-start gap-[var(--space-3)] rounded-[var(--radius-xl)]',
         // The opaque overlay material, no blur: nothing sits behind this to read
