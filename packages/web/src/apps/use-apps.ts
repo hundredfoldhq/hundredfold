@@ -1,5 +1,6 @@
 import { useContext, useEffect } from 'react'
 import { QueryClient, QueryClientContext, useQuery } from '@tanstack/react-query'
+import { rememberApps } from '@/lib/nav-cache'
 import { appsApi } from './api'
 import { appDirectory, keepViews, setAppDirectory } from './directory'
 import type { AppRow } from './types'
@@ -23,6 +24,7 @@ export function useApps(): { apps: AppRow[] | undefined; isLoading: boolean; err
       queryFn: async () => {
         const rows = keepViews(appDirectory(), await appsApi.list())
         setAppDirectory(rows)
+        rememberApps(rows)
         return rows
       },
       enabled: provided !== undefined,
