@@ -201,6 +201,13 @@ describe("who may adopt and reindex", () => {
     expect(entries()).toEqual([]);
   });
 
+  it("gives a session no room for a large body", async () => {
+    const { session } = await w.working("support-agent", "support");
+    const big = body({ entries: [row("big", { text: "x".repeat(100_000) })] });
+    const reply = await w.as(session.id, "POST", "/api/memory/adopt", big);
+    expect(reply.status).toBe(413);
+  });
+
   it("serves a paired browser with no account", async () => {
     const { pairBrowser } = await import("../../accounts/__tests__/operator-world.js");
     const reply = await w.h.request("POST", "/api/memory/adopt", { cookie: await pairBrowser(w.h), body: body() });

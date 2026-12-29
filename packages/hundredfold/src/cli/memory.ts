@@ -5,7 +5,6 @@
  * the file.
  */
 import fs from "node:fs";
-import readline from "node:readline";
 import { HUNDREDFOLD_HOME } from "../shared/paths.js";
 import { gatewayHttpBase, gatewayRuntimeInfo, requestPairingCode } from "./pair.js";
 
@@ -65,12 +64,20 @@ async function answerOf<T>(res: Response): Promise<T> {
 const cookieOf = (res: Response): string =>
   res.headers.getSetCookie().map((line) => line.split(";", 1)[0]!).filter((pair) => !pair.endsWith("=")).join("; ");
 
-async function signIn(gateway: ReturnType<typeof gatewayOf>): Promise<string> {
-  const { code } = await requestPairingCode({ port: gateway.port, host: gateway.host, hundredfoldHome: gateway.home, fetchImpl: gateway.fetchImpl });
+/**
+ * A signal stops the sign-in while nothing has been made of it. The last request makes the sign-in, so it is left to
+ * answer: what it made has to be ended.
+ */
+async function signIn(gateway: ReturnType<typeof gatewayOf>, stop: AbortSignal): Promise<string> {
+  const stoppable: typeof fetch = (url, init) =>
+    gateway.fetchImpl(url, { ...init, signal: AbortSignal.any([stop, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]) });
+  const { code } = await requestPairingCode({ port: gateway.port, host: gateway.host, hundredfoldHome: gateway.home, fetchImpl: stoppable });
   const res = await send(gateway, "/api/auth/pair", { body: { code } });
   await answerOf(res);
   return cookieOf(res);
 }
+
+const MEMORY_OFF = "Memory is not on at this gateway. Check the memory block in config.yaml, and the gateway's log for why.";
 
 class Interrupted extends Error {}
 
@@ -85,9 +92,14 @@ async function asOperator(deps: MemoryCliDeps, run: (post: Post) => Promise<void
   for (const signal of SIGNALS) process.on(signal, onSignal);
   let cookie: string | undefined;
   try {
-    cookie = await signIn(gateway);
+    cookie = await signIn(gateway, stop.signal);
     stop.signal.throwIfAborted();
-    await run(async <T>(path: string, body: unknown) => answerOf<T>(await send(gateway, path, { cookie, body, signal: stop.signal })));
+    await run(async <T>(path: string, body: unknown) => {
+      const res = await send(gateway, path, { cookie, body, signal: stop.signal });
+      // The memory routes are not there at all while memory is off.
+      if (res.status === 404) throw new Error(MEMORY_OFF);
+      return answerOf<T>(res);
+    });
     stop.signal.throwIfAborted();
   } catch (error) {
     throw stop.signal.aborted ? new Interrupted("Interrupted.") : error;
@@ -138,10 +150,26 @@ function parseLine(text: string, line: number): Line {
   return Buffer.byteLength(JSON.stringify(row)) > MAX_ROW_BYTES ? { line, reason: "too long to be an entry" } : { line, row };
 }
 
+/**
+ * The file cut at line feeds and nothing else: U+2028 and U+2029 are written raw inside a JSON string, and are part of
+ * the text there.
+ */
+async function* rawLines(file: string): AsyncGenerator<string> {
+  let held: string[] = [];
+  for await (const chunk of fs.createReadStream(file, "utf-8") as AsyncIterable<string>) {
+    const [first, ...rest] = chunk.split("\n");
+    held.push(first!);
+    if (rest.length === 0) continue;
+    yield held.join("");
+    held = [rest.pop()!];
+    yield* rest;
+  }
+  yield held.join("");
+}
+
 async function* linesOf(file: string): AsyncGenerator<Line> {
-  const input = readline.createInterface({ input: fs.createReadStream(file, "utf-8"), crlfDelay: Infinity });
   let number = 0;
-  for await (const raw of input) {
+  for await (const raw of rawLines(file)) {
     number += 1;
     const text = (number === 1 ? raw.replace(/^\uFEFF/, "") : raw).trim();
     if (text !== "") yield parseLine(text, number);

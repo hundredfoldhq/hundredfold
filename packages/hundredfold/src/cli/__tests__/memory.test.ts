@@ -80,6 +80,44 @@ describe("memory adopt", () => {
     expect(process.exitCode).toBe(1);
   }, 60_000);
 
+  it("cuts the file at line feeds only, so a text may hold the other line separators", async () => {
+    const text = `before\u2028between\u2029after ${"x".repeat(100)}`;
+    // Long enough to be read in several chunks.
+    const many = Array.from({ length: 700 }, (_, index) => line(`e-${index}`, { text }));
+    await cli.runMemoryAdopt(bank([...many, "broken"]), { namespace: "old-bank" }, deps());
+    expect(printed).toEqual(["Adopted 700, skipped 0, rejected 1.", "  line 701: not valid JSON"]);
+    expect(w.h.db.prepare("SELECT DISTINCT text FROM memory_entries").pluck().all()).toEqual([text]);
+  }, 60_000);
+
+  it("says memory is not on, where the gateway only answers that there is no such route", async () => {
+    const memory = w.h.context.config.memory;
+    delete w.h.context.config.memory;
+    try {
+      await cli.runMemoryAdopt(bank([line("a1")]), { namespace: "old-bank" }, deps());
+      await cli.runMemoryReindex({}, deps());
+    } finally {
+      w.h.context.config.memory = memory;
+    }
+    expect(printed).toEqual([expect.stringContaining("Memory is not on"), expect.stringContaining("Memory is not on")]);
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("stops a sign-in that hangs when interrupted", async () => {
+    const before = signedIn();
+    const hanging: typeof fetch = (url, init) => {
+      if (!String(url).endsWith("/api/auth/pairing-codes")) return recording(url, init);
+      return new Promise((_resolve, reject) => {
+        init!.signal!.addEventListener("abort", () => reject(init!.signal!.reason));
+        process.emit("SIGHUP", "SIGHUP");
+      });
+    };
+    await cli.runMemoryReindex({}, deps({ fetchImpl: hanging }));
+    expect(printed).toEqual(["Interrupted."]);
+    expect(process.exitCode).toBe(130);
+    expect(signedIn()).toBe(before);
+    expect(fs.readdirSync(w.h.home).filter((name) => name.startsWith("pair-challenge-"))).toEqual([]);
+  });
+
   it("says what a dry run would do and writes nothing", async () => {
     await cli.runMemoryAdopt(bank([line("a1", { strength: 0.01 })]), { namespace: "old-bank", dryRun: true }, deps());
     expect(printed).toEqual([

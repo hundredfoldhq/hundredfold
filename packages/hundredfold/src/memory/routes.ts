@@ -153,11 +153,13 @@ export async function handleMemoryApi(req: IncomingMessage, res: ServerResponse,
     notFound(res);
     return true;
   }
-  if (!memoryCaller(initDb(), req.headers, deps.home)) {
+  // Who is asking as the request arrives: only a person is given room for a large body.
+  const first = memoryCaller(initDb(), req.headers, deps.home);
+  if (!first) {
     refuseUnknown(res, found.route);
     return true;
   }
-  const input = found.route.method === "GET" ? {} : await objectBody(req, res, found.route.maxBytes);
+  const input = found.route.method === "GET" ? {} : await objectBody(req, res, found.route.maxBytes !== undefined && first.kind === "person" ? found.route.maxBytes : undefined);
   if (!input) return true;
   // A body can be long in coming: who is asking, and what they may use, is decided only once it is all here, and
   // nothing is awaited between that and what the request changes (plan M14: a store closes at once).

@@ -180,7 +180,8 @@ already under the archive floor, which the next sweep would archive; the dry run
 one that was deleted for good (its Activity line says so), so a run can be repeated and brings nothing back. Live entries are trusted to be in the backend under their id; archived ones
 are not looked for.
 
-A request carries at most 500 entries, and this route alone takes a body of up to 16 MB. `line` counts from 1 within
+A request carries at most 500 entries, and this route alone takes a body of up to 16 MB, from a person only: a session's is held to the 64 KB of every other route. The command
+cuts the file at line feeds only. `line` counts from 1 within
 the request; the command turns it into the file's line. A row's `id` is 1 to 128 of `A-Z a-z 0-9 . _ : -`, starting
 with a letter or digit; `writer` and `sessionId` at most 128 characters; times are ISO 8601, with a zone unless they are
 a date alone; `archivedAt` only with `archived: true`; `null` is the same as absent, and other fields are ignored. An id
