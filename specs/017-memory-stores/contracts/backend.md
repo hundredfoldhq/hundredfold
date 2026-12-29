@@ -24,6 +24,17 @@ is only ignored: it may be the copy being recorded. A hit whose `entryId` has no
 when this instance's Activity says that entry was deleted for good: it may be another instance's. When `replace` answers `false`, the entry is
 added again with `put`.
 
+## A changed server
+
+`memory_stores.indexed_on` holds a hash of the url (a trailing slash aside) each store is indexed on;
+a new API key alone is no change. When a backend's check first passes, each store whose hash differs is
+given the new one and, in the same transaction, every live entry it has with an `index_ref` is set
+`pending` and a `put` queued. The ref is kept: `replace` on a server that does not have it answers
+`false` and the entry is added, and on the same server at a new address it only rewrites the text. One
+transaction a store, so a stop halfway leaves the rest to be done. A `delete` queued for the old server
+is answered 404 by the new one and is done; the old server keeps its copies. A server that lost its
+data at the same url cannot be noticed this way.
+
 ## mem0
 
 | method | request |
@@ -35,5 +46,7 @@ added again with `put`.
 | `search` | `POST /search` `{ query, filters: { user_id: namespace }, top_k: limit }` |
 
 `X-API-Key` on every call. 10 s timeout. No retries here: the outbox retries. Errors are reported
-without request bodies, so no entry text or key reaches the log. `check` runs at start, every 60 s
-while not `ok`, and after any 401 or connection error.
+without request bodies, so no entry text or key reaches the log. `check` runs at start, every 60 s,
+and after any 401 or connection error. It goes on while the last one was `ok`: a server restarted
+with auth off between two calls fails neither, and would otherwise be sent entry text and the key
+until something else went wrong. That leaves at most 60 s in which it can be.

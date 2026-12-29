@@ -1,0 +1,59 @@
+/** The in-memory backend, with calls that can be held just before they act or just after, and made to fail. */
+import type { MemoryBackend } from "../backend/types.js";
+import { InMemoryBackend } from "../test-support/in-memory-backend.js";
+
+export interface Hold {
+  /** How many calls have reached it. */
+  arrived(): number;
+  /** Let the oldest held call go on. */
+  releaseOne(): void;
+  /** Let every held call go on, and hold no more. */
+  release(): void;
+}
+
+type Method = Exclude<keyof MemoryBackend, "check">;
+type When = "before" | "after";
+
+export class SteppedBackend extends InMemoryBackend {
+  /** Methods that throw, as a backend that answers its check but not them. */
+  readonly failing = new Set<Method>();
+  private readonly holds = new Map<string, () => Promise<void>>();
+
+  hold(method: Method, when: When = "before"): Hold {
+    const held: Array<() => void> = [];
+    let arrived = 0;
+    const key = `${when} ${method}`;
+    this.holds.set(key, () => {
+      arrived += 1;
+      return new Promise<void>((resolve) => held.push(resolve));
+    });
+    return {
+      arrived: () => arrived,
+      releaseOne: () => held.shift()?.(),
+      release: () => {
+        this.holds.delete(key);
+        while (held.length > 0) held.shift()!();
+      },
+    };
+  }
+
+  private async step<T>(method: Method, act: () => Promise<T>): Promise<T> {
+    await this.holds.get(`before ${method}`)?.();
+    if (this.failing.has(method)) throw new Error(`${method} failed`);
+    const result = await act();
+    await this.holds.get(`after ${method}`)?.();
+    return result;
+  }
+
+  override put(namespace: string, entryId: string, text: string): Promise<string> {
+    return this.step("put", () => super.put(namespace, entryId, text));
+  }
+
+  override replace(ref: string, text: string): Promise<boolean> {
+    return this.step("replace", () => super.replace(ref, text));
+  }
+
+  override remove(ref: string): Promise<void> {
+    return this.step("remove", () => super.remove(ref));
+  }
+}
