@@ -4,7 +4,7 @@ import { CREATE_META_TABLE } from "../../sessions/migrate.js";
 import type { Employee, Session } from "../../shared/types.js";
 import type { WorkGrantsConfig } from "../config.js";
 import type { HostCall } from "../host-call.js";
-import { IDLE_AFTER_MS, LIST_ALL_EVERY_MS, SYNC_EVERY_MS, WorkGrantsService } from "../service.js";
+import { IDLE_AFTER_MS, SYNC_EVERY_MS, WorkGrantsService } from "../service.js";
 import { migrateWorkGrantsSchema } from "../gateway-store.js";
 import type { GrantRow, SyncRequest, SyncResponse } from "../types.js";
 
@@ -249,17 +249,17 @@ describe("what is kept and reported", () => {
     expect([series!.load, series!.counts]).toEqual([[], [{ at: START, running: 1, waiting: 0 }]]);
   });
 
-  it("hands the cursor back as it was, and asks for every row now and then while a grant is open", async () => {
+  it("hands the cursor back as it was, and ends what a reply of every row does not list", async () => {
     const h = harness(ON);
     h.state.answers.local = { cursor: "aaaa:900", grants: [row("1")] };
     await h.service.configChanged();
-    // The database was made again: the old grant is in no later answer, and nothing in one says so.
-    h.state.answers.local = { cursor: "bbbb:2", grants: [] };
-    await h.later(SYNC_EVERY_MS);
+    h.state.answers.local = { cursor: "aaaa:901", grants: [] };
+    await h.service.sync("local");
     expect(h.calls.map((call) => call.request.cursor)).toEqual(["", "aaaa:900"]);
     expect(h.service.report("local")!.running).toHaveLength(1);
-    await h.later(LIST_ALL_EVERY_MS);
-    expect(h.calls[2]!.request.cursor).toBe("");
+    // The database was made again, and the host says its reply is everything it has.
+    h.state.answers.local = { cursor: "bbbb:2", grants: [], full: true } as Partial<SyncResponse>;
+    await h.service.sync("local");
     expect(h.service.report("local")!.running).toEqual([]);
     const [series] = h.service.history({ from: START - 1, to: START + 1, stepMs: 1 }, ["local"]);
     expect(series!.grants.map((grant) => grant.state)).toEqual(["lost"]);

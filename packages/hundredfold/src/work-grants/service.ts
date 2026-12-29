@@ -21,8 +21,6 @@ import type { WorkGrant, WorkGrantsHostHistory } from "./wire.js";
 
 export const SYNC_EVERY_MS = 30_000;
 export const IDLE_AFTER_MS = 15 * 60_000;
-/** How often a host with open grants is asked for every row again. */
-export const LIST_ALL_EVERY_MS = 10 * 60_000;
 /** The hosts that may hold a policy of ours, so one is told when it is switched off, a restart later too. */
 const PUSHED_KEY = "work_grants_pushed_hosts";
 
@@ -40,10 +38,8 @@ export interface WorkGrantsServiceDeps {
 }
 
 interface HostRuntime {
-  /** What the last answer gave, handed back as it was; empty asks for every row. */
+  /** What the last answer gave, handed back as it was; empty before the first. */
   cursor: string;
-  /** When it last answered with every row. */
-  listedAt?: number;
   inFlight?: Promise<void>;
   /** Asked for again while a call was out. */
   again?: boolean;
@@ -56,6 +52,9 @@ interface HostRuntime {
   failed?: string;
   warned?: boolean;
 }
+
+/** `full` says the reply is every row the host has (contracts/host.md, "`sync`"). */
+type SyncReply = SyncResponse & { full?: boolean };
 
 type Refusal = { ok: false; status: number; error: string };
 
@@ -185,7 +184,7 @@ export class WorkGrantsService implements WorkGrantsSource {
       runtime.asked = JSON.stringify(policy);
       // Noted before the call: a reply that is lost must not leave a policy nobody will take back.
       if (policy) this.pushed((hosts) => hosts.add(host));
-      const cursor = this.cursorFor(host, runtime);
+      const cursor = runtime.cursor;
       const reply = await this.deps.call.sync(host, { gateway: this.gateway, policy, cursor, live: this.busyByHost().get(host) ?? [] });
       this.apply(host, runtime, { reply, cursor, policy });
     } catch (error) {
@@ -194,29 +193,19 @@ export class WorkGrantsService implements WorkGrantsSource {
     this.deps.changed(host);
   }
 
-  /**
-   * The cursor is the host's to read, so no reply says that its database was made again and the grants we hold open went
-   * with it. Asking for every row now and then is what closes those.
-   */
-  private cursorFor(host: string, runtime: HostRuntime): string {
-    const due = this.now() - (runtime.listedAt ?? 0) >= LIST_ALL_EVERY_MS && openGrants(this.deps.db, host).length > 0;
-    return due ? "" : runtime.cursor;
-  }
-
-  private apply(host: string, runtime: HostRuntime, call: { reply: SyncResponse; cursor: string; policy: HostPolicy | null }): void {
+  private apply(host: string, runtime: HostRuntime, call: { reply: SyncReply; cursor: string; policy: HostPolicy | null }): void {
     const { reply, cursor, policy } = call;
     const { db } = this.deps;
     db.transaction(() => {
       saveGrants(db, host, reply.grants);
-      // Asked for every row: an open grant the reply does not list is gone.
-      if (cursor === "") closeUnlisted(db, host, new Set(reply.grants.map((grant) => grant.id)), this.now());
+      // Every row the host has, because we asked from the start or its database was made again: the rest are gone.
+      if (cursor === "" || reply.full) closeUnlisted(db, host, new Set(reply.grants.map((grant) => grant.id)), this.now());
       if (policy) saveLoad(db, host, reply.load);
       pruneWorkGrants(db, this.now());
     })();
     const { state, reason, cpus, effective, gateways, containersLimited, uncovered } = reply;
     runtime.reply = { state, reason, cpus, effective, gateways, containersLimited, uncovered };
     runtime.cursor = reply.cursor;
-    if (cursor === "") runtime.listedAt = this.now();
     runtime.failed = undefined;
     if (openGrants(db, host).length > 0) runtime.activeAt = this.now();
     if (!policy) this.pushed((hosts) => hosts.delete(host));
