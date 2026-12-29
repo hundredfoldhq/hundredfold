@@ -1,0 +1,11 @@
+#cloud-config
+users:
+  - name: ops
+    groups: [sudo]
+    shell: /bin/bash
+    sudo: ALL=(ALL) NOPASSWD:ALL
+    ssh_authorized_keys: ["SSH_KEY"]
+  - name: agent
+    shell: /bin/bash
+    ssh_authorized_keys: ["SSH_KEY"]
+package_update: false

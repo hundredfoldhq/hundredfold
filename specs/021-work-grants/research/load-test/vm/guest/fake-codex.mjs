@@ -1,0 +1,20 @@
+#!/usr/bin/env node
+// Stands in for the codex CLI as a session's engine: runs the script its prompt names, as an agent's
+// shell tool would (bash, in a process group of its own), and ends the turn when it ends.
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+
+const args = process.argv.slice(2);
+const script = /RUN-SCRIPT:(\S+)/.exec(args.join("\n"))?.[1];
+if (args[0] !== "exec" || !script) process.exit(0);
+const say = (event) => process.stdout.write(`${JSON.stringify(event)}\n`);
+say({ type: "thread.started", thread_id: `load-${process.pid}` });
+fs.writeFileSync(`${script}.pid`, String(process.pid));
+const out = fs.openSync(`${script}.out`, "a");
+const shell = spawn("bash", [script], { stdio: ["ignore", out, out], detached: true });
+shell.on("exit", (code) => {
+  fs.writeFileSync(`${script}.done`, String(code));
+  say({ type: "item.completed", item: { type: "agent_message", text: `exit ${code}` } });
+  say({ type: "turn.completed", usage: { input_tokens: 1, output_tokens: 1 } });
+  process.exit(0);
+});
