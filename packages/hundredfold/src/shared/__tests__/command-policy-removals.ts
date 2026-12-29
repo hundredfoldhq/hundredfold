@@ -189,6 +189,8 @@ export const REFUSED_REMOVALS: string[] = [
   "sudo 2>/dev/null rm -rf /",
   "timeout 600 >log rm -rf /",
   "<<- EOF rm -rf /",
+  // `$$'…'` is an ordinary quote after the shell's number, so the here-string behind it is still found.
+  "sh -s -- $$'\\'<<<'rm -rf /'",
   // A script handed to a shell as text is judged as if typed.
   "bash -c 'rm -rf /'",
   'sh -c "rm -rf /"',
@@ -243,6 +245,8 @@ export const REFUSED_REMOVALS: string[] = [
   // `$'…'` may hold an escaped quote, which ends nothing: the comment after it is still a comment.
   "echo $'it\\'s' # note \\\nrm -rf /",
   "rm -rf $'a\\' #' /",
+  // `$$` is the shell's own number, so the quote after it is an ordinary one, where a backslash escapes nothing.
+  "rm -rf $$'\\' ' #' /",
 ];
 
 /** Specific targets, and commands that only look like a removal: allowed. */

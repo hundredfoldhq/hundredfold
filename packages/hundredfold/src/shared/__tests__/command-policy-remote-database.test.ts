@@ -68,6 +68,8 @@ describe("remote live-database refusal", () => {
     `ssh gateway true>${DB}`,
     `cd ${MOUNT}/sessions && >registry.db ssh gateway true`,
     `cd ${MOUNT}/sessions && >registry.db grep x notes.md`,
+    // `$$'…'` is an ordinary quote after the shell's number, so the `;` behind it still ends the command.
+    `echo $$'\\'' #x' ; sqlite3 ${DB}`,
     // A wrapper runs here whatever it launches, so what it names is opened on this host.
     `flock ${DB} ssh gateway true`,
     `time -o ${DB} ssh gateway true`,

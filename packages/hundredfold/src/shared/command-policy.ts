@@ -154,13 +154,14 @@ function optionWidth(option: string, valueOptions: ReadonlySet<string>): number 
   return value === option.length - 1 ? 2 : 1;
 }
 
-/** Quoting in one word: `$'…'`, `'…'`, `"…"` (or `$"…"`) and a backslash escape, each with its inside captured. */
-const QUOTING = /\$'((?:\\[\s\S]|[^'\\])*)'?|'([^']*)'?|\$?"((?:\\[\s\S]|[^"\\])*)"?|\\([\s\S]?)/g;
+/** Quoting in one word: `$'…'`, `'…'`, `"…"` (or `$"…"`) and a backslash escape, each with its inside captured. `$$` is none. */
+const QUOTING = /\$\$|\$'((?:\\[\s\S]|[^'\\])*)'?|'([^']*)'?|\$?"((?:\\[\s\S]|[^"\\])*)"?|\\([\s\S]?)/g;
 const ANSI_ESCAPES: Record<string, string> = { n: "\n", t: "\t", r: "\r" };
 
 /** A word as the shell hands it to the command: its quotes and escapes removed. */
 function unquoted(word: string): string {
-  return word.replace(QUOTING, (_match, ansi?: string, single?: string, double?: string, escaped?: string) => {
+  return word.replace(QUOTING, (match, ansi?: string, single?: string, double?: string, escaped?: string) => {
+    if (match === "$$") return match;
     if (ansi !== undefined) return ansi.replace(/\\([\s\S])/g, (_escape, letter: string) => ANSI_ESCAPES[letter] ?? letter);
     if (single !== undefined) return single;
     if (double !== undefined) return double.replace(/\\([$`"\\\n])/g, (_escape, letter: string) => (letter === "\n" ? "" : letter));
@@ -261,7 +262,7 @@ function parseRmArgs(args: readonly string[]): { recursive: boolean; operands: s
 const REDIRECTION = /^(?:\d*|&|\{[A-Za-z_]\w*\})(?:[<>]|>>|>\||<>|<<-?|<<<|[<>]&)$/;
 
 /** The pieces of a shell word: a redirection operator (captured), or a run up to the next unquoted `<` or `>`. */
-const REDIRECTION_SPLIT = /(<<-|[<>]+[&|]?)|(?:\$'(?:\\[\s\S]|[^'\\])*'?|'[^']*'?|"(?:\\[\s\S]|[^"\\])*"?|\\[\s\S]?|\$\{[^{}]*\}|\$|[^'"\\<>$]+)+/g;
+const REDIRECTION_SPLIT = /(<<-|[<>]+[&|]?)|(?:\$\$|\$'(?:\\[\s\S]|[^'\\])*'?|'[^']*'?|"(?:\\[\s\S]|[^"\\])*"?|\\[\s\S]?|\$\{[^{}]*\}|\$|[^'"\\<>$]+)+/g;
 /** What, alone in front of an operator, is part of it: `2>`, `&>`, `{fd}>`. */
 const DESCRIPTOR = /^(?:\d+|&|\{[A-Za-z_]\w*\})$/;
 
@@ -300,10 +301,11 @@ function recursiveRemovalReason(args: readonly string[], elevated: boolean): str
   return elevated ? SUDO_RM_REFUSAL : RM_REFUSAL;
 }
 
-/** A quoted string, an escape, a comment (captured, with the delimiter before
- *  it) or one other character, read across lines so that a quote inside a
- *  comment opens no string. An escaped space or `;` starts no comment. */
-const SCRIPT_COMMENT_SCAN = /\$'(?:\\[\s\S]|[^'\\])*'?|'[^']*'?|"(?:\\[\s\S]|[^"\\])*"?|\\[\s\S]?|((?:^|[\s;&|()])#[^\n]*)|[\s\S]/g;
+/** A quoted string, `$$` (so that a quote after it is not read as `$'…'`), an
+ *  escape, a comment (captured, with the delimiter before it) or one other
+ *  character, read across lines so that a quote inside a comment opens no
+ *  string. An escaped space or `;` starts no comment. */
+const SCRIPT_COMMENT_SCAN = /\$\$|\$'(?:\\[\s\S]|[^'\\])*'?|'[^']*'?|"(?:\\[\s\S]|[^"\\])*"?|\\[\s\S]?|((?:^|[\s;&|()])#[^\n]*)|[\s\S]/g;
 
 /** The offsets in `text` at which a comment ends. */
 function commentEnds(text: string): number[] {
@@ -394,7 +396,7 @@ function commandWords(segment: string, shellReading: boolean): string[] {
  * a comment (captured), or any other single character. Only a `#` that starts
  * a word outside quotes begins a comment, so `"a #b"` and `x\ #y` are words.
  */
-const COMMENT_SCAN = /\$'(?:\\[\s\S]|[^'\\])*'?|'[^']*'?|"(?:\\[\s\S]|[^"\\])*"?|\\[\s\S]?|((?:^|\s)#[\s\S]*)|[\s\S]/g;
+const COMMENT_SCAN = /\$\$|\$'(?:\\[\s\S]|[^'\\])*'?|'[^']*'?|"(?:\\[\s\S]|[^"\\])*"?|\\[\s\S]?|((?:^|\s)#[\s\S]*)|[\s\S]/g;
 
 /** `segment` without its trailing comment, if it has one. */
 function withoutComment(segment: string): string {
