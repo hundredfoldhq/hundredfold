@@ -12,6 +12,7 @@ const gateway = vi.hoisted(() => ({
   rows: [] as unknown[],
   navigation: undefined as unknown,
   calendar: true,
+  listStatus: 200,
   iconStatus: 200,
   icon: "",
   iconReads: 0,
@@ -19,7 +20,14 @@ const gateway = vi.hoisted(() => ({
 /** A read that never answers stands for the gateway not having answered yet. */
 const read = <T,>(value: () => T) => (gateway.answers ? Promise.resolve(value()) : new Promise<T>(() => {}))
 
-vi.mock("../api", () => ({ appsApi: { list: () => read(() => gateway.rows) }, AppsApiError: class extends Error {} }))
+vi.mock("../api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../api")>()
+  const list = () =>
+    read(() => gateway.listStatus).then((status) =>
+      status === 200 ? read(() => gateway.rows) : Promise.reject(new actual.AppsApiError("refused", status)),
+    )
+  return { ...actual, appsApi: { list } }
+})
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>()
   return {
@@ -89,6 +97,7 @@ beforeEach(() => {
     rows: [MEAL, JOURNAL],
     navigation: { bottomBar: ["app:meal-prep", "chat", "app:journal", "calendar"] },
     calendar: true,
+    listStatus: 200,
     iconStatus: 200,
     icon: svg("red"),
     iconReads: 0,
@@ -163,6 +172,32 @@ describe("a cold start", () => {
     await settled()
     expect(gateway.iconReads).toBe(0)
     expect(navCache().icons).toEqual({})
+  })
+
+  it("drops the apps when the gateway says it has no apps API, and does not bring them back", async () => {
+    await firstRun()
+    gateway.listStatus = 404
+
+    open()
+
+    await waitFor(() => expect(tabs()).toEqual(["Chat", "Calendar", "More"]))
+    expect(navCache().apps).toEqual([])
+    expect(navCache().icons).toEqual({})
+    quit()
+    gateway.answers = false
+    open()
+    expect(tabs()).toEqual(["Chat", "Calendar", "More"])
+  })
+
+  it("keeps the apps when reading the list fails some other way", async () => {
+    await firstRun()
+    gateway.listStatus = 500
+
+    open()
+    await settled()
+
+    expect(tabs()).toEqual(["Meal prep", "Chat", "Journal", "Calendar", "More"])
+    expect(picture()).toBe(dataUrl(svg("red")))
   })
 
   it("keeps the picture when the gateway fails to serve it", async () => {

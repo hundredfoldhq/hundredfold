@@ -1,7 +1,7 @@
 import { useContext, useEffect } from 'react'
 import { QueryClient, QueryClientContext, useQuery } from '@tanstack/react-query'
 import { rememberApps } from '@/lib/nav-cache'
-import { appsApi } from './api'
+import { AppsApiError, appsApi } from './api'
 import { appDirectory, keepViews, setAppDirectory } from './directory'
 import type { AppRow } from './types'
 
@@ -22,7 +22,12 @@ export function useApps(): { apps: AppRow[] | undefined; isLoading: boolean; err
     {
       queryKey: APPS_LIST_KEY,
       queryFn: async () => {
-        const rows = keepViews(appDirectory(), await appsApi.list())
+        const list = await appsApi.list().catch((error: unknown) => {
+          // No apps API at all is an answer, unlike a read that failed: what was kept of the apps goes.
+          if (error instanceof AppsApiError && error.status === 404) rememberApps([])
+          throw error
+        })
+        const rows = keepViews(appDirectory(), list)
         setAppDirectory(rows)
         rememberApps(rows)
         return rows
