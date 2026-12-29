@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
-import { DEFAULT_HEAVY_RULES, heavyRuleFor, heavyRulesIn, wrap, type HeavyRule } from "../wrap.js";
+import { DEFAULT_HEAVY_RULES } from "../heavy-defaults.js";
+import { heavyRuleFor, heavyRulesIn, wrap, type HeavyRule } from "../wrap.js";
 
 const CLI = ["/usr/bin/node", "/opt/app/bin/hundredfold.js"];
 const PREFIX = "/usr/bin/node /opt/app/bin/hundredfold.js grant run --auto --shell ";
@@ -12,6 +13,13 @@ describe("wrap", () => {
     "pnpm test",
     "yarn test",
     "npm run build",
+    "pnpm -r test",
+    "pnpm --filter web test",
+    "pnpm --filter=web -C app run lint",
+    "npm -w web test",
+    "yarn --cwd web vitest",
+    "timeout 600 npm test",
+    "timeout -k 5 --signal=INT 10m pytest",
     "cargo test --workspace",
     "cd web && pnpm test | tail -20",
     "pnpm test 2>&1 | tail -n 50",
@@ -52,6 +60,10 @@ describe("wrap", () => {
     "vitest --version",
     "pnpm dev",
     "docker compose up -d",
+    // An option the list does not know could take the next word.
+    "pnpm --unknown test",
+    "pnpm --filter test",
+    "timeout 600 ls",
     // Already asks for a grant.
     "hundredfold grant run -- pnpm test",
     "pnpm lint && hundredfold grant run --shell 'pnpm test'",
