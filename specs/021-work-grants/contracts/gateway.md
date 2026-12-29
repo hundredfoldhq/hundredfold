@@ -30,7 +30,8 @@ skipping variable settings. The words are compared as typed first. Only if no ru
 `pnpm exec`, `yarn`, `nice`, `time`, `env` or `timeout` (with its options and duration) skipped. In both passes the options a package manager
 takes before its command are skipped too, for `pnpm`, `npm`, `yarn` and `bun`: `pnpm -r test` and `pnpm --filter web test` match `pnpm test`.
 Which options take a value is a fixed list per manager; an option not on it means no match, because the next word could be its value. A shell builtin (`test`, `[`, `time` alone) never matches as typed. The longest match wins. `remove` names a
-default by its exact `match`; a name that is no default is reported as a mistake.
+default by its exact `match`; a name that is no default is a warning and is otherwise ignored, from the file and from Settings: a later version may rename a
+default, and that must never keep a gateway from starting.
 
 Unset numbers are worked out on the host (its CPU count is not known here) and come back in `effective`. They follow the host's CPUs: half for grants, an eighth for one grant (at least 2), 3/16 each for all sessions and
 containers, a sixteenth for one session (at least 1). On 64 CPUs these are the numbers above. The rest is the reserve.
@@ -44,11 +45,15 @@ A pure function in `G/work-grants/wrap.ts`, used by the Claude hook in the gatew
 `cli` the absolute words from `sync` (on OpenCode, from the plugin's own install). Null means leave it alone. It
 puts no size in the line: `grant run` works that out on the host (host contract, "Size and time"), so a grant typed by hand is treated the same. Null also for a line that already uses
 `hundredfold grant`, that the parser cannot fully read, that ends in `&`, or on a host that is not `ready` (enforced) or has no
-policy. Defaults cover test, build, typecheck and lint runs of the common JavaScript, Python, Go, Rust, make, CMake, Gradle and Maven
+policy. OpenCode on Windows never wraps in this version; the docs say so. Defaults cover test, build, typecheck and lint runs of the common JavaScript, Python, Go, Rust, make, CMake, Gradle and Maven
 tools, and `docker build`. A targeted run of one file is heavy too: size is not guessed.
 
 A plain `cd <directory> &&` at the start stays in front of the grant (`cd web && <cli> grant run --auto … --shell 'pnpm test'`), because an agent's
-shell keeps its directory between commands. A `cd` anywhere else outside a subshell: null.
+shell keeps its directory between commands. A `cd` anywhere else outside a subshell: null. Only when `&&` and `|` alone join the rest: with `;`, `||` or
+a newline after it, the line would do something else when the directory is missing, so: null.
+
+A wrapped line runs without the functions and aliases of the agent's own shell. The skill and the docs say what to do for a command that is one:
+`bash -ic '<line>'`, which is not wrapped.
 
 ## Long waits
 
