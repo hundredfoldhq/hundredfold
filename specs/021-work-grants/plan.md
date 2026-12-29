@@ -76,8 +76,8 @@ Lines verified at the merge of `origin/main` into this branch on 2026-12-29. `G/
 7. **A grant's CPUs are held by its caller or its scope**, whichever is there, so there is no moment between the two when they look free.
 8. **A host is `ready` only after a live check** that starts a scope and reads its limits back. Other states are `off`,
    `not-working` (with the reason), `unreachable` and `unchecked`.
-9. **Turning off** removes that gateway's policy, lifts the limits on its sessions and running grants, and lets its
-   waiting requests run without one. With no policy left on the host, every limit there is lifted.
+9. **Turning off** removes that gateway's policy, lifts the limits on its sessions, and lets its waiting requests
+   run without a grant. With no policy left on the host, every limit there is lifted, those of running grants included.
 
 ## Risks to prove, and where
 

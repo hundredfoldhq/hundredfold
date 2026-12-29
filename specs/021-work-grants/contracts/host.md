@@ -97,7 +97,8 @@ Policy, as the gateway sends it and the host stores it (`null` = unset):
 
 States: `queued → running → finished | failed | cancelled | timed-out`, `queued → gave-up | cancelled`, and `lost` for a running row that
 is no longer **held** and has no ending. A running row is held while its boot is the current one and either its caller is alive or its
-scope exists. Admission writes `running` before the scope is there, and the caller is alive for all of that time.
+scope exists. A scope **exists** while its cgroup is there and `cgroup.events` says `populated 1`, whatever systemd calls its state: one that
+is stopping still uses CPU. If that cannot be read, the row counts as held. Admission writes `running` before the scope is there, and the caller is alive for all of that time.
 
 ## Admission (pure, clock injected)
 
@@ -113,7 +114,8 @@ Input: waiting rows, running rows, effective policy, now. Output: the row to sta
 4. `asked` is cut to the budget. For the command backend the unit is one grant, and the budget is how many may run at once
    (none set: no limit).
 
-CPUs in use are those of every held row (above), whatever its state says. Before the supervisor starts the work it claims its row again in a
+CPUs in use are those of every held row (above), whatever its state says, and of every live `hundredfold-grant-*.scope` that has no row (the
+database was made again): its `cpu.max`, or the whole budget if it has none. Before the supervisor starts the work it claims its row again in a
 transaction. If the row is no longer `running` with this caller, it starts nothing and exits 69.
 
 ## Units (enforced)
@@ -129,7 +131,9 @@ their name, and no other gateway changes them.
 | `hundredfold-grant-<id>.scope` | the grant's CPUs, `RuntimeMaxSec` = run limit + 60 s, `TimeoutStopSec` = 4 s, `BindsTo` and `After` the caller's session scope when it has one |
 
 The grants slice has **no limit of its own**. Together, grants keep to the budget because each scope is capped at its CPUs and admission only
-starts what fits. A limit on the slice would add nothing and would make Node report the slice's CPUs instead of the grant's (research R6).
+starts what fits. A limit on the slice would make Node report the slice's CPUs instead of the grant's (research R6). It would also catch
+any mistake in the counting, so these rules stand in for it: what counts as a scope and as CPUs in use ("States", "Admission"), and
+that a running grant's cap is lifted only with the last policy and is put back by `sync` (below).
 When the budget is lowered, running grants keep their size and new ones wait.
 
 Before the work starts, the supervisor reads `cpu.max` of its own cgroup. If it is missing or higher than the grant's CPUs, it sets it again
@@ -163,7 +167,8 @@ the reason "ended here, remote state unknown". A command that cannot be started 
 ## `sync`
 
 In: `{ gateway, policy | null, cursor, live: [session ids] }`. `policy: null` turns this gateway off on the host: its file is removed, its own
-session scopes lose their cap, its running grants lose theirs, and its waiting requests run without a grant and say so. The sessions slice is
+session scopes lose their cap, and its waiting requests run without a grant and say so. While another gateway's policy is left, its running
+grants keep their cap until they end, because they share the machine with that gateway's. The sessions slice is
 then set again from the policies that are left. If none is left, it and every grant scope lose their limits and `session.env` is
 removed.
 
@@ -180,7 +185,8 @@ Out: `{ version, state, reason, cpus, effective, gateways, containersLimited, cl
 host was held up for want of a CPU (the `some` total of `/proc/pressure/cpu`), null where the host does not report it. Used times are differences since the
 previous sample, which the host keeps, so one call never sleeps. `containers` is null where the host cannot tell. `uncovered` is the
 number of `live` sessions with no scope. A call also marks lost grants, and stops a grant
-scope whose row has ended or whose caller and supervisor are both dead. It never stops a session scope.
+scope whose row has ended or whose caller and supervisor are both dead. It never stops a session scope. While there is
+any policy, every call compares the `cpu.max` of each live grant scope with its row, and sets it again if it is missing or higher.
 
 ## `check --json`
 
