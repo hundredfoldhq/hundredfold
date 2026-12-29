@@ -42,6 +42,15 @@ export interface ProviderCredit {
   remainingUsd?: number
 }
 
+/** A local Claude account's weekly 5-hour limit reset. Mirrors the gateway's `WeeklyResetView`. */
+export interface WeeklyResetView {
+  enabled: boolean
+  /** `unknown` includes "nothing tried yet": whether a reset is available cannot be read. */
+  state: "unknown" | "used" | "not-offered" | "needs-person" | "uncertain"
+  lastUsedAt?: string
+  nextAvailableAt?: string
+}
+
 /**
  * One account's snapshot on the Engines page, for an engine with more than one
  * account. A leaf beside `api.ts`, which is at its size budget. Mirrors the
