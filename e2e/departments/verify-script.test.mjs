@@ -26,6 +26,7 @@ test("verification scrubs the caller's instance out of the environment", () => {
     "HUNDREDFOLD_GATEWAY_URL",
     "HUNDREDFOLD_GATEWAY_TOKEN",
     "HUNDREDFOLD_SESSION_ID",
+    "HUNDREDFOLD_SESSION_CAPABILITY",
   ]) {
     assert.ok(scrubbed.has(key), `expected ${key} to be unset`)
   }
