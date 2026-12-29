@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { loadOf, startOrder } from "../series.js";
 import {
   findGrant, KEPT_MS, loadBetween, migrateWorkGrantsSchema, pruneWorkGrants, saveGrants, saveLoad, type StoredGrant,
-} from "../store.js";
+} from "../gateway-store.js";
 import type { GrantRow } from "../types.js";
 
 const DAY = 86_400_000;

@@ -5,7 +5,7 @@ import type { Employee, Session } from "../../shared/types.js";
 import type { WorkGrantsConfig } from "../config.js";
 import type { HostCall } from "../host-call.js";
 import { IDLE_AFTER_MS, SYNC_EVERY_MS, WorkGrantsService } from "../service.js";
-import { migrateWorkGrantsSchema } from "../store.js";
+import { migrateWorkGrantsSchema } from "../gateway-store.js";
 import type { GrantRow, SyncRequest, SyncResponse } from "../types.js";
 
 /** The host loop with an injected clock and a stand-in host that answers `sync` in the contract's shape. */

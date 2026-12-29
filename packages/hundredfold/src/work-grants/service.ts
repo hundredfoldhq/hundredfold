@@ -15,7 +15,7 @@ import { hostSeries, loadOf, startOrder } from "./series.js";
 import {
   closeUnlisted, findGrant, latestLoad, loadBetween, openGrants, overlappingGrants, pruneWorkGrants, saveGrants, saveLoad,
   type LoadSample, type StoredGrant,
-} from "./store.js";
+} from "./gateway-store.js";
 import type { HostPolicy, SyncResponse } from "./types.js";
 import type { WorkGrant, WorkGrantsHostHistory } from "./wire.js";
 

@@ -1,6 +1,6 @@
 /** What the pages draw, worked out from the record: load and counts over time, and the order of the queue. */
 import type { WorkGrantsHistoryWindow } from "./api.js";
-import type { LoadSample, StoredGrant } from "./store.js";
+import type { LoadSample, StoredGrant } from "./gateway-store.js";
 import type { WorkGrantsHostHistory, WorkGrantSample } from "./wire.js";
 
 const cpus = (usedMs: number, intervalMs: number): number => Math.round((usedMs / intervalMs) * 100) / 100;
