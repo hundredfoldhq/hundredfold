@@ -5,7 +5,7 @@ import { SETS_TIME } from "./change-log.js";
 import { holdingBlocks } from "./done-ahead.js";
 import { readExternalEvents, removedSlots } from "./google/events-store.js";
 import { OPERATOR_SLOT_SQL } from "./operator-mode.js";
-import { listBlocks, listBusy, listOverrides, type WorkBlock } from "./placement-store.js";
+import { listBusy, listOverrides, type WorkBlock } from "./placement-store.js";
 import { handPlaced } from "./placer/pass.js";
 import type { PlaceMode, PlacerBlock, PlacerDate, PlacerExternalEvent, PlacerSnapshot, PlacerTodo } from "./placer/types.js";
 import { DEFAULT_FLEX_MIN } from "./preferred-time.js";
@@ -164,13 +164,13 @@ export interface Snapshot {
  * Which blocks count follows from the blocks and the calendar their Todo is on, and not from which Todos `@operator`'s
  * calendar plans: a Todo only dragged onto the grid has no auto-schedule, and its hour is taken all the same.
  */
-function heldOnOwnName(db: DatabaseType, ownName: string): WorkBlock[] {
+function heldOnOwnName(db: DatabaseType, ownName: string, now: number): WorkBlock[] {
   const ours = new Set(db.prepare(
     `SELECT work_items.id FROM work_items LEFT JOIN todo_schedule ts ON ts.todo_id = work_items.id
      WHERE work_items.id IN (SELECT todo_id FROM calendar_work_blocks WHERE owner = ?)
        AND work_items.status NOT IN ('done', 'cancelled') AND ${CALENDAR_OF_TODO_SQL} = '${OPERATOR_ASSIGNEE}'`,
   ).pluck().all(ownName) as string[]);
-  return listBlocks(db, ownName).filter((block) => ours.has(block.todoId) && handPlaced(block)).map((block) => ({ ...block, pinned: true }));
+  return holdingBlocks(db, ownName, now).filter((block) => ours.has(block.todoId) && handPlaced(block)).map((block) => ({ ...block, pinned: true }));
 }
 
 /** Not by a sync: it logs the time Google lost as a change to the time the block has already, whenever it runs. */
@@ -217,7 +217,7 @@ function assemble(db: DatabaseType, owner: string, config: CalendarConfigSource,
     busy: listBusy(db, owner).map(({ kind: _kind, noted: _noted, note: _note, ...row }) => ({ ...row, reason: null })),
     external: placerExternal(events, todos),
     blocks: withRecords(db, holdingBlocks(db, owner, now), now),
-    ...(owner === OPERATOR_ASSIGNEE && operatorSlot ? { elsewhere: heldOnOwnName(db, operatorSlot) } : {}),
+    ...(owner === OPERATOR_ASSIGNEE && operatorSlot ? { elsewhere: heldOnOwnName(db, operatorSlot, now) } : {}),
     ...(reserved.length > 0 ? { reserved } : {}),
     todos,
     buffers: placerBuffers(own),

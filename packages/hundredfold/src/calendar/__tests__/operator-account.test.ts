@@ -539,6 +539,16 @@ describe("folding the own-name calendar in", () => {
     expect(held).toEqual(["blk_mine"]);
   });
 
+  it("does not count one as held elsewhere once all of it is marked done ahead of its time", async () => {
+    await withBlockPlacedByHand();
+    account.setOperatorAccount(h.db, ana, "@operator");
+    const { buildSnapshot } = await import("../snapshot.js");
+    const held = () => buildSnapshot(h.db, "@operator", h.context.getConfig()).snapshot.elsewhere?.map((block) => block.id);
+    expect(held()).toEqual(["blk_hand"]);
+    h.db.prepare("UPDATE calendar_work_blocks SET done_min = 60 WHERE id = 'blk_hand'").run();
+    expect(held()).toEqual([]);
+  });
+
   it("keeps it too, with other typed rows on the calendar", async () => {
     const todo = await withBlockPlacedByHand();
     insertBusy(slot(ana), 0);

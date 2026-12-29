@@ -141,6 +141,71 @@ describe("any other Todo done before its time", () => {
       await reopen(a, how);
       expect([await plan(a), await plan(b)]).toEqual([["04 09:00-10:00"], ["04 10:00-11:00"]]);
     });
+
+    it.each([["its close undone", { undoClose: true }], ["opened again", {}]])(
+      "%s, has its own time back when another Todo closed just after gave up the same time", async (_, how) => {
+        const ids: string[] = [];
+        for (const title of ["A", "B", "Next", "After"]) ids.push(await planned(title, { estimateMin: 60 }));
+        const plans = () => Promise.all(ids.map(plan));
+        vi.setSystemTime(Date.now() + 20_000);
+        await settle();
+        for (const id of ids.slice(0, 2)) {
+          await expectStatus(call("PUT", `/api/work-items/${id}/status`, { status: "done" }), 200);
+          await settle();
+          vi.setSystemTime(Date.now() + 1_500);
+        }
+        // B had moved up into A's hour by the time it was done.
+        expect(await plans()).toEqual([["04 09:00-10:00"], ["04 09:00-10:00"], ["04 09:00-10:00"], ["04 10:00-11:00"]]);
+        await reopen(ids[0]!, how);
+        expect(await plans()).toEqual([["04 09:00-10:00"], ["04 09:00-10:00"], ["04 10:00-11:00"], ["04 11:00-12:00"]]);
+      });
+
+    it.each([
+      ["work placed by hand", "hand", {}], ["an event", "event", {}],
+      ["work placed by hand, its close undone", "hand", { undoClose: true }], ["an event, its close undone", "event", { undoClose: true }],
+    ])("keeps what was marked done on a fixed time that now has %s over it", async (_, what, how) => {
+      const id = await fixedAt("Call", "14:00");
+      await settle();
+      const [block] = await blocksOf(id);
+      const mark = () => expectStatus(call("PATCH", `/api/calendar/blocks/${block!.id}`, { doneMin: 60 }), 200);
+      const progress = () => h.db.prepare("SELECT progress_min FROM todo_schedule WHERE todo_id = ?").pluck().get(id);
+      await mark();
+      vi.setSystemTime(Date.now() + 1_000);
+      await settle();
+      if (what === "hand") await place(await createTodo({ title: "Other" }), "14:30", "15:30");
+      else await expectStatus(call("POST", "/api/calendar/busy", { kind: "event", title: "Visit", start: at(MONDAY, "14:30"), end: at(MONDAY, "15:00") }), 201);
+      await reopen(id, how);
+      expect((await blocksOf(id)).map((one) => [one.id, one.doneMin])).toEqual([[block!.id, 60]]);
+      expect(progress()).toBe(60);
+      await mark();
+      expect(progress()).toBe(60);
+    });
+  });
+
+  describe("whose work was marked done early while it stays open", () => {
+    /** Its sub-Todo is open, so it can't be closed. */
+    const markedEarly = async () => {
+      const id = await createTodo({ title: "Parent" });
+      await createTodo({ title: "Child", parentId: id });
+      const { block } = await place(id, "14:00", "15:00");
+      await expectStatus(call("PATCH", `/api/calendar/blocks/${block.id}`, { doneMin: 60 }), 200);
+      return id;
+    };
+
+    it("has no next time on its card", async () => {
+      const id = await markedEarly();
+      const { planned: next } = await expectStatus(call("GET", `/api/calendar/planned?ids=${id}`), 200);
+      expect(next).toEqual({});
+    });
+
+    it("holds none of its time once that has passed either", async () => {
+      const id = await markedEarly();
+      const { holdingBlocks, doneAhead } = await import("../done-ahead.js");
+      for (const time of ["08:00", "14:02", "14:57", "15:01", "17:00"]) {
+        const now = Date.parse(at(MONDAY, time));
+        expect([holdingBlocks(h.db, "@operator", now), doneAhead(h.db, "@operator", now).map(({ todoId }) => todoId)], time).toEqual([[], [id]]);
+      }
+    });
   });
 
   it("is not taken off to make room for what an undo puts back over it", async () => {

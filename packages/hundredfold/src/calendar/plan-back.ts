@@ -26,7 +26,7 @@ export interface Step { id: string; before: Image | null; after: Image | null }
 export type PlanBack = "back" | "none" | "moved_on";
 
 /** A repair starts within REPAIR_MAX_WAIT_MS of the change it answers; the rest is for a gateway that is busy. */
-export const ANSWERED_WITHIN_MS = 5_000;
+const ANSWERED_WITHIN_MS = 5_000;
 
 /**
  * The repair that answered a change, as one step for each block: how it was, and how the placer left it. Undefined where somebody

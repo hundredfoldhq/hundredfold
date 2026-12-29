@@ -1,11 +1,10 @@
 import type { Database as DatabaseType } from "better-sqlite3";
-import { getWorkItem } from "../work-items/store.js";
 import { PLACER } from "./apply.js";
 import { arrivedSince, type Since } from "./arrived.js";
 import { commitChangeSet, type ChangeSet } from "./changes.js";
-import { doneAhead, markedAhead } from "./done-ahead.js";
+import { markedAhead } from "./done-ahead.js";
 import { deleteBlock, listBlocks, type WorkBlock } from "./placement-store.js";
-import { ANSWERED_WITHIN_MS, endOfLogAt, type Step } from "./plan-back.js";
+import { endOfLogAt, type Step } from "./plan-back.js";
 import { makeRoom, TAKEN_SINCE, timeTaken, type Placing } from "./put-back.js";
 
 /**
@@ -44,14 +43,17 @@ export function holdAgain(db: DatabaseType, set: ChangeSet, block: WorkBlock, si
 const heldAgain = (db: DatabaseType, owner: string, { todoId, closedAt }: Omit<Reopened, "undone">, now: number): WorkBlock[] =>
   listBlocks(db, owner).filter((block) => block.todoId === todoId && block.start >= closedAt && Date.parse(block.end) > now && !markedAhead(block, now));
 
-/** Answers the calendars that hold any of the Todo's time from before it was closed. */
+/**
+ * Answers the calendars that hold any of the Todo's time from before it was closed. A fixed time is left as it is: taken off, it
+ * would only be placed there again, without what was marked done on it.
+ */
 export function settleKept(db: DatabaseType, reopened: Reopened, placing: Placing): string[] {
   const { todoId, closedAt, undone } = reopened;
   const owners = db.prepare(KEPT_ON_SQL).pluck().all(todoId, closedAt) as string[];
   for (const owner of owners) {
     const since = endOfLogAt(db, owner, closedAt);
     for (const block of heldAgain(db, owner, reopened, placing.now)) {
-      if (!takenBy(db, block, since, placing).time) continue;
+      if (block.source === "fixed" || !takenBy(db, block, since, placing).time) continue;
       commitChangeSet(db, owner, PLACER, (set) => holdAgain(db, set, block, since, { ...placing, makesWay: undone }));
     }
   }
@@ -65,17 +67,11 @@ const movedInto = (steps: readonly Step[], blocks: readonly WorkBlock[]): boolea
   steps.some(({ before, after }) => after !== null && blocks.some((block) => overlaps(after, block) && !(before && overlaps(before, block))));
 
 /**
- * Whether a repair answered this Todo's close and no other's. A close that takes nothing off leaves no row of its own, so the
- * repair is known by what it moved into the time the Todo gave up. One that also moved work into the time of another Todo closed
- * about then, which is still done, stays: taken back, that time would be left empty.
+ * Whether a repair answered this Todo's close. A close that takes nothing off leaves no row of its own, so the repair is known by
+ * what it moved into the time the Todo gave up. It goes back whole, with what it moved into the time of another Todo closed about
+ * then: the Todo opened again has its own time, and the repair that follows fills what is free.
  */
 export function answeredClose(db: DatabaseType, owner: string, reopened: Omit<Reopened, "undone">, now: number): (steps: readonly Step[]) => boolean {
-  const { todoId, closedAt } = reopened;
   const own = heldAgain(db, owner, reopened, now);
-  const about = new Date(Date.parse(closedAt) - ANSWERED_WITHIN_MS).toISOString();
-  const others = doneAhead(db, owner, now).filter((block) => block.todoId !== todoId && (getWorkItem(block.todoId)?.closedAt ?? "") >= about);
-  return (steps) => {
-    const took = steps.some(({ before }) => before?.todoId === todoId);
-    return (took || movedInto(steps, own)) && !movedInto(steps, others);
-  };
+  return (steps) => steps.some(({ before }) => before?.todoId === reopened.todoId) || movedInto(steps, own);
 }

@@ -24,9 +24,19 @@ const ON_ITS_CALENDAR_SQL = `
 export const markedAhead = (block: WorkBlock, now: number): boolean =>
   block.source !== "fixed" && block.doneMin >= toMin(block.end) - toMin(block.start) && toMin(block.end) > ceilGrid(Math.ceil(now / 60_000));
 
+const MARKED_AT_SQL = `SELECT at FROM calendar_changes WHERE entity = 'block' AND entity_id = ?
+  AND json_extract(after, '$.doneMin') > COALESCE(json_extract(before, '$.doneMin'), 0) ORDER BY rowid DESC LIMIT 1`;
+
+/** Whether all of it was marked done before it began, as the record has it: still so once its time has come and gone. */
+function markedBefore(db: DatabaseType, block: WorkBlock): boolean {
+  if (block.source === "fixed" || block.doneMin < toMin(block.end) - toMin(block.start)) return false;
+  const at = db.prepare(MARKED_AT_SQL).pluck().get(block.id) as string | undefined;
+  return at !== undefined && Date.parse(at) <= Date.parse(block.start);
+}
+
 function split(db: DatabaseType, owner: string, now: number): { ahead: WorkBlock[]; holding: WorkBlock[] } {
   const doneFirst = new Map((db.prepare(ON_ITS_CALENDAR_SQL).all(owner) as Array<{ id: string; doneFirst: number }>).map((row) => [row.id, row.doneFirst === 1]));
-  const isAhead = (block: WorkBlock) => doneFirst.has(block.id) && (doneFirst.get(block.id)! || markedAhead(block, now));
+  const isAhead = (block: WorkBlock) => doneFirst.has(block.id) && (doneFirst.get(block.id)! || markedAhead(block, now) || markedBefore(db, block));
   const blocks = listBlocks(db, owner);
   return { ahead: blocks.filter(isAhead), holding: blocks.filter((block) => !isAhead(block)) };
 }

@@ -306,6 +306,15 @@ describe("the daily plan", () => {
     expect(told.map((entry) => entry.title)).toEqual(["Today's plan: nothing planned"]);
   });
 
+  it("leaves out work already marked done, whose time is free", () => {
+    calendarOf("@operator", "UTC", PLAN);
+    const early = place("@operator", todo("Done early").id, "2027-01-04T14:00:00.000Z", "2027-01-04T15:00:00.000Z");
+    db.prepare("UPDATE calendar_work_blocks SET done_min = 60 WHERE id = ?").run(early);
+    place("@operator", todo("Still to do").id, "2027-01-04T15:00:00.000Z", "2027-01-04T16:00:00.000Z");
+    make().tick();
+    expect(told).toEqual([expect.objectContaining({ title: "Today's plan: 1 block", body: "15:00–16:00 Still to do" })]);
+  });
+
   it("goes out once a day, late by up to an hour after a restart and not after that, and not on a day with no hours", () => {
     calendarOf("@operator", "UTC", PLAN);
     clock = at("09:20");
