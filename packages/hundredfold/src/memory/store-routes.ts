@@ -12,7 +12,7 @@ import { sessionScope, type SessionScope } from "./scope.js";
 import { checkText } from "./service.js";
 import { departmentOfStore, namedStore, storeName } from "./store-names.js";
 import { namespaceOf } from "./stores.js";
-import { checkKind, COMPANY_STORE, type EntryKind, type StoreId } from "./types.js";
+import { checkKind, type EntryKind, type StoreId } from "./types.js";
 
 function sessionScopeOf(call: MemoryCall, only: string): SessionScope {
   if (!call.access.scope) throw notAllowed(only);
@@ -48,12 +48,12 @@ function isStore({ db, presenting }: MemoryCall, store: StoreId): boolean {
 }
 
 /**
- * Where a person's refusal over a named store is filed: under it only when there is such a store and it is open. A
- * closed store's lines are shown to nobody, so filing there would tell its name apart from one that is no store; and a
- * name is only ever a request's words.
+ * Where a person's refusal over a named store is filed: under it only when there is such a store and it is open, else
+ * under none, which shows the line to nobody. A closed store's lines are shown to nobody either, so the two read alike;
+ * and a name is only ever a request's words.
  */
-const filedUnder = (call: MemoryCall, store: StoreId | null): StoreId =>
-  (store && isStore(call, store) && !isStoreClosed(call.db, store) ? store : COMPANY_STORE);
+const filedUnder = (call: MemoryCall, store: StoreId | null): StoreId | null =>
+  (store && isStore(call, store) && !isStoreClosed(call.db, store) ? store : null);
 
 /** The store a person named, when it is one they may read, or for `write` one they may change. */
 export function namedByPerson(call: MemoryCall, userId: string | undefined, name: string, needs: "read" | "write" = "write"): StoreId {

@@ -47,12 +47,10 @@ describe("a store a person may not have", () => {
         expect([who, name.slice(0, 20), read.status, write.status]).toEqual([who, name.slice(0, 20), 403, 403]);
       }
     }
-    const lines = await refusals(asOlga);
-    expect(lines).toHaveLength(24);
-    expect(new Set(lines.map((line) => `${line.store} ${line.target}`))).toEqual(new Set(["company another store"]));
-    expect(JSON.stringify(lines)).not.toMatch(/vault|nowhere|no-such|sssss/);
-    const stored = w.h.db.prepare("SELECT max(length(store)), max(length(target)) FROM memory_activity").raw().get() as number[];
-    expect(stored).toEqual(["company".length, 128]);
+    expect(await refusals(asOlga)).toEqual([]);
+    // Each is on record, under no store, with no more of the name than a target keeps.
+    const stored = w.h.db.prepare("SELECT count(*), count(store), max(length(target)) FROM memory_activity WHERE action = 'refused'").raw().get();
+    expect(stored).toEqual([24, 0, 128]);
   });
 
   it("is still filed under the store named when that one is there and open", async () => {
