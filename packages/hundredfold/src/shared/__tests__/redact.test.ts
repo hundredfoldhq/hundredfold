@@ -1672,6 +1672,18 @@ describe("a header whose spaces are escaped or whose flag it is glued to", () =>
   ])("hides the token in %s", expectHidden);
 
   it.each([
+    "curl http://h/x -H \\\n",
+    "true\n",
+    "true\r\n",
+    "curl -H\t",
+    "true\n\t",
+  ])("hides the token after %j, where a string writes a letter before the header", (before) => {
+    const input = `${before}${String.raw`Authorization:\ Bearer\ `}${token}`;
+    expectHidden(input);
+    expect(redactText(JSON.stringify({ outer: JSON.stringify({ command: input }) }))).not.toContain(token);
+  });
+
+  it.each([
     ["x-api-key: ", ""],
     ["Authorization: Bearer ", ""],
     ["Authorization: Basic ", ""],

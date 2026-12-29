@@ -2633,6 +2633,8 @@ const CREDENTIAL_HEADER = new RegExp(
   String.raw`(?:x-api-key${HEADER_GAP}{0,8}:${HEADER_GAP}{0,8}|Authorization${HEADER_GAP}{0,8}:${HEADER_GAP}{0,8}(?:Bearer|Basic)${HEADER_GAP}{1,8})`,
   "gi",
 );
+/** A line break or a tab as a string writes it, whose letter is no part of the word after it. */
+const ENDS_IN_WRITTEN_BREAK = /\\[nrt]$/;
 /** Curl's `-H`, also behind other flags, with the header glued to it. */
 const GLUED_HEADER_FLAG = String.raw`-${FLAGS_BEFORE_USER}{0,24}H`;
 const ENDS_IN_GLUED_FLAG = new RegExp(String.raw`(?:(?<![\w-])|(?<=\\[nrt]))${GLUED_HEADER_FLAG}$`);
@@ -2658,7 +2660,8 @@ function credentialHeaderSpans(text: string): Span[] {
     if (from < read || text.startsWith("$(", from)) continue;
     const isGlued = ENDS_IN_GLUED_FLAG.test(text.slice(Math.max(0, m.index - 32), m.index));
     // A header with plain spaces that stands by itself is the other rules'.
-    if (!isGlued && (!m[0].includes("\\") || /\w/.test(text.charAt(m.index - 1)))) continue;
+    const isInWord = /\w/.test(text.charAt(m.index - 1)) && !ENDS_IN_WRITTEN_BREAK.test(text.slice(Math.max(0, m.index - 2), m.index));
+    if (!isGlued && (isInWord || !m[0].includes("\\"))) continue;
     const around = line(m.index);
     const value = bearerToken(text, from, { around, overLines: overLines(m.index), closeOf, wider: true, literal: { found: false } });
     const found = withinStrings(text, from, value.end, around, value.spans);
