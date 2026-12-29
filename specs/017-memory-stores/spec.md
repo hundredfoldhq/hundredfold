@@ -429,7 +429,9 @@ default, replacing state files read by hand.
   a store is chosen for it, or it is kept where it is, and a bulk accept skips it and says so.
 - **FR-040**: The operator MUST see every store but other users' private ones. A personal store
   MUST be visible only to its owner. Other users MUST see the stores of the boards they belong
-  to and not the company store.
+  to and not the company store. For the company store and open boards, "the operator" here and in FR-047
+  is any active owner account, and a paired browser with no account: company powers go by the owner role
+  (spec 013, FR-080). A private or personal store never opens by that role.
 - **FR-041**: A board viewer reads its store; a collaborator also edits, archives, restores and
   pins; a move needs that right in both stores.
 - **FR-047**: An archived entry MUST be deletable for good, after a confirmation, by the operator for
