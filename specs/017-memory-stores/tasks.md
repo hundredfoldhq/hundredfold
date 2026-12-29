@@ -70,11 +70,11 @@ phase 1 to reach `main`, so that phase's PR does not carry it.
 
 ### Stream A: Foundations
 
-- [ ] T001 Config `memory` (data-model.md) in `G/shared/config-types.ts` with problems in `G/shared/config.ts` (no sign-in, no url, no key); the key's variable withheld from children (`G/shared/child-env.ts`); `memoryEnabled` on `GET /api/features`. Tests: each problem; the key absent from `GET /api/config` and from a child's environment; a `***` round trip keeps it
-- [ ] T002 Tables `memory_stores`, `memory_entries` with FTS5, `memory_index_jobs`, `memory_activity`, `session_memory_scope` in `G/memory/schema.ts`, registered; `memory_entries_fts` created with `secure-delete` on. Tests: the bundled SQLite has `pow`; a deleted and an edited row's old words are gone from the index's `_data` blocks, read directly and not through `MATCH`
-- [ ] T003 `G/memory/backend/types.ts` (contracts/backend.md) and the in-memory test backend, which can be slow, down, or answer with another namespace's refs
-- [ ] T004 `G/memory/strength.ts`: the formula and its SQL form, the daily sweep (`faded`). Tests: both forms agree over a grid; pinned never swept; a clock that jumps back
-- [ ] T005 `G/memory/service.ts`: write, recall (3× over-fetch, drop what the row does not place in the asked stores, FTS5 fill, order, strengthen what is returned), edit, archive, restore, move, each with its activity and jobs in one transaction; `store_closed` for a write, move or adoption into an archived department's store, whoever asks. Tests: the lying backend never crosses stores (SC-001); version conflicts; edits collapse in the outbox; word-search order is the same with and without other stores' rows (plan M17); the session's project orders close hits and hides none (M18), an entry's project following its Todo; recall over 50,000 rows within SC-007, measured and reported, not asserted in the suite
+- [x] T001 Config `memory` (data-model.md) in `G/shared/config-types.ts` with problems in `G/shared/config.ts` (no sign-in, no url, no key); the key's variable withheld from children (`G/shared/child-env.ts`); `memoryEnabled` on `GET /api/features`. Tests: each problem; the key absent from `GET /api/config` and from a child's environment; a `***` round trip keeps it
+- [x] T002 Tables `memory_stores`, `memory_entries` with FTS5, `memory_index_jobs`, `memory_activity`, `session_memory_scope` in `G/memory/schema.ts`, registered; `memory_entries_fts` created with `secure-delete` on. Tests: the bundled SQLite has `pow`; a deleted and an edited row's old words are gone from the index's `_data` blocks, read directly and not through `MATCH`
+- [x] T003 `G/memory/backend/types.ts` (contracts/backend.md) and the in-memory test backend, which can be slow, down, or answer with another namespace's refs
+- [x] T004 `G/memory/strength.ts`: the formula and its SQL form, the daily sweep (`faded`). Tests: both forms agree over a grid; pinned never swept; a clock that jumps back
+- [x] T005 `G/memory/service.ts`: write, recall (3× over-fetch, drop what the row does not place in the asked stores, FTS5 fill, order, strengthen what is returned), edit, archive, restore, move, each with its activity and jobs in one transaction; `store_closed` for a write, move or adoption into an archived department's store, whoever asks. Tests: the lying backend never crosses stores (SC-001); version conflicts; edits collapse in the outbox; word-search order is the same with and without other stores' rows (plan M17); the session's project orders close hits and hides none (M18), an entry's project following its Todo; recall over 50,000 rows within SC-007, measured and reported, not asserted in the suite
 
 ### Stream B: Scope, identity and API
 
@@ -84,7 +84,7 @@ phase 1 to reach `main`, so that phase's PR does not carry it.
 
 ### Stream B2: Shell identity
 
-- [ ] T007 Give each session's shell its own `HUNDREDFOLD_SESSION_CAPABILITY`, wherever an engine sets `HUNDREDFOLD_SESSION_ID`, local and remote (pi, grok and antigravity have it in the engine's environment already). A shared helper, so the two cannot part. A held session (`opts.held`) gets none. The transcript redaction covers it as it does the gateway token. Never in an engine's config file or argv. Test per engine, and that one session's environment never holds another's
+- [x] T007 Give each session's shell its own `HUNDREDFOLD_SESSION_CAPABILITY`, wherever an engine sets `HUNDREDFOLD_SESSION_ID`, local and remote (pi, grok and antigravity have it in the engine's environment already). A shared helper, so the two cannot part. A held session (`opts.held`) gets none. The transcript redaction covers it as it does the gateway token. Never in an engine's config file or argv. Test per engine, and that one session's environment never holds another's
 
 ### Stream C: mem0
 
