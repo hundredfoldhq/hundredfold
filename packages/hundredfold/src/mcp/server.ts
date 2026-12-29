@@ -167,8 +167,8 @@ export function calendarEnabledFromConfig(): boolean {
  * itself where there may be no config.yaml to read. Else it is what config.yaml asks for, since this process is not
  * given the backend's key and cannot tell whether it is there.
  */
-export function memoryEnabledFromConfig(): boolean {
-  if (process.env[MEMORY_TOOL_ENV] === "1") return true;
+export function memoryEnabledFromConfig(env: NodeJS.ProcessEnv = process.env): boolean {
+  if (env[MEMORY_TOOL_ENV] === "1") return true;
   try {
     return memoryConfigured(loadConfig());
   } catch {

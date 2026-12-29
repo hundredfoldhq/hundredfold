@@ -1,7 +1,7 @@
 /** The `memory` tool against the real routes: what it calls, what it answers, and when it is on the belt. */
 import fs from "node:fs";
 import path from "node:path";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { GATEWAY_TOKEN } from "../../accounts/__tests__/accounts-harness.js";
 import type { MemoryWorld } from "../../memory/__tests__/api-world.js";
 
@@ -160,10 +160,8 @@ describe("when the belt has it", () => {
     fs.rmSync(config, { force: true });
     try {
       expect(tools.memoryEnabledFromConfig()).toBe(false);
-      vi.stubEnv(MEMORY_TOOL_ENV, "1");
-      expect(tools.memoryEnabledFromConfig()).toBe(true);
+      expect(tools.memoryEnabledFromConfig({ [MEMORY_TOOL_ENV]: "1" })).toBe(true);
     } finally {
-      vi.unstubAllEnvs();
       if (kept) fs.writeFileSync(config, kept);
     }
   });
