@@ -8,6 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { envName } from "../shared/codename-env.js";
 import type { HostWrapping } from "./claude-hook.js";
+import { recordScoped } from "./scoped-sessions.js";
 import { sessionPrelude } from "./session-prelude.js";
 import { GRANT_ENV, type GrantBackend } from "./types.js";
 
@@ -62,6 +63,12 @@ export interface EngineLaunch {
   args: string[];
 }
 
+/** The prelude of one start, noting a session that is about to ask for a scope. */
+function preludeFor(host: string, sessionId: string, { gateway, backend }: SessionGrants): string {
+  if (backend === "enforced") recordScoped(sessionId, host, gateway);
+  return sessionPrelude({ gateway, backend, sessionId });
+}
+
 /**
  * The command to spawn for a local engine start. The shell `exec`s the engine, so its pid, arguments
  * and terminal are the ones the caller gets. Windows has no prelude: `env`, the child's environment,
@@ -76,7 +83,7 @@ export function sessionLaunch(bin: string, args: string[], sessionId: string | u
   }
   // A missing engine must still fail as a spawn does, not as a shell that could not find it.
   if (path.isAbsolute(bin) && !fs.existsSync(bin)) return { bin, args };
-  const script = `${sessionPrelude({ ...grants, sessionId: sessionId ?? "" })}\nexec "$@"`;
+  const script = `${preludeFor(LOCAL, sessionId ?? "", grants)}\nexec "$@"`;
   const { bin: run, flags } = shell();
   return { bin: run, args: [...flags, script, "sh", bin, ...args] };
 }
@@ -84,7 +91,7 @@ export function sessionLaunch(bin: string, args: string[], sessionId: string | u
 /** `sh` statements ending `&& `, to put in front of a remote engine's `exec`, or nothing. */
 export function remoteSessionPrelude(host: string, sessionId: string | undefined): string {
   const grants = sessionId ? sessionGrants(host) : null;
-  return grants ? `{ ${sessionPrelude({ ...grants, sessionId: sessionId! })}\n} && ` : "";
+  return grants ? `{ ${preludeFor(host, sessionId!, grants)}\n} && ` : "";
 }
 
 /**
