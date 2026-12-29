@@ -428,11 +428,11 @@ describe("opencode server mode on a remote host", () => {
     const view = new OpencodeInteractiveEngine(engine, pool, { mode: () => "server" });
     (view as unknown as { spawnView: (id: string, server: unknown, engineSessionId: undefined) => unknown }).spawnView("sess-1", pool.get("sess-1"), undefined);
 
-    const commandLines = [...hoisted.spawns.filter((s) => s.kind === "server").map((s) => s.args), ...hoisted.views].map((args) => args.join(" "));
+    const commandLines = [...hoisted.spawns.filter((s) => s.kind === "server").map((s) => s.args), ...hoisted.views];
     expect(commandLines).toHaveLength(2);
-    for (const line of commandLines) {
-      expect(line).toContain(`. '${REMOTE_HOME}/tmp/session-env.sh'`);
-      expect(line).not.toContain("HUNDREDFOLD_SESSION_");
+    for (const args of commandLines) {
+      expect(readLaunch(args.at(-1)!)).toContain(`. '${REMOTE_HOME}/tmp/session-env.sh'`);
+      expect(args.join(" ")).not.toContain("HUNDREDFOLD_SESSION_");
     }
   });
 
