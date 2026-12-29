@@ -217,7 +217,7 @@ export function useQueryInvalidation() {
       refreshSessionTagOn(qc, event, p?.sessionId)
 
       // A grant on some host was asked for, started or ended. The Work page reads again; nothing else holds grants.
-      if ((event as string) === 'work-grants:changed') {
+      if (event === 'work-grants:changed') {
         void qc.invalidateQueries({ queryKey: queryKeys.workGrants.all })
         return
       }
