@@ -82,7 +82,7 @@ function parsed<T>(ran: Ran, shaped: (value: Record<string, unknown>) => boolean
 }
 
 const isSyncReply = (value: Record<string, unknown>): boolean =>
-  value.version === 1 && Array.isArray(value.grants) && typeof value.cursor === "number" && typeof value.load === "object";
+  value.version === 1 && Array.isArray(value.grants) && typeof value.cursor === "string" && typeof value.load === "object";
 
 export function createHostCall(given: HostCallOptions = {}): HostCall {
   const options: Required<HostCallOptions> = {

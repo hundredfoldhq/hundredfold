@@ -24,6 +24,8 @@ files, `git` and one quick script are not heavy: run those as usual.
 - A heavy command may be wrapped for you. If you see `hundredfold grant run --auto` in front of yours, it already asks:
   do not add a second one.
 
+If the wait is interrupted, ask again at once in the same way, so your place is kept.
+
 ## Options
 
 - `--cpus N`: how many CPUs to ask for. Leave it out to get the usual size for the command.
@@ -42,7 +44,7 @@ on standard error.
 
 | Code | Meaning | What to do |
 |---|---|---|
-| 75 | still waiting at the wait limit; **no work ran** | run the same command from the same directory again within ten minutes to keep your place. It is not a test failure |
+| 75 | still waiting at the wait limit; **no work ran** | run the same command from the same directory again at once to keep your place, which is held for ten minutes. It is not a test failure |
 | 69 | this machine cannot run grants; no work ran | report the reason |
 | 124 | stopped at the run limit | run less, or ask for a longer `--time` |
 | 130 | cancelled | do not start it again unless you are asked to |

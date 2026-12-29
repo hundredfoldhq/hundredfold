@@ -4,7 +4,7 @@ import { CREATE_META_TABLE } from "../../sessions/migrate.js";
 import type { Employee, Session } from "../../shared/types.js";
 import type { WorkGrantsConfig } from "../config.js";
 import type { HostCall } from "../host-call.js";
-import { IDLE_AFTER_MS, SYNC_EVERY_MS, WorkGrantsService } from "../service.js";
+import { IDLE_AFTER_MS, LIST_ALL_EVERY_MS, SYNC_EVERY_MS, WorkGrantsService } from "../service.js";
 import { migrateWorkGrantsSchema } from "../gateway-store.js";
 import type { GrantRow, SyncRequest, SyncResponse } from "../types.js";
 
@@ -30,7 +30,7 @@ function reply(request: SyncRequest, at: number, over: Partial<SyncResponse> = {
   };
   return {
     version: 1, state: "ready", reason: null, cpus: 64, effective: request.policy ? effective : null, gateways: request.policy ? 1 : 0,
-    containersLimited: null, cli: ["node", "hundredfold.js"], cursor: request.cursor, grants: [],
+    containersLimited: null, cli: ["node", "hundredfold.js"], cursor: request.cursor || "aaaa:0", grants: [],
     load: { at, cpus: 64, usedMs: { grants: 240_000, sessions: 60_000, containers: null, other: 30_000 }, intervalMs: 30_000, waiting: 7 },
     uncovered: 0, ...over,
   };
@@ -98,9 +98,8 @@ describe("when a host is called", () => {
 
   it("keeps being called for a grant nobody here started, while it answers", async () => {
     const h = harness(ON);
-    h.state.answers.local = { grants: [row("1", { session: null, gateway: null })], cursor: 1 };
+    h.state.answers.local = { grants: [row("1", { session: null, gateway: null })], cursor: "aaaa:1" };
     await h.service.configChanged();
-    h.state.answers.local = { cursor: 1 };
     await h.later(IDLE_AFTER_MS);
     await h.later(IDLE_AFTER_MS);
     expect(h.calls).toHaveLength(3);
@@ -108,7 +107,7 @@ describe("when a host is called", () => {
 
   it("stops calling an unreachable host 15 minutes after it was last in use", async () => {
     const h = harness(BOTH);
-    h.state.answers[REMOTE] = { grants: [row("1")], cursor: 1 };
+    h.state.answers[REMOTE] = { grants: [row("1")], cursor: "aaaa:1" };
     await h.service.configChanged();
     h.state.answers[REMOTE] = new Error("no route to host");
     await h.later(IDLE_AFTER_MS);
@@ -205,7 +204,7 @@ describe("what is kept and reported", () => {
   it("reports a ready host with its load in CPUs and its queue in start order", async () => {
     const h = harness(ON);
     const waiting = { state: "queued" as const, startedAt: null, cpus: null };
-    h.state.answers.local = { cursor: 3, grants: [row("1"), row("2", { ...waiting, session: "s-1" }), row("3", { ...waiting, session: "s-2" })] };
+    h.state.answers.local = { cursor: "aaaa:3", grants: [row("1"), row("2", { ...waiting, session: "s-1" }), row("3", { ...waiting, session: "s-2" })] };
     await h.service.configChanged();
     const report = h.service.report("local")!;
     expect(report).toMatchObject({
@@ -221,7 +220,7 @@ describe("what is kept and reported", () => {
     const h = harness(ON);
     await h.service.configChanged();
     const gateway = h.calls[0]!.request.gateway;
-    h.state.answers.local = { cursor: 1, grants: [row("1", { gateway })] };
+    h.state.answers.local = { cursor: "aaaa:1", grants: [row("1", { gateway })] };
     await h.service.sync("local");
     expect(h.service.report("local")!.running[0]).toMatchObject({ mine: true, sessionTitle: "title of s-1", session: "s-1" });
   });
@@ -243,25 +242,29 @@ describe("what is kept and reported", () => {
 
   it("serves a command host's counts without this machine's CPU", async () => {
     const h = harness({ enabled: true, hosts: { local: { backend: "command", command: ["run"] } } });
-    h.state.answers.local = { cursor: 1, grants: [row("1", { backend: "command", cpus: 1 })] };
+    h.state.answers.local = { cursor: "aaaa:1", grants: [row("1", { backend: "command", cpus: 1 })] };
     await h.service.configChanged();
     expect(h.service.report("local")).toMatchObject({ now: null, sampledAt: START });
     const [series] = h.service.history({ from: START, to: START + SYNC_EVERY_MS, stepMs: SYNC_EVERY_MS }, ["local"]);
     expect([series!.load, series!.counts]).toEqual([[], [{ at: START, running: 1, waiting: 0 }]]);
   });
 
-  it("asks from its cursor, and takes a host whose database was made again at its word", async () => {
+  it("hands the cursor back as it was, and asks for every row now and then while a grant is open", async () => {
     const h = harness(ON);
-    h.state.answers.local = { cursor: 900, grants: [row("1")] };
+    h.state.answers.local = { cursor: "aaaa:900", grants: [row("1")] };
     await h.service.configChanged();
-    h.state.answers.local = { cursor: 2, grants: [row("2")] };
-    await h.service.sync("local");
-    expect(h.calls[1]!.request.cursor).toBe(900);
-    expect(h.service.report("local")!.running.map((grant) => grant.id.slice(-1))).toEqual(["2"]);
+    // The database was made again: the old grant is in no later answer, and nothing in one says so.
+    h.state.answers.local = { cursor: "bbbb:2", grants: [] };
+    await h.later(SYNC_EVERY_MS);
+    expect(h.calls.map((call) => call.request.cursor)).toEqual(["", "aaaa:900"]);
+    expect(h.service.report("local")!.running).toHaveLength(1);
+    await h.later(LIST_ALL_EVERY_MS);
+    expect(h.calls[2]!.request.cursor).toBe("");
+    expect(h.service.report("local")!.running).toEqual([]);
     const [series] = h.service.history({ from: START - 1, to: START + 1, stepMs: 1 }, ["local"]);
-    expect(series!.grants.map((grant) => grant.state)).toEqual(["lost", "running"]);
+    expect(series!.grants.map((grant) => grant.state)).toEqual(["lost"]);
     await h.service.sync("local");
-    expect(h.calls[2]!.request.cursor).toBe(2);
+    expect(h.calls[3]!.request.cursor).toBe("bbbb:2");
   });
 
   it("warns once when the numbers leave no reserve, from what is set or what is in force", async () => {
@@ -279,7 +282,7 @@ describe("what is kept and reported", () => {
 
   it("cancels only an open grant it knows, then asks the host again", async () => {
     const h = harness(ON);
-    h.state.answers.local = { cursor: 2, grants: [row("1"), row("2", { state: "finished", endedAt: START })] };
+    h.state.answers.local = { cursor: "aaaa:2", grants: [row("1"), row("2", { state: "finished", endedAt: START })] };
     await h.service.configChanged();
     expect(await h.service.cancel("local", "not-an-id; reboot")).toMatchObject({ status: 404 });
     expect(await h.service.cancel("local", "00000000000000ff")).toMatchObject({ status: 404 });

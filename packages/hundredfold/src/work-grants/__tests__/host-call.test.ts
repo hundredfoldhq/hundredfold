@@ -16,7 +16,7 @@ process.stdin.on("data", (data) => { input += data; }).on("end", () => {
   if (verb === "sync") {
     const request = JSON.parse(input);
     if (request.gateway === "hang0000") return setTimeout(() => {}, 60_000);
-    process.stdout.write(JSON.stringify({ version: 1, grants: [], cursor: request.cursor + 1, load: {} }));
+    process.stdout.write(JSON.stringify({ version: 1, grants: [], cursor: request.cursor + "+", load: {} }));
   } else if (verb === "check") {
     process.stdout.write(JSON.stringify({ ok: false, items: [] }));
     process.exit(1);
@@ -28,13 +28,13 @@ process.stdin.on("data", (data) => { input += data; }).on("end", () => {
 `);
 afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
 
-const request = (gateway = "0a0a0a0a"): SyncRequest => ({ gateway, policy: null, cursor: 4, live: [] });
+const request = (gateway = "0a0a0a0a"): SyncRequest => ({ gateway, policy: null, cursor: "aaaa:4", live: [] });
 
 describe("this machine", () => {
   const call = createHostCall({ cliEntry: standIn });
 
   it("sends the request on standard input and reads the reply", async () => {
-    await expect(call.sync("local", request())).resolves.toMatchObject({ version: 1, cursor: 5 });
+    await expect(call.sync("local", request())).resolves.toMatchObject({ version: 1, cursor: "aaaa:4+" });
   });
 
   it("gives up on a call that does not answer in time", async () => {
@@ -58,7 +58,7 @@ describe("another machine", () => {
   const facts = vi.fn(async () => ({ nodeBin: "/opt/node", entryDir: "/opt/hf/dist/src/mcp" })) as unknown as HostCallOptions["facts"];
 
   it("runs that host's own command over ssh, every word quoted", async () => {
-    const ssh = vi.fn(async () => ({ code: 0, stderr: "", stdout: JSON.stringify({ version: 1, grants: [], cursor: 0, load: {} }) }));
+    const ssh = vi.fn(async () => ({ code: 0, stderr: "", stdout: JSON.stringify({ version: 1, grants: [], cursor: "aaaa:0", load: {} }) }));
     await createHostCall({ ssh, facts }).sync("agent@box", request());
     expect(ssh).toHaveBeenCalledWith("agent@box", ["'/opt/node' '/opt/hf/dist/bin/hundredfold.js' 'grant' 'sync'"], {
       stdin: JSON.stringify(request()), timeoutMs: 20_000,
