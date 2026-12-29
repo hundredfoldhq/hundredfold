@@ -39,7 +39,8 @@ the host's CPUs is a warning, not an error. Read live: no restart.
 
 A pure function in `G/work-grants/wrap.ts`, used by the Claude hook in the gateway and by the OpenCode plugin on the host:
 `wrap(line, rules, cli) → { line } | null`, where the new line is `<cli> grant run --auto … --shell '<line>'` with
-`cli` the absolute words from `sync` (on OpenCode, from the plugin's own install). Null means leave it alone. Null also for a line that already uses
+`cli` the absolute words from `sync` (on OpenCode, from the plugin's own install). Null means leave it alone. It
+puts no size in the line: `grant run` works that out on the host (host contract, "Size and time"), so a grant typed by hand is treated the same. Null also for a line that already uses
 `hundredfold grant`, that the parser cannot fully read, that ends in `&`, or on a host that is not `ready` (enforced) or has no
 policy. Defaults cover test, build, typecheck and lint runs of the common JavaScript, Python, Go, Rust, make, CMake, Gradle and Maven
 tools, and `docker build`. A targeted run of one file is heavy too: size is not guessed.
@@ -76,6 +77,20 @@ for it. The first session on a new host therefore starts without an allowance, a
 A grant on the wire: `{ id, host, mine, command, cwd, session, sessionTitle, employee, todo, cpusAsked, cpus, backend, state, askedAt, startedAt,
 endedAt, exitCode, cpuMs, reason, place }`. `mine` is false for another gateway's, and `session` is null for
 a person's. A change is pushed on the existing event stream as `work-grants:changed` with the host.
+
+Shapes used above:
+
+- Every time is epoch milliseconds.
+- `hosts` lists `local`, every host agents run on and every host in the settings, also while the feature is off, so Settings can show them.
+  Hosts are not added by hand: they come from where agents run.
+- `configured` and `effective`: the policy fields `backend, grantCpus, grantSize, sessionCpus, sessionsCpus, containerCpus, atOnce,
+  waitMinutes, runMinutes, command`. `effective` is null before the first `sync`.
+- `now`: the latest sample, `{ at, grants, sessions, containers, other, waiting }`, in CPUs. `containers` is null where it cannot be told, `waiting`
+  is the percentage below or null. `now` is null for a host never sampled and for a command host.
+- Host `state`: `off | ready | not-working | unreachable | unchecked`. Grant `state`: as in the host contract.
+- `place`: from 1, in the order the host would start them; null unless queued.
+- History `grants`: every grant that overlaps the range, running and waiting ones included.
+- Settings are saved through the existing config route under `workGrants`. A null number means unset, and is not written to the file.
 
 `/api/features` gains `workGrantsEnabled`.
 

@@ -40,6 +40,11 @@ outlives the shell that started it, until the engine or session ends.
 `--wait` are ignored with a line saying so. "Inside" means the process's cgroup is a grant scope, or an ancestor process (pid and start
 time) is the caller of a running row. The second is the only test possible on a command host.
 
+**Size and time**: `--cpus` and `--time` win. Otherwise `grant run` matches the command against its gateway's `heavy` rules, with the same
+function automatic wrapping uses. In a shell line every command is matched, and the largest size and the longest time apply, a rule that
+leaves one unset counting as the host's default. No match, or a person's request, which has no gateway and so no rules: the host's
+defaults.
+
 ## Environment
 
 Given to the work: `HUNDREDFOLD_GRANT_ID` and, on an enforced host only, `HUNDREDFOLD_GRANT_CPUS` and, unless already set by the caller,
@@ -167,7 +172,8 @@ Out: `{ version, state, reason, cpus, effective, gateways, containersLimited, cl
   the database (it was made again) returns every row.
 - `containersLimited`: true, false, or null where it cannot be told.
 
-`load` = `{ at, cpus, usedMs: { grants, sessions, containers, other }, intervalMs, waiting }`. Used times are differences since the
+`load` = `{ at, cpus, usedMs: { grants, sessions, containers, other }, intervalMs, waiting }`. `waiting` is the percentage of the interval in which some work on the
+host was held up for want of a CPU (the `some` total of `/proc/pressure/cpu`), null where the host does not report it. Used times are differences since the
 previous sample, which the host keeps, so one call never sleeps. `containers` is null where the host cannot tell. `uncovered` is the
 number of `live` sessions with no scope. A call also marks lost grants, and stops a grant
 scope whose row has ended or whose caller and supervisor are both dead. It never stops a session scope.
