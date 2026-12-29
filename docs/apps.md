@@ -174,10 +174,10 @@ change. `hundredfold app list` shows every app, and `hundredfold app <id> help` 
 
 To move an app in the sidebar, on the phone's bottom bar or in **More**, use the navigation lists in [Settings](workspace.md).
 
-## In the Linux and Android apps
+## In the Linux and phone apps
 
-The Linux and Android apps run your apps like the browser does: the page, the panel, palette commands, shared data, timers,
-webhooks, background tasks and notifications. There, an app's page runs in a sandboxed frame that can't reach the installed app
+The Linux, Android, iPhone and iPad apps run your apps like the browser does: the page, the panel, palette commands, shared
+data, timers, webhooks, background tasks and notifications. There, an app's page runs in a sandboxed frame that can't reach the installed app
 itself or another app's page. So a few things a page can do in the browser, it can't do there:
 
 - `fetch` anything but its own server functions, or show an image from another website. Do that in a server function.
@@ -193,9 +193,12 @@ installed app reload or close the window, and it closes or opens at most one tab
 keeps taking the keyboard is stopped, soonest while you type elsewhere. A dialog an app opens says which app it is from.
 
 The frame protects the installed app from an app's page. It does not make an app safe to run: its server functions still have
-full authority on the gateway. The Mac, Windows, iPhone and iPad apps don't run custom apps yet.
+full authority on the gateway. The Mac and Windows apps don't run custom apps yet.
 
 On Android this needs an up-to-date **Android System WebView**. With an old one, apps offer **Open in the browser** instead.
+
+On iPhone and iPad this has not been tested on a device yet. There, an app's `alert`, `confirm` and `prompt` show nothing, and
+`confirm` always answers no, so ask in the app's own page instead.
 
 ## Turn an app off or remove it
 
@@ -206,7 +209,7 @@ remove the folder yourself.
 
 ## Limits
 
-- Apps run in a browser and in the Linux and Android apps. In the Mac, Windows, iPhone and iPad apps, an app offers **Open in the browser**
+- Apps run in a browser and in the Linux, Android, iPhone and iPad apps. In the Mac and Windows apps, an app offers **Open in the browser**
   instead.
 - A server function has 30 seconds. Longer work goes in the app's [background task](apps-reference.md#background-task) or a
   [side session](apps-reference.md#side-sessions-and-messages). A timer has the same 30 seconds.

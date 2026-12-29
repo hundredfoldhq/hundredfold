@@ -38,13 +38,14 @@ macro_rules! policy {
 /// (`OwnPage.ORIGIN` in the Android project).
 #[cfg(any(target_os = "android", test))]
 const ANDROID_POLICY: &str = policy!("http://tauri.localhost");
-#[cfg(any(target_os = "linux", test))]
-const LINUX_POLICY: &str = policy!("tauri://localhost");
+/// Linux, iPhone and iPad: WebKit, with the shell's pages on its own scheme.
+#[cfg(any(target_os = "linux", target_os = "ios", test))]
+const WEBKIT_POLICY: &str = policy!("tauri://localhost");
 
 #[cfg(target_os = "android")]
 pub const POLICY: &str = ANDROID_POLICY;
-#[cfg(target_os = "linux")]
-pub const POLICY: &str = LINUX_POLICY;
+#[cfg(any(target_os = "linux", target_os = "ios"))]
+pub const POLICY: &str = WEBKIT_POLICY;
 
 /// Adjusts the headers of one of the shell's own files as it is served.
 pub fn serve(path: &str, headers: &mut HeaderMap) {
@@ -58,7 +59,7 @@ pub fn serve(path: &str, headers: &mut HeaderMap) {
 
 #[cfg(test)]
 mod tests {
-    use super::{serve, ANDROID_POLICY, LINUX_POLICY, PAGE_PATH, POLICY};
+    use super::{serve, ANDROID_POLICY, PAGE_PATH, POLICY, WEBKIT_POLICY};
     use tauri::http::header::{HeaderMap, HeaderValue, ACCESS_CONTROL_ALLOW_ORIGIN, CONTENT_SECURITY_POLICY};
 
     fn served(path: &str) -> HeaderMap {
@@ -78,7 +79,7 @@ mod tests {
 
     #[test]
     fn the_frame_is_sandboxed_without_an_origin_and_reaches_no_network() {
-        for (policy, shell) in [(LINUX_POLICY, "tauri://localhost"), (ANDROID_POLICY, "http://tauri.localhost")] {
+        for (policy, shell) in [(WEBKIT_POLICY, "tauri://localhost"), (ANDROID_POLICY, "http://tauri.localhost")] {
             let directives: Vec<&str> = policy.split("; ").collect();
             assert!(directives.contains(&"sandbox allow-scripts allow-forms allow-modals"));
             assert!(!policy.contains("allow-same-origin"));

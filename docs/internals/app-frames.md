@@ -1,11 +1,11 @@
 # Custom apps in an installed app: the isolation model
 
-Contributor notes. For how to use this, see [Custom apps: In the Linux and Android apps](../apps.md#in-the-linux-and-android-apps).
+Contributor notes. For how to use this, see [Custom apps: In the Linux and phone apps](../apps.md#in-the-linux-and-phone-apps).
 
 In a browser an app's page runs in the dashboard's own realm, with the dashboard's authority. An installed app cannot do
 the same: its dashboard holds the shell's bridge (the paired gateway's requests; on a computer, saving to Downloads and
 starting a gateway; on a phone, native voice and notifications). So there the page runs in a frame, and this is what
-holds it. The Linux and Android apps share all of it but [how the shell is kept out of the frame](#platforms).
+holds it. The Linux, Android, iPhone and iPad apps share all of it but [how the shell is kept out of the frame](#platforms).
 
 ## What is protected, and what is not
 
@@ -36,7 +36,7 @@ Not protected, by design:
   `allow-same-origin` the frame has an opaque origin: no access to the parent, to storage or to cookies. Without
   `allow-top-navigation` and `allow-popups` it cannot move the window or open another. Its `allow` refuses the camera,
   the microphone, screen capture and location: the Linux shell answers a microphone request from its window with a yes
-  (`linux_media.rs`), the Android one once voice mode was allowed it, and the request does not say which frame asked.
+  (`linux_media.rs`), the phone ones once voice mode was allowed it, and the request does not say which frame asked.
 - Its policy is `default-src 'none'` with `connect-src 'none'`: no `fetch`, XHR or WebSocket, to the gateway, to
   `ipc://` or anywhere. Scripts come from `app-frame.js` and `blob:` (the app's own code).
 - The dashboard's policy (`default-src 'self'`) keeps a frame from navigating away from the app's own pages.
@@ -87,7 +87,7 @@ where a press was (`use-edge-back-gesture.ts`) leaves those alone.
 
 ## Platforms
 
-Linux and Android. The model rests on the frame not having the bridge or the IPC key.
+Linux, Android, iPhone and iPad. The model rests on the frame not having the bridge or the IPC key.
 
 - On **Linux** WebKitGTK injects the shell's scripts into the top frame only, as Tauri asks it to.
 - On **Android** the web view class that wry generates does not. It adds every script with a rule for any origin, whatever
@@ -105,21 +105,28 @@ Linux and Android. The model rests on the frame not having the bridge or the IPC
   androidx.webkit.
 - On **Windows**, WebView2 runs initialization scripts in every frame whatever is asked (wry documents it), and Tauri adds no
   guard of its own, so a frame would hold both. The Windows app does not offer app frames.
-- **macOS, iPhone and iPad** have not been run. Their web view takes the same top-frame-only scripts as Linux's, so the
-  model should hold, but nothing has shown it, so they do not offer app frames.
+- On **iPhone and iPad** wry asks WebKit for the same thing as on Linux: each of the shell's scripts is a `WKUserScript` for the
+  main frame only, and the check that honours it (`LocalFrame::injectUserScriptImmediately`) is code the two web views share.
+  The pages are on `tauri://localhost` there too, so the frame's policy is Linux's. This rests on the source of both, and the
+  Rust is type-checked for iOS; **it has not been run on a device**. Should it not hold, the frame finds the bridge in its own
+  window and no app runs. A tap is a pointer move, then a press, so the pointer is over the frame before a tap moves the
+  focus.
+- **macOS** has not been run, and does not offer app frames.
 
 A shell offers frames with `appFrames` on its bridge; without it the dashboard shows "Open in the browser".
 
 ## Residual risks
 
-- Linux: WebKitGTK registers its IPC message handler for every frame of a view. A frame can post to it; only the IPC key, which it
-  does not have, stops the command. Tauri writes a rejected attempt, with the expected key, to the app's error output. A
+- Linux, iPhone and iPad: WebKit registers the IPC message handler for every frame of a view. A frame can post to it; only the
+  IPC key, which it does not have, stops the command. Tauri writes a rejected attempt, with the expected key, to the app's error output. A
   frame cannot read that.
 - A policy is not a network sandbox against every browser feature. It stops requests, sockets and remote images. On Android
   a page can still open a WebRTC connection, which speaks to other WebRTC peers and STUN or TURN servers, not to a gateway.
 - `alert`, `confirm` and `prompt` are the platform's dialogs, over the whole window. Android's say nothing of who asks, so the
   frame's script has them name the app before any app code runs (`runtime/dialogs.ts`), and keeps the plain ones where that code cannot get at them, and the script runs only in a frame
   the dashboard made. The app still writes the rest, and chooses its name.
+- iPhone and iPad: wry gives the web view no dialogs, so `alert` shows nothing and `confirm` answers no, in an app and in the
+  dashboard alike.
 - An app that sends its own frame to another address is refused, and on Android is left showing the web view's error page.
 - After a click in an app, that app chooses which `http(s)` address opens in the browser, and which of the listed shortcuts
   run, Close Tab among them.

@@ -21,7 +21,7 @@ only: `pair`, `request`, `stream`, and `forget`. Those commands accept
 root-relative gateway paths, reject credential-bearing headers and redirects,
 and return no cookie or token to JavaScript.
 
-Custom apps run in a sandboxed frame of `app-frame.html` (`src/app_frame.rs`, Linux and Android), which has neither the
+Custom apps run in a sandboxed frame of `app-frame.html` (`src/app_frame.rs`, Linux, Android and iOS), which has neither the
 bridge nor the IPC key. On Android that takes `src-tauri/.cargo/config.toml` and `OwnPage.kt`: the web view class wry
 generates would give both to every frame. The isolation model is in `docs/internals/app-frames.md`.
 

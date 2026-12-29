@@ -25,6 +25,7 @@ describe('where an app’s page runs', () => {
     ['a desktop shell that serves the frame', { platform: 'linux', appFrames: true }, true, false],
     ['a desktop shell that does not', { platform: 'windows' }, false, true],
     ['a phone shell that serves the frame', { platform: 'android', appFrames: true }, true, false],
+    ['an iPhone shell that serves the frame', { platform: 'ios', appFrames: true }, true, false],
     ['a phone shell that does not', { platform: 'ios' }, false, true],
     ['a phone whose web view cannot keep the bridge out of a frame', { platform: 'android', appFrames: false }, false, true],
   ])('in %s', (_name, value, framed, blocked) => {

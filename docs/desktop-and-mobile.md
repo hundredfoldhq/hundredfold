@@ -77,7 +77,7 @@ cargo tauri ios open
 
 In Xcode, choose your team under **Signing & Capabilities**, pick your device and press Run.
 
-Calendar notifications and voice with the screen locked have not been tested on an iPhone or iPad yet.
+Custom apps, calendar notifications and voice with the screen locked have not been tested on an iPhone or iPad yet.
 
 ## Connect to your gateway
 
@@ -109,8 +109,8 @@ password store.
 
 ## Limits
 
-- [Custom apps](apps.md) run inside the Linux and Android apps, [with a few differences](apps.md#in-the-linux-and-android-apps). The
-  Mac, Windows, iPhone and iPad apps don't run them yet: **Open in the browser** takes you to them.
+- [Custom apps](apps.md) run inside the Linux, Android, iPhone and iPad apps, [with a few differences](apps.md#in-the-linux-and-phone-apps). The
+  Mac and Windows apps don't run them yet: **Open in the browser** takes you to them.
 - Attachments are limited to 8 MB each. In a browser the limit is 50 MB.
 - The app doesn't update itself. Build it again after you upgrade the gateway.
 - There is no App Store or Google Play version.
