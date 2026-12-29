@@ -143,6 +143,7 @@ most: the reminder at the limit is what covers that. A 5-hour window that is not
 
 With automatic use on, if a held reset is in its last 2 hours and is not being used (the 5-hour limit is too full, your usage
 cannot be read, Claude Code does not offer it, and so on), you are told once, while there is still time to use it yourself.
+A due reset that waits because the weekly one may have been used is told of at once, however far off its use-by date is.
 
 To use one, Hundredfold types `/limit-reset`, and answers Claude Code's confirmation only if the kind and use-by date on screen
 are the ones due. It records the attempt first and answers once. A later usage reading is the proof: the limit has dropped, and

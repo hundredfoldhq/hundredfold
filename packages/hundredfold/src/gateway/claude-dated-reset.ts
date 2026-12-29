@@ -90,6 +90,8 @@ interface Run {
   attemptedAt?: string;
   /** The reading was too old by the time the command, or its Yes, could be entered. */
   tooSlow?: boolean;
+  /** Entering the command may have used the weekly reset. */
+  weeklyInDoubt?: boolean;
 }
 
 /** Why a held reset was not used on this look, or undefined when nothing stood in its way. */
@@ -267,15 +269,18 @@ export class ClaudeDatedResets {
     return hold && HOLD_REASONS[hold];
   }
 
-  /** Once per reset, in its last stretch: automatic use is not taking it, and why. */
+  /**
+   * Once per reset: automatic use is not taking it, and why. In its last stretch; at once for a due one that waits on a
+   * weekly reset in doubt, as that can last past its use-by date.
+   */
   private tellHeldBack(account: ResetAccount, why: Why): void {
     const record = readDatedResets();
     if (!record?.accounts[account.key]?.autoUse) return;
     for (const reset of heldOn(record, account.key)) {
       const remaining = Date.parse(reset.useBy) - this.deps.now();
-      if (remaining >= LAST_STRETCH_MS || remaining <= TOO_LATE_MS || reset.reminded.includes(HELD_BACK_KEY)) continue;
+      if (remaining <= TOO_LATE_MS || reset.reminded.includes(HELD_BACK_KEY)) continue;
       const reason = why(reset);
-      if (reason) this.tellOnce(reset, HELD_BACK_KEY, heldBackNotice(described(reset), account.label, reason));
+      if (reason && (remaining < LAST_STRETCH_MS || reason === WEEKLY_IN_DOUBT)) this.tellOnce(reset, HELD_BACK_KEY, heldBackNotice(described(reset), account.label, reason));
     }
   }
 
@@ -324,6 +329,7 @@ export class ClaudeDatedResets {
 
   private weeklySpent(run: Run, outcome: "used" | "uncertain", answer: string | undefined): void {
     const { account, identity, reading } = run;
+    run.weeklyInDoubt = outcome === "uncertain";
     const written = recordWeeklySpentElsewhere({
       account: account.key, identity, windowResetsAt: windowResetsAt(reading.usage) ?? this.deps.now() + FIVE_HOURS_MS, outcome, answer,
     });
@@ -426,9 +432,13 @@ export class ClaudeDatedResets {
     if (run.due.length > 0) this.note(run.account.key, { refusedAt: new Date(this.deps.now()).toISOString() });
   }
 
-  /** A due reset that could not be asked about is told of once. In its last stretch `tellHeldBack` does that instead. */
+  /**
+   * A due reset that could not be asked about is told of once. In its last stretch, and with the weekly reset in doubt,
+   * `tellHeldBack` does that instead.
+   */
   private couldNotAsk(run: Run, why: string): void {
     this.backOff(run);
+    if (run.weeklyInDoubt) return;
     for (const due of run.due) {
       if (due.reminded.includes(BLOCKED_KEY) || Date.parse(due.useBy) - this.deps.now() < LAST_STRETCH_MS) continue;
       this.tellOnce(due, BLOCKED_KEY, blockedNotice(described(due), run.account.label, why));

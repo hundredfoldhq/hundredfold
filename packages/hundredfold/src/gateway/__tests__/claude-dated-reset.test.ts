@@ -621,6 +621,35 @@ describe("the weekly reset spent by opening the command", () => {
       expect(told(given.notices, "has not been used automatically: opening Claude Code's command may already have used")).toBe(1);
     });
 
+    it.each<[string, Screens]>([
+      ["an answer it does not know", unknown],
+      ["a terminal that breaks", { ...unknown, onEnter: () => { throw new Error("broken pipe"); } }],
+    ])("tells at once, and only once, of a due reset held back by %s days from its use-by date", async (_name, screens) => {
+      hold("weekly", soon(20));
+      const given = world({ screens, before: { week: 100 } });
+      await given.service.evaluate(config);
+      expect([mayHave(given.notices), told(given.notices, "has not been used automatically: opening Claude Code's command may already have used")]).toEqual([1, 1]);
+      changeDatedResets((record) => {
+        delete record.accounts.claude.ranAt;
+        delete record.accounts.claude.refusedAt;
+        record.resets[0].useBy = iso(soon(1));
+      });
+      await given.service.evaluate(config);
+      expect([opened(given), told(given.notices, "has not been used automatically"), told(given.notices, "it could not be used")]).toEqual([1, 1, 0]);
+    });
+
+    it("counts five hours from the attempt when no 5-hour window is open", async () => {
+      const readUsage = async () => ({ ...reading({ week: 100 }), five_hour: null });
+      const given = world({ screens: unknown, over: { readUsage } });
+      const before = Date.now();
+      await given.service.evaluate(config);
+      const [attempt] = readWeeklyResetLedger()!.attempts;
+      expect(Math.round((Date.parse(attempt.windowResetsAt) - before) / HOUR)).toBe(5);
+      aDayOn();
+      await given.service.evaluate(config);
+      expect(opened(given)).toBe(1);
+    });
+
     it("does not open it again to look either, after a restart or through a twin profile", async () => {
       autoUse("claude", false);
       for (const key of [workKey, twinKey]) autoUse(key);
